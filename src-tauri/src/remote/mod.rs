@@ -631,9 +631,14 @@ pub fn tray_text(on: bool) -> &'static str {
 /// (`TrayText`), never the item.
 pub fn tray_item(app: &tauri::App, st: &AppState) -> tauri::Result<tauri::menu::MenuItem<tauri::Wry>> {
     let item = tauri::menu::MenuItem::with_id(app, "remote", tray_text(is_on(st)), true, None::<&str>)?;
-    let shown = item.clone();
+    let (handle, shown) = (app.handle().clone(), item.clone());
+    // handed to the main thread without waiting for it (`set_text` itself waits): at quit the main thread waits for the
+    // doorbell's thread (`doorbell::stop`), which sets the text as its connection ends
     let set_text: TrayText = Box::new(move |text| {
-        let _ = shown.set_text(text);
+        let shown = shown.clone();
+        let _ = handle.run_on_main_thread(move || {
+            let _ = shown.set_text(text);
+        });
     });
     let _ = st.remote.tray.set(set_text);
     Ok(item)
