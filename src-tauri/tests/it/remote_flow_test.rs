@@ -243,6 +243,8 @@ fn a_device_that_turns_its_own_switch_on_or_off_keeps_using_its_host() {
         // MacBook shows PC connected, and a call to PC is answered
         state_is(&mac, &pc.id, "connected", 30);
         assert_eq!(call(&mac, &pc), Err(UNKNOWN.to_string()), "MacBook's switch {}: its session with PC still works", if on { "on" } else { "off" });
+        // and PC shows MacBook connected again once it is back in presence
+        connected_device(&pc, &mac.id);
     }
 }
 
@@ -536,6 +538,98 @@ fn a_host_that_goes_silent_without_leaving_presence_shows_offline_within_a_minut
     refused_at_once(&f, &pc, &mac);
 }
 
+// ---- a device that goes: its host keeps its session for noise::AWAY_GRACE, unless the device said bye ----
+
+/// What `who` sent on PC and MacBook's session channel since `mark`.
+fn sent_on_their_channel(f: &FakeCloud, pc: &Hersir, mac: &Hersir, who: &Hersir, mark: usize) -> Vec<Value> {
+    let ch = remote::doorbell::channel(&pc.id, &mac.id);
+    f.relayed().into_iter().skip(mark).filter(|r| r.channel.eq_ignore_ascii_case(&ch) && r.from == who.id).map(|r| r.data).collect()
+}
+
+fn not_connected_on(pc: &Hersir, mac: &Hersir) {
+    until("PC shows MacBook not connected", 10, || {
+        (!remote::status(&pc.st).devices.iter().any(|d| d.id == mac.id && d.connected)).then_some(())
+    });
+}
+
+#[test]
+fn a_device_that_quits_says_bye_and_its_host_ends_the_session_without_waiting() {
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f);
+    let mark = f.relayed().len();
+    let t = Instant::now();
+    remote::stop(&mac.st);
+    // PC shows MacBook gone at once, not after the grace
+    not_connected_on(&pc, &mac);
+    assert!(t.elapsed() < remote::noise::AWAY_GRACE / 3, "{:?}", t.elapsed());
+    // MacBook's bye went through the session: a sealed frame, not a handshake
+    let bye = sent_on_their_channel(&f, &pc, &mac, &mac, mark);
+    assert!(bye.iter().any(|d| d["n"].as_u64().is_some_and(|n| n > 0)), "MacBook said bye to PC: {bye:?}");
+    // PC ended the session at the bye: past the grace it has no session of MacBook's left to end with a bye of its own
+    std::thread::sleep(remote::noise::AWAY_GRACE + Duration::from_secs(3));
+    let from_pc = sent_on_their_channel(&f, &pc, &mac, &pc, mark);
+    assert!(from_pc.is_empty(), "PC had nothing left to end: {from_pc:?}");
+
+    // MacBook is back: a new session, and its call is answered
+    let before = sessions_started(&f, &mac);
+    start(&mac, &f);
+    state_is(&mac, &pc.id, "connected", 30);
+    assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN);
+    assert!(sessions_started(&f, &mac).len() > before.len(), "a new session");
+    connected_device(&pc, &mac.id);
+}
+
+#[test]
+fn a_device_that_loses_its_connection_shows_not_connected_at_once_and_its_session_ends_after_the_grace() {
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f);
+    let mark = f.relayed().len();
+    let t = Instant::now();
+    // no bye: MacBook's doorbell just stops, as when its network goes
+    remote::doorbell::stop(&mac.st);
+    not_connected_on(&pc, &mac);
+    assert!(t.elapsed() < remote::noise::AWAY_GRACE / 3, "{:?}", t.elapsed());
+    assert!(!f.online(&mac.id));
+    // PC keeps MacBook's session for the grace, then ends it with a bye of its own
+    until("PC ends MacBook's session", remote::noise::AWAY_GRACE.as_secs() + 15, || {
+        (!sent_on_their_channel(&f, &pc, &mac, &pc, mark).is_empty()).then_some(())
+    });
+    let ended = t.elapsed();
+    assert!(ended + Duration::from_secs(1) >= remote::noise::AWAY_GRACE, "not before the grace: {ended:?}");
+    assert!(ended < remote::noise::AWAY_GRACE + Duration::from_secs(10), "soon after it: {ended:?}");
+    assert!(sent_on_their_channel(&f, &pc, &mac, &pc, mark).iter().all(|d| d["n"].as_u64().is_some_and(|n| n > 0)), "a sealed bye");
+    assert!(!remote::status(&pc.st).devices.iter().any(|d| d.connected));
+
+    // MacBook is back: it starts a new session, and its call is answered
+    let before = sessions_started(&f, &mac);
+    start(&mac, &f);
+    state_is(&mac, &pc.id, "connected", 30);
+    assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN);
+    assert!(sessions_started(&f, &mac).len() > before.len(), "a new session");
+    connected_device(&pc, &mac.id);
+}
+
+#[test]
+fn a_device_back_within_the_grace_keeps_the_session_it_started_when_it_came_back() {
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f);
+    let t = Instant::now();
+    remote::doorbell::stop(&mac.st);
+    not_connected_on(&pc, &mac);
+    // back a moment later, well within the grace
+    start(&mac, &f);
+    state_is(&mac, &pc.id, "connected", 30);
+    connected_device(&pc, &mac.id);
+    assert!(t.elapsed() < remote::noise::AWAY_GRACE / 2, "{:?}", t.elapsed());
+    let sessions = sessions_started(&f, &mac);
+    // past the grace from when it left: PC doesn't end the session MacBook started when it came back
+    std::thread::sleep(remote::noise::AWAY_GRACE + Duration::from_secs(3));
+    assert_eq!(host(&mac, &pc.id).state, "connected");
+    assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN);
+    assert_eq!(sessions_started(&f, &mac), sessions, "the same session, no new one");
+    connected_device(&pc, &mac.id);
+}
+
 // ---- the switch, keep-awake, the contract ----
 
 #[test]
@@ -660,4 +754,43 @@ fn the_commands_answer_with_5_8s_types_and_the_window_hears_remote_changed_and_h
         assert!(lib.contains(c), "{c} isn't in the invoke handler");
     }
     assert!(lib.contains("app.emit(\"remote-changed\"") && lib.contains("app.emit(\"hosts-changed\""));
+}
+
+/// The names of a `#[tauri::command]`'s arguments after its state, from the source.
+fn command_args(src: &str, name: &str) -> Vec<String> {
+    let head = format!("pub async fn {name}(");
+    let at = src.find(&head).unwrap_or_else(|| panic!("{name} isn't a command in remote/mod.rs")) + head.len();
+    let list = &src[at..at + src[at..].find(") ->").unwrap()];
+    list.split(',').filter_map(|p| p.split_once(':')).map(|(n, _)| n.trim().to_string()).filter(|n| n != "st").collect()
+}
+
+#[test]
+fn the_commands_take_5_8s_argument_names_as_the_window_sends_them() {
+    // Tauri hands the window's camelCase names to the commands' snake_case arguments: 5.8's
+    // remoteSet(s), remotePairAnswer(pairingId, add, scope), remotePairCancel(pairingId), remoteRemoveDevice(id),
+    // hostPair(code) and hostCheckAgain(hostId), as GA-328's src/api.ts sends them
+    let src = include_str!("../../src/remote/mod.rs");
+    let want: [(&str, &[&str]); 10] = [
+        ("remote_status", &[]),
+        ("remote_set", &["s"]),
+        ("remote_pair_start", &[]),
+        ("remote_pair_answer", &["pairing_id", "add", "scope"]),
+        ("remote_pair_cancel", &["pairing_id"]),
+        ("remote_remove_device", &["id"]),
+        ("remote_disconnect_all", &[]),
+        ("hosts", &[]),
+        ("host_pair", &["code", "host_id"]),
+        ("host_check_again", &["host_id"]),
+    ];
+    for (name, args) in want {
+        assert_eq!(command_args(src, name), args, "{name}'s arguments");
+    }
+    // host_pair's hostId is beyond 5.8, so the window may leave it out
+    assert!(src.contains("code: String, host_id: Option<String>"), "host_pair's hostId is optional");
+    // remote_set's s: { on?, keepAwake? }, each one optional
+    let s: RemoteChange = serde_json::from_value(json!({ "on": true, "keepAwake": false })).unwrap();
+    assert_eq!(s, RemoteChange { on: Some(true), keep_awake: Some(false) });
+    let s: RemoteChange = serde_json::from_value(json!({ "keepAwake": true })).unwrap();
+    assert_eq!(s, RemoteChange { on: None, keep_awake: Some(true) });
+    assert_eq!(serde_json::from_value::<RemoteChange>(json!({})).unwrap(), RemoteChange::default());
 }
