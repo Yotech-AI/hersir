@@ -20,7 +20,9 @@ vi.mock("react", async (orig) => {
     return [v, (x: unknown) => mine.push(x)];
   }) as typeof R.useState;
   const useEffect = ((f: () => void, deps?: unknown[]) => (sets ? void effects.push(f) : R.useEffect(f, deps))) as typeof R.useEffect;
-  return { ...R, default: { ...R, useState, useEffect }, useState, useEffect };
+  // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+  const useSyncExternalStore = ((subscribe: never, snapshot: () => unknown, server?: () => unknown) => (sets ? snapshot() : R.useSyncExternalStore(subscribe, snapshot, server))) as typeof R.useSyncExternalStore;
+  return { ...R, default: { ...R, useState, useEffect, useSyncExternalStore }, useState, useEffect, useSyncExternalStore };
 });
 vi.mock("../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
@@ -50,7 +52,8 @@ function offered(s: State) {
   try {
     ProjectDrawer({ onClose: () => {} });
     const got = sets;
-    effects[effects.length - 1]();
+    // the remote's effect; GA-328's repository note (repo_elsewhere) comes after it
+    effects[effects.length - 2]();
     return (got[1] as ProjectInput[]).map((v) => v.repoUrl);
   } finally { sets = null; effects = []; queue.length = 0; }
 }

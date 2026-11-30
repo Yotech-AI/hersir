@@ -501,7 +501,10 @@ describe("the graph's colours: calm, never teal or gold", () => {
 
   it("never uses the teal or gold tokens or colours in the graph's code or styles", () => {
     const app = css("app.css");
-    const graphCss = app.slice(app.indexOf("The memory graph (GA-69)"));
+    // the graph's section, up to the next section of app.css (GA-328's rail and band after it use gold for "needs you")
+    const from = app.indexOf("The memory graph (GA-69)");
+    const next = app.indexOf("/* ----------", from);
+    const graphCss = app.slice(from, next < 0 ? undefined : next);
     expect(graphCss.length).toBeGreaterThan(500);
     const lowered = reserved.map((c) => c.toLowerCase());
     for (const [name, src] of [["graph.ts", graphTs], ["GraphCanvas.tsx", canvasTsx], ["GraphPanel.tsx", panelTsx], ["MemoryGraph.tsx", memoryGraphTsx], ["app.css (graph)", graphCss]]) {

@@ -23,7 +23,9 @@ vi.mock("react", async (orig) => {
   }) as typeof R.useState;
   const useEffect = ((f: () => void, deps?: unknown[]) => (sets ? undefined : R.useEffect(f, deps))) as typeof R.useEffect;
   const useCallback = ((f: unknown, deps?: unknown[]) => (sets ? f : R.useCallback(f as () => void, deps ?? []))) as typeof R.useCallback;
-  return { ...R, default: { ...R, useState, useEffect, useCallback }, useState, useEffect, useCallback };
+  // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+  const useSyncExternalStore = ((subscribe: never, snapshot: () => unknown, server?: () => unknown) => (sets ? snapshot() : R.useSyncExternalStore(subscribe, snapshot, server))) as typeof R.useSyncExternalStore;
+  return { ...R, default: { ...R, useState, useEffect, useCallback, useSyncExternalStore }, useState, useEffect, useCallback, useSyncExternalStore };
 });
 
 const calls: [string, unknown[]][] = [];
@@ -56,6 +58,10 @@ vi.mock("../components/OldWorktrees", () => ({ OldWorktrees: () => <i>the old wo
 // told it that its tab is open (it reads Hersir Cloud only then).
 vi.mock("../components/CloudSettings", () => ({
   CloudSettings: ({ shown }: { shown?: boolean }) => <section className="form-section"><header><h3>Hersir Cloud</h3></header><i>{shown ? "the cloud tab, shown" : "the cloud tab, not shown"}</i></section>,
+}));
+// GA-328: Use from other devices, after Cloud Backup, keeps its own state too; RemoteScreens.test.tsx tests it
+vi.mock("../components/RemoteSettings", () => ({
+  RemoteSettings: ({ shown }: { shown?: boolean }) => <section className="form-section"><header><h3>Use from other devices</h3></header><i>{shown ? "remote, shown" : "remote, not shown"}</i></section>,
 }));
 
 const { SettingsPage } = await import("./SettingsPage");
@@ -196,18 +202,21 @@ describe("what each tab has", () => {
     expect(sections(of("GitHub and Bitbucket"))).toEqual(["GitHub", "Bitbucket"]);
   });
   it("Hersir Cloud (GA-360): its own tab after GitHub and Bitbucket, with the cloud icon, told it is open only when it is", () => {
-    expect(sections(of("Hersir Cloud"))).toEqual(["Hersir Cloud"]);
+    // GA-328: Use from other devices after Cloud Backup
+    expect(sections(of("Hersir Cloud"))).toEqual(["Hersir Cloud", "Use from other devices"]);
     // General is open here: the Cloud tab is on the page but reads nothing yet
     expect(text(of("Hersir Cloud"))).toContain("the cloud tab, not shown");
+    expect(text(of("Hersir Cloud"))).toContain("remote, not shown");
     const open = panels(render("cloud")).find((p) => p.label === "Hersir Cloud");
     expect(open?.hidden).toBe(false);
     expect(text(open?.html ?? "")).toContain("the cloud tab, shown");
+    expect(text(open?.html ?? "")).toContain("remote, shown");
     const tab = [...render().matchAll(/<button class="tab" role="tab" aria-selected="(?:true|false)">(<svg[^>]*>)/g)][6]?.[1] ?? "";
     expect(tab).toContain("lucide-cloud");
   });
   it("every section is on exactly one tab", () => {
     const all = sections(html);
-    expect(all).toEqual(["Quit", "Updates", "Editor folders", "Data", "Backups", "Font", "Text size", "Theme and density", "Background", "Notifications", "Coding CLIs", "Runs", "MCP servers", "Claude Desktop", "GitHub", "Bitbucket", "Hersir Cloud"]);
+    expect(all).toEqual(["Quit", "Updates", "Editor folders", "Data", "Backups", "Font", "Text size", "Theme and density", "Background", "Notifications", "Coding CLIs", "Runs", "MCP servers", "Claude Desktop", "GitHub", "Bitbucket", "Hersir Cloud", "Use from other devices"]);
   });
 });
 
@@ -599,5 +608,57 @@ describe("CPU for agents in Runs (GA-369)", () => {
     expect(spy).toHaveBeenCalledWith({ ...edited, maxRunUsd: null });
     expect(r.got[2]).toEqual([{ ok: false, text: refused }]);
     spy.mockRestore();
+  });
+});
+
+// GA-328 QA: on another computer's workspace (research 3.12; GA-317's C7) the tabs that run programs on that computer, widen
+// what its agents may run, or are its own accounts are read-only, with "Change this on PC" and the lock at their top and
+// their fields disabled; Appearance is this window's own and Notifications are PC's and may be changed from here.
+const hostsStore = await import("../lib/hosts");
+describe("on PC's workspace (GA-328): host-only tabs are read-only", () => {
+  const mac = { id: "this", name: "MacBook", state: "this" as const, offlineSince: null, inbox: 0, message: null, projects: [] };
+  const pc = { id: "pc", name: "PC", state: "connected" as const, offlineSince: null, inbox: 0, message: null, projects: [] };
+  const onPc = async () => { hostsStore.resetHosts(); hostsStore.putHosts([mac, pc]); await hostsStore.select("pc"); };
+  const LOCK = '<div class="host-lock" role="note">';
+  const locked = (panel: string) => panel.includes(LOCK) && panel.includes('<fieldset class="host-locked" disabled="">') && text(panel).includes("Change this on PC");
+
+  it("General, Agents and runs, MCP servers and GitHub and Bitbucket: Change this on PC at the top, the fields disabled", async () => {
+    await onPc();
+    const html = render();
+    const by = (l: string) => panels(html).find((p) => p.label === l)?.html ?? "";
+    for (const l of ["General", "Agents and runs", "MCP servers", "GitHub and Bitbucket"]) {
+      expect([l, locked(by(l))]).toEqual([l, true]);
+      // the note comes first, before the tab's first section
+      expect(by(l).indexOf(LOCK)).toBeLessThan(by(l).indexOf('<section class="form-section">'));
+      expect(by(l)).toContain("lucide-lock");
+    }
+    for (const l of ["Appearance", "Notifications"]) expect([l, by(l).includes(LOCK) || by(l).includes("host-locked")]).toEqual([l, false]);
+    // the worktrees and Claude Desktop are this computer's: PC's are on PC
+    expect(text(by("General"))).toContain("Worktrees of finished cards");
+    expect(text(by("General"))).toContain("On PC.");
+    expect(text(by("General"))).not.toContain("the old worktrees");
+    expect(sections(by("MCP servers"))).toEqual(["MCP servers"]);
+    hostsStore.resetHosts();
+  });
+
+  it("Hersir Cloud is PC's own, changed on PC: only the note, neither its account nor Use from other devices", async () => {
+    await onPc();
+    const cloud = panels(render("cloud")).find((p) => p.label === "Hersir Cloud")?.html ?? "";
+    expect(cloud).toContain(LOCK);
+    expect(text(cloud)).toContain("Change this on PC");
+    expect(text(cloud)).not.toContain("the cloud tab");
+    expect(text(cloud)).not.toContain("remote, shown");
+    hostsStore.resetHosts();
+  });
+
+  it("Save settings is off on a read-only tab, on for Appearance and Notifications; on this computer nothing is locked", async () => {
+    await onPc();
+    const save = (tab: string) => /<div class="actions"><button class="btn primary"( disabled="")?>Save settings<\/button>/.exec(render(tab))?.[1] === undefined;
+    expect(KEYS.map((k) => [k, save(k)])).toEqual([["general", false], ["appearance", true], ["notifications", true], ["agents", false], ["mcp", false], ["github", false], ["cloud", false]]);
+    hostsStore.resetHosts();
+    const html = render();
+    expect(html).not.toContain("host-lock");
+    expect(html).not.toContain("host-locked");
+    expect(KEYS.every((k) => save(k))).toBe(true);
   });
 });

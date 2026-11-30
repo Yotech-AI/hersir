@@ -41,7 +41,9 @@ vi.mock("react", async (orig) => {
       h.effects[k] = { deps, cleanup: f() };
     });
   };
-  return { ...R, useState, useRef, useEffect, useCallback: (f: unknown) => f, startTransition: (f: () => void) => f() };
+  // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+  const useSyncExternalStore = (_subscribe: unknown, snapshot: () => unknown) => snapshot();
+  return { ...R, useState, useRef, useEffect, useSyncExternalStore, useCallback: (f: unknown) => f, startTransition: (f: () => void) => f() };
 });
 vi.mock("./router", async (orig) => ({ ...(await orig<object>()), useRoute: () => h.route }));
 vi.mock("./api", () => {

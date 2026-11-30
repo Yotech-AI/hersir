@@ -4,10 +4,20 @@
 // Terminal (GA-136), Editor (GA-113), Agents, Docs and Memory fold with the caret at the end of their heading (GA-90).
 // Docs, below Agents, lists the projects whose Docs is on (project form → Docs), each linking to its Docs page.
 // Close sidebar (GA-291) sits at the top right, on New task's row; closed, App.tsx shows the toolbar (SidebarToolbar) instead.
+// GA-328: on another computer's workspace the sidebar's top says which (HostSign: "On PC · connected"); its Terminal and
+// Editor are links to their pages, which say they work on that computer itself. A host that can't be used shows only its
+// projects from its directory, grayed with the offline icon; each opens its offline page. On this computer, while devices
+// use it, the sidebar's foot says which, with Disconnect.
 import {
   Building2, ChartColumn, ChevronDown, ChevronUp, Crown, FlaskConical, FolderCode, FolderKanban, Inbox, Keyboard, Library, ListTodo, LoaderCircle, MessagesSquare,
-  Network, PanelLeftClose, Plus, Search, Settings, SquarePen, Terminal as TerminalIcon, Users, type LucideIcon,
+  MonitorOff, Network, PanelLeftClose, Plus, Search, Settings, SquarePen, Terminal as TerminalIcon, Unplug, Users, type LucideIcon,
 } from "lucide-react";
+import { remoteDisconnectAll } from "../api";
+import { useWorkspace } from "../lib/hosts";
+import { connectedLine, isReachable } from "../lib/remote";
+import { useRemote } from "../lib/useRemote";
+import type { Host } from "../types";
+import { HostSign } from "./HostOffline";
 import { Fragment, useEffect, useState } from "react";
 import { editorFolders, editorGit, editorMain, getTeam, listChatThreads, listProjects, listTasks, memoryNotes, onEditorUpdated } from "../api";
 import { go, href, type Route } from "../router";
@@ -64,9 +74,13 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
   const liveFor = (id: string) => live.filter((r) => r.agentId === id).length;
   const allLive = liveTotal(live, agents);
   const docs = (projects.data ?? []).filter((p) => p.devDocs);
+  const ws = useWorkspace();
+  const host = ws.remote ? ws.shown : null;
+  if (host && !isReachable(host.state)) return <HostCutSidebar host={host} route={route} onSearch={onSearch} onNewTask={onNewTask} onClose={onClose} />;
   return (
     <aside className="side" id="sidebar" aria-label="Navigation">
       <div className="side-main">
+      {host && <HostSign host={host} />}
       {/* New task gets the row but the 28px of Close sidebar, 4px before it (design/islands: A sidebar that closes) */}
       <div className="side-top">
         <button className="nav-item" onClick={onNewTask}><SquarePen className="icon" /><span>New task</span><span className="meta"><span className="kbd">N</span></span></button>
@@ -94,9 +108,18 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
         ))}
       </div>
 
-      <TerminalSection route={route} tasks={allTasks.data ?? []} youId={youId} folded={folded("terminal")} onFold={() => fold("terminal")} />
-
-      <EditorSection route={route} tasks={allTasks.data ?? []} folded={folded("editor")} onFold={() => fold("editor")} />
+      {host ? (
+        // the terminal and the editor work on the host itself (3.12): their pages say so
+        <div className="nav-section">
+          <Item to={{ page: "terminal" }} icon={TerminalIcon} label="Terminal" active={is("terminal")} />
+          <Item to={{ page: "editor" }} icon={FolderCode} label="Editor" active={is("editor")} />
+        </div>
+      ) : (
+        <>
+          <TerminalSection route={route} tasks={allTasks.data ?? []} youId={youId} folded={folded("terminal")} onFold={() => fold("terminal")} />
+          <EditorSection route={route} tasks={allTasks.data ?? []} folded={folded("editor")} onFold={() => fold("editor")} />
+        </>
+      )}
 
       <FoldSection section="agents" name="Agents" folded={folded("agents")} onFold={() => fold("agents")} tag={allLive > 0 ? liveTag(allLive) : null}>
         {agents.length === 0 && <a className="nav-item" href={href({ page: "team" })}><span className="faint">No agents yet</span></a>}
@@ -137,6 +160,60 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
           <Item to={{ page: "settings" }} icon={Settings} label="Settings" active={is("settings")} />
         </div>
         {dataLabel && <div className="data-tag" title={dataDir}><FlaskConical className="icon sm" />Test data: {dataLabel}</div>}
+        {!host && <ConnectedLine />}
+      </div>
+    </aside>
+  );
+}
+
+/** On this computer, while devices use it (GA-328, B5): "MacBook is connected", and Disconnect, which ends their sessions
+ *  until they connect again. Remove is in Settings → Hersir Cloud. */
+function ConnectedLine() {
+  const { status } = useRemote();
+  const [err, setErr] = useState<string | null>(null);
+  const on = (status?.devices ?? []).filter((d) => d.connected);
+  if (!status?.on || on.length === 0) return null;
+  const words = connectedLine(on.map((d) => d.name));
+  return (
+    <div className="host-connected" role="status" title={err ?? words}>
+      <span className="remote-dot" aria-hidden="true" /><span className="ellipsis">{words}</span>
+      <button type="button" className="btn ghost sm" onClick={() => { setErr(null); remoteDisconnectAll().catch((e) => setErr(String(e))); }}>
+        <Unplug className="icon" />Disconnect</button>
+    </div>
+  );
+}
+
+/** The sidebar of another computer that can't be used now (A2): which computer, and its projects from its directory,
+ *  grayed with the offline icon; every page shows the offline page (App.tsx), never data. */
+function HostCutSidebar({ host, route, onSearch, onNewTask, onClose }: { host: Host; route: Route; onSearch: () => void; onNewTask: () => void; onClose?: () => void }) {
+  const is = (...pages: Route["page"][]) => pages.includes(route.page);
+  return (
+    <aside className="side host-cut" id="sidebar" aria-label="Navigation">
+      <div className="side-main">
+        <HostSign host={host} />
+        <div className="side-top">
+          <button className="nav-item" onClick={onNewTask}><SquarePen className="icon" /><span>New task</span><span className="meta"><span className="kbd">N</span></span></button>
+          <button type="button" className="tool" data-side-toggle aria-label="Close sidebar" aria-expanded="true" aria-controls="sidebar"
+            title={`Close sidebar (${sidebarKeyName(modKey())})`} onClick={onClose}><PanelLeftClose className="icon" /></button>
+        </div>
+        <button className="nav-item" onClick={onSearch}><Search className="icon" /><span>Search</span><span className="meta"><span className="kbd">{`${modKey()} K`}</span></span></button>
+        <Item to={{ page: "inbox" }} icon={Inbox} label="Inbox" active={is("inbox")} />
+        <div className="nav-section">
+          <div className="nav-label">Work</div>
+          <Item to={{ page: "chat" }} icon={MessagesSquare} label="Chat" active={is("chat", "chats")} />
+          <Item to={{ page: "tasks" }} icon={ListTodo} label="Tasks" active={is("tasks", "board", "task")} />
+          <Item to={{ page: "projects" }} icon={FolderKanban} label="Projects" active={is("projects")} />
+        </div>
+        <div className="nav-section">
+          <div className="nav-label">Projects</div>
+          {host.projects.map((p) => (
+            <a key={p.id} className={`nav-item host-off-project${route.page === "project" && route.id === p.id ? " on" : ""}`} href={href({ page: "project", id: p.id })}
+              title={`${p.name}: on ${host.name}`}>
+              <span className="dot" style={{ background: p.color ?? "var(--text-3)" }} /><span>{p.name}</span>
+              <span className="meta"><MonitorOff className="icon sm" /></span>
+            </a>
+          ))}
+        </div>
       </div>
     </aside>
   );

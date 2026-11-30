@@ -25,6 +25,7 @@ import { useHeldCards } from "./useHeldCards";
 import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
 import { useChat } from "./useChat";
+import { useWorkspace } from "../../lib/hosts";
 
 /** Stop, Send now and Answer on <CLI>: each spins from its click until the chat shows what it did. */
 type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
@@ -65,6 +66,8 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
     e.preventDefault();
     editor.current?.focus();
   };
+  // GA-328: on another computer's workspace, that computer's Chief
+  const ws = useWorkspace();
   return (
     <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>
       <PendingFileList paths={files} onRemove={onRemoveFile} disabled={disabled} compact
@@ -73,7 +76,7 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
       <MarkdownEditor className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={(md) => onSend(md)} disabled={disabled}
         onPasteNoText={disabled ? undefined : pasteImage}
         pickerUp handle={editor} ariaLabel="Message the Chief"
-        placeholder={working ? "Queue a message for when this answer is done…" : "Message the Chief…"} />
+        placeholder={working ? "Queue a message for when this answer is done…" : ws.remote && ws.shown ? `Message the Chief on ${ws.shown.name}…` : "Message the Chief…"} />
       <div className="composer-foot">
         <Popover up label="Add to this message" disabled={disabled} button={(open) => (
           <button type="button" className={`btn ghost sm icon-only composer-plus${open ? " on" : ""}`} disabled={disabled}

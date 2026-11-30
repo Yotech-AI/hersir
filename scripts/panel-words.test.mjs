@@ -95,7 +95,8 @@ describe("the app's texts say panel, never island", () => {
     expect(read("src/components/chat/ChatSide.tsx")).toContain('side: "left", label: "Side panel\'s width",');
   });
   it("the names in the code stay: the classes and the side panel's state still say island (GA-305 changes words only)", () => {
-    expect(read("src/App.tsx")).toContain('<div className="page-island">');
+    // GA-328 adds host-gone to it while a host's band shows; the class itself stays page-island
+    expect(read("src/App.tsx")).toMatch(/<div className=(?:"page-island"|\{`page-island\$\{)/);
     expect(read("src/lib/chatSide.ts")).toContain('export function useSideShows(): "island" | "strip" | null {');
     expect(read("src/styles/components.css")).toMatch(/\.island-head\b/);
     expect(read("src/styles/terminal.css")).toMatch(/\.chat-side\b/);

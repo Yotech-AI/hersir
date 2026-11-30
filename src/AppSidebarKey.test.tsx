@@ -44,6 +44,8 @@ vi.mock("react", async (orig) => {
     ...R,
     useState, useRef, useEffect,
     useCallback: (f: unknown) => f,
+    // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+    useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
     startTransition: (f: () => void) => f(),
   };
 });
