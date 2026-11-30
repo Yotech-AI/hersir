@@ -564,3 +564,17 @@ pub fn check_again(st: &AppState, host_id: &str) -> Result<super::Host, String> 
     hosts_changed(st);
     super::host_list(st).into_iter().find(|h| h.id == host_id).ok_or_else(|| "That computer isn't paired with this one.".into())
 }
+
+/// Tests: every session of this computer as if it started `by` earlier (a session's 12 hours).
+#[doc(hidden)]
+pub fn age_sessions(st: &AppState, by: Duration) {
+    let mut live = lock(&st.remote.live);
+    for h in live.host_sessions.values_mut() {
+        h.session.age_by(by);
+    }
+    for d in live.device_sessions.values_mut() {
+        if let Some(s) = d.session.as_mut() {
+            s.age_by(by);
+        }
+    }
+}

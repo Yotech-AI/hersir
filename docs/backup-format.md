@@ -312,7 +312,7 @@ The folder is then a format-1 backups folder: `gizai-backups.json`, `snapshots/<
 
 ### The fake Hersir Cloud
 
-`gizai_cloud_client::fake::FakeCloud` answers on 127.0.0.1 as the server does, in memory: the device, entitlement, key, object and snapshot calls with their errors, presigned URLs that point to itself, its own entitlement key pair, and the OAuth calls Hersir's sign-in makes (`/oauth/authorize` sends the browser straight back with a code). Tests use it and can ask any call to fail once; `cargo run -p gizai-cloud-client --example fake-cloud [port]` runs one on its own and prints its address and entitlement key (`HERSIR_FAKE_CLOUD_SEED`, the base64 of a 32-byte seed, keeps the key the same between runs).
+`gizai_cloud_client::fake::FakeCloud` answers on 127.0.0.1 as the server does, in memory: the device, entitlement, key, object and snapshot calls with their errors, presigned URLs that point to itself, its own entitlement key pair, and the OAuth calls Hersir's sign-in makes (`/oauth/authorize` sends the browser straight back with a code). Tests use it and can ask any call to fail once; `cargo run -p gizai-cloud-client --example fake-cloud [port]` runs one on its own and prints its address and entitlement key (`HERSIR_FAKE_CLOUD_SEED`, the base64 of a 32-byte seed, keeps the key the same between runs). It also plays the relay (GA-325): pairings, pairs, `POST /broadcasting/auth` and Reverb on its own port, with hooks to tamper with the session's frames; [remote.md](remote.md) has the rest.
 
 ### For a sync, later
 
