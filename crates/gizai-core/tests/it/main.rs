@@ -59,6 +59,7 @@ mod pulls_test;
 mod questions_test;
 mod readable_test;
 mod release_030_upgrade_test;
+mod remote_tables_test;
 mod repo_url_test;
 mod restore_test;
 mod role_template_test;
