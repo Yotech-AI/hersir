@@ -101,7 +101,9 @@ pub struct AppState {
     pub keychain: Arc<dyn gizai_agents::secrets::Keychain>,
     /// MCP servers' sign-ins in that keychain, refreshed one at a time per server.
     pub tokens: Arc<gizai_agents::oauth::TokenStore>,
-    /// Tells the UI what changed (rows, runs, live run events). A no-op in tests.
+    /// Tells the UI what changed (rows, runs, live run events), and the devices that watch this computer's events (GA-373,
+    /// `remote::events::tap`, which `open_data` puts around it). A no-op in tests but for those devices; a test that sets its
+    /// own wraps it in `remote::events::tap` to keep them.
     pub notify: Arc<dyn Fn(runs::Note) + Send + Sync>,
     /// Run and chat events waiting for their batch to the window (see `stream`).
     pub streams: Arc<stream::Streams>,
