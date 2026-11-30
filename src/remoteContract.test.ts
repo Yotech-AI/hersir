@@ -216,6 +216,17 @@ describe("the window's workspace (lib/hosts.ts)", () => {
     expect(loc.hash).toBe("#/tasks");
   });
 
+  it("a click on a host that can't be reached shows its offline page at once, without waiting for host_select (select's own comment)", async () => {
+    await start([mac(), pc({ state: "offline", offlineSince: NOW - 60_000 }), laptop()]);
+    h.answers.host_select = () => new Promise(() => {}); // host_select hasn't answered (yet)
+    void hosts.select("pc");
+    expect(ws().shown?.id).toBe("pc");
+    // App draws nothing while switching (AppHosts.test.tsx): for a host that can't be reached it must not wait
+    expect(ws().switching).toBe(false);
+    // and its commands are refused already
+    await expect(api.listTasks({} as never)).rejects.toBe("PC is offline.");
+  });
+
   it("a host_select that is refused leaves the window where it was, with the refusal", async () => {
     await start([mac(), pc(), laptop()]);
     h.answers.host_select = () => { throw "PC didn't answer."; };

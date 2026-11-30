@@ -610,3 +610,55 @@ describe("CPU for agents in Runs (GA-369)", () => {
     spy.mockRestore();
   });
 });
+
+// GA-328 QA: on another computer's workspace (research 3.12; GA-317's C7) the tabs that run programs on that computer, widen
+// what its agents may run, or are its own accounts are read-only, with "Change this on PC" and the lock at their top and
+// their fields disabled; Appearance is this window's own and Notifications are PC's and may be changed from here.
+const hostsStore = await import("../lib/hosts");
+describe("on PC's workspace (GA-328): host-only tabs are read-only", () => {
+  const mac = { id: "this", name: "MacBook", state: "this" as const, offlineSince: null, inbox: 0, message: null, projects: [] };
+  const pc = { id: "pc", name: "PC", state: "connected" as const, offlineSince: null, inbox: 0, message: null, projects: [] };
+  const onPc = async () => { hostsStore.resetHosts(); hostsStore.putHosts([mac, pc]); await hostsStore.select("pc"); };
+  const LOCK = '<div class="host-lock" role="note">';
+  const locked = (panel: string) => panel.includes(LOCK) && panel.includes('<fieldset class="host-locked" disabled="">') && text(panel).includes("Change this on PC");
+
+  it("General, Agents and runs, MCP servers and GitHub and Bitbucket: Change this on PC at the top, the fields disabled", async () => {
+    await onPc();
+    const html = render();
+    const by = (l: string) => panels(html).find((p) => p.label === l)?.html ?? "";
+    for (const l of ["General", "Agents and runs", "MCP servers", "GitHub and Bitbucket"]) {
+      expect([l, locked(by(l))]).toEqual([l, true]);
+      // the note comes first, before the tab's first section
+      expect(by(l).indexOf(LOCK)).toBeLessThan(by(l).indexOf('<section class="form-section">'));
+      expect(by(l)).toContain("lucide-lock");
+    }
+    for (const l of ["Appearance", "Notifications"]) expect([l, by(l).includes(LOCK) || by(l).includes("host-locked")]).toEqual([l, false]);
+    // the worktrees and Claude Desktop are this computer's: PC's are on PC
+    expect(text(by("General"))).toContain("Worktrees of finished cards");
+    expect(text(by("General"))).toContain("On PC.");
+    expect(text(by("General"))).not.toContain("the old worktrees");
+    expect(sections(by("MCP servers"))).toEqual(["MCP servers"]);
+    hostsStore.resetHosts();
+  });
+
+  it("Hersir Cloud is PC's own, changed on PC: only the note, neither its account nor Use from other devices", async () => {
+    await onPc();
+    const cloud = panels(render("cloud")).find((p) => p.label === "Hersir Cloud")?.html ?? "";
+    expect(cloud).toContain(LOCK);
+    expect(text(cloud)).toContain("Change this on PC");
+    expect(text(cloud)).not.toContain("the cloud tab");
+    expect(text(cloud)).not.toContain("remote, shown");
+    hostsStore.resetHosts();
+  });
+
+  it("Save settings is off on a read-only tab, on for Appearance and Notifications; on this computer nothing is locked", async () => {
+    await onPc();
+    const save = (tab: string) => /<div class="actions"><button class="btn primary"( disabled="")?>Save settings<\/button>/.exec(render(tab))?.[1] === undefined;
+    expect(KEYS.map((k) => [k, save(k)])).toEqual([["general", false], ["appearance", true], ["notifications", true], ["agents", false], ["mcp", false], ["github", false], ["cloud", false]]);
+    hostsStore.resetHosts();
+    const html = render();
+    expect(html).not.toContain("host-lock");
+    expect(html).not.toContain("host-locked");
+    expect(KEYS.every((k) => save(k))).toBe(true);
+  });
+});

@@ -266,3 +266,22 @@ describe("the composer's styles (GA-83)", () => {
     expect(rule(".composer-hint").get("flex")).toBe("1");
   });
 });
+
+// GA-328 QA: on another computer's workspace the composer is that computer's Chief's: "Message the Chief on PC…".
+describe("the composer on another computer's workspace (GA-328)", () => {
+  const placeholder = () => (call(Composer, { ...composerEl.props, picker: <span className="picker-here" /> })
+    .find((e) => e.props.ariaLabel === "Message the Chief")?.props.placeholder);
+  it("says whose Chief it is; on this computer it is the Chief", async () => {
+    const hosts = await import("../../lib/hosts");
+    hosts.resetHosts();
+    expect(placeholder()).toBe("Message the Chief…");
+    const mine = { id: "this", name: "MacBook", state: "this" as const, offlineSince: null, inbox: 0, message: null, projects: [] };
+    const pc = { id: "pc", name: "PC", state: "connected" as const, offlineSince: null, inbox: 0, message: null, projects: [] };
+    hosts.putHosts([mine, pc]);
+    // the window on PC (host_select never answers here: the workspace is PC's from the click on)
+    void hosts.select("pc");
+    expect(placeholder()).toBe("Message the Chief on PC…");
+    hosts.resetHosts();
+    expect(placeholder()).toBe("Message the Chief…");
+  });
+});

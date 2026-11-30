@@ -1,0 +1,229 @@
+// GA-328 QA: App and the window's workspace (research 3.11; GA-317's sheet C, C2, C4 and C7). Another computer that can't
+// be used shows its offline page in the page island, never its data: the route's page isn't drawn at all, and the project
+// the address names is the one marked. A host that went offline while its page was open keeps that page, grayed and taking
+// no clicks (inert), under the band, until you go on; then its offline page. While host_select is on its way the page
+// area waits. On another computer's workspace the Editor and the Terminal say they work on that computer itself. A new
+// workspace (another host, or the host back) draws everything again: the drawer host is keyed on it. A small hook runtime
+// stands in for React (App runs as a function, its effects by their deps), as in AppProjectTasks.test.tsx; the store
+// (lib/hosts.ts) hands App the workspace each test sets.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement, ReactNode } from "react";
+import type { Host } from "./types";
+
+const h = vi.hoisted(() => ({
+  slots: [] as unknown[],
+  slot: 0,
+  effects: [] as { deps?: unknown[]; cleanup?: unknown }[],
+  effect: 0,
+  queued: [] as (() => void)[],
+  route: { page: "tasks" } as Record<string, string>,
+  listeners: new Map<string, (e: unknown) => void>(),
+  ws: null as unknown,
+  started: 0,
+  left: 0,
+}));
+
+vi.mock("react", async (orig) => {
+  const R = await orig<typeof import("react")>();
+  const useState = (init: unknown) => {
+    const k = h.slot++;
+    if (!(k in h.slots)) h.slots[k] = typeof init === "function" ? (init as () => unknown)() : init;
+    return [h.slots[k], (v: unknown) => { h.slots[k] = typeof v === "function" ? (v as (x: unknown) => unknown)(h.slots[k]) : v; }];
+  };
+  const useRef = (current: unknown) => {
+    const k = h.slot++;
+    if (!(k in h.slots)) h.slots[k] = { current };
+    return h.slots[k];
+  };
+  const useEffect = (f: () => unknown, deps?: unknown[]) => {
+    const k = h.effect++;
+    const was = h.effects[k];
+    if (was && deps && was.deps && deps.length === was.deps.length && deps.every((d, i) => Object.is(d, was.deps![i]))) return;
+    h.queued.push(() => {
+      if (typeof was?.cleanup === "function") (was.cleanup as () => void)();
+      h.effects[k] = { deps, cleanup: f() };
+    });
+  };
+  return { ...R, useState, useRef, useEffect, useCallback: (f: unknown) => f, startTransition: (f: () => void) => f() };
+});
+vi.mock("./router", async (orig) => ({ ...(await orig<object>()), useRoute: () => h.route }));
+vi.mock("./api", () => {
+  const ok = (v: unknown = null) => () => Promise.resolve(v);
+  return {
+    appInfo: () => new Promise(() => {}),
+    exitApp: ok(), selftestReport: ok(), getDoc: ok(), getTask: ok({ descriptionMd: "" }), getTeam: ok({ states: [] }), listRuns: ok([]), saveDoc: ok(),
+    updateTask: ok(), listClients: ok([]), listProjects: ok([]), listTasks: ok([]), tourStill: ok(), tourSteps: ok(),
+  };
+});
+vi.mock("./lib/hosts", async () => {
+  const real = await vi.importActual<typeof import("./lib/hosts")>("./lib/hosts");
+  return {
+    workspaceOf: real.workspaceOf,
+    useWorkspace: () => real.workspaceOf(h.ws as Parameters<typeof real.workspaceOf>[0]),
+    startHosts: () => { h.started++; },
+    leaveBand: () => { h.left++; },
+    dismissHostError: () => {},
+  };
+});
+vi.mock("./lib/appearance", () => ({ appearanceOf: () => ({}), setAppearance: () => {}, toggleDensity: () => {}, toggleTheme: () => {} }));
+vi.mock("./lib/terminals", () => ({ startTerminals: () => {} }));
+vi.mock("./lib/windowFocus", () => ({ watchAway: () => () => {} }));
+vi.mock("./lib/drawers", () => ({ DrawerHost: function DrawerHost({ children }: { children: ReactNode }) { return children; } }));
+vi.mock("./components/Sidebar", () => ({ Sidebar: function Sidebar() { return null; } }));
+vi.mock("./components/SidebarToolbar", () => ({ SidebarToolbar: function SidebarToolbar() { return null; } }));
+vi.mock("./components/CommandPalette", () => ({ CommandPalette: function CommandPalette() { return null; } }));
+vi.mock("./components/CloseGuard", () => ({ CloseGuard: function CloseGuard() { return null; } }));
+vi.mock("./pages/TasksPage", () => ({ TasksPage: function TasksPage() { return null; } }));
+
+const doc = { activeElement: null, body: { dataset: {} as Record<string, string> }, documentElement: { dataset: {} as Record<string, string> },
+  querySelector: () => null };
+vi.stubGlobal("document", doc);
+const win = {
+  location: { hash: "" },
+  addEventListener: (type: string, f: (e: unknown) => void) => { h.listeners.set(type, f); },
+  removeEventListener: (type: string, f: unknown) => { if (h.listeners.get(type) === f) h.listeners.delete(type); },
+};
+vi.stubGlobal("window", win);
+const store = new Map<string, string>();
+vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, String(v)); }, removeItem: (k: string) => { store.delete(k); } });
+
+const { default: App } = await import("./App");
+const { parseHash } = await import("./router");
+
+type Props = Record<string, unknown> & { children?: ReactNode };
+let tree: ReactElement<Props>;
+function render() {
+  h.slot = 0; h.effect = 0;
+  tree = (App as (p: object) => ReactElement<Props>)({});
+  for (const f of h.queued.splice(0)) f();
+  return tree;
+}
+function start(hash: string) {
+  h.slots = []; h.effects = []; h.queued = []; h.listeners.clear();
+  win.location.hash = hash;
+  h.route = parseHash(hash) as Record<string, string>;
+  render();
+}
+function goTo(hash: string) {
+  win.location.hash = hash;
+  h.route = parseHash(hash) as Record<string, string>;
+  render();
+}
+function all(): ReactElement<Props>[] {
+  const walk = (n: ReactNode): ReactElement<Props>[] => {
+    if (!n || typeof n !== "object") return [];
+    if (Array.isArray(n)) return n.flatMap(walk);
+    const e = n as ReactElement<Props>;
+    return [e, ...walk(e.props?.children)];
+  };
+  return walk(tree);
+}
+const named = (name: string) => all().filter((e) => typeof e.type === "function" && (e.type as { name: string }).name === name);
+const island = () => all().find((e) => typeof e.props?.className === "string" && (e.props.className as string).split(" ").includes("page-island"))!;
+/** The route's own page: anything lazy (a page) or the Tasks page under the page island's Suspense. */
+const pageDrawn = () => all().some((e) => e.type && typeof e.type === "object" && "$$typeof" in (e.type as object) && String((e.type as { $$typeof: symbol }).$$typeof).includes("lazy"))
+  || named("TasksPage").length > 0;
+
+const PROJECTS: Host["projects"] = [
+  { id: "p-euqr", key: "EUQR", name: "EU QR", color: null, repoUrl: null },
+  { id: "p-ga", key: "GA", name: "Giz AI", color: null, repoUrl: null },
+];
+const mac: Host = { id: "this", name: "MacBook", state: "this", offlineSince: null, inbox: 0, message: null, projects: [{ id: "p-site", key: "SITE", name: "Website", color: null, repoUrl: null }] };
+const pc = (over: Partial<Host> = {}): Host => ({ id: "pc", name: "PC", state: "connected", offlineSince: null, inbox: 3, message: null, projects: PROJECTS, ...over });
+const set = (list: Host[], selected: string | null, more: Record<string, unknown> = {}) => {
+  h.ws = { hosts: list, selected, switching: false, epoch: 1, went: null, error: null, ...more };
+};
+
+beforeEach(() => { store.clear(); h.started = 0; h.left = 0; set([], null); });
+
+describe("App on another computer's workspace (GA-328)", () => {
+  it("starts the hosts once, and has the rail beside the sidebar", () => {
+    set([mac, pc()], "this");
+    start("#/tasks");
+    expect(h.started).toBe(1);
+    expect(named("HostRail")).toHaveLength(1);
+    const app = all().find((e) => typeof e.props?.className === "string" && (e.props.className as string).split(" ").includes("app"))!;
+    expect((app.props.className as string).split(" ")).toContain("has-rail");
+  });
+
+  it("a host that is offline: its offline page in the page island, the clicked project marked, never the route's page", () => {
+    set([mac, pc({ state: "offline", offlineSince: 1 })], "pc");
+    for (const [hash, marked] of [["#/project/p-ga", "p-ga"], ["#/tasks/project/p-euqr", "p-euqr"], ["#/tasks", undefined], ["#/settings", undefined]] as const) {
+      start(hash);
+      const off = named("HostOffline");
+      expect(off, hash).toHaveLength(1);
+      expect((off[0].props.host as Host).id).toBe("pc");
+      expect(off[0].props.marked).toBe(marked);
+      expect(pageDrawn(), hash).toBe(false);
+      expect(named("HostBand")).toHaveLength(0);
+    }
+  });
+
+  it("each state that can't be used gets the offline page; a connected host gets its page", () => {
+    for (const state of ["connecting", "remote_off", "old_version", "removed"] as const) {
+      set([mac, pc({ state })], "pc");
+      start("#/tasks");
+      expect(named("HostOffline"), state).toHaveLength(1);
+      expect(pageDrawn(), state).toBe(false);
+    }
+    set([mac, pc()], "pc");
+    start("#/tasks");
+    expect(named("HostOffline")).toHaveLength(0);
+    expect(pageDrawn()).toBe(true);
+  });
+
+  it("PC went offline while its page was open: the band over it, the page kept, grayed and inert; going on leaves the band", () => {
+    set([mac, pc({ state: "offline", offlineSince: 5 })], "pc", { went: { hostId: "pc", at: 5 } });
+    start("#/tasks");
+    const band = named("HostBand");
+    expect(band).toHaveLength(1);
+    expect(band[0].props.at).toBe(5);
+    expect(pageDrawn()).toBe(true);
+    expect(named("HostOffline")).toHaveLength(0);
+    expect((island().props.className as string).split(" ")).toContain("host-gone");
+    expect(island().props.inert).toBe(true);
+    // the next page: App leaves the band (the store then has no `went`), and that page is the offline page
+    const left = h.left;
+    goTo("#/board");
+    expect(h.left).toBe(left + 1);
+    set([mac, pc({ state: "offline", offlineSince: 5 })], "pc");
+    render();
+    expect(named("HostBand")).toHaveLength(0);
+    expect(named("HostOffline")).toHaveLength(1);
+    expect(island().props.inert).toBeUndefined();
+  });
+
+  it("while host_select is on its way the page area waits: no page and no offline page", () => {
+    set([mac, pc()], "pc", { switching: true });
+    start("#/tasks");
+    expect(pageDrawn()).toBe(false);
+    expect(named("HostOffline")).toHaveLength(0);
+  });
+
+  it("a refused switch shows its sentence in the error banner", () => {
+    set([mac, pc()], "this", { error: "PC didn't answer." });
+    start("#/tasks");
+    const banner = all().find((e) => e.props?.className === "error-banner" && e.props.role === "alert");
+    expect(banner).toBeDefined();
+    expect(JSON.stringify(banner!.props.children)).toContain("PC didn't answer.");
+  });
+
+  it("C7 · the Editor and the Terminal on PC's workspace say they work on PC itself; on this computer they are the pages", () => {
+    set([mac, pc()], "pc");
+    start("#/editor");
+    expect(named("HostOnly").map((e) => [e.props.title, e.props.text])).toEqual([["Editor", "The Editor works on PC itself."]]);
+    start("#/terminal");
+    expect(named("HostOnly").map((e) => [e.props.title, e.props.text])).toEqual([["Terminal", "The terminal works on PC itself."]]);
+    set([mac, pc()], "this");
+    start("#/editor");
+    expect(named("HostOnly")).toHaveLength(0);
+    expect(pageDrawn()).toBe(true);
+  });
+
+  it("a new workspace draws everything again: the drawer host is keyed on the host and the workspace's starts", () => {
+    set([mac, pc()], "pc", { epoch: 4 });
+    start("#/tasks");
+    const key = (all().find((e) => typeof e.type === "function" && (e.type as { name: string }).name === "DrawerHost") as { key?: string }).key;
+    expect(key).toBe("pc:4");
+  });
+});
