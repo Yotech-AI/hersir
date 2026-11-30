@@ -8,6 +8,7 @@ mod common;
 mod api_errors_test;
 mod api_test;
 mod backup_restore_test;
+mod blob_test;
 mod chunks_test;
 mod docs_test;
 mod entitlement_test;

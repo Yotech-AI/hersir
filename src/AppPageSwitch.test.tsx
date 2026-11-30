@@ -114,6 +114,7 @@ vi.mock("./api", () => {
   const ok = (v: unknown = null) => () => Promise.resolve(v);
   return {
     appInfo: () => Promise.resolve(h.info), exitApp: ok(), selftestReport: ok(), tourStill: ok(), tourSteps: ok(),
+    youId: () => Promise.resolve((h.info as { you_id?: string } | null)?.you_id ?? ""), // GA-374: this computer's own here
     getDoc: ok(), getTask: ok({ descriptionMd: "" }), getTeam: ok({ states: [] }), listRuns: ok([]), saveDoc: ok(), updateTask: ok(),
     listClients: ok([]), listProjects: ok([]), listTasks: ok([]),
   };

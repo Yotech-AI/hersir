@@ -87,6 +87,7 @@ mod qa_pass_pull_flow_test;
 mod refused_tool_mark_test;
 mod remote_device_flow_test;
 mod remote_dispatch_test;
+mod remote_files_flow_test;
 mod remote_flow_test;
 mod repo_check_test;
 mod restore_flow_test;

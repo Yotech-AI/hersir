@@ -52,6 +52,7 @@ vi.mock("./api", () => {
     appInfo: () => new Promise(() => {}), // never answers: the start's self-test paths stay out of these tests
     exitApp: ok(), selftestReport: ok(), getDoc: ok(), getTask: ok({ descriptionMd: "" }), getTeam: ok({ states: [] }), listRuns: ok([]), saveDoc: ok(),
     updateTask: ok(), listClients: ok([]), listProjects: ok([]), listTasks: ok([]), tourStill: ok(), tourSteps: ok(),
+    youId: () => new Promise(() => {}), // GA-374: you on the shown computer; these tests don't look at it
   };
 });
 vi.mock("./lib/appearance", () => ({ appearanceOf: () => ({}), setAppearance: () => {}, toggleDensity: () => {}, toggleTheme: () => {} }));
