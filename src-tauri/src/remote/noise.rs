@@ -94,6 +94,13 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
     let me = st.db.device_id().to_string();
     let channel = doorbell::channel(&me, device_id);
     let starts = frame.n == 0 && frame.p == 0 && frame.of == 1;
+    // the first frame of the session that runs, again: a replay, which ends it
+    if starts && lock(&st.remote.live).host_sessions.get(device_id).is_some_and(|h| h.session.id() == frame.s) {
+        eprintln!("gizai: {}'s session ended: its first frame came again (a replay)", dev.name);
+        end_hosted(st, device_id, Some("quit"));
+        changed(st);
+        return;
+    }
     if starts {
         let Some(secret) = box_secret(st) else { return };
         let Some(dbox) = key32(&dev.box_pub) else { return };
@@ -135,7 +142,12 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
             Ok(m) => m,
             Err(e) => {
                 eprintln!("gizai: {}'s session ended: {e}", dev.name);
+                // its sending side still works: the device hears the session is over, and starts a new one when it needs one
+                let bye = hs.session.seal(&json!({ "t": "bye", "why": "quit" })).ok();
                 live.host_sessions.remove(device_id);
+                if let Some(frames) = bye {
+                    doorbell::send(&mut live, &channel, frames);
+                }
                 drop(live);
                 st.remote.moved.notify_all();
                 changed(st);
@@ -219,8 +231,9 @@ pub(crate) fn end_all_hosted(st: &AppState, why: &str) {
 
 // ---- this computer as a device ----
 
-/// Starts a session with a host, unless one runs or waits, or the host can't take one now.
-fn connect(st: &AppState, host_id: &str) {
+/// Starts a session with a host, unless one runs or waits, or the host can't take one now. Only `force` (a call, *Check
+/// again*) starts one during the pause after a failure or a `bye`.
+fn connect(st: &AppState, host_id: &str, force: bool) {
     let Some(h) = pairing::host(st, host_id) else { return };
     let Some(hbox) = key32(&h.box_pub) else { return };
     {
@@ -228,7 +241,7 @@ fn connect(st: &AppState, host_id: &str) {
         let usable = live.online.get(host_id).is_some_and(|m| m.remote_on);
         let marked = live.marks.get(host_id).is_some_and(|(w, _)| matches!(w.as_str(), "removed" | "old_version" | "remote_off"));
         let busy = live.device_sessions.get(host_id).is_some_and(|d| d.session.is_some() || d.pending.is_some()
-            || d.retry_at.is_some_and(|r| r > Instant::now()));
+            || (!force && d.retry_at.is_some_and(|r| r > Instant::now())));
         if !usable || marked || busy {
             return;
         }
@@ -267,7 +280,7 @@ pub(crate) fn presence_moved(st: &AppState) {
         }
     }
     for h in &hosts {
-        connect(st, &h.host_id);
+        connect(st, &h.host_id, false);
     }
     st.remote.moved.notify_all();
     hosts_changed(st);
@@ -449,7 +462,7 @@ pub(crate) fn tick(st: &AppState) {
     if retry {
         let hosts = pairing::hosts(st);
         for h in hosts {
-            connect(st, &h.host_id);
+            connect(st, &h.host_id, false);
         }
     }
 }
@@ -467,7 +480,7 @@ pub fn call(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit: Durati
             return Err(message.unwrap_or_else(|| super::offline(&h.name)));
         }
     }
-    connect(st, &host_id);
+    connect(st, &host_id, true);
     super::wait_until(st, HANDSHAKE_LIMIT, |live| {
         live.device_sessions.get(&host_id).is_none_or(|d| d.is_up() || d.pending.is_none())
     });
@@ -546,7 +559,7 @@ pub fn check_again(st: &AppState, host_id: &str) -> Result<super::Host, String> 
         }
     }
     doorbell::reconcile(st);
-    connect(st, &host_id);
+    connect(st, &host_id, true);
     super::wait_until(st, HANDSHAKE_LIMIT, |live| live.device_sessions.get(&host_id).is_none_or(|d| d.pending.is_none()));
     hosts_changed(st);
     super::host_list(st).into_iter().find(|h| h.id == host_id).ok_or_else(|| "That computer isn't paired with this one.".into())

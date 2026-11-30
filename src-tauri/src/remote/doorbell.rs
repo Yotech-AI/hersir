@@ -199,9 +199,12 @@ fn connected(st: &AppState, account: &str, sock: &mut Socket, stop: &AtomicBool)
         for o in out {
             match o {
                 Out::Subscribe(ch) => {
-                    if !joined.contains(&ch) {
-                        remote_join(st, sock, &ch);
+                    // joined again each time: Reverb may have dropped it (a pair removed and made again), and the rules
+                    // are checked at every subscription
+                    if joined.remove(&ch) {
+                        sock.unsubscribe(&ch).map_err(|e| e.to_string())?;
                     }
+                    remote_join(st, sock, &ch);
                 }
                 Out::Unsubscribe(ch) => {
                     joined.remove(&ch);

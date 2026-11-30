@@ -339,20 +339,23 @@ pub fn answer(st: &AppState, pairing_id: &str, add: bool, scope: &str) -> Result
     Ok(super::status(st))
 }
 
-/// `remote_pair_cancel`: the host's pairing, or the one this device joined and waits on.
+/// `remote_pair_cancel`: the host's pairing with that id; else the pairing this device joined and waits on (`host_pair`),
+/// whatever id is given, since a device knows its pairing only from the code.
 pub fn cancel(st: &AppState, pairing_id: &str) -> Result<(), String> {
-    let id = pairing_id.trim().to_ascii_lowercase();
+    let mut id = pairing_id.trim().to_ascii_lowercase();
     {
         let mut live = lock(&st.remote.live);
         if live.host_pairing.as_ref().is_some_and(|p| p.pairing_id == id) {
             live.host_pairing = None;
-        }
-        if let Some(p) = live.device_pairing.as_mut().filter(|p| p.pairing_id == id) {
+        } else if let Some(p) = live.device_pairing.as_mut() {
             p.cancelled = true;
+            id = p.pairing_id.clone();
         }
     }
     st.remote.moved.notify_all();
-    cancel_quietly(st, &id);
+    if !id.is_empty() {
+        cancel_quietly(st, &id);
+    }
     changed(st);
     Ok(())
 }

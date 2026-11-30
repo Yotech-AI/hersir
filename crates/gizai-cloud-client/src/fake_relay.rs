@@ -63,6 +63,9 @@ pub(super) struct RelayState {
     tamper: Vec<(Option<String>, Tamper)>,
     held: Option<(String, String, Value)>,
     relayed: Vec<Relayed>,
+    /// The next join's, or confirmation's, X25519 key is replaced (`replace_next_join_key`).
+    swap_join: bool,
+    swap_confirm: bool,
 }
 
 struct PairingState {
@@ -159,6 +162,18 @@ impl super::FakeCloud {
         }
     }
 
+    /// Plays a server that puts its own key in between: the next device to join a pairing has its X25519 key replaced by
+    /// another one, as the host reads it (`GET /pairings/{id}`). The host's check of the device's MAC fails.
+    pub fn replace_next_join_key(&self) {
+        self.state().relay.swap_join = true;
+    }
+
+    /// The same for the next host to confirm a pairing: its X25519 key, as the device reads it
+    /// (`GET /pairings/{id}/confirmation`), is another one. The device's check of the host's MAC fails.
+    pub fn replace_next_confirm_key(&self) {
+        self.state().relay.swap_confirm = true;
+    }
+
     /// The pairings offered so far, oldest first.
     pub fn pairing_ids(&self) -> Vec<String> {
         self.state().relay.pairings.iter().map(|p| p.id.clone()).collect()
@@ -243,6 +258,11 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                 "sign_pub": text("sign_pub"), "mac": text("mac"),
             }));
             p.device = Some(device.to_string());
+            if std::mem::take(&mut s.relay.swap_join)
+                && let Some(j) = s.relay.pairings.iter_mut().find(|p| p.id == id).and_then(|p| p.join.as_mut())
+            {
+                j["box_pub"] = Value::String(STANDARD.encode(random::<32>().unwrap_or([3; 32])));
+            }
             s.relay.broadcast(account, "pairing.joined", &json!({ "pairing_id": id }), None);
             Reply::json(202, &json!({}))
         }
@@ -279,6 +299,11 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             p.confirm = Some(json!({
                 "host_id": device, "host_box_pub": body["host_box_pub"], "host_sign_pub": body["host_sign_pub"], "mac": body["mac"],
             }));
+            if std::mem::take(&mut s.relay.swap_confirm)
+                && let Some(c) = s.relay.pairings.iter_mut().find(|p| p.id == id).and_then(|p| p.confirm.as_mut())
+            {
+                c["host_box_pub"] = Value::String(STANDARD.encode(random::<32>().unwrap_or([3; 32])));
+            }
             if !s.relay.paired(device, &joined) {
                 s.relay.pairs.push((device.to_string(), joined.clone(), account.to_string(), now));
             }
