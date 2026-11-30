@@ -12,7 +12,8 @@
 //! - **In the session**: the file's own size and SHA-256 (of its bytes, not the sealed ones), which the receiver checks.
 //!
 //! `upload` and `download` do the relay's part: `POST /relay/blobs`, the `PUT`, `…/sent`; `…/download`, the `GET`,
-//! `DELETE`. Both stream: a file is never all in memory.
+//! `DELETE`. Both stream: a file is never all in memory. A relay call is tried up to 3 times while the server asks to
+//! wait a few seconds or can't be reached for a moment.
 use std::io::{self, Read, Write};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
@@ -202,13 +203,38 @@ pub fn upload(api: &Api, to: &str, len: u64, src: &mut dyn Read, max: u64, key: 
     if len > max {
         return Err(Error::FileTooLarge(TOO_LARGE.into()));
     }
-    let slot = api.create_blob(to, sealed_len(len)).map_err(too_large)?;
+    let slot = soon(|| api.create_blob(to, sealed_len(len))).map_err(too_large)?;
     let key = key(&slot.blob_id).ok_or_else(|| Error::Local("The session with the other computer ended: try again.".into()))?;
     let mut sealing = SealReader::new(&key, len, src);
     api.put_blob(&slot.url, &slot.headers, sealed_len(len), &mut sealing)?;
     let sha256 = sealing.sha256().ok_or_else(|| Error::Local("The file couldn't be read to its end.".into()))?;
-    api.blob_sent(&slot.blob_id).map_err(too_large)?;
+    soon(|| api.blob_sent(&slot.blob_id)).map_err(too_large)?;
     Ok(Sent { blob_id: slot.blob_id, bytes: len, sha256 })
+}
+
+/// Tries a relay call up to 3 times while the server asks to wait a little (`429` with `Retry-After` of at most 30
+/// seconds: a card's screenshots, each a blob, come quickly one after the other), has an error of its own, or can't be
+/// reached for a moment. The daily limit's `429` (until tomorrow) is answered at once.
+fn soon<T>(mut f: impl FnMut() -> Result<T>) -> Result<T> {
+    let mut left = 3;
+    loop {
+        match f() {
+            Err(e) if left > 1 && passing_soon(&e) => {
+                left -= 1;
+                std::thread::sleep(e.retry_after().unwrap_or(std::time::Duration::from_secs(1)));
+            }
+            other => return other,
+        }
+    }
+}
+
+fn passing_soon(e: &Error) -> bool {
+    match e {
+        Error::SlowDown { retry_after, .. } => retry_after.is_none_or(|w| w.as_secs() <= 30),
+        Error::Network(_) => true,
+        Error::Server { status, .. } => *status >= 500,
+        _ => false,
+    }
 }
 
 /// The server's 413 as the sentence of research 5.8.
@@ -226,7 +252,7 @@ pub fn download(api: &Api, blob_id: &str, key: &[u8; 32], bytes: u64, sha256: &s
     if bytes > max {
         return Err(Error::FileTooLarge(TOO_LARGE.into()));
     }
-    let at = api.blob_download(blob_id)?;
+    let at = soon(|| api.blob_download(blob_id))?;
     if at.bytes != sealed_len(bytes) {
         return Err(damaged("its size isn't the one the other computer gave"));
     }
@@ -236,7 +262,7 @@ pub fn download(api: &Api, blob_id: &str, key: &[u8; 32], bytes: u64, sha256: &s
         return Err(damaged("it isn't the file the other computer sent"));
     }
     // the server deletes it after 24 hours anyway
-    if let Err(e) = api.delete_blob(blob_id) {
+    if let Err(e) = soon(|| api.delete_blob(blob_id)) {
         eprintln!("gizai: telling Hersir Cloud a file arrived failed: {e}");
     }
     Ok(opened)
