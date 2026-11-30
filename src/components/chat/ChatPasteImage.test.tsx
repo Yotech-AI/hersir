@@ -357,3 +357,20 @@ describe("while the Chief is paused", () => {
     expect(typeof h.editor!.onPasteNoText).toBe("function");
   });
 });
+
+// GA-374 QA: on another computer's workspace check_files uploads the pasted image to that computer and answers it by its
+// remote: path there. The chip keeps saying Pasted from the clipboard (not the upload's id), and that path goes with the
+// message, so the other computer's Chief gets the image.
+describe("on another computer's workspace", () => {
+  it("the uploaded image keeps its Pasted from the clipboard chip and goes by its path there", async () => {
+    const THERE = "remote:01a22d4e-5046-760c-84b9-4fa1eae2878a/pasted-image-2026-11-17_14-35-02.png";
+    h.answers.checkFiles = (paths) => ({ ok: (paths as string[]).map((p) => (p === PASTED ? THERE : p)), failed: [] });
+    clipboard = [PASTED];
+    await paste();
+    expect(called("checkFiles")).toEqual([[[PASTED]]]);
+    expect(chips()).toEqual([["pasted-image-2026-11-17_14-35-02.png", "Pasted from the clipboard"]]);
+    button("Send").onClick();
+    await settle();
+    expect(called("sendChat")).toEqual([["c1", "", null, [THERE]]]);
+  });
+});
