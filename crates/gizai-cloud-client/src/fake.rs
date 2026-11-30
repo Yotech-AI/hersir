@@ -7,6 +7,9 @@
 //!   with `fail_next`;
 //! - presigned URLs that point to itself (`/r2/…`): a `PUT` must carry the header its upload URL gave;
 //! - its own entitlement key pair (`entitlement_key`), signing `GET /me/entitlements` as the server does;
+//! - the relay (`fake_relay.rs`, GA-325): pairings, pairs, `POST /broadcasting/auth` with the channel rules, and Reverb
+//!   (the Pusher protocol over a WebSocket at `/app/<key>`, on the same port) with presence, the account's events and
+//!   `client-m`, which a test can tamper with (`tamper_next`), and a device's connections it can close (`disconnect`);
 //! - the OAuth calls `gizai_agents::oauth` makes: the two metadata documents, `/oauth/authorize`, which sends the
 //!   browser straight back to its loopback `redirect_uri` with a code (no sign-in page: `browse` plays the browser), and
 //!   `/oauth/token` (PKCE S256 checked).
@@ -32,6 +35,10 @@ use sha2::{Digest, Sha256};
 use crate::api::{Account, Device, KeyRecord, SignedEntitlement, Snapshot};
 use crate::chunks::MAX_OBJECT;
 use crate::util::{b64, hex, now_ms, random, unb64, unpct};
+
+#[path = "fake_relay.rs"]
+mod relay;
+pub use relay::{Relayed, Tamper};
 
 /// The quota of an account: 10 GB.
 pub const QUOTA: i64 = 10_000_000_000;
@@ -156,6 +163,8 @@ struct State {
     calls: Vec<Call>,
     uploads: Vec<String>,
     quota: i64,
+    /// The relay: pairings, pairs and Reverb's connections (`relay`).
+    relay: relay::RelayState,
 }
 
 struct AccountState {
@@ -360,6 +369,8 @@ impl FakeCloud {
             if lost {
                 d.lost_at.get_or_insert(now);
             }
+            let (account, id) = (d.account.clone(), d.id.clone());
+            s.relay.device_removed(&account, &id);
         }
     }
 
@@ -650,6 +661,10 @@ impl Shared {
         }
         let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
         let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+        if relay::is_socket(&stream) {
+            relay::socket(self, stream);
+            return;
+        }
         let mut raw = Vec::new();
         let request = read_request(&mut stream, &mut raw);
         self.state().received.extend_from_slice(&raw);
@@ -691,6 +706,10 @@ impl Shared {
             })),
             ("GET", "/oauth/authorize") => self.authorize(r),
             ("POST", "/oauth/token") => self.token(r),
+            ("POST", "/broadcasting/auth") => match self.device_auth(r) {
+                Ok((account, device)) => relay::channel_auth(self, r, &account, &device),
+                Err(reply) => reply,
+            },
             (_, p) if p.starts_with("/api/v1/") => self.api(r, &p["/api/v1".len()..]),
             ("PUT" | "GET", p) if p.starts_with("/r2/") => self.r2(r, &p["/r2/".len()..]),
             _ => not_found("There is nothing here."),
@@ -818,7 +837,12 @@ impl Shared {
             ("POST", ["devices", "me", "token"]) => self.renew(r, &account, &device),
             ("GET", ["devices"]) => {
                 let s = self.state();
-                let all: Vec<Device> = s.devices.iter().filter(|d| d.account == account).map(|d| d.json(Some(device.as_str()))).collect();
+                // online: in the account's presence channel now, and not removed
+                let all: Vec<Device> = s.devices.iter().filter(|d| d.account == account).map(|d| {
+                    let mut j = d.json(Some(device.as_str()));
+                    j.online = d.revoked_at.is_none() && s.relay.online(&d.id);
+                    j
+                }).collect();
                 Reply::of(200, &all)
             }
             ("PUT", ["devices", "me"]) => self.update_device(&device, &body),
@@ -860,7 +884,10 @@ impl Shared {
                 let snap = snap.clone();
                 Reply::of(200, &snap.json(&s.device_name(&snap.device_id)))
             }
-            _ => not_found("There is no such call."),
+            (method, parts) => match relay::api(self, method, parts, &account, &device, &body) {
+                Some(reply) => reply,
+                None => not_found("There is no such call."),
+            },
         }
     }
 
@@ -1018,6 +1045,7 @@ impl Shared {
         if lost {
             d.lost_at.get_or_insert(now);
         }
+        s.relay.device_removed(account, &id);
         Reply::empty(204)
     }
 
