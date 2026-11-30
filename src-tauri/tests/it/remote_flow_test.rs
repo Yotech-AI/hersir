@@ -793,7 +793,11 @@ fn the_commands_answer_with_5_8s_types_and_the_window_hears_remote_changed_and_h
               "remote::host_pair", "remote::host_check_again"] {
         assert!(lib.contains(c), "{c} isn't in the invoke handler");
     }
-    assert!(lib.contains("app.emit(\"remote-changed\"") && lib.contains("app.emit(\"hosts-changed\""));
+    // GA-373: the window's event for each note is `Note::event` (runs.rs), which the window's notifier emits as it is
+    let runs_rs = include_str!("../../src/runs.rs");
+    assert!(runs_rs.contains(r#"Note::RemoteChanged(status) => ("remote-changed".into(), value(to_value(status)))"#)
+        && runs_rs.contains(r#"Note::HostsChanged(hosts) => ("hosts-changed".into(), value(to_value(hosts)))"#));
+    assert!(lib.contains("let (name, payload) = note.event();\n        let _ = app.emit(&name, payload);"));
 }
 
 /// The names of a `#[tauri::command]`'s arguments after its state, from the source.

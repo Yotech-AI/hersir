@@ -74,3 +74,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 [dev-dependencies]
 tempfile = { workspace = true }
 tokio = { workspace = true }
+# GA-373 QA: tauri::test's mock app and window, for the tests of the window's forwarding handler (remote/forward.rs) and of
+# a host running its devices' calls with the real commands (remote::dispatch::tauri_runner). Tests only; no new crate.
+tauri = { version = "~2.12", features = ["test"] }
