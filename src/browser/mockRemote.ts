@@ -60,6 +60,7 @@ let hosts = hostsFor(asked);
 let st = statusFor(asked);
 let pairing: Pairing | null = null;
 let joinTimer: ReturnType<typeof setTimeout> | null = null;
+let pairings = 0;
 
 const hostsChanged = () => { void emit("hosts-changed", structuredClone(hosts)); return structuredClone(hosts); };
 const remoteChanged = () => { void emit("remote-changed", structuredClone(st)); return structuredClone(st); };
@@ -90,7 +91,7 @@ export function remoteAnswer(cmd: string, args: Row): unknown {
     }
     case "remote_pair_start": {
       if (!st.on) return Promise.reject("Turn on Use from other devices first.");
-      pairing = { pairingId: `pair-${Date.now()}`, qr: `https://app.hersir.dev/pair#p=0193b0c4-7d1e-7c55-9d2a-${Date.now()}&h=pc&s=k3Jx9QmZ2vB7tYpW5nL0aA`,
+      pairing = { pairingId: `pair-${++pairings}`, qr: `https://app.hersir.dev/pair#p=0193b0c4-7d1e-7c55-9d2a-${Date.now()}&h=pc&s=k3Jx9QmZ2vB7tYpW5nL0aA`,
         code: code(), expiresAt: Date.now() + 5 * MIN, joined: null };
       if (joinTimer) clearTimeout(joinTimer);
       const id = pairing.pairingId;
