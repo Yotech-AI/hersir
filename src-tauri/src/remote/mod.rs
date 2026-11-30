@@ -242,8 +242,10 @@ pub struct Caller {
 
 #[derive(Default)]
 struct Awake {
-    /// The system's keep-awake request, while it is held.
-    held: Option<keepawake::KeepAwake>,
+    /// The thread that holds the system's keep-awake request (Windows ties it to the thread that asked), and what it was
+    /// told last.
+    thread: Option<std::sync::mpsc::Sender<bool>>,
+    held: bool,
     /// Tests: only remember whether it would be held (`hold_for_tests`), never ask the system.
     test: Option<bool>,
 }
@@ -313,7 +315,7 @@ impl Remote {
     /// Whether this computer is kept awake now.
     pub fn awake_held(&self) -> bool {
         let a = lock(&self.awake);
-        a.test.unwrap_or(a.held.is_some())
+        a.test.unwrap_or(a.held)
     }
 
     /// What a host runs for its devices' calls (GA-373's allowlist).
@@ -405,21 +407,40 @@ pub fn apply_awake(st: &AppState) {
         *t = want;
         return;
     }
-    if want && a.held.is_none() {
-        let made = keepawake::Builder::default()
-            .display(false)
-            .idle(true)
-            .sleep(true)
-            .reason("Your other devices use this computer's projects")
-            .app_name("Hersir")
-            .app_reverse_domain("dev.hersir.app")
-            .create();
-        match made {
-            Ok(k) => a.held = Some(k),
-            Err(e) => eprintln!("gizai: keeping this computer awake for Use from other devices failed: {e}"),
+    if want == a.held {
+        return;
+    }
+    if a.thread.is_none() {
+        let (tx, rx) = std::sync::mpsc::channel::<bool>();
+        let spawned = std::thread::Builder::new().name("gizai-keep-awake".into()).spawn(move || {
+            let mut held: Option<keepawake::KeepAwake> = None;
+            while let Ok(want) = rx.recv() {
+                if want && held.is_none() {
+                    let made = keepawake::Builder::default()
+                        .display(false)
+                        .idle(true)
+                        .sleep(true)
+                        .reason("Your other devices use this computer's projects")
+                        .app_name("Hersir")
+                        .app_reverse_domain("dev.hersir.app")
+                        .create();
+                    match made {
+                        Ok(k) => held = Some(k),
+                        Err(e) => eprintln!("gizai: keeping this computer awake for Use from other devices failed: {e}"),
+                    }
+                } else if !want {
+                    held = None;
+                }
+            }
+        });
+        if spawned.is_ok() {
+            a.thread = Some(tx);
         }
-    } else if !want {
-        a.held = None;
+    }
+    if let Some(tx) = &a.thread
+        && tx.send(want).is_ok()
+    {
+        a.held = want;
     }
 }
 
@@ -623,7 +644,11 @@ pub fn stop(st: &AppState) {
         std::thread::sleep(Duration::from_millis(400));
     }
     doorbell::stop(st);
-    lock(&st.remote.awake).held = None;
+    let mut a = lock(&st.remote.awake);
+    if let Some(tx) = a.thread.take() {
+        let _ = tx.send(false);
+    }
+    a.held = false;
 }
 
 /// Waits on `moved` until `done` says so, at most `limit`.
