@@ -21,6 +21,7 @@ import { openChatCardsOnce } from "../lib/chatCard";
 import { BesideChat } from "../lib/besideChat";
 import { Avatar } from "../components/Avatar";
 import { ChatArchive } from "../components/chat/ChatArchive";
+import { useWorkspace } from "../lib/hosts";
 import { ChatSide, OpenButton, useChatSideLayout } from "../components/chat/ChatSide";
 import { ChatThread } from "../components/chat/ChatThread";
 import { PinButton } from "../components/chat/PinButton";
@@ -105,6 +106,9 @@ export function ChatPage({ id, archive = false, youId = "" }: { id?: string; arc
   const thread = listed ?? (older.data && older.data.id === id ? older.data : undefined)
     ?? (id ? pins.list.find((t) => t.id === id) : undefined);
   const working = live.length > 0;
+  // GA-328: on another computer's workspace the chat is that computer's Chief: "Chief on PC"
+  const ws = useWorkspace();
+  const chiefOn = (name: string) => (ws.remote && ws.shown ? `${name} on ${ws.shown.name}` : name);
   const side = useChatSideLayout(!!lead, chatSideKey(id, archive));
   // A chat the Chief started about cards: the first time it opens, its cards open beside it, the first one shown (once per
   // chat, also after a restart: lib/chatCard.ts).
@@ -124,7 +128,7 @@ export function ChatPage({ id, archive = false, youId = "" }: { id?: string; arc
         {lead && (
           <div className="actions">
             <a className="lead-chip" href={href({ page: "agent", id: lead.actorId })} title={`${lead.name}: open its page`}>
-              <Avatar name={lead.name} kind="agent" size="sm" role={lead.roleKey} /><span>{lead.name}</span>
+              <Avatar name={lead.name} kind="agent" size="sm" role={lead.roleKey} /><span>{chiefOn(lead.name)}</span>
               {working ? <span className="live-tag"><span className="pulse" />working</span> : lead.status !== "active" ? <span className="faint">paused</span> : null}
             </a>
             <button className="btn ghost sm icon-only" title={`${lead.name} settings`} aria-label={`${lead.name} settings`} onClick={() => open({ kind: "agent", id: lead.actorId })}><Settings className="icon" /></button>

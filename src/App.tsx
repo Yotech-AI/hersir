@@ -15,9 +15,9 @@ import { startTerminals } from "./lib/terminals";
 import { isSidebarKey, useSidebarClosed } from "./lib/sidebar";
 import { watchAway } from "./lib/windowFocus";
 import { dismissHostError, leaveBand, startHosts, useWorkspace } from "./lib/hosts";
-import { isReachable } from "./lib/remote";
+import { editorElsewhere, isReachable, terminalElsewhere } from "./lib/remote";
 import { HostRail } from "./components/HostRail";
-import { HostBand, HostOffline } from "./components/HostOffline";
+import { HostBand, HostOffline, HostOnly } from "./components/HostOffline";
 // GA-328: Add a computer opens from the rail's + (and the offline page of a removed device)
 const AddComputer = lazy(() => import("./components/AddComputer").then((m) => ({ default: m.AddComputer })));
 
@@ -87,6 +87,12 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
   const [addComputer, setAddComputer] = useState(false);
   useEffect(() => { startHosts(); }, []);
   useEffect(() => { leaveBand(); }, [route]);
+  // a drawer of the last host's (an agent, a card) closes when the window moves to another host
+  const lastHost = useRef(ws.selected);
+  useEffect(() => {
+    if (lastHost.current !== null && lastHost.current !== ws.selected) setDrawer(null);
+    lastHost.current = ws.selected;
+  }, [ws.selected]);
 
   useEffect(() => {
     // The theme and density are on <html> already (main.tsx); t and d switch them, like Settings → Appearance.
@@ -329,8 +335,9 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
               : route.page === "users" ? <UsersPage />
               : route.page === "usage" ? <UsagePage />
               : route.page === "memory" ? <MemoryPage key={route.scope ?? "all"} route={route} youId={info?.you_id ?? ""} />
-              : route.page === "editor" ? <EditorPage id={route.id} youId={info?.you_id ?? ""} />
-              : route.page === "terminal" ? <TerminalPage id={route.id} youId={info?.you_id ?? ""} />
+              // the editor and the terminal work on the host itself (3.12, C7)
+              : route.page === "editor" ? (ws.remote && shown ? <HostOnly title="Editor" text={editorElsewhere(shown.name)} /> : <EditorPage id={route.id} youId={info?.you_id ?? ""} />)
+              : route.page === "terminal" ? (ws.remote && shown ? <HostOnly title="Terminal" text={terminalElsewhere(shown.name)} /> : <TerminalPage id={route.id} youId={info?.you_id ?? ""} />)
               : route.page === "projects" ? <ProjectsPage />
               : route.page === "project" && route.id ? <ProjectPage key={route.id} id={route.id} view={route.view === "time" ? "time" : "overview"} />
               : route.page === "devdocs" && route.id ? <DocsPage key={route.id} id={route.id} docs={route.docs} />

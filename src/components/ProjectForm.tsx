@@ -14,6 +14,31 @@ import { TEST_RUNS, testRunsProblem, testRunsToSave } from "../lib/testRunsAtOnc
 import { Drawer } from "./Drawer";
 import { Field, FormSection } from "./Form";
 import { MarkdownEditor } from "./MarkdownEditor";
+import { MonitorSmartphone } from "lucide-react";
+import { repoElsewhere } from "../api";
+import type { RepoElsewhere } from "../types";
+import { select, useWorkspace } from "../lib/hosts";
+import { repoNote as elsewhereNote } from "../lib/remote";
+
+/** The repository note (GA-328, A1; GA-317's C6): a hint under the folder, not an error. One line per computer that has
+ *  this repository as a project, what adding it here means, and a button to open that project on its computer. */
+export function RepoElsewhereNote({ list, onOpen }: { list: RepoElsewhere[]; onOpen: (r: RepoElsewhere) => void }) {
+  const { lines, after } = elsewhereNote(list, Date.now());
+  return (
+    <div className="repo-elsewhere" role="note">
+      <MonitorSmartphone className="icon" />
+      <div>
+        {lines.map((l, i) => <p key={i} className="repo-host">{l}</p>)}
+        <p className="muted">{after}</p>
+        <div className="bk-actions">
+          {list.map((r) => (
+            <button key={`${r.hostId}-${r.projectId}`} type="button" className="btn sm" onClick={() => onOpen(r)}>Open {r.key} on {r.hostName}</button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** The design system's decorative colours (c-blue … c-grey). */
 export const PROJECT_COLORS = ["#6f97ff", "#3fb8a0", "#e3bd3c", "#a98bfa", "#f29a4a", "#e77ab3", "#f2706b", "#8a8e98"];
@@ -103,6 +128,16 @@ export function ProjectDrawer({ id, onClose }: { id?: string; onClose: () => voi
   useEffect(() => {
     if (remote && v && !urlTouched && !v.repoUrl?.trim()) setV({ ...v, repoUrl: remote });
   }, [remote]); // eslint-disable-line react-hooks/exhaustive-deps
+  // GA-328 (A1): this repository is a project on another computer already; the note says so, and creating stays allowed
+  const ws = useWorkspace();
+  const [elsewhere, setElsewhere] = useState<RepoElsewhere[]>([]);
+  useEffect(() => {
+    if (!remote || ws.remote) { setElsewhere([]); return; }
+    let live = true;
+    try { repoElsewhere(remote).then((l) => { if (live) setElsewhere(Array.isArray(l) ? l : []); }).catch(() => { if (live) setElsewhere([]); }); }
+    catch { setElsewhere([]); }
+    return () => { live = false; };
+  }, [remote, ws.remote]);
   if (!v || !initial) return null;
   const set = (k: keyof ProjectInput, val: unknown) => setV({ ...v, [k]: val });
   const chooseFolder = async () => {
@@ -180,7 +215,8 @@ export function ProjectDrawer({ id, onClose }: { id?: string; onClose: () => voi
         <FormSection title="Repository" text="Agents work in their own git worktree of this repository, on a branch per task.">
           <Field label="Git repository" htmlFor="p-repo" wide {...repoNote}>
             <div className="input-group"><input id="p-repo" className="input mono" placeholder="/home/you/Code/project" value={v.repoPath ?? ""} onChange={(e) => set("repoPath", e.target.value)} />
-              <button type="button" className="btn" onClick={chooseFolder}>Choose…</button></div></Field>
+              <button type="button" className="btn" onClick={chooseFolder}>Choose…</button></div>
+            {elsewhere.length > 0 && <RepoElsewhereNote list={elsewhere} onOpen={(r) => { onClose(); void select(r.hostId).then(() => go({ page: "project", id: r.projectId })); }} />}</Field>
           <Field label="Repository" htmlFor="p-url" wide
             hint={v.repoUrl?.trim() ? "New cards start from the main branch fetched from here; agents hear when it moves on"
               : repo?.isGit && !remote ? "This folder has no GitHub or Bitbucket remote: paste the link, or leave it empty to start from the local branch"
