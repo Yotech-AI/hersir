@@ -67,6 +67,12 @@ pub enum Note {
     /// Hersir Cloud's account, plan or key changed, a cloud backup or a restore's download started, took a step or
     /// ended, or Cloud Backup's settings changed (see `cloud`): the `cloud-changed` event, with the status.
     CloudChanged(crate::cloud::CloudStatus),
+    /// Use from other devices on this computer changed: its switch, its devices, their sessions, a pairing (see
+    /// `remote`): the `remote-changed` event, with the status.
+    RemoteChanged(crate::remote::RemoteStatus),
+    /// The hosts this computer uses changed: paired, online, connected, offline, removed (see `remote`): the
+    /// `hosts-changed` event.
+    HostsChanged(Vec<crate::remote::Host>),
 }
 
 #[derive(Debug, Clone, Serialize)]

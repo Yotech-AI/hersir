@@ -1,0 +1,553 @@
+//! Remote's sessions (GA-325; PROTOCOL.md, *The session*): this computer as a host, with a session per paired device, and
+//! as a device, with a session per host. The cryptography and the frames are `gizai_cloud_client::noise`'s; this is who
+//! talks to whom, when, and what ends a session.
+//!
+//! - **A device starts**: when a paired host is online with its switch on (presence), after pairing, on *Check again*
+//!   and on a call. A handshake that gets no answer in 10 seconds shows the host as offline; it is tried again when
+//!   presence moves, on *Check again* or on the next call. A host answers only a device it paired (its pinned key) while
+//!   its switch is on.
+//! - **A session ends** on a frame that is changed, replayed, out of order or doesn't open; after 12 hours; when the
+//!   device is removed (`bye` `removed`), the switch goes off (`bye` `remote_off`), Hersir quits or *Disconnect*
+//!   (`bye` `quit`); and when the other side leaves presence. A device starts a new one when it needs it.
+//! - **A call** (`call`, the device's side, for GA-373's forwarding) to a host that is offline, removed it, has its
+//!   switch off or runs an older Hersir is refused at once with that host's sentence, and nothing is queued. A call on its
+//!   way when the host goes fails with "PC went offline before it answered. Check on PC whether it was done.".
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use gizai_cloud_client::Error as CloudError;
+use gizai_cloud_client::noise::{DeviceHandshake, Frame, HostHandshake, Session};
+use serde_json::{Value, json};
+
+use super::doorbell::{self, Out};
+use super::{Caller, MIN_VERSION, app_string, app_version, changed, hosts_changed, is_on, lock, now, pairing, version};
+use crate::AppState;
+
+/// How long a device waits for a host's answer to its handshake.
+pub const HANDSHAKE_LIMIT: Duration = Duration::from_secs(10);
+/// How long a call waits for its answer, unless the caller says otherwise.
+pub const CALL_LIMIT: Duration = Duration::from_secs(60);
+
+/// A device's session on this host.
+pub(crate) struct HostSession {
+    session: Session,
+    /// The events the device asked for (GA-373 sends them).
+    pub watch: Vec<String>,
+}
+
+impl HostSession {
+    pub(crate) fn is_up(&self) -> bool {
+        true
+    }
+}
+
+/// This device's session with a host.
+#[derive(Default)]
+pub(crate) struct DeviceSession {
+    pending: Option<(DeviceHandshake, Instant)>,
+    session: Option<Session>,
+    /// What the host said this device may do: "full" or "board".
+    pub scope: Option<String>,
+    next_id: u64,
+    answers: HashMap<u64, Result<Value, String>>,
+    waiting: Vec<u64>,
+    /// No new handshake before this (after a failure or a `bye`).
+    retry_at: Option<Instant>,
+    failures: u32,
+}
+
+impl DeviceSession {
+    pub(crate) fn is_up(&self) -> bool {
+        self.session.is_some()
+    }
+
+    /// Ends it: the calls on their way get `why`.
+    fn end(&mut self, why: &str) {
+        self.session = None;
+        self.pending = None;
+        for id in self.waiting.drain(..) {
+            self.answers.insert(id, Err(why.to_string()));
+        }
+    }
+}
+
+fn host_name(st: &AppState, host_id: &str) -> String {
+    pairing::host(st, host_id).map(|h| h.name).unwrap_or_else(|| "the other computer".into())
+}
+
+fn box_secret(st: &AppState) -> Option<zeroize::Zeroizing<[u8; 32]>> {
+    crate::cloud::signed(st).ok().map(|s| s.keys.box_secret())
+}
+
+fn key32(b: &[u8]) -> Option<[u8; 32]> {
+    b.try_into().ok()
+}
+
+// ---- this computer as a host ----
+
+/// A frame from a device on `private-remote.<this computer>.<device>`.
+pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
+    let Some(dev) = pairing::device(st, device_id).filter(|d| d.removed_at.is_none()) else { return };
+    if !is_on(st) {
+        return;
+    }
+    let me = st.db.device_id().to_string();
+    let channel = doorbell::channel(&me, device_id);
+    let starts = frame.n == 0 && frame.p == 0 && frame.of == 1;
+    if starts {
+        let Some(secret) = box_secret(st) else { return };
+        let Some(dbox) = key32(&dev.box_pub) else { return };
+        let (hs, payload) = match HostHandshake::read(&secret, &dbox, &me, device_id, frame) {
+            Ok(x) => x,
+            Err(e) => {
+                eprintln!("gizai: a session from {} didn't start: {e}", dev.name);
+                return;
+            }
+        };
+        if payload.get("v").and_then(Value::as_u64) != Some(gizai_cloud_client::noise::VERSION) {
+            eprintln!("gizai: {} asked for a session version this Hersir doesn't know", dev.name);
+        }
+        let answer = json!({
+            "v": gizai_cloud_client::noise::VERSION, "app": app_string(), "name": crate::cloud::computer_name(st),
+            "scope": dev.scope, "min_device": MIN_VERSION,
+        });
+        let (session, reply) = match hs.answer(&answer) {
+            Ok(x) => x,
+            Err(e) => {
+                eprintln!("gizai: answering {}'s session failed: {e}", dev.name);
+                return;
+            }
+        };
+        {
+            let mut live = lock(&st.remote.live);
+            live.host_sessions.insert(device_id.to_string(), HostSession { session, watch: vec![] });
+            doorbell::send(&mut live, &channel, vec![reply]);
+        }
+        pairing::touch(st, device_id);
+        st.remote.moved.notify_all();
+        changed(st);
+        return;
+    }
+    let message = {
+        let mut live = lock(&st.remote.live);
+        let Some(hs) = live.host_sessions.get_mut(device_id) else { return };
+        match hs.session.receive(frame) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("gizai: {}'s session ended: {e}", dev.name);
+                live.host_sessions.remove(device_id);
+                drop(live);
+                st.remote.moved.notify_all();
+                changed(st);
+                return;
+            }
+        }
+    };
+    let Some(m) = message else { return };
+    match m.get("t").and_then(Value::as_str) {
+        Some("call") => {
+            let id = m.get("id").cloned().unwrap_or(Value::Null);
+            let cmd = m.get("cmd").and_then(Value::as_str).unwrap_or_default().to_string();
+            let args = m.get("args").cloned().unwrap_or(Value::Null);
+            let caller = Caller { device_id: device_id.to_string(), name: dev.name.clone(), scope: dev.scope.clone() };
+            let st2 = st.clone();
+            let device = device_id.to_string();
+            // a command may take a while: never on the doorbell's thread
+            let _ = std::thread::Builder::new().name("gizai-remote-call".into()).spawn(move || {
+                let me = crate::cloud::computer_name(&st2);
+                let out = match st2.remote.handler() {
+                    Some(h) => h(&st2, &caller, &cmd, &args),
+                    None => Err((super::unknown_command(&me), "unknown".to_string())),
+                };
+                let reply = match out {
+                    Ok(v) => json!({ "t": "ok", "id": id, "v": v }),
+                    Err((message, kind)) => json!({ "t": "err", "id": id, "message": message, "kind": kind }),
+                };
+                send_hosted(&st2, &device, &reply);
+            });
+        }
+        Some("watch") => {
+            let events: Vec<String> = m.get("events").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                .unwrap_or_default();
+            if let Some(hs) = lock(&st.remote.live).host_sessions.get_mut(device_id) {
+                hs.watch = events;
+            }
+        }
+        Some("bye") => {
+            lock(&st.remote.live).host_sessions.remove(device_id);
+            st.remote.moved.notify_all();
+            changed(st);
+        }
+        _ => {}
+    }
+}
+
+/// A message to a device in its session; a session that can't seal it ends.
+pub(crate) fn send_hosted(st: &AppState, device_id: &str, message: &Value) -> bool {
+    let me = st.db.device_id().to_string();
+    let mut live = lock(&st.remote.live);
+    let Some(hs) = live.host_sessions.get_mut(device_id) else { return false };
+    match hs.session.seal(message) {
+        Ok(frames) => {
+            doorbell::send(&mut live, &doorbell::channel(&me, device_id), frames);
+            true
+        }
+        Err(e) => {
+            eprintln!("gizai: a device's session ended: {e}");
+            live.host_sessions.remove(device_id);
+            false
+        }
+    }
+}
+
+/// Ends a device's session on this host, with `bye` and `why` ("removed", "remote_off", "quit") when it says one.
+pub(crate) fn end_hosted(st: &AppState, device_id: &str, why: Option<&str>) {
+    if let Some(why) = why {
+        send_hosted(st, device_id, &json!({ "t": "bye", "why": why }));
+    }
+    lock(&st.remote.live).host_sessions.remove(device_id);
+    st.remote.moved.notify_all();
+}
+
+/// Ends every device's session on this host (*Disconnect*, the switch off, quitting).
+pub(crate) fn end_all_hosted(st: &AppState, why: &str) {
+    let ids: Vec<String> = lock(&st.remote.live).host_sessions.keys().cloned().collect();
+    for id in ids {
+        end_hosted(st, &id, Some(why));
+    }
+}
+
+// ---- this computer as a device ----
+
+/// Starts a session with a host, unless one runs or waits, or the host can't take one now.
+fn connect(st: &AppState, host_id: &str) {
+    let Some(h) = pairing::host(st, host_id) else { return };
+    let Some(hbox) = key32(&h.box_pub) else { return };
+    {
+        let live = lock(&st.remote.live);
+        let usable = live.online.get(host_id).is_some_and(|m| m.remote_on);
+        let marked = live.marks.get(host_id).is_some_and(|(w, _)| matches!(w.as_str(), "removed" | "old_version" | "remote_off"));
+        let busy = live.device_sessions.get(host_id).is_some_and(|d| d.session.is_some() || d.pending.is_some()
+            || d.retry_at.is_some_and(|r| r > Instant::now()));
+        if !usable || marked || busy {
+            return;
+        }
+    }
+    let Some(secret) = box_secret(st) else { return };
+    let me = st.db.device_id().to_string();
+    let scope_seen = lock(&st.remote.live).device_sessions.get(host_id).and_then(|d| d.scope.clone()).unwrap_or_else(|| "full".into());
+    let payload = json!({ "v": gizai_cloud_client::noise::VERSION, "app": app_string(), "scope_seen": scope_seen });
+    let (hs, first) = match DeviceHandshake::start(&secret, &hbox, host_id, &me, &payload) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("gizai: a session with {} couldn't start: {e}", h.name);
+            return;
+        }
+    };
+    let channel = doorbell::channel(host_id, &me);
+    let mut live = lock(&st.remote.live);
+    let ds = live.device_sessions.entry(host_id.to_string()).or_default();
+    ds.pending = Some((hs, Instant::now()));
+    ds.retry_at = None;
+    live.outbox.push(Out::Subscribe(channel.clone()));
+    doorbell::send(&mut live, &channel, vec![first]);
+}
+
+/// Presence moved, a pairing ended or a mark went: every paired host that is online with its switch on gets a session.
+pub(crate) fn presence_moved(st: &AppState) {
+    let hosts = pairing::hosts(st);
+    {
+        let mut live = lock(&st.remote.live);
+        for h in &hosts {
+            // a host that came back, or turned its switch on, can be tried again
+            let back = live.online.get(&h.host_id).is_some_and(|m| m.remote_on);
+            if back && live.marks.get(&h.host_id).is_some_and(|(w, _)| matches!(w.as_str(), "offline" | "remote_off")) {
+                live.marks.remove(&h.host_id);
+            }
+        }
+    }
+    for h in &hosts {
+        connect(st, &h.host_id);
+    }
+    st.remote.moved.notify_all();
+    hosts_changed(st);
+    changed(st);
+}
+
+/// A device left presence: its session here ends; a host's session ends, and its calls on their way fail.
+pub(crate) fn went_away(st: &AppState, id: &str) {
+    let name = host_name(st, id);
+    {
+        let mut live = lock(&st.remote.live);
+        live.host_sessions.remove(id);
+        if let Some(ds) = live.device_sessions.get_mut(id) {
+            ds.end(&super::went_offline(&name));
+        }
+    }
+    st.remote.moved.notify_all();
+    changed(st);
+    hosts_changed(st);
+}
+
+/// A frame from a host on `private-remote.<host>.<this computer>`.
+pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
+    let name = host_name(st, host_id);
+    let mut moved = false;
+    {
+        let mut live = lock(&st.remote.live);
+        let Some(ds) = live.device_sessions.get_mut(host_id) else { return };
+        if let Some((hs, at)) = ds.pending.take() {
+            if frame.s != hs.session_id() {
+                ds.pending = Some((hs, at));
+                return;
+            }
+            match hs.finish(frame) {
+                Ok((session, payload)) => {
+                    let v = payload.get("v").and_then(Value::as_u64);
+                    let host_app = payload.get("app").and_then(Value::as_str).unwrap_or_default();
+                    let min_device = payload.get("min_device").and_then(Value::as_str).unwrap_or(MIN_VERSION);
+                    let old_host = v != Some(gizai_cloud_client::noise::VERSION) || version(app_version(host_app)) < version(MIN_VERSION);
+                    let old_me = version(env!("CARGO_PKG_VERSION")) < version(min_device);
+                    if old_host || old_me {
+                        ds.end(&super::old_version(&name));
+                        live.marks.insert(host_id.to_string(), ("old_version".into(), now()));
+                    } else {
+                        ds.scope = payload.get("scope").and_then(Value::as_str).map(String::from);
+                        ds.session = Some(session);
+                        ds.failures = 0;
+                        live.marks.remove(host_id);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("gizai: the session with {name} didn't start: {e}");
+                    ds.failures += 1;
+                    ds.retry_at = Some(Instant::now() + backoff(ds.failures));
+                }
+            }
+            moved = true;
+        } else if let Some(session) = ds.session.as_mut() {
+            match session.receive(frame) {
+                Ok(None) => {}
+                Ok(Some(m)) => match m.get("t").and_then(Value::as_str) {
+                    Some("ok") | Some("err") => {
+                        let id = m.get("id").and_then(Value::as_u64).unwrap_or(u64::MAX);
+                        if let Some(at) = ds.waiting.iter().position(|w| *w == id) {
+                            ds.waiting.remove(at);
+                            let answer = if m.get("t").and_then(Value::as_str) == Some("ok") {
+                                Ok(m.get("v").cloned().unwrap_or(Value::Null))
+                            } else {
+                                Err(m.get("message").and_then(Value::as_str).unwrap_or("The other computer refused it.").to_string())
+                            };
+                            ds.answers.insert(id, answer);
+                            moved = true;
+                        }
+                    }
+                    Some("bye") => {
+                        let why = m.get("why").and_then(Value::as_str).unwrap_or("quit").to_string();
+                        let sentence = match why.as_str() {
+                            "removed" => super::removed(&name),
+                            "remote_off" => super::remote_off(&name),
+                            _ => super::went_offline(&name),
+                        };
+                        ds.end(&sentence);
+                        // Disconnect or a quit: not straight back
+                        ds.retry_at = Some(Instant::now() + Duration::from_secs(60));
+                        if why == "removed" || why == "remote_off" {
+                            live.marks.insert(host_id.to_string(), (why, now()));
+                        }
+                        moved = true;
+                    }
+                    // events and blobs are GA-373's and GA-374's
+                    _ => {}
+                },
+                Err(e) => {
+                    eprintln!("gizai: the session with {name} ended: {e}");
+                    ds.end(&e.to_string());
+                    ds.failures += 1;
+                    ds.retry_at = Some(Instant::now() + backoff(ds.failures));
+                    moved = true;
+                }
+            }
+        }
+    }
+    if moved {
+        st.remote.moved.notify_all();
+        hosts_changed(st);
+    }
+}
+
+/// How long to wait before the next try after `failures` failures in a row: 5 seconds, doubling, at most 5 minutes.
+fn backoff(failures: u32) -> Duration {
+    Duration::from_secs(5u64.saturating_mul(1 << failures.min(6).saturating_sub(1)).min(300))
+}
+
+/// Joining a session's channel was refused: the host's switch is off, the pair is gone, or there is no plan.
+pub(crate) fn refused(st: &AppState, channel: &str, e: &CloudError) {
+    let me = st.db.device_id().to_string();
+    let Some((host, device)) = channel.strip_prefix("private-remote.").and_then(|r| r.split_once('.')) else { return };
+    if device != me {
+        eprintln!("gizai: Reverb refused a device's channel: {e}");
+        return;
+    }
+    let message = e.to_string();
+    let why = match e {
+        CloudError::NotYours(m) if m.contains("turned off") => "remote_off",
+        CloudError::NotYours(m) if m.contains("not paired") => "removed",
+        CloudError::PlanRequired(_) => "offline",
+        _ => "offline",
+    };
+    {
+        let mut live = lock(&st.remote.live);
+        live.marks.insert(host.to_string(), (why.to_string(), now()));
+        if let Some(ds) = live.device_sessions.get_mut(host) {
+            ds.end(&message);
+            ds.failures += 1;
+            ds.retry_at = Some(Instant::now() + backoff(ds.failures));
+        }
+    }
+    st.remote.moved.notify_all();
+    hosts_changed(st);
+}
+
+/// Every second: a handshake's 10 seconds, a session's 12 hours, and hosts whose pause is over.
+pub(crate) fn tick(st: &AppState) {
+    let mut moved = false;
+    let mut retry = false;
+    {
+        let mut live = lock(&st.remote.live);
+        let mut timed_out = vec![];
+        for (host, ds) in live.device_sessions.iter_mut() {
+            if ds.pending.as_ref().is_some_and(|(_, at)| at.elapsed() > HANDSHAKE_LIMIT) {
+                ds.pending = None;
+                ds.failures += 1;
+                ds.retry_at = Some(Instant::now() + backoff(ds.failures));
+                timed_out.push(host.clone());
+                moved = true;
+            }
+            if ds.session.as_ref().is_some_and(Session::expired) {
+                ds.end("The session ended after 12 hours.");
+                moved = true;
+                retry = true;
+            }
+            if ds.session.is_none() && ds.pending.is_none() && ds.retry_at.is_some_and(|r| r <= Instant::now()) {
+                ds.retry_at = None;
+                retry = true;
+            }
+        }
+        for host in timed_out {
+            live.marks.insert(host, ("offline".into(), now()));
+        }
+        let before = live.host_sessions.len();
+        live.host_sessions.retain(|_, s| !s.session.expired());
+        moved |= live.host_sessions.len() != before;
+    }
+    if moved {
+        st.remote.moved.notify_all();
+        hosts_changed(st);
+        changed(st);
+    }
+    if retry {
+        let hosts = pairing::hosts(st);
+        for h in hosts {
+            connect(st, &h.host_id);
+        }
+    }
+}
+
+/// A command on a host (GA-373's forwarding): its answer, or the host's refusal. Refused at once, with nothing queued,
+/// when the host is offline ("PC is offline."), removed this device, has its switch off or runs an older Hersir; a host
+/// that is online gets up to 10 seconds to start a session first.
+pub fn call(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit: Duration) -> Result<Value, String> {
+    let host_id = host_id.trim().to_ascii_lowercase();
+    let Some(h) = pairing::host(st, &host_id) else { return Err("That computer isn't paired with this one.".into()) };
+    {
+        let live = lock(&st.remote.live);
+        let (state, message) = super::host_state(&live, &host_id, &h.name);
+        if matches!(state, "offline" | "removed" | "remote_off" | "old_version") {
+            return Err(message.unwrap_or_else(|| super::offline(&h.name)));
+        }
+    }
+    connect(st, &host_id);
+    super::wait_until(st, HANDSHAKE_LIMIT, |live| {
+        live.device_sessions.get(&host_id).is_none_or(|d| d.is_up() || d.pending.is_none())
+    });
+    let me = st.db.device_id().to_string();
+    let id = {
+        let mut live = lock(&st.remote.live);
+        let (state, message) = super::host_state(&live, &host_id, &h.name);
+        let Some(ds) = live.device_sessions.get_mut(&host_id).filter(|d| d.is_up()) else {
+            return Err(match state {
+                "removed" | "remote_off" | "old_version" => message.unwrap_or_else(|| super::offline(&h.name)),
+                _ => super::offline(&h.name),
+            });
+        };
+        ds.next_id += 1;
+        let id = ds.next_id;
+        let frames = match ds.session.as_mut().map(|s| s.seal(&json!({ "t": "call", "id": id, "cmd": cmd, "args": args }))) {
+            Some(Ok(f)) => f,
+            Some(Err(e)) => {
+                ds.end(&e.to_string());
+                return Err(e.to_string());
+            }
+            None => return Err(super::offline(&h.name)),
+        };
+        ds.waiting.push(id);
+        doorbell::send(&mut live, &doorbell::channel(&host_id, &me), frames);
+        id
+    };
+    let answered = super::wait_until(st, limit, |live| live.device_sessions.get(&host_id).is_none_or(|d| d.answers.contains_key(&id)));
+    let mut live = lock(&st.remote.live);
+    let Some(ds) = live.device_sessions.get_mut(&host_id) else { return Err(super::went_offline(&h.name)) };
+    ds.waiting.retain(|w| *w != id);
+    match ds.answers.remove(&id) {
+        Some(a) => a,
+        None if answered => Err(super::went_offline(&h.name)),
+        None => Err(format!("{} didn't answer in time. Check on {} whether it was done.", h.name, h.name)),
+    }
+}
+
+/// *Check again* (`host_check_again`): asks Hersir Cloud whether the host is online (`GET /devices`), forgets why it
+/// couldn't be used, and starts a session; the host as it is after at most 10 seconds.
+pub fn check_again(st: &AppState, host_id: &str) -> Result<super::Host, String> {
+    let host_id = host_id.trim().to_ascii_lowercase();
+    if pairing::host(st, &host_id).is_none() {
+        return Err("That computer isn't paired with this one.".into());
+    }
+    if let Ok(s) = crate::cloud::signed(st) {
+        match s.api.devices() {
+            Ok(devices) => {
+                let mut live = lock(&st.remote.live);
+                match devices.iter().find(|d| d.id.eq_ignore_ascii_case(&host_id)) {
+                    Some(d) if d.online => {
+                        live.offline_since.remove(&host_id);
+                        let m = live.online.entry(host_id.clone()).or_default();
+                        m.name = d.name.clone();
+                        m.kind = d.kind.clone();
+                        m.remote_on = d.remote_on;
+                    }
+                    _ => {
+                        if live.online.remove(&host_id).is_some() {
+                            live.offline_since.insert(host_id.clone(), now());
+                        }
+                    }
+                }
+            }
+            Err(e @ (CloudError::SignedOut(_) | CloudError::Removed(_))) => return Err(crate::cloud::refused(st, e)),
+            Err(_) => {}
+        }
+    }
+    {
+        let mut live = lock(&st.remote.live);
+        if live.marks.get(&host_id).is_some_and(|(w, _)| w != "removed") {
+            live.marks.remove(&host_id);
+        }
+        if let Some(ds) = live.device_sessions.get_mut(&host_id) {
+            ds.retry_at = None;
+        }
+    }
+    doorbell::reconcile(st);
+    connect(st, &host_id);
+    super::wait_until(st, HANDSHAKE_LIMIT, |live| live.device_sessions.get(&host_id).is_none_or(|d| d.pending.is_none()));
+    hosts_changed(st);
+    super::host_list(st).into_iter().find(|h| h.id == host_id).ok_or_else(|| "That computer isn't paired with this one.".into())
+}
