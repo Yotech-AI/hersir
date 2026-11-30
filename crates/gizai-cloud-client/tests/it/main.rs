@@ -13,4 +13,6 @@ mod docs_test;
 mod entitlement_test;
 mod keys_test;
 mod no_plaintext_test;
+mod remote_pairing_code_test;
+mod remote_session_test;
 mod sign_in_test;
