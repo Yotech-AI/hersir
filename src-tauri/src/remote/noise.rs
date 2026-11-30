@@ -27,6 +27,11 @@ use crate::AppState;
 pub const HANDSHAKE_LIMIT: Duration = Duration::from_secs(10);
 /// How long a call waits for its answer, unless the caller says otherwise.
 pub const CALL_LIMIT: Duration = Duration::from_secs(60);
+/// A session that is quiet this long asks the host whether it is there (`remote_ping`)…
+pub const PROBE_EVERY: Duration = Duration::from_secs(20);
+/// …and a host that doesn't answer in this long counts as offline: so a host that loses its power or its network shows
+/// offline within a minute, before Reverb notices it left.
+pub const PROBE_LIMIT: Duration = Duration::from_secs(15);
 
 /// A device's session on this host.
 pub(crate) struct HostSession {
@@ -54,6 +59,9 @@ pub(crate) struct DeviceSession {
     /// No new handshake before this (after a failure or a `bye`).
     retry_at: Option<Instant>,
     failures: u32,
+    /// When the host last sent something, and the `remote_ping` that waits for its answer.
+    last_in: Option<Instant>,
+    probe: Option<(u64, Instant)>,
 }
 
 impl DeviceSession {
@@ -160,6 +168,11 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
         Some("call") => {
             let id = m.get("id").cloned().unwrap_or(Value::Null);
             let cmd = m.get("cmd").and_then(Value::as_str).unwrap_or_default().to_string();
+            // a device asking whether this host is there (`PROBE_EVERY`): answered at once, never by a command
+            if cmd == "remote_ping" {
+                send_hosted(st, device_id, &json!({ "t": "ok", "id": id, "v": {} }));
+                return;
+            }
             let args = m.get("args").cloned().unwrap_or(Value::Null);
             let caller = Caller { device_id: device_id.to_string(), name: dev.name.clone(), scope: dev.scope.clone() };
             let st2 = st.clone();
@@ -331,6 +344,8 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
                     } else {
                         ds.scope = payload.get("scope").and_then(Value::as_str).map(String::from);
                         ds.session = Some(session);
+                        ds.last_in = Some(Instant::now());
+                        ds.probe = None;
                         ds.failures = 0;
                         live.marks.remove(host_id);
                     }
@@ -343,9 +358,13 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
             }
             moved = true;
         } else if let Some(session) = ds.session.as_mut() {
+            ds.last_in = Some(Instant::now());
             match session.receive(frame) {
                 Ok(None) => {}
                 Ok(Some(m)) => match m.get("t").and_then(Value::as_str) {
+                    Some("ok") | Some("err") if ds.probe.is_some_and(|(p, _)| Some(p) == m.get("id").and_then(Value::as_u64)) => {
+                        ds.probe = None;
+                    }
                     Some("ok") | Some("err") => {
                         let id = m.get("id").and_then(Value::as_u64).unwrap_or(u64::MAX);
                         if let Some(at) = ds.waiting.iter().position(|w| *w == id) {
@@ -430,10 +449,28 @@ pub(crate) fn refused(st: &AppState, channel: &str, e: &CloudError) {
 pub(crate) fn tick(st: &AppState) {
     let mut moved = false;
     let mut retry = false;
+    let me = st.db.device_id().to_string();
     {
         let mut live = lock(&st.remote.live);
         let mut timed_out = vec![];
+        let mut gone = vec![];
+        let mut probes = vec![];
         for (host, ds) in live.device_sessions.iter_mut() {
+            // a quiet session asks whether the host is there; one that doesn't answer has gone
+            if ds.probe.is_some_and(|(_, at)| at.elapsed() > PROBE_LIMIT) {
+                ds.probe = None;
+                gone.push(host.clone());
+            } else if ds.probe.is_none()
+                && ds.last_in.is_some_and(|t| t.elapsed() > PROBE_EVERY)
+                && let Some(session) = ds.session.as_mut()
+            {
+                ds.next_id += 1;
+                let id = ds.next_id;
+                if let Ok(frames) = session.seal(&json!({ "t": "call", "id": id, "cmd": "remote_ping", "args": {} })) {
+                    ds.probe = Some((id, Instant::now()));
+                    probes.push((host.clone(), frames));
+                }
+            }
             if ds.pending.as_ref().is_some_and(|(_, at)| at.elapsed() > HANDSHAKE_LIMIT) {
                 ds.pending = None;
                 ds.failures += 1;
@@ -453,6 +490,18 @@ pub(crate) fn tick(st: &AppState) {
         }
         for host in timed_out {
             live.marks.insert(host, ("offline".into(), now()));
+        }
+        for (host, frames) in probes {
+            doorbell::send(&mut live, &doorbell::channel(&host, &me), frames);
+        }
+        for host in gone {
+            let name = pairing::host(st, &host).map(|h| h.name).unwrap_or_else(|| "the other computer".into());
+            if let Some(ds) = live.device_sessions.get_mut(&host) {
+                ds.end(&super::went_offline(&name));
+            }
+            live.marks.insert(host.clone(), ("offline".into(), now()));
+            live.offline_since.entry(host).or_insert_with(now);
+            moved = true;
         }
         let before = live.host_sessions.len();
         live.host_sessions.retain(|_, s| !s.session.expired());

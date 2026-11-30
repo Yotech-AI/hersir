@@ -88,6 +88,9 @@ info = "hersir-blob" ‖ blob id)` (`Session::blob_key`; GA-374).
 - **A device** starts a session when a paired host is online with its switch on (presence), after pairing, on *Check
   again* and on a call; a handshake without an answer in 10 seconds shows the host offline. After a `bye` it waits a
   minute before it starts one by itself; a call starts one at once.
+- **A quiet session** (20 seconds without a frame from the host) asks the host `{ "t": "call", "cmd": "remote_ping" }`,
+  which a host answers at once with `ok` (an older one with its `err`); no answer in 15 seconds and the host shows offline.
+  So a host that loses its power or network shows offline within a minute, before Reverb drops it from presence.
 - **A call** (`remote::noise::call`, for GA-373's forwarding) to a host that is offline is refused at once with "PC is
   offline.", and nothing is queued; one to a host that removed the device, has its switch off or runs an older Hersir
   gets that sentence. One on its way when the host goes fails with "PC went offline before it answered. Check on PC
