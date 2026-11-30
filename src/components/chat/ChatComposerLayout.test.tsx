@@ -32,7 +32,9 @@ vi.mock("react", async (orig) => {
   const useMemo = ((make: () => unknown, deps: DependencyList) => (fake.on ? make() : R.useMemo(make, deps))) as typeof R.useMemo;
   const useCallback = ((f: unknown, deps: DependencyList) => (fake.on ? f : R.useCallback(f as () => void, deps))) as typeof R.useCallback;
   const useImperativeHandle = ((ref: unknown, make: () => unknown, deps?: DependencyList) => (fake.on ? undefined : R.useImperativeHandle(ref as never, make as never, deps))) as typeof R.useImperativeHandle;
-  const hooks = { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useImperativeHandle };
+  // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+  const useSyncExternalStore = ((subscribe: never, snapshot: () => unknown, server?: () => unknown) => (fake.on ? snapshot() : R.useSyncExternalStore(subscribe, snapshot, server))) as typeof R.useSyncExternalStore;
+  const hooks = { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useImperativeHandle, useSyncExternalStore };
   return { ...R, ...hooks, default: { ...R, ...hooks } };
 });
 // GA-190: the thread's list draws only the groups in sight (@tanstack/react-virtual); with no messages here it draws none,

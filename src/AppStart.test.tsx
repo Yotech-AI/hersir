@@ -26,6 +26,8 @@ vi.mock("react", async (orig) => {
     // GA-291: App keeps the closed sidebar's toggle in a useCallback and whether the focus was in what goes in a useRef
     useCallback: <T,>(f: T) => f,
     useRef: (current: unknown) => ({ current }),
+    // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+    useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
     startTransition: (f: () => void) => { h.transition = true; try { f(); } finally { h.transition = false; } },
   };
 });

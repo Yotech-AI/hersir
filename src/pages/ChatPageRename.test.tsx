@@ -38,7 +38,9 @@ vi.mock("react", async (orig) => {
   const useEffect = ((f: () => unknown) => { h.effects.push(f); }) as typeof R.useEffect;
   const useMemo = (<T,>(f: () => T) => f()) as typeof R.useMemo;
   const useCallback = (<T,>(f: T) => f) as typeof R.useCallback;
-  const hooks = { useState, useRef, useEffect, useMemo, useCallback };
+  // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+  const useSyncExternalStore = ((_subscribe: unknown, snapshot: () => unknown) => snapshot()) as typeof R.useSyncExternalStore;
+  const hooks = { useState, useRef, useEffect, useMemo, useCallback, useSyncExternalStore };
   return { ...R, default: { ...R, ...hooks }, ...hooks };
 });
 vi.mock("../api", async (orig) => {

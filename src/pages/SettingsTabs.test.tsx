@@ -23,7 +23,9 @@ vi.mock("react", async (orig) => {
   }) as typeof R.useState;
   const useEffect = ((f: () => void, deps?: unknown[]) => (sets ? undefined : R.useEffect(f, deps))) as typeof R.useEffect;
   const useCallback = ((f: unknown, deps?: unknown[]) => (sets ? f : R.useCallback(f as () => void, deps ?? []))) as typeof R.useCallback;
-  return { ...R, default: { ...R, useState, useEffect, useCallback }, useState, useEffect, useCallback };
+  // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+  const useSyncExternalStore = ((subscribe: never, snapshot: () => unknown, server?: () => unknown) => (sets ? snapshot() : R.useSyncExternalStore(subscribe, snapshot, server))) as typeof R.useSyncExternalStore;
+  return { ...R, default: { ...R, useState, useEffect, useCallback, useSyncExternalStore }, useState, useEffect, useCallback, useSyncExternalStore };
 });
 
 const calls: [string, unknown[]][] = [];
@@ -56,6 +58,10 @@ vi.mock("../components/OldWorktrees", () => ({ OldWorktrees: () => <i>the old wo
 // told it that its tab is open (it reads Hersir Cloud only then).
 vi.mock("../components/CloudSettings", () => ({
   CloudSettings: ({ shown }: { shown?: boolean }) => <section className="form-section"><header><h3>Hersir Cloud</h3></header><i>{shown ? "the cloud tab, shown" : "the cloud tab, not shown"}</i></section>,
+}));
+// GA-328: Use from other devices, after Cloud Backup, keeps its own state too; RemoteScreens.test.tsx tests it
+vi.mock("../components/RemoteSettings", () => ({
+  RemoteSettings: ({ shown }: { shown?: boolean }) => <section className="form-section"><header><h3>Use from other devices</h3></header><i>{shown ? "remote, shown" : "remote, not shown"}</i></section>,
 }));
 
 const { SettingsPage } = await import("./SettingsPage");
@@ -196,18 +202,21 @@ describe("what each tab has", () => {
     expect(sections(of("GitHub and Bitbucket"))).toEqual(["GitHub", "Bitbucket"]);
   });
   it("Hersir Cloud (GA-360): its own tab after GitHub and Bitbucket, with the cloud icon, told it is open only when it is", () => {
-    expect(sections(of("Hersir Cloud"))).toEqual(["Hersir Cloud"]);
+    // GA-328: Use from other devices after Cloud Backup
+    expect(sections(of("Hersir Cloud"))).toEqual(["Hersir Cloud", "Use from other devices"]);
     // General is open here: the Cloud tab is on the page but reads nothing yet
     expect(text(of("Hersir Cloud"))).toContain("the cloud tab, not shown");
+    expect(text(of("Hersir Cloud"))).toContain("remote, not shown");
     const open = panels(render("cloud")).find((p) => p.label === "Hersir Cloud");
     expect(open?.hidden).toBe(false);
     expect(text(open?.html ?? "")).toContain("the cloud tab, shown");
+    expect(text(open?.html ?? "")).toContain("remote, shown");
     const tab = [...render().matchAll(/<button class="tab" role="tab" aria-selected="(?:true|false)">(<svg[^>]*>)/g)][6]?.[1] ?? "";
     expect(tab).toContain("lucide-cloud");
   });
   it("every section is on exactly one tab", () => {
     const all = sections(html);
-    expect(all).toEqual(["Quit", "Updates", "Editor folders", "Data", "Backups", "Font", "Text size", "Theme and density", "Background", "Notifications", "Coding CLIs", "Runs", "MCP servers", "Claude Desktop", "GitHub", "Bitbucket", "Hersir Cloud"]);
+    expect(all).toEqual(["Quit", "Updates", "Editor folders", "Data", "Backups", "Font", "Text size", "Theme and density", "Background", "Notifications", "Coding CLIs", "Runs", "MCP servers", "Claude Desktop", "GitHub", "Bitbucket", "Hersir Cloud", "Use from other devices"]);
   });
 });
 

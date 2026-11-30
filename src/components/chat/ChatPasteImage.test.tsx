@@ -63,7 +63,9 @@ vi.mock("react", async (orig) => {
     if (!h.cur) return R.useImperativeHandle(ref as never, make as never);
     if (ref && typeof ref === "object") (ref as { current: unknown }).current = make();
   }) as typeof R.useImperativeHandle;
-  const hooks = { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect: useEffect, useImperativeHandle };
+  // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+  const useSyncExternalStore = ((subscribe: never, snapshot: () => unknown, server?: () => unknown) => (h.cur ? snapshot() : R.useSyncExternalStore(subscribe, snapshot, server))) as typeof R.useSyncExternalStore;
+  const hooks = { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect: useEffect, useImperativeHandle, useSyncExternalStore };
   return { ...R, default: { ...R, ...hooks }, ...hooks };
 });
 vi.mock("@tanstack/react-virtual", () => ({
