@@ -18,20 +18,26 @@
 //!   scope allow it, as if it was clicked there, and keeps the device's writes for 30 days.
 //! - **The desktop as a device** (`forward`, GA-373): while the window shows another host (`host_select`), its
 //!   commands go to that host and the host's events come back to it (`events`); the window's own commands stay here.
+//! - **Files** (`files`, GA-374): a device's files go to its host as blobs (up to 100 MB, kept 24 hours there), and a
+//!   host's files and answers over 1 MiB come back as blobs.
+//! - **The host's directory** (`directory`, GA-374): its projects, no data, kept on the device for the rail, an offline
+//!   host's page and the project form's note (`repo_elsewhere`); *Tell me when PC is back* (`host_notify_when_back`).
 //!
 //! Each change goes to the window as `remote-changed` (this computer as a host: `RemoteStatus`) and `hosts-changed` (the
 //! hosts this computer uses: `Host`s). Usable without a Tauri app (tests): the doorbell starts with `start`, and a test
 //! points it at the fake Hersir Cloud through `cloud::Cloud::set_config` (Reverb is on the fake's own port).
+pub mod directory;
 pub mod dispatch;
 pub mod doorbell;
 pub mod events;
+pub mod files;
 pub mod forward;
 pub mod noise;
 pub mod pairing;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gizai_core::{ids, settings};
 use serde::{Deserialize, Serialize};
@@ -232,6 +238,8 @@ pub struct Remote {
     handler: Mutex<Option<Handler>>,
     /// This computer as a host: the events its devices watch, and those that wait for them (GA-373, `events`).
     pub(crate) events: Mutex<events::Queues>,
+    /// When the uploads older than 24 hours were last deleted (GA-374, `files::sweep_uploads`).
+    swept: Mutex<Option<Instant>>,
 }
 
 /// Sets the tray item's text (`tray_item` makes it). A function rather than the item itself, so `AppState` holds nothing
@@ -292,6 +300,8 @@ pub(crate) struct Live {
     /// This computer as a device: the host the window shows (`host_select`, GA-373), whose commands and events it
     /// forwards; None: this computer's own.
     pub shown: Option<String>,
+    /// Hosts to tell about once they are back (*Tell me when PC is back*, GA-374).
+    pub notify_back: HashSet<String>,
 }
 
 impl Live {
@@ -480,9 +490,77 @@ pub fn changed(st: &AppState) {
     (st.notify)(Note::RemoteChanged(s));
 }
 
-/// Sends `hosts-changed` with the hosts.
+/// Sends `hosts-changed` with the hosts, and tells about the hosts that are back (`notify_when_back`).
 pub fn hosts_changed(st: &AppState) {
     (st.notify)(Note::HostsChanged(host_list(st)));
+    tell_back(st);
+}
+
+// ---- Tell me when PC is back (GA-374) ----
+
+/// `host_notify_when_back`: a desktop notification once, when this paired host can be used again (presence shows it
+/// with its switch on), or no more of it. A host that is back already is told about at once.
+pub fn notify_when_back(st: &AppState, host_id: &str, on: bool) -> Result<(), String> {
+    let id = host_id.trim().to_ascii_lowercase();
+    if pairing::host(st, &id).is_none() {
+        return Err("That computer isn't paired with this one.".into());
+    }
+    {
+        let mut live = lock(&st.remote.live);
+        if on {
+            live.notify_back.insert(id);
+        } else {
+            live.notify_back.remove(&id);
+        }
+    }
+    tell_back(st);
+    Ok(())
+}
+
+/// The notification "PC is back", once for each host asked for that is back.
+fn tell_back(st: &AppState) {
+    if lock(&st.remote.live).notify_back.is_empty() {
+        return;
+    }
+    let names: HashMap<String, String> = pairing::hosts(st).into_iter().map(|h| (h.host_id, h.name)).collect();
+    let back: Vec<String> = {
+        let mut live = lock(&st.remote.live);
+        let asked: Vec<String> = live.notify_back.iter().cloned().collect();
+        let back: Vec<String> = asked.into_iter().filter(|id| {
+            let name = names.get(id).cloned().unwrap_or_default();
+            matches!(host_state(&live, id, &name).0, "connected" | "connecting")
+        }).collect();
+        for id in &back {
+            live.notify_back.remove(id);
+        }
+        // a host that is no longer paired isn't waited for
+        live.notify_back.retain(|id| names.contains_key(id));
+        back
+    };
+    for id in back {
+        let name = names.get(&id).cloned().unwrap_or_else(|| "The other computer".into());
+        (st.desktop.show)(crate::notifications::Notice {
+            kind: crate::notifications::Kind::HostBack,
+            title: format!("{name} is back"),
+            body: format!("{name}'s projects open again in Hersir."),
+            route: String::new(),
+        });
+    }
+}
+
+/// Every hour while the doorbell runs, and at start: the uploads older than 24 hours go (`files::sweep_uploads`).
+pub(crate) fn sweep_now_and_then(st: &AppState) {
+    {
+        let mut swept = lock(&st.remote.swept);
+        if swept.is_some_and(|t| t.elapsed() < Duration::from_secs(60 * 60)) {
+            return;
+        }
+        *swept = Some(Instant::now());
+    }
+    let n = files::sweep_uploads(&st.data_dir, now());
+    if n > 0 {
+        eprintln!("gizai: {n} files from other devices were removed after 24 hours");
+    }
 }
 
 /// The plan as Cloud Backup last saw it: whether it is active (or past due), and the line when it isn't.
@@ -790,4 +868,10 @@ pub async fn host_pair(st: tauri::State<'_, AppState>, code: String, host_id: Op
 #[tauri::command]
 pub async fn host_check_again(st: tauri::State<'_, AppState>, host_id: String) -> R<Host> {
     off(&st, move |st| noise::check_again(st, &host_id)).await
+}
+
+/// `host_notify_when_back`: *Tell me when PC is back* on a host's offline page (research 3.11, A2).
+#[tauri::command]
+pub async fn host_notify_when_back(st: tauri::State<'_, AppState>, host_id: String, on: bool) -> R<()> {
+    off(&st, move |st| notify_when_back(st, &host_id, on)).await
 }

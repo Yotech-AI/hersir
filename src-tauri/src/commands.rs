@@ -743,6 +743,14 @@ pub async fn agent_next_task(st: State<'_, AppState>, id: String) -> R<Option<St
     off(&st, move |st| gizai_core::workflow::next_task_for(&st.db, &id).map_err(e)).await
 }
 
+/// You on this computer: the person `app_info`'s `you_id` is (GA-374). The window reads it for each workspace it shows
+/// (`App.tsx`), so on another computer's workspace its Inbox and the views for you use that computer's own person; that
+/// computer answers it when the window forwards it (`app_info` stays the window's own).
+#[tauri::command]
+pub async fn you_id(st: State<'_, AppState>) -> R<String> {
+    Ok(st.you_id.clone())
+}
+
 /// The Usage page: the tokens and API cost of the runs and chat turns in `period` (today, 7d, 30d or month), in total, per
 /// day, per agent and per project.
 #[tauri::command]
