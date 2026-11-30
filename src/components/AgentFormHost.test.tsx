@@ -61,5 +61,9 @@ describe("the agent form on PC's workspace (GA-328)", () => {
     expect(html).not.toContain("Change this on");
     expect(html).toMatch(/<fieldset class="host-locked">/);
     expect(html).not.toMatch(/<fieldset class="host-locked" disabled/);
+    // and the Instructions editor is editable here
+    const editors = [...html.matchAll(/<div class="(md-editor[^"]*)"/g)].map((m) => m[1]);
+    expect(editors.length).toBeGreaterThan(0);
+    for (const c of editors) expect(c.split(" ")).not.toContain("disabled");
   });
 });

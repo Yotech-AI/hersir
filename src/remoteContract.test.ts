@@ -8,6 +8,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import typesTs from "./types.ts?raw";
 import apiTs from "./api.ts?raw";
+import addComputerTsx from "./components/AddComputer.tsx?raw";
+import hostOfflineTsx from "./components/HostOffline.tsx?raw";
+import hostRailTsx from "./components/HostRail.tsx?raw";
+import useRemoteTs from "./lib/useRemote.ts?raw";
+import hostsTs from "./lib/hosts.ts?raw";
 import type { Host } from "./types";
 
 const h = vi.hoisted(() => ({
@@ -283,6 +288,100 @@ describe("the window's workspace (lib/hosts.ts)", () => {
       await expect(api.cloudOpenAccount()).resolves.toBeDefined();
       expect(sent(), state).toEqual(["cloud_computers", "cloud_open_account"]);
     }
+  });
+
+  it("every command the rail, the offline page and Add a computer send runs on this computer while a host that can't be reached is shown", async () => {
+    // read from the screens' own imports of ../api, so a command one of them starts using later is checked too
+    const fromApi = (src: string) => [...src.matchAll(/import\s*\{([^}]*)\}\s*from\s*"\.\.\/api"/g)]
+      .flatMap((m) => m[1].split(","))
+      .map((s) => s.trim().replace(/\s+as\s+\w+$/, ""))
+      .filter((s) => s && !s.startsWith("type ") && !/^on[A-Z]/.test(s) && s !== "setHostRefusal");
+    const used = [...new Set([addComputerTsx, hostOfflineTsx, hostRailTsx, useRemoteTs, hostsTs].flatMap(fromApi))].sort();
+    // the ones the fix round named are among them
+    expect(used).toEqual(expect.arrayContaining(["cloudComputers", "cloudOpenAccount", "hostCheckAgain", "hostNotifyWhenBack", "hostPair", "hostSelect", "hosts", "remoteStatus"]));
+    for (const state of ["offline", "connecting", "removed", "remote_off", "old_version"] as const) {
+      hosts.resetHosts();
+      await start([mac(), pc({ state }), laptop()]);
+      await hosts.select("pc");
+      expect(ws().shown?.id, state).toBe("pc");
+      for (const name of used) {
+        h.invoked.length = 0;
+        const f = (api as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[name];
+        expect(typeof f, name).toBe("function");
+        await expect(f("pc", true), `${name} with PC ${state}`).resolves.toBeDefined();
+        expect(h.invoked.length, `${name} reaches Tauri with PC ${state}`).toBe(1);
+      }
+    }
+  });
+
+  it("only the last click counts: PC clicked, then the offline Laptop before PC's host_select answered, the window stays on Laptop", async () => {
+    await start([mac(), pc(), laptop()]);
+    let answer: () => void = () => {};
+    h.answers.host_select = ({ hostId }: { hostId: string }) => (hostId === "pc" ? new Promise<void>((r) => { answer = r; }) : null);
+    const going = hosts.select("pc");
+    expect(ws().switching).toBe(true);
+    await hosts.select("laptop");
+    const epoch = ws().epoch;
+    expect([ws().shown?.id, ws().switching, loc.search]).toEqual(["laptop", false, "?hersir.host=laptop"]);
+    // PC's late answer changes nothing: no fresh start, Laptop's offline page and its refusal stay
+    answer();
+    await going;
+    expect([ws().shown?.id, ws().switching, ws().epoch, ws().error, loc.search]).toEqual(["laptop", false, epoch, null, "?hersir.host=laptop"]);
+    await expect(api.listTasks({} as never)).rejects.toBe("Laptop is offline.");
+  });
+
+  it("only the last click counts: a refusal of an earlier click's host_select doesn't take the window back or show an error", async () => {
+    await start([mac(), pc(), laptop()]);
+    let refuse: (e: unknown) => void = () => {};
+    h.answers.host_select = ({ hostId }: { hostId: string }) => (hostId === "pc" ? new Promise<void>((_r, j) => { refuse = j; }) : null);
+    const going = hosts.select("pc");
+    await hosts.select("laptop");
+    refuse("PC didn't answer.");
+    await going;
+    expect([ws().shown?.id, ws().switching, ws().error, loc.search]).toEqual(["laptop", false, null, "?hersir.host=laptop"]);
+  });
+
+  it("an offline host whose host_select is refused keeps its offline page, with no error banner", async () => {
+    await start([mac(), pc({ state: "offline", offlineSince: NOW - 60_000 }), laptop()]);
+    h.answers.host_select = () => { throw "PC is offline."; };
+    const epoch = ws().epoch;
+    await hosts.select("pc");
+    expect([ws().shown?.id, ws().switching, ws().error, ws().epoch, loc.search]).toEqual(["pc", false, null, epoch + 1, "?hersir.host=pc"]);
+  });
+
+  it("the offline Laptop clicked, then PC: the window waits for PC's host_select, and Laptop's late answer doesn't end that wait", async () => {
+    await start([mac(), pc(), laptop()]);
+    let laptopAnswer: () => void = () => {}, pcAnswer: () => void = () => {};
+    h.answers.host_select = ({ hostId }: { hostId: string }) => new Promise<void>((r) => { if (hostId === "laptop") laptopAnswer = r; else pcAnswer = r; });
+    const toLaptop = hosts.select("laptop");
+    expect([ws().shown?.id, ws().switching]).toEqual(["laptop", false]);
+    const toPc = hosts.select("pc");
+    const epoch = ws().epoch;
+    expect([ws().shown?.id, ws().switching]).toEqual(["pc", true]);
+    laptopAnswer();
+    await toLaptop;
+    expect([ws().shown?.id, ws().switching, ws().epoch]).toEqual(["pc", true, epoch]);
+    pcAnswer();
+    await toPc;
+    expect([ws().shown?.id, ws().switching, ws().epoch, loc.search]).toEqual(["pc", false, epoch + 1, "?hersir.host=pc"]);
+    h.invoked.length = 0;
+    await api.listTasks({} as never);
+    expect(sent()).toEqual(["list_tasks"]);
+  });
+
+  it("two connected hosts clicked quickly: the first one's answer doesn't draw the workspace, the last one's does", async () => {
+    await start([mac(), pc(), laptop()]);
+    const answers: Record<string, () => void> = {};
+    h.answers.host_select = ({ hostId }: { hostId: string }) => new Promise<void>((r) => { answers[hostId] = r; });
+    const toPc = hosts.select("pc");
+    const toThis = hosts.select("this");
+    const epoch = ws().epoch;
+    answers.pc();
+    await toPc;
+    expect([ws().shown?.id, ws().switching, ws().epoch]).toEqual(["this", true, epoch]);
+    answers.this();
+    await toThis;
+    expect([ws().shown?.id, ws().switching, ws().epoch, loc.search]).toEqual(["this", false, epoch + 1, ""]);
   });
 
   it("a connected host's commands go through; the refusal ends when the host is back", async () => {
