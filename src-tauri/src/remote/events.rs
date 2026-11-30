@@ -143,14 +143,17 @@ pub(crate) fn flush(st: &AppState) {
         q.watch.retain(|d, _| sessions.contains_key(d));
         let watched: Vec<String> = q.watch.keys().cloned().collect();
         q.out.retain(|d, _| watched.contains(d));
-        q.out.iter_mut().filter_map(|(device, w)| {
+        let due: Vec<(String, Vec<(String, Value)>)> = q.out.iter_mut().filter_map(|(device, w)| {
             let mut msgs = std::mem::take(&mut w.now);
             if w.since.is_some_and(|t| t.elapsed() >= BATCH) {
                 msgs.extend(w.batched.drain(..).map(|(name, _, payload)| (name.to_string(), payload)));
                 w.since = None;
             }
             (!msgs.is_empty()).then(|| (device.clone(), msgs))
-        }).collect()
+        }).collect();
+        // nothing left for a device: the next round returns at once
+        q.out.retain(|_, w| !w.now.is_empty() || !w.batched.is_empty());
+        due
     };
     for (device, msgs) in due {
         let watches = sessions.get(&device).cloned().unwrap_or_default();
