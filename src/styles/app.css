@@ -1047,10 +1047,10 @@ span.mem-tag { cursor: default; }
 .host-projects .id { font-family: var(--font-mono); font-size: var(--fs-sm); }
 .host-off-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
 /* The band of a host that went offline (C4): over the page island's top; the page under it grayed and taking no clicks */
-.host-band { position: absolute; top: calc(var(--size-topbar) + 8px); left: 12px; right: 12px; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+.host-band { position: absolute; top: var(--size-topbar); left: 0; right: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 12px;
   border: 1px solid var(--needs); border-radius: 6px; background: linear-gradient(var(--needs-soft), var(--needs-soft)), var(--island); color: var(--text); font-size: var(--fs-sm); }
 .host-band .icon { flex: none; width: 16px; height: 16px; color: var(--needs); }
-.page-island.host-gone { opacity: .5; }
+.page-island.host-gone { margin-top: 44px; opacity: .5; }
 /* Host-only places (C7) */
 .content.host-only { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-2); }
 .content.host-only .icon { width: 20px; height: 20px; color: var(--text-3); }

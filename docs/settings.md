@@ -12,7 +12,7 @@ Where each setting lives, what a backup holds and how to restore one, Hersir Clo
 | Agents and runs | Coding CLIs; Runs: limits, runs at once, memory for agent runs and per run, CPU for agents (with the command that turns on CPU and disk priority when your systemd lacks them), Pause all agents, memory and Ask the Chief first; and Screenshots: what Hersir keeps of agents' screenshots, and the previews' ports |
 | MCP servers | The outside services agents can use, the built-in browser, and Claude Desktop |
 | GitHub and Bitbucket | gh and how pushes go, Check connection, and your Bitbucket login |
-| Hersir Cloud | Your Hersir Cloud account, its storage and your recovery code, your computers, Cloud Backup with its backups and Restore, and Restore from Hersir Cloud |
+| Hersir Cloud | Your Hersir Cloud account, its storage and your recovery code, your computers, Cloud Backup with its backups and Restore, Restore from Hersir Cloud, and Use from other devices |
 
 Each feature's doc says which settings it uses: [Updates](install.md#updates), [Backups](#backups), [the Editor's folders](features/editor-and-terminal.md#open-a-folder), [Data](features/board.md#a-worktree-for-every-card), [Notifications](features/inbox.md#notifications), [Coding CLIs](features/cli.md), [Runs](features/board.md#when-agents-start) and [their limits](features/board.md#runs), [Screenshots](features/screenshots.md), [MCP servers](features/tools.md#mcp-servers), [Claude Desktop](features/claude-desktop.md), [GitHub and Bitbucket](features/testing.md#review-on-github) and [Hersir Cloud](#hersir-cloud).
 
@@ -64,6 +64,16 @@ Back up now makes one at once and shows its step (copying, encrypting, uploading
 ### Restore from Hersir Cloud
 
 On a new computer: on the first screen, **Restore from Hersir Cloud** under step 1, or Settings → Hersir Cloud while signed out. Three steps: Sign in, Your recovery code (Check says whether it opens your backups), and Pick a backup. Then the restore runs as a folder's does, with Cancel restore, and Restart now when it is ready; after the restart your data is there, and the rest of the first screen's setup is skipped.
+
+### Hersir on your other computers
+
+Work on one computer's projects from another one, for example your PC's from your MacBook. The computer that holds the projects (a host) does the work: its agents, folders and runs stay on it, and Hersir keeps no copies of its data elsewhere. Both need Hersir Cloud with the Personal plan.
+
+- **On the host:** Settings → Hersir Cloud → **Use from other devices** turns it on; the host must stay on. **Keep PC awake while this is on** keeps it from sleeping (on by default on a computer without a battery). **Add a device** shows a QR code for a phone and a code (`HP-…`) to type on another computer, for 5 minutes; when a device joins, you choose what it may do: Everything, or Board and chat only (no Run, Stop, Continue or approvals). **Your devices** lists them, connected now or when last seen, each with **Last actions** (what it did here in the last 30 days) and **Remove…**, which disconnects it and signs it out at once. While devices are connected the sidebar's foot says so, with **Disconnect**.
+- **On the other computer:** **Add a computer** (the + in the rail on the left, or Settings → Hersir Cloud → Your other computers) lists your computers on Hersir Cloud that aren't paired yet; **Pair** asks for the code the host shows. Each computer then has a tile in the rail, this computer first: a click switches the whole window to that computer's projects, board, chats, Inbox and Settings, and the top of the sidebar says which computer you work on ("On PC · connected"). The Chief's chat there is that computer's Chief ("Chief on PC"). The address keeps the computer beside the page (`?hersir.host=…`), so a link opens on the right one. With one other computer and no projects of your own the rail stays hidden.
+- **A computer that is off** keeps its tile and its projects, grayed with the offline icon; a click shows the offline page, never its data, with Check again and Tell me when it is back. A page left open when it goes off stays grayed under a band, and anything you try gets "PC is offline." at once: nothing waits to be sent later.
+- **Only on the host itself:** the Editor and the Terminal, its folders, its agents' settings and the Settings tabs that run programs or sign in to accounts (General, Agents and runs, MCP servers, GitHub and Bitbucket, Hersir Cloud): on the other computer they say "Change this on PC" and can't be changed.
+- **The same repository twice:** adding a folder whose repository is already a project on another computer says so under the folder, with **Open EUQR on PC**; Create project still makes a separate project here.
 
 ## Appearance
 
