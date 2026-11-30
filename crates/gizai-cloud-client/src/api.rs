@@ -390,13 +390,14 @@ impl Api {
     }
 
     /// A call whose status doesn't matter beyond success: its answer's JSON (Null when it had none).
-    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
+    pub(crate) fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
         self.call(method, path, body).map(|(_, v)| v)
     }
 
     /// One call to the API: its status and JSON answer, or the error the server answered (`error`).
     fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value)> {
-        let url = format!("{}{API_PATH}{path}", self.server);
+        // Reverb's channel authorisation is beside the API, not under it (PROTOCOL.md, Reverb).
+        let url = if path.starts_with("/broadcasting/") { format!("{}{path}", self.server) } else { format!("{}{API_PATH}{path}", self.server) };
         let bearer = Zeroizing::new(format!("Bearer {}", self.token.as_str()));
         let accept = "application/json";
         let sent = match (method, body) {
@@ -476,7 +477,7 @@ fn storage_code(body: &str) -> String {
 }
 
 /// An answer's JSON as `T`.
-fn parse<T: DeserializeOwned>(v: Value) -> Result<T> {
+pub(crate) fn parse<T: DeserializeOwned>(v: Value) -> Result<T> {
     serde_json::from_value(v).map_err(|e| Error::Network(format!("Hersir Cloud's answer wasn't what Hersir expects: {e}")))
 }
 
