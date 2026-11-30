@@ -276,6 +276,10 @@ pub(crate) fn presence_moved(st: &AppState) {
             let back = live.online.get(&h.host_id).is_some_and(|m| m.remote_on);
             if back && live.marks.get(&h.host_id).is_some_and(|(w, _)| matches!(w.as_str(), "offline" | "remote_off")) {
                 live.marks.remove(&h.host_id);
+                // no pause after its bye either: it is back
+                if let Some(ds) = live.device_sessions.get_mut(&h.host_id) {
+                    ds.retry_at = None;
+                }
             }
         }
     }

@@ -32,6 +32,8 @@ pub(crate) enum Out {
 pub struct Door {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// Closed when the thread ends.
+    done: std::sync::mpsc::Receiver<()>,
 }
 
 /// How often the sessions look at their clocks (a handshake's 10 seconds, a session's 12 hours, a pairing's 5 minutes).
@@ -47,17 +49,23 @@ pub fn start(st: &AppState) {
     }
     let stop = Arc::new(AtomicBool::new(false));
     let (st2, stop2) = (st.clone(), stop.clone());
-    let thread = std::thread::Builder::new().name("gizai-remote-doorbell".into()).spawn(move || run(&st2, &stop2)).ok();
-    *door = Some(Door { stop, thread });
+    let (ended, done) = std::sync::mpsc::channel::<()>();
+    let thread = std::thread::Builder::new().name("gizai-remote-doorbell".into()).spawn(move || {
+        run(&st2, &stop2);
+        drop(ended);
+    }).ok();
+    *door = Some(Door { stop, thread, done });
 }
 
-/// Stops it, and waits for its thread.
+/// Stops it, and waits for its thread at most 3 seconds (a connection on its way to Reverb may take longer: it is left
+/// to end by itself).
 pub fn stop(st: &AppState) {
     let door = lock(&st.remote.door).take();
     if let Some(mut d) = door {
         d.stop.store(true, Ordering::SeqCst);
         st.remote.moved.notify_all();
-        if let Some(t) = d.thread.take() {
+        let ended = matches!(d.done.recv_timeout(Duration::from_secs(3)), Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
+        if ended && let Some(t) = d.thread.take() {
             let _ = t.join();
         }
     }
@@ -207,6 +215,8 @@ fn connected(st: &AppState, account: &str, sock: &mut Socket, stop: &AtomicBool)
                     remote_join(st, sock, &ch);
                 }
                 Out::Unsubscribe(ch) => {
+                    // what waits for this channel goes first (a session's bye), then it is left
+                    flush(sock, &joined, &mut held)?;
                     joined.remove(&ch);
                     held.retain(|(c, _)| c != &ch);
                     sock.unsubscribe(&ch).map_err(|e| e.to_string())?;
@@ -218,16 +228,7 @@ fn connected(st: &AppState, account: &str, sock: &mut Socket, stop: &AtomicBool)
                 }
             }
         }
-        // frames go once their channel is joined, in order
-        let mut waiting = Vec::new();
-        for (ch, frame) in held.drain(..) {
-            if joined.contains(&ch) && waiting.iter().all(|(c, _): &(String, Value)| c != &ch) {
-                sock.trigger(&ch, "client-m", &frame).map_err(|e| e.to_string())?;
-            } else {
-                waiting.push((ch, frame));
-            }
-        }
-        held = waiting;
+        flush(sock, &joined, &mut held)?;
         if ticked.elapsed() >= TICK {
             ticked = Instant::now();
             noise::tick(st);
@@ -384,4 +385,19 @@ pub(crate) fn reconcile(st: &AppState) {
         hosts_changed(st);
         noise::presence_moved(st);
     }
+}
+
+/// Sends the frames whose channel is joined, in order; the others wait (a frame never overtakes an earlier one of its
+/// channel).
+fn flush(sock: &mut Socket, joined: &HashSet<String>, held: &mut Vec<(String, Value)>) -> Result<(), String> {
+    let mut waiting: Vec<(String, Value)> = Vec::new();
+    for (ch, frame) in held.drain(..) {
+        if joined.contains(&ch) && waiting.iter().all(|(c, _)| c != &ch) {
+            sock.trigger(&ch, "client-m", &frame).map_err(|e| e.to_string())?;
+        } else {
+            waiting.push((ch, frame));
+        }
+    }
+    *held = waiting;
+    Ok(())
 }
