@@ -65,13 +65,13 @@ describe("the notice chat_pins", () => {
 });
 
 describe("no schema change for the pins", () => {
-  // The schema is at 25 since 0025_docs_records.sql (Docs records), after 0024_dev_docs.sql (a project's Docs switch) and
-  // GA-351's 0023_queued_meta.sql; the pins add no migration of their own.
-  it("keeps SCHEMA_VERSION at 25 with the Docs records migration last, and no migration for the pins", () => {
-    expect(dbRs).toMatch(/pub const SCHEMA_VERSION: i64 = 25;/);
+  // The schema is at 26 since GA-325's 0026_remote.sql (Remote's tables), after 0025_docs_records.sql (Docs records),
+  // 0024_dev_docs.sql (a project's Docs switch) and GA-351's 0023_queued_meta.sql; the pins add no migration of their own.
+  it("keeps SCHEMA_VERSION at 26 with the Remote migration last, and no migration for the pins", () => {
+    expect(dbRs).toMatch(/pub const SCHEMA_VERSION: i64 = 26;/);
     const names = Object.keys(migrations).map((p) => p.split("/").pop()).sort();
-    expect(names).toHaveLength(25);
-    expect(names.at(-1)).toBe("0025_docs_records.sql");
+    expect(names).toHaveLength(26);
+    expect(names.at(-1)).toBe("0026_remote.sql");
     for (const sql of Object.values(migrations)) expect(String(sql)).not.toContain("chat_pins");
   });
 });
