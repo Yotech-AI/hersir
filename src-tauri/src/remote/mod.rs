@@ -171,7 +171,7 @@ pub struct Host {
     pub message: Option<String>,
 }
 
-/// `remote_set`'s changes: each field that is set.
+/// `remote_set`'s changes (its argument `s`): each field that is set.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteChange {
@@ -705,9 +705,10 @@ pub async fn remote_status(st: tauri::State<'_, AppState>) -> R<RemoteStatus> {
     off(&st, |st| Ok(status(st))).await
 }
 
+/// `remote_set`: the window sends `invoke("remote_set", { s: { on?, keepAwake? } })` (research 5.8's `remoteSet(s)`).
 #[tauri::command]
-pub async fn remote_set(st: tauri::State<'_, AppState>, change: RemoteChange) -> R<RemoteStatus> {
-    off(&st, move |st| set(st, change)).await
+pub async fn remote_set(st: tauri::State<'_, AppState>, s: RemoteChange) -> R<RemoteStatus> {
+    off(&st, move |st| set(st, s)).await
 }
 
 #[tauri::command]
