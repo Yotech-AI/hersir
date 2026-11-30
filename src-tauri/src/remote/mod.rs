@@ -193,18 +193,16 @@ impl Relay {
     /// `HERSIR_CLOUD_REVERB_KEY` in their place in a debug build (a Hersir Cloud run locally, whose Reverb has a port and
     /// key of its own). A release build never reads them.
     pub fn for_server(server: &str) -> Relay {
-        let mut r = Relay { url: server.to_string(), key: gizai_cloud_client::pusher::APP_KEY.to_string() };
+        let r = Relay { url: server.to_string(), key: gizai_cloud_client::pusher::APP_KEY.to_string() };
         #[cfg(debug_assertions)]
         {
             let set = |name: &str| gizai_agents::env::var(name).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
-            if let Some(url) = set("HERSIR_CLOUD_REVERB_URL") {
-                r.url = url;
-            }
-            if let Some(key) = set("HERSIR_CLOUD_REVERB_KEY") {
-                r.key = key;
-            }
+            Relay { url: set("HERSIR_CLOUD_REVERB_URL").unwrap_or(r.url), key: set("HERSIR_CLOUD_REVERB_KEY").unwrap_or(r.key) }
         }
-        r
+        #[cfg(not(debug_assertions))]
+        {
+            r
+        }
     }
 }
 
