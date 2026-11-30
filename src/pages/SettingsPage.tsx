@@ -26,6 +26,14 @@ import { CD_TEXT, CD_TITLE } from "../lib/claudeDesktop";
 import { cardAgents, CONTROLLERS_AFTER, controllersNote, RUNS_MEMORY_PER_RUN_HINT, runsAtOnceWarning, runsCpuError, runsCpuHint, runsMemoryError, runsMemoryHint,
   runsMemoryPerRunError, type CardAgent } from "../lib/settings";
 import { RunForMe } from "../components/RunForMe";
+import { RemoteSettings } from "../components/RemoteSettings";
+import { ChangeOnHost } from "../components/HostOffline";
+import { useWorkspace } from "../lib/hosts";
+
+/** GA-328: on another computer's workspace these tabs are read-only (research 3.12: what runs programs on that computer,
+ *  widens what its agents may run, or is its own account), with "Change this on PC" at their top. Appearance is this
+ *  window's own, and Notifications are that computer's and may be changed from here. */
+const HOST_ONLY_TABS: readonly SettingsTab[] = ["general", "agents", "mcp", "github", "cloud"];
 
 /** Settings → Notifications: a switch per kind, in this order. */
 const NOTIFY: [keyof NotificationSwitches, string][] = [
@@ -46,6 +54,9 @@ const TABS: TabDef<SettingsTab>[] = [
  *  Save settings saves the fields that need it on any tab. */
 export function SettingsPage({ tab }: { tab?: string } = {}) {
   const open: SettingsTab = SETTINGS_TABS.find((t) => t === tab) ?? "general";
+  const ws = useWorkspace();
+  const host = ws.remote ? ws.shown?.name ?? null : null;
+  const locked = (t: SettingsTab) => !!host && HOST_ONLY_TABS.includes(t);
   const [s, setS] = useState<Settings | null>(null);
   const [budget, setBudget] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -82,17 +93,21 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
     getSettings().then((x) => { if (x) setS(x); }).catch(() => {});
   };
   const panel = (t: SettingsTab) => ({ role: "tabpanel", className: "form settings-panel", hidden: open !== t, "aria-label": TABS.find(([k]) => k === t)?.[2] });
+  /** A tab's fields, disabled on another computer's workspace when that tab is host-only. */
+  const fields = (t: SettingsTab, children: React.ReactNode) => locked(t)
+    ? <><ChangeOnHost host={host ?? ""} /><fieldset className="host-locked" disabled>{children}</fieldset></>
+    : children;
   return (
     <>
       <div className="topbar"><div className="crumbs"><b>Settings</b></div>
-        <div className="actions"><button className="btn primary" onClick={() => save()}>Save settings</button></div></div>
+        <div className="actions"><button className="btn primary" disabled={locked(open)} onClick={() => save()}>Save settings</button></div></div>
       {/* the island's header holds the seven tabs as Island tabs (design/islands-settings: Settings); the open tab's form scrolls under it */}
       <div className="island-head settings-head">
         <Tabs island tabs={TABS} open={open} onOpen={(t) => go({ page: "settings", id: t })} label="Settings" />
       </div>
       <div className="content"><div className="page settings-page" style={{ maxWidth: 1100 }}>
         {msg && <div className={msg.ok ? "ok-banner" : "error-banner"} role="status" style={{ margin: 0 }}>{msg.text}</div>}
-        <div {...panel("general")}>
+        <div {...panel("general")}>{fields("general", <>
           <QuitSettings />
           <UpdateSettings />
           <EditorFoldersSetting s={s} setS={setS} />
@@ -102,10 +117,10 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
             <Field label="Run logs" wide><span className="mono">{s.dataDir}/runs</span></Field>
             <LogsSetting dataDir={s.dataDir} />
             <Field label="Worktrees of finished cards" wide hint="Done and Cancelled cards keep their worktree, so a new card of the same project can take it over with a warm build. Remove the ones you no longer need.">
-              <OldWorktrees /></Field>
+              {host ? <span className="faint">On {host}.</span> : <OldWorktrees />}</Field>
           </FormSection>
           <BackupSettings />
-        </div>
+        </>)}</div>
         <div {...panel("appearance")}>
           <AppearanceSettings />
         </div>
@@ -121,7 +136,7 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
             </Field>
           </FormSection>
         </div>
-        <div {...panel("agents")}>
+        <div {...panel("agents")}>{fields("agents", <>
           <FormSection title="Coding CLIs" text="Agents run one of these programs headless in their worktree, with its own login. Claude Code is the default; add Codex, Gemini, any other coding CLI, or a second account of one. Each agent picks its CLI under Runs on.">
             <Field label="Claude Code" htmlFor="s-bin" wide hint="Its program (claude -p). Detect looks in your login shell and the usual install folders.">
               <div className="input-group"><input id="s-bin" className="input mono" value={s.claudeBin ?? ""} onChange={(e) => setS({ ...s, claudeBin: e.target.value })} placeholder="/home/you/.local/bin/claude" />
@@ -156,20 +171,24 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
             <AskLeadSetting say={say} />
           </FormSection>
           <ScreenshotSettings s={s} setS={setS} problem={shotsErr} />
-        </div>
-        <div {...panel("mcp")}>
+        </>)}</div>
+        <div {...panel("mcp")}>{fields("mcp", <>
           <FormSection title="MCP servers" text="Outside services your agents can use, like Otus OS: one list for all agents, switched on per agent in its form → Tools. Values of environment and header lines and sign-ins stay in your keychain.">
             <Field label="Servers" wide hint="Saved as soon as you add, change or remove one. Only you add, import, sign in to and switch on servers: the Chief can't."><McpSettings /></Field>
           </FormSection>
-          <FormSection title={CD_TITLE} text={CD_TEXT}><ClaudeDesktopSettings /></FormSection>
-        </div>
-        <div {...panel("github")}>
+          {!host && <FormSection title={CD_TITLE} text={CD_TEXT}><ClaudeDesktopSettings /></FormSection>}
+        </>)}</div>
+        <div {...panel("github")}>{fields("github", <>
           <GithubSettings s={s} setS={setS} save={save} say={say} savedAt={savedAt} />
           <BitbucketSettings say={say} />
-        </div>
+        </>)}</div>
         {/* Hersir Cloud (GA-360): its controls save at once; Save settings is for the other tabs */}
         <div {...panel("cloud")}>
-          <CloudSettings shown={open === "cloud"} />
+          {/* GA-328: on another computer's workspace its Hersir Cloud is its own, changed on it */}
+          {host ? <ChangeOnHost host={host} /> : <>
+            <CloudSettings shown={open === "cloud"} />
+            <RemoteSettings shown={open === "cloud"} />
+          </>}
         </div>
       </div></div>
     </>

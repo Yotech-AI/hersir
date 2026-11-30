@@ -14,6 +14,12 @@ import { appearanceOf, setAppearance, toggleDensity, toggleTheme } from "./lib/a
 import { startTerminals } from "./lib/terminals";
 import { isSidebarKey, useSidebarClosed } from "./lib/sidebar";
 import { watchAway } from "./lib/windowFocus";
+import { dismissHostError, leaveBand, startHosts, useWorkspace } from "./lib/hosts";
+import { isReachable } from "./lib/remote";
+import { HostRail } from "./components/HostRail";
+import { HostBand, HostOffline } from "./components/HostOffline";
+// GA-328: Add a computer opens from the rail's + (and the offline page of a removed device)
+const AddComputer = lazy(() => import("./components/AddComputer").then((m) => ({ default: m.AddComputer })));
 
 // GA-178: Gizai opens on the board or the Inbox (TasksPage); every other page loads when it is first opened.
 const Placeholder = lazy(() => import("./pages/Placeholder").then((m) => ({ default: m.Placeholder })));
@@ -74,6 +80,13 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
   // the open terminals and their views live as long as the window, not a page (GA-135)
   useEffect(() => { startTerminals(); }, []);
   useEffect(() => watchAway(), []);
+
+  // GA-328: the window's workspace, this computer's or another computer's (lib/hosts.ts); a page left open on a host
+  // that went offline keeps its band until you go on
+  const ws = useWorkspace();
+  const [addComputer, setAddComputer] = useState(false);
+  useEffect(() => { startHosts(); }, []);
+  useEffect(() => { leaveBand(); }, [route]);
 
   useEffect(() => {
     // The theme and density are on <html> already (main.tsx); t and d switch them, like Settings → Appearance.
@@ -269,17 +282,28 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
   }
 
   const newTask = (stateId?: string) => setDrawer(newTaskReq(stateId));
+  // Another computer that can't be used now shows its offline page in the page island, never its data; one that went
+  // offline while its page was open keeps the page, grayed and taking no clicks, under the band (3.11)
+  const shown = ws.shown;
+  const cut = ws.remote && !!shown && !isReachable(shown.state);
+  const band = cut && shown && ws.went?.hostId === shown.id ? ws.went : null;
   return (
-    <DrawerHost request={drawer} setRequest={setDrawer}>
+    // a new workspace (another host, or the host back) draws every screen again, so none shows the last host's data
+    <DrawerHost key={`${ws.selected ?? ""}:${ws.epoch}`} request={drawer} setRequest={setDrawer}>
       {/* the window (design/islands): the sidebar and the page as islands on the background's gradient */}
       {/* closed (GA-291), the sidebar island goes and the toolbar sits at the top left, in the top bar's row (app.css) */}
-      <div className={`app${sideClosed ? " side-closed" : ""}`} style={sideClosed ? { "--side-tools": `${toolsWidth}px` } as CSSProperties : undefined}>
+      <div className={`app${sideClosed ? " side-closed" : ""}${ws.rail ? " has-rail" : ""}`} style={sideClosed ? { "--side-tools": `${toolsWidth}px` } as CSSProperties : undefined}>
+        <HostRail onAdd={() => setAddComputer(true)} />
         {sideClosed
           ? <SidebarToolbar youId={info?.you_id ?? ""} onShow={() => sideTo(false)} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onWidth={setToolsWidth} />
           : <Sidebar youId={info?.you_id ?? ""} dataLabel={info?.data_label} dataDir={info?.data_dir} route={route} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onClose={() => sideTo(true)} />}
         {/* the page's top bar sits on the background over the island (app.css: .page-island .topbar) */}
-        <main className="main"><div className="page-island">
+        <main className="main">{band && shown && <HostBand host={shown} at={band.at} />}<div className={`page-island${band ? " host-gone" : ""}`} inert={band ? true : undefined}>
           {error && <div className="error-banner">{error}</div>}
+          {ws.error && (
+            <div className="error-banner" role="alert"><span>{ws.error}</span>
+              <button type="button" className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={dismissHostError}><X className="icon" /></button></div>
+          )}
           {note && (
             <div className="warn-banner" role="status"><TriangleAlert className="icon" /><span>{note}</span>
               <button type="button" className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={() => setNote(null)}><X className="icon" /></button></div>
@@ -288,6 +312,9 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
           <UnexpectedEnd />
           {/* while a page's code loads the first time, the page area stays empty (no spinner); useRoute's transition keeps
               the page you came from until the next one is ready (GA-178) */}
+          {ws.switching ? null : cut && shown && !band ? (
+            <HostOffline host={shown} marked={route.page === "project" ? route.id : route.project} onAddComputer={() => setAddComputer(true)} />
+          ) : (
           <Suspense fallback={null}>
             {route.page === "chat" || route.page === "chats" ? <ChatPage id={route.id} archive={route.page === "chats"} youId={info?.you_id ?? ""} />
               : route.page === "inbox" ? <TasksPage key="inbox" inboxFor={info?.you_id ?? ""} project={route.project} onNewTask={newTask} />
@@ -309,9 +336,11 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
               : route.page === "devdocs" && route.id ? <DocsPage key={route.id} id={route.id} docs={route.docs} />
               : <Placeholder route={route} info={info} />}
           </Suspense>
+          )}
         </div></main>
         <CommandPalette open={palette} onClose={() => setPalette(false)} onNewTask={() => newTask()} />
         <CloseGuard />
+        {addComputer && <Suspense fallback={null}><AddComputer onClose={() => setAddComputer(false)} /></Suspense>}
       </div>
     </DrawerHost>
   );
