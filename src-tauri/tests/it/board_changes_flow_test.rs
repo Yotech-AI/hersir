@@ -206,7 +206,9 @@ async fn only_claude_desktop_is_offered_board_changes_and_any_other_token_is_tol
 fn the_tauri_commands_tell_the_window_through_the_one_notifier_and_it_still_sends_rows_changed() {
     let src = |f: &str| std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(f)).unwrap();
     let commands = src("commands.rs");
-    let at = commands.find("fn changed(").expect("commands::changed");
+    // GA-373: generic over Tauri's runtime (`changed<Rt: Runtime>(app: &AppHandle<Rt>, …)`), so a host runs a device's calls
+    // with the same commands
+    let at = commands.find("fn changed<Rt: Runtime>(").or_else(|| commands.find("fn changed(")).expect("commands::changed");
     let body = &commands[at..at + commands[at..].find("\n}").unwrap()];
     assert!(body.contains("(st.notify)(Note::RowsChangedInWindow(table))"), "{body}");
     assert!(!commands.contains(".emit("), "no command emits to the window itself any more");
@@ -215,10 +217,10 @@ fn the_tauri_commands_tell_the_window_through_the_one_notifier_and_it_still_send
     let lib = src("lib.rs");
     let at = lib.find("fn ui_notifier(").expect("ui_notifier");
     let notifier = &lib[at..at + lib[at..].find("\n}").unwrap()];
-    let arm = notifier.find("runs::Note::RowsChangedInWindow(table)").expect("the window's notifier handles RowsChangedInWindow");
-    let rest = &notifier[arm..];
-    assert!(rest[..rest.find("runs::Note::RunsChanged").unwrap()].contains(r#"app.emit("rows-changed", serde_json::json!({ "table": table }))"#),
-            "{notifier}");
+    // GA-373: the window's event for each note is `Note::event` (runs.rs), which the notifier emits as it is
+    assert!(notifier.contains("let (name, payload) = note.event();\n        let _ = app.emit(&name, payload);"), "{notifier}");
+    let runs_rs = src("runs.rs");
+    assert!(runs_rs.contains(r#"Note::RowsChanged(table) | Note::RowsChangedInWindow(table) => ("rows-changed".into(), json!({ "table": table }))"#));
     let poke = &notifier[..notifier.find("notifications::poke").unwrap()];
     assert!(!poke.contains("RowsChangedInWindow"), "your own change in the window doesn't look at the Inbox again, as before");
     // and the window listens for rows-changed with its table, as before

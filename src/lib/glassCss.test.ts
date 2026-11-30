@@ -73,7 +73,7 @@ describe("the window (src-tauri)", () => {
     expect(conf.app.windows).toHaveLength(1);
     expect(main.transparent).toBe(true);
     expect(conf.app.macOSPrivateApi).toBe(true);
-    expect(read("src-tauri/Cargo.toml")).toMatch(/^tauri = \{ version = "2\.12", features = \[[^\]]*"macos-private-api"[^\]]*\] \}$/m);
+    expect(read("src-tauri/Cargo.toml")).toMatch(/^tauri = \{ version = "~2\.12", features = \[[^\]]*"macos-private-api"[^\]]*\] \}$/m);
     // the rest of the window as GA-290 left it
     expect(main).toMatchObject({ title: "Hersir", width: 1440, height: 900, minWidth: 900, minHeight: 600 });
   });

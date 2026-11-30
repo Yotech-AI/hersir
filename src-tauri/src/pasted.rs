@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use crate::AppState;
@@ -87,7 +87,7 @@ pub fn clear_old(data_dir: &Path, now_ms: i64) -> usize {
 /// The clipboard's image, saved as a PNG under `<data dir>/pasted/` (`save_png`): its path, or None when the clipboard
 /// holds no image (only text, or nothing). Read off the main thread: on Linux the clipboard libraries can deadlock there.
 #[tauri::command]
-pub async fn paste_clipboard_image(app: AppHandle, st: State<'_, AppState>) -> Result<Option<String>, String> {
+pub async fn paste_clipboard_image<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>) -> Result<Option<String>, String> {
     let dir = st.data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let image = match app.clipboard().read_image() {

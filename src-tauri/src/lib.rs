@@ -101,7 +101,9 @@ pub struct AppState {
     pub keychain: Arc<dyn gizai_agents::secrets::Keychain>,
     /// MCP servers' sign-ins in that keychain, refreshed one at a time per server.
     pub tokens: Arc<gizai_agents::oauth::TokenStore>,
-    /// Tells the UI what changed (rows, runs, live run events). A no-op in tests.
+    /// Tells the UI what changed (rows, runs, live run events), and the devices that watch this computer's events (GA-373,
+    /// `remote::events::tap`, which `open_data` puts around it). A no-op in tests but for those devices; a test that sets its
+    /// own wraps it in `remote::events::tap` to keep them.
     pub notify: Arc<dyn Fn(runs::Note) + Send + Sync>,
     /// Run and chat events waiting for their batch to the window (see `stream`).
     pub streams: Arc<stream::Streams>,
@@ -434,6 +436,9 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     let keychain = gizai_agents::secrets::from_env();
     let tokens = Arc::new(gizai_agents::oauth::TokenStore::new(keychain.clone()));
     let libreoffice = Arc::new(gizai_agents::libreoffice::LibreOffice::new(dir.join("libreoffice")));
+    // GA-373: what this computer tells its window also goes to the devices that watch it, as they asked (`remote::events`)
+    let remote = Arc::new(remote::Remote::default());
+    let notify = remote::events::tap(remote.clone(), notify);
     let st = AppState { keychain, tokens, db: Arc::new(db), you_id: seed.you_id, data_dir: dir, runs: Arc::new(runs::RunManager::default()),
                   run_memory: Arc::new(Default::default()), temp_base: gizai_agents::worktree::temp_base(), mcp_socket,
                   mcp_shim: mcp::shim_bin(), claude_desktop_dir: gizai_agents::claude_desktop::folder(), chat: Arc::new(chat::ChatManager::default()), code: Arc::new(code::Copies::default()), pulls: Arc::new(pulls::PullChecks::default()),
@@ -442,7 +447,7 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
                   desktop: notifications::Desktop::silent(), inbox: Arc::new(notifications::Watch::default()),
                   terminals: Arc::new(gizai_agents::terminal::Terminals::default()), streams: Arc::new(stream::Streams::default()),
                   backups: Arc::new(backups::Backups::default()), restores: Arc::new(restore::Restores::default()),
-                  cloud: Arc::new(cloud::Cloud::default()), remote: Arc::new(remote::Remote::default()), libreoffice };
+                  cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice };
     // GA-102: the Chief's calls that wait for your approval stay waiting; one approved while Gizai closed counts as
     // failed, so it never runs twice, and its chat says so.
     pending::at_start(&st);
@@ -490,31 +495,14 @@ fn ui_notifier(app: AppHandle) -> Arc<dyn Fn(runs::Note) + Send + Sync> {
         {
             notifications::poke(st.inner());
         }
-        let _ = match note {
-            runs::Note::RowsChanged(table) | runs::Note::RowsChangedInWindow(table) => {
-                app.emit("rows-changed", serde_json::json!({ "table": table }))
-            }
-            runs::Note::RunsChanged => app.emit("runs-changed", ()),
-            runs::Note::RunEvents { run_id, events } => app.emit("run-events", serde_json::json!({ "runId": run_id, "events": events })),
-            // each event names its chat too, as the page's ChatEvent has it
-            runs::Note::ChatEvents { thread_id, events } => {
-                let events: Vec<serde_json::Value> = events.iter().map(|event| {
-                    let mut v = serde_json::to_value(event).unwrap_or_default();
-                    v["threadId"] = serde_json::Value::String(thread_id.clone());
-                    v
-                }).collect();
-                app.emit("chat-events", serde_json::json!({ "threadId": thread_id, "events": events }))
-            }
-            runs::Note::ChatChanged => app.emit("chat-changed", ()),
-            runs::Note::UpdateChanged => app.emit("update-changed", ()),
-            runs::Note::EditorUpdated(ended) => app.emit("editor-updated", ended),
-            runs::Note::TerminalsChanged(list) => app.emit("terminals-changed", list),
-            runs::Note::BackupsChanged(status) => app.emit("backups-changed", status),
-            runs::Note::RestoreChanged(status) => app.emit("restore-changed", status),
-            runs::Note::CloudChanged(status) => app.emit("cloud-changed", status),
-            runs::Note::RemoteChanged(status) => app.emit("remote-changed", status),
-            runs::Note::HostsChanged(hosts) => app.emit("hosts-changed", hosts),
-        };
+        // GA-373: while the window shows another computer, that computer's events take the place of this one's own
+        if let Some(st) = app.try_state::<AppState>()
+            && remote::forward::hides(st.inner(), &note)
+        {
+            return;
+        }
+        let (name, payload) = note.event();
+        let _ = app.emit(&name, payload);
     })
 }
 
@@ -796,7 +784,9 @@ pub fn run() {
                 eprintln!("gizai: the tray icon could not start: {e}");
             }
             // Hersir on your other computers (GA-325): keep-awake as the switch says, and the doorbell (Reverb), which waits
-            // while this computer isn't signed in to Hersir Cloud.
+            // while this computer isn't signed in to Hersir Cloud. As a host, it runs its devices' calls through the
+            // allowlist (GA-373, `remote::dispatch`): the same commands as the window's, below.
+            state.remote.set_handler(remote::dispatch::handler(remote::dispatch::tauri_runner(app.handle().clone())));
             remote::start(&state);
             // Desktop notifications: the Inbox is watched from now on (what is in it now counts as seen).
             tauri::async_runtime::spawn(notifications::watch(state.clone()));
@@ -916,7 +906,8 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        // GA-373: the window's commands run here, or on the host the window shows (`remote::forward`)
+        .invoke_handler(remote::forward::handler(tauri::generate_handler![
             app_info, glass::glass_support, selftest_report, tour::tour_still, tour::tour_steps, exit_app, unsaved::set_unsaved_edits, unsaved::close_answer,
             #[cfg(target_os = "linux")] paste_guard::selftest_paste,
             logs::get_logs_info, logs::open_logs_folder, logs::dismiss_unexpected_end, logs::selftest_panic,
@@ -973,8 +964,8 @@ pub fn run() {
             cloud::cloud_back_up_now, cloud::cloud_list_backups, cloud::cloud_start_restore, cloud::cloud_computers,
             cloud::cloud_remove_computer, cloud::cloud_open_account,
             remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
-            remote::remote_pair_cancel, remote::remote_remove_device, remote::remote_disconnect_all, remote::hosts, remote::host_pair,
-            remote::host_check_again,
+            remote::remote_pair_cancel, remote::remote_remove_device, remote::remote_disconnect_all, remote::remote_device_log,
+            remote::hosts, remote::host_pair, remote::host_check_again, remote::forward::host_select,
             editor::editor_folders, editor::editor_list, editor::editor_read, editor::editor_write, editor::editor_create,
             editor::editor_rename, editor::editor_delete, editor::editor_files, editor::editor_search, editor::editor_git,
             editor::editor_versions, editor::editor_apps, editor::open_in_app, editor::editor_main, editor::editor_fetch,
@@ -982,7 +973,7 @@ pub fn run() {
             editor::start_by_hand, editor::hand_card, editor::hand_commit, editor::hand_push, editor::hand_over,
             terminal::terminal_list, terminal::terminal_open, terminal::terminal_attach, terminal::terminal_input,
             terminal::terminal_resize, terminal::terminal_ack, terminal::terminal_rename, terminal::terminal_close,
-        ])
+        ]))
         .build(tauri::generate_context!())
         .expect("error while building Hersir")
         .run(|app, event| {

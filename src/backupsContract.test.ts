@@ -7,6 +7,7 @@ import type { BackupEntry, BackupStatus } from "./types";
 import fixturesJson from "./browser/fixtures.json";
 import libRs from "../src-tauri/src/lib.rs?raw";
 import commandsRs from "../src-tauri/src/commands.rs?raw";
+import runsRs from "../src-tauri/src/runs.rs?raw";
 import appBackupsRs from "../src-tauri/src/backups.rs?raw";
 import coreBackupsRs from "../crates/gizai-core/src/backups.rs?raw";
 import typesTs from "./types.ts?raw";
@@ -68,7 +69,9 @@ describe("the commands the section calls are GA-216's", () => {
     listened.length = 0;
     await api.onBackupsChanged(() => {});
     expect(listened).toEqual(["backups-changed"]);
-    expect(libRs).toContain('runs::Note::BackupsChanged(status) => app.emit("backups-changed", status)');
+    // GA-373: the window's event for each note is Note::event (runs.rs), which ui_notifier emits as it is
+    expect(runsRs).toContain('Note::BackupsChanged(status) => ("backups-changed".into(), value(to_value(status)))');
+    expect(libRs).toContain("let (name, payload) = note.event();\n        let _ = app.emit(&name, payload);");
   });
 });
 

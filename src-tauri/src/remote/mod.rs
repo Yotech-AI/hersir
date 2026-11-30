@@ -13,13 +13,19 @@
 //!   Hersir Cloud from putting its own keys in between. Two desktops pair both ways at once.
 //! - **Sessions** (`noise`): Noise KK in `client-m` frames; a changed, replayed or reordered frame, a removed device, the
 //!   switch turned off or 12 hours end one. A call to a host that is off is refused at once ("PC is offline."), never
-//!   queued (question 20). Which commands a host runs for a device is GA-373's (`set_handler`); until then a host
-//!   answers every call with "Update Hersir on PC to do this from here.".
+//!   queued (question 20).
+//! - **What a device may do** (`dispatch`, GA-373): a host runs a device's call when its allowlist and the device's
+//!   scope allow it, as if it was clicked there, and keeps the device's writes for 30 days.
+//! - **The desktop as a device** (`forward`, GA-373): while the window shows another host (`host_select`), its
+//!   commands go to that host and the host's events come back to it (`events`); the window's own commands stay here.
 //!
 //! Each change goes to the window as `remote-changed` (this computer as a host: `RemoteStatus`) and `hosts-changed` (the
 //! hosts this computer uses: `Host`s). Usable without a Tauri app (tests): the doorbell starts with `start`, and a test
 //! points it at the fake Hersir Cloud through `cloud::Cloud::set_config` (Reverb is on the fake's own port).
+pub mod dispatch;
 pub mod doorbell;
+pub mod events;
+pub mod forward;
 pub mod noise;
 pub mod pairing;
 
@@ -222,8 +228,10 @@ pub struct Remote {
     pub(crate) door: Mutex<Option<doorbell::Door>>,
     /// Sets the tray item's text; None without a tray (tests, or Linux without libayatana-appindicator).
     tray: OnceLock<TrayText>,
-    /// What a host runs for a device's call (GA-373); None: every call is refused as unknown.
+    /// What a host runs for a device's call (GA-373, `dispatch`); None: every call is refused as unknown.
     handler: Mutex<Option<Handler>>,
+    /// This computer as a host: the events its devices watch, and those that wait for them (GA-373, `events`).
+    pub(crate) events: Mutex<events::Queues>,
 }
 
 /// Sets the tray item's text (`tray_item` makes it). A function rather than the item itself, so `AppState` holds nothing
@@ -281,6 +289,9 @@ pub(crate) struct Live {
     pub marks: HashMap<String, (String, i64)>,
     /// What the doorbell sends next.
     pub outbox: Vec<doorbell::Out>,
+    /// This computer as a device: the host the window shows (`host_select`, GA-373), whose commands and events it
+    /// forwards; None: this computer's own.
+    pub shown: Option<String>,
 }
 
 impl Live {
@@ -746,6 +757,12 @@ pub async fn remote_pair_cancel(st: tauri::State<'_, AppState>, pairing_id: Stri
 #[tauri::command]
 pub async fn remote_remove_device(st: tauri::State<'_, AppState>, id: String) -> R<RemoteStatus> {
     off(&st, move |st| pairing::remove_device(st, &id)).await
+}
+
+/// `remote_device_log`: what a device did on this host in the last 30 days (`remote_log`), newest first, at most 50.
+#[tauri::command]
+pub async fn remote_device_log(st: tauri::State<'_, AppState>, id: String) -> R<Vec<dispatch::RemoteAction>> {
+    off(&st, move |st| dispatch::device_log(st, &id)).await
 }
 
 #[tauri::command]

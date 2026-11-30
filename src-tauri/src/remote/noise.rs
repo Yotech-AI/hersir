@@ -22,7 +22,7 @@ use gizai_cloud_client::noise::{DeviceHandshake, Frame, HostHandshake, Session};
 use serde_json::{Value, json};
 
 use super::doorbell::{self, Out};
-use super::{Caller, MIN_VERSION, app_string, app_version, changed, hosts_changed, is_on, lock, now, pairing, version};
+use super::{Caller, MIN_VERSION, app_string, app_version, changed, events, hosts_changed, is_on, lock, now, pairing, version};
 use crate::AppState;
 
 /// How long a device waits for a host's answer to its handshake.
@@ -42,7 +42,7 @@ pub const AWAY_GRACE: Duration = Duration::from_secs(30);
 /// A device's session on this host.
 pub(crate) struct HostSession {
     session: Session,
-    /// The events the device asked for (GA-373 sends them).
+    /// The events the device asked for (`watch`), which `events` sends it.
     pub watch: Vec<String>,
 }
 
@@ -68,6 +68,8 @@ pub(crate) struct DeviceSession {
     /// When the host last sent something, and the `remote_ping` that waits for its answer.
     last_in: Option<Instant>,
     probe: Option<(u64, Instant)>,
+    /// Whether this session watches the host's events (GA-373): while the window shows that host.
+    watching: bool,
 }
 
 impl DeviceSession {
@@ -79,10 +81,38 @@ impl DeviceSession {
     fn end(&mut self, why: &str) {
         self.session = None;
         self.pending = None;
+        self.watching = false;
         for id in self.waiting.drain(..) {
             self.answers.insert(id, Err(why.to_string()));
         }
     }
+
+    /// The frames of `watch` when this session should start or stop watching the host's events (`events::rewatch`).
+    pub(crate) fn watch_frames(&mut self, want: bool, watch: &Value) -> Option<Vec<Frame>> {
+        if want == self.watching {
+            return None;
+        }
+        let frames = self.session.as_mut()?.seal(watch).ok()?;
+        self.watching = want;
+        Some(frames)
+    }
+}
+
+/// Whether a message fits in one session message (`noise::MAX_MESSAGE`, 1 MiB of JSON): a larger one would end the
+/// session, so a host answers it with a refusal instead (GA-374 sends larger answers as blobs).
+pub(crate) fn fits(message: &Value) -> bool {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0 += b.len();
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut n = Count(0);
+    serde_json::to_writer(&mut n, message).is_ok() && n.0 <= gizai_cloud_client::noise::MAX_MESSAGE
 }
 
 fn host_name(st: &AppState, host_id: &str) -> String {
@@ -148,6 +178,8 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
             }
             doorbell::send(&mut live, &channel, vec![reply]);
         }
+        // a new session watches nothing until the device says so
+        events::watch(st, device_id, &[]);
         pairing::touch(st, device_id);
         st.remote.moved.notify_all();
         changed(st);
@@ -198,15 +230,22 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
                     Ok(v) => json!({ "t": "ok", "id": id, "v": v }),
                     Err((message, kind)) => json!({ "t": "err", "id": id, "message": message, "kind": kind }),
                 };
+                // one that doesn't fit in a message would end the session: the device hears why instead
+                let reply = if fits(&reply) {
+                    reply
+                } else {
+                    json!({ "t": "err", "id": id, "message": super::dispatch::too_large(&me), "kind": "failed" })
+                };
                 send_hosted(&st2, &device, &reply);
             });
         }
         Some("watch") => {
-            let events: Vec<String> = m.get("events").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+            let asked: Vec<String> = m.get("events").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
                 .unwrap_or_default();
             if let Some(hs) = lock(&st.remote.live).host_sessions.get_mut(device_id) {
-                hs.watch = events;
+                hs.watch = asked.clone();
             }
+            events::watch(st, device_id, &asked);
         }
         Some("bye") => {
             lock(&st.remote.live).host_sessions.remove(device_id);
@@ -274,7 +313,7 @@ pub(crate) fn bye_to_hosts(st: &AppState) -> bool {
 
 /// Starts a session with a host, unless one runs or waits, or the host can't take one now. Only `force` (a call, *Check
 /// again*) starts one during the pause after a failure or a `bye`.
-fn connect(st: &AppState, host_id: &str, force: bool) {
+pub(crate) fn connect(st: &AppState, host_id: &str, force: bool) {
     let Some(h) = pairing::host(st, host_id) else { return };
     let Some(hbox) = key32(&h.box_pub) else { return };
     {
@@ -351,9 +390,13 @@ pub(crate) fn went_away(st: &AppState, id: &str) {
 /// A frame from a host on `private-remote.<host>.<this computer>`.
 pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
     let name = host_name(st, host_id);
+    let me = st.db.device_id().to_string();
     let mut moved = false;
+    // the host's events in this frame (GA-373), for the window once the session is let go
+    let mut heard: Vec<(String, Value)> = vec![];
     {
         let mut live = lock(&st.remote.live);
+        let mut started = false;
         let Some(ds) = live.device_sessions.get_mut(host_id) else { return };
         if let Some((hs, at)) = ds.pending.take() {
             if frame.s != hs.session_id() {
@@ -376,7 +419,9 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
                         ds.last_in = Some(Instant::now());
                         ds.probe = None;
                         ds.failures = 0;
+                        ds.watching = false;
                         live.marks.remove(host_id);
+                        started = true;
                     }
                 }
                 Err(e) => {
@@ -422,7 +467,12 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
                         }
                         moved = true;
                     }
-                    // events and blobs are GA-373's and GA-374's
+                    Some("event") => {
+                        if let Some(event) = m.get("name").and_then(Value::as_str) {
+                            heard.push((event.to_string(), m.get("payload").cloned().unwrap_or(Value::Null)));
+                        }
+                    }
+                    // blobs are GA-374's
                     _ => {}
                 },
                 Err(e) => {
@@ -434,7 +484,12 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
                 }
             }
         }
+        // a new session watches the host's events while the window shows it
+        if started {
+            events::rewatch(&mut live, &me);
+        }
     }
+    events::heard(st, host_id, heard);
     if moved {
         st.remote.moved.notify_all();
         hosts_changed(st);

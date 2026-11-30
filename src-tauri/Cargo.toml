@@ -21,8 +21,10 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-# macos-private-api: the see-through window on macOS (tauri.conf.json: macOSPrivateApi), for the glass (GA-292)
-tauri = { version = "2.12", features = ["tray-icon", "macos-private-api"] }
+# macos-private-api: the see-through window on macOS (tauri.conf.json: macOSPrivateApi), for the glass (GA-292). Pinned to its
+# minor version (GA-373): the window's commands for another computer go through tauri::ipc::Invoke (src/remote/forward.rs),
+# which Tauri doesn't keep stable from one minor version to the next; its test says when a new one changes it.
+tauri = { version = "~2.12", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-dialog = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -72,3 +74,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 [dev-dependencies]
 tempfile = { workspace = true }
 tokio = { workspace = true }
+# GA-373 QA: tauri::test's mock app and window, for the tests of the window's forwarding handler (remote/forward.rs) and of
+# a host running its devices' calls with the real commands (remote::dispatch::tauri_runner). Tests only; no new crate.
+tauri = { version = "~2.12", features = ["test"] }

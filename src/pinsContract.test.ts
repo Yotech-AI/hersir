@@ -19,7 +19,8 @@ const migrations = import.meta.glob("../crates/gizai-core/migrations/*.sql", { q
 
 /** A command's body in src-tauri/src/commands.rs, up to the next one. */
 const body = (cmd: string) => {
-  const at = commandsRs.indexOf(`pub async fn ${cmd}(`);
+  // GA-373: a command that takes the app is generic over Tauri's runtime (`<Rt: Runtime>`, `AppHandle<Rt>`)
+  const at = new RegExp(`pub async fn ${cmd}(<Rt: Runtime>)?\\(`).exec(commandsRs)?.index ?? -1;
   return at < 0 ? "" : commandsRs.slice(at, commandsRs.indexOf("#[tauri::command]", at));
 };
 
@@ -32,7 +33,7 @@ describe("Chat → Pinned's commands", () => {
     expect(invoked).toEqual([["pinned_chats", undefined], ["pin_chat", { threadId: "c1" }], ["unpin_chat", { threadId: "c2" }]]);
     const handler = /generate_handler!\[([\s\S]*?)\]\)/.exec(libRs)?.[1] ?? "";
     for (const [cmd] of invoked) expect(handler, cmd).toMatch(new RegExp(`commands::${cmd}\\b`));
-    const args = (cmd: string) => new RegExp(`pub async fn ${cmd}\\(([^)]*)\\)`).exec(commandsRs)?.[1].replace(/^(app: AppHandle, )?st: State<'_, AppState>,?/, "").trim();
+    const args = (cmd: string) => new RegExp(`pub async fn ${cmd}(?:<Rt: Runtime>)?\\(([^)]*)\\)`).exec(commandsRs)?.[1].replace(/^(app: AppHandle(<Rt>)?, )?st: State<'_, AppState>,?/, "").trim();
     expect(args("pinned_chats")).toBe("");
     expect(args("pin_chat")).toBe("thread_id: String");
     expect(args("unpin_chat")).toBe("thread_id: String");

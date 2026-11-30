@@ -132,7 +132,7 @@ Please send us the file of the start that crashed, and say roughly when it happe
 - [Linux, macOS and Windows](docs/PLATFORMS.md): what differs on each system.
 - [Releasing](docs/RELEASING.md): how a release is made, and how Hersir updates itself.
 - [Paid features](docs/PAID-FEATURES.md): the plan for paid hosted services; the app stays free.
-- [Hersir on your other computers](docs/remote.md): the connection to Hersir Cloud's relay, pairing, the encrypted session, and two Hersirs on one computer for testing.
+- [Hersir on your other computers](docs/remote.md): the connection to Hersir Cloud's relay, pairing, the encrypted session, what a device may do on its host (the allowlist), the host's events, and two Hersirs on one computer for testing.
 
 ## Development
 
