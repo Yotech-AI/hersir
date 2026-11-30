@@ -10,8 +10,8 @@
 //   removed device, the switch turned off; and a session older than 12 hours. A call after it starts a new session.
 // - A host that goes off: shown offline within a minute, quitting, losing its connection, or going silent; a call then
 //   gets "PC is offline." at once and nothing is queued for when it is back.
-// - Keep-awake follows the switch, on by default without a battery; the switch tells Hersir Cloud; the contract's JSON
-//   and the events `remote-changed` and `hosts-changed`.
+// - Keep-awake follows the switch, on by default without a battery; the switch tells Hersir Cloud; the tray's item turns
+//   it the other way; the contract's JSON and the events `remote-changed` and `hosts-changed`.
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -692,6 +692,46 @@ fn the_switch_tells_hersir_cloud_and_needs_a_sign_in() {
     assert!(remote::set(&out, RemoteChange { on: Some(true), keep_awake: None }).is_err());
     assert!(!remote::is_on(&out));
     assert!(remote::pairing::start(&out).is_err());
+}
+
+/// The last `remote-changed` heard: whether it said the switch is on.
+fn last_said_on(heard: &Heard) -> Option<bool> {
+    heard.lock().unwrap().iter().rev().find(|(name, _)| *name == "remote-changed").map(|(_, s)| s["on"].as_bool().unwrap())
+}
+
+// Round 3: Remote keeps a function that sets the tray's text instead of the tray's item (Windows test programs). Here,
+// without a tray, the item's click turns the switch the other way, and a click that is refused still tells the window
+// (and so the item) that the switch stays off.
+#[test]
+fn the_trays_item_turns_the_switch_the_other_way_and_a_refused_click_still_says_it_is_off() {
+    let f = FakeCloud::start().unwrap();
+    let pc = hersir(&f, "PC", false);
+    let remote_on = || f.devices(&f.account().id).into_iter().find(|d| d.id == pc.id).unwrap().remote_on;
+
+    remote::tray_clicked(&pc.st);
+    until("the tray's click turns the switch on", 30, || remote::is_on(&pc.st).then_some(()));
+    until("the window hears it on", 30, || (last_said_on(&pc.heard) == Some(true)).then_some(()));
+    assert!(remote_on(), "Hersir Cloud hears it too");
+    assert!(pc.st.remote.awake_held(), "PC is kept awake");
+
+    remote::tray_clicked(&pc.st);
+    until("a second click turns it off", 30, || (!remote::is_on(&pc.st)).then_some(()));
+    until("the window hears it off", 30, || (last_said_on(&pc.heard) == Some(false)).then_some(()));
+    assert!(!remote_on() && !pc.st.remote.awake_held());
+
+    // signed out: the click can't turn it on, and the window still hears that it is off
+    let dir = tempfile::tempdir().unwrap();
+    let mut out = gizai_lib::test_state(dir.path());
+    let heard: Heard = Arc::default();
+    let h = heard.clone();
+    out.notify = Arc::new(move |n| {
+        if let runs::Note::RemoteChanged(s) = n {
+            h.lock().unwrap().push(("remote-changed", serde_json::to_value(&s).unwrap()));
+        }
+    });
+    remote::tray_clicked(&out);
+    until("the refused click says the switch is off", 30, || (last_said_on(&heard) == Some(false)).then_some(()));
+    assert!(!remote::is_on(&out) && !out.remote.awake_held());
 }
 
 fn keys_of(v: &Value) -> Vec<String> {
