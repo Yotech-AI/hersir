@@ -205,6 +205,8 @@ fn connected(st: &AppState, account: &str, sock: &mut Socket, stop: &AtomicBool)
         if let Some(e) = sock.poll().map_err(|e| e.to_string())? {
             event(st, &me, account, sock, e, &mut joined);
         }
+        // this computer's events for its devices that are due (GA-373), before the outbox goes
+        super::events::flush(st);
         let out = std::mem::take(&mut lock(&st.remote.live).outbox);
         for o in out {
             match o {
