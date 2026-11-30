@@ -19,6 +19,7 @@
 //! Each change goes to the window as `remote-changed` (this computer as a host: `RemoteStatus`) and `hosts-changed` (the
 //! hosts this computer uses: `Host`s). Usable without a Tauri app (tests): the doorbell starts with `start`, and a test
 //! points it at the fake Hersir Cloud through `cloud::Cloud::set_config` (Reverb is on the fake's own port).
+pub mod dispatch;
 pub mod doorbell;
 pub mod noise;
 pub mod pairing;
@@ -746,6 +747,12 @@ pub async fn remote_pair_cancel(st: tauri::State<'_, AppState>, pairing_id: Stri
 #[tauri::command]
 pub async fn remote_remove_device(st: tauri::State<'_, AppState>, id: String) -> R<RemoteStatus> {
     off(&st, move |st| pairing::remove_device(st, &id)).await
+}
+
+/// `remote_device_log`: what a device did on this host in the last 30 days (`remote_log`), newest first, at most 50.
+#[tauri::command]
+pub async fn remote_device_log(st: tauri::State<'_, AppState>, id: String) -> R<Vec<dispatch::RemoteAction>> {
+    off(&st, move |st| dispatch::device_log(st, &id)).await
 }
 
 #[tauri::command]

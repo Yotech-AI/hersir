@@ -796,7 +796,9 @@ pub fn run() {
                 eprintln!("gizai: the tray icon could not start: {e}");
             }
             // Hersir on your other computers (GA-325): keep-awake as the switch says, and the doorbell (Reverb), which waits
-            // while this computer isn't signed in to Hersir Cloud.
+            // while this computer isn't signed in to Hersir Cloud. As a host, it runs its devices' calls through the
+            // allowlist (GA-373, `remote::dispatch`): the same commands as the window's, below.
+            state.remote.set_handler(remote::dispatch::handler(remote::dispatch::tauri_runner(app.handle().clone())));
             remote::start(&state);
             // Desktop notifications: the Inbox is watched from now on (what is in it now counts as seen).
             tauri::async_runtime::spawn(notifications::watch(state.clone()));
@@ -973,8 +975,8 @@ pub fn run() {
             cloud::cloud_back_up_now, cloud::cloud_list_backups, cloud::cloud_start_restore, cloud::cloud_computers,
             cloud::cloud_remove_computer, cloud::cloud_open_account,
             remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
-            remote::remote_pair_cancel, remote::remote_remove_device, remote::remote_disconnect_all, remote::hosts, remote::host_pair,
-            remote::host_check_again,
+            remote::remote_pair_cancel, remote::remote_remove_device, remote::remote_disconnect_all, remote::remote_device_log,
+            remote::hosts, remote::host_pair, remote::host_check_again,
             editor::editor_folders, editor::editor_list, editor::editor_read, editor::editor_write, editor::editor_create,
             editor::editor_rename, editor::editor_delete, editor::editor_files, editor::editor_search, editor::editor_git,
             editor::editor_versions, editor::editor_apps, editor::open_in_app, editor::editor_main, editor::editor_fetch,
