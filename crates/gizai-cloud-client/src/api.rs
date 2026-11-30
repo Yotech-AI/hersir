@@ -30,6 +30,9 @@ const API_LIMIT: Duration = Duration::from_secs(30);
 const OBJECT_LIMIT: Duration = Duration::from_secs(5 * 60);
 /// `POST /snapshots`, which reads the size of each object uploaded for it on R2 first.
 const REGISTER_LIMIT: Duration = Duration::from_secs(10 * 60);
+/// One blob's upload or download to R2 (a file of up to 100 MB from another device, GA-374): half an hour, so a slow
+/// connection (60 KB a second) still gets one through.
+const BLOB_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// The most of an API answer Hersir reads (a list of 100,000 snapshots' worth is far below it).
 const ANSWER_LIMIT: u64 = 64 << 20;
 
@@ -366,6 +369,45 @@ impl Api {
             return Err(Error::Storage(format!("Hersir Cloud's storage refused a download (HTTP status {status}{})", storage_code(&body))));
         }
         response.body_mut().with_config().limit(MAX_OBJECT as u64).read_to_vec().map_err(|e| network(&from.url, e))
+    }
+
+    /// `PUT`s a blob's `len` sealed bytes, read from `body`, to its presigned URL with exactly the headers the server
+    /// gave, without the token (`relay::BlobSlot`). Streamed: at most 100 MB, never all in memory.
+    pub fn put_blob(&self, url: &str, headers: &BTreeMap<String, String>, len: u64, body: &mut dyn std::io::Read) -> Result<()> {
+        if !safe_url(url) {
+            return Err(Error::Storage(format!("Hersir Cloud gave an upload address that isn't secure (https): {}", shown(url))));
+        }
+        let mut request = agent(url, BLOB_LIMIT).put(url);
+        for (name, value) in headers {
+            request = request.header(name.as_str(), value.as_str());
+        }
+        let mut response = request.header("Content-Length", len.to_string()).send(ureq::SendBody::from_reader(body))
+            .map_err(|e| match e {
+                // the reader's own error: the file couldn't be read or sealed
+                ureq::Error::Io(io) if io.kind() != ErrorKind::TimedOut && io.kind() != ErrorKind::ConnectionRefused
+                    && io.kind() != ErrorKind::ConnectionReset && io.kind() != ErrorKind::BrokenPipe => Error::Local(io.to_string()),
+                e => network(url, e),
+            })?;
+        let status = response.status().as_u16();
+        if (200..300).contains(&status) {
+            return Ok(());
+        }
+        let text = response.body_mut().with_config().limit(64 * 1024).lossy_utf8(true).read_to_string().unwrap_or_default();
+        Err(Error::Storage(format!("Hersir Cloud's storage refused an upload (HTTP status {status}{})", storage_code(&text))))
+    }
+
+    /// `GET`s a blob from its presigned URL, without the token: a reader of its `len` sealed bytes, never more.
+    pub fn get_blob(&self, url: &str, len: u64) -> Result<impl std::io::Read + use<>> {
+        if !safe_url(url) {
+            return Err(Error::Storage(format!("Hersir Cloud gave a download address that isn't secure (https): {}", shown(url))));
+        }
+        let mut response = agent(url, BLOB_LIMIT).get(url).call().map_err(|e| network(url, e))?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            let text = response.body_mut().with_config().limit(64 * 1024).lossy_utf8(true).read_to_string().unwrap_or_default();
+            return Err(Error::Storage(format!("Hersir Cloud's storage refused a download (HTTP status {status}{})", storage_code(&text))));
+        }
+        Ok(response.into_body().into_with_config().limit(len.saturating_add(1)).reader())
     }
 
     /// `POST /snapshots`: registers a snapshot whose objects are all uploaded. `Error::MissingObjects` with the ids to
