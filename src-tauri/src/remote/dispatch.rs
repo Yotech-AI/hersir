@@ -23,7 +23,7 @@ use gizai_core::model::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Runtime};
 
 use super::{Caller, Handler, now, unknown_command};
 use crate::AppState;
@@ -210,8 +210,9 @@ macro_rules! remote_commands {
         }
 
         /// An allowed command, run as `generate_handler!` runs it: its arguments read from `args` by name, then the same
-        /// function with `app.state()` and `app.clone()`. None for a command not on the allowlist.
-        pub fn run(app: AppHandle, cmd: &str, args: Value) -> Option<Running> {
+        /// function with `app.state()` and `app.clone()`. None for a command not on the allowlist. Any runtime: the app's,
+        /// or a test's mock one (`tauri::test`).
+        pub fn run<Rt: Runtime>(app: AppHandle<Rt>, cmd: &str, args: Value) -> Option<Running> {
             match cmd {
                 $(stringify!($name) => Some(Box::pin(async move {
                     $(let $arg: $ty = arg(stringify!($name), &args, stringify!($arg))?;)*
@@ -560,8 +561,9 @@ fn settings_fields(st: &AppState, host: &str, args: &Value) -> Result<(), (Strin
 
 // ---- running a call ----
 
-/// The app's runner: the command itself, on the async runtime, waited for on the call's own thread.
-pub fn tauri_runner(app: AppHandle) -> Runner {
+/// The app's runner: the command itself, on the async runtime, waited for on the call's own thread. A test may give it
+/// a mock app (`tauri::test::mock_builder`) that manages the host's `AppState`.
+pub fn tauri_runner<Rt: Runtime>(app: AppHandle<Rt>) -> Runner {
     Arc::new(move |st: &AppState, cmd: &str, args: Value| match run(app.clone(), cmd, args) {
         Some(running) => tauri::async_runtime::block_on(running),
         None => Err(unknown_command(&crate::cloud::computer_name(st))),
