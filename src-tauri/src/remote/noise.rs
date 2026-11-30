@@ -8,7 +8,9 @@
 //!   its switch is on.
 //! - **A session ends** on a frame that is changed, replayed, out of order or doesn't open; after 12 hours; when the
 //!   device is removed (`bye` `removed`), the switch goes off (`bye` `remote_off`), Hersir quits or *Disconnect*
-//!   (`bye` `quit`); and when the other side leaves presence. A device starts a new one when it needs it.
+//!   (`bye` `quit`); on a device when its host leaves presence; and on a host when a device has been out of presence
+//!   for `AWAY_GRACE` (`bye` `quit`). A device leaves presence and joins it again when its own switch changes, and keeps
+//!   its sessions with its hosts meanwhile. A device starts a new session when it needs one.
 //! - **A call** (`call`, the device's side, for GA-373's forwarding) to a host that is offline, removed it, has its
 //!   switch off or runs an older Hersir is refused at once with that host's sentence, and nothing is queued. A call on its
 //!   way when the host goes fails with "PC went offline before it answered. Check on PC whether it was done.".
@@ -32,6 +34,10 @@ pub const PROBE_EVERY: Duration = Duration::from_secs(20);
 /// …and a host that doesn't answer in this long counts as offline: so a host that loses its power or its network shows
 /// offline within a minute, before Reverb notices it left.
 pub const PROBE_LIMIT: Duration = Duration::from_secs(15);
+/// How long a host keeps a device's session after the device left presence. A device leaves presence and joins it again
+/// when its own switch changes (presence carries `remote_on` as it was when it joined), and goes on using its sessions
+/// with its hosts; one that quit or lost its connection starts a new session when it is back, which replaces this one.
+pub const AWAY_GRACE: Duration = Duration::from_secs(30);
 
 /// A device's session on this host.
 pub(crate) struct HostSession {
@@ -136,6 +142,10 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
         {
             let mut live = lock(&st.remote.live);
             live.host_sessions.insert(device_id.to_string(), HostSession { session, watch: vec![] });
+            // a device that starts a session is there, whatever presence said last
+            if !live.online.contains_key(device_id) {
+                live.offline_since.remove(device_id);
+            }
             doorbell::send(&mut live, &channel, vec![reply]);
         }
         pairing::touch(st, device_id);
@@ -244,6 +254,24 @@ pub(crate) fn end_all_hosted(st: &AppState, why: &str) {
 
 // ---- this computer as a device ----
 
+/// This computer quits: each host it has a session with hears `{ "t": "bye" }`, and ends it at once instead of waiting
+/// `AWAY_GRACE` for this device to come back. Whether one went out (the doorbell sends it on its next round).
+pub(crate) fn bye_to_hosts(st: &AppState) -> bool {
+    let me = st.db.device_id().to_string();
+    let mut live = lock(&st.remote.live);
+    let mut byes = vec![];
+    for (host, ds) in live.device_sessions.iter_mut() {
+        if let Some(Ok(frames)) = ds.session.as_mut().map(|s| s.seal(&json!({ "t": "bye" }))) {
+            byes.push((host.clone(), frames));
+        }
+    }
+    let sent = !byes.is_empty();
+    for (host, frames) in byes {
+        doorbell::send(&mut live, &doorbell::channel(&host, &me), frames);
+    }
+    sent
+}
+
 /// Starts a session with a host, unless one runs or waits, or the host can't take one now. Only `force` (a call, *Check
 /// again*) starts one during the pause after a failure or a `bye`.
 fn connect(st: &AppState, host_id: &str, force: bool) {
@@ -304,12 +332,13 @@ pub(crate) fn presence_moved(st: &AppState) {
     changed(st);
 }
 
-/// A device left presence: its session here ends; a host's session ends, and its calls on their way fail.
+/// Another computer left presence. This computer as its device: the session with it ends, and the calls on their way
+/// fail. As its host: the device's session stays for `AWAY_GRACE` (a device that changes its own switch leaves and joins
+/// again, and goes on with its session); `tick` ends it, with `bye`, when the device isn't back by then.
 pub(crate) fn went_away(st: &AppState, id: &str) {
     let name = host_name(st, id);
     {
         let mut live = lock(&st.remote.live);
-        live.host_sessions.remove(id);
         if let Some(ds) = live.device_sessions.get_mut(id) {
             ds.end(&super::went_offline(&name));
         }
@@ -445,12 +474,13 @@ pub(crate) fn refused(st: &AppState, channel: &str, e: &CloudError) {
     hosts_changed(st);
 }
 
-/// Every second: a handshake's 10 seconds, a session's 12 hours, and hosts whose pause is over.
+/// Every second: a handshake's 10 seconds, a session's 12 hours, hosts whose pause is over, and devices that left
+/// presence `AWAY_GRACE` ago.
 pub(crate) fn tick(st: &AppState) {
     let mut moved = false;
     let mut retry = false;
     let me = st.db.device_id().to_string();
-    {
+    let left: Vec<String> = {
         let mut live = lock(&st.remote.live);
         let mut timed_out = vec![];
         let mut gone = vec![];
@@ -506,6 +536,16 @@ pub(crate) fn tick(st: &AppState) {
         let before = live.host_sessions.len();
         live.host_sessions.retain(|_, s| !s.session.expired());
         moved |= live.host_sessions.len() != before;
+        // devices that left presence and aren't back
+        let (at, grace) = (now(), AWAY_GRACE.as_millis() as i64);
+        live.host_sessions.keys().filter(|id| live.away_since(id).is_some_and(|t| at - t >= grace)).cloned().collect()
+    };
+    for id in &left {
+        // with a `bye`, should the device be there after all: it starts a new session when it needs one
+        let name = pairing::device(st, id).map(|d| d.name).unwrap_or_else(|| "A device".into());
+        eprintln!("gizai: {name}'s session ended: it left {} seconds ago and isn't back", AWAY_GRACE.as_secs());
+        end_hosted(st, id, Some("quit"));
+        moved = true;
     }
     if moved {
         st.remote.moved.notify_all();

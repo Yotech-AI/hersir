@@ -71,7 +71,9 @@ pub fn stop(st: &AppState) {
     }
 }
 
-/// The switch changed: the sessions' channels are joined or left, and presence says so to the other devices.
+/// The switch changed: the sessions' channels are joined or left, and presence says so to the other devices (this
+/// computer leaves it and joins again with its new `remote_on`; its hosts keep its sessions meanwhile,
+/// `noise::AWAY_GRACE`).
 pub(crate) fn switched(st: &AppState) {
     let me = st.db.device_id().to_string();
     let on = is_on(st);

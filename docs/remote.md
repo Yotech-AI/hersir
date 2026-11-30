@@ -88,6 +88,11 @@ info = "hersir-blob" ‖ blob id)` (`Session::blob_key`; GA-374).
 - **A device** starts a session when a paired host is online with its switch on (presence), after pairing, on *Check
   again* and on a call; a handshake without an answer in 10 seconds shows the host offline. After a `bye` it waits a
   minute before it starts one by itself; a call starts one at once.
+- **A device that leaves presence** ends its sessions on its hosts only when it isn't back within 30 seconds (then with
+  `bye` `quit`, should it be there after all); one that quits says `{ "t": "bye" }` to its hosts first. A computer
+  leaves presence and joins it again when its own switch changes, since presence carries `remote_on` as it was when it
+  joined: as a device it goes on with its sessions meanwhile. A host that leaves presence ends its devices' sessions at
+  once.
 - **A quiet session** (20 seconds without a frame from the host) asks the host `{ "t": "call", "cmd": "remote_ping" }`,
   which a host answers at once with `ok` (an older one with its `err`); no answer in 15 seconds and the host shows offline.
   So a host that loses its power or network shows offline within a minute, before Reverb drops it from presence.

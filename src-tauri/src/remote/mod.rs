@@ -276,6 +276,13 @@ pub(crate) struct Live {
     pub outbox: Vec<doorbell::Out>,
 }
 
+impl Live {
+    /// Since when (ms) a device or host has been out of presence, when presence said it left and it isn't back.
+    pub(crate) fn away_since(&self, id: &str) -> Option<i64> {
+        if self.online.contains_key(id) { None } else { self.offline_since.get(id).copied() }
+    }
+}
+
 /// A device in the presence channel.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Member {
@@ -498,8 +505,9 @@ pub fn status(st: &AppState) -> RemoteStatus {
     } else {
         None
     };
+    // a device that left presence isn't connected, though its session waits a moment for it (`noise::AWAY_GRACE`)
     let devices = pairing::devices(st).into_iter().map(|d| RemoteDevice {
-        connected: live.host_sessions.get(&d.device_id).is_some_and(|s| s.is_up()),
+        connected: live.host_sessions.get(&d.device_id).is_some_and(|s| s.is_up()) && live.away_since(&d.device_id).is_none(),
         id: d.device_id,
         name: d.name,
         kind: d.kind,
@@ -635,10 +643,11 @@ pub fn start(st: &AppState) {
     doorbell::start(st);
 }
 
-/// At quit, and in tests: every session ends (`bye` `quit`) and the doorbell stops.
+/// At quit, and in tests: every session ends (`bye` `quit` to its devices, `bye` to its hosts) and the doorbell stops.
 pub fn stop(st: &AppState) {
     let had = !lock(&st.remote.live).host_sessions.is_empty();
     noise::end_all_hosted(st, "quit");
+    let had = noise::bye_to_hosts(st) || had;
     // the doorbell sends the byes on its next round
     if had {
         std::thread::sleep(Duration::from_millis(400));
