@@ -173,10 +173,13 @@ HERSIR_DATA_DIR=/tmp/mac HERSIR_FAKE_KEYCHAIN=/tmp/mac.keychain HERSIR_CLOUD_URL
 The fake's Reverb is on its own port (`ws://127.0.0.1:8787/app/<key>`). Against Hersir Cloud run locally (`php artisan
 serve`, `php artisan reverb:start`), a debug build also reads `HERSIR_CLOUD_REVERB_URL` (such as `http://127.0.0.1:8080`)
 and `HERSIR_CLOUD_REVERB_KEY` (its `REVERB_APP_KEY`). Tests do the same in one program: `test_state` for each Hersir,
-`cloud::Cloud::set_config` at the fake, a sign-in, then `remote::start`; a host runs commands once a test gives it a handler
-(`remote.set_handler(remote::dispatch::handler(runner))`, with a runner of its own, as a test has no Tauri app), and a test
-that sets its own `notify` wraps it in `remote::events::tap`, so the host's devices still hear its events; `remote::Remote::hold_for_tests` (which
-`test_state` sets) keeps the system's keep-awake out of it, and `set_battery` picks the default. The fake can change a
+`cloud::Cloud::set_config` at the fake, a sign-in, then `remote::start`; `remote::Remote::hold_for_tests` (which
+`test_state` sets) keeps the system's keep-awake out of it, and `set_battery` picks the default. A host runs its devices'
+calls once a test gives it a handler, `remote.set_handler(remote::dispatch::handler(runner))`: with
+`dispatch::tauri_runner` over a mock app (`tauri::test::mock_builder()`, Tauri's `test` feature) that manages the host's
+`AppState`, the device's calls run the same commands as the window's (the allowlisted ones take any runtime); or with a
+runner of the test's own. A test that sets its own `notify` wraps it in `remote::events::tap`, so the host's devices still
+hear its events, and a device shows a host with `remote::forward::select`. The fake can change a
 byte of, replay, swap or drop the next `client-m` (`tamper_next`), close a device's connections (`disconnect`), end a
 pairing's 5 minutes (`expire_pairing`), and put another key in the next join or confirmation
 (`replace_next_join_key`, `replace_next_confirm_key`). Noise's own test vectors for `Noise_KK_25519_AESGCM_SHA256`
