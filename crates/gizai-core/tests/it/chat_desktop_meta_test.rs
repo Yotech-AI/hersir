@@ -115,9 +115,9 @@ fn a_schema_22_database_keeps_its_queued_messages_as_typed_by_you() {
         let q = chat::enqueue(&db, &you, &thread, "Waiting since 0.20.0").unwrap();
         (thread, q.id)
     };
-    // three steps back: the database 0.20.0 leaves (schema 22), without the column (and without Docs' 0024 and 0025 after it)
+    // three steps back: the database 0.20.0 leaves (schema 22), without the column (and without Docs' 0024 and 0025, and GA-325's 0026 after it)
     let c = Connection::open(&path).unwrap();
-    c.execute_batch("DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off; \
+    c.execute_batch("DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off; \
         ALTER TABLE projects DROP COLUMN dev_docs; ALTER TABLE chat_queue DROP COLUMN meta_json; PRAGMA user_version = 22;").unwrap();
     drop(c);
     let db = Db::open(&path).unwrap();

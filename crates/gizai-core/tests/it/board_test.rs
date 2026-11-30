@@ -576,7 +576,7 @@ pub fn back_to_7(c: &rusqlite::Connection) {
 /// Undoes 0024: no Docs switch on projects.
 const UNDO_0024: &str = "ALTER TABLE projects DROP COLUMN dev_docs;";
 /// Undoes 0025: no Docs records, baselines or section switches.
-const UNDO_0025: &str = "DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;";
+const UNDO_0025: &str = "DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;";
 
 /// Undoes GA-261's 0022: no outside-tool mark on chats and no hold kind on cards.
 const UNDO_0022: &str = "ALTER TABLE tasks DROP COLUMN hold_kind; ALTER TABLE chat_threads DROP COLUMN outside_tool;";

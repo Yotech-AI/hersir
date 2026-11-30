@@ -580,6 +580,9 @@ fn set_aside(rdir: &Path, db_file: &Path, snapshot: &str) -> Option<PathBuf> {
 struct Today {
     device: (String, String, i64),
     settings: Vec<(String, String, i64)>,
+    /// Its Remote tables' rows (`scope::THIS_COMPUTER_TABLES`), each as its columns' values; None for a table today's
+    /// database doesn't have.
+    tables: Vec<(&'static str, Option<Vec<Vec<rusqlite::types::Value>>>)>,
 }
 
 /// Puts the staged database in today's place (step 3 of the card, in an order that leaves today's data whole whatever
@@ -665,6 +668,7 @@ fn read_today(path: &Path) -> Result<Today> {
         let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().filter(|(k, _, _)| scope::this_computer(k)).collect()
     };
+    let tables = scope::THIS_COMPUTER_TABLES.iter().map(|t| Ok((*t, table_rows(&conn, t)?))).collect::<Result<Vec<_>>>()?;
     let (busy, _, _): (i64, i64, i64) = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     if busy != 0 {
         return Err(invalid("its WAL couldn't be folded back into it (the database is busy)"));
@@ -677,7 +681,7 @@ fn read_today(path: &Path) -> Result<Today> {
     for end in ["-wal", "-shm"] {
         let _ = fs::remove_file(with_end(path, end));
     }
-    Ok(Today { device, settings })
+    Ok(Today { device, settings, tables })
 }
 
 /// The staged database at `restored` becomes this computer's, on a plain connection before `Db::init` reads it, in one
@@ -722,8 +726,31 @@ fn adopt(restored: &Path, today: &Today, staged: &Staged, now: i64) -> Result<()
         saved_today: staged.saved_today.name.clone(),
     };
     set(scope::LAST_RESTORE, &serde_json::to_string(&last)?, now)?;
+    // this computer's Remote tables are today's (a snapshot of its own schema has them; an older one gets them empty)
+    for (table, rows) in &today.tables {
+        if table_rows(&tx, table)?.is_none() {
+            continue;
+        }
+        tx.execute(&format!("DELETE FROM {table}"), [])?;
+        for row in rows.iter().flatten() {
+            let marks = vec!["?"; row.len()].join(", ");
+            tx.execute(&format!("INSERT INTO {table} VALUES ({marks})"), rusqlite::params_from_iter(row.iter()))?;
+        }
+    }
     tx.commit()?;
     Ok(())
+}
+
+/// Every row of a table, each as its columns' values in order; None when the database has no such table.
+fn table_rows(conn: &Connection, table: &str) -> Result<Option<Vec<Vec<rusqlite::types::Value>>>> {
+    let there: bool = conn.query_row("SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = ?1", [table], |r| r.get(0))?;
+    if !there {
+        return Ok(None);
+    }
+    let mut st = conn.prepare(&format!("SELECT * FROM {table}"))?;
+    let n = st.column_count();
+    let rows = st.query_map([], |r| (0..n).map(|i| r.get::<_, rusqlite::types::Value>(i)).collect::<rusqlite::Result<Vec<_>>>())?;
+    Ok(Some(rows.collect::<rusqlite::Result<Vec<_>>>()?))
 }
 
 /// Moves the staged blobs (`restore/files/<xx>/<sha256>`) into the data folder's `files/`: a blob that is there

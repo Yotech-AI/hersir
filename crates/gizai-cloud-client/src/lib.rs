@@ -22,6 +22,10 @@ pub mod chunks;
 pub mod entitlement;
 pub mod fake;
 pub mod keys;
+pub mod noise;
+pub mod pairing;
+pub mod pusher;
+pub mod relay;
 pub mod restore;
 mod util;
 

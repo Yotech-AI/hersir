@@ -824,7 +824,7 @@ fn register(st: &AppState, cfg: &Config, browser_token: &str) -> Result<(), Stri
 }
 
 /// This computer's name as Hersir knows it (its `devices` row), 1 to 255 characters.
-fn computer_name(st: &AppState) -> String {
+pub(crate) fn computer_name(st: &AppState) -> String {
     let id = st.db.device_id().to_string();
     let name = st.db.read(|c| Ok(c.query_row("SELECT name FROM devices WHERE id = ?1", [&id], |r| r.get::<_, String>(0))?)).unwrap_or_default();
     let name: String = name.trim().chars().take(255).collect();
@@ -1463,4 +1463,49 @@ pub async fn cloud_open_account(app: tauri::AppHandle, st: tauri::State<'_, AppS
     use tauri_plugin_opener::OpenerExt;
     let url = account_url(&st);
     app.opener().open_url(url, None::<&str>).map_err(|e| format!("Couldn't open your browser: {e}"))
+}
+
+// ---- for Hersir on your other computers (GA-325, `remote`) ----
+
+/// The signed-in account, Hersir Cloud's API with this computer's token, and this computer's own keys.
+pub(crate) struct Signed {
+    pub account: String,
+    pub api: Api,
+    pub keys: DeviceKeys,
+}
+
+/// This computer signed in to Hersir Cloud, for Remote: "Sign in to Hersir Cloud first." while it isn't, and a keychain
+/// without this computer's keys says so.
+pub(crate) fn signed(st: &AppState) -> Result<Signed, String> {
+    let s = session(st)?;
+    let text = st.keychain.get(&keychain_key(&s.account.id, "device")).map_err(keychain_problem)?
+        .ok_or_else(|| "This computer's keys for Hersir Cloud are missing from the keychain: sign out and in again.".to_string())?;
+    let keys = DeviceKeys::from_text(&text).map_err(|e| e.to_string())?;
+    Ok(Signed { account: s.account.id.clone(), api: s.api, keys })
+}
+
+/// A refusal of Hersir Cloud as a sentence, as Cloud Backup's are: a 401 signs this computer out first.
+pub(crate) fn refused(st: &AppState, e: CloudError) -> String {
+    match session(st) {
+        Ok(s) => failed(st, &s, e),
+        Err(m) => m,
+    }
+}
+
+/// The plan as seen last for the signed-in account (None: signed out, or not known).
+pub(crate) fn seen_plan(st: &AppState) -> Option<CloudPlan> {
+    let cfg = st.cloud.config();
+    account(st, &cfg).and_then(|a| plan(st, &a.id))
+}
+
+/// Asks Hersir Cloud for the plan again (an `entitlement.changed` from Reverb).
+pub(crate) fn refresh_plan_now(st: &AppState) {
+    if let Ok(s) = session(st) {
+        let _ = refresh_plan(st, &s);
+    }
+}
+
+/// A day as people read it ("9 Dec 2026").
+pub(crate) fn day_text(ms: i64) -> String {
+    day(ms)
 }

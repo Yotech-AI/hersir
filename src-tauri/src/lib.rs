@@ -38,6 +38,7 @@ pub mod pulls;
 mod quit;
 // The Chief's readable copy of a file: its text as Markdown (GA-310), or a PDF LibreOffice makes (GA-311).
 pub mod readable;
+pub mod remote;
 pub mod restore;
 pub mod run_cpu;
 pub mod run_memory;
@@ -118,6 +119,9 @@ pub struct AppState {
     /// Hersir Cloud: the sign-in that waits, the cloud backup or download that runs, and the plan and key as seen last
     /// (see `cloud`).
     pub cloud: Arc<cloud::Cloud>,
+    /// Hersir on your other computers (GA-325): Reverb's connection, presence, pairings and sessions, keep-awake (see
+    /// `remote`).
+    pub remote: Arc<remote::Remote>,
     /// LibreOffice, which makes the PDF copies of Pages, Keynote, Numbers, .doc and .ppt files for the Chief (GA-311, see
     /// `readable`): its profile folder of Hersir's own, `<data>/libreoffice`, and its limit. Tests may set a fake program.
     pub libreoffice: Arc<gizai_agents::libreoffice::LibreOffice>,
@@ -438,7 +442,7 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
                   desktop: notifications::Desktop::silent(), inbox: Arc::new(notifications::Watch::default()),
                   terminals: Arc::new(gizai_agents::terminal::Terminals::default()), streams: Arc::new(stream::Streams::default()),
                   backups: Arc::new(backups::Backups::default()), restores: Arc::new(restore::Restores::default()),
-                  cloud: Arc::new(cloud::Cloud::default()), libreoffice };
+                  cloud: Arc::new(cloud::Cloud::default()), remote: Arc::new(remote::Remote::default()), libreoffice };
     // GA-102: the Chief's calls that wait for your approval stay waiting; one approved while Gizai closed counts as
     // failed, so it never runs twice, and its chat says so.
     pending::at_start(&st);
@@ -508,6 +512,8 @@ fn ui_notifier(app: AppHandle) -> Arc<dyn Fn(runs::Note) + Send + Sync> {
             runs::Note::BackupsChanged(status) => app.emit("backups-changed", status),
             runs::Note::RestoreChanged(status) => app.emit("restore-changed", status),
             runs::Note::CloudChanged(status) => app.emit("cloud-changed", status),
+            runs::Note::RemoteChanged(status) => app.emit("remote-changed", status),
+            runs::Note::HostsChanged(hosts) => app.emit("hosts-changed", hosts),
         };
     })
 }
@@ -537,7 +543,15 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     }
     let open = MenuItem::with_id(app, "open", "Open Hersir", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Hersir completely", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    // Hersir on your other computers (GA-325): the switch Use from other devices
+    let remote = match app.try_state::<AppState>() {
+        Some(st) => Some(remote::tray_item(app, st.inner())?),
+        None => None,
+    };
+    let menu = match &remote {
+        Some(r) => Menu::with_items(app, &[&open, r, &quit])?,
+        None => Menu::with_items(app, &[&open, &quit])?,
+    };
     // macOS: Gizai's glyph in black, a template the menu bar colours for its light or dark look
     #[cfg(target_os = "macos")]
     let icon = TrayIconBuilder::with_id("gizai").icon(tauri::include_image!("icons/tray-template.png")).icon_as_template(true);
@@ -549,6 +563,11 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
         .show_menu_on_left_click(true)
         .on_menu_event(|app, e| match e.id().as_ref() {
             "open" => show_main(app),
+            "remote" => {
+                if let Some(st) = app.try_state::<AppState>() {
+                    remote::tray_clicked(st.inner());
+                }
+            }
             "quit" => {
                 if let Some(st) = app.try_state::<AppState>() {
                     st.backups.quit_completely();
@@ -623,6 +642,9 @@ pub fn test_state(dir: &std::path::Path) -> AppState {
     // Never the real Hersir Cloud in tests (GA-359): an address on this computer where nothing answers, until a test points
     // it at the fake one (`cloud::Cloud::set_config`).
     st.cloud.set_config(cloud::Config { server: "http://127.0.0.1:9".into(), client_id: cloud::CLIENT_ID.into(), entitlement_key: None });
+    // Never the system's keep-awake in tests (GA-325): it is only remembered (`remote::Remote::awake_held`). The doorbell
+    // starts only when a test starts it (`remote::start`).
+    st.remote.hold_for_tests();
     // No LibreOffice in tests, wherever it is installed (GA-311): a test that wants it sets `program` (Find for the real
     // one, At for a fake), and may set a shorter `limit`.
     st.libreoffice = Arc::new(gizai_agents::libreoffice::LibreOffice {
@@ -773,6 +795,9 @@ pub fn run() {
             if let Err(e) = tray(app) {
                 eprintln!("gizai: the tray icon could not start: {e}");
             }
+            // Hersir on your other computers (GA-325): keep-awake as the switch says, and the doorbell (Reverb), which waits
+            // while this computer isn't signed in to Hersir Cloud.
+            remote::start(&state);
             // Desktop notifications: the Inbox is watched from now on (what is in it now counts as seen).
             tauri::async_runtime::spawn(notifications::watch(state.clone()));
             // The MCP server chat turns reach Gizai's tools through.
@@ -947,6 +972,9 @@ pub fn run() {
             cloud::cloud_confirm_recovery, cloud::cloud_enter_recovery, cloud::cloud_new_recovery, cloud::cloud_save_settings,
             cloud::cloud_back_up_now, cloud::cloud_list_backups, cloud::cloud_start_restore, cloud::cloud_computers,
             cloud::cloud_remove_computer, cloud::cloud_open_account,
+            remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
+            remote::remote_pair_cancel, remote::remote_remove_device, remote::remote_disconnect_all, remote::hosts, remote::host_pair,
+            remote::host_check_again,
             editor::editor_folders, editor::editor_list, editor::editor_read, editor::editor_write, editor::editor_create,
             editor::editor_rename, editor::editor_delete, editor::editor_files, editor::editor_search, editor::editor_git,
             editor::editor_versions, editor::editor_apps, editor::open_in_app, editor::editor_main, editor::editor_fetch,
@@ -999,6 +1027,8 @@ pub fn run() {
                 quit::end_slice(app.state::<AppState>().inner());
                 let _ = terminals.join();
                 mcp::remove_socket(app.state::<AppState>().inner());
+                // its devices hear that this host quit, and Reverb's connection closes
+                remote::stop(app.state::<AppState>().inner());
                 // an update that is building stops (its source and build so far are kept for the next one)
                 update::on_exit(app.state::<AppState>().inner());
                 // last, Hersir's log says it quit, and the next start reports no unexpected end (GA-281)
