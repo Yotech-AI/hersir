@@ -242,7 +242,7 @@ describe("the window's workspace (lib/hosts.ts)", () => {
     await start([mac(), pc({ state: "offline", offlineSince: NOW - 60_000 }), laptop()]);
     await hosts.select("pc");
     h.invoked.length = 0;
-    for (const call of [() => api.listTasks({} as never), () => api.startRun("t1" as never), () => api.addComment("t1", "hi" as never)]) {
+    for (const call of [() => api.listTasks({} as never), () => api.startRun("t1", null), () => api.addComment("t1", "hi")]) {
       await expect(call()).rejects.toBe("PC is offline.");
     }
     expect(sent()).toEqual([]);

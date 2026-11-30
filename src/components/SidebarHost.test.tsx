@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Host, Member, Project, RemoteDevice, RemoteStatus } from "../types";
+import type { Route } from "../router";
 
 const slots: unknown[] = [];
 let slot = 0;
@@ -68,7 +69,7 @@ const on = (list: Host[], selected: string) => { state.ws = { hosts: list, selec
 const device = (name: string, connected: boolean): RemoteDevice => ({ id: name, name, kind: "desktop", scope: "full", connected, lastSeenAt: 1, pairedAt: 1, push: false });
 const status = (devices: RemoteDevice[], over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices, problem: null, ...over });
 
-const sideProps = (more: Record<string, unknown> = {}) => ({ route: { page: "tasks" } as const, youId: "u1", onSearch: vi.fn(), onNewTask: vi.fn(), onClose: vi.fn(), ...more });
+const sideProps = (more: Record<string, unknown> = {}) => ({ route: { page: "tasks" } as Route, youId: "u1", onSearch: vi.fn(), onNewTask: vi.fn(), onClose: vi.fn(), ...more });
 const sideHtml = (props = sideProps()) => { slot = 0; return renderToStaticMarkup(<Sidebar {...props} />); };
 const toolHtml = () => { slot = 0; return renderToStaticMarkup(<SidebarToolbar youId="u1" onShow={vi.fn()} onSearch={vi.fn()} onNewTask={vi.fn()} onWidth={vi.fn()} />); };
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
@@ -142,7 +143,7 @@ describe("the sidebar on PC's workspace (GA-328)", () => {
 describe("a host that is off keeps its projects, grayed with the offline icon (A2, C1d)", () => {
   it("only its projects from its directory, each with monitor-off, linking to its page (the offline page); none of its data shown", () => {
     on([mac, pc({ state: "offline", offlineSince: at(9, 12) })], "pc");
-    const s = sideHtml({ route: { page: "project", id: "p-ga" } });
+    const s = sideHtml(sideProps({ route: { page: "project", id: "p-ga" } as Route }));
     expect(s).toContain('class="side host-cut"');
     expect(s).toContain('aria-label="On PC · offline since 09:12"');
     const rows = [...s.matchAll(/<a class="nav-item host-off-project( on)?" href="([^"]*)" title="([^"]*)">([\s\S]*?)<\/a>/g)];

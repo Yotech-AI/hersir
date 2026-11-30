@@ -144,7 +144,6 @@ const { createRoot } = await import("react-dom/client");
 const hosts = await import("../lib/hosts");
 const { HostRail } = await import("./HostRail");
 const { HostOffline, HostBand, HostSign, HostOnly, ChangeOnHost } = await import("./HostOffline");
-const { PairDialog } = await import("./PairDialog");
 const { AddComputer } = await import("./AddComputer");
 const { RemoteSettings } = await import("./RemoteSettings");
 const { RepoElsewhereNote } = await import("./ProjectForm");

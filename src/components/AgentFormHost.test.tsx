@@ -44,6 +44,16 @@ describe("the agent form on PC's workspace (GA-328)", () => {
     expect(buttonAttrs(html, "Add agent")).toContain('disabled=""');
   });
 
+  it("its Instructions editor is read-only too: a disabled fieldset doesn't reach CodeMirror's text, only its own disabled does", async () => {
+    hosts.putHosts([mac, pc]);
+    await hosts.select("pc");
+    const html = form();
+    // MarkdownEditor marks itself "md-editor disabled" (and makes its text read-only) only when it is told it is disabled
+    const editors = [...html.matchAll(/<div class="(md-editor[^"]*)"/g)].map((m) => m[1]);
+    expect(editors.length).toBeGreaterThan(0);
+    for (const c of editors) expect(c.split(" ")).toContain("disabled");
+  });
+
   it("on this computer: no note, no locked fieldset", () => {
     hosts.putHosts([{ ...mac, projects: [{ id: "p", key: "P", name: "P", color: null, repoUrl: null }] }, pc]);
     const html = form();
