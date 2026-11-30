@@ -1,6 +1,6 @@
 import { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { TriangleAlert, X } from "lucide-react";
-import { appInfo, exitApp, getDoc, getTask, getTeam, listRuns, saveDoc, updateTask, listClients, listProjects, listTasks, selftestReport, tourStill, tourSteps } from "./api";
+import { appInfo, exitApp, getDoc, getTask, getTeam, listRuns, saveDoc, updateTask, listClients, listProjects, listTasks, selftestReport, tourStill, tourSteps, youId } from "./api";
 import { href, parseHash, useRoute, type Route } from "./router";
 import type { AppInfo } from "./types";
 import { Sidebar } from "./components/Sidebar";
@@ -93,6 +93,21 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
     if (lastHost.current !== null && lastHost.current !== ws.selected) setDrawer(null);
     lastHost.current = ws.selected;
   }, [ws.selected]);
+  // GA-374: you on the computer the window shows. app_info stays this computer's (forward.rs), so on another computer's
+  // workspace its you_id is this computer's person, and that computer's Inbox would miss its cards in Review and Deploy
+  // that wait for you there. you_id goes to the computer the window shows: it is read again each time the workspace
+  // changes (once host_select has answered, and when that computer is back), for that computer only.
+  const [shownYou, setShownYou] = useState<{ host: string | null; id: string } | null>(null);
+  useEffect(() => {
+    if (ws.switching) return;
+    const host = ws.selected;
+    let live = true;
+    youId().then((id) => { if (live) setShownYou({ host, id: typeof id === "string" ? id : "" }); })
+      .catch(() => { if (live) setShownYou({ host, id: "" }); });
+    return () => { live = false; };
+  }, [ws.selected, ws.switching, ws.epoch]);
+  // this computer's own until the shown computer has answered, never another computer's
+  const you = shownYou && shownYou.host === ws.selected && shownYou.id ? shownYou.id : ws.remote ? "" : info?.you_id ?? "";
 
   useEffect(() => {
     // The theme and density are on <html> already (main.tsx); t and d switch them, like Settings → Appearance.
@@ -301,8 +316,8 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
       <div className={`app${sideClosed ? " side-closed" : ""}${ws.rail ? " has-rail" : ""}`} style={sideClosed ? { "--side-tools": `${toolsWidth}px` } as CSSProperties : undefined}>
         <HostRail onAdd={() => setAddComputer(true)} />
         {sideClosed
-          ? <SidebarToolbar youId={info?.you_id ?? ""} onShow={() => sideTo(false)} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onWidth={setToolsWidth} />
-          : <Sidebar youId={info?.you_id ?? ""} dataLabel={info?.data_label} dataDir={info?.data_dir} route={route} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onClose={() => sideTo(true)} />}
+          ? <SidebarToolbar youId={you} onShow={() => sideTo(false)} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onWidth={setToolsWidth} />
+          : <Sidebar youId={you} dataLabel={info?.data_label} dataDir={info?.data_dir} route={route} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onClose={() => sideTo(true)} />}
         {/* the page's top bar sits on the background over the island (app.css: .page-island .topbar) */}
         <main className="main">{band && shown && <HostBand host={shown} at={band.at} />}<div className={`page-island${band ? " host-gone" : ""}`} inert={band ? true : undefined}>
           {error && <div className="error-banner">{error}</div>}
@@ -322,10 +337,10 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             <HostOffline host={shown} marked={route.page === "project" ? route.id : route.project} onAddComputer={() => setAddComputer(true)} />
           ) : (
           <Suspense fallback={null}>
-            {route.page === "chat" || route.page === "chats" ? <ChatPage id={route.id} archive={route.page === "chats"} youId={info?.you_id ?? ""} />
-              : route.page === "inbox" ? <TasksPage key="inbox" inboxFor={info?.you_id ?? ""} project={route.project} onNewTask={newTask} />
+            {route.page === "chat" || route.page === "chats" ? <ChatPage id={route.id} archive={route.page === "chats"} youId={you} />
+              : route.page === "inbox" ? <TasksPage key="inbox" inboxFor={you} project={route.project} onNewTask={newTask} />
               : route.page === "tasks" || route.page === "board" ? <TasksPage key={route.page} initialView={route.page === "board" ? "board" : undefined} project={route.project} onNewTask={newTask} />
-              : route.page === "task" && route.id ? <TaskPage key={route.id} id={route.id} view={route.view === "changes" || route.view === "screenshots" ? route.view : "card"} run={route.run} youId={info?.you_id ?? ""} />
+              : route.page === "task" && route.id ? <TaskPage key={route.id} id={route.id} view={route.view === "changes" || route.view === "screenshots" ? route.view : "card"} run={route.run} youId={you} />
               : route.page === "doc" && route.id ? <DocPage key={route.id} id={route.id} />
               : route.page === "agent" && route.id ? <AgentPage key={route.id} id={route.id} />
               : route.page === "team" ? <TeamPage />
@@ -334,10 +349,10 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
               : route.page === "client" && route.id ? <ClientPage key={route.id} id={route.id} />
               : route.page === "users" ? <UsersPage />
               : route.page === "usage" ? <UsagePage />
-              : route.page === "memory" ? <MemoryPage key={route.scope ?? "all"} route={route} youId={info?.you_id ?? ""} />
+              : route.page === "memory" ? <MemoryPage key={route.scope ?? "all"} route={route} youId={you} />
               // the editor and the terminal work on the host itself (3.12, C7)
-              : route.page === "editor" ? (ws.remote && shown ? <HostOnly title="Editor" text={editorElsewhere(shown.name)} /> : <EditorPage id={route.id} youId={info?.you_id ?? ""} />)
-              : route.page === "terminal" ? (ws.remote && shown ? <HostOnly title="Terminal" text={terminalElsewhere(shown.name)} /> : <TerminalPage id={route.id} youId={info?.you_id ?? ""} />)
+              : route.page === "editor" ? (ws.remote && shown ? <HostOnly title="Editor" text={editorElsewhere(shown.name)} /> : <EditorPage id={route.id} youId={you} />)
+              : route.page === "terminal" ? (ws.remote && shown ? <HostOnly title="Terminal" text={terminalElsewhere(shown.name)} /> : <TerminalPage id={route.id} youId={you} />)
               : route.page === "projects" ? <ProjectsPage />
               : route.page === "project" && route.id ? <ProjectPage key={route.id} id={route.id} view={route.view === "time" ? "time" : "overview"} />
               : route.page === "devdocs" && route.id ? <DocsPage key={route.id} id={route.id} docs={route.docs} />
