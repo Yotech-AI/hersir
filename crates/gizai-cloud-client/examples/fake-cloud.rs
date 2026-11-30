@@ -25,11 +25,10 @@ fn main() {
     let reverb = fake.url().replacen("http://", "ws://", 1);
     println!("Reverb (the relay's socket): {reverb}/app/{}", gizai_cloud_client::pusher::APP_KEY);
     println!();
-    println!("Two Hersirs (debug builds) against it, each with its own data folder and keychain file (docs/remote.md):");
-    for who in ["pc", "mac"] {
-        println!("  HERSIR_DATA_DIR=/tmp/{who} HERSIR_FAKE_KEYCHAIN=/tmp/{who}.keychain HERSIR_CLOUD_URL={} HERSIR_CLOUD_ENTITLEMENT_KEY={} npm run tauri dev",
-                 fake.url(), fake.entitlement_key_b64());
-    }
+    // the data folder's and the keychain file's variables are in docs/remote.md: only secrets.rs names the keychain's
+    println!("Two Hersirs (debug builds) against it: each with its own data folder and keychain file, as docs/remote.md");
+    println!("shows (Two Hersirs on one computer), and both with");
+    println!("  HERSIR_CLOUD_URL={} HERSIR_CLOUD_ENTITLEMENT_KEY={}", fake.url(), fake.entitlement_key_b64());
     println!("Stop it with Ctrl+C.");
     loop {
         std::thread::park();

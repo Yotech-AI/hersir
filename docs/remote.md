@@ -103,7 +103,7 @@ info = "hersir-blob" ‖ blob id)` (`Session::blob_key`; GA-374).
 Each needs its own data folder and keychain, and a debug build:
 
 ```sh
-cargo run -p gizai-cloud-client --example fake-cloud 8787   # prints the variables below
+cargo run -p gizai-cloud-client --example fake-cloud 8787   # prints HERSIR_CLOUD_URL and HERSIR_CLOUD_ENTITLEMENT_KEY
 HERSIR_DATA_DIR=/tmp/pc  HERSIR_FAKE_KEYCHAIN=/tmp/pc.keychain  HERSIR_CLOUD_URL=http://127.0.0.1:8787 \
   HERSIR_CLOUD_ENTITLEMENT_KEY=<printed> npm run tauri dev
 HERSIR_DATA_DIR=/tmp/mac HERSIR_FAKE_KEYCHAIN=/tmp/mac.keychain HERSIR_CLOUD_URL=http://127.0.0.1:8787 \
