@@ -688,18 +688,8 @@ pub(crate) fn device_blob_key(st: &AppState, host_id: &str, blob_id: &str) -> Op
 /// `call`, with a blob answer as it came (a file of the host's, or an answer over 1 MiB): the caller fetches it.
 pub fn call_answer(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit: Duration) -> Result<Answer, String> {
     let host_id = host_id.trim().to_ascii_lowercase();
+    session_up(st, &host_id)?;
     let Some(h) = pairing::host(st, &host_id) else { return Err("That computer isn't paired with this one.".into()) };
-    {
-        let live = lock(&st.remote.live);
-        let (state, message) = super::host_state(&live, &host_id, &h.name);
-        if matches!(state, "offline" | "removed" | "remote_off" | "old_version") {
-            return Err(message.unwrap_or_else(|| super::offline(&h.name)));
-        }
-    }
-    connect(st, &host_id, true);
-    super::wait_until(st, HANDSHAKE_LIMIT, |live| {
-        live.device_sessions.get(&host_id).is_none_or(|d| d.is_up() || d.pending.is_none())
-    });
     let me = st.db.device_id().to_string();
     let id = {
         let mut live = lock(&st.remote.live);
