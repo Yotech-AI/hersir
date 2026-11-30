@@ -1,0 +1,336 @@
+// GA-328 QA: Hersir on your other computers, the contract and the window's workspace (research 5.8, Hersir's commands for
+// the remote screens; GA-317's design, design/hersir-cloud.md, sheets B and C). src/types.ts holds 5.8's types word for
+// word and src/api.ts sends each command by its 5.8 name with the argument names Tauri passes on; GA-325 builds the Rust
+// side from the same words, so the commands are mocked here at Tauri's own invoke. Then the window's workspace
+// (src/lib/hosts.ts) on those commands: which host a window starts on, host_select before the workspace is drawn again,
+// ?hersir.host beside the route, the band of a host that went offline, and every command of a host that can't be reached
+// refused at once with its sentence ("PC is offline."), never sent to Tauri and never queued.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import typesTs from "./types.ts?raw";
+import apiTs from "./api.ts?raw";
+import type { Host } from "./types";
+
+const h = vi.hoisted(() => ({
+  invoked: [] as [string, unknown][],
+  /** Answers by command: a value, or a function of the arguments (a thrown or rejected one is Tauri's refusal). */
+  answers: {} as Record<string, unknown>,
+  heard: new Map<string, (m: { payload: unknown }) => void>(),
+}));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (cmd: string, args?: unknown) => {
+    h.invoked.push([cmd, args]);
+    const a = h.answers[cmd];
+    try { return Promise.resolve(typeof a === "function" ? (a as (x: unknown) => unknown)(args) : a ?? null); }
+    catch (e) { return Promise.reject(e); }
+  },
+}));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: (name: string, f: (m: { payload: unknown }) => void) => { h.heard.set(name, f); return Promise.resolve(() => {}); },
+}));
+
+// the window's address: ?hersir.host sits beside the hash route (history.replaceState, no reload)
+const loc = { pathname: "/", search: "", hash: "#/tasks" };
+const replaced: string[] = [];
+vi.stubGlobal("location", loc);
+vi.stubGlobal("history", {
+  state: null,
+  replaceState(_s: unknown, _t: string, url: string) {
+    replaced.push(url);
+    const u = new URL(url, "http://x");
+    loc.pathname = u.pathname; loc.search = u.search; loc.hash = u.hash;
+  },
+});
+
+const api = await import("./api");
+const hosts = await import("./lib/hosts");
+
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+// ---- 5.8's contract, as it is written there ----
+const CONTRACT = `
+type RemoteScope = "full" | "board";
+type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; scope: RemoteScope;
+  connected: boolean; lastSeenAt: number | null; pairedAt: number; push: boolean };
+type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: boolean;
+  devices: RemoteDevice[];
+  problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string } };
+type Pairing = { pairingId: string; qr: string; code: string; expiresAt: number;
+  joined: null | { deviceId: string; name: string; kind: "desktop" | "web" } };
+type RemoteAction = { at: number; cmd: string; target: string | null };
+type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed";
+type Host = { id: string; name: string; state: HostState; offlineSince: number | null; inbox: number;
+  projects: { id: string; key: string; name: string; color: string | null; repoUrl: string | null }[];
+  message: string | null };
+type RepoElsewhere = { hostId: string; hostName: string; hostState: HostState; offlineSince: number | null;
+  projectId: string; key: string; name: string };`;
+
+/** A type as words, without comments, `export` and the spacing. */
+const squash = (s: string) => s.replace(/\/\/.*$/gm, "").replace(/^export /gm, "").replace(/\s+/g, " ").replace(/\s*([{};:|,()[\]])\s*/g, "$1").trim();
+const typeText = (src: string, name: string) => {
+  const at = src.search(new RegExp(`^(export )?type ${name} =`, "m"));
+  if (at < 0) throw new Error(`no type ${name}`);
+  let depth = 0;
+  for (let i = at; i < src.length; i++) {
+    const c = src[i];
+    if (c === "{") depth++;
+    else if (c === "}") depth--;
+    else if (c === ";" && depth === 0) return squash(src.slice(at, i + 1));
+  }
+  throw new Error(`type ${name} doesn't end`);
+};
+/** types.ts names a host's project HostProject; 5.8 writes it out in Host. Written out here the same way. */
+const inlined = (name: string) => {
+  const project = typeText(typesTs, "HostProject").replace(/^type HostProject ?=/, "").replace(/;$/, "");
+  return typeText(typesTs, name).replace(/HostProject\[\]/g, `${project}[]`);
+};
+
+describe("the types (src/types.ts) are 5.8's, word for word", () => {
+  for (const name of ["RemoteScope", "RemoteDevice", "RemoteStatus", "Pairing", "RemoteAction", "HostState", "Host", "RepoElsewhere"])
+    it(name, () => { expect(inlined(name)).toBe(typeText(CONTRACT, name)); });
+});
+
+describe("the commands (src/api.ts): 5.8's names, and the argument names Tauri passes on", () => {
+  beforeEach(() => { h.invoked.length = 0; h.answers = {}; hosts.resetHosts(); });
+  const cases: [string, () => Promise<unknown>, string, unknown][] = [
+    ["remoteStatus", () => api.remoteStatus(), "remote_status", undefined],
+    ["remoteSet", () => api.remoteSet({ on: true, keepAwake: false }), "remote_set", { s: { on: true, keepAwake: false } }],
+    ["remotePairStart", () => api.remotePairStart(), "remote_pair_start", undefined],
+    ["remotePairAnswer", () => api.remotePairAnswer("p1", true, "board"), "remote_pair_answer", { pairingId: "p1", add: true, scope: "board" }],
+    ["remotePairCancel", () => api.remotePairCancel("p1"), "remote_pair_cancel", { pairingId: "p1" }],
+    ["remoteRemoveDevice", () => api.remoteRemoveDevice("d1"), "remote_remove_device", { id: "d1" }],
+    ["remoteDisconnectAll", () => api.remoteDisconnectAll(), "remote_disconnect_all", undefined],
+    ["remoteDeviceLog", () => api.remoteDeviceLog("d1"), "remote_device_log", { id: "d1" }],
+    ["hosts", () => api.hosts(), "hosts", undefined],
+    ["hostPair", () => api.hostPair("HP-ABCD"), "host_pair", { code: "HP-ABCD" }],
+    ["hostSelect", () => api.hostSelect("pc"), "host_select", { hostId: "pc" }],
+    ["hostCheckAgain", () => api.hostCheckAgain("pc"), "host_check_again", { hostId: "pc" }],
+    ["hostNotifyWhenBack", () => api.hostNotifyWhenBack("pc", true), "host_notify_when_back", { hostId: "pc", on: true }],
+    ["repoElsewhere", () => api.repoElsewhere("https://github.com/acme/shop"), "repo_elsewhere", { repoUrl: "https://github.com/acme/shop" }],
+  ];
+  for (const [name, call, cmd, args] of cases) {
+    it(`${name} → ${cmd}`, async () => {
+      await call();
+      expect(h.invoked).toEqual([[cmd, args]]);
+    });
+  }
+  it("listens to remote-changed and hosts-changed (5.8), and to remote-pairing, which GA-325 is asked for", async () => {
+    const got: unknown[] = [];
+    await api.onRemoteChanged((s) => got.push(["remote", s]));
+    await api.onHostsChanged((l) => got.push(["hosts", l]));
+    await api.onRemotePairing((p) => got.push(["pairing", p]));
+    h.heard.get("remote-changed")!({ payload: { on: true } });
+    h.heard.get("hosts-changed")!({ payload: [] });
+    h.heard.get("remote-pairing")!({ payload: { pairingId: "p1" } });
+    expect(got).toEqual([["remote", { on: true }], ["hosts", []], ["pairing", { pairingId: "p1" }]]);
+    // the one event 5.8 doesn't list is said so where it is
+    expect(apiTs).toMatch(/Not in 5\.8's list \(GA-328 asks GA-325 for it\)[\s\S]{0,400}"remote-pairing"/);
+  });
+});
+
+// ---- the window's workspace (src/lib/hosts.ts) ----
+const NOW = Date.now();
+const mac = (projects = 1): Host => ({ id: "this", name: "MacBook", state: "this", offlineSince: null, inbox: 0, message: null,
+  projects: projects ? [{ id: "p-site", key: "SITE", name: "Website", color: null, repoUrl: null }] : [] });
+const pc = (over: Partial<Host> = {}): Host => ({ id: "pc", name: "PC", state: "connected", offlineSince: null, inbox: 3, message: null,
+  projects: [{ id: "p-euqr", key: "EUQR", name: "EU QR", color: "#6f97ff", repoUrl: "https://github.com/yotech/euqr" },
+    { id: "p-ga", key: "GA", name: "Giz AI", color: null, repoUrl: null }], ...over });
+const laptop = (): Host => ({ id: "laptop", name: "Laptop", state: "offline", offlineSince: NOW - 3_600_000, inbox: 0, message: null, projects: [] });
+
+async function start(list: Host[], search = "") {
+  loc.search = search; loc.hash = "#/tasks"; replaced.length = 0;
+  h.answers.hosts = list;
+  hosts.startHosts();
+  await settle();
+}
+const hostsChanged = async (list: Host[]) => { h.heard.get("hosts-changed")!({ payload: list }); await settle(); };
+const sent = () => h.invoked.map(([c]) => c);
+
+describe("the window's workspace (lib/hosts.ts)", () => {
+  beforeEach(() => { h.invoked.length = 0; h.answers = {}; h.heard.clear(); hosts.resetHosts(); });
+  afterEach(() => { hosts.resetHosts(); });
+  /** What a component sees: useWorkspace, React's useSyncExternalStore reading the store's snapshot (mocked below). */
+  const ws = () => hosts.useWorkspace();
+
+  it("starts on this computer when it has projects of its own, with the rail (C1b), and asks host_select for it", async () => {
+    await start([mac(), pc(), laptop()]);
+    expect(sent()).toEqual(["hosts", "host_select"]);
+    expect(h.invoked[1]).toEqual(["host_select", { hostId: "this" }]);
+    const w = ws();
+    expect(w.shown?.id).toBe("this");
+    expect(w.remote).toBe(false);
+    expect(w.rail).toBe(true);
+    // this computer's workspace has nothing beside the route
+    expect(loc.search).toBe("");
+  });
+
+  it("a Mac used only for PC (one host, no projects here) opens on PC with no rail (C1a), PC beside the route", async () => {
+    await start([mac(0), pc()]);
+    const w = ws();
+    expect(w.shown?.id).toBe("pc");
+    expect(w.remote).toBe(true);
+    expect(w.rail).toBe(false);
+    expect(h.invoked).toContainEqual(["host_select", { hostId: "pc" }]);
+    expect(loc.search).toBe("?hersir.host=pc");
+    expect(loc.hash).toBe("#/tasks");
+  });
+
+  it("a link with ?hersir.host opens on that host; one that isn't paired opens where a window starts", async () => {
+    await start([mac(), pc(), laptop()], "?hersir.host=pc");
+    expect(ws().shown?.id).toBe("pc");
+    hosts.resetHosts(); h.invoked.length = 0;
+    await start([mac(), pc()], "?hersir.host=nope");
+    expect(ws().shown?.id).toBe("this");
+  });
+
+  it("without the hosts command (a Hersir without Remote) there is one workspace, this computer's, and no rail", async () => {
+    h.answers.hosts = () => { throw "command hosts not found"; };
+    hosts.startHosts();
+    await settle();
+    const w = ws();
+    expect(w.rail).toBe(false);
+    expect(w.remote).toBe(false);
+    // and nothing of the window is refused
+    await api.listTasks({} as never);
+    expect(sent()).toContain("list_tasks");
+  });
+
+  it("a click on a host switches the window: host_select first, the workspace drawn again once it answered, the host in the address", async () => {
+    await start([mac(), pc(), laptop()]);
+    let answer: () => void = () => {};
+    h.answers.host_select = () => new Promise<void>((r) => { answer = r; });
+    const epoch = ws().epoch;
+    const going = hosts.select("pc");
+    // while host_select is on its way, the workspace waits: no screen reads from the host it leaves
+    expect(ws().switching).toBe(true);
+    expect(ws().epoch).toBe(epoch);
+    expect(loc.search).toBe("?hersir.host=pc");
+    answer();
+    await going;
+    expect(ws().switching).toBe(false);
+    expect(ws().epoch).toBe(epoch + 1);
+    expect(ws().shown?.name).toBe("PC");
+    // back to this computer: nothing beside the route again
+    h.answers.host_select = null;
+    await hosts.select("this");
+    expect(loc.search).toBe("");
+    expect(loc.hash).toBe("#/tasks");
+  });
+
+  it("a host_select that is refused leaves the window where it was, with the refusal", async () => {
+    await start([mac(), pc(), laptop()]);
+    h.answers.host_select = () => { throw "PC didn't answer."; };
+    await hosts.select("pc");
+    expect(ws().shown?.id).toBe("this");
+    expect(ws().error).toBe("PC didn't answer.");
+    expect(loc.search).toBe("");
+    hosts.dismissHostError();
+    expect(ws().error).toBeNull();
+  });
+
+  it("while PC is offline every command of its workspace is refused at once with \"PC is offline.\", never sent or queued", async () => {
+    await start([mac(), pc({ state: "offline", offlineSince: NOW - 60_000 }), laptop()]);
+    await hosts.select("pc");
+    h.invoked.length = 0;
+    for (const call of [() => api.listTasks({} as never), () => api.startRun("t1" as never), () => api.addComment("t1", "hi" as never)]) {
+      await expect(call()).rejects.toBe("PC is offline.");
+    }
+    expect(sent()).toEqual([]);
+    // the window's own commands and the hosts' still run on this computer
+    await api.appInfo();
+    await api.remoteStatus();
+    await api.hosts();
+    await api.hostCheckAgain("pc");
+    await api.repoElsewhere("x");
+    expect(sent()).toEqual(["app_info", "remote_status", "hosts", "host_check_again", "repo_elsewhere"]);
+  });
+
+  it("each state that can't be used refuses with its own sentence", async () => {
+    const cases: [Partial<Host>, string][] = [
+      [{ state: "offline" }, "PC is offline."],
+      [{ state: "connecting" }, "PC is offline."],
+      [{ state: "removed" }, "This device was removed from PC."],
+      [{ state: "remote_off" }, "Remote use is off on PC."],
+      [{ state: "old_version" }, "Update Hersir on PC to do this from here."],
+    ];
+    for (const [over, sentence] of cases) {
+      hosts.resetHosts();
+      await start([mac(), pc(over)]);
+      await hosts.select("pc");
+      await expect(api.listTasks({} as never)).rejects.toBe(sentence);
+    }
+  });
+
+  it("this computer's own Hersir Cloud still works while an offline or removed host is shown: Add a computer and Renew on the account page", async () => {
+    // Add a computer (the rail's +, and the removed page's button) lists cloud_computers; the plan page's Renew opens the
+    // account page (cloud_open_account): both are this computer's own, not the host's
+    for (const state of ["offline", "removed"] as const) {
+      hosts.resetHosts();
+      await start([mac(), pc({ state })]);
+      await hosts.select("pc");
+      h.invoked.length = 0;
+      await expect(api.cloudComputers()).resolves.toBeDefined();
+      await expect(api.cloudOpenAccount()).resolves.toBeDefined();
+      expect(sent(), state).toEqual(["cloud_computers", "cloud_open_account"]);
+    }
+  });
+
+  it("a connected host's commands go through; the refusal ends when the host is back", async () => {
+    await start([mac(), pc(), laptop()]);
+    await hosts.select("pc");
+    h.invoked.length = 0;
+    await api.listTasks({} as never);
+    expect(sent()).toEqual(["list_tasks"]);
+  });
+
+  it("PC going offline while its page is open: the band with when it went (C4), commands refused; back: a fresh workspace", async () => {
+    await start([mac(), pc(), laptop()]);
+    await hosts.select("pc");
+    const epoch = ws().epoch;
+    const at = NOW - 5_000;
+    await hostsChanged([mac(), pc({ state: "offline", offlineSince: at }), laptop()]);
+    expect(ws().went).toEqual({ hostId: "pc", at });
+    await expect(api.listTasks({} as never)).rejects.toBe("PC is offline.");
+    // going on to another page leaves the band: that page is the offline page
+    hosts.leaveBand();
+    expect(ws().went).toBeNull();
+    // back: every screen is drawn again (no last data), and commands go through
+    await hostsChanged([mac(), pc(), laptop()]);
+    expect(ws().epoch).toBe(epoch + 1);
+    h.invoked.length = 0;
+    await api.listTasks({} as never);
+    expect(sent()).toEqual(["list_tasks"]);
+  });
+
+  it("another host going offline doesn't put a band over this computer's page", async () => {
+    await start([mac(), pc(), laptop()]);
+    await hostsChanged([mac(), pc({ state: "offline", offlineSince: NOW }), laptop()]);
+    expect(ws().went).toBeNull();
+    await api.listTasks({} as never);
+    expect(sent()).toContain("list_tasks");
+  });
+
+  it("Check again's answer (host_check_again) and host_pair's hosts update the rail", async () => {
+    await start([mac(), pc({ state: "offline", offlineSince: NOW }), laptop()]);
+    hosts.putHost(pc());
+    expect(ws().hosts.find((x) => x.id === "pc")?.state).toBe("connected");
+    const studio: Host = { id: "studio", name: "Studio", state: "connected", offlineSince: null, inbox: 0, message: null, projects: [] };
+    hosts.putHosts([mac(), pc(), laptop(), studio]);
+    expect(ws().hosts.map((x) => x.id)).toEqual(["this", "pc", "laptop", "studio"]);
+  });
+
+  it("a shown host that is gone from the list (removed from the account) takes the window back to this computer", async () => {
+    await start([mac(), pc(), laptop()]);
+    await hosts.select("pc");
+    await hostsChanged([mac(), laptop()]);
+    await settle();
+    expect(ws().shown?.id).toBe("this");
+    expect(loc.search).toBe("");
+  });
+});
+
+// useWorkspace is useSyncExternalStore(subscribe, snapshot): outside React here, a stand-in reads the snapshot, so the
+// tests see what a component would
+vi.mock("react", async (orig) => {
+  const R = await orig<typeof import("react")>();
+  return { ...R, useSyncExternalStore: (_sub: unknown, get: () => unknown) => get() };
+});
