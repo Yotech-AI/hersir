@@ -4,7 +4,7 @@
 // - The host sits beside the route, as ?hersir.host=<id> in the window's address (this computer has none), so a link to a
 //   card opens on the right host; the routes (src/router.ts) don't change.
 // - Choosing a host calls host_select first; the workspace (App.tsx) is drawn again once it has answered, so every screen
-//   reads that host's data, never the last host's.
+//   reads that host's data, never the last host's. A host that can't be reached doesn't wait: its offline page shows at once.
 // - While the window shows a host that can't be reached, every command of the workspace is refused at once with the
 //   host's sentence ("PC is offline.", api.ts), never queued.
 // - Without the hosts command (a Hersir without Remote) there is one workspace, this computer's, and no rail.
@@ -113,21 +113,29 @@ export function startHosts() {
   try { onHostsChanged((l) => take(Array.isArray(l) ? l : [])).catch(() => {}); } catch { /* no events (tests) */ }
 }
 
-/** Shows `hostId`'s workspace in the window. A host that can't be reached shows its offline page at once; any other waits
- *  for host_select, and stays where it was when that is refused. */
+let selecting = 0;
+/** Shows `hostId`'s workspace in the window. A host that can't be reached shows its offline page at once (it reads
+ *  nothing, and its commands are refused from then on); host_select still tells Hersir which host the window shows. Any
+ *  other host waits for host_select, so no screen reads from the host the window leaves, and stays where it was when that
+ *  is refused. Only the last click counts: an answer to an earlier one changes nothing. */
 export async function select(hostId: string): Promise<void> {
   const h = state.hosts.find((x) => x.id === hostId);
   const prev = state.selected;
   const own = thisOf(state.hosts);
-  set({ selected: hostId, switching: true, went: null, error: null });
+  const mine = ++selecting;
+  const waits = !h || isReachable(h.state);
+  set(waits
+    ? { selected: hostId, switching: true, went: null, error: null }
+    : { selected: hostId, switching: false, went: null, error: null, epoch: state.epoch + 1 });
   writeUrl(own?.id === hostId ? null : hostId);
   try {
     await hostSelect(hostId);
-    set({ switching: false, epoch: state.epoch + 1 });
+    if (mine === selecting && waits) set({ switching: false, epoch: state.epoch + 1 });
   } catch (e) {
-    // a host that can't be reached keeps its offline page (it reads nothing); else the window stays on the last host
-    if (h && !isReachable(h.state)) set({ switching: false, epoch: state.epoch + 1 });
-    else { set({ selected: prev, switching: false, error: String(e) }); writeUrl(prev && own?.id !== prev ? prev : null); }
+    // a host that can't be reached keeps its offline page; else the window stays on the last host, with the refusal
+    if (mine !== selecting || !waits) return;
+    set({ selected: prev, switching: false, error: String(e) });
+    writeUrl(prev && own?.id !== prev ? prev : null);
   }
 }
 
@@ -174,6 +182,7 @@ export function workspaceOf(s: State): Workspace {
 /** Tests: the store as at the window's start. */
 export function resetHosts() {
   started = false;
+  selecting = 0;
   state = { hosts: [], selected: null, switching: false, epoch: 0, went: null, error: null };
   setHostRefusal(null);
 }
