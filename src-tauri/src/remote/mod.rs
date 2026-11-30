@@ -210,7 +210,7 @@ impl Relay {
 
 // ---- in memory ----
 
-/// Remote in memory: Reverb's address, what the doorbell knows, the sessions, keep-awake and the tray's item.
+/// Remote in memory: Reverb's address, what the doorbell knows, the sessions, keep-awake and what sets the tray's item.
 #[derive(Default)]
 pub struct Remote {
     /// None: `Relay::for_server` of the cloud config at first use.
@@ -222,10 +222,19 @@ pub struct Remote {
     /// Whether this computer has a battery; None until asked (a test may set it).
     battery: Mutex<Option<bool>>,
     pub(crate) door: Mutex<Option<doorbell::Door>>,
-    tray: OnceLock<tauri::menu::MenuItem<tauri::Wry>>,
+    /// Sets the tray item's text; None without a tray (tests, or Linux without libayatana-appindicator).
+    tray: OnceLock<TrayText>,
     /// What a host runs for a device's call (GA-373); None: every call is refused as unknown.
     handler: Mutex<Option<Handler>>,
 }
+
+/// Sets the tray item's text (`tray_item` makes it). A function rather than the item itself, so `AppState` holds nothing
+/// of Tauri's window runtime: a `tauri::menu::MenuItem<Wry>` there (dropped, or its `set_text`) linked that runtime's
+/// Windows code into every test program that builds an `AppState`, and its imports from comctl32 (SetWindowSubclass,
+/// RemoveWindowSubclass, DefSubclassProc) need the Common Controls v6 manifest that only the hersir binary has: those
+/// test programs didn't start on Windows (0xc0000139, STATUS_ENTRYPOINT_NOT_FOUND). The same holds for `app.emit`, which
+/// `AppState::notify` keeps out of it.
+pub type TrayText = Box<dyn Fn(&'static str) + Send + Sync>;
 
 /// What a host runs for a device's call: its answer, or the refusal's sentence and kind ("refused", "host_only",
 /// "unknown" or "failed").
@@ -456,8 +465,8 @@ pub fn apply_awake(st: &AppState) {
 /// Sends `remote-changed` with the status, and sets the tray's item.
 pub fn changed(st: &AppState) {
     let s = status(st);
-    if let Some(item) = st.remote.tray.get() {
-        let _ = item.set_text(tray_text(s.on));
+    if let Some(set_text) = st.remote.tray.get() {
+        set_text(tray_text(s.on));
     }
     (st.notify)(Note::RemoteChanged(s));
 }
@@ -618,10 +627,15 @@ pub fn tray_text(on: bool) -> &'static str {
     if on { "Remote use: on · Turn off" } else { "Remote use: off · Turn on" }
 }
 
-/// The tray's item, made once with the tray (`lib.rs`'s `tray`).
+/// The tray's item, made once with the tray (`lib.rs`'s `tray`). `Remote` keeps only a function that sets its text
+/// (`TrayText`), never the item.
 pub fn tray_item(app: &tauri::App, st: &AppState) -> tauri::Result<tauri::menu::MenuItem<tauri::Wry>> {
     let item = tauri::menu::MenuItem::with_id(app, "remote", tray_text(is_on(st)), true, None::<&str>)?;
-    let _ = st.remote.tray.set(item.clone());
+    let shown = item.clone();
+    let set_text: TrayText = Box::new(move |text| {
+        let _ = shown.set_text(text);
+    });
+    let _ = st.remote.tray.set(set_text);
     Ok(item)
 }
 
