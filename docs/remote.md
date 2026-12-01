@@ -1,15 +1,16 @@
-# Hersir on your other computers: the connection, pairing, the session, and what a device may do
+# Hersir on your other computers: the connection, pairing, the session, what a device may do, and files
 
 A project lives on its **host**, the computer that made it. Another computer's Hersir (a **device**) pairs with that host
 and sends the host's own commands through Hersir Cloud, end to end encrypted; the host runs them as if they were clicked
 there. Nothing is copied to the device. The server's side is Hersir Cloud's `PROTOCOL.md`, *The relay*; the plan is
 `docs/research/hersir-cloud-personal.md`, 3.11 to 3.13, 3.15 and 5.8. This page is what the server leaves to the apps,
-as GA-325 and GA-373 built it: what the PWA (the web client) has to do the same way.
+as GA-325, GA-373 and GA-374 built it: what the PWA (the web client) has to do the same way.
 
 | Part | Where |
 |---|---|
 | The relay's calls, the `HP-` code and the MACs, the Noise session and its frames, the Pusher-protocol client | `crates/gizai-cloud-client/src/{relay,pairing,noise,pusher}.rs` |
-| The fake Hersir Cloud's relay and Reverb | `crates/gizai-cloud-client/src/fake_relay.rs` |
+| A blob: its sealing, upload and download | `crates/gizai-cloud-client/src/blob.rs` |
+| The fake Hersir Cloud's relay, its blobs and Reverb | `crates/gizai-cloud-client/src/fake_relay.rs` |
 | The switch, keep-awake, the tray, the commands and events | `src-tauri/src/remote/mod.rs` |
 | The connection to Reverb (the doorbell) | `src-tauri/src/remote/doorbell.rs` |
 | Pairing, `remote_devices` and `remote_hosts` | `src-tauri/src/remote/pairing.rs` |
@@ -17,6 +18,8 @@ as GA-325 and GA-373 built it: what the PWA (the web client) has to do the same 
 | What a host runs for a device: the allowlist, the two forms' fields, `remote_log` | `src-tauri/src/remote/dispatch.rs` |
 | The host's events in the session: `watch`, the 250 ms batches | `src-tauri/src/remote/events.rs` |
 | The desktop as a device: the window's commands for another host, `host_select` | `src-tauri/src/remote/forward.rs` |
+| Files in and out: uploads, `remote:` paths, blob answers | `src-tauri/src/remote/files.rs` |
+| The host's directory, `repo_elsewhere` | `src-tauri/src/remote/directory.rs` |
 | The tables (schema 26) | `crates/gizai-core/migrations/0026_remote.sql` |
 
 ## The switch
@@ -81,7 +84,7 @@ A frame whose `n` isn't the next one (a replay, a frame left out, two swapped), 
 doesn't open (a changed byte) ends the session; so does a session's first frame coming again. A host that ends a
 session that way says `{ "t": "bye", "why": "quit" }` on its sending side, so the device starts a new session on its
 next call. A session lasts at most 12 hours. The blob key of PROTOCOL.md is `HKDF-SHA256(ikm = the handshake hash,
-info = "hersir-blob" ‖ blob id)` (`Session::blob_key`; GA-374).
+info = "hersir-blob" ‖ blob id)` (`Session::blob_key`), and *Files* below says how a blob is sealed.
 
 ## Who connects, and when
 
@@ -112,9 +115,10 @@ A device's `call` names one of the host's own commands with its arguments as the
 (camelCase). The host checks the command against its allowlist and the device's scope **before it reads the arguments**,
 then runs it with the same function as its own window, so every rule of the command holds (an approval runs once). The
 allowlist is research 3.12's groups *as they are* and *need a change*, plus `project_time`, the Docs page's
-`docs_index`, `docs_source` and `docs_commit`, and `cloud_status` (read-only on a device's Settings): the
-`remote_commands!` list in `dispatch.rs`. Every other command is on its `HOST_ONLY`. An answer is `ok`, or `err` with a
-sentence and a kind:
+`docs_index`, `docs_source` and `docs_commit`, `cloud_status` (read-only on a device's Settings) and `you_id` (*You on
+another computer*): the `remote_commands!` list in `dispatch.rs`. Every other command is on its `HOST_ONLY`. Beyond the
+window's commands, every device may call the session's own (`SESSION`): `remote_directory`, `remote_take_upload` and
+`remote_file`. An answer is `ok`, `blob` (*Files*), or `err` with a sentence and a kind:
 
 | Kind | When | Sentence (PC is the host's name, MacBook the device's) |
 |---|---|---|
@@ -129,9 +133,11 @@ sentence and a kind:
 | `host_only` | … `previewPortFrom` or `previewPortTo` | The preview ports can only be changed on PC. |
 | `host_only` | … `runsMemoryGb`, `runsMemoryPerRunGb` or `runsCpuCores` | Memory and CPU for agent runs can only be changed on PC. |
 | `refused` | *Board and chat only*: `start_run`, `stop_run`, `continue_run`, `continue_after_run_for_me`, `approve_pending_action(s)`, `discard_pending_action` | PC lets MacBook use its board and chat only: no Run, Stop, Continue or approvals. |
-| `refused` | file paths in `add_files`, `check_files` and `send_chat`'s `files`, and `paste_clipboard_image` (the host's own clipboard) | Files from another device must be uploaded. |
-| `refused` | `open_file`, `screenshot_bytes` (GA-374 answers them with a blob) | Files on PC can't be opened on another device yet. |
-| `failed` | the command's own error; an answer over 1 MiB (GA-374 sends those as a blob) | the command's own sentence; PC's answer is too large to send to this device. |
+| `refused` | file paths in `add_files`, `check_files` and `send_chat`'s `files` that aren't the device's uploads (`remote:` paths), and `paste_clipboard_image` (the host's own clipboard) | Files from another device must be uploaded. |
+| `refused` | `remote_take_upload` of a file over 100 MB | Files from another device can be up to 100 MB. |
+| `failed` | the command's own error; an answer over 64 MiB (one over 1 MiB goes as a blob) | the command's own sentence; PC's answer is too large to send to this device. |
+
+`open_file` and `screenshot_bytes` are answered with the file as a blob (*Files*), not opened on the host.
 
 A field of the two forms counts as changed when it differs from what the host has now; one left out keeps it, as the
 commands do. Each write a device made (the command, and the card's identifier, the chat's title or the project's key) goes
@@ -155,8 +161,85 @@ The app's `invoke_handler` is `forward::handler` around `generate_handler!`'s: w
 that host with its payload (`noise::call`, at most 10 minutes), and the host's answer or sentence settles the window's
 `invoke`. The window's own commands are those of `WINDOW_OWN` in `src/api.ts`: `app_info`, `exit_app`, `selftest_*`,
 `tour_*`, `set_unsaved_edits`, `close_answer`, `glass_support`, the onboarding's, `dismiss_unexpected_end`,
-`remote_*`, `hosts`, `host_*`, `repo_elsewhere`, `cloud_computers` and `cloud_open_account`. `tauri::ipc::Invoke`
+`remote_*`, `hosts`, `host_*`, `repo_elsewhere`, `cloud_computers` and `cloud_open_account`. `paste_clipboard_image`
+runs here too (`RUNS_HERE`): it reads this computer's clipboard into a file here, which the message uploads. The files
+of `add_files`, `check_files`, `send_chat`, `open_file` and `screenshot_bytes` are in *Files*. `tauri::ipc::Invoke`
 isn't stable across Tauri's minor versions, so Tauri is pinned to 2.12 (`~2.12`).
+
+### You on another computer
+
+`app_info` stays the window's own, so its `you_id` is this computer's person. "You" are a person on each host (research
+3.11), so the window asks the computer it shows: `you_id` (on the allowlist for every scope) answers that host's own
+person. `App.tsx` reads it each time the workspace changes (once `host_select` answered, and when the host is back) and
+gives it to the sidebar, the Inbox (`TasksPage inboxFor`), the chat, a card, Memory, the Editor and the Terminal; on this
+computer's workspace it is this computer's own again. So the PC's workspace on the MacBook shows the PC's cards in
+Review and Deploy that wait for you on the PC, and counts them.
+
+## Files
+
+A file between a host and a device goes through Hersir Cloud's relay as a **blob** (PROTOCOL.md, *Blobs*), sealed so the
+server never sees its bytes (`crates/gizai-cloud-client/src/blob.rs`):
+
+- **The key** is the session's: `HKDF-SHA256(ikm = the handshake hash, info = "hersir-blob" ‖ blob id)`, so a blob opens
+  only in the session that sent it; one that arrives after its session ended is sent again (a device's upload is tried
+  once more in its new session).
+- **The sealed file** is the file cut into chunks of 4 MiB (4,194,304 bytes), the last one shorter (an empty file is one
+  empty chunk), each sealed whole with AES-256-GCM, its 16-byte tag after it, one after the other. Chunk `i` (from 0) has
+  the 12-byte nonce `flag ‖ 00 00 00 ‖ i as 8 bytes, big-endian`, where `flag` is `01` for the last chunk and `00` for
+  the others, and no associated data: a chunk can't be changed, moved or left out, nor the file cut short. Its size is
+  the file's plus 16 bytes per chunk; that is the `bytes` of `POST /relay/blobs` and of R2. In the session, `bytes` and
+  `sha256` are the file's own (opened), which the receiver checks.
+- **The relay**: the sender `POST /relay/blobs { to, bytes }`, `PUT`s the sealed bytes to the URL with exactly its
+  headers (streamed, never all in memory), then `POST /relay/blobs/{id}/sent`; the receiver `POST …/download`, `GET`s it,
+  opens and checks it, then `DELETE`s it. The server's 413 `file_too_large` is "Files from another device can be up to
+  100 MB.".
+
+### Files in: a device's file on its host (up to 100 MB)
+
+1. The device uploads the file as a blob to the host. A file over 100 MB (104,857,600 bytes, PROTOCOL.md's) is refused
+   before anything is sent: "Files from another device can be up to 100 MB.".
+2. It calls `{ "t": "call", "cmd": "remote_take_upload", "args": { "blobId", "name", "bytes", "sha256" } }`. The host
+   downloads, opens and checks it into `<data dir>/remote-uploads/<upload id>/<name>` (the name without folders or
+   characters a file system refuses; the upload id a new UUIDv7) and answers `{ "path": "remote:<upload id>/<name>" }`;
+   over 100 MB it refuses with the sentence above (`refused`).
+3. The device names the file by that path in `add_files`' `paths`, `check_files`' `paths` and `send_chat`'s `files`.
+   The host refuses any other path (`Files from another device must be uploaded.`), reads these from its uploads, and
+   adds them as if they were added there: on a card, in the Chief's chat (the Chief gets its copy as for a file added on
+   the host). `check_files` answers its `ok` files by their `remote:` paths.
+4. The host deletes uploads 24 hours after they arrived (the time in the upload id): at start, every hour while the
+   doorbell runs, and with each upload (`files::sweep_uploads`).
+
+The MacBook does this for the window's own paths (`files::upload_paths`), so its file picker, drops and pasted images
+work as on the PC: a file that can't go is among `add_files`' and `check_files`' `failed` ("big.mov: Files from another
+device can be up to 100 MB."), and a message with one isn't sent (`send_chat` fails with the sentence).
+
+### Files out: a host's file on a device
+
+`open_file { id }`, `remote_file { fileId }` (the same, for the PWA) and `screenshot_bytes { fileId }` (a run's screenshot
+only, as on the host) are answered with `{ "t": "blob", "id", "blob_id", "bytes", "sha256", "mime", "name" }` (`name`,
+beyond PROTOCOL.md's message, is the file's, for the device's copy). So is an answer over the session's 1 MiB (up to
+64 MiB), with `mime` `application/json` and no `name`: the device reads it as the call's answer. The MacBook opens a
+file in its own app for it from `<data dir>/remote-files/<id>/<name>` (deleted after 24 hours too), and gives the window
+a screenshot's bytes as the PC's window gets them.
+
+## The host's directory
+
+A device asks a host for its directory when a session starts, and again when the host's `rows-changed` names
+`projects`: `remote_directory {}` → `{ "host": { "id", "name", "app_version" }, "projects": [{ "id", "key", "name",
+"color", "teamId", "repoUrl" }] }`, its projects only, no data (A3). The MacBook keeps that list, and the host's name, in
+`remote_hosts.directory_json` (this computer's table, never backed up as the host's data); the rail and an offline
+host's page show its projects from it.
+
+`repo_elsewhere(repoUrl)` (the window's own, for the project form's note under *Folder*, A1) finds the projects of the
+paired hosts' directories with the same repository: links compared as `host/owner/repo`, in lowercase, without a scheme,
+user, port, `www.` or `.git` (https, ssh and `git@host:owner/repo` alike); this computer's own projects left out. Each
+is `{ hostId, hostName, hostState, offlineSince, projectId, key, name }`.
+
+## Tell me when PC is back
+
+`host_notify_when_back(hostId, on)` (the offline page's checkbox): once the host can be used again (presence shows it
+with its switch on), the MacBook shows a desktop notification "PC is back" once and forgets the request; one that is
+back already when it is asked is told about at once. `on: false` takes the request back.
 
 ## Two Hersirs on one computer
 

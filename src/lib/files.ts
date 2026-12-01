@@ -10,8 +10,10 @@ export function fileName(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
 }
 
-/** The folder a path is in ("/" for one at the root, "" for a bare name). */
+/** The folder a path is in ("/" for one at the root, "" for a bare name). A file uploaded to another computer (GA-374:
+ *  `remote:<upload id>/<name>`) has none to show. */
 export function fileFolder(path: string): string {
+  if (path.startsWith("remote:")) return "";
   const at = path.replace(/\/+$/, "").lastIndexOf("/");
   return at > 0 ? path.slice(0, at) : at === 0 ? "/" : "";
 }

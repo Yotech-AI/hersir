@@ -6,8 +6,8 @@
 //! - `host_only`: a command that works on the host itself only (the terminal, the editor, folders, what widens what an
 //!   agent may run, accounts, the updater, backups, the app and its window), or a field of the two forms that only the
 //!   host may change: "The project's folder and setup commands can only be changed on PC.";
-//! - `refused`: what this device may not do (*Board and chat only*: Run, Stop, Continue and approvals), and a file path
-//!   of the host's own;
+//! - `refused`: what this device may not do (*Board and chat only*: Run, Stop, Continue and approvals), a file path
+//!   of the host's own, and a file over 100 MB;
 //! - `failed`: the command ran and failed, with its own sentence.
 //!
 //! Every call is checked against the allowlist and the device's scope before its arguments are read (`check`). The
@@ -15,6 +15,11 @@
 //! with its arguments, calling the same function as `lib.rs`'s `generate_handler!` with `app.state()` and `app.clone()`
 //! (`run`). Every other command is on `HOST_ONLY`; a test lists every `#[tauri::command]` and fails on one that is on
 //! neither list. The writes a device made are kept for 30 days in `remote_log` (`remote_device_log` lists them).
+//!
+//! GA-374: files. A device names files in `add_files`, `check_files` and `send_chat` by the `remote:` paths of its
+//! uploads (`files`), which the host reads from its uploads folder; `open_file` and `screenshot_bytes` are answered with
+//! the file as a blob (`files::file_out`, sent by `files::reply`). The session's own commands, beyond the window's
+//! (`SESSION`): `remote_directory` (the host's projects, research 3.11), `remote_take_upload` and `remote_file`.
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -93,18 +98,23 @@ pub fn settings_limits(host: &str) -> String {
     format!("Memory and CPU for agent runs can only be changed on {host}.")
 }
 
-/// A file path of the host's own, from a device (research 3.12, *Files in*).
+/// A file path of the host's own, from a device (research 3.12, *Files in*): a device uploads its files first.
 pub const UPLOAD_FIRST: &str = "Files from another device must be uploaded.";
 
-/// A file of the host's to open on a device (research 3.12, *Files out*; GA-374 sends it as a blob).
+/// A file of the host's that couldn't be sent to a device (research 3.12, *Files out*).
 pub fn files_out(host: &str) -> String {
-    format!("Files on {host} can't be opened on another device yet.")
+    format!("That file on {host} can't be sent to another device.")
 }
 
-/// An answer too large for one message (1 MiB; GA-374 sends larger answers as blobs).
+/// An answer too large even for a blob (64 MiB; GA-374 sends answers over 1 MiB as blobs).
 pub fn too_large(host: &str) -> String {
     format!("{host}'s answer is too large to send to this device.")
 }
+
+/// The session's own commands a device may call beyond the window's (PROTOCOL.md, *The session*), with any scope:
+/// `remote_directory` (the host's name and projects, no data), `remote_take_upload` (a file the device uploaded) and
+/// `remote_file` (a file of the host's, as a blob). They aren't the window's commands, so neither list has them.
+pub const SESSION: &[&str] = &["remote_directory", "remote_take_upload", "remote_file"];
 
 // ---- the allowlist ----
 
@@ -359,7 +369,9 @@ remote_commands! {
     read agent_cli_tools = commands::agent_cli_tools [st] (agent_id: Option<String>, cli_id: String);
     read list_mcp_servers = commands::list_mcp_servers [st] ();
     read browser_entry = commands::browser_entry [st] ();
-    // Usage and status (as they are), and Hersir Cloud's status for Settings → Hersir Cloud, read-only on a device
+    // Usage and status (as they are), and Hersir Cloud's status for Settings → Hersir Cloud, read-only on a device; you
+    // on this host (GA-374: the window's views for you use the shown host's own person)
+    read you_id = commands::you_id [st] ();
     read usage_summary = commands::usage_summary [st] (period: String);
     read subscription_limits = commands::subscription_limits [st] ();
     read get_settings = commands::get_settings [st] ();
@@ -373,12 +385,12 @@ remote_commands! {
     // Files: list and remove (as they are)
     read list_files = commands::list_files [st] (owner_type: String, owner_id: String);
     write remove_file = commands::remove_file [app st] (id: String);
-    // Files in (need a change: only `remote:` uploads, GA-374; `check`)
+    // Files in (need a change: only `remote:` uploads, GA-374; `check` and `files::resolve`)
     write add_files = commands::add_files [app st] (owner_type: String, owner_id: String, paths: Vec<String>);
     write send_chat = commands::send_chat [st] (thread_id: Option<String>, text: String, cli: Option<String>, files: Option<Vec<String>>) @ Chat(thread_id);
     read check_files = commands::check_files [] (paths: Vec<String>);
     read paste_clipboard_image = pasted::paste_clipboard_image [app st] ();
-    // Files out (need a change: a blob, GA-374; `check`)
+    // Files out (need a change: the file as a blob, GA-374; `files::file_out`)
     read open_file = commands::open_file [app st] (id: String);
     read screenshot_bytes = screenshots::screenshot_bytes [st] (file_id: String);
     // The two forms (need a change: the fields only the host may change are refused, `check`)
@@ -420,7 +432,7 @@ pub const HOST_ONLY: &[&str] = &[
     // Use from other devices: this computer's own devices and hosts
     "remote_status", "remote_set", "remote_pair_start", "remote_pair_answer", "remote_pair_cancel",
     "remote_remove_device", "remote_disconnect_all", "remote_device_log", "hosts", "host_pair", "host_select",
-    "host_check_again",
+    "host_check_again", "host_notify_when_back", "repo_elsewhere",
     // the Docs page's server on the host's own address (127.0.0.1)
     "docs_serve",
     // the app and its window
@@ -447,6 +459,10 @@ fn no(message: String, kind: &str) -> Result<(), (String, String)> {
 /// own. A refusal is its sentence and kind.
 pub fn check(st: &AppState, caller: &Caller, cmd: &str, args: &Value) -> Result<(), (String, String)> {
     let host = crate::cloud::computer_name(st);
+    // the session's own commands: every device may (a *Board and chat only* one adds files to cards and chats too)
+    if SESSION.contains(&cmd) {
+        return Ok(());
+    }
     if !ALLOWED.contains(&cmd) {
         return if HOST_ONLY.contains(&cmd) { no(host_only(&host), "host_only") } else { no(unknown_command(&host), "unknown") };
     }
@@ -461,17 +477,14 @@ pub fn check(st: &AppState, caller: &Caller, cmd: &str, args: &Value) -> Result<
         "add_files" | "check_files" => paths_in(args, "paths"),
         // it would read the host's own clipboard: a device pastes its own image and uploads it
         "paste_clipboard_image" => no(UPLOAD_FIRST.into(), "refused"),
-        "open_file" | "screenshot_bytes" => no(files_out(&host), "refused"),
         _ => Ok(()),
     }
 }
 
-/// File paths from a device: only uploads (`remote:<upload id>/<name>`, GA-374), never a path on the host.
+/// File paths from a device: only its uploads (`remote:<upload id>/<name>`, GA-374), never a path on the host.
 fn paths_in(args: &Value, key: &str) -> Result<(), (String, String)> {
-    let paths = args.get(key).and_then(Value::as_array).map(|a| a.iter().map(|p| p.as_str().unwrap_or_default().to_string()).collect::<Vec<_>>())
-        .unwrap_or_default();
-    // GA-374 takes `remote:` uploads; until then no path is the device's to give
-    if paths.is_empty() { Ok(()) } else { no(UPLOAD_FIRST.into(), "refused") }
+    let Some(list) = args.get(key).and_then(Value::as_array) else { return Ok(()) };
+    if list.iter().all(|p| p.as_str().is_some_and(super::files::is_token)) { Ok(()) } else { no(UPLOAD_FIRST.into(), "refused") }
 }
 
 /// Text as a project or setting keeps it: trimmed, and empty as none.
@@ -571,14 +584,24 @@ pub fn tauri_runner<Rt: Runtime>(app: AppHandle<Rt>) -> Runner {
 }
 
 /// What a host runs for a device's call (`Remote::set_handler`): `check`, then the command (`runner`), then a write in
-/// `remote_log`. A command's own error is `failed`.
+/// `remote_log`. A command's own error is `failed`. The session's own commands (`SESSION`) and the files a device asks
+/// for (`files::FILES_OUT`: their answer names the file, which the session sends as a blob) aren't the runner's; a
+/// device's `remote:` paths are read from this host's uploads (`files::resolve`).
 pub fn handler(runner: Runner) -> Handler {
     Arc::new(move |st: &AppState, caller: &Caller, cmd: &str, args: &Value| {
         check(st, caller, cmd, args)?;
+        match cmd {
+            "remote_directory" => return Ok(super::directory::of_this(st)),
+            "remote_take_upload" => return super::files::take_upload(st, caller, args),
+            c if super::files::FILES_OUT.contains(&c) => return super::files::file_out(st, cmd, args),
+            _ => {}
+        }
         let write = writes(cmd);
         // a queued message is gone once it is sent or removed: its chat is read first
         let before = if write { target_of(cmd).and_then(|t| t.of(st, args, None)) } else { None };
-        let answer = runner(st, cmd, args.clone()).map_err(|m| (m, "failed".to_string()))?;
+        let local = super::files::resolve(st, cmd, args);
+        let answer = runner(st, cmd, local).map_err(|m| (m, "failed".to_string()))?;
+        let answer = if cmd == "check_files" { super::files::unresolve_check(st, args, answer) } else { answer };
         if write {
             let target = before.or_else(|| target_of(cmd).and_then(|t| t.of(st, args, Some(&answer))));
             log_write(st, &caller.device_id, cmd, target.as_deref());

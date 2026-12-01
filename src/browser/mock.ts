@@ -397,6 +397,8 @@ export async function answer(cmd: string, args: Row): Promise<unknown> {
   if (cmd === "list_tasks") return tasks(args.filter as Row | undefined);
   if (cmd === "item_id") return itemId(String(args.kind), String(args.key));
   if (cmd === "project_time") return projectTime(args);
+  // GA-374: you on the shown computer; the browser has one, the fixtures' app_info's
+  if (cmd === "you_id") return String((commands.app_info as Row | undefined)?.you_id ?? "");
   // Hersir Cloud (GA-360): a made-up account, src/browser/mockCloud.ts; ?onboarding opens the first start's onboarding
   if (cmd.startsWith("cloud_")) return cloudAnswer(cmd, args, { status: restoreNow, changed: restoreChanged });
   // Hersir on your other computers (GA-328): made-up hosts and devices, src/browser/mockRemote.ts (?remote=<state>)

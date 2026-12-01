@@ -313,7 +313,8 @@ describe("the contract (GA-331, GA-354)", () => {
     // the Chief's tools keep the all-time list (GA-332)
     expect(usageRs).toContain("pub fn project_time(db: &Db, project_id: &str, max_run_ms: i64) -> Result<Vec<CardTime>>");
     expect(usageRs).toContain("pub fn project_time_period(db: &Db, project_id: &str, max_run_ms: i64, since: Option<i64>, until: Option<i64>) -> Result<ProjectTime>");
-    expect(tauriLib).toMatch(/commands::usage_summary, commands::project_time\b/);
+    // in the window's command list (GA-374 put commands::you_id between usage_summary and project_time)
+    expect(tauriLib).toMatch(/commands::usage_summary, (commands::\w+, )*commands::project_time\b/);
     const cmd = commandsRs.slice(commandsRs.indexOf("pub async fn project_time"), commandsRs.indexOf("pub async fn subscription_limits"));
     expect(cmd).toContain("pub async fn project_time(st: State<'_, AppState>, id: String, since: Option<i64>, until: Option<i64>) -> R<gizai_core::usage::ProjectTime>");
     expect(cmd).toContain('settings::get(&st.db, "max_run_minutes").ok().flatten().unwrap_or(crate::runs::DEFAULT_MAX_RUN_MINUTES)');

@@ -26,7 +26,6 @@ const FOLDER: &str = "The project's folder and setup commands can only be change
 const MERGE: &str = "Whether the Chief may merge can only be changed on PC.";
 const BOARD: &str = "PC lets MacBook use its board and chat only: no Run, Stop, Continue or approvals.";
 const UPLOAD: &str = "Files from another device must be uploaded.";
-const FILES_OUT: &str = "Files on PC can't be opened on another device yet.";
 
 // ---- the source: every #[tauri::command], the app's generate_handler! and the allowlist's arguments ----
 
@@ -382,16 +381,67 @@ fn a_board_and_chat_only_device_is_refused_run_stop_continue_and_approvals_befor
 }
 
 #[test]
-fn file_paths_of_the_hosts_own_are_refused_and_its_files_dont_open_on_the_device_yet() {
+fn file_paths_of_the_hosts_own_are_refused_and_its_files_go_to_the_device_as_a_file_to_send() {
     let h = host();
     assert_eq!(call(&h, "full", "send_chat", json!({ "threadId": null, "text": "Read this", "files": ["/etc/passwd"] })), refused(UPLOAD, "refused"));
     assert_eq!(call(&h, "full", "add_files", json!({ "ownerType": "task", "ownerId": "x", "paths": ["/home/jefsev/.ssh/id_ed25519"] })), refused(UPLOAD, "refused"));
     assert_eq!(call(&h, "full", "check_files", json!({ "paths": ["/etc/shadow"] })), refused(UPLOAD, "refused"));
     assert_eq!(call(&h, "full", "paste_clipboard_image", json!({})), refused(UPLOAD, "refused"));
-    assert_eq!(call(&h, "full", "open_file", json!({ "id": "f1" })), refused(FILES_OUT, "refused"));
-    assert_eq!(call(&h, "full", "screenshot_bytes", json!({ "fileId": "f1" })), refused(FILES_OUT, "refused"));
+    // GA-374: only the uploads' own `remote:<UUID>/<name>` paths, never one that leaves the uploads folder or isn't a UUID
+    let id = "01a22d4e-5046-760c-84b9-4fa1eae2878a";
+    for p in [format!("remote:{id}/../../secrets.db"), format!("remote:{id}/a/b.txt"), "remote:../x/y.txt".to_string(), "remote:not-a-uuid/a.txt".into(),
+              format!("remote:{id}/"), format!("remote:{id}/..")] {
+        assert_eq!(call(&h, "full", "add_files", json!({ "ownerType": "task", "ownerId": "x", "paths": [p] })), refused(UPLOAD, "refused"), "{p}");
+        assert_eq!(call(&h, "full", "check_files", json!({ "paths": [p] })), refused(UPLOAD, "refused"), "{p}");
+    }
+    // a mix of an upload and a path of the host's own is refused whole
+    let ok = format!("remote:{id}/notes.txt");
+    assert_eq!(call(&h, "full", "add_files", json!({ "ownerType": "task", "ownerId": "x", "paths": [ok, "/etc/passwd"] })), refused(UPLOAD, "refused"));
+    // GA-374: a file of the host's is no longer refused: the handler names it, and the session sends it as a blob
+    let missing = call(&h, "full", "open_file", json!({ "id": "f1" }));
+    assert!(matches!(&missing, Err((m, kind)) if kind == "failed" && m.contains("f1")), "{missing:?}");
+    let p = project(&h);
+    let card = call(&h, "full", "create_task", json!({ "input": { "projectId": p, "title": "Export invoices" } })).unwrap();
+    let path = h._dir.path().join("invoice.csv");
+    std::fs::write(&path, "id,total\n1,42\n").unwrap();
+    let row = gizai_core::files::add_from_path(&h.st.db, &h.st.you_id, &h.st.data_dir, "task", card.as_str().unwrap(), &path).unwrap();
+    let named = call(&h, "board", "open_file", json!({ "id": row.id })).unwrap();
+    assert_eq!(named["file"]["name"], "invoice.csv", "{named}");
+    assert_eq!(named["file"]["bytes"], 14, "{named}");
+    assert_eq!(named["file"]["sha256"], row.sha256.as_str(), "{named}");
+    assert_eq!(call(&h, "board", "remote_file", json!({ "fileId": row.id })).unwrap(), named, "remote_file names the same file");
+    // screenshot_bytes only gives a run's screenshot, as on the host
+    let shot = call(&h, "full", "screenshot_bytes", json!({ "fileId": row.id }));
+    assert!(matches!(&shot, Err((m, kind)) if kind == "failed" && m.contains("isn't a run's screenshot")), "{shot:?}");
     // none: the command runs
     assert_eq!(call(&h, "full", "check_files", json!({ "paths": [] })), Ok(json!({ "ok": [], "failed": [] })));
+}
+
+#[test]
+fn the_sessions_own_commands_and_you_id_work_for_every_scope() {
+    let h = host();
+    let p = project(&h);
+    for scope in ["full", "board", ""] {
+        // you on this host, for the window's Inbox and views for you on another computer (GA-374)
+        assert_eq!(call(&h, scope, "you_id", json!({})), Ok(json!(h.st.you_id)), "{scope}");
+        let dir = call(&h, scope, "remote_directory", json!({})).unwrap();
+        assert_eq!(dir["projects"][0]["id"], p.as_str(), "{scope}: {dir}");
+        // a file of more than 100 MB is refused before anything is read; one without a session can't arrive
+        let big = call(&h, scope, "remote_take_upload", json!({ "blobId": "0198c0de-0000-7000-8000-000000000001", "name": "big.bin",
+            "bytes": 104_857_601u64, "sha256": "a".repeat(64) }));
+        assert_eq!(big, refused("Files from another device can be up to 100 MB.", "refused"), "{scope}");
+        let gone = call(&h, scope, "remote_take_upload", json!({ "blobId": "0198c0de-0000-7000-8000-000000000001", "name": "a.txt",
+            "bytes": 3, "sha256": "a".repeat(64) }));
+        assert!(matches!(&gone, Err((m, kind)) if kind == "failed" && m.contains("ended before its file arrived")), "{scope}: {gone:?}");
+    }
+    // `you_id` is a read of the allowlist and not the window's own; the session's own commands are on neither list
+    assert!(dispatch::ALLOWED.contains(&"you_id") && !dispatch::HOST_ONLY.contains(&"you_id"));
+    assert!(!gizai_lib::remote::forward::window_own("you_id"));
+    for cmd in dispatch::SESSION {
+        assert!(!dispatch::ALLOWED.contains(cmd) && !dispatch::HOST_ONLY.contains(cmd), "{cmd}");
+    }
+    // nothing of those is a write the host keeps
+    assert!(dispatch::device_log(&h.st, MAC).unwrap().is_empty());
 }
 
 // ---- remote_log ----

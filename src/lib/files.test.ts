@@ -16,6 +16,11 @@ describe("fileName and fileFolder", () => {
     expect(fileName("/home/jef/shots/")).toBe("shots");
     expect(fileFolder("/home/jef/shots/")).toBe("/home/jef");
   });
+  it("GA-374: a file uploaded to another computer shows its name, and no upload id as its folder", () => {
+    const uploaded = "remote:01a22d4e-5046-760c-84b9-4fa1eae2878a/invoice 2026.pdf";
+    expect(fileName(uploaded)).toBe("invoice 2026.pdf");
+    expect(fileFolder(uploaded)).toBe("");
+  });
 });
 
 describe("addPaths", () => {

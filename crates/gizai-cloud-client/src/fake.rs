@@ -10,6 +10,8 @@
 //! - the relay (`fake_relay.rs`, GA-325): pairings, pairs, `POST /broadcasting/auth` with the channel rules, and Reverb
 //!   (the Pusher protocol over a WebSocket at `/app/<key>`, on the same port) with presence, the account's events and
 //!   `client-m`, which a test can tamper with (`tamper_next`), and a device's connections it can close (`disconnect`);
+//!   and the relay's blobs (GA-374): `POST /relay/blobs`, `…/sent` (with R2's size checked), `…/download` and `DELETE`,
+//!   in R2 under `b/<account>/<blob id>` (`relay_blobs`, `relay_blob_bytes`, `expire_relay_blob`);
 //! - the OAuth calls `gizai_agents::oauth` makes: the two metadata documents, `/oauth/authorize`, which sends the
 //!   browser straight back to its loopback `redirect_uri` with a code (no sign-in page: `browse` plays the browser), and
 //!   `/oauth/token` (PKCE S256 checked).
@@ -38,7 +40,7 @@ use crate::util::{b64, hex, now_ms, random, unb64, unpct};
 
 #[path = "fake_relay.rs"]
 mod relay;
-pub use relay::{Relayed, Tamper};
+pub use relay::{DAILY_BLOBS, MAX_BLOB, RelayBlob, Relayed, Tamper};
 
 /// The quota of an account: 10 GB.
 pub const QUOTA: i64 = 10_000_000_000;
@@ -49,8 +51,8 @@ pub const UPLOAD_HEADER: &str = "x-fake-r2-check";
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
-/// The most of a request it reads.
-const REQUEST_LIMIT: usize = 64 << 20;
+/// The most of a request it reads: a relay blob of 100 MB and 1% fits (GA-374).
+const REQUEST_LIMIT: usize = 128 << 20;
 
 /// An account's plan, as the entitlement shows it and the API enforces it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1335,7 +1337,8 @@ impl Shared {
         }
         let id = p.id.clone();
         if r.method == "PUT" {
-            if r.body.len() > MAX_OBJECT + 1024 {
+            // a relay blob (`b/…`, GA-374) is checked by `…/sent`, as R2 can't cap a presigned upload's size
+            if !key.starts_with("b/") && r.body.len() > MAX_OBJECT + 1024 {
                 return Reply::storage(400, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size.");
             }
             if s.forget_uploads > 0 {

@@ -60,7 +60,7 @@ pub(crate) struct DeviceSession {
     /// What the host said this device may do: "full" or "board".
     pub scope: Option<String>,
     next_id: u64,
-    answers: HashMap<u64, Result<Value, String>>,
+    answers: HashMap<u64, Result<Answer, String>>,
     waiting: Vec<u64>,
     /// No new handshake before this (after a failure or a `bye`).
     retry_at: Option<Instant>,
@@ -98,8 +98,15 @@ impl DeviceSession {
     }
 }
 
+/// A host's answer to a call: its JSON, or a blob (GA-374: a file, or an answer over 1 MiB).
+#[derive(Debug)]
+pub enum Answer {
+    Value(Value),
+    Blob(super::files::BlobAnswer),
+}
+
 /// Whether a message fits in one session message (`noise::MAX_MESSAGE`, 1 MiB of JSON): a larger one would end the
-/// session, so a host answers it with a refusal instead (GA-374 sends larger answers as blobs).
+/// session, so a host sends a larger answer as a blob (`files::reply`).
 pub(crate) fn fits(message: &Value) -> bool {
     struct Count(usize);
     impl std::io::Write for Count {
@@ -226,16 +233,8 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
                     Some(h) => h(&st2, &caller, &cmd, &args),
                     None => Err((super::unknown_command(&me), "unknown".to_string())),
                 };
-                let reply = match out {
-                    Ok(v) => json!({ "t": "ok", "id": id, "v": v }),
-                    Err((message, kind)) => json!({ "t": "err", "id": id, "message": message, "kind": kind }),
-                };
-                // one that doesn't fit in a message would end the session: the device hears why instead
-                let reply = if fits(&reply) {
-                    reply
-                } else {
-                    json!({ "t": "err", "id": id, "message": super::dispatch::too_large(&me), "kind": "failed" })
-                };
+                // a file, and an answer that doesn't fit in a message (which would end the session), go as a blob
+                let reply = super::files::reply(&st2, &device, &id, &cmd, out);
                 send_hosted(&st2, &device, &reply);
             });
         }
@@ -272,6 +271,11 @@ pub(crate) fn send_hosted(st: &AppState, device_id: &str, message: &Value) -> bo
             false
         }
     }
+}
+
+/// The key of a blob in a device's session on this host (GA-374), while the session runs.
+pub(crate) fn hosted_blob_key(st: &AppState, device_id: &str, blob_id: &str) -> Option<zeroize::Zeroizing<[u8; 32]>> {
+    lock(&st.remote.live).host_sessions.get(&device_id.to_ascii_lowercase()).map(|h| h.session.blob_key(blob_id))
 }
 
 /// Ends a device's session on this host, with `bye` and `why` ("removed", "remote_off", "quit") when it says one.
@@ -394,9 +398,10 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
     let mut moved = false;
     // the host's events in this frame (GA-373), for the window once the session is let go
     let mut heard: Vec<(String, Value)> = vec![];
+    // a new session: the host's directory is read again (GA-374)
+    let mut started = false;
     {
         let mut live = lock(&st.remote.live);
-        let mut started = false;
         let Some(ds) = live.device_sessions.get_mut(host_id) else { return };
         if let Some((hs, at)) = ds.pending.take() {
             if frame.s != hs.session_id() {
@@ -444,7 +449,7 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
                         if let Some(at) = ds.waiting.iter().position(|w| *w == id) {
                             ds.waiting.remove(at);
                             let answer = if m.get("t").and_then(Value::as_str) == Some("ok") {
-                                Ok(m.get("v").cloned().unwrap_or(Value::Null))
+                                Ok(Answer::Value(m.get("v").cloned().unwrap_or(Value::Null)))
                             } else {
                                 Err(m.get("message").and_then(Value::as_str).unwrap_or("The other computer refused it.").to_string())
                             };
@@ -472,7 +477,17 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
                             heard.push((event.to_string(), m.get("payload").cloned().unwrap_or(Value::Null)));
                         }
                     }
-                    // blobs are GA-374's
+                    // a file or a large answer (GA-374), with the key of this session, which may end before it is fetched
+                    Some("blob") => {
+                        let id = m.get("id").and_then(Value::as_u64).unwrap_or(u64::MAX);
+                        if let Some(at) = ds.waiting.iter().position(|w| *w == id) {
+                            ds.waiting.remove(at);
+                            let answer = super::files::BlobAnswer::of(&m, |blob_id| session.blob_key(blob_id)).map(Answer::Blob)
+                                .ok_or_else(|| format!("{name}'s answer was a file this Hersir can't read."));
+                            ds.answers.insert(id, answer);
+                            moved = true;
+                        }
+                    }
                     _ => {}
                 },
                 Err(e) => {
@@ -490,6 +505,9 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
         }
     }
     events::heard(st, host_id, heard);
+    if started {
+        super::directory::refresh(st, host_id);
+    }
     if moved {
         st.remote.moved.notify_all();
         hosts_changed(st);
@@ -617,8 +635,22 @@ pub(crate) fn tick(st: &AppState) {
 
 /// A command on a host (GA-373's forwarding): its answer, or the host's refusal. Refused at once, with nothing queued,
 /// when the host is offline ("PC is offline."), removed this device, has its switch off or runs an older Hersir; a host
-/// that is online gets up to 10 seconds to start a session first.
+/// that is online gets up to 10 seconds to start a session first. An answer the host sent as a blob (over 1 MiB, GA-374)
+/// is downloaded and read; a file (`open_file`, `screenshot_bytes`) needs `call_answer`.
 pub fn call(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit: Duration) -> Result<Value, String> {
+    match call_answer(st, host_id, cmd, args, limit)? {
+        Answer::Value(v) => Ok(v),
+        Answer::Blob(b) if b.is_json() => {
+            let bytes = super::files::fetch(st, &b, gizai_cloud_client::blob::MAX_ANSWER)?;
+            serde_json::from_slice(&bytes).map_err(|_| "The other computer's answer wasn't one Hersir can read.".to_string())
+        }
+        Answer::Blob(_) => Err(format!("{cmd}'s answer is a file, which Hersir doesn't expect here.")),
+    }
+}
+
+/// A session with the host, started if need be: refused at once, with nothing queued, when the host is offline, removed
+/// this device, has its switch off or runs an older Hersir; a host that is online gets up to 10 seconds to start one.
+pub(crate) fn session_up(st: &AppState, host_id: &str) -> Result<(), String> {
     let host_id = host_id.trim().to_ascii_lowercase();
     let Some(h) = pairing::host(st, &host_id) else { return Err("That computer isn't paired with this one.".into()) };
     {
@@ -632,6 +664,32 @@ pub fn call(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit: Durati
     super::wait_until(st, HANDSHAKE_LIMIT, |live| {
         live.device_sessions.get(&host_id).is_none_or(|d| d.is_up() || d.pending.is_none())
     });
+    let live = lock(&st.remote.live);
+    if live.device_sessions.get(&host_id).is_some_and(DeviceSession::is_up) {
+        return Ok(());
+    }
+    let (state, message) = super::host_state(&live, &host_id, &h.name);
+    Err(match state {
+        "removed" | "remote_off" | "old_version" => message.unwrap_or_else(|| super::offline(&h.name)),
+        _ => super::offline(&h.name),
+    })
+}
+
+/// The id of this device's session with a host, while one runs (GA-374: a blob's key is its session's).
+pub(crate) fn device_session_id(st: &AppState, host_id: &str) -> Option<String> {
+    lock(&st.remote.live).device_sessions.get(&host_id.to_ascii_lowercase()).and_then(|d| d.session.as_ref()).map(|s| s.id().to_string())
+}
+
+/// The key of a blob in this device's session with a host (GA-374), while the session runs.
+pub(crate) fn device_blob_key(st: &AppState, host_id: &str, blob_id: &str) -> Option<zeroize::Zeroizing<[u8; 32]>> {
+    lock(&st.remote.live).device_sessions.get(&host_id.to_ascii_lowercase()).and_then(|d| d.session.as_ref()).map(|s| s.blob_key(blob_id))
+}
+
+/// `call`, with a blob answer as it came (a file of the host's, or an answer over 1 MiB): the caller fetches it.
+pub fn call_answer(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit: Duration) -> Result<Answer, String> {
+    let host_id = host_id.trim().to_ascii_lowercase();
+    session_up(st, &host_id)?;
+    let Some(h) = pairing::host(st, &host_id) else { return Err("That computer isn't paired with this one.".into()) };
     let me = st.db.device_id().to_string();
     let id = {
         let mut live = lock(&st.remote.live);

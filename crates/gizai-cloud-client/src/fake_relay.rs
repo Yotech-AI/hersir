@@ -1,4 +1,4 @@
-//! The fake Hersir Cloud's relay (GA-325; PROTOCOL.md, *The relay* and *Reverb*), art of `fake`:
+//! The fake Hersir Cloud's relay (GA-325; PROTOCOL.md, *The relay* and *Reverb*), part of `fake`:
 //!
 //! - the relay's calls: pairings (join, read, confirm, confirmation, cancel), pairs, and `POST /broadcasting/auth` with
 //!   the channel rules (the account's channels; `private-remote.<host>.<device>` only for that host or device, both the
@@ -8,8 +8,12 @@
 //!   server's events on `private-account.<user id>` (`device.online`, `device.offline`, `device.removed`,
 //!   `pairing.joined`, `pairing.confirmed`), pings, and `client-m` passed between a remote channel's two members as it
 //!   came, never echoed and never stored, except in `relayed` for tests;
+//! - the relay's blobs (GA-374): `POST /relay/blobs` (a device of the account paired either way, at most 100 MB and 1%
+//!   sealed, 2 GB a day per account, an active plan), the presigned `PUT` to `b/<account>/<blob id>`, `…/sent` (R2's
+//!   size checked against the one given), `…/download` (the receiver only, after `sent`, within 24 hours) and `DELETE`;
 //! - for tests: `tamper_next` changes a byte of, replays, swaps or drops the next `client-m`; `disconnect` closes a
-//!   device's connections, as when it quits or loses the network; `expire_pairing` ends a pairing's 5 minutes.
+//!   device's connections, as when it quits or loses the network; `expire_pairing` ends a pairing's 5 minutes;
+//!   `relay_blobs`, `relay_blob_bytes` and `expire_relay_blob` show and age the blobs.
 use std::collections::{HashMap, HashSet};
 use std::net::TcpStream;
 use std::sync::mpsc;
@@ -66,7 +70,34 @@ pub(super) struct RelayState {
     /// The next join's, or confirmation's, X25519 key is replaced (`replace_next_join_key`).
     swap_join: bool,
     swap_confirm: bool,
+    /// The relay's blobs (GA-374), oldest first.
+    blobs: Vec<BlobState>,
+    /// What each account relayed each day (UTC): (account, day) → bytes.
+    relayed_bytes: HashMap<(String, i64), u64>,
 }
+
+/// A relay blob: its sender and receiver, its sealed size, and where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayBlob {
+    pub id: String,
+    pub account: String,
+    pub from: String,
+    pub to: String,
+    /// The sealed size `POST /relay/blobs` was told.
+    pub bytes: u64,
+    pub created_at: i64,
+    /// `…/sent` was said and checked.
+    pub sent: bool,
+    /// The receiver said it has it (`DELETE`).
+    pub deleted: bool,
+}
+
+type BlobState = RelayBlob;
+
+/// The most a relay blob may be: 100 MB and 1% for sealing (PROTOCOL.md).
+pub const MAX_BLOB: u64 = 105_906_176;
+/// What an account may relay a day: 2 GB.
+pub const DAILY_BLOBS: u64 = 2_147_483_648;
 
 struct PairingState {
     id: String,
@@ -187,6 +218,28 @@ impl super::FakeCloud {
     /// Every `client-m` passed on so far, in order.
     pub fn relayed(&self) -> Vec<Relayed> {
         self.state().relay.relayed.clone()
+    }
+
+    /// The relay's blobs so far, oldest first (GA-374).
+    pub fn relay_blobs(&self) -> Vec<RelayBlob> {
+        self.state().relay.blobs.clone()
+    }
+
+    /// A relay blob's sealed bytes as R2 holds them: None before its upload and after the receiver deleted it.
+    pub fn relay_blob_bytes(&self, blob_id: &str) -> Option<Vec<u8>> {
+        let s = self.state();
+        let b = s.relay.blobs.iter().find(|b| b.id == blob_id.to_ascii_lowercase())?;
+        s.r2.get(&format!("b/{}/{}", b.account, b.id)).cloned()
+    }
+
+    /// Plays a blob's 24 hours being over: the API refuses it from then on, and R2 no longer has it.
+    pub fn expire_relay_blob(&self, blob_id: &str) {
+        let mut s = self.state();
+        let id = blob_id.to_ascii_lowercase();
+        let Some(b) = s.relay.blobs.iter_mut().find(|b| b.id == id) else { return };
+        b.created_at = now_ms() - DAY - 1;
+        let key = format!("b/{}/{}", b.account, b.id);
+        s.r2.remove(&key);
     }
 }
 
@@ -347,6 +400,99 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             }
             s.relay.leave_remote(&host, &dev);
             s.relay.broadcast(account, "device.removed", &json!({ "id": dev }), None);
+            Reply::empty(204)
+        }
+        ("POST", ["relay", "blobs"]) => {
+            let Some(to) = body.get("to").and_then(Value::as_str).map(str::to_ascii_lowercase) else {
+                return Some(invalid("to must be a device of the account."));
+            };
+            let Some(bytes) = body.get("bytes").and_then(Value::as_u64).filter(|b| *b >= 1) else {
+                return Some(invalid("bytes must be the sealed file's size, from 1."));
+            };
+            if to == device {
+                return Some(invalid("A device can't send a file to itself."));
+            }
+            let Some(d) = s.devices.iter().find(|d| d.id == to) else { return Some(not_found("There is no such device.")) };
+            if d.account != account || d.revoked_at.is_some() || !(s.relay.paired(device, &to) || s.relay.paired(&to, device)) {
+                return Some(Reply::error(403, "not_yours", "These two devices are not paired."));
+            }
+            if !plan_active(&s, account) {
+                return Some(plan_required());
+            }
+            if bytes > MAX_BLOB {
+                return Some(Reply::error(413, "file_too_large", "Files from another device can be up to 100 MB."));
+            }
+            let day = now.div_euclid(DAY);
+            let used = s.relay.relayed_bytes.get(&(account.to_string(), day)).copied().unwrap_or(0);
+            if used + bytes > DAILY_BLOBS {
+                let mut r = Reply::error(429, "slow_down", "Your devices have sent 2 GB of files today: try again tomorrow.");
+                r.headers.push(("Retry-After".into(), ((day + 1) * DAY - now).div_euclid(1000).max(1).to_string()));
+                return Some(r);
+            }
+            s.relay.relayed_bytes.insert((account.to_string(), day), used + bytes);
+            let id = uuid7();
+            let (t, check) = (super::token("put"), super::token("chk"));
+            let expires_at = now + super::HOUR;
+            let key = format!("b/{account}/{id}");
+            s.presigned.insert(t.clone(), super::Presigned { method: "PUT", key: key.clone(), id: id.clone(), expires_at, header: Some(check.clone()) });
+            s.relay.blobs.push(RelayBlob {
+                id: id.clone(), account: account.into(), from: device.into(), to, bytes, created_at: now, sent: false, deleted: false,
+            });
+            Reply::json(201, &json!({
+                "blob_id": id,
+                "url": format!("{}/r2/hersir-cloud-objects/{key}?X-Amz-Signature={t}", shared.url),
+                "headers": { super::UPLOAD_HEADER: check },
+                "expires_at": expires_at,
+            }))
+        }
+        ("POST", ["relay", "blobs", id, "sent"]) => {
+            let id = id.to_ascii_lowercase();
+            let Some(b) = s.relay.blobs.iter().find(|b| b.id == id && b.account == account && b.from == device && !b.deleted
+                && b.created_at + DAY > now).cloned() else {
+                return Some(not_found("There is no such file."));
+            };
+            let key = format!("b/{account}/{id}");
+            let Some(size) = s.r2.get(&key).map(|v| v.len() as u64) else {
+                return Some(invalid("The file isn't uploaded yet."));
+            };
+            if size > MAX_BLOB {
+                s.r2.remove(&key);
+                return Some(Reply::error(413, "file_too_large", "Files from another device can be up to 100 MB."));
+            }
+            if size != b.bytes {
+                return Some(invalid("The file uploaded isn't the size given: upload it again."));
+            }
+            if let Some(b) = s.relay.blobs.iter_mut().find(|b| b.id == id) {
+                b.sent = true;
+            }
+            Reply::json(200, &json!({}))
+        }
+        ("POST", ["relay", "blobs", id, "download"]) => {
+            let id = id.to_ascii_lowercase();
+            let Some(b) = s.relay.blobs.iter().find(|b| b.id == id && b.account == account && b.to == device && b.sent && !b.deleted
+                && b.created_at + DAY > now).cloned() else {
+                return Some(not_found("There is no such file, or it is gone."));
+            };
+            let t = super::token("get");
+            let expires_at = (now + super::HOUR).min(b.created_at + DAY);
+            let key = format!("b/{account}/{id}");
+            s.presigned.insert(t.clone(), super::Presigned { method: "GET", key: key.clone(), id: id.clone(), expires_at, header: None });
+            Reply::json(200, &json!({
+                "url": format!("{}/r2/hersir-cloud-objects/{key}?X-Amz-Signature={t}", shared.url),
+                "bytes": b.bytes,
+                "expires_at": expires_at,
+            }))
+        }
+        ("DELETE", ["relay", "blobs", id]) => {
+            let id = id.to_ascii_lowercase();
+            let Some(at) = s.relay.blobs.iter().position(|b| b.id == id && b.account == account) else {
+                return Some(not_found("There is no such file."));
+            };
+            if s.relay.blobs[at].to != device {
+                return Some(not_found("There is no such file."));
+            }
+            s.relay.blobs[at].deleted = true;
+            s.r2.remove(&format!("b/{account}/{id}"));
             Reply::empty(204)
         }
         _ => return None,

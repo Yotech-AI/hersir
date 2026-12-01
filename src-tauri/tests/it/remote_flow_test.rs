@@ -138,6 +138,13 @@ fn paired(f: &FakeCloud) -> (Hersir, Hersir) {
     pair(&pc, &mac, "full");
     state_is(&mac, &pc.id, "connected", 30);
     connected_device(&pc, &mac.id);
+    // GA-374: at a session's start MacBook reads PC's directory (`remote_directory`). The tests below count or drop the
+    // frames that come after pairing, so they start once PC has answered that read (a sealed frame of PC's).
+    let ch = remote::doorbell::channel(&pc.id, &mac.id);
+    until("PC answers MacBook's directory read", 30, || {
+        f.relayed().iter().any(|r| r.channel.eq_ignore_ascii_case(&ch) && r.from == pc.id && r.data["n"].as_u64().is_some_and(|n| n > 0))
+            .then_some(())
+    });
     (pc, mac)
 }
 

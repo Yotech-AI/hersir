@@ -237,6 +237,7 @@ fn connected(st: &AppState, account: &str, sock: &mut Socket, stop: &AtomicBool)
             ticked = Instant::now();
             noise::tick(st);
             pairing::tick(st);
+            super::sweep_now_and_then(st);
         }
         if reconciled.elapsed() >= RECONCILE_EVERY {
             reconciled = Instant::now();

@@ -303,7 +303,8 @@ fn card_folders(db: &Db, dir: &std::path::Path) {
 
 /// Housekeeping (README → Your data): the chat tools' dead tokens, and the run and chat logs in `dir` older than 30 days,
 /// go; then old screenshots, as Settings → Agents and runs → Screenshots says, and the blobs no row uses any more
-/// (GA-182). When Gizai starts (`open_state`) and once a day while it runs.
+/// (GA-182); and files from other devices after 24 hours (GA-374, also every hour: `remote::sweep_now_and_then`). When
+/// Gizai starts (`open_state`) and once a day while it runs.
 pub fn housekeeping(db: &Db, dir: &std::path::Path) {
     let now = gizai_core::ids::now_ms();
     match gizai_core::housekeeping::run(db, dir, now) {
@@ -317,6 +318,11 @@ pub fn housekeeping(db: &Db, dir: &std::path::Path) {
         }
         Ok(_) => {}
         Err(e) => eprintln!("gizai: clearing old screenshots failed: {e}"),
+    }
+    // files from other devices, and other computers' files opened here, after 24 hours (GA-374)
+    let n = remote::files::sweep_uploads(dir, now);
+    if n > 0 {
+        eprintln!("gizai: housekeeping removed {n} files from other devices after 24 hours");
     }
 }
 
@@ -939,7 +945,7 @@ pub fn run() {
             commands::detect_claude, commands::get_settings, commands::save_settings, commands::start_run, commands::continue_run,
             commands::continue_after_run_for_me, commands::stop_run,
             commands::list_runs, commands::run_events, commands::run_commits, commands::live_runs, commands::suggest_agent, commands::get_agent, commands::claude_models, commands::list_clis, commands::save_clis, commands::find_clis, commands::agent_stats, commands::agent_runs, commands::agent_next_task,
-            commands::usage_summary, commands::project_time, commands::subscription_limits,
+            commands::usage_summary, commands::you_id, commands::project_time, commands::subscription_limits,
             commands::list_chat_threads, commands::get_chat_thread, commands::pinned_chats, commands::pin_chat, commands::unpin_chat, commands::rename_chat,
             commands::search_chat_threads, commands::chat_messages, commands::send_chat, commands::stop_chat, commands::chat_live, commands::chat_agent,
             commands::dismiss_chat, commands::chat_queue, commands::edit_queued_chat, commands::remove_queued_chat, commands::send_chat_queue,
@@ -966,6 +972,7 @@ pub fn run() {
             remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
             remote::remote_pair_cancel, remote::remote_remove_device, remote::remote_disconnect_all, remote::remote_device_log,
             remote::hosts, remote::host_pair, remote::host_check_again, remote::forward::host_select,
+            remote::host_notify_when_back, remote::directory::repo_elsewhere,
             editor::editor_folders, editor::editor_list, editor::editor_read, editor::editor_write, editor::editor_create,
             editor::editor_rename, editor::editor_delete, editor::editor_files, editor::editor_search, editor::editor_git,
             editor::editor_versions, editor::editor_apps, editor::open_in_app, editor::editor_main, editor::editor_fetch,

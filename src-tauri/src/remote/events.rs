@@ -198,6 +198,8 @@ pub(crate) fn heard(st: &AppState, host_id: &str, events: Vec<(String, Value)>) 
     if events.is_empty() || super::forward::shown(st).as_deref() != Some(host_id) {
         return;
     }
+    // the host's projects changed: its directory again (GA-374)
+    super::directory::heard(st, host_id, &events);
     for (name, payload) in events {
         if FORWARDED.contains(&name.as_str()) {
             (st.notify)(Note::Forwarded { name, payload });

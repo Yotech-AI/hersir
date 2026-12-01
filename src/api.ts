@@ -23,6 +23,9 @@ const invoke = <R>(cmd: string, args?: Record<string, unknown>): Promise<R> =>
   hostRefusal !== null && !WINDOW_OWN.test(cmd) ? Promise.reject(hostRefusal) : shared(cmd, args, () => tauriInvoke<R>(cmd, args));
 
 export const appInfo = () => invoke<T.AppInfo>("app_info");
+/** GA-374: you on the computer the window shows (`appInfo`'s `you_id` is this computer's): on another computer's
+ *  workspace it is that computer's own person, so its Inbox and the views for you are yours there. */
+export const youId = () => invoke<string>("you_id");
 export const selftestReport = (json: unknown) => invoke<void>("selftest_report", { json: JSON.stringify(json) });
 export const exitApp = (code = 0) => invoke<void>("exit_app", { code });
 // GA-148, the product tour (scripts/tour-capture.sh): a still of the screen, and the steps with what they clicked
