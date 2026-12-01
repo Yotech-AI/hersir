@@ -1,7 +1,8 @@
 // The Docs page's shared pieces: what every section reads (the index, the address, the host), badges, code, Markdown the
 // index carries as HTML, and the empty states.
-import { createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { Check, Copy, Inbox } from "lucide-react";
+import { cleanDocsHtml } from "./clean";
 import { docsPath, type DocsRoute } from "./route";
 import { kindColour } from "./derive";
 import type { DocsHost, Index } from "./types";
@@ -57,10 +58,11 @@ export function CodeBlock({ lines, from = 1, to = lines.length, mark }: { lines:
 }
 
 /** HTML from the index: Markdown Hersir rendered in Rust, with raw HTML escaped and script links disarmed
- *  (crates/gizai-docs/src/markdown.rs). A link inside the page scrolls to its heading; one that leaves it opens outside,
- *  never in Hersir's window. */
+ *  (crates/gizai-docs/src/markdown.rs); another computer's is cleaned first (`cleanHtml`, GA-381). A link inside the page
+ *  scrolls to its heading; one that leaves it opens outside, never in Hersir's window. */
 export function Prose({ html, className = "" }: { html: string; className?: string }) {
   const { host } = useDocs();
+  const shown = useMemo(() => (host.cleanHtml ? cleanDocsHtml(html) : html), [html, host.cleanHtml]);
   const onClick = (ev: MouseEvent<HTMLDivElement>) => {
     const a = (ev.target as HTMLElement).closest("a");
     const href = a?.getAttribute("href");
@@ -69,7 +71,7 @@ export function Prose({ html, className = "" }: { html: string; className?: stri
     if (href.startsWith("#")) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView({ block: "start" });
     else if (/^https?:\/\//i.test(href)) host.openExternal(href);
   };
-  return <div className={`dd-prose ${className}`} onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className={`dd-prose ${className}`} onClick={onClick} dangerouslySetInnerHTML={{ __html: shown }} />;
 }
 
 /** "On this page": links that scroll to a part of the page and leave the address alone. */

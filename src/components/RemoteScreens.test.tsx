@@ -146,6 +146,7 @@ const { HostRail } = await import("./HostRail");
 const { HostOffline, HostBand, HostSign, HostOnly, ChangeOnHost } = await import("./HostOffline");
 const { AddComputer } = await import("./AddComputer");
 const { RemoteSettings } = await import("./RemoteSettings");
+const { PairDialog } = await import("./PairDialog");
 const { RepoElsewhereNote } = await import("./ProjectForm");
 const { editorElsewhere, terminalElsewhere } = await import("../lib/remote");
 // Vitest hands a .css file back empty, even with ?raw, so the styles are read from disk (as CloudSettings.test.tsx does);
@@ -359,12 +360,14 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     expect(container.all().filter((n) => n.getAttribute("role") === "alert").map(text)).toEqual(["Turn on Use from other devices first."]);
   });
 
-  it("B7 · a device joining: the question with What it may do; Board and chat only and Add answer remote_pair_answer", async () => {
+  // GA-381 (GA-375's #2): Board and chat only didn't hold, so pairing offers no What it may do choice: a new device is
+  // full, and the dialog says what it can do, with the host's name, word for word.
+  it("B7 · a device joining: the question and what it can do, with no choice; Add answers remote_pair_answer with full", async () => {
     await onPc();
     h.answers.remoteStatus = status();
     const p: Pairing = { pairingId: "pair-1", qr: "https://app.hersir.dev/pair#x", code: "HP-1", expiresAt: Date.now() + 300_000, joined: null };
     h.answers.remotePairStart = p;
-    const joined = device({ id: "d-new", name: "iPhone (Safari)", kind: "web", scope: "board" });
+    const joined = device({ id: "d-new", name: "iPhone (Safari)", kind: "web", scope: "full" });
     h.answers.remotePairAnswer = () => status({ devices: [joined] });
     await mount(<RemoteSettings />);
     await click(button("Add a device"));
@@ -375,19 +378,44 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     act(() => { h.events.get("onRemotePairing")!({ ...p, joined: { deviceId: "d-new", name: "iPhone (Safari)", kind: "web" } }); });
     await settle();
     expect(shown()).toContain("Add iPhone (Safari) to PC?");
-    expect(shown()).toContain("It will see PC's projects and can run agents, approve the Chief's calls and add cards and comments. It can't use the terminal, the editor or PC's folders, or change what agents may run.");
-    expect(shown()).toContain("What it may do");
-    const radios = container.all().filter((n) => n.nodeName === "LABEL" && n.all().some((x) => x.nodeName === "INPUT" && (x.getAttribute("type") ?? x.type) === "radio"));
-    expect(radios.map(text)).toEqual(["Everything above", "Board and chat only: no Run, Stop, Continue or approvals"]);
-    // Everything is the default (question 23's recommendation)
-    expect(radios[0].all().find((x) => x.nodeName === "INPUT")!.checked).toBe(true);
-    await click(radios[1].all().find((x) => x.nodeName === "INPUT")!);
+    const ask = container.all().find((n) => n.getAttribute("role") === "dialog")!;
+    expect(ask.all().filter((n) => n.nodeName === "P").map(text)).toContain(
+      "This device can do what you can do on PC, apart from what only PC itself does: the terminal, the editor, folders, accounts, backups and updates.");
+    // no choice: no What it may do, no Board and chat only, nothing to pick
+    expect(text(ask)).not.toContain("What it may do");
+    expect(text(ask)).not.toContain("Board and chat only");
+    expect(text(ask)).not.toContain("Everything above");
+    expect(ask.all().filter((n) => n.nodeName === "INPUT" || n.nodeName === "SELECT" || n.getAttribute("role") === "radiogroup")).toEqual([]);
+    expect(ask.all().filter((n) => n.nodeName === "BUTTON").map(text)).toEqual(["Cancel", "Add"]);
     await click(button("Add"));
-    expect(calls("remotePairAnswer")).toEqual([["pair-1", true, "board"]]);
+    expect(calls("remotePairAnswer")).toEqual([["pair-1", true, "full"]]);
     // the dialog closes, the device is listed, and the answered pairing isn't cancelled
     expect(container.all().some((n) => n.getAttribute("role") === "dialog")).toBe(false);
-    expect(shown()).toContain("iPhone (Safari) · phone · connected now · Board and chat only");
+    expect(shown()).toContain("iPhone (Safari) · phone · connected now · Everything");
     expect(calls("remotePairCancel")).toEqual([]);
+  });
+
+  it("B7 · the sentence names the host the device joins, as the question does", async () => {
+    await onPc();
+    h.answers.remoteStatus = status();
+    h.answers.remotePairStart = { pairingId: "pair-2", qr: "https://app.hersir.dev/pair#x", code: "HP-2", expiresAt: Date.now() + 300_000,
+      joined: { deviceId: "d-x", name: "Laptop", kind: "desktop" } } satisfies Pairing;
+    await mount(<PairDialog host="Studio" onDone={() => {}} />);
+    expect(shown()).toContain("Add Laptop to Studio?");
+    expect(shown()).toContain("This device can do what you can do on Studio, apart from what only Studio itself does: the terminal, the editor, folders, accounts, backups and updates.");
+    expect(shown()).not.toContain("PC");
+  });
+
+  it("B3 · the device list offers no way to change what a device may do (GA-381)", async () => {
+    await onPc();
+    h.answers.remoteStatus = status({ devices: [device({}), device({ id: "d-iphone", name: "iPhone (Safari)", kind: "web", scope: "board", connected: false, lastSeenAt: at(7, 5) })] });
+    await mount(<RemoteSettings />);
+    const rows = labelled("Your devices")[0].all().filter((n) => n.nodeName === "LI");
+    expect(rows).toHaveLength(2);
+    for (const r of rows) {
+      expect(r.all().filter((n) => n.nodeName === "INPUT" || n.nodeName === "SELECT" || n.getAttribute("role") === "radiogroup" || n.getAttribute("role") === "menu")).toEqual([]);
+      expect(r.all().filter((n) => n.nodeName === "BUTTON").map(text)).toEqual(["Last actions", "Remove…"]);
+    }
   });
 
   it("B7 · Cancel on the question says no (remote_pair_answer with add false)", async () => {

@@ -1,13 +1,14 @@
 // Add a device, on a host (GA-328; GA-317's sheet B, B6 and B7; research 3.13 steps 1 and 3): the host asks Hersir Cloud for
 // a pairing slot (remote_pair_start) and shows its QR code (on white in both themes, for a phone's camera) and the HP- code
 // to type on another computer, with how long it works. When a device joins (the event remote-pairing: the pairing again, with `joined`),
-// it asks whether to add it and what it may do (Everything above, or Board and chat only), and answers remote_pair_answer.
+// it asks whether to add it, says what it may do, and answers remote_pair_answer. A new device may do what you can do on the
+// host (`full`): Board and chat only, a choice here before GA-381, didn't hold and comes back with the phone app.
 // Cancel, Escape or a click outside ends the pairing (remote_pair_cancel). An expired code offers a new one.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import { onRemotePairing, remotePairAnswer, remotePairCancel, remotePairStart } from "../api";
-import type { Pairing, RemoteScope, RemoteStatus } from "../types";
-import { ADD_DEVICE_TEXT, addDeviceTitle, EXPIRED, joinAsk, joinText, SCOPES, worksUntil } from "../lib/remote";
+import type { Pairing, RemoteStatus } from "../types";
+import { ADD_DEVICE_TEXT, addDeviceTitle, EXPIRED, joinAsk, joinText, worksUntil } from "../lib/remote";
 import { QrCode } from "./QrCode";
 
 /** A dialog as BackupSettings' ask: Escape and a click outside close it; Tab stays inside. */
@@ -38,7 +39,6 @@ export function AskBox({ id, title, wide, onClose, children, actions }: {
 export function PairDialog({ host, onDone }: { host: string; onDone: (s?: RemoteStatus) => void }) {
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [scope, setScope] = useState<RemoteScope>("full");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [round, setRound] = useState(0);
@@ -82,7 +82,7 @@ export function PairDialog({ host, onDone }: { host: string; onDone: (s?: Remote
     if (!p) return;
     setBusy(true);
     setErr(null);
-    remotePairAnswer(p.pairingId, add, scope)
+    remotePairAnswer(p.pairingId, add, "full")
       .then((s) => { answered.current = true; if (alive.current) onDone(s); })
       .catch((e) => { if (alive.current) setErr(String(e)); })
       .finally(() => { if (alive.current) setBusy(false); });
@@ -98,14 +98,6 @@ export function PairDialog({ host, onDone }: { host: string; onDone: (s?: Remote
         </>
       }>
         <p>{joinText(host)}</p>
-        <div className="field wide">
-          <span className="label" id="pair-scope">What it may do</span>
-          <div className="radios" role="radiogroup" aria-labelledby="pair-scope">
-            {SCOPES.map(([value, label]) => (
-              <label key={value}><input type="radio" name="pair-scope" checked={scope === value} onChange={() => setScope(value)} />{label}</label>
-            ))}
-          </div>
-        </div>
         {err && <div className="error" role="alert">{err}</div>}
       </AskBox>
     );

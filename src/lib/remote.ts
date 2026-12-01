@@ -140,9 +140,10 @@ export const ADD_DEVICE_TEXT = "Open Hersir on your other computer and choose Ad
 export const worksUntil = (at: number) => `Works until ${whenLabel(at, at)}.`;
 export const EXPIRED = "This code has expired.";
 export const joinAsk = (device: string, host: string) => `Add ${device} to ${host}?`;
+/** What a device joining may do (GA-381): what you can do on the host, apart from what only the host itself does. There is no
+ *  choice now: Board and chat only didn't hold (GA-375), and a limited mode comes back with the phone app. */
 export const joinText = (host: string) =>
-  `It will see ${host}'s projects and can run agents, approve the Chief's calls and add cards and comments. It can't use the terminal, the editor or ${host}'s folders, or change what agents may run.`;
-export const SCOPES: [RemoteDevice["scope"], string][] = [["full", "Everything above"], ["board", "Board and chat only: no Run, Stop, Continue or approvals"]];
+  `This device can do what you can do on ${host}, apart from what only ${host} itself does: the terminal, the editor, folders, accounts, backups and updates.`;
 export const lastActionsTitle = (device: string) => `${device}'s last actions`;
 export const lastActionsText = (device: string, host: string) => `What ${device} did on ${host} in the last 30 days, newest first.`;
 export const removeDeviceAsk = (device: string) => `Remove ${device}?`;
