@@ -9,8 +9,9 @@ mod data_lock;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use gizai_core::model::ProjectInput;
 use gizai_core::onboarding::{OnboardingInput, WELCOME};
-use gizai_core::{chat, clis, settings, team, users};
+use gizai_core::{chat, clis, projects, settings, team, users};
 use gizai_lib::runs::Note;
 use gizai_lib::{AppState, mcp, onboarding};
 
@@ -57,7 +58,7 @@ async fn new_install(claude_bin: &str) -> T {
 }
 
 fn input(you: &str, team: &str, cli: Option<&str>) -> OnboardingInput {
-    OnboardingInput { you_name: you.into(), team_name: team.into(), agents_cli: cli.map(str::to_string) }
+    OnboardingInput { you_name: you.into(), team_name: team.into(), agents_cli: cli.map(str::to_string), ..Default::default() }
 }
 
 fn you(st: &AppState) -> (String, String) {
@@ -213,4 +214,43 @@ async fn a_tests_gizai_and_a_database_seeded_before_never_wait() {
     data_lock::released(&other.path().join("data")).await;
     let st = gizai_lib::open_state(other.path().join("data"), Arc::new(|_| {})).unwrap();
     assert!(onboarding::pending(&st), "it still waits after a restart");
+}
+
+// The first start with a projects step: scan_projects reads the folder and knows which repositories are a project
+// already, and finishing with a first message of its own opens the Chief's chat with that instead of the welcome.
+#[tokio::test]
+async fn the_projects_folder_is_scanned_and_the_chiefs_chat_opens_with_the_first_starts_own_message() {
+    let t = new_install(FAKE).await;
+    let folder = t._dir.path().join("projects");
+    for name in ["webshop", "portal"] {
+        let git = folder.join(name).join(".git");
+        std::fs::create_dir_all(&git).unwrap();
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(git.join("config"), format!("[remote \"origin\"]\n\turl = git@github.com:groene-fiets/{name}.git\n")).unwrap();
+    }
+    let portal = folder.join("portal").display().to_string();
+    projects::create(&t.st.db, &t.st.you_id, ProjectInput { name: "Kade portal".into(), key: "KADE".into(), repo_path: Some(portal), ..Default::default() })
+        .unwrap();
+
+    let scan = onboarding::scan_projects(&t.st, &folder.display().to_string()).unwrap();
+    assert!(scan.problems.is_empty(), "{:?}", scan.problems);
+    let found: Vec<(String, Option<String>, Option<String>)> = scan.repos.into_iter().map(|r| (r.name, r.remote_url, r.project)).collect();
+    let github = |name: &str| Some(format!("https://github.com/groene-fiets/{name}"));
+    assert_eq!(found, [("portal".to_string(), github("portal"), Some("Kade portal".to_string())), ("webshop".to_string(), github("webshop"), None)]);
+    // a path that isn't a full one is a sentence on the screen, not an error
+    assert_eq!(onboarding::scan_projects(&t.st, "projects").unwrap().problems.len(), 1);
+
+    let message = "Hi! I just installed Hersir. Please set it up for me.";
+    let setup = OnboardingInput { auto_mode: true, first_message: Some(message.into()), ..input("Erwin", "Software team", None) };
+    let (thread, answer) = onboarding::finish(&t.st, setup).await.unwrap().expect("the chat started");
+    let lead = team::chat_agent(&t.st.db).unwrap().unwrap();
+    assert!(lead.folders.is_empty(), "the Chief reads its own copies of the projects' code, so it gets no folder: {:?}", lead.folders);
+    assert_eq!(lead.permission_mode.as_deref(), Some("acceptEdits"), "auto mode is for the agents that build");
+    let first = chat::messages(&t.st.db, &thread).unwrap().into_iter().next().expect("a first message");
+    assert_eq!(first.body_md.as_deref(), Some(message));
+    let summary = tokio::time::timeout(std::time::Duration::from_secs(30), answer).await.expect("the answer ended").unwrap();
+    assert_eq!(summary.status, "succeeded", "{summary:?}");
+    let prompt = calls(&t.st)[0]["prompt"].as_str().unwrap().to_string();
+    assert!(prompt.contains(message), "{prompt}");
+    assert!(!prompt.contains(WELCOME), "the welcome isn't sent too");
 }

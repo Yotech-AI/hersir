@@ -1,7 +1,8 @@
 //! First start (GA-162): a new install asks your name and your team's name, which coding CLI the agents run on and
 //! whether to import MCP servers, then opens the Chief's chat with a welcome message. The seed has made everything
 //! already (`seed::ensure_seed_with_agents`), so a closed or skipped onboarding still leaves a working app: finishing only
-//! renames, moves the agents to a CLI and starts the chat (the app starts it, with `WELCOME`).
+//! renames, moves the agents to a CLI, puts them on auto mode when asked, and starts the chat (the app starts it, with
+//! `WELCOME` or the first message it was given).
 use serde::{Deserialize, Serialize};
 
 use crate::db::{Db, Writer};
@@ -25,6 +26,16 @@ pub struct OnboardingInput {
     /// The id of a CLI in Settings → Coding CLIs for the Backend, Frontend, QA and DevOps Agents; None or empty: they stay
     /// where the seed put them.
     pub agents_cli: Option<String>,
+    /// The agents that build and test run commands without asking: Claude Code's auto mode. The Chief stays as it is,
+    /// and so does an agent on another kind of CLI.
+    pub auto_mode: bool,
+    /// The chat's first message instead of `WELCOME`; None or blank: `WELCOME`.
+    pub first_message: Option<String>,
+}
+
+/// The chat's first message, yours: the one the first start wrote, else the welcome.
+pub fn first_message(input: &OnboardingInput) -> &str {
+    input.first_message.as_deref().map(str::trim).filter(|m| !m.is_empty()).unwrap_or(WELCOME)
 }
 
 /// Whether the onboarding waits: on a new install, until it is finished or skipped.
@@ -54,8 +65,9 @@ fn clear_in(w: &Writer) -> Result<bool> {
 /// on the first team, the Backend, Frontend, QA and DevOps Agents on `agents_cli`, and the onboarding no longer waits.
 /// The names are trimmed. Moved agents get the CLI's permission default and its own model and effort, as the seed gives
 /// them: acceptEdits on Claude Code, the CLI's own default on the others (Codex's workspace-write sandbox, Gemini's
-/// auto_edit, none on Other). The Chief stays where it is, on Claude Code, where the chat runs. Nothing to set up,
-/// an empty name and an unknown CLI fail and change nothing. Starting the welcome chat is the app's.
+/// auto_edit, none on Other). The Chief stays where it is, on Claude Code, where the chat runs. With `auto_mode`, every
+/// agent without Chat that is on a Claude Code CLI by then gets its auto mode. Nothing to set up, an empty name and an
+/// unknown CLI fail and change nothing. Starting the chat is the app's.
 pub fn finish(db: &Db, you_id: &str, input: &OnboardingInput) -> Result<()> {
     let you_name = input.you_name.trim();
     let team_name = input.team_name.trim();
@@ -117,6 +129,24 @@ pub fn finish(db: &Db, you_id: &str, input: &OnboardingInput) -> Result<()> {
                     rusqlite::params![agent, cli_id, mode, now],
                 )?;
                 w.update("agent_configs", &agent, serde_json::json!({"adapter": cli_id, "permission_mode": mode, "model": null, "effort": null}))?;
+            }
+        }
+
+        if input.auto_mode {
+            let agents: Vec<(String, Option<String>)> = {
+                let mut st = c.prepare(
+                    "SELECT g.actor_id, g.adapter FROM agent_configs g JOIN actors a ON a.id = g.actor_id
+                     WHERE a.kind='agent' AND a.deleted_at IS NULL AND COALESCE(g.chat_enabled, 0) = 0
+                     ORDER BY a.created_at")?;
+                st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            for (agent, adapter) in agents {
+                let adapter = adapter.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or(clis::CLAUDE_CODE);
+                if clis::kind_in(c, adapter)?.as_deref() != Some("claude_code") {
+                    continue;
+                }
+                c.execute("UPDATE agent_configs SET permission_mode='auto', updated_at=?2, version=version+1 WHERE actor_id=?1", rusqlite::params![agent, now])?;
+                w.update("agent_configs", &agent, serde_json::json!({"permission_mode": "auto"}))?;
             }
         }
 

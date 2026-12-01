@@ -16,7 +16,7 @@ fn new_install() -> (Db, SeedIds) {
 }
 
 fn input(you: &str, team: &str, cli: Option<&str>) -> OnboardingInput {
-    OnboardingInput { you_name: you.into(), team_name: team.into(), agents_cli: cli.map(str::to_string) }
+    OnboardingInput { you_name: you.into(), team_name: team.into(), agents_cli: cli.map(str::to_string), ..Default::default() }
 }
 
 fn cli(name: &str, kind: &str, command: &str) -> Cli {
@@ -133,6 +133,9 @@ fn the_input_is_camel_case_over_ipc() {
     assert_eq!(i.agents_cli, None);
     let i: OnboardingInput = serde_json::from_str(r#"{"youName":"Jeffrey","teamName":"YoTech"}"#).unwrap();
     assert_eq!(i.agents_cli, None, "agentsCli may be left out");
+    assert_eq!((i.auto_mode, i.first_message), (false, None), "and so may the first start's own");
+    let i: OnboardingInput = serde_json::from_str(r#"{"youName":"Jeffrey","teamName":"YoTech","autoMode":true,"firstMessage":"Set it up."}"#).unwrap();
+    assert_eq!((i.auto_mode, i.first_message.as_deref()), (true, Some("Set it up.")));
 }
 
 #[test]
@@ -288,4 +291,50 @@ fn skipping_only_ends_the_onboarding() {
     let snap = snapshot(&db);
     assert!(!onboarding::skip(&db).unwrap());
     assert_eq!(snapshot(&db), snap);
+}
+
+// ---- the first start's own: auto mode and the chat's first message ----
+
+fn auto(cli: Option<&str>) -> OnboardingInput {
+    OnboardingInput { auto_mode: true, ..input("Jeffrey", "Software team", cli) }
+}
+
+#[test]
+fn auto_mode_puts_the_agents_without_chat_on_auto_and_the_chief_stays() {
+    let (db, s) = new_install();
+    onboarding::finish(&db, &s.you_id, &auto(None)).unwrap();
+    assert_eq!(agents(&db, &s), four_on(clis::CLAUDE_CODE, "auto"));
+    assert!(team::chat_agent(&db).unwrap().unwrap().folders.is_empty(), "no agent gets a folder");
+}
+
+#[test]
+fn auto_mode_is_claude_codes_so_agents_on_another_kind_of_cli_keep_their_own() {
+    let (db, s) = new_install();
+    let codex = id_of(&add_clis(&db), "Codex");
+    onboarding::finish(&db, &s.you_id, &auto(Some(&codex))).unwrap();
+    assert_eq!(agents(&db, &s), four_on(&codex, "workspace-write"));
+
+    let (db, s) = new_install();
+    let second = id_of(&add_clis(&db), "Claude Code (2nd account)");
+    onboarding::finish(&db, &s.you_id, &auto(Some(&second))).unwrap();
+    assert_eq!(agents(&db, &s), four_on(&second, "auto"), "a second Claude Code account is Claude Code too");
+}
+
+#[test]
+fn auto_mode_reaches_a_team_made_from_a_template_too() {
+    let (db, s) = new_install();
+    let other = team::add_team(&db, &s.you_id, "Agency").unwrap();
+    team::add_agent(&db, &s.you_id, &other, gizai_core::model::AgentInput { name: "Builder".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
+    onboarding::finish(&db, &s.you_id, &auto(None)).unwrap();
+    let builder = team::get(&db, &other).unwrap().members.into_iter().find(|m| m.name == "Builder").unwrap();
+    assert_eq!(builder.permission_mode.as_deref(), Some("auto"));
+}
+
+#[test]
+fn the_chat_opens_with_the_first_starts_message_or_else_the_welcome() {
+    assert_eq!(onboarding::first_message(&input("J", "T", None)), WELCOME);
+    let i = OnboardingInput { first_message: Some("  Please set it up.  ".into()), ..input("J", "T", None) };
+    assert_eq!(onboarding::first_message(&i), "Please set it up.");
+    let blank = OnboardingInput { first_message: Some(" ".into()), ..input("J", "T", None) };
+    assert_eq!(onboarding::first_message(&blank), WELCOME);
 }

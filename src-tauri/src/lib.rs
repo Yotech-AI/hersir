@@ -952,6 +952,7 @@ pub fn run() {
             commands::check_files, commands::item_id, pasted::paste_clipboard_image,
             commands::set_chat_cli, commands::answer_chat_on, commands::chat_clis,
             commands::onboarding_pending, commands::finish_onboarding, commands::skip_onboarding,
+            commands::scan_projects_folder, commands::projects_folder_guess,
             commands::pending_actions, commands::approve_pending_action, commands::approve_pending_actions, commands::discard_pending_action,
             commands::open_pull_request, commands::check_pull_request, commands::detect_gh,
             changes::card_changes, changes::card_file_diff, changes::run_changes,
