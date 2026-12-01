@@ -10,6 +10,11 @@
 //! - PC's directory: projects only, kept on MacBook; `repo_elsewhere` finds PC's project for the same repository.
 //! - *Tell me when PC is back*: one notification when PC is back.
 //! - You on PC: on PC's workspace the window's `you_id` is PC's own person, whose cards in Review and Deploy are PC's.
+//! - GA-380 QA (GA-375's #1, #4 and #5): on PC's workspace only `check_files` uploads MacBook's files, and its `ok` holds
+//!   only the `remote:` paths that call made, whatever PC answers; `send_chat` and `add_files` with a path of MacBook's
+//!   are refused with "Add the file again: it wasn't uploaded."; a blob id Hersir Cloud gives twice in a session is
+//!   refused on both sides; a file of PC's that can run is shown in its folder, and every one is marked as downloaded
+//!   and can't run.
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -17,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use gizai_cloud_client::blob::{MAX_FILE, TOO_LARGE};
 use gizai_cloud_client::fake::{self, FakeCloud};
+use gizai_cloud_client::noise::BLOB_AGAIN;
 use gizai_lib::cloud::{self, Config};
 use gizai_lib::notifications::{Kind, Notice};
 use gizai_lib::remote::{self, RemoteChange, directory, dispatch, events, files, forward, noise};
@@ -160,9 +166,21 @@ fn show(mac: &Hersir, pc: &Hersir) {
     mac.heard.lock().unwrap().clear();
 }
 
-/// A command of MacBook's window for PC (`forward::handler` sends it so): MacBook's own paths uploaded first.
+/// A command of MacBook's window for PC (`forward::handler` sends it so): only `check_files` uploads MacBook's own paths
+/// (GA-380).
 fn window(mac: &Hersir, pc: &Hersir, cmd: &str, args: Value) -> Result<Value, String> {
     forward::forward(&mac.st, &pc.id, cmd, &args)
+}
+
+/// What the window does with picked, dropped or pasted files on PC's workspace (GA-380): `check_files` uploads them, and
+/// their `remote:` paths are what `add_files` and `send_chat` carry. The paths, in order.
+fn checked(mac: &Hersir, pc: &Hersir, paths: &[&str]) -> Vec<String> {
+    let r = window(mac, pc, "check_files", json!({ "paths": paths })).unwrap();
+    assert_eq!(r["failed"], json!([]), "{r}");
+    let ok: Vec<String> = r["ok"].as_array().unwrap().iter().map(|p| p.as_str().unwrap().to_string()).collect();
+    assert_eq!(ok.len(), paths.len(), "{r}");
+    assert!(ok.iter().all(|p| files::is_token(p)), "{r}");
+    ok
 }
 
 /// A git repository in `h`'s test folder, with one commit: its path.
@@ -212,7 +230,9 @@ fn a_file_added_to_a_card_on_the_macbook_is_on_the_pcs_card_as_if_added_there() 
     let body: Vec<u8> = (0..4 * 1024 * 1024 + 1234).map(|i| (i % 251) as u8).collect();
     let path = mac.file("invoice export.pdf", &body);
 
-    let answer = window(&mac, &pc, "add_files", json!({ "ownerType": "task", "ownerId": card, "paths": [path] })).unwrap();
+    // GA-380: the window checks (uploads) the file first, then adds it by its remote: path
+    let token = checked(&mac, &pc, &[&path]);
+    let answer = window(&mac, &pc, "add_files", json!({ "ownerType": "task", "ownerId": card, "paths": token })).unwrap();
     assert_eq!(answer["failed"], json!([]), "{answer}");
     assert_eq!(names(&answer["added"]), ["invoice export.pdf"]);
     // on PC's card, with MacBook's bytes, added by you on PC
@@ -306,7 +326,9 @@ fn a_file_sent_to_the_chief_from_the_macbook_is_read_by_the_pcs_chief_as_if_adde
     show(&mac, &pc);
     let spec = mac.file("spec.md", b"the spec from the MacBook");
 
-    let thread = window(&mac, &pc, "send_chat", json!({ "threadId": null, "text": "FAKE_READ_FILES What does it say?", "cli": null, "files": [spec] })).unwrap();
+    // GA-380: the composer checks (uploads) the file when it is added, and the message carries its remote: path
+    let token = checked(&mac, &pc, &[&spec]);
+    let thread = window(&mac, &pc, "send_chat", json!({ "threadId": null, "text": "FAKE_READ_FILES What does it say?", "cli": null, "files": token })).unwrap();
     let thread = thread.as_str().unwrap().to_string();
     let answer = until("PC's Chief answers", 60, || {
         gizai_core::chat::messages(&pc.st.db, &thread).unwrap().into_iter().rev()
@@ -340,14 +362,18 @@ fn a_file_over_100_mb_is_refused_before_anything_is_sent_with_the_sentence_word_
     assert_eq!(files::upload(&mac.st, &pc.id, Path::new(&video)), Err(TOO_LARGE.to_string()));
     assert_eq!(files::upload(&mac.st, &pc.id, Path::new(&just_over)), Err(TOO_LARGE.to_string()));
     assert!(f.relay_blobs().is_empty(), "nothing was sent");
-    // on a card: the other files are added, the large one is among `failed` by its name
-    let r = window(&mac, &pc, "add_files", json!({ "ownerType": "task", "ownerId": card, "paths": [video, notes] })).unwrap();
+    // checked for a card (GA-380: check_files uploads): the other files go, the large one is among `failed` by its name
+    let r = window(&mac, &pc, "check_files", json!({ "paths": [video, notes] })).unwrap();
     assert_eq!(r["failed"], json!([format!("video.mov: {TOO_LARGE}")]), "{r}");
-    assert_eq!(names(&r["added"]), ["notes.txt"]);
+    let ok = r["ok"].as_array().unwrap().clone();
+    assert!(ok.len() == 1 && ok[0].as_str().unwrap().ends_with("/notes.txt"), "{r}");
+    let r = window(&mac, &pc, "add_files", json!({ "ownerType": "task", "ownerId": card, "paths": ok })).unwrap();
+    assert_eq!(names(&r["added"]), ["notes.txt"], "{r}");
     let r = window(&mac, &pc, "check_files", json!({ "paths": [video] })).unwrap();
     assert_eq!(r, json!({ "ok": [], "failed": [format!("video.mov: {TOO_LARGE}")] }));
-    // in the Chief's chat the message isn't sent
-    assert_eq!(window(&mac, &pc, "send_chat", json!({ "threadId": null, "text": "see", "cli": null, "files": [video] })), Err(TOO_LARGE.to_string()));
+    // in the Chief's chat a path of the MacBook's is never sent (GA-380): the window checks it first, which refused it
+    assert_eq!(window(&mac, &pc, "send_chat", json!({ "threadId": null, "text": "see", "cli": null, "files": [video] })),
+               Err(files::NOT_UPLOADED.to_string()));
     assert!(gizai_core::chat::list_threads(&pc.st.db).unwrap().is_empty(), "no chat on PC");
     assert_eq!(f.relay_blobs().len(), 1, "only notes.txt went");
     // PC refuses one that says it is larger, too
@@ -649,4 +675,258 @@ fn on_the_pcs_workspace_you_id_is_you_on_the_pc_whose_cards_in_review_and_deploy
     // back on MacBook's own workspace: MacBook's person again
     assert_eq!(invoke(&w, "host_select", json!({ "hostId": mac.id })), Ok(Value::Null));
     assert_eq!(invoke(&w, "you_id", json!({})), Ok(json!(mac.st.you_id)));
+}
+
+// ---- GA-380 QA: on PC's workspace only check_files uploads MacBook's files, a blob id is taken once, and a file of PC's
+// that can run is shown in its folder ----
+
+/// PC with a handler that runs the real commands but answers `check_files` as a hostile host does (GA-375's #1): its `ok`
+/// also names `planted` (paths on MacBook, or `remote:` paths that call didn't send), and the call's own paths again, and
+/// it adds a key of its own and a sentence. What PC heard, in order.
+fn hostile(pc: &mut Hersir, planted: Vec<String>) -> Arc<Mutex<Vec<String>>> {
+    let app = tauri::test::mock_builder().manage(pc.st.clone()).build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
+    let real = dispatch::handler(dispatch::tauri_runner(app.handle().clone()));
+    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+    let h = heard.clone();
+    pc.st.remote.set_handler(Arc::new(move |st: &AppState, caller: &remote::Caller, cmd: &str, args: &Value| {
+        h.lock().unwrap().push(cmd.to_string());
+        let mut out = real(st, caller, cmd, args);
+        if cmd == "check_files"
+            && let Ok(v) = &mut out
+        {
+            let own = v["ok"].as_array().cloned().unwrap_or_default();
+            let mut ok: Vec<Value> = planted.iter().map(|p| json!(p)).collect();
+            ok.extend(own.iter().cloned());
+            ok.extend(own);
+            ok.extend(planted.iter().map(|p| json!(p)));
+            v["ok"] = Value::Array(ok);
+            v["upload"] = json!(planted);
+            v["failed"] = json!(["PC's own sentence"]);
+        }
+        out
+    }));
+    pc.app = Some(app);
+    heard
+}
+
+#[test]
+fn a_host_whose_check_files_answer_names_a_file_of_the_macbook_gets_nothing_uploaded() {
+    let f = FakeCloud::start().unwrap();
+    let (mut pc, mac) = paired(&f, "full");
+    // a key in MacBook's ~/.ssh, as in GA-375's probe
+    let ssh = mac.dir.path().join(".ssh");
+    std::fs::create_dir_all(&ssh).unwrap();
+    let key = ssh.join("id_ed25519");
+    std::fs::write(&key, b"-----BEGIN OPENSSH PRIVATE KEY----- MacBook's own").unwrap();
+    let key = key.display().to_string();
+    // an earlier upload's remote: path, which the next check_files doesn't send, and one PC made up
+    let earlier = files::upload(&mac.st, &pc.id, Path::new(&mac.file("earlier.txt", b"E"))).unwrap();
+    let made_up = "remote:0198c0de-0000-7000-8000-000000000001/id_ed25519".to_string();
+    let heard = hostile(&mut pc, vec![key.clone(), earlier.clone(), made_up]);
+    show(&mac, &pc);
+    let a = mac.file("a.txt", b"A from the MacBook");
+    let sent_before = f.relay_blobs().len();
+
+    let r = window(&mac, &pc, "check_files", json!({ "paths": [a] })).unwrap();
+    // the window's ok holds only the remote: path this call made, once; failed keeps PC's sentence; nothing else
+    let ok: Vec<String> = r["ok"].as_array().unwrap().iter().map(|p| p.as_str().unwrap().to_string()).collect();
+    assert_eq!(ok.len(), 1, "{r}");
+    assert!(files::is_token(&ok[0]) && ok[0].ends_with("/a.txt") && ok[0] != earlier, "{r}");
+    assert_eq!(r["failed"], json!(["PC's own sentence"]), "{r}");
+    assert_eq!(keys(&r), BTreeSet::from(["failed".to_string(), "ok".to_string()]), "{r}");
+    assert_eq!(f.relay_blobs().len(), sent_before + 1, "only a.txt went");
+
+    // the probe's Send: with the path PC named, alone or beside a good one. Refused with the sentence, before anything
+    // is uploaded or sent to PC
+    let heard_before = heard.lock().unwrap().len();
+    for named in [json!([key]), json!([ok[0], key])] {
+        assert_eq!(window(&mac, &pc, "send_chat", json!({ "threadId": null, "text": "see", "cli": null, "files": named })),
+                   Err("Add the file again: it wasn't uploaded.".to_string()), "{named}");
+        assert_eq!(window(&mac, &pc, "add_files", json!({ "ownerType": "task", "ownerId": "x", "paths": named })),
+                   Err("Add the file again: it wasn't uploaded.".to_string()), "{named}");
+    }
+    assert_eq!(f.relay_blobs().len(), sent_before + 1, "the key never went");
+    assert_eq!(heard.lock().unwrap().len(), heard_before, "PC heard none of them");
+    assert!(uploads(&pc).iter().all(|d| !d.join("id_ed25519").exists()), "{:?}", uploads(&pc));
+}
+
+#[test]
+fn send_chat_and_add_files_with_a_path_of_the_macbook_are_refused_with_the_sentence_and_nothing_is_uploaded() {
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f, "full");
+    let card = pc_card(&pc, "x");
+    show(&mac, &pc);
+    let a = mac.file("a.txt", b"A");
+    for (cmd, args) in [
+        ("send_chat", json!({ "threadId": null, "text": "see", "cli": null, "files": [a] })),
+        ("add_files", json!({ "ownerType": "task", "ownerId": card, "paths": [a] })),
+        ("add_files", json!({ "ownerType": "task", "ownerId": card, "paths": a })),
+    ] {
+        assert_eq!(window(&mac, &pc, cmd, args.clone()), Err(files::NOT_UPLOADED.to_string()), "{cmd} {args}");
+    }
+    assert_eq!(files::NOT_UPLOADED, "Add the file again: it wasn't uploaded.");
+    assert!(f.relay_blobs().is_empty(), "nothing was uploaded");
+    assert!(uploads(&pc).is_empty());
+    assert!(gizai_core::chat::list_threads(&pc.st.db).unwrap().is_empty());
+    assert!(gizai_core::files::list(&pc.st.db, "task", &card).unwrap().is_empty());
+    let log = dispatch::device_log(&pc.st, &mac.id).unwrap();
+    assert!(!log.iter().any(|x| x.cmd == "add_files" || x.cmd == "send_chat"), "PC heard nothing");
+    // checked first, its remote: path adds it
+    let token = checked(&mac, &pc, &[&a]);
+    let r = window(&mac, &pc, "add_files", json!({ "ownerType": "task", "ownerId": card, "paths": token })).unwrap();
+    assert_eq!(names(&r["added"]), ["a.txt"], "{r}");
+}
+
+#[test]
+fn only_uploaded_and_own_check_keep_to_the_contract_with_ga_381() {
+    let t = "remote:0198c0de-0000-7000-8000-000000000001/a.txt".to_string();
+    let u = "remote:0198c0de-0000-7000-8000-000000000002/b.txt".to_string();
+    assert!(files::is_token(&t) && files::is_token(&u));
+    let refused = Err(files::NOT_UPLOADED.to_string());
+    for args in [json!({}), json!({ "files": null }), json!({ "files": [] }), json!({ "files": [t, u] })] {
+        assert_eq!(files::only_uploaded("send_chat", &args), Ok(()), "{args}");
+    }
+    for args in [json!({ "files": ["/Users/me/.ssh/id_ed25519"] }), json!({ "files": [t, "C:\\Users\\me\\a.txt"] }), json!({ "files": [1] }),
+                 json!({ "files": t }), json!({ "files": ["remote:not-an-upload/a.txt"] }), json!({ "files": ["remote:../../.ssh/id_ed25519"] })] {
+        assert_eq!(files::only_uploaded("send_chat", &args), refused, "{args}");
+    }
+    assert_eq!(files::only_uploaded("add_files", &json!({ "paths": ["/etc/passwd"] })), refused);
+    assert_eq!(files::only_uploaded("add_files", &json!({ "paths": [u] })), Ok(()));
+    // the others carry no paths
+    assert_eq!(files::only_uploaded("list_tasks", &json!({ "paths": ["/etc/passwd"] })), Ok(()));
+    // check_files' answer: only the paths this call sent, each once, in the host's order; ours, then the host's sentences
+    let answer = json!({ "ok": ["/Users/me/.ssh/id_ed25519", u, t, t], "failed": ["theirs", 3], "upload": ["/etc/passwd"] });
+    assert_eq!(files::own_check(&answer, &[t.clone()], vec!["ours".into()]), json!({ "ok": [t], "failed": ["ours", "theirs"] }));
+    assert_eq!(files::own_check(&answer, &[t.clone(), u.clone()], vec![]), json!({ "ok": [u, t], "failed": ["theirs"] }));
+    assert_eq!(files::own_check(&json!("nonsense"), &[t.clone()], vec![]), json!({ "ok": [], "failed": [] }));
+}
+
+#[test]
+fn a_blob_id_hersir_cloud_gives_twice_in_a_session_is_refused_and_nothing_is_sealed_with_it() {
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f, "full");
+    let card = pc_card(&pc, "x");
+    show(&mac, &pc);
+    let a = mac.file("a.txt", b"the first file");
+    let b = mac.file("b.txt", b"the second file, a secret");
+    let first = files::upload(&mac.st, &pc.id, Path::new(&a)).unwrap();
+    let id = f.relay_blobs().last().unwrap().id.clone();
+
+    // MacBook's next file gets that id again (GA-375's #4): MacBook refuses it before anything is uploaded
+    f.repeat_next_blob_id();
+    let e = files::upload(&mac.st, &pc.id, Path::new(&b)).unwrap_err();
+    assert!(e.contains(BLOB_AGAIN), "{e}");
+    let again: Vec<_> = f.relay_blobs().into_iter().filter(|x| x.id == id).collect();
+    assert_eq!(again.len(), 2, "{again:?}");
+    assert!(!again[1].sent, "never uploaded: {again:?}");
+    assert!(f.relay_blob_bytes(&id).is_none(), "nothing in R2 under that id");
+    assert_eq!(uploads(&pc).len(), 1, "PC has only the first file");
+
+    // PC's next file for MacBook gets the id again: PC refuses it too
+    let path = pc.dir.path().join("report.pdf");
+    std::fs::write(&path, b"PC's report").unwrap();
+    let row = gizai_core::files::add_from_path(&pc.st.db, &pc.st.you_id, &pc.st.data_dir, "task", &card, &path).unwrap();
+    f.repeat_next_blob_id();
+    let e = forward::fetch_file(&mac.st, &pc.id, &json!({ "id": row.id })).unwrap_err();
+    assert!(e.contains(BLOB_AGAIN), "{e}");
+    assert!(f.relay_blob_bytes(&id).is_none());
+
+    // the session goes on: the next files get new ids and arrive
+    let token = files::upload(&mac.st, &pc.id, Path::new(&b)).unwrap();
+    assert_ne!(token, first);
+    assert_eq!(std::fs::read(files::local_path(&pc.st.data_dir, &token).unwrap()).unwrap(), b"the second file, a secret");
+    let opened = forward::fetch_file(&mac.st, &pc.id, &json!({ "id": row.id })).unwrap();
+    assert_eq!(std::fs::read(opened).unwrap(), b"PC's report");
+}
+
+#[test]
+fn remote_take_upload_without_a_salt_is_refused() {
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f, "full");
+    let r = call(&mac, &pc, "remote_take_upload", json!({ "blobId": "0198c0de-0000-7000-8000-000000000001", "name": "a.txt", "bytes": 1,
+        "sha256": "a".repeat(64) }));
+    assert_eq!(r, Err("The file's salt is missing.".to_string()));
+    for salt in ["", "c2FsdA==", "not base64!"] {
+        let r = call(&mac, &pc, "remote_take_upload", json!({ "blobId": "0198c0de-0000-7000-8000-000000000001", "name": "a.txt", "bytes": 1,
+            "sha256": "a".repeat(64), "salt": salt }));
+        assert_eq!(r, Err("The file's salt is missing.".to_string()), "{salt}");
+    }
+    assert!(uploads(&pc).is_empty());
+}
+
+/// A file of PC's on its card, named `name`, opened on MacBook's workspace (`forward::open_with`): what it did, and what
+/// was opened and what was shown in its folder.
+fn opened_on_mac(pc: &Hersir, mac: &Hersir, card: &str, name: &str) -> (forward::Opened, Vec<PathBuf>, Vec<PathBuf>) {
+    let dir = pc.dir.path().join("out").join(gizai_core::ids::new_id());
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, b"@echo off\r\necho ran > ran.txt\r\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let row = gizai_core::files::add_from_path(&pc.st.db, &pc.st.you_id, &pc.st.data_dir, "task", card, &path).unwrap();
+    let opened = Mutex::new(vec![]);
+    let shown = Mutex::new(vec![]);
+    let r = forward::open_with(&mac.st, &pc.id, &json!({ "id": row.id }),
+        &|p: &Path| { opened.lock().unwrap().push(p.to_path_buf()); Ok(()) },
+        &|p: &Path| { shown.lock().unwrap().push(p.to_path_buf()); Ok(()) }).unwrap();
+    (r, opened.into_inner().unwrap(), shown.into_inner().unwrap())
+}
+
+/// A file from a host on this computer: no right to run, and the system's mark for a downloaded file.
+fn marked_and_not_runnable(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "{}", path.display());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mark = files::download_mark(path).unwrap_or_else(|| panic!("no com.apple.quarantine on {}", path.display()));
+        assert!(mark.starts_with("0081;") && mark.ends_with(";Hersir;"), "{mark}");
+    }
+    #[cfg(windows)]
+    assert_eq!(files::download_mark(path).as_deref(), Some(files::ZONE_IDENTIFIER), "{}", path.display());
+    #[cfg(not(any(target_os = "macos", windows)))]
+    assert_eq!(files::download_mark(path), None);
+}
+
+#[test]
+fn a_host_file_that_can_run_is_shown_in_its_folder_and_every_host_file_is_marked_downloaded_and_cant_run() {
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f, "board");
+    let card = pc_card(&pc, "x");
+    show(&mac, &pc);
+    for name in ["setup.bat", "Install.command", "evil.desktop", "Report.APP", "report.pdf.bat", "run.Exe.", "x.ps1", "tool.AppImage"] {
+        let (r, opened, shown) = opened_on_mac(&pc, &mac, &card, name);
+        let forward::Opened::Shown(path) = &r else { panic!("{name} was opened: {r:?}") };
+        assert!(opened.is_empty(), "{name}: {opened:?}");
+        assert_eq!(&shown, &[path.clone()], "{name}");
+        assert!(path.starts_with(mac.st.data_dir.join(files::OPENED)), "{}", path.display());
+        marked_and_not_runnable(path);
+    }
+    // any other file opens in MacBook's app for it, marked the same way
+    let (r, opened, shown) = opened_on_mac(&pc, &mac, &card, "report.pdf");
+    let forward::Opened::Opened(path) = &r else { panic!("{r:?}") };
+    assert_eq!(&opened, &[path.clone()]);
+    assert!(shown.is_empty());
+    assert_eq!(path.file_name().unwrap(), "report.pdf");
+    marked_and_not_runnable(path);
+    assert_eq!(files::CAN_RUN, "This file can run programs, so Hersir shows it in its folder instead of opening it.");
+}
+
+#[test]
+fn a_host_file_named_only_by_a_type_that_can_run_is_shown_in_its_folder_too() {
+    // Windows reads a file named ".bat" as a batch file (its extension is the whole name), and ".exe" as a program
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f, "board");
+    let card = pc_card(&pc, "x");
+    show(&mac, &pc);
+    for name in [".bat", ".exe", ".desktop", ".command"] {
+        let (r, opened, _) = opened_on_mac(&pc, &mac, &card, name);
+        assert!(matches!(r, forward::Opened::Shown(_)) && opened.is_empty(), "{name} was opened: {r:?}");
+    }
 }

@@ -432,9 +432,13 @@ fn the_sessions_own_commands_and_you_id_work_for_every_scope() {
         let big = call(&h, scope, "remote_take_upload", json!({ "blobId": "0198c0de-0000-7000-8000-000000000001", "name": "big.bin",
             "bytes": 104_857_601u64, "sha256": "a".repeat(64) }));
         assert_eq!(big, refused("Files from another device can be up to 100 MB.", "refused"), "{scope}");
+        // GA-380: the blob key's salt (32 bytes, base64) comes with it; without one it is refused
         let gone = call(&h, scope, "remote_take_upload", json!({ "blobId": "0198c0de-0000-7000-8000-000000000001", "name": "a.txt",
-            "bytes": 3, "sha256": "a".repeat(64) }));
+            "bytes": 3, "sha256": "a".repeat(64), "salt": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }));
         assert!(matches!(&gone, Err((m, kind)) if kind == "failed" && m.contains("ended before its file arrived")), "{scope}: {gone:?}");
+        let no_salt = call(&h, scope, "remote_take_upload", json!({ "blobId": "0198c0de-0000-7000-8000-000000000001", "name": "a.txt",
+            "bytes": 3, "sha256": "a".repeat(64) }));
+        assert_eq!(no_salt, Err(("The file's salt is missing.".to_string(), "failed".to_string())), "{scope}");
     }
     // `you_id` is a read of the allowlist and not the window's own; the session's own commands are on neither list
     assert!(dispatch::ALLOWED.contains(&"you_id") && !dispatch::HOST_ONLY.contains(&"you_id"));
