@@ -5,19 +5,28 @@
 //!   starts. Its payload is `{ "v": 1, "app": "hersir-desktop 0.21.0", "scope_seen": "full" | "board" }`, the host's
 //!   `{ "v": 1, "app": …, "name": "PC", "scope": "full" | "board", "min_device": "0.21.0" }`.
 //! - **Messages**: JSON, at most 1 MiB, with one flag byte in front of it: 0 as it is, 1 deflated (raw DEFLATE, for a
-//!   message over 1 KiB). That text is cut into parts of at most 49,136 bytes, each sealed as one Noise transport message
-//!   of at most 49,152 bytes (`FRAME_DATA`), each sent as one `client-m` frame:
+//!   message over 1 KiB; the DEFLATE stream ends exactly where the text ends). That text is cut into parts of at most
+//!   49,128 bytes (`PART_DATA`). Each part is sealed as one Noise transport message of at most 49,152 bytes
+//!   (`FRAME_DATA`): its plaintext is the part's place, `p` and `of` as 4 bytes each, big-endian (`PART_HEAD`), then the
+//!   part's bytes (GA-380). Each is sent as one `client-m` frame:
 //!   `{ "s": <session id>, "n": <counter>, "p": <part, from 0>, "of": <parts>, "d": <base64 of the Noise message> }`.
 //! - **Counters**: `n` counts a side's frames from 0 (the handshake's message is 0), one more for every frame. A frame
-//!   whose `n` isn't the next one (a replay, a frame left out or two swapped), whose part isn't the next one, or that
-//!   doesn't open (a changed byte: AES-GCM's tag, with Noise's own nonce counting the same way) ends the session: the
-//!   caller drops it (`Session`'s keys are wiped then) and a device starts a new one.
+//!   whose `n` isn't the next one (a replay, a frame left out or two swapped), whose part isn't the next one, that
+//!   doesn't open (a changed byte: AES-GCM's tag, with Noise's own nonce counting the same way), whose `p` or `of` isn't
+//!   the one sealed in it, or whose message carries bytes after its DEFLATE stream (two messages glued into one, which
+//!   would make the second vanish) ends the session: the caller drops it (`Session`'s keys are wiped then) and a device
+//!   starts a new one.
 //! - **12 hours** at most (`MAX_AGE`): then `seal` and `receive` refuse, and a device starts a new session.
+//! - **Blob keys** (`Session::blob_key`): `HKDF-SHA256(ikm = the handshake hash, info = "hersir-blob" ‖ blob id ‖ salt)`,
+//!   where the salt is 32 random bytes the blob's sender picks for each file (`BLOB_SALT`, GA-380), so two files never
+//!   share a key, whatever ids Hersir Cloud gives. Each side takes a blob id once in a session (`take_blob_key`): one it
+//!   saw before is refused.
 //! - **Keys**: this computer's X25519 secret is handed to snow from a `Zeroizing` copy; the handshake hash and the blob
 //!   keys derived from it are `Zeroizing`. snow keeps its own copies inside its states, which it doesn't wipe.
 //!
 //! `snow` is re-exported, so tests can run Noise's published test vectors against the same build and `PATTERN`.
-use std::io::{Read, Write};
+use std::collections::HashSet;
+use std::io::Write;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -48,10 +57,18 @@ pub const DEFLATE_OVER: usize = 1024;
 pub const FRAME_DATA: usize = 49_152;
 /// AES-GCM's tag.
 const TAG: usize = 16;
-/// The plaintext of one part.
+/// The plaintext of one part's Noise message.
 const PART: usize = FRAME_DATA - TAG;
+/// What a part's plaintext starts with: its `p` and `of`, 4 bytes each, big-endian (GA-380).
+pub const PART_HEAD: usize = 8;
+/// A message's text in one part: at most 49,128 bytes.
+pub const PART_DATA: usize = PART - PART_HEAD;
 /// The most parts a message has.
-const MAX_PARTS: u32 = (MAX_MESSAGE.div_ceil(PART) + 1) as u32;
+const MAX_PARTS: u32 = (MAX_MESSAGE.div_ceil(PART_DATA) + 1) as u32;
+/// A blob's salt: 32 random bytes its sender picks for each file (GA-380).
+pub const BLOB_SALT: usize = 32;
+/// A blob id that came again in one session (GA-380): Hersir Cloud gave it twice, or a message named it again.
+pub const BLOB_AGAIN: &str = "That file has the id of an earlier file in this session, so Hersir didn't use it. Try again.";
 
 /// One `client-m` frame's `data`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -247,6 +264,8 @@ pub struct Session {
     of: u32,
     /// How many of its parts came.
     seen: u32,
+    /// The blob ids this side sealed or opened a blob with in this session (GA-380): each is taken once.
+    blob_ids: HashSet<String>,
 }
 
 impl std::fmt::Debug for Session {
@@ -257,7 +276,10 @@ impl std::fmt::Debug for Session {
 
 impl Session {
     fn new(transport: snow::TransportState, id: String, hash: Zeroizing<Vec<u8>>) -> Session {
-        Session { transport, id, hash, started: Instant::now(), sent: 1, expect: 1, parts: Zeroizing::new(Vec::new()), of: 0, seen: 0 }
+        Session {
+            transport, id, hash, started: Instant::now(), sent: 1, expect: 1, parts: Zeroizing::new(Vec::new()), of: 0, seen: 0,
+            blob_ids: HashSet::new(),
+        }
     }
 
     pub fn id(&self) -> &str {
@@ -269,14 +291,27 @@ impl Session {
         &self.hash
     }
 
-    /// The key a blob is sealed with: HKDF-SHA256 of the handshake hash, with `"hersir-blob" ‖ blob id` (GA-374).
-    pub fn blob_key(&self, blob_id: &str) -> Zeroizing<[u8; 32]> {
+    /// The key a blob is sealed with: HKDF-SHA256 of the handshake hash, with `"hersir-blob" ‖ blob id ‖ salt` (GA-374;
+    /// the salt since GA-380): the blob id in lowercase, the salt's 32 bytes as they are. The salt is random for each
+    /// file, so two files never share a key, even with one blob id.
+    pub fn blob_key(&self, blob_id: &str, salt: &[u8; BLOB_SALT]) -> Zeroizing<[u8; 32]> {
         let hk = Hkdf::<Sha256>::new(None, &self.hash);
         let mut info = b"hersir-blob".to_vec();
         info.extend_from_slice(blob_id.trim().to_ascii_lowercase().as_bytes());
+        info.extend_from_slice(salt);
         let mut key = Zeroizing::new([0u8; 32]);
         let _ = hk.expand(&info, key.as_mut());
         key
+    }
+
+    /// `blob_key` for a blob this side seals or opens now: each blob id once in a session. One this side sealed or opened
+    /// a blob with before (a Hersir Cloud that gives an id again, a message that names a blob again) is refused with
+    /// `BLOB_AGAIN` (GA-380).
+    pub fn take_blob_key(&mut self, blob_id: &str, salt: &[u8; BLOB_SALT]) -> Result<Zeroizing<[u8; 32]>> {
+        if !self.blob_ids.insert(blob_id.trim().to_ascii_lowercase()) {
+            return Err(Error::Damaged(BLOB_AGAIN.into()));
+        }
+        Ok(self.blob_key(blob_id, salt))
     }
 
     /// Whether it is older than 12 hours.
@@ -311,14 +346,20 @@ impl Session {
             plain.push(0);
             plain.extend_from_slice(&json);
         }
-        let chunks: Vec<&[u8]> = plain.chunks(PART).collect();
+        let chunks: Vec<&[u8]> = plain.chunks(PART_DATA).collect();
         let of = chunks.len() as u32;
         let mut frames = Vec::with_capacity(chunks.len());
         for (p, chunk) in chunks.into_iter().enumerate() {
-            let mut out = vec![0u8; chunk.len() + TAG];
-            let len = self.transport.write_message(chunk, &mut out).map_err(|e| ended(&format!("a message couldn't be sealed ({e})")))?;
+            let p = p as u32;
+            // the part's place is sealed with it (GA-380), so the relay can't change the frame's `p` or `of`
+            let mut part = Zeroizing::new(Vec::with_capacity(PART_HEAD + chunk.len()));
+            part.extend_from_slice(&p.to_be_bytes());
+            part.extend_from_slice(&of.to_be_bytes());
+            part.extend_from_slice(chunk);
+            let mut out = vec![0u8; part.len() + TAG];
+            let len = self.transport.write_message(&part, &mut out).map_err(|e| ended(&format!("a message couldn't be sealed ({e})")))?;
             out.truncate(len);
-            frames.push(Frame { s: self.id.clone(), n: self.sent, p: p as u32, of, d: STANDARD.encode(&out) });
+            frames.push(Frame { s: self.id.clone(), n: self.sent, p, of, d: STANDARD.encode(&out) });
             self.sent += 1;
         }
         Ok(frames)
@@ -341,13 +382,17 @@ impl Session {
             return Err(ended("a frame's parts came out of order"));
         }
         let d = frame.data()?;
-        if d.len() <= TAG {
+        if d.len() <= TAG + PART_HEAD {
             return Err(ended("a frame is empty"));
         }
         let mut out = Zeroizing::new(vec![0u8; d.len()]);
         let len = self.transport.read_message(&d, &mut out).map_err(|_| ended("a frame was changed on the way"))?;
+        // the frame's `p` and `of` are the ones sealed in it (GA-380): a relay that changed them ends the session
+        if len < PART_HEAD || out[..4] != frame.p.to_be_bytes() || out[4..PART_HEAD] != frame.of.to_be_bytes() {
+            return Err(ended("a frame's part was changed on the way"));
+        }
         self.expect += 1;
-        self.parts.extend_from_slice(&out[..len]);
+        self.parts.extend_from_slice(&out[PART_HEAD..len]);
         self.of = frame.of;
         self.seen += 1;
         if self.seen < self.of {
@@ -365,16 +410,43 @@ fn decode(plain: &[u8]) -> Result<Value> {
     let (flag, body) = plain.split_first().ok_or_else(|| ended("a message is empty"))?;
     let json: Zeroizing<Vec<u8>> = match flag {
         0 => Zeroizing::new(body.to_vec()),
-        1 => {
-            let mut out = Zeroizing::new(Vec::new());
-            flate2::read::DeflateDecoder::new(body).take(MAX_MESSAGE as u64 + 1).read_to_end(&mut out)
-                .map_err(|_| ended("a message doesn't inflate"))?;
-            out
-        }
+        1 => inflate(body)?,
         _ => return Err(ended("a message has a flag this Hersir doesn't know")),
     };
     if json.len() > MAX_MESSAGE {
         return Err(ended("a message is larger than 1 MiB"));
     }
     serde_json::from_slice(&json).map_err(|_| ended("a message isn't JSON"))
+}
+
+/// A deflated message's JSON: one whole DEFLATE stream that uses every byte the message carries (GA-380). Bytes after
+/// the stream's end (another message the relay glued to it, which would vanish) or a stream cut short end the session,
+/// as does one that inflates to over 1 MiB.
+fn inflate(body: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    let mut z = flate2::Decompress::new(false);
+    let mut out = Zeroizing::new(Vec::with_capacity(body.len().saturating_mul(4).clamp(1024, MAX_MESSAGE + 1)));
+    loop {
+        if out.len() == out.capacity() {
+            let room = (MAX_MESSAGE + 1 - out.len()).min(out.capacity()).max(1);
+            out.reserve_exact(room);
+        }
+        let (read, wrote) = (z.total_in(), z.total_out());
+        let at = usize::try_from(read).map_err(|_| ended("a message doesn't inflate"))?;
+        let status = z.decompress_vec(&body[at..], &mut out, flate2::FlushDecompress::None)
+            .map_err(|_| ended("a message doesn't inflate"))?;
+        if out.len() > MAX_MESSAGE {
+            return Err(ended("a message is larger than 1 MiB"));
+        }
+        if status == flate2::Status::StreamEnd {
+            break;
+        }
+        // nothing more came of it, and the stream isn't over: it was cut short
+        if z.total_in() == read && z.total_out() == wrote {
+            return Err(ended("a message doesn't inflate"));
+        }
+    }
+    if z.total_in() != body.len() as u64 {
+        return Err(ended("a message carries more than its text"));
+    }
+    Ok(out)
 }

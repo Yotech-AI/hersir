@@ -12,6 +12,9 @@
 //   gets "PC is offline." at once and nothing is queued for when it is back.
 // - Keep-awake follows the switch, on by default without a battery; the switch tells Hersir Cloud; the tray's item turns
 //   it the other way; the contract's JSON and the events `remote-changed` and `hosts-changed`.
+// - GA-380 QA: a frame whose `p` or `of` the relay changed ends the session either way, and GA-375's lost `stop_run`
+//   (glued to the deflated call before it) ends it too; Remove while Hersir Cloud can't be reached ends the session at
+//   once, says "Removed here. Hersir Cloud is told as soon as it can be reached.", and tells it once the doorbell is back.
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -844,4 +847,132 @@ fn the_commands_take_5_8s_argument_names_as_the_window_sends_them() {
     let s: RemoteChange = serde_json::from_value(json!({ "keepAwake": true })).unwrap();
     assert_eq!(s, RemoteChange { on: None, keep_awake: Some(true) });
     assert_eq!(serde_json::from_value::<RemoteChange>(json!({})).unwrap(), RemoteChange::default());
+}
+
+// ---- GA-380 QA: a part's p and of are sealed (GA-375's #6), and Remove works while Hersir Cloud can't be reached (#8) ----
+
+#[test]
+fn a_frame_whose_p_or_of_the_relay_changed_ends_the_session_and_the_next_call_starts_a_new_one() {
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f);
+    // MacBook's call says it is the first part of two
+    let before = sessions_started(&f, &mac);
+    f.tamper_next(Some(&mac.id), Tamper::Part { p: 0, of: 2 });
+    assert_eq!(call(&mac, &pc).unwrap_err(), WENT_OFFLINE, "PC ends the session: the call isn't answered");
+    a_new_session_follows(&f, &pc, &mac, &before);
+    // PC's answer says so
+    let before = sessions_started(&f, &mac);
+    f.tamper_next(Some(&pc.id), Tamper::Part { p: 0, of: 3 });
+    let e = call(&mac, &pc).unwrap_err();
+    assert!(e.contains("The remote session ended") && e.contains("changed"), "{e}");
+    assert_ne!(host(&mac, &pc.id).state, "connected");
+    assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN, "a new session");
+    assert!(sessions_started(&f, &mac).len() > before.len());
+}
+
+#[test]
+fn a_stop_run_glued_to_the_deflated_call_before_it_ends_the_session_instead_of_vanishing() {
+    // GA-375's lost stop_run: a deflated call and then stop_run, passed on as p 0 of 2 and p 1 of 2, so PC read one
+    // message (the first) and stop_run was gone without a word. Now PC ends the session at the first frame.
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f);
+    let before = sessions_started(&f, &mac);
+    let mark = f.relayed().len();
+    f.tamper_next(Some(&mac.id), Tamper::Part { p: 0, of: 2 });
+    f.tamper_next(Some(&mac.id), Tamper::Part { p: 1, of: 2 });
+    let st = mac.st.clone();
+    let id = pc.id.clone();
+    let big = std::thread::spawn(move || {
+        remote::noise::call(&st, &id, "board", &json!({ "note": "The board's columns and cards. ".repeat(100) }), Duration::from_secs(20))
+    });
+    std::thread::sleep(Duration::from_millis(50));
+    let st = mac.st.clone();
+    let id = pc.id.clone();
+    let stop =std::thread::spawn(move || remote::noise::call(&st, &id, "stop_run", &json!({ "runId": "r1" }), Duration::from_secs(20)));
+    // before GA-380 PC answered the first call ("Update Hersir…"), and stop_run vanished
+    assert_eq!(big.join().unwrap().unwrap_err(), WENT_OFFLINE, "the session ended at the first frame");
+    let stopped = stop.join().unwrap();
+    assert!(stopped.is_err() && stopped != Err(UNKNOWN.to_string()), "stop_run wasn't taken as part of the first: {stopped:?}");
+    // the first frame went with p 0 of 2
+    let sent: Vec<Value> = f.relayed().into_iter().skip(mark).filter(|r| r.from == mac.id).map(|r| r.data).collect();
+    let glued: Vec<&Value> = sent.iter().filter(|d| d["n"] != 0).collect();
+    assert!(glued.first().is_some_and(|d| d["p"] == 0 && d["of"] == 2), "{glued:?}");
+    if glued.iter().any(|d| d["p"] == 1 && d["of"] == 2) {
+        // stop_run went in the same session, glued to the first, as in GA-375's probe
+        a_new_session_follows(&f, &pc, &mac, &before);
+        return;
+    }
+    // PC's bye reached MacBook before stop_run went (a fast PC, as on macOS and Windows CI), so the relay's second change
+    // hits the next session's handshake: stop_run's own, or, when stop_run found the session gone and sent nothing, the
+    // next call's. That handshake fails: after its 10 seconds the call answers "PC is offline." and MacBook shows PC
+    // offline. Check again then brings back a session that PC answers.
+    if !sent.iter().any(|d| d["n"] == 0 && d["p"] == 1 && d["of"] == 2) {
+        assert_eq!(call(&mac, &pc).unwrap_err(), OFFLINE, "the next session's handshake was changed");
+    }
+    state_is(&mac, &pc.id, "offline", 30);
+    assert_eq!(remote::noise::check_again(&mac.st, &pc.id).unwrap().state, "connected", "Check again starts a session");
+    assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN, "and PC answers it");
+    let now = sessions_started(&f, &mac);
+    assert!(now.len() > before.len() && now.is_superset(&before), "a new session: {before:?} → {now:?}");
+}
+
+#[test]
+fn remove_device_while_hersir_cloud_cant_be_reached_ends_the_session_at_once_and_tells_it_once_it_can() {
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f);
+    assert!(f.pairs().contains(&(pc.id.clone(), mac.id.clone())));
+    f.fail_next(fake::Failure::new("DELETE", "/pairs", 503, "", "Hersir Cloud is down."));
+    let t = Instant::now();
+    let e = remote::pairing::remove_device(&pc.st, &mac.id).unwrap_err();
+    assert_eq!(e, "Removed here. Hersir Cloud is told as soon as it can be reached.");
+    assert_eq!(remote::pairing::REMOVED_HERE, e);
+    assert!(t.elapsed() < Duration::from_secs(5), "at once: {:?}", t.elapsed());
+    // here: marked removed, listed nowhere, its session ended, and kept to tell Hersir Cloud
+    assert!(remote::pairing::device(&pc.st, &mac.id).unwrap().removed_at.is_some());
+    assert!(remote::status(&pc.st).devices.is_empty());
+    assert_eq!(remote::pairing::unpair_pending(&pc.st), vec![mac.id.clone()]);
+    assert!(f.pairs().contains(&(pc.id.clone(), mac.id.clone())), "Hersir Cloud wasn't told yet");
+    // MacBook heard bye removed: its calls are refused at once, and Check again doesn't bring it back
+    let shown = state_is(&mac, &pc.id, "removed", 30);
+    assert_eq!(shown.message.as_deref(), Some(REMOVED));
+    assert_eq!(call(&mac, &pc).unwrap_err(), REMOVED);
+    // Check again on MacBook while Hersir Cloud still has the pair: MacBook tries again (its reconcile reads the pair),
+    // but PC no longer takes its key, so nothing is answered and no session starts
+    let again = remote::noise::check_again(&mac.st, &pc.id).unwrap();
+    assert_ne!(again.state, "connected", "{again:?}");
+    let e = call(&mac, &pc).unwrap_err();
+    assert_ne!(e, UNKNOWN, "PC never answers MacBook");
+    assert!(remote::status(&pc.st).devices.is_empty(), "no session on PC");
+    // Hersir Cloud can be reached again: the doorbell connects again and tells it
+    f.disconnect(&pc.id);
+    until("Hersir Cloud removed the pair", 60, || (!f.pairs().contains(&(pc.id.clone(), mac.id.clone()))).then_some(()));
+    until("PC no longer keeps it", 10, || remote::pairing::unpair_pending(&pc.st).is_empty().then_some(()));
+    // and MacBook shows it removed for good
+    assert_eq!(remote::noise::check_again(&mac.st, &pc.id).unwrap().state, "removed");
+    assert_eq!(call(&mac, &pc).unwrap_err(), REMOVED);
+    assert!(remote::status(&pc.st).devices.is_empty());
+}
+
+#[test]
+fn remove_device_with_hersir_cloud_reachable_says_nothing_more_and_keeps_nothing_to_tell() {
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f);
+    let s = remote::pairing::remove_device(&pc.st, &mac.id).unwrap();
+    assert!(s.devices.is_empty());
+    assert!(remote::pairing::unpair_pending(&pc.st).is_empty());
+    assert!(!f.pairs().contains(&(pc.id.clone(), mac.id.clone())));
+    // a refusal that won't pass by itself (not a network or server error) is said as it is and isn't kept
+    let other = hersir(&f, "Laptop", true);
+    start(&other, &f);
+    let p = remote::pairing::start(&pc.st).unwrap();
+    let (st, code) = (other.st.clone(), p.code.clone());
+    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
+    until("PC hears Laptop join", 30, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
+    remote::pairing::answer(&pc.st, &p.pairing_id, true, "board").unwrap();
+    joining.join().unwrap().expect("Laptop paired");
+    f.fail_next(fake::Failure::new("DELETE", "/pairs", 403, "forbidden", "That pair isn't yours."));
+    let e = remote::pairing::remove_device(&pc.st, &other.id).unwrap_err();
+    assert_ne!(e, remote::pairing::REMOVED_HERE);
+    assert!(remote::pairing::device(&pc.st, &other.id).unwrap().removed_at.is_some(), "removed here all the same");
+    assert!(remote::pairing::unpair_pending(&pc.st).is_empty());
 }

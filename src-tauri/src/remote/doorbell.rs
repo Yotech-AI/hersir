@@ -346,8 +346,11 @@ fn member(info: &Value) -> Member {
 }
 
 /// Reads the pairs again (`GET /pairs`): a device whose pair with this host is gone is removed here, its session ended;
-/// a host whose pair with this device is gone says "This device was removed from PC."
+/// a host whose pair with this device is gone says "This device was removed from PC." First Hersir Cloud hears about the
+/// devices removed here while it couldn't be reached (`pairing::tell_unpaired`, GA-380): this runs each time the
+/// doorbell connects, and every 5 minutes.
 pub(crate) fn reconcile(st: &AppState) {
+    pairing::tell_unpaired(st);
     let Ok(signed) = crate::cloud::signed(st) else { return };
     let pairs = match signed.api.pairs() {
         Ok(p) => p,

@@ -11,9 +11,10 @@
 //! - the relay's blobs (GA-374): `POST /relay/blobs` (a device of the account paired either way, at most 100 MB and 1%
 //!   sealed, 2 GB a day per account, an active plan), the presigned `PUT` to `b/<account>/<blob id>`, `…/sent` (R2's
 //!   size checked against the one given), `…/download` (the receiver only, after `sent`, within 24 hours) and `DELETE`;
-//! - for tests: `tamper_next` changes a byte of, replays, swaps or drops the next `client-m`; `disconnect` closes a
-//!   device's connections, as when it quits or loses the network; `expire_pairing` ends a pairing's 5 minutes;
-//!   `relay_blobs`, `relay_blob_bytes` and `expire_relay_blob` show and age the blobs.
+//! - for tests: `tamper_next` changes a byte of, replays, swaps, drops or changes the `p` and `of` of the next
+//!   `client-m`; `disconnect` closes a device's connections, as when it quits or loses the network; `expire_pairing` ends
+//!   a pairing's 5 minutes; `relay_blobs`, `relay_blob_bytes` and `expire_relay_blob` show and age the blobs, and
+//!   `repeat_next_blob_id` plays a Hersir Cloud that gives a blob id twice (GA-380).
 use std::collections::{HashMap, HashSet};
 use std::net::TcpStream;
 use std::sync::mpsc;
@@ -45,6 +46,9 @@ pub enum Tamper {
     Swap,
     /// Don't pass it on.
     Drop,
+    /// Pass it on with this `p` and `of` (GA-380: they are sealed in its Noise message too, so the receiver ends the
+    /// session). Two in a row play GA-375's probe that glued a message to the deflated one before it.
+    Part { p: u32, of: u32 },
 }
 
 /// A `client-m` the fake passed on: its channel, the device that sent it, and its `data`.
@@ -74,6 +78,8 @@ pub(super) struct RelayState {
     blobs: Vec<BlobState>,
     /// What each account relayed each day (UTC): (account, day) → bytes.
     relayed_bytes: HashMap<(String, i64), u64>,
+    /// The next blob gets the id of the one before it (`repeat_next_blob_id`).
+    repeat_blob_id: bool,
 }
 
 /// A relay blob: its sender and receiver, its sealed size, and where it is.
@@ -228,7 +234,7 @@ impl super::FakeCloud {
     /// A relay blob's sealed bytes as R2 holds them: None before its upload and after the receiver deleted it.
     pub fn relay_blob_bytes(&self, blob_id: &str) -> Option<Vec<u8>> {
         let s = self.state();
-        let b = s.relay.blobs.iter().find(|b| b.id == blob_id.to_ascii_lowercase())?;
+        let b = s.relay.blobs.iter().rev().find(|b| b.id == blob_id.to_ascii_lowercase())?;
         s.r2.get(&format!("b/{}/{}", b.account, b.id)).cloned()
     }
 
@@ -236,10 +242,16 @@ impl super::FakeCloud {
     pub fn expire_relay_blob(&self, blob_id: &str) {
         let mut s = self.state();
         let id = blob_id.to_ascii_lowercase();
-        let Some(b) = s.relay.blobs.iter_mut().find(|b| b.id == id) else { return };
+        let Some(b) = s.relay.blobs.iter_mut().rev().find(|b| b.id == id) else { return };
         b.created_at = now_ms() - DAY - 1;
         let key = format!("b/{}/{}", b.account, b.id);
         s.r2.remove(&key);
+    }
+
+    /// Plays a Hersir Cloud that gives a blob id twice (GA-375's #4): the next `POST /relay/blobs` answers with the id of
+    /// the blob made before it, whichever device sent that one. Its bytes go to the same place in R2.
+    pub fn repeat_next_blob_id(&self) {
+        self.state().relay.repeat_blob_id = true;
     }
 }
 
@@ -430,7 +442,11 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                 return Some(r);
             }
             s.relay.relayed_bytes.insert((account.to_string(), day), used + bytes);
-            let id = uuid7();
+            let again = std::mem::take(&mut s.relay.repeat_blob_id);
+            let id = match s.relay.blobs.last() {
+                Some(b) if again => b.id.clone(),
+                _ => uuid7(),
+            };
             let (t, check) = (super::token("put"), super::token("chk"));
             let expires_at = now + super::HOUR;
             let key = format!("b/{account}/{id}");
@@ -447,7 +463,8 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
         }
         ("POST", ["relay", "blobs", id, "sent"]) => {
             let id = id.to_ascii_lowercase();
-            let Some(b) = s.relay.blobs.iter().find(|b| b.id == id && b.account == account && b.from == device && !b.deleted
+            // the newest first: a blob id may come twice (`repeat_next_blob_id`)
+            let Some(b) = s.relay.blobs.iter().rev().find(|b| b.id == id && b.account == account && b.from == device && !b.deleted
                 && b.created_at + DAY > now).cloned() else {
                 return Some(not_found("There is no such file."));
             };
@@ -462,14 +479,14 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             if size != b.bytes {
                 return Some(invalid("The file uploaded isn't the size given: upload it again."));
             }
-            if let Some(b) = s.relay.blobs.iter_mut().find(|b| b.id == id) {
+            if let Some(b) = s.relay.blobs.iter_mut().rev().find(|b| b.id == id && b.from == device && !b.deleted) {
                 b.sent = true;
             }
             Reply::json(200, &json!({}))
         }
         ("POST", ["relay", "blobs", id, "download"]) => {
             let id = id.to_ascii_lowercase();
-            let Some(b) = s.relay.blobs.iter().find(|b| b.id == id && b.account == account && b.to == device && b.sent && !b.deleted
+            let Some(b) = s.relay.blobs.iter().rev().find(|b| b.id == id && b.account == account && b.to == device && b.sent && !b.deleted
                 && b.created_at + DAY > now).cloned() else {
                 return Some(not_found("There is no such file, or it is gone."));
             };
@@ -485,12 +502,11 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
         }
         ("DELETE", ["relay", "blobs", id]) => {
             let id = id.to_ascii_lowercase();
-            let Some(at) = s.relay.blobs.iter().position(|b| b.id == id && b.account == account) else {
+            // the receiver's own, the newest first (a blob id may come twice, `repeat_next_blob_id`)
+            let mine = |b: &RelayBlob| b.id == id && b.account == account && b.to == device;
+            let Some(at) = s.relay.blobs.iter().rposition(|b| mine(b) && !b.deleted).or_else(|| s.relay.blobs.iter().rposition(mine)) else {
                 return Some(not_found("There is no such file."));
             };
-            if s.relay.blobs[at].to != device {
-                return Some(not_found("There is no such file."));
-            }
             s.relay.blobs[at].deleted = true;
             s.r2.remove(&format!("b/{account}/{id}"));
             Reply::empty(204)
@@ -725,6 +741,10 @@ fn handle(shared: &Shared, socket_id: &str, text: &str) {
                         }
                         data["d"] = Value::String(STANDARD.encode(&d));
                     }
+                }
+                Some(Tamper::Part { p, of }) => {
+                    data["p"] = json!(p);
+                    data["of"] = json!(of);
                 }
                 _ => {}
             }

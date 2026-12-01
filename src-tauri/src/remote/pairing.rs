@@ -9,6 +9,9 @@
 //!    ends the pairing. Else the window asks *Add MacBook to PC?* with *What it may do*.
 //! 4. **Add** (`answer`): the host keeps the device and confirms with its own MAC, both ways for a desktop. The device
 //!    hears `pairing.confirmed`, checks the host's MAC and keeps the host, and with both ways the host as its device too.
+//!
+//! **Remove** (`remove_device`, GA-380) works here first: the device's session ends and it is marked removed at once, then
+//! Hersir Cloud removes the pair; while it can't be reached, it is told once it can (`tell_unpaired`).
 use std::time::Duration;
 
 use gizai_cloud_client::Error as CloudError;
@@ -157,7 +160,10 @@ fn save_device(st: &AppState, d: &DeviceRow) -> Result<(), String> {
                      sign_pub = excluded.sign_pub, scope = excluded.scope, paired_at = excluded.paired_at, removed_at = NULL",
                   params![d.device_id, d.name, d.kind, d.box_pub, d.sign_pub, d.scope, i64::from(d.push_on), d.paired_at, d.last_seen_at])?;
         Ok(())
-    }).map_err(|e| e.to_string())
+    }).map_err(|e| e.to_string())?;
+    // paired again: its new pair is never removed for the old one (GA-380)
+    change_unpair_pending(st, |ids| ids.retain(|i| !i.eq_ignore_ascii_case(&d.device_id)));
+    Ok(())
 }
 
 fn save_host(st: &AppState, h: &HostRow) -> Result<(), String> {
@@ -370,24 +376,114 @@ pub(crate) fn cancel_quietly(st: &AppState, pairing_id: &str) {
     }
 }
 
-/// `remote_remove_device`: the device's pair with this host goes (`DELETE /pairs/{host}/{device}`), so Reverb refuses
-/// its channel; its session ends with `bye` `removed`, and it stays listed nowhere.
+/// What *Remove* says when the device is removed here but Hersir Cloud couldn't be told yet (GA-380). Word for word.
+pub const REMOVED_HERE: &str = "Removed here. Hersir Cloud is told as soon as it can be reached.";
+
+/// This computer's setting (`scope::THIS_COMPUTER`): the devices removed here whose pair Hersir Cloud wasn't told to
+/// remove yet (GA-380), as a list of ids.
+pub const UNPAIR_KEY: &str = "remote_unpair_pending";
+
+/// The devices removed here whose pair Hersir Cloud still has to remove (`UNPAIR_KEY`).
+pub fn unpair_pending(st: &AppState) -> Vec<String> {
+    gizai_core::settings::get::<Vec<String>>(&st.db, UNPAIR_KEY).ok().flatten().unwrap_or_default()
+}
+
+/// Changes that list, one change at a time.
+fn change_unpair_pending(st: &AppState, change: impl FnOnce(&mut Vec<String>)) {
+    let _one = lock(&st.remote.unpairing);
+    let mut ids = unpair_pending(st);
+    let before = ids.clone();
+    change(&mut ids);
+    if ids != before
+        && let Err(e) = gizai_core::settings::set(&st.db, UNPAIR_KEY, &ids)
+    {
+        eprintln!("gizai: keeping the devices Hersir Cloud still has to hear about failed: {e}");
+    }
+}
+
+/// Whether Hersir Cloud's answer to `DELETE /pairs/…` means it can't be reached now (or this computer isn't signed in),
+/// so it is told later; any other refusal won't pass by itself.
+fn try_later(e: &CloudError) -> bool {
+    match e {
+        CloudError::Network(_) | CloudError::SlowDown { .. } | CloudError::SignedOut(_) => true,
+        CloudError::Server { status, .. } => *status >= 500,
+        _ => false,
+    }
+}
+
+/// `DELETE /pairs/{this host}/{device}`: done (or the pair was gone already), or the error. Not signed in here is
+/// `SignedOut` too: Hersir Cloud hears about it after the next sign-in.
+fn unpair(st: &AppState, device_id: &str) -> Result<(), CloudError> {
+    let signed = crate::cloud::signed(st).map_err(CloudError::SignedOut)?;
+    let me = st.db.device_id().to_string();
+    match signed.api.remove_pair(&me, device_id) {
+        Ok(()) | Err(CloudError::NotFound { .. }) => Ok(()),
+        Err(e @ CloudError::SignedOut(_)) => {
+            // Hersir Cloud's 401 signs this computer out, as with any of its calls
+            let _ = crate::cloud::refused(st, e.clone());
+            Err(e)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// `remote_remove_device` (GA-380: here first): the device's session ends at once with `bye` `removed`, it is marked
+/// removed (its keys no longer open a session, and it stays listed nowhere) and its channel is left; then Hersir Cloud
+/// removes their pair (`DELETE /pairs/{host}/{device}`), so Reverb refuses its channel. When Hersir Cloud can't be
+/// reached, it is told once it can (`tell_unpaired`, when the doorbell connects and with each `reconcile`), and the
+/// answer is `REMOVED_HERE`.
 pub fn remove_device(st: &AppState, id: &str) -> Result<RemoteStatus, String> {
     let id = id.trim().to_ascii_lowercase();
     if device(st, &id).is_none() {
         return Err("That device isn't paired with this computer.".into());
     }
     let me = st.db.device_id().to_string();
-    let signed = crate::cloud::signed(st)?;
-    match signed.api.remove_pair(&me, &id) {
-        Ok(()) | Err(CloudError::NotFound { .. }) => {}
-        Err(e) => return Err(refusal(st, e)),
-    }
-    noise::end_hosted(st, &id, Some("removed"));
+    // marked first, so no frame of the device starts a session from now on
     mark_removed(st, &id);
+    noise::end_hosted(st, &id, Some("removed"));
     lock(&st.remote.live).outbox.push(Out::Unsubscribe(doorbell::channel(&me, &id)));
     changed(st);
-    Ok(super::status(st))
+    match unpair(st, &id) {
+        Ok(()) => Ok(super::status(st)),
+        Err(e) if try_later(&e) => {
+            eprintln!("gizai: removing a device's pair on Hersir Cloud failed, it is told later: {e}");
+            change_unpair_pending(st, |ids| {
+                if !ids.contains(&id) {
+                    ids.push(id.clone());
+                }
+            });
+            Err(REMOVED_HERE.into())
+        }
+        Err(e) => Err(refusal(st, e)),
+    }
+}
+
+/// Tells Hersir Cloud about the devices removed here while it couldn't be reached (`UNPAIR_KEY`, GA-380): each pair it
+/// removes, or that was gone already, leaves the list; one it refuses for good leaves it too, with a line in the log, as
+/// does a device that was paired again meanwhile (its new pair stays).
+pub(crate) fn tell_unpaired(st: &AppState) {
+    let pending = unpair_pending(st);
+    if pending.is_empty() {
+        return;
+    }
+    let mut done = vec![];
+    for id in pending {
+        if device(st, &id).is_some_and(|d| d.removed_at.is_none()) {
+            done.push(id);
+            continue;
+        }
+        match unpair(st, &id) {
+            Ok(()) => done.push(id),
+            Err(e) if try_later(&e) => {}
+            Err(e) => {
+                eprintln!("gizai: Hersir Cloud refused to remove a device's pair: {e}");
+                done.push(id);
+            }
+        }
+    }
+    if !done.is_empty() {
+        change_unpair_pending(st, |ids| ids.retain(|i| !done.contains(i)));
+    }
 }
 
 /// Every second: a pairing's 5 minutes.

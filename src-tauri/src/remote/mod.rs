@@ -240,6 +240,9 @@ pub struct Remote {
     pub(crate) events: Mutex<events::Queues>,
     /// When the uploads older than 24 hours were last deleted (GA-374, `files::sweep_uploads`).
     swept: Mutex<Option<Instant>>,
+    /// Held while the list of devices Hersir Cloud still has to hear were removed changes (GA-380,
+    /// `pairing::UNPAIR_KEY`).
+    pub(crate) unpairing: Mutex<()>,
 }
 
 /// Sets the tray item's text (`tray_item` makes it). A function rather than the item itself, so `AppState` holds nothing

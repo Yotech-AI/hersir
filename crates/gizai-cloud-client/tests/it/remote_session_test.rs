@@ -164,15 +164,17 @@ fn the_handshake_and_a_message_are_plain_noise_kk_with_the_documented_prologue()
     assert_eq!(device_session.handshake_hash(), init.get_handshake_hash());
     assert_eq!(host_session.handshake_hash(), init.get_handshake_hash());
 
-    // a message: one flag byte (0: as it is) in front of its JSON, one Noise transport message per frame, from n 1
+    // a message: the part's place (p and of, 4 bytes each, big-endian, GA-380), then one flag byte (0: as it is) in front
+    // of its JSON, one Noise transport message per frame, from n 1
     let mut resp = resp.into_transport_mode().unwrap();
     let message = json!({ "t": "ok", "id": 1, "v": { "ok": true } });
     let frames = host_session.seal(&message).unwrap();
     assert_eq!(frames.len(), 1);
-    let mut plain = vec![0u8];
+    let mut plain = vec![0, 0, 0, 0, 0, 0, 0, 1, 0u8];
+    assert_eq!(noise::PART_HEAD, 8);
     plain.extend_from_slice(&serde_json::to_vec(&message).unwrap());
     let n = resp.write_message(&plain, &mut buf).unwrap();
-    assert_eq!(data(&frames[0]), buf[..n], "a message is flag 0 and its JSON, sealed by Noise as it is");
+    assert_eq!(data(&frames[0]), buf[..n], "a message is p 0, of 1, flag 0 and its JSON, sealed by Noise as it is");
     assert_eq!((frames[0].n, frames[0].p, frames[0].of), (1, 0, 1));
 }
 
@@ -201,10 +203,219 @@ fn a_session_carries_messages_both_ways_and_says_what_each_side_is() {
     let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
     keys.sort();
     assert_eq!(keys, ["d", "n", "of", "p", "s"]);
-    // both sides derive the same blob key from the handshake hash; another blob gets another key
-    assert_eq!(*s.device.blob_key("B1"), *s.host.blob_key("b1"));
-    assert_ne!(*s.device.blob_key("b1"), *s.device.blob_key("b2"));
+    // both sides derive the same blob key from the handshake hash and the salt; another blob gets another key
+    let salt = [5u8; noise::BLOB_SALT];
+    assert_eq!(*s.device.blob_key("B1", &salt), *s.host.blob_key("b1", &salt));
+    assert_ne!(*s.device.blob_key("b1", &salt), *s.device.blob_key("b2", &salt));
     assert_ne!(noise::new_session_id().unwrap(), noise::new_session_id().unwrap());
+}
+
+// ---- GA-380: blob keys with a salt, each blob id once in a session ----
+
+/// HKDF-SHA256(ikm = the handshake hash, info = "hersir-blob" ‖ blob id ‖ salt), as docs/remote.md has it.
+fn documented_blob_key(hash: &[u8], blob_id: &str, salt: &[u8]) -> [u8; 32] {
+    let mut info = b"hersir-blob".to_vec();
+    info.extend_from_slice(blob_id.as_bytes());
+    info.extend_from_slice(salt);
+    let mut key = [0u8; 32];
+    hkdf::Hkdf::<sha2::Sha256>::new(None, hash).expand(&info, &mut key).unwrap();
+    key
+}
+
+#[test]
+fn a_blob_key_is_the_documented_hkdf_of_the_handshake_hash_the_blob_id_and_the_salt() {
+    let (host, device) = keys();
+    let s = session(&host, &device);
+    let (a, b) = ([1u8; noise::BLOB_SALT], [2u8; noise::BLOB_SALT]);
+    let id = "0198c0de-0000-7000-8000-000000000001";
+    assert_eq!(*s.device.blob_key(id, &a), documented_blob_key(s.device.handshake_hash(), id, &a));
+    // the blob id in lowercase
+    assert_eq!(*s.device.blob_key(&id.to_uppercase(), &a), documented_blob_key(s.device.handshake_hash(), id, &a));
+    // one blob id with two salts: two keys (GA-375's #4: a Hersir Cloud that repeats an id no longer gives one key twice)
+    assert_ne!(*s.device.blob_key(id, &a), *s.device.blob_key(id, &b));
+    assert_ne!(*s.device.blob_key(id, &a), documented_blob_key(s.device.handshake_hash(), id, &[]), "the salt counts");
+    // another session, the same id and salt: another key
+    let other = session(&host, &device);
+    assert_ne!(*s.device.blob_key(id, &a), *other.device.blob_key(id, &a));
+}
+
+#[test]
+fn each_side_takes_a_blob_id_once_in_a_session() {
+    let (host, device) = keys();
+    let mut s = session(&host, &device);
+    let (a, b) = ([1u8; noise::BLOB_SALT], [2u8; noise::BLOB_SALT]);
+    let id = "0198c0de-0000-7000-8000-000000000001";
+    let sealed = s.device.take_blob_key(id, &a).unwrap();
+    assert_eq!(*sealed, *s.device.blob_key(id, &a));
+    // the host opens it once with the same key
+    assert_eq!(*s.host.take_blob_key(id, &a).unwrap(), *sealed);
+    // the id again, with any salt and in any case: refused on both sides, with the sentence word for word
+    for (side, salt) in [(&mut s.device, &b), (&mut s.host, &a)] {
+        let e = side.take_blob_key(&format!(" {} ", id.to_uppercase()), salt).unwrap_err();
+        assert!(matches!(e, gizai_cloud_client::Error::Damaged(_)), "{e:?}");
+        assert_eq!(e.to_string(), noise::BLOB_AGAIN);
+    }
+    assert_eq!(noise::BLOB_AGAIN, "That file has the id of an earlier file in this session, so Hersir didn't use it. Try again.");
+    // another id is fine, and a new session starts with none taken
+    assert!(s.device.take_blob_key("0198c0de-0000-7000-8000-000000000002", &a).is_ok());
+    let mut fresh = session(&host, &device);
+    assert!(fresh.device.take_blob_key(id, &a).is_ok());
+}
+
+#[test]
+fn two_files_with_one_blob_id_in_a_session_no_longer_xor_back_to_each_other() {
+    // GA-375's XOR probe: Hersir Cloud gave two files one blob id in one session; with one key and the same nonces, the
+    // two sealed files XORed with one known file gave the other back
+    let (host, device) = keys();
+    let s = session(&host, &device);
+    let id = "0198c0de-0000-7000-8000-000000000001";
+    let known: Vec<u8> = (0..5000).map(|i| (i % 7) as u8).collect();
+    let secret: Vec<u8> = b"-----BEGIN OPENSSH PRIVATE KEY----- the other file's secret bytes ".repeat(100)[..5000].to_vec();
+    let xor_back = |k1: &[u8; 32], k2: &[u8; 32]| -> Vec<u8> {
+        let c1 = gizai_cloud_client::blob::seal(k1, &known).unwrap();
+        let c2 = gizai_cloud_client::blob::seal(k2, &secret).unwrap();
+        c1.iter().zip(&c2).zip(&known).map(|((a, b), k)| a ^ b ^ k).collect()
+    };
+    // the probe as it was: one key for both
+    let old = documented_blob_key(s.device.handshake_hash(), id, &[]);
+    assert_eq!(xor_back(&old, &old), secret, "the probe itself works on one shared key");
+    // now: each file its own salt, so its own key
+    let (a, b) = ([1u8; noise::BLOB_SALT], [2u8; noise::BLOB_SALT]);
+    let got = xor_back(&s.device.blob_key(id, &a), &s.device.blob_key(id, &b));
+    assert_ne!(got, secret);
+    assert!(got.iter().zip(&secret).filter(|(x, y)| x == y).count() < 200, "no more than chance in common");
+}
+
+// ---- GA-380: a part's p and of are sealed in it, and a deflated message uses every byte ----
+
+#[test]
+fn a_frame_whose_p_or_of_the_relay_changed_ends_the_session() {
+    let (host, device) = keys();
+    // one part that says it is the first of two: its sealed of is 1
+    let mut s = session(&host, &device);
+    let mut f = s.device.seal(&json!({ "t": "call", "id": 1, "cmd": "board" })).unwrap().remove(0);
+    f.of = 2;
+    let e = err_of(s.host.receive(&f));
+    assert!(e.contains("The remote session ended") && e.contains("part was changed"), "{e}");
+
+    // a message in three parts whose last the relay drops, the other two renumbered as a whole message of two
+    let mut s = session(&host, &device);
+    let big: String = common::noise(11, 120_000).iter().map(|b| format!("{b:02x}")).collect();
+    let mut frames = s.device.seal(&json!({ "t": "call", "id": 1, "args": big })).unwrap();
+    assert!(frames.len() >= 3, "{}", frames.len());
+    for f in &mut frames {
+        f.of = 2;
+    }
+    assert!(err_of(s.host.receive(&frames[0])).contains("part was changed"));
+
+    // two parts swapped by number only (p 1 and p 0 in each other's place): the first frame's sealed p is 0
+    let mut s = session(&host, &device);
+    let mut frames = s.device.seal(&json!({ "t": "call", "id": 1, "args": big })).unwrap();
+    frames[0].p = 1;
+    frames[1].p = 0;
+    let e = err_of(s.host.receive(&frames[0]));
+    assert!(e.contains("parts") || e.contains("part was changed"), "{e}");
+}
+
+#[test]
+fn a_message_glued_to_the_deflated_one_before_it_ends_the_session_instead_of_vanishing() {
+    // GA-375's probe: a deflated answer, then stop_run; the relay passed them as p 0 of 2 and p 1 of 2, so the receiver
+    // took them for one message, inflated the first and dropped stop_run unseen
+    let (host, device) = keys();
+    let mut s = session(&host, &device);
+    let first = json!({ "t": "call", "id": 1, "cmd": "board", "args": { "note": "The board's columns and cards. ".repeat(100) } });
+    let stop = json!({ "t": "call", "id": 2, "cmd": "stop_run", "args": { "runId": "r1" } });
+    let mut a = s.device.seal(&first).unwrap();
+    let mut b = s.device.seal(&stop).unwrap();
+    assert_eq!((a.len(), b.len()), (1, 1));
+    a[0].of = 2;
+    b[0].p = 1;
+    b[0].of = 2;
+    let e = err_of(s.host.receive(&a[0]));
+    assert!(e.contains("The remote session ended") && e.contains("part was changed"), "{e}");
+    // untouched, both arrive one by one
+    let mut s = session(&host, &device);
+    let a = s.device.seal(&first).unwrap().remove(0);
+    let b = s.device.seal(&stop).unwrap().remove(0);
+    assert_eq!(s.host.receive(&a).unwrap(), Some(first));
+    assert_eq!(s.host.receive(&b).unwrap(), Some(stop));
+}
+
+/// A host's session and, beside it, the device's side as a plain snow transport that writes what the test wants it to:
+/// the session's id, the session and the twin.
+fn host_with_raw_device() -> (String, Session, snow::TransportState) {
+    let (host, device) = keys();
+    let e_device = [7u8; 32];
+    let (_, first) = DeviceHandshake::start_with(&device.box_secret(), &host.box_pub(), HOST, DEVICE, &device_payload(), Some(&e_device)).unwrap();
+    let (hh, _) = HostHandshake::read(&host.box_secret(), &device.box_pub(), HOST, DEVICE, &first).unwrap();
+    let (host_session, answer) = hh.answer(&host_payload()).unwrap();
+    let device_secret = device.box_secret();
+    let host_pub = host.box_pub();
+    let mut init = snow::Builder::new(noise::params()).local_private_key(&device_secret[..]).unwrap()
+        .remote_public_key(&host_pub).unwrap().prologue(&noise::prologue(HOST, DEVICE)).unwrap()
+        .fixed_ephemeral_key_for_testing_only(&e_device).build_initiator().unwrap();
+    let mut buf = vec![0u8; 65_535];
+    let n = init.write_message(&serde_json::to_vec(&device_payload()).unwrap(), &mut buf).unwrap();
+    assert_eq!(data(&first), buf[..n]);
+    init.read_message(&data(&answer), &mut buf).unwrap();
+    (first.s.clone(), host_session, init.into_transport_mode().unwrap())
+}
+
+/// A frame of one part, `n`, with this plaintext (the part's place included) sealed by the twin.
+fn raw_frame(s: &str, twin: &mut snow::TransportState, n: u64, plain: &[u8]) -> Frame {
+    let mut out = vec![0u8; plain.len() + 16];
+    let len = twin.write_message(plain, &mut out).unwrap();
+    Frame { s: s.to_string(), n, p: 0, of: 1, d: STANDARD.encode(&out[..len]) }
+}
+
+fn deflated(json: &Value) -> Vec<u8> {
+    use std::io::Write;
+    let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    z.write_all(&serde_json::to_vec(json).unwrap()).unwrap();
+    z.finish().unwrap()
+}
+
+#[test]
+fn a_deflated_message_must_use_every_byte_it_carries() {
+    let m = json!({ "t": "call", "id": 1, "cmd": "board", "args": { "note": "x".repeat(2000) } });
+    let head = [0u8, 0, 0, 0, 0, 0, 0, 1];
+    // as it should be: p 0 of 1, flag 1, one DEFLATE stream to the end
+    let (id, mut host, mut twin) = host_with_raw_device();
+    let mut plain = head.to_vec();
+    plain.push(1);
+    plain.extend_from_slice(&deflated(&m));
+    assert_eq!(host.receive(&raw_frame(&id, &mut twin, 1, &plain)).unwrap(), Some(m.clone()));
+
+    // another message's bytes after the stream (glued on): the session ends
+    let stop = json!({ "t": "call", "id": 2, "cmd": "stop_run", "args": {} });
+    for tail in [deflated(&stop), serde_json::to_vec(&stop).unwrap(), vec![0u8]] {
+        let (id, mut host, mut twin) = host_with_raw_device();
+        let mut plain = head.to_vec();
+        plain.push(1);
+        plain.extend_from_slice(&deflated(&m));
+        plain.extend_from_slice(&tail);
+        let e = err_of(host.receive(&raw_frame(&id, &mut twin, 1, &plain)));
+        assert!(e.contains("The remote session ended") && e.contains("more than its text"), "{e}");
+    }
+
+    // a stream cut short: the session ends
+    let (id, mut host, mut twin) = host_with_raw_device();
+    let whole = deflated(&m);
+    let mut plain = head.to_vec();
+    plain.push(1);
+    plain.extend_from_slice(&whole[..whole.len() - 3]);
+    let e = err_of(host.receive(&raw_frame(&id, &mut twin, 1, &plain)));
+    assert!(e.contains("The remote session ended") && e.contains("inflate"), "{e}");
+
+    // a sealed head that isn't the frame's (p 0 of 2 in a frame of p 0 of 1): the session ends
+    let (id, mut host, mut twin) = host_with_raw_device();
+    let mut plain = vec![0u8, 0, 0, 0, 0, 0, 0, 2, 0];
+    plain.extend_from_slice(&serde_json::to_vec(&stop).unwrap());
+    assert!(err_of(host.receive(&raw_frame(&id, &mut twin, 1, &plain))).contains("part was changed"));
+
+    // a plaintext shorter than its head
+    let (id, mut host, mut twin) = host_with_raw_device();
+    assert!(host.receive(&raw_frame(&id, &mut twin, 1, &[0, 0, 0])).is_err());
 }
 
 #[test]

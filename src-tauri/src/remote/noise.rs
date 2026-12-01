@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gizai_cloud_client::Error as CloudError;
-use gizai_cloud_client::noise::{DeviceHandshake, Frame, HostHandshake, Session};
+use gizai_cloud_client::noise::{BLOB_SALT, DeviceHandshake, Frame, HostHandshake, Session};
 use serde_json::{Value, json};
 
 use super::doorbell::{self, Out};
@@ -273,10 +273,14 @@ pub(crate) fn send_hosted(st: &AppState, device_id: &str, message: &Value) -> bo
     }
 }
 
-/// The key of a blob in a device's session on this host (GA-374), while the session runs.
-pub(crate) fn hosted_blob_key(st: &AppState, device_id: &str, blob_id: &str) -> Option<zeroize::Zeroizing<[u8; 32]>> {
-    lock(&st.remote.live).host_sessions.get(&device_id.to_ascii_lowercase()).map(|h| h.session.blob_key(blob_id))
+/// The key of a blob this host seals or opens in a device's session (GA-374), with the salt its sender picked: refused
+/// for a blob id the session had before (GA-380). None when no session runs.
+pub(crate) fn hosted_blob_key(st: &AppState, device_id: &str, blob_id: &str, salt: &[u8; BLOB_SALT]) -> Option<BlobKey> {
+    lock(&st.remote.live).host_sessions.get_mut(&device_id.to_ascii_lowercase()).map(|h| h.session.take_blob_key(blob_id, salt))
 }
+
+/// A blob's key, or why it was refused (`Session::take_blob_key`).
+pub(crate) type BlobKey = Result<zeroize::Zeroizing<[u8; 32]>, CloudError>;
 
 /// Ends a device's session on this host, with `bye` and `why` ("removed", "remote_off", "quit") when it says one.
 pub(crate) fn end_hosted(st: &AppState, device_id: &str, why: Option<&str>) {
@@ -477,13 +481,17 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
                             heard.push((event.to_string(), m.get("payload").cloned().unwrap_or(Value::Null)));
                         }
                     }
-                    // a file or a large answer (GA-374), with the key of this session, which may end before it is fetched
+                    // a file or a large answer (GA-374), with the key of this session, which may end before it is fetched:
+                    // made with the salt the host picked, and refused for a blob id this session had before (GA-380)
                     Some("blob") => {
                         let id = m.get("id").and_then(Value::as_u64).unwrap_or(u64::MAX);
                         if let Some(at) = ds.waiting.iter().position(|w| *w == id) {
                             ds.waiting.remove(at);
-                            let answer = super::files::BlobAnswer::of(&m, |blob_id| session.blob_key(blob_id)).map(Answer::Blob)
-                                .ok_or_else(|| format!("{name}'s answer was a file this Hersir can't read."));
+                            let answer = match super::files::BlobAnswer::of(&m, |blob_id, salt| session.take_blob_key(blob_id, salt)) {
+                                Some(Ok(b)) => Ok(Answer::Blob(b)),
+                                Some(Err(e)) => Err(e.to_string()),
+                                None => Err(format!("{name}'s answer was a file this Hersir can't read.")),
+                            };
                             ds.answers.insert(id, answer);
                             moved = true;
                         }
@@ -680,9 +688,11 @@ pub(crate) fn device_session_id(st: &AppState, host_id: &str) -> Option<String> 
     lock(&st.remote.live).device_sessions.get(&host_id.to_ascii_lowercase()).and_then(|d| d.session.as_ref()).map(|s| s.id().to_string())
 }
 
-/// The key of a blob in this device's session with a host (GA-374), while the session runs.
-pub(crate) fn device_blob_key(st: &AppState, host_id: &str, blob_id: &str) -> Option<zeroize::Zeroizing<[u8; 32]>> {
-    lock(&st.remote.live).device_sessions.get(&host_id.to_ascii_lowercase()).and_then(|d| d.session.as_ref()).map(|s| s.blob_key(blob_id))
+/// The key of a blob this device seals in its session with a host (GA-374), with the salt it picked: refused for a blob
+/// id the session had before (GA-380). None when no session runs.
+pub(crate) fn device_blob_key(st: &AppState, host_id: &str, blob_id: &str, salt: &[u8; BLOB_SALT]) -> Option<BlobKey> {
+    lock(&st.remote.live).device_sessions.get_mut(&host_id.to_ascii_lowercase()).and_then(|d| d.session.as_mut())
+        .map(|s| s.take_blob_key(blob_id, salt))
 }
 
 /// `call`, with a blob answer as it came (a file of the host's, or an answer over 1 MiB): the caller fetches it.
