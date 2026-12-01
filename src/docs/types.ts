@@ -72,4 +72,6 @@ export type DocsHost = {
   shareable?: (href: string) => string;
   /** The browser has its own theme switch; Hersir's window follows Hersir's theme. */
   themeSwitch?: { theme: "dark" | "light"; toggle: () => void };
+  /** Another computer's Docs (GA-381): its HTML is cleaned before it is drawn (clean.ts), as it comes from that host. */
+  cleanHtml?: boolean;
 };

@@ -12,6 +12,8 @@ import type { DocsHost } from "../docs/types";
 const state = vi.hoisted(() => ({
   project: null as unknown, serve: null as unknown, open: vi.fn(), opened: [] as string[], refuse: null as string | null,
   direct: false, sets: [] as unknown[], sent: [] as string[], went: [] as unknown[],
+  // GA-381: the window's workspace (lib/hosts.ts), this computer's own unless a test shows another computer's
+  ws: null as unknown,
 }));
 // The page called as a function (state.direct): useState gives the first value, and its setter records into sets.
 vi.mock("react", async (orig) => {
@@ -37,6 +39,11 @@ vi.mock("../lib/useData", () => ({
   },
 }));
 vi.mock("../lib/drawers", async (orig) => ({ ...(await orig<object>()), useDrawer: () => state.open }));
+vi.mock("../lib/hosts", async (orig) => {
+  const real = await orig<typeof import("../lib/hosts")>();
+  const own = { hosts: [], selected: null, switching: false, epoch: 0, went: null, error: null };
+  return { ...real, useWorkspace: () => real.workspaceOf((state.ws ?? own) as Parameters<typeof real.workspaceOf>[0]) };
+});
 
 const { DocsPage, docsUrl } = await import("./DocsPage");
 
@@ -74,6 +81,7 @@ beforeEach(() => {
   state.sets = [];
   state.sent = [];
   state.went = [];
+  state.ws = null;
 });
 
 describe("the Docs page", () => {
@@ -149,6 +157,35 @@ describe("the docs server's key", () => {
     finally { state.direct = false; }
     expect(host?.agentsUrl("llms.txt")).toBe(`http://127.0.0.1:4380/t/${KEY}/p/kade/llms.txt`);
     expect(host?.agentsUrl("md/reference/app/User.php/User.md")).toBe(`http://127.0.0.1:4380/t/${KEY}/p/kade/md/reference/app/User.php/User.md`);
+  });
+});
+
+// GA-381 QA (GA-375's #9): another computer's Docs come as that host sends them, so the Docs page asks for them to be
+// cleaned before they are drawn (DocsHost.cleanHtml); this computer's own, rendered by Hersir here, are drawn as before.
+describe("Docs from another computer", () => {
+  function hostOf(): DocsHost | undefined {
+    state.direct = true;
+    try {
+      const find = (n: ReactNode): DocsHost | undefined => {
+        if (!n || typeof n !== "object") return undefined;
+        if (Array.isArray(n)) { for (const c of n as ReactNode[]) { const f = find(c); if (f) return f; } return undefined; }
+        const el = n as ReactElement<{ host?: DocsHost; children?: ReactNode }>;
+        return el.props?.host ?? find(el.props?.children);
+      };
+      return find(DocsPage({ id: "kade" }));
+    } finally { state.direct = false; }
+  }
+  const mac = { id: "this", name: "MacBook", state: "this", offlineSince: null, inbox: 0, message: null, projects: [] };
+  const pc = { id: "pc", name: "PC", state: "connected", offlineSince: null, inbox: 0, message: null, projects: [] };
+
+  it("are cleaned before they are drawn", () => {
+    state.ws = { hosts: [mac, pc], selected: "pc", switching: false, epoch: 1, went: null, error: null };
+    expect(hostOf()?.cleanHtml).toBe(true);
+  });
+  it("this computer's own Docs are drawn as before, also with another computer paired", () => {
+    expect(hostOf()?.cleanHtml).toBe(false);
+    state.ws = { hosts: [mac, pc], selected: "this", switching: false, epoch: 1, went: null, error: null };
+    expect(hostOf()?.cleanHtml).toBe(false);
   });
 });
 

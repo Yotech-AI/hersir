@@ -13,6 +13,7 @@ import { DocsView } from "../docs/DocsView";
 import { parseDocsPath } from "../docs/route";
 import type { DocsHost } from "../docs/types";
 import { useData } from "../lib/useData";
+import { useWorkspace } from "../lib/hosts";
 import { useDrawer } from "../lib/drawers";
 
 /** Project `id`'s docs page at the docs server's address `base`, at docs address `docs` (its Home without one), in `theme`. */
@@ -39,6 +40,8 @@ export function DocsPage({ id, docs = "" }: { id: string; docs?: string }) {
   const { data: p, error } = useData(() => getProject(id), [id]);
   const served = useData(() => docsServe(), []);
   const open = useDrawer();
+  // another computer's Docs come as that host sends them: cleaned before they are drawn (GA-381)
+  const remote = useWorkspace().remote;
   const [msg, setMsg] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const base = served.data;
@@ -49,7 +52,8 @@ export function DocsPage({ id, docs = "" }: { id: string; docs?: string }) {
     agentsUrl: (path) => (base ? `${base}/p/${encodeURIComponent(id)}/${path}` : null),
     openExternal: (url) => { openUrl(url).catch((e) => setMsg(String(e))); },
     copy: (text) => navigator.clipboard.writeText(text),
-  }), [id, base]);
+    cleanHtml: remote,
+  }), [id, base, remote]);
   const route = useMemo(() => parseDocsPath(docs), [docs]);
   if (error) return <div className="error-banner">{error}</div>;
   if (!p) return null;
