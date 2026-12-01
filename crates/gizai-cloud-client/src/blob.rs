@@ -217,14 +217,16 @@ pub fn session_ended() -> Error {
     Error::Local("The session with the other computer ended: try again.".into())
 }
 
+/// What gives `upload` a blob's key from its id and salt: the session's `take_blob_key`.
+pub type KeyFor<'a> = dyn Fn(&str, &[u8; BLOB_SALT]) -> Result<Zeroizing<[u8; 32]>> + 'a;
+
 /// Sends a file of `len` bytes, read from `src`, to the device `to` (a host's device, or a device's host) as a blob:
 /// `POST /relay/blobs` with its sealed size, the sealed bytes to R2, then `…/sent`. The salt is 32 new random bytes for
 /// this file (GA-380); `key` gives the blob's key from its id and the salt (the session's `take_blob_key`), or an error
 /// when the session is gone (`session_ended`) or already had that blob id, and then nothing is uploaded. A file over 100
 /// MB is refused before anything is sent (`Error::FileTooLarge` with `TOO_LARGE`), as is one the server refuses as too
 /// large.
-pub fn upload(api: &Api, to: &str, len: u64, src: &mut dyn Read, max: u64,
-              key: &dyn Fn(&str, &[u8; BLOB_SALT]) -> Result<Zeroizing<[u8; 32]>>) -> Result<Sent> {
+pub fn upload(api: &Api, to: &str, len: u64, src: &mut dyn Read, max: u64, key: &KeyFor<'_>) -> Result<Sent> {
     if len > max {
         return Err(Error::FileTooLarge(TOO_LARGE.into()));
     }
