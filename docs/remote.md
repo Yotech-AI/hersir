@@ -139,7 +139,8 @@ A host and its devices are one account's own computers, paired by hand. What Rem
 taken over: the rules below keep the other one safe then, and keep files from Hersir Cloud itself (end to end). They
 don't take control away from you.
 
-A device paired with *Everything* (`full`) may do everything you can do on PC itself, except the host-only list below
+A device paired as `full` (every new device, since GA-381 took the choice out of pairing) may do everything you can do
+on PC itself, except the host-only list below
 (the terminal, the Editor, folders, what widens what agents may run, accounts, the updater, backups, Hersir Cloud's
 sign-in, Use from other devices, the app and its window, and the project's and Settings' fields named in the table).
 By Jefsev's choice of 1 Dec 2026 (GA-375's #3 and #7, accepted), that includes:
@@ -148,7 +149,8 @@ By Jefsev's choice of 1 Dec 2026 (GA-375's #3 and #7, accepted), that includes:
   rights;
 - changing a project's repository link and main branch (`save_project`'s `repoUrl` and `defaultBranch`).
 
-*Board and chat only* (`board`) leaves out Run, Stop, Continue and approvals. A device's files reach the host only as
+*Board and chat only* (`board`), which only a device paired before GA-381 can have, leaves out Run, Stop, Continue and
+approvals. A device's files reach the host only as
 its uploads, and only those the window picked, dropped or pasted; a host's files open on a device only as downloaded
 files, never as programs (*Files*).
 
