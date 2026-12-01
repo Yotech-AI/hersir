@@ -460,25 +460,24 @@ describe("design/README.md says how the pages and the drawer sit now", () => {
       expect(onb.get("background")).toContain("var(--canvas-to)");
       expect(decl("onboarding.css", ".onb-top").has("border-bottom")).toBe(false);
     });
-    it("one island, 760 wide (the 640 column and 60 each side), centred, its fill and island-radius", () => {
-      expect(decl("onboarding.css", ".onb").get("--onb-w")).toMatch(/^min\(calc\(640px \+ 20 \* var\(--ui-grow, 0px\)\),/);
+    it("one island that fills the window under the top row, its fill and island-radius, with one 560 column in the middle", () => {
+      expect(decl("onboarding.css", ".onb").get("--onb-w")).toMatch(/^min\(calc\(560px \+ 20 \* var\(--ui-grow, 0px\)\),/);
       const island = decl("onboarding.css", ".onb-island");
-      expect([island.get("width"), island.get("margin"), island.get("background"), island.get("border-radius"), island.get("overflow")])
-        .toEqual(["calc(var(--onb-w) + 120px)", "0 auto", "var(--island)", "var(--island-radius)", "hidden"]);
-      expect(island.has("box-shadow")).toBe(false);
-      expect(island.has("border")).toBe(false);
+      expect([island.get("background"), island.get("border-radius"), island.get("overflow")]).toEqual(["var(--island)", "var(--island-radius)", "hidden"]);
+      for (const none of ["width", "box-shadow", "border"]) expect([none, island.has(none)]).toEqual([none, false]);
+      const col = decl("onboarding.css", ".onb-col");
+      expect([col.get("width"), col.get("margin")]).toEqual(["var(--onb-w)", "0 auto"]);
     });
-    it("the step scrolls inside the island; the actions stay at its foot, 24 from its edge, above a line", () => {
+    it("the step scrolls inside the island; the actions stay at its foot, as wide as the column", () => {
       expect(decl("onboarding.css", ".onb-scroll").get("overflow-y")).toBe("auto");
       expect(decl("onboarding.css", ".onb-scroll").get("flex")).toBe("1");
-      const actions = decl("onboarding.css", ".onb-actions");
-      expect([actions.get("flex"), actions.get("margin"), actions.get("border-top")]).toEqual(["none", "0 auto 24px", "1px solid var(--line)"]);
+      const foot = decl("onboarding.css", ".onb-foot");
+      expect([foot.get("position"), foot.get("bottom"), foot.get("width"), foot.get("margin")]).toEqual(["sticky", "0", "var(--onb-w)", "0 auto"]);
     });
-    it("the steps: the current number an accent ring on island, the others text-2 (text-3 would drop under AA on the background)", () => {
-      const on = decl("onboarding.css", ".onb-step.on .num");
-      expect([on.get("border-color"), on.get("background")]).toEqual(["var(--accent)", "var(--island)"]);
-      expect(decl("onboarding.css", ".onb-step").get("color")).toBe("var(--text-2)");
-      expect(decl("onboarding.css", ".onb-eyebrow").get("color")).toBe("var(--text-2)");
+    it("the steps are bars: the current one the accent, a done one between it and line-2, the others line-2", () => {
+      expect(decl("onboarding.css", ".onb-seg::before").get("background")).toBe("var(--line-2)");
+      expect(decl("onboarding.css", ".onb-seg.on::before").get("background")).toBe("var(--accent)");
+      expect(decl("onboarding.css", ".onb-seg.done::before").get("background")).toBe("color-mix(in srgb, var(--accent) 55%, var(--line-2))");
     });
   });
 }

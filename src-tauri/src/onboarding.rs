@@ -1,7 +1,11 @@
 //! First start (GA-162): the onboarding a new install shows. It asks your name and your team's name, which coding CLIs
 //! to use (Settings → Coding CLIs: `find_clis`, `save_clis`) and whether to import MCP servers (`scan_claude_code_mcp`,
 //! `import_mcp_servers`), then opens the Chief's welcome chat. The rest is `gizai_core::onboarding`.
+use std::path::PathBuf;
+
+use gizai_core::folders::{self, Places};
 use gizai_core::onboarding::{self as core_onboarding, OnboardingInput};
+use gizai_core::project_scan::{self, ProjectScan};
 
 use crate::AppState;
 use crate::chat::TurnSummary;
@@ -39,12 +43,13 @@ pub(crate) fn skip_at_start(db: &gizai_core::db::Db) {
 }
 
 /// Finish: saves your name, the team's and the agents' coding CLI (`gizai_core::onboarding::finish`), then, when the
-/// Chief can answer, starts a new chat with the welcome message (`gizai_core::onboarding::WELCOME`) as yours and the
-/// Chief's answer to it. Returns that chat's id, and a handle that resolves when the answer has ended. None when the
-/// Chief can't answer (`lead_can_chat`), or its chat couldn't start (why goes to stderr): the names and the CLI are
-/// saved all the same.
+/// Chief can answer, starts a new chat with the welcome message (`gizai_core::onboarding::WELCOME`, or the input's own
+/// first message) as yours and the Chief's answer to it. Returns that chat's id, and a handle that resolves when the
+/// answer has ended. None when the Chief can't answer (`lead_can_chat`), or its chat couldn't start (why goes to
+/// stderr): the names and the CLI are saved all the same.
 pub async fn finish(st: &AppState, input: OnboardingInput) -> Result<Option<(String, tokio::task::JoinHandle<TurnSummary>)>, String> {
     let st2 = st.clone();
+    let first = core_onboarding::first_message(&input).to_string();
     // Off the async threads: finding Claude Code may ask your login shell.
     let can_chat = tokio::task::spawn_blocking(move || -> Result<bool, String> {
         core_onboarding::finish(&st2.db, &st2.you_id, &input).map_err(|e| e.to_string())?;
@@ -55,13 +60,34 @@ pub async fn finish(st: &AppState, input: OnboardingInput) -> Result<Option<(Str
     if !can_chat {
         return Ok(None);
     }
-    match crate::chat::send(st, None, core_onboarding::WELCOME.to_string(), None).await {
+    match crate::chat::send(st, None, first, None).await {
         Ok(started) => Ok(Some(started)),
         Err(e) => {
             eprintln!("gizai: the welcome chat with the Chief could not start: {e}");
             Ok(None)
         }
     }
+}
+
+/// The git repositories in `folder` (`~/` is your home folder), each with the project that has its folder already. It
+/// reads files only (`gizai_core::project_scan`).
+pub fn scan_projects(st: &AppState, folder: &str) -> Result<ProjectScan, String> {
+    let home = Places::without_checkouts(&st.db).home;
+    // a path that isn't a full one goes on as typed: the scan says what to give instead
+    let path = folders::normalize(folder, &home).unwrap_or_else(|| PathBuf::from(folder.trim()));
+    let projects: Vec<(String, PathBuf)> = gizai_core::projects::list(&st.db).map_err(|e| e.to_string())?.into_iter()
+        .filter_map(|p| Some((p.name, PathBuf::from(p.repo_path.filter(|r| !r.trim().is_empty())?))))
+        .collect();
+    Ok(project_scan::scan(&path, &projects))
+}
+
+/// The usual projects folder in your home folder that holds a repository (`project_scan::guess`).
+pub fn projects_folder_guess(st: &AppState) -> Option<String> {
+    let home = Places::without_checkouts(&st.db).home;
+    if home.as_os_str().is_empty() {
+        return None;
+    }
+    project_scan::guess(&home).map(|p| p.display().to_string())
 }
 
 /// Whether the Chief can answer in a new chat: an agent has Chat on, and the coding CLI it runs on is one the chat

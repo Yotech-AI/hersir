@@ -52,11 +52,16 @@ export const dismissUnexpectedEnd = () => invoke<void>("dismiss_unexpected_end")
 
 // The first start's onboarding (GA-162, GA-164): it waits on a new install until it is finished or skipped.
 export const onboardingPending = () => invoke<boolean>("onboarding_pending");
-/** Saves your name, the team's and the agents' CLI, then starts the Team Lead's welcome chat: resolves with its thread id, or
- *  null when the Team Lead can't answer (no Claude Code). An empty name or an unknown CLI fails and changes nothing. */
+/** Saves your name, the team's, the agents' CLI and what they may do, then starts the Chief's chat with its first message:
+ *  resolves with its thread id, or null when the Chief can't answer (no Claude Code). An empty name, an unknown CLI or a
+ *  folder the Chief may not have fails and changes nothing. */
 export const finishOnboarding = (input: T.OnboardingInput) => invoke<string | null>("finish_onboarding", { input });
 /** Skip setup: the onboarding no longer waits; nothing else changes. */
 export const skipOnboarding = () => invoke<void>("skip_onboarding");
+/** The git repositories in a folder and one level under it. Reads files only; no git runs. */
+export const scanProjectsFolder = (folder: string) => invoke<T.ProjectScan>("scan_projects_folder", { folder });
+/** The folder your projects are probably in (~/projects, ~/code, ~/Herd …), or null. */
+export const projectsFolderGuess = () => invoke<string | null>("projects_folder_guess");
 
 // Closing Gizai with unsaved text in an editor (GA-122). The page says when it has some; then closing the window or
 // quitting waits for the page's answer: "asking" (the question shows), "close" (go on closing) or "stay".

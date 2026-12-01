@@ -1,7 +1,7 @@
 // Import from Claude Code's rows: the servers in each Claude Code's config file, each with a tick, the names of its lines
 // only (never their values), Already in the list, and another name for a ticked one whose name is taken. Settings → MCP
-// servers → Import from Claude Code (McpSettings) and step 3 of the first start's onboarding (GA-164) show the same rows
-// with the same rules; each keeps the ticks itself.
+// servers → Import from Claude Code (McpSettings) shows these rows; the first start's onboarding draws its own with the
+// same picks and rules. Each keeps the ticks itself.
 import { nameProblem, serverWhere, TRANSPORT_LABEL } from "../lib/mcp";
 import type { McpScan } from "../types";
 

@@ -954,6 +954,16 @@ pub async fn finish_onboarding(st: State<'_, AppState>, input: gizai_core::onboa
 /// Skips the onboarding: it no longer waits, and nothing else changes.
 #[tauri::command]
 pub async fn skip_onboarding(st: State<'_, AppState>) -> R<()> { off(&st, crate::onboarding::skip).await }
+/// The first start's projects step: the git repositories in a folder (`~/` is your home folder). Reads files only.
+#[tauri::command]
+pub async fn scan_projects_folder(st: State<'_, AppState>, folder: String) -> R<gizai_core::project_scan::ProjectScan> {
+    off(&st, move |st| crate::onboarding::scan_projects(st, &folder)).await
+}
+/// The usual projects folder in your home folder that holds a repository, or None.
+#[tauri::command]
+pub async fn projects_folder_guess(st: State<'_, AppState>) -> R<Option<String>> {
+    off(&st, |st| Ok(crate::onboarding::projects_folder_guess(st))).await
+}
 
 // ---- pull requests on GitHub ----
 /// Open pull request (a card in Review): pushes the card's branch with your git login and opens its pull request with gh.

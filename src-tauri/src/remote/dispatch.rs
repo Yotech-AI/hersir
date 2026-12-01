@@ -410,7 +410,7 @@ pub const HOST_ONLY: &[&str] = &[
     "editor_fetch", "editor_update", "start_by_hand", "hand_card", "hand_commit", "hand_push", "hand_over",
     // folders and worktrees
     "check_repo", "check_agent_folders", "list_old_worktrees", "remove_old_worktrees", "remove_old_worktree_anyway",
-    "open_logs_folder",
+    "open_logs_folder", "scan_projects_folder", "projects_folder_guess",
     // what widens what an agent may run
     "add_agent", "update_agent", "save_agent_mcp", "save_agent_cli_tools", "ask_cli_tools", "save_clis", "find_clis",
     "detect_claude", "detect_gh", "save_mcp_server", "remove_mcp_server", "list_mcp_tools", "scan_claude_code_mcp",
