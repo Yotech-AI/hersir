@@ -1,15 +1,10 @@
-// GA-164 QA: the first start's onboarding, step by step, against GA-164's acceptance criteria and GA-168's texts
-// (design/onboarding/README.md). React itself renders OnboardingPage here (react-dom/client, so its state, effects and
-// focus really run) into a small stand-in DOM, as StreamParses.test.tsx does: there is no DOM library in the project.
-// Clicks, typing, ticks, the select and Enter go through React's own event listeners. The api is a fake over a small
-// world (the CLIs installed and listed, Claude Code's MCP servers, Settings' servers) that records each call. Since
-// GA-295 the steps sit in one island under the top row, without the mountains. Step 1: the seeded name, the empty team name, Next needs both. Step 2: the CLIs found, the
-// ticked ones added with save_clis, the agents' CLI picked, and without Claude Code the warning, its link and Look again.
-// Step 3: Settings' import rows and rules, importing and going on without. Step 4: the summary, and Open the Chief's
-// chat sends what finish_onboarding needs. Skip setup on every step; an error stays under its step.
+// The first start's onboarding (OnboardingPage), step by step. React itself renders it (react-dom/client, so its state,
+// effects and events are the real ones) into a small stand-in DOM, and the api is a fake over a small world that records
+// each call: the CLIs installed, a projects folder's repositories, the clients and projects there are, Claude Code's MCP
+// servers, and Hersir Cloud.
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { Cli, CliStatus, McpCandidate, McpScan } from "../types";
+import type { Cli, CliStatus, FoundRepo, McpCandidate, McpScan, ProjectInput, ProjectScan } from "../types";
 
 // ---- a stand-in DOM, as much of it as React DOM and the onboarding use ----
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -117,67 +112,111 @@ const h = vi.hoisted(() => ({
   calls: [] as [string, unknown[]][],
   /** What the fake api answers, by function name; one without an answer never settles. */
   api: {} as Record<string, (...a: unknown[]) => unknown>,
+  /** The folder the dialog of Change gives. */
+  dialog: null as string | null,
   opened: [] as string[],
-  /** GA-360: who listens to cloud-changed and restore-changed. */
+  /** Who listens to cloud-changed and restore-changed. */
   heard: { cloud: [] as ((s: unknown) => void)[], restore: [] as ((s: unknown) => void)[] },
 }));
-vi.mock("../api", () => Object.fromEntries(["appInfo", "listUsers", "getTeam", "findClis", "listClis", "saveClis", "scanClaudeCodeMcp", "listMcpServers",
-  "importMcpServers", "finishOnboarding", "skipOnboarding",
-  // GA-360: Restore from Hersir Cloud on the first screen, then GA-218's restore
+vi.mock("../api", () => Object.fromEntries(["appInfo", "listUsers", "getTeam", "findClis", "listClis", "saveClis", "githubStatus", "listProjects",
+  "projectsFolderGuess", "scanProjectsFolder", "checkAgentFolders", "teamTemplates", "previewTeamTemplate", "importTeamTemplate", "scanClaudeCodeMcp",
+  "listMcpServers", "importMcpServers", "listClients", "saveClient", "saveProject", "finishOnboarding", "skipOnboarding",
+  // Restore from Hersir Cloud on the first step (GA-360), then GA-218's restore
   "cloudStatus", "onCloudChanged", "cloudSignIn", "cloudCancelSignIn", "cloudEnterRecovery", "cloudListBackups", "cloudStartRestore",
   "restoreStatus", "onRestoreChanged", "cancelRestore", "restartToRestore"].map((name) => [name, (...a: unknown[]) => {
   h.calls.push([name, a]);
   const f = h.api[name];
   return f ? Promise.resolve().then(() => f(...a)) : new Promise(() => {});
 }])));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: () => Promise.resolve(h.dialog) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (url: string) => { h.opened.push(url); return Promise.resolve(); } }));
-// GA-360: Restart now (UpdateNotice's RestartButton) asks first while agents work; none do on the first screen
+// Restart now (UpdateNotice's RestartButton) asks first while agents work; none do on the first start
 vi.mock("../lib/useLiveRuns", () => ({ useLiveRuns: () => [] }));
 vi.mock("../components/chat/useChat", () => ({ useChatLive: () => [] }));
 
 const { createRoot } = await import("react-dom/client");
 const { createElement } = await import("react");
 const { OnboardingPage } = await import("./OnboardingPage");
+const { WELCOME } = await import("../lib/onboarding");
 
 // ---- the world the fake api answers from ----
+const DAY = 86_400_000;
+const CODE = "/home/jefsev/code";
+const WORK = "/home/jefsev/work";
 const claudeCode = (found: boolean): CliStatus => ({ id: "claude_code", name: "Claude Code", kind: "claude_code", command: "claude", env: [], args: "",
   path: found ? "/home/jefsev/.local/bin/claude" : null, problem: found ? null : "claude isn't on your login shell's PATH" });
-const installed = (name: string, kind: Cli["kind"], program: string): Cli => ({ id: "", name, kind, command: program, env: [], args: "" });
-const CODEX = installed("Codex", "codex", "/home/jefsev/.npm-global/bin/codex");
-const GEMINI = installed("Gemini", "gemini", "/home/jefsev/.npm-global/bin/gemini");
+const CODEX: Cli = { id: "", name: "Codex", kind: "codex", command: "/home/jefsev/.npm-global/bin/codex", env: [], args: "" };
+const repo = (folder: string, name: string, owner: string | null, daysAgo: number): FoundRepo => ({
+  path: `${folder}/${name}`, name, remoteUrl: owner ? `https://github.com/${owner}/${name}` : null, branch: "main", stack: ["Laravel"],
+  lastActivityAt: Date.now() - daysAgo * DAY, project: null,
+});
 const server = (key: string, name: string, extra: Partial<McpCandidate> = {}): McpCandidate => ({ key, name, account: "Claude Code", scope: "user",
   folder: null, transport: "http", command: "", args: [], url: `https://mcp.${name}.com/mcp`, envNames: [], headerNames: [], already: false, clash: null, ...extra });
-const SCAN: McpScan = { servers: [
-  server("user:figma", "figma"),
-  server("user:github", "github", { transport: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-github"], url: "", envNames: ["GITHUB_PERSONAL_ACCESS_TOKEN"] }),
-  server("local:linear", "linear", { scope: "local", folder: "/home/jefsev/code/kade", transport: "sse", url: "https://mcp.linear.app/sse", clash: "linear" }),
-], problems: [] };
-const AGENTS = ["Team Lead", "Backend Agent", "Frontend Agent", "QA Agent", "DevOps Agent"];
+const SERVERS: McpScan = { servers: [server("user:figma", "figma"), server("user:linear", "linear", { clash: "linear" })], problems: [] };
+const TEMPLATES = [
+  { key: "software", name: "Software team", description: "The five agents a new install gets." },
+  { key: "agency", name: "Agency", description: "Client work, with a design step." },
+];
 
-let world: { claude: boolean; listed: CliStatus[]; installed: Cli[]; scan: McpScan; servers: string[]; chat: string | null };
+let world: {
+  claude: boolean; listed: CliStatus[]; guess: string | null; folders: Record<string, ProjectScan>; clients: { id: string; name: string }[];
+  projects: { id: string; key: string; repoPath: string | null }[]; servers: string[]; chat: string | null;
+  /** Why the agent form refuses each folder; a folder that is not here is fine. */
+  refused: Record<string, string>;
+  /** The project whose first save fails. */
+  failsOnce: string | null;
+};
 beforeEach(() => {
-  world = { claude: true, listed: [], installed: [CODEX, GEMINI], scan: SCAN, servers: ["linear"], chat: "thread-1" };
+  world = { claude: true, listed: [], guess: CODE, clients: [], projects: [], servers: ["linear"], chat: "thread-1", failsOnce: null, refused: {}, folders: {
+    [CODE]: { folder: CODE, problems: [], repos: [repo(CODE, "api", "groene-fiets", 5), repo(CODE, "old-site", "groene-fiets", 400),
+      repo(CODE, "sandbox", null, 9), repo(CODE, "webshop", "groene-fiets", 2)] },
+    [WORK]: { folder: WORK, problems: [], repos: [repo(WORK, "portal", "kade-logistics", 1)] },
+  } };
   h.calls = [];
+  h.dialog = null;
   h.opened = [];
+  h.heard = { cloud: [], restore: [] };
   h.api = {
     appInfo: () => ({ version: "0.0.0", data_dir: "/data", you_id: "you", selftest: false }),
     listUsers: () => [{ id: "p0", name: "Someone else", handle: "else", openTasks: 0 }, { id: "you", name: "Jefsev", handle: "jefsev", openTasks: 0 }],
-    getTeam: () => ({ id: "t1", name: "Team", states: [], labels: [], members: [
-      ...AGENTS.map((name, i) => ({ actorId: `a${i}`, name, kind: "agent" })), { actorId: "you", name: "Jefsev", kind: "user" }] }),
-    // find_clis: the known CLIs installed that aren't listed yet, each with an empty id
-    findClis: () => world.installed.filter((c) => !world.listed.some((l) => l.name.toLowerCase() === c.name.toLowerCase())).map((c) => ({ ...c, id: "" })),
+    getTeam: () => ({ id: "t1", name: "My team", states: [], labels: [], members: [] }),
+    findClis: () => (world.listed.some((c) => c.name === "Codex") ? [] : [CODEX]),
     listClis: () => [claudeCode(world.claude), ...world.listed],
-    // save_clis takes the whole list (without the built-in Claude Code) and gives each new one an id
     saveClis: (clis) => {
       world.listed = (clis as Cli[]).map((c) => ({ ...c, id: c.id || `cli-${c.name.toLowerCase()}`, path: c.command, problem: null }));
       return [claudeCode(world.claude), ...world.listed];
     },
-    scanClaudeCodeMcp: () => world.scan,
+    githubStatus: () => ({ account: "jefsev" }),
+    listProjects: () => world.projects.map((p) => ({ ...p })),
+    projectsFolderGuess: () => world.guess,
+    scanProjectsFolder: (folder) => structuredClone(world.folders[String(folder)] ?? { folder, repos: [], problems: [`There is no folder at ${folder}.`] }),
+    checkAgentFolders: (folders) => (folders as { path: string }[]).map((f) => ({ path: f.path, error: world.refused[f.path] ?? null, warning: null })),
+    teamTemplates: () => TEMPLATES,
+    previewTeamTemplate: (source) => {
+      const t = TEMPLATES.find((x) => x.key === (source as { builtin: string }).builtin)!;
+      return { teamName: t.name, columns: [{ name: "To do", kind: "ready", auto: true, next: null, agents: ["Builder"] }], agents: [], labelsAdded: [], notes: [] };
+    },
+    importTeamTemplate: () => "team-2",
+    scanClaudeCodeMcp: () => SERVERS,
     listMcpServers: () => world.servers.map((name) => ({ id: name, name })),
     importMcpServers: (picks) => {
-      const added = (picks as { key: string; name: string }[]).map((p) => p.name);
-      world.servers.push(...added);
-      return added.map((name) => ({ id: name, name }));
+      const names = (picks as { name: string }[]).map((p) => p.name);
+      world.servers.push(...names);
+      return names.map((name) => ({ id: name, name }));
+    },
+    listClients: () => world.clients.map((c) => ({ ...c })),
+    saveClient: (_id, input) => {
+      world.clients.push({ id: `client-${world.clients.length + 1}`, name: (input as { name: string }).name });
+      return `client-${world.clients.length}`;
+    },
+    saveProject: (_id, input) => {
+      const p = input as ProjectInput;
+      if (world.failsOnce === p.name) {
+        world.failsOnce = null;
+        return Promise.reject("the disk is full");
+      }
+      world.projects.push({ id: `project-${world.projects.length + 1}`, key: p.key, repoPath: p.repoPath ?? null });
+      return `project-${world.projects.length}`;
     },
     finishOnboarding: () => world.chat,
     skipOnboarding: () => undefined,
@@ -185,8 +224,6 @@ beforeEach(() => {
 });
 
 // ---- helpers ----
-// One turn of the event loop for React and the fake api. A timer tick is about 16 ms on Windows, so the helpers wait for
-// what they wait for, at most 1.5 s, and the check after them then fails.
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 async function until(done: () => boolean) {
   const end = Date.now() + 1500;
@@ -206,526 +243,397 @@ afterEach(async () => {
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 const text = (n: FakeNode = container) => squash(n.textContent);
 const heading = () => text(container.all().find((n) => n.nodeName === "H1")!);
-const eyebrow = () => text(container.all().find((n) => n.attrs.get("id") === "onb-eyebrow")!);
 const byId = (id: string) => container.all().find((n) => n.attrs.get("id") === id) ?? null;
-const byLabel = (label: string) => container.all().filter((n) => n.attrs.get("aria-label") === label);
+const byLabel = (label: string) => container.all().find((n) => n.attrs.get("aria-label") === label) ?? null;
 const byClass = (c: string, at: FakeNode = container) => at.all().filter((n) => n.nodeType === 1 && (n.attrs.get("class") ?? "").split(" ").includes(c));
 const button = (name: string) => container.all().find((n) => n.nodeName === "BUTTON" && text(n) === name) ?? null;
 const off = (n: FakeNode | null) => !!n?.hasAttribute("disabled");
 const calls = (name: string) => h.calls.filter(([n]) => n === name).map(([, a]) => a);
 const alert = () => { const a = container.all().find((n) => n.attrs.get("role") === "alert"); return a ? text(a) : null; };
+const on = (title: string) => () => heading() === title;
+/** The radio of the choice whose row starts with `name`. */
+const option = (name: string) => container.all().find((n) => n.nodeName === "LABEL" && text(n).startsWith(name))!.all().find((n) => n.nodeName === "INPUT")!;
+const ticked = () => container.all().filter((n) => n.nodeName === "INPUT" && n.checked).map((n) => n.attrs.get("aria-label"));
+const summary = () => Object.fromEntries(container.all().filter((n) => n.nodeName === "DT").map((dt) => [text(dt), text(dt.nextSibling!)]));
+const start = () => button("Start with the Chief");
+const finished = () => done.mock.calls.length > 0;
+const sent = () => calls("finishOnboarding")[0][0] as Record<string, unknown>;
+const saved = () => calls("saveProject").map(([, input]) => input as ProjectInput);
 
 const click = async (n: FakeNode | null, then: () => boolean = () => true) => {
   expect(n, "the thing to click").not.toBeNull();
   await act(async () => { fire(n!, "click"); });
   await until(then);
 };
-/** Types `value` into a text field, as a person does: the field holds it, then the input event. */
 const type = async (field: FakeNode | null, value: string) => {
   expect(field, "the field").not.toBeNull();
   await act(async () => { field!.value = value; fire(field!, "input"); });
   await tick();
 };
-/** Ticks or unticks a checkbox, as a click on it does. */
-const tickBox = async (box: FakeNode, on: boolean) => {
-  await act(async () => { box.checked = on; fire(box, "click"); });
+const setBox = async (box: FakeNode | null, checked: boolean) => {
+  expect(box, "the box").not.toBeNull();
+  await act(async () => { box!.checked = checked; fire(box!, "click"); });
   await tick();
 };
-const pick = async (select: FakeNode, value: string) => {
-  await act(async () => { select.value = value; fire(select, "change"); });
-  await tick();
-};
-const enter = async (at: FakeNode, then: () => boolean = () => true) => {
-  await act(async () => {
-    fire(at, "keydown", { key: "Enter", keyCode: 13, which: 13, repeat: false, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, isComposing: false });
-  });
-  await until(then);
-};
-const on = (title: string) => () => heading().startsWith(title);
 
-/** The onboarding opened, its step 1 filled in from the seed. */
-async function open() {
+async function mount() {
   done = vi.fn();
   container = doc.createElement("div");
   body.appendChild(container);
   root = createRoot(container as unknown as HTMLElement);
   await act(async () => { root!.render(createElement(OnboardingPage, { onDone: done })); });
-  await until(() => byId("onb-you")?.value === "Jefsev" && text().includes("Your team starts with five agents") && h.calls.some(([n]) => n === "listClis"));
+  await until(() => byId("onb-you")?.value === "Jefsev");
 }
-/** From step 1 to step 2, with the team's name typed. */
-async function toClis(team = "YoTech") {
-  await type(byId("onb-team"), team);
-  await click(button("Next"), () => on("Coding CLIs")() && !text().includes("Looking for coding CLIs"));
+/** The first start opened, with everything it looks up at the start there. */
+async function open() {
+  await mount();
+  await until(() => !text().includes("Looking…") && calls("listMcpServers").length > 0 && calls("previewTeamTemplate").length === TEMPLATES.length);
 }
-async function toMcp() { await toClis(); await click(button("Next"), () => on("MCP servers")() && !text().includes("Looking for the MCP servers")); }
-async function toReady() { await toMcp(); await click(button("Next"), on("You're all set")); }
-/** The summary on step 4: each key with its value. */
-const summary = () => Object.fromEntries(container.all().filter((n) => n.nodeName === "DT").map((dt) => [text(dt), text(dt.nextSibling!)]));
-/** Step 2's rows: each CLI's text, its tick and whether that can change. */
-const cliRows = () => byClass("onb-clis")[0]?.childNodes.map((li) => {
-  const box = li.all().find((n) => n.nodeName === "INPUT")!;
-  return { row: text(li), ticked: box.checked, locked: off(box) };
-}) ?? [];
-const cliBox = (name: string) => byClass("onb-clis")[0].childNodes.find((li) => text(li).startsWith(name))!.all().find((n) => n.nodeName === "INPUT")!;
-const select = () => byId("onb-agents-cli")!;
-const options = () => select().options.map((o) => text(o));
+const toProjects = () => click(button("Continue"), () => on("Your projects")() && (!world.guess || text().includes("repositor")));
+async function toTeam() { await toProjects(); await click(button("Continue"), on("Choose a team")); }
+async function toAccess() { await toTeam(); await click(button("Continue"), on("Agent access")); }
+async function toReady() { await toAccess(); await click(button("Continue"), on("Ready to start")); }
 
-describe("when the onboarding opens (GA-164: on a new install, step 1)", () => {
-  it("shows the top bar (the logo, the four steps, Skip setup), then step 1 in one island, with Back off and no mountains", async () => {
+describe("the steps", () => {
+  it("Welcome shows your name and what was found, and Continue adds the CLIs found", async () => {
     await open();
-    const onb = container.firstChild!;
-    expect(onb.attrs.get("class")).toBe("onb");
-    // GA-295 (design/islands-settings: Onboarding): the top row on the background, then one island; the mountains went
-    expect(onb.childNodes.map((n) => [n.nodeName, n.attrs.get("class")])).toEqual([["HEADER", "onb-top"], ["DIV", "onb-island"]]);
-    expect(byClass("band")).toEqual([]);
-    expect(container.all().some((n) => n.nodeName.toLowerCase() === "svg" && n.attrs.get("viewBox") === "0 0 19200 512")).toBe(false);
-    expect(byClass("onb-logo")[0].innerHTML).toContain('aria-label="Hersir"');
-    const steps = byClass("onb-steps")[0];
-    expect(steps.childNodes.map((li) => text(li))).toEqual(["1You and your team", "2Coding CLIs", "3MCP servers", "4Ready"]);
-    expect(steps.all().filter((n) => n.attrs.get("aria-current") === "step").map((n) => text(n))).toEqual(["1You and your team"]);
-    expect(steps.all().some((n) => n.nodeName === "BUTTON")).toBe(false); // nothing done yet
-    expect(eyebrow()).toBe("Step 1 of 4");
     expect(heading()).toBe("Welcome to Hersir");
-    expect(text()).toContain("Four short steps, then your Chief says hello. First, you and your team.");
-    expect(button("Skip setup")!.attrs.get("title")).toBe("Open the board. You can set things up later in Settings.");
-    expect(off(button("Back"))).toBe(true);
-    expect(off(button("Next"))).toBe(false);
-  });
-
-  it("keeps every step in the one island: the step scrolls in it and Back and Next sit at its foot (GA-295)", async () => {
-    await open();
-    const check = (title: string) => {
-      const island = byClass("onb-island")[0];
-      expect(byClass("onb-island")).toHaveLength(1);
-      // GA-360 (GA-317's frame 4): step 1 has the Restore from Hersir Cloud strip at the island's foot, under the actions
-      expect(island.childNodes.map((n) => n.attrs.get("class"))).toEqual(title === "Welcome to Hersir" ? ["onb-scroll", "onb-actions", "onb-cloud"] : ["onb-scroll", "onb-actions"]);
-      expect(island.childNodes[0].childNodes.map((n) => [n.nodeName, n.attrs.get("class")])).toEqual([["MAIN", "onb-body"]]);
-      expect(heading().startsWith(title)).toBe(true);
-      expect(island.contains(container.all().find((n) => n.nodeName === "H1")!)).toBe(true);
-      const actions = island.childNodes[1];
-      expect(actions.childNodes.map((n) => text(n))[0]).toBe("Back");
-      expect(byClass("onb-top")[0].contains(button("Skip setup"))).toBe(true);
-    };
-    check("Welcome to Hersir");
-    await toClis();
-    check("Coding CLIs");
-    await click(button("Next"), () => on("MCP servers")() && !text().includes("Looking for the MCP servers"));
-    check("MCP servers");
-    await click(button("Next"), on("You're all set"));
-    check("You're all set");
-    expect(byClass("onb-actions")[0].contains(button("Open the Chief's chat"))).toBe(true);
-  });
-
-  it("fills in your name with the seeded one (your person) and leaves Team name empty with the placeholder My team, the cursor in it", async () => {
-    await open();
-    expect(byId("onb-you")!.value).toBe("Jefsev");
-    expect(text(byId("onb-you-hint")!)).toBe("From your login name. The Chief calls you by it.");
-    const team = byId("onb-team")!;
-    expect(team.value).toBe("");
-    expect(team.attrs.get("placeholder")).toBe("My team");
-    expect(text(byId("onb-team-hint")!)).toBe("Your agents work in this team.");
-    expect(focused()).toBe(team);
-    expect(byClass("agent-chip").map((n) => text(n))).toEqual(AGENTS.map((a) => expect.stringContaining(a)));
-  });
-});
-
-describe("step 1 · You and your team: Next needs both names", () => {
-  it("with Team name empty, marks it, says why under it, puts the cursor there and stays", async () => {
-    await open();
-    await click(button("Next"));
-    const team = byId("onb-team")!;
-    expect(heading()).toBe("Welcome to Hersir");
-    expect(team.attrs.get("aria-invalid")).toBe("true");
-    expect(team.attrs.get("aria-describedby")).toBe("onb-team-error");
-    expect(text(byId("onb-team-error")!)).toBe("Type a name for your team to go on.");
-    expect(focused()).toBe(team);
-    expect(byId("onb-you")!.hasAttribute("aria-invalid")).toBe(false);
-    // typing clears it
-    await type(team, "Y");
-    expect(byId("onb-team-error")).toBeNull();
-    expect(team.hasAttribute("aria-invalid")).toBe(false);
-    expect(text(byId("onb-team-hint")!)).toBe("Your agents work in this team.");
-  });
-
-  it("with your name emptied (spaces only count as empty), says why under Your name and puts the cursor there first", async () => {
-    await open();
-    await type(byId("onb-you"), "   ");
-    await enter(byId("onb-you")!);
-    expect(heading()).toBe("Welcome to Hersir");
-    expect(text(byId("onb-you-error")!)).toBe("Type your name to go on.");
-    expect(text(byId("onb-team-error")!)).toBe("Type a name for your team to go on.");
-    expect(focused()).toBe(byId("onb-you"));
-  });
-
-  it("Enter in a field does what Next does: with both names it goes to step 2, and the focus goes to its heading", async () => {
-    await open();
-    await type(byId("onb-team"), "YoTech");
-    await enter(byId("onb-team")!, on("Coding CLIs"));
-    expect(heading()).toBe("Coding CLIs");
-    expect(eyebrow()).toBe("Step 2 of 4");
-    expect(focused()).toBe(container.all().find((n) => n.nodeName === "H1"));
-    // step 1 is done: a button that opens it again
-    expect(byLabel("Back to step 1: You and your team")).toHaveLength(1);
-    expect(off(button("Back"))).toBe(false);
-  });
-
-  it("Back keeps what you filled in", async () => {
-    await open();
-    await type(byId("onb-you"), "Jef");
-    await toClis("YoTech");
-    await click(button("Back"), on("Welcome to Hersir"));
-    expect(byId("onb-you")!.value).toBe("Jef");
-    expect(byId("onb-team")!.value).toBe("YoTech");
-  });
-});
-
-describe("step 2 · Coding CLIs", () => {
-  it("lists the CLIs found, Claude Code first and built in, the others ticked, the ones not found and the Chief's line", async () => {
-    await open();
-    await toClis();
-    expect(cliRows()).toEqual([
-      { row: "Claude Code· Built in/home/jefsev/.local/bin/claude", ticked: true, locked: true },
-      { row: "Codex/home/jefsev/.npm-global/bin/codex", ticked: true, locked: false },
-      { row: "Gemini/home/jefsev/.npm-global/bin/gemini", ticked: true, locked: false },
-    ]);
-    expect(text()).toContain("Your agents work through the coding CLIs on this computer, with your own logins.");
-    expect(text()).toContain("Found on this computer");
-    expect(text()).toContain("Not found: OpenCode, Cursor Agent and Crush. You can add a CLI later in Settings → Coding CLIs.");
-    expect(text()).toContain("The Chief's chat needs Claude Code, whichever CLI your agents use.");
-    expect(text()).not.toContain("isn't installed");
-    expect(button("Look again")).not.toBeNull();
-    // the agents' CLI: the ticked ones, Claude Code first
-    expect(text(container.all().find((n) => n.attrs.get("for") === "onb-agents-cli")!)).toBe("Your agents build and test with");
-    expect(options()).toEqual(["Claude Code", "Codex", "Gemini"]);
-    expect(text(byId("onb-agents-cli-hint")!)).toBe("The Backend, Frontend, QA and DevOps agents run on it. Each can change it in its settings.");
-  });
-
-  it("Next adds the ticked CLIs to Settings → Coding CLIs (save_clis) and leaves the unticked one out", async () => {
-    await open();
-    await toClis();
-    await tickBox(cliBox("Gemini"), false);
-    expect(options()).toEqual(["Claude Code", "Codex"]); // an unticked CLI can't be picked
-    await click(button("Next"), on("MCP servers"));
+    expect(text()).toContain("Claude Code");
+    expect(text()).toContain("Codex");
+    expect(text()).toContain("GitHubjefsev");
+    await toProjects();
     expect(calls("saveClis")).toEqual([[[CODEX]]]);
-    expect(world.listed.map((c) => [c.id, c.name])).toEqual([["cli-codex", "Codex"]]);
   });
 
-  it("Next with nothing new to add saves nothing", async () => {
-    world.installed = [];
-    await open();
-    await toClis();
-    expect(cliRows().map((r) => r.row)).toEqual(["Claude Code· Built in/home/jefsev/.local/bin/claude"]);
-    expect(text()).toContain("Not found: Codex, Gemini, OpenCode, Cursor Agent and Crush.");
-    await click(button("Next"), on("MCP servers"));
+  it("Continue waits until the CLIs are looked up, so the ones found are added", async () => {
+    let found: (clis: Cli[]) => void = () => {};
+    h.api.findClis = () => new Promise<Cli[]>((resolve) => { found = resolve; });
+    await mount();
+    expect(text()).toContain("Looking…");
+    expect(off(button("Continue"))).toBe(true);
+    await act(async () => { found([CODEX]); });
+    await until(() => !off(button("Continue")));
+    await toProjects();
+    expect(calls("saveClis")).toEqual([[[CODEX]]]);
+  });
+
+  it("when the CLIs can't be looked up, it says so and you can still go on", async () => {
+    h.api.findClis = () => Promise.reject("the login shell didn't answer");
+    await mount();
+    await until(() => alert() !== null);
+    expect(alert()).toBe("the login shell didn't answer");
+    await click(button("Continue"), on("Your projects"));
     expect(calls("saveClis")).toEqual([]);
   });
 
-  it("the agents' CLI defaults to Claude Code; picking another makes finishing put the agents on its new id", async () => {
-    await open();
-    await toClis();
-    await pick(select(), "codex");
-    await click(button("Next"), on("MCP servers"));
-    await click(button("Next"), on("You're all set"));
-    expect(summary()["Your agents build and test with"]).toBe("Codex");
-    await click(button("Open the Chief's chat"), () => done.mock.calls.length > 0);
-    expect(calls("finishOnboarding")).toEqual([[{ youName: "Jefsev", teamName: "YoTech", agentsCli: "cli-codex" }]]);
-  });
-
-  it("left on Claude Code, finishing puts the agents on claude_code", async () => {
-    await open();
-    await toReady();
-    expect(summary()["Your agents build and test with"]).toBe("Claude Code");
-    await click(button("Open the Chief's chat"), () => done.mock.calls.length > 0);
-    expect(calls("finishOnboarding")[0][0]).toMatchObject({ agentsCli: "claude_code" });
-  });
-
-  it("an error from save_clis shows under the step, and the step stays", async () => {
-    await open();
-    await toClis();
-    h.api.saveClis = () => { throw "Couldn't save the coding CLIs: the database is read only."; };
-    await click(button("Next"), () => alert() !== null);
-    expect(alert()).toBe("Couldn't save the coding CLIs: the database is read only.");
-    expect(heading()).toBe("Coding CLIs");
-    expect(off(button("Next"))).toBe(false);
-    // GA-295: inside the island, above the actions at its foot
-    const island = byClass("onb-island")[0];
-    expect(island.childNodes.map((n) => n.attrs.get("class"))).toEqual(["onb-scroll", "onb-error", "onb-actions"]);
-  });
-});
-
-describe("step 2 · Coding CLIs, coming back", () => {
-  it("a CLI listed before the onboarding (the seed's Codex) shows as Already added, its tick locked, and stays", async () => {
-    world.listed = [{ ...CODEX, id: "seed-codex", path: CODEX.command, problem: null }];
-    await open();
-    await toClis();
-    expect(cliRows()[1]).toEqual({ row: "Codex· Already added/home/jefsev/.npm-global/bin/codex", ticked: true, locked: true });
-    await tickBox(cliBox("Gemini"), false);
-    await click(button("Next"), on("MCP servers"));
-    expect(calls("saveClis")).toEqual([]); // nothing new
-  });
-
-  it("back on step 2 after Next added Codex, unticking it and Next takes it out of Settings again; it stays to tick again", async () => {
-    world.installed = [CODEX];
-    await open();
-    await toClis();
-    await click(button("Next"), on("MCP servers"));
-    expect(world.listed.map((c) => c.id)).toEqual(["cli-codex"]);
-    await click(button("Back"), on("Coding CLIs"));
-    expect(cliRows()[1]).toEqual({ row: "Codex/home/jefsev/.npm-global/bin/codex", ticked: true, locked: false });
-    await tickBox(cliBox("Codex"), false);
-    await click(button("Next"), on("MCP servers"));
-    expect(calls("saveClis").at(-1)).toEqual([[]]);
-    expect(world.listed).toEqual([]);
-    await click(button("Back"), on("Coding CLIs"));
-    expect(cliRows().map((r) => [r.row, r.ticked])).toEqual([["Claude Code· Built in/home/jefsev/.local/bin/claude", true], ["Codex/home/jefsev/.npm-global/bin/codex", false]]);
-  });
-});
-
-describe("step 2 without Claude Code", () => {
-  it("says the Chief's chat needs it, links how to install it and looks again; once it is found the warning goes", async () => {
+  it("without Claude Code it says how to install it, and Look again finds it once it is there", async () => {
     world.claude = false;
-    world.installed = [CODEX];
     await open();
-    await toClis();
-    const warning = byClass("onb-notice")[0];
-    expect(warning.attrs.get("class")).toBe("onb-notice warn");
-    expect(text(warning)).toContain("Claude Code isn't installed yet. The Chief's chat needs it.");
-    const link = warning.all().find((n) => n.nodeName === "A")!;
-    expect(text(link)).toBe("How to install Claude Code");
-    expect(link.attrs.get("href")).toBe("https://docs.claude.com/en/docs/claude-code");
-    await click(link);
-    expect(h.opened).toEqual(["https://docs.claude.com/en/docs/claude-code"]);
-    // the list's own Look again and the info line go: the warning says both
-    expect(container.all().filter((n) => n.nodeName === "BUTTON" && text(n) === "Look again")).toHaveLength(1);
-    expect(text()).not.toContain("whichever CLI your agents use");
-    // no Claude Code row; the agents default to the first ticked CLI
-    expect(cliRows().map((r) => r.row)).toEqual(["Codex/home/jefsev/.npm-global/bin/codex"]);
-    expect(options()).toEqual(["Codex"]);
-
-    const finds = calls("findClis").length;
-    world.claude = true; // installed meanwhile
-    const look = text(warning).includes("Look again") ? warning.all().find((n) => n.nodeName === "BUTTON")! : null;
-    await click(look, () => !text().includes("isn't installed"));
-    expect(calls("findClis").length).toBe(finds + 1);
-    expect(byClass("onb-notice")).toHaveLength(0);
-    expect(text()).toContain("The Chief's chat needs Claude Code, whichever CLI your agents use.");
-    expect(cliRows()[0].row).toBe("Claude Code· Built in/home/jefsev/.local/bin/claude");
-    // the Look again pressed went with the warning: the focus is on the step's heading, not lost
-    expect(focused()).toBe(container.all().find((n) => n.nodeName === "H1"));
-  });
-
-  it("Next stays on, and step 4 says why there is no chat and opens the board, as GA-168's proposal says", async () => {
-    world.claude = false;
-    world.installed = [CODEX];
-    world.chat = null;
-    await open();
-    await toClis();
-    expect(off(button("Next"))).toBe(false);
-    await click(button("Next"), on("MCP servers"));
-    await click(button("Next"), on("You're all set"));
-    expect(text()).toContain("Here's what you set up.");
     expect(text()).toContain("Claude Code isn't installed yet. The Chief's chat needs it.");
-    expect(text()).not.toContain("The chat opens with this message from you:");
-    expect(summary()["Your agents build and test with"]).toBe("Codex");
-    await click(button("Open the board"), () => done.mock.calls.length > 0);
-    expect(calls("finishOnboarding")).toEqual([[{ youName: "Jefsev", teamName: "YoTech", agentsCli: "cli-codex" }]]);
-    expect(done.mock.calls).toEqual([[{ page: "board" }, "There's no chat with the Chief yet: it needs Claude Code, which isn't installed. Once it is, start one on the Chat page."]]);
+    const link = container.all().find((n) => n.nodeName === "A" && text(n) === "How to install Claude Code")!;
+    await click(link, () => h.opened.length > 0);
+    expect(h.opened).toEqual(["https://docs.claude.com/en/docs/claude-code"]);
+    world.claude = true;
+    await click(button("Look again"), () => !text().includes("isn't installed yet"));
+    expect(calls("findClis")).toHaveLength(2);
+    expect(button("Look again")).toBeNull();
+  });
+
+  it("without a name the step stays", async () => {
+    await open();
+    await type(byId("onb-you"), "  ");
+    await click(button("Continue"), () => alert() !== null);
+    expect(alert()).toBe("Type your name to continue.");
+    expect(heading()).toBe("Welcome to Hersir");
+    expect(calls("saveClis")).toEqual([]);
+  });
+
+  it("Your projects shows the guessed folder's repositories per client, the active ones ticked", async () => {
+    await open();
+    await toProjects();
+    expect(calls("scanProjectsFolder")).toEqual([[CODE]]);
+    expect(byLabel("Projects folder")!.value).toBe(CODE);
+    expect(text()).toContain("4 repositories3 projects for 1 client");
+    expect(byLabel("Client name for Groene Fiets")!.value).toBe("Groene Fiets");
+    expect(text()).toContain("Your own work");
+    expect(ticked()).toEqual(["webshop", "api", "sandbox"]);
+  });
+
+  it("a folder that was typed but not looked in is looked in first, and the step stays", async () => {
+    await open();
+    await toProjects();
+    await type(byLabel("Projects folder"), ` ${WORK} `);
+    await click(button("Continue"), () => text().includes("portal"));
+    expect(heading()).toBe("Your projects");
+    expect(calls("scanProjectsFolder")).toEqual([[CODE], [WORK]]);
+    expect(ticked()).toEqual(["portal"]);
+    await click(button("Continue"), on("Choose a team"));
+  });
+
+  it("a folder that isn't there says so, and you can go on without projects", async () => {
+    await open();
+    await toProjects();
+    await type(byLabel("Projects folder"), "/nowhere");
+    await click(button("Continue"), () => text().includes("There is no folder"));
+    expect(heading()).toBe("Your projects");
+    expect(text()).toContain("0 repositoriesThere is no folder at /nowhere.");
+    await click(button("Continue"), on("Choose a team"));
+  });
+
+  it("Look again keeps your ticks and ticks a repository that is new", async () => {
+    await open();
+    await toProjects();
+    await setBox(byLabel("api"), false);
+    await setBox(byLabel("old-site"), true);
+    world.folders[CODE].repos.push(repo(CODE, "new-app", null, 0));
+    await click(byLabel("Look again"), () => text().includes("new-app"));
+    expect(ticked().sort()).toEqual(["new-app", "old-site", "sandbox", "webshop"]);
+  });
+
+  it("the answer of an older look that comes late is dropped", async () => {
+    world.guess = null;
+    const answer: Record<string, (scan: ProjectScan) => void> = {};
+    h.api.scanProjectsFolder = (folder) => new Promise((resolve) => { answer[String(folder)] = resolve; });
+    await open();
+    await toProjects();
+    await type(byLabel("Projects folder"), CODE);
+    await click(byLabel("Look again"), () => CODE in answer);
+    h.dialog = WORK;
+    await click(button("Change"), () => WORK in answer);
+    await act(async () => { answer[WORK](world.folders[WORK]); });
+    await until(() => text().includes("portal"));
+    await act(async () => { answer[CODE](world.folders[CODE]); });
+    await tick();
+    expect(text()).toContain("portal");
+    expect(text()).not.toContain("webshop");
+    expect(off(byLabel("Look again"))).toBe(false);
+  });
+
+  it("Choose a team lists the templates, the new install's own picked", async () => {
+    await open();
+    await toTeam();
+    expect(option("Software team").checked).toBe(true);
+    expect(option("Agency").checked).toBe(false);
+    expect(text()).toContain("Software teamRecommended");
+  });
+
+  it("an MCP server whose name is taken stops Continue until it has another", async () => {
+    await open();
+    await toAccess();
+    await setBox(byLabel("Use linear"), true);
+    await click(button("Continue"));
+    expect(heading()).toBe("Agent access");
+    expect((doc as unknown as { activeElement: FakeNode }).activeElement).toBe(byLabel("New name for linear"));
+    await type(byLabel("New name for linear"), "linear-2");
+    await click(button("Continue"), on("Ready to start"));
+    expect(summary().Tools).toBe("linear-2");
   });
 });
 
-describe("step 3 · MCP servers (optional)", () => {
-  it("shows the heading with the Optional badge and Settings' import rows for your Claude Code's servers, none ticked", async () => {
-    await open();
-    await toMcp();
-    expect(heading()).toBe("MCP serversOptional");
-    expect(byClass("badge", container.all().find((n) => n.nodeName === "H1")!).map((n) => text(n))).toEqual(["Optional"]);
-    expect(eyebrow()).toBe("Step 3 of 4");
-    expect(text()).toContain("Bring the MCP servers your Claude Code has. Each stays off until you switch it on for an agent.");
-    expect(text()).toContain("In your Claude Code");
-    expect(text()).toContain("None ticked: Next goes on");
-    const rows = byClass("onb-servers")[0].all().filter((n) => n.nodeName === "LI");
-    expect(rows.map((li) => text(li))).toEqual([
-      "figma · Claude Code · user scope · Address (HTTP)https://mcp.figma.com/mcp",
-      "github · Claude Code · user scope · Commandnpx -y @modelcontextprotocol/server-githubEnvironment: GITHUB_PERSONAL_ACCESS_TOKEN (values go to your keychain)",
-      "linear · Claude Code · local scope: /home/jefsev/code/kade · Address (SSE)https://mcp.linear.app/sse",
-    ].map(squash));
-    // the ticks carry Settings' labels; none is ticked
-    const boxes = ["Import figma (Claude Code, user scope)", "Import github (Claude Code, user scope)", "Import linear (Claude Code, local scope)"].map((l) => byLabel(l)[0]);
-    expect(boxes.map((b) => b?.checked)).toEqual([false, false, false]);
-    expect(text()).toContain("Read only: Hersir doesn't change Claude Code's files or read its sign-ins. An import is a copy: later changes in Claude Code don't follow.");
-  });
-
-  it("Next imports the ticked servers under their names and goes on; step 4 lists them", async () => {
-    await open();
-    await toMcp();
-    await tickBox(byLabel("Import figma (Claude Code, user scope)")[0], true);
-    expect(text()).toContain("1 ticked: Next imports it");
-    await tickBox(byLabel("Import github (Claude Code, user scope)")[0], true);
-    expect(text()).toContain("2 ticked: Next imports them");
-    await click(button("Next"), on("You're all set"));
-    expect(calls("importMcpServers")).toEqual([[[{ key: "user:figma", name: "figma" }, { key: "user:github", name: "github" }]]]);
-    expect(summary()["MCP servers imported"]).toBe("figma, github");
-  });
-
-  it("with none ticked, Next goes on and imports nothing; step 4 says None", async () => {
+describe("Start", () => {
+  it("makes the clients and projects, and opens the Chief's chat with the message the last step showed", async () => {
     await open();
     await toReady();
+    expect(summary()).toEqual({ Name: "Jefsev", Projects: "3 projects, 1 client", Team: "Software team", Access: "Careful", Tools: "None" });
+    expect(text()).toContain("Message to the Chief");
+    await click(start(), finished);
+    expect(calls("saveClient")).toEqual([[null, { name: "Groene Fiets" }]]);
+    expect(saved().map((p) => [p.name, p.key, p.clientId, p.repoPath, p.repoUrl, p.defaultBranch, p.teamId])).toEqual([
+      ["webshop", "WEBS", "client-1", `${CODE}/webshop`, "https://github.com/groene-fiets/webshop", "main", null],
+      ["api", "API", "client-1", `${CODE}/api`, "https://github.com/groene-fiets/api", "main", null],
+      ["sandbox", "SAND", null, `${CODE}/sandbox`, null, "main", null],
+    ]);
+    expect(calls("importTeamTemplate")).toEqual([]);
     expect(calls("importMcpServers")).toEqual([]);
-    expect(summary()["MCP servers imported"]).toBe("None");
+    const message = String(sent().firstMessage);
+    expect(sent()).toEqual({ youName: "Jefsev", teamName: "Software team", agentsCli: "claude_code", chiefFolder: null, autoMode: false, firstMessage: message });
+    expect(message).toContain(`these projects from ${CODE}:\n- webshop (WEBS), for Groene Fiets\n- api (API), for Groene Fiets\n- sandbox (SAND)\n`);
+    expect(done).toHaveBeenCalledWith({ page: "chat", id: "thread-1" }, undefined);
   });
 
-  it("a ticked server whose name is taken asks for another name, as in Settings: Next puts the cursor there and imports nothing", async () => {
+  it("uses a client there is already, and the name you gave one", async () => {
+    world.clients = [{ id: "client-9", name: "de groene fiets" }];
     await open();
-    await toMcp();
-    await tickBox(byLabel("Import linear (Claude Code, local scope)")[0], true);
-    const rename = byLabel("New name for linear")[0];
-    expect(rename.value).toBe("linear");
-    expect(text()).toContain("There is already an MCP server called linear: give this one another name");
-    await click(button("Next"));
-    expect(heading()).toBe("MCP serversOptional");
-    expect(focused()).toBe(rename);
-    expect(calls("importMcpServers")).toEqual([]);
-    await type(rename, "linear-kade");
-    expect(text()).not.toContain("There is already an MCP server called");
-    await click(button("Next"), on("You're all set"));
-    expect(calls("importMcpServers")).toEqual([[[{ key: "local:linear", name: "linear-kade" }]]]);
+    await toProjects();
+    await type(byLabel("Client name for Groene Fiets"), "De Groene Fiets");
+    await click(button("Continue"), on("Choose a team"));
+    await click(button("Continue"), on("Agent access"));
+    await click(button("Continue"), on("Ready to start"));
+    await click(start(), finished);
+    expect(calls("saveClient")).toEqual([]);
+    expect(saved().map((p) => p.clientId)).toEqual(["client-9", "client-9", null]);
   });
 
-  it("with no servers in Claude Code, says so in GA-164's words and Next goes on", async () => {
-    world.scan = { servers: [], problems: [] };
+  it("pressed again after it failed halfway, makes nothing twice", async () => {
     await open();
-    await toMcp();
-    expect(text(byClass("empty")[0])).toBe("Your Claude Code has no MCP servers yet. You can add them later in Settings → MCP servers.");
-    expect(text(byClass("empty")[0].all().find((n) => n.nodeName === "B")!)).toBe("Your Claude Code has no MCP servers yet.");
-    await click(button("Next"), on("You're all set"));
+    await toTeam();
+    await setBox(option("Agency"), true);
+    await click(button("Continue"), on("Agent access"));
+    await setBox(byLabel("Use figma"), true);
+    await click(button("Continue"), on("Ready to start"));
+    expect(summary().Team).toBe("Agency");
+    world.failsOnce = "sandbox";
+    await click(start(), () => alert() !== null);
+    expect(alert()).toBe("sandbox couldn't be added: the disk is full");
+    expect(done).not.toHaveBeenCalled();
+    expect(off(start())).toBe(false);
+
+    await click(start(), finished);
+    expect(calls("importTeamTemplate")).toEqual([[{ builtin: "agency" }, "Agency"]]);
+    expect(calls("saveClient")).toHaveLength(1);
+    expect(saved().map((p) => p.name)).toEqual(["webshop", "api", "sandbox", "sandbox"]);
+    expect(saved().every((p) => p.teamId === "team-2")).toBe(true);
+    expect(world.projects.map((p) => p.key)).toEqual(["WEBS", "API", "SAND"]);
+    expect(calls("importMcpServers")).toEqual([[[{ key: "user:figma", name: "figma" }]]]);
+    expect(sent().teamName).toBe("My team");
+    expect(String(sent().firstMessage)).toContain("- webshop (WEBS), for Groene Fiets\n- api (API), for Groene Fiets\n- sandbox (SAND)\n");
   });
 
-  it("an error from the import shows under the step, and the step stays", async () => {
+  it("pressed again after the last part failed, imports no server twice and still names every project", async () => {
+    let fails = true;
+    h.api.finishOnboarding = () => (fails ? Promise.reject("the database is locked") : world.chat);
     await open();
-    await toMcp();
-    h.api.importMcpServers = () => { throw "Couldn't import figma: the keychain is locked."; };
-    await tickBox(byLabel("Import figma (Claude Code, user scope)")[0], true);
-    await click(button("Next"), () => alert() !== null);
-    expect(alert()).toBe("Couldn't import figma: the keychain is locked.");
-    expect(heading()).toBe("MCP serversOptional");
-  });
-});
+    await toAccess();
+    await setBox(byLabel("Use figma"), true);
+    await click(button("Continue"), on("Ready to start"));
+    await click(start(), () => alert() !== null);
+    expect(alert()).toBe("the database is locked");
+    expect(world.projects).toHaveLength(3);
+    expect(summary().Projects).toBe("3 projects, 1 client");
 
-describe("step 4 · Ready", () => {
-  it("sums up what you set up, quotes the welcome message word for word, and opens the new chat", async () => {
+    fails = false;
+    await click(start(), finished);
+    expect(saved()).toHaveLength(3);
+    expect(calls("saveClient")).toHaveLength(1);
+    expect(calls("importMcpServers")).toHaveLength(1);
+    expect(String(sent().firstMessage)).toContain("- webshop (WEBS), for Groene Fiets\n- api (API), for Groene Fiets\n- sandbox (SAND)\n");
+  });
+
+  it("after a Start that failed, a project made by then keeps its key to itself", async () => {
+    world.folders[CODE].repos = [repo(CODE, "webshop", "groene-fiets", 1), repo(CODE, "website", "groene-fiets", 2)];
+    world.failsOnce = "website";
     await open();
-    await type(byId("onb-you"), "  Jefsev S  ");
     await toReady();
-    expect(eyebrow()).toBe("Step 4 of 4");
-    expect(text()).toContain("Here's what you set up. Your Chief is ready to say hello.");
-    expect(summary()).toEqual({ "Your name": "Jefsev S", Team: "YoTech", "Your agents build and test with": "Claude Code", "MCP servers imported": "None" });
-    expect(container.all().filter((n) => n.nodeName === "BUTTON" && text(n) === "Change").map((n) => n.attrs.get("aria-label"))).toEqual(
-      ["Change your name", "Change the team's name", "Change the agents' coding CLI", "Change the MCP servers"]);
-    expect(text()).toContain("The chat opens with this message from you:");
-    expect(text(container.all().find((n) => n.nodeName === "BLOCKQUOTE")!)).toBe(
-      "Hi! I just installed Hersir and set up my team. Please welcome me, tell me in a few lines what you and the team can do, and ask whether I'd like help setting up agents, clients, projects, tasks or anything else.");
-    await click(button("Open the Chief's chat"), () => done.mock.calls.length > 0);
-    // the names trimmed, the chat's thread opened
-    expect(calls("finishOnboarding")).toEqual([[{ youName: "Jefsev S", teamName: "YoTech", agentsCli: "claude_code" }]]);
-    expect(done.mock.calls).toEqual([[{ page: "chat", id: "thread-1" }, undefined]]);
+    await click(start(), () => alert() !== null);
+    expect(world.projects.map((p) => p.key)).toEqual(["WEBS"]);
+    // back to the projects, where the one that was made is unticked
+    await click(byLabel("Edit projects"), on("Your projects"));
+    await setBox(byLabel("webshop"), false);
+    await click(button("Continue"), on("Choose a team"));
+    await click(button("Continue"), on("Agent access"));
+    await click(button("Continue"), on("Ready to start"));
+    expect(summary().Projects).toBe("2 projects, 1 client");
+    await click(start(), finished);
+    expect(world.projects.map((p) => p.key)).toEqual(["WEBS", "WEBS2"]);
+    expect(String(sent().firstMessage)).toContain("- webshop (WEBS), for Groene Fiets\n- website (WEBS2), for Groene Fiets\n");
   });
 
-  it("with no chat (the Chief couldn't start one), opens the board and says why", async () => {
+  it("without projects the chat opens with the welcome", async () => {
+    world.guess = null;
+    await open();
+    await toReady();
+    expect(summary().Projects).toBe("None yet");
+    expect(text()).toContain(squash(WELCOME));
+    await click(start(), finished);
+    expect(saved()).toEqual([]);
+    expect(sent().firstMessage).toBeNull();
+  });
+
+  it("Balanced lets the Chief read the projects folder, and the message says so", async () => {
+    await open();
+    await toAccess();
+    expect(option("Careful").checked).toBe(true);
+    expect(text()).toContain(`The Chief may also read everything in ${CODE}.`);
+    await setBox(option("Balanced"), true);
+    await click(button("Continue"), on("Ready to start"));
+    expect(summary().Access).toBe("Balanced");
+    expect(text()).toContain(`You may read everything else in ${CODE} too.`);
+    await click(start(), finished);
+    expect([sent().chiefFolder, sent().autoMode]).toEqual([CODE, false]);
+    expect(sent().firstMessage).toContain(`You may read everything else in ${CODE} too.`);
+  });
+
+  it("Full speed asks for auto mode too", async () => {
+    await open();
+    await toAccess();
+    await setBox(option("Full speed"), true);
+    await click(button("Continue"), on("Ready to start"));
+    expect(summary().Access).toBe("Full speed");
+    await click(start(), finished);
+    expect([sent().chiefFolder, sent().autoMode]).toEqual([CODE, true]);
+  });
+
+  it("a folder no agent may have can't be the Chief's, and Full speed goes without it", async () => {
+    world.refused[CODE] = "it holds keys or logins (~/.ssh)";
+    await open();
+    await toAccess();
+    expect(off(option("Balanced"))).toBe(true);
+    expect(text()).toContain(`The Chief can't read ${CODE}: it holds keys or logins (~/.ssh).`);
+    await setBox(option("Full speed"), true);
+    await click(button("Continue"), on("Ready to start"));
+    await click(start(), finished);
+    expect([sent().chiefFolder, sent().autoMode]).toEqual([null, true]);
+    expect(sent().firstMessage).not.toContain("You may read");
+  });
+
+  it("Balanced needs a projects folder, and picking another one asks about that one", async () => {
+    world.guess = null;
+    await open();
+    await toAccess();
+    expect(off(option("Balanced"))).toBe(true);
+    expect(text()).toContain("Needs a projects folder: pick one on the Projects step.");
+    expect(calls("checkAgentFolders")).toEqual([]);
+    await click(byLabel("Back to Projects"), on("Your projects"));
+    await type(byLabel("Projects folder"), WORK);
+    await click(button("Continue"), () => text().includes("1 repository"));
+    expect(calls("checkAgentFolders")).toEqual([[[{ path: WORK, access: "read" }]]]);
+    await click(button("Continue"), on("Choose a team"));
+    await click(button("Continue"), on("Agent access"));
+    expect(off(option("Balanced"))).toBe(false);
+    expect(text()).toContain(`The Chief may also read everything in ${WORK}.`);
+  });
+
+  it("without Claude Code it adds the projects and opens the board with why there is no chat", async () => {
+    world.claude = false;
     world.chat = null;
     await open();
-    await toReady();
-    await click(button("Open the Chief's chat"), () => done.mock.calls.length > 0);
-    expect(done.mock.calls).toEqual([[{ page: "board" }, "The Chief's chat couldn't start. You can start one on the Chat page."]]);
-  });
-
-  it("an error from finish_onboarding shows under the step; the step stays and the button works again", async () => {
-    await open();
-    await toReady();
-    h.api.finishOnboarding = () => { throw "The team's name can't be empty"; };
-    await click(button("Open the Chief's chat"), () => alert() !== null);
-    expect(alert()).toBe("The team's name can't be empty");
-    expect(heading()).toBe("You're all set");
-    expect(done).not.toHaveBeenCalled();
-    expect(off(button("Open the Chief's chat"))).toBe(false);
-  });
-
-  it("Change opens that step again, and its Next comes back to Ready", async () => {
-    await open();
-    await toReady();
-    await click(byLabel("Change the team's name")[0], on("Welcome to Hersir"));
-    await type(byId("onb-team"), "Giz crew");
-    await click(button("Next"), on("You're all set"));
-    expect(summary().Team).toBe("Giz crew");
-    await click(byLabel("Change the agents' coding CLI")[0], on("Coding CLIs"));
-    await click(button("Next"), on("You're all set"));
-    // a done step in the indicator does the same
-    await click(byLabel("Back to step 3: MCP servers")[0], on("MCP servers"));
-    await click(button("Next"), on("You're all set"));
-  });
-
-  it("Enter on the step does what its button does", async () => {
-    await open();
-    await toReady();
-    await enter(container.all().find((n) => n.nodeName === "H1")!, () => done.mock.calls.length > 0);
-    expect(calls("finishOnboarding")).toHaveLength(1);
+    expect(text()).toContain("Claude Code isn't installed yet. The Chief's chat needs it.");
+    await toAccess();
+    expect(off(option("Full speed"))).toBe(true);
+    expect(text()).toContain("Needs Claude Code, which isn't installed.");
+    await click(button("Continue"), on("Ready to start"));
+    expect(text()).not.toContain("Message to the Chief");
+    await click(button("Add my projects"), finished);
+    expect(saved()).toHaveLength(3);
+    expect(done.mock.calls[0][0]).toEqual({ page: "board" });
+    expect(done.mock.calls[0][1]).toContain("Claude Code");
   });
 });
 
 describe("Skip setup", () => {
-  for (const [step, go] of [["1", async () => {}], ["2", () => toClis()], ["3", () => toMcp()], ["4", () => toReady()]] as const) {
-    it(`on step ${step} calls skip_onboarding, saves nothing else and opens the app as today`, async () => {
-      await open();
-      await go();
-      const before = h.calls.length;
-      await click(button("Skip setup"), () => done.mock.calls.length > 0);
-      expect(h.calls.slice(before).map(([n]) => n)).toEqual(["skipOnboarding"]);
-      expect(done.mock.calls).toEqual([[null]]);
-      expect(calls("finishOnboarding")).toEqual([]);
-    });
-  }
-
-  it("an error from skip_onboarding shows under the step, and the step stays", async () => {
+  it("skips, and saves nothing else", async () => {
     await open();
-    h.api.skipOnboarding = () => { throw "Couldn't skip the setup: the database is read only."; };
+    await click(button("Skip setup"), finished);
+    expect(calls("skipOnboarding")).toHaveLength(1);
+    expect(done).toHaveBeenCalledWith(null);
+    for (const name of ["saveClis", "saveClient", "saveProject", "importMcpServers", "importTeamTemplate", "finishOnboarding"]) expect(calls(name), name).toEqual([]);
+  });
+
+  it("an error from it shows, and the step stays", async () => {
+    h.api.skipOnboarding = () => Promise.reject("the database is locked");
+    await open();
     await click(button("Skip setup"), () => alert() !== null);
-    expect(alert()).toBe("Couldn't skip the setup: the database is read only.");
+    expect(alert()).toBe("the database is locked");
     expect(done).not.toHaveBeenCalled();
-    expect(heading()).toBe("Welcome to Hersir");
   });
 });
 
-describe("with the keyboard alone", () => {
-  it("Enter on a button does that button's own thing, not Next as well", async () => {
-    await open();
-    await type(byId("onb-team"), "YoTech");
-    await toClis();
-    await click(button("Back"), on("Welcome to Hersir"));
-    // Enter on Skip setup: the button's own key; the onboarding's Enter leaves it alone
-    const e = await act(async () => fire(button("Skip setup")!, "keydown", { key: "Enter", repeat: false, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, isComposing: false }));
-    await tick();
-    expect(heading()).toBe("Welcome to Hersir");
-    expect(e.defaultPrevented).toBe(false);
-  });
-
-  it("goes from step 1 to the chat with Enter only", async () => {
-    await open();
-    await type(byId("onb-team"), "YoTech");
-    await enter(byId("onb-team")!, on("Coding CLIs"));
-    await until(() => !text().includes("Looking for coding CLIs"));
-    await enter(focused(), on("MCP servers"));
-    await until(() => !text().includes("Looking for the MCP servers"));
-    await enter(focused(), on("You're all set"));
-    await enter(focused(), () => done.mock.calls.length > 0);
-    expect(done.mock.calls).toEqual([[{ page: "chat", id: "thread-1" }, undefined]]);
-  });
-});
-
-// ---- GA-360 QA: Restore from Hersir Cloud on the first screen (GA-317's frame 4, design/hersir-cloud.md) ----
-// A strip at the island's foot on step 1 opens the three steps in the island in place of step 1: Sign in (cloud_sign_in),
-// Your recovery code (cloud_enter_recovery on a computer whose key is "needed"), Pick a backup (cloud_list_backups, newest
+// ---- Restore from Hersir Cloud on the first step (GA-360, design/hersir-cloud.md) ----
+// A strip under the first step's actions opens the three steps in place of the step: Sign in (cloud_sign_in), Your
+// recovery code (cloud_enter_recovery on a computer whose key is "needed"), Pick a backup (cloud_list_backups, newest
 // first with the computer that made each); Restore asks, cloud_start_restore downloads it, then GA-218's restore (its
 // steps from restore-changed) and Restart now (restart_to_restore). The fake Hersir Cloud answers as GA-359's contract says.
-const CODE = "HC-7K2Q-M4VB-9TXD-2HWN-PL6R-Q8YC";
+const RECOVERY = "HC-7K2Q-M4VB-9TXD-2HWN-PL6R-Q8YC";
 const WRONG_CODE = "That recovery code doesn't open this account's backups.";
 type Cloud = { signedIn: boolean; email: string | null; signingIn: boolean; plan: unknown; key: "missing" | "here" | "needed"; recoveryMadeAt: number | null;
   backup: { on: boolean; every: "daily" | "manual"; onQuit: boolean; running: { step: string; done: number; total: number } | null; last: null; next: null; lastError: null } };
@@ -744,7 +652,6 @@ beforeEach(() => {
   cloud = { signedIn: false, email: null, signingIn: false, plan: null, key: "missing", recoveryMadeAt: null,
     backup: { on: false, every: "daily", onQuit: false, running: null, last: null, next: null, lastError: null } };
   signIn = null;
-  h.heard = { cloud: [], restore: [] };
   Object.assign(h.api, {
     cloudStatus: () => structuredClone(cloud),
     onCloudChanged: (cb: (s: unknown) => void) => { h.heard.cloud.push(cb); return () => {}; },
@@ -758,7 +665,7 @@ beforeEach(() => {
     }),
     cloudCancelSignIn: () => { signIn?.reject("The sign-in was cancelled."); },
     cloudEnterRecovery: (code: unknown) => {
-      if (code !== CODE) throw WRONG_CODE;
+      if (code !== RECOVERY) throw WRONG_CODE;
       cloud.key = "here";
       return structuredClone(cloud);
     },
@@ -776,23 +683,29 @@ const cloudSteps = () => byClass("cloud-step").map((li) => `${["on", "done", "la
 const stepBody = (n: number) => text(byClass("body", byClass("cloud-step")[n - 1])[0]);
 const askBox = () => container.all().find((n) => n.attrs.get("role") === "alertdialog") ?? null;
 const askButton = (name: string) => askBox()!.all().find((n) => n.nodeName === "BUTTON" && text(n) === name) ?? null;
+const enter = async (at: FakeNode, then: () => boolean = () => true) => {
+  await act(async () => {
+    fire(at, "keydown", { key: "Enter", keyCode: 13, which: 13, repeat: false, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, isComposing: false });
+  });
+  await until(then);
+};
 
-describe("Restore from Hersir Cloud on the first screen (GA-360)", () => {
-  it("is a strip at the island's foot on step 1 only, with the design's line and button, and reads Hersir Cloud only once opened", async () => {
+describe("Restore from Hersir Cloud on the first step (GA-360)", () => {
+  it("is a strip under the first step's actions only, with the design's line and button, and reads Hersir Cloud only once opened", async () => {
     await open();
     const strip = byClass("onb-cloud");
     expect(strip).toHaveLength(1);
     expect(text(strip[0])).toBe("Moving from another computer? Your data comes back from your backup in Hersir Cloud.Restore from Hersir Cloud");
     expect(strip[0].all().find((n) => n.nodeName === "BUTTON")?.attrs.get("class")).toBe("btn sm");
     expect(calls("cloudStatus")).toEqual([]);
-    await toClis();
+    await toProjects();
     expect(byClass("onb-cloud")).toEqual([]);
     await click(button("Back"), on("Welcome to Hersir"));
     expect(byClass("onb-cloud")).toHaveLength(1);
     expect(calls("cloudStatus")).toEqual([]);
   });
 
-  it("opens the three steps in the island in place of step 1, and Back comes back to step 1", async () => {
+  it("opens the three steps in place of the first step, and Back comes back to it", async () => {
     await open();
     await click(button("Restore from Hersir Cloud"), () => cloudSteps().length === 3);
     expect(heading()).toBe("Restore from Hersir Cloud");
@@ -807,7 +720,7 @@ describe("Restore from Hersir Cloud on the first screen (GA-360)", () => {
     expect(byClass("onb-cloud")).toEqual([]);
     expect(byClass("onb-actions")[0].childNodes.map((n) => text(n))).toEqual(["Back"]);
     await click(button("Back"), on("Welcome to Hersir"));
-    expect(eyebrow()).toBe("Step 1 of 4");
+    expect(text(byId("onb-step")!)).toBe("Step 1 of 5");
     expect(byClass("cloud-step")).toEqual([]);
     expect(byId("onb-you")?.value).toBe("Jefsev");
   });
@@ -831,11 +744,11 @@ describe("Restore from Hersir Cloud on the first screen (GA-360)", () => {
     expect(alert()).toBe(WRONG_CODE);
     expect(cloudSteps()[1]).toBe("on: Your recovery code");
     expect(calls("cloudListBackups")).toEqual([]);
-    // Enter checks the code, and doesn't go to the onboarding's Next
-    await type(byId("onb-cloud-code"), `  ${CODE} `);
+    // Enter checks the code, and doesn't go to the onboarding's Continue
+    await type(byId("onb-cloud-code"), `  ${RECOVERY} `);
     expect(alert()).toBeNull();
     await enter(byId("onb-cloud-code")!, () => cloudSteps()[1] === "done: Your recovery code");
-    expect(calls("cloudEnterRecovery")).toEqual([["HC-0000-0000-0000-0000-0000-0000"], [CODE]]);
+    expect(calls("cloudEnterRecovery")).toEqual([["HC-0000-0000-0000-0000-0000-0000"], [RECOVERY]]);
     expect(heading()).toBe("Restore from Hersir Cloud");
     expect(stepBody(2)).toContain("Accepted.");
     // 3. Pick a backup: newest first, each with the computer that made it

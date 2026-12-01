@@ -5,6 +5,8 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import fixturesUrl from "./fixtures.json?url";
 import { answer, loadFixtures, type Fixtures } from "./mock";
+import { firstStartAnswer } from "./onboarding";
+import type { CliStatus } from "../types";
 
 // The blob: URLs alive now (the screenshots' pictures), for the console: gizaiBlobUrls() lists them, so you can see each
 // one freed when its picture leaves the screen.
@@ -17,5 +19,13 @@ Object.assign(window, { gizaiBlobUrls: () => [...live] });
 const fixtures = (await fetch(fixturesUrl).then((r) => r.json())) as Fixtures;
 loadFixtures(fixtures);
 mockWindows("main");
-mockIPC((cmd, args) => answer(cmd, (args ?? {}) as Record<string, unknown>), { shouldMockEvents: true });
+// ?onboarding opens on the first start's onboarding, as a new install does, with made-up CLIs, MCP servers, repositories
+// and templates (onboarding.ts)
+const firstStart = new URLSearchParams(location.search).has("onboarding");
+const listedClis = () => structuredClone((fixtures.commands.list_clis ?? []) as CliStatus[]);
+mockIPC(async (cmd, args) => {
+  const a = (args ?? {}) as Record<string, unknown>;
+  const made = firstStart ? firstStartAnswer(cmd, a, listedClis) : undefined;
+  return made !== undefined ? made : answer(cmd, a);
+}, { shouldMockEvents: true });
 await import("../main");
