@@ -2,8 +2,11 @@
 //! to 100 MB from a device to its host, and a file or an answer over 1 MiB from a host to a device. It goes through R2 with
 //! presigned URLs, sealed with the session's blob key, so Hersir Cloud never sees its bytes.
 //!
-//! - **The key**: `HKDF-SHA256(ikm = the session's handshake hash, info = "hersir-blob" ‖ blob id)`, 32 bytes
-//!   (`noise::Session::blob_key`): each blob has its own, and only the two ends of the session have it.
+//! - **The key**: `HKDF-SHA256(ikm = the session's handshake hash, info = "hersir-blob" ‖ blob id ‖ salt)`, 32 bytes
+//!   (`noise::Session::blob_key`), where the salt is 32 random bytes the sender picks for each file (`upload`, GA-380)
+//!   and sends, in base64, in the session message that tells about the blob (`salt`). So each file has its own key, even
+//!   when Hersir Cloud gives an id twice, and only the two ends of the session have it. Each side takes a blob id once
+//!   in a session (`noise::Session::take_blob_key`).
 //! - **The sealed file**: the file cut into chunks of 4 MiB (`CHUNK`), the last one shorter (an empty file is one empty
 //!   chunk), each sealed whole with AES-256-GCM, its 16-byte tag after it, one after the other with nothing in between.
 //!   Chunk `i` (from 0) has the nonce `flag ‖ 0 0 0 ‖ i` (`i` as 8 bytes, big-endian), where `flag` is 1 for the last
@@ -18,10 +21,13 @@ use std::io::{self, Read, Write};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::api::Api;
+use crate::noise::BLOB_SALT;
 use crate::util::hex;
 use crate::{Error, Result};
 
@@ -186,30 +192,50 @@ fn damaged(why: &str) -> Error {
     Error::Damaged(format!("The file from the other computer doesn't open: {why}."))
 }
 
-/// A blob sent: its id, and the file's size and SHA-256.
+/// A blob sent: its id, the file's size and SHA-256, and the salt its key was made with (base64), which the session
+/// message about it carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sent {
     pub blob_id: String,
     pub bytes: u64,
     pub sha256: String,
+    pub salt: String,
+}
+
+/// A blob's salt as a session message carries it: standard base64 of its 32 bytes.
+pub fn salt_text(salt: &[u8; BLOB_SALT]) -> String {
+    STANDARD.encode(salt)
+}
+
+/// A session message's `salt`: None unless it is base64 of exactly 32 bytes.
+pub fn read_salt(text: &str) -> Option<[u8; BLOB_SALT]> {
+    STANDARD.decode(text.trim()).ok()?.try_into().ok()
+}
+
+/// What `upload`'s `key` answers when the session ended before the blob was sealed.
+pub fn session_ended() -> Error {
+    Error::Local("The session with the other computer ended: try again.".into())
 }
 
 /// Sends a file of `len` bytes, read from `src`, to the device `to` (a host's device, or a device's host) as a blob:
-/// `POST /relay/blobs` with its sealed size, the sealed bytes to R2, then `…/sent`. `key` gives the blob's key from its id
-/// (the session's `blob_key`), or None when the session is gone. A file over 100 MB is refused before anything is sent
-/// (`Error::FileTooLarge` with `TOO_LARGE`), as is one the server refuses as too large.
-pub fn upload(api: &Api, to: &str, len: u64, src: &mut dyn Read, max: u64, key: &dyn Fn(&str) -> Option<Zeroizing<[u8; 32]>>)
-    -> Result<Sent> {
+/// `POST /relay/blobs` with its sealed size, the sealed bytes to R2, then `…/sent`. The salt is 32 new random bytes for
+/// this file (GA-380); `key` gives the blob's key from its id and the salt (the session's `take_blob_key`), or an error
+/// when the session is gone (`session_ended`) or already had that blob id, and then nothing is uploaded. A file over 100
+/// MB is refused before anything is sent (`Error::FileTooLarge` with `TOO_LARGE`), as is one the server refuses as too
+/// large.
+pub fn upload(api: &Api, to: &str, len: u64, src: &mut dyn Read, max: u64,
+              key: &dyn Fn(&str, &[u8; BLOB_SALT]) -> Result<Zeroizing<[u8; 32]>>) -> Result<Sent> {
     if len > max {
         return Err(Error::FileTooLarge(TOO_LARGE.into()));
     }
+    let salt = crate::util::random::<BLOB_SALT>()?;
     let slot = soon(|| api.create_blob(to, sealed_len(len))).map_err(too_large)?;
-    let key = key(&slot.blob_id).ok_or_else(|| Error::Local("The session with the other computer ended: try again.".into()))?;
+    let key = key(&slot.blob_id, &salt)?;
     let mut sealing = SealReader::new(&key, len, src);
     api.put_blob(&slot.url, &slot.headers, sealed_len(len), &mut sealing)?;
     let sha256 = sealing.sha256().ok_or_else(|| Error::Local("The file couldn't be read to its end.".into()))?;
     soon(|| api.blob_sent(&slot.blob_id)).map_err(too_large)?;
-    Ok(Sent { blob_id: slot.blob_id, bytes: len, sha256 })
+    Ok(Sent { blob_id: slot.blob_id, bytes: len, sha256, salt: salt_text(&salt) })
 }
 
 /// Tries a relay call up to 3 times while the server asks to wait a little (`429` with `Retry-After` of at most 30
