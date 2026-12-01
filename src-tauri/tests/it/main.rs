@@ -106,6 +106,8 @@ mod tools_test;
 mod trusted_sources_flow_test;
 mod update_flow_test;
 mod version_test;
+#[cfg(windows)]
+mod windows_manifest_test;
 mod worktree_flow_test;
 
 /// Cargo builds only the files declared above, so a file in tests/it/ without its `mod` line would never run.

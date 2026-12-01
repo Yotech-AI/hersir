@@ -248,9 +248,10 @@ pub struct Remote {
 /// Sets the tray item's text (`tray_item` makes it). A function rather than the item itself, so `AppState` holds nothing
 /// of Tauri's window runtime: a `tauri::menu::MenuItem<Wry>` there (dropped, or its `set_text`) linked that runtime's
 /// Windows code into every test program that builds an `AppState`, and its imports from comctl32 (SetWindowSubclass,
-/// RemoveWindowSubclass, DefSubclassProc) need the Common Controls v6 manifest that only the hersir binary has: those
-/// test programs didn't start on Windows (0xc0000139, STATUS_ENTRYPOINT_NOT_FOUND). The same holds for `app.emit`, which
-/// `AppState::notify` keeps out of it.
+/// RemoveWindowSubclass, DefSubclassProc) need the Common Controls v6 manifest, which the test programs didn't have:
+/// they didn't start on Windows (0xc0000139, STATUS_ENTRYPOINT_NOT_FOUND). Those in tests/ have it since GA-376
+/// (build.rs); the library's own unit tests still don't. The same holds for `app.emit`, which `AppState::notify` keeps
+/// out of it.
 pub type TrayText = Box<dyn Fn(&'static str) + Send + Sync>;
 
 /// What a host runs for a device's call: its answer, or the refusal's sentence and kind ("refused", "host_only",

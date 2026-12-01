@@ -329,6 +329,8 @@ fn save_settings_refuses_each_field_only_the_host_may_change_and_the_form_saved_
     let read = call(&h, "full", "get_settings", json!({})).unwrap();
     // the device's Settings form, saved as it was read: nothing widens
     assert_eq!(call(&h, "full", "save_settings", json!({ "settings": read })), Ok(Value::Null));
+    // on Windows that save writes the default Editor folder ~/Herd as ~\Herd (clean_roots, the way Settings shows it)
+    let saved = call(&h, "full", "get_settings", json!({})).unwrap();
     let other_push = if read["pushOver"] == "ssh" { "https" } else { "ssh" };
     let port_from = read["previewPortFrom"].as_u64().unwrap_or(4100);
     let port_to = read["previewPortTo"].as_u64().unwrap_or(4199);
@@ -349,7 +351,7 @@ fn save_settings_refuses_each_field_only_the_host_may_change_and_the_form_saved_
         s[key] = v;
         assert_eq!(call(&h, "full", "save_settings", json!({ "settings": s })), refused(sentence, "host_only"), "{key}");
     }
-    assert_eq!(call(&h, "full", "get_settings", json!({})).unwrap(), read, "nothing changed by a refusal");
+    assert_eq!(call(&h, "full", "get_settings", json!({})).unwrap(), saved, "nothing changed by a refusal");
 
     // what a device may change saves
     let mut s = read.clone();
