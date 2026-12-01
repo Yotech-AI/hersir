@@ -6,7 +6,8 @@ use gizai_core::clis::{self, Cli};
 use gizai_core::db::Db;
 use gizai_core::onboarding::{self, OnboardingInput, WELCOME};
 use gizai_core::seed::{SeedIds, ensure_seed, ensure_seed_with_agents};
-use gizai_core::{settings, team, users};
+use gizai_core::{folders, settings, team, users};
+use std::path::Path;
 
 /// A new install, as `open_state` seeds it: five agents on Claude Code, the onboarding waiting.
 fn new_install() -> (Db, SeedIds) {
@@ -133,9 +134,10 @@ fn the_input_is_camel_case_over_ipc() {
     assert_eq!(i.agents_cli, None);
     let i: OnboardingInput = serde_json::from_str(r#"{"youName":"Jeffrey","teamName":"YoTech"}"#).unwrap();
     assert_eq!(i.agents_cli, None, "agentsCli may be left out");
-    assert_eq!((i.auto_mode, i.first_message), (false, None), "and so may the first start's own");
-    let i: OnboardingInput = serde_json::from_str(r#"{"youName":"Jeffrey","teamName":"YoTech","autoMode":true,"firstMessage":"Set it up."}"#).unwrap();
-    assert_eq!((i.auto_mode, i.first_message.as_deref()), (true, Some("Set it up.")));
+    assert_eq!((i.chief_folder, i.auto_mode, i.first_message), (None, false, None), "and so may the first start's own");
+    let i: OnboardingInput =
+        serde_json::from_str(r#"{"youName":"Jeffrey","teamName":"YoTech","chiefFolder":"~/projects","autoMode":true,"firstMessage":"Set it up."}"#).unwrap();
+    assert_eq!((i.chief_folder.as_deref(), i.auto_mode, i.first_message.as_deref()), (Some("~/projects"), true, Some("Set it up.")));
 }
 
 #[test]
@@ -293,7 +295,37 @@ fn skipping_only_ends_the_onboarding() {
     assert_eq!(snapshot(&db), snap);
 }
 
-// ---- the first start's own: auto mode and the chat's first message ----
+// ---- the first start's own: the Chief's folder, auto mode and the chat's first message ----
+
+fn with_folder(folder: &str) -> OnboardingInput {
+    OnboardingInput { chief_folder: Some(folder.into()), ..input("Jeffrey", "Software team", None) }
+}
+
+#[test]
+fn a_chief_folder_is_one_more_folder_the_chief_may_read_and_no_other_agent_gets_it() {
+    let (db, s) = new_install();
+    let dir = tempfile::tempdir().unwrap();
+    onboarding::finish(&db, &s.you_id, &with_folder(&format!(" {} ", dir.path().display()))).unwrap();
+    let chief = team::chat_agent(&db).unwrap().unwrap();
+    let got: Vec<_> = chief.folders.iter().map(|f| (folders::on_disk(Path::new(&f.path)), f.access.as_str())).collect();
+    assert_eq!(got, [(folders::on_disk(dir.path()), "read")]);
+    let others = team::get(&db, &s.team_id).unwrap().members.into_iter().filter(|m| m.actor_id != chief.actor_id);
+    assert!(others.flat_map(|m| m.folders).next().is_none(), "the agents that build keep to their worktree");
+    assert_eq!(agents(&db, &s), four_on(clis::CLAUDE_CODE, "acceptEdits"), "and nothing else about them changes");
+}
+
+#[test]
+fn a_chief_folder_the_agent_form_would_refuse_fails_and_changes_nothing() {
+    let (db, s) = new_install();
+    let before = snapshot(&db);
+    let e = onboarding::finish(&db, &s.you_id, &with_folder("projects")).unwrap_err().to_string();
+    assert!(e.starts_with("Folders: projects can't be used: give the full path"), "{e}");
+    assert_eq!(snapshot(&db), before);
+    assert!(onboarding::pending(&db).unwrap(), "the onboarding still waits");
+
+    onboarding::finish(&db, &s.you_id, &with_folder("  ")).unwrap();
+    assert!(team::chat_agent(&db).unwrap().unwrap().folders.is_empty(), "a blank one is none");
+}
 
 fn auto(cli: Option<&str>) -> OnboardingInput {
     OnboardingInput { auto_mode: true, ..input("Jeffrey", "Software team", cli) }
