@@ -11,16 +11,18 @@
 //! computer's own meanwhile (`hides`). `window_own` is the same list as the window's own `WINDOW_OWN` (`src/api.ts`),
 //! which keeps those commands running here while a host can't be reached.
 //!
-//! Files (GA-374, `files`): this computer's paths in `add_files`, `check_files` and `send_chat` are uploaded to the host
-//! first and sent as their `remote:` paths there (a file that can't go is among `add_files`' and `check_files`' `failed`,
-//! and stops `send_chat`); `paste_clipboard_image` reads this computer's clipboard (`RUNS_HERE`), as its path is uploaded
-//! with the message; `open_file` downloads the host's file and opens it here; `screenshot_bytes` gives the window the
-//! host's screenshot as it would on the host.
+//! Files (GA-374, `files`; GA-380): only `check_files` uploads this computer's files, the paths the window picked, dropped
+//! or pasted, and sends them as their `remote:` paths there (a file that can't go is among its `failed`); its answer's
+//! `ok` holds only the `remote:` paths that call sent, whatever the host answered. `send_chat` and `add_files` carry only
+//! `remote:` paths: a path on this computer is refused with "Add the file again: it wasn't uploaded.", and nothing is
+//! uploaded. `paste_clipboard_image` reads this computer's clipboard (`RUNS_HERE`) into a file that `check_files`
+//! uploads; `open_file` downloads the host's file, marked as downloaded, and opens it here, or shows it in its folder when
+//! it is of a type that can run; `screenshot_bytes` gives the window the host's screenshot as it would on the host.
 //!
 //! `tauri::ipc::Invoke` isn't stable across Tauri's minor versions, so Tauri is pinned to its minor version (Cargo.toml).
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use tauri::ipc::{Invoke, InvokeBody, InvokeError};
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -148,28 +150,62 @@ where
     }
 }
 
-/// A command of the window for the host it shows: this computer's files uploaded first (`files::upload_paths`), then the
-/// command, at most `FORWARD_LIMIT`.
+/// A command of the window for the host it shows, at most `FORWARD_LIMIT` (GA-380): `check_files` uploads the window's
+/// files first (`files::upload_checked`) and answers only with the `remote:` paths it sent (`files::own_check`);
+/// `send_chat` and `add_files` go only with `remote:` paths (`files::only_uploaded`); the others go as they are.
 pub fn forward(st: &AppState, host: &str, cmd: &str, args: &Value) -> Result<Value, String> {
-    let Some(key) = files::paths_key(cmd) else { return noise::call(st, host, cmd, args, FORWARD_LIMIT) };
-    let (args, failed) = files::upload_paths(st, host, cmd, args)?;
-    let left = args.get(key).and_then(Value::as_array).map_or(0, Vec::len);
-    if left == 0 && !failed.is_empty() {
-        // none of the files could go: nothing to ask the host
-        return Ok(match cmd {
-            "add_files" => json!({ "added": [], "failed": failed }),
-            _ => json!({ "ok": [], "failed": failed }),
-        });
+    match cmd {
+        "check_files" => {
+            let (args, sent, failed) = files::upload_checked(st, host, args);
+            if sent.is_empty() && !failed.is_empty() {
+                // none of the files could go: nothing to ask the host
+                return Ok(files::own_check(&Value::Null, &sent, failed));
+            }
+            noise::call(st, host, cmd, &args, FORWARD_LIMIT).map(|answer| files::own_check(&answer, &sent, failed))
+        }
+        "send_chat" | "add_files" => {
+            files::only_uploaded(cmd, args)?;
+            noise::call(st, host, cmd, args, FORWARD_LIMIT)
+        }
+        _ => noise::call(st, host, cmd, args, FORWARD_LIMIT),
     }
-    noise::call(st, host, cmd, &args, FORWARD_LIMIT).map(|answer| files::with_failed(answer, failed))
+}
+
+/// What `open_here` did with a host's file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Opened {
+    /// It opened in this computer's app for it.
+    Opened(std::path::PathBuf),
+    /// It is of a type that can run (`files::can_run`), so it is shown in its folder (GA-380).
+    Shown(std::path::PathBuf),
 }
 
 /// `open_file` on another host's workspace: the host sends the file (a blob), which opens here with this computer's app
-/// for it, from `<data dir>/remote-files`.
+/// for it, from `<data dir>/remote-files`, marked as downloaded (GA-380). A file of a type that can run is shown in its
+/// folder instead, and the window gets `files::CAN_RUN`.
 pub fn open_here<R: Runtime>(st: &AppState, app: &AppHandle<R>, host: &str, args: &Value) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
+    let opener = app.opener();
+    let opened = open_with(st, host, args, &|p| opener.open_path(p.to_string_lossy(), None::<&str>).map_err(|e| e.to_string()),
+                           &|p| opener.reveal_item_in_dir(p).map_err(|e| e.to_string()))?;
+    match opened {
+        Opened::Opened(_) => Ok(()),
+        Opened::Shown(_) => Err(files::CAN_RUN.into()),
+    }
+}
+
+/// `open_here` with what opens a file (`open`) and what shows it in its folder (`reveal`): a host's file that can run is
+/// only ever shown (GA-380). What it did, with where the file is.
+pub fn open_with(st: &AppState, host: &str, args: &Value, open: &dyn Fn(&std::path::Path) -> Result<(), String>,
+                 reveal: &dyn Fn(&std::path::Path) -> Result<(), String>) -> Result<Opened, String> {
     let path = fetch_file(st, host, args)?;
-    app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if files::can_run(&name) {
+        reveal(&path)?;
+        return Ok(Opened::Shown(path));
+    }
+    open(&path)?;
+    Ok(Opened::Opened(path))
 }
 
 /// `open_file`'s file from the host the window shows, downloaded into `<data dir>/remote-files`: where it is.
