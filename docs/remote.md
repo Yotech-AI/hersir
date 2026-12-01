@@ -286,8 +286,9 @@ PC's window gets them. The file's name is the host's, so a file from a host is n
 - **A file that can run is shown in its folder** instead of opened, and `open_file` answers "This file can run programs,
   so Hersir shows it in its folder instead of opening it.". The types, on every system, ignoring case: `.app`,
   `.command`, `.terminal`, `.tool`, `.workflow`, `.pkg`, `.sh`, `.exe`, `.bat`, `.cmd`, `.com`, `.ps1`, `.vbs`, `.js`,
-  `.msi`, `.lnk`, `.scr`, `.hta`, `.desktop`, `.appimage` and `.run` (`files::can_run`; a name's trailing dots and
-  spaces don't count, as on Windows). Any other file opens in the MacBook's own app for it.
+  `.msi`, `.lnk`, `.scr`, `.hta`, `.desktop`, `.appimage` and `.run` (`files::can_run`: the type is what follows the
+  name's last dot, even when that dot is its first character, so a file named `.bat` is shown too; a name's trailing
+  dots and spaces don't count, as on Windows). Any other file opens in the MacBook's own app for it.
 
 ## The host's directory
 

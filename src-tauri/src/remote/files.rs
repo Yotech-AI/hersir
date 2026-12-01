@@ -466,9 +466,11 @@ pub fn only_uploaded(cmd: &str, args: &Value) -> Result<(), String> {
 /// Whether a file of this name can run programs when it is opened, on any system (`RUNNABLE`, ignoring case): a host's
 /// file of such a type is shown in its folder instead (`CAN_RUN`).
 pub fn can_run(name: &str) -> bool {
-    // as Windows reads a name: without its trailing dots and spaces
+    // As Windows reads a name: without its trailing dots and spaces, and of the type after its last dot, even when that
+    // dot is its first character (Windows runs a file named ".bat" as a batch file). Rust's `Path::extension` gives no
+    // type for such a name, so it isn't used here.
     let name = name.trim_end_matches(['.', ' ']);
-    Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(|e| RUNNABLE.iter().any(|r| e.eq_ignore_ascii_case(r)))
+    name.rsplit_once('.').is_some_and(|(_, ext)| RUNNABLE.iter().any(|r| ext.eq_ignore_ascii_case(r)))
 }
 
 /// Marks a file from a host as the system marks a downloaded one, and takes away its right to run (GA-380): no execute
