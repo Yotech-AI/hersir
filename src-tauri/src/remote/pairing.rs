@@ -438,8 +438,9 @@ pub fn remove_device(st: &AppState, id: &str) -> Result<RemoteStatus, String> {
         return Err("That device isn't paired with this computer.".into());
     }
     let me = st.db.device_id().to_string();
-    noise::end_hosted(st, &id, Some("removed"));
+    // marked first, so no frame of the device starts a session from now on
     mark_removed(st, &id);
+    noise::end_hosted(st, &id, Some("removed"));
     lock(&st.remote.live).outbox.push(Out::Unsubscribe(doorbell::channel(&me, &id)));
     changed(st);
     match unpair(st, &id) {
