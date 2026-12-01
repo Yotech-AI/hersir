@@ -135,7 +135,7 @@ skipped (the restored data has its own team).
 | Can't be turned on | B4 | the switch disabled with the reason as its hint: signed out, no plan; signed in but Hersir Cloud unreachable: a `warning` line | `RemoteStatus.problem` (`signed_out`, `plan`, `offline`) |
 | The host's sidebar | B5, frame 1 | at the bottom of the sidebar island, under a `line`: the dot, the names, **Disconnect** (ghost, `unplug`) | `remoteDisconnectAll()` |
 | Add a device | B6 | the ask, 520 wide: the QR code, the HP- code, the line, how long it works, **Cancel** | `remotePairStart()` → `Pairing { qr, code, expiresAt }`; `remotePairCancel(id)` |
-| A device joining | B7 | 3.13 step 3's question, *What it may do* (Everything above, Board and chat only), **Cancel**, **Add** | `Pairing.joined`; `remotePairAnswer(id, add, scope)` |
+| A device joining | B7 | 3.13 step 3's question and what the device may do (GA-381: no choice, Board and chat only is gone for now), **Cancel**, **Add** | `Pairing.joined`; `remotePairAnswer(id, add, "full")` |
 | Last actions | B8 | the device's writes, newest first: time (`t-small`, `text-2`), the action in words, the card or chat in `t-id` | `remoteDeviceLog(id)` → `RemoteAction[]` |
 | Remove… | B9 | the ask with **Remove** (`App/Button danger`) | `remoteRemoveDevice(id)` |
 

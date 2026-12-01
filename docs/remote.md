@@ -60,8 +60,8 @@ lowercase, keys are their raw 32 bytes.
 
 A host checks the device's MAC before it asks *Add MacBook to PC?*; one that doesn't match ends the pairing. A device
 checks the host's MAC with both ways and without, which tells it whether the host is its device too; one that matches
-neither removes the pairs the server made. Two desktops always pair both ways; the host's choice of what the device may
-do (`full` or `board`) is for the device, and the other direction is `full`.
+neither removes the pairs the server made. Two desktops always pair both ways, each `full` (GA-381: the host no longer
+offers *Board and chat only*, so a new device is `full`; `board` stays in `dispatch.rs` for the phone app).
 
 ## The session
 
@@ -132,7 +132,7 @@ window's commands, every device may call the session's own (`SESSION`): `remote_
 | `host_only` | … `pushOver` | How pushes reach GitHub can only be changed on PC. |
 | `host_only` | … `previewPortFrom` or `previewPortTo` | The preview ports can only be changed on PC. |
 | `host_only` | … `runsMemoryGb`, `runsMemoryPerRunGb` or `runsCpuCores` | Memory and CPU for agent runs can only be changed on PC. |
-| `refused` | *Board and chat only*: `start_run`, `stop_run`, `continue_run`, `continue_after_run_for_me`, `approve_pending_action(s)`, `discard_pending_action` | PC lets MacBook use its board and chat only: no Run, Stop, Continue or approvals. |
+| `refused` | a `board` device (*Board and chat only*, gone from pairing for now: it didn't hold, GA-375; only a device paired before can have it): `start_run`, `stop_run`, `continue_run`, `continue_after_run_for_me`, `approve_pending_action(s)`, `discard_pending_action` | PC lets MacBook use its board and chat only: no Run, Stop, Continue or approvals. |
 | `refused` | file paths in `add_files`, `check_files` and `send_chat`'s `files` that aren't the device's uploads (`remote:` paths), and `paste_clipboard_image` (the host's own clipboard) | Files from another device must be uploaded. |
 | `refused` | `remote_take_upload` of a file over 100 MB | Files from another device can be up to 100 MB. |
 | `failed` | the command's own error; an answer over 64 MiB (one over 1 MiB goes as a blob) | the command's own sentence; PC's answer is too large to send to this device. |
