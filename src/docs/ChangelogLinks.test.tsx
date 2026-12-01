@@ -16,7 +16,9 @@ const h = vi.hoisted(() => ({ ctx: null as unknown }));
 vi.mock("react", async (orig) => {
   const R = await orig<typeof import("react")>();
   const useContext = ((c: unknown) => (h.ctx ?? R.useContext(c as never))) as typeof R.useContext;
-  return { ...R, default: { ...R, useContext }, useContext };
+  // GA-381: Prose keeps its (cleaned) HTML with useMemo; called as a function, it is worked out each time
+  const useMemo = ((f: () => unknown, deps: unknown[]) => (h.ctx ? f() : R.useMemo(f, deps))) as typeof R.useMemo;
+  return { ...R, default: { ...R, useContext, useMemo }, useContext, useMemo };
 });
 
 const { DocsBody } = await import("./DocsView");

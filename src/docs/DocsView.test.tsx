@@ -116,3 +116,28 @@ describe("the Docs page", () => {
     expect(docsCss).toContain("var(--font-sans)");
   });
 });
+
+// GA-381 QA (GA-375's #9): another computer's Docs (host.cleanHtml) are cleaned by DOMPurify before they are drawn
+// (clean.ts). DOMPurify needs a DOM, and this test runs in Node without one: there the HTML is shown as text, never drawn
+// as the host sent it. This computer's own Docs are drawn as before.
+describe("Docs from another computer, where there is no DOM", () => {
+  const EVIL = '<h2 id="context">Context</h2><img src="x" onerror="alert(1)"><style>body{display:none}</style>'
+    + '<iframe src="https://evil.example"></iframe><a href="javascript:alert(2)">click</a>';
+  const evil = () => {
+    const index = sampleIndex();
+    index.decisions = index.decisions.map((d) => ({ ...d, html: EVIL }));
+    return index;
+  };
+  const drawFrom = (path: string, index: Index, cleanHtml?: boolean) =>
+    renderToStaticMarkup(<DocsBody index={index} host={{ ...host, cleanHtml }} route={parseDocsPath(path)} prefix="#/devdocs/p1/" navigate={() => {}} />);
+
+  it("show the host's HTML as text, so nothing in it is drawn or run", () => {
+    const html = drawFrom("decisions/0001", evil(), true);
+    expect(html).not.toMatch(/<img|<style|<iframe|<a href="javascript:|onerror="/i);
+    expect(html).toContain("&lt;img src=&quot;x&quot; onerror=&quot;alert(1)&quot;&gt;");
+  });
+  it("this computer's own Docs are drawn as Hersir rendered them", () => {
+    expect(drawFrom("decisions/0001", sampleIndex(), false)).toContain('<h2 id="context">Context</h2>');
+    expect(drawFrom("decisions/0001", sampleIndex())).toContain('<h2 id="context">Context</h2>');
+  });
+});
