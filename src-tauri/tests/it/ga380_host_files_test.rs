@@ -39,6 +39,23 @@ fn a_name_that_is_only_a_type_that_can_run_can_run() {
     for name in [".bat", ".exe", ".cmd", ".ps1", ".lnk", ".desktop", ".command", ".BAT", ".exe."] {
         assert!(files::can_run(name), "{name}");
     }
+    // dots before the type don't hide it; a name of dots and spaces only has no type
+    for name in ["..bat", "...exe", "a..cmd", ". .ps1", "x. .desktop"] {
+        assert!(files::can_run(name), "{name}");
+    }
+    for name in [".", "..", "...", ". .", " "] {
+        assert!(!files::can_run(name), "{name:?}");
+    }
+}
+
+#[test]
+fn what_can_run_is_judged_on_the_name_as_saved_which_is_cut_to_200_characters() {
+    // a host's 'aaa….bat.pdf' looks like a PDF, but safe_name keeps 200 characters: 'aaa….bat'
+    let host = format!("{}.bat.pdf", "a".repeat(196));
+    assert!(!files::can_run(&host));
+    let saved = files::safe_name(&host);
+    assert_eq!(saved, format!("{}.bat", "a".repeat(196)));
+    assert!(files::can_run(&saved));
 }
 
 #[test]

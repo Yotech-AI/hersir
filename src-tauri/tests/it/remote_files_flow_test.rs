@@ -857,6 +857,13 @@ fn remote_take_upload_without_a_salt_is_refused() {
 /// A file of PC's on its card, named `name`, opened on MacBook's workspace (`forward::open_with`): what it did, and what
 /// was opened and what was shown in its folder.
 fn opened_on_mac(pc: &Hersir, mac: &Hersir, card: &str, name: &str) -> (forward::Opened, Vec<PathBuf>, Vec<PathBuf>) {
+    opened_on_mac_as(pc, mac, card, name, None)
+}
+
+/// `opened_on_mac`, with the name PC gives the file in its answer set to `host_name` (a hostile host names its file as
+/// it likes; the file on PC's disk is `name`).
+fn opened_on_mac_as(pc: &Hersir, mac: &Hersir, card: &str, name: &str, host_name: Option<&str>)
+    -> (forward::Opened, Vec<PathBuf>, Vec<PathBuf>) {
     let dir = pc.dir.path().join("out").join(gizai_core::ids::new_id());
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
@@ -867,6 +874,10 @@ fn opened_on_mac(pc: &Hersir, mac: &Hersir, card: &str, name: &str) -> (forward:
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     let row = gizai_core::files::add_from_path(&pc.st.db, &pc.st.you_id, &pc.st.data_dir, "task", card, &path).unwrap();
+    if let Some(host_name) = host_name {
+        pc.st.db.write(None, |w| { w.conn().execute("UPDATE files SET name = ?2 WHERE id = ?1", [row.id.as_str(), host_name])?; Ok(()) })
+            .unwrap();
+    }
     let opened = Mutex::new(vec![]);
     let shown = Mutex::new(vec![]);
     let r = forward::open_with(&mac.st, &pc.id, &json!({ "id": row.id }),
@@ -928,5 +939,29 @@ fn a_host_file_named_only_by_a_type_that_can_run_is_shown_in_its_folder_too() {
     for name in [".bat", ".exe", ".desktop", ".command"] {
         let (r, opened, _) = opened_on_mac(&pc, &mac, &card, name);
         assert!(matches!(r, forward::Opened::Shown(_)) && opened.is_empty(), "{name} was opened: {r:?}");
+    }
+}
+
+#[test]
+fn a_host_file_whose_name_ends_in_a_type_that_can_run_once_cut_to_200_characters_is_shown_in_its_folder() {
+    // MacBook keeps a host's name to 200 characters (files::safe_name): a hostile host's 'aaa….bat.pdf', which looks like
+    // a PDF, is saved as 'aaa….bat'. What can run is judged on the name as saved, so it is shown, not opened.
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f, "full");
+    let card = pc_card(&pc, "x");
+    show(&mac, &pc);
+    let host_name = format!("{}.bat.pdf", "a".repeat(196));
+    assert!(!files::can_run(&host_name), "the name PC gives isn't one that can run");
+    let (r, opened, shown) = opened_on_mac_as(&pc, &mac, &card, "report.pdf", Some(&host_name));
+    let forward::Opened::Shown(path) = &r else { panic!("{host_name} was opened as {r:?}") };
+    assert!(opened.is_empty(), "{opened:?}");
+    assert_eq!(&shown, &[path.clone()]);
+    let saved = path.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!((saved.chars().count(), saved.ends_with(".bat")), (200, true), "{saved}");
+    marked_and_not_runnable(path);
+    // a host's name with dots before a type that can run is shown too
+    for host_name in ["..bat", "a..cmd", ". .exe"] {
+        let (r, opened, _) = opened_on_mac_as(&pc, &mac, &card, "report.pdf", Some(host_name));
+        assert!(matches!(r, forward::Opened::Shown(_)) && opened.is_empty(), "{host_name} was opened: {r:?}");
     }
 }
