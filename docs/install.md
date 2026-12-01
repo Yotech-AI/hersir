@@ -209,6 +209,8 @@ You can skip it. Hersir is set up already: you (named after your login), My comp
 
 `HERSIR_SKIP_ONBOARDING=1` starts Hersir as if you skipped it: for scripts and tests on a new data folder.
 
+`HERSIR_PAUSE_AGENTS=1` starts Hersir with its agents paused (Settings → Agents), at every start with it: for a test Hersir on your real repositories. The Chief's chat answers, but no agent takes a card until you resume them.
+
 ## Claude Desktop
 
 You can use your Hersir board from the Claude Desktop app on the same computer too: Claude gets the Chief's tools and works by its rules, can ask Hersir's Chief, and can show the board, a card or the Chief's thread in its chat.

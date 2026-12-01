@@ -366,6 +366,8 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     }.map_err(|e| e.to_string())?;
     // A script on a new, empty data folder (HERSIR_SKIP_ONBOARDING=1) starts as if the onboarding was skipped.
     onboarding::skip_at_start(&db);
+    // A test Hersir on real repositories (HERSIR_PAUSE_AGENTS=1, scripts/try-setup.sh) starts with its agents paused.
+    runs::pause_at_start(&db);
     // GA-255, once: a lead agent still named as a new install named it before is named Chief now.
     match gizai_core::seed::old_lead_to_chief(&db, &seed.you_id) {
         Ok(0) => {}

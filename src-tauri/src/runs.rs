@@ -234,6 +234,18 @@ fn takes_cards(st: &AppState, agent_id: &str) -> bool {
     !is_closing(st) && !settings::get::<bool>(&st.db, "agents_paused").ok().flatten().unwrap_or(false) && pull_paused(st, agent_id).is_none()
 }
 
+/// Set to 1 for Hersir to start with its agents paused (Settings → Agents), at every start with it: a test Hersir on
+/// real repositories, whose Chief chats but whose agents take no card until you resume them.
+pub const PAUSE_ENV: &str = "HERSIR_PAUSE_AGENTS";
+
+pub(crate) fn pause_at_start(db: &gizai_core::db::Db) {
+    if gizai_agents::env::var(PAUSE_ENV).is_some_and(|v| v.trim() == "1")
+        && let Err(e) = settings::set(db, "agents_paused", &true)
+    {
+        eprintln!("gizai: pausing the agents ({PAUSE_ENV}=1) failed: {e}");
+    }
+}
+
 /// Held while a card's run starts: the card is claimed (`RunManager::starting`).
 pub(crate) struct Starting {
     cards: std::sync::Arc<Mutex<HashMap<String, Option<String>>>>,
