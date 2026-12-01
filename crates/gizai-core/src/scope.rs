@@ -56,10 +56,12 @@ pub const THIS_COMPUTER: &[&str] = &[
     "cloud_last_backup",
     "cloud_last_error",
     // Hersir on your other computers (GA-325): its switch Use from other devices, whether it keeps this computer awake while
-    // that is on, and the host the window showed last
+    // that is on, and the host the window showed last; the devices removed here that Hersir Cloud still has to hear
+    // about (GA-380)
     "remote_on",
     "remote_keep_awake",
     "remote_last_host",
+    "remote_unpair_pending",
 ];
 
 /// This computer's own tables, which a restore keeps as they are today and sync never sends: Remote's paired devices,
