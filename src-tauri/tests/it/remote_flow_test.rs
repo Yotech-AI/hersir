@@ -888,14 +888,29 @@ fn a_stop_run_glued_to_the_deflated_call_before_it_ends_the_session_instead_of_v
     std::thread::sleep(Duration::from_millis(50));
     let st = mac.st.clone();
     let id = pc.id.clone();
-    let stop = std::thread::spawn(move || remote::noise::call(&st, &id, "stop_run", &json!({ "runId": "r1" }), Duration::from_secs(20)));
+    let stop =std::thread::spawn(move || remote::noise::call(&st, &id, "stop_run", &json!({ "runId": "r1" }), Duration::from_secs(20)));
     // before GA-380 PC answered the first call ("Update Hersir…"), and stop_run vanished
     assert_eq!(big.join().unwrap().unwrap_err(), WENT_OFFLINE, "the session ended at the first frame");
     let stopped = stop.join().unwrap();
     assert!(stopped.is_err() && stopped != Err(UNKNOWN.to_string()), "stop_run wasn't taken as part of the first: {stopped:?}");
     // the first frame went with p 0 of 2
-    let glued: Vec<Value> = f.relayed().into_iter().skip(mark).filter(|r| r.from == mac.id && r.data["n"] != 0).map(|r| r.data).collect();
+    let sent: Vec<Value> = f.relayed().into_iter().skip(mark).filter(|r| r.from == mac.id).map(|r| r.data).collect();
+    let glued: Vec<&Value> = sent.iter().filter(|d| d["n"] != 0).collect();
     assert!(glued.first().is_some_and(|d| d["p"] == 0 && d["of"] == 2), "{glued:?}");
+    // When PC's bye reached MacBook before stop_run went (a fast runner, as macOS CI's), stop_run started a new session,
+    // and the relay's second change hit its handshake instead: that handshake fails, and after its 10 seconds MacBook
+    // shows PC offline. Check again then brings back a session that PC answers.
+    if sent.iter().any(|d| d["n"] == 0 && d["p"] == 1 && d["of"] == 2) {
+        assert_eq!(stopped, Err(OFFLINE.to_string()), "stop_run's session didn't start");
+        state_is(&mac, &pc.id, "offline", 30);
+        assert_eq!(remote::noise::check_again(&mac.st, &pc.id).unwrap().state, "connected", "Check again starts a session");
+        assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN, "and PC answers it");
+        let now = sessions_started(&f, &mac);
+        assert!(now.len() > before.len() && now.is_superset(&before), "a new session: {before:?} → {now:?}");
+        return;
+    }
+    // else stop_run went in the same session, glued to the first as in GA-375's probe
+    assert!(glued.iter().any(|d| d["p"] == 1 && d["of"] == 2), "{glued:?}");
     a_new_session_follows(&f, &pc, &mac, &before);
 }
 
