@@ -897,21 +897,23 @@ fn a_stop_run_glued_to_the_deflated_call_before_it_ends_the_session_instead_of_v
     let sent: Vec<Value> = f.relayed().into_iter().skip(mark).filter(|r| r.from == mac.id).map(|r| r.data).collect();
     let glued: Vec<&Value> = sent.iter().filter(|d| d["n"] != 0).collect();
     assert!(glued.first().is_some_and(|d| d["p"] == 0 && d["of"] == 2), "{glued:?}");
-    // When PC's bye reached MacBook before stop_run went (a fast runner, as macOS CI's), stop_run started a new session,
-    // and the relay's second change hit its handshake instead: that handshake fails, and after its 10 seconds MacBook
-    // shows PC offline. Check again then brings back a session that PC answers.
-    if sent.iter().any(|d| d["n"] == 0 && d["p"] == 1 && d["of"] == 2) {
-        assert_eq!(stopped, Err(OFFLINE.to_string()), "stop_run's session didn't start");
-        state_is(&mac, &pc.id, "offline", 30);
-        assert_eq!(remote::noise::check_again(&mac.st, &pc.id).unwrap().state, "connected", "Check again starts a session");
-        assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN, "and PC answers it");
-        let now = sessions_started(&f, &mac);
-        assert!(now.len() > before.len() && now.is_superset(&before), "a new session: {before:?} → {now:?}");
+    if glued.iter().any(|d| d["p"] == 1 && d["of"] == 2) {
+        // stop_run went in the same session, glued to the first, as in GA-375's probe
+        a_new_session_follows(&f, &pc, &mac, &before);
         return;
     }
-    // else stop_run went in the same session, glued to the first as in GA-375's probe
-    assert!(glued.iter().any(|d| d["p"] == 1 && d["of"] == 2), "{glued:?}");
-    a_new_session_follows(&f, &pc, &mac, &before);
+    // PC's bye reached MacBook before stop_run went (a fast PC, as on macOS and Windows CI), so the relay's second change
+    // hits the next session's handshake: stop_run's own, or, when stop_run found the session gone and sent nothing, the
+    // next call's. That handshake fails: after its 10 seconds the call answers "PC is offline." and MacBook shows PC
+    // offline. Check again then brings back a session that PC answers.
+    if !sent.iter().any(|d| d["n"] == 0 && d["p"] == 1 && d["of"] == 2) {
+        assert_eq!(call(&mac, &pc).unwrap_err(), OFFLINE, "the next session's handshake was changed");
+    }
+    state_is(&mac, &pc.id, "offline", 30);
+    assert_eq!(remote::noise::check_again(&mac.st, &pc.id).unwrap().state, "connected", "Check again starts a session");
+    assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN, "and PC answers it");
+    let now = sessions_started(&f, &mac);
+    assert!(now.len() > before.len() && now.is_superset(&before), "a new session: {before:?} → {now:?}");
 }
 
 #[test]
