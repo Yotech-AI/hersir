@@ -10,7 +10,7 @@ import { go } from "../../router";
 import { chatRunsOn, groupMessages, SUGGESTIONS, toolName, type Group } from "../../lib/chat";
 import { adoptNewChat, chatSideKey, setChatCards } from "../../lib/chatSide";
 import { linkedCards } from "../../lib/chatOpen";
-import { addPaths } from "../../lib/files";
+import { addPaths, keepUploads } from "../../lib/files";
 import { heldCards, onItsHold, outsideLabel, placeHeld, placePending } from "../../lib/pending";
 import { usePending, type Pending } from "../../lib/usePending";
 import { useDropZone } from "../../lib/useDropZone";
@@ -188,6 +188,7 @@ export function ChatThread({ threadId, thread, agent, youId }: { threadId: strin
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const paused = agent.status !== "active";
+  const ws = useWorkspace();
 
   // The CLIs are asked once per chat page: finding their programs asks your login shell.
   useEffect(() => { let alive = true; chatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
@@ -211,11 +212,13 @@ export function ChatThread({ threadId, thread, agent, youId }: { threadId: strin
   };
 
   // A folder or a file over 1 GB is refused with why; the other files of the same pick or drop are added: their paths
-  // (on another computer's workspace, their paths there once uploaded, GA-374).
+  // (on another computer's workspace, their paths there once uploaded, GA-374; only those `remote:` paths, GA-381: a
+  // host that answers any other path adds nothing for it).
   const addFiles = async (paths: string[]): Promise<string[]> => {
     if (paths.length === 0) return [];
     try {
-      const r = await checkFiles(paths);
+      const answer = await checkFiles(paths);
+      const r = ws.remote ? keepUploads(paths.length, answer) : answer;
       if (r.ok.length) setFiles((f) => addPaths(f, r.ok));
       setFileNote(r.failed.length ? `Not added: ${r.failed.join("; ")}` : null);
       return r.ok;
