@@ -513,14 +513,12 @@ export const hostCheckAgain = (hostId: string) => invoke<T.Host>("host_check_aga
 export const hostNotifyWhenBack = (hostId: string, on: boolean) => invoke<void>("host_notify_when_back", { hostId, on });
 /** A1: the projects on other hosts with this repository, from the directories this computer keeps. */
 export const repoElsewhere = (repoUrl: string) => invoke<T.RepoElsewhere[]>("repo_elsewhere", { repoUrl });
+/** This computer as a host, at each change. Its `pairing` is the pairing it offers now, with `joined` once a device joins
+ *  and `problem` once it ended, so Add a device can ask its question (B7). */
 export const onRemoteChanged = (cb: (s: T.RemoteStatus) => void): Promise<UnlistenFn> =>
   listen<T.RemoteStatus>("remote-changed", (m) => cb(m.payload));
 export const onHostsChanged = (cb: (h: T.Host[]) => void): Promise<UnlistenFn> =>
   listen<T.Host[]>("hosts-changed", (m) => cb(m.payload));
-/** Not in 5.8's list (GA-328 asks GA-325 for it): the host's open pairing again, with `joined` once a device joins, so
- *  Add a device can ask its question (B7). */
-export const onRemotePairing = (cb: (p: T.Pairing) => void): Promise<UnlistenFn> =>
-  listen<T.Pairing>("remote-pairing", (m) => cb(m.payload));
 
 /** Fires after any write; screens refetch what they show. */
 export const onRowsChanged = (cb: (table: string) => void): Promise<UnlistenFn> =>

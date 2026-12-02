@@ -1,12 +1,13 @@
 // Add a device, on a host (GA-328; GA-317's sheet B, B6 and B7; research 3.13 steps 1 and 3): the host asks Hersir Cloud for
 // a pairing slot (remote_pair_start) and shows its QR code (on white in both themes, for a phone's camera) and the HP- code
-// to type on another computer, with how long it works. When a device joins (the event remote-pairing: the pairing again, with `joined`),
-// it asks whether to add it, says what it may do, and answers remote_pair_answer. A new device may do what you can do on the
-// host (`full`): Board and chat only, a choice here before GA-381, didn't hold and comes back with the phone app.
-// Cancel, Escape or a click outside ends the pairing (remote_pair_cancel). An expired code offers a new one.
+// to type on another computer, with how long it works. When a device joins (GA-384: the event remote-changed, whose status
+// carries the pairing again, with `joined`), it asks whether to add it, says what it may do, and answers remote_pair_answer.
+// A new device may do what you can do on the host (`full`): Board and chat only, a choice here before GA-381, didn't hold and
+// comes back with the phone app. Cancel, Escape or a click outside ends the pairing (remote_pair_cancel). A pairing that ended
+// (its `problem`: a code that didn't match, or ran out) and an expired code say so and offer a new one.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
-import { onRemotePairing, remotePairAnswer, remotePairCancel, remotePairStart } from "../api";
+import { onRemoteChanged, remotePairAnswer, remotePairCancel, remotePairStart } from "../api";
 import type { Pairing, RemoteStatus } from "../types";
 import { ADD_DEVICE_TEXT, addDeviceTitle, EXPIRED, joinAsk, joinText, worksUntil } from "../lib/remote";
 import { QrCode } from "./QrCode";
@@ -44,6 +45,8 @@ export function PairDialog({ host, onDone }: { host: string; onDone: (s?: Remote
   const [round, setRound] = useState(0);
   const alive = useRef(true);
   const current = useRef<Pairing | null>(null);
+  // the pairing shown now, whose changes the dialog takes: none while it asks for a new one
+  const shownId = useRef<string | null>(null);
   const answered = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -53,8 +56,10 @@ export function PairDialog({ host, onDone }: { host: string; onDone: (s?: Remote
     setPairing(null);
     setErr(null);
     answered.current = false;
-    remotePairStart().then((p) => { if (live) { setPairing(p); current.current = p; } else remotePairCancel(p.pairingId).catch(() => {}); })
-      .catch((e) => { if (live) setErr(String(e)); });
+    shownId.current = null;
+    remotePairStart().then((p) => {
+      if (live) { setPairing(p); current.current = p; shownId.current = p.pairingId; } else remotePairCancel(p.pairingId).catch(() => {});
+    }).catch((e) => { if (live) setErr(String(e)); });
     return () => { live = false; };
   }, [round]);
   // leaving without an answer ends the pairing
@@ -64,12 +69,14 @@ export function PairDialog({ host, onDone }: { host: string; onDone: (s?: Remote
   }, []);
   // the clock, for Works until and the expiry
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  // a device that joins: the host sends the pairing again with joined set (remote-pairing)
+  // a device that joins, or a pairing that ends: the host sends its status (remote-changed) with the pairing again, `joined` or
+  // `problem` set. Another pairing's, or none, changes nothing here.
   useEffect(() => {
     let live = true;
     let un: (() => void) | undefined;
-    onRemotePairing((p) => {
-      if (!live || !p || p.pairingId !== current.current?.pairingId) return;
+    onRemoteChanged((s) => {
+      const p = s?.pairing;
+      if (!live || !p || !shownId.current || p.pairingId.toLowerCase() !== shownId.current.toLowerCase()) return;
       current.current = p;
       setPairing(p);
     }).then((f) => (live ? (un = f) : f())).catch(() => {});
@@ -88,7 +95,9 @@ export function PairDialog({ host, onDone }: { host: string; onDone: (s?: Remote
       .finally(() => { if (alive.current) setBusy(false); });
   };
 
-  const joined = pairing?.joined ?? null;
+  // a pairing that ended can't be answered (the host refuses Add once its code ran out), so its problem goes before the question
+  const problem = pairing?.problem ?? null;
+  const joined = problem ? null : pairing?.joined ?? null;
   if (joined && pairing) {
     return (
       <AskBox id="pair-join" title={joinAsk(joined.name, host)} onClose={() => answer(false)} actions={
@@ -103,7 +112,7 @@ export function PairDialog({ host, onDone }: { host: string; onDone: (s?: Remote
     );
   }
 
-  const expired = !!pairing && pairing.expiresAt <= now;
+  const ended = problem ?? (!!pairing && pairing.expiresAt <= now ? EXPIRED : null);
   return (
     <AskBox id="pair-add" title={addDeviceTitle(host)} wide onClose={cancel} actions={
       <button type="button" className="btn ghost" onClick={cancel} data-autofocus>Cancel</button>
@@ -111,9 +120,9 @@ export function PairDialog({ host, onDone }: { host: string; onDone: (s?: Remote
       <p>{ADD_DEVICE_TEXT}</p>
       {!pairing ? (err ? <div className="error" role="alert">{err}</div>
         : <span className="gh-line bk-step" role="status"><LoaderCircle className="icon spin" /><span>Asking Hersir Cloud for a code…</span></span>)
-        : expired ? (
+        : ended ? (
           <div className="pair-expired">
-            <span>{EXPIRED}</span>
+            <span>{ended}</span>
             <button type="button" className="btn sm" onClick={() => setRound((n) => n + 1)}>Show a new code</button>
           </div>
         ) : (
