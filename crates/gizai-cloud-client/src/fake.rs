@@ -9,7 +9,8 @@
 //! - its own entitlement key pair (`entitlement_key`), signing `GET /me/entitlements` as the server does;
 //! - the relay (`fake_relay.rs`, GA-325): pairings, pairs, `POST /broadcasting/auth` with the channel rules, and Reverb
 //!   (the Pusher protocol over a WebSocket at `/app/<key>`, on the same port) with presence, the account's events and
-//!   `client-m`, which a test can tamper with (`tamper_next`), and a device's connections it can close (`disconnect`);
+//!   `client-m`, which a test can tamper with (`tamper_next`), a device's connections it can close (`disconnect`), and
+//!   the server's events of a name it can drop (`drop_events`, such as `pairing.joined`);
 //!   and the relay's blobs (GA-374): `POST /relay/blobs`, `…/sent` (with R2's size checked), `…/download` and `DELETE`,
 //!   in R2 under `b/<account>/<blob id>` (`relay_blobs`, `relay_blob_bytes`, `expire_relay_blob`);
 //! - the OAuth calls `gizai_agents::oauth` makes: the two metadata documents, `/oauth/authorize`, which sends the

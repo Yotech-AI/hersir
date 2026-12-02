@@ -14,7 +14,8 @@
 //! - for tests: `tamper_next` changes a byte of, replays, swaps, drops or changes the `p` and `of` of the next
 //!   `client-m`; `disconnect` closes a device's connections, as when it quits or loses the network; `expire_pairing` ends
 //!   a pairing's 5 minutes; `relay_blobs`, `relay_blob_bytes` and `expire_relay_blob` show and age the blobs, and
-//!   `repeat_next_blob_id` plays a Hersir Cloud that gives a blob id twice (GA-380).
+//!   `repeat_next_blob_id` plays a Hersir Cloud that gives a blob id twice (GA-380); `drop_events` keeps the server's
+//!   events of a name, such as `pairing.joined`, from everyone (GA-383).
 use std::collections::{HashMap, HashSet};
 use std::net::TcpStream;
 use std::sync::mpsc;
@@ -80,6 +81,8 @@ pub(super) struct RelayState {
     relayed_bytes: HashMap<(String, i64), u64>,
     /// The next blob gets the id of the one before it (`repeat_next_blob_id`).
     repeat_blob_id: bool,
+    /// The server's events that go to no one (`drop_events`), by name.
+    dropped: HashSet<String>,
 }
 
 /// A relay blob: its sender and receiver, its sealed size, and where it is.
@@ -137,8 +140,12 @@ impl RelayState {
         self.pairs.iter().any(|(h, d, _, _)| h == host && d == device)
     }
 
-    /// An event on `private-account.<account>`, to every connection there but `except`'s.
+    /// An event on `private-account.<account>`, to every connection there but `except`'s; to none when a test drops its
+    /// kind (`drop_events`).
     fn broadcast(&self, account: &str, event: &str, data: &Value, except: Option<&str>) {
+        if self.dropped.contains(event) {
+            return;
+        }
         let channel = format!("private-account.{account}");
         let text = json!({ "event": event, "channel": channel, "data": data.to_string() }).to_string();
         for s in self.sockets.values() {
@@ -252,6 +259,18 @@ impl super::FakeCloud {
     /// the blob made before it, whichever device sent that one. Its bytes go to the same place in R2.
     pub fn repeat_next_blob_id(&self) {
         self.state().relay.repeat_blob_id = true;
+    }
+
+    /// From now on the server's events named `event` (such as `pairing.joined`) go to no one (`on` true), as when
+    /// Hersir Cloud couldn't send them or they came while a connection to Reverb was away (GA-383); `on` false sends
+    /// them again. What the API answers doesn't change.
+    pub fn drop_events(&self, event: &str, on: bool) {
+        let mut s = self.state();
+        if on {
+            s.relay.dropped.insert(event.to_string());
+        } else {
+            s.relay.dropped.remove(event);
+        }
     }
 }
 
