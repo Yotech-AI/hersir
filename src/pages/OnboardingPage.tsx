@@ -1,460 +1,568 @@
-// The first start's onboarding (GA-164; GA-168's design: design/onboarding/README.md, with every size and text). While
-// onboarding_pending() is true, App shows this instead of the app: the whole window, without the sidebar. Four steps: you
-// and your team, coding CLIs, MCP servers (optional) and ready. Next saves a step and goes on (step 2 adds the ticked CLIs to
-// Settings → Coding CLIs, step 3 imports the ticked MCP servers), Back keeps what you filled in, Change and a done step in
-// the indicator open an earlier step whose Next comes back, and Skip setup opens the app as today. Step 4's button saves the
-// names and the agents' CLI and starts the Team Lead's welcome chat (finish_onboarding); App then opens that chat, or the
-// board with why there is none. Enter goes to Next; an error from a command shows under its step, and the step stays.
-// Restore from Hersir Cloud (GA-360, GA-317's frame 4): a strip at the island's foot on step 1 opens its three steps (sign
-// in, the recovery code, pick a backup) in the island in place of step 1, then GA-218's restore and Restart now; after the
-// restart the restored data is there, so the rest of the onboarding is skipped. Back returns to step 1.
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { ArchiveRestore, Check, CircleAlert, ExternalLink, Info, ListTodo, MessagesSquare, Plug, RefreshCw, TriangleAlert } from "lucide-react";
+// The first start's onboarding. While onboarding_pending() is true, App shows this instead of the app: the whole window,
+// without the sidebar. Five steps, each with a default: you, your projects (a folder scanned for git repositories), the
+// team, what the agents may do, and a summary. Start makes the clients and projects, imports the team template and the
+// MCP servers you switched on, and opens the Chief's chat (finish_onboarding); App then opens that chat, or the board
+// with why there is none. Skip setup opens the app as the seed made it.
+// Restore from Hersir Cloud (GA-360): a strip at the island's foot on the first step opens its three steps (sign in,
+// the recovery code, pick a backup) in place of the step, then GA-218's restore and Restart now; after the restart the
+// restored data is there, so the rest of the onboarding is skipped. Back returns to the first step.
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { appInfo, findClis, finishOnboarding, getTeam, importMcpServers, listClis, listMcpServers, listUsers, saveClis, scanClaudeCodeMcp, skipOnboarding } from "../api";
-import { Avatar } from "../components/Avatar";
+import { ArchiveRestore, ArrowLeft, Check, ChevronDown, ExternalLink, FolderOpen, RefreshCw, Sparkles, TriangleAlert } from "lucide-react";
+import { appInfo, checkAgentFolders, findClis, finishOnboarding, getTeam, githubStatus, importMcpServers, importTeamTemplate, listClients, listClis,
+  listMcpServers, listProjects, listUsers, previewTeamTemplate, projectsFolderGuess, saveClient, saveClis, saveProject, scanClaudeCodeMcp,
+  scanProjectsFolder, skipOnboarding, teamTemplates } from "../api";
 import { CloudRestore } from "../components/CloudRestore";
-import { ImportRows, importPicks, importProblem, tickedServers, type ImportPicks } from "../components/McpImport";
-import { CLAUDE_CODE } from "../lib/clis";
+import { importPicks, importProblem, tickedServers, type ImportPicks } from "../components/McpImport";
 import { FIRST_SCREEN_LINE, RESTORE_TEXT, RESTORE_TITLE } from "../lib/cloud";
+import { serverWhere } from "../lib/mcp";
+import { ACCESS, accessLine, accessThatHolds, agentsCli, CLAUDE_CODE_DOCS, claudeCodeFound, cliRows, clisToSave, defaultPicks, firstMessage, groupRepos,
+  noChatNote, picksLine, projectsToMake, repoLine, SEED_TEMPLATE, STEPS, WELCOME, type Access, type ChiefFolder, type CliRow, type NewProject,
+  type RepoGroup } from "../lib/onboarding";
 import { useCloud } from "../lib/useCloud";
-import { afterSave, CLAUDE_CODE_DOCS, claudeCodeFound, cliRows, clisToSave, defaultAgentsCli, isTicked, noChatNote, notFoundLine, STEPS, tickedLine,
-  WELCOME, type CliRow } from "../lib/onboarding";
 import type { Route } from "../router";
-import type { Cli, CliStatus, McpScan } from "../types";
+import type { Cli, CliStatus, McpScan, Project, ProjectScan, TemplatePlan } from "../types";
 import logo from "../assets/gizai-logo.svg?raw";
 import "../styles/onboarding.css";
 
-const TITLES = ["Welcome to Hersir", "Coding CLIs", "MCP servers", "You're all set"];
+const TITLES = ["Welcome to Hersir", "Your projects", "Choose a team", "Agent access", "Ready to start"];
 const LEADS = [
-  "Four short steps, then your Chief says hello. First, you and your team.",
-  "Your agents work through the coding CLIs on this computer, with your own logins.",
-  "Bring the MCP servers your Claude Code has. Each stays off until you switch it on for an agent.",
-  "Here's what you set up. Your Chief is ready to say hello.",
+  "Set up your workspace in a minute.",
+  "Pick the repositories Hersir should manage.",
+  "You can change it later on the Team page.",
+  "What your agents may do without asking.",
+  "Hersir adds your projects. The Chief helps with the rest.",
 ];
-const NO_CLAUDE_CODE = "Claude Code isn't installed yet. The Chief's chat needs it.";
+const LAST = STEPS.length - 1;
 
-/** What a button started and waits for: the other buttons wait too. */
-type Busy = "next" | "look" | "skip" | "finish";
+type Template = { key: string; name: string; description: string; plan: TemplatePlan | null };
 
-/** `onDone`: the onboarding is finished or skipped; App opens `to` (null: the page it would open anyway) with `note` above it. */
 export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: string) => void }) {
   const [step, setStep] = useState(0);
-  /** The step Next goes back to, once Change or a done step in the indicator has opened an earlier one. */
-  const [back, setBack] = useState<number | null>(null);
-  const [busy, setBusy] = useState<Busy | null>(null);
-  /** An error from a command, under the step; the step stays. */
+  const [busy, setBusy] = useState<"next" | "skip" | "finish" | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  // 1 · you and your team (the names are saved when you finish), and the team's agents
   const [you, setYou] = useState("");
-  const [team, setTeam] = useState("");
-  const [nameErr, setNameErr] = useState<{ you?: string; team?: string }>({});
-  const [agents, setAgents] = useState<string[]>([]);
-  // 2 · coding CLIs: listed in Settings and found; the ids listed before the onboarding; the rows you unticked; your pick
+  const [firstTeam, setFirstTeam] = useState("");
   const [clis, setClis] = useState<{ listed: CliStatus[]; found: Cli[] } | null>(null);
-  const [clisErr, setClisErr] = useState<string | null>(null);
-  const [before, setBefore] = useState<string[] | null>(null);
-  const [unticked, setUnticked] = useState<string[]>([]);
-  const [pick, setPick] = useState<string | null>(null);
-  // 3 · MCP servers: your Claude Code's, the names Settings → MCP servers has, your ticks, and the names imported so far
+  const [looked, setLooked] = useState(false);
+  const [gh, setGh] = useState<string | null>(null);
+  const [existing, setExisting] = useState<Project[]>([]);
+  // The projects a Start that failed halfway has made already: they aren't made twice, and the message still names them.
+  const [added, setAdded] = useState<NewProject[]>([]);
+  const [folder, setFolder] = useState("");
+  const [scan, setScan] = useState<ProjectScan | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [templates, setTemplates] = useState<Template[] | null>(null);
+  const [template, setTemplate] = useState(SEED_TEMPLATE);
+  const [access, setAccess] = useState<Access>("careful");
+  // The scanned folder as the Chief would get it with Balanced, once the agent form's rules have looked at it.
+  const [checked, setChecked] = useState<ChiefFolder | null>(null);
   const [mcp, setMcp] = useState<{ scan: McpScan; existing: string[] } | null>(null);
-  const [mcpErr, setMcpErr] = useState<string | null>(null);
-  const [picks, setPicks] = useState<ImportPicks>({});
-  const [imported, setImported] = useState<string[]>([]);
-  // Restore from Hersir Cloud, open in place of step 1
+  const [mcpPicks, setMcpPicks] = useState<ImportPicks>({});
+  // Restore from Hersir Cloud, open in place of the first step
   const [cloud, setCloud] = useState(false);
-
   const heading = useRef<HTMLHeadingElement>(null);
-  const youField = useRef<HTMLInputElement>(null);
-  const teamField = useRef<HTMLInputElement>(null);
-  const body = useRef<HTMLElement>(null);
-  const shown = useRef(step);
-  const readingMcp = useRef(false);
+  const body = useRef<HTMLDivElement>(null);
+  // The newest scan asked for, and the one that shows: an answer that comes after a newer one was asked for is dropped.
+  const asked = useRef(0);
+  const shown = useRef<{ typed: string; scan: ProjectScan } | null>(null);
+  // The team a Start that failed halfway imported, so the next one doesn't import it again.
+  const team = useRef<{ template: string; id: string } | null>(null);
 
-  /** Step 2's CLIs: the ones found first (find_clis reads your login shell's PATH again, so a CLI installed a moment ago
-   *  is found), then the list, with whether Claude Code is found now. */
-  const loadClis = async () => {
-    const found = await findClis();
-    const listed = await listClis();
-    setBefore((b) => b ?? listed.filter((c) => c.id !== CLAUDE_CODE).map((c) => c.id));
-    setClis({ listed, found });
-    setClisErr(null);
+  const runScan = async (text: string) => {
+    const typed = text.trim();
+    if (!typed) return;
+    const mine = ++asked.current;
+    setScanning(true);
+    try {
+      const found = await scanProjectsFolder(typed);
+      if (mine !== asked.current) return;
+      const before = shown.current?.typed === typed ? shown.current.scan : null;
+      // Look again keeps your ticks and ticks what is new; another folder starts from its active repositories.
+      setPicked((old) => (before
+        ? [...old.filter((p) => found.repos.some((r) => r.path === p && !r.project)),
+          ...defaultPicks(found.repos.filter((r) => !before.repos.some((b) => b.path === r.path)))]
+        : defaultPicks(found.repos)));
+      shown.current = { typed, scan: found };
+      setScan(found);
+    } catch (e) {
+      if (mine === asked.current) setErr(String(e));
+    } finally {
+      if (mine === asked.current) setScanning(false);
+    }
+  };
+
+  /** find_clis reads your login shell's PATH again, so a CLI installed a moment ago is found. */
+  const lookForClis = async () => {
+    setLooked(false);
+    try {
+      const found = await findClis();
+      setClis({ listed: await listClis(), found });
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setLooked(true);
+    }
   };
 
   useEffect(() => {
-    // your person's name, as the seed made it (your login name)
     appInfo().then(async (info) => {
       const me = (await listUsers()).find((p) => p.id === info.you_id);
       if (me) setYou((y) => y || me.name);
     }).catch((e) => setErr(String(e)));
-    getTeam().then((t) => setAgents(t.members.filter((m) => m.kind === "agent").map((m) => m.name))).catch(() => {});
-    loadClis().catch((e) => setClisErr(String(e)));
+    getTeam().then((t) => setFirstTeam(t.name)).catch(() => {});
+    void lookForClis();
+    githubStatus().then((s) => setGh(s.account ?? null)).catch(() => {});
+    listProjects().then(setExisting).catch(() => {});
+    projectsFolderGuess().then((guess) => {
+      if (!guess || asked.current > 0) return;
+      setFolder((typed) => typed || guess);
+      void runScan(guess);
+    }).catch(() => {});
+    teamTemplates()
+      .then((list) => Promise.all(list.map(async (t) => ({ ...t, plan: await previewTeamTemplate({ builtin: t.key }).catch(() => null) }))))
+      .then(setTemplates).catch(() => setTemplates([]));
+    Promise.all([scanClaudeCodeMcp(), listMcpServers()])
+      .then(([found, list]) => { setMcp({ scan: found, existing: list.map((s) => s.name) }); setMcpPicks(importPicks(found)); })
+      .catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Between steps nothing slides: the focus goes to the new step's heading. At the start the name is there, so the cursor
-  // waits in Team name. Restore from Hersir Cloud opening or closing moves the focus to its heading or step 1's too.
-  const shownCloud = useRef(cloud);
-  useEffect(() => {
-    if (shownCloud.current !== cloud) { shownCloud.current = cloud; heading.current?.focus(); return; }
-    if (shown.current === step) { teamField.current?.focus(); return; }
-    shown.current = step;
-    heading.current?.focus();
-  }, [step, cloud]);
+  useEffect(() => { heading.current?.focus(); }, [step, cloud]);
 
-  // Step 3 reads Claude Code's MCP servers when it opens, and again after an import (those are in the list then).
+  // the folder the projects come from: one where repositories were found
+  const scanned = scan?.repos.length ? scan.folder : null;
   useEffect(() => {
-    if (step !== 2 || mcp || readingMcp.current) return;
-    readingMcp.current = true;
-    Promise.all([scanClaudeCodeMcp(), listMcpServers()])
-      .then(([scan, list]) => { setMcp({ scan, existing: list.map((s) => s.name) }); setPicks(importPicks(scan)); setMcpErr(null); })
-      .catch((e) => setMcpErr(String(e)))
-      .finally(() => { readingMcp.current = false; });
-  }, [step, mcp]);
+    if (!scanned) return;
+    checkAgentFolders([{ path: scanned, access: "read" }])
+      .then(([c]) => setChecked({ path: scanned, problem: c?.error ?? null }))
+      .catch((e) => setChecked({ path: scanned, problem: String(e) }));
+  }, [scanned]);
 
+  const rows = clis ? cliRows(clis.listed, clis.found) : [];
   const claude = clis ? claudeCodeFound(clis.listed) : true;
-  // Look again found Claude Code: the warning goes with the Look again you pressed, so the focus goes to the heading
-  const hadClaude = useRef(claude);
-  useEffect(() => {
-    if (!hadClaude.current && claude && document.activeElement === document.body) heading.current?.focus();
-    hadClaude.current = claude;
-  }, [claude]);
-  const rows = clis ? cliRows(clis.listed, clis.found, before ?? []) : [];
-  const ticked = rows.filter((r) => isTicked(r, unticked));
-  const agentsKey = pick && ticked.some((r) => r.key === pick) ? pick : defaultAgentsCli(rows, unticked);
-  // What finishing gives the agents: the pick once Next has added it to Settings → Coding CLIs (it has an id then)
-  const saved = ticked.filter((r) => !!r.cli.id);
-  const agentsRow = saved.find((r) => r.key === agentsKey) ?? saved.find((r) => r.builtIn) ?? saved[0] ?? null;
+  const chiefFolder = checked?.path === scanned ? checked : null;
+  const level = accessThatHolds(access, claude, chiefFolder);
+  const readable = level !== "careful" && !!chiefFolder && !chiefFolder.problem;
+  const groups = useMemo(() => (scan ? groupRepos(scan.repos, gh) : []), [scan, gh]);
+  const plan = useMemo(() => projectsToMake(groups, picked, names, existing), [groups, picked, names, existing]);
+  const projects = useMemo(() => [...added, ...plan.filter((p) => !added.some((a) => a.repoPath === p.repoPath))], [added, plan]);
+  const chosen = templates?.find((t) => t.key === template) ?? null;
+  const teamName = chosen?.plan?.teamName ?? chosen?.name ?? "Software team";
+  const servers = mcp ? tickedServers(mcp.scan, mcpPicks) : [];
+  const message = projects.length ? firstMessage(scanned, projects, readable) : WELCOME;
 
   const go = (to: number) => { setErr(null); setStep(to); };
-  /** On from step `s`, once it is saved: to the step Change came from, else the next one. */
-  const onFrom = (s: number) => { const to = back !== null && back > s ? back : s + 1; setBack(null); go(to); };
-  /** Change, or a done step in the indicator: opens an earlier step, whose Next comes back here. */
-  const open = (to: number) => { setBack((b) => Math.max(b ?? step, step)); go(to); };
-  const goBack = () => { setBack(null); go(step - 1); };
+  const scanNow = (text: string) => { setErr(null); void runScan(text); };
+  const browse = async () => {
+    const dir = await openDialog({ directory: true, multiple: false, title: "Choose the folder your projects are in" }).catch(() => null);
+    if (typeof dir === "string") { setFolder(dir); scanNow(dir); }
+  };
 
-  /** Runs `f` as `what`, the buttons waiting; its error shows under the step. Resolves with whether it worked. */
-  const run = async (what: Busy, f: () => Promise<unknown>): Promise<boolean> => {
-    setBusy(what);
+  const next = async () => {
+    if (busy) return;
     setErr(null);
-    try { await f(); return true; } catch (e) { setErr(String(e)); return false; } finally { setBusy(null); }
-  };
-
-  const nextFromNames = () => {
-    const e = { you: you.trim() ? undefined : "Type your name to go on.", team: team.trim() ? undefined : "Type a name for your team to go on." };
-    setNameErr(e);
-    if (e.you) youField.current?.focus();
-    else if (e.team) teamField.current?.focus();
-    else onFrom(0);
-  };
-  const nextFromClis = async () => {
-    if (!clis) { await run("look", loadClis); return; } // nothing found yet: look again, and the step stays
-    const save = clisToSave(clis.listed, clis.found, before ?? [], unticked);
-    if (save && !(await run("next", async () => { const listed = await saveClis(save); setClis((c) => c && afterSave(c, listed)); }))) return;
-    onFrom(1);
-  };
-  const nextFromMcp = async () => {
-    if (mcp) {
-      const chosen = tickedServers(mcp.scan, picks);
-      const clash = chosen.find((c) => importProblem(mcp.scan, picks, mcp.existing, c.key));
-      if (clash) { // its row asks for another name: the cursor goes there
+    if (step === 0) {
+      if (!looked) return;
+      if (!you.trim()) { setErr("Type your name to continue."); return; }
+      // the coding CLIs found are added without asking, as a tick in Settings → Coding CLIs would
+      const save = clis && clisToSave(clis.listed, clis.found);
+      if (save) {
+        setBusy("next");
+        try { setClis({ listed: await saveClis(save), found: [] }); } catch (e) { setErr(String(e)); return; } finally { setBusy(null); }
+      }
+    } else if (step === 1) {
+      if (scanning) return;
+      const typed = folder.trim();
+      if (!typed) {
+        asked.current++;
+        shown.current = null;
+        setScan(null);
+        setPicked([]);
+      } else if (typed !== shown.current?.typed) {
+        // the folder typed isn't the one scanned: its repositories show first, and the step stays
+        await runScan(typed);
+        return;
+      }
+    } else if (step === 3 && mcp) {
+      const clash = servers.find((c) => importProblem(mcp.scan, mcpPicks, mcp.existing, c.key));
+      if (clash) {
         [...(body.current?.querySelectorAll("input") ?? [])].find((i) => i.getAttribute("aria-label") === `New name for ${clash.name}`)?.focus();
         return;
       }
-      if (chosen.length > 0) {
-        const ok = await run("next", async () => {
-          const added = await importMcpServers(chosen.map((c) => ({ key: c.key, name: picks[c.key].name.trim() })));
-          setImported((i) => [...i, ...added.map((s) => s.name)]);
-          setMcp(null);
-        });
-        if (!ok) { // some may have come in before it failed: their names are taken now
-          listMcpServers().then((l) => setMcp((m) => m && { ...m, existing: l.map((s) => s.name) })).catch(() => {});
-          return;
-        }
-      }
+    } else if (step === LAST) {
+      await finish();
+      return;
     }
-    onFrom(2);
+    setStep(step + 1);
   };
+
+  // Start can fail halfway, and then be pressed again: each part first looks at what is there by now.
   const finish = async () => {
     setBusy("finish");
-    setErr(null);
+    const now: NewProject[] = [];
     try {
-      const chat = await finishOnboarding({ youName: you.trim(), teamName: team.trim(), agentsCli: agentsRow?.cli.id ?? null });
+      // The Software team is the first team already; another template becomes a team of its own, which gets the projects.
+      const seed = template === SEED_TEMPLATE;
+      if (!seed && team.current?.template !== template) team.current = { template, id: await importTeamTemplate({ builtin: template }, teamName) };
+      const teamId = seed ? null : team.current!.id;
+      const clients = new Map((await listClients()).map((c) => [c.name.toLowerCase(), c.id]));
+      const have = (await listProjects()).map((p) => p.repoPath);
+      for (const p of plan.filter((x) => !have.includes(x.repoPath))) {
+        try {
+          let clientId = p.client ? clients.get(p.client.toLowerCase()) ?? null : null;
+          if (p.client && !clientId) {
+            clientId = await saveClient(null, { name: p.client });
+            clients.set(p.client.toLowerCase(), clientId);
+          }
+          await saveProject(null, { clientId, name: p.name, key: p.key, repoPath: p.repoPath, repoUrl: p.repoUrl, defaultBranch: p.defaultBranch, teamId });
+          now.push(p);
+        } catch (e) {
+          throw new Error(`${p.name} couldn't be added: ${e}`);
+        }
+      }
+      // a server an earlier Start imported is in the list by now, under the name it was given
+      const imported = mcp ? (await listMcpServers()).map((s) => s.name).filter((name) => !mcp.existing.includes(name)) : [];
+      const toImport = servers.map((s) => ({ key: s.key, name: mcpPicks[s.key].name.trim() })).filter((s) => !imported.includes(s.name));
+      if (toImport.length) await importMcpServers(toImport);
+      const chat = await finishOnboarding({ youName: you.trim(), teamName: seed ? teamName : firstTeam || teamName, agentsCli: agentsCli(rows),
+        chiefFolder: readable ? scanned : null, autoMode: level === "auto", firstMessage: projects.length ? message : null });
       onDone(chat ? { page: "chat", id: chat } : { page: "board" }, chat ? undefined : noChatNote(claude));
-    } catch (e) { setErr(String(e)); setBusy(null); }
+    } catch (e) {
+      // what was made stays: the next Start, its keys and the message count it in
+      setAdded((a) => [...a, ...now]);
+      await listProjects().then(setExisting).catch(() => {});
+      setErr(e instanceof Error ? e.message : String(e));
+      setBusy(null);
+    }
   };
+
   const skip = async () => {
     setBusy("skip");
     setErr(null);
     try { await skipOnboarding(); onDone(null); } catch (e) { setErr(String(e)); setBusy(null); }
   };
-  const next = () => {
-    if (busy) return;
-    if (step === 0) nextFromNames();
-    else if (step === 1) void nextFromClis();
-    else if (step === 2) void nextFromMcp();
-    else void finish();
-  };
-  // Enter goes to Next, but on what does its own thing with it (a button, a link, a select)
+
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (cloud || e.key !== "Enter" || e.repeat || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return;
-    if ((e.target as HTMLElement).closest("button, a, select, textarea")) return;
+    // the folder's field has taken Enter by then: it scans
+    if (cloud || e.defaultPrevented || e.key !== "Enter" || e.repeat || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return;
+    if ((e.target as HTMLElement).closest("button, a, select, textarea, summary")) return;
     e.preventDefault();
-    next();
+    void next();
   };
 
-  const stepErr = cloud ? null : err ?? (step === 1 && !clis ? clisErr : step === 2 && !mcp ? mcpErr : null);
+  const waiting = !!busy || (step === 0 && !looked) || (step === 1 && scanning);
   return (
     <div className="onb" onKeyDown={onKey}>
-      {/* the top row on the background, then the step in one island under it (design/islands-settings: Onboarding) */}
       <header className="onb-top">
         <span className="onb-logo" dangerouslySetInnerHTML={{ __html: logo }} />
         <nav aria-label="Setup steps">
-          <ol className="onb-steps">
+          <ol className="onb-progress">
             {STEPS.map((name, i) => (
               <li key={name}>
-                {i < step ? (
-                  <button type="button" className="onb-step done" aria-label={`Back to step ${i + 1}: ${name}`} disabled={!!busy} onClick={() => { setCloud(false); open(i); }}>
-                    <span className="num"><Check className="icon" /></span><span className="nm">{name}</span>
-                  </button>
-                ) : (
-                  <span className={`onb-step${i === step ? " on" : ""}`} aria-current={i === step ? "step" : undefined}>
-                    <span className="num">{i + 1}</span><span className="nm">{name}</span>
-                  </span>
-                )}
+                <button type="button" className={`onb-seg${i < step ? " done" : i === step ? " on" : ""}`} disabled={i >= step || !!busy}
+                  aria-current={i === step ? "step" : undefined} aria-label={i < step ? `Back to ${name}` : `${name}, step ${i + 1} of ${STEPS.length}`}
+                  title={name} onClick={() => go(i)} />
               </li>
             ))}
           </ol>
         </nav>
-        <button type="button" className="btn ghost onb-skip" title="Open the board. You can set things up later in Settings." disabled={!!busy} onClick={() => void skip()}>
+        <button type="button" className="btn ghost sm onb-skip" title="Open the board. You can set things up later in Settings." disabled={!!busy} onClick={() => void skip()}>
           {busy === "skip" ? "Skipping…" : "Skip setup"}
         </button>
       </header>
       <div className="onb-island">
         <div className="onb-scroll">
           {cloud ? (
-            <main className="onb-body" aria-labelledby="onb-heading">
-              <h1 id="onb-heading" ref={heading} tabIndex={-1}>{RESTORE_TITLE}</h1>
-              <p className="onb-lead">{RESTORE_TEXT}</p>
-              <div className="onb-parts"><OnboardingCloudRestore /></div>
-            </main>
+          <main className="onb-col" aria-labelledby="onb-title">
+            <h1 id="onb-title" ref={heading} tabIndex={-1}>{RESTORE_TITLE}</h1>
+            <p className="onb-lead">{RESTORE_TEXT}</p>
+            <div className="onb-body"><OnboardingCloudRestore /></div>
+          </main>
           ) : (
-          <main className="onb-body" ref={body} aria-labelledby="onb-heading">
-            <p className="onb-eyebrow" id="onb-eyebrow">Step {step + 1} of 4</p>
-            <h1 id="onb-heading" ref={heading} tabIndex={-1} aria-describedby="onb-eyebrow">
-              {TITLES[step]}{step === 2 && <span className="badge outline">Optional</span>}
-            </h1>
-            <p className="onb-lead">{step === 3 && !claude ? "Here's what you set up." : LEADS[step]}</p>
-            <div className={`onb-parts${step === 0 ? " first" : ""}`}>
-              {step === 0 ? (
-                <YouAndTeam you={you} team={team} errors={nameErr} agents={agents} youRef={youField} teamRef={teamField}
-                  onYou={(v) => { setYou(v); if (v.trim()) setNameErr((x) => ({ ...x, you: undefined })); }}
-                  onTeam={(v) => { setTeam(v); if (v.trim()) setNameErr((x) => ({ ...x, team: undefined })); }} />
-              ) : step === 1 ? (
-                <CodingClis loaded={!!clis} failed={!!clisErr} rows={rows} unticked={unticked} claude={claude} agentsKey={agentsKey} looking={busy === "look"}
-                  onTick={(key, on) => setUnticked((u) => (on ? u.filter((k) => k !== key) : [...u, key]))} onPick={setPick}
-                  onLook={() => void run("look", loadClis)} disabled={!!busy} />
-              ) : step === 2 ? (
-                <McpServers mcp={mcp} failed={!!mcpErr} picks={picks} onPicks={setPicks} />
-              ) : (
-                <Ready you={you.trim()} team={team.trim()} agentsCli={agentsRow?.cli.name ?? (clis ? "None found" : "")} imported={imported} claude={claude}
-                  disabled={!!busy} onChange={open} />
+          <main className="onb-col" key={step} aria-labelledby="onb-title">
+            <p className="sr-only" id="onb-step">Step {step + 1} of {STEPS.length}</p>
+            <h1 id="onb-title" ref={heading} tabIndex={-1} aria-describedby="onb-step">{TITLES[step]}</h1>
+            <p className="onb-lead">{LEADS[step]}</p>
+            <div className="onb-body" ref={body}>
+              {step === 0 && (
+                <Welcome you={you} onYou={setYou} rows={rows} loaded={!!clis} looking={!looked} claude={claude} gh={gh} onLook={() => { setErr(null); void lookForClis(); }} />
+              )}
+              {step === 1 && (
+                <Projects folder={folder} onFolder={setFolder} onScan={() => scanNow(folder)} onBrowse={() => void browse()} scanning={scanning}
+                  scan={scan} groups={groups} picked={picked} onPicked={setPicked} names={names} onNames={setNames} />
+              )}
+              {step === 2 && <Templates templates={templates} picked={template} onPick={setTemplate} />}
+              {step === 3 && (
+                <>
+                  <AccessLevels picked={level} claude={claude} folder={chiefFolder} onPick={setAccess} />
+                  {mcp && mcp.scan.servers.length > 0 && <Tools scan={mcp.scan} existing={mcp.existing} picks={mcpPicks} onPicks={setMcpPicks} />}
+                </>
+              )}
+              {step === LAST && (
+                <Ready you={you.trim()} projects={projects.length} clients={new Set(projects.map((p) => p.client).filter(Boolean)).size} team={teamName}
+                  access={level} servers={servers.map((s) => mcpPicks[s.key].name.trim() || s.name)}
+                  message={claude ? message : null} onEdit={go} disabled={!!busy} />
               )}
             </div>
           </main>
           )}
-        </div>
-        {stepErr && <div className="onb-error"><Notice kind="bad">{stepErr}</Notice></div>}
-        {cloud ? (
-          <div className="onb-actions">
-            <button type="button" className="btn" onClick={() => setCloud(false)}>Back</button>
-          </div>
-        ) : (
-        <div className="onb-actions">
-          <button type="button" className="btn" disabled={step === 0 || !!busy} onClick={goBack}>Back</button>
-          {step < 3 ? (
-            <button type="button" className="btn primary" disabled={!!busy} onClick={next}>
-              {busy === "next" ? (step === 1 ? "Saving…" : "Importing…") : "Next"}
-            </button>
+          {cloud ? (
+          <footer className="onb-foot">
+            <div className="onb-actions">
+              <button type="button" className="btn ghost" onClick={() => setCloud(false)}><ArrowLeft className="icon" />Back</button>
+            </div>
+          </footer>
           ) : (
-            <button type="button" className="btn primary" disabled={!!busy} onClick={next}>
-              {claude ? <MessagesSquare className="icon" /> : <ListTodo className="icon" />}
-              {busy === "finish" ? "Opening…" : claude ? "Open the Chief's chat" : "Open the board"}
-            </button>
+          <footer className="onb-foot">
+            {err && <p className="onb-err" role="alert"><TriangleAlert className="icon" />{err}</p>}
+            <div className="onb-actions">
+              {step > 0 ? (
+                <button type="button" className="btn ghost" disabled={!!busy} onClick={() => go(step - 1)}><ArrowLeft className="icon" />Back</button>
+              ) : <span />}
+              <button type="button" className="btn primary onb-next" disabled={waiting} onClick={() => void next()}>
+                {step < LAST ? (busy === "next" ? "Saving…" : "Continue") : (
+                  <><Sparkles className="icon" />{busy === "finish" ? "Starting…" : claude ? "Start with the Chief" : "Add my projects"}</>
+                )}
+              </button>
+            </div>
+            {step === 0 && (
+              <div className="onb-cloud">
+                <span>{FIRST_SCREEN_LINE}</span>
+                <button type="button" className="btn sm" disabled={!!busy} onClick={() => { setErr(null); setCloud(true); }}>
+                  <ArchiveRestore className="icon" />Restore from Hersir Cloud</button>
+              </div>
+            )}
+          </footer>
           )}
         </div>
-        )}
-        {step === 0 && !cloud && (
-          <div className="onb-cloud">
-            <span>{FIRST_SCREEN_LINE}</span>
-            <button type="button" className="btn sm" disabled={!!busy} onClick={() => { setErr(null); setCloud(true); }}>
-              <ArchiveRestore className="icon" />Restore from Hersir Cloud</button>
-          </div>
-        )}
       </div>
     </div>
+  );
+}
+
+/** A tick in a list: onboarding.css draws the box, and the checkbox itself stays for the keyboard and screen readers. */
+function Tick({ checked, disabled, label, onChange }: { checked: boolean; disabled?: boolean; label: string; onChange: (on: boolean) => void }) {
+  return (
+    <>
+      <input type="checkbox" className="sr-only" aria-label={label} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span className="onb-box" aria-hidden="true"><Check className="icon" /></span>
+    </>
   );
 }
 
 /** Restore from Hersir Cloud's steps, with Hersir Cloud's status read here: only once they are open. */
 function OnboardingCloudRestore() {
   const { status, error, answer } = useCloud();
-  if (!status) return error ? <Notice kind="bad">{error}</Notice> : <p className="faint" role="status">Reaching Hersir Cloud…</p>;
+  if (!status) return error ? <p className="onb-err" role="alert"><TriangleAlert className="icon" />{error}</p> : <p className="onb-muted" role="status">Reaching Hersir Cloud…</p>;
   return <CloudRestore status={status} answer={answer} idPrefix="onb-cloud" />;
 }
 
-/** A warning (Claude Code isn't installed) or an error from a command; its words are `text`, as GA-168's notes ask. */
-function Notice({ kind, children, actions }: { kind: "warn" | "bad"; children: ReactNode; actions?: ReactNode }) {
-  const Icon = kind === "bad" ? CircleAlert : TriangleAlert;
-  return (
-    <div className={`onb-notice ${kind}`} role={kind === "bad" ? "alert" : undefined}>
-      <span className="ni"><Icon className="icon" /></span>
-      <div className="nt"><p>{children}</p>{actions && <div className="na">{actions}</div>}</div>
-    </div>
-  );
-}
-
-/** Step 1: your name (the seeded one, filled in) and the team's, and the five agents the team starts with. */
-function YouAndTeam({ you, team, errors, agents, youRef, teamRef, onYou, onTeam }: {
-  you: string; team: string; errors: { you?: string; team?: string }; agents: string[];
-  youRef: RefObject<HTMLInputElement | null>; teamRef: RefObject<HTMLInputElement | null>; onYou: (v: string) => void; onTeam: (v: string) => void;
+function Welcome({ you, onYou, rows, loaded, looking, claude, gh, onLook }: {
+  you: string; onYou: (v: string) => void; rows: CliRow[]; loaded: boolean; looking: boolean; claude: boolean; gh: string | null; onLook: () => void;
 }) {
   return (
     <>
-      <div className="fields">
-        <div className="field">
-          <label htmlFor="onb-you">Your name</label>
-          <input id="onb-you" ref={youRef} className="input" value={you} spellCheck={false} autoComplete="off" aria-invalid={errors.you ? true : undefined}
-            aria-describedby={errors.you ? "onb-you-error" : "onb-you-hint"} onChange={(e) => onYou(e.target.value)} />
-          {errors.you ? <span className="error" id="onb-you-error">{errors.you}</span>
-            : <span className="hint" id="onb-you-hint">From your login name. The Chief calls you by it.</span>}
-        </div>
-        <div className="field">
-          <label htmlFor="onb-team">Team name</label>
-          <input id="onb-team" ref={teamRef} className="input" value={team} placeholder="My team" spellCheck={false} autoComplete="off"
-            aria-invalid={errors.team ? true : undefined} aria-describedby={errors.team ? "onb-team-error" : "onb-team-hint"} onChange={(e) => onTeam(e.target.value)} />
-          {errors.team ? <span className="error" id="onb-team-error">{errors.team}</span>
-            : <span className="hint" id="onb-team-hint">Your agents work in this team.</span>}
-        </div>
+      <div className="onb-field">
+        <label htmlFor="onb-you">Your name</label>
+        <input id="onb-you" className="input" value={you} spellCheck={false} autoComplete="off" onChange={(e) => onYou(e.target.value)} />
       </div>
-      {agents.length > 0 && (
-        <section className="onb-part" aria-labelledby="onb-agents-head">
-          <h2 className="onb-head" id="onb-agents-head">{agents.length === 5 ? "Your team starts with five agents" : "Your team's agents"}</h2>
-          <ul className="onb-chips">
-            {agents.map((name) => <li key={name} className="agent-chip"><Avatar name={name} kind="agent" size="sm" /><span className="nm">{name}</span></li>)}
+      <section className="onb-section" aria-labelledby="onb-found">
+        <h2 id="onb-found">On this computer</h2>
+        {!loaded ? <p className="onb-muted" role="status">Looking…</p> : (
+          <ul className="onb-list">
+            {rows.map((r) => (
+              <li key={r.key}><span className="nm">{r.cli.name}</span>{r.problem ? <span className="meta">{r.problem}</span> : <Found />}</li>
+            ))}
+            <li><span className="nm">GitHub</span>{gh ? <><span className="meta">{gh}</span><Found /></> : <span className="meta">Not connected</span>}</li>
           </ul>
+        )}
+        {loaded && !claude && (
+          <div className="onb-missing">
+            <p className="onb-note">Claude Code isn't installed yet. The Chief's chat needs it.</p>
+            <a className="link-btn" href={CLAUDE_CODE_DOCS} onClick={(e) => { e.preventDefault(); openUrl(CLAUDE_CODE_DOCS).catch(() => {}); }}>
+              How to install Claude Code<ExternalLink className="icon" /></a>
+            <button type="button" className="btn ghost sm" disabled={looking} onClick={onLook}><RefreshCw className="icon" />{looking ? "Looking…" : "Look again"}</button>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+const Found = () => <span className="onb-found"><Check className="icon" /><span className="sr-only">Found</span></span>;
+
+function Projects({ folder, onFolder, onScan, onBrowse, scanning, scan, groups, picked, onPicked, names, onNames }: {
+  folder: string; onFolder: (v: string) => void; onScan: () => void; onBrowse: () => void; scanning: boolean; scan: ProjectScan | null;
+  groups: RepoGroup[]; picked: string[]; onPicked: (p: string[]) => void; names: Record<string, string>; onNames: (n: Record<string, string>) => void;
+}) {
+  const tick = (path: string, on: boolean) => onPicked(on ? [...picked, path] : picked.filter((p) => p !== path));
+  const count = scan?.repos.length ?? 0;
+  return (
+    <>
+      <div className="onb-folder">
+        <FolderOpen className="icon" />
+        <input className="mono" aria-label="Projects folder" value={folder} placeholder="~/projects" spellCheck={false}
+          onChange={(e) => onFolder(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); onScan(); } }} />
+        <button type="button" className="btn ghost sm icon-only" aria-label="Look again" title="Look again" onClick={onScan} disabled={scanning}>
+          <RefreshCw className={`icon${scanning ? " spin" : ""}`} />
+        </button>
+        <button type="button" className="btn sm" onClick={onBrowse}>{folder.trim() ? "Change" : "Choose"}</button>
+      </div>
+      {!scan && scanning && <p className="onb-muted" role="status">Looking…</p>}
+      {scan && (
+        <section className="onb-section" aria-labelledby="onb-repos">
+          <h2 id="onb-repos">{count === 1 ? "1 repository" : `${count} repositories`}{count > 0 && <span className="right">{picksLine(groups, picked)}</span>}</h2>
+          {count > 0 && (
+            <div className="onb-list onb-repos">
+              {groups.map((g) => (
+                <div key={g.client === null ? "own" : `client ${g.key}`} className="onb-group">
+                  <div className="onb-group-head">
+                    {g.client === null ? <span className="nm">Your own work</span> : (
+                      <input className="onb-client" value={names[g.key] ?? g.client} aria-label={`Client name for ${g.client}`} spellCheck={false}
+                        onChange={(e) => onNames({ ...names, [g.key]: e.target.value })} />
+                    )}
+                    <span className="meta">{g.repos.filter((r) => r.project || picked.includes(r.path)).length}/{g.repos.length}</span>
+                  </div>
+                  <ul>
+                    {g.repos.map((r) => (
+                      <li key={r.path} className={r.project ? "done" : undefined}>
+                        <label>
+                          <Tick checked={!!r.project || picked.includes(r.path)} disabled={!!r.project} label={r.name} onChange={(on) => tick(r.path, on)} />
+                          <span className="nm">{r.name}</span>
+                          <span className="meta">{repoLine(r)}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+          {scan.problems.map((p) => <p key={p} className="onb-note">{p}</p>)}
         </section>
       )}
     </>
   );
 }
 
-/** Step 2: the CLIs found on this computer, ticked to add to Settings → Coding CLIs, and the one the agents run on. Without
- *  Claude Code, a warning says the Team Lead's chat needs it, with how to install it and Look again. */
-function CodingClis({ loaded, failed, rows, unticked, claude, agentsKey, looking, disabled, onTick, onPick, onLook }: {
-  loaded: boolean; failed: boolean; rows: CliRow[]; unticked: string[]; claude: boolean; agentsKey: string | null; looking: boolean; disabled: boolean;
-  onTick: (key: string, on: boolean) => void; onPick: (key: string) => void; onLook: () => void;
-}) {
-  const lookAgain = (cls: string) => (
-    <button type="button" className={cls} disabled={disabled} onClick={onLook}><RefreshCw className="icon" />{looking ? "Looking…" : "Look again"}</button>
-  );
-  if (!loaded) {
-    return failed ? <div className="onb-head"><span>Found on this computer</span>{lookAgain("btn ghost sm")}</div>
-      : <p className="faint" role="status">Looking for coding CLIs on this computer…</p>;
-  }
-  const ticked = rows.filter((r) => isTicked(r, unticked));
+/** The template's columns as lanes, with a card or two in the ones its agents work. */
+function MiniBoard({ plan }: { plan: TemplatePlan }) {
+  const lanes = plan.columns.filter((c) => c.kind !== "cancelled");
   return (
-    <>
-      {!claude && (
-        <Notice kind="warn" actions={<>
-          <a className="link-btn onb-link" href={CLAUDE_CODE_DOCS} onClick={(e) => { e.preventDefault(); openUrl(CLAUDE_CODE_DOCS).catch(() => {}); }}>
-            How to install Claude Code<ExternalLink className="icon" /></a>
-          {lookAgain("btn sm")}
-        </>}>{NO_CLAUDE_CODE}</Notice>
-      )}
-      <section className="onb-part" aria-labelledby="onb-found">
-        <div className="onb-head"><h2 id="onb-found">Found on this computer</h2>{claude && lookAgain("btn ghost sm")}</div>
-        {rows.length === 0 ? <div className="empty">No coding CLIs found on this computer.</div> : (
-          <ul className="panel onb-rows onb-clis">
-            {rows.map((r) => (
-              <li key={r.key}>
-                <label className="check">
-                  <input type="checkbox" checked={isTicked(r, unticked)} disabled={r.builtIn || r.kept} onChange={(e) => onTick(r.key, e.target.checked)} />
-                  <span className="cli-name"><span className="nm">{r.cli.name}</span>{(r.builtIn || r.kept) && <span className="faint">· {r.builtIn ? "Built in" : "Already added"}</span>}</span>
-                </label>
-                <span className="prog mono" title={r.program}>{r.program}</span>
-                {r.problem && <span className="warn">{r.problem}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="onb-caption">{notFoundLine(rows)}</p>
-      </section>
-      {ticked.length > 0 && (
-        <div className="fields">
-          <div className="field">
-            <label htmlFor="onb-agents-cli">Your agents build and test with</label>
-            <select id="onb-agents-cli" className="select" value={agentsKey ?? ""} aria-describedby="onb-agents-cli-hint" onChange={(e) => onPick(e.target.value)}>
-              {ticked.map((r) => <option key={r.key} value={r.key}>{r.cli.name}</option>)}
-            </select>
-            <span className="hint" id="onb-agents-cli-hint">The Backend, Frontend, QA and DevOps agents run on it. Each can change it in its settings.</span>
-          </div>
-        </div>
-      )}
-      {claude && <p className="onb-info"><Info className="icon" />The Chief's chat needs Claude Code, whichever CLI your agents use.</p>}
-    </>
+    <span className="onb-board" aria-hidden="true">
+      {lanes.map((c, i) => (
+        <span key={c.name} className={`onb-lane k-${c.kind}`}>
+          {Array.from({ length: c.agents.length ? 2 : i % 2 }).map((_, j) => <span key={j} className="onb-mini" />)}
+        </span>
+      ))}
+    </span>
   );
 }
 
-/** Step 3: your Claude Code's MCP servers, with Settings → MCP servers → Import from Claude Code's rows and rules; none ticked. */
-function McpServers({ mcp, failed, picks, onPicks }: {
-  mcp: { scan: McpScan; existing: string[] } | null; failed: boolean; picks: ImportPicks; onPicks: (p: ImportPicks) => void;
+function Option({ group, on, name, line, badge, disabled, onPick, children }: {
+  group: string; on: boolean; name: string; line: string; badge?: string; disabled?: boolean; onPick: () => void; children?: ReactNode;
 }) {
-  if (!mcp) return failed ? null : <p className="faint" role="status">Looking for the MCP servers in your Claude Code…</p>;
-  const { scan, existing } = mcp;
-  const problems = scan.problems.map((p) => <p key={p} className="onb-caption warn">{p}</p>);
-  if (scan.servers.length === 0) {
-    return (
-      <>
-        <div className="empty"><Plug className="icon" /><span><b>Your Claude Code has no MCP servers yet.</b> You can add them later in Settings → MCP servers.</span></div>
-        {problems}
-      </>
-    );
-  }
   return (
-    <section className="onb-part onb-mcp" aria-labelledby="onb-mcp-head">
-      <div className="onb-head"><h2 id="onb-mcp-head">In your Claude Code</h2><span className="right">{tickedLine(tickedServers(scan, picks).length)}</span></div>
-      <div className="panel onb-rows onb-servers"><ImportRows scan={scan} existing={existing} picks={picks} onPicks={onPicks} /></div>
-      <p className="onb-caption">Read only: Hersir doesn't change Claude Code's files or read its sign-ins. An import is a copy: later changes in Claude Code don't follow.</p>
-      {problems}
+    <label className={`onb-option${on ? " on" : ""}${disabled ? " off" : ""}`}>
+      <input type="radio" className="sr-only" name={group} checked={on} disabled={disabled} onChange={onPick} />
+      <span className="onb-radio" aria-hidden="true" />
+      <span className="txt">
+        <span className="nm">{name}{badge && <span className="badge info">{badge}</span>}</span>
+        <span className="line">{line}</span>
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function Templates({ templates, picked, onPick }: { templates: Template[] | null; picked: string; onPick: (k: string) => void }) {
+  if (!templates) return <p className="onb-muted" role="status">Loading…</p>;
+  if (!templates.length) return <p className="onb-note">The templates couldn't be read. Your team starts as the Software team.</p>;
+  return (
+    <div className="onb-options" role="radiogroup" aria-label="Team templates">
+      {templates.map((t) => (
+        <Option key={t.key} group="onb-template" on={picked === t.key} name={t.name} line={t.description} badge={t.key === SEED_TEMPLATE ? "Recommended" : undefined}
+          onPick={() => onPick(t.key)}>
+          {t.plan && <MiniBoard plan={t.plan} />}
+        </Option>
+      ))}
+    </div>
+  );
+}
+
+function AccessLevels({ picked, claude, folder, onPick }: { picked: Access; claude: boolean; folder: ChiefFolder | null; onPick: (a: Access) => void }) {
+  return (
+    <div className="onb-options" role="radiogroup" aria-label="Agent access">
+      {ACCESS.map((a) => {
+        const { line, off } = accessLine(a.key, claude, folder);
+        return (
+          <Option key={a.key} group="onb-access" on={picked === a.key} name={a.title} line={line} badge={a.key === "careful" ? "Recommended" : undefined}
+            disabled={off} onPick={() => onPick(a.key)} />
+        );
+      })}
+    </div>
+  );
+}
+
+/** Claude Code's MCP servers, each off until you switch it on. One whose name is taken asks for another, and one that
+ *  Hersir has already stays as it is. */
+function Tools({ scan, existing, picks, onPicks }: { scan: McpScan; existing: string[]; picks: ImportPicks; onPicks: (p: ImportPicks) => void }) {
+  return (
+    <section className="onb-section" aria-labelledby="onb-tools">
+      <h2 id="onb-tools">Tools from Claude Code<span className="right">Optional</span></h2>
+      <ul className="onb-list onb-tools">
+        {scan.servers.map((c) => {
+          const p = picks[c.key];
+          const why = importProblem(scan, picks, existing, c.key);
+          return (
+            <li key={c.key} className={c.already ? "done" : undefined}>
+              <label>
+                <span className="nm">{c.name}</span>
+                <span className="meta mono" title={serverWhere(c)}>{c.already ? "Already added" : serverWhere(c)}</span>
+                <input type="checkbox" role="switch" className="sr-only" aria-label={`Use ${c.name}`} checked={p.on} disabled={c.already}
+                  onChange={(e) => onPicks({ ...picks, [c.key]: { ...p, on: e.target.checked } })} />
+                <span className="onb-switch" aria-hidden="true" />
+              </label>
+              {p.on && (c.clash || why) && (
+                <div className="onb-rename">
+                  <input className="input mono" aria-label={`New name for ${c.name}`} value={p.name} onChange={(e) => onPicks({ ...picks, [c.key]: { ...p, name: e.target.value } })} />
+                  {why && <span className="onb-note">{why}</span>}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
 
-/** Step 4: what you set up, each with Change, and the message the chat opens with (none without Claude Code). */
-function Ready({ you, team, agentsCli, imported, claude, disabled, onChange }: {
-  you: string; team: string; agentsCli: string; imported: string[]; claude: boolean; disabled: boolean; onChange: (step: number) => void;
+function Ready({ you, projects, clients, team, access, servers, message, onEdit, disabled }: {
+  you: string; projects: number; clients: number; team: string; access: Access; servers: string[]; message: string | null;
+  onEdit: (step: number) => void; disabled: boolean;
 }) {
-  const row = (key: string, value: string, step: number, label: string) => (
-    <div>
-      <dt>{key}</dt>
-      <dd>{value}</dd>
-      <dd><button type="button" className="btn ghost sm" aria-label={label} disabled={disabled} onClick={() => onChange(step)}>Change</button></dd>
-    </div>
+  const row = (key: string, value: string, step: number) => (
+    <div><dt>{key}</dt><dd>{value}</dd><dd><button type="button" className="btn ghost sm" disabled={disabled} aria-label={`Edit ${key.toLowerCase()}`} onClick={() => onEdit(step)}>Edit</button></dd></div>
   );
+  const count = projects === 0 ? "None yet" : `${projects} ${projects === 1 ? "project" : "projects"}${clients ? `, ${clients} ${clients === 1 ? "client" : "clients"}` : ""}`;
   return (
     <>
-      <dl className="panel onb-summary">
-        {row("Your name", you, 0, "Change your name")}
-        {row("Team", team, 0, "Change the team's name")}
-        {row("Your agents build and test with", agentsCli, 1, "Change the agents' coding CLI")}
-        {row("MCP servers imported", imported.length ? imported.join(", ") : "None", 2, "Change the MCP servers")}
+      <dl className="onb-list onb-summary">
+        {row("Name", you, 0)}
+        {row("Projects", count, 1)}
+        {row("Team", team, 2)}
+        {row("Access", ACCESS.find((a) => a.key === access)!.title, 3)}
+        {row("Tools", servers.length ? servers.join(", ") : "None", 3)}
       </dl>
-      {claude ? (
-        <section className="onb-part" aria-labelledby="onb-message">
-          <h2 className="onb-head" id="onb-message">The chat opens with this message from you:</h2>
-          <blockquote className="onb-quote">{WELCOME}</blockquote>
-        </section>
-      ) : <Notice kind="warn">{NO_CLAUDE_CODE}</Notice>}
+      {message && (
+        <details className="onb-msg">
+          <summary>Message to the Chief<ChevronDown className="icon" /></summary>
+          <p>{message}</p>
+        </details>
+      )}
     </>
   );
 }

@@ -20,6 +20,10 @@ const h = vi.hoisted(() => ({
   answers: {} as Record<string, (...a: unknown[]) => unknown>,
   editor: null as null | Record<string, unknown>,
   chat: { messages: [], draft: "", tool: null, working: false, queue: [] as unknown[], pending: [], error: null, setWorking: () => {}, reload: () => {} },
+  // GA-381 QA: the window's workspace (lib/hosts.ts), this computer's own unless a test shows another computer's; and the
+  // chat page's drop zone's callback (lib/useDropZone), for a drop
+  ws: null as unknown,
+  drop: null as null | ((paths: string[]) => void),
 }));
 
 vi.mock("react", async (orig) => {
@@ -63,7 +67,9 @@ vi.mock("react", async (orig) => {
     if (!h.cur) return R.useImperativeHandle(ref as never, make as never);
     if (ref && typeof ref === "object") (ref as { current: unknown }).current = make();
   }) as typeof R.useImperativeHandle;
-  const hooks = { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect: useEffect, useImperativeHandle };
+  // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+  const useSyncExternalStore = ((subscribe: never, snapshot: () => unknown, server?: () => unknown) => (h.cur ? snapshot() : R.useSyncExternalStore(subscribe, snapshot, server))) as typeof R.useSyncExternalStore;
+  const hooks = { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect: useEffect, useImperativeHandle, useSyncExternalStore };
   return { ...R, default: { ...R, ...hooks }, ...hooks };
 });
 vi.mock("@tanstack/react-virtual", () => ({
@@ -72,7 +78,12 @@ vi.mock("@tanstack/react-virtual", () => ({
 vi.mock("./useChat", () => ({ useChat: () => h.chat }));
 vi.mock("../MarkdownEditor", () => ({ MarkdownEditor: (p: Record<string, unknown>) => { h.editor = p; return null; } }));
 vi.mock("../Avatar", () => ({ Avatar: () => null }));
-vi.mock("../../lib/useDropZone", () => ({ useDropZone: () => false }));
+vi.mock("../../lib/useDropZone", () => ({ useDropZone: (_ref: unknown, onDrop: (paths: string[]) => void) => { h.drop = onDrop; return false; } }));
+vi.mock("../../lib/hosts", async (orig) => {
+  const real = await orig<typeof import("../../lib/hosts")>();
+  const own = { hosts: [], selected: null, switching: false, epoch: 0, went: null, error: null };
+  return { ...real, useWorkspace: () => real.workspaceOf((h.ws ?? own) as Parameters<typeof real.workspaceOf>[0]) };
+});
 vi.mock("../../router", async (orig) => ({ ...(await orig<Record<string, unknown>>()), go: (r: unknown) => { h.calls.push(["go", [r]]); } }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: (opts: unknown) => { h.calls.push(["open", [opts]]); return Promise.resolve(["/home/me/Downloads/spec.pdf"]); },
@@ -199,6 +210,7 @@ beforeEach(() => {
   ui.threadId = "c1";
   ui.status = "active";
   clipboard = [];
+  h.ws = null;
   h.answers = {
     chatClis: () => [],
     checkFiles: (paths) => ({ ok: paths as string[], failed: [] }),
@@ -353,5 +365,120 @@ describe("while the Chief is paused", () => {
     ui.status = "active";
     render();
     expect(typeof h.editor!.onPasteNoText).toBe("function");
+  });
+});
+
+// GA-374 QA: on another computer's workspace check_files uploads the pasted image to that computer and answers it by its
+// remote: path there. The chip keeps saying Pasted from the clipboard (not the upload's id), and that path goes with the
+// message, so the other computer's Chief gets the image.
+// GA-381 QA (GA-375's #1): the window shows PC's workspace (it did not before GA-381's tests: the window's workspace was
+// this computer's). A file picked, dropped or pasted is uploaded then, and only the remote: paths of check_files' answer
+// are kept and sent; a host whose answer holds any other path adds nothing to the composer, and says to add it again.
+describe("on another computer's workspace", () => {
+  const MAC = { id: "this", name: "MacBook", state: "this", offlineSince: null, inbox: 0, message: null, projects: [] };
+  const PC = { id: "pc", name: "PC", state: "connected", offlineSince: null, inbox: 0, message: null, projects: [] };
+  const THERE = "remote:01a22d4e-5046-760c-84b9-4fa1eae2878a/pasted-image-2026-11-17_14-35-02.png";
+  const SPEC = "/home/me/Downloads/spec.pdf";
+  const SPEC_THERE = "remote:01a22d4e-5046-760c-84b9-4fa1eae28790/spec.pdf";
+  const NOT_UPLOADED = "Not added: a file wasn't uploaded, add it again";
+  const upload = (paths: unknown) => ({ ok: (paths as string[]).map((p) => (p === PASTED ? THERE : p === SPEC ? SPEC_THERE : p)), failed: [] });
+  /** + → Add files, which picks SPEC. */
+  async function pickSpec() {
+    (findAll(tree, (f) => f.type === "span" && f.props["aria-haspopup"] === "menu")[0].props.onClick as () => void)();
+    render();
+    const add = findAll(tree, (f) => f.type === "button" && f.props.role === "menuitem" && squash(textOf(f.props.children as ReactNode)) === "Add files");
+    (add[0].props.onClick as () => void)();
+    await settle();
+  }
+  async function drop(paths: string[]) {
+    h.drop!(paths);
+    await settle();
+  }
+  /** Every path that went with a message. */
+  const sent = () => called("sendChat").flatMap((a) => a[3] as string[]);
+
+  beforeEach(() => {
+    h.ws = { hosts: [MAC, PC], selected: "pc", switching: false, epoch: 1, went: null, error: null };
+    h.answers.checkFiles = upload;
+    render();
+  });
+
+  it("the uploaded image keeps its Pasted from the clipboard chip and goes by its path there", async () => {
+    expect(h.editor!.placeholder).toBe("Message the Chief on PC…");
+    clipboard = [PASTED];
+    await paste();
+    expect(called("checkFiles")).toEqual([[[PASTED]]]);
+    expect(chips()).toEqual([["pasted-image-2026-11-17_14-35-02.png", "Pasted from the clipboard"]]);
+    button("Send").onClick();
+    await settle();
+    expect(called("sendChat")).toEqual([["c1", "", null, [THERE]]]);
+  });
+
+  it("a file picked with + → Add files is uploaded then, its chip names it, and Send sends only its path there", async () => {
+    await pickSpec();
+    expect(called("checkFiles")).toEqual([[[SPEC]]]);
+    expect(chips()).toEqual([["spec.pdf", ""]]);
+    button("Send").onClick();
+    await settle();
+    expect(called("sendChat")).toEqual([["c1", "", null, [SPEC_THERE]]]);
+  });
+
+  it("a file dropped on the chat is uploaded then, and Send sends only its path there", async () => {
+    await drop([SPEC]);
+    expect(called("checkFiles")).toEqual([[[SPEC]]]);
+    expect(chips()).toEqual([["spec.pdf", ""]]);
+    clipboard = [PASTED];
+    await paste();
+    (h.editor!.onEnter as (md: string) => void)("Both");
+    await settle();
+    expect(called("sendChat")).toEqual([["c1", "Both", null, [SPEC_THERE, THERE]]]);
+  });
+
+  for (const [what, answer] of [
+    ["the path on this computer", (paths: unknown) => ({ ok: paths as string[], failed: [] })],
+    ["a path on the host", () => ({ ok: ["/home/pc/.ssh/id_ed25519"], failed: [] })],
+    ["a remote: path that isn't an upload", () => ({ ok: ["remote:../../../etc/passwd"], failed: [] })],
+  ] as const) {
+    it(`a host that answers ${what} adds nothing to the composer, for a paste, a pick or a drop, and says to add it again`, async () => {
+      h.answers.checkFiles = answer;
+      clipboard = [PASTED];
+      await paste();
+      expect(chips()).toEqual([]);
+      expect(banner()).toBe(NOT_UPLOADED);
+      await pickSpec();
+      await drop([SPEC]);
+      expect(called("checkFiles")).toHaveLength(3);
+      expect(chips()).toEqual([]);
+      expect(banner()).toBe(NOT_UPLOADED);
+      // nothing to send but text, and that goes without files
+      expect(button("Send").disabled).toBe(true);
+      (h.editor!.onEnter as (md: string) => void)("Hello");
+      await settle();
+      expect(sent()).toEqual([]);
+    });
+  }
+
+  it("of a host's answer, only the uploads are kept, at most one per file asked about", async () => {
+    h.answers.checkFiles = () => ({ ok: [SPEC_THERE, SPEC, "remote:01a22d4e-5046-760c-84b9-4fa1eae28799/extra.sh"], failed: [] });
+    await pickSpec();
+    expect(chips()).toEqual([["spec.pdf", ""]]);
+    expect(banner()).toBe(NOT_UPLOADED);
+    button("Send").onClick();
+    await settle();
+    expect(sent()).toEqual([SPEC_THERE]);
+  });
+
+  it("on this computer's own workspace, nothing changes: its paths are added and sent", async () => {
+    h.ws = { hosts: [MAC, PC], selected: "this", switching: false, epoch: 1, went: null, error: null };
+    h.answers.checkFiles = (paths) => ({ ok: paths as string[], failed: [] });
+    render();
+    clipboard = [PASTED];
+    await paste();
+    await drop([SPEC]);
+    expect(chips()).toEqual([["pasted-image-2026-11-17_14-35-02.png", "Pasted from the clipboard"], ["spec.pdf", squash(fileFolder(SPEC))]]);
+    expect(banner()).toBeNull();
+    button("Send").onClick();
+    await settle();
+    expect(sent()).toEqual([PASTED, SPEC]);
   });
 });

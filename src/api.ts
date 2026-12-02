@@ -9,10 +9,23 @@ import { invoke as tauriInvoke, listen } from "./lib/perf";
 import type * as T from "./types";
 import type { CommitPatches as DocsCommitPatches, Index as DocsIndex, SourceFile as DocsSourceFile } from "./docs/types";
 
+// GA-328: while the window shows another computer that can't be reached (lib/hosts.ts), its commands are refused at once
+// with that computer's sentence ("PC is offline."), never sent or queued. The window's own commands and the hosts' still
+// run on this computer, and so does this computer's own Hersir Cloud that the rail and the offline page use: Add a
+// computer lists the account's computers (cloud_computers), and Renew opens the account page (cloud_open_account).
+// GA-325's forwarding (forward.rs) must keep the same commands on this computer, never send them to the host.
+let hostRefusal: string | null = null;
+export const setHostRefusal = (sentence: string | null) => { hostRefusal = sentence; };
+const WINDOW_OWN = /^(app_info|exit_app|selftest_|tour_|set_unsaved_edits|close_answer|glass_support|onboarding_pending|finish_onboarding|skip_onboarding|dismiss_unexpected_end|remote_|hosts$|host_|repo_elsewhere$|cloud_computers$|cloud_open_account$)/;
+
 // Every call: in a screen's data hook, a read another hook has on its way with the same arguments is shared (GA-190).
-const invoke = <R>(cmd: string, args?: Record<string, unknown>): Promise<R> => shared(cmd, args, () => tauriInvoke<R>(cmd, args));
+const invoke = <R>(cmd: string, args?: Record<string, unknown>): Promise<R> =>
+  hostRefusal !== null && !WINDOW_OWN.test(cmd) ? Promise.reject(hostRefusal) : shared(cmd, args, () => tauriInvoke<R>(cmd, args));
 
 export const appInfo = () => invoke<T.AppInfo>("app_info");
+/** GA-374: you on the computer the window shows (`appInfo`'s `you_id` is this computer's): on another computer's
+ *  workspace it is that computer's own person, so its Inbox and the views for you are yours there. */
+export const youId = () => invoke<string>("you_id");
 export const selftestReport = (json: unknown) => invoke<void>("selftest_report", { json: JSON.stringify(json) });
 export const exitApp = (code = 0) => invoke<void>("exit_app", { code });
 // GA-148, the product tour (scripts/tour-capture.sh): a still of the screen, and the steps with what they clicked
@@ -39,11 +52,16 @@ export const dismissUnexpectedEnd = () => invoke<void>("dismiss_unexpected_end")
 
 // The first start's onboarding (GA-162, GA-164): it waits on a new install until it is finished or skipped.
 export const onboardingPending = () => invoke<boolean>("onboarding_pending");
-/** Saves your name, the team's and the agents' CLI, then starts the Team Lead's welcome chat: resolves with its thread id, or
- *  null when the Team Lead can't answer (no Claude Code). An empty name or an unknown CLI fails and changes nothing. */
+/** Saves your name, the team's, the agents' CLI and what they may do, then starts the Chief's chat with its first message:
+ *  resolves with its thread id, or null when the Chief can't answer (no Claude Code). An empty name, an unknown CLI or a
+ *  folder the Chief may not have fails and changes nothing. */
 export const finishOnboarding = (input: T.OnboardingInput) => invoke<string | null>("finish_onboarding", { input });
 /** Skip setup: the onboarding no longer waits; nothing else changes. */
 export const skipOnboarding = () => invoke<void>("skip_onboarding");
+/** The git repositories in a folder and one level under it. Reads files only; no git runs. */
+export const scanProjectsFolder = (folder: string) => invoke<T.ProjectScan>("scan_projects_folder", { folder });
+/** The folder your projects are probably in (~/projects, ~/code, ~/Herd …), or null. */
+export const projectsFolderGuess = () => invoke<string | null>("projects_folder_guess");
 
 // Closing Gizai with unsaved text in an editor (GA-122). The page says when it has some; then closing the window or
 // quitting waits for the page's answer: "asking" (the question shows), "close" (go on closing) or "stay".
@@ -471,6 +489,38 @@ export const cloudOpenAccount = () => invoke<void>("cloud_open_account");
 /** The account, the plan, the key or Cloud Backup changed (a backup's step too). */
 export const onCloudChanged = (cb: (s: T.CloudStatus) => void): Promise<UnlistenFn> =>
   listen<T.CloudStatus>("cloud-changed", (m) => cb(m.payload));
+
+// ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
+// On a host: Use from other devices, its devices and pairing. On a device: the hosts in the rail, the window's workspace
+// (host_select: from then on the window's commands go to that host), pairing by code, and the repository note (A1).
+export const remoteStatus = () => invoke<T.RemoteStatus>("remote_status");
+export const remoteSet = (s: { on?: boolean; keepAwake?: boolean }) => invoke<T.RemoteStatus>("remote_set", { s });
+/** The host: a pairing slot of 5 minutes, its QR link and the HP- code to type. */
+export const remotePairStart = () => invoke<T.Pairing>("remote_pair_start");
+export const remotePairAnswer = (pairingId: string, add: boolean, scope: T.RemoteScope) =>
+  invoke<T.RemoteStatus>("remote_pair_answer", { pairingId, add, scope });
+export const remotePairCancel = (pairingId: string) => invoke<void>("remote_pair_cancel", { pairingId });
+export const remoteRemoveDevice = (id: string) => invoke<T.RemoteStatus>("remote_remove_device", { id });
+export const remoteDisconnectAll = () => invoke<void>("remote_disconnect_all");
+export const remoteDeviceLog = (id: string) => invoke<T.RemoteAction[]>("remote_device_log", { id });
+/** The hosts, this computer first. */
+export const hosts = () => invoke<T.Host[]>("hosts");
+/** A device pairs with a host by the HP- code it shows. */
+export const hostPair = (code: string) => invoke<T.Host[]>("host_pair", { code });
+/** The window's workspace: this computer's, or a host's. */
+export const hostSelect = (hostId: string) => invoke<void>("host_select", { hostId });
+export const hostCheckAgain = (hostId: string) => invoke<T.Host>("host_check_again", { hostId });
+export const hostNotifyWhenBack = (hostId: string, on: boolean) => invoke<void>("host_notify_when_back", { hostId, on });
+/** A1: the projects on other hosts with this repository, from the directories this computer keeps. */
+export const repoElsewhere = (repoUrl: string) => invoke<T.RepoElsewhere[]>("repo_elsewhere", { repoUrl });
+export const onRemoteChanged = (cb: (s: T.RemoteStatus) => void): Promise<UnlistenFn> =>
+  listen<T.RemoteStatus>("remote-changed", (m) => cb(m.payload));
+export const onHostsChanged = (cb: (h: T.Host[]) => void): Promise<UnlistenFn> =>
+  listen<T.Host[]>("hosts-changed", (m) => cb(m.payload));
+/** Not in 5.8's list (GA-328 asks GA-325 for it): the host's open pairing again, with `joined` once a device joins, so
+ *  Add a device can ask its question (B7). */
+export const onRemotePairing = (cb: (p: T.Pairing) => void): Promise<UnlistenFn> =>
+  listen<T.Pairing>("remote-pairing", (m) => cb(m.payload));
 
 /** Fires after any write; screens refetch what they show. */
 export const onRowsChanged = (cb: (table: string) => void): Promise<UnlistenFn> =>

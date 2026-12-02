@@ -24,7 +24,9 @@ vi.mock("react", async (orig) => {
   }) as typeof R.useState;
   const useEffect = ((f: () => void, deps?: unknown[]) => (sets ? undefined : R.useEffect(f, deps))) as typeof R.useEffect;
   const useCallback = ((f: unknown, deps?: unknown[]) => (sets ? f : R.useCallback(f as () => void, deps ?? []))) as typeof R.useCallback;
-  return { ...R, default: { ...R, useState, useEffect, useCallback }, useState, useEffect, useCallback };
+  // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+  const useSyncExternalStore = ((subscribe: never, snapshot: () => unknown, server?: () => unknown) => (sets ? snapshot() : R.useSyncExternalStore(subscribe, snapshot, server))) as typeof R.useSyncExternalStore;
+  return { ...R, default: { ...R, useState, useEffect, useCallback, useSyncExternalStore }, useState, useEffect, useCallback, useSyncExternalStore };
 });
 
 const calls: [string, unknown[]][] = [];
@@ -53,6 +55,8 @@ vi.mock("../components/ClaudeDesktopSettings", () => ({ ClaudeDesktopSettings: (
 vi.mock("../components/OldWorktrees", () => ({ OldWorktrees: () => null }));
 // GA-360: Settings → Hersir Cloud keeps its own state (CloudSettings.test.tsx)
 vi.mock("../components/CloudSettings", () => ({ CloudSettings: () => null }));
+// GA-328: Use from other devices too (RemoteScreens.test.tsx)
+vi.mock("../components/RemoteSettings", () => ({ RemoteSettings: () => null }));
 
 const { SettingsPage } = await import("./SettingsPage");
 const { QuitSettings } = await import("../components/QuitSettings");

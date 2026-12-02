@@ -2,21 +2,27 @@ import { useEffect, useRef, useState } from "react";
 import { addFiles, createTask, getTeam, listProjects, listTeams, listUsers } from "../api";
 import { go } from "../router";
 import { addPaths, fileName } from "../lib/files";
+import { useWorkspace } from "../lib/hosts";
 import { modKey } from "../lib/keys";
 import { shownTeam, teamOfProject, useCurrentTeam } from "../lib/team";
 import { useDropZone } from "../lib/useDropZone";
 import type { Person, Project, Team } from "../types";
 import { Drawer } from "./Drawer";
-import { PendingFiles } from "./FileDrop";
+import { PendingFiles, uploadFiles } from "./FileDrop";
 import { Field, FormSection } from "./Form";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { NewLabel } from "./NewLabel";
 import { PRIORITY_NAMES } from "./StatusIcon";
 
 function readPref(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
+/** The project last picked here (GA-372): its own, not the Tasks page's. A project the drawer is opened with (a project's
+ *  page or its tasks) is that page's pick, not kept; another project picked here is. */
+export const LAST_PROJECT_KEY = "gizai-new-task-project";
 
 /** N anywhere. Title, project, column (default Backlog), priority, assignee, labels, description, acceptance criteria and files.
- *  The files are only listed until Create task: it creates the task, then adds them. */
+ *  The files are only listed until Create task: it creates the task, then adds them. On another computer's workspace each
+ *  file goes up to that computer when it is picked or dropped, and only its `remote:` path there is listed (GA-381); Create
+ *  task waits until they are up. */
 export function NewTaskDrawer({ onClose, stateId: presetState, projectId: presetProject, assigneeId: presetAssignee }: {
   onClose: () => void; stateId?: string | null; projectId?: string | null; assigneeId?: string | null;
 }) {
@@ -37,6 +43,10 @@ export function NewTaskDrawer({ onClose, stateId: presetState, projectId: preset
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [paths, setPaths] = useState<string[]>([]);
+  const ws = useWorkspace();
+  // GA-381: on another computer's workspace, how many picks or drops are being uploaded, and what of them wasn't added
+  const [uploading, setUploading] = useState(0);
+  const [fileNote, setFileNote] = useState<string | null>(null);
   // The task exists, but some files were not added: the drawer says which and why, and offers only Open task and Close.
   const [created, setCreated] = useState<{ id: string; failed: string[] } | null>(null);
   // From Create task on (unless creating the task fails): another Create task or Ctrl+Enter does nothing.
@@ -55,7 +65,7 @@ export function NewTaskDrawer({ onClose, stateId: presetState, projectId: preset
         ?? (presetAssignee ? ts.find((t) => t.members.some((m) => m.kind === "agent" && m.actorId === presetAssignee))?.id : undefined)
         ?? shownTeam(ts, pickedTeam) ?? first;
       const fits = (p: Project) => teamOfProject(p.id, open, first) === wanted;
-      const remembered = readPref("gizai-task-project");
+      const remembered = readPref(LAST_PROJECT_KEY);
       setProjectId((cur) => cur || ((open.find((p) => p.id === remembered && fits(p)) ?? open.find(fits) ?? open.find((p) => p.id === remembered) ?? open[0])?.id ?? ""));
     }).catch((e) => setErr(String(e)));
     listUsers().then(setPeople).catch(() => {});
@@ -65,6 +75,7 @@ export function NewTaskDrawer({ onClose, stateId: presetState, projectId: preset
     if (creating.current) return;
     if (!title.trim()) { setErr("Give the task a title."); return; }
     if (!projectId) { setErr("Pick a project."); return; }
+    if (uploading > 0) { setErr("Wait until the files are uploaded."); return; }
     creating.current = true;
     setBusy(true);
     let id: string;
@@ -72,6 +83,7 @@ export function NewTaskDrawer({ onClose, stateId: presetState, projectId: preset
       id = await createTask({ projectId, title: title.trim(), stateId: column || null, labelIds, priority, assigneeId: assigneeId || null,
         descriptionMd: description, acceptanceMd: acceptance.trim() ? acceptance : null, testing });
     } catch (e) { creating.current = false; setErr(String(e)); setBusy(false); return; }
+    if (projectId !== (presetProject ?? "")) { try { localStorage.setItem(LAST_PROJECT_KEY, projectId); } catch { /* private mode */ } }
     // The task exists now: a file that can't be added never undoes it or creates it again.
     if (paths.length) {
       let failed: string[];
@@ -83,7 +95,17 @@ export function NewTaskDrawer({ onClose, stateId: presetState, projectId: preset
     go({ page: "task", id });
   };
   const openTask = (id: string) => { onClose(); go({ page: "task", id }); };
-  const pick = (more: string[]) => { if (!creating.current) setPaths((ps) => addPaths(ps, more)); };
+  const pick = (more: string[]) => {
+    if (creating.current || more.length === 0) return;
+    if (!ws.remote) { setPaths((ps) => addPaths(ps, more)); return; }
+    setUploading((n) => n + 1);
+    uploadFiles(more)
+      .then((r) => {
+        if (!creating.current) setPaths((ps) => addPaths(ps, r.ok));
+        setFileNote(r.failed.length ? `Not added: ${r.failed.join("; ")}` : null);
+      }, (e) => setFileNote(String(e)))
+      .finally(() => setUploading((n) => n - 1));
+  };
   const unpick = (path: string) => { if (!creating.current) setPaths((ps) => ps.filter((p) => p !== path)); };
   // The project's team (its own, else the first team): its columns and agents.
   const team = teams?.find((t) => t.id === teamOfProject(projectId, projects ?? [], teams[0]?.id ?? "")) ?? teams?.[0] ?? null;
@@ -93,7 +115,7 @@ export function NewTaskDrawer({ onClose, stateId: presetState, projectId: preset
   // The column picked while it is one of that team's, else its first (Backlog).
   const column = states.some((s) => s.id === stateId) ? stateId : states[0]?.id ?? "";
   const noProjects = projects !== null && projects.length === 0;
-  const dirty = !created && !!(title.trim() || description.trim() || acceptance.trim() || paths.length);
+  const dirty = !created && !!(title.trim() || description.trim() || acceptance.trim() || paths.length || uploading);
   // Without a project there is no Files section, but a drop still never reaches the page behind the drawer.
   useDropZone(useRef(null), () => {}, { modal: true, on: noProjects });
 
@@ -104,7 +126,7 @@ export function NewTaskDrawer({ onClose, stateId: presetState, projectId: preset
       actions={noProjects ? <button className="btn ghost" onClick={onClose}>Close</button>
         : created ? <><button key="close" className="btn ghost" onClick={onClose}>Close</button>
           <button key="open" className="btn primary" autoFocus onClick={() => openTask(created.id)}>Open task</button></>
-        : <><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={create}>Create task</button></>}>
+        : <><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || uploading > 0} onClick={create}>Create task</button></>}>
       {noProjects ? (
         <div className="empty"><span><b>No project yet.</b> Tasks live in a project. <a href="#/projects" onClick={onClose}>Create a project</a> first.</span></div>
       ) : (
@@ -150,7 +172,8 @@ export function NewTaskDrawer({ onClose, stateId: presetState, projectId: preset
               placeholder="- [ ] Opens in Excel with semicolons" /></Field>
           </FormSection>
           <FormSection title="Files" text="Screenshots, exports, specs. They are added when you create the task.">
-            <Field label="Files" wide><PendingFiles paths={paths} onAdd={pick} onRemove={unpick} adding={busy && paths.length > 0} disabled={busy || !!created} /></Field>
+            <Field label="Files" wide><PendingFiles paths={paths} onAdd={pick} onRemove={unpick} adding={busy && paths.length > 0} uploading={uploading > 0}
+              disabled={busy || !!created} note={fileNote} /></Field>
           </FormSection>
         </form>
       )}

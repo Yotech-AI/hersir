@@ -30,6 +30,18 @@ x25519-dalek = { version = "2", features = ["static_secrets"] }
 fastcdc = "5"
 zeroize = "1"
 base64 = "0.22"
+# Hersir on your other computers (GA-325, research 3.13 and 5.8): the relay's socket is the Pusher protocol (Reverb) over
+# a WebSocket (tungstenite, blocking, its handshake only: TLS is rustls with ring and webpki-roots, as ureq has them);
+# the session is Noise_KK_25519_AESGCM_SHA256 (snow, with only the resolvers it needs; its AES-GCM resolver needs the
+# ChaCha one to build); a session message over 1 KiB is deflated (flate2).
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+snow = { version = "0.10", default-features = false, features = ["default-resolver", "use-aes-gcm", "use-chacha20poly1305", "use-sha2", "use-curve25519", "use-getrandom", "std"] }
+flate2 = "1"
+# A file between a host and a device (GA-374, `blob`): AES-256-GCM, as the session has it and WebCrypto has it for the
+# PWA; the same crate snow uses.
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -25,7 +25,8 @@ const migrations = import.meta.glob("../crates/gizai-core/migrations/*.sql", { q
 
 /** A command's body in src-tauri/src/commands.rs, up to the next one. */
 const body = (cmd: string) => {
-  const at = commandsRs.indexOf(`pub async fn ${cmd}(`);
+  // GA-373: a command that takes the app is generic over Tauri's runtime (`<Rt: Runtime>`, `AppHandle<Rt>`)
+  const at = new RegExp(`pub async fn ${cmd}(<Rt: Runtime>)?\\(`).exec(commandsRs)?.index ?? -1;
   return at < 0 ? "" : commandsRs.slice(at, commandsRs.indexOf("#[tauri::command]", at));
 };
 
@@ -37,12 +38,12 @@ describe("Rename's command", () => {
     const handler = /generate_handler!\[([\s\S]*?)\]\)/.exec(libRs)?.[1] ?? "";
     expect(handler).toMatch(/commands::rename_chat\b/);
     expect(handler).toMatch(/commands::pin_chat, commands::unpin_chat, commands::rename_chat\b/);
-    const args = new RegExp(`pub async fn rename_chat\\(([^)]*)\\)`).exec(commandsRs)?.[1].replace(/^app: AppHandle, st: State<'_, AppState>,?/, "").trim();
+    const args = new RegExp(`pub async fn rename_chat(?:<Rt: Runtime>)?\\(([^)]*)\\)`).exec(commandsRs)?.[1].replace(/^app: AppHandle(<Rt>)?, st: State<'_, AppState>,?/, "").trim();
     expect(args).toBe("thread_id: String, title: String");
   });
 
   it("answers the renamed chat", () => {
-    expect(commandsRs).toMatch(/pub async fn rename_chat\([^)]*\) -> R<gizai_core::chat::ChatThread>/);
+    expect(commandsRs).toMatch(/pub async fn rename_chat(<Rt: Runtime>)?\([^)]*\) -> R<gizai_core::chat::ChatThread>/);
   });
 
   it("renames off the main thread through chat::rename_thread as you, then sends chat_threads (and only that)", () => {

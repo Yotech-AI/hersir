@@ -1,7 +1,7 @@
 import { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { TriangleAlert, X } from "lucide-react";
-import { appInfo, exitApp, getDoc, getTask, getTeam, listRuns, saveDoc, updateTask, listClients, listProjects, listTasks, selftestReport, tourStill, tourSteps } from "./api";
-import { href, useRoute, type Route } from "./router";
+import { appInfo, exitApp, getDoc, getTask, getTeam, listRuns, saveDoc, updateTask, listClients, listProjects, listTasks, selftestReport, tourStill, tourSteps, youId } from "./api";
+import { href, parseHash, useRoute, type Route } from "./router";
 import type { AppInfo } from "./types";
 import { Sidebar } from "./components/Sidebar";
 import { SidebarToolbar } from "./components/SidebarToolbar";
@@ -14,6 +14,12 @@ import { appearanceOf, setAppearance, toggleDensity, toggleTheme } from "./lib/a
 import { startTerminals } from "./lib/terminals";
 import { isSidebarKey, useSidebarClosed } from "./lib/sidebar";
 import { watchAway } from "./lib/windowFocus";
+import { dismissHostError, leaveBand, startHosts, useWorkspace } from "./lib/hosts";
+import { editorElsewhere, isReachable, terminalElsewhere } from "./lib/remote";
+import { HostRail } from "./components/HostRail";
+import { HostBand, HostOffline, HostOnly } from "./components/HostOffline";
+// GA-328: Add a computer opens from the rail's + (and the offline page of a removed device)
+const AddComputer = lazy(() => import("./components/AddComputer").then((m) => ({ default: m.AddComputer })));
 
 // GA-178: Gizai opens on the board or the Inbox (TasksPage); every other page loads when it is first opened.
 const Placeholder = lazy(() => import("./pages/Placeholder").then((m) => ({ default: m.Placeholder })));
@@ -35,6 +41,13 @@ const EditorPage = lazy(() => import("./pages/EditorPage").then((m) => ({ defaul
 const TerminalPage = lazy(() => import("./pages/TerminalPage").then((m) => ({ default: m.TerminalPage })));
 // GA-164: only a new install's first start shows it
 const OnboardingPage = lazy(() => import("./pages/OnboardingPage").then((m) => ({ default: m.OnboardingPage })));
+
+/** New task (the page's button, a column's +, N, the sidebar and Search): on a project's tasks (#/tasks/project/<id>,
+ *  GA-372) it picks that project; elsewhere the drawer picks one itself. */
+function newTaskReq(stateId?: string): DrawerReq {
+  const project = parseHash(window.location.hash).project;
+  return { kind: "task", stateId, ...(project ? { projectId: project } : {}) };
+}
 
 /** `onboarding`: the first start's onboarding waits (main.tsx asks before anything is drawn). It shows instead of the app
  *  until it is finished or skipped; without it Gizai opens as it always did. */
@@ -68,6 +81,34 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
   useEffect(() => { startTerminals(); }, []);
   useEffect(() => watchAway(), []);
 
+  // GA-328: the window's workspace, this computer's or another computer's (lib/hosts.ts); a page left open on a host
+  // that went offline keeps its band until you go on
+  const ws = useWorkspace();
+  const [addComputer, setAddComputer] = useState(false);
+  useEffect(() => { startHosts(); }, []);
+  useEffect(() => { leaveBand(); }, [route]);
+  // a drawer of the last host's (an agent, a card) closes when the window moves to another host
+  const lastHost = useRef(ws.selected);
+  useEffect(() => {
+    if (lastHost.current !== null && lastHost.current !== ws.selected) setDrawer(null);
+    lastHost.current = ws.selected;
+  }, [ws.selected]);
+  // GA-374: you on the computer the window shows. app_info stays this computer's (forward.rs), so on another computer's
+  // workspace its you_id is this computer's person, and that computer's Inbox would miss its cards in Review and Deploy
+  // that wait for you there. you_id goes to the computer the window shows: it is read again each time the workspace
+  // changes (once host_select has answered, and when that computer is back), for that computer only.
+  const [shownYou, setShownYou] = useState<{ host: string | null; id: string } | null>(null);
+  useEffect(() => {
+    if (ws.switching) return;
+    const host = ws.selected;
+    let live = true;
+    youId().then((id) => { if (live) setShownYou({ host, id: typeof id === "string" ? id : "" }); })
+      .catch(() => { if (live) setShownYou({ host, id: "" }); });
+    return () => { live = false; };
+  }, [ws.selected, ws.switching, ws.epoch]);
+  // this computer's own until the shown computer has answered, never another computer's
+  const you = shownYou && shownYou.host === ws.selected && shownYou.id ? shownYou.id : ws.remote ? "" : info?.you_id ?? "";
+
   useEffect(() => {
     // The theme and density are on <html> already (main.tsx); t and d switch them, like Settings → Appearance.
     const onKey = (e: KeyboardEvent) => {
@@ -84,7 +125,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => !p); return; }
       const t = e.target as HTMLElement;
       if (t.closest("input, textarea, select, [contenteditable], .cm-editor") || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "n" && !document.querySelector("[role=dialog]")) { e.preventDefault(); setDrawer({ kind: "task" }); }
+      if (e.key === "n" && !document.querySelector("[role=dialog]")) { e.preventDefault(); setDrawer(newTaskReq()); }
       if (e.key === "t") toggleTheme(); // dark is the default
       if (e.key === "d") toggleDensity();
     };
@@ -261,18 +302,29 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
     );
   }
 
-  const newTask = (stateId?: string) => setDrawer({ kind: "task", stateId });
+  const newTask = (stateId?: string) => setDrawer(newTaskReq(stateId));
+  // Another computer that can't be used now shows its offline page in the page island, never its data; one that went
+  // offline while its page was open keeps the page, grayed and taking no clicks, under the band (3.11)
+  const shown = ws.shown;
+  const cut = ws.remote && !!shown && !isReachable(shown.state);
+  const band = cut && shown && ws.went?.hostId === shown.id ? ws.went : null;
   return (
-    <DrawerHost request={drawer} setRequest={setDrawer}>
+    // a new workspace (another host, or the host back) draws every screen again, so none shows the last host's data
+    <DrawerHost key={`${ws.selected ?? ""}:${ws.epoch}`} request={drawer} setRequest={setDrawer}>
       {/* the window (design/islands): the sidebar and the page as islands on the background's gradient */}
       {/* closed (GA-291), the sidebar island goes and the toolbar sits at the top left, in the top bar's row (app.css) */}
-      <div className={`app${sideClosed ? " side-closed" : ""}`} style={sideClosed ? { "--side-tools": `${toolsWidth}px` } as CSSProperties : undefined}>
+      <div className={`app${sideClosed ? " side-closed" : ""}${ws.rail ? " has-rail" : ""}`} style={sideClosed ? { "--side-tools": `${toolsWidth}px` } as CSSProperties : undefined}>
+        <HostRail onAdd={() => setAddComputer(true)} />
         {sideClosed
-          ? <SidebarToolbar youId={info?.you_id ?? ""} onShow={() => sideTo(false)} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onWidth={setToolsWidth} />
-          : <Sidebar youId={info?.you_id ?? ""} dataLabel={info?.data_label} dataDir={info?.data_dir} route={route} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onClose={() => sideTo(true)} />}
+          ? <SidebarToolbar youId={you} onShow={() => sideTo(false)} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onWidth={setToolsWidth} />
+          : <Sidebar youId={you} dataLabel={info?.data_label} dataDir={info?.data_dir} route={route} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onClose={() => sideTo(true)} />}
         {/* the page's top bar sits on the background over the island (app.css: .page-island .topbar) */}
-        <main className="main"><div className="page-island">
+        <main className="main">{band && shown && <HostBand host={shown} at={band.at} />}<div className={`page-island${band ? " host-gone" : ""}`} inert={band ? true : undefined}>
           {error && <div className="error-banner">{error}</div>}
+          {ws.error && (
+            <div className="error-banner" role="alert"><span>{ws.error}</span>
+              <button type="button" className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={dismissHostError}><X className="icon" /></button></div>
+          )}
           {note && (
             <div className="warn-banner" role="status"><TriangleAlert className="icon" /><span>{note}</span>
               <button type="button" className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={() => setNote(null)}><X className="icon" /></button></div>
@@ -281,11 +333,14 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
           <UnexpectedEnd />
           {/* while a page's code loads the first time, the page area stays empty (no spinner); useRoute's transition keeps
               the page you came from until the next one is ready (GA-178) */}
+          {ws.switching ? null : cut && shown && !band ? (
+            <HostOffline host={shown} marked={route.page === "project" ? route.id : route.project} onAddComputer={() => setAddComputer(true)} />
+          ) : (
           <Suspense fallback={null}>
-            {route.page === "chat" || route.page === "chats" ? <ChatPage id={route.id} archive={route.page === "chats"} youId={info?.you_id ?? ""} />
-              : route.page === "inbox" ? <TasksPage key="inbox" inboxFor={info?.you_id ?? ""} onNewTask={newTask} />
-              : route.page === "tasks" || route.page === "board" ? <TasksPage key={route.page} initialView={route.page === "board" ? "board" : undefined} onNewTask={newTask} />
-              : route.page === "task" && route.id ? <TaskPage key={route.id} id={route.id} view={route.view === "changes" || route.view === "screenshots" ? route.view : "card"} run={route.run} youId={info?.you_id ?? ""} />
+            {route.page === "chat" || route.page === "chats" ? <ChatPage id={route.id} archive={route.page === "chats"} youId={you} />
+              : route.page === "inbox" ? <TasksPage key="inbox" inboxFor={you} project={route.project} onNewTask={newTask} />
+              : route.page === "tasks" || route.page === "board" ? <TasksPage key={route.page} initialView={route.page === "board" ? "board" : undefined} project={route.project} onNewTask={newTask} />
+              : route.page === "task" && route.id ? <TaskPage key={route.id} id={route.id} view={route.view === "changes" || route.view === "screenshots" ? route.view : "card"} run={route.run} youId={you} />
               : route.page === "doc" && route.id ? <DocPage key={route.id} id={route.id} />
               : route.page === "agent" && route.id ? <AgentPage key={route.id} id={route.id} />
               : route.page === "team" ? <TeamPage />
@@ -294,17 +349,20 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
               : route.page === "client" && route.id ? <ClientPage key={route.id} id={route.id} />
               : route.page === "users" ? <UsersPage />
               : route.page === "usage" ? <UsagePage />
-              : route.page === "memory" ? <MemoryPage key={route.scope ?? "all"} route={route} youId={info?.you_id ?? ""} />
-              : route.page === "editor" ? <EditorPage id={route.id} youId={info?.you_id ?? ""} />
-              : route.page === "terminal" ? <TerminalPage id={route.id} youId={info?.you_id ?? ""} />
+              : route.page === "memory" ? <MemoryPage key={route.scope ?? "all"} route={route} youId={you} />
+              // the editor and the terminal work on the host itself (3.12, C7)
+              : route.page === "editor" ? (ws.remote && shown ? <HostOnly title="Editor" text={editorElsewhere(shown.name)} /> : <EditorPage id={route.id} youId={you} />)
+              : route.page === "terminal" ? (ws.remote && shown ? <HostOnly title="Terminal" text={terminalElsewhere(shown.name)} /> : <TerminalPage id={route.id} youId={you} />)
               : route.page === "projects" ? <ProjectsPage />
               : route.page === "project" && route.id ? <ProjectPage key={route.id} id={route.id} view={route.view === "time" ? "time" : "overview"} />
               : route.page === "devdocs" && route.id ? <DocsPage key={route.id} id={route.id} docs={route.docs} />
               : <Placeholder route={route} info={info} />}
           </Suspense>
+          )}
         </div></main>
         <CommandPalette open={palette} onClose={() => setPalette(false)} onNewTask={() => newTask()} />
         <CloseGuard />
+        {addComputer && <Suspense fallback={null}><AddComputer onClose={() => setAddComputer(false)} /></Suspense>}
       </div>
     </DrawerHost>
   );

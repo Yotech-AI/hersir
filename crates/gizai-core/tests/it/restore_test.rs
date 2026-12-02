@@ -605,9 +605,9 @@ fn a_snapshot_with_an_older_schema_is_upgraded_at_the_start_with_the_upgrades_co
     let usb = chosen(&d, "usb");
     let dir = b::backups_dir(&usb);
     let m = d.snapshot(&usb, Reason::Manual);
-    // the database as the Gizai before migration 25 made it
+    // the database as the Gizai before migration 26 made it
     repack(&dir, &m.name, |c| {
-        c.execute_batch(&format!("DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off; PRAGMA user_version = {};",
+        c.execute_batch(&format!("DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; PRAGMA user_version = {};",
                                  db::SCHEMA_VERSION - 1)).unwrap();
     });
     let older = b::read_manifest(&dir, &m.name).unwrap();
@@ -618,7 +618,7 @@ fn a_snapshot_with_an_older_schema_is_upgraded_at_the_start_with_the_upgrades_co
     assert_eq!(d.files_rows(), vec![a]);
     let (version, table): (i64, i64) = d.db.read(|c| {
         Ok((c.query_row("PRAGMA user_version", [], |r| r.get(0))?,
-            c.query_row("SELECT count(*) FROM pragma_table_info('projects') WHERE name = 'docs_off'", [], |r| r.get(0))?))
+            c.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'remote_devices'", [], |r| r.get(0))?))
     }).unwrap();
     assert_eq!((version, table), (db::SCHEMA_VERSION, 1), "upgraded");
     let copies = backups_named(&d, &format!("gizai-before-v{}-", db::SCHEMA_VERSION));
@@ -759,4 +759,74 @@ fn after_cancel_nothing_is_staged_the_before_restore_snapshot_stays_and_the_next
     assert_eq!(result, None);
     assert_eq!(d.files_rows(), vec![today]);
     assert!(backups_named(&d, "gizai-before-restore-").is_empty());
+}
+
+// ---- GA-325 QA: Hersir on your other computers' tables are this computer's ----
+
+/// Remote rows on `d`: a paired device, a host and a log line, each named after `tag`.
+fn remote_rows(d: &Data, tag: &str) {
+    let tag = tag.to_string();
+    d.db.write(None, move |w| {
+        let c = w.conn();
+        c.execute("INSERT INTO remote_devices(device_id, name, kind, box_pub, sign_pub, scope, push_on, paired_at, last_seen_at, removed_at)
+                   VALUES (?1, ?2, 'desktop', ?3, ?4, 'board', 1, 100, 200, NULL)",
+                  params![format!("dev-{tag}"), format!("Device {tag}"), vec![1u8; 32], vec![2u8; 32]])?;
+        c.execute("INSERT INTO remote_hosts(host_id, name, box_pub, sign_pub, paired_at, directory_json, directory_at)
+                   VALUES (?1, ?2, ?3, ?4, 300, '{\"projects\":[]}', 400)",
+                  params![format!("host-{tag}"), format!("Host {tag}"), vec![3u8; 32], vec![4u8; 32]])?;
+        c.execute("INSERT INTO remote_log(device_id, at, cmd, target) VALUES (?1, 500, 'card_run', ?2)",
+                  params![format!("dev-{tag}"), format!("GA-{tag}")])?;
+        Ok(())
+    }).unwrap();
+}
+
+fn remote_tables(d: &Data) -> (Vec<(String, String, Vec<u8>, String, i64, Option<i64>)>, Vec<(String, Option<String>)>, Vec<(String, String)>) {
+    d.db.read(|c| {
+        let devices = c.prepare("SELECT device_id, name, box_pub, scope, push_on, last_seen_at FROM remote_devices ORDER BY device_id")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let hosts = c.prepare("SELECT host_id, directory_json FROM remote_hosts ORDER BY host_id")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let log = c.prepare("SELECT device_id, target FROM remote_log ORDER BY id")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok((devices, hosts, log))
+    }).unwrap()
+}
+
+#[test]
+fn schema_26_has_remotes_tables_and_a_restore_keeps_todays_rows_of_them() {
+    assert_eq!(db::SCHEMA_VERSION, 26);
+    assert_eq!(scope::THIS_COMPUTER_TABLES, ["remote_devices", "remote_log", "remote_hosts"]);
+    for key in ["remote_on", "remote_keep_awake", "remote_last_host"] {
+        assert!(scope::this_computer(key), "{key} is this computer's");
+    }
+    // the snapshot's computer had its own devices and hosts, and its switch on
+    let o = data();
+    remote_rows(&o, "snap");
+    o.set("remote_on", json!(true));
+    o.set("remote_last_host", json!("host-snap"));
+    let theirs = chosen(&o, "usb");
+    let m = o.snapshot(&theirs, Reason::Manual);
+
+    // today: other rows, and the switch off
+    let d = data();
+    remote_rows(&d, "today");
+    d.set("remote_on", json!(false));
+    let today = remote_tables(&d);
+    let own = chosen(&d, "mine");
+    stage(&d, &theirs, &m.name, &own);
+    let (d, result) = d.restart();
+    assert!(result.unwrap().ok);
+    let after = remote_tables(&d);
+    assert_eq!(after, today, "today's devices, hosts and log, keys and all; none of the snapshot's");
+    assert_eq!(after.0[0].0, "dev-today");
+    assert_eq!(d.get("remote_on"), Some(json!(false)));
+    assert_eq!(d.get("remote_last_host"), Some(json!("host-snap")), "one today didn't have comes from the snapshot");
+
+    // a computer with no Remote rows today gets none of the snapshot's back
+    let e = data();
+    let own = chosen(&e, "mine");
+    stage(&e, &theirs, &m.name, &own);
+    let (e, result) = e.restart();
+    assert!(result.unwrap().ok);
+    assert_eq!(remote_tables(&e), (vec![], vec![], vec![]), "no pairing comes back from a snapshot");
 }

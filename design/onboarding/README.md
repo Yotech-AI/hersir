@@ -1,5 +1,10 @@
 # Onboarding on first start (GA-168)
 
+> **Replaced.** The first start now begins with your projects and has five steps (Welcome, Projects, Team, Access,
+> Start): `src/pages/OnboardingPage.tsx`, with its rules in `src/lib/onboarding.ts` and what it does in
+> [docs/install.md](../../docs/install.md#first-start). It was built in code, without a Figma frame. What follows is the
+> design of the four steps it replaced, kept for its Figma links; no test checks the app against it any more.
+
 What someone sees the first time Hersir opens: four steps (you and your team, coding CLIs, MCP servers, ready), then the
 Chat page, where a first message makes the Team Lead welcome them. Today the app opens straight on the board. Designed in
 Figma for Jefsev's review on 14 Oct 2026; GA-162 (the backend) and GA-164 (the screens) build it once it is approved.

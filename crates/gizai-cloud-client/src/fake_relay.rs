@@ -1,0 +1,812 @@
+//! The fake Hersir Cloud's relay (GA-325; PROTOCOL.md, *The relay* and *Reverb*), part of `fake`:
+//!
+//! - the relay's calls: pairings (join, read, confirm, confirmation, cancel), pairs, and `POST /broadcasting/auth` with
+//!   the channel rules (the account's channels; `private-remote.<host>.<device>` only for that host or device, both the
+//!   account's and not removed, paired, the host's Remote on, and an active plan);
+//! - Reverb: the Pusher protocol (version 7) over a WebSocket at `/app/<key>` on the fake's own port: subscriptions
+//!   checked against the signature `/broadcasting/auth` gave, presence with `member_added` and `member_removed`, the
+//!   server's events on `private-account.<user id>` (`device.online`, `device.offline`, `device.removed`,
+//!   `pairing.joined`, `pairing.confirmed`), pings, and `client-m` passed between a remote channel's two members as it
+//!   came, never echoed and never stored, except in `relayed` for tests;
+//! - the relay's blobs (GA-374): `POST /relay/blobs` (a device of the account paired either way, at most 100 MB and 1%
+//!   sealed, 2 GB a day per account, an active plan), the presigned `PUT` to `b/<account>/<blob id>`, `…/sent` (R2's
+//!   size checked against the one given), `…/download` (the receiver only, after `sent`, within 24 hours) and `DELETE`;
+//! - for tests: `tamper_next` changes a byte of, replays, swaps, drops or changes the `p` and `of` of the next
+//!   `client-m`; `disconnect` closes a device's connections, as when it quits or loses the network; `expire_pairing` ends
+//!   a pairing's 5 minutes; `relay_blobs`, `relay_blob_bytes` and `expire_relay_blob` show and age the blobs, and
+//!   `repeat_next_blob_id` plays a Hersir Cloud that gives a blob id twice (GA-380).
+use std::collections::{HashMap, HashSet};
+use std::net::TcpStream;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use hmac::{Hmac, Mac};
+use serde_json::{Value, json};
+use sha2::Sha256;
+use tungstenite::Message;
+
+use super::{DAY, MINUTE, Plan, Reply, Request, Shared, State, invalid, is_key, not_found};
+use crate::util::{hex, now_ms, random, unb64};
+
+/// The fake Reverb's app secret: what it signs channel subscriptions with.
+const APP_SECRET: &str = "fake-reverb-secret";
+/// How long a connection waits for a message before it looks at what it has to send.
+const TICK: Duration = Duration::from_millis(20);
+
+/// What to do with the next `client-m` (`FakeCloud::tamper_next`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tamper {
+    /// Flip one bit of its Noise message.
+    FlipByte,
+    /// Pass it on, then once more.
+    Replay,
+    /// Hold it back and pass it on after the next one.
+    Swap,
+    /// Don't pass it on.
+    Drop,
+    /// Pass it on with this `p` and `of` (GA-380: they are sealed in its Noise message too, so the receiver ends the
+    /// session). Two in a row play GA-375's probe that glued a message to the deflated one before it.
+    Part { p: u32, of: u32 },
+}
+
+/// A `client-m` the fake passed on: its channel, the device that sent it, and its `data`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Relayed {
+    pub channel: String,
+    pub from: String,
+    pub data: Value,
+}
+
+#[derive(Default)]
+pub(super) struct RelayState {
+    pairings: Vec<PairingState>,
+    /// (host, device, account, created_at)
+    pairs: Vec<(String, String, String, i64)>,
+    sockets: HashMap<String, SocketState>,
+    next_socket: u64,
+    /// What `/broadcasting/auth` signed: (socket id, channel) → the device that asked, and the presence data.
+    auths: HashMap<(String, String), (String, Option<String>)>,
+    tamper: Vec<(Option<String>, Tamper)>,
+    held: Option<(String, String, Value)>,
+    relayed: Vec<Relayed>,
+    /// The next join's, or confirmation's, X25519 key is replaced (`replace_next_join_key`).
+    swap_join: bool,
+    swap_confirm: bool,
+    /// The relay's blobs (GA-374), oldest first.
+    blobs: Vec<BlobState>,
+    /// What each account relayed each day (UTC): (account, day) → bytes.
+    relayed_bytes: HashMap<(String, i64), u64>,
+    /// The next blob gets the id of the one before it (`repeat_next_blob_id`).
+    repeat_blob_id: bool,
+}
+
+/// A relay blob: its sender and receiver, its sealed size, and where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayBlob {
+    pub id: String,
+    pub account: String,
+    pub from: String,
+    pub to: String,
+    /// The sealed size `POST /relay/blobs` was told.
+    pub bytes: u64,
+    pub created_at: i64,
+    /// `…/sent` was said and checked.
+    pub sent: bool,
+    /// The receiver said it has it (`DELETE`).
+    pub deleted: bool,
+}
+
+type BlobState = RelayBlob;
+
+/// The most a relay blob may be: 100 MB and 1% for sealing (PROTOCOL.md).
+pub const MAX_BLOB: u64 = 105_906_176;
+/// What an account may relay a day: 2 GB.
+pub const DAILY_BLOBS: u64 = 2_147_483_648;
+
+struct PairingState {
+    id: String,
+    account: String,
+    host: String,
+    expires_at: i64,
+    join: Option<Value>,
+    device: Option<String>,
+    confirm: Option<Value>,
+    cancelled: bool,
+}
+
+struct SocketState {
+    device: Option<String>,
+    channels: HashSet<String>,
+    out: mpsc::Sender<Out>,
+}
+
+enum Out {
+    Text(String),
+    Close,
+}
+
+impl RelayState {
+    /// Whether a device has a connection in its account's presence channel.
+    pub(super) fn online(&self, device: &str) -> bool {
+        self.sockets.values().any(|s| s.device.as_deref() == Some(device) && s.channels.iter().any(|c| c.starts_with("presence-account.")))
+    }
+
+    fn paired(&self, host: &str, device: &str) -> bool {
+        self.pairs.iter().any(|(h, d, _, _)| h == host && d == device)
+    }
+
+    /// An event on `private-account.<account>`, to every connection there but `except`'s.
+    fn broadcast(&self, account: &str, event: &str, data: &Value, except: Option<&str>) {
+        let channel = format!("private-account.{account}");
+        let text = json!({ "event": event, "channel": channel, "data": data.to_string() }).to_string();
+        for s in self.sockets.values() {
+            if s.channels.contains(&channel) && (except.is_none() || s.device.as_deref() != except) {
+                let _ = s.out.send(Out::Text(text.clone()));
+            }
+        }
+    }
+
+    /// A device was removed or signed out: its pairs and pairings go, the account hears `device.removed`, and its
+    /// connections close.
+    pub(super) fn device_removed(&mut self, account: &str, device: &str) {
+        self.pairs.retain(|(h, d, _, _)| h != device && d != device);
+        for p in self.pairings.iter_mut().filter(|p| p.host == device || p.device.as_deref() == Some(device)) {
+            p.cancelled = true;
+        }
+        self.broadcast(account, "device.removed", &json!({ "id": device }), Some(device));
+        for s in self.sockets.values().filter(|s| s.device.as_deref() == Some(device)) {
+            let _ = s.out.send(Out::Close);
+        }
+    }
+
+    /// Takes a pair's two members out of its channel (Reverb refuses it from then on).
+    fn leave_remote(&mut self, host: &str, device: &str) {
+        let channel = format!("private-remote.{host}.{device}");
+        for s in self.sockets.values_mut() {
+            s.channels.remove(&channel);
+        }
+    }
+}
+
+// ---- what a test can do ----
+
+impl super::FakeCloud {
+    /// The next `client-m` (from `from`, a device id; None: from anyone) is tampered with as `how` says.
+    pub fn tamper_next(&self, from: Option<&str>, how: Tamper) {
+        self.state().relay.tamper.push((from.map(|f| f.to_ascii_lowercase()), how));
+    }
+
+    /// Closes a device's connections to Reverb, as when its Hersir quits or its network goes: presence says it left.
+    pub fn disconnect(&self, device_id: &str) {
+        let s = self.state();
+        for sock in s.relay.sockets.values().filter(|x| x.device.as_deref() == Some(device_id.to_ascii_lowercase().as_str())) {
+            let _ = sock.out.send(Out::Close);
+        }
+    }
+
+    /// Whether a device is in its account's presence channel now.
+    pub fn online(&self, device_id: &str) -> bool {
+        self.state().relay.online(&device_id.to_ascii_lowercase())
+    }
+
+    /// Ends a pairing's 5 minutes now: joining or confirming it answers 404.
+    pub fn expire_pairing(&self, pairing_id: &str) {
+        let mut s = self.state();
+        if let Some(p) = s.relay.pairings.iter_mut().find(|p| p.id == pairing_id.to_ascii_lowercase()) {
+            p.expires_at = now_ms() - 1;
+        }
+    }
+
+    /// Plays a server that puts its own key in between: the next device to join a pairing has its X25519 key replaced by
+    /// another one, as the host reads it (`GET /pairings/{id}`). The host's check of the device's MAC fails.
+    pub fn replace_next_join_key(&self) {
+        self.state().relay.swap_join = true;
+    }
+
+    /// The same for the next host to confirm a pairing: its X25519 key, as the device reads it
+    /// (`GET /pairings/{id}/confirmation`), is another one. The device's check of the host's MAC fails.
+    pub fn replace_next_confirm_key(&self) {
+        self.state().relay.swap_confirm = true;
+    }
+
+    /// The pairings offered so far, oldest first.
+    pub fn pairing_ids(&self) -> Vec<String> {
+        self.state().relay.pairings.iter().map(|p| p.id.clone()).collect()
+    }
+
+    /// The pairs, as (host, device).
+    pub fn pairs(&self) -> Vec<(String, String)> {
+        self.state().relay.pairs.iter().map(|(h, d, _, _)| (h.clone(), d.clone())).collect()
+    }
+
+    /// Every `client-m` passed on so far, in order.
+    pub fn relayed(&self) -> Vec<Relayed> {
+        self.state().relay.relayed.clone()
+    }
+
+    /// The relay's blobs so far, oldest first (GA-374).
+    pub fn relay_blobs(&self) -> Vec<RelayBlob> {
+        self.state().relay.blobs.clone()
+    }
+
+    /// A relay blob's sealed bytes as R2 holds them: None before its upload and after the receiver deleted it.
+    pub fn relay_blob_bytes(&self, blob_id: &str) -> Option<Vec<u8>> {
+        let s = self.state();
+        let b = s.relay.blobs.iter().rev().find(|b| b.id == blob_id.to_ascii_lowercase())?;
+        s.r2.get(&format!("b/{}/{}", b.account, b.id)).cloned()
+    }
+
+    /// Plays a blob's 24 hours being over: the API refuses it from then on, and R2 no longer has it.
+    pub fn expire_relay_blob(&self, blob_id: &str) {
+        let mut s = self.state();
+        let id = blob_id.to_ascii_lowercase();
+        let Some(b) = s.relay.blobs.iter_mut().rev().find(|b| b.id == id) else { return };
+        b.created_at = now_ms() - DAY - 1;
+        let key = format!("b/{}/{}", b.account, b.id);
+        s.r2.remove(&key);
+    }
+
+    /// Plays a Hersir Cloud that gives a blob id twice (GA-375's #4): the next `POST /relay/blobs` answers with the id of
+    /// the blob made before it, whichever device sent that one. Its bytes go to the same place in R2.
+    pub fn repeat_next_blob_id(&self) {
+        self.state().relay.repeat_blob_id = true;
+    }
+}
+
+// ---- the API ----
+
+fn uuid7() -> String {
+    let mut b = random::<16>().unwrap_or([9u8; 16]);
+    let ms = now_ms().to_be_bytes();
+    b[..6].copy_from_slice(&ms[2..8]);
+    b[6] = (b[6] & 0x0f) | 0x70;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    crate::pairing::uuid_text(&b)
+}
+
+fn plan_active(s: &State, account: &str) -> bool {
+    s.account(account).is_some_and(|a| matches!(a.plan, Plan::Active { .. } | Plan::PastDue))
+}
+
+fn plan_required() -> Reply {
+    Reply::error(402, "plan_required", "Hersir on your other devices needs a Hersir Cloud plan.")
+}
+
+fn is_mac(v: Option<&Value>) -> bool {
+    v.and_then(Value::as_str).and_then(unb64).is_some_and(|m| (16..=64).contains(&m.len()))
+}
+
+/// The relay's calls under `/api/v1`, with the caller's account and device; None when the path isn't one of them.
+pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, device: &str, body: &Value) -> Option<Reply> {
+    let mut s = shared.state();
+    let now = now_ms();
+    let reply = match (method, parts) {
+        ("POST", ["pairings"]) => {
+            if !plan_active(&s, account) {
+                return Some(plan_required());
+            }
+            let id = uuid7();
+            let expires_at = now + 5 * MINUTE;
+            s.relay.pairings.push(PairingState {
+                id: id.clone(), account: account.into(), host: device.into(), expires_at, join: None, device: None, confirm: None, cancelled: false,
+            });
+            Reply::json(201, &json!({ "pairing_id": id, "expires_at": expires_at }))
+        }
+        ("POST", ["pairings", id, "join"]) => {
+            let text = |k: &str| body.get(k).and_then(Value::as_str).map(str::to_string);
+            if text("device_id").map(|d| d.to_ascii_lowercase()) != Some(device.to_string()) {
+                return Some(invalid("device_id must be this device's own id."));
+            }
+            if !text("name").is_some_and(|n| (1..=255).contains(&n.chars().count())) {
+                return Some(invalid("name must be 1 to 255 characters."));
+            }
+            if !matches!(text("kind").as_deref(), Some("desktop" | "web")) {
+                return Some(invalid("kind must be \"desktop\" or \"web\"."));
+            }
+            if !text("box_pub").is_some_and(|k| is_key(&k)) || !text("sign_pub").is_some_and(|k| is_key(&k)) || !is_mac(body.get("mac")) {
+                return Some(invalid("box_pub and sign_pub must be the base64 of 32 bytes, and mac of 16 to 64."));
+            }
+            let id = id.to_ascii_lowercase();
+            let Some(p) = s.relay.pairings.iter_mut().find(|p| p.id == id && p.account == account) else {
+                return Some(not_found("There is no such pairing, or it expired."));
+            };
+            if p.host == device {
+                return Some(invalid("A device can't pair with itself."));
+            }
+            if p.cancelled || p.join.is_some() || p.expires_at < now {
+                return Some(not_found("There is no such pairing, or it expired."));
+            }
+            p.join = Some(json!({
+                "device_id": device, "name": text("name"), "kind": text("kind"), "box_pub": text("box_pub"),
+                "sign_pub": text("sign_pub"), "mac": text("mac"),
+            }));
+            p.device = Some(device.to_string());
+            if std::mem::take(&mut s.relay.swap_join)
+                && let Some(j) = s.relay.pairings.iter_mut().find(|p| p.id == id).and_then(|p| p.join.as_mut())
+            {
+                j["box_pub"] = Value::String(STANDARD.encode(random::<32>().unwrap_or([3; 32])));
+            }
+            s.relay.broadcast(account, "pairing.joined", &json!({ "pairing_id": id }), None);
+            Reply::json(202, &json!({}))
+        }
+        ("GET", ["pairings", id]) => {
+            let id = id.to_ascii_lowercase();
+            match s.relay.pairings.iter().find(|p| p.id == id && p.account == account && p.host == device) {
+                Some(PairingState { join: Some(j), expires_at, cancelled: false, .. }) if *expires_at >= now => Reply::json(200, j),
+                _ => not_found("No device joined this pairing, or it expired."),
+            }
+        }
+        ("POST", ["pairings", id, "confirm"]) => {
+            if !body.get("host_box_pub").and_then(Value::as_str).is_some_and(is_key)
+                || !body.get("host_sign_pub").and_then(Value::as_str).is_some_and(is_key)
+                || !is_mac(body.get("mac"))
+            {
+                return Some(invalid("host_box_pub and host_sign_pub must be the base64 of 32 bytes, and mac of 16 to 64."));
+            }
+            let Some(both) = body.get("both_ways").and_then(Value::as_bool) else {
+                return Some(invalid("both_ways must be true or false."));
+            };
+            let id = id.to_ascii_lowercase();
+            let removed: HashSet<String> = s.devices.iter().filter(|d| d.revoked_at.is_some()).map(|d| d.id.clone()).collect();
+            let Some(p) = s.relay.pairings.iter_mut().find(|p| p.id == id && p.account == account && p.host == device) else {
+                return Some(not_found("There is no such pairing."));
+            };
+            let joined = p.device.clone().filter(|d| !removed.contains(d));
+            if p.cancelled || p.confirm.is_some() || p.expires_at < now || joined.is_none() {
+                return Some(not_found("No device joined this pairing, or it expired."));
+            }
+            let joined = joined.unwrap_or_default();
+            if both && p.join.as_ref().and_then(|j| j.get("kind")).and_then(Value::as_str) == Some("web") {
+                return Some(invalid("A web device can't be a host: both_ways must be false."));
+            }
+            p.confirm = Some(json!({
+                "host_id": device, "host_box_pub": body["host_box_pub"], "host_sign_pub": body["host_sign_pub"], "mac": body["mac"],
+            }));
+            if std::mem::take(&mut s.relay.swap_confirm)
+                && let Some(c) = s.relay.pairings.iter_mut().find(|p| p.id == id).and_then(|p| p.confirm.as_mut())
+            {
+                c["host_box_pub"] = Value::String(STANDARD.encode(random::<32>().unwrap_or([3; 32])));
+            }
+            if !s.relay.paired(device, &joined) {
+                s.relay.pairs.push((device.to_string(), joined.clone(), account.to_string(), now));
+            }
+            if both && !s.relay.paired(&joined, device) {
+                s.relay.pairs.push((joined.clone(), device.to_string(), account.to_string(), now));
+            }
+            s.relay.broadcast(account, "pairing.confirmed", &json!({ "pairing_id": id }), None);
+            Reply::json(200, &json!({}))
+        }
+        ("GET", ["pairings", id, "confirmation"]) => {
+            let id = id.to_ascii_lowercase();
+            match s.relay.pairings.iter().find(|p| p.id == id && p.account == account && p.device.as_deref() == Some(device)) {
+                Some(PairingState { confirm: Some(c), expires_at, .. }) if *expires_at + DAY >= now => Reply::json(200, c),
+                _ => not_found("The host hasn't confirmed this pairing."),
+            }
+        }
+        ("DELETE", ["pairings", id]) => {
+            let id = id.to_ascii_lowercase();
+            match s.relay.pairings.iter_mut().find(|p| p.id == id && p.account == account && (p.host == device || p.device.as_deref() == Some(device))) {
+                Some(p) => {
+                    p.cancelled = true;
+                    Reply::empty(204)
+                }
+                None => not_found("There is no such pairing."),
+            }
+        }
+        ("GET", ["pairs"]) => {
+            let mine: Vec<Value> = s.relay.pairs.iter().filter(|(h, d, a, _)| a == account && (h == device || d == device))
+                .map(|(h, d, _, at)| json!({ "host_id": h, "device_id": d, "created_at": at })).collect();
+            Reply::json(200, &Value::Array(mine))
+        }
+        ("DELETE", ["pairs", host, dev]) => {
+            let (host, dev) = (host.to_ascii_lowercase(), dev.to_ascii_lowercase());
+            if device != host && device != dev {
+                return Some(Reply::error(403, "not_yours", "Only the host or the device of a pair can remove it."));
+            }
+            let before = s.relay.pairs.len();
+            s.relay.pairs.retain(|(h, d, a, _)| !(h == &host && d == &dev && a == account));
+            if s.relay.pairs.len() == before {
+                return Some(not_found("There is no such pair."));
+            }
+            s.relay.leave_remote(&host, &dev);
+            s.relay.broadcast(account, "device.removed", &json!({ "id": dev }), None);
+            Reply::empty(204)
+        }
+        ("POST", ["relay", "blobs"]) => {
+            let Some(to) = body.get("to").and_then(Value::as_str).map(str::to_ascii_lowercase) else {
+                return Some(invalid("to must be a device of the account."));
+            };
+            let Some(bytes) = body.get("bytes").and_then(Value::as_u64).filter(|b| *b >= 1) else {
+                return Some(invalid("bytes must be the sealed file's size, from 1."));
+            };
+            if to == device {
+                return Some(invalid("A device can't send a file to itself."));
+            }
+            let Some(d) = s.devices.iter().find(|d| d.id == to) else { return Some(not_found("There is no such device.")) };
+            if d.account != account || d.revoked_at.is_some() || !(s.relay.paired(device, &to) || s.relay.paired(&to, device)) {
+                return Some(Reply::error(403, "not_yours", "These two devices are not paired."));
+            }
+            if !plan_active(&s, account) {
+                return Some(plan_required());
+            }
+            if bytes > MAX_BLOB {
+                return Some(Reply::error(413, "file_too_large", "Files from another device can be up to 100 MB."));
+            }
+            let day = now.div_euclid(DAY);
+            let used = s.relay.relayed_bytes.get(&(account.to_string(), day)).copied().unwrap_or(0);
+            if used + bytes > DAILY_BLOBS {
+                let mut r = Reply::error(429, "slow_down", "Your devices have sent 2 GB of files today: try again tomorrow.");
+                r.headers.push(("Retry-After".into(), ((day + 1) * DAY - now).div_euclid(1000).max(1).to_string()));
+                return Some(r);
+            }
+            s.relay.relayed_bytes.insert((account.to_string(), day), used + bytes);
+            let again = std::mem::take(&mut s.relay.repeat_blob_id);
+            let id = match s.relay.blobs.last() {
+                Some(b) if again => b.id.clone(),
+                _ => uuid7(),
+            };
+            let (t, check) = (super::token("put"), super::token("chk"));
+            let expires_at = now + super::HOUR;
+            let key = format!("b/{account}/{id}");
+            s.presigned.insert(t.clone(), super::Presigned { method: "PUT", key: key.clone(), id: id.clone(), expires_at, header: Some(check.clone()) });
+            s.relay.blobs.push(RelayBlob {
+                id: id.clone(), account: account.into(), from: device.into(), to, bytes, created_at: now, sent: false, deleted: false,
+            });
+            Reply::json(201, &json!({
+                "blob_id": id,
+                "url": format!("{}/r2/hersir-cloud-objects/{key}?X-Amz-Signature={t}", shared.url),
+                "headers": { super::UPLOAD_HEADER: check },
+                "expires_at": expires_at,
+            }))
+        }
+        ("POST", ["relay", "blobs", id, "sent"]) => {
+            let id = id.to_ascii_lowercase();
+            // the newest first: a blob id may come twice (`repeat_next_blob_id`)
+            let Some(b) = s.relay.blobs.iter().rev().find(|b| b.id == id && b.account == account && b.from == device && !b.deleted
+                && b.created_at + DAY > now).cloned() else {
+                return Some(not_found("There is no such file."));
+            };
+            let key = format!("b/{account}/{id}");
+            let Some(size) = s.r2.get(&key).map(|v| v.len() as u64) else {
+                return Some(invalid("The file isn't uploaded yet."));
+            };
+            if size > MAX_BLOB {
+                s.r2.remove(&key);
+                return Some(Reply::error(413, "file_too_large", "Files from another device can be up to 100 MB."));
+            }
+            if size != b.bytes {
+                return Some(invalid("The file uploaded isn't the size given: upload it again."));
+            }
+            if let Some(b) = s.relay.blobs.iter_mut().rev().find(|b| b.id == id && b.from == device && !b.deleted) {
+                b.sent = true;
+            }
+            Reply::json(200, &json!({}))
+        }
+        ("POST", ["relay", "blobs", id, "download"]) => {
+            let id = id.to_ascii_lowercase();
+            let Some(b) = s.relay.blobs.iter().rev().find(|b| b.id == id && b.account == account && b.to == device && b.sent && !b.deleted
+                && b.created_at + DAY > now).cloned() else {
+                return Some(not_found("There is no such file, or it is gone."));
+            };
+            let t = super::token("get");
+            let expires_at = (now + super::HOUR).min(b.created_at + DAY);
+            let key = format!("b/{account}/{id}");
+            s.presigned.insert(t.clone(), super::Presigned { method: "GET", key: key.clone(), id: id.clone(), expires_at, header: None });
+            Reply::json(200, &json!({
+                "url": format!("{}/r2/hersir-cloud-objects/{key}?X-Amz-Signature={t}", shared.url),
+                "bytes": b.bytes,
+                "expires_at": expires_at,
+            }))
+        }
+        ("DELETE", ["relay", "blobs", id]) => {
+            let id = id.to_ascii_lowercase();
+            // the receiver's own, the newest first (a blob id may come twice, `repeat_next_blob_id`)
+            let mine = |b: &RelayBlob| b.id == id && b.account == account && b.to == device;
+            let Some(at) = s.relay.blobs.iter().rposition(|b| mine(b) && !b.deleted).or_else(|| s.relay.blobs.iter().rposition(mine)) else {
+                return Some(not_found("There is no such file."));
+            };
+            s.relay.blobs[at].deleted = true;
+            s.r2.remove(&format!("b/{account}/{id}"));
+            Reply::empty(204)
+        }
+        _ => return None,
+    };
+    Some(reply)
+}
+
+/// `POST /broadcasting/auth`: the signature for a connection to subscribe to a channel, after the channel's rules.
+pub(super) fn channel_auth(shared: &Shared, r: &Request, account: &str, device: &str) -> Reply {
+    let body = match r.json() {
+        Ok(v) if v.is_object() && v.as_object().is_some_and(|o| !o.is_empty()) => v,
+        _ => {
+            let f = r.form();
+            json!({ "socket_id": f.get("socket_id"), "channel_name": f.get("channel_name") })
+        }
+    };
+    let (Some(socket_id), Some(channel)) = (body.get("socket_id").and_then(Value::as_str), body.get("channel_name").and_then(Value::as_str)) else {
+        return invalid("socket_id and channel_name are needed.");
+    };
+    let mut s = shared.state();
+    let not_yours = |why: &str| Reply::error(403, "not_yours", why);
+    let mut channel_data = None;
+    if let Some(user) = channel.strip_prefix("private-account.") {
+        if user != account {
+            return not_yours("This channel is another account's.");
+        }
+    } else if let Some(user) = channel.strip_prefix("presence-account.") {
+        if user != account {
+            return not_yours("This channel is another account's.");
+        }
+        let Some(d) = s.devices.iter().find(|d| d.id == device) else { return not_yours("This device isn't on the account.") };
+        let info = json!({ "device_id": d.id, "name": d.name, "kind": d.kind, "remote_on": d.remote_on });
+        channel_data = Some(json!({ "user_id": d.id, "user_info": info }).to_string());
+    } else if let Some((host, dev)) = channel.strip_prefix("private-remote.").and_then(|r| r.split_once('.')) {
+        if device != host && device != dev {
+            return not_yours("Only the host and the device of this channel can join it.");
+        }
+        let active = |id: &str| s.devices.iter().find(|d| d.id == id && d.account == account && d.revoked_at.is_none());
+        let (Some(h), Some(_)) = (active(host), active(dev)) else {
+            return not_yours("The host or the device of this channel is not on this account, or was removed.");
+        };
+        let remote_on = h.remote_on;
+        if !s.relay.paired(host, dev) {
+            return not_yours("This device is not paired with this host.");
+        }
+        if !remote_on {
+            return not_yours("The host has Remote turned off.");
+        }
+        if !plan_active(&s, account) {
+            return plan_required();
+        }
+    } else {
+        return not_yours("There is no such channel.");
+    }
+    let auth = format!("{}:{}", crate::pusher::APP_KEY, sign(socket_id, channel, channel_data.as_deref()));
+    s.relay.auths.insert((socket_id.to_string(), channel.to_string()), (device.to_string(), channel_data.clone()));
+    match channel_data {
+        Some(cd) => Reply::json(200, &json!({ "auth": auth, "channel_data": cd })),
+        None => Reply::json(200, &json!({ "auth": auth })),
+    }
+}
+
+fn sign(socket_id: &str, channel: &str, channel_data: Option<&str>) -> String {
+    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(APP_SECRET.as_bytes()).expect("HMAC takes any key");
+    m.update(format!("{socket_id}:{channel}").as_bytes());
+    if let Some(cd) = channel_data {
+        m.update(format!(":{cd}").as_bytes());
+    }
+    hex(&m.finalize().into_bytes())
+}
+
+// ---- Reverb ----
+
+/// Whether a connection's first bytes are a WebSocket request for Reverb (`GET /app/…`).
+pub(super) fn is_socket(stream: &TcpStream) -> bool {
+    let mut buf = [0u8; 9];
+    for _ in 0..50 {
+        match stream.peek(&mut buf) {
+            Ok(n) if n >= 9 => return &buf == b"GET /app/",
+            Ok(0) | Err(_) => return false,
+            Ok(n) if !b"GET /app/".starts_with(&buf[..n]) => return false,
+            Ok(_) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    false
+}
+
+/// One connection to the fake Reverb, until it closes.
+pub(super) fn socket(shared: &Shared, stream: TcpStream) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let key_ok = std::cell::Cell::new(false);
+    let check = |req: &tungstenite::handshake::server::Request, resp| {
+        key_ok.set(req.uri().path() == format!("/app/{}", crate::pusher::APP_KEY));
+        Ok(resp)
+    };
+    let Ok(mut ws) = tungstenite::accept_hdr(stream, check) else { return };
+    let _ = ws.get_ref().set_read_timeout(Some(TICK));
+    if !key_ok.get() {
+        let _ = ws.send(Message::Text(json!({ "event": "pusher:error", "data": { "code": 4001, "message": "Application does not exist" } }).to_string().into()));
+        let _ = ws.close(None);
+        return;
+    }
+    let (tx, rx) = mpsc::channel();
+    let socket_id = {
+        let mut s = shared.state();
+        s.relay.next_socket += 1;
+        let id = format!("{}.{}", 100_000 + s.relay.next_socket, u32::from_be_bytes(random::<4>().unwrap_or([1; 4])) % 1_000_000);
+        s.relay.sockets.insert(id.clone(), SocketState { device: None, channels: HashSet::new(), out: tx });
+        id
+    };
+    let hello = json!({ "socket_id": socket_id, "activity_timeout": 30 });
+    let mut alive = ws.send(Message::Text(json!({ "event": "pusher:connection_established", "data": hello.to_string() }).to_string().into())).is_ok();
+    while alive && !shared.stop.load(std::sync::atomic::Ordering::SeqCst) {
+        match ws.read() {
+            Ok(Message::Text(t)) => handle(shared, &socket_id, &t),
+            Ok(Message::Close(_)) => break,
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(_) => break,
+        }
+        while let Ok(out) = rx.try_recv() {
+            match out {
+                Out::Text(t) => alive = ws.send(Message::Text(t.into())).is_ok(),
+                Out::Close => {
+                    let _ = ws.close(None);
+                    let _ = ws.flush();
+                    alive = false;
+                }
+            }
+            if !alive {
+                break;
+            }
+        }
+    }
+    gone(shared, &socket_id);
+}
+
+fn to(s: &State, socket_id: &str, v: &Value) {
+    if let Some(sock) = s.relay.sockets.get(socket_id) {
+        let _ = sock.out.send(Out::Text(v.to_string()));
+    }
+}
+
+fn presence_members(s: &State, channel: &str) -> (Vec<String>, serde_json::Map<String, Value>) {
+    let mut ids = Vec::new();
+    let mut hash = serde_json::Map::new();
+    for (sid, sock) in &s.relay.sockets {
+        if sock.channels.contains(channel)
+            && let Some(dev) = &sock.device
+            && !ids.contains(dev)
+        {
+            ids.push(dev.clone());
+            let info = s.relay.auths.get(&(sid.clone(), channel.to_string())).and_then(|(_, cd)| cd.clone())
+                .and_then(|cd| serde_json::from_str::<Value>(&cd).ok()).and_then(|v| v.get("user_info").cloned()).unwrap_or(Value::Null);
+            hash.insert(dev.clone(), info);
+        }
+    }
+    (ids, hash)
+}
+
+fn handle(shared: &Shared, socket_id: &str, text: &str) {
+    let Some(e) = crate::pusher::parse(text) else { return };
+    let mut s = shared.state();
+    match e.event.as_str() {
+        "pusher:ping" => to(&s, socket_id, &json!({ "event": "pusher:pong", "data": "{}" })),
+        "pusher:subscribe" => {
+            let channel = e.data.get("channel").and_then(Value::as_str).unwrap_or_default().to_string();
+            let auth = e.data.get("auth").and_then(Value::as_str).unwrap_or_default();
+            let channel_data = e.data.get("channel_data").and_then(Value::as_str).map(String::from);
+            let want = format!("{}:{}", crate::pusher::APP_KEY, sign(socket_id, &channel, channel_data.as_deref()));
+            let signed = s.relay.auths.get(&(socket_id.to_string(), channel.clone())).cloned();
+            let Some((device, _)) = signed.filter(|_| auth == want) else {
+                let err = json!({ "type": "AuthError", "error": "The subscription's signature doesn't match.", "status": 401 });
+                to(&s, socket_id, &json!({ "event": "pusher:subscription_error", "channel": channel, "data": err.to_string() }));
+                return;
+            };
+            let first = channel.starts_with("presence-")
+                && !s.relay.sockets.values().any(|x| x.device.as_deref() == Some(device.as_str()) && x.channels.contains(&channel));
+            if let Some(sock) = s.relay.sockets.get_mut(socket_id) {
+                sock.device = Some(device.clone());
+                sock.channels.insert(channel.clone());
+            }
+            if channel.starts_with("presence-") {
+                let (ids, hash) = presence_members(&s, &channel);
+                let data = json!({ "presence": { "ids": ids, "hash": hash, "count": ids.len() } });
+                to(&s, socket_id, &json!({ "event": "pusher_internal:subscription_succeeded", "channel": channel, "data": data.to_string() }));
+                if first {
+                    let info = channel_data.as_deref().and_then(|cd| serde_json::from_str::<Value>(cd).ok()).and_then(|v| v.get("user_info").cloned());
+                    let added = json!({ "event": "pusher_internal:member_added", "channel": channel,
+                                        "data": json!({ "user_id": device, "user_info": info }).to_string() });
+                    for (sid, sock) in &s.relay.sockets {
+                        if sid != socket_id && sock.channels.contains(&channel) && sock.device.as_deref() != Some(device.as_str()) {
+                            let _ = sock.out.send(Out::Text(added.to_string()));
+                        }
+                    }
+                    let account = channel.trim_start_matches("presence-account.").to_string();
+                    s.relay.broadcast(&account, "device.online", &json!({ "id": device }), Some(&device));
+                }
+            } else {
+                to(&s, socket_id, &json!({ "event": "pusher_internal:subscription_succeeded", "channel": channel, "data": "{}" }));
+            }
+        }
+        "pusher:unsubscribe" => {
+            let channel = e.data.get("channel").and_then(Value::as_str).unwrap_or_default().to_string();
+            leave(&mut s, socket_id, &channel);
+        }
+        ev if ev.starts_with("client-") => {
+            let channel = e.channel.clone().unwrap_or_default();
+            let Some(sock) = s.relay.sockets.get(socket_id) else { return };
+            let from = sock.device.clone().unwrap_or_default();
+            if ev != "client-m" || !channel.starts_with("private-remote.") || !sock.channels.contains(&channel) || !e.data.is_object() {
+                let err = json!({ "code": 4009, "message": "Client events only as client-m on a remote channel this connection joined." });
+                to(&s, socket_id, &json!({ "event": "pusher:error", "data": err }));
+                return;
+            }
+            let at = s.relay.tamper.iter().position(|(who, _)| who.as_deref().is_none_or(|w| w == from));
+            let how = at.map(|i| s.relay.tamper.remove(i).1);
+            let mut data = e.data.clone();
+            match how {
+                Some(Tamper::Drop) => return,
+                Some(Tamper::Swap) => {
+                    s.relay.held = Some((channel, from, data));
+                    return;
+                }
+                Some(Tamper::FlipByte) => {
+                    if let Some(mut d) = data.get("d").and_then(Value::as_str).and_then(|d| STANDARD.decode(d).ok()) {
+                        let i = d.len() / 2;
+                        if let Some(b) = d.get_mut(i) {
+                            *b ^= 0x01;
+                        }
+                        data["d"] = Value::String(STANDARD.encode(&d));
+                    }
+                }
+                Some(Tamper::Part { p, of }) => {
+                    data["p"] = json!(p);
+                    data["of"] = json!(of);
+                }
+                _ => {}
+            }
+            pass(&mut s, socket_id, &channel, &from, &data);
+            if how == Some(Tamper::Replay) {
+                pass(&mut s, socket_id, &channel, &from, &data);
+            }
+            if let Some((ch, who, held)) = s.relay.held.take() {
+                if ch == channel && who == from {
+                    pass(&mut s, socket_id, &ch, &who, &held);
+                } else {
+                    s.relay.held = Some((ch, who, held));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A client event to the channel's other members, as it came.
+fn pass(s: &mut State, socket_id: &str, channel: &str, from: &str, data: &Value) {
+    s.relay.relayed.push(Relayed { channel: channel.to_string(), from: from.to_string(), data: data.clone() });
+    let text = json!({ "event": "client-m", "channel": channel, "data": data }).to_string();
+    for (sid, sock) in &s.relay.sockets {
+        if sid != socket_id && sock.channels.contains(channel) {
+            let _ = sock.out.send(Out::Text(text.clone()));
+        }
+    }
+}
+
+/// A connection leaves a channel: on a presence channel, the last connection of a device makes it leave (`member_removed`,
+/// `device.offline`).
+fn leave(s: &mut State, socket_id: &str, channel: &str) {
+    let Some(sock) = s.relay.sockets.get_mut(socket_id) else { return };
+    if !sock.channels.remove(channel) {
+        return;
+    }
+    let Some(device) = sock.device.clone() else { return };
+    if channel.starts_with("presence-")
+        && !s.relay.sockets.values().any(|x| x.device.as_deref() == Some(device.as_str()) && x.channels.contains(channel))
+    {
+        let removed = json!({ "event": "pusher_internal:member_removed", "channel": channel, "data": json!({ "user_id": device }).to_string() });
+        for x in s.relay.sockets.values() {
+            if x.channels.contains(channel) {
+                let _ = x.out.send(Out::Text(removed.to_string()));
+            }
+        }
+        let account = channel.trim_start_matches("presence-account.").to_string();
+        s.relay.broadcast(&account, "device.offline", &json!({ "id": device }), Some(&device));
+    }
+}
+
+/// A connection closed: it leaves every channel, then it is forgotten.
+fn gone(shared: &Shared, socket_id: &str) {
+    let mut s = shared.state();
+    let channels: Vec<String> = s.relay.sockets.get(socket_id).map(|x| x.channels.iter().cloned().collect()).unwrap_or_default();
+    // the private ones first, so the account channel still hears device.offline
+    let mut ordered: Vec<&String> = channels.iter().filter(|c| c.starts_with("presence-")).collect();
+    ordered.extend(channels.iter().filter(|c| !c.starts_with("presence-")));
+    for c in ordered {
+        leave(&mut s, socket_id, c);
+    }
+    s.relay.sockets.remove(socket_id);
+    s.relay.auths.retain(|(sid, _), _| sid != socket_id);
+}

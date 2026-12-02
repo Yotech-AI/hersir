@@ -241,7 +241,19 @@ export type LogsInfo = {
 };
 /** What the first start's onboarding saves (GA-162): your name, the team's, and the id of a CLI in Settings → Coding CLIs
  *  for the Backend, Frontend, QA and DevOps Agents (null: they stay where the seed put them). */
-export type OnboardingInput = { youName: string; teamName: string; agentsCli: string | null };
+export type OnboardingInput = { youName: string; teamName: string; agentsCli: string | null;
+  /** A folder the Chief may read besides its copies of the code; null: none. */
+  chiefFolder?: string | null;
+  /** The agents that build run commands without asking: Claude Code's auto mode. */
+  autoMode?: boolean;
+  /** The chat's first message instead of the welcome; null: the welcome. */
+  firstMessage?: string | null };
+/** A git repository scan_projects_folder found: origin's link written as a project's is, what its top files say it is
+ *  built with, when its HEAD last moved (ms), and the project that has its folder already. */
+export type FoundRepo = { path: string; name: string; remoteUrl: string | null; branch: string | null; stack: string[]; lastActivityAt: number | null;
+  project: string | null };
+/** `problems`: what couldn't be read, as sentences to show. */
+export type ProjectScan = { folder: string; repos: FoundRepo[]; problems: string[] };
 export type Doc = { id: string; projectId?: string | null; title: string; bodyMd: string; currentVersion: number; updatedAt: number;
   /** "memory" for a memory note (GA-19), with its path like "Chief/Notes"; "doc" for a project's. */
   kind?: string; path?: string | null };
@@ -658,6 +670,25 @@ export type CloudBackup = { name: string; madeAt: number; device: { id: string; 
 export type CloudComputer = { id: string; name: string; platform: string; appVersion: string; lastSeenAt: number | null;
   online: boolean; this: boolean; chief: boolean };
 export type CloudSettingsChange = { on?: boolean; every?: "daily" | "manual"; onQuit?: boolean };
+
+// ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
+// A host holds projects and does their work; a device (this window, on another computer) shows a host's workspace.
+export type RemoteScope = "full" | "board";
+export type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; scope: RemoteScope;
+  connected: boolean; lastSeenAt: number | null; pairedAt: number; push: boolean };
+export type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: boolean;
+  devices: RemoteDevice[];                       // paired with this host
+  problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string } };
+export type Pairing = { pairingId: string; qr: string; code: string; expiresAt: number;   // qr: the https://app.hersir.dev/pair#… link
+  joined: null | { deviceId: string; name: string; kind: "desktop" | "web" } };
+export type RemoteAction = { at: number; cmd: string; target: string | null };
+export type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed";
+export type HostProject = { id: string; key: string; name: string; color: string | null; repoUrl: string | null };
+export type Host = { id: string; name: string; state: HostState; offlineSince: number | null; inbox: number;
+  projects: HostProject[];                       // the directory
+  message: string | null };                      // the offline page's sentence
+export type RepoElsewhere = { hostId: string; hostName: string; hostState: HostState; offlineSince: number | null;
+  projectId: string; key: string; name: string };
 export type DayStat = { dayStart: number; succeeded: number; failed: number; other: number };
 
 // ---- the Usage page (gizai-core usage.rs) ----

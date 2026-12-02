@@ -19,7 +19,8 @@ const migrations = import.meta.glob("../crates/gizai-core/migrations/*.sql", { q
 
 /** A command's body in src-tauri/src/commands.rs, up to the next one. */
 const body = (cmd: string) => {
-  const at = commandsRs.indexOf(`pub async fn ${cmd}(`);
+  // GA-373: a command that takes the app is generic over Tauri's runtime (`<Rt: Runtime>`, `AppHandle<Rt>`)
+  const at = new RegExp(`pub async fn ${cmd}(<Rt: Runtime>)?\\(`).exec(commandsRs)?.index ?? -1;
   return at < 0 ? "" : commandsRs.slice(at, commandsRs.indexOf("#[tauri::command]", at));
 };
 
@@ -32,7 +33,7 @@ describe("Chat → Pinned's commands", () => {
     expect(invoked).toEqual([["pinned_chats", undefined], ["pin_chat", { threadId: "c1" }], ["unpin_chat", { threadId: "c2" }]]);
     const handler = /generate_handler!\[([\s\S]*?)\]\)/.exec(libRs)?.[1] ?? "";
     for (const [cmd] of invoked) expect(handler, cmd).toMatch(new RegExp(`commands::${cmd}\\b`));
-    const args = (cmd: string) => new RegExp(`pub async fn ${cmd}\\(([^)]*)\\)`).exec(commandsRs)?.[1].replace(/^(app: AppHandle, )?st: State<'_, AppState>,?/, "").trim();
+    const args = (cmd: string) => new RegExp(`pub async fn ${cmd}(?:<Rt: Runtime>)?\\(([^)]*)\\)`).exec(commandsRs)?.[1].replace(/^(app: AppHandle(<Rt>)?, )?st: State<'_, AppState>,?/, "").trim();
     expect(args("pinned_chats")).toBe("");
     expect(args("pin_chat")).toBe("thread_id: String");
     expect(args("unpin_chat")).toBe("thread_id: String");
@@ -65,13 +66,13 @@ describe("the notice chat_pins", () => {
 });
 
 describe("no schema change for the pins", () => {
-  // The schema is at 25 since 0025_docs_records.sql (Docs records), after 0024_dev_docs.sql (a project's Docs switch) and
-  // GA-351's 0023_queued_meta.sql; the pins add no migration of their own.
-  it("keeps SCHEMA_VERSION at 25 with the Docs records migration last, and no migration for the pins", () => {
-    expect(dbRs).toMatch(/pub const SCHEMA_VERSION: i64 = 25;/);
+  // The schema is at 26 since GA-325's 0026_remote.sql (Remote's tables), after 0025_docs_records.sql (Docs records),
+  // 0024_dev_docs.sql (a project's Docs switch) and GA-351's 0023_queued_meta.sql; the pins add no migration of their own.
+  it("keeps SCHEMA_VERSION at 26 with the Remote migration last, and no migration for the pins", () => {
+    expect(dbRs).toMatch(/pub const SCHEMA_VERSION: i64 = 26;/);
     const names = Object.keys(migrations).map((p) => p.split("/").pop()).sort();
-    expect(names).toHaveLength(25);
-    expect(names.at(-1)).toBe("0025_docs_records.sql");
+    expect(names).toHaveLength(26);
+    expect(names.at(-1)).toBe("0026_remote.sql");
     for (const sql of Object.values(migrations)) expect(String(sql)).not.toContain("chat_pins");
   });
 });

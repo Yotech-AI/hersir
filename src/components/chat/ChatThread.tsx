@@ -10,7 +10,7 @@ import { go } from "../../router";
 import { chatRunsOn, groupMessages, SUGGESTIONS, toolName, type Group } from "../../lib/chat";
 import { adoptNewChat, chatSideKey, setChatCards } from "../../lib/chatSide";
 import { linkedCards } from "../../lib/chatOpen";
-import { addPaths } from "../../lib/files";
+import { addPaths, keepUploads } from "../../lib/files";
 import { heldCards, onItsHold, outsideLabel, placeHeld, placePending } from "../../lib/pending";
 import { usePending, type Pending } from "../../lib/usePending";
 import { useDropZone } from "../../lib/useDropZone";
@@ -25,6 +25,7 @@ import { useHeldCards } from "./useHeldCards";
 import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
 import { useChat } from "./useChat";
+import { useWorkspace } from "../../lib/hosts";
 
 /** Stop, Send now and Answer on <CLI>: each spins from its click until the chat shows what it did. */
 type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
@@ -37,7 +38,7 @@ type ComposerText = { text: () => string; set: (text: string) => void; clear: ()
  *  and not the thread (GA-190); the thread reaches it through `box`. `onNote`: a sentence for the warning banner (an image
  *  that couldn't be pasted). */
 function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop, working, disabled, busy, pending, editor, picker }: {
-  box: React.Ref<ComposerText>; files: string[]; onAddFiles: (paths: string[]) => void; onRemoveFile: (path: string) => void;
+  box: React.Ref<ComposerText>; files: string[]; onAddFiles: (paths: string[]) => void | Promise<string[]>; onRemoveFile: (path: string) => void;
   onNote: (note: string) => void;
   onSend: (text?: string) => void; onStop: () => void; working: boolean; disabled: boolean; busy: boolean; pending: ChatButtons;
   editor: React.MutableRefObject<EditorHandle | null>; picker: ReactNode;
@@ -53,10 +54,11 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
   // A paste with no text, such as a screenshot: Hersir reads the clipboard's image itself (WebKitGTK may not hand it to
   // the page) and saves it as a PNG, which the message adds like a picked file. No image on the clipboard: nothing happens.
   const pasteImage = () => {
-    pasteClipboardImage().then((path) => {
+    pasteClipboardImage().then(async (path) => {
       if (!path) return;
       pasted.current.add(path);
-      onAddFiles([path]);
+      // on another computer's workspace the image is uploaded there, and added by its path there (GA-374)
+      for (const added of (await onAddFiles([path])) ?? []) pasted.current.add(added);
     }).catch((e) => onNote(String(e)));
   };
   // A click in the box around the text (its edges, the tips) puts the cursor in the text, as in one big text field.
@@ -65,6 +67,8 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
     e.preventDefault();
     editor.current?.focus();
   };
+  // GA-328: on another computer's workspace, that computer's Chief
+  const ws = useWorkspace();
   return (
     <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>
       <PendingFileList paths={files} onRemove={onRemoveFile} disabled={disabled} compact
@@ -73,7 +77,7 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
       <MarkdownEditor className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={(md) => onSend(md)} disabled={disabled}
         onPasteNoText={disabled ? undefined : pasteImage}
         pickerUp handle={editor} ariaLabel="Message the Chief"
-        placeholder={working ? "Queue a message for when this answer is done…" : "Message the Chief…"} />
+        placeholder={working ? "Queue a message for when this answer is done…" : ws.remote && ws.shown ? `Message the Chief on ${ws.shown.name}…` : "Message the Chief…"} />
       <div className="composer-foot">
         <Popover up label="Add to this message" disabled={disabled} button={(open) => (
           <button type="button" className={`btn ghost sm icon-only composer-plus${open ? " on" : ""}`} disabled={disabled}
@@ -81,7 +85,7 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
         )}>
           {(close) => (
             <>
-              <button type="button" role="menuitem" className="opt" onClick={() => { close(); pickFiles().then(onAddFiles).catch(() => {}); }}>
+              <button type="button" role="menuitem" className="opt" onClick={() => { close(); pickFiles().then((paths) => { void onAddFiles(paths); }).catch(() => {}); }}>
                 <Paperclip className="icon sm" />Add files</button>
               <button type="button" role="menuitem" className="opt" onClick={() => { close(); editor.current?.startLink(); }}>
                 <AtSign className="icon sm" />Link an item</button>
@@ -184,6 +188,7 @@ export function ChatThread({ threadId, thread, agent, youId }: { threadId: strin
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const paused = agent.status !== "active";
+  const ws = useWorkspace();
 
   // The CLIs are asked once per chat page: finding their programs asks your login shell.
   useEffect(() => { let alive = true; chatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
@@ -206,15 +211,20 @@ export function ChatThread({ threadId, thread, agent, youId }: { threadId: strin
     setChatCli(threadId, id).catch((e) => setSendError(String(e)));
   };
 
-  // A folder or a file over 1 GB is refused with why; the other files of the same pick or drop are added.
-  const addFiles = async (paths: string[]) => {
-    if (paths.length === 0) return;
+  // A folder or a file over 1 GB is refused with why; the other files of the same pick or drop are added: their paths
+  // (on another computer's workspace, their paths there once uploaded, GA-374; only those `remote:` paths, GA-381: a
+  // host that answers any other path adds nothing for it).
+  const addFiles = async (paths: string[]): Promise<string[]> => {
+    if (paths.length === 0) return [];
     try {
-      const r = await checkFiles(paths);
+      const answer = await checkFiles(paths);
+      const r = ws.remote ? keepUploads(paths.length, answer) : answer;
       if (r.ok.length) setFiles((f) => addPaths(f, r.ok));
       setFileNote(r.failed.length ? `Not added: ${r.failed.join("; ")}` : null);
+      return r.ok;
     } catch (e) {
       setFileNote(String(e));
+      return [];
     }
   };
   // Files dropped anywhere on the Chat page go to the message (a drawer's Files box, open over it, takes them first).

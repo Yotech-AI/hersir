@@ -11,7 +11,9 @@ import type { DocsHost } from "../docs/types";
 
 const state = vi.hoisted(() => ({
   project: null as unknown, serve: null as unknown, open: vi.fn(), opened: [] as string[], refuse: null as string | null,
-  direct: false, sets: [] as unknown[],
+  direct: false, sets: [] as unknown[], sent: [] as string[], went: [] as unknown[],
+  // GA-381: the window's workspace (lib/hosts.ts), this computer's own unless a test shows another computer's
+  ws: null as unknown,
 }));
 // The page called as a function (state.direct): useState gives the first value, and its setter records into sets.
 vi.mock("react", async (orig) => {
@@ -27,7 +29,9 @@ vi.mock("../api", async (orig) => ({
   ...(await orig<object>()),
   getProject: () => state.project,
   docsServe: () => { if (state.serve instanceof Error) throw state.serve; return state.serve; },
+  sendChat: (_thread: string | null, text: string) => { state.sent.push(text); return Promise.resolve("chat-1"); },
 }));
+vi.mock("../router", async (orig) => ({ ...(await orig<object>()), go: (r: unknown) => state.went.push(r) }));
 vi.mock("../lib/useData", () => ({
   useData: (fetch: () => unknown) => {
     try { return { data: fetch() ?? null, error: null, reload: () => {}, setData: () => {} }; }
@@ -35,6 +39,11 @@ vi.mock("../lib/useData", () => ({
   },
 }));
 vi.mock("../lib/drawers", async (orig) => ({ ...(await orig<object>()), useDrawer: () => state.open }));
+vi.mock("../lib/hosts", async (orig) => {
+  const real = await orig<typeof import("../lib/hosts")>();
+  const own = { hosts: [], selected: null, switching: false, epoch: 0, went: null, error: null };
+  return { ...real, useWorkspace: () => real.workspaceOf((state.ws ?? own) as Parameters<typeof real.workspaceOf>[0]) };
+});
 
 const { DocsPage, docsUrl } = await import("./DocsPage");
 
@@ -70,6 +79,9 @@ beforeEach(() => {
   state.opened = [];
   state.refuse = null;
   state.sets = [];
+  state.sent = [];
+  state.went = [];
+  state.ws = null;
 });
 
 describe("the Docs page", () => {
@@ -148,8 +160,56 @@ describe("the docs server's key", () => {
   });
 });
 
+// GA-381 QA (GA-375's #9): another computer's Docs come as that host sends them, so the Docs page asks for them to be
+// cleaned before they are drawn (DocsHost.cleanHtml); this computer's own, rendered by Hersir here, are drawn as before.
+describe("Docs from another computer", () => {
+  function hostOf(): DocsHost | undefined {
+    state.direct = true;
+    try {
+      const find = (n: ReactNode): DocsHost | undefined => {
+        if (!n || typeof n !== "object") return undefined;
+        if (Array.isArray(n)) { for (const c of n as ReactNode[]) { const f = find(c); if (f) return f; } return undefined; }
+        const el = n as ReactElement<{ host?: DocsHost; children?: ReactNode }>;
+        return el.props?.host ?? find(el.props?.children);
+      };
+      return find(DocsPage({ id: "kade" }));
+    } finally { state.direct = false; }
+  }
+  const mac = { id: "this", name: "MacBook", state: "this", offlineSince: null, inbox: 0, message: null, projects: [] };
+  const pc = { id: "pc", name: "PC", state: "connected", offlineSince: null, inbox: 0, message: null, projects: [] };
+
+  it("are cleaned before they are drawn", () => {
+    state.ws = { hosts: [mac, pc], selected: "pc", switching: false, epoch: 1, went: null, error: null };
+    expect(hostOf()?.cleanHtml).toBe(true);
+  });
+  it("this computer's own Docs are drawn as before, also with another computer paired", () => {
+    expect(hostOf()?.cleanHtml).toBe(false);
+    state.ws = { hosts: [mac, pc], selected: "this", switching: false, epoch: 1, went: null, error: null };
+    expect(hostOf()?.cleanHtml).toBe(false);
+  });
+});
+
 describe("docsUrl", () => {
   it("puts the project's id in the address as one part", () => {
     expect(docsUrl("http://127.0.0.1:4380", "a b/c", "guides", "light")).toBe("http://127.0.0.1:4380/p/a%20b%2Fc/?theme=light#/guides");
+  });
+});
+
+describe("Build docs", () => {
+  it("starts a chat with the Chief that asks it to bring this project's docs up to date, and opens it", async () => {
+    click("Build docs");
+    await settle();
+    expect(state.sent).toHaveLength(1);
+    expect(state.sent[0]).toContain("Kade portal (KADE)");
+    expect(state.sent[0]).toContain("record_decision");
+    expect(state.sent[0]).toContain("- 2026-11-03: Short title: what was decided (CARD-1)");
+    expect(state.sent[0]).toContain("whatever language the rest is in");
+    expect(state.went).toEqual([{ page: "chat", id: "chat-1" }]);
+  });
+  it("is there even when Hersir can't serve the docs to a browser, and not while Docs is off", () => {
+    state.serve = new Error("no port");
+    expect(page()).toContain("Build docs");
+    state.project = kade(false);
+    expect(page()).not.toContain("Build docs");
   });
 });

@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   picks: [] as (string[] | string | null)[],
   dragDrop: null as null | ((e: { payload: DragDropEvent }) => void),
   scrolled: 0,
+  // GA-381: the window's workspace (lib/hosts.ts), this computer's own unless a test shows another computer's
+  ws: null as unknown,
 }));
 
 vi.mock("react", async (orig) => {
@@ -78,6 +80,11 @@ vi.mock("../api", async (orig) => {
     out[k] = typeof v !== "function" ? v : (...a: unknown[]) => { h.calls.push([k, a]); return Promise.resolve().then(() => h.answers[k]?.(...a)); };
   }
   return out;
+});
+vi.mock("../lib/hosts", async (orig) => {
+  const real = await orig<typeof import("../lib/hosts")>();
+  const own = { hosts: [], selected: null, switching: false, epoch: 0, went: null, error: null };
+  return { ...real, useWorkspace: () => real.workspaceOf((h.ws ?? own) as Parameters<typeof real.workspaceOf>[0]) };
 });
 vi.stubGlobal("window", { devicePixelRatio: 1, addEventListener: () => {}, removeEventListener: () => {} });
 
@@ -208,6 +215,7 @@ beforeEach(() => {
   h.calls.length = 0;
   h.picks.length = 0;
   h.scrolled = 0;
+  h.ws = null;
   h.answers = { ...defaults };
   Object.assign(ui,{ page: null, drawer: false, closed: 0 });
   tree = null;
@@ -572,5 +580,236 @@ describe("the Files sections on the task and project pages, without a drawer", (
     await settle();
     expect(called("listFiles")).toEqual([["task", "t-new"]]);
     expect(findAll(tree, (f) => f.type === "b").map((f) => strings(f.props))).toEqual(["spec.pdf", "invoices.csv"]);
+  });
+});
+
+// GA-381 QA (GA-375's #1): on another computer's workspace a file goes up to that computer when it is picked or dropped
+// (check_files uploads it), and only its remote: path there is kept and sent: New task lists and adds only those, and a
+// card's or project's Files box adds only those. A host whose answer holds any other path (one on this computer, one on the
+// host) adds nothing for it. On this computer nothing changes: no upload, this computer's paths are listed and added.
+describe("on another computer's workspace", () => {
+  const MAC = { id: "this", name: "MacBook", state: "this", offlineSince: null, inbox: 0, message: null, projects: [] };
+  const PC = { id: "pc", name: "PC", state: "connected", offlineSince: null, inbox: 0, message: null, projects: [] };
+  const onPc = () => { h.ws = { hosts: [MAC, PC], selected: "pc", switching: false, epoch: 1, went: null, error: null }; };
+  const UP: Record<string, string> = {
+    [SPEC]: "remote:019ad6c1-5046-760c-84b9-4fa1eae28781/spec.pdf",
+    [SHOT]: "remote:019ad6c1-5046-760c-84b9-4fa1eae28782/login.png",
+    [CSV]: "remote:019ad6c1-5046-760c-84b9-4fa1eae28783/invoices.csv",
+  };
+  const NOT_UPLOADED = "Not added: a file wasn't uploaded, add it again";
+  /** Every path that reached add_files. */
+  const added = () => called("addFiles").flatMap((a) => a[2] as string[]);
+  const note = () => text().includes(NOT_UPLOADED);
+
+  beforeEach(() => {
+    onPc();
+    h.answers.checkFiles = (paths) => ({ ok: (paths as string[]).map((p) => UP[p]), failed: [] });
+  });
+
+  describe("New task", () => {
+    it("uploads a picked file at once, lists it by name, and Create task adds only its path there", async () => {
+      await openDrawer();
+      typeTitle("Export invoices");
+      await pick(SPEC, SHOT);
+      expect(called("checkFiles")).toEqual([[[SPEC, SHOT]]]);
+      expect(listed()).toEqual(["spec.pdf", "login.png"]);
+      expect(text()).not.toContain("/home/jef");
+      expect(called("addFiles")).toEqual([]);
+      await click("Create task");
+      expect(called("addFiles")).toEqual([["task", "t-new", [UP[SPEC], UP[SHOT]]]]);
+      expect(order()).toEqual(["createTask", "addFiles", "go"]);
+    });
+
+    it("uploads a dropped file at once, and Create task adds only its path there", async () => {
+      await openDrawer();
+      typeTitle("Export invoices");
+      drag("drop", 1000, 100, [CSV]);
+      await settle();
+      expect(called("checkFiles")).toEqual([[[CSV]]]);
+      expect(listed()).toEqual(["invoices.csv"]);
+      ctrlEnter();
+      await settle();
+      expect(called("addFiles")).toEqual([["task", "t-new", [UP[CSV]]]]);
+    });
+
+    it("while files go up: the bar says Uploading…, Create task is off, Ctrl+Enter says to wait, and no task is made", async () => {
+      const d = defer<unknown>();
+      h.answers.checkFiles = () => d.promise;
+      await openDrawer();
+      typeTitle("Export invoices");
+      await pick(SPEC);
+      expect(text()).toContain("Uploading…");
+      expect(button("Create task").disabled).toBe(true);
+      ctrlEnter();
+      await settle();
+      expect(text()).toContain("Wait until the files are uploaded.");
+      expect(called("createTask")).toEqual([]);
+      d.resolve({ ok: [UP[SPEC]], failed: [] });
+      await settle();
+      expect(text()).not.toContain("Uploading…");
+      expect(button("Create task").disabled).toBe(false);
+      expect(listed()).toEqual(["spec.pdf"]);
+      await click("Create task");
+      expect(called("createTask")).toHaveLength(1);
+      expect(called("addFiles")).toEqual([["task", "t-new", [UP[SPEC]]]]);
+    });
+
+    for (const [what, answer] of [
+      ["the path on this computer", SPEC],
+      ["a path on the host", "/home/pc/.ssh/id_ed25519"],
+      ["a remote: path that isn't an upload", "remote:../../etc/passwd"],
+    ] as const) {
+      it(`a host that answers ${what} adds nothing, says to add it again, and Create task adds no files`, async () => {
+        h.answers.checkFiles = () => ({ ok: [answer], failed: [] });
+        await openDrawer();
+        typeTitle("Export invoices");
+        await pick(SPEC);
+        expect(listed()).toEqual([]);
+        expect(note()).toBe(true);
+        await click("Create task");
+        expect(called("createTask")).toHaveLength(1);
+        expect(called("addFiles")).toEqual([]);
+      });
+    }
+
+    it("of a host's answer, only the uploads are kept, at most one per file picked", async () => {
+      h.answers.checkFiles = () => ({ ok: [UP[SPEC], "/etc/passwd", UP[SHOT], UP[CSV]], failed: [] });
+      await openDrawer();
+      typeTitle("Export invoices");
+      await pick(SPEC, SHOT);
+      expect(listed()).toEqual(["spec.pdf", "login.png"]);
+      expect(note()).toBe(true);
+      await click("Create task");
+      expect(added()).toEqual([UP[SPEC], UP[SHOT]]);
+    });
+
+    it("a file the upload refuses is named, the others are listed", async () => {
+      h.answers.checkFiles = () => ({ ok: [UP[SPEC]], failed: ["login.png is over 100 MB"] });
+      await openDrawer();
+      await pick(SPEC, SHOT);
+      expect(listed()).toEqual(["spec.pdf"]);
+      expect(text()).toContain("Not added: login.png is over 100 MB");
+    });
+
+    it("an upload that fails as a whole says why, lists nothing, and Create task works again", async () => {
+      h.answers.checkFiles = () => Promise.reject("PC is offline.");
+      await openDrawer();
+      typeTitle("Export invoices");
+      await pick(SPEC);
+      expect(listed()).toEqual([]);
+      expect(text()).toContain("PC is offline.");
+      expect(button("Create task").disabled).toBe(false);
+    });
+  });
+
+  describe("a card's or project's Files box", () => {
+    for (const type of ["task", "project"] as const) {
+      it(`a ${type}'s Files box uploads a dropped file, then adds only its path there`, async () => {
+        ui.page = { type, id: `${type}-1` };
+        render();
+        await settle();
+        drag("drop", 100, 100, [SPEC, SHOT]);
+        await settle();
+        expect(called("checkFiles")).toEqual([[[SPEC, SHOT]]]);
+        expect(called("addFiles")).toEqual([[type, `${type}-1`, [UP[SPEC], UP[SHOT]]]]);
+        expect(h.calls.map(([k]) => k).filter((k) => k === "checkFiles" || k === "addFiles")).toEqual(["checkFiles", "addFiles"]);
+      });
+    }
+
+    it("Add files uploads the picked files, then adds only their paths there", async () => {
+      ui.page = { type: "task", id: "task-1" };
+      render();
+      await settle();
+      h.picks.push([SPEC, CSV]);
+      await click("Add files");
+      await settle();
+      expect(called("checkFiles")).toEqual([[[SPEC, CSV]]]);
+      expect(called("addFiles")).toEqual([["task", "task-1", [UP[SPEC], UP[CSV]]]]);
+    });
+
+    it("says Uploading… while the files go up, and Add files is off", async () => {
+      const d = defer<unknown>();
+      h.answers.checkFiles = () => d.promise;
+      ui.page = { type: "task", id: "task-1" };
+      render();
+      await settle();
+      drag("drop", 100, 100, [SPEC]);
+      await settle();
+      expect(text()).toContain("Uploading…");
+      expect(button("Add files").disabled).toBe(true);
+      d.resolve({ ok: [UP[SPEC]], failed: [] });
+      await settle();
+      expect(text()).not.toContain("Uploading…");
+      expect(called("addFiles")).toEqual([["task", "task-1", [UP[SPEC]]]]);
+    });
+
+    for (const [what, answer] of [
+      ["the path on this computer", SPEC],
+      ["a path on the host", "C:\\Users\\pc\\secrets.txt"],
+    ] as const) {
+      it(`a host that answers ${what} adds nothing (no add_files) and says to add it again`, async () => {
+        h.answers.checkFiles = () => ({ ok: [answer], failed: [] });
+        ui.page = { type: "task", id: "task-1" };
+        render();
+        await settle();
+        drag("drop", 100, 100, [SPEC]);
+        await settle();
+        expect(called("addFiles")).toEqual([]);
+        expect(note()).toBe(true);
+      });
+    }
+
+    it("a file the upload refuses is named, and the uploaded one is added", async () => {
+      h.answers.checkFiles = () => ({ ok: [UP[SPEC], SHOT], failed: ["big.iso is over 100 MB"] });
+      ui.page = { type: "task", id: "task-1" };
+      render();
+      await settle();
+      drag("drop", 100, 100, [SPEC, SHOT, "/home/jef/big.iso"]);
+      await settle();
+      expect(called("addFiles")).toEqual([["task", "task-1", [UP[SPEC]]]]);
+      expect(text()).toContain("Not added: big.iso is over 100 MB; a file wasn't uploaded, add it again");
+    });
+
+    it("an upload that fails as a whole adds nothing and says why", async () => {
+      h.answers.checkFiles = () => Promise.reject("PC is offline.");
+      ui.page = { type: "task", id: "task-1" };
+      render();
+      await settle();
+      drag("drop", 100, 100, [SPEC]);
+      await settle();
+      expect(called("addFiles")).toEqual([]);
+      expect(text()).toContain("PC is offline.");
+    });
+  });
+
+  describe("on this computer's own workspace", () => {
+    beforeEach(() => { h.ws = { hosts: [MAC, PC], selected: "this", switching: false, epoch: 1, went: null, error: null }; });
+
+    it("New task uploads nothing: this computer's paths are listed and added, as before", async () => {
+      await openDrawer();
+      typeTitle("Export invoices");
+      await pick(SPEC);
+      drag("drop", 1000, 100, [CSV]);
+      await settle();
+      expect(listed()).toEqual(["spec.pdf", "invoices.csv"]);
+      await click("Create task");
+      expect(called("checkFiles")).toEqual([]);
+      expect(called("addFiles")).toEqual([["task", "t-new", [SPEC, CSV]]]);
+    });
+
+    it("a card's Files box uploads nothing: this computer's paths are added, as before, and the bar says Adding…", async () => {
+      const d = defer<unknown>();
+      h.answers.addFiles = () => d.promise;
+      ui.page = { type: "task", id: "task-1" };
+      render();
+      await settle();
+      drag("drop", 100, 100, [SPEC]);
+      await settle();
+      expect(text()).toContain("Adding…");
+      d.resolve({ added: [row(SPEC)], failed: [] });
+      await settle();
+      expect(called("checkFiles")).toEqual([]);
+      expect(called("addFiles")).toEqual([["task", "task-1", [SPEC]]]);
+    });
   });
 });

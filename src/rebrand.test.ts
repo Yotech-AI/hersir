@@ -94,8 +94,9 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
       "src/pages/TaskPage.tsx": ['"gizai-props"'],
     };
     for (const [file, keys] of Object.entries(where)) for (const k of keys) expect(read(file), `${file} ${k}`).toContain(k);
-    // no key was renamed to hersir
-    expect(files.filter((f) => /["'`]hersir[.-]/i.test(read(f)))).toEqual([]);
+    // no key was renamed to hersir; GA-328's window address parameter is new and is called hersir.host by its card
+    const own = (f: string) => read(f).replace('export const HOST_PARAM = "hersir.host";', "");
+    expect(files.filter((f) => /["'`]hersir[.-]/i.test(own(f)))).toEqual([]);
   });
 
   it("the MCP server name gizai is Hersir's own and gizai: links stay; Export offers <team>.hersir-team.json (GA-249)", () => {

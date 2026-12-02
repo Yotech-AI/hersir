@@ -26,6 +26,8 @@ vi.mock("react", async (orig) => {
     // GA-291: App keeps the closed sidebar's toggle in a useCallback and whether the focus was in what goes in a useRef
     useCallback: <T,>(f: T) => f,
     useRef: (current: unknown) => ({ current }),
+    // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+    useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
     startTransition: (f: () => void) => { h.transition = true; try { f(); } finally { h.transition = false; } },
   };
 });
@@ -37,6 +39,8 @@ vi.mock("./api", () => {
     selftestReport: (json: { ready?: boolean; errors?: string[] }) => { h.log.push(`report ready=${json.ready} errors=${JSON.stringify(json.errors ?? null)}`); return Promise.resolve(); },
     getDoc: ok(), getTask: ok({ descriptionMd: "" }), getTeam: ok({ states: [] }), listRuns: ok([]), saveDoc: ok(), updateTask: ok(),
     listClients: ok([]), listProjects: ok([]), listTasks: ok([]), tourStill: ok(), tourSteps: ok(),
+    // GA-374: you on the shown computer, this computer's own here
+    youId: () => Promise.resolve((h.info as { you_id?: string } | null)?.you_id ?? ""),
   };
 });
 // the self-test, made again for each test (beforeEach), so each test sees whether its start loaded it

@@ -1,0 +1,62 @@
+//! GA-325 QA: migration 0026 (Hersir on your other computers) on a schema 25 database: Remote's three tables come, empty,
+//! after a backup of the schema 25 database, with their columns and checks as research 5.8 has them, and nothing else
+//! changes.
+use gizai_core::db::{self, Db};
+use gizai_core::{model::*, projects, seed};
+use rusqlite::Connection;
+
+fn version(c: &Connection) -> i64 {
+    c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
+}
+
+fn columns(c: &Connection, table: &str) -> Vec<String> {
+    c.prepare(&format!("SELECT name FROM pragma_table_info('{table}') ORDER BY cid")).unwrap()
+        .query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<Vec<String>>>().unwrap()
+}
+
+#[test]
+fn a_schema_25_database_gets_remotes_tables_empty_after_a_backup() {
+    assert_eq!(db::SCHEMA_VERSION, 26, "0026 adds Remote's tables");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gizai.db");
+    let kade = {
+        let db = Db::open(&path).unwrap();
+        let s = seed::ensure_seed(&db, "Jeffrey").unwrap();
+        projects::create(&db, &s.you_id, ProjectInput { name: "Kade".into(), key: "KADE".into(), ..Default::default() }).unwrap()
+    };
+    // one step back, to the database the version before leaves (schema 25): 0026 adds three tables and an index
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch("DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; PRAGMA user_version = 25;").unwrap();
+    drop(c);
+
+    let db = Db::open(&path).unwrap();
+    db.read(|c| {
+        assert_eq!(version(c), 26, "0026 ran");
+        for table in ["remote_devices", "remote_log", "remote_hosts"] {
+            assert_eq!(c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, i64>(0))?, 0, "{table} is there, empty");
+        }
+        assert_eq!(columns(c, "remote_devices"), ["device_id", "name", "kind", "box_pub", "sign_pub", "scope", "push_on", "paired_at", "last_seen_at", "removed_at"]);
+        assert_eq!(columns(c, "remote_log"), ["id", "device_id", "at", "cmd", "target"]);
+        assert_eq!(columns(c, "remote_hosts"), ["host_id", "name", "box_pub", "sign_pub", "paired_at", "directory_json", "directory_at"]);
+        let index: i64 = c.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'remote_log_device_at'", [], |r| r.get(0))?;
+        assert_eq!(index, 1);
+        Ok(())
+    }).unwrap();
+    // the checks, on a connection of its own that may write
+    let c = Connection::open(&path).unwrap();
+    // a device is a desktop or the web, and may do everything or the board and chat only
+    let insert = |kind: &str, scope: &str| c.execute(
+        "INSERT INTO remote_devices(device_id, name, kind, box_pub, sign_pub, scope, paired_at) VALUES ('d', 'MacBook', ?1, x'01', x'02', ?2, 1)",
+        [kind, scope]);
+    assert!(insert("phone", "full").is_err(), "kind is desktop or web");
+    assert!(insert("desktop", "admin").is_err(), "scope is full or board");
+    assert!(c.execute("INSERT INTO remote_hosts(host_id, name, box_pub, sign_pub, paired_at) VALUES ('h', 'PC', 'not a blob', x'02', 1)", []).is_err(),
+            "STRICT: a key is a blob");
+    let ok = c.execute("INSERT INTO remote_devices(device_id, name, kind, box_pub, sign_pub, scope, paired_at) VALUES ('d', 'MacBook', 'web', x'01', x'02', 'board', 1)", []);
+    assert_eq!(ok.unwrap(), 1, "a web device with the board only is fine");
+    drop(c);
+    assert_eq!(projects::get(&db, &kade).unwrap().name, "Kade", "the rest is kept");
+    let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("gizai-before-v26-"), "{snaps:?}");
+    assert_eq!(version(&Connection::open(&snaps[0]).unwrap()), 25, "the backup is the schema 25 database");
+}

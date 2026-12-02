@@ -8,7 +8,7 @@ use crate::AppState;
 use crate::runs::Note;
 use gizai_core::model::*;
 use gizai_core::{clients, comments, docs, files, projects, tasks, team, users};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 
 type R<T> = Result<T, String>;
 
@@ -19,7 +19,7 @@ fn e(err: gizai_core::Error) -> String {
 /// GA-344: through the app's one notifier (`AppState::notify`), as the tools, runs and chats tell the window, no longer
 /// straight to the window: `rows-changed` with `table`, as before. Your own change in the window, so the desktop
 /// notifications don't look at the Inbox for it, as before (`Note::RowsChangedInWindow`).
-fn changed(app: &AppHandle, table: &'static str) {
+fn changed<Rt: Runtime>(app: &AppHandle<Rt>, table: &'static str) {
     if let Some(st) = app.try_state::<AppState>() {
         (st.notify)(Note::RowsChangedInWindow(table));
     }
@@ -57,7 +57,7 @@ pub async fn list_clients(st: State<'_, AppState>) -> R<Vec<Client>> { off(&st, 
 #[tauri::command]
 pub async fn get_client(st: State<'_, AppState>, id: String) -> R<Client> { off(&st, move |st| clients::get(&st.db, &id).map_err(e)).await }
 #[tauri::command]
-pub async fn save_client(app: AppHandle, st: State<'_, AppState>, id: Option<String>, input: ClientInput) -> R<String> {
+pub async fn save_client<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: Option<String>, input: ClientInput) -> R<String> {
     let out = off(&st, move |st| match id {
         Some(id) => clients::update(&st.db, &st.you_id, &id, input).map(|_| id),
         None => clients::create(&st.db, &st.you_id, input),
@@ -66,7 +66,7 @@ pub async fn save_client(app: AppHandle, st: State<'_, AppState>, id: Option<Str
     Ok(out)
 }
 #[tauri::command]
-pub async fn archive_client(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
+pub async fn archive_client<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<()> {
     off(&st, move |st| clients::archive(&st.db, &st.you_id, &id).map_err(e)).await?;
     changed(&app, "clients");
     Ok(())
@@ -76,13 +76,13 @@ pub async fn list_contacts(st: State<'_, AppState>, client_id: String) -> R<Vec<
     off(&st, move |st| clients::contacts(&st.db, &client_id).map_err(e)).await
 }
 #[tauri::command]
-pub async fn save_contact(app: AppHandle, st: State<'_, AppState>, contact: Contact) -> R<String> {
+pub async fn save_contact<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, contact: Contact) -> R<String> {
     let id = off(&st, move |st| clients::upsert_contact(&st.db, &st.you_id, contact).map_err(e)).await?;
     changed(&app, "contacts");
     Ok(id)
 }
 #[tauri::command]
-pub async fn remove_contact(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
+pub async fn remove_contact<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<()> {
     off(&st, move |st| clients::remove_contact(&st.db, &st.you_id, &id).map_err(e)).await?;
     changed(&app, "contacts");
     Ok(())
@@ -90,7 +90,7 @@ pub async fn remove_contact(app: AppHandle, st: State<'_, AppState>, id: String)
 #[tauri::command]
 pub async fn list_users(st: State<'_, AppState>) -> R<Vec<Person>> { off(&st, |st| users::list(&st.db).map_err(e)).await }
 #[tauri::command]
-pub async fn add_user(app: AppHandle, st: State<'_, AppState>, name: String, email: Option<String>) -> R<String> {
+pub async fn add_user<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, name: String, email: Option<String>) -> R<String> {
     let id = off(&st, move |st| users::create(&st.db, &st.you_id, &name, email.as_deref()).map_err(e)).await?;
     changed(&app, "actors");
     Ok(id)
@@ -102,7 +102,7 @@ pub async fn list_projects(st: State<'_, AppState>) -> R<Vec<Project>> { off(&st
 #[tauri::command]
 pub async fn get_project(st: State<'_, AppState>, id: String) -> R<Project> { off(&st, move |st| projects::get(&st.db, &id).map_err(e)).await }
 #[tauri::command]
-pub async fn save_project(app: AppHandle, st: State<'_, AppState>, id: Option<String>, input: ProjectInput) -> R<String> {
+pub async fn save_project<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: Option<String>, input: ProjectInput) -> R<String> {
     // GA-225: another team moves the project and its cards (`runs::update_project`).
     let (out, moved) = off(&st, move |st| match id {
         Some(id) => crate::runs::update_project(st, &st.you_id, &id, input).map(|moved| (id, moved)),
@@ -131,14 +131,14 @@ pub async fn list_tasks(st: State<'_, AppState>, filter: TaskFilter) -> R<Vec<Ta
 #[tauri::command]
 pub async fn get_task(st: State<'_, AppState>, id: String) -> R<Task> { off(&st, move |st| tasks::get(&st.db, &id).map_err(e)).await }
 #[tauri::command]
-pub async fn create_task(app: AppHandle, st: State<'_, AppState>, input: TaskInput) -> R<String> {
+pub async fn create_task<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, input: TaskInput) -> R<String> {
     let id = off(&st, move |st| tasks::create(&st.db, &st.you_id, input).map_err(e)).await?;
     changed(&app, "tasks");
     wake(&st, &id);
     Ok(id)
 }
 #[tauri::command]
-pub async fn update_task(app: AppHandle, st: State<'_, AppState>, id: String, patch: TaskPatch) -> R<()> {
+pub async fn update_task<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String, patch: TaskPatch) -> R<()> {
     let task = id.clone();
     off(&st, move |st| tasks::update(&st.db, &st.you_id, &task, patch).map_err(e)).await?;
     changed(&app, "tasks");
@@ -146,7 +146,7 @@ pub async fn update_task(app: AppHandle, st: State<'_, AppState>, id: String, pa
     Ok(())
 }
 #[tauri::command]
-pub async fn move_task(app: AppHandle, st: State<'_, AppState>, id: String, state_id: String, sort_key: String) -> R<()> {
+pub async fn move_task<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String, state_id: String, sort_key: String) -> R<()> {
     let task = id.clone();
     off(&st, move |st| tasks::move_to(&st.db, &st.you_id, &task, &state_id, &sort_key).map_err(e)).await?;
     changed(&app, "tasks");
@@ -154,7 +154,7 @@ pub async fn move_task(app: AppHandle, st: State<'_, AppState>, id: String, stat
     Ok(())
 }
 #[tauri::command]
-pub async fn set_task_labels(app: AppHandle, st: State<'_, AppState>, id: String, label_ids: Vec<String>) -> R<()> {
+pub async fn set_task_labels<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String, label_ids: Vec<String>) -> R<()> {
     let task = id.clone();
     off(&st, move |st| tasks::set_labels(&st.db, &st.you_id, &task, label_ids).map_err(e)).await?;
     changed(&app, "tasks");
@@ -169,7 +169,7 @@ pub async fn get_builds_on(st: State<'_, AppState>, id: String) -> R<gizai_core:
 /// GA-228: the card builds on `on` (a card's identifier, like GA-226, or its id) too. A loop, more than 20 cards or the
 /// card itself is refused with why.
 #[tauri::command]
-pub async fn add_builds_on(app: AppHandle, st: State<'_, AppState>, id: String, on: String) -> R<()> {
+pub async fn add_builds_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String, on: String) -> R<()> {
     let task = id.clone();
     off(&st, move |st| {
         let other = tasks::id_of(&st.db, &on).unwrap_or(on);
@@ -181,7 +181,7 @@ pub async fn add_builds_on(app: AppHandle, st: State<'_, AppState>, id: String, 
 }
 /// GA-228: the card no longer builds on `on`: when it waited only for that card, the queue may take it now.
 #[tauri::command]
-pub async fn remove_builds_on(app: AppHandle, st: State<'_, AppState>, id: String, on: String) -> R<()> {
+pub async fn remove_builds_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String, on: String) -> R<()> {
     let task = id.clone();
     off(&st, move |st| gizai_core::builds_on::remove(&st.db, &st.you_id, &task, &on).map_err(e)).await?;
     changed(&app, "tasks");
@@ -194,7 +194,7 @@ pub async fn list_archived_tasks(st: State<'_, AppState>, project_id: Option<Str
 }
 /// Archives a card in Done. Refused while an agent works on it, its run's worktree being made included.
 #[tauri::command]
-pub async fn archive_task(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
+pub async fn archive_task<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<()> {
     off(&st, move |st| {
         if crate::runs::working_on(st, &id) {
             return Err("An agent is working on this card".into());
@@ -205,7 +205,7 @@ pub async fn archive_task(app: AppHandle, st: State<'_, AppState>, id: String) -
     Ok(())
 }
 #[tauri::command]
-pub async fn restore_task(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
+pub async fn restore_task<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<()> {
     off(&st, move |st| tasks::restore(&st.db, &st.you_id, &id).map_err(e)).await?;
     changed(&app, "tasks");
     Ok(())
@@ -220,7 +220,7 @@ fn working_of(st: &AppState, ids: &[String]) -> Vec<String> {
 /// Done, and their Undo), in one write and one `rows-changed`. A card an agent is working on, or one that can't move,
 /// is skipped with why; the others go.
 #[tauri::command]
-pub async fn move_tasks(app: AppHandle, st: State<'_, AppState>, ids: Vec<String>, state_id: String) -> R<BulkResult> {
+pub async fn move_tasks<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, ids: Vec<String>, state_id: String) -> R<BulkResult> {
     let out = off(&st, move |st| {
         let working = working_of(st, &ids);
         tasks::move_many(&st.db, &st.you_id, &ids, &state_id, &working).map_err(e)
@@ -233,7 +233,7 @@ pub async fn move_tasks(app: AppHandle, st: State<'_, AppState>, ids: Vec<String
 /// GA-306: archives the cards `ids` (the board's Archive all and Archive), in one write and one `rows-changed`. A card
 /// an agent is working on, or one outside Done, is skipped with why; the others go.
 #[tauri::command]
-pub async fn archive_tasks(app: AppHandle, st: State<'_, AppState>, ids: Vec<String>) -> R<BulkResult> {
+pub async fn archive_tasks<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, ids: Vec<String>) -> R<BulkResult> {
     let out = off(&st, move |st| {
         let working = working_of(st, &ids);
         tasks::archive_many(&st.db, &st.you_id, &ids, &working).map_err(e)
@@ -246,7 +246,7 @@ pub async fn archive_tasks(app: AppHandle, st: State<'_, AppState>, ids: Vec<Str
 /// GA-306: restores the archived cards `ids` to the bottom of their Done column in their order (the Undo of
 /// `archive_tasks`), in one write and one `rows-changed`.
 #[tauri::command]
-pub async fn restore_tasks(app: AppHandle, st: State<'_, AppState>, ids: Vec<String>) -> R<BulkResult> {
+pub async fn restore_tasks<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, ids: Vec<String>) -> R<BulkResult> {
     let out = off(&st, move |st| tasks::restore_many(&st.db, &st.you_id, &ids).map_err(e)).await?;
     changed(&app, "tasks");
     pull_soon(&st);
@@ -261,7 +261,7 @@ pub async fn list_comments(st: State<'_, AppState>, task_id: String) -> R<Vec<Co
     off(&st, move |st| comments::list(&st.db, &task_id).map_err(e)).await
 }
 #[tauri::command]
-pub async fn add_comment(app: AppHandle, st: State<'_, AppState>, task_id: String, body_md: String) -> R<String> {
+pub async fn add_comment<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, task_id: String, body_md: String) -> R<String> {
     let id = off(&st, move |st| comments::add(&st.db, &st.you_id, &task_id, &body_md, None).map_err(e)).await?;
     changed(&app, "comments");
     Ok(id)
@@ -297,19 +297,19 @@ pub async fn list_docs(st: State<'_, AppState>, project_id: String) -> R<Vec<Doc
 #[tauri::command]
 pub async fn get_doc(st: State<'_, AppState>, id: String) -> R<Doc> { off(&st, move |st| docs::get(&st.db, &id).map_err(e)).await }
 #[tauri::command]
-pub async fn create_doc(app: AppHandle, st: State<'_, AppState>, project_id: String, title: String) -> R<String> {
+pub async fn create_doc<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, project_id: String, title: String) -> R<String> {
     let id = off(&st, move |st| docs::create(&st.db, &st.you_id, &project_id, &title).map_err(e)).await?;
     changed(&app, "docs");
     Ok(id)
 }
 #[tauri::command]
-pub async fn save_doc(app: AppHandle, st: State<'_, AppState>, id: String, body_md: String, base_version: i64) -> R<i64> {
+pub async fn save_doc<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String, body_md: String, base_version: i64) -> R<i64> {
     let v = off(&st, move |st| docs::save(&st.db, &st.you_id, &id, &body_md, base_version).map_err(e)).await?;
     changed(&app, "docs");
     Ok(v)
 }
 #[tauri::command]
-pub async fn rename_doc(app: AppHandle, st: State<'_, AppState>, id: String, title: String) -> R<()> {
+pub async fn rename_doc<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String, title: String) -> R<()> {
     off(&st, move |st| docs::rename(&st.db, &st.you_id, &id, &title).map_err(e)).await?;
     changed(&app, "docs");
     Ok(())
@@ -319,7 +319,7 @@ pub async fn rename_doc(app: AppHandle, st: State<'_, AppState>, id: String, tit
 /// An agent's own notes in Memory: the Chief's `Chief/Notes` (made the first time), another agent's
 /// `Agents/<name>/Notes`, or for an agent that shares another agent's folder (GA-96) that folder's; None when it has none.
 #[tauri::command]
-pub async fn agent_notes(app: AppHandle, st: State<'_, AppState>, agent_id: String) -> R<Option<gizai_core::memory::Note>> {
+pub async fn agent_notes<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, agent_id: String) -> R<Option<gizai_core::memory::Note>> {
     use gizai_core::memory::{self, Who};
     let (note, made) = off(&st, move |st| {
         let agent = gizai_core::team::agent(&st.db, &agent_id).map_err(e)?;
@@ -355,7 +355,7 @@ pub async fn memory_notes(st: State<'_, AppState>, text: bool) -> R<Vec<gizai_co
 /// A new note at `path` (folder and title) with `body_md` as its first version. Refused when the path is taken, in a
 /// folder memory doesn't have, or with a secret in it.
 #[tauri::command]
-pub async fn memory_create(app: AppHandle, st: State<'_, AppState>, path: String, body_md: String) -> R<gizai_core::memory::Saved> {
+pub async fn memory_create<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, path: String, body_md: String) -> R<gizai_core::memory::Saved> {
     let saved = off(&st, move |st| {
         let you = as_you(st);
         if gizai_core::memory::find(&st.db, path.trim().trim_matches('/')).map_err(e)?.is_some() {
@@ -368,7 +368,7 @@ pub async fn memory_create(app: AppHandle, st: State<'_, AppState>, path: String
 }
 /// Moves (renames) note `id` to `to`: a whole path, or a folder ending in `/` that keeps its title. The links to it follow.
 #[tauri::command]
-pub async fn memory_move(app: AppHandle, st: State<'_, AppState>, id: String, to: String) -> R<gizai_core::memory::Note> {
+pub async fn memory_move<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String, to: String) -> R<gizai_core::memory::Note> {
     let n = off(&st, move |st| gizai_core::memory::move_note(&st.db, &as_you(st), &id, &to, false).map_err(e)).await?;
     changed(&app, "docs");
     Ok(n)
@@ -387,7 +387,7 @@ pub async fn memory_recent(st: State<'_, AppState>, limit: Option<usize>) -> R<V
 #[tauri::command]
 pub async fn memory_enabled(st: State<'_, AppState>) -> R<bool> { off(&st, |st| Ok(gizai_core::memory::enabled(&st.db))).await }
 #[tauri::command]
-pub async fn set_memory_enabled(app: AppHandle, st: State<'_, AppState>, on: bool) -> R<()> {
+pub async fn set_memory_enabled<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, on: bool) -> R<()> {
     off(&st, move |st| gizai_core::memory::set_enabled(&st.db, on).map_err(e)).await?;
     changed(&app, "settings");
     Ok(())
@@ -396,7 +396,7 @@ pub async fn set_memory_enabled(app: AppHandle, st: State<'_, AppState>, on: boo
 #[tauri::command]
 pub async fn ask_lead_enabled(st: State<'_, AppState>) -> R<bool> { off(&st, |st| Ok(gizai_core::questions::enabled(&st.db))).await }
 #[tauri::command]
-pub async fn set_ask_lead_enabled(app: AppHandle, st: State<'_, AppState>, on: bool) -> R<()> {
+pub async fn set_ask_lead_enabled<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, on: bool) -> R<()> {
     off(&st, move |st| gizai_core::questions::set_enabled(&st.db, on).map_err(e)).await?;
     changed(&app, "settings");
     Ok(())
@@ -422,7 +422,7 @@ pub struct AddFilesResult {
 
 /// Async so copying large files never blocks the window.
 #[tauri::command]
-pub async fn add_files(app: AppHandle, st: State<'_, AppState>, owner_type: String, owner_id: String, paths: Vec<String>) -> R<AddFilesResult> {
+pub async fn add_files<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, owner_type: String, owner_id: String, paths: Vec<String>) -> R<AddFilesResult> {
     let (db, you, dir) = (st.db.clone(), st.you_id.clone(), st.data_dir.clone());
     let out = tauri::async_runtime::spawn_blocking(move || {
         let mut res = AddFilesResult { added: vec![], failed: vec![] };
@@ -442,14 +442,14 @@ pub async fn list_files(st: State<'_, AppState>, owner_type: String, owner_id: S
     off(&st, move |st| files::list(&st.db, &owner_type, &owner_id).map_err(e)).await
 }
 #[tauri::command]
-pub async fn remove_file(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
+pub async fn remove_file<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<()> {
     off(&st, move |st| files::remove(&st.db, &st.you_id, &id).map_err(e)).await?;
     changed(&app, "files");
     Ok(())
 }
 /// Opens a named copy of the file with the system's default app.
 #[tauri::command]
-pub async fn open_file(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
+pub async fn open_file<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<()> {
     use tauri_plugin_opener::OpenerExt;
     let (db, dir) = (st.db.clone(), st.data_dir.clone());
     let path = tauri::async_runtime::spawn_blocking(move || {
@@ -461,7 +461,7 @@ pub async fn open_file(app: AppHandle, st: State<'_, AppState>, id: String) -> R
 
 // ---- team setup ----
 #[tauri::command]
-pub async fn add_team(app: AppHandle, st: State<'_, AppState>, name: String) -> R<String> {
+pub async fn add_team<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, name: String) -> R<String> {
     let id = off(&st, move |st| team::add_team(&st.db, &st.you_id, &name).map_err(e)).await?;
     changed(&app, "teams");
     Ok(id)
@@ -493,7 +493,7 @@ pub async fn check_agent_folders(st: State<'_, AppState>, folders: Vec<gizai_cor
     off(&st, move |st| Ok(crate::folders::check(st, &folders))).await
 }
 #[tauri::command]
-pub async fn set_agent_status(app: AppHandle, st: State<'_, AppState>, actor_id: String, status: String) -> R<()> {
+pub async fn set_agent_status<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, actor_id: String, status: String) -> R<()> {
     let agent = actor_id.clone();
     off(&st, move |st| team::set_agent_status(&st.db, &st.you_id, &agent, &status).map_err(e)).await?;
     changed(&app, "actors");
@@ -503,7 +503,7 @@ pub async fn set_agent_status(app: AppHandle, st: State<'_, AppState>, actor_id:
 /// Adds a column after `after_id` (`team::add_state`), Manual and without agents. `category` is a kind in plain words
 /// (waiting, work, testing, review, deploy, done, backlog) or a category.
 #[tauri::command]
-pub async fn add_state(app: AppHandle, st: State<'_, AppState>, team_id: String, name: String, after_id: String, category: String) -> R<String> {
+pub async fn add_state<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, team_id: String, name: String, after_id: String, category: String) -> R<String> {
     let cat = gizai_core::columns::category_of(&category)
         .ok_or_else(|| format!("a column is Waiting, Work, Testing, Review, Deploy, Done or Backlog, not {category}"))?;
     let id = off(&st, move |st| team::add_state(&st.db, &st.you_id, &team_id, &name, &after_id, cat).map_err(e)).await?;
@@ -512,7 +512,7 @@ pub async fn add_state(app: AppHandle, st: State<'_, AppState>, team_id: String,
 }
 /// Sets up a column: its agents, Auto or Manual, its next column, its name and its place (`columns::set_column`).
 #[tauri::command]
-pub async fn set_column(app: AppHandle, st: State<'_, AppState>, state_id: String, input: gizai_core::columns::ColumnInput) -> R<()> {
+pub async fn set_column<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, state_id: String, input: gizai_core::columns::ColumnInput) -> R<()> {
     off(&st, move |st| gizai_core::columns::set_column(&st.db, &st.you_id, &state_id, input).map_err(e)).await?;
     changed(&app, "workflow_states");
     pull_soon(&st);
@@ -520,7 +520,7 @@ pub async fn set_column(app: AppHandle, st: State<'_, AppState>, state_id: Strin
 }
 /// Puts an agent on a column (dragged from the organisation chart, or "+ Agent").
 #[tauri::command]
-pub async fn add_column_agent(app: AppHandle, st: State<'_, AppState>, state_id: String, agent_id: String) -> R<()> {
+pub async fn add_column_agent<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, state_id: String, agent_id: String) -> R<()> {
     off(&st, move |st| gizai_core::columns::add_agent(&st.db, &st.you_id, &state_id, &agent_id).map_err(e)).await?;
     changed(&app, "workflow_states");
     pull_soon(&st);
@@ -528,7 +528,7 @@ pub async fn add_column_agent(app: AppHandle, st: State<'_, AppState>, state_id:
 }
 /// Takes an agent off a column (×). Its running cards finish as usual.
 #[tauri::command]
-pub async fn remove_column_agent(app: AppHandle, st: State<'_, AppState>, state_id: String, agent_id: String) -> R<()> {
+pub async fn remove_column_agent<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, state_id: String, agent_id: String) -> R<()> {
     off(&st, move |st| gizai_core::columns::remove_agent(&st.db, &st.you_id, &state_id, &agent_id).map_err(e)).await?;
     changed(&app, "workflow_states");
     Ok(())
@@ -540,7 +540,7 @@ pub async fn column_removal(st: State<'_, AppState>, state_id: String) -> R<giza
 }
 /// Removes a column, moving its cards to `target_id` (`columns::remove_state`). On an Auto column, its agents pick them up.
 #[tauri::command]
-pub async fn remove_state(app: AppHandle, st: State<'_, AppState>, state_id: String, target_id: String) -> R<()> {
+pub async fn remove_state<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, state_id: String, target_id: String) -> R<()> {
     off(&st, move |st| gizai_core::columns::remove_state(&st.db, &st.you_id, &state_id, &target_id).map_err(e)).await?;
     changed(&app, "workflow_states");
     changed(&app, "tasks");
@@ -554,14 +554,14 @@ pub async fn list_labels(st: State<'_, AppState>) -> R<Vec<gizai_core::labels::L
 }
 /// Creates a label (`id` None) or renames or recolours one; returns its id. Names are unique, ignoring case.
 #[tauri::command]
-pub async fn save_label(app: AppHandle, st: State<'_, AppState>, id: Option<String>, name: String, color: Option<String>) -> R<String> {
+pub async fn save_label<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: Option<String>, name: String, color: Option<String>) -> R<String> {
     let id = off(&st, move |st| gizai_core::labels::save(&st.db, &st.you_id, id.as_deref(), &name, color.as_deref()).map_err(e)).await?;
     changed(&app, "labels");
     Ok(id)
 }
 /// Removes a label from every card; returns how many cards carried it.
 #[tauri::command]
-pub async fn remove_label(app: AppHandle, st: State<'_, AppState>, id: String) -> R<i64> {
+pub async fn remove_label<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<i64> {
     let n = off(&st, move |st| gizai_core::labels::remove(&st.db, &st.you_id, &id).map_err(e)).await?;
     changed(&app, "labels");
     changed(&app, "tasks");
@@ -569,20 +569,20 @@ pub async fn remove_label(app: AppHandle, st: State<'_, AppState>, id: String) -
 }
 /// Adds a branch to the team's organisation chart; returns the branches.
 #[tauri::command]
-pub async fn add_branch(app: AppHandle, st: State<'_, AppState>, team_id: String, name: String) -> R<Vec<team::Branch>> {
+pub async fn add_branch<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, team_id: String, name: String) -> R<Vec<team::Branch>> {
     let out = off(&st, move |st| team::add_branch(&st.db, &st.you_id, &team_id, &name).map_err(e)).await?;
     changed(&app, "teams");
     Ok(out)
 }
 /// Removes a branch without agents from the team's organisation chart; returns the branches.
 #[tauri::command]
-pub async fn remove_branch(app: AppHandle, st: State<'_, AppState>, team_id: String, key: String) -> R<Vec<team::Branch>> {
+pub async fn remove_branch<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, team_id: String, key: String) -> R<Vec<team::Branch>> {
     let out = off(&st, move |st| team::remove_branch(&st.db, &st.you_id, &team_id, &key).map_err(e)).await?;
     changed(&app, "teams");
     Ok(out)
 }
 #[tauri::command]
-pub async fn rename_state(app: AppHandle, st: State<'_, AppState>, state_id: String, name: String) -> R<()> {
+pub async fn rename_state<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, state_id: String, name: String) -> R<()> {
     off(&st, move |st| team::rename_state(&st.db, &st.you_id, &state_id, &name).map_err(e)).await?;
     changed(&app, "workflow_states");
     Ok(())
@@ -641,7 +641,7 @@ pub async fn detect_claude(st: State<'_, AppState>) -> R<Option<String>> {
 #[tauri::command]
 pub async fn get_settings(st: State<'_, AppState>) -> R<runs::Settings> { off(&st, |st| Ok(runs::get_settings(st))).await }
 #[tauri::command]
-pub async fn save_settings(app: AppHandle, st: State<'_, AppState>, settings: runs::Settings) -> R<()> {
+pub async fn save_settings<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, settings: runs::Settings) -> R<()> {
     off(&st, move |st| runs::save_settings(st, &settings)).await?;
     changed(&app, "settings");
     Ok(())
@@ -743,6 +743,14 @@ pub async fn agent_next_task(st: State<'_, AppState>, id: String) -> R<Option<St
     off(&st, move |st| gizai_core::workflow::next_task_for(&st.db, &id).map_err(e)).await
 }
 
+/// You on this computer: the person `app_info`'s `you_id` is (GA-374). The window reads it for each workspace it shows
+/// (`App.tsx`), so on another computer's workspace its Inbox and the views for you use that computer's own person; that
+/// computer answers it when the window forwards it (`app_info` stays the window's own).
+#[tauri::command]
+pub async fn you_id(st: State<'_, AppState>) -> R<String> {
+    Ok(st.you_id.clone())
+}
+
 /// The Usage page: the tokens and API cost of the runs and chat turns in `period` (today, 7d, 30d or month), in total, per
 /// day, per agent and per project.
 #[tauri::command]
@@ -791,14 +799,14 @@ pub async fn pinned_chats(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::Ch
 }
 /// Pin to the top on a chat: it shows under Pinned, at the top, until it is unpinned.
 #[tauri::command]
-pub async fn pin_chat(app: AppHandle, st: State<'_, AppState>, thread_id: String) -> R<()> {
+pub async fn pin_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String) -> R<()> {
     off(&st, move |st| gizai_core::chat::set_pinned(&st.db, &thread_id, true).map_err(e)).await?;
     changed(&app, "chat_pins");
     Ok(())
 }
 /// Unpin on a chat: it leaves Pinned (and is in Recent again when it is one of the 30 newest).
 #[tauri::command]
-pub async fn unpin_chat(app: AppHandle, st: State<'_, AppState>, thread_id: String) -> R<()> {
+pub async fn unpin_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String) -> R<()> {
     off(&st, move |st| gizai_core::chat::set_pinned(&st.db, &thread_id, false).map_err(e)).await?;
     changed(&app, "chat_pins");
     Ok(())
@@ -806,7 +814,7 @@ pub async fn unpin_chat(app: AppHandle, st: State<'_, AppState>, thread_id: Stri
 /// Rename on a chat on the left (GA-309): `title`, on one line and trimmed, is its name from now on; it keeps its place in
 /// Recent. One `chat_threads` notice updates Recent, Pinned, the top bar and the Archive.
 #[tauri::command]
-pub async fn rename_chat(app: AppHandle, st: State<'_, AppState>, thread_id: String, title: String) -> R<gizai_core::chat::ChatThread> {
+pub async fn rename_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String, title: String) -> R<gizai_core::chat::ChatThread> {
     let t = off(&st, move |st| gizai_core::chat::rename_thread(&st.db, &st.you_id, &thread_id, &title).map_err(e)).await?;
     changed(&app, "chat_threads");
     Ok(t)
@@ -908,7 +916,7 @@ pub async fn chat_live(st: State<'_, AppState>) -> R<Vec<chat::ChatStatus>> { Ok
 pub async fn chat_agent(st: State<'_, AppState>) -> R<Option<team::Member>> { off(&st, |st| team::chat_agent(&st.db).map_err(e)).await }
 /// × on a Chief chat in the Inbox: it no longer waits for you (it stays in Chat → Recent).
 #[tauri::command]
-pub async fn dismiss_chat(app: AppHandle, st: State<'_, AppState>, thread_id: String) -> R<()> {
+pub async fn dismiss_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String) -> R<()> {
     off(&st, move |st| gizai_core::chat::dismiss(&st.db, &st.you_id, &thread_id).map_err(e)).await?;
     changed(&app, "chat_threads");
     Ok(())
@@ -946,6 +954,16 @@ pub async fn finish_onboarding(st: State<'_, AppState>, input: gizai_core::onboa
 /// Skips the onboarding: it no longer waits, and nothing else changes.
 #[tauri::command]
 pub async fn skip_onboarding(st: State<'_, AppState>) -> R<()> { off(&st, crate::onboarding::skip).await }
+/// The first start's projects step: the git repositories in a folder (`~/` is your home folder). Reads files only.
+#[tauri::command]
+pub async fn scan_projects_folder(st: State<'_, AppState>, folder: String) -> R<gizai_core::project_scan::ProjectScan> {
+    off(&st, move |st| crate::onboarding::scan_projects(st, &folder)).await
+}
+/// The usual projects folder in your home folder that holds a repository, or None.
+#[tauri::command]
+pub async fn projects_folder_guess(st: State<'_, AppState>) -> R<Option<String>> {
+    off(&st, |st| Ok(crate::onboarding::projects_folder_guess(st))).await
+}
 
 // ---- pull requests on GitHub ----
 /// Open pull request (a card in Review): pushes the card's branch with your git login and opens its pull request with gh.

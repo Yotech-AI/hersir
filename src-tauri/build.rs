@@ -7,6 +7,17 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-arg-bin=hersir=-Wl,--export-dynamic-symbol=gtk_clipboard_request_targets");
     }
+    // Windows (GA-376): the test programs in tests/ get the hersir binary's app manifest too, which asks for Common
+    // Controls v6. tauri_build::build() links it into the binaries alone (cargo:rustc-link-arg-bins), and a test that
+    // builds a tauri::test mock app (tests/it, GA-373) links muda's menu code, whose imports from comctl32.dll by name
+    // (RemoveWindowSubclass, DefSubclassProc, SetWindowSubclass) only Common Controls v6 has. Without the manifest
+    // Windows loads v5, and the program stops before its first test (0xc0000139, STATUS_ENTRYPOINT_NOT_FOUND). MSVC's
+    // linker makes the manifest and embeds it; /MANIFESTUAC:NO leaves out the UAC part, which hersir's doesn't have.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-tests=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg-tests=/MANIFESTDEPENDENCY:{COMMON_CONTROLS_V6}");
+        println!("cargo:rustc-link-arg-tests=/MANIFESTUAC:NO");
+    }
     // GA-343: the board's view for Claude Desktop (src/tools/apps.rs), from src/widget (`vite build --mode mcp-app`).
     built("mcp-app", "mcp-app.html", "Claude Desktop's board view", NOT_BUILT);
     // A project's Docs page for a browser (src/docs_server.rs), from src/docs (`vite build --mode docs-web`).
@@ -26,6 +37,10 @@ fn built(dir: &str, file: &str, what: &str, stand_in: &str) {
     let out = Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join(file);
     std::fs::write(out, html).expect("OUT_DIR is writable");
 }
+
+/// The one dependency in tauri-build's default app manifest (its windows-app-manifest.xml), which hersir has.
+const COMMON_CONTROLS_V6: &str = "type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' \
+processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'";
 
 /// The view when it wasn't built.
 const NOT_BUILT: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Hersir board</title></head>\

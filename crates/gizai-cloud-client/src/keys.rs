@@ -366,13 +366,13 @@ impl RecoveryCode {
 }
 
 /// Dashes people type or paste: the hyphen-minus and Unicode's hyphens and dashes.
-fn is_dash(c: char) -> bool {
+pub(crate) fn is_dash(c: char) -> bool {
     matches!(c, '-' | '\u{2010}'..='\u{2015}' | '\u{2212}')
 }
 
 /// The check character's value: Luhn mod 32 over the code's character values (from the right, every second value
 /// doubled, its two base-32 digits added), so that any one wrong character changes it.
-fn check_value(values: &[u8]) -> u8 {
+pub(crate) fn check_value(values: &[u8]) -> u8 {
     let mut sum: u32 = 0;
     for (i, v) in values.iter().rev().enumerate() {
         let mut addend = u32::from(*v);
@@ -386,7 +386,7 @@ fn check_value(values: &[u8]) -> u8 {
 }
 
 /// Whether two byte strings are equal, compared in constant time.
-fn same(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |diff, (x, y)| diff | (x ^ y)) == 0
 }
 
@@ -445,6 +445,11 @@ impl DeviceKeys {
     /// An Ed25519 signature by this computer.
     pub fn sign(&self, message: &[u8]) -> [u8; 64] {
         self.signing.sign(message).to_bytes()
+    }
+
+    /// The X25519 secret itself: the static key of Remote's Noise sessions (`noise`), which takes it as bytes.
+    pub fn box_secret(&self) -> Zeroizing<[u8; 32]> {
+        Zeroizing::new(self.boxing.to_bytes())
     }
 
     /// X25519 with another device's public key: the shared secret.

@@ -8,6 +8,7 @@ import type { BackupEntry, RestoreStatus } from "./types";
 import fixturesJson from "./browser/fixtures.json";
 import libRs from "../src-tauri/src/lib.rs?raw";
 import commandsRs from "../src-tauri/src/commands.rs?raw";
+import runsRs from "../src-tauri/src/runs.rs?raw";
 import appRestoreRs from "../src-tauri/src/restore.rs?raw";
 import coreRestoreRs from "../crates/gizai-core/src/restore.rs?raw";
 import coreBackupsRs from "../crates/gizai-core/src/backups.rs?raw";
@@ -89,7 +90,9 @@ describe("the commands Restore calls are GA-218's", () => {
     listened.length = 0;
     await api.onRestoreChanged(() => {});
     expect(listened).toEqual(["restore-changed"]);
-    expect(libRs).toContain('runs::Note::RestoreChanged(status) => app.emit("restore-changed", status)');
+    // GA-373: the window's event for each note is Note::event (runs.rs), which ui_notifier emits as it is
+    expect(runsRs).toContain('Note::RestoreChanged(status) => ("restore-changed".into(), value(to_value(status)))');
+    expect(libRs).toContain("let (name, payload) = note.event();\n        let _ = app.emit(&name, payload);");
   });
 });
 

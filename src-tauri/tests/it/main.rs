@@ -45,6 +45,7 @@ mod ga191_perf_test;
 mod ga319_approve_gaps_test;
 mod ga323_chat_allow_list_test;
 mod ga352_chat_cli_and_mode_test;
+mod ga380_host_files_test;
 mod ga31_flow_test;
 mod ga49_flow_test;
 mod git_folder_flow_test;
@@ -85,6 +86,10 @@ mod pull_flow_test;
 mod push_after_run_test;
 mod qa_pass_pull_flow_test;
 mod refused_tool_mark_test;
+mod remote_device_flow_test;
+mod remote_dispatch_test;
+mod remote_files_flow_test;
+mod remote_flow_test;
 mod repo_check_test;
 mod restore_flow_test;
 mod run_commits_test;
@@ -102,6 +107,8 @@ mod tools_test;
 mod trusted_sources_flow_test;
 mod update_flow_test;
 mod version_test;
+#[cfg(windows)]
+mod windows_manifest_test;
 mod worktree_flow_test;
 
 /// Cargo builds only the files declared above, so a file in tests/it/ without its `mod` line would never run.

@@ -986,3 +986,101 @@ span.mem-tag { cursor: default; }
 .docs-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .content.docs-page { display: flex; flex-direction: column; overflow: hidden; }
 .docs-page > .dd-shell { flex: 1; }
+
+/* ---------- Hersir on your other computers (GA-328; GA-317's design: design/hersir-cloud.md, sheets B and C) ---------- */
+/* The hosts' rail: on the background left of the sidebar island, size-topbar wide, island-gap from the window's edge and
+   from the sidebar (the .app grid's own gap). A tile is 40 wide: a 32px mark with the initials, the name under it. */
+.app.has-rail { grid-template-columns: var(--size-topbar) var(--size-side) minmax(0, 1fr); }
+.app.has-rail.side-closed { grid-template-columns: var(--size-topbar) minmax(0, 1fr); }
+.app.has-rail .side-tools { left: calc(2 * var(--island-gap) + var(--size-topbar)); }
+.host-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; padding-top: 4px; overflow-y: auto; }
+.host-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 40px; padding: 4px 0; border: 0; border-radius: var(--radius); background: none;
+  color: var(--text-2); font-family: inherit; cursor: pointer; }
+.host-tile:hover { background: var(--canvas-hover); }
+.host-tile.on { background: var(--canvas-hover); color: var(--text); }
+.host-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.host-mark { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--text-2); border-radius: 6px; }
+.host-mark .icon { width: 16px; height: 16px; }
+.host-tile.off .host-mark { border-style: dashed; border-color: var(--line-2); }
+.host-initials { font-size: var(--fs-sm); font-weight: 600; letter-spacing: .02em; }
+.host-name { max-width: 40px; overflow: hidden; font-size: 10.5px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+/* the Inbox count: needs on needs-soft over island, as the closed sidebar's toolbar */
+.host-badge { position: absolute; top: -6px; right: -8px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill);
+  background: linear-gradient(var(--needs-soft), var(--needs-soft)), var(--island); color: var(--needs); font-size: 10px; font-weight: 650; line-height: 16px; text-align: center; }
+/* connected: a 6px success dot, always with its words (the tooltip); teal stays for an agent at work */
+.host-dot, .remote-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+.host-dot { position: absolute; right: -3px; bottom: -3px; box-shadow: 0 0 0 2px var(--canvas-from); }
+.host-corner { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--island); }
+.host-corner .icon { width: 12px; height: 12px; color: var(--text-2); }
+.host-tile[data-state="old_version"] .host-corner .icon { color: var(--needs); }
+.host-add .host-mark { border-style: dashed; border-color: var(--line-2); }
+.host-add { margin-top: 2px; }
+
+/* Which computer the window works on: at the sidebar's top, and in the closed sidebar's toolbar */
+.host-sign { display: flex; flex-shrink: 0; align-items: center; gap: 8px; min-height: 30px; padding: 4px 8px; margin-bottom: 4px; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--raised); font-size: var(--fs-sm); }
+.host-sign .icon { flex: none; width: 16px; height: 16px; color: var(--text-2); }
+.host-sign > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-sign b { font-weight: 600; }
+.host-sign[data-state="offline"] .icon, .host-sign[data-state="removed"] .icon { color: var(--text-3); }
+.host-sign.compact { min-height: 0; height: 28px; margin: 0 0 0 6px; padding: 0 8px; }
+/* A host that can't be used: its projects from its directory, grayed, each with the offline icon */
+.side.host-cut .host-off-project .dot { opacity: .45; }
+.side.host-cut .host-off-project > span:not(.meta) { color: var(--text-3); }
+.side.host-cut .host-off-project .meta .icon { width: 14px; height: 14px; color: var(--text-3); }
+/* On a host while devices use it: the sidebar's foot */
+.host-connected { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 8px 8px 0; margin: 0 -10px; padding-inline: 18px; border-top: 1px solid var(--line);
+  color: var(--text-2); font-size: var(--fs-sm); }
+.host-connected .ellipsis { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+
+/* The offline page (C2, C3) */
+.host-off { display: flex; flex-direction: column; gap: 14px; max-width: 700px; padding: 48px 40px; }
+.host-off-head { display: flex; align-items: center; gap: 10px; }
+.host-off-head .icon { width: 20px; height: 20px; color: var(--text-2); }
+.host-off-head .icon.needs { color: var(--needs); }
+.host-off-head h2 { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
+.host-off-text { max-width: 620px; margin: 0; color: var(--text-2); font-size: var(--fs-md); line-height: 1.55; }
+.host-projects { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.host-projects li { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: var(--radius); background: var(--raised); color: var(--text-2); }
+.host-projects li.on { background: var(--selected); color: var(--text); }
+.host-projects .icon { width: 12px; height: 12px; }
+.host-projects .id { font-family: var(--font-mono); font-size: var(--fs-sm); }
+.host-off-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+/* The band of a host that went offline (C4): over the page island's top; the page under it grayed and taking no clicks */
+.host-band { position: absolute; top: var(--size-topbar); left: 0; right: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  border: 1px solid var(--needs); border-radius: 6px; background: linear-gradient(var(--needs-soft), var(--needs-soft)), var(--island); color: var(--text); font-size: var(--fs-sm); }
+.host-band .icon { flex: none; width: 16px; height: 16px; color: var(--needs); }
+.page-island.host-gone { margin-top: 44px; opacity: .5; }
+/* Host-only places (C7) */
+.content.host-only { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-2); }
+.content.host-only .icon { width: 20px; height: 20px; color: var(--text-3); }
+.content.host-only p { margin: 0; }
+.host-lock { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised);
+  color: var(--text-2); font-size: var(--fs-sm); }
+.host-lock .icon { width: 14px; height: 14px; }
+fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
+
+/* Use from other devices (sheet B) and Add a computer (C5) */
+.remote-list .bk-when { display: inline-flex; align-items: center; gap: 6px; }
+.remote-list .remote-dot { margin-left: 2px; }
+.ask.remote-ask.wide { width: min(520px, 100%); }
+.ask.remote-ask .field { margin-top: 14px; }
+.ask.remote-ask .error { margin-top: 10px; color: var(--danger); font-size: var(--fs-sm); }
+.ask.remote-ask .pair-input { width: 100%; margin-top: 12px; }
+.ask.remote-ask .remote-list { margin-top: 12px; }
+.ask.remote-ask p.small { margin-top: 12px; }
+.pair-code { display: flex; align-items: center; gap: 20px; margin-top: 16px; }
+.pair-type { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pair-hp { font-family: var(--font-mono); font-size: var(--fs-md); font-weight: 600; letter-spacing: .04em; overflow-wrap: anywhere; }
+.pair-expired { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+/* the QR code on white in both themes, so phones read it: 200px of code in a 216px white square */
+.qr { display: grid; flex: none; place-items: center; width: 216px; height: 216px; border-radius: 6px; background: #fff; }
+.remote-log { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; margin: 12px 0 0; padding: 0; overflow-y: auto; list-style: none; font-size: var(--fs-sm); }
+.remote-log li { display: flex; gap: 12px; }
+.remote-log .when { flex: none; width: 120px; color: var(--text-2); }
+.remote-log .id { font-family: var(--font-mono); }
+/* The repository note (A1, C6): a hint under the folder, not an error */
+.repo-elsewhere { display: flex; gap: 8px; margin-top: 8px; font-size: var(--fs-sm); }
+.repo-elsewhere > .icon { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--text-2); }
+.repo-elsewhere p { margin: 0 0 4px; line-height: 1.45; }
+.repo-elsewhere .bk-actions { margin-top: 6px; }

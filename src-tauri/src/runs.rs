@@ -67,6 +67,47 @@ pub enum Note {
     /// Hersir Cloud's account, plan or key changed, a cloud backup or a restore's download started, took a step or
     /// ended, or Cloud Backup's settings changed (see `cloud`): the `cloud-changed` event, with the status.
     CloudChanged(crate::cloud::CloudStatus),
+    /// Use from other devices on this computer changed: its switch, its devices, their sessions, a pairing (see
+    /// `remote`): the `remote-changed` event, with the status.
+    RemoteChanged(crate::remote::RemoteStatus),
+    /// The hosts this computer uses changed: paired, online, connected, offline, removed (see `remote`): the
+    /// `hosts-changed` event.
+    HostsChanged(Vec<crate::remote::Host>),
+    /// GA-373: an event of the host the window shows (one of `remote::events::FORWARDED`), under its own name, as that
+    /// host sent it. Never sent on to this computer's own devices.
+    Forwarded { name: String, payload: serde_json::Value },
+}
+
+impl Note {
+    /// The window's event for this note: its name and payload, as the window's `listen` gets them.
+    pub fn event(&self) -> (std::borrow::Cow<'static, str>, serde_json::Value) {
+        use serde_json::{Value, json, to_value};
+        let value = |v: Result<Value, serde_json::Error>| v.unwrap_or(Value::Null);
+        match self {
+            Note::RowsChanged(table) | Note::RowsChangedInWindow(table) => ("rows-changed".into(), json!({ "table": table })),
+            Note::RunsChanged => ("runs-changed".into(), Value::Null),
+            Note::RunEvents { run_id, events } => ("run-events".into(), json!({ "runId": run_id, "events": events })),
+            // each event names its chat too, as the page's ChatEvent has it
+            Note::ChatEvents { thread_id, events } => {
+                let events: Vec<Value> = events.iter().map(|event| {
+                    let mut v = to_value(event).unwrap_or_default();
+                    v["threadId"] = Value::String(thread_id.clone());
+                    v
+                }).collect();
+                ("chat-events".into(), json!({ "threadId": thread_id, "events": events }))
+            }
+            Note::ChatChanged => ("chat-changed".into(), Value::Null),
+            Note::UpdateChanged => ("update-changed".into(), Value::Null),
+            Note::EditorUpdated(ended) => ("editor-updated".into(), value(to_value(ended))),
+            Note::TerminalsChanged(list) => ("terminals-changed".into(), value(to_value(list))),
+            Note::BackupsChanged(status) => ("backups-changed".into(), value(to_value(status))),
+            Note::RestoreChanged(status) => ("restore-changed".into(), value(to_value(status))),
+            Note::CloudChanged(status) => ("cloud-changed".into(), value(to_value(status))),
+            Note::RemoteChanged(status) => ("remote-changed".into(), value(to_value(status))),
+            Note::HostsChanged(hosts) => ("hosts-changed".into(), value(to_value(hosts))),
+            Note::Forwarded { name, payload } => (name.clone().into(), payload.clone()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -191,6 +232,18 @@ fn test_runs_full(st: &AppState, task_id: &str) -> Option<String> {
 /// paused in Settings and the agent's pull isn't paused. Asked again before each start.
 fn takes_cards(st: &AppState, agent_id: &str) -> bool {
     !is_closing(st) && !settings::get::<bool>(&st.db, "agents_paused").ok().flatten().unwrap_or(false) && pull_paused(st, agent_id).is_none()
+}
+
+/// Set to 1 for Hersir to start with its agents paused (Settings → Agents), at every start with it: a test Hersir on
+/// real repositories, whose Chief chats but whose agents take no card until you resume them.
+pub const PAUSE_ENV: &str = "HERSIR_PAUSE_AGENTS";
+
+pub(crate) fn pause_at_start(db: &gizai_core::db::Db) {
+    if gizai_agents::env::var(PAUSE_ENV).is_some_and(|v| v.trim() == "1")
+        && let Err(e) = settings::set(db, "agents_paused", &true)
+    {
+        eprintln!("gizai: pausing the agents ({PAUSE_ENV}=1) failed: {e}");
+    }
 }
 
 /// Held while a card's run starts: the card is claimed (`RunManager::starting`).

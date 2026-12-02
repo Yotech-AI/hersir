@@ -21,8 +21,10 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-# macos-private-api: the see-through window on macOS (tauri.conf.json: macOSPrivateApi), for the glass (GA-292)
-tauri = { version = "2.12", features = ["tray-icon", "macos-private-api"] }
+# macos-private-api: the see-through window on macOS (tauri.conf.json: macOSPrivateApi), for the glass (GA-292). Pinned to its
+# minor version (GA-373): the window's commands for another computer go through tauri::ipc::Invoke (src/remote/forward.rs),
+# which Tauri doesn't keep stable from one minor version to the next; its test says when a new one changes it.
+tauri = { version = "~2.12", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-dialog = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -35,6 +37,13 @@ gizai-docs = { path = "../crates/gizai-docs" }
 gizai-mcp = { path = "../crates/gizai-mcp" }
 # Hersir Cloud's client (GA-358): Cloud Backup's keys, chunks, entitlement, backup and restore (see src/cloud.rs).
 gizai-cloud-client = { path = "../crates/gizai-cloud-client" }
+# Hersir on your other computers (GA-325, src/remote/): keeping this computer awake while Use from other devices is on
+# (systemd-inhibit and the screensaver over D-Bus, IOKit on macOS, SetThreadExecutionState on Windows); the remote tables;
+# base64 for the pairing's keys and MACs; the session keys wiped after use.
+keepawake = "0.6"
+rusqlite = { workspace = true }
+base64 = "0.22"
+zeroize = "1"
 tokio = { workspace = true, features = ["signal"] }
 tauri-plugin-opener = "2"
 libc = { workspace = true }
@@ -60,8 +69,11 @@ gtk = "0.18"
 # (Mica) from an older one for the glass (src/glass.rs; Tauri's window effects use it too).
 [target.'cfg(windows)'.dependencies]
 windows-version = "0.1.7"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_Console", "Win32_System_ProcessStatus", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_Console", "Win32_System_ProcessStatus", "Win32_System_Power", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }
 tokio = { workspace = true }
+# GA-373 QA: tauri::test's mock app and window, for the tests of the window's forwarding handler (remote/forward.rs) and of
+# a host running its devices' calls with the real commands (remote::dispatch::tauri_runner). Tests only; no new crate.
+tauri = { version = "~2.12", features = ["test"] }

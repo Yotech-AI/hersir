@@ -1,5 +1,6 @@
 //! A fake Hersir Cloud on 127.0.0.1 for local runs: `cargo run -p gizai-cloud-client --example fake-cloud [port]`.
-//! It prints its address and its entitlement key, and runs until it is stopped (Ctrl+C). Everything is in memory.
+//! It prints its address, its entitlement key and its Reverb (the relay, GA-325), and runs until it is stopped (Ctrl+C).
+//! Everything is in memory.
 //!
 //! - The port: the first argument, else `HERSIR_FAKE_CLOUD_PORT`, else any free one.
 //! - The entitlement key: random, unless `HERSIR_FAKE_CLOUD_SEED` holds the base64 of a 32-byte Ed25519 seed, so the
@@ -21,6 +22,13 @@ fn main() {
     println!("Fake Hersir Cloud at {}", fake.url());
     println!("Entitlement key: {}", fake.entitlement_key_b64());
     println!("Account {} ({}), with an active plan. Any client id signs in, straight away.", account.id, account.email);
+    let reverb = fake.url().replacen("http://", "ws://", 1);
+    println!("Reverb (the relay's socket): {reverb}/app/{}", gizai_cloud_client::pusher::APP_KEY);
+    println!();
+    // the data folder's and the keychain file's variables are in docs/remote.md: only secrets.rs names the keychain's
+    println!("Two Hersirs (debug builds) against it: each with its own data folder and keychain file, as docs/remote.md");
+    println!("shows (Two Hersirs on one computer), and both with");
+    println!("  HERSIR_CLOUD_URL={} HERSIR_CLOUD_ENTITLEMENT_KEY={}", fake.url(), fake.entitlement_key_b64());
     println!("Stop it with Ctrl+C.");
     loop {
         std::thread::park();

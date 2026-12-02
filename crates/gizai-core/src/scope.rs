@@ -55,7 +55,18 @@ pub const THIS_COMPUTER: &[&str] = &[
     "cloud_backup",
     "cloud_last_backup",
     "cloud_last_error",
+    // Hersir on your other computers (GA-325): its switch Use from other devices, whether it keeps this computer awake while
+    // that is on, and the host the window showed last; the devices removed here that Hersir Cloud still has to hear
+    // about (GA-380)
+    "remote_on",
+    "remote_keep_awake",
+    "remote_last_host",
+    "remote_unpair_pending",
 ];
+
+/// This computer's own tables, which a restore keeps as they are today and sync never sends: Remote's paired devices,
+/// their log, and the hosts this computer is paired with (GA-325).
+pub const THIS_COMPUTER_TABLES: &[&str] = &["remote_devices", "remote_log", "remote_hosts"];
 
 /// Every app-wide setting whose key starts with one of these is this computer's too: the desktop notifications' switches.
 pub const THIS_COMPUTER_PREFIXES: &[&str] = &["notify_"];

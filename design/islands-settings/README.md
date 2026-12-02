@@ -189,6 +189,10 @@ The same tab in light: white islands on the light glass; Theme shows Light press
 
 ### 9. Onboarding (`324:4204`)
 
+> The first start that begins with your projects replaced these four steps. It keeps the glass and the top row on the
+> background; its island fills the window under the top row and holds one 560 column, the steps are five bars, and the
+> actions stay at the column's foot without a line (`src/styles/onboarding.css`). The frame below is the one before it.
+
 The first start's setup gets the window too, with no sidebar:
 
 - The glass (`Islands/Window background`) behind it. The **band goes** here as well (GA-284 kept it until this card).

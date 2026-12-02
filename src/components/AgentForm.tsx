@@ -20,6 +20,8 @@ import { AgentToolsField } from "./AgentTools";
 import { Drawer } from "./Drawer";
 import { Field, FormSection } from "./Form";
 import { MarkdownEditor } from "./MarkdownEditor";
+import { ChangeOnHost } from "./HostOffline";
+import { useWorkspace } from "../lib/hosts";
 
 const EFFORT_LABEL: Record<string, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 const MODEL_EXAMPLE: Record<string, string> = { codex: "gpt-5-codex", gemini: "gemini-2.5-pro", other: "provider/model" };
@@ -228,11 +230,16 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
       if (isNew) go({ page: "agent", id });
     } catch (e) { setErr(String(e)); setBusy(false); }
   };
+  // GA-328 (research 3.12): an agent is changed on its own computer; on another computer's workspace the form is read-only
+  const ws = useWorkspace();
+  const host = ws.remote ? ws.shown?.name ?? null : null;
   return (
     <Drawer wide title={isNew ? "Add agent" : `${initial.name} settings`} subtitle="Each agent runs its coding CLI headless in its own git worktree, with the instructions and permissions below."
       onClose={onClose} dirty={JSON.stringify(d) !== JSON.stringify(initial)} error={err} hint={`${modKey()}+Enter saves`}
-      actions={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !d.name.trim()} onClick={save}>{isNew ? "Add agent" : "Save changes"}</button></>}>
-      <form className="form" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } }}>
+      actions={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !d.name.trim() || !!host} onClick={save}>{isNew ? "Add agent" : "Save changes"}</button></>}>
+      {host && <ChangeOnHost host={host} />}
+      <form className="form" onSubmit={(e) => { e.preventDefault(); if (!host) save(); }} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!host) save(); } }}>
+        <fieldset className="host-locked" disabled={!!host}>
         <FormSection title="Agent" text="Its name and the job it does. The role gives it its starting instructions, its branch in the organisation chart and its usual columns.">
           <Field label="Name" htmlFor="a-name"><input id="a-name" className="input" autoFocus={isNew} value={d.name} onChange={(e) => set("name", e.target.value)} placeholder="Frontend Agent" /></Field>
           <Field label="Role" htmlFor="a-role">
@@ -335,8 +342,9 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
             allowedTools={!usesAllowedTools(kind) ? [] : parseTools(d.tools).length > 0 ? parseTools(d.tools) : DEFAULT_TOOLS} />
         </FormSection>
         <FormSection title="Instructions" text="Sent with every run, before the task. Must end by asking for the GIZAI_RESULT line.">
-          <Field label="Instructions" wide><MarkdownEditor value={d.instructions} onChange={(md) => set("instructions", md)} ariaLabel="Instructions" minHeight={260} /></Field>
+          <Field label="Instructions" wide><MarkdownEditor value={d.instructions} onChange={(md) => set("instructions", md)} ariaLabel="Instructions" minHeight={260} disabled={!!host} /></Field>
         </FormSection>
+        </fieldset>
       </form>
     </Drawer>
   );

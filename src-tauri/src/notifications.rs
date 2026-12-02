@@ -49,6 +49,9 @@ pub enum Kind {
     LeadAnswered,
     /// The Chief merged a card's pull request (GA-86). Under the Waiting switch: the card waits for deploy now.
     LeadMerged,
+    /// Another computer this one uses is back (*Tell me when PC is back*, GA-374): asked for on its offline page, so
+    /// under no switch.
+    HostBack,
 }
 
 /// One desktop notification: its first line, the text under it (may be empty), and what a click opens: `#/task/<id>`
@@ -94,6 +97,7 @@ impl Switches {
             Kind::Waiting | Kind::LeadMerged => self.waiting,
             Kind::LeadAsks => self.lead_asks,
             Kind::LeadAnswered => self.lead_answered,
+            Kind::HostBack => true,
         }
     }
 
@@ -356,6 +360,10 @@ fn window_away(app: &AppHandle) -> bool {
 #[cfg(not(target_os = "macos"))]
 fn open(app: &AppHandle, route: &str) {
     crate::show_main(app);
+    // no route (a computer that is back): the window shows as it was
+    if route.is_empty() {
+        return;
+    }
     if let (Some(w), Ok(hash)) = (app.get_webview_window("main"), serde_json::to_string(route)) {
         let _ = w.eval(format!("window.location.hash = {hash}"));
     }
@@ -448,4 +456,10 @@ fn body_text(text: &str) -> String {
         return text.to_string();
     }
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+/// How many items the Inbox had at the last look (0 before the first): the count beside this computer in Remote's list of
+/// hosts (GA-325).
+pub fn inbox_count(st: &AppState) -> usize {
+    st.inbox.seen.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map_or(0, |s| s.len())
 }

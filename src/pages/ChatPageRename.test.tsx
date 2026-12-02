@@ -38,7 +38,9 @@ vi.mock("react", async (orig) => {
   const useEffect = ((f: () => unknown) => { h.effects.push(f); }) as typeof R.useEffect;
   const useMemo = (<T,>(f: () => T) => f()) as typeof R.useMemo;
   const useCallback = (<T,>(f: T) => f) as typeof R.useCallback;
-  const hooks = { useState, useRef, useEffect, useMemo, useCallback };
+  // GA-328: the window's workspace (lib/hosts.ts useWorkspace) is a store: its snapshot as it is
+  const useSyncExternalStore = ((_subscribe: unknown, snapshot: () => unknown) => snapshot()) as typeof R.useSyncExternalStore;
+  const hooks = { useState, useRef, useEffect, useMemo, useCallback, useSyncExternalStore };
   return { ...R, default: { ...R, ...hooks }, ...hooks };
 });
 vi.mock("../api", async (orig) => {
@@ -487,5 +489,29 @@ describe("saving from the row", () => {
     expect(s).toContain('<span class="ellipsis">Database choice</span>');
     // nothing but the rename went to the backend: no stop, no new message
     expect(h.calls.map(([k]) => k).filter((k) => !["chatAgent", "listChatThreads", "getChatThread", "pinnedChats"].includes(k))).toEqual(["renameChat"]);
+  });
+});
+
+// GA-328 QA: on another computer's workspace the Chat page is that computer's Chief's: the lead's chip says "<name> on PC".
+describe("the chat on another computer's workspace (GA-328)", () => {
+  it("the lead's chip says whose Chief it is; on this computer only its name", async () => {
+    const hosts = await import("../lib/hosts");
+    // this computer has a project of its own, so the window starts on it (a Mac used only for PC would start on PC)
+    const mine = { id: "this", name: "MacBook", state: "this" as const, offlineSince: null, inbox: 0, message: null,
+      projects: [{ id: "p1", key: "SITE", name: "Website", color: null, repoUrl: null }] };
+    const pc = { id: "pc", name: "PC", state: "connected" as const, offlineSince: null, inbox: 0, message: null, projects: [] };
+    hosts.resetHosts();
+    h.answers.hosts = () => Promise.resolve([mine, pc]);
+    h.answers.hostSelect = () => Promise.resolve();
+    hosts.startHosts();
+    await settle(); await settle();
+    const chip = (s: string) => s.slice(s.indexOf('class="lead-chip"'), s.indexOf("</a>", s.indexOf('class="lead-chip"')));
+    expect(chip(pageHtml("c1"))).toContain("<span>Team Lead</span>");
+    await hosts.select("pc");
+    expect(chip(pageHtml("c1"))).toContain("<span>Team Lead on PC</span>");
+    await hosts.select("this");
+    expect(chip(pageHtml("c1"))).toContain("<span>Team Lead</span>");
+    expect(chip(pageHtml("c1"))).not.toContain("on PC");
+    hosts.resetHosts();
   });
 });

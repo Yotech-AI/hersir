@@ -9,6 +9,8 @@
 //! - `entitlement`: the plan, checked against Hersir Cloud's signature before it is read.
 //! - `backup` and `restore`: a snapshot to Hersir Cloud, and back into a format-1 folder (docs/backup-format.md) that
 //!   `gizai_core::restore` takes as it is.
+//! - `relay`, `pairing`, `noise`, `pusher` and `blob`: Hersir on your other computers (GA-325, GA-374): the relay's calls,
+//!   pairing codes and MACs, the Noise session, Reverb's protocol, and the files between a host and a device.
 //! - `fake`: a fake Hersir Cloud on 127.0.0.1, in memory, for tests and local runs (`cargo run -p gizai-cloud-client
 //!   --example fake-cloud`).
 //!
@@ -18,10 +20,15 @@ use std::time::Duration;
 
 pub mod api;
 pub mod backup;
+pub mod blob;
 pub mod chunks;
 pub mod entitlement;
 pub mod fake;
 pub mod keys;
+pub mod noise;
+pub mod pairing;
+pub mod pusher;
+pub mod relay;
 pub mod restore;
 mod util;
 

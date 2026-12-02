@@ -1,130 +1,159 @@
-/* The first start's onboarding (GA-164; GA-168's design: design/onboarding/README.md has the sizes), in islands
-   (design/islands-settings: Onboarding, GA-295). It takes the whole window, without the sidebar: the window's background
-   (the islands' gradient, as .app paints it), the top row on it (the logo, the steps centred on the window, Skip setup),
-   and under it one island, 760 wide (the 640 column and 60 each side), centred, down to island-gap above the window's
-   bottom edge. In the island the step scrolls (the eyebrow, the heading, the lead, the step's parts), and at its foot the
-   step's error and the actions (Back and Next) above a line. Everything else is components.css as it is: .btn, .input,
-   .select, .check, .field, .fields, .panel, .badge, .agent-chip, .empty, .link-btn. Only OnboardingPage.tsx loads this
-   file, so a normal start doesn't. */
-/* The top row is size-topbar (44) high, on the background, with no border. The window is never narrower than 900, so the
-   island always fits; --onb-w is the column, which grows with the interface size. */
-.onb { --onb-w: min(calc(640px + 20 * var(--ui-grow, 0px)), calc(100vw - 2 * var(--island-gap) - 120px));
+/* The first start's onboarding (src/pages/OnboardingPage.tsx, which alone loads this). Hersir's frame without the
+   sidebar: the top row on the window's background, and one island under it with one column, 560 wide.
+   The accent is for what you picked and the progress, success for what was found; never live (teal) or needs (gold). */
+.onb { --onb-w: min(calc(560px + 20 * var(--ui-grow, 0px)), calc(100vw - 2 * var(--island-gap) - 48px));
   display: grid; grid-template-rows: calc(var(--size-topbar) + var(--ui-box, 0px)) minmax(0, 1fr); height: 100vh; padding: 0 var(--island-gap) var(--island-gap);
   overflow: hidden; box-sizing: border-box;
   background: radial-gradient(ellipse 60% 75% at 0 0, var(--canvas-glow) 45%, transparent), linear-gradient(180deg, var(--canvas-from), var(--canvas-to)); }
-/* With the glass on (html.glass, app.css), the glass (Islands/Window background) is behind it, as behind .app: the body
-   paints the glass gradient, so .onb paints nothing over it and it shows behind the top row and around the island
-   (design/islands-settings/README.md, 9. Onboarding). With the glass off, the opaque gradient above stays. */
+/* with the glass on (app.css), the glass shows behind the top row, as behind .app */
 html.glass .onb { background: none; }
-/* the island: its fill, island-radius, no border and no shadow; solid with the glass on or off */
-.onb-island { display: flex; flex-direction: column; width: calc(var(--onb-w) + 120px); min-height: 0; margin: 0 auto; overflow: hidden;
-  border-radius: var(--island-radius); background: var(--island); }
+.onb .icon { width: 15px; height: 15px; flex: none; }
 
-/* ---------- the top bar ---------- */
-.onb-top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px; padding: 0 18px; }
-/* the logo, 24px high (its mark on its own 24px grid, the least the whole mark is drawn at), in one colour: inside the
-   app the gold means only "needs you", so the logo is never gold (design/brand/README.md) */
+/* ---------- the top row: the logo, the progress centred on the window, Skip setup ---------- */
+.onb-top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px; padding: 0 12px 0 18px; }
 .onb-logo { display: flex; color: var(--text-2); }
 .onb-logo svg { display: block; width: 81.16px; height: 24px; }
-/* Skip setup, a ghost button on the background: no fill until hovered (canvas-hover), as the top bars' */
 .onb-skip { justify-self: end; }
 .onb-skip:hover:not(:disabled) { background: var(--canvas-hover); color: var(--text); }
+/* five short bars: done ones open their step again, the current one is the accent */
+.onb-progress { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.onb-seg { display: grid; align-items: center; width: 32px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-s); background: none; }
+.onb-seg::before { content: ""; height: 4px; border-radius: var(--radius-pill); background: var(--line-2); transition: background .2s; }
+.onb-seg.done::before { background: color-mix(in srgb, var(--accent) 55%, var(--line-2)); }
+.onb-seg.on::before { background: var(--accent); }
+.onb-seg.done:not(:disabled) { cursor: pointer; }
+.onb-seg.done:not(:disabled):hover::before { background: var(--accent); }
+.onb-seg:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* the steps: a 20px circle and the name, 8 apart; 12, a 32 × 1 connector and 12 between two steps. Done: a check on
-   selected, and a button that opens the step again; current: an accent ring on island, the name text and bold; upcoming:
-   a line-2 ring, all in text-2 (on the background text-3 would drop under AA). The shape and the weight say it too, not
-   the colour alone. */
-.onb-steps { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.onb-steps li { display: flex; align-items: center; gap: 12px; }
-.onb-steps li + li::before { content: ""; width: 32px; height: 1px; background: var(--line-2); flex: none; }
-.onb-step { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; border-radius: var(--radius); background: none;
-  color: var(--text-2); font: inherit; font-size: var(--fs); line-height: 20px; white-space: nowrap; }
-.onb-step .num { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border: 1px solid var(--line-2); border-radius: 50%;
-  font-size: 11.5px; font-weight: 600; line-height: 1; }
-button.onb-step { color: var(--text-2); cursor: pointer; }
-button.onb-step:hover { color: var(--text); }
-button.onb-step:disabled { cursor: default; }
-.onb-step.done .num { border-color: transparent; background: var(--selected); color: var(--text); }
-.onb-step.done .num .icon { width: 12px; height: 12px; stroke-width: 2.25; }
-.onb-step.on { color: var(--text); font-weight: 600; }
-.onb-step.on .num { border-color: var(--accent); background: var(--island); color: var(--text); }
-/* a narrow window: only the current step keeps its name on screen (screen readers still get every name) */
-@media (max-width: 1023px) {
-  .onb-step:not(.on) .nm { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* ---------- the island: the step scrolls, the actions stay at its foot ---------- */
+.onb-island { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-radius: var(--island-radius); background: var(--island); }
+.onb-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.onb-col { width: var(--onb-w); margin: 0 auto; padding: 72px 0 0; animation: onb-in .24s cubic-bezier(.2, .7, .2, 1) both; }
+@media (max-height: 760px) { .onb-col { padding-top: 40px; } }
+.onb-col h1 { margin: 0; font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
+.onb-col h1:focus { outline: none; }
+.onb-lead { margin: 8px 0 0; font-size: var(--fs-md); line-height: 1.5; color: var(--text-2); }
+.onb-body { display: flex; flex-direction: column; gap: 28px; margin-top: 32px; }
+@keyframes onb-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+.onb-foot { position: sticky; bottom: 0; width: var(--onb-w); margin: 0 auto; padding: 32px 0 28px;
+  background: linear-gradient(to bottom, transparent, var(--island) 28px); }
+.onb-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.onb-next { height: calc(36px + var(--ui-box, 0px)); padding: 0 16px; font-weight: 600; }
+.onb-err { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; font-size: var(--fs-sm); line-height: 1.45; color: var(--danger); overflow-wrap: anywhere; }
+.onb-err .icon { margin-top: 1px; }
+
+/* ---------- shared parts: a field, a section with its small heading, a bordered list, a note ---------- */
+.onb-field { display: grid; gap: 8px; }
+.onb-field label { font-size: var(--fs); font-weight: 600; }
+.onb-field .input { height: calc(40px + var(--ui-box, 0px)); padding: 0 12px; font-size: var(--fs-md); }
+.onb-section { display: flex; flex-direction: column; gap: 10px; }
+.onb-section h2 { display: flex; align-items: baseline; gap: 12px; margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.onb-section h2 .right { margin-left: auto; font-weight: 400; color: var(--text-3); }
+.onb-list { margin: 0; padding: 0; list-style: none; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); }
+.onb-list ul { margin: 0; padding: 0; list-style: none; }
+.onb-list > li { display: flex; align-items: center; gap: 12px; min-height: calc(44px + var(--ui-box, 0px)); padding: 0 16px; }
+.onb-list > li + li { border-top: 1px solid var(--line); }
+.onb-list .nm { min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onb-list .meta { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); }
+.onb-found { display: grid; place-items: center; margin-left: auto; color: var(--success); }
+.onb-found .icon { width: 16px; height: 16px; stroke-width: 2.25; }
+.onb-list .meta + .onb-found { margin-left: 0; }
+.onb-note { margin: 0; font-size: var(--fs-sm); color: var(--warning); }
+.onb-muted { margin: 0; color: var(--text-3); }
+/* Claude Code isn't installed: the note, then how to install it and Look again */
+.onb-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.onb-missing .onb-note { flex: 1 1 100%; }
+.onb-missing .link-btn { display: inline-flex; align-items: center; gap: 4px; }
+.onb-missing .link-btn .icon { width: 13px; height: 13px; }
+
+/* a tick: the checkbox itself is hidden (sr-only), and this box shows it and its focus ring */
+.onb-box { display: grid; place-items: center; width: 16px; height: 16px; flex: none; border: 1px solid var(--line-2); border-radius: var(--radius-s);
+  background: var(--island); transition: background .12s, border-color .12s; }
+.onb-box .icon { width: 12px; height: 12px; stroke-width: 3; color: var(--on-accent); opacity: 0; }
+input:checked + .onb-box { border-color: var(--accent); background: var(--accent); }
+input:checked + .onb-box .icon { opacity: 1; }
+input:focus-visible + .onb-box, input:focus-visible + .onb-switch, input:focus-visible + .onb-radio { outline: 2px solid var(--focus); outline-offset: 2px; }
+input:disabled + .onb-box { opacity: .6; }
+
+/* ---------- step 2: the folder, then the repositories per client ---------- */
+.onb-folder { display: flex; align-items: center; gap: 6px; height: calc(44px + var(--ui-box, 0px)); padding: 0 6px 0 14px; border: 1px solid var(--line-2);
+  border-radius: var(--radius-l); background: var(--raised); transition: border-color .12s, box-shadow .12s; }
+.onb-folder:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.onb-folder > .icon { color: var(--text-3); margin-right: 4px; }
+.onb-folder input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: var(--fs-sm) var(--font-mono); outline: none; }
+.onb-group + .onb-group { border-top: 1px solid var(--line); }
+.onb-group-head { display: flex; align-items: center; gap: 12px; padding: 10px 16px 4px; }
+.onb-group-head .nm, .onb-client { font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+/* the client's name, to change in place: no box until hovered or focused */
+.onb-client { width: 60%; min-width: 0; height: 24px; margin-left: -6px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--radius-s); background: none; font-family: inherit; }
+.onb-client:hover { border-color: var(--line-2); }
+.onb-client:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); color: var(--text); }
+.onb-group-head .meta { margin-left: auto; font-size: var(--fs-xs); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.onb-repos label { display: flex; align-items: center; gap: 12px; min-height: calc(38px + var(--ui-box, 0px)); padding: 0 16px; cursor: pointer; }
+.onb-repos label:hover { background: var(--hover); }
+.onb-repos ul { padding-bottom: 6px; }
+.onb-repos li.done label { cursor: default; background: none; }
+.onb-repos li.done .nm { color: var(--text-3); }
+
+/* ---------- steps 3 and 4: a single choice, as rows ---------- */
+.onb-options { display: flex; flex-direction: column; gap: 8px; }
+.onb-option { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-l);
+  background: var(--raised); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }
+.onb-option:hover { border-color: var(--line-2); }
+.onb-option.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--raised)); }
+.onb-option.off { opacity: .6; cursor: default; }
+.onb-option.off:hover { border-color: var(--line); }
+.onb-radio { width: 16px; height: 16px; flex: none; border: 1.5px solid var(--line-2); border-radius: 50%; transition: border-color .15s; }
+.onb-option.on .onb-radio { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 3.5px, transparent 4px); }
+.onb-option .txt { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.onb-option .nm { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.onb-option .line { font-size: var(--fs-sm); line-height: 1.45; color: var(--text-2); }
+/* the small board: a lane per column, a card or two in the ones its agents work */
+.onb-board { display: flex; flex: none; gap: 3px; width: 132px; height: 44px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--island); }
+.onb-lane { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; gap: 3px; padding: 3px 2px; border-radius: 3px; background: var(--selected); }
+.onb-mini { height: 7px; flex: none; border-radius: 2px; background: var(--line-2); }
+.onb-lane.k-testing .onb-mini, .onb-lane.k-review .onb-mini { background: color-mix(in srgb, var(--accent) 40%, var(--line-2)); }
+.onb-option.on .onb-board { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+@media (max-width: 620px) { .onb-board { display: none; } }
+
+/* step 4's tools: a switch per server, off until switched on */
+.onb-tools > li { display: block; padding: 0; }
+.onb-tools label { display: flex; align-items: center; gap: 12px; min-height: calc(44px + var(--ui-box, 0px)); padding: 0 16px; cursor: pointer; }
+.onb-tools .meta { max-width: 60%; font-size: var(--fs-xs); }
+.onb-tools li.done label { cursor: default; }
+.onb-tools li.done .nm { color: var(--text-3); }
+input:disabled + .onb-switch { opacity: .5; }
+.onb-switch { position: relative; width: 32px; height: 18px; flex: none; border-radius: var(--radius-pill); background: var(--line-2); transition: background .15s; }
+.onb-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s; }
+input:checked + .onb-switch { background: var(--accent); }
+input:checked + .onb-switch::after { transform: translateX(14px); }
+.onb-rename { display: flex; flex-direction: column; gap: 6px; padding: 0 16px 12px; }
+
+/* ---------- step 5: what you picked, and the message, folded ---------- */
+.onb-summary { margin: 0; }
+.onb-summary > div { display: flex; align-items: center; gap: 12px; min-height: calc(48px + var(--ui-box, 0px)); padding: 0 8px 0 16px; }
+.onb-summary > div + div { border-top: 1px solid var(--line); }
+.onb-summary dt { flex: none; width: 112px; color: var(--text-2); }
+.onb-summary dd { flex: 1; min-width: 0; margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.onb-summary dd:last-child { flex: none; }
+.onb-msg { border: 1px solid var(--line); border-radius: var(--radius-l); }
+.onb-msg summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; color: var(--text-2); cursor: pointer; list-style: none; border-radius: var(--radius-l); }
+.onb-msg summary::-webkit-details-marker { display: none; }
+.onb-msg summary:hover { color: var(--text); }
+.onb-msg summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.onb-msg summary .icon { margin-left: auto; transition: transform .2s; }
+.onb-msg[open] summary .icon { transform: rotate(180deg); }
+.onb-msg p { max-height: 240px; margin: 0; padding: 0 16px 16px; overflow-y: auto; white-space: pre-wrap; font-size: var(--fs-sm); line-height: 1.6; color: var(--text-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .onb-col { animation: none; }
+  .onb *, .onb *::before, .onb *::after { transition: none !important; }
 }
 
-/* ---------- the step body: the eyebrow, 8, the heading, 8, the line under it, then 32 (step 1) or 24 to the parts ---------- */
-/* the step scrolls inside the island, its actions stay at the island's foot */
-.onb-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.onb-body { display: flex; flex-direction: column; width: var(--onb-w); margin: 0 auto; padding: 48px 0 24px; }
-.onb-eyebrow { margin: 0 0 8px; font-size: var(--fs-sm); color: var(--text-2); }
-.onb-body h1 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--fs-xl); line-height: 1.15; font-weight: 700; letter-spacing: -.015em; }
-.onb-body h1:focus { outline: none; }
-.onb-body h1 .badge { letter-spacing: normal; }
-.onb-lead { margin: 8px 0 0; font-size: var(--fs-md); line-height: 1.6; color: var(--text-2); }
-.onb-parts { display: flex; flex-direction: column; gap: 24px; margin-top: 24px; }
-.onb-parts.first { margin-top: 32px; }
-@media (max-height: 700px) { .onb-body { padding-top: 28px; } }
-
-/* a part: its head 8 above the list, a caption 8 under it (10 on step 3) */
-.onb-part { display: flex; flex-direction: column; gap: 8px; }
-.onb-head { display: flex; align-items: center; gap: 12px; min-height: 26px; margin: 0; font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
-.onb-head h2 { margin: 0; font: inherit; }
-.onb-head .btn { margin-left: auto; }
-.onb-head .right { margin-left: auto; font-weight: 400; color: var(--text-3); }
-.onb-caption { margin: 0; font-size: var(--fs-xs); line-height: 1.4; color: var(--text-3); }
-.onb-caption.warn { color: var(--warning); }
-.onb-mcp > .panel + .onb-caption { margin-top: 2px; }
-.onb-info { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
-.onb-info .icon { width: 14px; height: 14px; color: var(--text-3); }
-.onb-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
-
-/* ---------- rows in a panel: CLIs (step 2) and Claude Code's MCP servers (step 3, Settings' import rows) ---------- */
-.onb-rows { margin: 0; padding: 0; list-style: none; overflow: hidden; }
-.onb-rows ul { margin: 0; padding: 0; list-style: none; }
-.onb-rows li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; }
-.onb-rows li + li { border-top: 1px solid var(--line); }
-.onb-rows .warn { font-size: var(--fs-xs); color: var(--warning); }
-/* a CLI: the tick, its name and "· Built in" 6 apart, its program on the right on one line */
-.onb-clis li { flex-wrap: wrap; align-items: center; min-height: calc(40px + var(--ui-box, 0px)); }
-.onb-clis .check { gap: 10px; min-width: 0; line-height: 20px; }
-.onb-clis .cli-name { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
-.onb-clis .prog { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--fs-sm); color: var(--text-3); }
-.onb-clis .warn { flex-basis: 100%; padding-left: 25px; }
-/* a server: its tick in a 15 × 20 box, so it sits on the first line; its lines 2 apart */
-.onb-servers .check { height: 20px; flex: none; }
-.onb-servers .cl-name { flex: 1; min-width: 0; display: grid; gap: 2px; line-height: 20px; }
-.onb-servers .cl-cmd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
-
-/* ---------- step 4: the summary (a key 190 wide, the value, Change) and the first message, quoted ---------- */
-.onb-summary { margin: 0; }
-.onb-summary > div { display: flex; align-items: center; gap: 12px; min-height: calc(44px + var(--ui-box, 0px)); padding: 8px 8px 8px 16px; }
-.onb-summary > div + div { border-top: 1px solid var(--line); }
-.onb-summary dt { flex: none; width: 190px; font-size: var(--fs-sm); color: var(--text-3); }
-.onb-summary dd { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.onb-summary dd:last-child { flex: none; }
-.onb-quote { margin: 0; padding: 2px 0 2px 12px; border-left: 2px solid var(--line-2); line-height: 1.5; color: var(--text); }
-
-/* ---------- a notice: a warning (no Claude Code) or a step's error, its words in text ---------- */
-.onb-notice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid; border-radius: var(--radius); color: var(--text); }
-.onb-notice.warn { border-color: var(--warning); background: var(--warning-soft); }
-.onb-notice.bad { border-color: var(--danger); background: var(--danger-soft); }
-.onb-notice .ni { display: grid; place-items: center; width: 16px; height: 20px; flex: none; }
-.onb-notice.warn .ni { color: var(--warning); }
-.onb-notice.bad .ni { color: var(--danger); }
-.onb-notice .nt { display: flex; flex-direction: column; gap: 10px; min-width: 0; line-height: 20px; overflow-wrap: anywhere; }
-.onb-notice p { margin: 0; }
-.onb-notice .na { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
-.onb-link { display: inline-flex; align-items: center; gap: 4px; }
-.onb-link .icon { width: 13px; height: 13px; }
-
-/* ---------- the step's error and the actions, under the body ---------- */
-.onb-error { flex: none; width: var(--onb-w); margin: 0 auto 16px; }
-/* the actions at the island's foot, 24px from its bottom edge, above a line */
-.onb-actions { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; width: var(--onb-w); margin: 0 auto 24px;
-  padding-top: 16px; border-top: 1px solid var(--line); }
-/* Restore from Hersir Cloud (GA-360, GA-317's frame 4): a strip at the island's foot, under step 1's actions, on raised with
-   a line border */
-.onb-cloud { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: -12px 12px 12px;
-  padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--text-2); font-size: var(--fs-sm); }
+/* Restore from Hersir Cloud (GA-360, GA-317's frame 4): a strip under the first step's actions, on raised with a line
+   border */
+.onb-cloud { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 20px; padding: 8px 8px 8px 12px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--text-2); font-size: var(--fs-sm); }
 .onb-cloud .btn { flex: none; }

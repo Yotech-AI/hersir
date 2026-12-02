@@ -443,7 +443,9 @@ fn the_start_logs_each_parts_time_once() {
 
 /// A Tauri command as written: its name, whether it is async, and its body (from `#[tauri::command]` to the next one).
 fn commands(src: &str) -> Vec<(String, bool, String)> {
-    src.match_indices("#[tauri::command]").map(|(at, _)| {
+    // the attribute on a line of its own, not its name in a comment (GA-373: remote/dispatch.rs's module comment names it)
+    let attribute = |at: usize| src[..at].rsplit('\n').next().is_some_and(|before| before.trim().is_empty());
+    src.match_indices("#[tauri::command]").filter(|(at, _)| attribute(*at)).map(|(at, _)| {
         let rest = &src[at..];
         let fn_at = rest.find("fn ").unwrap();
         let name: String = rest[fn_at + 3..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
@@ -501,9 +503,13 @@ fn only_the_six_named_commands_are_not_async_each_says_why_and_the_window_gets_t
     assert!(!tools.contains("list_lean") && !tools.contains("get_lean"), "the tools read tasks::list and team::get");
     assert!(text("tools/read.rs").contains("tasks::list(cx.db()"));
     // the window's two events, and the old ones gone
+    // GA-373: the window's event for each note is `Note::event` (runs.rs), which lib.rs's notifier emits as it is
     let lib = text("lib.rs");
-    assert!(lib.contains("app.emit(\"run-events\"") && lib.contains("app.emit(\"chat-events\""));
+    let runs_rs = text("src/runs.rs");
+    assert!(runs_rs.contains("(\"run-events\".into(), json!({ \"runId\": run_id") && runs_rs.contains("(\"chat-events\".into(), json!({ \"threadId\": thread_id"));
+    assert!(lib.contains("let (name, payload) = note.event();\n        let _ = app.emit(&name, payload);"));
     assert!(!lib.contains("\"run-event\"") && !lib.contains("\"chat-event\""));
+    assert!(!runs_rs.contains("\"run-event\"") && !runs_rs.contains("\"chat-event\""));
 }
 
 #[tokio::test]

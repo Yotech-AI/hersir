@@ -160,7 +160,9 @@ describe("contract CT in src-tauri (GA-133)", () => {
   });
 
   it("emits terminals-changed with the list", () => {
-    expect(lib).toContain(`runs::Note::TerminalsChanged(list) => app.emit("terminals-changed", list)`);
+    // GA-373: the window's event for each note is Note::event (runs.rs), which ui_notifier emits as it is
+    expect(rust("runs.rs")).toContain(`Note::TerminalsChanged(list) => ("terminals-changed".into(), value(to_value(list)))`);
+    expect(lib).toContain("let (name, payload) = note.event();\n        let _ = app.emit(&name, payload);");
   });
 });
 
