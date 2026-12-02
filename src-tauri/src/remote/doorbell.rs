@@ -2,7 +2,8 @@
 //! on its own thread. It joins `private-account.<user>` (the server's events) and `presence-account.<user>` (which
 //! devices are online), and each session's `private-remote.<host>.<device>`; it sends what the sessions and pairing put in
 //! the outbox, and hands what comes in to them. A connection that drops is made again, with a growing pause (2 s up to a
-//! minute); meanwhile every other device counts as offline.
+//! minute); meanwhile every other device counts as offline. The server's events are hints that a connection that was
+//! away misses: once the account's channel is joined again, the host's waiting pairing is asked about at once (GA-383).
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -275,6 +276,11 @@ fn event(st: &AppState, me: &str, account: &str, sock: &mut Socket, e: Event, jo
             noise::presence_moved(st);
         }
         "pusher_internal:subscription_succeeded" => {
+            // the account's events come again: a pairing.joined sent while this connection was away is lost, so the
+            // host's waiting pairing is asked about at once (GA-383)
+            if ch == format!("private-account.{account}") {
+                pairing::ask_now(st);
+            }
             joined.insert(ch);
         }
         "pusher:subscription_error" if ch.starts_with("private-remote.") => {

@@ -111,6 +111,14 @@ again.". *Files* below says how a blob is sealed.
 - **The doorbell**: one connection to Reverb while the computer is signed in, on `private-account.<user>` and
   `presence-account.<user>`. A host joins its devices' `private-remote.<host>.<device>` channels before presence, so a
   device that sees it come finds it listening. A dropped connection is made again, 2 seconds up to a minute apart.
+- **A host's pairing that waits** asks Hersir Cloud every 3 seconds whether a device joined it (`GET /pairings/{id}`,
+  404 until one did), and at once when the doorbell joins the account's channel again, as a device asks every 3 seconds
+  for the host's answer (`GET /pairings/{id}/confirmation`): `pairing.joined` and `pairing.confirmed` are hints, and one
+  sent while the connection to Reverb was away is lost (GA-383). Whichever finds the device first, the event or the
+  asking, reads it and checks its MAC; the other then does nothing, so the host asks *Add MacBook to PC?* once. When the
+  asking found it and the event didn't come within 5 seconds after, Hersir's log says `gizai: a pairing's device was
+  found by asking Hersir Cloud; its pairing.joined event didn't come.` The asking stops when the pairing ends: a device
+  found, *Add* or *Cancel*, a new code, its 5 minutes over, the switch turned off, or Hersir quitting.
 - **A device** starts a session when a paired host is online with its switch on (presence), after pairing, on *Check
   again* and on a call; a handshake without an answer in 10 seconds shows the host offline. After a `bye` it waits a
   minute before it starts one by itself; a call starts one at once.
@@ -334,8 +342,10 @@ calls once a test gives it a handler, `remote.set_handler(remote::dispatch::hand
 runner of the test's own. A test that sets its own `notify` wraps it in `remote::events::tap`, so the host's devices still
 hear its events, and a device shows a host with `remote::forward::select`. The fake can change a
 byte of, replay, swap, drop or change the `p` and `of` of the next `client-m` (`tamper_next`, `Tamper::Part`), close a
-device's connections (`disconnect`), end a pairing's 5 minutes (`expire_pairing`), put another key in the next join or
+device's connections (`disconnect`), end a pairing's 5 minutes (`expire_pairing`) or make new ones shorter
+(`set_pairing_length`, which the host's own clock sees too), put another key in the next join or
 confirmation (`replace_next_join_key`, `replace_next_confirm_key`), give the next blob the id of the one before it
-(`repeat_next_blob_id`), and fail the next call once (`fail_next`, such as `DELETE /pairs` for a Hersir Cloud that can't
+(`repeat_next_blob_id`), send the server's events of a name to no one (`drop_events`, such as `pairing.joined`), and
+fail the next call once (`fail_next`, such as `DELETE /pairs` for a Hersir Cloud that can't
 be reached). Noise's own test vectors for `Noise_KK_25519_AESGCM_SHA256`
 (cacophony's) run against `gizai_cloud_client::noise::snow` with `noise::params()`.
