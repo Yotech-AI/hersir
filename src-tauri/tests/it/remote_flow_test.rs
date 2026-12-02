@@ -15,6 +15,9 @@
 // - GA-380 QA: a frame whose `p` or `of` the relay changed ends the session either way, and GA-375's lost `stop_run`
 //   (glued to the deflated call before it) ends it too; Remove while Hersir Cloud can't be reached ends the session at
 //   once, says "Removed here. Hersir Cloud is told as soon as it can be reached.", and tells it once the doorbell is back.
+// - GA-383 QA: a host's waiting pairing asks Hersir Cloud every 3 seconds (`GET /pairings/{id}`, counted in the fake's
+//   calls), finds a device whose pairing.joined the fake dropped, and stops asking at a device found, Cancel on the
+//   question, a new code, Cancel, the switch turned off, quitting, and when the pairing runs out.
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -381,6 +384,125 @@ fn a_pairing_cant_be_joined_twice() {
     assert_eq!(remote::pairing::pair(&other.st, &p.code, None).unwrap_err(), EXPIRED);
     assert_eq!(remote::status(&pc.st).devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["MacBook"]);
     assert!(remote::pairing::hosts(&other.st).is_empty());
+}
+
+// ---- GA-383: the host asks about its waiting pairing itself ----
+// (the log line, and the pairing.joined lost while the connection to Reverb was away: remote_pairing_asking_test.rs)
+
+/// How often PC asked Hersir Cloud whether a device joined pairing `id` (`GET /pairings/{id}`), and how many of those
+/// found one (200; a 404 is nobody yet).
+fn asked(f: &FakeCloud, id: &str) -> (usize, usize) {
+    let end = format!("/pairings/{}", id.to_ascii_lowercase());
+    let calls: Vec<_> = f.calls().into_iter().filter(|c| c.method == "GET" && c.path.to_ascii_lowercase().ends_with(&end)).collect();
+    (calls.len(), calls.iter().filter(|c| c.status == 200).count())
+}
+
+/// Waits until PC asked about pairing `id` at least `n` times.
+fn asks(f: &FakeCloud, id: &str, n: usize) {
+    until(&format!("PC asks about its pairing {n} times"), 15, || (asked(f, id).0 >= n).then_some(()));
+}
+
+/// Once the pairing `id` ended: how often PC asked about it by then (a moment later, so a read under way is counted).
+fn when_ended(f: &FakeCloud, id: &str) -> (String, usize) {
+    std::thread::sleep(Duration::from_millis(300));
+    (id.to_string(), asked(f, id).0)
+}
+
+/// Long enough for two more asks, had the asking gone on.
+fn two_asks_later() {
+    std::thread::sleep(remote::pairing::ASK_EVERY * 2 + Duration::from_secs(1));
+}
+
+#[test]
+fn ga383_a_waiting_pairing_asks_every_3_seconds_and_stops_at_a_new_code_cancel_the_switch_turned_off_and_quit() {
+    let f = FakeCloud::start().unwrap();
+    let pc = hersir(&f, "PC", false);
+    set(&pc, Some(true), None).unwrap();
+    start(&pc, &f);
+    assert_eq!(remote::pairing::ASK_EVERY, Duration::from_secs(3));
+
+    // nobody joins: PC asks every 3 seconds, and Hersir Cloud answers 404 each time
+    let began = Instant::now();
+    let p1 = remote::pairing::start(&pc.st).unwrap();
+    asks(&f, &p1.pairing_id, 2);
+    let took = began.elapsed();
+    assert!(took >= Duration::from_millis(5_500) && took < Duration::from_secs(10), "two asks after {took:?}: every 3 s");
+    assert_eq!(asked(&f, &p1.pairing_id).1, 0, "nobody joined");
+    assert!(remote::status(&pc.st).pairing.is_some_and(|p| p.joined.is_none() && p.problem.is_none()), "a 404 keeps it waiting");
+
+    let mut ended = Vec::new();
+    // a new code: the first one's asking stops
+    let p2 = remote::pairing::start(&pc.st).unwrap();
+    ended.push(when_ended(&f, &p1.pairing_id));
+    asks(&f, &p2.pairing_id, 1);
+    // Cancel (remote_pair_cancel)
+    remote::pairing::cancel(&pc.st, &p2.pairing_id).unwrap();
+    ended.push(when_ended(&f, &p2.pairing_id));
+    // the switch turned off
+    let p3 = remote::pairing::start(&pc.st).unwrap();
+    asks(&f, &p3.pairing_id, 1);
+    set(&pc, Some(false), None).unwrap();
+    ended.push(when_ended(&f, &p3.pairing_id));
+    // Hersir quits
+    set(&pc, Some(true), None).unwrap();
+    let p4 = remote::pairing::start(&pc.st).unwrap();
+    asks(&f, &p4.pairing_id, 1);
+    remote::stop(&pc.st);
+    assert!(remote::status(&pc.st).pairing.is_none(), "quitting lets go of the pairing");
+    ended.push(when_ended(&f, &p4.pairing_id));
+
+    two_asks_later();
+    for (why, (id, n)) in ["a new code", "Cancel", "the switch turned off", "quit"].into_iter().zip(ended) {
+        assert_eq!(asked(&f, &id).0, n, "PC still asks about a pairing ended by {why}");
+    }
+}
+
+#[test]
+fn ga383_the_asking_stops_when_the_pairing_runs_out() {
+    let f = FakeCloud::start().unwrap();
+    f.set_pairing_length(4_000);
+    let pc = hersir(&f, "PC", false);
+    set(&pc, Some(true), None).unwrap();
+    start(&pc, &f);
+    let p = remote::pairing::start(&pc.st).unwrap();
+    assert!(p.expires_at <= gizai_core::ids::now_ms() + 4_000, "the host's clock sees the shorter pairing too");
+    asks(&f, &p.pairing_id, 1);
+    let shown = until("PC shows the code ran out", 10, || remote::status(&pc.st).pairing.filter(|x| x.problem.is_some()));
+    assert_eq!(shown.problem.as_deref(), Some("This code has expired."));
+    let (id, n) = when_ended(&f, &p.pairing_id);
+    two_asks_later();
+    assert_eq!(asked(&f, &id).0, n, "PC still asks about a pairing that ran out");
+}
+
+#[test]
+fn ga383_with_pairing_joined_dropped_the_asking_finds_the_device_stops_and_cancel_on_the_question_pairs_nothing() {
+    let f = FakeCloud::start().unwrap();
+    f.drop_events("pairing.joined", true);
+    let pc = hersir(&f, "PC", false);
+    let mac = hersir(&f, "MacBook", true);
+    set(&pc, Some(true), None).unwrap();
+    start(&pc, &f);
+    start(&mac, &f);
+    let p = remote::pairing::start(&pc.st).unwrap();
+    let st = mac.st.clone();
+    let code = p.code.clone();
+    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
+    let joined = until("PC finds MacBook by asking", 10, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
+    assert_eq!((joined.device_id.as_str(), joined.name.as_str()), (mac.id.as_str(), "MacBook"));
+    // the device is read once, and then the asking stops, before PC's answer
+    let (n, found) = asked(&f, &p.pairing_id);
+    assert_eq!(found, 1, "PC read MacBook once");
+    two_asks_later();
+    assert_eq!(asked(&f, &p.pairing_id).0, n, "PC still asks once it found the device");
+    // Cancel on the question: nothing is paired, and PC doesn't ask again
+    remote::pairing::answer(&pc.st, &p.pairing_id, false, "full").unwrap();
+    assert!(remote::status(&pc.st).pairing.is_none());
+    two_asks_later();
+    assert_eq!(asked(&f, &p.pairing_id).0, n, "PC asks again after Cancel");
+    assert!(remote::status(&pc.st).devices.is_empty() && f.pairs().is_empty());
+    // MacBook waits for an answer that won't come: its own Cancel ends it
+    remote::pairing::cancel(&mac.st, "").unwrap();
+    assert_eq!(joining.join().unwrap().unwrap_err(), "The pairing was cancelled.");
 }
 
 // ---- what ends a session ----
