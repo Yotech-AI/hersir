@@ -342,7 +342,8 @@ calls once a test gives it a handler, `remote.set_handler(remote::dispatch::hand
 runner of the test's own. A test that sets its own `notify` wraps it in `remote::events::tap`, so the host's devices still
 hear its events, and a device shows a host with `remote::forward::select`. The fake can change a
 byte of, replay, swap, drop or change the `p` and `of` of the next `client-m` (`tamper_next`, `Tamper::Part`), close a
-device's connections (`disconnect`), end a pairing's 5 minutes (`expire_pairing`), put another key in the next join or
+device's connections (`disconnect`), end a pairing's 5 minutes (`expire_pairing`) or make new ones shorter
+(`set_pairing_length`, which the host's own clock sees too), put another key in the next join or
 confirmation (`replace_next_join_key`, `replace_next_confirm_key`), give the next blob the id of the one before it
 (`repeat_next_blob_id`), send the server's events of a name to no one (`drop_events`, such as `pairing.joined`), and
 fail the next call once (`fail_next`, such as `DELETE /pairs` for a Hersir Cloud that can't

@@ -15,7 +15,8 @@
 //!   `client-m`; `disconnect` closes a device's connections, as when it quits or loses the network; `expire_pairing` ends
 //!   a pairing's 5 minutes; `relay_blobs`, `relay_blob_bytes` and `expire_relay_blob` show and age the blobs, and
 //!   `repeat_next_blob_id` plays a Hersir Cloud that gives a blob id twice (GA-380); `drop_events` keeps the server's
-//!   events of a name, such as `pairing.joined`, from everyone (GA-383).
+//!   events of a name, such as `pairing.joined`, from everyone, and `set_pairing_length` makes new pairings shorter
+//!   (GA-383).
 use std::collections::{HashMap, HashSet};
 use std::net::TcpStream;
 use std::sync::mpsc;
@@ -83,6 +84,8 @@ pub(super) struct RelayState {
     repeat_blob_id: bool,
     /// The server's events that go to no one (`drop_events`), by name.
     dropped: HashSet<String>,
+    /// How long a new pairing lasts, in ms (`set_pairing_length`); None: 5 minutes.
+    pairing_ms: Option<i64>,
 }
 
 /// A relay blob: its sender and receiver, its sealed size, and where it is.
@@ -272,6 +275,12 @@ impl super::FakeCloud {
             s.relay.dropped.remove(event);
         }
     }
+
+    /// From now on a new pairing lasts `ms` (5 minutes to begin with), in its `expires_at` too, so the host's own clock
+    /// ends it as well (GA-383); `expire_pairing` ends only the fake's.
+    pub fn set_pairing_length(&self, ms: i64) {
+        self.state().relay.pairing_ms = Some(ms);
+    }
 }
 
 // ---- the API ----
@@ -307,7 +316,7 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                 return Some(plan_required());
             }
             let id = uuid7();
-            let expires_at = now + 5 * MINUTE;
+            let expires_at = now + s.relay.pairing_ms.unwrap_or(5 * MINUTE);
             s.relay.pairings.push(PairingState {
                 id: id.clone(), account: account.into(), host: device.into(), expires_at, join: None, device: None, confirm: None, cancelled: false,
             });
