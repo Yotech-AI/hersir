@@ -6,8 +6,9 @@
 // - on a device (C): one (one host, PC, and no projects here: no rail), device (this computer, PC with 3 in its Inbox, and
 //   Laptop offline), connecting, offline, remote-off, old, removed, plan (Hersir Cloud's plan ended).
 // Without it, this computer is the only host: no rail, Use from other devices off. `&drop=<seconds>` makes PC go offline
-// after that long (the band). Add a device's code is joined by "iPhone (Safari)" after 4 seconds. Any repository is EUQR on
-// PC in the repository note, on a device.
+// after that long (the band). Add a device's code is joined by "iPhone (Safari)" after 4 seconds (remote-changed, with the
+// pairing in the status, as the host sends it); `&pairing=mismatch` ends it with a code that doesn't match instead. Any
+// repository is EUQR on PC in the repository note, on a device.
 import { emit } from "@tauri-apps/api/event";
 import type { Host, HostState, Pairing, RemoteAction, RemoteDevice, RemoteStatus } from "../types";
 
@@ -16,6 +17,7 @@ const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const q = new URLSearchParams(globalThis.location?.search ?? "");
 const asked = q.get("remote") ?? "";
 const drop = Number(q.get("drop") ?? "0");
+const mismatch = q.get("pairing") === "mismatch";
 
 const at = (h: number, m: number, daysAgo = 0) => { const d = new Date(Date.now() - daysAgo * DAY); d.setHours(h, m, 0, 0); return d.getTime(); };
 
@@ -43,7 +45,7 @@ function statusFor(state: string): RemoteStatus {
     { id: "d-mac", name: "MacBook", kind: "desktop", scope: "full", connected: true, lastSeenAt: Date.now(), pairedAt: Date.now() - 9 * DAY, push: false },
     { id: "d-iphone", name: "iPhone (Safari)", kind: "web", scope: "board", connected: false, lastSeenAt: Date.now() - 2 * HOUR, pairedAt: Date.now() - 3 * DAY, push: true },
   ];
-  const base: RemoteStatus = { on: true, keepAwake: true, signedIn: true, plan: true, devices: [], problem: null };
+  const base: RemoteStatus = { on: true, keepAwake: true, signedIn: true, plan: true, devices: [], problem: null, pairing: null };
   switch (state) {
     case "host": return { ...base, devices };
     case "host-empty": return base;
@@ -63,7 +65,9 @@ let joinTimer: ReturnType<typeof setTimeout> | null = null;
 let pairings = 0;
 
 const hostsChanged = () => { void emit("hosts-changed", structuredClone(hosts)); return structuredClone(hosts); };
-const remoteChanged = () => { void emit("remote-changed", structuredClone(st)); return structuredClone(st); };
+// the status with the pairing this host offers now, as the host sends it
+const status = (): RemoteStatus => structuredClone({ ...st, pairing });
+const remoteChanged = () => { void emit("remote-changed", status()); return status(); };
 const setHost = (id: string, change: Partial<Host>) => { hosts = hosts.map((h) => (h.id === id ? { ...h, ...change } : h)); };
 
 if (drop > 0) setTimeout(() => { setHost("pc", { state: "offline", offlineSince: Date.now() }); hostsChanged(); }, drop * 1000);
@@ -81,7 +85,7 @@ const code = () => `HP-${Math.random().toString(36).slice(2, 6).toUpperCase()}-7
 /** The answer to a remote command, or undefined for a command that isn't one. */
 export function remoteAnswer(cmd: string, args: Row): unknown {
   switch (cmd) {
-    case "remote_status": return structuredClone(st);
+    case "remote_status": return status();
     case "remote_set": {
       const s = (args.s ?? {}) as { on?: boolean; keepAwake?: boolean };
       if (s.on && st.problem && (st.problem.kind === "signed_out" || st.problem.kind === "plan")) return Promise.reject(st.problem.message);
@@ -92,14 +96,16 @@ export function remoteAnswer(cmd: string, args: Row): unknown {
     case "remote_pair_start": {
       if (!st.on) return Promise.reject("Turn on Use from other devices first.");
       pairing = { pairingId: `pair-${++pairings}`, qr: `https://app.hersir.dev/pair#p=0193b0c4-7d1e-7c55-9d2a-${Date.now()}&h=pc&s=k3Jx9QmZ2vB7tYpW5nL0aA`,
-        code: code(), expiresAt: Date.now() + 5 * MIN, joined: null };
+        code: code(), expiresAt: Date.now() + 5 * MIN, joined: null, problem: null };
       if (joinTimer) clearTimeout(joinTimer);
       const id = pairing.pairingId;
       joinTimer = setTimeout(() => {
         if (!pairing || pairing.pairingId !== id) return;
-        pairing = { ...pairing, joined: { deviceId: `d-${Date.now()}`, name: "iPhone (Safari)", kind: "web" } };
-        void emit("remote-pairing", structuredClone(pairing));
+        pairing = mismatch ? { ...pairing, problem: "A device joined with a code that doesn't match. Show a new code and try again." }
+          : { ...pairing, joined: { deviceId: `d-${Date.now()}`, name: "iPhone (Safari)", kind: "web" } };
+        remoteChanged();
       }, 4000);
+      remoteChanged();
       return structuredClone(pairing);
     }
     case "remote_pair_answer": {
@@ -112,7 +118,7 @@ export function remoteAnswer(cmd: string, args: Row): unknown {
       }
       return remoteChanged();
     }
-    case "remote_pair_cancel": { if (pairing?.pairingId === args.pairingId) pairing = null; return null; }
+    case "remote_pair_cancel": { if (pairing?.pairingId === args.pairingId) { pairing = null; remoteChanged(); } return null; }
     case "remote_remove_device": { st = { ...st, devices: st.devices.filter((d) => d.id !== args.id) }; return remoteChanged(); }
     case "remote_disconnect_all": { st = { ...st, devices: st.devices.map((d) => ({ ...d, connected: false, lastSeenAt: Date.now() })) }; remoteChanged(); return null; }
     case "remote_device_log": return args.id === "d-mac" ? structuredClone(LOG) : [];
