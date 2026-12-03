@@ -20,7 +20,12 @@ vi.mock("react", async (orig) => {
   const useEffect = (() => {}) as typeof R.useEffect;
   // The Terminal section (GA-136) reads the open terminals from their store: the snapshot, outside React too
   const useSyncExternalStore = ((_subscribe: unknown, snapshot: () => unknown) => snapshot()) as typeof R.useSyncExternalStore;
-  return { ...R, default: { ...R, useState, useEffect, useSyncExternalStore }, useState, useEffect, useSyncExternalStore };
+  // GA-391: your name at the foot (YouMenu) keeps its button and menu in refs and focuses in a layout effect: plain values
+  // and nothing, outside React too
+  const useRef = ((current: unknown) => ({ current })) as typeof R.useRef;
+  const useLayoutEffect = (() => {}) as typeof R.useLayoutEffect;
+  const hooks = { useState, useEffect, useSyncExternalStore, useRef, useLayoutEffect };
+  return { ...R, default: { ...R, ...hooks }, ...hooks };
 });
 
 const state = vi.hoisted(() => ({
@@ -32,7 +37,7 @@ const state = vi.hoisted(() => ({
 vi.mock("../api", async (orig) => {
   // Each list the sidebar loads names itself, so the replaced useData hands back its fixture at once.
   const as = (key: string) => () => { const p = { key, catch: () => p }; return p; };
-  return { ...(await orig<object>()), listProjects: as("projects"), listTasks: as("tasks"), getTeam: as("team"), memoryNotes: as("notes"), listChatThreads: as("threads") };
+  return { ...(await orig<object>()), listProjects: as("projects"), listTasks: as("tasks"), getTeam: as("team"), memoryNotes: as("notes"), listChatThreads: as("threads"), listUsers: as("users") };
 });
 vi.mock("../lib/useData", () => ({
   useData: (fetch: () => { key: string }) => ({ data: state.data[fetch().key] ?? null, error: null, reload: () => {}, setData: () => {} }),
@@ -123,8 +128,9 @@ function section(page: string, name: string): string {
   const labelled = name === "Memory" || name === "Editor" || name === "Docs";
   const start = page.indexOf(`<div class="nav-section"${labelled ? ` aria-label="${name}"` : ""}><div class="nav-label">${name === "Agents" || labelled ? '<span class="fold">' : ""}${name}`);
   expect(start, `the ${name} section`).toBeGreaterThan(-1);
-  const end = page.indexOf('<div class="nav-section"', start + 1);
-  return page.slice(start, end === -1 ? undefined : end);
+  // the next section, or the foot (GA-391: no Company section there any more, so the last section ends where the foot begins)
+  const ends = [page.indexOf('<div class="nav-section"', start + 1), page.indexOf('<div class="side-foot"', start + 1)].filter((i) => i > -1);
+  return page.slice(start, ends.length ? Math.min(...ends) : undefined);
 }
 /** The heading row of a section. */
 const head = (page: string, name: string) => { const s = section(page, name); return s.slice(0, s.indexOf("</div>") + 6); };
@@ -149,16 +155,18 @@ describe("the carets on Agents and Memory (GA-90)", () => {
     expect(page).toContain('<div class="nav-list" id="side-agents" hidden=""></div>');
     expect(page).toContain('<div class="nav-list" id="side-memory" hidden=""></div>');
   });
-  it("are only on Terminal (GA-136), Editor (GA-113), Agents, Docs and Memory: Work, Projects and Company have none", () => {
+  it("are only on Terminal (GA-136), Editor (GA-113), Agents, Docs and Memory: Work and Projects have none, and Company is gone (GA-391)", () => {
     const page = html();
-    // GA-291: Close sidebar has aria-expanded too (it controls the whole sidebar, #sidebar); the carets are the rest
-    expect(page.match(/aria-expanded=/g)).toHaveLength(6);
+    // GA-291: Close sidebar has aria-expanded too (it controls the whole sidebar, #sidebar), and GA-391's button with your
+    // name at the foot (it opens a menu); the carets are the rest
+    expect(page.match(/aria-expanded=/g)).toHaveLength(7);
     expect(page.match(/aria-expanded="true" aria-controls="sidebar"/g)).toHaveLength(1);
+    expect(page.match(/aria-haspopup="menu" aria-expanded="false"/g)).toHaveLength(1);
     expect(page.match(/aria-expanded="(true|false)" aria-controls="side-/g)).toHaveLength(5);
     expect(page.match(/lucide-chevron-(down|up)/g)).toHaveLength(5);
     expect([...page.matchAll(/aria-controls="side-(\w+)"/g)].map((m) => m[1])).toEqual(["terminal", "editor", "agents", "docs", "memory"]);
     expect(head(page, "Work")).toBe('<div class="nav-section"><div class="nav-label">Work</div>');
-    expect(page).toContain('<div class="nav-label">Company</div>');
+    expect(page).not.toContain("Company");
   });
   it("are buttons, so Tab reaches them and Enter or Space clicks them", () => {
     const page = html();
@@ -341,11 +349,12 @@ describe("nothing else changes (GA-90)", () => {
     caret("memory").onClick();
     expect(html()).toContain('<div class="nav-section" aria-label="Memory">');
   });
-  it("keeps Projects, Work and Company as they were", () => {
+  it("keeps Projects and Work as they were; the foot has your name instead of Company (GA-391)", () => {
     const page = html();
     expect(section(page, "Projects")).toMatch(/<a class="nav-item" href="#\/project\/kade"><span class="dot" style="background:var\(--c-yellow\)"><\/span><span>Kade portal<\/span><\/a>/);
     expect(section(page, "Work")).toContain('href="#/tasks"');
-    expect(page).toMatch(/<div class="side-foot"><div class="nav-section"><div class="nav-label">Company<\/div>/);
+    expect(page).toMatch(/<div class="side-foot"><div class="you-wrap"><button type="button" class="nav-item you-btn"/);
+    expect(page).not.toContain(">Company<");
   });
 });
 
@@ -522,5 +531,76 @@ describe("Tasks in the sidebar on a project's tasks (GA-372)", () => {
     store.set("gizai-task-project", "kade");
     expect(tasksLink({ page: "project", id: "kade" })[0].href).toBe("#/tasks");
     store.delete("gizai-task-project");
+  });
+});
+
+// GA-391 QA: Team is the first row under Agents (the Team page, with the Network icon), above the agents and above "No agents
+// yet", marked while the Team page is open. The foot has no Company section any more: your name (YouMenu) is its last row,
+// under the test-data tag (and the notices, UpdateNotice.test.tsx and restoreContract.test.ts; the connected line,
+// SidebarHost.test.tsx). Your name is the users list's name for youId, else You.
+describe("Team under Agents and your name at the foot (GA-391)", () => {
+  const JEFFREY = { id: "u1", name: "Jeffrey Sevinga", handle: "jeffrey", email: "jeffrey@example.com", openTasks: 0 };
+  const render = (route: Record<string, string> = { page: "tasks" }, more: Record<string, unknown> = {}) => {
+    slot = 0;
+    return renderToStaticMarkup(<Sidebar {...props} route={route as never} {...more} />);
+  };
+  /** The rows under Agents: their link, whether marked, their icon and their text. */
+  const agentRows = (page: string) => {
+    const list = section(page, "Agents");
+    return (list.match(/<a [^>]*>[\s\S]*?<\/a>/g) ?? []).map((l) => ({
+      href: /href="([^"]*)"/.exec(l)![1], on: /class="nav-item on"/.test(l), current: l.includes('aria-current="page"'),
+      icon: /class="lucide (lucide-[\w-]+)/.exec(l)?.[1] ?? null, text: l.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+    }));
+  };
+
+  it("Team is the first row under Agents, with the Network icon, linking to #/team, above every agent", () => {
+    const rows = agentRows(render());
+    expect(rows[0]).toEqual({ href: "#/team", on: false, current: false, icon: "lucide-network", text: "Team" });
+    expect(rows.slice(1).map((r) => r.href)).toEqual(["#/agent/lead", "#/agent/be", "#/agent/fe", "#/agent/qa"]);
+    expect(rows.filter((r) => r.text === "Team")).toHaveLength(1);
+  });
+  it.each([[{ page: "team" }], [{ page: "team", id: "workflow" }]])("Team is marked (on, aria-current) while the Team page is open: %j", (route) => {
+    const rows = agentRows(render(route));
+    expect(rows[0]).toMatchObject({ href: "#/team", on: true, current: true });
+    expect(rows.slice(1).some((r) => r.on)).toBe(false);
+  });
+  it.each([[{ page: "tasks" }], [{ page: "agent", id: "be" }], [{ page: "usage" }], [{ page: "users" }], [{ page: "settings" }]])("Team is not marked elsewhere: %j", (route) => {
+    expect(agentRows(render(route))[0]).toMatchObject({ href: "#/team", on: false, current: false });
+  });
+  it("an agent's page still marks only that agent", () => {
+    const rows = agentRows(render({ page: "agent", id: "be" }));
+    expect(rows.filter((r) => r.on).map((r) => r.href)).toEqual(["#/agent/be"]);
+  });
+  it("with no agents, No agents yet stays under Team", () => {
+    team([you]);
+    const rows = agentRows(render());
+    expect(rows.map((r) => [r.href, r.text])).toEqual([["#/team", "Team"], ["#/team", "No agents yet"]]);
+  });
+  it("folding Agents folds Team with it, and opening it shows Team first again", () => {
+    caret("agents").onClick();
+    expect(section(html(), "Agents")).not.toContain('href="#/team"');
+    caret("agents").onClick();
+    expect(agentRows(html())[0]!.text).toBe("Team");
+  });
+  it("has no Company section, and no Usage, Users or Settings link left in the sidebar", () => {
+    const page = render();
+    expect(page).not.toContain("Company");
+    for (const h of ["#/usage", "#/users", "#/settings"]) expect(page).not.toContain(`href="${h}"`);
+  });
+  it("ends the foot with your name: the test-data tag first, then the button", () => {
+    const page = render({ page: "tasks" }, { dataLabel: "qa", dataDir: "/tmp/qa" });
+    const foot = page.slice(page.indexOf('<div class="side-foot">'));
+    expect(foot).toMatch(/^<div class="side-foot"><div class="data-tag" title="\/tmp\/qa"><svg[^>]*lucide-flask-conical[^>]*>.*?<\/svg>Test data: qa<\/div><div class="you-wrap"><button [^>]*class="nav-item you-btn"[^>]*>.*<\/button><\/div><\/div><\/aside>$/);
+  });
+  it("names you as the users list does (the person whose id is youId), with your initials in the avatar", () => {
+    state.data.users = [{ ...JEFFREY, id: "u2", name: "Someone Else" }, JEFFREY];
+    const page = render();
+    expect(page).toMatch(/<button type="button" class="nav-item you-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Jeffrey Sevinga" title="Jeffrey Sevinga, jeffrey@example.com"><span class="avatar" title="Jeffrey Sevinga">JS<\/span><span class="you-name">Jeffrey Sevinga<\/span><svg[^>]*lucide-chevrons-up-down[^>]*>/);
+  });
+  it("says You without a name for you yet, and on another computer's workspace before it answers (youId empty)", () => {
+    state.data.users = null;
+    expect(render()).toMatch(/aria-label="You" title="You"><span class="avatar" title="You">[^<]*<\/span><span class="you-name">You<\/span>/);
+    state.data.users = [JEFFREY];
+    expect(render({ page: "tasks" }, { youId: "" })).toContain('<span class="you-name">You</span>');
   });
 });
