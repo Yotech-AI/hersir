@@ -280,14 +280,22 @@ impl Db {
         conn.pragma_update(None, "foreign_keys", "OFF")?;
         migrations().to_latest(&mut conn)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        let device_id: Option<String> = conn
-            .query_row("SELECT id FROM devices WHERE is_self = 1 LIMIT 1", [], |r| r.get(0))
+        let me: Option<(String, String)> = conn
+            .query_row("SELECT id, name FROM devices WHERE is_self = 1 LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
             .ok();
-        let device_id = match device_id {
-            Some(d) => d,
+        let device_id = match me {
+            Some((id, name)) => {
+                // GA-386: a computer Hersir called "this machine" (it started without $HOSTNAME), or nothing, gets its own
+                // name now; a name the person set stays
+                if crate::devices::needs_name(&name) {
+                    conn.execute("UPDATE devices SET name = ?2 WHERE id = ?1", rusqlite::params![id, crate::devices::new_name()])?;
+                }
+                id
+            }
             None => {
                 let id = ids::new_id();
-                let name = std::env::var("HOSTNAME").unwrap_or_else(|_| "this machine".into());
+                // GA-386: the computer's own name (macOS's Computer Name, the host name, COMPUTERNAME), not $HOSTNAME
+                let name = crate::devices::new_name();
                 conn.execute(
                     "INSERT INTO devices(id, created_at, name, is_self) VALUES (?1, ?2, ?3, 1)",
                     rusqlite::params![id, ids::now_ms(), name],

@@ -50,6 +50,10 @@ export const FIRST_SCREEN_LINE = "Moving from another computer? Your data comes 
 /** Your computers (research 5.1: the account page's words): each signs in on its own. */
 export const COMPUTERS_HINT = "Each has its own sign-in. Remove one you no longer use, or lost: it is signed out at once.";
 
+/** This computer's name (GA-386), at the top of the tab: renamed here, on this computer itself. */
+export const NAME_LABEL = "This computer's name";
+export const NAME_HINT = "Your other computers and Hersir Cloud show this name. Rename each computer on itself.";
+
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** A day: "9 Nov 2027". */

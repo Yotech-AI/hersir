@@ -1,5 +1,7 @@
 // Settings → Hersir Cloud (GA-360, GA-317's design: design/hersir-cloud.md, sheet A and frame 1), on GA-359's commands
 // (research 5.4). One status, `cloud_status` and then `cloud-changed`, picks what shows:
+// - always at the top (GA-386): This computer's name with Save (Enter saves too); a refusal (empty, over 60 characters)
+//   shows under it and changes nothing; once saved, Your computers is read again, so it lists the new name;
 // - signed out: the plan and Sign in, then Restore from Hersir Cloud (CloudRestore); signing in: the waiting line and Cancel;
 // - signed in on the account's first computer (key "missing"): Save your recovery code, which can't be skipped: Cloud Backup
 //   stays off and the rest of the tab waits until the code's last group is typed back;
@@ -15,9 +17,9 @@ import { useEffect, useRef, useState } from "react";
 import { CircleX, DatabaseBackup, ExternalLink, KeyRound, LoaderCircle, LogIn, LogOut, Monitor, Trash2, TriangleAlert } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { cloudBackUpNow, cloudCancelSignIn, cloudComputers, cloudConfirmRecovery, cloudEnterRecovery, cloudListBackups, cloudMakeKey, cloudNewRecovery,
-  cloudOpenAccount, cloudRemoveComputer, cloudSaveSettings, cloudSignIn, cloudSignOut, cloudStartRestore } from "../api";
+  cloudOpenAccount, cloudRemoveComputer, cloudSaveSettings, cloudSetName, cloudSignIn, cloudSignOut, cloudStartRestore } from "../api";
 import { BACKUP_TEXT, BACKUP_TEXT_SHORT, CLOUD_EVERY, CLOUD_TEXT, CLOUD_TEXT_SIGNED_IN, CODE_PLACEHOLDER, cloudConfirmText, cloudStepText, computerLine,
-  COMPUTERS_HINT, day, failedLine, isDownloadStep, isLastGroup, LAPSED_HINT, lapsed, lapsedLine, LAST_GROUP_LABEL, lastLine, LIST_HINT,
+  COMPUTERS_HINT, day, failedLine, isDownloadStep, isLastGroup, LAPSED_HINT, lapsed, lapsedLine, LAST_GROUP_LABEL, lastLine, LIST_HINT, NAME_HINT, NAME_LABEL,
   NEW_CODE_ASK, NEW_CODE_ASK_TEXT, NEW_CODE_HINT, NEW_CODE_SAVE, ON_QUIT, PLAN_PRICE, planLine, QUOTA_HINT, quotaFull, quotaLine, RECOVERY_HINT,
   REGISTER_URL, REMOVE_TEXT, removeAsk, RESTORE_TEXT, RESTORE_TITLE, SAVE_CODE_TEXT, SAVE_CODE_TITLE, SIGN_IN_HINT, storageShare, storageText,
   WAITING, WAITING_HINT, WRONG_GROUP } from "../lib/cloud";
@@ -28,7 +30,7 @@ import { CloudAsk, CloudBackupRows, CloudRestore, CodeBox, RestoreProgress, show
 import { Field, FormSection } from "./Form";
 
 /** The fields a refusal shows under. */
-type Errs = Partial<Record<"account" | "key" | "code" | "newCode" | "every" | "now" | "list" | "computers" | "restore", string | null>>;
+type Errs = Partial<Record<"name" | "account" | "key" | "code" | "newCode" | "every" | "now" | "list" | "computers" | "restore", string | null>>;
 /** What the ask asks: a new recovery code, removing a computer, or restoring a backup. */
 type Asking = { kind: "new-code" } | { kind: "remove"; computer: CloudComputer } | { kind: "restore"; backup: CloudBackup };
 
@@ -41,6 +43,8 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
   const restore = useRestore();
   const [errs, setErrs] = useState<Errs>({});
   const [busy, setBusy] = useState<string | null>(null);
+  // This computer's name as typed, until it is saved (null: the status's name shows)
+  const [nameTyped, setNameTyped] = useState<string | null>(null);
   // Save your recovery code (key "missing"): the code cloud_make_key made, and its last group as typed
   const [code, setCode] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
@@ -95,13 +99,15 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
     cloudListBackups().then((l) => { if (live) { setList(l ?? []); setErr("list", null); } }).catch((e) => { if (live) setErr("list", String(e)); });
     return () => { live = false; };
   }, [listKey]);
+  // read again when this computer is renamed (GA-386): Hersir Cloud has the new name by then
+  const thisName = s?.name;
   useEffect(() => {
     if (!signedIn) { setComputers(null); return; }
     if (!seen) return;
     let live = true;
     cloudComputers().then((l) => { if (live) { setComputers(l ?? []); setErr("computers", null); } }).catch((e) => { if (live) setErr("computers", String(e)); });
     return () => { live = false; };
-  }, [seen, signedIn, key]);
+  }, [seen, signedIn, key, thisName]);
 
   if (!s) {
     return loadErr ? (
@@ -158,6 +164,24 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
     setErr("restore", null);
     cloudStartRestore(b.name).catch((e) => { if (alive.current) setErr("restore", String(e)); });
   };
+  // GA-386: Hersir trims it and refuses an empty name or one over 60 characters with its sentence
+  const saveName = () => {
+    if (busy === "name") return;
+    const typed = nameTyped ?? s.name;
+    run("name", "name", () => answer(() => cloudSetName(typed)), () => setNameTyped(null));
+  };
+
+  /** This computer's name and Save, at the top of the tab whatever else it shows. */
+  const nameField = (
+    <Field label={NAME_LABEL} htmlFor="cloud-computer-name" wide error={errs.name} hint={NAME_HINT}>
+      <div className="cloud-code-row">
+        <input id="cloud-computer-name" className="input cloud-name-input" value={nameTyped ?? s.name} spellCheck={false} autoComplete="off"
+          aria-invalid={errs.name ? true : undefined} onChange={(e) => { setNameTyped(e.target.value); if (errs.name) setErr("name", null); }}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveName(); } }} />
+        <button type="button" className="btn" disabled={busy === "name"} onClick={saveName}>Save</button>
+      </div>
+    </Field>
+  );
 
   const signing = s.signingIn || busy === "signIn";
   const plan = s.plan;
@@ -184,6 +208,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
   /** Signed out: the plan and Sign in; signing in: the waiting line and Cancel. */
   const signedOut = (
     <FormSection title="Hersir Cloud" text={CLOUD_TEXT}>
+      {nameField}
       {signing && restoring ? (
         // the restore's steps below show the waiting line
         <Field label="Personal plan" wide><span className="muted">{PLAN_PRICE}</span></Field>
@@ -221,7 +246,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
   if (key === "missing") {
     return (
       <>
-        <FormSection title="Hersir Cloud" text={CLOUD_TEXT}>{account(false)}</FormSection>
+        <FormSection title="Hersir Cloud" text={CLOUD_TEXT}>{nameField}{account(false)}</FormSection>
         <FormSection title="Cloud Backup" text={BACKUP_TEXT_SHORT}>
           <div className="field wide cloud-save-code">
             <div className="cloud-needs"><KeyRound className="icon" /><h4>{SAVE_CODE_TITLE}</h4><span className="badge needs">Needs you</span></div>
@@ -257,6 +282,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
   return (
     <>
       <FormSection title="Hersir Cloud" text={CLOUD_TEXT_SIGNED_IN}>
+        {nameField}
         {account(true)}
         {plan && (
           <Field label="Storage" wide hint={full ? QUOTA_HINT : undefined}>

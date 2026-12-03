@@ -660,9 +660,7 @@ fn read_today(path: &Path) -> Result<Today> {
         })
         .optional()?;
     // a database without this computer (never: Db::init makes it) gets a new one, never the snapshot's
-    let device = device.unwrap_or_else(|| {
-        (ids::new_id(), std::env::var("HOSTNAME").unwrap_or_else(|_| "this machine".into()), ids::now_ms())
-    });
+    let device = device.unwrap_or_else(|| (ids::new_id(), crate::devices::new_name(), ids::now_ms()));
     let settings = {
         let mut st = conn.prepare("SELECT key, value_json, updated_at FROM settings WHERE org_id = '' ORDER BY key")?;
         let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?;
@@ -688,7 +686,7 @@ fn read_today(path: &Path) -> Result<Today> {
 /// transaction:
 /// - when its `is_self` device isn't this computer's, every row gets `is_self = 0` and this computer's row (added, or
 ///   updated) `is_self = 1`: the snapshot's computer stays in `devices` as another computer. This computer's own
-///   snapshot leaves `devices` as it was;
+///   snapshot leaves `devices` as it was, but for this computer's name, which is today's (GA-386);
 /// - today's values of this computer's settings go over the restored ones (a restored one stays only where today had
 ///   none);
 /// - `agents_paused` is true, and `last_restore` says where the data came back from.
@@ -706,6 +704,9 @@ fn adopt(restored: &Path, today: &Today, staged: &Staged, now: i64) -> Result<()
         tx.execute("INSERT INTO devices(id, created_at, name, is_self) VALUES (?1, ?2, ?3, 1)
                     ON CONFLICT(id) DO UPDATE SET is_self = 1, name = excluded.name, created_at = excluded.created_at",
                    params![id, created_at, name])?;
+    } else {
+        // GA-386: this computer's own snapshot keeps today's name, as it keeps today's settings: a rename since stays
+        tx.execute("UPDATE devices SET name = ?2 WHERE id = ?1", params![id, name])?;
     }
     let set = |key: &str, json: &str, at: i64| {
         tx.execute("INSERT INTO settings(key, org_id, value_json, updated_at) VALUES (?1, '', ?2, ?3)
