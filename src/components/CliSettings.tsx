@@ -81,7 +81,7 @@ export function CliSettings() {
             <span className="hint">{ENV_HINT[edit.kind]}</span></label>
           {edit.kind === "other" && (
             <label className="wide">Arguments<input className="input mono" value={edit.args} onChange={(e) => set("args", e.target.value)} placeholder="run -m {model} {prompt}" />
-              <span className="hint">{"{prompt}: the task's prompt, else it goes in on stdin. {model}: the agent's model."}</span></label>
+              <span className="hint">{"{prompt} is the task's prompt; without it the prompt goes in on stdin. {model} is the agent's model. Hersir reads its output as plain text and looks for the GIZAI_RESULT line at the end."}</span></label>
           )}
           <span className="cl-actions"><button className="btn ghost sm" disabled={busy} onClick={() => setEdit(null)}>Cancel</button>
             <button className="btn primary sm" disabled={busy || !edit.name.trim() || !edit.command.trim()} onClick={saveEdit}>{busy ? "Saving…" : edit.id ? "Save CLI" : "Add CLI"}</button></span>
