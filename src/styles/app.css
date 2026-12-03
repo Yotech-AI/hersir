@@ -573,13 +573,21 @@ a.member:hover { border-color: var(--line-2); }
 .field.row:not(.wide) > .control > .input.mono, .field.row:not(.wide) > .control > .input-group > .input.mono { width: 300px; }
 .field.row:not(.wide) > .control > .input-group > .input { flex: none; width: 260px; }
 .field.row:not(.wide) > .control .input[type="number"] { flex: none; width: 110px; }
-.field.row:not(.wide) > .control > .mono { text-align: right; overflow-wrap: anywhere; }
+.field.row:not(.wide) > .control > .mono:not(.input) { text-align: right; overflow-wrap: anywhere; }
 .field.row:not(.wide) > .control > .gh-line { text-align: left; }
-.field.row:not(.wide) > .control > .radios { align-items: flex-start; }
+/* a choice of a few (radios, and a box under them) lines up at its left */
+.field.row:not(.wide) > .control:has(> .radios) { align-items: flex-start; }
 /* a list or a block: its label above it, full width, under the same row lines */
 .field.row.wide { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "hint" "control" "note"; }
 .field.row.wide > label { align-self: auto; }
 .field.row.wide > .control { align-items: stretch; max-width: none; margin-top: 10px; }
+/* a narrow window leaves the label too little room beside the control: the control goes under it, at the left */
+@media (max-width: 900px) {
+  .field.row:not(.wide) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "hint" "control" "note"; }
+  .field.row:not(.wide) > label { align-self: auto; }
+  .field.row:not(.wide) > .control { align-items: flex-start; max-width: 100%; margin-top: 8px; }
+  .field.row:not(.wide) > .control > .mono:not(.input) { text-align: left; }
+}
 
 /* ---------- the Settings window (GA-389; SettingsWindow.tsx): Settings, Usage and Users, as Claude Desktop's ---------- */
 /* Centred over the app, which is dimmed behind it: 1200 wide and 85% of the window's height at most, 24px from the edges in

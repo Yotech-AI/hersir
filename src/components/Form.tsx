@@ -24,7 +24,8 @@ export function FormSection({ id, title, text, children }: { id?: string; title:
 
 /** One field: label, control, then a hint, warning or error. `wide` spans both columns; `id` is the field's own. In
  *  FormRows: the label with its hint under it at the left, the control at the right, centred on the row, and a warning or
- *  error under the row, in full; a `wide` one has its label and hint above the control, full width. */
+ *  error under the row, in full, the hint staying (Memory for agent runs keeps this computer's memory in view); a `wide`
+ *  one has its label and hint above the control, full width. */
 export function Field({ id, label, hint, warn, error, wide, htmlFor, children }: {
   id?: string; label: string; hint?: ReactNode; warn?: string | null; error?: string | null; wide?: boolean; htmlFor?: string; children: ReactNode;
 }) {
@@ -34,7 +35,7 @@ export function Field({ id, label, hint, warn, error, wide, htmlFor, children }:
     return (
       <div className={`field row${wide ? " wide" : ""}`} id={id}>
         <label htmlFor={htmlFor}>{label}</label>
-        {!note && hint ? <span className="hint">{hint}</span> : null}
+        {hint ? <span className="hint">{hint}</span> : null}
         <div className="control">{children}</div>
         {note}
       </div>

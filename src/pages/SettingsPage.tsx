@@ -35,6 +35,20 @@ import { useWorkspace } from "../lib/hosts";
  *  window's own, and Notifications are that computer's and may be changed from here. */
 const HOST_ONLY_TABS: readonly SettingsTab[] = ["general", "agents", "mcp", "github", "cloud"];
 
+/** The Runs fields whose refused value shows under its row too (GA-393). */
+type RunsLimit = "memory" | "perRun" | "cpu";
+/** Which of them a refusal is about, by its words: Settings' own (lib/settings.ts) or the backend's ("memory for agent runs
+ *  may be between 2 and 32 GB: …", run_memory.rs and run_cpu.rs); null for another one. */
+function runsLimitOf(text: string): RunsLimit | null {
+  const t = text.toLowerCase();
+  const about = (what: string) => t.includes(`${what} is a whole number`) || t.includes(`${what} may be between`);
+  // per run first: its refusal ends with what Memory for agent runs is
+  if (about("memory per run")) return "perRun";
+  if (about("memory for agent runs")) return "memory";
+  if (about("cpu for agents")) return "cpu";
+  return null;
+}
+
 /** Settings → Notifications: a switch per kind, in this order. */
 const NOTIFY: [keyof NotificationSwitches, string][] = [
   ["hold", "A card goes on hold"],
@@ -58,6 +72,8 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
   const [savedAt, setSavedAt] = useState(0);
   // The screenshot value Save settings refused last, shown under its field too (the message above is out of view there)
   const [shotsErr, setShotsErr] = useState<LimitsProblem | null>(null);
+  // GA-393: the Memory or CPU value Save settings refused last (here or by the backend), shown under its row as well
+  const [runsErr, setRunsErr] = useState<{ key: RunsLimit; text: string } | null>(null);
   // The active agents on the columns, for the warning under Runs at once.
   const [agents, setAgents] = useState<CardAgent[]>([]);
   const say = useCallback((ok: boolean, text: string) => setMsg({ ok, text }), []);
@@ -77,16 +93,24 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
     const usd = budget.trim() === "" ? null : Number(budget.replace(",", "."));
     if (usd !== null && !(usd > 0)) { setMsg({ ok: false, text: "The spending limit must be a positive amount, or empty for no limit." }); return; }
     const memory = runsMemoryError(next.runsMemoryGb) ?? runsMemoryPerRunError(next.runsMemoryPerRunGb) ?? runsCpuError(next.runsCpuCores);
+    setRunsErr(memory ? { key: runsLimitOf(memory) ?? "memory", text: memory } : null);
     if (memory) { setMsg({ ok: false, text: memory }); return; }
     // Settings → Agents and runs → Screenshots (GA-185): a value outside its range is refused with why, before the backend would
     const shots = limitsProblem(next);
     setShotsErr(shots);
     if (shots) { setMsg({ ok: false, text: shots.message }); focusLimit(shots.key); return; }
-    try { await saveSettings({ ...next, maxRunUsd: usd }); setMsg({ ok: true, text: "Settings saved." }); setSavedAt(Date.now()); } catch (e) { setMsg({ ok: false, text: String(e) }); return; }
+    try { await saveSettings({ ...next, maxRunUsd: usd }); setMsg({ ok: true, text: "Settings saved." }); setSavedAt(Date.now()); } catch (e) {
+      const text = String(e);
+      const key = runsLimitOf(text);
+      setMsg({ ok: false, text });
+      if (key) setRunsErr({ key, text });
+      return;
+    }
     // What the backend has now: a Memory per run that isn't set follows a new Memory for agent runs (GA-277), and the
     // next save sends it as it is now.
     getSettings().then((x) => { if (x) setS(x); }).catch(() => {});
   };
+  const runsError = (key: RunsLimit) => (runsErr?.key === key ? runsErr.text : null);
   const panel = (t: SettingsTab) => ({ role: "tabpanel", className: "form settings-panel", hidden: open !== t, "aria-label": SETTINGS_ITEMS.find(([k]) => k === t)?.[2] });
   /** A tab's fields, disabled on another computer's workspace when that tab is host-only. */
   const fields = (t: SettingsTab, children: React.ReactNode) => locked(t)
@@ -135,14 +159,14 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
           <FormSection title="Runs" text="A run stops at the first of these limits; its agent knows them in advance.">
             <Field label="Runs at once" htmlFor="s-max" hint="All agents together, 1 to 20; each agent also has its own cards at once"
               warn={runsAtOnceWarning(s.maxConcurrentRuns, agents)}><input id="s-max" className="input" type="number" min={1} max={20} value={s.maxConcurrentRuns} onChange={(e) => setS({ ...s, maxConcurrentRuns: Number(e.target.value) })} /></Field>
-            <Field label="Memory for agent runs" htmlFor="s-memory" hint={runsMemoryHint(s)}>
+            <Field label="Memory for agent runs" htmlFor="s-memory" hint={runsMemoryHint(s)} error={runsError("memory")}>
               <div className="input-group"><input id="s-memory" className="input" type="number" min={2} max={s.computerMemoryGb || undefined} step={1} value={s.runsMemoryGb ?? ""}
                 onChange={(e) => setS({ ...s, runsMemoryGb: Number(e.target.value) })} /><span className="faint">GB</span></div></Field>
-            <Field label="Memory per run" htmlFor="s-memory-run" hint={RUNS_MEMORY_PER_RUN_HINT}>
+            <Field label="Memory per run" htmlFor="s-memory-run" hint={RUNS_MEMORY_PER_RUN_HINT} error={runsError("perRun")}>
               <div className="input-group"><input id="s-memory-run" className="input" type="number" min={2} max={s.runsMemoryGb || undefined} step={1} value={s.runsMemoryPerRunGb ?? ""}
                 onChange={(e) => setS({ ...s, runsMemoryPerRunGb: Number(e.target.value) })} /><span className="faint">GB</span></div></Field>
             {/* GA-369: all agents' work together; the cap holds on Linux and Windows, macOS has none */}
-            <Field label="CPU for agents" htmlFor="s-cpu" hint={runsCpuHint(s)}>
+            <Field label="CPU for agents" htmlFor="s-cpu" hint={runsCpuHint(s)} error={runsError("cpu")}>
               <div className="input-group"><input id="s-cpu" className="input" type="number" min={1} max={s.computerCores || undefined} step={1} value={s.runsCpuCores ?? ""}
                 onChange={(e) => setS({ ...s, runsCpuCores: Number(e.target.value) })} /><span className="faint">cores</span></div></Field>
             {controllersNote(s.runsMissingControllers) && s.runsControllersFix && (
