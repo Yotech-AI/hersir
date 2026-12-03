@@ -266,7 +266,8 @@ fn against_the_fake_sign_in_make_the_key_confirm_the_code_and_back_up_now_puts_t
 
     // the window's JSON is the contract's (research 5.4)
     let json = serde_json::to_value(cloud::status(&st)).unwrap();
-    assert_eq!(json_keys(&json), ["backup", "email", "key", "plan", "recoveryMadeAt", "signedIn", "signingIn"]);
+    // GA-386: and this computer's name
+    assert_eq!(json_keys(&json), ["backup", "email", "key", "name", "plan", "recoveryMadeAt", "signedIn", "signingIn"]);
     assert_eq!(json_keys(&json["backup"]), ["every", "last", "lastError", "next", "on", "onQuit", "running"]);
     assert_eq!(json_keys(&json["backup"]["last"]), ["at", "name", "sentBytes"]);
     assert_eq!(json_keys(&json["plan"]), ["name", "quotaBytes", "readOnlyUntil", "status", "usedBytes", "validUntil"]);

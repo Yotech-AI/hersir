@@ -20,6 +20,7 @@ type CloudPlan = { name: "personal" | "none"; status: "active" | "past_due" | "l
   validUntil: number | null; readOnlyUntil: number | null; quotaBytes: number; usedBytes: number };
 type CloudStep = "copying" | "chunking" | "uploading" | "registering" | "downloading" | "checking";
 type CloudStatus = {
+  name: string;
   signedIn: boolean; email: string | null; signingIn: boolean;
   plan: CloudPlan | null;
   key: "missing" | "here" | "needed";
@@ -72,6 +73,8 @@ describe("the commands (src/api.ts)", () => {
     ["cloudComputers", () => api.cloudComputers(), "cloud_computers", undefined],
     ["cloudRemoveComputer", () => api.cloudRemoveComputer("laptop", true), "cloud_remove_computer", { id: "laptop", lost: true }],
     ["cloudOpenAccount", () => api.cloudOpenAccount(), "cloud_open_account", undefined],
+    // GA-386: This computer's name
+    ["cloudSetName", () => api.cloudSetName("MacBook"), "cloud_set_name", { name: "MacBook" }],
   ];
   for (const [fn, call, cmd, args] of cases) {
     it(`${fn} sends ${cmd}${args ? ` with ${Object.keys(args).join(", ")}` : ""}`, async () => {
