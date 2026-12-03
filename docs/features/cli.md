@@ -49,7 +49,7 @@ Memory works the same on every CLI. Which tools each CLI can use: [Tools per age
 
 ## Usage
 
-Usage (in Company) shows the agents' input tokens (cache included), output tokens and API cost for today, 7 days, 30 days or this month. It shows them in total with a bar per day, per agent and per project, with the Chief's chat on its own line.
+Usage (in the Settings window: click your name at the bottom of the sidebar, then Usage) shows the agents' input tokens (cache included), output tokens and API cost for today, 7 days, 30 days or this month. It shows them in total with a bar per day, per agent and per project, with the Chief's chat on its own line.
 
 - The Projects list shows each project's API cost this month.
 - API cost is what the tokens would cost at API prices, not a bill.
