@@ -49,3 +49,8 @@ export function itemLabel(page: WindowPage, item?: string): string {
 export function isSettingsKey(e: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): boolean {
   return e.key === "," && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
 }
+
+/** Ctrl+F (Cmd+F on macOS) in the window focuses its Search field (GA-392). */
+export function isSearchKey(e: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): boolean {
+  return e.key.toLowerCase() === "f" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+}

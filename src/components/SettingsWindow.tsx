@@ -4,10 +4,13 @@
 // Its addresses are #/usage/<tab>, #/users and #/settings/<tab>; a click on an item puts it in the address, so Back opens
 // the item before. Close, Escape and a click on the dimmed app go back to the page under it (App.tsx).
 // It sits under the drawers and asks (z-index: app.css), so Add person's drawer shows above it and Escape closes that first.
+// GA-392: a Search field at the top of its sidebar finds any setting in it (SettingsSearch.tsx); Ctrl+F (Cmd+F on macOS)
+// focuses it, and Escape clears it before it closes the window.
 import { lazy, Suspense, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { X } from "lucide-react";
 import { href, type Route } from "../router";
-import { itemRoute, WINDOW_GROUPS, windowItem } from "../lib/settingsWindow";
+import { isSearchKey, itemRoute, WINDOW_GROUPS, windowItem } from "../lib/settingsWindow";
+import { SettingsSearch, type SearchHandle } from "./SettingsSearch";
 
 const SettingsPage = lazy(() => import("../pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const UsagePage = lazy(() => import("../pages/UsagePage").then((m) => ({ default: m.UsagePage })));
@@ -20,6 +23,8 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 
 export function SettingsWindow({ route, onClose }: { route: Route; onClose: () => void }) {
   const win = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLElement>(null);
+  const search = useRef<SearchHandle | null>(null);
   const close = useRef(onClose);
   close.current = onClose;
   const { page, item } = windowItem(route);
@@ -37,12 +42,14 @@ export function SettingsWindow({ route, onClose }: { route: Route; onClose: () =
 
   // Escape closes it, unless something above it is open (that closes first, with its own Escape) or a control in it took
   // the key (an editor, a field that prevents it). It listens first (capture), before what is above it closes.
+  // GA-392: while the search has text, Escape clears it and the next one closes the window; Ctrl+F (Cmd+F) focuses it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if ((e.key !== "Escape" && !isSearchKey(e)) || e.defaultPrevented) return;
       if ((e.target as Element | null)?.closest?.(".cm-editor, .xterm")) return;
       if ([...document.querySelectorAll(ABOVE)].some((x) => x !== win.current)) return;
-      window.setTimeout(() => { if (!e.defaultPrevented) close.current(); }, 0);
+      if (e.key !== "Escape") { e.preventDefault(); search.current?.focus(); return; }
+      window.setTimeout(() => { if (!e.defaultPrevented && !search.current?.clear()) close.current(); }, 0);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -69,9 +76,9 @@ export function SettingsWindow({ route, onClose }: { route: Route; onClose: () =
           <button type="button" className="btn ghost icon-only" aria-label="Close" title="Close (Esc)" onClick={onClose}><X className="icon" /></button>
         </header>
         <div className="sw-split">
-          {/* the search field comes at the top of this sidebar, above the groups (GA-392) */}
           <nav className="sw-side" aria-label="Settings">
-            {WINDOW_GROUPS.map((g) => {
+            {/* the search field at its top; while it has text, what it finds in place of the groups (GA-392) */}
+            <SettingsSearch page={page} item={item} main={main} handle={search}>{WINDOW_GROUPS.map((g) => {
               const open = g.page === page;
               const here = open && g.items.length === 0;
               return (
@@ -84,9 +91,9 @@ export function SettingsWindow({ route, onClose }: { route: Route; onClose: () =
                   })}
                 </div>
               );
-            })}
+            })}</SettingsSearch>
           </nav>
-          <section className="sw-main" aria-labelledby="sw-item">
+          <section ref={main} className="sw-main" aria-labelledby="sw-item">
             <Suspense fallback={null}>
               {page === "settings" ? <SettingsPage tab={item} /> : page === "usage" ? <UsagePage tab={item} /> : <UsersPage />}
             </Suspense>
