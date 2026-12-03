@@ -363,8 +363,8 @@ fn member(info: &Value) -> Member {
 /// devices removed here while it couldn't be reached (`pairing::tell_unpaired`, GA-380). Then the account's devices
 /// (`GET /devices`, GA-386): the paired computers take their names from it (`pairing::take_names`), and Hersir Cloud
 /// hears this computer's name and version when either differs from what it has (`cloud::tell_device`). This runs each
-/// time the doorbell connects, every 5 minutes, and on Check again.
-pub(crate) fn reconcile(st: &AppState) {
+/// time the doorbell connects, every 5 minutes, and on Check again; a test calls it for the 5 minutes' one.
+pub fn reconcile(st: &AppState) {
     reconcile_with(st, None);
 }
 
