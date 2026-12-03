@@ -656,6 +656,7 @@ export type CloudPlan = { name: "personal" | "none"; status: "active" | "past_du
   validUntil: number | null; readOnlyUntil: number | null; quotaBytes: number; usedBytes: number };
 export type CloudStep = "copying" | "chunking" | "uploading" | "registering" | "downloading" | "checking";
 export type CloudStatus = {
+  name: string;                                 // this computer's name (GA-386), signed in or not
   signedIn: boolean; email: string | null; signingIn: boolean;
   plan: CloudPlan | null;                       // from the signed entitlement; null while signed out
   key: "missing" | "here" | "needed";           // missing: none made yet; needed: the account has one, this computer doesn't

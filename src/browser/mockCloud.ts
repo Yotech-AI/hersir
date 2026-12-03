@@ -26,14 +26,16 @@ const at = (daysAgo: number, h: number, m: number) => {
 };
 
 const noBackup = (): CloudStatus["backup"] => ({ on: false, every: "daily", onQuit: false, running: null, last: null, next: null, lastError: null });
-const signedOut = (): CloudStatus => ({ signedIn: false, email: null, signingIn: false, plan: null, key: "missing", recoveryMadeAt: null, backup: noBackup() });
+/** This computer's name (GA-386), as cloud_set_name keeps it. */
+let thisName = "Desktop";
+const signedOut = (): CloudStatus => ({ name: thisName, signedIn: false, email: null, signingIn: false, plan: null, key: "missing", recoveryMadeAt: null, backup: noBackup() });
 const activePlan = (): NonNullable<CloudStatus["plan"]> =>
   ({ name: "personal", status: "active", validUntil: Date.now() + 349 * DAY, readOnlyUntil: null, quotaBytes: 10 * GB, usedBytes: 1.4 * GB });
 
 /** Signed in on a computer with the key, Cloud Backup on, daily and on quit. */
 function backingUp(): CloudStatus {
   return {
-    signedIn: true, email: EMAIL, signingIn: false, plan: activePlan(), key: "here", recoveryMadeAt: Date.now() - 16 * DAY,
+    name: thisName, signedIn: true, email: EMAIL, signingIn: false, plan: activePlan(), key: "here", recoveryMadeAt: Date.now() - 16 * DAY,
     backup: { on: true, every: "daily", onQuit: true, running: null, last: { at: at(0, 9, 2), name: "today", sentBytes: 38 * MB }, next: at(-1, 9, 2), lastError: null },
   };
 }
@@ -170,6 +172,17 @@ export function cloudAnswer(cmd: string, args: Row, restore: RestoreHooks): unkn
       const s = (args.s ?? {}) as Partial<CloudStatus["backup"]>;
       st.backup = { ...st.backup, ...s };
       st.backup.next = st.backup.on && st.backup.every === "daily" ? at(-1, 9, 2) : null;
+      return changed();
+    }
+    case "cloud_set_name": {
+      // GA-386: Hersir's own checks, word for word
+      const name = String(args.name ?? "").trim();
+      if (!name) return Promise.reject("Type a name for this computer.");
+      if (/[\u0000-\u001f\u007f-\u009f]/.test(name)) return Promise.reject("A computer's name can't have line breaks or tabs.");
+      if ([...name].length > 60) return Promise.reject("A computer's name can be at most 60 characters.");
+      thisName = name;
+      st = { ...st, name };
+      computers = computers.map((c) => (c.this ? { ...c, name } : c));
       return changed();
     }
     case "cloud_back_up_now": {

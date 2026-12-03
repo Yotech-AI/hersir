@@ -477,6 +477,10 @@ export const cloudEnterRecovery = (code: string) => invoke<T.CloudStatus>("cloud
 /** A new recovery code: the old one keeps working until the new one's last group is typed back (cloudConfirmRecovery). */
 export const cloudNewRecovery = () => invoke<{ recoveryCode: string }>("cloud_new_recovery");
 export const cloudSaveSettings = (s: T.CloudSettingsChange) => invoke<T.CloudStatus>("cloud_save_settings", { s });
+/** GA-386: renames this computer (trimmed, 1 to 60 characters; else refused with its sentence, and nothing changes). Signed
+ *  in, Hersir Cloud hears it before the answer; signed out, at the next sign-in. Its name in the status is the new one, and
+ *  the rail and Use from other devices hear it (`hosts-changed`, `remote-changed`). */
+export const cloudSetName = (name: string) => invoke<T.CloudStatus>("cloud_set_name", { name });
 export const cloudBackUpNow = () => invoke<T.CloudStatus>("cloud_back_up_now");
 /** The account's backups, newest first, each with the computer that made it. */
 export const cloudListBackups = () => invoke<T.CloudBackup[]>("cloud_list_backups");

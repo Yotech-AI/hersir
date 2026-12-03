@@ -217,6 +217,7 @@ select.chip { appearance: none; padding-right: 26px; background-image: url("data
 .cloud-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .input.cloud-group-input { flex: none; width: 120px; }
 .input.cloud-code-input { flex: 0 1 380px; width: 380px; min-width: 0; }
+.input.cloud-name-input { flex: 0 1 320px; width: 320px; min-width: 0; }
 .cloud-account > span { min-width: 0; overflow-wrap: anywhere; }
 .cloud-computers .bk-when { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .cloud-computers .bk-when .icon { color: var(--text-2); }
