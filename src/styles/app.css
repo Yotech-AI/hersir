@@ -644,6 +644,26 @@ a.member:hover { border-color: var(--line-2); }
 .sw-body.sw-table { display: flex; flex-direction: column; overflow: hidden; }
 .sw-note { flex: none; margin: 0; padding: 0 28px 10px; font-size: var(--fs-sm); }
 .sw .grid th { background: var(--float); }
+/* GA-392: the sidebar's Search field, at its top and staying there as the sidebar scrolls; while it has text, what it finds
+   in place of the groups: each its name, with its place under it, faint, the active one as the open item's row */
+.sw-search { position: sticky; top: -10px; z-index: 1; display: flex; flex: none; align-items: center; margin: -10px -8px 8px; padding: 10px 8px 2px; background: var(--float); }
+.sw-search > .icon { position: absolute; left: 18px; color: var(--text-3); pointer-events: none; }
+.sw-search .input { height: calc(32px + var(--ui-box, 0px)); padding-left: 32px; }
+.sw-results { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.sw-result { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 6px 8px; border-radius: var(--radius); cursor: pointer; }
+.sw-result:hover { background: var(--hover); }
+.sw-result.on { background: var(--selected); }
+.sw-r-name { color: var(--text); font-size: var(--fs); font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.sw-r-place { color: var(--text-3); font-size: var(--fs-sm); line-height: 1.35; overflow-wrap: anywhere; }
+.sw-none { margin: 6px 8px; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+/* the setting a result opened, highlighted for about 2 seconds (reveal.ts highlight()): a band across its row */
+[data-revealed] { animation: revealed 2s ease-out forwards; }
+.settings-panel label.check[data-revealed] { border-radius: var(--radius-s); }
+@keyframes revealed {
+  0%, 60% { background-color: var(--accent-soft); box-shadow: -10px 0 0 var(--accent-soft), 10px 0 0 var(--accent-soft); }
+  100% { background-color: transparent; box-shadow: -10px 0 0 transparent, 10px 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) { [data-revealed] { animation: none; background-color: var(--accent-soft); } }
 
 /* ---------- Settings → GitHub ---------- */
 .gh-line { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; color: var(--text); }
