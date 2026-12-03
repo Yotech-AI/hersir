@@ -24,7 +24,7 @@ use gizai_cloud_client::noise::{BLOB_SALT, DeviceHandshake, Frame, HostHandshake
 use serde_json::{Value, json};
 
 use super::doorbell::{self, Out};
-use super::{Caller, MIN_VERSION, app_string, app_version, changed, events, hosts_changed, is_on, lock, now, pairing, version};
+use super::{Caller, MIN_VERSION, app_string, app_version, changed, events, hosts_changed, is_on, lock, now, pairing, this_version, version};
 use crate::AppState;
 
 /// How long a device waits for a host's answer to its handshake.
@@ -168,7 +168,7 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
             eprintln!("gizai: {} asked for a session version this Hersir doesn't know", dev.name);
         }
         let answer = json!({
-            "v": gizai_cloud_client::noise::VERSION, "app": app_string(), "name": crate::cloud::computer_name(st),
+            "v": gizai_cloud_client::noise::VERSION, "app": app_string(st), "name": crate::cloud::computer_name(st),
             "scope": dev.scope, "min_device": MIN_VERSION,
         });
         let (session, reply) = match hs.answer(&answer) {
@@ -354,7 +354,7 @@ pub(crate) fn connect(st: &AppState, host_id: &str, force: bool) {
     let Some(secret) = box_secret(st) else { return };
     let me = st.db.device_id().to_string();
     let scope_seen = lock(&st.remote.live).device_sessions.get(host_id).and_then(|d| d.scope.clone()).unwrap_or_else(|| "full".into());
-    let payload = json!({ "v": gizai_cloud_client::noise::VERSION, "app": app_string(), "scope_seen": scope_seen });
+    let payload = json!({ "v": gizai_cloud_client::noise::VERSION, "app": app_string(st), "scope_seen": scope_seen });
     let (hs, first) = match DeviceHandshake::start(&secret, &hbox, host_id, &me, &payload) {
         Ok(x) => x,
         Err(e) => {
@@ -435,7 +435,7 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
                     let host_app = payload.get("app").and_then(Value::as_str).unwrap_or_default();
                     let min_device = payload.get("min_device").and_then(Value::as_str).unwrap_or(MIN_VERSION);
                     let old_host = v != Some(gizai_cloud_client::noise::VERSION) || version(app_version(host_app)) < version(MIN_VERSION);
-                    let old_me = version(env!("CARGO_PKG_VERSION")) < version(min_device);
+                    let old_me = version(&this_version(st)) < version(min_device);
                     if old_host || old_me {
                         ds.end(&super::old_version(&name));
                         live.marks.insert(host_id.to_string(), ("old_version".into(), now()));
