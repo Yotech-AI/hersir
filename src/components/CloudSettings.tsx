@@ -21,7 +21,7 @@ import { cloudBackUpNow, cloudCancelSignIn, cloudComputers, cloudConfirmRecovery
 import { BACKUP_TEXT, BACKUP_TEXT_SHORT, CLOUD_EVERY, CLOUD_TEXT, CLOUD_TEXT_SIGNED_IN, CODE_PLACEHOLDER, cloudConfirmText, cloudStepText, computerLine,
   COMPUTERS_HINT, day, failedLine, isDownloadStep, isLastGroup, LAPSED_HINT, lapsed, lapsedLine, LAST_GROUP_LABEL, lastLine, LIST_HINT, NAME_HINT, NAME_LABEL,
   NEW_CODE_ASK, NEW_CODE_ASK_TEXT, NEW_CODE_HINT, NEW_CODE_SAVE, ON_QUIT, PLAN_PRICE, planLine, QUOTA_HINT, quotaFull, quotaLine, RECOVERY_HINT,
-  REGISTER_URL, REMOVE_TEXT, removeAsk, RESTORE_TEXT, RESTORE_TITLE, SAVE_CODE_TEXT, SAVE_CODE_TITLE, SIGN_IN_HINT, storageShare, storageText,
+  REGISTER_URL, REMOVE_TEXT, removeAsk, RESTORE_TEXT_SHORT, RESTORE_TITLE, SAVE_CODE_TEXT, SAVE_CODE_TITLE, SIGN_IN_HINT, storageShare, storageText,
   WAITING, WAITING_HINT, WRONG_GROUP } from "../lib/cloud";
 import { useCloud } from "../lib/useCloud";
 import { useRestore } from "../lib/useRestore";
@@ -173,7 +173,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
 
   /** This computer's name and Save, at the top of the tab whatever else it shows. */
   const nameField = (
-    <Field label={NAME_LABEL} htmlFor="cloud-computer-name" wide error={errs.name} hint={NAME_HINT}>
+    <Field label={NAME_LABEL} htmlFor="cloud-computer-name" error={errs.name} hint={NAME_HINT}>
       <div className="cloud-code-row">
         <input id="cloud-computer-name" className="input cloud-name-input" value={nameTyped ?? s.name} spellCheck={false} autoComplete="off"
           aria-invalid={errs.name ? true : undefined} onChange={(e) => { setNameTyped(e.target.value); if (errs.name) setErr("name", null); }}
@@ -211,9 +211,9 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
       {nameField}
       {signing && restoring ? (
         // the restore's steps below show the waiting line
-        <Field label="Personal plan" wide><span className="muted">{PLAN_PRICE}</span></Field>
+        <Field label="Personal plan"><span className="muted">{PLAN_PRICE}</span></Field>
       ) : signing ? (
-        <Field label="Account" wide error={errs.account} hint={WAITING_HINT}>
+        <Field label="Account" error={errs.account} hint={WAITING_HINT}>
           <div className="bk-actions">
             <span className="gh-line bk-step" role="status"><LoaderCircle className="icon spin" /><span>{WAITING}</span></span>
             <button type="button" className="btn sm ghost" onClick={cancelSignIn}>Cancel</button>
@@ -221,8 +221,8 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
         </Field>
       ) : (
         <>
-          <Field label="Personal plan" wide><span className="muted">{PLAN_PRICE}</span></Field>
-          <Field label="Account" wide error={errs.account} hint={SIGN_IN_HINT}>
+          <Field label="Personal plan"><span className="muted">{PLAN_PRICE}</span></Field>
+          <Field label="Account" error={errs.account} hint={SIGN_IN_HINT}>
             <div className="bk-actions">
               <button type="button" className="btn primary" onClick={signIn}><LogIn className="icon" />Sign in</button>
               <button type="button" className="btn" onClick={() => { openUrl(REGISTER_URL).catch((e) => setErr("account", String(e))); }}>
@@ -235,7 +235,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
   );
 
   const restoreSection = (
-    <FormSection title={RESTORE_TITLE} text={RESTORE_TEXT}>
+    <FormSection title={RESTORE_TITLE} text={RESTORE_TEXT_SHORT}>
       <div className="field wide"><CloudRestore status={s} answer={answer} onSignIn={() => setRestoring(true)} idPrefix="cloud-settings-restore" /></div>
     </FormSection>
   );
@@ -285,7 +285,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
         {nameField}
         {account(true)}
         {plan && (
-          <Field label="Storage" wide hint={full ? QUOTA_HINT : undefined}>
+          <Field label="Storage" hint={full ? QUOTA_HINT : undefined}>
             <div className="cloud-storage">
               <span className={`cloud-meter${full ? " full" : ""}`} role="meter" aria-label="Storage used" aria-valuemin={0} aria-valuemax={plan.quotaBytes}
                 aria-valuenow={Math.min(plan.usedBytes, plan.quotaBytes)} aria-valuetext={storageText(plan)}>
@@ -307,7 +307,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
             </div>
           </Field>
         ) : (
-          <Field label="Recovery code" wide error={errs.newCode} hint={RECOVERY_HINT}>
+          <Field label="Recovery code" error={errs.newCode} hint={RECOVERY_HINT}>
             <div className="bk-actions">
               <span>{s.recoveryMadeAt != null ? `Made on ${day(s.recoveryMadeAt)}` : "Made"}</span>
               <button type="button" className="btn sm" disabled={busy === "newCode"} onClick={() => setAsking({ kind: "new-code" })}>Make a new recovery code</button>
@@ -339,8 +339,8 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
       {restoreSteps ? restoreSection : (
         <FormSection title="Cloud Backup" text={BACKUP_TEXT}>
           {key === "needed" ? (
-            <Field label="Your recovery code" htmlFor="cloud-enter-code" wide error={errs.code}
-              hint="This account has a recovery code already. Type it to back up this computer and to see your backups.">
+            <Field label="Your recovery code" htmlFor="cloud-enter-code" error={errs.code}
+              hint="This account has one already: type it to back up and see your backups.">
               <div className="cloud-code-row">
                 <input id="cloud-enter-code" className="input mono cloud-code-input" value={entered} placeholder={CODE_PLACEHOLDER} spellCheck={false} autoComplete="off"
                   aria-invalid={errs.code ? true : undefined} onChange={(e) => { setEntered(e.target.value); if (errs.code) setErr("code", null); }}
@@ -351,14 +351,14 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
           ) : (
             <>
               {!s.backup.on ? (
-                <Field label="Cloud Backup" wide error={errs.every}>
+                <Field label="Cloud Backup" error={errs.every}>
                   <div className="bk-actions">
                     <span className="muted">Off on this computer.</span>
                     <button type="button" className="btn primary" disabled={busy === "save"} onClick={() => save({ on: true })}>Turn on Cloud Backup</button>
                   </div>
                 </Field>
               ) : (
-                <Field label="Back up" wide error={errs.every}>
+                <Field label="Back up" error={errs.every}>
                   <div className="radios" role="radiogroup" aria-label="Back up">
                     {CLOUD_EVERY.map(([value, label]) => (
                       <label key={value}><input type="radio" name="cloud-every" checked={s.backup.every === value} onChange={() => save({ every: value })} />{label}</label>

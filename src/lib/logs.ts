@@ -25,4 +25,4 @@ export function unexpectedEndText(lastWrittenAt: string): string {
 }
 
 /** Settings → General → Data → Hersir's logs: its hint, word for word from GA-282. */
-export const LOGS_HINT = "One file per start; the 20 newest are kept. If Hersir crashed, send us the file of that start.";
+export const LOGS_HINT = "One file per start; the 20 newest are kept.";

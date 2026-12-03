@@ -228,7 +228,7 @@ export function BackupSettings() {
   );
 
   return (
-    <FormSection title="Backups" text="Copies of your data in a folder you choose: a USB disk, or a folder that Dropbox or Syncthing keeps. A backup holds the database and your files, never keys or passwords: those stay in your system's keychain.">
+    <FormSection title="Backups" text="Copies of your data in a folder you choose; keys and passwords are left out.">
       {restore?.result && (
         <div className={`restore-note bk-result ${restore.result.ok ? "ok" : "failed"}`} role={restore.result.ok ? "status" : "alert"}>
           {restore.result.ok ? <CircleCheck className="icon" /> : <CircleX className="icon" />}
@@ -236,7 +236,7 @@ export function BackupSettings() {
           <button type="button" className="btn sm ghost" onClick={() => { setErr("restore", null); dismissRestoreResult().catch(refusal); }}>Dismiss</button>
         </div>
       )}
-      <Field label="Folder" wide error={errs.folder} warn={s.folderProblem}>
+      <Field label="Folder" error={errs.folder} warn={s.folderProblem}>
         {s.folder ? <span className="mono bk-folder">{s.folder}</span> : <span className="faint">{NO_FOLDER}</span>}
         <div className="bk-actions">
           <button type="button" className="btn sm" onClick={browse}><FolderOpen className="icon" />Browse…</button>
@@ -252,7 +252,7 @@ export function BackupSettings() {
         </div>
         <label className="check"><input type="checkbox" checked={s.settings.onQuit} onChange={(e) => save("when", { onQuit: e.target.checked })} />Also when I quit Hersir completely</label>
       </Field>
-      <Field label="Keep" htmlFor="bk-keep" error={errs.keep} hint="Your newest backups from this computer. Older ones are removed. A backup made before a restore is never removed.">
+      <Field label="Keep" htmlFor="bk-keep" error={errs.keep} hint="Your newest from this computer. One made before a restore is never removed.">
         <div className="input-group">
           <input id="bk-keep" className="input bk-keep" type="number" min={KEEP_MIN} max={KEEP_MAX} step={1} value={keepText ?? String(s.settings.keep)}
             onChange={(e) => setKeepText(e.target.value)} onBlur={() => saveKeep(keepText, true)}

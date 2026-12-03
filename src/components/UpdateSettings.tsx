@@ -27,7 +27,7 @@ export function UpdateSettings() {
   const command = s.package ? s.updateCommand : null;
   const commandHint = s.package && command ? packageHint(s.package) : null;
   return (
-    <FormSection title="Updates" text={s.package ? packageText(s.package) : "Hersir updates from its signed releases on GitHub. An update checks the release's signature, downloads its ready-made build for your system in the background (or builds it from source when there is none), backs up your data, installs it and offers a restart. If a step fails, the installed version keeps working."}>
+    <FormSection title="Updates" text={s.package ? packageText(s.package) : "Signed releases from GitHub. If an update fails, this version keeps working."}>
       <Field label="Version" wide>
         <div className={`gh-line ${line.mark === "new" ? "ok" : line.mark}`}><Mark className="icon" /><span>Hersir {s.current}. {line.text}</span></div>
         {release?.url?.startsWith("https://") && (
@@ -38,7 +38,7 @@ export function UpdateSettings() {
         )}
       </Field>
       {(job || release || s.installed) && (
-        <Field label="Update" wide hint={s.installTo ? `Installs into ${s.installTo}. The source and its build stay in your data folder (update/), so the next update builds faster.` : undefined}>
+        <Field label="Update" wide hint={s.installTo ? `Installs into ${s.installTo}.` : undefined}>
           {job && isRunning(job) ? (
             <>
               <div className="gh-line"><LoaderCircle className="icon spin" /><span>{stepText(job)} {job.step === "build" ? "The first build takes a while; later ones are quicker. You can keep working." : job.step === "download" ? "You can keep working." : ""}</span></div>
@@ -85,7 +85,7 @@ export function UpdateSettings() {
           )}
         </Field>
       )}
-      <Field label="New releases" wide hint="Hersir asks GitHub for the latest release 20 seconds after it starts and every six hours. It sends nothing about you or your work.">
+      <Field label="New releases" hint="Every six hours. Hersir sends nothing about you or your work.">
         <label className="check"><input type="checkbox" checked={s.autoCheck} onChange={(e) => act(setUpdateAutoCheck(e.target.checked))} />Check for new releases automatically</label>
         <div><button className="btn" onClick={() => act(checkForUpdates())} disabled={s.checking}><RefreshCw className="icon" />{s.checking ? "Checking…" : "Check now"}</button></div>
         {err && <div className="gh-line failed" role="alert"><CircleX className="icon" /><span>{err}</span></div>}

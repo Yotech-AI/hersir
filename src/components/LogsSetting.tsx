@@ -22,7 +22,7 @@ export function LogsSetting({ dataDir }: { dataDir: string }) {
     try { await openLogsFolder(); } catch (e) { setErr(String(e)); }
   };
   return (
-    <Field label="Hersir's logs" wide hint={LOGS_HINT} error={err}>
+    <Field label="Hersir's logs" hint={LOGS_HINT} error={err}>
       {/* the folder on its own line like the rows above, its button under it as Backups → Folder has it */}
       <span className="mono bk-folder">{folder ?? `${dataDir}/logs`}</span>
       <div className="bk-actions"><button type="button" className="btn sm" onClick={open}><FolderOpen className="icon" />Open folder</button></div>

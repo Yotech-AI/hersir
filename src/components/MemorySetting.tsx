@@ -12,9 +12,9 @@ export function MemorySetting({ say }: { say: (ok: boolean, text: string) => voi
     setMemoryEnabled(next).catch((e) => { setOn(!next); say(false, String(e)); });
   };
   return (
-    <Field label="Memory" wide hint={on === false
-      ? "Off for every agent: runs, board checks and chat get no notes, and what runs learn is not kept. The Chief's memory tools still work."
-      : "Runs get their agent's notes and the team's notes on the card's project, client and role, and the Chief's chat gets its notes. An agent's form can turn it off for that agent."}>
+    <Field label="Memory" hint={on === false
+      ? "Off for every agent: no notes in runs and chat, and nothing learned is kept."
+      : "Runs and the Chief's chat get their notes. An agent's form can turn it off."}>
       <label className="check"><input type="checkbox" checked={on !== false} disabled={on === null} onChange={(e) => flip(e.target.checked)} />Use memory</label>
     </Field>
   );

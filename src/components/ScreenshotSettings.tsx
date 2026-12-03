@@ -27,8 +27,8 @@ export function ScreenshotSettings({ s, setS, problem }: { s: Settings; setS: (s
   );
   return (
     <FormSection id="settings-screenshots" title="Screenshots"
-      text="What Hersir keeps of the screenshots agents take at the end of their runs, and the ports of the projects’ previews. Each project sets its sizes and themes in its form → Preview.">
-      <Field label="Screenshots per run" htmlFor={INPUT.screenshotsPerRun} error={error("screenshotsPerRun")} hint="1 to 30; 12 by default. Hersir keeps the first ones by file name and says in the run what it left out.">
+      text="The screenshots agents take at the end of their runs, and the previews’ ports.">
+      <Field label="Screenshots per run" htmlFor={INPUT.screenshotsPerRun} error={error("screenshotsPerRun")} hint="1 to 30; 12 by default. The first ones by file name are kept.">
         {input("screenshotsPerRun")}</Field>
       <Field label="Largest screenshot (MB)" htmlFor={INPUT.screenshotMaxMb} error={error("screenshotMaxMb")} hint="1 to 50; 10 by default.">
         {input("screenshotMaxMb")}</Field>
@@ -36,8 +36,8 @@ export function ScreenshotSettings({ s, setS, problem }: { s: Settings; setS: (s
         {input("screenshotsKeepSets")}</Field>
       <Field label="Delete a finished card’s screenshots after (days)" htmlFor={INPUT.screenshotsKeepDays} error={error("screenshotsKeepDays")} hint="0 to 365; 30 by default, counted from Done or Cancelled. 0 keeps them.">
         {input("screenshotsKeepDays")}</Field>
-      <Field label="Preview ports" htmlFor={INPUT.previewPortFrom} wide error={error("previewPortFrom", "previewPortTo")}
-        hint="From 1024 to 65535; 47100 to 47999 by default. At least ten ports for each run at once: a run’s preview gets its own port and the nine after it.">
+      <Field label="Preview ports" htmlFor={INPUT.previewPortFrom} error={error("previewPortFrom", "previewPortTo")}
+        hint="47100 to 47999 by default; at least ten ports for each run at once.">
         <div className="input-group shot-ports">{input("previewPortFrom", "Preview ports from")}<span className="faint">to</span>{input("previewPortTo", "Preview ports to")}</div>
       </Field>
     </FormSection>

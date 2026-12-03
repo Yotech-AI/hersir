@@ -34,9 +34,9 @@ export function notice(s: UpdateStatus): Notice | null {
 
 /** Settings → Updates' text for a Hersir from a package manager ("aur", "homebrew", "scoop" or another word). */
 export function packageText(pkg: string): string {
-  const who = pkg === "aur" ? "the AUR, so yay" : pkg === "homebrew" ? "Homebrew, so brew" : pkg === "scoop" ? "Scoop, so scoop"
-    : "a package, so its package manager";
-  return `Hersir came from ${who} updates it, not Hersir itself. Hersir still asks GitHub for new releases and tells you when one is out.`;
+  const who = pkg === "aur" ? "From the AUR, so yay" : pkg === "homebrew" ? "From Homebrew, so brew" : pkg === "scoop" ? "From Scoop, so scoop"
+    : "Its package manager";
+  return `${who} updates it. Hersir tells you when a release is out.`;
 }
 
 /** The hint under a package's update command: how soon its package follows a release. Null for another package. */

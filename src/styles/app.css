@@ -550,6 +550,37 @@ a.member:hover { border-color: var(--line-2); }
 .settings-page { gap: 18px; padding-top: 16px; }
 .settings-panel[hidden] { display: none; }
 
+/* ---------- Settings' rows (GA-393; Form.tsx FormRows), as Claude Desktop's settings ---------- */
+/* A section is its title, and at most one short faint line, above its rows, with space before the next section. A thin
+   line separates the rows. */
+.form-section.rows { display: block; padding: 0; border: 0; }
+.form-section.rows > header { margin-bottom: 6px; }
+.form-section.rows > header h3 { margin: 0; }
+.form-section.rows > header p { margin: 2px 0 0; }
+.form-section.rows > .fields { display: flex; flex-direction: column; gap: 0; }
+.form-section.rows > .fields > * { padding: 12px 0; }
+.form-section.rows > .fields > * + * { border-top: 1px solid var(--line); }
+/* A row: its label, with at most one short faint line under it, at the left; its control at the right, centred on the
+   row. A warning or error goes under the row, full width and in full. */
+.field.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label control" "hint control" "note note";
+  align-items: center; column-gap: 32px; row-gap: 0; }
+.field.row > label { grid-area: label; align-self: end; font-size: var(--fs); font-weight: 500; color: var(--text); }
+.field.row > .hint { grid-area: hint; align-self: start; margin-top: 2px; font-size: var(--fs-sm); line-height: 1.45; color: var(--text-3); }
+.field.row > .control { grid-area: control; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 0; max-width: 480px; }
+.field.row > .warn, .field.row > .error { grid-area: note; margin-top: 8px; font-size: var(--fs-sm); line-height: 1.45; }
+/* the controls at the right keep one width, so they line up from row to row */
+.field.row:not(.wide) > .control > .input, .field.row:not(.wide) > .control > .select { width: 260px; }
+.field.row:not(.wide) > .control > .input.mono, .field.row:not(.wide) > .control > .input-group > .input.mono { width: 300px; }
+.field.row:not(.wide) > .control > .input-group > .input { flex: none; width: 260px; }
+.field.row:not(.wide) > .control .input[type="number"] { flex: none; width: 110px; }
+.field.row:not(.wide) > .control > .mono { text-align: right; overflow-wrap: anywhere; }
+.field.row:not(.wide) > .control > .gh-line { text-align: left; }
+.field.row:not(.wide) > .control > .radios { align-items: flex-start; }
+/* a list or a block: its label above it, full width, under the same row lines */
+.field.row.wide { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "hint" "control" "note"; }
+.field.row.wide > label { align-self: auto; }
+.field.row.wide > .control { align-items: stretch; max-width: none; margin-top: 10px; }
+
 /* ---------- the Settings window (GA-389; SettingsWindow.tsx): Settings, Usage and Users, as Claude Desktop's ---------- */
 /* Centred over the app, which is dimmed behind it: 1200 wide and 85% of the window's height at most, 24px from the edges in
    a small window, with .pal's floating look. It sits under the drawers (.scrim 40, .drawer 41) and asks (.ask-scrim 60), so
