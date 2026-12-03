@@ -28,8 +28,10 @@ export function QuitSettings() {
     exitApp(0).catch((e) => { setErr(String(e)); setBusy(false); });
   };
   const label = busy ? (working > 0 ? "Stopping agents…" : "Quitting…") : asking ? "Stop them and quit?" : "Quit Hersir completely";
+  // GA-393: one line; the warning under Quit Hersir says that closing the window only hides Hersir. The words are the
+  // tray's (GA-232).
   return (
-    <FormSection title="Quit" text="Closing the window only hides Hersir: it keeps running in the tray.">
+    <FormSection title="Quit" text="Open Hersir in the tray, or starting Hersir again, brings the window back.">
       <Field label="Quit Hersir" error={err} warn={quitWarning(runs.length, chats.length)}>
         <div><button className="btn danger" onClick={quit} disabled={busy}><Power className="icon" /><span>{label}</span></button></div>
       </Field>
