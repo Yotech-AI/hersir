@@ -95,6 +95,9 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 .field .hint { font-size: var(--fs-xs); color: var(--text-3); }
 .field .warn { font-size: var(--fs-xs); color: var(--warning); }
 .field .error { font-size: var(--fs-xs); color: var(--danger); }
+/* several controls of one field (Form.tsx FieldControls): one control in the Settings window's rows, left out of the layout
+   elsewhere */
+.field-controls { display: contents; }
 
 /* ---------- drawer: every create / edit form opens here, from the right, at least 1024px wide ---------- */
 /* The scrim dims the whole window (the islands, the background and the glass); a click on it closes the drawer. */

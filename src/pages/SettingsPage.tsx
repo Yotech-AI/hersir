@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { detectClaude, getSettings, getTeam, listTeams, saveSettings } from "../api";
 import type { NotificationSwitches, Settings } from "../types";
 import type { SettingsTab } from "../router";
-import { Field, FormRows, FormSection } from "../components/Form";
+import { Field, FormSection } from "../components/Form";
 import { WindowPane } from "../components/WindowPane";
 import { itemLabel, settingsTab, SETTINGS_ITEMS } from "../lib/settingsWindow";
 import { AppearanceSettings } from "../components/AppearanceSettings";
@@ -118,7 +118,7 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
     : children;
   return (
     <WindowPane title={title} actions={<button className="btn primary" disabled={locked(open)} onClick={() => save()}>Save settings</button>}>
-      <FormRows><div className="page settings-page" style={{ maxWidth: 1100 }}>
+      <div className="page settings-page" style={{ maxWidth: 1100 }}>
         {msg && <div className={msg.ok ? "ok-banner" : "error-banner"} role="status" style={{ margin: 0 }}>{msg.text}</div>}
         <div {...panel("general")}>{fields("general", <>
           <QuitSettings />
@@ -159,14 +159,14 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
           <FormSection title="Runs" text="A run stops at the first of these limits; its agent knows them in advance.">
             <Field label="Runs at once" htmlFor="s-max" hint="All agents together, 1 to 20; each agent also has its own cards at once"
               warn={runsAtOnceWarning(s.maxConcurrentRuns, agents)}><input id="s-max" className="input" type="number" min={1} max={20} value={s.maxConcurrentRuns} onChange={(e) => setS({ ...s, maxConcurrentRuns: Number(e.target.value) })} /></Field>
-            <Field label="Memory for agent runs" htmlFor="s-memory" hint={runsMemoryHint(s)} error={runsError("memory")}>
+            <Field label="Memory for agent runs" htmlFor="s-memory" hint={runsMemoryHint(s)} error={runsError("memory")} keepHint>
               <div className="input-group"><input id="s-memory" className="input" type="number" min={2} max={s.computerMemoryGb || undefined} step={1} value={s.runsMemoryGb ?? ""}
                 onChange={(e) => setS({ ...s, runsMemoryGb: Number(e.target.value) })} /><span className="faint">GB</span></div></Field>
-            <Field label="Memory per run" htmlFor="s-memory-run" hint={RUNS_MEMORY_PER_RUN_HINT} error={runsError("perRun")}>
+            <Field label="Memory per run" htmlFor="s-memory-run" hint={RUNS_MEMORY_PER_RUN_HINT} error={runsError("perRun")} keepHint>
               <div className="input-group"><input id="s-memory-run" className="input" type="number" min={2} max={s.runsMemoryGb || undefined} step={1} value={s.runsMemoryPerRunGb ?? ""}
                 onChange={(e) => setS({ ...s, runsMemoryPerRunGb: Number(e.target.value) })} /><span className="faint">GB</span></div></Field>
             {/* GA-369: all agents' work together; the cap holds on Linux and Windows, macOS has none */}
-            <Field label="CPU for agents" htmlFor="s-cpu" hint={runsCpuHint(s)} error={runsError("cpu")}>
+            <Field label="CPU for agents" htmlFor="s-cpu" hint={runsCpuHint(s)} error={runsError("cpu")} keepHint>
               <div className="input-group"><input id="s-cpu" className="input" type="number" min={1} max={s.computerCores || undefined} step={1} value={s.runsCpuCores ?? ""}
                 onChange={(e) => setS({ ...s, runsCpuCores: Number(e.target.value) })} /><span className="faint">cores</span></div></Field>
             {controllersNote(s.runsMissingControllers) && s.runsControllersFix && (
@@ -203,7 +203,7 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
             <RemoteSettings shown={open === "cloud"} />
           </>}
         </div>
-      </div></FormRows>
+      </div>
     </WindowPane>
   );
 }

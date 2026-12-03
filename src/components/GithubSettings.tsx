@@ -8,7 +8,7 @@ import { detectGh, githubCheck, githubLogin, githubLoginCancel, githubLoginWait,
 import { accountLine, canLogIn, ghLine, PUSH_OVER, pushOverHint } from "../lib/github";
 import type { ConnectionCheck, GithubLoginCode, GithubStatus, PushOver, Settings } from "../types";
 import { ConnectionChecks, Line } from "./ConnectionChecks";
-import { Field, FormSection } from "./Form";
+import { Field, FieldControls, FormSection } from "./Form";
 
 /** `savedAt` changes after Settings are saved (a new gh path): the status is asked again. */
 export function GithubSettings({ s, setS, save, say, savedAt }: {
@@ -90,11 +90,11 @@ export function GithubSettings({ s, setS, save, say, savedAt }: {
     : status?.loginCommand ? <>Or in a terminal: <span className="mono">{status.loginCommand}</span></> : undefined;
   return (
     <FormSection title="GitHub" text="Branches and pull requests go through the GitHub CLI (gh) and your SSH keys.">
-      <Field label="GitHub CLI" htmlFor="s-gh" hint="Empty: Hersir finds gh itself. Detect looks in your shell and the usual folders.">
+      <Field label="GitHub CLI" htmlFor="s-gh" hint="Empty: Hersir finds gh itself. Detect looks in your shell and the usual folders."><FieldControls>
         {gh ? <Line mark={gh.mark}>{gh.text}</Line> : <div className="gh-line muted">Checking…</div>}
         <div className="input-group"><input id="s-gh" className="input mono" value={s.ghBin ?? ""} onChange={(e) => setS({ ...s, ghBin: e.target.value })} placeholder="/usr/bin/gh" />
           <button className="btn" onClick={findGh} disabled={detecting}>{detecting ? "Looking…" : "Detect"}</button></div>
-      </Field>
+      </FieldControls></Field>
       <Field label="Account" wide hint={accountHint}>
         {account ? <Line mark={account.mark}>{account.text}</Line> : <div className="gh-line muted">Checking…</div>}
         {login ? (

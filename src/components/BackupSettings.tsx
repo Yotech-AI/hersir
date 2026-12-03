@@ -17,7 +17,7 @@ import { fullWhen } from "../lib/limits";
 import { confirmText, failedText, isRestoring, PICK_TITLE, readyText, restoreStep, resultText, saveFolder } from "../lib/restore";
 import { useRestore } from "../lib/useRestore";
 import type { BackupEntry, BackupSettings as Settings, BackupStatus } from "../types";
-import { Field, FormSection } from "./Form";
+import { Field, FieldControls, FormSection } from "./Form";
 import { RestartButton } from "./UpdateNotice";
 
 /** How long Keep waits after you type before it is saved. */
@@ -236,14 +236,14 @@ export function BackupSettings() {
           <button type="button" className="btn sm ghost" onClick={() => { setErr("restore", null); dismissRestoreResult().catch(refusal); }}>Dismiss</button>
         </div>
       )}
-      <Field label="Folder" error={errs.folder} warn={s.folderProblem}>
+      <Field label="Folder" error={errs.folder} warn={s.folderProblem}><FieldControls>
         {s.folder ? <span className="mono bk-folder">{s.folder}</span> : <span className="faint">{NO_FOLDER}</span>}
         <div className="bk-actions">
           <button type="button" className="btn sm" onClick={browse}><FolderOpen className="icon" />Browse…</button>
           <button type="button" className="btn sm ghost" disabled={!s.settings.folder} onClick={() => save("folder", { folder: null })}>Turn off</button>
         </div>
-      </Field>
-      <Field label="When" error={errs.when} hint="Quitting then waits for the backup, usually a few seconds.">
+      </FieldControls></Field>
+      <Field label="When" error={errs.when} hint="Quitting then waits for the backup, usually a few seconds."><FieldControls>
         <div className="radios" role="radiogroup" aria-label="When">
           {EVERY.map(([value, label]) => (
             <label key={value}><input type="radio" name="backup-every" checked={s.settings.every === value}
@@ -251,7 +251,7 @@ export function BackupSettings() {
           ))}
         </div>
         <label className="check"><input type="checkbox" checked={s.settings.onQuit} onChange={(e) => save("when", { onQuit: e.target.checked })} />Also when I quit Hersir completely</label>
-      </Field>
+      </FieldControls></Field>
       <Field label="Keep" htmlFor="bk-keep" error={errs.keep} hint="Your newest from this computer. One made before a restore is never removed.">
         <div className="input-group">
           <input id="bk-keep" className="input bk-keep" type="number" min={KEEP_MIN} max={KEEP_MAX} step={1} value={keepText ?? String(s.settings.keep)}

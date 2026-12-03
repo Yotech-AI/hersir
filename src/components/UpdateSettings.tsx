@@ -8,7 +8,7 @@ import { checkForUpdates, setUpdateAutoCheck, startUpdate, stopUpdate } from "..
 import { canStop, checkLine, isRunning, packageHint, packageText, stepText, type CheckMark } from "../lib/update";
 import { useUpdate } from "../lib/useUpdate";
 import type { UpdateStatus } from "../types";
-import { Field, FormSection } from "./Form";
+import { Field, FieldControls, FormSection } from "./Form";
 import { MarkdownView } from "./MarkdownView";
 import { RestartButton } from "./UpdateNotice";
 
@@ -85,11 +85,11 @@ export function UpdateSettings() {
           )}
         </Field>
       )}
-      <Field label="New releases" hint="Every six hours. Hersir sends nothing about you or your work.">
+      <Field label="New releases" hint="Every six hours. Hersir sends nothing about you or your work."><FieldControls>
         <label className="check"><input type="checkbox" checked={s.autoCheck} onChange={(e) => act(setUpdateAutoCheck(e.target.checked))} />Check for new releases automatically</label>
         <div><button className="btn" onClick={() => act(checkForUpdates())} disabled={s.checking}><RefreshCw className="icon" />{s.checking ? "Checking…" : "Check now"}</button></div>
         {err && <div className="gh-line failed" role="alert"><CircleX className="icon" /><span>{err}</span></div>}
-      </Field>
+      </FieldControls></Field>
     </FormSection>
   );
 }

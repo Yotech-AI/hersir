@@ -27,7 +27,7 @@ import { useCloud } from "../lib/useCloud";
 import { useRestore } from "../lib/useRestore";
 import type { CloudBackup, CloudComputer, CloudSettingsChange } from "../types";
 import { CloudAsk, CloudBackupRows, CloudRestore, CodeBox, RestoreProgress, showsRestore } from "./CloudRestore";
-import { Field, FormSection } from "./Form";
+import { Field, FieldControls, FormSection } from "./Form";
 
 /** The fields a refusal shows under. */
 type Errs = Partial<Record<"name" | "account" | "key" | "code" | "newCode" | "every" | "now" | "list" | "computers" | "restore", string | null>>;
@@ -285,7 +285,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
         {nameField}
         {account(true)}
         {plan && (
-          <Field label="Storage" hint={full ? QUOTA_HINT : undefined}>
+          <Field label="Storage" hint={full ? QUOTA_HINT : undefined}><FieldControls>
             <div className="cloud-storage">
               <span className={`cloud-meter${full ? " full" : ""}`} role="meter" aria-label="Storage used" aria-valuemin={0} aria-valuemax={plan.quotaBytes}
                 aria-valuenow={Math.min(plan.usedBytes, plan.quotaBytes)} aria-valuetext={storageText(plan)}>
@@ -293,7 +293,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
               <span className="mono">{storageText(plan)}</span>
             </div>
             {full && <div className="gh-line failed" role="alert"><CircleX className="icon" /><span>{quotaLine(plan)}</span></div>}
-          </Field>
+          </FieldControls></Field>
         )}
         {key === "here" && (newCode ? (
           <Field label="Recovery code" wide error={errs.newCode} hint={NEW_CODE_HINT}>
@@ -358,14 +358,14 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
                   </div>
                 </Field>
               ) : (
-                <Field label="Back up" error={errs.every}>
+                <Field label="Back up" error={errs.every}><FieldControls>
                   <div className="radios" role="radiogroup" aria-label="Back up">
                     {CLOUD_EVERY.map(([value, label]) => (
                       <label key={value}><input type="radio" name="cloud-every" checked={s.backup.every === value} onChange={() => save({ every: value })} />{label}</label>
                     ))}
                   </div>
                   <label className="check"><input type="checkbox" checked={s.backup.onQuit} onChange={(e) => save({ onQuit: e.target.checked })} />{ON_QUIT}</label>
-                </Field>
+                </FieldControls></Field>
               )}
               <Field label="Last backup" wide error={errs.now}>
                 <span>{lastLine(s.backup, now)}</span>

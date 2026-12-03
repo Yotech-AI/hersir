@@ -13,7 +13,7 @@ import { actionWords, ADD_COMPUTER, AWAKE_HINT, awakeLabel, deviceLine, lastActi
   removeDeviceText, useHint, useLabel } from "../lib/remote";
 import { backupWhen } from "../lib/backups";
 import { CloudAsk } from "./CloudRestore";
-import { Field, FormSection } from "./Form";
+import { Field, FieldControls, FormSection } from "./Form";
 import { AddComputer } from "./AddComputer";
 import { AskBox, PairDialog } from "./PairDialog";
 
@@ -51,10 +51,10 @@ export function RemoteSettings({ shown = true }: { shown?: boolean }) {
   return (
     <>
       <FormSection title="Use from other devices" text={remoteText(host)}>
-        <Field label="Use from other devices" error={err.on} hint={blocked ? s.problem?.message : useHint(host)}>
+        <Field label="Use from other devices" error={err.on} hint={blocked ? s.problem?.message : useHint(host)}><FieldControls>
           <label className="check"><input type="checkbox" checked={s.on} disabled={blocked || busy === "set"} onChange={(e) => set({ on: e.target.checked })} />{useLabel(host)}</label>
           {warning && <div className="gh-line warning" role="status"><TriangleAlert className="icon" /><span>{warning}</span></div>}
-        </Field>
+        </FieldControls></Field>
         <Field label="Keep awake" hint={AWAKE_HINT}>
           <label className="check"><input type="checkbox" checked={s.keepAwake} disabled={!s.on || busy === "set"} onChange={(e) => set({ keepAwake: e.target.checked })} />{awakeLabel(host)}</label>
         </Field>
