@@ -179,7 +179,8 @@ describe("a saved secret value is never shown", () => {
     expect(html).toContain('aria-label="Environment line 1 name" placeholder="ACME_TOKEN" value="ACME_TOKEN"/>');
     expect(html).toContain('<input class="input mono" type="password" autoComplete="off" aria-label="Environment line 1 value" placeholder="Saved in your keychain: type to replace" value=""/>');
     expect(html).toContain('<input class="input mono" type="password" autoComplete="off" aria-label="Environment line 2 value" placeholder="Value" value=""/>');
-    expect(text(html)).toContain("Values go to your keychain, never to Hersir's database, and aren't shown again once saved.");
+    // GA-393: one line
+    expect(text(html)).toContain("Values go to your keychain and aren't shown again once saved.");
   });
 
   it("Save sends no value for a line left alone, so the saved one stays", async () => {
@@ -237,11 +238,11 @@ describe("Import from Claude Code", () => {
     expect(t).toContain("Couldn't read /home/u/.claude.json: not JSON");
   });
 
-  it("says under the list that claude.ai connectors and plugin servers aren't in Claude Code's files: add those by address", () => {
+  // GA-393: in one line
+  it("says under the list that an import is a read-only copy, and that claude.ai connectors and plugin servers are added by address", () => {
     const t = text(render({ scan, picks: off }));
-    expect(t).toContain("Connectors from your claude.ai account and servers from plugins aren't in these files: add those by address.");
-    expect(t).toContain("Read only: Hersir doesn't change Claude Code's files, doesn't read its sign-ins and starts no server to find these.");
-    expect(t.indexOf("add those by address")).toBeGreaterThan(t.indexOf("github-mcp"));
+    expect(t).toContain("A copy, read only. Add claude.ai connectors and plugins' servers by address.");
+    expect(t.indexOf("by address")).toBeGreaterThan(t.indexOf("github-mcp"));
   });
 
   it("asks for another name when a ticked server's name is taken, and won't import until then", () => {

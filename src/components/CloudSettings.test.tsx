@@ -381,7 +381,8 @@ describe("A1 · signed out", () => {
   it("shows the plan and Sign in, Create an account and the hint, word for word, then Restore from Hersir Cloud", async () => {
     await show(SIGNED_OUT);
     expect(sections()).toEqual(["Hersir Cloud", "Restore from Hersir Cloud"]);
-    expect(sectionText("Hersir Cloud")).toBe("Encrypted backups of your data, kept off your computer. Restore them on a new one.");
+    // GA-393: the texts and hints in this tab are one line each
+    expect(sectionText("Hersir Cloud")).toBe("Encrypted backups of your data, off your computer. Restore them on a new one.");
     // GA-386: This computer's name, first in the tab whatever else it shows
     expect(fields()).toEqual(["This computer's name", "Personal plan", "Account"]);
     expect(fieldText("Personal plan")).toBe("€5 a month or €48 a year, VAT included. Hersir can't read what it stores.");
@@ -400,7 +401,8 @@ describe("A1 · signed out", () => {
 
   it("has Restore from Hersir Cloud below: its text, step 1 on accent, step 2's field off, step 3 later", async () => {
     await show(SIGNED_OUT);
-    expect(sectionText("Restore from Hersir Cloud")).toBe("Your data from a backup in Hersir Cloud. It replaces what is on this computer, which Hersir saves first.");
+    // GA-393: Settings' own short line; onboarding keeps the longer RESTORE_TEXT
+    expect(sectionText("Restore from Hersir Cloud")).toBe("It replaces the data on this computer, which Hersir saves first.");
     expect(steps()).toEqual(["on: Sign in", "later: Your recovery code", "later: Pick a backup"]);
     expect(stepBody(1)).toBe("Sign inSign inOpens your browser: your password, then your authenticator's code.");
     const code = input("cloud-settings-restore-code");
@@ -431,7 +433,7 @@ describe("A2 · signing in", () => {
     expect(statusLines()).toEqual(["Waiting for you to sign in in your browser…"]);
     expect(byClass("spin").length).toBe(1);
     expect(button("Cancel").className).toBe("btn sm ghost");
-    expect(under("Account")).toBe("hint: Sign in with your password and your authenticator's code. Didn't a tab open? Cancel and sign in again.");
+    expect(under("Account")).toBe("hint: Use your password and authenticator code. No tab? Cancel and sign in again.");
     expect(buttons("Sign in")).toEqual([]);
   });
 
@@ -579,8 +581,8 @@ describe("frame 1 · signed in", () => {
   it("shows the account, storage, recovery code and computers, then Cloud Backup, word for word", async () => {
     await show(SIGNED_IN);
     expect(sections()).toEqual(["Hersir Cloud", "Cloud Backup"]);
-    expect(sectionText("Hersir Cloud")).toBe("Encrypted backups of your data, kept off your computer. Restore them on a new one. Hersir can't read what it stores.");
-    expect(sectionText("Cloud Backup")).toBe("A copy of this computer's data in Hersir Cloud, encrypted before it leaves. Each backup is kept 7 days, then one a day up to 90 days.");
+    expect(sectionText("Hersir Cloud")).toBe("Encrypted backups of your data, kept off your computer. Hersir can't read them.");
+    expect(sectionText("Cloud Backup")).toBe("A copy of this computer's data, encrypted before it leaves, kept up to 90 days.");
     expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Recovery code", "Your computers", "Back up", "Last backup", "Backups"]);
     expect(fieldText("Account")).toBe("you@example.com · Personal, renews 9 Nov 2027Account pageSign out");
     expect(fieldText("Storage")).toBe("1.4 of 10 GB");
@@ -588,7 +590,7 @@ describe("frame 1 · signed in", () => {
     expect(meter.props["aria-valuetext"]).toBe("1.4 of 10 GB");
     expect(classes(meter)).toEqual(["cloud-meter"]);
     expect(fieldText("Recovery code")).toBe("Made on 9 Nov 2026Make a new recovery code");
-    expect(under("Recovery code")).toBe("hint: Hersir never keeps it on a computer. A new code replaces the old one, which stops working.");
+    expect(under("Recovery code")).toBe("hint: Never kept on a computer. A new code replaces the old one.");
     expect(radios().map((r) => [r.label, r.input.checked])).toEqual([["Daily", true], ["Only when I ask", false]]);
     expect(checkbox().label).toBe("Also when I quit Hersir completely");
     expect(checkbox().input.checked).toBe(false);
@@ -613,7 +615,7 @@ describe("frame 1 · signed in", () => {
       "PC · this computer | Linux · Hersir 0.21.0 · online | ",
       "Laptop | macOS · Hersir 0.21.0 · seen yesterday 18:40 | Remove…",
     ]);
-    expect(under("Your computers")).toBe("hint: Each has its own sign-in. Remove one you no longer use, or lost: it is signed out at once.");
+    expect(under("Your computers")).toBe("hint: Each has its own sign-in. Removing one signs it out at once.");
   });
 
   it("saves Back up at once: Only when I ask (and then there is no next), Daily, and On quit", async () => {
@@ -743,7 +745,7 @@ describe("A7 · the quota full", () => {
     await show(FULL);
     expect(classes(findAll(tree, (f) => f.props.role === "meter")[0]!)).toEqual(["cloud-meter", "full"]);
     expect(alerts()).toEqual(["Hersir Cloud is full: 10.0 of 10 GB."]);
-    expect(under("Storage")).toBe("hint: Backups stop until there is room. Older backups go after 90 days, or delete some on the account page.");
+    expect(under("Storage")).toBe("hint: Backups stop until there is room; older ones go after 90 days.");
     expect(button("Back up now").disabled).toBe(true);
     expect(buttons("Account page", kids(field("Last backup")))).toHaveLength(1);
     await click(buttons("Account page", kids(field("Last backup")))[0]!);
@@ -759,7 +761,7 @@ describe("A8 · a lapsed plan", () => {
     await show(LAPSED);
     expect(fieldText("Account")).toBe("you@example.com · Personal ended on 9 Dec 2026Renew on the account pageSign outYour plan ended on 9 Dec 2026: backups can be restored until 7 Feb 2027.");
     expect(findAll(kids(field("Account")), (f) => f.props.role === "status").map((f) => f.props.className)).toEqual(["gh-line warning"]);
-    expect(under("Account")).toBe("hint: Hersir makes no new cloud backups until you renew. Your data on this computer is untouched.");
+    expect(under("Account")).toBe("hint: No new cloud backups until you renew; your data here is untouched.");
     expect(buttons("Account page")).toEqual([]);
     await click(button("Renew on the account page"));
     expect(called("cloudOpenAccount")).toEqual([[]]);
@@ -1030,7 +1032,7 @@ describe("A9 · Restore from Hersir Cloud, in the tab", () => {
   it("on a computer whose key is needed, Cloud Backup asks for the recovery code first, and shows a wrong one's refusal as it is", async () => {
     await show(NEEDED);
     expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Your computers", "Your recovery code"]);
-    expect(under("Your recovery code")).toBe("hint: This account has a recovery code already. Type it to back up this computer and to see your backups.");
+    expect(under("Your recovery code")).toBe("hint: This account has one already: type it to back up and see your backups.");
     expect(buttons("Back up now")).toEqual([]);
     expect(called("cloudListBackups")).toEqual([]);
     await type("cloud-enter-code", "HC-1111-1111-1111-1111-1111-1111");
@@ -1141,7 +1143,7 @@ describe("GA-371 · the Personal plan's price, VAT included", () => {
 // ---- GA-386 QA: This computer's name, at the top of Settings → Hersir Cloud ----
 describe("GA-386 · This computer's name", () => {
   const NAME = "This computer's name";
-  const HINT = "hint: Your other computers and Hersir Cloud show this name. Rename each computer on itself.";
+  const HINT = "hint: Your other computers and Hersir Cloud show this name.";
 
   it("shows first in the tab with this computer's name and Save, signed out, on the first computer and signed in", async () => {
     for (const s of [SIGNED_OUT, FIRST, NEEDED, SIGNED_IN]) {

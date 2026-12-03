@@ -132,13 +132,15 @@ describe("GA-200: a Hersir from a package manager", () => {
       .toEqual({ kind: "offer", version: "0.1.6", text: "Update to 0.1.6", canInstall: false });
     expect(notice(status({ available: release, package: "" }))?.text).toBe("Update to 0.1.6");
   });
+  // GA-393: in one line
   it("Settings → Updates' section text names the package, and another word is a package", () => {
-    expect(packageText("aur")).toBe("Hersir came from the AUR, so yay updates it, not Hersir itself. Hersir still asks GitHub for new releases and tells you when one is out.");
-    expect(packageText("homebrew")).toBe("Hersir came from Homebrew, so brew updates it, not Hersir itself. Hersir still asks GitHub for new releases and tells you when one is out.");
-    expect(packageText("scoop")).toBe("Hersir came from Scoop, so scoop updates it, not Hersir itself. Hersir still asks GitHub for new releases and tells you when one is out.");
+    expect(packageText("aur")).toBe("From the AUR, so yay updates it. Hersir tells you when a release is out.");
+    expect(packageText("homebrew")).toBe("From Homebrew, so brew updates it. Hersir tells you when a release is out.");
+    expect(packageText("scoop")).toBe("From Scoop, so scoop updates it. Hersir tells you when a release is out.");
     for (const other of ["nix", "flatpak", "deb"]) {
-      expect(packageText(other)).toBe("Hersir came from a package, so its package manager updates it, not Hersir itself. Hersir still asks GitHub for new releases and tells you when one is out.");
+      expect(packageText(other)).toBe("Its package manager updates it. Hersir tells you when a release is out.");
     }
+    for (const p of ["aur", "homebrew", "scoop", "nix"]) expect(packageText(p).length).toBeLessThanOrEqual(80);
   });
   it("the hint under the command says how soon the package follows a release, and there's none for another word", () => {
     expect(packageHint("aur")).toBe("The AUR package follows each release, usually on the same day.");

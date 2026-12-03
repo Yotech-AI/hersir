@@ -31,24 +31,25 @@ const html = () => renderToStaticMarkup(<UpdateSettings />);
 /** The section's text: the <p> under the Updates title. */
 const sectionText = (h: string) => text(/<header><h3>Updates<\/h3><p>(.*?)<\/p><\/header>/.exec(h)?.[1] ?? "");
 
-const STILL_ASKS = "Hersir still asks GitHub for new releases and tells you when one is out.";
+// GA-393: the section's text is one line
+const STILL_ASKS = "Hersir tells you when a release is out.";
 const PACKAGES = [
   { package: "aur", updateCommand: "yay -Syu",
     cannotInstall: "Hersir came from the AUR, so it doesn't update itself. Update it with yay -Syu, then restart Hersir.",
-    section: `Hersir came from the AUR, so yay updates it, not Hersir itself. ${STILL_ASKS}`,
+    section: `From the AUR, so yay updates it. ${STILL_ASKS}`,
     hint: "The AUR package follows each release, usually on the same day." },
   { package: "homebrew", updateCommand: "brew update && brew upgrade hersir",
     cannotInstall: "Hersir came from Homebrew, so it doesn't update itself. Update it with brew update && brew upgrade hersir, then restart Hersir.",
-    section: `Hersir came from Homebrew, so brew updates it, not Hersir itself. ${STILL_ASKS}`,
+    section: `From Homebrew, so brew updates it. ${STILL_ASKS}`,
     hint: "The formula in yotech-ai/tap follows each release, usually on the same day." },
   { package: "scoop", updateCommand: "scoop update; scoop update hersir",
     cannotInstall: "Hersir came from Scoop, so it doesn't update itself. Update it with scoop update; scoop update hersir, then restart Hersir.",
-    section: `Hersir came from Scoop, so scoop updates it, not Hersir itself. ${STILL_ASKS}`,
+    section: `From Scoop, so scoop updates it. ${STILL_ASKS}`,
     hint: "The Scoop bucket follows each release, usually on the same day." },
 ];
 const OTHER_CANNOT = "Hersir came from a package, so it doesn't update itself. Update it with the package manager that installed it, then restart Hersir.";
-const OTHER_SECTION = `Hersir came from a package, so its package manager updates it, not Hersir itself. ${STILL_ASKS}`;
-const TODAY = "Hersir updates from its signed releases on GitHub. An update checks the release's signature, downloads its ready-made build for your system in the background (or builds it from source when there is none), backs up your data, installs it and offers a restart. If a step fails, the installed version keeps working.";
+const OTHER_SECTION = `Its package manager updates it. ${STILL_ASKS}`;
+const TODAY = "Signed releases from GitHub. If an update fails, this version keeps working.";
 const ALL_HINTS = PACKAGES.map((p) => p.hint);
 const pkgStatus = (p: (typeof PACKAGES)[number], more: Partial<UpdateStatus> = {}) =>
   status({ latest: release, available: release, installTo: null, package: p.package, updateCommand: p.updateCommand, cannotInstall: p.cannotInstall, ...more });
@@ -76,7 +77,7 @@ describe("Settings → Updates for a Hersir from the AUR, Homebrew or Scoop", ()
       current = pkgStatus(p);
       const h = html();
       expect(sectionText(h)).toBe(p.section);
-      expect(h).not.toContain("Hersir updates from its signed releases on GitHub.");
+      expect(h).not.toContain(TODAY);
       const t = text(h);
       expect(t).toContain("Hersir 0.15.0. Version 0.16.0 is out");
       expect(t).toContain(`${p.cannotInstall} ${p.updateCommand} Copy ${p.hint}`);

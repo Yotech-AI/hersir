@@ -45,8 +45,8 @@ describe("Settings → Runs → Ask the Chief first (GA-70, GA-254)", () => {
   it("is on, and says what always comes to you", () => {
     const html = render(true);
     expect(html).toContain('<input type="checkbox" checked=""/>Ask the Chief first');
-    expect(html).toContain("An agent that needs a decision asks the Chief first");
-    expect(html).toContain("Money, scope, deadlines, client messages, security and deleting always come to you.");
+    // GA-393: one line
+    expect(html).toContain("Agents ask the Chief first. Money, scope, security and deleting come to you.");
   });
   it("says what off means when it is off", () => {
     const html = render(false);

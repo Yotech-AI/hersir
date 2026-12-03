@@ -32,11 +32,15 @@ describe("Settings → GitHub status", () => {
 });
 
 describe("Push over", () => {
-  it("is SSH (the default) or HTTPS with gh's login, and neither changes git config or asks for a password", () => {
+  // GA-393: the hint is the chosen way's one line; it no longer adds that neither way changes git config or asks for a password
+  it("is SSH (the default) or HTTPS with gh's login, each with its one-line hint", () => {
     expect(PUSH_OVER.map((o) => o.value)).toEqual(["ssh", "https"]);
     expect(PUSH_OVER[0].label).toContain("default");
-    expect(pushOverHint("ssh")).toContain("git@github.com:owner/name");
-    expect(pushOverHint("https")).toContain("GitHub CLI's login");
-    for (const p of ["ssh", "https"] as const) expect(pushOverHint(p)).toContain("Neither way changes your git config or remotes, or asks for a password.");
+    expect(pushOverHint("ssh")).toBe("Pushes to git@github.com:owner/name, also when the remote is https.");
+    expect(pushOverHint("https")).toBe("git uses gh's login for the push, and none of your other git logins.");
+    for (const p of ["ssh", "https"] as const) {
+      expect(pushOverHint(p).length).toBeLessThanOrEqual(80);
+      expect(pushOverHint(p)).not.toContain("Neither way");
+    }
   });
 });

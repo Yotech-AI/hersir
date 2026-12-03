@@ -243,8 +243,9 @@ describe("the section (GA-217)", () => {
     await show();
     const section = findAll(tree, (f) => f.type === "section")[0]!;
     expect(textOf(kids(findAll(kids(section), (f) => f.type === "h3")[0] as never))).toBe("Backups");
+    // GA-393: one line
     expect(textOf(kids(findAll(kids(section), (f) => f.type === "p")[0] as never))).toBe(
-      "Copies of your data in a folder you choose: a USB disk, or a folder that Dropbox or Syncthing keeps. A backup holds the database and your files, never keys or passwords: those stay in your system's keychain.");
+      "Copies of your data in a folder you choose; keys and passwords are left out.");
   });
 
   it("has Folder, When, Keep, the last and next backup with Back up now, and the list, in that order", async () => {
@@ -407,7 +408,7 @@ describe("Keep", () => {
     await show();
     expect(keep().value).toBe("10");
     expect([keep().min, keep().max]).toEqual([1, 100]);
-    expect(under("Keep")).toBe("hint: Your newest backups from this computer. Older ones are removed. A backup made before a restore is never removed.");
+    expect(under("Keep")).toBe("hint: Your newest from this computer. One made before a restore is never removed.");
   });
 
   it("typing saves once you pause, the rest as saved", async () => {
