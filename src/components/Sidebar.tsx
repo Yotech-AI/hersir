@@ -1,6 +1,7 @@
 // The sidebar (design system: Sidebar): quick actions, work areas, projects, the team's agents and their memory scroll;
-// the company pages stay at the bottom, with the update notice above them when a newer release is out, and the restore's
-// (GA-219) when one runs, is ready or has just been done. A Gizai on other data than the usual folder says so there.
+// your name stays at the bottom (GA-391, YouMenu: its menu has Usage, Team, Users and Settings), with the update notice
+// above it when a newer release is out, and the restore's (GA-219) when one runs, is ready or has just been done. A Gizai
+// on other data than the usual folder says so there. Team, the Team page, is the first row under Agents (GA-391).
 // Terminal (GA-136), Editor (GA-113), Agents, Docs and Memory fold with the caret at the end of their heading (GA-90).
 // Docs, below Agents, lists the projects whose Docs is on (project form → Docs), each linking to its Docs page.
 // Close sidebar (GA-291) sits at the top right, on New task's row; closed, App.tsx shows the toolbar (SidebarToolbar) instead.
@@ -9,8 +10,8 @@
 // projects from its directory, grayed with the offline icon; each opens its offline page. On this computer, while devices
 // use it, the sidebar's foot says which, with Disconnect.
 import {
-  Building2, ChartColumn, ChevronDown, ChevronUp, Crown, FlaskConical, FolderCode, FolderKanban, Inbox, Keyboard, Library, ListTodo, LoaderCircle, MessagesSquare,
-  MonitorOff, Network, PanelLeftClose, Plus, Search, Settings, SquarePen, Terminal as TerminalIcon, Unplug, Users, type LucideIcon,
+  Building2, ChevronDown, ChevronUp, Crown, FlaskConical, FolderCode, FolderKanban, Inbox, Keyboard, Library, ListTodo, LoaderCircle, MessagesSquare,
+  MonitorOff, Network, PanelLeftClose, Plus, Search, SquarePen, Terminal as TerminalIcon, Unplug, type LucideIcon,
 } from "lucide-react";
 import { remoteDisconnectAll } from "../api";
 import { useWorkspace } from "../lib/hosts";
@@ -40,6 +41,7 @@ import { ContextMenu, openInItems, useEditorApps, type MenuItem } from "./editor
 import { useChatLive } from "./chat/useChat";
 import { RestoreNotice } from "./RestoreNotice";
 import { UpdateNotice } from "./UpdateNotice";
+import { YouMenu } from "./YouMenu";
 import { closeTerminal, NameInput, NewTerminalPicker, RowCloseAsk, showInEditor } from "./terminal/TerminalParts";
 
 type Props = {
@@ -122,6 +124,8 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
       )}
 
       <FoldSection section="agents" name="Agents" folded={folded("agents")} onFold={() => fold("agents")} tag={allLive > 0 ? liveTag(allLive) : null}>
+        {/* GA-391: the Team page (its organisation chart and workflow) first, above the agents */}
+        <Item to={{ page: "team" }} icon={Network} label="Team" active={is("team")} />
         {agents.length === 0 && <a className="nav-item" href={href({ page: "team" })}><span className="faint">No agents yet</span></a>}
         {agents.map((a) => {
           const Role = roleIcon(a.roleKey);
@@ -152,15 +156,9 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
       <div className="side-foot">
         <UpdateNotice />
         <RestoreNotice />
-        <div className="nav-section">
-          <div className="nav-label">Company</div>
-          <Item to={{ page: "usage" }} icon={ChartColumn} label="Usage" active={is("usage")} />
-          <Item to={{ page: "team" }} icon={Network} label="Team" active={is("team")} />
-          <Item to={{ page: "users" }} icon={Users} label="Users" active={is("users")} />
-          <Item to={{ page: "settings" }} icon={Settings} label="Settings" active={is("settings")} />
-        </div>
         {dataLabel && <div className="data-tag" title={dataDir}><FlaskConical className="icon sm" />Test data: {dataLabel}</div>}
         {!host && <ConnectedLine />}
+        <YouMenu youId={youId} />
       </div>
     </aside>
   );

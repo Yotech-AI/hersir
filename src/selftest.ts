@@ -1013,20 +1013,41 @@ const textOf = (el: Element | null | undefined) => (el?.textContent ?? "").trim(
 const textsOf = (sel: string, root: ParentNode = document) => [...root.querySelectorAll(sel)].map((e) => textOf(e));
 const cellsOf = (tr: Element) => [...tr.querySelectorAll("td")].map((td) => textOf(td));
 
-/** GA-33, against prep_usage's runs (today: $0.57 of the Backend Agent on KADE and GFW, a Codex run on KADE with tokens but
- * no cost, a Team Lead chat turn of $0.03; 20 days ago: $1.00 on KADE). Company lists Usage above Team and it is the page
- * shown. GA-62: it opens on Subscription, the first tab, with a block per coding CLI entry and the limits prep_usage kept
- * (Claude Code, Claude Code 2, Codex, and Gemini, which can't be read) and the agents on each, no period switch and no
- * table cut off. Then Total: the period switch and the labels; today's numbers on each tab, which agree with each other;
- * 30 days takes in the older run; then the Projects list's AI usage column, sorted by a click on its header. */
 /** GA-389: a page's group in the Settings window's sidebar (Usage, Users, Settings), and one of its items' links. */
 const windowGroup = (page: string) => [...document.querySelectorAll(".sw-side .sw-group")].find((g) => textOf(g.querySelector(".sw-group-row")) === page) ?? null;
 const windowItemLink = (page: string, item: string) => [...(windowGroup(page)?.querySelectorAll<HTMLAnchorElement>(".sw-item") ?? [])].find((a) => textOf(a) === item) ?? null;
 
+/** GA-391: opens the menu of your name at the sidebar's foot and chooses `item` in it. Says what the menu listed, whether
+ *  it had `item` and whether it closed. A Settings window open already goes first (back to the page under it), so what
+ *  opens after is the menu's doing. */
+async function viaYouMenu(item: string) {
+  if (q(".sw-scrim")) {
+    window.location.hash = "#/tasks";
+    await waitFor(() => (q(".sw-scrim") ? null : true), 4000);
+  }
+  const button = await waitFor(() => q<HTMLButtonElement>(".side .you-wrap > .you-btn"), 4000);
+  if (!button) return { items: [] as string[], chose: false, closed: false, error: "no button with your name at the sidebar's foot" };
+  button.click();
+  const menu = await waitFor(() => q('.side .you-menu[role="menu"]'), 2000);
+  const options = [...(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+  const labelOf = (o: Element) => textOf(o.querySelector("span:not(.kbd)"));
+  const items = options.map(labelOf);
+  const option = options.find((o) => labelOf(o) === item);
+  option?.click();
+  const closed = !!(await waitFor(() => (q(".side .you-menu") ? null : true), 2000));
+  return { items, chose: !!option, closed, error: option ? null : `no ${item} in the menu` };
+}
+
+/** GA-33, against prep_usage's runs (today: $0.57 of the Backend Agent on KADE and GFW, a Codex run on KADE with tokens but
+ * no cost, a Team Lead chat turn of $0.03; 20 days ago: $1.00 on KADE). GA-391: the menu of your name at the sidebar's foot
+ * lists Usage, Team, Users and Settings, and its Usage opens the Settings window at Usage. GA-62: it opens on
+ * Subscription, the first tab, with a block per coding CLI entry and the limits prep_usage kept (Claude Code, Claude Code 2,
+ * Codex, and Gemini, which can't be read) and the agents on each, no period switch and no table cut off. Then Total: the
+ * period switch and the labels; today's numbers on each tab, which agree with each other; 30 days takes in the older run;
+ * then the Projects list's AI usage column, sorted by a click on its header. */
 export async function usageProbe() {
-  const company = [...document.querySelectorAll(".side .nav-section")].find((s) => textOf(s.querySelector(".nav-label")) === "Company");
-  const companyItems = company ? textsOf("a.nav-item", company) : [];
-  if (!(await waitFor(() => q(".usage-tab"), 6000))) return { ok: false, error: "the Usage page shows no tab", company: companyItems, page: textOf(q(".main")).slice(0, 300) };
+  const viaMenu = await viaYouMenu("Usage");
+  if (!(await waitFor(() => q(".usage-tab"), 6000))) return { ok: false, error: "the Usage page shows no tab", menu: viaMenu, page: textOf(q(".main")).slice(0, 300) };
   // GA-389: Usage is in the Settings window, its tabs the items under Usage in the window's sidebar, the open one highlighted
   // and its row open; the period's days follow the item's name in the content's header
   const usageOn = textOf(q(".sw-side .sw-group-row.open")) === "Usage";
@@ -1133,7 +1154,7 @@ export async function usageProbe() {
   // The Projects list: AI usage this month, sortable.
   window.location.hash = "#/projects";
   const th = await waitFor(() => [...document.querySelectorAll("table.grid th")].find((h) => textOf(h).startsWith("AI usage")) as HTMLElement | undefined, 4000);
-  if (!th) return { ok: false, error: "no AI usage column on the Projects list", company: companyItems, first, labelled, totalOk, agents, projects };
+  if (!th) return { ok: false, error: "no AI usage column on the Projects list", menu: viaMenu, first, labelled, totalOk, agents, projects };
   const heads = textsOf("table.grid thead th");
   const at = heads.findIndex((h) => h.startsWith("AI usage")), nameAt = heads.findIndex((h) => h.startsWith("Project"));
   const list = () => [...document.querySelectorAll("table.grid tbody tr")].map(cellsOf).filter((c) => c.length === heads.length).map((c) => [c[nameAt], c[at]]);
@@ -1154,11 +1175,11 @@ export async function usageProbe() {
   const sort1 = await sorted(), sort2 = await sorted();
   const sortOk = sort1.ok && sort2.ok && sort1.arrow !== sort2.arrow;
 
-  const companyOk = companyItems.indexOf("Usage") >= 0 && companyItems.indexOf("Usage") + 1 === companyItems.indexOf("Team") && usageOn;
+  const menuOk = same(viaMenu.items, ["Usage", "Team", "Users", "Settings"]) && viaMenu.chose && viaMenu.closed && usageOn;
   const firstOk = same(tabs, ["Subscription", "Total", "Agents", "Projects"]) && same(chips, ["Today", "7 days", "30 days", "This month"])
     && toTotal && first.tab === "Total" && first.period === "This month" && first.days === first.want_days && first.bars === first.want_bars;
-  const ok = companyOk && subscriptionOk && firstOk && labelled && totalOk && agentsOk && projectsOk && periodsOk && thirtyOk && columnOk && sortOk;
-  return { ok, company: companyItems, usage_on: usageOn, tabs, subscription, subscription_ok: subscriptionOk, chips, first, labelled, metrics,
+  const ok = menuOk && subscriptionOk && firstOk && labelled && totalOk && agentsOk && projectsOk && periodsOk && thirtyOk && columnOk && sortOk;
+  return { ok, menu: viaMenu, menu_ok: menuOk, usage_on: usageOn, tabs, subscription, subscription_ok: subscriptionOk, chips, first, labelled, metrics,
     unknown_line: unknownLine, total_ok: totalOk,
     agents, agents_total: agentsTotal, projects, projects_total: projectsTotal, periods: { today: toToday, d7: to7, d30: to30, month: toMonth },
     projects_30: projects30, total_30: total30, column, column_ok: columnOk, sort: [sort1, sort2] };

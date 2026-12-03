@@ -130,7 +130,22 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 .side { display: flex; flex-direction: column; width: var(--size-side); height: 100%; border-radius: var(--island-radius); background: var(--island); overflow: hidden; }
 .side-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; padding: 6px 10px 14px; overflow-y: auto; }
 .side-foot { display: flex; flex-direction: column; flex-shrink: 0; gap: 8px; padding: 0 10px 12px; border-top: 1px solid var(--line); }
-.side-foot .nav-section { margin-top: 8px; }
+/* what can come first in the foot keeps clear of its line: the test-data tag or your name 8px under it; "MacBook is
+   connected" draws its own line, so the foot's is enough */
+.side-foot > .data-tag:first-child, .side-foot > .you-wrap:first-child { margin-top: 8px; }
+.side-foot > .host-connected:first-child { border-top: 0; }
+/* Your name at the very bottom (GA-391, YouMenu), as in Claude Desktop: your avatar, your name, the chevron at the right.
+   Its menu opens just above it, as wide as it, with your name and email faint at its top. */
+.you-wrap { position: relative; flex-shrink: 0; }
+.you-btn { color: var(--text); }
+.you-btn[aria-expanded="true"] { background: var(--hover); }
+.you-btn .you-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.you-btn > .icon { flex: none; width: 14px; height: 14px; }
+.pop.you-menu { top: auto; right: 0; bottom: calc(100% + 6px); left: 0; min-width: 0; max-height: none; }
+.you-menu .you-who { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px 4px; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.35; }
+.you-menu .you-who .ellipsis + .ellipsis { font-size: var(--fs-xs); }
+.you-menu .opt > .icon { flex: none; width: 16px; height: 16px; color: var(--text-3); }
+.you-menu .opt:hover > .icon, .you-menu .opt:focus-visible > .icon { color: var(--text); }
 /* New task's row (GA-291): New task takes the row but Close sidebar, 4px before it */
 .side-top { display: flex; flex-shrink: 0; align-items: center; gap: 4px; }
 .side-top > .nav-item { flex: 1; width: auto; min-width: 0; }
