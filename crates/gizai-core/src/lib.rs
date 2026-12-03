@@ -1,5 +1,7 @@
 //! Gizai core: SQLite store, domain and workflow rules. Never imports Tauri.
 pub mod db;
+// GA-386: this computer's name, its own at a new install, and renaming it.
+pub mod devices;
 pub mod ids;
 pub mod seed;
 pub mod onboarding;
