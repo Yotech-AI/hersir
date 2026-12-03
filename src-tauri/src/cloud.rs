@@ -18,6 +18,10 @@
 //!   it is GA-218's restore (`restore::start_cloud`).
 //! - **The plan** comes from the signed entitlement, checked with Hersir Cloud's key before it is shown: after signing in,
 //!   on each `cloud_status` and every hour.
+//! - **This computer's name** (GA-386, `set_name`): Settings → Hersir Cloud renames it (its `devices` row), and Hersir Cloud
+//!   hears it at once while signed in (`PUT /devices/me`), else at the next sign-in. At start, and on each of Remote's
+//!   reconciles, Hersir Cloud hears this computer's name and version when either differs from what it has or last took
+//!   (`tell_device`, `cloud_device_sent`), so a new version shows after an update.
 //!
 //! Each change goes out in `cloud-changed` with the status. Usable without a Tauri app (tests): the UI hears about changes
 //! through `AppState::notify`, and a test points `Cloud::set_config` at the fake Hersir Cloud. Everything here blocks:
@@ -28,7 +32,7 @@ use std::time::{Duration, Instant};
 
 use gizai_agents::oauth;
 use gizai_cloud_client::Error as CloudError;
-use gizai_cloud_client::api::{Api, KeyRecord, NewDevice, Snapshot};
+use gizai_cloud_client::api::{Api, Device, DeviceChanges, KeyRecord, NewDevice, Snapshot};
 use gizai_cloud_client::backup::{self as cloud_backup, Blob, Progress, Source, Step};
 use gizai_cloud_client::entitlement;
 use gizai_cloud_client::keys::{self, AccountKey, DeviceKeys, RecoveryCode};
@@ -64,8 +68,10 @@ pub const ACCOUNT_KEY: &str = "cloud_account";
 pub const BACKUP_KEY: &str = "cloud_backup";
 /// …its last cloud backup…
 pub const LAST_BACKUP_KEY: &str = "cloud_last_backup";
-/// …and the last one that failed (or why it was signed out).
+/// …and the last one that failed (or why it was signed out)…
 pub const LAST_ERROR_KEY: &str = "cloud_last_error";
+/// …and the name and version Hersir Cloud last took from this computer (GA-386).
+pub const DEVICE_SENT_KEY: &str = "cloud_device_sent";
 
 /// The refusals, word for word (research 5.4).
 pub const SIGN_IN_FIRST: &str = "Sign in to Hersir Cloud first.";
@@ -203,6 +209,8 @@ pub struct CloudBackupStatus {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudStatus {
+    /// This computer's name (GA-386: *This computer's name*), signed in or not: as `computer_name` gives it.
+    pub name: String,
     pub signed_in: bool,
     pub email: Option<String>,
     pub signing_in: bool,
@@ -311,6 +319,27 @@ struct LastBackupSetting {
     sent_bytes: u64,
     /// The newest `changes` row the backup held: the next daily one waits until there is a newer one.
     change_id: Option<String>,
+}
+
+/// `cloud_device_sent` (GA-386): this computer's name and version as Hersir Cloud last took them (`POST /devices`,
+/// `PUT /devices/me`), on which account and server.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct DeviceSent {
+    account: String,
+    server: String,
+    name: String,
+    app_version: String,
+}
+
+fn device_sent(st: &AppState) -> Option<DeviceSent> {
+    settings::get::<Option<DeviceSent>>(&st.db, DEVICE_SENT_KEY).ok().flatten().flatten()
+}
+
+fn set_device_sent(st: &AppState, sent: &DeviceSent) {
+    if let Err(e) = settings::set(&st.db, DEVICE_SENT_KEY, &Some(sent)) {
+        eprintln!("gizai: keeping what Hersir Cloud took of this computer failed: {e}");
+    }
 }
 
 fn account_setting(st: &AppState) -> Option<AccountSetting> {
@@ -692,8 +721,9 @@ pub fn status(st: &AppState) -> CloudStatus {
         next: None,
         last_error: last_error(st),
     };
+    let name = computer_name(st);
     let Some(a) = account(st, &cfg) else {
-        return CloudStatus { signed_in: false, email: None, signing_in, plan: None, key: "missing".into(), recovery_made_at: None, backup };
+        return CloudStatus { name, signed_in: false, email: None, signing_in, plan: None, key: "missing".into(), recovery_made_at: None, backup };
     };
     let here = key_here(st, &a.id);
     let (plan, has_key) = seen(st, &a.id, |s| (s.plan.clone(), s.has_key));
@@ -704,6 +734,7 @@ pub fn status(st: &AppState) -> CloudStatus {
         backup.next = core_backups::next_due(Every::Daily, last.map(|l| l.at), ids::now_ms());
     }
     CloudStatus {
+        name,
         signed_in: true,
         email: Some(a.email.clone()),
         signing_in,
@@ -815,6 +846,8 @@ fn register(st: &AppState, cfg: &Config, browser_token: &str) -> Result<(), Stri
     })?;
     save_token(st, &r.account.id, &r.device_token, r.expires_at)?;
     st.keychain.set(&keychain_key(&r.account.id, "device"), &keys.to_text()).map_err(keychain_problem)?;
+    // GA-386: a name saved while signed out reached Hersir Cloud just now
+    set_device_sent(st, &DeviceSent { account: r.account.id.clone(), server: cfg.server.clone(), name: device.name, app_version: device.app_version });
     let before = account_setting(st);
     let recovery_made_at = before.filter(|b| b.id == r.account.id && b.server == cfg.server).and_then(|b| b.recovery_made_at);
     write_account(st, Some(&AccountSetting { id: r.account.id.clone(), email: r.account.email.clone(), server: cfg.server.clone(), recovery_made_at }))?;
@@ -823,12 +856,90 @@ fn register(st: &AppState, cfg: &Config, browser_token: &str) -> Result<(), Stri
     Ok(())
 }
 
-/// This computer's name as Hersir knows it (its `devices` row), 1 to 255 characters.
+/// This computer's name as Hersir knows it (its `devices` row), 1 to 255 characters: "Hersir on Linux" when it has none.
 pub(crate) fn computer_name(st: &AppState) -> String {
-    let id = st.db.device_id().to_string();
-    let name = st.db.read(|c| Ok(c.query_row("SELECT name FROM devices WHERE id = ?1", [&id], |r| r.get::<_, String>(0))?)).unwrap_or_default();
+    let name = gizai_core::devices::this_name(&st.db).unwrap_or_default();
     let name: String = name.trim().chars().take(255).collect();
-    if name.is_empty() { format!("Hersir on {}", platform_name(std::env::consts::OS)) } else { name }
+    if name.is_empty() { gizai_core::devices::fallback_name() } else { name }
+}
+
+// ---- this computer's name (GA-386) ----
+
+/// Renames this computer (Settings → Hersir Cloud, *This computer's name*): the name, trimmed, goes into its `devices`
+/// row, which every place that shows it reads; the Computers rail and Use from other devices hear it at once
+/// (`hosts-changed`, `remote-changed`). Signed in, Hersir Cloud hears it too before the answer (`PUT /devices/me` with
+/// `name`), so the account's computers list it and the other computers take it at their next reconcile; then
+/// `cloud-changed` says it. Signed out, the next sign-in sends it (`POST /devices`); while Hersir Cloud can't be reached,
+/// the next start or reconcile does (`tell_device`): the rename itself is done either way. An empty name, or one over 60
+/// characters or with a line break, is refused with its sentence, and nothing changes.
+pub fn set_name(st: &AppState, name: &str) -> Result<CloudStatus, String> {
+    let (name, renamed) = gizai_core::devices::rename(&st.db, name).map_err(|e| e.to_string())?;
+    if renamed {
+        crate::remote::hosts_changed(st);
+        crate::remote::changed(st);
+    }
+    if let Ok(s) = session(st) {
+        let sent = device_sent(st).filter(|d| d.account == s.account.id && d.server == s.cfg.server);
+        if sent.as_ref().is_none_or(|d| d.name != name) {
+            let change = DeviceChanges { name: Some(name.clone()), ..Default::default() };
+            match s.api.update_device(&change) {
+                Ok(d) => {
+                    let mut sent = sent.unwrap_or_else(|| DeviceSent { account: s.account.id.clone(), server: s.cfg.server.clone(), ..DeviceSent::default() });
+                    sent.name = name.clone();
+                    sent.app_version = d.app_version;
+                    set_device_sent(st, &sent);
+                }
+                Err(e) => {
+                    let why = failed(st, &s, e);
+                    eprintln!("gizai: telling Hersir Cloud this computer's new name failed, it is told later: {why}");
+                }
+            }
+        }
+    }
+    let out = status(st);
+    (st.notify)(Note::CloudChanged(out.clone()));
+    Ok(out)
+}
+
+/// Tells Hersir Cloud this computer's name and version (`PUT /devices/me` with both) when either differs from what it
+/// has: this computer's entry in `devices` (`GET /devices`) when that was read, else what Hersir Cloud last took
+/// (`cloud_device_sent`). Nothing is sent when nothing differs. At start (`tell_at_start`) and on each reconcile of
+/// Remote (`remote::doorbell::reconcile`: when it connects, every 5 minutes and on Check again), so a new version after an
+/// update, and a name Hersir Cloud couldn't hear when it was saved, reach it.
+pub(crate) fn tell_device(st: &AppState, api: &Api, account: &str, devices: Option<&[Device]>) {
+    let server = st.cloud.config().server;
+    let me = st.db.device_id().to_ascii_lowercase();
+    let now = DeviceSent { account: account.to_string(), server, name: computer_name(st), app_version: env!("CARGO_PKG_VERSION").to_string() };
+    let theirs = match devices {
+        Some(all) => match all.iter().find(|d| d.this || d.id.eq_ignore_ascii_case(&me)) {
+            Some(d) => Some((d.name.clone(), d.app_version.clone())),
+            // signed out or removed meanwhile: its next call says so
+            None => return,
+        },
+        None => device_sent(st).filter(|d| d.account == now.account && d.server == now.server).map(|d| (d.name, d.app_version)),
+    };
+    if theirs.as_ref().is_some_and(|(name, version)| *name == now.name && *version == now.app_version) {
+        if devices.is_some() && device_sent(st).as_ref() != Some(&now) {
+            set_device_sent(st, &now);
+        }
+        return;
+    }
+    let change = DeviceChanges { name: Some(now.name.clone()), app_version: Some(now.app_version.clone()), ..Default::default() };
+    match api.update_device(&change) {
+        Ok(_) => set_device_sent(st, &now),
+        Err(e @ (CloudError::SignedOut(_) | CloudError::Removed(_))) => {
+            refused(st, e);
+        }
+        Err(e) => eprintln!("gizai: telling Hersir Cloud this computer's name and version failed, it is told later: {e}"),
+    }
+}
+
+/// At start, once signed in (the doorbell's first round, `remote::doorbell`): Hersir Cloud hears this computer's name and
+/// version when either differs from what it last took (`tell_device`); nothing is sent when nothing changed.
+pub fn tell_at_start(st: &AppState) {
+    if let Ok(s) = session(st) {
+        tell_device(st, &s.api, &s.account.id, None);
+    }
 }
 
 /// A platform as people read it: "Linux", "macOS", "Windows".
@@ -1430,6 +1541,12 @@ pub async fn cloud_new_recovery(st: tauri::State<'_, AppState>) -> R<RecoverySho
 #[tauri::command]
 pub async fn cloud_save_settings(st: tauri::State<'_, AppState>, s: SettingsChange) -> R<CloudStatus> {
     off(&st, move |st| save_settings(st, s)).await
+}
+
+/// GA-386: *This computer's name*'s Save (`set_name`).
+#[tauri::command]
+pub async fn cloud_set_name(st: tauri::State<'_, AppState>, name: String) -> R<CloudStatus> {
+    off(&st, move |st| set_name(st, &name)).await
 }
 
 #[tauri::command]

@@ -5,7 +5,9 @@
 //! - **A device starts**: when a paired host is online with its switch on (presence), after pairing, on *Check again*
 //!   and on a call. A handshake that gets no answer in 10 seconds shows the host as offline; it is tried again when
 //!   presence moves, on *Check again* or on the next call. A host answers only a device it paired (its pinned key) while
-//!   its switch is on.
+//!   its switch is on. Either side talks only to a Hersir of `MIN_VERSION` (0.22.0) or later: an older host, or a host
+//!   whose `min_device` this one is older than, shows "Update Hersir on PC to use it from here."; a host keeps no session
+//!   for an older device, which reads `min_device` in its answer and says so itself (GA-386).
 //! - **A session ends** on a frame that is changed, replayed, out of order or doesn't open; after 12 hours; when the
 //!   device is removed (`bye` `removed`), the switch goes off (`bye` `remote_off`), Hersir quits or *Disconnect*
 //!   (`bye` `quit`); on a device when its host leaves presence; and on a host when a device has been out of presence
@@ -176,6 +178,21 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
                 return;
             }
         };
+        // GA-386: a Hersir older than MIN_VERSION can't talk in this session: it reads `min_device` in the answer and says
+        // "Update Hersir on …" itself, and this host keeps no session for it (so it never shows as connected here)
+        let device_app = payload.get("app").and_then(Value::as_str).unwrap_or_default();
+        if version(app_version(device_app)) < version(MIN_VERSION) {
+            eprintln!("gizai: {} runs an older Hersir ({device_app}): this one talks to {MIN_VERSION} or later, so its session isn't kept",
+                      dev.name);
+            {
+                let mut live = lock(&st.remote.live);
+                live.host_sessions.remove(device_id);
+                doorbell::send(&mut live, &channel, vec![reply]);
+            }
+            st.remote.moved.notify_all();
+            changed(st);
+            return;
+        }
         {
             let mut live = lock(&st.remote.live);
             live.host_sessions.insert(device_id.to_string(), HostSession { session, watch: vec![] });
@@ -736,12 +753,14 @@ pub fn call_answer(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit:
 }
 
 /// *Check again* (`host_check_again`): asks Hersir Cloud whether the host is online (`GET /devices`), forgets why it
-/// couldn't be used, and starts a session; the host as it is after at most 10 seconds.
+/// couldn't be used, reads the pairs again with that list (so the paired computers take their names from it at once,
+/// GA-386), and starts a session; the host as it is after at most 10 seconds.
 pub fn check_again(st: &AppState, host_id: &str) -> Result<super::Host, String> {
     let host_id = host_id.trim().to_ascii_lowercase();
     if pairing::host(st, &host_id).is_none() {
         return Err("That computer isn't paired with this one.".into());
     }
+    let mut listed = None;
     if let Ok(s) = crate::cloud::signed(st) {
         match s.api.devices() {
             Ok(devices) => {
@@ -760,6 +779,8 @@ pub fn check_again(st: &AppState, host_id: &str) -> Result<super::Host, String> 
                         }
                     }
                 }
+                drop(live);
+                listed = Some(devices);
             }
             Err(e @ (CloudError::SignedOut(_) | CloudError::Removed(_))) => return Err(crate::cloud::refused(st, e)),
             Err(_) => {}
@@ -774,7 +795,7 @@ pub fn check_again(st: &AppState, host_id: &str) -> Result<super::Host, String> 
             ds.retry_at = None;
         }
     }
-    doorbell::reconcile(st);
+    doorbell::reconcile_with(st, listed);
     connect(st, &host_id, true);
     super::wait_until(st, HANDSHAKE_LIMIT, |live| live.device_sessions.get(&host_id).is_none_or(|d| d.pending.is_none()));
     hosts_changed(st);

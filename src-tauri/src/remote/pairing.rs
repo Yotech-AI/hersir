@@ -14,6 +14,9 @@
 //!
 //! **Remove** (`remove_device`, GA-380) works here first: the device's session ends and it is marked removed at once, then
 //! Hersir Cloud removes the pair; while it can't be reached, it is told once it can (`tell_unpaired`).
+//!
+//! **Names** (GA-386): both tables keep the other computer's name from pairing; a computer renamed since gets its new name
+//! here from Hersir Cloud's `GET /devices` on each reconcile (`take_names`).
 use std::time::{Duration, Instant};
 
 use gizai_cloud_client::Error as CloudError;
@@ -221,6 +224,45 @@ pub(crate) fn touch(st: &AppState, id: &str) {
         c.execute("UPDATE remote_devices SET last_seen_at = ?2 WHERE device_id = ?1", params![id.to_ascii_lowercase(), at])?;
         Ok(())
     });
+}
+
+/// The paired computers' names as Hersir Cloud has them now (GA-386): Hersir Cloud sends no event when a computer is
+/// renamed, so its `GET /devices` is read on each reconcile (`doorbell::reconcile`: when the doorbell connects, every 5
+/// minutes, and on Check again). Each host in `remote_hosts` and each device in `remote_devices` whose name there differs
+/// takes it (without control characters, at most 255 characters); an empty one changes nothing. Whether a name changed.
+pub(crate) fn take_names(st: &AppState, devices: &[gizai_cloud_client::api::Device]) -> bool {
+    let named = |id: &str| -> Option<String> {
+        let d = devices.iter().find(|d| d.id.eq_ignore_ascii_case(id))?;
+        let name: String = d.name.chars().filter(|c| !c.is_control()).collect();
+        let name: String = name.trim().chars().take(255).collect();
+        (!name.trim().is_empty()).then(|| name.trim().to_string())
+    };
+    let hosts: Vec<(String, String)> = hosts(st).into_iter()
+        .filter_map(|h| named(&h.host_id).filter(|n| *n != h.name).map(|n| (h.host_id, n)))
+        .collect();
+    let devices: Vec<(String, String)> = device_rows(&st.db, "", None).into_iter()
+        .filter_map(|d| named(&d.device_id).filter(|n| *n != d.name).map(|n| (d.device_id, n)))
+        .collect();
+    if hosts.is_empty() && devices.is_empty() {
+        return false;
+    }
+    let saved = st.db.write(None, |w| {
+        let c = w.conn();
+        for (id, name) in &hosts {
+            c.execute("UPDATE remote_hosts SET name = ?2 WHERE host_id = ?1", params![id, name])?;
+        }
+        for (id, name) in &devices {
+            c.execute("UPDATE remote_devices SET name = ?2 WHERE device_id = ?1", params![id, name])?;
+        }
+        Ok(())
+    });
+    match saved {
+        Ok(()) => true,
+        Err(e) => {
+            eprintln!("gizai: keeping the paired computers' new names failed: {e}");
+            false
+        }
+    }
 }
 
 fn key32(bytes: &[u8]) -> Option<[u8; 32]> {

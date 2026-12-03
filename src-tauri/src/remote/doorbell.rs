@@ -109,12 +109,19 @@ fn sleep(stop: &AtomicBool, d: Duration) {
 
 fn run(st: &AppState, stop: &AtomicBool) {
     let mut pause = Duration::from_secs(2);
+    let mut told = false;
     while !stop.load(Ordering::SeqCst) {
         // signed out: nothing to connect to yet
         let Ok(signed) = crate::cloud::signed(st) else {
             sleep(stop, Duration::from_secs(3));
             continue;
         };
+        // GA-386: once a start, before Reverb (which may not be reachable): Hersir Cloud hears this computer's name and
+        // version when either changed since it last took them (after an update, say)
+        if !told {
+            told = true;
+            crate::cloud::tell_at_start(st);
+        }
         let relay = st.remote.relay(st);
         let socket = pusher::socket_url(&relay.url, &relay.key).and_then(|url| pusher::connect(&url));
         let mut sock = match socket {
@@ -353,9 +360,16 @@ fn member(info: &Value) -> Member {
 
 /// Reads the pairs again (`GET /pairs`): a device whose pair with this host is gone is removed here, its session ended;
 /// a host whose pair with this device is gone says "This device was removed from PC." First Hersir Cloud hears about the
-/// devices removed here while it couldn't be reached (`pairing::tell_unpaired`, GA-380): this runs each time the
-/// doorbell connects, and every 5 minutes.
+/// devices removed here while it couldn't be reached (`pairing::tell_unpaired`, GA-380). Then the account's devices
+/// (`GET /devices`, GA-386): the paired computers take their names from it (`pairing::take_names`), and Hersir Cloud
+/// hears this computer's name and version when either differs from what it has (`cloud::tell_device`). This runs each
+/// time the doorbell connects, every 5 minutes, and on Check again.
 pub(crate) fn reconcile(st: &AppState) {
+    reconcile_with(st, None);
+}
+
+/// `reconcile`, with the account's devices when they were just read (`noise::check_again`), so they aren't read twice.
+pub(crate) fn reconcile_with(st: &AppState, devices: Option<Vec<gizai_cloud_client::api::Device>>) {
     pairing::tell_unpaired(st);
     let Ok(signed) = crate::cloud::signed(st) else { return };
     let pairs = match signed.api.pairs() {
@@ -393,11 +407,34 @@ pub(crate) fn reconcile(st: &AppState) {
             moved = true;
         }
     }
+    // GA-386: Hersir Cloud sends no event when a computer is renamed
+    let devices = match devices {
+        Some(d) => Some(d),
+        None => match signed.api.devices() {
+            Ok(d) => Some(d),
+            Err(e @ (CloudError::SignedOut(_) | CloudError::Removed(_))) => {
+                crate::cloud::refused(st, e);
+                None
+            }
+            Err(e) => {
+                eprintln!("gizai: reading the account's computers for their names failed: {e}");
+                None
+            }
+        },
+    };
+    let renamed = devices.as_deref().is_some_and(|all| {
+        let renamed = pairing::take_names(st, all);
+        crate::cloud::tell_device(st, &signed.api, &signed.account, Some(all));
+        renamed
+    });
     if moved {
         st.remote.moved.notify_all();
         changed(st);
         hosts_changed(st);
         noise::presence_moved(st);
+    } else if renamed {
+        changed(st);
+        hosts_changed(st);
     }
 }
 

@@ -54,13 +54,18 @@ pub const KEEP_AWAKE_KEY: &str = "remote_keep_awake";
 /// …and the host the window showed last (GA-373).
 pub const LAST_HOST_KEY: &str = "remote_last_host";
 
-/// The session's app string: `hersir-desktop 0.21.0`.
+/// The session's app string: `hersir-desktop 0.22.0`, this Hersir's version, which the other side checks against its
+/// `MIN_VERSION`.
 pub fn app_string() -> String {
     format!("hersir-desktop {}", env!("CARGO_PKG_VERSION"))
 }
 
-/// The oldest Hersir on the other side of a session that this one talks to: the first with session version 1.
-pub const MIN_VERSION: &str = "0.21.0";
+/// The oldest Hersir on the other side of a session that this one talks to: 0.22.0, the first with GA-380's session
+/// (each part's place sealed in its frame, and blob keys with a salt). An older one passed 0.21.0's check and then
+/// couldn't talk (GA-386). A host older than this, or a host whose `min_device` this Hersir is older than, shows "Update
+/// Hersir on PC to use it from here." (`old_version`); a host answers an older device's session with its `min_device`,
+/// so the device says so, and keeps no session for it.
+pub const MIN_VERSION: &str = "0.22.0";
 
 // ---- the refusals, word for word (research 5.8), with the host's own name ----
 
