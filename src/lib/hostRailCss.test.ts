@@ -139,4 +139,20 @@ describe("the Inbox count, the dot and the corner icons end inside the rail, who
     expect(37 - px(parts["the corner icon"].rule.get("right")!, vars)).toBe(43);
     expect(37 - px(parts["the connected dot"].rule.get("right")!, vars)).toBe(40);
   });
+
+  // GA-394's second round: compact's narrower rail pulls the count and the corner icon in; comfortable keeps them where the
+  // first round put them, right -6px at every interface size, and compact moves them no further in than its edge
+  it.each(UI_SIZES)("comfortable at %s px: the count and the corner icon stay at right -6px; compact ends them at the rail's edge", (ui) => {
+    for (const name of ["the Inbox count", "the corner icon"] as const) {
+      const rule = parts[name].rule;
+      const comfortable = { ...rootVars(), ...sizeVars({ ...DEFAULTS, ui, glass: false }) } as Record<string, string>;
+      expect(px(rule.get("right")!, comfortable), name).toBe(-6);
+      const compact = { ...rootVars(), ...sizeVars({ ...DEFAULTS, ui, density: "compact", glass: false }) } as Record<string, string>;
+      const railW = px(words(decl(css.app, ".app.has-rail").get("grid-template-columns")!)[0]!, compact);
+      // the mark's padding box ends at half the rail plus half the mark less its 1px border: 16 - 1 = 15px right of centre
+      const end = railW / 2 + 15 - px(rule.get("right")!, compact);
+      expect(end, `${name} in the ${railW}px compact rail`).toBeLessThanOrEqual(railW);
+      expect(end, `${name} in the ${railW}px compact rail, no further in than it must`).toBeGreaterThanOrEqual(Math.min(railW, railW / 2 + 21) - 1);
+    }
+  });
 });
