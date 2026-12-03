@@ -61,8 +61,7 @@ function ImportPanel({ scan, existing, busy, onImport, onCancel }: {
         <ImportRows scan={scan} existing={existing} picks={picks} onPicks={setPicks} />
       )}
       {scan.problems.map((p) => <span key={p} className="warn">{p}</span>)}
-      <span className="hint">Read only: Hersir doesn't change Claude Code's files, doesn't read its sign-ins and starts no server to find these. An import is a copy: later changes in Claude Code don't follow.
-        Connectors from your claude.ai account and servers from plugins aren't in these files: add those by address.</span>
+      <span className="hint">A copy, read only. Add claude.ai connectors and plugins' servers by address.</span>
       <span className="cl-actions"><button className="btn ghost sm" disabled={busy} onClick={onCancel}>Cancel</button>
         <button className="btn primary sm" disabled={busy || blocked}
           onClick={() => onImport(ticked.map((c) => ({ key: c.key, name: picks[c.key].name.trim() })))}>{busy ? "Importing…" : `Import ${ticked.length || ""}`.trim()}</button></span>
@@ -214,13 +213,13 @@ export function McpSettings() {
                 <span className="hint">One per line. Hersir starts exactly this: it installs nothing itself.</span></label>
               <div className="wide field-like"><span>Environment</span>
                 <SecretLines what="Environment line" lines={edit.env} onChange={(l) => set("env", l)} namePlaceholder="ACME_TOKEN" />
-                <span className="hint">Values go to your keychain, never to Hersir's database, and aren't shown again once saved.</span></div>
+                <span className="hint">Values go to your keychain and aren't shown again once saved.</span></div>
             </>
           ) : (
             <>
               <div className="wide field-like"><span>Headers</span>
                 <SecretLines what="Header" lines={edit.headers} onChange={(l) => set("headers", l)} namePlaceholder="X-Api-Key" />
-                <span className="hint">Values go to your keychain, never to Hersir's database, and aren't shown again once saved. A server that asks you to sign in doesn't need an Authorization header: Sign in does that.</span></div>
+                <span className="hint">Values go to your keychain. Sign in needs no Authorization header.</span></div>
               <label className="wide">Who signs in<select className="select" value={edit.signInBy} onChange={(e) => set("signInBy", e.target.value)}>
                 {Object.entries(SIGN_IN_BY_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>

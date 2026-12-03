@@ -3,9 +3,9 @@
 import type { ClaudeDesktopStatus } from "../types";
 
 export const CD_TITLE = "Claude Desktop";
-export const CD_TEXT = "Use your Hersir board from the Claude Desktop app on this computer: Claude gets the Chief's tools and works by its rules. Hersir must be open.";
+export const CD_TEXT = "Your board in Claude Desktop, with the Chief's tools, while Hersir is open.";
 export const CD_ADD = "Add it to Claude Desktop's settings";
-export const CD_NO_CONFIG = "Claude Desktop's settings weren't found on this computer: you'll paste the entry yourself.";
+export const CD_NO_CONFIG = "Claude Desktop's settings weren't found: you'll paste the entry yourself.";
 export const CD_NO_SHIM = "Hersir can't find its hersir-mcp program next to Hersir: reinstall Hersir.";
 export const CD_REOPEN = "Quit and reopen Claude Desktop, then ask Claude: \"What's on my Hersir board?\"";
 export const CD_PASTE = "In Claude Desktop: Settings → Developer → Edit Config. Paste this into the file (add the \"hersir\" server next to any servers already there), save it, then quit and reopen Claude Desktop.";

@@ -8,10 +8,10 @@ const PROGRAM: Record<CliKind, string> = { claude_code: "claude", codex: "codex"
 /** The Program field's example: a name, or a path as this system writes one (npm's codex.cmd on Windows). */
 const programHint = () => (typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent || "")
   ? "codex or C:\\…\\npm\\codex.cmd" : "codex or /usr/local/bin/codex");
-const KEEP_NOTE = " Hersir keeps these lines as plain text: point to a folder, don't paste a key.";
+const KEEP_NOTE = " Kept as plain text: don't paste a key.";
 const ENV_HINT: Record<CliKind, string> = {
-  claude_code: "For a second account: CLAUDE_CONFIG_DIR=~/.claude-2 (the folder that account logged in with)." + KEEP_NOTE,
-  codex: "For a second account: CODEX_HOME=~/.codex-2 (the folder that account logged in with)." + KEEP_NOTE,
+  claude_code: "A second account: CLAUDE_CONFIG_DIR=~/.claude-2, its login folder." + KEEP_NOTE,
+  codex: "A second account: CODEX_HOME=~/.codex-2, its login folder." + KEEP_NOTE,
   gemini: "Optional, one NAME=value per line." + KEEP_NOTE,
   other: "Optional, one NAME=value per line." + KEEP_NOTE,
 };

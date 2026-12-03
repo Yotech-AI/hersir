@@ -120,7 +120,8 @@ const openButton = () => {
   return all[0]!.props as { onClick: () => unknown };
 };
 
-const HINT = "One file per start; the 20 newest are kept. If Hersir crashed, send us the file of that start.";
+// GA-393: one line
+const HINT = "One file per start; the 20 newest are kept.";
 
 beforeEach(() => {
   h.folder = `${DATA}/logs`;
@@ -129,11 +130,12 @@ beforeEach(() => {
 });
 
 describe("Hersir's logs in Settings", () => {
-  it("is a wide field labelled Hersir's logs with the folder in mono, Open folder and the hint word for word", async () => {
+  // GA-393: a row in the Settings window: the folder and Open folder are its controls, in one FieldControls
+  it("is a field labelled Hersir's logs with the folder in mono and Open folder as its controls, and the hint word for word", async () => {
     h.folder = "/srv/hersir-data/logs";
     await mount();
     expect(h.calls).toEqual(["getLogsInfo"]);
-    expect(html()).toMatch(/^<div class="field wide"><label>Hersir&#x27;s logs<\/label><span class="mono bk-folder">\/srv\/hersir-data\/logs<\/span><div class="bk-actions"><button type="button" class="btn sm"><svg[^>]*>.*<\/svg>Open folder<\/button><\/div><span class="hint">/);
+    expect(html()).toMatch(/^<div class="field"><label>Hersir&#x27;s logs<\/label><div class="field-controls"><span class="mono bk-folder">\/srv\/hersir-data\/logs<\/span><div class="bk-actions"><button type="button" class="btn sm"><svg[^>]*>.*<\/svg>Open folder<\/button><\/div><\/div><span class="hint">/);
     expect(folderShown()).toEqual(["/srv/hersir-data/logs"]);
     expect(under()).toEqual([`hint: ${HINT}`]);
   });

@@ -8,19 +8,19 @@ import { RESTORE_AFTER } from "./restore";
 /** The address of the page that makes an account. */
 export const REGISTER_URL = "https://cloud.hersir.dev/register";
 
-export const CLOUD_TEXT = "Encrypted backups of your data, kept off your computer. Restore them on a new one.";
+export const CLOUD_TEXT = "Encrypted backups of your data, off your computer. Restore them on a new one.";
 /** The section's text once signed in. */
-export const CLOUD_TEXT_SIGNED_IN = `${CLOUD_TEXT} Hersir can't read what it stores.`;
+export const CLOUD_TEXT_SIGNED_IN = "Encrypted backups of your data, kept off your computer. Hersir can't read them.";
 export const PLAN_PRICE = "€5 a month or €48 a year, VAT included. Hersir can't read what it stores.";
 export const SIGN_IN_HINT = "Signing in opens your browser.";
 export const WAITING = "Waiting for you to sign in in your browser…";
-export const WAITING_HINT = "Sign in with your password and your authenticator's code. Didn't a tab open? Cancel and sign in again.";
-export const RECOVERY_HINT = "Hersir never keeps it on a computer. A new code replaces the old one, which stops working.";
-export const QUOTA_HINT = "Backups stop until there is room. Older backups go after 90 days, or delete some on the account page.";
-export const LAPSED_HINT = "Hersir makes no new cloud backups until you renew. Your data on this computer is untouched.";
+export const WAITING_HINT = "Use your password and authenticator code. No tab? Cancel and sign in again.";
+export const RECOVERY_HINT = "Never kept on a computer. A new code replaces the old one.";
+export const QUOTA_HINT = "Backups stop until there is room; older ones go after 90 days.";
+export const LAPSED_HINT = "No new cloud backups until you renew; your data here is untouched.";
 
 export const BACKUP_TEXT_SHORT = "A copy of this computer's data in Hersir Cloud, encrypted before it leaves.";
-export const BACKUP_TEXT = `${BACKUP_TEXT_SHORT} Each backup is kept 7 days, then one a day up to 90 days.`;
+export const BACKUP_TEXT = "A copy of this computer's data, encrypted before it leaves, kept up to 90 days.";
 /** Back up's choices. */
 export const CLOUD_EVERY: [CloudStatus["backup"]["every"], string][] = [["daily", "Daily"], ["manual", "Only when I ask"]];
 export const ON_QUIT = "Also when I quit Hersir completely";
@@ -41,6 +41,8 @@ export const NEW_CODE_HINT = "Type its last group to show you have it.";
 
 export const RESTORE_TITLE = "Restore from Hersir Cloud";
 export const RESTORE_TEXT = "Your data from a backup in Hersir Cloud. It replaces what is on this computer, which Hersir saves first.";
+/** Settings' own, in one line (GA-393); onboarding keeps RESTORE_TEXT. */
+export const RESTORE_TEXT_SHORT = "It replaces the data on this computer, which Hersir saves first.";
 export const RESTORE_SIGN_IN_HINT = "Opens your browser: your password, then your authenticator's code.";
 export const CODE_PLACEHOLDER = "HC-____-____-____-____-____-____";
 export const PICK_BEFORE = "Your backups show once the code is right.";
@@ -48,11 +50,11 @@ export const PICK_HINT = "Hersir restarts to finish, as a restore from a folder 
 export const FIRST_SCREEN_LINE = "Moving from another computer? Your data comes back from your backup in Hersir Cloud.";
 
 /** Your computers (research 5.1: the account page's words): each signs in on its own. */
-export const COMPUTERS_HINT = "Each has its own sign-in. Remove one you no longer use, or lost: it is signed out at once.";
+export const COMPUTERS_HINT = "Each has its own sign-in. Removing one signs it out at once.";
 
 /** This computer's name (GA-386), at the top of the tab: renamed here, on this computer itself. */
 export const NAME_LABEL = "This computer's name";
-export const NAME_HINT = "Your other computers and Hersir Cloud show this name. Rename each computer on itself.";
+export const NAME_HINT = "Your other computers and Hersir Cloud show this name.";
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 

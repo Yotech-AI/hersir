@@ -113,12 +113,12 @@ export const changeOn = (name: string) => `Change this on ${name}`;
 // ---- Use from other devices, on a host (sheet B) ----
 
 export const remoteText = (host: string) =>
-  `See and work on ${host}'s projects from Hersir on your other computers and your phone. ${cap(host)} does the work: its agents, folders and runs stay here.`;
+  `Work on ${host}'s projects from your other computers and your phone.`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const useLabel = (host: string) => `Use ${host}'s projects from my other computers and my phone`;
-export const useHint = (host: string) => `They send ${host}'s own commands through Hersir Cloud, end to end encrypted. ${cap(host)} must stay on.`;
+export const useHint = (host: string) => `Through Hersir Cloud, end to end encrypted. ${cap(host)} must stay on.`;
 export const awakeLabel = (host: string) => `Keep ${host} awake while this is on`;
-export const AWAKE_HINT = "On by default on a computer without a battery. Hersir can't wake a computer that sleeps.";
+export const AWAKE_HINT = "On by default without a battery. Hersir can't wake a computer that sleeps.";
 export const noDevices = (host: string) => `No devices yet. Add your MacBook or your phone: each one joins with a code ${host} shows.`;
 
 /** A device's line after its name: " · desktop · connected now · Everything", " · phone · 2 hours ago · Board and chat only". */

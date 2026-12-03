@@ -32,7 +32,7 @@ export function AppearanceSettings() {
         <span className="faint">Changes show at once, without Save settings, and are kept on this computer.</span>
         <button className="link" onClick={resetAppearance} disabled={atDefaults} title={atDefaults ? "Everything is at its default" : undefined}>Reset to defaults</button>
       </div>
-      <FormSection title="Font" text="One font for the whole app: each choice sets the text font and the code font (task IDs, code and run logs). Claude's own fonts are licensed, so Hersir can't ship them; Inter and Geist give a similar clean look.">
+      <FormSection title="Font" text="One font for the whole app, for its text and its code.">
         <Field label="Text and code" wide>
           <div className="font-choices" role="radiogroup" aria-label="Font">
             {FONTS.map((f) => (
@@ -46,14 +46,14 @@ export function AppearanceSettings() {
           </div>
         </Field>
       </FormSection>
-      <FormSection title="Text size" text="In px of the main text. Headings grow about half as much; IDs, labels, times, badges and icons stay about the same.">
-        <Field label="Chat size" wide hint="Your messages, the agent's messages and the composer. The chat column gets wider with it, so lines stay about as long.">
+      <FormSection title="Text size" text="In px of the main text; headings grow about half as much.">
+        <Field label="Chat size" hint="Messages and the composer; the chat column widens with it.">
           <Sizes label="Chat size" sizes={CHAT_SIZES} value={a.chat} base={DEFAULTS.chat} onPick={(chat) => setAppearance({ chat })} />
         </Field>
-        <Field label="Interface size" wide hint="The sidebar, top bar, lists, board, forms, menus and the command palette. Rows, the sidebar and board columns grow with it.">
+        <Field label="Interface size" hint="The sidebar, top bar, lists, board, forms and menus.">
           <Sizes label="Interface size" sizes={UI_SIZES} value={a.ui} base={DEFAULTS.ui} onPick={(ui) => setAppearance({ ui })} />
         </Field>
-        <Field label="Tasks and docs size" wide hint="Descriptions, acceptance criteria, comments and docs, when you read them and when you edit them.">
+        <Field label="Tasks and docs size" hint="Descriptions, acceptance criteria, comments and docs.">
           <Sizes label="Tasks and docs size" sizes={DOCS_SIZES} value={a.docs} base={DEFAULTS.docs} onPick={(docs) => setAppearance({ docs })} />
         </Field>
         <Field label="Preview" wide>
@@ -85,7 +85,7 @@ export function AppearanceSettings() {
         </Field>
       </FormSection>
       <FormSection title="Background" text="Behind the panels: a soft gradient, and glass where your system blurs windows.">
-        <Field label="Glass" wide hint={glassHint(g)}>
+        <Field label="Glass" hint={glassHint(g)}>
           <label className="check glass-check">
             <input type="checkbox" checked={a.glass && !noBlur} disabled={noBlur} onChange={(e) => setAppearance({ glass: e.target.checked })} />
             Show the desktop through the background

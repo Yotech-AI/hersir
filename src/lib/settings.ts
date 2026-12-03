@@ -34,13 +34,13 @@ export function runsAtOnceWarning(runsAtOnce: number, agents: CardAgent[]): stri
   return `Your active agents can work on ${total} cards at once together (${each}), but Runs at once is ${runsAtOnce}, so some of them can't use all their slots. ${fix}`;
 }
 
-/** The hint under "Memory for agent runs": all agent runs together, and how much memory the computer has. Where the
- *  system doesn't enforce the limit (macOS, Windows, Linux without a systemd user session) it says that Gizai only waits
- *  for free memory before it starts a run. */
+/** The hint under "Memory for agent runs", in one line (GA-393): all agent runs together, and how much memory the
+ *  computer has. Where the system doesn't enforce the limit (macOS, Windows, Linux without a systemd user session) it says
+ *  that Hersir only waits for free memory before it starts a run. */
 export function runsMemoryHint(s: Pick<Settings, "computerMemoryGb" | "runsMemoryEnforced">): string {
-  const has = s.computerMemoryGb ? ` This computer has ${s.computerMemoryGb} GB.` : "";
-  const only = s.runsMemoryEnforced ? "" : " On this system Hersir only waits for free memory before it starts a run.";
-  return `All agent runs together.${has}${only}`;
+  const has = s.computerMemoryGb ? `This computer has ${s.computerMemoryGb} GB` : "";
+  if (s.runsMemoryEnforced) return has ? `All agent runs together. ${has}.` : "All agent runs together.";
+  return has ? `${has}; here Hersir only waits for free memory to start a run.` : "Here Hersir only waits for free memory to start a run.";
 }
 
 /** Why "Memory for agent runs" can't be saved as it is, or null: a whole number of GB, 2 or more (the backend checks
@@ -51,7 +51,7 @@ export function runsMemoryError(gb: number | undefined): string | null {
 }
 
 /** The hint under "Memory per run" (GA-277). */
-export const RUNS_MEMORY_PER_RUN_HINT = "One run at most: its agent and everything it starts. Linux ends the biggest process of a run that reaches it, and the run goes on. Half of Memory for agent runs until you set it. Runs that start after you save get it.";
+export const RUNS_MEMORY_PER_RUN_HINT = "One run and all it starts. Half of Memory for agent runs until you set it.";
 
 /** Why "Memory per run" can't be saved as it is, or null: a whole number of GB, 2 or more. The backend checks Memory
  *  for agent runs as the most, as only it knows whether the value changed: one left as it was may stay above a Memory
@@ -61,20 +61,18 @@ export function runsMemoryPerRunError(gb: number | undefined): string | null {
   return "Memory per run is a whole number of GB, 2 or more.";
 }
 
-/** The hint under "CPU for agents" (GA-369): all agents' work together at low priority, the computer's cores, and
- *  whether the system holds the cap: at once on Linux (the agent runs' slice) and Windows (the agents' job); macOS has
+/** The hint under "CPU for agents" (GA-369), in one line (GA-393): the computer's cores, then all agents' work together
+ *  at low priority, or why the system holds no cap: at once on Linux (the agent runs' slice) and Windows (the agents' job); macOS has
  *  none, nor Linux without a systemd user session or without the cpu controller (the command below the field turns
  *  that on). */
 export function runsCpuHint(s: Pick<Settings, "computerCores" | "runsCpuCap">): string {
-  const has = s.computerCores ? ` This computer has ${s.computerCores} cores.` : "";
+  const has = s.computerCores ? `This computer has ${s.computerCores} cores. ` : "";
   const how: Record<string, string> = {
-    slice: " A change holds at once, for runs at work too.",
-    job: " A change holds at once, for runs at work too.",
-    macos: " macOS has no CPU cap: agents only run at low priority.",
-    no_slice: " Without a systemd user session Hersir can't cap the CPU: agents only run at low priority.",
-    no_cpu: " The cap doesn't hold yet: your user's systemd doesn't hand Hersir the cpu controller. Agents only run at low priority.",
+    macos: "Low priority only: macOS has no CPU cap.",
+    no_slice: "Low priority only: no systemd user session.",
+    no_cpu: "Low priority only: systemd lacks the cpu controller.",
   };
-  return `All agents' work together, at low priority.${has}${how[s.runsCpuCap ?? ""] ?? ""}`;
+  return `${has}${how[s.runsCpuCap ?? ""] ?? "All agents together, at low priority."}`;
 }
 
 /** Why "CPU for agents" can't be saved as it is, or null: a whole number of cores, 1 or more (the backend checks the

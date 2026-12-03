@@ -263,14 +263,14 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     h.answers.remoteStatus = status({ on: false });
     await mount(<RemoteSettings />);
     expect(shown()).toContain("Use from other devices");
-    expect(shown()).toContain("See and work on PC's projects from");
-    expect(shown()).toContain("PC does the work: its agents, folders and runs stay here.");
+    // GA-393: the section's text and the hints are one line each
+    expect(shown()).toContain("Work on PC's projects from your other computers and your phone.");
     const use = checkbox("Use PC's projects from my other computers and my phone");
     expect(use.checked).toBe(false);
     expect(isDisabled(use)).toBe(false);
-    expect(shown()).toContain("They send PC's own commands through Hersir Cloud, end to end encrypted. PC must stay on.");
+    expect(shown()).toContain("Through Hersir Cloud, end to end encrypted. PC must stay on.");
     expect(isDisabled(checkbox("Keep PC awake while this is on"))).toBe(true);
-    expect(shown()).toContain("On by default on a computer without a battery. Hersir can't wake a computer that sleeps.");
+    expect(shown()).toContain("On by default without a battery. Hersir can't wake a computer that sleeps.");
     expect(isDisabled(button("Add a device"))).toBe(true);
   });
 

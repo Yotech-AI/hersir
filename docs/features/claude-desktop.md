@@ -18,7 +18,7 @@ What Connect does: it makes a key for Claude Desktop, as you, and puts a server 
 
 ### Paste the entry yourself
 
-When Hersir doesn't find Claude Desktop's settings, the box is off and greyed, with "Claude Desktop's settings weren't found on this computer: you'll paste the entry yourself." You can also switch the box off yourself. Then Connect shows the entry, with **Copy**, and:
+When Hersir doesn't find Claude Desktop's settings, the box is off and greyed, with "Claude Desktop's settings weren't found: you'll paste the entry yourself." You can also switch the box off yourself. Then Connect shows the entry, with **Copy**, and:
 
 > In Claude Desktop: Settings → Developer → Edit Config. Paste this into the file (add the "hersir" server next to any servers already there), save it, then quit and reopen Claude Desktop.
 

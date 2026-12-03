@@ -124,7 +124,8 @@ describe("Settings → Appearance", () => {
     expect(html.match(/type="checkbox"/g)).toHaveLength(1);
     const background = html.slice(html.indexOf("<h3>Background</h3>"));
     expect(background).toContain("<p>Behind the panels: a soft gradient, and glass where your system blurs windows.</p>");
-    expect(background).toMatch(/<div class="field wide"><label>Glass<\/label><label class="check glass-check"><input type="checkbox"\/>Show the desktop through the background<\/label><span class="hint">Blurred and tinted, on macOS, Windows 11 and Hyprland\. Off gives a plain background\.<\/span><\/div>/);
+    // GA-393: Glass is a row in the Settings window, no longer a wide field
+    expect(background).toMatch(/<div class="field"><label>Glass<\/label><label class="check glass-check"><input type="checkbox"\/>Show the desktop through the background<\/label><span class="hint">Blurred and tinted, on macOS, Windows 11 and Hyprland\. Off gives a plain background\.<\/span><\/div>/);
     const t = text(html);
     for (const gone of ["Mountains", "Show mountains along the bottom", "A landscape of wireframe mountains along the bottom of the window. It stays behind text and controls.",
       "Under the sidebar and the page, in the theme's colours. Off gives the plain background back."]) expect(t).not.toContain(gone);

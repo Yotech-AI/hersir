@@ -32,13 +32,14 @@ export function canLogIn(s: GithubStatus): boolean {
 /** The two ways a push can go, as Settings → GitHub offers them. */
 export const PUSH_OVER: { value: PushOver; label: string; hint: string }[] = [
   { value: "ssh", label: "SSH, with your SSH keys (default)",
-    hint: "Pushes to git@github.com:owner/name, also when the repository's remote is an https address." },
+    hint: "Pushes to git@github.com:owner/name, also when the remote is https." },
   { value: "https", label: "HTTPS, with gh's login",
-    hint: "git uses the GitHub CLI's login for the push, and none of your other git logins." },
+    hint: "git uses gh's login for the push, and none of your other git logins." },
 ];
 
-/** What the chosen way means, in one line. */
+/** What the chosen way means, in one line (GA-393: neither way changes your git config or remotes, or asks for a
+ *  password, which the hint no longer says). */
 export function pushOverHint(p: PushOver): string {
   const way = PUSH_OVER.find((o) => o.value === p) ?? PUSH_OVER[0];
-  return `${way.hint} Neither way changes your git config or remotes, or asks for a password.`;
+  return way.hint;
 }

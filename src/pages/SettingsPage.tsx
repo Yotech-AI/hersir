@@ -35,6 +35,20 @@ import { useWorkspace } from "../lib/hosts";
  *  window's own, and Notifications are that computer's and may be changed from here. */
 const HOST_ONLY_TABS: readonly SettingsTab[] = ["general", "agents", "mcp", "github", "cloud"];
 
+/** The Runs fields whose refused value shows under its row too (GA-393). */
+type RunsLimit = "memory" | "perRun" | "cpu";
+/** Which of them a refusal is about, by its words: Settings' own (lib/settings.ts) or the backend's ("memory for agent runs
+ *  may be between 2 and 32 GB: …", run_memory.rs and run_cpu.rs); null for another one. */
+function runsLimitOf(text: string): RunsLimit | null {
+  const t = text.toLowerCase();
+  const about = (what: string) => t.includes(`${what} is a whole number`) || t.includes(`${what} may be between`);
+  // per run first: its refusal ends with what Memory for agent runs is
+  if (about("memory per run")) return "perRun";
+  if (about("memory for agent runs")) return "memory";
+  if (about("cpu for agents")) return "cpu";
+  return null;
+}
+
 /** Settings → Notifications: a switch per kind, in this order. */
 const NOTIFY: [keyof NotificationSwitches, string][] = [
   ["hold", "A card goes on hold"],
@@ -58,6 +72,8 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
   const [savedAt, setSavedAt] = useState(0);
   // The screenshot value Save settings refused last, shown under its field too (the message above is out of view there)
   const [shotsErr, setShotsErr] = useState<LimitsProblem | null>(null);
+  // GA-393: the Memory or CPU value Save settings refused last (here or by the backend), shown under its row as well
+  const [runsErr, setRunsErr] = useState<{ key: RunsLimit; text: string } | null>(null);
   // The active agents on the columns, for the warning under Runs at once.
   const [agents, setAgents] = useState<CardAgent[]>([]);
   const say = useCallback((ok: boolean, text: string) => setMsg({ ok, text }), []);
@@ -77,16 +93,24 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
     const usd = budget.trim() === "" ? null : Number(budget.replace(",", "."));
     if (usd !== null && !(usd > 0)) { setMsg({ ok: false, text: "The spending limit must be a positive amount, or empty for no limit." }); return; }
     const memory = runsMemoryError(next.runsMemoryGb) ?? runsMemoryPerRunError(next.runsMemoryPerRunGb) ?? runsCpuError(next.runsCpuCores);
+    setRunsErr(memory ? { key: runsLimitOf(memory) ?? "memory", text: memory } : null);
     if (memory) { setMsg({ ok: false, text: memory }); return; }
     // Settings → Agents and runs → Screenshots (GA-185): a value outside its range is refused with why, before the backend would
     const shots = limitsProblem(next);
     setShotsErr(shots);
     if (shots) { setMsg({ ok: false, text: shots.message }); focusLimit(shots.key); return; }
-    try { await saveSettings({ ...next, maxRunUsd: usd }); setMsg({ ok: true, text: "Settings saved." }); setSavedAt(Date.now()); } catch (e) { setMsg({ ok: false, text: String(e) }); return; }
+    try { await saveSettings({ ...next, maxRunUsd: usd }); setMsg({ ok: true, text: "Settings saved." }); setSavedAt(Date.now()); } catch (e) {
+      const text = String(e);
+      const key = runsLimitOf(text);
+      setMsg({ ok: false, text });
+      if (key) setRunsErr({ key, text });
+      return;
+    }
     // What the backend has now: a Memory per run that isn't set follows a new Memory for agent runs (GA-277), and the
     // next save sends it as it is now.
     getSettings().then((x) => { if (x) setS(x); }).catch(() => {});
   };
+  const runsError = (key: RunsLimit) => (runsErr?.key === key ? runsErr.text : null);
   const panel = (t: SettingsTab) => ({ role: "tabpanel", className: "form settings-panel", hidden: open !== t, "aria-label": SETTINGS_ITEMS.find(([k]) => k === t)?.[2] });
   /** A tab's fields, disabled on another computer's workspace when that tab is host-only. */
   const fields = (t: SettingsTab, children: React.ReactNode) => locked(t)
@@ -101,11 +125,11 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
           <UpdateSettings />
           <EditorFoldersSetting s={s} setS={setS} />
           <FormSection title="Data" text="Everything Hersir stores lives in this folder on this computer.">
-            <Field label="Data folder" wide><span className="mono">{s.dataDir}</span></Field>
-            <Field label="Worktrees" wide><span className="mono">{s.dataDir}/worktrees</span></Field>
-            <Field label="Run logs" wide><span className="mono">{s.dataDir}/runs</span></Field>
+            <Field label="Data folder"><span className="mono">{s.dataDir}</span></Field>
+            <Field label="Worktrees"><span className="mono">{s.dataDir}/worktrees</span></Field>
+            <Field label="Run logs"><span className="mono">{s.dataDir}/runs</span></Field>
             <LogsSetting dataDir={s.dataDir} />
-            <Field label="Worktrees of finished cards" wide hint="Done and Cancelled cards keep their worktree, so a new card of the same project can take it over with a warm build. Remove the ones you no longer need.">
+            <Field label="Worktrees of finished cards" wide hint="A new card of the same project can take one over; remove ones you don't need.">
               {host ? <span className="faint">On {host}.</span> : <OldWorktrees />}</Field>
           </FormSection>
           <BackupSettings />
@@ -114,7 +138,7 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
           <AppearanceSettings />
         </div>
         <div {...panel("notifications")}>
-          <FormSection title="Notifications" text="A desktop notification when something needs you, also while the Hersir window is hidden. Click one to open its card or chat.">
+          <FormSection title="Notifications" text="A desktop notification when something needs you, also while Hersir is hidden.">
             <Field label="Notify me when" wide hint="Saved as soon as you switch one.">
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
                 {NOTIFY.map(([key, text]) => (
@@ -126,23 +150,23 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
           </FormSection>
         </div>
         <div {...panel("agents")}>{fields("agents", <>
-          <FormSection title="Coding CLIs" text="Agents run one of these programs headless in their worktree, with its own login. Claude Code is the default; add Codex, Gemini, any other coding CLI, or a second account of one. Each agent picks its CLI under Runs on.">
-            <Field label="Claude Code" htmlFor="s-bin" wide hint="Its program (claude -p). Detect looks in your login shell and the usual install folders.">
+          <FormSection title="Coding CLIs" text="Agents run one of these in their worktree; each picks its own under Runs on.">
+            <Field label="Claude Code" htmlFor="s-bin" hint="Its program. Detect looks in your shell and the usual install folders.">
               <div className="input-group"><input id="s-bin" className="input mono" value={s.claudeBin ?? ""} onChange={(e) => setS({ ...s, claudeBin: e.target.value })} placeholder="/home/you/.local/bin/claude" />
                 <button className="btn" onClick={detect} disabled={detecting}>{detecting ? "Looking…" : "Detect"}</button></div></Field>
             <Field label="More CLIs" wide hint="Saved as soon as you add, change or remove one."><CliSettings /></Field>
           </FormSection>
-          <FormSection title="Runs" text="Each run is a process of the agent's coding CLI in its own git worktree. Hersir stops a run at the first limit it reaches, and tells the agent these limits so it can commit its work in time.">
+          <FormSection title="Runs" text="A run stops at the first of these limits; its agent knows them in advance.">
             <Field label="Runs at once" htmlFor="s-max" hint="All agents together, 1 to 20; each agent also has its own cards at once"
               warn={runsAtOnceWarning(s.maxConcurrentRuns, agents)}><input id="s-max" className="input" type="number" min={1} max={20} value={s.maxConcurrentRuns} onChange={(e) => setS({ ...s, maxConcurrentRuns: Number(e.target.value) })} /></Field>
-            <Field label="Memory for agent runs" htmlFor="s-memory" hint={runsMemoryHint(s)}>
+            <Field label="Memory for agent runs" htmlFor="s-memory" hint={runsMemoryHint(s)} error={runsError("memory")} keepHint>
               <div className="input-group"><input id="s-memory" className="input" type="number" min={2} max={s.computerMemoryGb || undefined} step={1} value={s.runsMemoryGb ?? ""}
                 onChange={(e) => setS({ ...s, runsMemoryGb: Number(e.target.value) })} /><span className="faint">GB</span></div></Field>
-            <Field label="Memory per run" htmlFor="s-memory-run" hint={RUNS_MEMORY_PER_RUN_HINT}>
+            <Field label="Memory per run" htmlFor="s-memory-run" hint={RUNS_MEMORY_PER_RUN_HINT} error={runsError("perRun")} keepHint>
               <div className="input-group"><input id="s-memory-run" className="input" type="number" min={2} max={s.runsMemoryGb || undefined} step={1} value={s.runsMemoryPerRunGb ?? ""}
                 onChange={(e) => setS({ ...s, runsMemoryPerRunGb: Number(e.target.value) })} /><span className="faint">GB</span></div></Field>
             {/* GA-369: all agents' work together; the cap holds on Linux and Windows, macOS has none */}
-            <Field label="CPU for agents" htmlFor="s-cpu" hint={runsCpuHint(s)}>
+            <Field label="CPU for agents" htmlFor="s-cpu" hint={runsCpuHint(s)} error={runsError("cpu")} keepHint>
               <div className="input-group"><input id="s-cpu" className="input" type="number" min={1} max={s.computerCores || undefined} step={1} value={s.runsCpuCores ?? ""}
                 onChange={(e) => setS({ ...s, runsCpuCores: Number(e.target.value) })} /><span className="faint">cores</span></div></Field>
             {controllersNote(s.runsMissingControllers) && s.runsControllersFix && (
@@ -154,7 +178,7 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
             <Field label="Tool calls per run" htmlFor="s-calls" hint="20 to 2000. Every file read, edit and command is one."><input id="s-calls" className="input" type="number" min={20} max={2000} value={s.maxRunToolCalls} onChange={(e) => setS({ ...s, maxRunToolCalls: Number(e.target.value) })} /></Field>
             <Field label="Minutes per chat answer" htmlFor="s-chat-min" hint="5 to 240. The Chief's board check and its look at an agent's question too."><input id="s-chat-min" className="input" type="number" min={5} max={240} value={s.maxChatMinutes} onChange={(e) => setS({ ...s, maxChatMinutes: Number(e.target.value) })} /></Field>
             <Field label="Tool calls per chat answer" htmlFor="s-chat-calls" hint="20 to 500"><input id="s-chat-calls" className="input" type="number" min={20} max={500} value={s.maxChatToolCalls} onChange={(e) => setS({ ...s, maxChatToolCalls: Number(e.target.value) })} /></Field>
-            <Field label="Pause all agents" wide hint={s.agentsPaused ? "Paused: no automatic starts from Auto columns. Run still works by hand." : "The agents on Auto columns take their cards by themselves."}>
+            <Field label="Pause all agents" hint={s.agentsPaused ? "Paused: no automatic starts from Auto columns. Run still works by hand." : "The agents on Auto columns take their cards by themselves."}>
               <label className="check"><input type="checkbox" checked={s.agentsPaused} onChange={(e) => { const next = { ...s, agentsPaused: e.target.checked }; setS(next); save(next); }} />Pause all agents</label></Field>
             <MemorySetting say={say} />
             <AskLeadSetting say={say} />
@@ -162,8 +186,8 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
           <ScreenshotSettings s={s} setS={setS} problem={shotsErr} />
         </>)}</div>
         <div {...panel("mcp")}>{fields("mcp", <>
-          <FormSection title="MCP servers" text="Outside services your agents can use, like Otus OS: one list for all agents, switched on per agent in its form → Tools. Values of environment and header lines and sign-ins stay in your keychain.">
-            <Field label="Servers" wide hint="Saved as soon as you add, change or remove one. Only you add, import, sign in to and switch on servers: the Chief can't."><McpSettings /></Field>
+          <FormSection title="MCP servers" text="Outside services your agents can use, switched on per agent in its form → Tools.">
+            <Field label="Servers" wide hint="Saved at once. Only you add, sign in to and switch on servers, not the Chief."><McpSettings /></Field>
           </FormSection>
           {!host && <FormSection title={CD_TITLE} text={CD_TEXT}><ClaudeDesktopSettings /></FormSection>}
         </>)}</div>

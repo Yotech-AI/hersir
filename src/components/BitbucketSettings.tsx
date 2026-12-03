@@ -78,7 +78,7 @@ export function BitbucketSettings({ say }: { say: (ok: boolean, text: string) =>
 
   const account: StatusLine | null = statusErr ? { mark: "failed", text: statusErr } : status ? accountLine(status) : null;
   return (
-    <FormSection title="Bitbucket" text="Hersir pushes a card's branch to Bitbucket over SSH after every agent run, and Open pull request pushes it and opens its pull request through Bitbucket's API, with your Atlassian email and an API token. Every two minutes Hersir asks Bitbucket about the pull requests of cards in Review; a merge moves the card to Done. Your email and token stay in your keychain.">
+    <FormSection title="Bitbucket" text="Pushes go over SSH; pull requests through Bitbucket's API, with an API token.">
       <Field label="Account" wide hint={status?.account && !statusErr ? "Hersir opens pull requests on Bitbucket as this account." : undefined}>
         {account ? <Line mark={account.mark}>{account.text}</Line> : <div className="gh-line muted">Checking…</div>}
       </Field>
@@ -103,11 +103,13 @@ export function BitbucketSettings({ say }: { say: (ok: boolean, text: string) =>
           </div>
         )}
         {err && <div className="gh-line failed" role="alert"><CircleX className="icon" /><span>{err}</span></div>}
-        <span className="hint">{TOKEN_HOW_TO}{" "}
-          <a href={TOKEN_PAGE} onClick={(e) => { e.preventDefault(); openUrl(TOKEN_PAGE).catch(() => {}); }}>Open API tokens<ExternalLink className="icon" style={{ width: 12, height: 12, marginLeft: 3 }} /></a></span>
-        <span className="hint">{SSH_LINE}</span>
+        {/* GA-393: the steps for the token and the SSH key, folded under one line */}
+        <details className="bb-how"><summary className="hint">How to make the token and add your SSH key</summary>
+          <span className="hint">{TOKEN_HOW_TO}{" "}
+            <a href={TOKEN_PAGE} onClick={(e) => { e.preventDefault(); openUrl(TOKEN_PAGE).catch(() => {}); }}>Open API tokens<ExternalLink className="icon" style={{ width: 12, height: 12, marginLeft: 3 }} /></a></span>
+          <span className="hint">{SSH_LINE}</span></details>
       </div>
-      <Field label="Connection" wide hint="Checks your email and token, ssh to each SSH host your Bitbucket projects push to, and each project with a Bitbucket link. Nothing is pushed.">
+      <Field label="Connection" wide hint="Checks your email, token, ssh and each Bitbucket project. Nothing is pushed.">
         <div><button className="btn" onClick={runCheck} disabled={checking}><PlugZap className="icon" />{checking ? "Checking…" : "Check connection"}</button></div>
         {checkErr && <div className="gh-line failed" role="alert"><CircleX className="icon" /><span>{checkErr}</span></div>}
         {check && <ConnectionChecks check={check} host="Bitbucket" label="Bitbucket connection checks" />}
