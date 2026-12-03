@@ -971,7 +971,7 @@ pub fn run() {
             cloud::cloud_status, cloud::cloud_sign_in, cloud::cloud_cancel_sign_in, cloud::cloud_sign_out, cloud::cloud_make_key,
             cloud::cloud_confirm_recovery, cloud::cloud_enter_recovery, cloud::cloud_new_recovery, cloud::cloud_save_settings,
             cloud::cloud_back_up_now, cloud::cloud_list_backups, cloud::cloud_start_restore, cloud::cloud_computers,
-            cloud::cloud_remove_computer, cloud::cloud_open_account,
+            cloud::cloud_remove_computer, cloud::cloud_open_account, cloud::cloud_set_name,
             remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
             remote::remote_pair_cancel, remote::remote_remove_device, remote::remote_disconnect_all, remote::remote_device_log,
             remote::hosts, remote::host_pair, remote::host_check_again, remote::forward::host_select,

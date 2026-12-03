@@ -217,6 +217,7 @@ select.chip { appearance: none; padding-right: 26px; background-image: url("data
 .cloud-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .input.cloud-group-input { flex: none; width: 120px; }
 .input.cloud-code-input { flex: 0 1 380px; width: 380px; min-width: 0; }
+.input.cloud-name-input { flex: 0 1 320px; width: 320px; min-width: 0; }
 .cloud-account > span { min-width: 0; overflow-wrap: anywhere; }
 .cloud-computers .bk-when { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .cloud-computers .bk-when .icon { color: var(--text-2); }
@@ -1030,7 +1031,10 @@ span.mem-tag { cursor: default; }
 .app.has-rail { grid-template-columns: var(--size-topbar) var(--size-side) minmax(0, 1fr); }
 .app.has-rail.side-closed { grid-template-columns: var(--size-topbar) minmax(0, 1fr); }
 .app.has-rail .side-tools { left: calc(2 * var(--island-gap) + var(--size-topbar)); }
-.host-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; padding-top: 4px; overflow-y: auto; }
+/* No scrollbar: overflow-x hidden, so nothing in a tile makes the rail scroll sideways (GA-394); with more computers than fit
+   it still scrolls with the wheel or trackpad, without a bar, as .tabs.island-tabs */
+.host-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; padding-top: 4px; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
+.host-rail::-webkit-scrollbar { display: none; }
 .host-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 40px; padding: 4px 0; border: 0; border-radius: var(--radius); background: none;
   color: var(--text-2); font-family: inherit; cursor: pointer; }
 .host-tile:hover { background: var(--canvas-hover); }
@@ -1041,13 +1045,16 @@ span.mem-tag { cursor: default; }
 .host-tile.off .host-mark { border-style: dashed; border-color: var(--line-2); }
 .host-initials { font-size: var(--fs-sm); font-weight: 600; letter-spacing: .02em; }
 .host-name { max-width: 40px; overflow: hidden; font-size: 10.5px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-/* the Inbox count: needs on needs-soft over island, as the closed sidebar's toolbar */
-.host-badge { position: absolute; top: -6px; right: -8px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill);
+/* the Inbox count: needs on needs-soft over island, as the closed sidebar's toolbar. Its right, as .host-corner's, keeps it
+   inside the rail: -6px, 1px inside the 44px rail; when compact makes the rail narrower, -7px less half --ui-box (-5px in the
+   40px rail, -4.5px in the 39px one), at its edge, so overflow-x hidden never cuts it off. A longer count grows to the left (GA-394) */
+.host-badge { position: absolute; top: -6px; right: max(-6px, calc(-7px - var(--ui-box, 0px) / 2)); min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill);
   background: linear-gradient(var(--needs-soft), var(--needs-soft)), var(--island); color: var(--needs); font-size: 10px; font-weight: 650; line-height: 16px; text-align: center; }
 /* connected: a 6px success dot, always with its words (the tooltip); teal stays for an agent at work */
 .host-dot, .remote-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
 .host-dot { position: absolute; right: -3px; bottom: -3px; box-shadow: 0 0 0 2px var(--canvas-from); }
-.host-corner { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--island); }
+/* the corner icon ends where the Inbox count does, inside the rail at every interface size and density (GA-394) */
+.host-corner { position: absolute; right: max(-6px, calc(-7px - var(--ui-box, 0px) / 2)); bottom: -6px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--island); }
 .host-corner .icon { width: 12px; height: 12px; color: var(--text-2); }
 .host-tile[data-state="old_version"] .host-corner .icon { color: var(--needs); }
 .host-add .host-mark { border-style: dashed; border-color: var(--line-2); }

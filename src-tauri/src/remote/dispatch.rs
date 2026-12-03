@@ -425,10 +425,11 @@ pub const HOST_ONLY: &[&str] = &[
     // backups and restore
     "save_backup_settings", "list_backups", "start_restore", "cancel_restore", "restart_to_restore",
     "dismiss_restore_result",
-    // Hersir Cloud: the host's sign-in, its key, Cloud Backup and its computers
+    // Hersir Cloud: the host's sign-in, its key, Cloud Backup, its computers and its name (GA-386: each computer is
+    // renamed on itself)
     "cloud_sign_in", "cloud_cancel_sign_in", "cloud_sign_out", "cloud_make_key", "cloud_confirm_recovery",
     "cloud_enter_recovery", "cloud_new_recovery", "cloud_save_settings", "cloud_back_up_now", "cloud_list_backups",
-    "cloud_start_restore", "cloud_computers", "cloud_remove_computer", "cloud_open_account",
+    "cloud_start_restore", "cloud_computers", "cloud_remove_computer", "cloud_open_account", "cloud_set_name",
     // Use from other devices: this computer's own devices and hosts
     "remote_status", "remote_set", "remote_pair_start", "remote_pair_answer", "remote_pair_cancel",
     "remote_remove_device", "remote_disconnect_all", "remote_device_log", "hosts", "host_pair", "host_select",

@@ -50,11 +50,13 @@ pub const THIS_COMPUTER: &[&str] = &[
     LAST_RESTORE,
     RESTORE_RESULT,
     // its Hersir Cloud account and Cloud Backup (GA-359): the account it signed in to (its token and keys are in the
-    // keychain), Cloud Backup's switches, its last cloud backup and the last one that failed
+    // keychain), Cloud Backup's switches, its last cloud backup and the last one that failed; and the name and version
+    // Hersir Cloud last took from it (GA-386)
     "cloud_account",
     "cloud_backup",
     "cloud_last_backup",
     "cloud_last_error",
+    "cloud_device_sent",
     // Hersir on your other computers (GA-325): its switch Use from other devices, whether it keeps this computer awake while
     // that is on, and the host the window showed last; the devices removed here that Hersir Cloud still has to hear
     // about (GA-380)

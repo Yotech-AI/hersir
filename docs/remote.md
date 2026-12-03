@@ -69,9 +69,11 @@ offers *Board and chat only*, so a new device is `full`; `board` stays in `dispa
 
 `Noise_KK_25519_AESGCM_SHA256` (`snow`), the prologue `"hersir-remote/1" ‖ host id ‖ device id` (ids in lowercase), the
 device starting; each side's static key is its X25519 key pinned at pairing. The payloads are PROTOCOL.md's: the
-device's `{ "v": 1, "app": "hersir-desktop 0.21.0", "scope_seen": … }`, the host's `{ "v": 1, "app": …, "name": …,
-"scope": …, "min_device": "0.21.0" }`. A device whose version is below `min_device`, or a host below the device's own
-minimum (0.21.0), shows the host as *PC runs an older Hersir*.
+device's `{ "v": 1, "app": "hersir-desktop 0.22.0", "scope_seen": … }`, the host's `{ "v": 1, "app": …, "name": …,
+"scope": …, "min_device": "0.22.0" }`. A device whose version is below `min_device`, or a host below the device's own
+minimum (`MIN_VERSION`, 0.22.0 since GA-386: the first with GA-380's frames and blob keys, which an older Hersir passed
+0.21.0's check with and then couldn't read), shows the host as *Update Hersir on PC to use it from here.* A host keeps no
+session for a device below its minimum: the device reads `min_device` in the answer and says so itself.
 
 **Messages** are JSON (at most 1 MiB) with one byte in front: 0 as it is, 1 deflated (raw DEFLATE, for JSON over 1 KiB).
 A deflated message is one whole DEFLATE stream that ends exactly where the message's text ends. That text is cut into
@@ -307,6 +309,13 @@ A device asks a host for its directory when a session starts, and again when the
 "color", "teamId", "repoUrl" }] }`, its projects only, no data (A3). The MacBook keeps that list, and the host's name, in
 `remote_hosts.directory_json` (this computer's table, never backed up as the host's data); the rail and an offline
 host's page show its projects from it.
+
+**Names** (GA-386): each computer is renamed on itself (Settings → Hersir Cloud, *This computer's name*), which tells
+Hersir Cloud at once (`PUT /devices/me` with `name`; signed out, the next sign-in's `POST /devices`). Hersir Cloud sends
+no event for a rename, so the paired computers take each other's names from `GET /devices` on each reconcile: when the
+doorbell connects, every 5 minutes, and on *Check again* (`pairing::take_names`, for `remote_hosts` and
+`remote_devices`). The same reconcile, and each start, tells Hersir Cloud this computer's name and version when either
+differs from what it has (`cloud::tell_device`), so the account's computers show the new version after an update.
 
 `repo_elsewhere(repoUrl)` (the window's own, for the project form's note under *Folder*, A1) finds the projects of the
 paired hosts' directories with the same repository: links compared as `host/owner/repo`, in lowercase, without a scheme,

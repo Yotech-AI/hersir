@@ -5,7 +5,9 @@
 //! - **A device starts**: when a paired host is online with its switch on (presence), after pairing, on *Check again*
 //!   and on a call. A handshake that gets no answer in 10 seconds shows the host as offline; it is tried again when
 //!   presence moves, on *Check again* or on the next call. A host answers only a device it paired (its pinned key) while
-//!   its switch is on.
+//!   its switch is on. Either side talks only to a Hersir of `MIN_VERSION` (0.22.0) or later: an older host, or a host
+//!   whose `min_device` this one is older than, shows "Update Hersir on PC to use it from here."; a host keeps no session
+//!   for an older device, which reads `min_device` in its answer and says so itself (GA-386).
 //! - **A session ends** on a frame that is changed, replayed, out of order or doesn't open; after 12 hours; when the
 //!   device is removed (`bye` `removed`), the switch goes off (`bye` `remote_off`), Hersir quits or *Disconnect*
 //!   (`bye` `quit`); on a device when its host leaves presence; and on a host when a device has been out of presence
@@ -22,7 +24,7 @@ use gizai_cloud_client::noise::{BLOB_SALT, DeviceHandshake, Frame, HostHandshake
 use serde_json::{Value, json};
 
 use super::doorbell::{self, Out};
-use super::{Caller, MIN_VERSION, app_string, app_version, changed, events, hosts_changed, is_on, lock, now, pairing, version};
+use super::{Caller, MIN_VERSION, app_string, app_version, changed, events, hosts_changed, is_on, lock, now, pairing, this_version, version};
 use crate::AppState;
 
 /// How long a device waits for a host's answer to its handshake.
@@ -166,7 +168,7 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
             eprintln!("gizai: {} asked for a session version this Hersir doesn't know", dev.name);
         }
         let answer = json!({
-            "v": gizai_cloud_client::noise::VERSION, "app": app_string(), "name": crate::cloud::computer_name(st),
+            "v": gizai_cloud_client::noise::VERSION, "app": app_string(st), "name": crate::cloud::computer_name(st),
             "scope": dev.scope, "min_device": MIN_VERSION,
         });
         let (session, reply) = match hs.answer(&answer) {
@@ -176,6 +178,21 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
                 return;
             }
         };
+        // GA-386: a Hersir older than MIN_VERSION can't talk in this session: it reads `min_device` in the answer and says
+        // "Update Hersir on …" itself, and this host keeps no session for it (so it never shows as connected here)
+        let device_app = payload.get("app").and_then(Value::as_str).unwrap_or_default();
+        if version(app_version(device_app)) < version(MIN_VERSION) {
+            eprintln!("gizai: {} runs an older Hersir ({device_app}): this one talks to {MIN_VERSION} or later, so its session isn't kept",
+                      dev.name);
+            {
+                let mut live = lock(&st.remote.live);
+                live.host_sessions.remove(device_id);
+                doorbell::send(&mut live, &channel, vec![reply]);
+            }
+            st.remote.moved.notify_all();
+            changed(st);
+            return;
+        }
         {
             let mut live = lock(&st.remote.live);
             live.host_sessions.insert(device_id.to_string(), HostSession { session, watch: vec![] });
@@ -337,7 +354,7 @@ pub(crate) fn connect(st: &AppState, host_id: &str, force: bool) {
     let Some(secret) = box_secret(st) else { return };
     let me = st.db.device_id().to_string();
     let scope_seen = lock(&st.remote.live).device_sessions.get(host_id).and_then(|d| d.scope.clone()).unwrap_or_else(|| "full".into());
-    let payload = json!({ "v": gizai_cloud_client::noise::VERSION, "app": app_string(), "scope_seen": scope_seen });
+    let payload = json!({ "v": gizai_cloud_client::noise::VERSION, "app": app_string(st), "scope_seen": scope_seen });
     let (hs, first) = match DeviceHandshake::start(&secret, &hbox, host_id, &me, &payload) {
         Ok(x) => x,
         Err(e) => {
@@ -418,7 +435,7 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
                     let host_app = payload.get("app").and_then(Value::as_str).unwrap_or_default();
                     let min_device = payload.get("min_device").and_then(Value::as_str).unwrap_or(MIN_VERSION);
                     let old_host = v != Some(gizai_cloud_client::noise::VERSION) || version(app_version(host_app)) < version(MIN_VERSION);
-                    let old_me = version(env!("CARGO_PKG_VERSION")) < version(min_device);
+                    let old_me = version(&this_version(st)) < version(min_device);
                     if old_host || old_me {
                         ds.end(&super::old_version(&name));
                         live.marks.insert(host_id.to_string(), ("old_version".into(), now()));
@@ -736,12 +753,14 @@ pub fn call_answer(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit:
 }
 
 /// *Check again* (`host_check_again`): asks Hersir Cloud whether the host is online (`GET /devices`), forgets why it
-/// couldn't be used, and starts a session; the host as it is after at most 10 seconds.
+/// couldn't be used, reads the pairs again with that list (so the paired computers take their names from it at once,
+/// GA-386), and starts a session; the host as it is after at most 10 seconds.
 pub fn check_again(st: &AppState, host_id: &str) -> Result<super::Host, String> {
     let host_id = host_id.trim().to_ascii_lowercase();
     if pairing::host(st, &host_id).is_none() {
         return Err("That computer isn't paired with this one.".into());
     }
+    let mut listed = None;
     if let Ok(s) = crate::cloud::signed(st) {
         match s.api.devices() {
             Ok(devices) => {
@@ -760,6 +779,8 @@ pub fn check_again(st: &AppState, host_id: &str) -> Result<super::Host, String> 
                         }
                     }
                 }
+                drop(live);
+                listed = Some(devices);
             }
             Err(e @ (CloudError::SignedOut(_) | CloudError::Removed(_))) => return Err(crate::cloud::refused(st, e)),
             Err(_) => {}
@@ -774,7 +795,7 @@ pub fn check_again(st: &AppState, host_id: &str) -> Result<super::Host, String> 
             ds.retry_at = None;
         }
     }
-    doorbell::reconcile(st);
+    doorbell::reconcile_with(st, listed);
     connect(st, &host_id, true);
     super::wait_until(st, HANDSHAKE_LIMIT, |live| live.device_sessions.get(&host_id).is_none_or(|d| d.pending.is_none()));
     hosts_changed(st);
