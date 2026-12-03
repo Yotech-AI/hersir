@@ -49,9 +49,21 @@ class FakeNode {
   }
   removeEventListener(type: string, f: (e: unknown) => void) { this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l.f !== f)); }
   contains(n: FakeNode | null) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
-  // App's keys: N opens the New task drawer when no field has the focus and no dialog is open
+  // App's keys: N opens the New task drawer when no field has the focus and no dialog is open. GA-389 QA: a selector of
+  // simple parts (.class or [attr=value], comma-separated) finds the nodes under this one, as the Settings window and App
+  // look for a dialog or a drawer; any other selector finds nothing.
   closest() { return null; }
-  querySelector() { return null; }
+  querySelectorAll(sel: string): FakeNode[] {
+    const parts = sel.split(",").map((x) => x.trim());
+    const match = (n: FakeNode) => parts.some((part) => {
+      const cls = /^\.([\w-]+)$/.exec(part);
+      if (cls) return (n.attrs.get("class") ?? "").split(/\s+/).includes(cls[1]!);
+      const attr = /^\[([\w-]+)=["']?([^"'\]]+)["']?\]$/.exec(part);
+      return !!attr && n.attrs.get(attr[1]!) === attr[2];
+    });
+    return this.all().slice(1).filter((n) => n.nodeType === 1 && match(n));
+  }
+  querySelector(sel: string) { return this.querySelectorAll(sel)[0] ?? null; }
   focus() {}
   blur() {}
   /** This node and every node under it, in document order. */
@@ -70,6 +82,8 @@ const winListeners = new Map<string, Set<(e: unknown) => void>>();
 let hash = "";
 const win = {
   document: doc, event: undefined, HTMLIFrameElement: class {}, devicePixelRatio: 1,
+  // GA-389 QA: the Settings window closes on Escape a moment after the key, once what is above it had its turn
+  setTimeout: (f: () => void, ms?: number) => setTimeout(f, ms), clearTimeout: (t: ReturnType<typeof setTimeout>) => clearTimeout(t),
   location: {
     get hash() { return hash; },
     set hash(v: string) {
@@ -159,6 +173,7 @@ vi.mock("./pages/UsagePage", () => h.page("UsagePage"));
 vi.mock("./pages/MemoryPage", () => h.page("MemoryPage"));
 vi.mock("./pages/EditorPage", () => h.page("EditorPage"));
 vi.mock("./pages/TerminalPage", () => h.page("TerminalPage"));
+vi.mock("./pages/DocsPage", () => h.page("DocsPage"));
 
 const { createRoot } = await import("react-dom/client");
 const { createElement } = await import("react");
@@ -198,6 +213,8 @@ const pageArea = () => {
 const shown = () => visible(pageArea());
 const sidebar = () => visible(container.all().find((n) => n.nodeName === "NAV")!);
 const byClass = (c: string) => container.all().filter((n) => n.attrs.get("class") === c);
+/** What the Settings window shows (GA-389), "" when it is closed. */
+const inWindow = () => byClass("sw").map(visible).join("");
 /** Whether page `name`'s code has been asked for: React has drawn the new route by then, and found it missing. */
 const asked = (name: string) => () => h.loaded.includes(name);
 /** Whether the page area shows `text`. */
@@ -259,14 +276,15 @@ describe("opening a page the first time (GA-178)", () => {
     expect(h.loaded).toEqual([]);
   });
 
+  // GA-389: #/usage, its page before, opens the Settings window over Tasks now (below); a project's Docs page is a page
   it("at start, a deep link to a page leaves the page area empty, with no spinner, until its code arrives", async () => {
-    await start("#/usage", {}, asked("UsagePage"));
-    expect(h.loaded).toEqual(["UsagePage"]);
+    await start("#/devdocs/p1", {}, asked("DocsPage"));
+    expect(h.loaded).toEqual(["DocsPage"]);
     expect(pageArea().childNodes).toEqual([]);
-    expect(sidebar()).toBe("at usage");
+    expect(sidebar()).toBe("at devdocs");
 
-    await arrive("UsagePage", showing("UsagePage"));
-    expect(shown()).toBe("UsagePage");
+    await arrive("DocsPage", showing("DocsPage p1"));
+    expect(shown()).toBe("DocsPage p1");
   });
 
   it("a start route (GIZAI_ROUTE, scripts' deep links) keeps the Inbox until the page's code is there, and loads no self-test", async () => {
@@ -280,10 +298,13 @@ describe("opening a page the first time (GA-178)", () => {
     expect(h.loaded).not.toContain("selftest");
   });
 
-  it("Ctrl+K and N work while a page's code loads, and the page shows under them when it arrives", async () => {
+  // GA-389: Settings, this test's page before, is in the Settings window now: its item's code loads in the window, over the
+  // board, and N doesn't open New task while the window is open (the window's own tests are below)
+  it("Ctrl+K works while the Settings window's item loads, N doesn't open New task while the window is open, and the item shows in it when it arrives", async () => {
     await start("#/board");
     await go("#/settings/appearance", asked("SettingsPage"));
     expect(shown()).toBe("TasksPage board");
+    expect(byClass("sw")).toHaveLength(1);
 
     const palettes = (n: number) => () => byClass("palette").length === n;
     await key("k", true, palettes(1));
@@ -291,12 +312,14 @@ describe("opening a page the first time (GA-178)", () => {
     await key("k", true, palettes(0));
     expect(byClass("palette")).toHaveLength(0);
     await key("n", false, () => byClass("drawer").length > 0);
-    expect(byClass("drawer").map((n) => n.textContent)).toEqual(["drawer task"]);
+    expect(byClass("drawer")).toHaveLength(0);
     expect(shown()).toBe("TasksPage board");
 
-    await arrive("SettingsPage", showing("SettingsPage appearance"));
-    expect(shown()).toBe("SettingsPage appearance");
-    expect(byClass("drawer")).toHaveLength(1);
+    await arrive("SettingsPage", () => inWindow().includes("SettingsPage appearance"));
+    expect(inWindow()).toContain("SettingsPage appearance");
+    expect(shown()).toBe("TasksPage board");
+    await key("n", false, () => byClass("drawer").length > 0);
+    expect(byClass("drawer")).toHaveLength(0);
     await key("k", true, palettes(1));
     expect(byClass("palette")).toHaveLength(1);
   });
@@ -314,7 +337,6 @@ describe("opening a page the first time (GA-178)", () => {
     ["#/doc/d1", "DocPage", "DocPage d1"],
     ["#/task/t1", "TaskPage", "TaskPage t1 card"],
     ["#/task/t1/changes", "", "TaskPage t1 changes"],
-    ["#/users", "UsersPage", "UsersPage"],
     ["#/agent/a1", "AgentPage", "AgentPage a1"],
     ["#/editor", "EditorPage", "EditorPage"],
     ["#/editor/home/me/site", "", "EditorPage home/me/site"],
@@ -336,4 +358,123 @@ describe("opening a page the first time (GA-178)", () => {
     }
     expect(h.loaded).toEqual(WALK.map(([, page]) => page).filter(Boolean));
   }, 15_000);
+});
+
+// GA-389 QA: the Settings window, with React running App. Its addresses (#/settings/<tab>, #/usage/<tab>, #/users) open it
+// over the page you were on, which stays as it was (the page area and the sidebar); Escape goes back to that page, with its
+// address; Ctrl+, opens it at Settings → General; N doesn't open New task while it is open; Hersir started at one of its
+// addresses shows it over Tasks. Its items' code (SettingsPage, UsagePage, UsersPage) is a gated fake, as the pages above.
+describe("the Settings window (GA-389)", () => {
+  /** Goes to `to`, and lets item `name`'s code arrive if it hasn't yet, until the window shows `text`. */
+  async function openAt(to: string, name: string, text: string) {
+    await go(to, () => inWindow().includes(text) || h.loaded.includes(name));
+    await arrive(name, () => inWindow().includes(text));
+    expect(inWindow()).toContain(text);
+  }
+  const escape = (then: () => boolean) => key("Escape", false, then);
+  const attr = (n: FakeNode | undefined, k: string) => n?.attrs.get(k);
+  const inSw = () => byClass("sw")[0]?.all() ?? [];
+
+  it("opens over the page you were on, which stays as it was behind it, and Escape goes back to that page with its address", async () => {
+    await start("#/board");
+    await go("#/task/t1/changes", showing("TaskPage t1 changes"));
+    await arrive("TaskPage", showing("TaskPage t1 changes"));
+    await openAt("#/usage/agents", "UsagePage", "UsagePage agents");
+    expect(hash).toBe("#/usage/agents");
+    expect(shown()).toBe("TaskPage t1 changes");
+    expect(sidebar()).toBe("at task");
+    // a dialog, modal, named by its header's Settings, with the X
+    const sw = byClass("sw")[0];
+    expect([attr(sw, "role"), attr(sw, "aria-modal"), attr(sw, "aria-labelledby")]).toEqual(["dialog", "true", "sw-name"]);
+    expect(inSw().find((n) => attr(n, "id") === "sw-name")?.textContent).toBe("Settings");
+    expect(inSw().filter((n) => n.nodeName === "BUTTON" && attr(n, "aria-label") === "Close")).toHaveLength(1);
+    // the scrim (the dimmed app) is outside <main>, so the page under it is the one it was
+    expect(byClass("sw-scrim")).toHaveLength(1);
+    expect(container.all().find((n) => n.nodeName === "MAIN")?.all()).not.toContain(sw);
+
+    await escape(() => hash === "#/task/t1/changes" && byClass("sw").length === 0);
+    expect(hash).toBe("#/task/t1/changes");
+    expect(byClass("sw")).toHaveLength(0);
+    expect(shown()).toBe("TaskPage t1 changes");
+    expect(sidebar()).toBe("at task");
+  });
+
+  it("an item's link opens it in the window, the page under it unchanged, and Escape still goes back to that page", async () => {
+    await start("#/board");
+    await openAt("#/settings/general", "SettingsPage", "SettingsPage general");
+    const links = inSw().filter((n) => n.nodeName === "A");
+    expect(links.map((a) => [a.textContent, attr(a, "href")])).toEqual([
+      ["Usage", "#/usage/subscription"], ["Subscription", "#/usage/subscription"], ["Total", "#/usage/total"], ["Agents", "#/usage/agents"], ["Projects", "#/usage/projects"],
+      ["Users", "#/users"],
+      ["Settings", "#/settings/general"], ["General", "#/settings/general"], ["Appearance", "#/settings/appearance"], ["Notifications", "#/settings/notifications"],
+      ["Agents and runs", "#/settings/agents"], ["MCP servers", "#/settings/mcp"], ["GitHub and Bitbucket", "#/settings/github"], ["Hersir Cloud", "#/settings/cloud"],
+    ]);
+    // a link sets the address, as a click on it does
+    for (const [to, name, text] of [["#/settings/github", "SettingsPage", "SettingsPage github"], ["#/usage/projects", "UsagePage", "UsagePage projects"], ["#/users", "UsersPage", "UsersPage"]] as const) {
+      await openAt(to, name, text);
+      expect(shown(), to).toBe("TasksPage board");
+      expect(sidebar(), to).toBe("at board");
+      const on = inSw().filter((n) => attr(n, "aria-current") === "page");
+      expect(on.map((a) => attr(a, "href")), to).toEqual([to]);
+    }
+    await escape(() => hash === "#/board" && byClass("sw").length === 0);
+    expect(hash).toBe("#/board");
+    expect(byClass("sw")).toHaveLength(0);
+  });
+
+  it("Ctrl+, opens it at Settings → General over the page you were on", async () => {
+    await start("#/inbox");
+    await key(",", true, () => hash === "#/settings/general");
+    expect(hash).toBe("#/settings/general");
+    await arrive("SettingsPage", () => inWindow().includes("SettingsPage general"));
+    expect(inWindow()).toContain("SettingsPage general");
+    expect(shown()).toBe("Inbox");
+    expect(sidebar()).toBe("at inbox");
+    // Ctrl+, again from another item goes to General
+    await openAt("#/usage/total", "UsagePage", "UsagePage total");
+    await key(",", true, () => hash === "#/settings/general");
+    expect(hash).toBe("#/settings/general");
+    await escape(() => hash === "#/inbox" && byClass("sw").length === 0);
+    expect(hash).toBe("#/inbox");
+  });
+
+  it("N doesn't open New task while it is open, and does again once it has closed", async () => {
+    await start("#/board");
+    await openAt("#/users", "UsersPage", "UsersPage");
+    await key("n", false, () => byClass("drawer").length > 0);
+    expect(byClass("drawer")).toHaveLength(0);
+    await escape(() => hash === "#/board" && byClass("sw").length === 0);
+    await key("n", false, () => byClass("drawer").length > 0);
+    expect(byClass("drawer").map((n) => n.textContent)).toEqual(["drawer task"]);
+  });
+
+  it("Escape leaves it open while a drawer shows above it", async () => {
+    await start("#/board");
+    await key("n", false, () => byClass("drawer").length > 0);
+    await openAt("#/settings/appearance", "SettingsPage", "SettingsPage appearance");
+    expect(byClass("drawer")).toHaveLength(1);
+    await escape(() => hash !== "#/settings/appearance");
+    expect(hash).toBe("#/settings/appearance");
+    expect(byClass("sw")).toHaveLength(1);
+  });
+
+  it("Hersir started at one of its addresses (GIZAI_ROUTE) shows it over Tasks, and Escape goes to Tasks", async () => {
+    await start("", { start_route: "settings/appearance" }, () => byClass("sw").length > 0);
+    await arrive("SettingsPage", () => inWindow().includes("SettingsPage appearance"));
+    expect(hash).toBe("#/settings/appearance");
+    expect(inWindow()).toContain("SettingsPage appearance");
+    expect(shown()).toBe("TasksPage");
+    expect(sidebar()).toBe("at tasks");
+    await escape(() => byClass("sw").length === 0);
+    expect(hash).toBe("#/tasks");
+    expect(shown()).toBe("TasksPage");
+  });
+
+  it("a deep link to it at start shows it over Tasks too", async () => {
+    await start("#/usage/agents", {}, () => byClass("sw").length > 0);
+    await arrive("UsagePage", () => inWindow().includes("UsagePage agents"));
+    expect(inWindow()).toContain("UsagePage agents");
+    expect(shown()).toBe("TasksPage");
+    expect(sidebar()).toBe("at tasks");
+  });
 });

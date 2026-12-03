@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { href, parseHash, SETTINGS_TABS, type Route } from "../router";
+import { href, inWindow, parseHash, SETTINGS_TABS, USAGE_TABS, type Route } from "../router";
 
 describe("router", () => {
   it("round-trips routes", () => {
@@ -96,7 +96,34 @@ describe("Settings tabs (GA-42)", () => {
   });
   it("leaves the other pages with an id as they were", () => {
     expect(parseHash("#/task/abc")).toEqual({ page: "task", id: "abc" });
-    expect(parseHash("#/usage/total")).toEqual({ page: "usage" });
+    // GA-389: Usage has its own tabs in the address now (below); one it does not know is Subscription, as before
+    expect(parseHash("#/usage/nope")).toEqual({ page: "usage" });
+  });
+});
+
+// GA-389 QA: Usage's tabs are the Settings window's items under Usage, #/usage/<tab>; #/usage is Subscription. The window
+// opens on #/settings, #/usage and #/users, and on no other page.
+describe("Usage tabs and the Settings window's addresses (GA-389)", () => {
+  it("lists Usage's tabs in the order the window shows them", () => {
+    expect(USAGE_TABS).toEqual(["subscription", "total", "agents", "projects"]);
+  });
+  it("opens each tab at #/usage/<tab>, and Subscription (no tab) at #/usage or a tab it does not know", () => {
+    for (const tab of USAGE_TABS) {
+      expect(parseHash(`#/usage/${tab}`)).toEqual({ page: "usage", id: tab });
+      expect(href({ page: "usage", id: tab })).toBe(`#/usage/${tab}`);
+    }
+    expect(parseHash("#/usage")).toEqual({ page: "usage" });
+    expect(parseHash("#/usage/")).toEqual({ page: "usage" });
+    expect(parseHash("#/usage/Total")).toEqual({ page: "usage" });
+    expect(href({ page: "usage" })).toBe("#/usage");
+  });
+  it("#/users keeps working, without an id", () => {
+    expect(parseHash("#/users")).toEqual({ page: "users" });
+    expect(parseHash("#/users/x")).toEqual({ page: "users" });
+  });
+  it("puts Settings, Usage and Users in the window, and every other page under it", () => {
+    for (const h of ["#/settings", "#/settings/github", "#/usage", "#/usage/agents", "#/users"]) expect(inWindow(parseHash(h)), h).toBe(true);
+    for (const h of ["", "#/board", "#/inbox", "#/task/t1", "#/team", "#/projects", "#/memory", "#/chat/c1", "#/agent/a1"]) expect(inWindow(parseHash(h)), h).toBe(false);
   });
 });
 

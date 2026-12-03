@@ -550,6 +550,43 @@ a.member:hover { border-color: var(--line-2); }
 .settings-page { gap: 18px; padding-top: 16px; }
 .settings-panel[hidden] { display: none; }
 
+/* ---------- the Settings window (GA-389; SettingsWindow.tsx): Settings, Usage and Users, as Claude Desktop's ---------- */
+/* Centred over the app, which is dimmed behind it: 1200 wide and 85% of the window's height at most, 24px from the edges in
+   a small window, with .pal's floating look. It sits under the drawers (.scrim 40, .drawer 41) and asks (.ask-scrim 60), so
+   one opened from it (Add person) shows above it. No transform on it: what is fixed inside it (an ask, a picker) stays
+   placed on the app's window. */
+.sw-scrim { position: fixed; inset: 0; z-index: 35; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--scrim); animation: gz-fade .16s ease-out; }
+.sw { display: flex; flex-direction: column; width: min(1200px, 100%); height: min(85vh, 100%); min-height: 0; overflow: hidden; border: 1px solid var(--line-2);
+  border-radius: var(--radius-xl); background: var(--float); box-shadow: var(--shadow-pop); outline: none; }
+/* its header: Settings at the left, Close at the right, a line under them across the window */
+.sw-top { display: flex; flex: none; align-items: center; gap: 8px; height: calc(52px + var(--ui-box, 0px)); padding: 0 10px 0 20px; border-bottom: 1px solid var(--line); }
+.sw-top h2 { flex: 1; margin: 0; font-size: calc(var(--fs) + 2.5px); font-weight: 600; color: var(--text); }
+.sw-split { display: flex; flex: 1; min-height: 0; }
+/* its sidebar, a line at its right: a row per page (its icon and name), its items indented under it, the open one highlighted
+   as the app's sidebar rows (.nav-item.on); the open item's page row in text colour. The search comes at its top (GA-392). */
+.sw-side { display: flex; flex: none; flex-direction: column; width: 230px; padding: 10px 8px; overflow-y: auto; border-right: 1px solid var(--line); }
+.sw-group { display: flex; flex-direction: column; gap: 2px; }
+.sw-group + .sw-group { margin-top: 10px; }
+.sw-group-row.open, .sw-group-row.open .icon { color: var(--text); }
+/* the items' names line up with their page's name: the row's 8px, the icon's 16 and the 10 between */
+.sw-side .sw-item { padding-left: 34px; }
+.sw-side .nav-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the open item: its header (its name, and what the page's top bar and tab bar held at the right), then its content, which
+   scrolls on its own */
+.sw-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.sw-head { display: flex; flex: none; align-items: center; gap: 10px; min-height: calc(52px + var(--ui-box, 0px)); padding: 0 16px 0 28px; }
+.sw-title { flex: none; margin: 0; font-size: calc(var(--fs) + 2.5px); font-weight: 600; color: var(--text); white-space: nowrap; }
+.sw-extra { flex: none; font-size: var(--fs-sm); white-space: nowrap; }
+.sw-head .actions { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.sw-head .usage-tools { padding: 0; }
+.sw-head .chips { flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.sw-head .chip { flex: none; }
+.sw-body { flex: 1; min-height: 0; overflow: auto; }
+/* Users: its table scrolls under its own header row */
+.sw-body.sw-table { display: flex; flex-direction: column; overflow: hidden; }
+.sw-note { flex: none; margin: 0; padding: 0 28px 10px; font-size: var(--fs-sm); }
+.sw .grid th { background: var(--float); }
+
 /* ---------- Settings → GitHub ---------- */
 .gh-line { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; color: var(--text); }
 .gh-line .icon, .gh-check .icon { margin-top: 2px; }

@@ -1,6 +1,8 @@
 // GA-33: the Usage page and the Projects list's AI usage column, rendered to HTML on the server. useData hands over the
-// data at once; useState's first value picks the tab and the period shown. GA-62: the Subscription tab, first and the one
-// the page opens on, gets its own data (state.limits) from the subscriptionLimits call.
+// data at once; useState's first value picks the period shown. GA-62: the Subscription tab, first and the one the page
+// opens on, gets its own data (state.limits) from the subscriptionLimits call. GA-389: Usage is in the Settings window; its
+// tabs are the window's items (#/usage/<tab>, the tab prop; SettingsWindow.test.tsx renders them), and what the page's top
+// bar and tab bar held is in the content's header: the tab's name, the period's days, the period chips and UTC days.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CliLimits, Project, Usage, UsageTotals } from "../types";
@@ -26,6 +28,7 @@ vi.mock("../lib/useData", () => ({
 
 const { UsagePage } = await import("./UsagePage");
 const { ProjectsPage } = await import("./ProjectsPage");
+const { USAGE_ITEMS, itemLabel } = await import("../lib/settingsWindow");
 
 const DAY = 86_400_000;
 const OCT_1 = Date.UTC(2026, 9, 1);
@@ -51,8 +54,10 @@ const usage: Usage = {
 };
 const render = (tab: string, data: unknown = usage, period = "month") => {
   Object.assign(state, { tab, data, period });
-  return renderToStaticMarkup(<UsagePage />);
+  return renderToStaticMarkup(<UsagePage tab={tab} />);
 };
+/** The content's header (GA-389), before the scrolling body. */
+const header = (html: string) => html.slice(0, html.indexOf('<div class="sw-body">'));
 const strip = (html: string) => html.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
 /** The text of the table's rows, cell by cell. */
 const rows = (html: string, part: "tbody" | "tfoot") => {
@@ -61,24 +66,25 @@ const rows = (html: string, part: "tbody" | "tfoot") => {
 };
 
 describe("the Usage page", () => {
-  it("has the Subscription, Total, Agents and Projects tabs with the tabs' markup, and the period switch with This month on", () => {
-    const html = render("total");
-    // GA-295 (design/islands-settings: Usage): the tabs are Island tabs in the island's header, and right of them what the
-    // toolbar row held (the period chips and UTC days here); the toolbar row above the tabs is gone
-    const head = html.slice(html.indexOf('<div class="island-head usage-head">'), html.indexOf('<div class="content">'));
-    expect(head.startsWith('<div class="island-head usage-head"><div class="tabs island-tabs" role="tablist">')).toBe(true);
-    expect(head.indexOf('role="tablist"')).toBeLessThan(head.indexOf('<div class="toolbar usage-tools">'));
-    expect(head).toContain('aria-label="Period"');
-    expect(head).toContain(">UTC days</span>");
-    expect(html.match(/class="toolbar/g)).toHaveLength(1);
-    expect(html.slice(html.indexOf('<div class="content">'))).not.toContain('role="tablist"');
-    expect(html.match(/<button class="tab"[^>]*>/g)).toHaveLength(4);
-    expect(strip(html.slice(html.indexOf('class="tabs'), html.indexOf('role="tabpanel"')))).toContain("|Subscription|Total|Agents|Projects|");
-    expect(html).toMatch(/<button class="tab" role="tab" aria-selected="true">.*?Total<\/button>/);
-    const chips = html.slice(html.indexOf('aria-label="Period"'), html.indexOf('class="spacer"'));
-    expect(strip(chips)).toContain("|Today|7 days|30 days|This month|");
-    expect(chips).toContain('aria-pressed="true">This month</button>');
-    expect(html).toContain("<b>Usage</b><span class=\"faint\">1 Oct – 9 Oct</span>");
+  it("has the Subscription, Total, Agents and Projects tabs as the window's items, and the period switch with This month on in the content's header", () => {
+    // GA-389: the four tabs are the Settings window's items under Usage, word for word and in this order
+    expect(USAGE_ITEMS.map(([k, , l]) => [k, l])).toEqual([["subscription", "Subscription"], ["total", "Total"], ["agents", "Agents"], ["projects", "Projects"]]);
+    for (const tab of ["total", "agents", "projects"]) {
+      const html = render(tab);
+      const head = header(html);
+      // the tab's name and the period's days at the left, the period chips and UTC days at the right
+      expect(head.startsWith(`<header class="sw-head"><h3 id="sw-item" class="sw-title">${itemLabel("usage", tab)}</h3><span class="faint sw-extra">1 Oct – 9 Oct</span><div class="actions"><div class="toolbar usage-tools">`), tab).toBe(true);
+      expect(head).toContain('aria-label="Period"');
+      expect(head).toContain(">UTC days</span>");
+      expect(head.indexOf('aria-label="Period"')).toBeLessThan(head.indexOf("UTC days"));
+      const chips = head.slice(head.indexOf('aria-label="Period"'), head.indexOf("UTC days"));
+      expect(strip(chips)).toContain("|Today|7 days|30 days|This month|");
+      expect(chips).toContain('aria-pressed="true">This month</button>');
+      // one toolbar, in the header; the page's own top bar and tab bar are gone
+      expect(html.match(/class="toolbar/g)).toHaveLength(1);
+      for (const gone of ['class="topbar"', 'role="tablist"', 'role="tab"', "island-head", "<b>Usage</b>"]) expect(html).not.toContain(gone);
+      expect(html.slice(html.indexOf('<div class="sw-body">'))).not.toContain('aria-label="Period"');
+    }
   });
 
   it("shows the Total: cost labelled as an estimate, input tokens with cache, output tokens, runs and a bar per day", () => {
@@ -183,15 +189,14 @@ describe("the Usage page's Subscription tab (GA-62)", () => {
 
   it("is the first tab and the one the page opens on; the period switch and the UTC days are for the other tabs", () => {
     const html = show();
-    expect(strip(html.slice(html.indexOf('class="tabs'), html.indexOf('role="tabpanel"')))).toContain("|Subscription|Total|Agents|Projects|");
-    // GA-295: the toolbar line sits right of the tabs, in the island's header
-    const head = html.slice(html.indexOf('<div class="island-head usage-head">'), html.indexOf('<div class="content">'));
-    expect(head).toContain('role="tablist"');
-    expect(head).toContain('<div class="toolbar usage-tools"><span class="faint ellipsis">The newest numbers each coding CLI reported in your agents&#x27; runs and chat turns</span></div>');
-    expect(html).toMatch(/<button class="tab" role="tab" aria-selected="true">.*?Subscription<\/button>/);
+    expect(USAGE_ITEMS[0]?.[2]).toBe("Subscription");
+    // GA-389: the content's header has Subscription and the tab's line, with no period's days
+    expect(header(html)).toBe('<header class="sw-head"><h3 id="sw-item" class="sw-title">Subscription</h3><div class="actions"><div class="toolbar usage-tools"><span class="faint ellipsis">The newest numbers each coding CLI reported in your agents&#x27; runs and chat turns</span></div></div></header>');
+    // #/usage/subscription opens it too, and a tab the page doesn't know opens it
+    for (const tab of ["subscription", "nope"]) expect(header(renderToStaticMarkup(<UsagePage tab={tab} />))).toBe(header(html));
     expect(html).not.toContain('aria-label="Period"');
     expect(html).not.toContain("UTC days");
-    expect(html).toContain("<b>Usage</b></div>");
+    expect(html).not.toContain('role="tablist"');
     expect(html).toContain("The newest numbers each coding CLI reported in your agents&#x27; runs and chat turns");
     expect(html).toContain("it never asks Anthropic or OpenAI");
     expect(html).not.toContain("API cost: what these tokens would cost");

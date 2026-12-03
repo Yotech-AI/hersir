@@ -1,7 +1,8 @@
-// GA-42: Settings in tabs. The tabs look and work like the Usage page's (the shared Tabs component, role="tablist", an icon
-// and a label each); #/settings/<tab> picks the open one and General opens first; each tab has the sections the card lists.
-// Every tab stays on the page and only the open one shows, so an edit not saved yet survives a tab switch and Save settings
-// (in the top bar) saves it from any tab. Rendered to HTML on the server like SettingsQuitNotifications.test.tsx: the page's
+// GA-42: Settings in tabs. Since GA-389 the tabs are the Settings window's items under Settings (lib/settingsWindow.ts;
+// SettingsWindow.test.tsx renders the window's sidebar), and the page has no top bar or tab bar of its own: the content's
+// header holds the open tab's name and Save settings. #/settings/<tab> picks the open one and General opens first; each tab
+// has the sections the card lists. Every tab stays on the page and only the open one shows, so an edit not saved yet
+// survives opening another tab, and Save settings (in the content's header) saves it from any tab. Rendered to HTML on the server like SettingsQuitNotifications.test.tsx: the page's
 // state is handed in in the order of its useState calls (settings, budget, msg, detecting, savedAt, agents), and the
 // sections other cards own are stubs that only say where they are.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -66,6 +67,7 @@ vi.mock("../components/RemoteSettings", () => ({
 
 const { SettingsPage } = await import("./SettingsPage");
 const { parseHash, href } = await import("../router");
+const { SETTINGS_ITEMS, WINDOW_GROUPS, itemRoute } = await import("../lib/settingsWindow");
 
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -114,27 +116,26 @@ function panels(html: string) {
   const starts = [...html.matchAll(/<div role="tabpanel" class="form settings-panel"( hidden="")? aria-label="([^"]+)">/g)];
   return starts.map((m, i) => ({ label: m[2] ?? "", hidden: !!m[1], html: html.slice(m.index ?? 0, starts[i + 1]?.index ?? html.length) }));
 }
+/** The open tab's name, as the content's header shows it (GA-389). */
+const title = (html: string) => /^<header class="sw-head"><h3 id="sw-item" class="sw-title">([^<]+)<\/h3>/.exec(html)?.[1];
 const sections = (html: string) => [...html.matchAll(/<section class="form-section"><header><h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
 
 beforeEach(() => { calls.length = 0; went.length = 0; });
 
 describe("Settings' tabs", () => {
-  it("look like the Usage page's: a tablist with an icon and a label per tab, in the card's order", () => {
+  it("are the Settings window's items, word for word in the card's order; the content's header has the open tab's name and Save settings (GA-389)", () => {
+    expect(SETTINGS_ITEMS.map(([k, , l]) => [k, l])).toEqual(KEYS.map((k, i) => [k, LABELS[i]]));
+    expect(WINDOW_GROUPS.find((g) => g.page === "settings")?.items).toBe(SETTINGS_ITEMS);
     const html = render();
-    // GA-295 (design/islands-settings: Settings): Island tabs in the island's header, right under the top bar and above the
-    // scrolling form, with Save settings still in the top bar
-    expect(html).toContain('</div><div class="island-head settings-head"><div class="tabs island-tabs" role="tablist" aria-label="Settings">');
-    expect(html.indexOf('class="island-head settings-head"')).toBeLessThan(html.indexOf('<div class="content">'));
-    expect(html.slice(0, html.indexOf('class="island-head'))).toContain('<div class="actions"><button class="btn primary">Save settings</button></div>');
-    const tabs = [...html.matchAll(/<button class="tab" role="tab" aria-selected="(true|false)"><svg[^>]*class="lucide[^"]*icon"[^>]*>.*?<\/svg>([^<]+)<\/button>/g)];
-    expect(tabs.map((m) => m[2])).toEqual(LABELS);
-    // the tabs come before the panels
-    expect(html.indexOf('role="tablist"')).toBeLessThan(html.indexOf('role="tabpanel"'));
+    // the content's header first, then the form that scrolls under it; the page's own top bar and tab bar are gone
+    expect(html.startsWith('<header class="sw-head"><h3 id="sw-item" class="sw-title">General</h3><div class="actions"><button class="btn primary">Save settings</button></div></header><div class="sw-body">')).toBe(true);
+    for (const gone of ['class="topbar"', 'role="tablist"', 'role="tab"', "island-head", 'class="content"']) expect(html).not.toContain(gone);
+    expect(html.indexOf("</header>")).toBeLessThan(html.indexOf('role="tabpanel"'));
   });
   it("open General first, with only its panel showing", () => {
     for (const tab of [undefined, "", "nope"]) {
       const html = render(tab);
-      expect(html.match(/aria-selected="true">.*?<\/svg>([^<]+)<\/button>/)?.[1]).toBe("General");
+      expect(title(html)).toBe("General");
       expect(panels(html).map((p) => [p.label, p.hidden])).toEqual(LABELS.map((l) => [l, l !== "General"]));
     }
   });
@@ -142,7 +143,7 @@ describe("Settings' tabs", () => {
     KEYS.forEach((key, i) => {
       const route = parseHash(`#/settings/${key}`);
       const html = render(route.id);
-      expect(html.match(/aria-selected="true">.*?<\/svg>([^<]+)<\/button>/)?.[1]).toBe(LABELS[i]);
+      expect(title(html)).toBe(LABELS[i]);
       expect(panels(html).filter((p) => !p.hidden).map((p) => p.label)).toEqual([LABELS[i]]);
     });
     expect(panels(render(parseHash("#/settings").id)).filter((p) => !p.hidden).map((p) => p.label)).toEqual(["General"]);
@@ -153,12 +154,14 @@ describe("Settings' tabs", () => {
     expect(general?.hidden).toBe(false);
     expect(sections(general?.html ?? "")).toContain("Updates");
   });
-  it("a click on a tab puts it in the address", () => {
+  it("a click on an item puts it in the address: each item links to #/settings/<tab> (GA-389: the window's sidebar)", () => {
+    expect(SETTINGS_ITEMS.map(([k]) => href(itemRoute("settings", k)))).toEqual(KEYS.map((k) => `#/settings/${k}`));
+    // the Settings row opens its first item, General
+    expect(href(itemRoute("settings", WINDOW_GROUPS.find((g) => g.page === "settings")?.items[0]?.[0]))).toBe("#/settings/general");
+    // the page itself has no tab buttons any more, and moves nowhere by itself
     const { t } = tree();
-    const tabs = findAll(t, (p) => p.role === "tab") as unknown as { onClick: () => void; children: unknown }[];
-    expect(tabs.length).toBe(7);
-    tabs.forEach((b) => b.onClick());
-    expect(went).toEqual(KEYS.map((id) => ({ page: "settings", id })));
+    expect(findAll(t, (p) => p.role === "tab")).toEqual([]);
+    expect(went).toEqual([]);
   });
 });
 
@@ -211,8 +214,9 @@ describe("what each tab has", () => {
     expect(open?.hidden).toBe(false);
     expect(text(open?.html ?? "")).toContain("the cloud tab, shown");
     expect(text(open?.html ?? "")).toContain("remote, shown");
-    const tab = [...render().matchAll(/<button class="tab" role="tab" aria-selected="(?:true|false)">(<svg[^>]*>)/g)][6]?.[1] ?? "";
-    expect(tab).toContain("lucide-cloud");
+    // its item comes right after GitHub and Bitbucket, last under Settings in the window (GA-389)
+    expect(SETTINGS_ITEMS.map(([, , l]) => l).slice(-2)).toEqual(["GitHub and Bitbucket", "Hersir Cloud"]);
+    expect(title(render("cloud"))).toBe("Hersir Cloud");
   });
   it("every section is on exactly one tab", () => {
     const all = sections(html);
@@ -230,7 +234,7 @@ describe("saving across tabs", () => {
     expect(agents?.html).toMatch(/id="s-max"[^>]*value="7"/);
     expect(agents?.html).toMatch(/id="s-usd"[^>]*value="12.5"/);
   });
-  it("Save settings in the top bar saves an edit made on another tab", async () => {
+  it("Save settings in the content's header saves an edit made on another tab", async () => {
     // edit the Claude Code program on Agents and runs
     const onAgents = tree("agents");
     const bin = findAll(onAgents.t, (p) => p.id === "s-bin")[0] as { onChange: (e: unknown) => void };
@@ -246,12 +250,13 @@ describe("saving across tabs", () => {
     const saved = calls.filter(([k]) => k === "saveSettings").map(([, a]) => a[0] as Settings);
     expect(saved).toEqual([{ ...SETTINGS, claudeBin: "/opt/claude-next", maxRunUsd: 3 }]);
   });
-  it("the Save settings button is in the top bar, outside the tabs, whichever tab is open", () => {
-    for (const key of KEYS) {
+  it("the Save settings button is in the content's header, beside the open tab's name, whichever tab is open (GA-389)", () => {
+    KEYS.forEach((key, i) => {
       const html = render(key);
-      const bar = html.slice(html.indexOf('<div class="topbar">'), html.indexOf('<div class="content">'));
-      expect(bar).toContain('<button class="btn primary">Save settings</button>');
-    }
+      const head = html.slice(0, html.indexOf('<div class="sw-body">'));
+      expect(head).toBe(`<header class="sw-head"><h3 id="sw-item" class="sw-title">${LABELS[i]}</h3><div class="actions"><button class="btn primary">Save settings</button></div></header>`);
+      expect(html.match(/Save settings<\/button>/g)).toHaveLength(1);
+    });
   });
   it("Pause all agents still saves at once, on its own tab", async () => {
     const { t } = tree("agents");

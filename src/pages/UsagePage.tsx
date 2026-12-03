@@ -1,9 +1,9 @@
-// The Usage page (GA-33): what the agents use, tokens and API cost, in total with a bar per day, per agent and per project.
+// Usage (GA-33), in the Settings window since GA-389: what the agents use, tokens and API cost, in total with a bar per day, per agent and per project.
 // Those three tabs share the period switch; gizai-core sums the runs and chat turns (usage.rs), so the tabs add up to the
 // same total. The Subscription tab (GA-62), first, shows each coding CLI's subscription limits as its runs and chat turns
-// last reported them (limits.rs), with the agents on it.
+// last reported them (limits.rs), with the agents on it. The tabs are the window's items under Usage, #/usage/<tab>.
 import { useState, type ReactNode } from "react";
-import { ChartColumn, FolderKanban, Gauge, MessagesSquare, Users } from "lucide-react";
+import { FolderKanban, MessagesSquare } from "lucide-react";
 import { subscriptionLimits, usageSummary } from "../api";
 import { href } from "../router";
 import { useData } from "../lib/useData";
@@ -19,12 +19,8 @@ import {
 } from "../lib/usage";
 import type { CliLimits, SubscriptionLimit, Usage, UsageDay, UsagePeriod, UsageTotals } from "../types";
 import { roleIcon } from "../components/Avatar";
-import { Tabs, type TabDef } from "../components/Tabs";
-
-type Tab = "subscription" | "total" | "agents" | "projects";
-const TABS: TabDef<Tab>[] = [
-  ["subscription", Gauge, "Subscription"], ["total", ChartColumn, "Total"], ["agents", Users, "Agents"], ["projects", FolderKanban, "Projects"],
-];
+import { WindowPane } from "../components/WindowPane";
+import { itemLabel, usageTab } from "../lib/settingsWindow";
 
 /** The API cost of runs, with why part of it is unknown on hover. */
 function Cost({ t }: { t: UsageTotals }) {
@@ -238,46 +234,41 @@ function SubscriptionTab() {
   return <div className="limits">{data.map((c) => <LimitsBlock key={c.cliId} c={c} now={now} />)}</div>;
 }
 
-export function UsagePage() {
+/** `tab`: the open tab, from the address (#/usage/<tab>); Subscription when there is none. The period stays while you
+ *  switch between Total, Agents and Projects. */
+export function UsagePage({ tab: asked }: { tab?: string } = {}) {
   const [period, setPeriod] = useState<UsagePeriod>(DEFAULT_PERIOD);
-  const [tab, setTab] = useState<Tab>("subscription");
+  const tab = usageTab(asked);
   const { data: u, error } = useData(() => usageSummary(period), [period]);
   // The Subscription tab shows the limits as they are now: the period switch is for the other tabs.
   const limits = tab === "subscription";
+  // the content's header: the tab's name (with the period's days), and right of it what the page's top bar and tab bar held
   return (
-    <>
-      <div className="topbar"><div className="crumbs"><b>Usage</b>{!limits && u && <span className="faint">{periodDays(u.since, u.until)}</span>}</div></div>
-      {/* the island's header: the four tabs as Island tabs, and right of them what the toolbar held (design/islands-settings: Usage) */}
-      <div className="island-head usage-head">
-        <Tabs island tabs={TABS} open={tab} onOpen={setTab} />
-        <div className="toolbar usage-tools">
-          {limits ? <span className="faint ellipsis">The newest numbers each coding CLI reported in your agents' runs and chat turns</span> : <>
-            <div className="chips" role="group" aria-label="Period">{PERIODS.map((p) => (
-              <button key={p.key} className={`chip${period === p.key ? " on" : ""}`} aria-pressed={period === p.key} onClick={() => setPeriod(p.key)}>{p.label}</button>))}</div>
-            <span className="spacer" />
-            <span className="faint usage-utc" title="Days and months start at midnight UTC, like the agents' monthly budgets">UTC days</span>
-          </>}
-        </div>
-      </div>
+    <WindowPane title={itemLabel("usage", tab)} extra={!limits && u ? <span className="faint sw-extra">{periodDays(u.since, u.until)}</span> : undefined}
+      actions={<div className="toolbar usage-tools">
+        {limits ? <span className="faint ellipsis">The newest numbers each coding CLI reported in your agents' runs and chat turns</span> : <>
+          <div className="chips" role="group" aria-label="Period">{PERIODS.map((p) => (
+            <button key={p.key} className={`chip${period === p.key ? " on" : ""}`} aria-pressed={period === p.key} onClick={() => setPeriod(p.key)}>{p.label}</button>))}</div>
+          <span className="faint usage-utc" title="Days and months start at midnight UTC, like the agents' monthly budgets">UTC days</span>
+        </>}
+      </div>}>
       {!limits && error && <div className="error-banner">{error}</div>}
-      <div className="content">
-        <div className="page usage-page">
-          {limits ? (
-            <div role="tabpanel" className="usage-tab"><SubscriptionTab /></div>
-          ) : u && u.total.runs === 0 ? (
-            <div className="empty"><b>No runs {periodPhrase(period)}.</b>
-              <span>The agents' runs and the Chief's chat turns show here with their tokens and API cost.</span></div>
-          ) : u && (
-            <div role="tabpanel" className="usage-tab">
-              {tab === "total" && <TotalTab u={u} />}
-              {tab === "agents" && <AgentsTab u={u} />}
-              {tab === "projects" && <ProjectsTab u={u} />}
-            </div>
-          )}
-          <p className="usage-foot faint">{limits ? LIMITS_NOTE
-            : `${COST_NOTE} Input tokens include cache reads and writes. A run without a cost (Codex, Gemini and other CLIs report none) counts its tokens, and its cost shows as unknown.`}</p>
-        </div>
+      <div className="page usage-page">
+        {limits ? (
+          <div role="tabpanel" className="usage-tab"><SubscriptionTab /></div>
+        ) : u && u.total.runs === 0 ? (
+          <div className="empty"><b>No runs {periodPhrase(period)}.</b>
+            <span>The agents' runs and the Chief's chat turns show here with their tokens and API cost.</span></div>
+        ) : u && (
+          <div role="tabpanel" className="usage-tab">
+            {tab === "total" && <TotalTab u={u} />}
+            {tab === "agents" && <AgentsTab u={u} />}
+            {tab === "projects" && <ProjectsTab u={u} />}
+          </div>
+        )}
+        <p className="usage-foot faint">{limits ? LIMITS_NOTE
+          : `${COST_NOTE} Input tokens include cache reads and writes. A run without a cost (Codex, Gemini and other CLIs report none) counts its tokens, and its cost shows as unknown.`}</p>
       </div>
-    </>
+    </WindowPane>
   );
 }

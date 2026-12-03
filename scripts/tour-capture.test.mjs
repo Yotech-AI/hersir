@@ -159,14 +159,14 @@ describe("the scenes: the website's eight in their order, as in round 2, then th
     ]);
   });
 
-  it("scenes 1 to 4 and 6 to 8 keep their titles, routes and every step as before GA-245 (scene 2 names the Chief since GA-255; scene 5 changed in GA-250, below)", () => {
+  it("scenes 1 to 4 and 6 to 8 keep their titles, routes and every step as before GA-245 (scene 2 names the Chief since GA-255; scene 5 changed in GA-250, below; scene 3 clicks the Settings window's items since GA-389)", () => {
     expect(list.slice(0, 8).filter((s) => s.n !== 5).map(({ n, name, title, route, steps }) => ({ n, name, title, route, steps }))).toEqual([
       { n: 1, name: "board", title: "The board, and a quick look at a card's live run", route: "board",
         steps: ["wait:7000", 'open-card@3000=[data-card="NWS-1"]'] },
       { n: 2, name: "chat", title: "The Chief's chat: a request, the cards it made, Approve", route: '"chat/$THREAD"',
         steps: ["wait:1500", "approve@2500=.pending-actions .pa-card .pa-actions .btn.primary"] },
       { n: 3, name: "clis", title: "Bring your own CLI: Claude Code and Codex in Settings → Coding CLIs, then Usage → Subscription",
-        route: "settings/appearance", steps: ["wait:1000", 'agents-tab=.tabs[aria-label="Settings"] .tab:text(Agents and runs)', "usage=.side .nav-item:text(Usage)"] },
+        route: "settings/appearance", steps: ["wait:1000", "agents-tab=.sw-side .sw-item:text(Agents and runs)", "usage=.sw-side .sw-group-row:text(Usage)"] },
       { n: 4, name: "review", title: "Tested before you see it: a card in Review with its pull request and QA's result", route: "board",
         steps: ["wait:2000", 'open-card=[data-card="NWS-2"]', "scroll:.tabs button.tab:text(Runs)", "runs=.tabs button.tab:text(Runs)"] },
       { n: 6, name: "memory", title: "Memory: a note with its links, then the graph", route: '"memory/$NOTE"',
@@ -264,14 +264,21 @@ describe("GA-245: stills of the Team page and of Usage per project, for the webs
   it("scene 10 opens Usage, on Subscription, and clicks the Projects tab: the table Usage per project", () => {
     expect(usage.title).toBe("Usage per project");
     expect(usage.route).toBe("usage");
-    expect(usage.steps).toEqual(["wait:1000", "projects=.tabs .tab:text(Projects)"]);
-    // Usage opens on Subscription, so the click changes the tab
-    expect(usagePage).toMatch(/const TABS: TabDef<Tab>\[\] = \[\n\s+\["subscription", Gauge, "Subscription"\],.*\["projects", FolderKanban, "Projects"\],\n\];/);
+    // GA-389: Usage's tabs are the Settings window's items under Usage
+    expect(usage.steps).toEqual(["wait:1000", "projects=.sw-side .sw-item:text(Projects)"]);
+    // Usage opens on Subscription, so the click changes the tab; its Projects item is the window's only one with that word,
+    // and Usage's group comes first
+    const items = read("src", "lib", "settingsWindow.ts");
+    expect(items).toMatch(/export const USAGE_ITEMS: readonly TabDef<UsageTab>\[\] = \[\n\s+\["subscription", Gauge, "Subscription"\],.*\["projects", FolderKanban, "Projects"\],\n\];/);
+    expect(items.match(/"Projects"/g)).toHaveLength(1);
+    expect(items.indexOf('{ page: "usage"')).toBeLessThan(items.indexOf('{ page: "settings"'));
+    expect(usagePage).toContain("const tab = usageTab(asked);");
     expect(usagePage).toContain('return <UsageTable rows={rows} total={u.total} nameHeader="Project" label="Usage per project" />;');
-    // the step's selector, .tabs .tab: the tablist keeps the class tabs, also as Island tabs (GA-295 adds island-tabs)
-    const tabs = read("src", "components", "Tabs.tsx");
-    expect(tabs).toContain('<div className={island ? "tabs island-tabs" : "tabs"} role="tablist"');
-    expect(tabs).toContain('className="tab" role="tab"');
+    // the step's selector, .sw-side .sw-item: the window's sidebar and its items' links
+    const win = read("src", "components", "SettingsWindow.tsx");
+    expect(win).toContain('<nav className="sw-side" aria-label="Settings">');
+    expect(win).toContain('className={`nav-item sw-item${on ? " on" : ""}`}');
+    expect(win).toContain('className={`nav-item sw-group-row${here ? " on" : open ? " open" : ""}`}');
   });
 
   describe("prep_tour gives every project tokens and a cost, and nothing scenes 1 to 8 show", () => {
