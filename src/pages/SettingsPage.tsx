@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Bell, Bot, Cloud, GitPullRequest, Palette, Plug, SlidersHorizontal } from "lucide-react";
 import { detectClaude, getSettings, getTeam, listTeams, saveSettings } from "../api";
 import type { NotificationSwitches, Settings } from "../types";
-import { go, SETTINGS_TABS, type SettingsTab } from "../router";
+import type { SettingsTab } from "../router";
 import { Field, FormSection } from "../components/Form";
-import { Tabs, type TabDef } from "../components/Tabs";
+import { WindowPane } from "../components/WindowPane";
+import { itemLabel, settingsTab, SETTINGS_ITEMS } from "../lib/settingsWindow";
 import { AppearanceSettings } from "../components/AppearanceSettings";
 import { AskLeadSetting } from "../components/AskLeadSetting";
 import { BackupSettings } from "../components/BackupSettings";
@@ -43,17 +43,11 @@ const NOTIFY: [keyof NotificationSwitches, string][] = [
   ["leadAnswered", "The Chief answers in a chat while the Hersir window is hidden or in the background"],
 ];
 
-/** Settings' tabs (GA-42), in the address as #/settings/<tab>; General opens first. */
-const TABS: TabDef<SettingsTab>[] = [
-  ["general", SlidersHorizontal, "General"], ["appearance", Palette, "Appearance"], ["notifications", Bell, "Notifications"],
-  ["agents", Bot, "Agents and runs"], ["mcp", Plug, "MCP servers"], ["github", GitPullRequest, "GitHub and Bitbucket"],
-  ["cloud", Cloud, "Hersir Cloud"],
-];
-
-/** Every tab stays mounted and only the open one shows, so a change not saved yet is still there after switching tabs;
- *  Save settings saves the fields that need it on any tab. */
+/** Settings in the Settings window (GA-389): its tabs (GA-42) are the window's items under Settings, in the address as
+ *  #/settings/<tab>, General first. Every tab stays mounted and only the open one shows, so a change not saved yet is still
+ *  there after opening another; Save settings, in the content's header on every tab, saves the fields that need it on any tab. */
 export function SettingsPage({ tab }: { tab?: string } = {}) {
-  const open: SettingsTab = SETTINGS_TABS.find((t) => t === tab) ?? "general";
+  const open: SettingsTab = settingsTab(tab);
   const ws = useWorkspace();
   const host = ws.remote ? ws.shown?.name ?? null : null;
   const locked = (t: SettingsTab) => !!host && HOST_ONLY_TABS.includes(t);
@@ -69,7 +63,8 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
   const say = useCallback((ok: boolean, text: string) => setMsg({ ok, text }), []);
   useEffect(() => { getSettings().then((x) => { setS(x); setBudget(x.maxRunUsd != null ? String(x.maxRunUsd) : ""); }).catch((e) => setMsg({ ok: false, text: String(e) })); }, []);
   useEffect(() => { listTeams().then((ts) => Promise.all(ts.map((t) => getTeam(t.id)))).then((teams) => setAgents(cardAgents(teams))).catch(() => {}); }, []);
-  if (!s) return msg ? <div className="error-banner">{msg.text}</div> : null;
+  const title = itemLabel("settings", open);
+  if (!s) return <WindowPane title={title}>{msg && <div className="error-banner">{msg.text}</div>}</WindowPane>;
   const detect = async () => {
     setDetecting(true);
     try {
@@ -92,20 +87,14 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
     // next save sends it as it is now.
     getSettings().then((x) => { if (x) setS(x); }).catch(() => {});
   };
-  const panel = (t: SettingsTab) => ({ role: "tabpanel", className: "form settings-panel", hidden: open !== t, "aria-label": TABS.find(([k]) => k === t)?.[2] });
+  const panel = (t: SettingsTab) => ({ role: "tabpanel", className: "form settings-panel", hidden: open !== t, "aria-label": SETTINGS_ITEMS.find(([k]) => k === t)?.[2] });
   /** A tab's fields, disabled on another computer's workspace when that tab is host-only. */
   const fields = (t: SettingsTab, children: React.ReactNode) => locked(t)
     ? <><ChangeOnHost host={host ?? ""} /><fieldset className="host-locked" disabled>{children}</fieldset></>
     : children;
   return (
-    <>
-      <div className="topbar"><div className="crumbs"><b>Settings</b></div>
-        <div className="actions"><button className="btn primary" disabled={locked(open)} onClick={() => save()}>Save settings</button></div></div>
-      {/* the island's header holds the seven tabs as Island tabs (design/islands-settings: Settings); the open tab's form scrolls under it */}
-      <div className="island-head settings-head">
-        <Tabs island tabs={TABS} open={open} onOpen={(t) => go({ page: "settings", id: t })} label="Settings" />
-      </div>
-      <div className="content"><div className="page settings-page" style={{ maxWidth: 1100 }}>
+    <WindowPane title={title} actions={<button className="btn primary" disabled={locked(open)} onClick={() => save()}>Save settings</button>}>
+      <div className="page settings-page" style={{ maxWidth: 1100 }}>
         {msg && <div className={msg.ok ? "ok-banner" : "error-banner"} role="status" style={{ margin: 0 }}>{msg.text}</div>}
         <div {...panel("general")}>{fields("general", <>
           <QuitSettings />
@@ -190,7 +179,7 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
             <RemoteSettings shown={open === "cloud"} />
           </>}
         </div>
-      </div></div>
-    </>
+      </div>
+    </WindowPane>
   );
 }

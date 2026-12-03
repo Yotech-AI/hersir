@@ -23,6 +23,13 @@ const scoped = (page: Page) => (PROJECT_PAGES as readonly string[]).includes(pag
 // (GA-360) is #/settings/cloud.
 export const SETTINGS_TABS = ["general", "appearance", "notifications", "agents", "mcp", "github", "cloud"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
+// Usage's tabs (GA-389): #/usage/<tab>; #/usage, or a tab it doesn't know, opens Subscription.
+export const USAGE_TABS = ["subscription", "total", "agents", "projects"] as const;
+export type UsageTab = (typeof USAGE_TABS)[number];
+// The Settings window (GA-389): Settings, Usage and Users open in one window over the page you were on, which stays behind
+// it. Their addresses are the window's; the page under it keeps its own (App.tsx).
+export const WINDOW_PAGES = ["settings", "usage", "users"] as const;
+export const inWindow = (r: Route) => (WINDOW_PAGES as readonly string[]).includes(r.page);
 
 // The Memory page (GA-68): #/memory is everything (the Team Lead's view), #/memory/shared the shared folders (no Team
 // Lead yet) and #/memory/agent/<agent id> one agent's own folder. A note's id after any of them opens that note there:
@@ -43,6 +50,7 @@ export function parseHash(hash: string): Route {
   const page = parts[0] as Page;
   if (!PAGES.includes(page)) return { page: "tasks" };
   if (page === "settings") return (SETTINGS_TABS as readonly string[]).includes(parts[1] ?? "") ? { page, id: parts[1] } : { page };
+  if (page === "usage") return (USAGE_TABS as readonly string[]).includes(parts[1] ?? "") ? { page, id: parts[1] } : { page };
   if (page === "memory") return memoryRoute(parts.slice(1));
   if (scoped(page)) return parts[1] === "project" && parts[2] ? { page, project: decodeURIComponent(parts[2]) } : { page };
   // a card's changes (GA-112): #/task/<id>/changes, and one run's: #/task/<id>/changes/run/<run id>
