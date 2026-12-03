@@ -51,16 +51,19 @@ const hosts = await import("./lib/hosts");
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 
-// ---- 5.8's contract, as it is written there ----
+// ---- 5.8's contract, as it is written there; RemoteStatus.pairing and Pairing.problem are beyond it (GA-384), as
+// src-tauri/src/remote/mod.rs sends them ----
 const CONTRACT = `
 type RemoteScope = "full" | "board";
 type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; scope: RemoteScope;
   connected: boolean; lastSeenAt: number | null; pairedAt: number; push: boolean };
 type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: boolean;
   devices: RemoteDevice[];
-  problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string } };
+  problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string };
+  pairing: Pairing | null };                     // GA-384: the pairing this host offers now
 type Pairing = { pairingId: string; qr: string; code: string; expiresAt: number;
-  joined: null | { deviceId: string; name: string; kind: "desktop" | "web" } };
+  joined: null | { deviceId: string; name: string; kind: "desktop" | "web" };
+  problem: string | null };                      // GA-384: why it ended, a sentence
 type RemoteAction = { at: number; cmd: string; target: string | null };
 type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed";
 type Host = { id: string; name: string; state: HostState; offlineSince: number | null; inbox: number;
@@ -94,6 +97,61 @@ describe("the types (src/types.ts) are 5.8's, word for word", () => {
     it(name, () => { expect(inlined(name)).toBe(typeText(CONTRACT, name)); });
 });
 
+// GA-384: RemoteStatus and Pairing as the backend serialises them (src-tauri/src/remote/mod.rs, serde's camelCase): each
+// field by its name, null where the backend's is an Option (none skips a None, so each is always there), and no more. The
+// window's RemoteStatus lacked `pairing`, so Add a device never read the joined device the status carried.
+// node:fs comes in through a computed specifier: the build type-checks tests without Node's types.
+const nodeFs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
+const modRs: string = nodeFs.readFileSync(new URL("../src-tauri/src/remote/mod.rs", import.meta.url), "utf8");
+const camel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+/** A struct of mod.rs as the window gets it: each field's serde name, and whether it is an Option. */
+const rustFields = (name: string): [string, boolean][] => {
+  const m = new RegExp(`((?:#\\[[^\\n]*\\]\\n)*)pub struct ${name} \\{\\n([\\s\\S]*?)\\n\\}`).exec(modRs);
+  if (!m) throw new Error(`mod.rs has no struct ${name}`);
+  expect(m[1], `${name} is serialised camelCase`).toContain("#[serde(rename_all = \"camelCase\")]");
+  expect(m[2], `${name} has no field of its own serde names or skips`).not.toContain("#[serde");
+  return [...m[2].matchAll(/^\s*pub (\w+): (.+),\s*$/gm)].map(([, f, t]) => [camel(f), t.startsWith("Option<")]);
+};
+/** `s` split at `sep` outside braces, brackets and parentheses. */
+const topSplit = (s: string, sep: string) => {
+  const out: string[] = [];
+  let depth = 0, from = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if ("{[(".includes(c)) depth++;
+    else if ("}])".includes(c)) depth--;
+    else if (c === sep && depth === 0) { out.push(s.slice(from, i)); from = i + 1; }
+  }
+  return [...out, s.slice(from)].filter(Boolean);
+};
+/** An object type's fields, from its squashed words (`{a:x;b:y|null}`): each name and its type. */
+const objFields = (obj: string): [string, string][] => topSplit(obj.slice(1, -1), ";").map((f) => [f.slice(0, f.indexOf(":")), f.slice(f.indexOf(":") + 1)]);
+const nullable = (t: string) => topSplit(t, "|").includes("null");
+/** A type of src/types.ts as its squashed words, without `type X =`. */
+const tsType = (name: string) => typeText(typesTs, name).replace(/^type \w+ ?=/, "").replace(/;$/, "");
+const tsFields = (obj: string): [string, boolean][] => objFields(obj).map(([n, t]) => [n, nullable(t)]);
+/** The object in a field's type (`null|{…}`). */
+const inner = (t: string) => topSplit(t, "|").find((x) => x.startsWith("{"))!;
+
+describe("RemoteStatus and Pairing (src/types.ts) are as src-tauri/src/remote/mod.rs sends them (GA-384)", () => {
+  it("RemoteStatus: each field by its serde name, problem and pairing null when unset", () => {
+    expect(tsFields(tsType("RemoteStatus"))).toEqual(rustFields("RemoteStatus"));
+    expect(Object.fromEntries(objFields(tsType("RemoteStatus"))).pairing).toBe("Pairing|null");
+    expect(rustFields("RemoteStatus")).toContainEqual(["pairing", true]);
+    expect(tsFields(inner(Object.fromEntries(objFields(tsType("RemoteStatus"))).problem))).toEqual(rustFields("Problem"));
+  });
+  it("Pairing: each field by its serde name, joined and problem null when unset, problem a sentence", () => {
+    expect(tsFields(tsType("Pairing"))).toEqual(rustFields("Pairing"));
+    const fields = Object.fromEntries(objFields(tsType("Pairing")));
+    expect(fields.problem).toBe("string|null");
+    expect(modRs).toMatch(/pub struct Pairing \{[^}]*pub problem: Option<String>,/);
+    expect(tsFields(inner(fields.joined))).toEqual(rustFields("Joined"));
+  });
+  it("RemoteDevice: each field by its serde name, lastSeenAt null when unset", () => {
+    expect(tsFields(tsType("RemoteDevice"))).toEqual(rustFields("RemoteDevice"));
+  });
+});
+
 describe("the commands (src/api.ts): 5.8's names, and the argument names Tauri passes on", () => {
   beforeEach(() => { h.invoked.length = 0; h.answers = {}; hosts.resetHosts(); });
   const cases: [string, () => Promise<unknown>, string, unknown][] = [
@@ -118,17 +176,19 @@ describe("the commands (src/api.ts): 5.8's names, and the argument names Tauri p
       expect(h.invoked).toEqual([[cmd, args]]);
     });
   }
-  it("listens to remote-changed and hosts-changed (5.8), and to remote-pairing, which GA-325 is asked for", async () => {
+  // GA-384: nothing sent remote-pairing, so Add a device hears a joined device from remote-changed, whose status has the pairing
+  it("listens to remote-changed and hosts-changed (5.8), and no more to remote-pairing, which nothing sends (GA-384)", async () => {
+    h.heard.clear();
     const got: unknown[] = [];
     await api.onRemoteChanged((s) => got.push(["remote", s]));
     await api.onHostsChanged((l) => got.push(["hosts", l]));
-    await api.onRemotePairing((p) => got.push(["pairing", p]));
-    h.heard.get("remote-changed")!({ payload: { on: true } });
+    const pairing = { pairingId: "p1", qr: "https://app.hersir.dev/pair#x", code: "HP-1", expiresAt: 1, joined: { deviceId: "d1", name: "iPhone", kind: "web" }, problem: null };
+    h.heard.get("remote-changed")!({ payload: { on: true, pairing } });
     h.heard.get("hosts-changed")!({ payload: [] });
-    h.heard.get("remote-pairing")!({ payload: { pairingId: "p1" } });
-    expect(got).toEqual([["remote", { on: true }], ["hosts", []], ["pairing", { pairingId: "p1" }]]);
-    // the one event 5.8 doesn't list is said so where it is
-    expect(apiTs).toMatch(/Not in 5\.8's list \(GA-328 asks GA-325 for it\)[\s\S]{0,400}"remote-pairing"/);
+    expect(got).toEqual([["remote", { on: true, pairing }], ["hosts", []]]);
+    expect([...h.heard.keys()].sort()).toEqual(["hosts-changed", "remote-changed"]);
+    expect("onRemotePairing" in api).toBe(false);
+    expect(apiTs).not.toMatch(/onRemotePairing|remote-pairing/);
   });
 });
 

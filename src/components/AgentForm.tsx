@@ -193,6 +193,10 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
     setInitial((x) => (x ? { ...x, cliTools: { ...x.cliTools, screenshots: on } } : x));
     if (!shotsSwitched.current) setD((x) => (x ? { ...x, cliTools: { ...x.cliTools, screenshots: on } } : x));
   }, [role, isNew]);
+  // GA-328 (research 3.12): an agent is changed on its own computer; on another computer's workspace the form is read-only.
+  // useWorkspace is a hook, so it comes before the early return below: an existing agent's first render returns there (GA-387).
+  const ws = useWorkspace();
+  const host = ws.remote ? ws.shown?.name ?? null : null;
   if (!d || !initial) return null;
   const set = <K extends keyof AgentDraft>(k: K, v: AgentDraft[K]) => {
     if (k === "instructions" && v !== lastTemplate.current) edited.current = true;
@@ -230,9 +234,6 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
       if (isNew) go({ page: "agent", id });
     } catch (e) { setErr(String(e)); setBusy(false); }
   };
-  // GA-328 (research 3.12): an agent is changed on its own computer; on another computer's workspace the form is read-only
-  const ws = useWorkspace();
-  const host = ws.remote ? ws.shown?.name ?? null : null;
   return (
     <Drawer wide title={isNew ? "Add agent" : `${initial.name} settings`} subtitle="Each agent runs its coding CLI headless in its own git worktree, with the instructions and permissions below."
       onClose={onClose} dirty={JSON.stringify(d) !== JSON.stringify(initial)} error={err} hint={`${modKey()}+Enter saves`}

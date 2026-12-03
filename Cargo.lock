@@ -1949,7 +1949,7 @@ dependencies = [
 
 [[package]]
 name = "gizai"
-version = "0.22.0"
+version = "0.22.1"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -1983,7 +1983,7 @@ dependencies = [
 
 [[package]]
 name = "gizai-agents"
-version = "0.22.0"
+version = "0.22.1"
 dependencies = [
  "flate2",
  "getrandom 0.4.3",
@@ -2006,7 +2006,7 @@ dependencies = [
 
 [[package]]
 name = "gizai-cloud-client"
-version = "0.22.0"
+version = "0.22.1"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -2037,7 +2037,7 @@ dependencies = [
 
 [[package]]
 name = "gizai-core"
-version = "0.22.0"
+version = "0.22.1"
 dependencies = [
  "calamine",
  "cfb",
@@ -2061,7 +2061,7 @@ dependencies = [
 
 [[package]]
 name = "gizai-docs"
-version = "0.22.0"
+version = "0.22.1"
 dependencies = [
  "libc",
  "pulldown-cmark",
@@ -2081,7 +2081,7 @@ dependencies = [
 
 [[package]]
 name = "gizai-mcp"
-version = "0.22.0"
+version = "0.22.1"
 dependencies = [
  "serde_json",
  "tempfile",

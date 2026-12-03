@@ -5,14 +5,16 @@
 //! 1. **The host** (*Add a device*, `start`): needs the switch on. It asks Hersir Cloud for a pairing (`POST /pairings`,
 //!    5 minutes), makes the secret, and shows the QR link and the `HP-` code (`gizai_cloud_client::pairing`).
 //! 2. **The device** (`pair`, from the typed code): joins with its name, kind, keys and MAC, and waits for the host.
-//! 3. **The host** hears `pairing.joined`, reads the device's keys and checks its MAC (`joined`): one that doesn't match
-//!    ends the pairing. Else the window asks *Add MacBook to PC?* with *What it may do*.
+//! 3. **The host** reads the device's keys and checks its MAC (`read_join`) when it hears `pairing.joined` (`joined`), or
+//!    when asking Hersir Cloud every 3 seconds finds the device first (`ask_while_waiting`, GA-383: the event is only a
+//!    hint, and one lost while the connection to Reverb dropped left the pairing waiting until it ran out). One that
+//!    doesn't match ends the pairing. Else the window asks *Add MacBook to PC?* with *What it may do*.
 //! 4. **Add** (`answer`): the host keeps the device and confirms with its own MAC, both ways for a desktop. The device
 //!    hears `pairing.confirmed`, checks the host's MAC and keeps the host, and with both ways the host as its device too.
 //!
 //! **Remove** (`remove_device`, GA-380) works here first: the device's session ends and it is marked removed at once, then
 //! Hersir Cloud removes the pair; while it can't be reached, it is told once it can (`tell_unpaired`).
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gizai_cloud_client::Error as CloudError;
 use gizai_cloud_client::pairing::{self as codes, DeviceSide, HostSide, Secret};
@@ -33,9 +35,21 @@ pub(crate) struct HostPairing {
     pub expires_at: i64,
     joined: Option<Join>,
     problem: Option<String>,
+    /// A read of the device that joined (`GET /pairings/{id}`) is under way, for the event or by the asking: the other
+    /// doesn't read it too (GA-383).
+    reading: bool,
+    /// `pairing.joined` came while that read was under way: it reads again when it finds nobody yet.
+    again: bool,
+    /// The doorbell joined the account's channel again: the asking asks at once.
+    ask_now: bool,
 }
 
 impl HostPairing {
+    /// No device joined yet, and nothing ended it.
+    fn waits(&self) -> bool {
+        self.joined.is_none() && self.problem.is_none()
+    }
+
     pub(crate) fn shown(&self) -> Pairing {
         Pairing {
             pairing_id: self.pairing_id.clone(),
@@ -62,6 +76,18 @@ pub const DEVICE_MISMATCH: &str = "A device joined with a code that doesn't matc
 pub const PAIRING_ENDED: &str = "That pairing has ended: show a new code.";
 /// The pairing's 5 minutes are over.
 pub const CODE_EXPIRED: &str = "This code has expired.";
+
+/// How often a host asks Hersir Cloud whether a device joined its pairing while it waits (GA-383), as a device asks for
+/// the host's answer.
+pub const ASK_EVERY: Duration = Duration::from_secs(3);
+/// How long after the asking found a pairing's device its `pairing.joined` may still come before the log says it didn't:
+/// one on its way while the asking found the device wasn't lost.
+pub const EVENT_GRACE: Duration = Duration::from_secs(5);
+/// The log's line when the asking found a pairing's device first and its `pairing.joined` didn't come (GA-383): whether
+/// Reverb's events get lost. Word for word.
+pub const FOUND_BY_ASKING: &str = "gizai: a pairing's device was found by asking Hersir Cloud; its pairing.joined event didn't come.";
+/// How many pairings' `pairing.joined` are kept as heard (`Live::heard_joined`).
+pub const HEARD_KEPT: usize = 16;
 
 /// The device's sentence when the host's MAC doesn't match.
 pub fn host_mismatch(host: &str) -> String {
@@ -233,28 +259,102 @@ pub fn start(st: &AppState) -> Result<Pairing, String> {
     let secret = Secret::generate().map_err(|e| e.to_string())?;
     let code = codes::code(&slot.pairing_id, &secret, &me).map_err(|e| e.to_string())?;
     let qr = codes::qr_link(&slot.pairing_id, &me, &secret);
-    let p = HostPairing { pairing_id: slot.pairing_id.to_ascii_lowercase(), secret, code, qr, expires_at: slot.expires_at, joined: None, problem: None };
-    let shown = p.shown();
+    let p = HostPairing {
+        pairing_id: slot.pairing_id.to_ascii_lowercase(), secret, code, qr, expires_at: slot.expires_at, joined: None, problem: None,
+        reading: false, again: false, ask_now: false,
+    };
+    let (shown, id) = (p.shown(), p.pairing_id.clone());
     let old = lock(&st.remote.live).host_pairing.replace(p);
+    // the earlier pairing's asking stops
+    st.remote.moved.notify_all();
     if let Some(old) = old {
         cancel_quietly(st, &old.pairing_id);
     }
+    asking(st, &id);
     changed(st);
     Ok(shown)
 }
 
-/// `pairing.joined`: the device's keys and MAC, checked with the secret. One that doesn't match ends the pairing.
+/// Who reads the device that joined a pairing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum By {
+    /// `pairing.joined`.
+    Event,
+    /// The asking every 3 seconds (`ask_while_waiting`).
+    Asking,
+}
+
+/// What a read of the device that joined came to.
+enum Read {
+    /// It found the device and checked its MAC: the window asks to add it, or the pairing ended on a MAC that doesn't
+    /// match.
+    Found,
+    /// Nobody joined yet (404), or the pairing expired or was cancelled on Hersir Cloud.
+    Nobody(CloudError),
+    /// Hersir Cloud couldn't be asked, or refused.
+    Failed(CloudError),
+    /// Not read: the pairing no longer waits, or another read is under way.
+    Skipped,
+}
+
+/// `pairing.joined`, Hersir Cloud's hint that a device joined a pairing: kept as heard (`Live::heard_joined`, for the
+/// asking's log line), then the host reads that device (`read_join`), unless the asking found it already.
 pub(crate) fn joined(st: &AppState, pairing_id: &str) {
-    let secret = match lock(&st.remote.live).host_pairing.as_ref() {
-        Some(p) if p.pairing_id == pairing_id && p.joined.is_none() && p.problem.is_none() => p.secret.clone(),
-        _ => return,
-    };
+    {
+        let mut live = lock(&st.remote.live);
+        live.heard_joined.push_back(pairing_id.to_string());
+        while live.heard_joined.len() > HEARD_KEPT {
+            live.heard_joined.pop_front();
+        }
+    }
+    st.remote.moved.notify_all();
+    // another computer's pairing, or one this host has its device of already
+    if !lock(&st.remote.live).host_pairing.as_ref().is_some_and(|p| p.pairing_id == pairing_id && p.waits()) {
+        return;
+    }
     let Ok(signed) = crate::cloud::signed(st) else { return };
-    let join = match signed.api.joined_pairing(pairing_id) {
-        Ok(j) => j,
-        Err(e) => {
-            eprintln!("gizai: reading the device that joined a pairing failed: {e}");
-            return;
+    match read_join(st, &signed, pairing_id, By::Event) {
+        Read::Nobody(e) | Read::Failed(e) => eprintln!("gizai: reading the device that joined a pairing failed: {e}"),
+        Read::Found | Read::Skipped => {}
+    }
+}
+
+/// Reads the device that joined the host's pairing (`GET /pairings/{id}`) and checks its keys and MAC with the secret:
+/// one that doesn't match ends the pairing, else the window asks to add the device. Only while the pairing waits and no
+/// other read is under way, so whichever of `pairing.joined` and the asking reads the device first, the other then does
+/// nothing and the window asks once (GA-383). The event that comes while the asking reads makes that read again when it
+/// finds nobody yet: the device joined just after Hersir Cloud answered.
+fn read_join(st: &AppState, signed: &crate::cloud::Signed, pairing_id: &str, by: By) -> Read {
+    let secret = {
+        let mut live = lock(&st.remote.live);
+        let Some(p) = live.host_pairing.as_mut().filter(|p| p.pairing_id == pairing_id && p.waits()) else { return Read::Skipped };
+        if p.reading {
+            p.again |= by == By::Event;
+            return Read::Skipped;
+        }
+        p.reading = true;
+        p.again = false;
+        p.secret.clone()
+    };
+    let join = loop {
+        let read = signed.api.joined_pairing(pairing_id);
+        let mut live = lock(&st.remote.live);
+        // answered, cancelled or replaced meanwhile: its device isn't wanted any more
+        let Some(p) = live.host_pairing.as_mut().filter(|p| p.pairing_id == pairing_id) else { return Read::Skipped };
+        if !p.waits() {
+            p.reading = false;
+            return Read::Skipped;
+        }
+        match read {
+            Ok(j) => break j,
+            Err(CloudError::NotFound { .. }) if std::mem::take(&mut p.again) => continue,
+            Err(e) => {
+                p.reading = false;
+                return match e {
+                    CloudError::NotFound { .. } => Read::Nobody(e),
+                    e => Read::Failed(e),
+                };
+            }
         }
     };
     let ok = match (unb64(&join.box_pub).as_deref().and_then(key32), unb64(&join.sign_pub).as_deref().and_then(key32), unb64(&join.mac)) {
@@ -266,7 +366,11 @@ pub(crate) fn joined(st: &AppState, pairing_id: &str) {
     };
     {
         let mut live = lock(&st.remote.live);
-        let Some(p) = live.host_pairing.as_mut().filter(|p| p.pairing_id == pairing_id) else { return };
+        let Some(p) = live.host_pairing.as_mut().filter(|p| p.pairing_id == pairing_id) else { return Read::Skipped };
+        p.reading = false;
+        if !p.waits() {
+            return Read::Skipped;
+        }
         if ok {
             p.joined = Some(join);
         } else {
@@ -278,6 +382,94 @@ pub(crate) fn joined(st: &AppState, pairing_id: &str) {
     }
     st.remote.moved.notify_all();
     changed(st);
+    Read::Found
+}
+
+/// Starts the asking for the pairing the host just offered (`ask_while_waiting`), on a thread of its own.
+fn asking(st: &AppState, pairing_id: &str) {
+    let (st, id) = (st.clone(), pairing_id.to_string());
+    let started = std::thread::Builder::new().name("gizai-remote-pairing".into()).spawn(move || ask_while_waiting(&st, &id));
+    if let Err(e) = started {
+        eprintln!("gizai: asking Hersir Cloud about a pairing can't start, so only its pairing.joined event shows a device: {e}");
+    }
+}
+
+/// While the host's pairing waits (no device joined, nothing ended it): asks Hersir Cloud whether a device joined it
+/// (`GET /pairings/{id}`, where 404 means nobody yet) every 3 seconds, and at once when the doorbell joins the account's
+/// channel again (`ask_now`), as a device asks for the host's answer. `pairing.joined` is only Hersir Cloud's hint
+/// (GA-383): one lost while the connection to Reverb dropped, or one Hersir Cloud couldn't send, left the pairing waiting
+/// until it ran out. A device it finds goes the event's way (`read_join`); when its event doesn't come within
+/// `EVENT_GRACE` after, the log says so (`FOUND_BY_ASKING`). It stops when the pairing ends: a device found, Add or
+/// Cancel, a new code, its 5 minutes over, the switch turned off, or Hersir quitting (`remote::stop`).
+fn ask_while_waiting(st: &AppState, pairing_id: &str) {
+    let mut next = Instant::now() + ASK_EVERY;
+    let mut told = false;
+    // this computer's token and keys, read once (as `pair_now` does) and again after Hersir Cloud refused the token
+    let mut signed: Option<crate::cloud::Signed> = None;
+    loop {
+        let mut at_once = false;
+        let ended = super::wait_until(st, next.saturating_duration_since(Instant::now()), |live| {
+            match live.host_pairing.as_mut().filter(|p| p.pairing_id == pairing_id) {
+                Some(p) if p.waits() && p.expires_at >= now() => {
+                    at_once = std::mem::take(&mut p.ask_now);
+                    at_once
+                }
+                _ => true,
+            }
+        }) && !at_once;
+        if ended || !is_on(st) {
+            return;
+        }
+        if signed.is_none() {
+            signed = crate::cloud::signed(st).ok();
+        }
+        let read = match signed.as_ref() {
+            Some(s) => read_join(st, s, pairing_id, By::Asking),
+            // not signed in: nothing to ask with until it is
+            None => Read::Skipped,
+        };
+        next = Instant::now() + ASK_EVERY;
+        match read {
+            Read::Found => {
+                // its event may be on its way still: then it wasn't lost
+                let came = super::wait_until(st, EVENT_GRACE, |live| live.heard_joined.iter().any(|id| id == pairing_id));
+                if !came {
+                    crate::logs::line(FOUND_BY_ASKING);
+                }
+                return;
+            }
+            Read::Failed(e) => {
+                match &e {
+                    CloudError::SlowDown { retry_after: Some(wait), .. } => {
+                        next = Instant::now() + (*wait).clamp(ASK_EVERY, Duration::from_secs(60));
+                    }
+                    // a token renewed or signed in again meanwhile: read the one there is now
+                    CloudError::SignedOut(_) | CloudError::Removed(_) => signed = None,
+                    _ => {}
+                }
+                if !told {
+                    eprintln!("gizai: asking Hersir Cloud whether a device joined a pairing failed, it asks again: {e}");
+                    told = true;
+                }
+            }
+            Read::Nobody(_) | Read::Skipped => {}
+        }
+    }
+}
+
+/// The doorbell joined the account's channel again (GA-383): a `pairing.joined` sent while it was away is lost, so the
+/// host's waiting pairing is asked about at once.
+pub(crate) fn ask_now(st: &AppState) {
+    let asked = match lock(&st.remote.live).host_pairing.as_mut() {
+        Some(p) if p.waits() => {
+            p.ask_now = true;
+            true
+        }
+        _ => false,
+    };
+    if asked {
+        st.remote.moved.notify_all();
+    }
 }
 
 /// *Add* or *Cancel* on the joined device's question (`remote_pair_answer`): Add keeps the device with what it may do
@@ -287,6 +479,8 @@ pub fn answer(st: &AppState, pairing_id: &str, add: bool, scope: &str) -> Result
     if !add {
         if lock(&st.remote.live).host_pairing.as_ref().is_some_and(|p| p.pairing_id == pairing_id) {
             lock(&st.remote.live).host_pairing = None;
+            // its asking stops
+            st.remote.moved.notify_all();
         }
         cancel_quietly(st, &pairing_id);
         changed(st);
@@ -317,6 +511,7 @@ pub fn answer(st: &AppState, pairing_id: &str, add: bool, scope: &str) -> Result
         Ok(()) => {}
         Err(CloudError::NotFound { .. }) => {
             lock(&st.remote.live).host_pairing = None;
+            st.remote.moved.notify_all();
             changed(st);
             return Err(PAIRING_ENDED.into());
         }
@@ -339,6 +534,7 @@ pub fn answer(st: &AppState, pairing_id: &str, add: bool, scope: &str) -> Result
         live.marks.remove(&device_id);
         live.outbox.push(Out::Subscribe(doorbell::channel(&me, &device_id)));
     }
+    st.remote.moved.notify_all();
     changed(st);
     hosts_changed(st);
     noise::presence_moved(st);

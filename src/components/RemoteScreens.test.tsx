@@ -119,6 +119,16 @@ const h = vi.hoisted(() => ({
   calls: [] as [string, unknown[]][],
   answers: {} as Record<string, unknown>,
   events: new Map<string, (x: unknown) => void>(),
+  /** GA-384: the window's events by the name Tauri sends them, each with everyone listening (api.ts's own listen). */
+  tauri: new Map<string, Set<(m: { payload: unknown }) => void>>(),
+}));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: (name: string, f: (m: { payload: unknown }) => void) => {
+    const all = h.tauri.get(name) ?? new Set();
+    h.tauri.set(name, all.add(f));
+    return Promise.resolve(() => { all.delete(f); });
+  },
+  emit: () => Promise.resolve(),
 }));
 vi.mock("../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
@@ -126,7 +136,13 @@ vi.mock("../api", async (orig) => {
   for (const [k, v] of Object.entries(real)) {
     if (typeof v !== "function") { out[k] = v; continue; }
     if (/^on[A-Z]/.test(k)) {
-      out[k] = (cb: (x: unknown) => void) => { h.events.set(k, cb); return Promise.resolve(() => { if (h.events.get(k) === cb) h.events.delete(k); }); };
+      out[k] = (cb: (x: unknown) => void) => {
+        h.events.set(k, cb);
+        // GA-384: remote-changed also goes through api.ts's own onRemoteChanged, so a test can send the event by the name
+        // and with the payload the backend sends (backend() below), to everyone listening, as Tauri does
+        const own = k === "onRemoteChanged" ? (v as (f: (x: unknown) => void) => Promise<() => void>)(cb) : null;
+        return Promise.resolve(() => { if (h.events.get(k) === cb) h.events.delete(k); void own?.then((un) => un()); });
+      };
       continue;
     }
     out[k] = (...a: unknown[]) => {
@@ -223,9 +239,16 @@ async function workspace(list: Host[], on?: string) {
 }
 const device = (over: Partial<RemoteDevice>): RemoteDevice => ({ id: "d-mac", name: "MacBook", kind: "desktop", scope: "full", connected: true,
   lastSeenAt: Date.now(), pairedAt: at(9, 0, 9), push: false, ...over });
-const status = (over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices: [], problem: null, ...over });
+const status = (over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices: [], problem: null, pairing: null, ...over });
+/** GA-384: the backend sends `event` with `payload`, as lib.rs's app.emit does: everyone listening hears it. */
+async function backend(event: string, payload: unknown) {
+  const all = [...(h.tauri.get(event) ?? [])];
+  expect(all.length, `someone listens to ${event}`).toBeGreaterThan(0);
+  act(() => { for (const f of all) f({ payload }); });
+  await settle();
+}
 
-beforeEach(() => { h.calls.length = 0; h.answers = {}; h.events.clear(); hosts.resetHosts(); });
+beforeEach(() => { h.calls.length = 0; h.answers = {}; h.events.clear(); h.tauri.clear(); hosts.resetHosts(); });
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount(); }); root = null; container.parentNode?.removeChild(container); }
 });
@@ -317,7 +340,7 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
   it("B6 · Add a device: the ask with the QR code, the HP- code, the line and how long it works; Cancel ends the pairing", async () => {
     await onPc();
     h.answers.remoteStatus = status();
-    const p: Pairing = { pairingId: "pair-1", qr: "https://app.hersir.dev/pair#p=pair-1&h=pc&s=abc", code: "HP-7K2Q-M4XD-9TRP", expiresAt: at(23, 59), joined: null };
+    const p: Pairing = { pairingId: "pair-1", qr: "https://app.hersir.dev/pair#p=pair-1&h=pc&s=abc", code: "HP-7K2Q-M4XD-9TRP", expiresAt: at(23, 59), joined: null, problem: null };
     h.answers.remotePairStart = p;
     h.answers.remotePairCancel = null;
     await mount(<RemoteSettings />);
@@ -341,7 +364,7 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     await onPc();
     h.answers.remoteStatus = status();
     let n = 0;
-    h.answers.remotePairStart = () => ({ pairingId: `pair-${++n}`, qr: "https://app.hersir.dev/pair#x", code: `HP-${n}`, expiresAt: n === 1 ? Date.now() - 1000 : Date.now() + 300_000, joined: null });
+    h.answers.remotePairStart = () => ({ pairingId: `pair-${++n}`, qr: "https://app.hersir.dev/pair#x", code: `HP-${n}`, expiresAt: n === 1 ? Date.now() - 1000 : Date.now() + 300_000, joined: null, problem: null });
     await mount(<RemoteSettings />);
     await click(button("Add a device"));
     expect(shown()).toContain("This code has expired.");
@@ -362,21 +385,21 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
 
   // GA-381 (GA-375's #2): Board and chat only didn't hold, so pairing offers no What it may do choice: a new device is
   // full, and the dialog says what it can do, with the host's name, word for word.
-  it("B7 · a device joining: the question and what it can do, with no choice; Add answers remote_pair_answer with full", async () => {
+  // GA-384: the host sends no remote-pairing; a device that joins comes in remote-changed, the status with the pairing again,
+  // `joined` set. Sent here by that name, through api.ts's own listen, to everyone listening.
+  it("B7 · a device joining (remote-changed): the question and what it can do, with no choice; Add answers remote_pair_answer with full", async () => {
     await onPc();
     h.answers.remoteStatus = status();
-    const p: Pairing = { pairingId: "pair-1", qr: "https://app.hersir.dev/pair#x", code: "HP-1", expiresAt: Date.now() + 300_000, joined: null };
+    const p: Pairing = { pairingId: "pair-1", qr: "https://app.hersir.dev/pair#x", code: "HP-1", expiresAt: Date.now() + 300_000, joined: null, problem: null };
     h.answers.remotePairStart = p;
     const joined = device({ id: "d-new", name: "iPhone (Safari)", kind: "web", scope: "full" });
     h.answers.remotePairAnswer = () => status({ devices: [joined] });
     await mount(<RemoteSettings />);
     await click(button("Add a device"));
-    // another pairing's event is not this one's
-    act(() => { h.events.get("onRemotePairing")!({ ...p, pairingId: "other", joined: { deviceId: "x", name: "Someone", kind: "web" } }); });
-    await settle();
+    // another pairing's is not this one's
+    await backend("remote-changed", status({ pairing: { ...p, pairingId: "other", joined: { deviceId: "x", name: "Someone", kind: "web" } } }));
     expect(shown()).not.toContain("Add Someone to PC?");
-    act(() => { h.events.get("onRemotePairing")!({ ...p, joined: { deviceId: "d-new", name: "iPhone (Safari)", kind: "web" } }); });
-    await settle();
+    await backend("remote-changed", status({ pairing: { ...p, joined: { deviceId: "d-new", name: "iPhone (Safari)", kind: "web" } } }));
     expect(shown()).toContain("Add iPhone (Safari) to PC?");
     const ask = container.all().find((n) => n.getAttribute("role") === "dialog")!;
     expect(ask.all().filter((n) => n.nodeName === "P").map(text)).toContain(
@@ -399,7 +422,7 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     await onPc();
     h.answers.remoteStatus = status();
     h.answers.remotePairStart = { pairingId: "pair-2", qr: "https://app.hersir.dev/pair#x", code: "HP-2", expiresAt: Date.now() + 300_000,
-      joined: { deviceId: "d-x", name: "Laptop", kind: "desktop" } } satisfies Pairing;
+      joined: { deviceId: "d-x", name: "Laptop", kind: "desktop" }, problem: null } satisfies Pairing;
     await mount(<PairDialog host="Studio" onDone={() => {}} />);
     expect(shown()).toContain("Add Laptop to Studio?");
     expect(shown()).toContain("This device can do what you can do on Studio, apart from what only Studio itself does: the terminal, the editor, folders, accounts, backups and updates.");
@@ -422,7 +445,7 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     await onPc();
     h.answers.remoteStatus = status();
     const p: Pairing = { pairingId: "pair-9", qr: "https://app.hersir.dev/pair#x", code: "HP-9", expiresAt: Date.now() + 300_000,
-      joined: { deviceId: "d-x", name: "Laptop", kind: "desktop" } };
+      joined: { deviceId: "d-x", name: "Laptop", kind: "desktop" }, problem: null };
     h.answers.remotePairStart = p;
     h.answers.remotePairAnswer = () => status();
     await mount(<RemoteSettings />);
@@ -430,6 +453,118 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     expect(shown()).toContain("Add Laptop to PC?");
     await click(button("Cancel"));
     expect(calls("remotePairAnswer")).toEqual([["pair-9", false, "full"]]);
+  });
+
+  // ---- GA-384: Add a device reads the pairing from remote-changed, sent by that name with the status as the backend sends it ----
+  const waiting = (over: Partial<Pairing> = {}): Pairing => ({ pairingId: "pair-1", qr: "https://app.hersir.dev/pair#x", code: "HP-1",
+    expiresAt: Date.now() + 300_000, joined: null, problem: null, ...over });
+  const iphone: Pairing["joined"] = { deviceId: "d-new", name: "iPhone (Safari)", kind: "web" };
+  const dialog = () => container.all().filter((n) => n.getAttribute("role") === "dialog");
+  /** The sentence of a pairing that ended, beside its Show a new code (one, in the dialog). */
+  const ended = () => {
+    const box = byClass("pair-expired");
+    expect(box).toHaveLength(1);
+    expect(dialog()[0].contains(box[0])).toBe(true);
+    expect(box[0].all().filter((n) => n.nodeName === "BUTTON").map(text)).toEqual(["Show a new code"]);
+    return box[0].all().filter((n) => n.nodeName === "SPAN").map(text);
+  };
+  const askingFor = async (first: Pairing) => {
+    await onPc();
+    h.answers.remoteStatus = status();
+    h.answers.remotePairCancel = null;
+    h.answers.remotePairStart = first;
+    await mount(<RemoteSettings />);
+    await click(button("Add a device"));
+    expect(text(labelled("Pairing code")[0])).toBe(first.code);
+  };
+
+  it("GA-384 · B7 · Cancel on a device that joined (remote-changed) says no: remote_pair_answer with add false", async () => {
+    await askingFor(waiting());
+    h.answers.remotePairAnswer = () => status();
+    await backend("remote-changed", status({ pairing: waiting({ joined: iphone }) }));
+    expect(text(dialog()[0].all().find((n) => n.nodeName === "H2")!)).toBe("Add iPhone (Safari) to PC?");
+    expect(dialog()[0].all().filter((n) => n.nodeName === "BUTTON").map(text)).toEqual(["Cancel", "Add"]);
+    await click(button("Cancel"));
+    expect(calls("remotePairAnswer")).toEqual([["pair-1", false, "full"]]);
+    expect(dialog()).toHaveLength(0);
+    expect(calls("remotePairCancel")).toEqual([]);
+  });
+
+  it("GA-384 · a remote-changed with another pairing, or none, changes nothing in the dialog: the code stays", async () => {
+    await askingFor(waiting());
+    const theCode = () => {
+      expect(dialog()).toHaveLength(1);
+      expect(text(dialog()[0].all().find((n) => n.nodeName === "H2")!)).toBe("Add a device to PC");
+      expect(text(labelled("Pairing code")[0])).toBe("HP-1");
+      expect(buttons("Show a new code")).toHaveLength(0);
+      expect(buttons("Add")).toHaveLength(0);
+    };
+    // no pairing: a device connecting elsewhere (the settings behind the dialog follow it)
+    await backend("remote-changed", status({ devices: [device({})] }));
+    theCode();
+    expect(shown()).toContain("MacBook · desktop · connected now · Everything");
+    // another pairing, joined or ended
+    await backend("remote-changed", status({ pairing: waiting({ pairingId: "pair-0", code: "HP-0", joined: { deviceId: "x", name: "Someone", kind: "web" } }) }));
+    theCode();
+    expect(shown()).not.toContain("Someone");
+    await backend("remote-changed", status({ pairing: waiting({ pairingId: "pair-0", problem: "A device joined with a code that doesn't match. Show a new code and try again." }) }));
+    theCode();
+    expect(shown()).not.toContain("doesn't match");
+    // its own pairing still waiting
+    await backend("remote-changed", status({ pairing: waiting() }));
+    theCode();
+    expect(calls("remotePairAnswer")).toEqual([]);
+  });
+
+  it("GA-384 · a pairing problem the backend sends shows its sentence, and Show a new code asks for another", async () => {
+    await askingFor(waiting());
+    h.answers.remotePairStart = waiting({ pairingId: "pair-2", code: "HP-2" });
+    // pairing::DEVICE_MISMATCH, word for word
+    await backend("remote-changed", status({ pairing: waiting({ problem: "A device joined with a code that doesn't match. Show a new code and try again." }) }));
+    expect(ended()).toEqual(["A device joined with a code that doesn't match. Show a new code and try again."]);
+    expect(labelled("Pairing code")).toHaveLength(0);
+    expect(labelled("QR code to pair with PC")).toHaveLength(0);
+    expect(buttons("Add")).toHaveLength(0);
+    await click(button("Show a new code"));
+    expect(calls("remotePairStart")).toHaveLength(2);
+    expect(text(labelled("Pairing code")[0])).toBe("HP-2");
+    expect(shown()).not.toContain("doesn't match");
+    // the old pairing's later news is not the new one's
+    await backend("remote-changed", status({ pairing: waiting({ joined: iphone }) }));
+    expect(shown()).not.toContain("Add iPhone (Safari) to PC?");
+    expect(text(labelled("Pairing code")[0])).toBe("HP-2");
+  });
+
+  it("GA-384 · a code that ran out after a device joined: its sentence takes the question's place, and nothing is answered", async () => {
+    await askingFor(waiting());
+    await backend("remote-changed", status({ pairing: waiting({ joined: iphone }) }));
+    expect(shown()).toContain("Add iPhone (Safari) to PC?");
+    // pairing::tick sets CODE_EXPIRED once the 5 minutes are over, joined or not
+    await backend("remote-changed", status({ pairing: waiting({ joined: iphone, problem: "This code has expired." }) }));
+    expect(shown()).not.toContain("Add iPhone (Safari) to PC?");
+    expect(ended()).toEqual(["This code has expired."]);
+    expect(buttons("Add")).toHaveLength(0);
+    expect(calls("remotePairAnswer")).toEqual([]);
+  });
+
+  it("GA-384 · while it asks for a new code, the old pairing's join is not taken", async () => {
+    await askingFor(waiting());
+    await backend("remote-changed", status({ pairing: waiting({ problem: "This code has expired." }) }));
+    h.answers.remotePairStart = () => new Promise(() => {});
+    await click(button("Show a new code"));
+    expect(shown()).toContain("Asking Hersir Cloud for a code…");
+    await backend("remote-changed", status({ pairing: waiting({ joined: iphone }) }));
+    expect(shown()).toContain("Asking Hersir Cloud for a code…");
+    expect(shown()).not.toContain("Add iPhone (Safari) to PC?");
+  });
+
+  it("GA-384 · the pairing's id in another case is the same pairing (the backend keeps it lowercase)", async () => {
+    await askingFor(waiting({ pairingId: "0193B0C4-PAIR" }));
+    h.answers.remotePairAnswer = () => status();
+    await backend("remote-changed", status({ pairing: waiting({ pairingId: "0193b0c4-pair", joined: iphone }) }));
+    expect(shown()).toContain("Add iPhone (Safari) to PC?");
+    await click(button("Add"));
+    expect(calls("remotePairAnswer")).toEqual([["0193b0c4-pair", true, "full"]]);
   });
 
   it("B8 · Last actions: newest first, each in words with its card or chat; another command by its own name", async () => {

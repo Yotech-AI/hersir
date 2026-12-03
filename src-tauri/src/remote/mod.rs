@@ -10,7 +10,8 @@
 //! - **The doorbell** (`doorbell`): one connection to Reverb while signed in, on `private-account.<user>` and
 //!   `presence-account.<user>`, which say which devices are online, and each session's `private-remote.<host>.<device>`.
 //! - **Pairing** (`pairing`): on a host, *Add a device* shows a code; a device types it (`host_pair`); the MACs keep
-//!   Hersir Cloud from putting its own keys in between. Two desktops pair both ways at once.
+//!   Hersir Cloud from putting its own keys in between. Two desktops pair both ways at once. Each side asks Hersir Cloud
+//!   every 3 seconds while it waits for the other, since Reverb's events are only hints (GA-383).
 //! - **Sessions** (`noise`): Noise KK in `client-m` frames; a changed, replayed or reordered frame, a removed device, the
 //!   switch turned off or 12 hours end one. A call to a host that is off is refused at once ("PC is offline."), never
 //!   queued (question 20).
@@ -35,7 +36,7 @@ pub mod forward;
 pub mod noise;
 pub mod pairing;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -290,6 +291,9 @@ pub(crate) struct Live {
     pub offline_since: HashMap<String, i64>,
     /// The pairing this host offers.
     pub host_pairing: Option<pairing::HostPairing>,
+    /// The pairings whose `pairing.joined` came, the newest last (at most `pairing::HEARD_KEPT`): whether a pairing's
+    /// event came after the asking found its device (GA-383).
+    pub heard_joined: VecDeque<String>,
     /// The pairing this device joined, while it waits for the host.
     pub device_pairing: Option<pairing::DevicePairing>,
     /// This computer as a host: a session per device.
@@ -696,7 +700,10 @@ pub fn set(st: &AppState, change: RemoteChange) -> Result<RemoteStatus, String> 
         } else {
             settings::set(&st.db, ON_KEY, &false).map_err(|e| e.to_string())?;
             noise::end_all_hosted(st, "remote_off");
-            if let Some(p) = lock(&st.remote.live).host_pairing.take() {
+            let offered = lock(&st.remote.live).host_pairing.take();
+            if let Some(p) = offered {
+                // its asking stops at once (GA-383)
+                st.remote.moved.notify_all();
                 pairing::cancel_quietly(st, &p.pairing_id);
             }
             // Hersir Cloud hears it when it can; the switch is off here either way
@@ -753,8 +760,12 @@ pub fn start(st: &AppState) {
     doorbell::start(st);
 }
 
-/// At quit, and in tests: every session ends (`bye` `quit` to its devices, `bye` to its hosts) and the doorbell stops.
+/// At quit, and in tests: every session ends (`bye` `quit` to its devices, `bye` to its hosts), the pairing this host
+/// offers is let go here, so its asking stops (GA-383; Hersir Cloud ends it after its 5 minutes), and the doorbell stops.
 pub fn stop(st: &AppState) {
+    if lock(&st.remote.live).host_pairing.take().is_some() {
+        st.remote.moved.notify_all();
+    }
     let had = !lock(&st.remote.live).host_sessions.is_empty();
     noise::end_all_hosted(st, "quit");
     let had = noise::bye_to_hosts(st) || had;
