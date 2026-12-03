@@ -246,14 +246,11 @@ describe("the page area", () => {
     ["#/editor/%2Fhome%2Fa", "EditorPage", { id: "/home/a" }],
     ["#/memory/graph", "MemoryPage", {}],
     ["#/memory/agent/a1/n1", "MemoryPage", {}],
-    ["#/settings/appearance", "SettingsPage", { tab: "appearance" }],
     ["#/doc/d1", "DocPage", { id: "d1" }],
     ["#/agent/a1", "AgentPage", { id: "a1" }],
     ["#/team", "TeamPage", {}],
     ["#/clients", "ClientsPage", {}],
     ["#/client/k1", "ClientPage", { id: "k1" }],
-    ["#/users", "UsersPage", {}],
-    ["#/usage", "UsagePage", {}],
     ["#/terminal/s1", "TerminalPage", { id: "s1" }],
     ["#/projects", "ProjectsPage", {}],
     ["#/project/p1", "ProjectPage", { id: "p1" }],
@@ -262,6 +259,52 @@ describe("the page area", () => {
     expect((page.type as { $$typeof?: symbol }).$$typeof).toBe(LAZY);
     expect(await resolveLazy(page.type)).toBe(name);
     expect(page.props).toMatchObject(props);
+  });
+
+  // GA-389 QA: Settings, Usage and Users are no longer pages. Their addresses open the Settings window, lazily and in a
+  // Suspense of its own outside <main>, over the page under it: Tasks when Hersir starts at one of them.
+  it.each([
+    ["#/settings", { page: "settings" }],
+    ["#/settings/appearance", { page: "settings", id: "appearance" }],
+    ["#/usage", { page: "usage" }],
+    ["#/usage/agents", { page: "usage", id: "agents" }],
+    ["#/users", { page: "users" }],
+  ])("opens %s as the lazy Settings window over Tasks, with its route", async (hash, route) => {
+    const tree = await start({}, hash);
+    const { page } = pageArea(tree);
+    expect((page.type as { name?: string }).name).toBe("TasksPage");
+    expect(page.props).toMatchObject({ project: undefined });
+    const all: ReactElement<{ children?: ReactNode }>[] = [];
+    const walk = (n: ReactNode) => {
+      if (!n || typeof n !== "object") return;
+      if (Array.isArray(n)) { n.forEach(walk); return; }
+      const el = n as ReactElement<{ children?: ReactNode }>;
+      if (el.type === Suspense) all.push(el);
+      walk(el.props?.children);
+    };
+    walk(tree);
+    // the page area's Suspense, then the window's
+    expect(all).toHaveLength(2);
+    const win = all[1]!.props.children as ReactElement<{ route: unknown; onClose: unknown }>;
+    expect((win.type as { $$typeof?: symbol }).$$typeof).toBe(LAZY);
+    expect(await resolveLazy(win.type)).toBe("SettingsWindow");
+    expect(win.props.route).toEqual(route);
+    expect(typeof win.props.onClose).toBe("function");
+    expect(placed(tree).get("SettingsWindow")).toBeUndefined(); // still lazy, so no named element yet
+  });
+
+  it.each(["#/board", "#/task/t1", "#/team", "#/projects"])("opens no Settings window on '%s'", async (hash) => {
+    const tree = await start({}, hash);
+    let suspenses = 0;
+    const walk = (n: ReactNode) => {
+      if (!n || typeof n !== "object") return;
+      if (Array.isArray(n)) { n.forEach(walk); return; }
+      const el = n as ReactElement<{ children?: ReactNode }>;
+      if (el.type === Suspense) suspenses++;
+      walk(el.props?.children);
+    };
+    walk(tree);
+    expect(suspenses).toBe(1);
   });
 
   // GA-178 QA: a page whose code is still loading suspends only the page area; the drawers (DrawerHost renders them beside
