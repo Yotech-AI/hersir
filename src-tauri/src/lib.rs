@@ -839,6 +839,23 @@ pub fn run() {
                     }
                 });
             }
+            // The check of app.hersir.dev (GA-401, remote::check_web): 2 minutes after start, then every ten minutes,
+            // Hersir checks the PWA app.hersir.dev serves against its signed release when a check is due (Use from other
+            // devices is on, and the last check is a day old, or an hour when it didn't pass). The hours the computer
+            // slept count too. Headless test and screenshot runs don't check, unless HERSIR_WEB_URL points it at a local
+            // server.
+            if !test_run || gizai_agents::os::hersir_var("WEB_URL").is_some() {
+                let st = state.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(remote::check_web::FIRST_CHECK_AFTER).await;
+                    let mut tick = tokio::time::interval(remote::check_web::TICK);
+                    loop {
+                        tick.tick().await;
+                        let st = st.clone();
+                        let _ = tokio::task::spawn_blocking(move || remote::check_web::tick(&st, gizai_core::ids::now_ms())).await;
+                    }
+                });
+            }
             // Housekeeping once a day while Gizai runs (open_state did it at start). The hourly tick goes by the wall
             // clock, so the hours the computer slept count too.
             {

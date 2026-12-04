@@ -55,6 +55,7 @@ mod screenshots_collect_test;
 mod signal_log_test;
 mod terminal_test;
 mod update_test;
+mod web_check_test;
 mod worktree_test;
 
 /// Cargo builds only the files declared above, so a file in tests/it/ without its `mod` line would never run.

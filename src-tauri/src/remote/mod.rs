@@ -30,6 +30,7 @@
 //! Each change goes to the window as `remote-changed` (this computer as a host: `RemoteStatus`) and `hosts-changed` (the
 //! hosts this computer uses: `Host`s). Usable without a Tauri app (tests): the doorbell starts with `start`, and a test
 //! points it at the fake Hersir Cloud through `cloud::Cloud::set_config` (Reverb is on the fake's own port).
+pub mod check_web;
 pub mod directory;
 pub mod dispatch;
 pub mod doorbell;
@@ -129,7 +130,7 @@ pub struct RemoteDevice {
 }
 
 /// Why *Use from other devices* can't work now: "signed_out", "plan", "offline" (Hersir Cloud can't be reached) or
-/// "web_mismatch" (GA-375's check of app.hersir.dev).
+/// "web_mismatch" (app.hersir.dev serves files that aren't in a signed release: the daily check, `check_web`, GA-401).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
@@ -260,6 +261,10 @@ pub struct Remote {
     pub(crate) unpairing: Mutex<()>,
     /// Tests: the version this Hersir's sessions say it runs instead of its own (`set_app_version`, GA-386).
     app_version: Mutex<Option<String>>,
+    /// Held while the check of app.hersir.dev runs (GA-401, `check_web`), so there is one at a time.
+    pub(crate) web_checking: Mutex<()>,
+    /// Tests: where that check reads instead of app.hersir.dev and GitHub (`set_web_places`).
+    pub(crate) web_places: Mutex<Option<gizai_agents::web_check::Places>>,
     /// When each device last got a push of each kind (GA-399, `push::EVERY`).
     pub(crate) pushed: Mutex<HashMap<(String, push::PushKind), Instant>>,
 }
@@ -378,6 +383,13 @@ impl Remote {
     /// side's `min_device`, as a Hersir of that version would (GA-386): one of two Hersirs of the same build made older.
     pub fn set_app_version(&self, version: &str) {
         *lock(&self.app_version) = Some(version.trim().to_string());
+    }
+
+    /// Tests: the check of app.hersir.dev (GA-401, `check_web::check`) reads the PWA at `places.web`, a release's files
+    /// at `places.builds` and checks signatures with the keys in `places.signers` (a local server's fake release, signed
+    /// with a throwaway key).
+    pub fn set_web_places(&self, places: gizai_agents::web_check::Places) {
+        *lock(&self.web_places) = Some(places);
     }
 
     /// Tests: keep-awake is only remembered, never asked of the system (`awake_held` says whether it would be held).
@@ -625,12 +637,16 @@ pub fn status(st: &AppState) -> RemoteStatus {
     let on = is_on(st);
     let signed_in = crate::cloud::status(st).signed_in;
     let (plan, plan_line) = if signed_in { plan_now(st) } else { (false, None) };
+    // GA-401: app.hersir.dev serves files that aren't in a signed release, while the switch is on
+    let web = check_web::problem(st);
     let live = lock(&st.remote.live);
     let name = crate::cloud::computer_name(st);
     let problem = if !signed_in {
         Some(Problem { kind: "signed_out".into(), message: SIGN_IN_FIRST.into() })
     } else if let Some(line) = plan_line {
         Some(Problem { kind: "plan".into(), message: line })
+    } else if web.is_some() {
+        web
     } else if live.unreachable && !live.connected {
         Some(Problem {
             kind: "offline".into(),
