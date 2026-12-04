@@ -206,7 +206,9 @@ A device sends `{ "t": "watch", "events": [...] }` to the host its window shows,
 `update-changed`), and `{ "t": "watch", "events": [] }` to a host it no longer shows; a new session watches nothing until
 the device says so. The host sends `{ "t": "event", "name", "payload" }` with the payload its own window gets.
 `run-events` and `chat-events` go at most once every 250 ms per device and per run or chat, with every event since the
-one before, in order; the others go at once (the same one twice in a round, once). A device emits them to its window under
+one before, in order; the others go at once (the same one twice in a round, once), except while that device's batch
+waits: then they wait too, and go right after it (GA-396), so a turn's `chat-changed` never reaches a screen before the
+turn's messages. A device emits them to its window under
 their own names (`Note::Forwarded`) only while the window shows that host, and meanwhile keeps its own eight events out of
 the window. Another computer's events never go on to this computer's own devices.
 
@@ -358,3 +360,19 @@ confirmation (`replace_next_join_key`, `replace_next_confirm_key`), give the nex
 fail the next call once (`fail_next`, such as `DELETE /pairs` for a Hersir Cloud that can't
 be reached). Noise's own test vectors for `Noise_KK_25519_AESGCM_SHA256`
 (cacophony's) run against `gizai_cloud_client::noise::snow` with `noise::params()`.
+
+## The PWA against a local Hersir
+
+`src-tauri/examples/web_host.rs` (GA-396) starts the fake Hersir Cloud, "PC" (a Hersir on a data folder of its own, its
+Chief on the fake Claude Code) and "Browser", a web device paired with PC, which it writes as the PWA's test fixture:
+
+```sh
+cargo run -p gizai --example web_host -- --fixture /tmp/web/fixture.json --data /tmp/web/host
+HERSIR_WEB_FIXTURE=/tmp/web/fixture.json npm run web      # the PWA at 127.0.0.1:1432, its chat on PC
+```
+
+It answers what tests read on 127.0.0.1:14396 (`--control`): `/relayed` (every `client-m` the fake relay passed on),
+`/received` (every byte the fake and its R2 got over HTTP), `/blobs`, `/calls`, `/chat` (PC's chats with each message's
+files and the SHA-256 of PC's copy) and `/prompts` (what the fake Claude Code was asked). `npm run test:web` runs the
+specs in `e2e/web` with Playwright in Chromium and WebKit against it and against the PWA built with its fixture
+(`playwright.config.ts`).

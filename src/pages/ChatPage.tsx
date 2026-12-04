@@ -23,6 +23,7 @@ import { Avatar } from "../components/Avatar";
 import { ChatArchive } from "../components/chat/ChatArchive";
 import { useWorkspace } from "../lib/hosts";
 import { ChatSide, OpenButton, useChatSideLayout } from "../components/chat/ChatSide";
+import { isWebApp } from "../lib/webApp";
 import { ChatThread } from "../components/chat/ChatThread";
 import { PinButton } from "../components/chat/PinButton";
 import { ChatNameInput, RenameButton } from "../components/chat/RenameChat";
@@ -34,6 +35,18 @@ import type { ChatStatus, ChatThread as Thread } from "../types";
 function ChatSetup() {
   const open = useDrawer();
   const [teamId] = useCurrentTeam();
+  // the web app (GA-396) shows only the chat: the Chief is set up on the computer
+  if (isWebApp()) {
+    return (
+      <div className="chat-setup">
+        <div className="panel setup-card">
+          <span className="setup-icon"><MessagesSquare className="icon lg" /></span>
+          <h2>Chat with your Chief</h2>
+          <p className="muted">Set up the Chief on your computer first: Team, then an agent with Chat turned on.</p>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="chat-setup">
       <div className="panel setup-card">
@@ -86,6 +99,9 @@ function ThreadRow({ t, on, live, pins, renames }: { t: Thread; on: boolean; liv
   );
 }
 
+/** In the web app a card opens its own address (GA-396), which shows Open this on a computer. */
+const openCardPage = (identifier: string) => go({ page: "task", id: identifier });
+
 /** `archive`: Chat → Archive (#/chats) instead of a conversation. `youId`: you, for the folder picker of Open and of Open
  *  in terminal under a message. */
 export function ChatPage({ id, archive = false, youId = "" }: { id?: string; archive?: boolean; youId?: string }) {
@@ -113,8 +129,10 @@ export function ChatPage({ id, archive = false, youId = "" }: { id?: string; arc
   // A chat the Chief started about cards: the first time it opens, its cards open beside it, the first one shown (once per
   // chat, also after a restart: lib/chatCard.ts).
   const cards = thread && thread.id === id ? thread.tasks?.join(" ") ?? "" : "";
+  // the web app (GA-396) has no side island: a card opens its address there, which says to open it on a computer
+  const web = isWebApp();
   useEffect(() => {
-    if (lead && id && cards) openChatCardsOnce(id, cards.split(" "));
+    if (lead && id && cards && !web) openChatCardsOnce(id, cards.split(" "));
   }, [!!lead, id, cards]); // eslint-disable-line react-hooks/exhaustive-deps
   // they are the chat's cards (GA-298): the Board tab shows their project's board and marks them
   useEffect(() => { if (id && thread?.id === id) setChatCards(id, "about", cards ? cards.split(" ") : []); }, [id, cards, thread?.id]);
@@ -131,8 +149,8 @@ export function ChatPage({ id, archive = false, youId = "" }: { id?: string; arc
               <Avatar name={lead.name} kind="agent" size="sm" role={lead.roleKey} /><span>{chiefOn(lead.name)}</span>
               {working ? <span className="live-tag"><span className="pulse" />working</span> : lead.status !== "active" ? <span className="faint">paused</span> : null}
             </a>
-            <button className="btn ghost sm icon-only" title={`${lead.name} settings`} aria-label={`${lead.name} settings`} onClick={() => open({ kind: "agent", id: lead.actorId })}><Settings className="icon" /></button>
-            <OpenButton youId={youId} />
+            {!web && <button className="btn ghost sm icon-only" title={`${lead.name} settings`} aria-label={`${lead.name} settings`} onClick={() => open({ kind: "agent", id: lead.actorId })}><Settings className="icon" /></button>}
+            {!web && <OpenButton youId={youId} />}
             <button className="btn sm" onClick={() => go({ page: "chat" })}><Plus className="icon" />New chat</button>
           </div>
         )}
@@ -140,7 +158,7 @@ export function ChatPage({ id, archive = false, youId = "" }: { id?: string; arc
       {agent.error && <div className="error-banner">{agent.error}</div>}
       {agent.data && !lead && <ChatSetup />}
       {lead && (
-        <BesideChat.Provider value={openCardTab}>
+        <BesideChat.Provider value={web ? openCardPage : openCardTab}>
           <div ref={side.chatRef} className={side.className}>
             <aside className="chat-threads" aria-label="Chats">
               <div className="chat-threads-list" data-pins="">
@@ -158,7 +176,7 @@ export function ChatPage({ id, archive = false, youId = "" }: { id?: string; arc
               )}
             </aside>
             {archive ? <ChatArchive live={live} pins={pins} /> : <ChatThread threadId={id ?? null} thread={thread} agent={lead} youId={youId} />}
-            <ChatSide youId={youId} />
+            {!web && <ChatSide youId={youId} />}
           </div>
         </BesideChat.Provider>
       )}

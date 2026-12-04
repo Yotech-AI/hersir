@@ -94,8 +94,15 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
       "src/pages/TaskPage.tsx": ['"gizai-props"'],
     };
     for (const [file, keys] of Object.entries(where)) for (const k of keys) expect(read(file), `${file} ${k}`).toContain(k);
-    // no key was renamed to hersir; GA-328's window address parameter is new and is called hersir.host by its card
-    const own = (f: string) => read(f).replace('export const HOST_PARAM = "hersir.host";', "");
+    // no key was renamed to hersir; GA-328's window address parameter is new and is called hersir.host by its card.
+    // GA-396: the PWA's session names (no storage keys) are the remote protocol's, byte for byte as noise.rs, blob.rs and
+    // the host's payload have them: the prologue, the blob keys' info and the apps' names in the handshake.
+    const session: Record<string, string[]> = {
+      "src/web/noise.ts": ['"hersir-remote/1"', '"hersir-blob"'],
+      "src/web/client.ts": ['`hersir-web ${APP_VERSION}`', '"hersir-desktop 0.22.1"'],
+    };
+    const own = (f: string) => (session[f] ?? []).reduce((text, name) => text.split(name).join(""),
+      read(f).replace('export const HOST_PARAM = "hersir.host";', ""));
     expect(files.filter((f) => /["'`]hersir[.-]/i.test(own(f)))).toEqual([]);
   });
 

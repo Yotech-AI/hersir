@@ -1,0 +1,376 @@
+//! The PWA's end-to-end harness (GA-396): a local Hersir through the fake Hersir Cloud, for the web app's Playwright
+//! tests (playwright.config.ts starts it) and for trying the PWA by hand. Linux and macOS: the fake Claude Code is Python.
+//!
+//! `cargo run -p gizai --example web_host -- --fixture <file.json> [--control <port>] [--data <dir>] [--cloud <port>]`
+//!
+//! It starts, in this one process:
+//! - the fake Hersir Cloud (gizai-cloud-client's `fake`) on 127.0.0.1 (`--cloud`, any free port by default), with its
+//!   relay, its Reverb and its R2;
+//! - "PC", a Hersir on a data folder of its own (`--data`, emptied first; `hersir-web-e2e` in the system's temp folder by
+//!   default) and a keychain in memory, signed in to the fake, with *Use from other devices* on and its Chief (named
+//!   Chief, chat on) worked by the fake Claude Code `crates/gizai-agents/tests/fake-claude-chat.py` and the MCP shim
+//!   (`hersir-mcp`, built when missing). It runs its devices' calls with the real commands (Tauri's mock app), as the
+//!   remote tests' host does;
+//! - "Browser", a web device of the account (kind `web`, its own X25519 and Ed25519 keys and token), paired with PC
+//!   through the relay as card 2's pairing will (scope `board`), written to `--fixture` as the PWA's test fixture
+//!   (src/web/device.ts): `HERSIR_WEB_FIXTURE=<that file> npm run web`, or `npm run build:web` with it.
+//!
+//! Then it answers on 127.0.0.1:<control> (14396 by default) with what tests read, as JSON, for any origin:
+//! - `GET /ready`: once all of the above is up: the fake's address, PC's and the device's ids and the fixture's path;
+//! - `GET /relayed`: every `client-m` the fake relay passed on, in order: its channel, its sender and its `data`
+//!   (`{s, n, p, of, d}`, `d` the base64 of a Noise message);
+//! - `GET /received`: every byte the fake and its R2 received over HTTP, R2's uploads included, as base64 (`bytes`);
+//! - `GET /blobs`: the relay's blobs (sender, receiver, sealed size, sent, deleted) with their sealed bytes as base64;
+//! - `GET /calls`: the calls the fake answered (method, path, status);
+//! - `GET /chat`: PC's chats with its Chief, oldest first: each message's role, text and files (name, size and SHA-256
+//!   as PC stored them, and the size and SHA-256 of the copy in the Chief's folder);
+//! - `GET /prompts`: the prompts the fake Claude Code got, in order.
+//!
+//! `HERSIR_WEB_HOST_DEBUG=1` prints each of PC's events as it tells its window. It runs until it is stopped. Nothing of
+//! it touches the Hersir you use: its own data folder, a keychain in memory, the fake Hersir Cloud and the fake Claude
+//! Code.
+
+#[cfg(not(unix))]
+fn main() {
+    eprintln!("web_host: the fake Claude Code is a Python script, which runs only on Linux and macOS.");
+    std::process::exit(2);
+}
+
+#[cfg(unix)]
+fn main() {
+    harness::main();
+}
+
+#[cfg(unix)]
+mod harness {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    use gizai_cloud_client::api::{Api, NewDevice};
+    use gizai_cloud_client::fake::{self, FakeCloud, Options};
+    use gizai_cloud_client::keys::DeviceKeys;
+    use gizai_cloud_client::pairing::{self as codes, DeviceSide, HostSide};
+    use gizai_cloud_client::relay::Join;
+    use gizai_core::model::{AgentInput, ProjectInput};
+    use gizai_lib::cloud::{self, Config};
+    use gizai_lib::remote::{self, RemoteChange, dispatch, events};
+    use gizai_lib::{AppState, runs};
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+
+    const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+    const FAKE_CHAT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
+    const HOST_NAME: &str = "PC";
+    const DEVICE_NAME: &str = "Browser";
+
+    struct Args {
+        fixture: PathBuf,
+        control: u16,
+        cloud: u16,
+        data: PathBuf,
+    }
+
+    fn args() -> Args {
+        let mut a = std::env::args().skip(1);
+        let (mut fixture, mut control, mut cloud, mut data) = (None, 14396u16, 0u16, None);
+        while let Some(flag) = a.next() {
+            let mut value = || a.next().unwrap_or_else(|| fail(&format!("{flag} needs a value")));
+            match flag.as_str() {
+                "--fixture" => fixture = Some(PathBuf::from(value())),
+                "--control" => control = port(&value()),
+                "--cloud" => cloud = port(&value()),
+                "--data" => data = Some(PathBuf::from(value())),
+                _ => fail(&format!("unknown argument {flag}: --fixture <file.json> [--control <port>] [--data <dir>] [--cloud <port>]")),
+            }
+        }
+        Args {
+            fixture: fixture.unwrap_or_else(|| fail("--fixture <file.json> is needed: where the PWA's device is written")),
+            control,
+            cloud,
+            data: data.unwrap_or_else(|| std::env::temp_dir().join("hersir-web-e2e")),
+        }
+    }
+
+    fn port(p: &str) -> u16 {
+        p.trim().parse().unwrap_or_else(|_| fail(&format!("\"{p}\" isn't a port")))
+    }
+
+    fn fail(why: &str) -> ! {
+        eprintln!("web_host: {why}");
+        std::process::exit(2);
+    }
+
+    fn b64(b: &[u8]) -> String {
+        STANDARD.encode(b)
+    }
+
+    fn key32(text: &str, what: &str) -> [u8; 32] {
+        STANDARD.decode(text).ok().and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok())
+            .unwrap_or_else(|| fail(&format!("{what} isn't the base64 of 32 bytes")))
+    }
+
+    fn until<T>(what: &str, secs: u64, mut ok: impl FnMut() -> Option<T>) -> T {
+        let end = Instant::now() + Duration::from_secs(secs);
+        loop {
+            if let Some(t) = ok() {
+                return t;
+            }
+            if Instant::now() >= end {
+                fail(&format!("timed out after {secs} s: {what}"));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The MCP shim the Chief's Claude Code starts: target/debug/hersir-mcp, built when missing.
+    fn shim() -> PathBuf {
+        let path = Path::new(ROOT).join("target/debug/hersir-mcp");
+        if !path.is_file() {
+            eprintln!("web_host: building hersir-mcp (the crate gizai-mcp)…");
+            let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+            let ok = std::process::Command::new(cargo).args(["build", "-q", "-p", "gizai-mcp"]).current_dir(ROOT)
+                .status().map(|s| s.success()).unwrap_or(false);
+            if !ok || !path.is_file() {
+                fail("could not build hersir-mcp (the crate gizai-mcp)");
+            }
+        }
+        path
+    }
+
+    /// The fake's sign-in page, opened in the background as a browser would.
+    fn browser(url: &str) -> Result<(), String> {
+        let url = url.to_string();
+        std::thread::spawn(move || {
+            let _ = fake::browse(&url);
+        });
+        Ok(())
+    }
+
+    /// PC: a Hersir on `dir`, signed in to the fake, with its Chief and a project, running its devices' calls.
+    fn host(f: &FakeCloud, dir: &Path) -> (AppState, tauri::App<tauri::test::MockRuntime>) {
+        let mut st = gizai_lib::test_state(dir);
+        st.cloud.set_config(Config { server: f.url().to_string(), client_id: cloud::CLIENT_ID.into(), entitlement_key: Some(f.entitlement_key()) });
+        // the chat's events reach the device through the session, as on a real host; HERSIR_WEB_HOST_DEBUG=1 prints each
+        let debug = std::env::var_os("HERSIR_WEB_HOST_DEBUG").is_some();
+        st.notify = events::tap(st.remote.clone(), Arc::new(move |n: runs::Note| {
+            if debug {
+                let (event, payload) = n.event();
+                eprintln!("web_host: {event} {}", payload.to_string().chars().take(120).collect::<String>());
+            }
+        }));
+        st.remote.set_battery(false);
+        st.mcp_shim = Some(shim());
+        st.db.write(None, |w| {
+            w.conn().execute("UPDATE devices SET name = ?1 WHERE is_self = 1", [HOST_NAME])?;
+            Ok(())
+        }).unwrap_or_else(|e| fail(&format!("PC's name: {e}")));
+        gizai_core::settings::set(&st.db, "claude_bin", &FAKE_CHAT.to_string()).unwrap_or_else(|e| fail(&format!("the fake Claude Code: {e}")));
+        gizai_core::projects::create(&st.db, &st.you_id, ProjectInput { name: "Kade portal".into(), key: "KADE".into(), ..Default::default() })
+            .unwrap_or_else(|e| fail(&format!("a project: {e}")));
+        let team = gizai_core::team::list(&st.db).ok().and_then(|t| t.into_iter().next()).unwrap_or_else(|| fail("PC has no team")).id;
+        gizai_core::team::add_agent(&st.db, &st.you_id, &team, AgentInput {
+            name: gizai_core::seed::CHIEF.into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() })
+            .unwrap_or_else(|e| fail(&format!("the Chief: {e}")));
+        let mcp_st = st.clone();
+        tauri::async_runtime::block_on(async move { gizai_lib::mcp::start(&mcp_st) })
+            .unwrap_or_else(|e| fail(&format!("the MCP server: {e}")));
+        let app = tauri::test::mock_builder().manage(st.clone()).build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap_or_else(|e| fail(&format!("the mock app: {e}")));
+        st.remote.set_handler(dispatch::handler(dispatch::tauri_runner(app.handle().clone())));
+        let signed = cloud::sign_in(&st, browser, Duration::from_secs(60)).unwrap_or_else(|e| fail(&format!("PC's sign-in: {e}")));
+        if !signed.signed_in {
+            fail("PC isn't signed in");
+        }
+        remote::set(&st, RemoteChange { on: Some(true), keep_awake: None }).unwrap_or_else(|e| fail(&format!("Use from other devices: {e}")));
+        remote::start(&st);
+        let id = st.db.device_id().to_ascii_lowercase();
+        until("PC's doorbell connects", 30, || (st.remote.connected() && f.online(&id)).then_some(()));
+        (st, app)
+    }
+
+    /// The web device: registered on the account (kind `web`) and paired with PC through the relay, as card 2's pairing
+    /// will. Its fixture for the PWA.
+    fn web_device(f: &FakeCloud, pc: &AppState) -> (String, Value) {
+        let keys = DeviceKeys::generate().unwrap_or_else(|e| fail(&format!("the device's keys: {e}")));
+        let device_id = uuid();
+        let registered = Api::register(f.url(), &f.browser_token(&f.account().id), &NewDevice {
+            device_id: device_id.clone(), name: DEVICE_NAME.into(), platform: "web".into(), app_version: env!("CARGO_PKG_VERSION").into(),
+            sign_pub: keys.sign_pub_b64(), box_pub: keys.box_pub_b64(), kind: "web".into(),
+        }).unwrap_or_else(|e| fail(&format!("the device's registration: {e}")));
+        let api = Api::new(f.url(), &registered.device_token).unwrap_or_else(|e| fail(&format!("the device's API: {e}")));
+
+        let shown = remote::pairing::start(pc).unwrap_or_else(|e| fail(&format!("PC's pairing: {e}")));
+        let code = codes::parse_code(&shown.code).unwrap_or_else(|e| fail(&format!("PC's code: {e}")));
+        let (bx, sg) = (keys.box_pub(), keys.sign_pub());
+        let side = DeviceSide { device_id: &device_id, name: DEVICE_NAME, kind: "web", box_pub: &bx, sign_pub: &sg };
+        let mac = codes::device_mac(&code.secret, &code.pairing_id, &side);
+        api.join_pairing(&code.pairing_id, &Join {
+            device_id: device_id.clone(), name: DEVICE_NAME.into(), kind: "web".into(), box_pub: b64(&bx), sign_pub: b64(&sg), mac: b64(&mac),
+        }).unwrap_or_else(|e| fail(&format!("the device's join: {e}")));
+        until("PC hears the device join", 30, || remote::status(pc).pairing.and_then(|p| p.joined));
+        remote::pairing::answer(pc, &shown.pairing_id, true, "board").unwrap_or_else(|e| fail(&format!("PC's Add: {e}")));
+        let confirmation = until("PC's confirmation", 30, || api.pairing_confirmation(&code.pairing_id).ok());
+
+        // the device checks PC's keys against the code, as the PWA will
+        let host_id = confirmation.host_id.to_ascii_lowercase();
+        let (hbox, hsign) = (key32(&confirmation.host_box_pub, "PC's box key"), key32(&confirmation.host_sign_pub, "PC's sign key"));
+        let want = codes::host_mac(&code.secret, &code.pairing_id, &HostSide { host_id: &host_id, box_pub: &hbox, sign_pub: &hsign }, &side, false);
+        let got = STANDARD.decode(&confirmation.mac).unwrap_or_default();
+        if !codes::mac_matches(&got, &want) {
+            fail("PC's confirmation doesn't match the code");
+        }
+        let fixture = json!({
+            "deviceId": device_id,
+            "token": registered.device_token,
+            "server": f.url(),
+            "boxSecret": b64(keys.box_secret().as_slice()),
+            "boxPub": keys.box_pub_b64(),
+            "hosts": [{ "hostId": host_id, "name": HOST_NAME, "boxPub": confirmation.host_box_pub }],
+        });
+        (device_id, fixture)
+    }
+
+    /// A random UUID (version 4), in lowercase.
+    fn uuid() -> String {
+        let mut b = [0u8; 16];
+        getrandom(&mut b);
+        b[6] = (b[6] & 0x0f) | 0x40;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        codes::uuid_text(&b)
+    }
+
+    fn getrandom(b: &mut [u8]) {
+        let mut f = std::fs::File::open("/dev/urandom").unwrap_or_else(|e| fail(&format!("/dev/urandom: {e}")));
+        f.read_exact(b).unwrap_or_else(|e| fail(&format!("/dev/urandom: {e}")));
+    }
+
+    fn sha256_hex(b: &[u8]) -> String {
+        Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    /// PC's chats with its Chief, oldest first, with each message's files as PC stored them and as copied for the Chief.
+    fn chats(pc: &AppState) -> Value {
+        let mut threads = gizai_core::chat::list_threads(&pc.db).unwrap_or_default();
+        threads.sort_by_key(|t| t.created_at);
+        Value::Array(threads.into_iter().map(|t| {
+            let messages = gizai_core::chat::messages(&pc.db, &t.id).unwrap_or_default();
+            json!({
+                "id": t.id,
+                "title": t.title,
+                "messages": messages.into_iter().map(|m| json!({
+                    "role": m.role,
+                    "text": m.body_md,
+                    "files": m.files.iter().map(|f| {
+                        let copy = std::fs::read(gizai_lib::chat::lead_file_path(pc, f)).ok();
+                        json!({
+                            "name": f.name, "mime": f.mime, "bytes": f.size_bytes, "sha256": f.sha256,
+                            "copyBytes": copy.as_ref().map(Vec::len), "copySha256": copy.as_deref().map(sha256_hex),
+                        })
+                    }).collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
+            })
+        }).collect())
+    }
+
+    /// What the fake Claude Code was asked, in order (fake-calls.jsonl beside its MCP config).
+    fn prompts(pc: &AppState) -> Value {
+        let text = std::fs::read_to_string(pc.data_dir.join("chat/fake-calls.jsonl")).unwrap_or_default();
+        Value::Array(text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).map(|c| c["prompt"].clone()).collect())
+    }
+
+    struct Ready {
+        cloud: String,
+        host_id: String,
+        device_id: String,
+        fixture: PathBuf,
+    }
+
+    fn answer(stream: &mut TcpStream, status: &str, body: &Value) {
+        let body = body.to_string();
+        let head = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\n\
+            Cache-Control: no-store\r\nConnection: close\r\n\r\n", body.len());
+        let _ = stream.write_all(head.as_bytes());
+        let _ = stream.write_all(body.as_bytes());
+    }
+
+    /// One request on the control port: its method and path, then its answer.
+    fn control(mut stream: TcpStream, f: &FakeCloud, pc: &AppState, r: &Ready) {
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") && head.len() < 16_384 {
+            match stream.read(&mut byte) {
+                Ok(1) => head.push(byte[0]),
+                _ => return,
+            }
+        }
+        let line = String::from_utf8_lossy(&head).lines().next().unwrap_or_default().to_string();
+        let mut parts = line.split_whitespace();
+        let (method, target) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+        let path = target.split('?').next().unwrap_or_default();
+        if method == "OPTIONS" {
+            let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET\r\nConnection: close\r\n\r\n");
+            return;
+        }
+        if method != "GET" {
+            return answer(&mut stream, "405 Method Not Allowed", &json!({ "message": "Only GET." }));
+        }
+        let body = match path {
+            "/" | "/ready" => json!({ "ready": true, "cloud": r.cloud, "hostId": r.host_id, "deviceId": r.device_id, "fixture": r.fixture }),
+            "/relayed" => Value::Array(f.relayed().into_iter().map(|x| json!({ "channel": x.channel, "from": x.from, "data": x.data })).collect()),
+            "/received" => json!({ "bytes": b64(&f.received()) }),
+            "/blobs" => Value::Array(f.relay_blobs().into_iter().map(|b| json!({
+                "id": b.id, "from": b.from, "to": b.to, "bytes": b.bytes, "sent": b.sent, "deleted": b.deleted,
+                "sealed": f.relay_blob_bytes(&b.id).map(|x| b64(&x)),
+            })).collect()),
+            "/calls" => Value::Array(f.calls().into_iter().map(|c| json!({ "method": c.method, "path": c.path, "status": c.status })).collect()),
+            "/chat" => chats(pc),
+            "/prompts" => prompts(pc),
+            _ => return answer(&mut stream, "404 Not Found", &json!({ "message": format!("No {path} here.") })),
+        };
+        answer(&mut stream, "200 OK", &body);
+    }
+
+    pub fn main() {
+        let a = args();
+        // the control port first, so a second harness fails at once instead of after its setup; it answers once all is up
+        let listener = TcpListener::bind(("127.0.0.1", a.control))
+            .unwrap_or_else(|e| fail(&format!("127.0.0.1:{} can't be used: {e}", a.control)));
+        if a.data.exists() {
+            std::fs::remove_dir_all(&a.data).unwrap_or_else(|e| fail(&format!("{} can't be emptied: {e}", a.data.display())));
+        }
+        std::fs::create_dir_all(&a.data).unwrap_or_else(|e| fail(&format!("{}: {e}", a.data.display())));
+
+        let f = FakeCloud::start_with(Options { port: a.cloud, entitlement_seed: None })
+            .unwrap_or_else(|e| fail(&format!("the fake Hersir Cloud couldn't start: {e}")));
+        let (pc, _app) = host(&f, &a.data);
+        let host_id = pc.db.device_id().to_ascii_lowercase();
+        let (device_id, fixture) = web_device(&f, &pc);
+        if let Some(parent) = a.fixture.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent).unwrap_or_else(|e| fail(&format!("{}: {e}", parent.display())));
+        }
+        std::fs::write(&a.fixture, serde_json::to_vec_pretty(&fixture).unwrap_or_default())
+            .unwrap_or_else(|e| fail(&format!("{} can't be written: {e}", a.fixture.display())));
+
+        let fixture_path = std::fs::canonicalize(&a.fixture).unwrap_or(a.fixture.clone());
+        let ready = Ready { cloud: f.url().to_string(), host_id: host_id.clone(), device_id: device_id.clone(), fixture: fixture_path.clone() };
+        println!("Fake Hersir Cloud at {}", f.url());
+        println!("PC ({host_id}): its Chief answers through the fake Claude Code; Use from other devices is on.");
+        println!("Browser ({device_id}), a web device paired with PC: {}", fixture_path.display());
+        println!("  HERSIR_WEB_FIXTURE={} npm run web", fixture_path.display());
+        println!("What the fake got: http://127.0.0.1:{}/relayed, /received, /blobs, /calls; PC's chats: /chat, /prompts", a.control);
+        println!("Ready. Stop it with Ctrl+C.");
+        let _ = std::io::stdout().flush();
+        std::thread::scope(|s| {
+            for stream in listener.incoming().flatten() {
+                let (f, pc, ready) = (&f, &pc, &ready);
+                s.spawn(move || control(stream, f, pc, ready));
+            }
+        });
+    }
+}

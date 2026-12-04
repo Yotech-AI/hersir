@@ -7,7 +7,9 @@
 //!   `open_data`), which queues the events each device watches. `rows-changed`, `runs-changed`, `chat-changed`,
 //!   `backups-changed`, `restore-changed` and `update-changed` go on the doorbell's next round; `run-events` and
 //!   `chat-events` wait for their batch, at most one message per run or chat every `BATCH` (250 ms) per device, with
-//!   every event since the one before, in order. The events of another computer (`Note::Forwarded`) never go on.
+//!   every event since the one before, in order. While a device's batch waits, its other events wait too, and go after
+//!   it (GA-396): a change never reaches a screen before the run's or chat's events that came first. The events of
+//!   another computer (`Note::Forwarded`) never go on.
 //! - **The device**: it watches the host its window shows, and nothing of the others (`rewatch`, after `host_select`
 //!   and when a session starts). While the window shows another computer, this computer's own eight events stay out of
 //!   it (`forward::hides`).
@@ -144,11 +146,16 @@ pub(crate) fn flush(st: &AppState) {
         let watched: Vec<String> = q.watch.keys().cloned().collect();
         q.out.retain(|d, _| watched.contains(d));
         let due: Vec<(String, Vec<(String, Value)>)> = q.out.iter_mut().filter_map(|(device, w)| {
-            let mut msgs = std::mem::take(&mut w.now);
-            if w.since.is_some_and(|t| t.elapsed() >= BATCH) {
-                msgs.extend(w.batched.drain(..).map(|(name, _, payload)| (name.to_string(), payload)));
-                w.since = None;
+            // GA-396: an event of `now` never overtakes the runs' and chats' events that wait for their batch: they go
+            // first, and `now` waits with them. A chat turn that fits in one round sent its one `chat-changed` (its start's
+            // and its end's) before its messages, and the screens took the turn's own message as a turn that still runs.
+            let batch_due = w.since.is_some_and(|t| t.elapsed() >= BATCH);
+            if !w.batched.is_empty() && !batch_due {
+                return None;
             }
+            let mut msgs: Vec<(String, Value)> = w.batched.drain(..).map(|(name, _, payload)| (name.to_string(), payload)).collect();
+            w.since = None;
+            msgs.append(&mut w.now);
             (!msgs.is_empty()).then(|| (device.clone(), msgs))
         }).collect();
         // nothing left for a device: the next round returns at once

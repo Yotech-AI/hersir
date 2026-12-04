@@ -1,0 +1,465 @@
+// The PWA's client (research 5.8, *The PWA's client*; GA-396): the device's sessions with its hosts, through Hersir Cloud's
+// relay (Reverb, reverb.ts), end to end encrypted (noise.ts). Card 3 and later screens rely on it:
+//
+// - `connect(hostId)`: a session with that host (the handshake through `private-remote.<host id>.<device id>`);
+// - `call(hostId, cmd, args)`: one of the host's commands, as the app's `invoke` sends it; its answer, or the host's
+//   sentence as an Error. An answer over the session's 1 MiB comes as a blob and is read here;
+// - `on(hostId, event, f)`: the host's events (`watch`);
+// - `upload(hostId, file)`: a file of up to 100 MB to the host, sealed with the session's blob key: its `remote:` path,
+//   which `check_files` and `send_chat` take;
+// - `blob(hostId, answer)`: a file the host answered with (`open_file`, `remote_file`, `screenshot_bytes`).
+//
+// Like the desktop as a device (src-tauri/src/remote/noise.rs): a handshake that gets no answer in 10 seconds shows the
+// host as offline; a quiet session asks the host whether it is there every 20 seconds, and one that doesn't answer in 15
+// counts as offline; a call to a host that is off is refused with that host's sentence, and nothing is queued.
+import {
+  BLOB_SALT, DeviceHandshake, MAX_FILE, Session, SessionEnded, TOO_LARGE, VERSION, fromBase64, openBlob, random, sealBlob, sealedLen,
+  toBase64, type Frame,
+} from "./noise";
+import { Reverb } from "./reverb";
+import type { WebDevice, WebHost } from "./device";
+
+/** This web app's version, as its session says it: the app's own. */
+export const APP_VERSION: string = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "0.0.0";
+/** The oldest host this web app talks to (the app's `remote::MIN_VERSION`). */
+export const MIN_VERSION = "0.22.0";
+/** The host's events the web app watches: what the Chief's chat listens to. */
+export const WATCH = ["rows-changed", "runs-changed", "chat-changed", "chat-events"] as const;
+/** The commands a host answers with a file. */
+export const FILES_OUT = ["open_file", "remote_file", "screenshot_bytes"];
+export const HANDSHAKE_LIMIT = 10_000;
+export const CALL_LIMIT = 60_000;
+export const TAKE_LIMIT = 30 * 60_000;
+export const PROBE_EVERY = 20_000;
+export const PROBE_LIMIT = 15_000;
+
+export type HostState = "connecting" | "connected" | "offline" | "remote_off" | "old_version" | "removed";
+/** A host as the web app shows it. */
+export type HostInfo = { id: string; name: string; state: HostState; message: string | null; scope: string | null };
+/** A host's answer that is a file. */
+export type BlobAnswer = { blob_id: string; bytes: number; sha256: string; mime: string; name?: string; salt: string };
+
+// ---- the hosts' sentences, word for word as src-tauri/src/remote/mod.rs ----
+export const removed = (host: string) => `This device was removed from ${host}.`;
+export const offline = (host: string) => `${host} is offline.`;
+export const remoteOff = (host: string) => `Remote use is off on ${host}.`;
+export const oldVersion = (host: string) => `Update Hersir on ${host} to use it from here.`;
+export const wentOffline = (host: string) => `${host} went offline before it answered. Check on ${host} whether it was done.`;
+
+/** A version's numbers: "hersir-desktop 0.22.1" → [0, 22, 1]. */
+export function version(v: string): number[] {
+  const last = v.trim().split(" ").pop() ?? "";
+  return last.replace(/^[^0-9]*/, "").split(/[.+-]/).slice(0, 3).map((p) => parseInt(p, 10) || 0);
+}
+
+export function older(a: string, b: string): boolean {
+  const x = version(a), y = version(b);
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  return false;
+}
+
+type Waiting = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; cmd: string };
+
+class Link {
+  host: WebHost;
+  state: HostState = "connecting";
+  message: string | null = null;
+  scope: string | null = null;
+  session: Session | null = null;
+  pending: { hs: DeviceHandshake; resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
+  connecting: Promise<void> | null = null;
+  nextId = 0;
+  waiting = new Map<number, Waiting>();
+  listeners = new Map<string, Set<(payload: unknown) => void>>();
+  lastIn = 0;
+  probe: { id: number; at: number } | null = null;
+  /** Messages are handled one at a time, in the order their frames came. */
+  chain: Promise<unknown> = Promise.resolve();
+  constructor(host: WebHost) {
+    this.host = host;
+  }
+}
+
+/** The device's sessions with its hosts. */
+export class Client {
+  private device: WebDevice & { socket?: string };
+  private links = new Map<string, Link>();
+  private reverb: Reverb | null = null;
+  private reverbing: Promise<Reverb> | null = null;
+  private subscribed = new Set<string>();
+  private changed = new Set<() => void>();
+  private ticker: ReturnType<typeof setInterval> | null = null;
+  /** The key each blob answer was sealed with, taken from its session when it came. */
+  private blobKeys = new WeakMap<object, CryptoKey>();
+
+  constructor(device: WebDevice & { socket?: string }) {
+    this.device = device;
+    for (const h of device.hosts) this.links.set(h.hostId, new Link(h));
+  }
+
+  get deviceId(): string {
+    return this.device.deviceId;
+  }
+
+  /** The hosts, and how each is now. */
+  hosts(): HostInfo[] {
+    return [...this.links.values()].map((l) => ({ id: l.host.hostId, name: l.host.name, state: l.state, message: l.message, scope: l.scope }));
+  }
+
+  /** Hears every change of a host's state; returns the way to stop. */
+  onChange(f: () => void): () => void {
+    this.changed.add(f);
+    return () => this.changed.delete(f);
+  }
+
+  private moved() {
+    for (const f of [...this.changed]) { try { f(); } catch { /* a listener's own error */ } }
+  }
+
+  private link(hostId: string): Link {
+    const l = this.links.get(hostId.trim().toLowerCase());
+    if (!l) throw new Error("This browser isn't paired with that computer.");
+    return l;
+  }
+
+  private channel(hostId: string): string {
+    return `private-remote.${hostId}.${this.device.deviceId}`;
+  }
+
+  // ---- Hersir Cloud ----
+
+  /** One call to Hersir Cloud's API (`/api/v1`) with the device's token: its JSON answer, or its sentence as an Error. */
+  async api(method: string, path: string, body?: unknown): Promise<unknown> {
+    const r = await fetch(`${this.device.server}/api/v1${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${this.device.token}`, Accept: "application/json", ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: "omit",
+      cache: "no-store",
+    });
+    const text = await r.text();
+    let doc: unknown = null;
+    try { doc = text.trim() ? JSON.parse(text) : null; } catch { /* not JSON */ }
+    if (!r.ok) {
+      const m = (doc as { message?: unknown } | null)?.message;
+      if (r.status === 413) throw new Error(TOO_LARGE);
+      throw new Error(typeof m === "string" && m ? m : `Hersir Cloud answered ${r.status} to ${method} ${path}.`);
+    }
+    return doc;
+  }
+
+  private connectRelay(): Promise<Reverb> {
+    if (this.reverb?.open) return Promise.resolve(this.reverb);
+    if (this.reverbing) return this.reverbing;
+    const rv = new Reverb({ server: this.device.server, socket: this.device.socket, version: APP_VERSION, token: () => this.device.token });
+    rv.onEvent = (e) => {
+      if (e.event !== "client-m" || !e.channel) return;
+      const prefix = "private-remote.";
+      const suffix = `.${this.device.deviceId}`;
+      if (!e.channel.startsWith(prefix) || !e.channel.endsWith(suffix)) return;
+      const hostId = e.channel.slice(prefix.length, e.channel.length - suffix.length);
+      const l = this.links.get(hostId);
+      if (l) this.frame(l, e.data as Frame);
+    };
+    rv.onClose = () => {
+      if (this.reverb === rv) this.reverb = null;
+      this.subscribed.clear();
+      for (const l of this.links.values()) this.end(l, wentOffline(l.host.name), "offline");
+      this.moved();
+    };
+    this.reverbing = rv.connect().then(() => { this.reverb = rv; return rv; }).finally(() => { this.reverbing = null; });
+    if (!this.ticker) this.ticker = setInterval(() => this.tick(), 1000);
+    return this.reverbing;
+  }
+
+  // ---- sessions ----
+
+  /** A session with a host: started unless one runs, or waits for the one starting. */
+  connect(hostId: string): Promise<void> {
+    const l = this.link(hostId);
+    if (l.session) return Promise.resolve();
+    if (l.connecting) return l.connecting;
+    l.state = "connecting";
+    l.message = null;
+    this.moved();
+    l.connecting = this.start(l).finally(() => { l.connecting = null; });
+    return l.connecting;
+  }
+
+  private async start(l: Link): Promise<void> {
+    const name = l.host.name;
+    let rv: Reverb;
+    try {
+      rv = await this.connectRelay();
+      const ch = this.channel(l.host.hostId);
+      if (!this.subscribed.has(ch)) {
+        await rv.subscribe(ch);
+        this.subscribed.add(ch);
+      }
+    } catch (e) {
+      const why = String((e as Error).message ?? e);
+      this.end(l, why, "offline");
+      // the relay's own reason (signed out, removed, not reachable), not just "offline"
+      l.message = why;
+      this.moved();
+      throw e;
+    }
+    const payload = { v: VERSION, app: `hersir-web ${APP_VERSION}`, scope_seen: l.scope ?? "full" };
+    const { handshake, frame } = await DeviceHandshake.start(this.device.box, l.host.boxPub, l.host.hostId, this.device.deviceId, payload);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (l.pending?.hs !== handshake) return;
+        l.pending = null;
+        l.state = "offline";
+        l.message = offline(name);
+        this.moved();
+        reject(new Error(offline(name)));
+      }, HANDSHAKE_LIMIT);
+      l.pending = { hs: handshake, resolve, reject, timer };
+      if (!rv.trigger(this.channel(l.host.hostId), "client-m", frame)) {
+        clearTimeout(timer);
+        l.pending = null;
+        reject(new Error(offline(name)));
+      }
+    });
+  }
+
+  /** A frame from a host. */
+  private frame(l: Link, frame: Frame) {
+    l.chain = l.chain.then(() => this.read(l, frame)).catch(() => {});
+  }
+
+  private async read(l: Link, frame: Frame) {
+    const name = l.host.name;
+    l.lastIn = Date.now();
+    const p = l.pending;
+    if (p) {
+      if (!frame || frame.s !== p.hs.sessionId) return;
+      l.pending = null;
+      clearTimeout(p.timer);
+      try {
+        const { session, payload } = await p.hs.finish(frame);
+        const pl = (payload ?? {}) as { v?: unknown; app?: unknown; scope?: unknown; min_device?: unknown };
+        const hostApp = typeof pl.app === "string" ? pl.app : "";
+        const minDevice = typeof pl.min_device === "string" ? pl.min_device : MIN_VERSION;
+        if (pl.v !== VERSION || older(hostApp, MIN_VERSION) || older(APP_VERSION, minDevice)) {
+          l.state = "old_version";
+          l.message = oldVersion(name);
+          this.moved();
+          p.reject(new Error(oldVersion(name)));
+          return;
+        }
+        l.session = session;
+        l.scope = typeof pl.scope === "string" ? pl.scope : null;
+        l.state = "connected";
+        l.message = null;
+        l.probe = null;
+        this.moved();
+        await this.send(l, { t: "watch", events: [...WATCH] });
+        p.resolve();
+      } catch (e) {
+        l.state = "offline";
+        l.message = offline(name);
+        this.moved();
+        p.reject(e instanceof Error ? e : new Error(String(e)));
+      }
+      return;
+    }
+    const s = l.session;
+    if (!s) return;
+    let m: unknown;
+    try {
+      m = await s.receive(frame);
+    } catch (e) {
+      if (l.session === s) this.end(l, e instanceof SessionEnded ? e.message : String(e), "offline");
+      this.moved();
+      return;
+    }
+    if (m === undefined || l.session !== s) return;
+    await this.message(l, s, m as Record<string, unknown>);
+  }
+
+  private async message(l: Link, s: Session, m: Record<string, unknown>) {
+    const name = l.host.name;
+    const id = typeof m.id === "number" ? m.id : -1;
+    switch (m.t) {
+      case "ok":
+      case "err": {
+        if (l.probe && l.probe.id === id) { l.probe = null; return; }
+        const w = l.waiting.get(id);
+        if (!w) return;
+        l.waiting.delete(id);
+        clearTimeout(w.timer);
+        if (m.t === "ok") w.resolve(m.v ?? null);
+        else w.reject(new Error(typeof m.message === "string" && m.message ? m.message : `${name} refused it.`));
+        return;
+      }
+      case "blob": {
+        const w = l.waiting.get(id);
+        if (!w) return;
+        l.waiting.delete(id);
+        clearTimeout(w.timer);
+        const a = readBlobAnswer(m);
+        if (!a) { w.reject(new Error(`${name}'s answer was a file this Hersir can't read.`)); return; }
+        try {
+          // the key of this session, which may end before the file is fetched
+          const key = await s.takeBlobKey(a.blob_id, fromBase64(a.salt) ?? new Uint8Array());
+          this.blobKeys.set(a, key);
+        } catch (e) {
+          w.reject(e instanceof Error ? e : new Error(String(e)));
+          return;
+        }
+        // an answer over 1 MiB: read here, so the caller gets the answer itself
+        if (a.mime === "application/json" && !FILES_OUT.includes(w.cmd)) {
+          try {
+            const b = await this.fetchBlob(a);
+            w.resolve(JSON.parse(await b.text()));
+          } catch (e) {
+            w.reject(e instanceof Error ? e : new Error(String(e)));
+          }
+          return;
+        }
+        w.resolve(a);
+        return;
+      }
+      case "event": {
+        if (typeof m.name !== "string") return;
+        for (const f of [...(l.listeners.get(m.name) ?? [])]) { try { f(m.payload ?? null); } catch { /* a listener's own error */ } }
+        return;
+      }
+      case "bye": {
+        const why = typeof m.why === "string" ? m.why : "quit";
+        if (why === "removed") this.end(l, removed(name), "removed");
+        else if (why === "remote_off") this.end(l, remoteOff(name), "remote_off");
+        else this.end(l, wentOffline(name), "offline");
+        this.moved();
+        return;
+      }
+    }
+  }
+
+  /** Ends a host's session: the calls on their way get `why`. */
+  private end(l: Link, why: string, state: HostState) {
+    l.session = null;
+    l.probe = null;
+    if (l.pending) {
+      clearTimeout(l.pending.timer);
+      l.pending.reject(new Error(why));
+      l.pending = null;
+    }
+    for (const [id, w] of l.waiting) { clearTimeout(w.timer); w.reject(new Error(why)); l.waiting.delete(id); }
+    l.state = state;
+    l.message = state === "offline" ? offline(l.host.name) : why;
+  }
+
+  private async send(l: Link, message: unknown): Promise<void> {
+    const s = l.session;
+    const rv = this.reverb;
+    if (!s || !rv?.open) throw new Error(offline(l.host.name));
+    const frames = await s.seal(message);
+    const ch = this.channel(l.host.hostId);
+    for (const f of frames) if (!rv.trigger(ch, "client-m", f)) throw new Error(offline(l.host.name));
+  }
+
+  /** Every second: probes for quiet sessions, and hosts that didn't answer one. */
+  private tick() {
+    const now = Date.now();
+    for (const l of this.links.values()) {
+      if (!l.session) continue;
+      if (l.probe && now - l.probe.at > PROBE_LIMIT) {
+        this.end(l, wentOffline(l.host.name), "offline");
+        this.moved();
+      } else if (!l.probe && now - l.lastIn > PROBE_EVERY) {
+        const id = ++l.nextId;
+        l.probe = { id, at: now };
+        this.send(l, { t: "call", id, cmd: "remote_ping", args: {} }).catch(() => {});
+      }
+    }
+  }
+
+  /** One of the host's commands: its answer, or its sentence as an Error. A file answer is a `BlobAnswer` (`blob`). */
+  async call(hostId: string, cmd: string, args: unknown = {}, timeout = cmd === "remote_take_upload" ? TAKE_LIMIT : CALL_LIMIT): Promise<unknown> {
+    const l = this.link(hostId);
+    if (l.state === "removed" || l.state === "remote_off" || l.state === "old_version") throw new Error(l.message ?? offline(l.host.name));
+    await this.connect(hostId);
+    const id = ++l.nextId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (l.waiting.delete(id)) reject(new Error(wentOffline(l.host.name)));
+      }, timeout);
+      l.waiting.set(id, { resolve, reject, timer, cmd });
+      this.send(l, { t: "call", id, cmd, args: args ?? {} }).catch((e) => {
+        if (l.waiting.delete(id)) { clearTimeout(timer); reject(e instanceof Error ? e : new Error(String(e))); }
+      });
+    });
+  }
+
+  /** Hears one of the host's events (one of `WATCH`); returns the way to stop. */
+  on(hostId: string, event: string, f: (payload: unknown) => void): () => void {
+    const l = this.link(hostId);
+    let set = l.listeners.get(event);
+    if (!set) l.listeners.set(event, (set = new Set()));
+    set.add(f);
+    return () => { set.delete(f); };
+  }
+
+  // ---- files ----
+
+  /** Sends a file of up to 100 MB to the host, sealed with the session's blob key: its `remote:` path there. */
+  async upload(hostId: string, file: Blob, name = (file as File).name || "file"): Promise<string> {
+    if (file.size > MAX_FILE) throw new Error(TOO_LARGE);
+    const l = this.link(hostId);
+    await this.connect(hostId);
+    const s = l.session;
+    if (!s) throw new Error(offline(l.host.name));
+    const slot = await this.api("POST", "/relay/blobs", { to: l.host.hostId, bytes: sealedLen(file.size) }) as
+      { blob_id?: string; url?: string; headers?: Record<string, string> };
+    if (!slot?.blob_id || !slot.url) throw new Error("Hersir Cloud's answer to an upload wasn't one Hersir knows.");
+    const salt = random(BLOB_SALT);
+    const key = await s.takeBlobKey(slot.blob_id, salt);
+    const { sealed, sha256, bytes } = await sealBlob(key, file);
+    const put = await fetch(slot.url, { method: "PUT", headers: slot.headers ?? {}, body: sealed, credentials: "omit", cache: "no-store" });
+    if (!put.ok) throw new Error(put.status === 413 ? TOO_LARGE : `The file couldn't be sent to Hersir Cloud (${put.status}).`);
+    await this.api("POST", `/relay/blobs/${encodeURIComponent(slot.blob_id)}/sent`, {});
+    const answer = await this.call(hostId, "remote_take_upload", { blobId: slot.blob_id, name, bytes, sha256, salt: toBase64(salt) }) as { path?: unknown };
+    if (typeof answer?.path !== "string") throw new Error(`${l.host.name} didn't take the file.`);
+    return answer.path;
+  }
+
+  private async fetchBlob(a: BlobAnswer): Promise<Blob> {
+    const key = this.blobKeys.get(a);
+    if (!key) throw new Error("The session with the other computer ended: try again.");
+    const at = await this.api("POST", `/relay/blobs/${encodeURIComponent(a.blob_id)}/download`, {}) as { url?: string; bytes?: number };
+    if (!at?.url || at.bytes !== sealedLen(a.bytes)) throw new Error("The file from the other computer doesn't open: its size isn't the one the other computer gave.");
+    const r = await fetch(at.url, { credentials: "omit", cache: "no-store" });
+    if (!r.ok) throw new Error(`Couldn't download a file from the other computer (${r.status}).`);
+    const plain = await openBlob(key, new Uint8Array(await r.arrayBuffer()), { bytes: a.bytes, sha256: a.sha256 });
+    // the server deletes it after 24 hours anyway
+    this.api("DELETE", `/relay/blobs/${encodeURIComponent(a.blob_id)}`).catch(() => {});
+    return new Blob([plain], { type: a.mime || "application/octet-stream" });
+  }
+
+  /** A file the host answered with, opened and checked. */
+  blob(hostId: string, answer: BlobAnswer): Promise<Blob> {
+    this.link(hostId);
+    return this.fetchBlob(answer);
+  }
+
+  /** Ends every session (`bye`) and the relay's connection. */
+  close() {
+    for (const l of this.links.values()) {
+      if (l.session) this.send(l, { t: "bye" }).catch(() => {});
+    }
+    if (this.ticker) clearInterval(this.ticker);
+    this.ticker = null;
+    setTimeout(() => this.reverb?.close("the web app closed"), 200);
+  }
+}
+
+function readBlobAnswer(m: Record<string, unknown>): BlobAnswer | null {
+  const { blob_id, bytes, sha256, mime, name, salt } = m;
+  if (typeof blob_id !== "string" || typeof bytes !== "number" || typeof sha256 !== "string" || typeof salt !== "string") return null;
+  const s = fromBase64(salt);
+  if (!s || s.length !== BLOB_SALT) return null;
+  return { blob_id, bytes, sha256, mime: typeof mime === "string" ? mime : "application/octet-stream", ...(typeof name === "string" ? { name } : {}), salt };
+}

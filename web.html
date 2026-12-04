@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- the PWA's Content-Security-Policy (vite.config.ts, webCsp): scripts only from this origin, no eval, and it connects
+         only to Hersir Cloud, its Reverb and R2 -->
+    <meta http-equiv="Content-Security-Policy" content="%HERSIR_CSP%" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Hersir</title>
+  </head>
+  <body>
+    <!-- the PWA (npm run build:web, GA-396): the Chief's chat, worked by your computer over an end-to-end encrypted session -->
+    <div id="root"></div>
+    <script type="module" src="/src/web/main.ts"></script>
+  </body>
+</html>
