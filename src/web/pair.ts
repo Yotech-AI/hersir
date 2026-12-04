@@ -11,7 +11,7 @@
 // Refused: a code whose pairing ended is "That code has expired: show a new one on PC."; a host that didn't add this
 // phone in time, or whose answer fails its MAC (someone else's keys), is "PC didn't add this phone." Nothing is kept then.
 import { saveHost, type WebDevice, type WebHost } from "./device";
-import { CloudError } from "./errors";
+import { CloudError, refusalOf } from "./errors";
 import { fromBase64, toBase64, type Bytes } from "./noise";
 import { PAIRING_MS, deviceMac, hostHint, hostMacMatches, uuidBytes, type DeviceSide, type PairingOffer } from "./pairing";
 import { Reverb } from "./reverb";
@@ -41,10 +41,7 @@ export async function cloud(d: WebDevice, method: string, path: string, body?: u
   let doc: unknown = null;
   try { doc = text.trim() ? JSON.parse(text) : null; } catch { /* not JSON */ }
   if (!r.ok) {
-    const o = (doc ?? {}) as { message?: unknown; error?: unknown; code?: unknown };
-    const err = (typeof o.error === "object" && o.error ? o.error : o) as { message?: unknown; code?: unknown };
-    const m = typeof err.message === "string" && err.message ? err.message : typeof o.message === "string" ? o.message : "";
-    const code = typeof err.code === "string" ? err.code : typeof o.error === "string" ? o.error : null;
+    const { code, message: m } = refusalOf(doc);
     throw new CloudError(m || `Hersir Cloud answered ${r.status} to ${method} ${path}.`, r.status, code);
   }
   return doc;
