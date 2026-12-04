@@ -98,6 +98,20 @@ fn until<T>(what: &str, secs: u64, mut ok: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+/// What `ok` gives within `secs` seconds, or None: for something that may not come at all.
+fn within<T>(secs: u64, mut ok: impl FnMut() -> Option<T>) -> Option<T> {
+    let end = Instant::now() + Duration::from_secs(secs);
+    loop {
+        if let Some(t) = ok() {
+            return Some(t);
+        }
+        if Instant::now() >= end {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn set(h: &Hersir, on: Option<bool>, keep_awake: Option<bool>) -> Result<RemoteStatus, String> {
     remote::set(&h.st, RemoteChange { on, keep_awake })
 }
@@ -1015,22 +1029,40 @@ fn a_stop_run_glued_to_the_deflated_call_before_it_ends_the_session_instead_of_v
     assert_eq!(big.join().unwrap().unwrap_err(), WENT_OFFLINE, "the session ended at the first frame");
     let stopped = stop.join().unwrap();
     assert!(stopped.is_err() && stopped != Err(UNKNOWN.to_string()), "stop_run wasn't taken as part of the first: {stopped:?}");
+    // MacBook sends nothing between the first frame and stop_run's, so stop_run's frame, when it sent one, is the one the
+    // relay passed on as p 1 of 2. GA-388: MacBook's doorbell sends what a call queued on its own thread, and PC's bye can
+    // end stop_run's call before that frame has gone out (on Windows CI this read came too early, and took the branch of
+    // a change still waiting). So the branch is picked once it has gone: a few seconds at most, as stop_run may send nothing.
+    let second_change = || {
+        f.relayed().into_iter().skip(mark).find(|r| r.from == mac.id && r.data["p"] == 1 && r.data["of"] == 2).map(|r| r.data)
+    };
+    let second = within(5, second_change);
     // the first frame went with p 0 of 2
     let sent: Vec<Value> = f.relayed().into_iter().skip(mark).filter(|r| r.from == mac.id).map(|r| r.data).collect();
     let glued: Vec<&Value> = sent.iter().filter(|d| d["n"] != 0).collect();
     assert!(glued.first().is_some_and(|d| d["p"] == 0 && d["of"] == 2), "{glued:?}");
-    if glued.iter().any(|d| d["p"] == 1 && d["of"] == 2) {
-        // stop_run went in the same session, glued to the first, as in GA-375's probe
-        a_new_session_follows(&f, &pc, &mac, &before);
-        return;
+    match second {
+        Some(d) if d["n"] != 0 => {
+            // stop_run went in the same session, glued to the first, as in GA-375's probe; PC's bye ended its call
+            assert_eq!(d["s"], glued[0]["s"], "stop_run's frame is in the first frame's session");
+            assert_eq!(stopped, Err(WENT_OFFLINE.to_string()), "PC's bye ended stop_run's call");
+            a_new_session_follows(&f, &pc, &mac, &before);
+            return;
+        }
+        // PC's bye reached MacBook before stop_run went (a fast PC, as on macOS and Windows CI): stop_run started a new
+        // session, and the relay's second change hit its handshake, which PC never answers: after its 10 seconds stop_run
+        // answered "PC is offline."
+        Some(_) => assert_eq!(stopped, Err(OFFLINE.to_string()), "stop_run's session didn't start"),
+        // PC's bye came between stop_run's look at the session and its call: stop_run sent nothing and answered "PC is
+        // offline." at once, so the change hits the next call's handshake, which fails the same way
+        None => {
+            assert_eq!(stopped, Err(OFFLINE.to_string()), "no frame of stop_run's reached the relay: it found the session gone");
+            assert_eq!(call(&mac, &pc).unwrap_err(), OFFLINE, "the next session's handshake was changed");
+            let took = second_change();
+            assert!(took.as_ref().is_some_and(|d| d["n"] == 0), "the next call's handshake took the change: {took:?}");
+        }
     }
-    // PC's bye reached MacBook before stop_run went (a fast PC, as on macOS and Windows CI), so the relay's second change
-    // hits the next session's handshake: stop_run's own, or, when stop_run found the session gone and sent nothing, the
-    // next call's. That handshake fails: after its 10 seconds the call answers "PC is offline." and MacBook shows PC
-    // offline. Check again then brings back a session that PC answers.
-    if !sent.iter().any(|d| d["n"] == 0 && d["p"] == 1 && d["of"] == 2) {
-        assert_eq!(call(&mac, &pc).unwrap_err(), OFFLINE, "the next session's handshake was changed");
-    }
+    // either way MacBook shows PC offline, and Check again brings back a session that PC answers
     state_is(&mac, &pc.id, "offline", 30);
     assert_eq!(remote::noise::check_again(&mac.st, &pc.id).unwrap().state, "connected", "Check again starts a session");
     assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN, "and PC answers it");
