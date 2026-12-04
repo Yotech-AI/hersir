@@ -13,6 +13,8 @@
 //!   the server's events of a name it can drop (`drop_events`, such as `pairing.joined`);
 //!   and the relay's blobs (GA-374): `POST /relay/blobs`, `…/sent` (with R2's size checked), `…/download` and `DELETE`,
 //!   in R2 under `b/<account>/<blob id>` (`relay_blobs`, `relay_blob_bytes`, `expire_relay_blob`);
+//!   and Web Push (GA-399): a device's subscription (`PUT`/`DELETE /devices/me/push`, or `set_push_subscription`) and a
+//!   host's `POST /push`, whose sealed bodies it keeps (`pushes`) instead of sending them to a push service;
 //! - the OAuth calls `gizai_agents::oauth` makes: the two metadata documents, `/oauth/authorize`, which sends the
 //!   browser straight back to its loopback `redirect_uri` with a code (no sign-in page: `browse` plays the browser), and
 //!   `/oauth/token` (PKCE S256 checked).
@@ -41,7 +43,7 @@ use crate::util::{b64, hex, now_ms, random, unb64, unpct};
 
 #[path = "fake_relay.rs"]
 mod relay;
-pub use relay::{DAILY_BLOBS, MAX_BLOB, RelayBlob, Relayed, Tamper};
+pub use relay::{DAILY_BLOBS, DAILY_PUSHES, MAX_BLOB, MAX_PUSH, PushSent, RelayBlob, Relayed, Tamper};
 
 /// The quota of an account: 10 GB.
 pub const QUOTA: i64 = 10_000_000_000;

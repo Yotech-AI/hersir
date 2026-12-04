@@ -11,6 +11,10 @@
 //! - the relay's blobs (GA-374): `POST /relay/blobs` (a device of the account paired either way, at most 100 MB and 1%
 //!   sealed, 2 GB a day per account, an active plan), the presigned `PUT` to `b/<account>/<blob id>`, `…/sent` (R2's
 //!   size checked against the one given), `…/download` (the receiver only, after `sent`, within 24 hours) and `DELETE`;
+//! - Web Push (GA-399): `PUT` and `DELETE /devices/me/push` (a device's subscription) and `POST /push` (a host's sealed
+//!   body of 1 to 2,048 bytes for a device it is the host of, with a subscription, an active plan, 100 a day per device),
+//!   kept in `pushes` instead of going to a push service; `set_push_subscription` gives a device one without its
+//!   token, and `push_gone_next` plays a push service that dropped it;
 //! - for tests: `tamper_next` changes a byte of, replays, swaps, drops or changes the `p` and `of` of the next
 //!   `client-m`; `disconnect` closes a device's connections, as when it quits or loses the network; `expire_pairing` ends
 //!   a pairing's 5 minutes; `relay_blobs`, `relay_blob_bytes` and `expire_relay_blob` show and age the blobs, and
@@ -86,7 +90,30 @@ pub(super) struct RelayState {
     dropped: HashSet<String>,
     /// How long a new pairing lasts, in ms (`set_pairing_length`); None: 5 minutes.
     pairing_ms: Option<i64>,
+    /// The devices' push subscriptions (GA-399): device → its endpoint.
+    subscriptions: HashMap<String, String>,
+    /// The pushes hosts sent, oldest first.
+    pushes: Vec<PushSent>,
+    /// How many pushes each device got each day (UTC): (device, day) → count.
+    push_days: HashMap<(String, i64), u32>,
+    /// Devices whose next push finds their subscription gone at the push service (`push_gone_next`).
+    push_gone: HashSet<String>,
 }
+
+/// A push a host sent (`POST /push`, GA-399): the host, the device, the sealed body's bytes as the push service would get
+/// them, and when (ms).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushSent {
+    pub from: String,
+    pub to: String,
+    pub body: Vec<u8>,
+    pub at: i64,
+}
+
+/// The most a push's sealed body may be (PROTOCOL.md).
+pub const MAX_PUSH: usize = 2048;
+/// How many pushes a device may get a day.
+pub const DAILY_PUSHES: u32 = 100;
 
 /// A relay blob: its sender and receiver, its sealed size, and where it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +189,7 @@ impl RelayState {
     /// connections close.
     pub(super) fn device_removed(&mut self, account: &str, device: &str) {
         self.pairs.retain(|(h, d, _, _)| h != device && d != device);
+        self.subscriptions.remove(device);
         for p in self.pairings.iter_mut().filter(|p| p.host == device || p.device.as_deref() == Some(device)) {
             p.cancelled = true;
         }
@@ -281,6 +309,44 @@ impl super::FakeCloud {
     pub fn set_pairing_length(&self, ms: i64) {
         self.state().relay.pairing_ms = Some(ms);
     }
+
+    /// The pushes hosts sent so far (`POST /push` answered 202, GA-399), oldest first, with their sealed bytes.
+    pub fn pushes(&self) -> Vec<PushSent> {
+        self.state().relay.pushes.clone()
+    }
+
+    /// Gives a device a push subscription (`on` true), as the PWA's `PUT /devices/me/push` does, or takes it away, as
+    /// `DELETE /devices/me/push` does.
+    pub fn set_push_subscription(&self, device_id: &str, on: bool) {
+        let mut s = self.state();
+        let id = device_id.to_ascii_lowercase();
+        if on {
+            s.relay.subscriptions.insert(id.clone(), format!("https://push.example.com/send/{id}"));
+        } else {
+            s.relay.subscriptions.remove(&id);
+        }
+    }
+
+    /// Whether a device has a push subscription now.
+    pub fn has_push_subscription(&self, device_id: &str) -> bool {
+        self.state().relay.subscriptions.contains_key(&device_id.to_ascii_lowercase())
+    }
+
+    /// Plays a push service that says a device's subscription is gone: the next push to it deletes the subscription and
+    /// answers `409 no_subscription`, as Hersir Cloud does.
+    pub fn push_gone_next(&self, device_id: &str) {
+        self.state().relay.push_gone.insert(device_id.to_ascii_lowercase());
+    }
+}
+
+/// A push subscription's key: base64url (with or without padding) of `len` bytes.
+fn push_key_ok(v: Option<&Value>, len: usize) -> bool {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    v.and_then(Value::as_str).and_then(|k| URL_SAFE_NO_PAD.decode(k.trim().trim_end_matches('=')).ok()).is_some_and(|b| b.len() == len)
+}
+
+fn no_subscription() -> Reply {
+    Reply::error(409, "no_subscription", "This device has not turned on notifications from Hersir Cloud.")
 }
 
 // ---- the API ----
@@ -538,6 +604,64 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             s.relay.blobs[at].deleted = true;
             s.r2.remove(&format!("b/{account}/{id}"));
             Reply::empty(204)
+        }
+        // Web Push (GA-399): the PWA's subscription, as `PushSubscription.toJSON()` gives it
+        ("PUT", ["devices", "me", "push"]) => {
+            let endpoint = body.get("endpoint").and_then(Value::as_str).unwrap_or_default().trim();
+            if !endpoint.starts_with("https://") || endpoint.len() > 2048 {
+                return Some(invalid("endpoint must be the https:// address of the browser's push service, at most 2,048 characters."));
+            }
+            let keys = body.get("keys");
+            if !push_key_ok(keys.and_then(|k| k.get("p256dh")), 65) || !push_key_ok(keys.and_then(|k| k.get("auth")), 16) {
+                return Some(invalid("keys must hold p256dh (65 bytes) and auth (16 bytes) in base64url."));
+            }
+            s.relay.subscriptions.insert(device.to_string(), endpoint.to_string());
+            Reply::empty(204)
+        }
+        ("DELETE", ["devices", "me", "push"]) => {
+            s.relay.subscriptions.remove(device);
+            Reply::empty(204)
+        }
+        // a host's sealed push for a device it is the host of, checked in Hersir Cloud's order
+        ("POST", ["push"]) => {
+            let Some(to) = body.get("to").and_then(Value::as_str).map(str::to_ascii_lowercase).filter(|t| super::is_uuid(t)) else {
+                return Some(invalid("The to field must be a valid UUID."));
+            };
+            let Some(sealed) = body.get("body").and_then(Value::as_str).and_then(unb64).filter(|b| (1..=MAX_PUSH).contains(&b.len())) else {
+                return Some(invalid("The body field must be base64 of 1 to 2,048 bytes."));
+            };
+            if !plan_active(&s, account) {
+                return Some(plan_required());
+            }
+            match s.devices.iter().find(|d| d.id == to) {
+                Some(d) if d.account == account && d.revoked_at.is_none() => {}
+                Some(d) if d.account != account => return Some(Reply::error(403, "not_yours", "This belongs to another Hersir Cloud account.")),
+                _ => return Some(not_found("There is no such device on Hersir Cloud.")),
+            }
+            if to == device {
+                return Some(invalid("The to field must be another device than this one."));
+            }
+            if !s.relay.paired(device, &to) {
+                return Some(Reply::error(403, "not_yours", "These two devices are not paired."));
+            }
+            if !s.relay.subscriptions.contains_key(&to) {
+                return Some(no_subscription());
+            }
+            let day = now.div_euclid(DAY);
+            let today = s.relay.push_days.get(&(to.clone(), day)).copied().unwrap_or(0);
+            if today >= DAILY_PUSHES {
+                let mut r = Reply::error(429, "slow_down", "Hersir Cloud sends up to 100 notifications a day to a device. Try again tomorrow.");
+                r.headers.push(("Retry-After".into(), ((day + 1) * DAY - now).div_euclid(1000).max(1).to_string()));
+                return Some(r);
+            }
+            // counted also when the push service refuses it, as on Hersir Cloud
+            s.relay.push_days.insert((to.clone(), day), today + 1);
+            if s.relay.push_gone.remove(&to) {
+                s.relay.subscriptions.remove(&to);
+                return Some(no_subscription());
+            }
+            s.relay.pushes.push(PushSent { from: device.to_string(), to, body: sealed, at: now });
+            Reply::json(202, &json!({}))
         }
         _ => return None,
     };
