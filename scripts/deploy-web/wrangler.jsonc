@@ -1,0 +1,20 @@
+// app.hersir.dev, the PWA (GA-401; docs/research/hersir-cloud-personal.md 3.13, "The PWA's code"): its files as
+// Workers static assets, with no Worker code. Deploy app.hersir.dev (.github/workflows/deploy-web.yml) unpacks a signed
+// release's hersir-web-X.Y.Z.zip into ./site, checks it, and deploys it with this file.
+{
+  "name": "hersir-web",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./site",
+    // Every file at its own address, never sent on to another one: what the computers' daily check asks for
+    // (src-tauri/src/remote/check_web.rs) is what a phone gets.
+    "html_handling": "none",
+    // An address that is no file (/, /pair#...) gets index.html with 200, and the app finds its page itself.
+    "not_found_handling": "single-page-application"
+  },
+  // The deploy attaches app.hersir.dev to the Worker (Cloudflare makes its DNS record and certificate), and the PWA is
+  // served nowhere else: no workers.dev address and no preview addresses.
+  "routes": [{ "pattern": "app.hersir.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}

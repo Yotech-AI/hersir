@@ -43,6 +43,7 @@ pub mod stream;
 pub mod terminal;
 pub mod tool_catalog;
 pub mod update;
+pub mod web_check;
 pub mod worktree;
 
 use std::path::PathBuf;

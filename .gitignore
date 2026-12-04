@@ -11,3 +11,4 @@ src-tauri/gen/
 *.tsbuildinfo
 design/project/
 design/glyphs.json
+scripts/deploy-web/site/

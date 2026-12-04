@@ -904,14 +904,14 @@ describe("the docs on One-line install (GA-283)", () => {
     expect(bullet).not.toContain("a minute later");
   });
 
-  it("RELEASING.md: One-line install doesn't run on the release's pull request, right after Release builds' six checks", () => {
+  it("RELEASING.md: One-line install doesn't run on the release's pull request, right after Release builds' seven checks (GA-401: build web)", () => {
     const releasing = read("docs/RELEASING.md");
     const sentence =
       "   One-line install doesn't run on this pull request: it would install the published release with production's `get.sh`, nothing of the release; signing it (step 5) starts it.";
     expect(releasing.split(sentence)).toHaveLength(2);
     const paragraphs = releasing.split("\n\n");
     const at = paragraphs.indexOf(sentence);
-    expect(paragraphs[at - 1]).toMatch(/^ {3}A release that changes `install\.sh`, `install\.ps1` or `\.github\/workflows\/release-builds\.yml` has six more checks/);
+    expect(paragraphs[at - 1]).toMatch(/^ {3}A release that changes `install\.sh`, `install\.ps1`, `\.github\/workflows\/release-builds\.yml` or `scripts\/web-release\.mjs` has seven more checks/);
     expect(paragraphs[at + 1]).toMatch(/^ {3}Each must say `COMPLETED SUCCESS`/);
   });
 });

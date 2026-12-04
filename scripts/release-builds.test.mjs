@@ -118,7 +118,7 @@ describe("Release builds: when it runs, and who may write to a release", () => {
 
   it("reads with its token everywhere, and only 'upload to the release' may write, never on a pull request", () => {
     expect(on).toContain("\npermissions:\n  contents: read\n");
-    expect(JOBS).toEqual(["what", "build", "sums", "upload"]);
+    expect(JOBS).toEqual(["what", "build", "web", "sums", "upload"]);
     expect(workflow.split("contents: write")).toHaveLength(2);
     for (const id of JOBS.filter((j) => j !== "upload")) expect(job(id), id).not.toContain("permissions:");
     const upload = job("upload");
@@ -157,22 +157,24 @@ describe("Release builds: when it runs, and who may write to a release", () => {
     );
   });
 
-  it("uploads nothing when a build fails: SHA256SUMS waits for all three builds, and the upload for SHA256SUMS", () => {
+  it("uploads nothing when a build fails: SHA256SUMS waits for all three builds and the PWA's (GA-401), and the upload for SHA256SUMS", () => {
     expect(job("build")).toContain("      fail-fast: false\n");
-    expect(job("sums")).toContain("    needs: [what, build]\n");
+    expect(job("web")).toContain("    needs: what\n");
+    expect(job("sums")).toContain("    needs: [what, build, web]\n");
     expect(job("upload")).toContain("    needs: [what, sums]\n");
     // nothing runs a job after a failure anyway
     expect(workflow).not.toMatch(/always\(\)|failure\(\)|cancelled\(\)|continue-on-error/);
   });
 
-  it("names its checks as RELEASING.md does: What to build, build <system>, SHA256SUMS and upload to the release", () => {
-    expect(JOBS.map(jobName)).toEqual(["What to build", "build ${{ matrix.system }}", "SHA256SUMS", "upload to the release"]);
+  it("names its checks as RELEASING.md does: What to build, build <system>, build web, SHA256SUMS and upload to the release", () => {
+    expect(JOBS.map(jobName)).toEqual(["What to build", "build ${{ matrix.system }}", "build web", "SHA256SUMS", "upload to the release"]);
     const releasing = read("docs/RELEASING.md");
     for (const check of [
       "What to build",
       "build linux-x86_64",
       "build macos-arm64",
       "build windows-x86_64",
+      "build web",
       "SHA256SUMS",
       "upload to the release",
     ]) {
@@ -478,14 +480,20 @@ describe.runIf(linux)("Release builds: the Linux archive, and its check with ins
 // Write SHA256SUMS, in a folder with the downloaded archives (each holding its own name).
 describe.runIf(linux)("Release builds: SHA256SUMS", () => {
   const script = stepRun("Write SHA256SUMS");
-  const NAMES = ["hersir-1.2.3-linux-x86_64.tar.gz", "hersir-1.2.3-macos-arm64.tar.gz", "hersir-1.2.3-windows-x86_64.zip"];
+  // GA-401: the PWA's zip is the last line
+  const NAMES = [
+    "hersir-1.2.3-linux-x86_64.tar.gz",
+    "hersir-1.2.3-macos-arm64.tar.gz",
+    "hersir-1.2.3-windows-x86_64.zip",
+    "hersir-web-1.2.3.zip",
+  ];
   const step = (names, env = {}) => {
     const dir = folder("sums");
     for (const name of names) writeFileSync(join(dir, name), `${name}\n`);
     return { dir, ...runStep(script, dir, { TAG: "", ...env }) };
   };
 
-  it("lists the three archives, one line each as sha256sum writes it, and sha256sum -c passes", () => {
+  it("lists the three archives and the PWA's zip last, one line each as sha256sum writes it, and sha256sum -c passes", () => {
     const r = step(NAMES, { TAG: "v1.2.3" });
     expect(r.status, r.out).toBe(0);
     const sums = readFileSync(join(r.dir, "SHA256SUMS"), "utf8");
@@ -500,8 +508,10 @@ describe.runIf(linux)("Release builds: SHA256SUMS", () => {
   });
 
   it.each([
-    ["one archive is missing", NAMES.slice(0, 2)],
-    ["one is another version", [NAMES[0], "hersir-1.2.4-macos-arm64.tar.gz", NAMES[2]]],
+    ["one archive is missing", [NAMES[0], NAMES[2], NAMES[3]]],
+    ["the PWA's zip is missing", NAMES.slice(0, 3)],
+    ["one is another version", [NAMES[0], "hersir-1.2.4-macos-arm64.tar.gz", NAMES[2], NAMES[3]]],
+    ["the PWA's zip is another version", [...NAMES.slice(0, 3), "hersir-web-1.2.4.zip"]],
     ["there is one too many", [...NAMES, "hersir-1.2.3-linux-arm64.tar.gz"]],
   ])("fails when %s", (_, names) => {
     const r = step(names);
@@ -520,7 +530,12 @@ describe.runIf(linux)("Release builds: SHA256SUMS", () => {
 // Upload to the release, in a folder with what the run kept, with a stand-in gh whose release lists $ASSETS.
 describe.runIf(linux)("Release builds: the upload", () => {
   const script = stepRun("Upload to the release");
-  const NAMES = ["hersir-1.2.3-linux-x86_64.tar.gz", "hersir-1.2.3-macos-arm64.tar.gz", "hersir-1.2.3-windows-x86_64.zip"];
+  const NAMES = [
+    "hersir-1.2.3-linux-x86_64.tar.gz",
+    "hersir-1.2.3-macos-arm64.tar.gz",
+    "hersir-1.2.3-windows-x86_64.zip",
+    "hersir-web-1.2.3.zip",
+  ];
   const ALL = [...NAMES, "SHA256SUMS"];
   const GH = `#!/bin/sh
 { printf 'gh'; for a in "$@"; do printf ' [%s]' "$a"; done; echo; } >> "$RAN"
@@ -540,7 +555,7 @@ exit 0
     expect(script).not.toContain("${{");
   });
 
-  it("uploads the three archives, then SHA256SUMS, replacing any, and checks the release lists the four", () => {
+  it("uploads the three archives and the PWA's zip, then SHA256SUMS, replacing any, and checks the release lists the five", () => {
     const r = step({ assets: ["hersir-1.2.2-linux-x86_64.tar.gz", ...ALL] });
     expect(r.status, r.out).toBe(0);
     expect(r.ran).toEqual([

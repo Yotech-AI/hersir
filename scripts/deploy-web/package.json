@@ -1,0 +1,9 @@
+{
+  "name": "hersir-web-deploy",
+  "private": true,
+  "description": "Wrangler, pinned with its lock file, for Deploy app.hersir.dev (.github/workflows/deploy-web.yml): npm ci --prefix scripts/deploy-web",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "wrangler": "4.171.0"
+  }
+}
