@@ -171,6 +171,19 @@ describe("on this computer while devices use it: the sidebar's foot (B5)", () =>
     expect(m?.[2]).toContain("lucide-unplug");
   });
 
+  // GA-391: your name is the foot's last row now (no Company section); the test-data tag and the connected line stay above it
+  it("sits above your name at the very bottom, under the test-data tag", () => {
+    state.remote = status([device("MacBook", true)]);
+    const s = sideHtml(sideProps({ dataLabel: "qa", dataDir: "/tmp/qa" }));
+    const foot = s.slice(s.indexOf('<div class="side-foot">'));
+    const at = (needle: string) => foot.indexOf(needle);
+    expect(at('class="data-tag"')).toBeGreaterThan(-1);
+    expect(at('class="host-connected"')).toBeGreaterThan(at('class="data-tag"'));
+    expect(at('class="you-wrap"')).toBeGreaterThan(at('class="host-connected"'));
+    expect(foot).toMatch(/<div class="you-wrap"><button [^>]*class="nav-item you-btn"[\s\S]*<\/button><\/div><\/div><\/aside>$/);
+    expect(s).not.toContain("Company");
+  });
+
   it("two and more devices", () => {
     state.remote = status([device("MacBook", true), device("iPhone", true)]);
     expect(line(sideHtml())?.[1]).toBe("MacBook and iPhone are connected");

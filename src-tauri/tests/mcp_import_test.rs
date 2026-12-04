@@ -568,13 +568,14 @@ fn scan_and_import_start_no_server_and_call_no_address() {
 #[test]
 fn the_import_panel_says_what_isnt_in_claude_codes_files() {
     // The panel is McpSettings.tsx; its rows (with the Already in the list badge) are McpImport.tsx since GA-164,
-    // which the first start's onboarding reuses.
+    // which the first start's onboarding reuses. Since GA-393 the panel's hint is one short line: the import is a
+    // read-only copy, and claude.ai connectors and plugins' servers (which aren't in Claude Code's files) are added by
+    // address.
     let ui = ["McpSettings.tsx", "McpImport.tsx"].map(|f| {
         std::fs::read_to_string(format!("{}/../src/components/{f}", env!("CARGO_MANIFEST_DIR"))).unwrap()
     }).join("\n");
-    for must in ["Connectors from your claude.ai account and servers from plugins aren't in these files",
-                 "Hersir doesn't change Claude Code's files, doesn't read its sign-ins and starts no server",
-                 "Already in the list", "An import is a copy"] {
+    for must in ["A copy, read only. Add claude.ai connectors and plugins' servers by address.",
+                 "Already in the list"] {
         assert!(ui.contains(must), "neither McpSettings.tsx nor McpImport.tsx has: {must}");
     }
 }

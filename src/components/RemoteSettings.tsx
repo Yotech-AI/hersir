@@ -13,7 +13,7 @@ import { actionWords, ADD_COMPUTER, AWAKE_HINT, awakeLabel, deviceLine, lastActi
   removeDeviceText, useHint, useLabel } from "../lib/remote";
 import { backupWhen } from "../lib/backups";
 import { CloudAsk } from "./CloudRestore";
-import { Field, FormSection } from "./Form";
+import { Field, FieldControls, FormSection } from "./Form";
 import { AddComputer } from "./AddComputer";
 import { AskBox, PairDialog } from "./PairDialog";
 
@@ -51,11 +51,11 @@ export function RemoteSettings({ shown = true }: { shown?: boolean }) {
   return (
     <>
       <FormSection title="Use from other devices" text={remoteText(host)}>
-        <Field label="Use from other devices" wide error={err.on} hint={blocked ? s.problem?.message : useHint(host)}>
+        <Field label="Use from other devices" error={err.on} hint={blocked ? s.problem?.message : useHint(host)}><FieldControls>
           <label className="check"><input type="checkbox" checked={s.on} disabled={blocked || busy === "set"} onChange={(e) => set({ on: e.target.checked })} />{useLabel(host)}</label>
           {warning && <div className="gh-line warning" role="status"><TriangleAlert className="icon" /><span>{warning}</span></div>}
-        </Field>
-        <Field label="Keep awake" wide hint={AWAKE_HINT}>
+        </FieldControls></Field>
+        <Field label="Keep awake" hint={AWAKE_HINT}>
           <label className="check"><input type="checkbox" checked={s.keepAwake} disabled={!s.on || busy === "set"} onChange={(e) => set({ keepAwake: e.target.checked })} />{awakeLabel(host)}</label>
         </Field>
         <Field label="Your devices" wide error={err.devices}>
@@ -85,7 +85,7 @@ export function RemoteSettings({ shown = true }: { shown?: boolean }) {
           </div>
         </Field>
         {s.signedIn && (
-          <Field label="Your other computers" wide hint="Work on another computer's projects from here: pair with the code it shows.">
+          <Field label="Your other computers" hint="Work on another computer's projects from here: pair with the code it shows.">
             <div className="bk-actions">
               <button type="button" className="btn sm" onClick={() => setAsking({ kind: "add-computer" })}><MonitorSmartphone className="icon" />{ADD_COMPUTER}</button>
             </div>

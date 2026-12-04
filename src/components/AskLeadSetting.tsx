@@ -12,9 +12,9 @@ export function AskLeadSetting({ say }: { say: (ok: boolean, text: string) => vo
     setAskLeadEnabled(next).catch((e) => { setOn(!next); say(false, String(e)); });
   };
   return (
-    <Field label="Questions" wide hint={on === false
+    <Field label="Questions" hint={on === false
       ? "Off: an agent that needs a decision puts its card in your Inbox at once."
-      : "An agent that needs a decision asks the Chief first: it answers from memory and the card, and the agent carries on, or it asks you in the Inbox with the options and its advice. Money, scope, deadlines, client messages, security and deleting always come to you."}>
+      : "Agents ask the Chief first. Money, scope, security and deleting come to you."}>
       <label className="check"><input type="checkbox" checked={on !== false} disabled={on === null} onChange={(e) => flip(e.target.checked)} />Ask the Chief first</label>
     </Field>
   );

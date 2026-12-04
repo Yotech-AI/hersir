@@ -1013,22 +1013,48 @@ const textOf = (el: Element | null | undefined) => (el?.textContent ?? "").trim(
 const textsOf = (sel: string, root: ParentNode = document) => [...root.querySelectorAll(sel)].map((e) => textOf(e));
 const cellsOf = (tr: Element) => [...tr.querySelectorAll("td")].map((td) => textOf(td));
 
-/** GA-33, against prep_usage's runs (today: $0.57 of the Backend Agent on KADE and GFW, a Codex run on KADE with tokens but
- * no cost, a Team Lead chat turn of $0.03; 20 days ago: $1.00 on KADE). Company lists Usage above Team and it is the page
- * shown. GA-62: it opens on Subscription, the first tab, with a block per coding CLI entry and the limits prep_usage kept
- * (Claude Code, Claude Code 2, Codex, and Gemini, which can't be read) and the agents on each, no period switch and no
- * table cut off. Then Total: the period switch and the labels; today's numbers on each tab, which agree with each other;
- * 30 days takes in the older run; then the Projects list's AI usage column, sorted by a click on its header. */
-export async function usageProbe() {
-  const company = [...document.querySelectorAll(".side .nav-section")].find((s) => textOf(s.querySelector(".nav-label")) === "Company");
-  const companyItems = company ? textsOf("a.nav-item", company) : [];
-  const usageOn = textOf(company?.querySelector('a.nav-item[aria-current="page"]')) === "Usage";
-  if (!(await waitFor(() => q(".usage-tab"), 6000))) return { ok: false, error: "the Usage page shows no tab", company: companyItems, page: textOf(q(".main")).slice(0, 300) };
+/** GA-389: a page's group in the Settings window's sidebar (Usage, Users, Settings), and one of its items' links. */
+const windowGroup = (page: string) => [...document.querySelectorAll(".sw-side .sw-group")].find((g) => textOf(g.querySelector(".sw-group-row")) === page) ?? null;
+const windowItemLink = (page: string, item: string) => [...(windowGroup(page)?.querySelectorAll<HTMLAnchorElement>(".sw-item") ?? [])].find((a) => textOf(a) === item) ?? null;
 
-  const tabs = textsOf(".tabs button.tab");
-  const selectedTab = () => textOf(q('.tabs button.tab[aria-selected="true"]'));
+/** GA-391: opens the menu of your name at the sidebar's foot and chooses `item` in it. Says what the menu listed, whether
+ *  it had `item` and whether it closed. A Settings window open already goes first (back to the page under it), so what
+ *  opens after is the menu's doing. */
+async function viaYouMenu(item: string) {
+  if (q(".sw-scrim")) {
+    window.location.hash = "#/tasks";
+    await waitFor(() => (q(".sw-scrim") ? null : true), 4000);
+  }
+  const button = await waitFor(() => q<HTMLButtonElement>(".side .you-wrap > .you-btn"), 4000);
+  if (!button) return { items: [] as string[], chose: false, closed: false, error: "no button with your name at the sidebar's foot" };
+  button.click();
+  const menu = await waitFor(() => q('.side .you-menu[role="menu"]'), 2000);
+  const options = [...(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+  const labelOf = (o: Element) => textOf(o.querySelector("span:not(.kbd)"));
+  const items = options.map(labelOf);
+  const option = options.find((o) => labelOf(o) === item);
+  option?.click();
+  const closed = !!(await waitFor(() => (q(".side .you-menu") ? null : true), 2000));
+  return { items, chose: !!option, closed, error: option ? null : `no ${item} in the menu` };
+}
+
+/** GA-33, against prep_usage's runs (today: $0.57 of the Backend Agent on KADE and GFW, a Codex run on KADE with tokens but
+ * no cost, a Team Lead chat turn of $0.03; 20 days ago: $1.00 on KADE). GA-391: the menu of your name at the sidebar's foot
+ * lists Usage, Team, Users and Settings, and its Usage opens the Settings window at Usage. GA-62: it opens on
+ * Subscription, the first tab, with a block per coding CLI entry and the limits prep_usage kept (Claude Code, Claude Code 2,
+ * Codex, and Gemini, which can't be read) and the agents on each, no period switch and no table cut off. Then Total: the
+ * period switch and the labels; today's numbers on each tab, which agree with each other; 30 days takes in the older run;
+ * then the Projects list's AI usage column, sorted by a click on its header. */
+export async function usageProbe() {
+  const viaMenu = await viaYouMenu("Usage");
+  if (!(await waitFor(() => q(".usage-tab"), 6000))) return { ok: false, error: "the Usage page shows no tab", menu: viaMenu, page: textOf(q(".main")).slice(0, 300) };
+  // GA-389: Usage is in the Settings window, its tabs the items under Usage in the window's sidebar, the open one highlighted
+  // and its row open; the period's days follow the item's name in the content's header
+  const usageOn = textOf(q(".sw-side .sw-group-row.open")) === "Usage";
+  const tabs = textsOf(".sw-item", windowGroup("Usage") ?? undefined);
+  const selectedTab = () => textOf(q('.sw-side .sw-item[aria-current="page"]'));
   const pressedChip = () => textOf(q('[aria-label="Period"] .chip[aria-pressed="true"]'));
-  const shownDays = () => textOf(q(".topbar .crumbs .faint"));
+  const shownDays = () => textOf(q(".sw-head .sw-extra"));
   const now = new Date();
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const sinceOf: Record<string, number> = { Today: today, "7 days": today - 6 * DAY, "30 days": today - 29 * DAY, "This month": Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) };
@@ -1038,7 +1064,7 @@ export async function usageProbe() {
     return !!(await waitFor(() => (pressedChip() === label && shownDays() === daysOf(label) ? true : null), 4000));
   };
   const tab = async (label: string) => {
-    buttonByText(q(".tabs") ?? document, label)?.click();
+    windowItemLink("Usage", label)?.click();
     return !!(await waitFor(() => (selectedTab() === label ? true : null), 2000));
   };
   const table = (label: string) => q(`table[aria-label="${label}"]`);
@@ -1128,7 +1154,7 @@ export async function usageProbe() {
   // The Projects list: AI usage this month, sortable.
   window.location.hash = "#/projects";
   const th = await waitFor(() => [...document.querySelectorAll("table.grid th")].find((h) => textOf(h).startsWith("AI usage")) as HTMLElement | undefined, 4000);
-  if (!th) return { ok: false, error: "no AI usage column on the Projects list", company: companyItems, first, labelled, totalOk, agents, projects };
+  if (!th) return { ok: false, error: "no AI usage column on the Projects list", menu: viaMenu, first, labelled, totalOk, agents, projects };
   const heads = textsOf("table.grid thead th");
   const at = heads.findIndex((h) => h.startsWith("AI usage")), nameAt = heads.findIndex((h) => h.startsWith("Project"));
   const list = () => [...document.querySelectorAll("table.grid tbody tr")].map(cellsOf).filter((c) => c.length === heads.length).map((c) => [c[nameAt], c[at]]);
@@ -1149,11 +1175,11 @@ export async function usageProbe() {
   const sort1 = await sorted(), sort2 = await sorted();
   const sortOk = sort1.ok && sort2.ok && sort1.arrow !== sort2.arrow;
 
-  const companyOk = companyItems.indexOf("Usage") >= 0 && companyItems.indexOf("Usage") + 1 === companyItems.indexOf("Team") && usageOn;
+  const menuOk = same(viaMenu.items, ["Usage", "Team", "Users", "Settings"]) && viaMenu.chose && viaMenu.closed && usageOn;
   const firstOk = same(tabs, ["Subscription", "Total", "Agents", "Projects"]) && same(chips, ["Today", "7 days", "30 days", "This month"])
     && toTotal && first.tab === "Total" && first.period === "This month" && first.days === first.want_days && first.bars === first.want_bars;
-  const ok = companyOk && subscriptionOk && firstOk && labelled && totalOk && agentsOk && projectsOk && periodsOk && thirtyOk && columnOk && sortOk;
-  return { ok, company: companyItems, usage_on: usageOn, tabs, subscription, subscription_ok: subscriptionOk, chips, first, labelled, metrics,
+  const ok = menuOk && subscriptionOk && firstOk && labelled && totalOk && agentsOk && projectsOk && periodsOk && thirtyOk && columnOk && sortOk;
+  return { ok, menu: viaMenu, menu_ok: menuOk, usage_on: usageOn, tabs, subscription, subscription_ok: subscriptionOk, chips, first, labelled, metrics,
     unknown_line: unknownLine, total_ok: totalOk,
     agents, agents_total: agentsTotal, projects, projects_total: projectsTotal, periods: { today: toToday, d7: to7, d30: to30, month: toMonth },
     projects_30: projects30, total_30: total30, column, column_ok: columnOk, sort: [sort1, sort2] };
@@ -1480,7 +1506,8 @@ const islandsState = () => {
     app_bg: acs?.backgroundImage ?? null, app_pad: acs?.paddingTop ?? null, app_gap: acs?.columnGap ?? null,
     side: rect(side), side_look: look(side), main: rect(main), page: rect(page), page_look: look(page), page_in_main: !!page && page.parentElement === main,
     bar: rect(bar), bar_look: look(bar), bar_in_page: !!bar && !!page?.contains(bar),
-    corner: (() => { const e = document.elementFromPoint(2, 2); return e ? `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]}` : null; })() };
+    // under the Settings window's dimmed layer when it is open (GA-389)
+    corner: (() => { const e = document.elementsFromPoint(2, 2).find((x) => !x.closest(".sw-scrim")); return e ? `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]}` : null; })() };
 };
 type IslandsState = ReturnType<typeof islandsState>;
 /** The tokens of design/islands round 3 as the WebView computes them: the island's fill and the background's three colours. */
@@ -1724,8 +1751,9 @@ async function sidebarCloseProbe() {
   await sleep(200); await nextFrame();
   const closed = { ...sideClosedState(), focus: document.activeElement?.getAttribute("aria-label") ?? null };
   // 2. every page, at the window's size, then at 900 × 600
-  const PAGES = ["#/inbox", "#/tasks", "#/board", ...(task ? [`#/task/${task.id}`] : []), "#/chat", "#/chats", "#/projects", "#/clients", "#/team", "#/users", "#/usage",
-    "#/memory/shared", "#/editor", "#/settings/general", "#/settings/appearance"];
+  // GA-389: Users, Usage and Settings are in the Settings window, over one of these, no longer pages of their own
+  const PAGES = ["#/inbox", "#/tasks", "#/board", ...(task ? [`#/task/${task.id}`] : []), "#/chat", "#/chats", "#/projects", "#/clients", "#/team",
+    "#/memory/shared", "#/editor"];
   const visit = async (hash: string) => {
     if (hash === "#/tasks" || hash === "#/board") await showTasks(hash === "#/tasks" ? "list" : "board"); else await goTo(hash, ".page-island .topbar .crumbs, .page-island .topbar");
     await sleep(250); await nextFrame();
@@ -1853,8 +1881,9 @@ export async function appearanceProbe(phase: "set" | "kept") {
   const sidebar = await sidebarCloseProbe();
   await sleep(300);
 
-  // The tab, its controls, and the default look.
-  const tabs = { labels: textsOf('.tabs[role="tablist"] button[role="tab"]'), selected: textOf(q('.tabs button[aria-selected="true"]')),
+  // The tab, its controls, and the default look. GA-389: the tabs are the Settings window's items under Settings, the open
+  // one highlighted, Save settings in the content's header.
+  const tabs = { labels: textsOf(".sw-item", windowGroup("Settings") ?? undefined), selected: textOf(q('.sw-side .sw-item[aria-current="page"]')),
     shown: [...document.querySelectorAll(".settings-panel")].filter((p) => p.getClientRects().length > 0).map((p) => p.getAttribute("aria-label")),
     address: location.hash };
   const panel = appearancePanel()!;
@@ -1863,18 +1892,18 @@ export async function appearanceProbe(phase: "set" | "kept") {
     reset_text: textOf(q("button.link", panel)) };
   const defaults = { html_vars: htmlVars(), font_attr: document.documentElement.dataset.font ?? null, theme: document.documentElement.dataset.theme ?? null,
     density: document.documentElement.dataset.density ?? null, kept: kept(),
-    nav: box(q(".side .nav-item")), side: box(q(".side")).w, topbar: box(q(".topbar")).h, save: box(q(".topbar .btn.primary")).h, tab: box(q(".tabs .tab")).fs,
+    nav: box(q(".side .nav-item")), side: box(q(".side")).w, topbar: box(q(".topbar")).h, save: box(q(".sw-head .btn.primary")).h, tab: box(q(".sw-side .sw-item")).fs,
     bubble: box(q(".chat-sample .bubble")).fs, agent: box(q(".chat-sample .prose")).fs, docs: box(q(".docs-sample .prose")).fs, docs_h3: box(q(".docs-sample h3")).fs,
     pressed: { chat: pressedIn("Chat size"), ui: pressedIn("Interface size"), docs: pressedIn("Tasks and docs size"), theme: pressedIn("Theme"), density: pressedIn("Density") } };
-  const tabOk = JSON.stringify(tabs.labels) === JSON.stringify(["General", "Appearance", "Notifications", "Agents and runs", "MCP servers", "GitHub and Bitbucket"])
+  const tabOk = JSON.stringify(tabs.labels) === JSON.stringify(["General", "Appearance", "Notifications", "Agents and runs", "MCP servers", "GitHub and Bitbucket", "Hersir Cloud"])
     && tabs.selected === "Appearance" && JSON.stringify(tabs.shown) === '["Appearance"]';
   const controlsOk = JSON.stringify(controls.groups) === JSON.stringify(["Font", "Chat size", "Interface size", "Tasks and docs size", "Theme", "Density"])
     && JSON.stringify(controls.fonts) === JSON.stringify(["Atkinson Hyperlegible", "JetBrains Mono", "Inter", "Geist", "Hack"])
     && controls.reset_disabled === true && controls.reset_text === "Reset to defaults";
-  // tab: the Settings tab's name, t-label (fs-sm, 12.5; a label grows 1px at most) since GA-295 made them Island tabs
+  // tab: an item's name in the Settings window's sidebar (GA-389), the size of the app's sidebar rows
   const defaultsOk = Object.keys(defaults.html_vars).length === 0 && defaults.font_attr === null && defaults.theme === "dark" && defaults.density === null
     && Object.keys(defaults.kept).length === 0 && defaults.nav.fs === 13.5 && defaults.nav.h === 32 && defaults.side === 248 && defaults.topbar === 44
-    && defaults.save === 30 && defaults.tab === 12.5 && defaults.bubble === 13.5 && defaults.agent === 15 && defaults.docs === 15 && defaults.docs_h3 === 15.5
+    && defaults.save === 30 && defaults.tab === 13.5 && defaults.bubble === 13.5 && defaults.agent === 15 && defaults.docs === 15 && defaults.docs_h3 === 15.5
     && JSON.stringify(defaults.pressed) === JSON.stringify({ chat: ["15"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
     && defaults.nav.family === "Atkinson Hyperlegible Next";
   // GA-290: the window in islands at the defaults (Settings has a top bar), in dark; the mountains' checkbox is gone.
@@ -1894,10 +1923,10 @@ export async function appearanceProbe(phase: "set" | "kept") {
     && !islands.glass.html_glass && islands.glass.html_bg === ISLANDS.dark.island && islands.glass.body_bg === ISLANDS.dark.island
     && islands.glass.linux_ua && islands.glass.kept === null;
 
-  // Tabs work like the Usage page's, in the address; an edit not saved yet survives a switch to another tab and back.
+  // The window's items under Settings work like Usage's, in the address; an edit not saved yet survives opening another and back.
   const tabTo = async (label: string) => {
-    [...document.querySelectorAll('.tabs button[role="tab"]')].find((b) => textOf(b) === label)?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    return !!(await waitFor(() => (textOf(q('.tabs button[aria-selected="true"]')) === label ? true : null), 3000));
+    windowItemLink("Settings", label)?.click();
+    return !!(await waitFor(() => (textOf(q('.sw-side .sw-item[aria-current="page"]')) === label ? true : null), 3000));
   };
   const shownPanels = () => [...document.querySelectorAll(".settings-panel")].filter((p) => p.getClientRects().length > 0).map((p) => p.getAttribute("aria-label"));
   await tabTo("Agents and runs");
@@ -1956,7 +1985,8 @@ export async function appearanceProbe(phase: "set" | "kept") {
         .slice(0, 6).map((x) => { const r = x.getBoundingClientRect(); return { el: `${x.tagName.toLowerCase()}.${String(x.className).split(" ").join(".")}`, w: Math.round(r.width), out: Math.round(r.right - p.right),
           need: Math.round(x.parentElement ? x.parentElement.scrollWidth : r.width), text: textOf(x).slice(0, 30) }; }) : [] };
   };
-  const BAR_PAGES = ["#/inbox", "#/tasks", "#/board", "#/chat", "#/chats", "#/projects", "#/clients", "#/team", "#/users", "#/usage", "#/memory/shared", "#/editor", "#/settings/general"];
+  // GA-389: Users, Usage and Settings are in the Settings window, no longer pages with a top bar
+  const BAR_PAGES = ["#/inbox", "#/tasks", "#/board", "#/chat", "#/chats", "#/projects", "#/clients", "#/team", "#/memory/shared", "#/editor"];
   const bars: Record<string, unknown> = {}, small: Record<string, unknown> = {};
   for (const hash of BAR_PAGES) {
     if (hash === "#/tasks" || hash === "#/board") await showTasks(hash === "#/tasks" ? "list" : "board"); else await goTo(hash, ".page-island .topbar .crumbs, .page-island .topbar");
@@ -1989,13 +2019,14 @@ export async function appearanceProbe(phase: "set" | "kept") {
   const clicked = [await pick("Chat size", "20"), await pick("Interface size", "16.5"), await pick("Tasks and docs size", "20")];
   await sleep(200);
   const big = { html_vars: htmlVars(), kept: kept(), reset_disabled: (q<HTMLButtonElement>("button.link", appearancePanel() ?? document))?.disabled ?? null,
-    nav: box(q(".side .nav-item")), side: box(q(".side")).w, topbar: box(q(".topbar")).h, save: box(q(".topbar .btn.primary")).h, tab: box(q(".tabs .tab")).fs,
+    nav: box(q(".side .nav-item")), side: box(q(".side")).w, topbar: box(q(".topbar")).h, save: box(q(".sw-head .btn.primary")).h, tab: box(q(".sw-side .sw-item")).fs,
     bubble: box(q(".chat-sample .bubble")).fs, agent: box(q(".chat-sample .prose")).fs, docs: box(q(".docs-sample .prose")).fs, docs_h3: box(q(".docs-sample h3")).fs,
-    section: box(q(".settings-panel:not([hidden]) .form-section > header h3")).fs, settings_cut: cutOff(ROWS), settings_wide: sideways([".side", ".main", ".content"]),
+    section: box(q(".settings-panel:not([hidden]) .form-section > header h3")).fs, settings_cut: cutOff([...ROWS, ".sw-side .nav-item", ".sw-head"]),
+    settings_wide: sideways([".side", ".main", ".content", ".sw-side", ".sw-head", ".sw-body"]),
     islands: islandsState() };
   const bigOk = clicked.every(Boolean) && big.html_vars["--chat-grow"] === "5px" && big.html_vars["--ui-grow"] === "3px" && big.html_vars["--docs-grow"] === "5px"
     && JSON.stringify(big.kept) === JSON.stringify({ "gizai-size-chat": "20", "gizai-size-ui": "16.5", "gizai-size-docs": "20" }) && big.reset_disabled === false
-    && big.nav.fs === 16.5 && big.nav.h === 37 && big.side === 266 && big.topbar === 49 && big.save === 35 && big.tab === 13.5
+    && big.nav.fs === 16.5 && big.nav.h === 37 && big.side === 266 && big.topbar === 49 && big.save === 35 && big.tab === 16.5
     && big.bubble === 18.5 && big.agent === 20 && big.docs === 20 && big.docs_h3 === 18 && near(big.section, 16.5, 0.01)
     && big.settings_cut.length === 0 && big.settings_wide.length === 0 && islandsOn(big.islands, "dark", 49);
 

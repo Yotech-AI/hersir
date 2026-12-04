@@ -48,7 +48,8 @@ const { ClaudeDesktopSettings } = await import("./ClaudeDesktopSettings");
 
 // The card's texts, word for word.
 const ADD = "Add it to Claude Desktop's settings";
-const NO_CONFIG = "Claude Desktop's settings weren't found on this computer: you'll paste the entry yourself.";
+// GA-393: shorter
+const NO_CONFIG = "Claude Desktop's settings weren't found: you'll paste the entry yourself.";
 const NO_SHIM = "Hersir can't find its hersir-mcp program next to Hersir: reinstall Hersir.";
 const REOPEN = "Quit and reopen Claude Desktop, then ask Claude: \"What's on my Hersir board?\"";
 const PASTE = "In Claude Desktop: Settings → Developer → Edit Config. Paste this into the file (add the \"hersir\" server next to any servers already there), save it, then quit and reopen Claude Desktop.";

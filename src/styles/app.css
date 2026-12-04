@@ -217,6 +217,7 @@ select.chip { appearance: none; padding-right: 26px; background-image: url("data
 .cloud-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .input.cloud-group-input { flex: none; width: 120px; }
 .input.cloud-code-input { flex: 0 1 380px; width: 380px; min-width: 0; }
+.input.cloud-name-input { flex: 0 1 320px; width: 320px; min-width: 0; }
 .cloud-account > span { min-width: 0; overflow-wrap: anywhere; }
 .cloud-computers .bk-when { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .cloud-computers .bk-when .icon { color: var(--text-2); }
@@ -548,6 +549,121 @@ a.member:hover { border-color: var(--line-2); }
 /* the tabs are in the island's header above (design/islands-settings: Settings), so the form starts 16px under it */
 .settings-page { gap: 18px; padding-top: 16px; }
 .settings-panel[hidden] { display: none; }
+
+/* ---------- Settings' rows (GA-393), as Claude Desktop's settings ---------- */
+/* Form.tsx's own markup, laid out in the Settings window only (.settings-panel), so the drawers keep their grid. A section
+   is its title, and at most one short faint line, above its rows, with space before the next section. A thin line
+   separates the rows. */
+.settings-panel .form-section { display: block; padding: 0; border: 0; }
+.settings-panel .form-section > header { margin-bottom: 6px; }
+.settings-panel .form-section > header h3 { margin: 0; }
+.settings-panel .form-section > header p { margin: 2px 0 0; }
+.settings-panel .form-section > .fields { display: flex; flex-direction: column; gap: 0; }
+.settings-panel .form-section > .fields > * { padding: 12px 0; }
+.settings-panel .form-section > .fields > * + * { border-top: 1px solid var(--line); }
+.settings-panel .fields > .field > label:first-child { font-size: var(--fs); font-weight: 500; color: var(--text); }
+.settings-panel .fields > .field > .hint { font-size: var(--fs-sm); line-height: 1.45; color: var(--text-3); }
+.settings-panel .fields > .field > .warn, .settings-panel .fields > .field > .error { font-size: var(--fs-sm); line-height: 1.45; }
+/* a checkbox as the control keeps its own look, not a label's */
+.settings-panel .fields > .field > label.check:not(:first-child) { font-size: inherit; font-weight: 400; color: var(--text); }
+/* A row: its label, with at most one short faint line under it, at the left; its control at the right, centred on the
+   row. A warning or error goes under the row, full width and in full. Several controls are one FieldControls. */
+.settings-panel .fields > .field:not(.wide) { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto;
+  align-items: center; column-gap: 32px; row-gap: 0; }
+.settings-panel .fields > .field:not(.wide) > label:first-child { grid-column: 1; grid-row: 1; align-self: end; }
+.settings-panel .fields > .field:not(.wide) > .hint { grid-column: 1; grid-row: 2; align-self: start; margin-top: 2px; }
+/* no hint (or a warning in its place): the label alone, centred on the row */
+.settings-panel .fields > .field:not(.wide):not(:has(> .hint)) > label:first-child { grid-row: 1 / span 2; align-self: center; }
+.settings-panel .fields > .field:not(.wide) > :not(label:first-child, .hint, .warn, .error) { grid-column: 2; grid-row: 1 / span 2;
+  justify-self: end; align-self: center; min-width: 0; max-width: 480px; }
+.settings-panel .fields > .field:not(.wide) > .warn, .settings-panel .fields > .field:not(.wide) > .error { grid-column: 1 / -1; grid-row: 3; margin-top: 8px; }
+.settings-panel .fields > .field:not(.wide) > .field-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+/* the controls at the right keep one width, so they line up from row to row */
+.settings-panel .fields > .field:not(.wide) > :is(.input, .select),
+.settings-panel .fields > .field:not(.wide) > .field-controls > :is(.input, .select) { width: 260px; }
+.settings-panel .fields > .field:not(.wide) > .input-group > .input,
+.settings-panel .fields > .field:not(.wide) > .field-controls > .input-group > .input { flex: none; width: 260px; }
+.settings-panel .fields > .field:not(.wide) > .input.mono,
+.settings-panel .fields > .field:not(.wide) :is(.input-group, .field-controls) > .input.mono { width: 300px; }
+.settings-panel .fields > .field:not(.wide) .input[type="number"] { flex: none; width: 110px; }
+.settings-panel .fields > .field:not(.wide) > .mono:not(.input),
+.settings-panel .fields > .field:not(.wide) > .field-controls > .mono:not(.input) { text-align: right; overflow-wrap: anywhere; }
+.settings-panel .fields > .field:not(.wide) > .field-controls > .gh-line { text-align: left; }
+/* a choice of a few (radios, and a box under them) lines up at its left */
+.settings-panel .fields > .field:not(.wide) > .field-controls:has(> .radios) { align-items: flex-start; }
+/* A list or a block (`wide`): its label, and its line, above it, full width, under the same row lines. */
+.settings-panel .fields > .field.wide { gap: 8px; }
+.settings-panel .fields > .field.wide > label:first-child { order: -2; }
+.settings-panel .fields > .field.wide > .hint { order: -1; margin-top: -6px; }
+/* a narrow window leaves the label too little room beside the control: the control goes under it, at the left */
+@media (max-width: 900px) {
+  .settings-panel .fields > .field:not(.wide) { grid-template-columns: minmax(0, 1fr); }
+  .settings-panel .fields > .field:not(.wide) > label:first-child,
+  .settings-panel .fields > .field:not(.wide):not(:has(> .hint)) > label:first-child { grid-row: 1; align-self: auto; }
+  .settings-panel .fields > .field:not(.wide) > :not(label:first-child, .hint, .warn, .error) { grid-column: 1; grid-row: 3;
+    justify-self: start; max-width: 100%; margin-top: 8px; }
+  .settings-panel .fields > .field:not(.wide) > .warn, .settings-panel .fields > .field:not(.wide) > .error { grid-row: 4; }
+  .settings-panel .fields > .field:not(.wide) > .field-controls { align-items: flex-start; }
+  .settings-panel .fields > .field:not(.wide) > .mono:not(.input),
+  .settings-panel .fields > .field:not(.wide) > .field-controls > .mono:not(.input) { text-align: left; }
+}
+
+/* ---------- the Settings window (GA-389; SettingsWindow.tsx): Settings, Usage and Users, as Claude Desktop's ---------- */
+/* Centred over the app, which is dimmed behind it: 1200 wide and 85% of the window's height at most, 24px from the edges in
+   a small window, with .pal's floating look. It sits under the drawers (.scrim 40, .drawer 41) and asks (.ask-scrim 60), so
+   one opened from it (Add person) shows above it. No transform on it: what is fixed inside it (an ask, a picker) stays
+   placed on the app's window. */
+.sw-scrim { position: fixed; inset: 0; z-index: 35; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--scrim); animation: gz-fade .16s ease-out; }
+.sw { display: flex; flex-direction: column; width: min(1200px, 100%); height: min(85vh, 100%); min-height: 0; overflow: hidden; border: 1px solid var(--line-2);
+  border-radius: var(--radius-xl); background: var(--float); box-shadow: var(--shadow-pop); outline: none; }
+/* its header: Settings at the left, Close at the right, a line under them across the window */
+.sw-top { display: flex; flex: none; align-items: center; gap: 8px; height: calc(52px + var(--ui-box, 0px)); padding: 0 10px 0 20px; border-bottom: 1px solid var(--line); }
+.sw-top h2 { flex: 1; margin: 0; font-size: calc(var(--fs) + 2.5px); font-weight: 600; color: var(--text); }
+.sw-split { display: flex; flex: 1; min-height: 0; }
+/* its sidebar, a line at its right: a row per page (its icon and name), its items indented under it, the open one highlighted
+   as the app's sidebar rows (.nav-item.on); the open item's page row in text colour. The search comes at its top (GA-392). */
+.sw-side { display: flex; flex: none; flex-direction: column; width: 230px; padding: 10px 8px; overflow-y: auto; border-right: 1px solid var(--line); }
+.sw-group { display: flex; flex-direction: column; gap: 2px; }
+.sw-group + .sw-group { margin-top: 10px; }
+.sw-group-row.open, .sw-group-row.open .icon { color: var(--text); }
+/* the items' names line up with their page's name: the row's 8px, the icon's 16 and the 10 between */
+.sw-side .sw-item { padding-left: 34px; }
+.sw-side .nav-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the open item: its header (its name, and what the page's top bar and tab bar held at the right), then its content, which
+   scrolls on its own */
+.sw-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.sw-head { display: flex; flex: none; align-items: center; gap: 10px; min-height: calc(52px + var(--ui-box, 0px)); padding: 0 16px 0 28px; }
+.sw-title { flex: none; margin: 0; font-size: calc(var(--fs) + 2.5px); font-weight: 600; color: var(--text); white-space: nowrap; }
+.sw-extra { flex: none; font-size: var(--fs-sm); white-space: nowrap; }
+.sw-head .actions { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.sw-head .usage-tools { padding: 0; }
+.sw-head .chips { flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.sw-head .chip { flex: none; }
+.sw-body { flex: 1; min-height: 0; overflow: auto; }
+/* Users: its table scrolls under its own header row */
+.sw-body.sw-table { display: flex; flex-direction: column; overflow: hidden; }
+.sw-note { flex: none; margin: 0; padding: 0 28px 10px; font-size: var(--fs-sm); }
+.sw .grid th { background: var(--float); }
+/* GA-392: the sidebar's Search field, at its top and staying there as the sidebar scrolls; while it has text, what it finds
+   in place of the groups: each its name, with its place under it, faint, the active one as the open item's row */
+.sw-search { position: sticky; top: -10px; z-index: 1; display: flex; flex: none; align-items: center; margin: -10px -8px 8px; padding: 10px 8px 2px; background: var(--float); }
+.sw-search > .icon { position: absolute; left: 18px; color: var(--text-3); pointer-events: none; }
+.sw-search .input { height: calc(32px + var(--ui-box, 0px)); padding-left: 32px; }
+.sw-results { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.sw-result { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 6px 8px; border-radius: var(--radius); cursor: pointer; }
+.sw-result:hover { background: var(--hover); }
+.sw-result.on { background: var(--selected); }
+.sw-r-name { color: var(--text); font-size: var(--fs); font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.sw-r-place { color: var(--text-3); font-size: var(--fs-sm); line-height: 1.35; overflow-wrap: anywhere; }
+.sw-none { margin: 6px 8px; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+/* the setting a result opened, highlighted for about 2 seconds (reveal.ts highlight()): a band across its row */
+[data-revealed] { animation: revealed 2s ease-out forwards; }
+.settings-panel label.check[data-revealed] { border-radius: var(--radius-s); }
+@keyframes revealed {
+  0%, 60% { background-color: var(--accent-soft); box-shadow: -10px 0 0 var(--accent-soft), 10px 0 0 var(--accent-soft); }
+  100% { background-color: transparent; box-shadow: -10px 0 0 transparent, 10px 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) { [data-revealed] { animation: none; background-color: var(--accent-soft); } }
 
 /* ---------- Settings → GitHub ---------- */
 .gh-line { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; color: var(--text); }
@@ -993,7 +1109,10 @@ span.mem-tag { cursor: default; }
 .app.has-rail { grid-template-columns: var(--size-topbar) var(--size-side) minmax(0, 1fr); }
 .app.has-rail.side-closed { grid-template-columns: var(--size-topbar) minmax(0, 1fr); }
 .app.has-rail .side-tools { left: calc(2 * var(--island-gap) + var(--size-topbar)); }
-.host-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; padding-top: 4px; overflow-y: auto; }
+/* No scrollbar: overflow-x hidden, so nothing in a tile makes the rail scroll sideways (GA-394); with more computers than fit
+   it still scrolls with the wheel or trackpad, without a bar, as .tabs.island-tabs */
+.host-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; padding-top: 4px; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
+.host-rail::-webkit-scrollbar { display: none; }
 .host-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 40px; padding: 4px 0; border: 0; border-radius: var(--radius); background: none;
   color: var(--text-2); font-family: inherit; cursor: pointer; }
 .host-tile:hover { background: var(--canvas-hover); }
@@ -1004,13 +1123,16 @@ span.mem-tag { cursor: default; }
 .host-tile.off .host-mark { border-style: dashed; border-color: var(--line-2); }
 .host-initials { font-size: var(--fs-sm); font-weight: 600; letter-spacing: .02em; }
 .host-name { max-width: 40px; overflow: hidden; font-size: 10.5px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-/* the Inbox count: needs on needs-soft over island, as the closed sidebar's toolbar */
-.host-badge { position: absolute; top: -6px; right: -8px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill);
+/* the Inbox count: needs on needs-soft over island, as the closed sidebar's toolbar. Its right, as .host-corner's, keeps it
+   inside the rail: -6px, 1px inside the 44px rail; when compact makes the rail narrower, -7px less half --ui-box (-5px in the
+   40px rail, -4.5px in the 39px one), at its edge, so overflow-x hidden never cuts it off. A longer count grows to the left (GA-394) */
+.host-badge { position: absolute; top: -6px; right: max(-6px, calc(-7px - var(--ui-box, 0px) / 2)); min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill);
   background: linear-gradient(var(--needs-soft), var(--needs-soft)), var(--island); color: var(--needs); font-size: 10px; font-weight: 650; line-height: 16px; text-align: center; }
 /* connected: a 6px success dot, always with its words (the tooltip); teal stays for an agent at work */
 .host-dot, .remote-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
 .host-dot { position: absolute; right: -3px; bottom: -3px; box-shadow: 0 0 0 2px var(--canvas-from); }
-.host-corner { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--island); }
+/* the corner icon ends where the Inbox count does, inside the rail at every interface size and density (GA-394) */
+.host-corner { position: absolute; right: max(-6px, calc(-7px - var(--ui-box, 0px) / 2)); bottom: -6px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--island); }
 .host-corner .icon { width: 12px; height: 12px; color: var(--text-2); }
 .host-tile[data-state="old_version"] .host-corner .icon { color: var(--needs); }
 .host-add .host-mark { border-style: dashed; border-color: var(--line-2); }

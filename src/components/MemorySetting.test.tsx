@@ -45,16 +45,17 @@ describe("Settings → Runs → Use memory", () => {
   it("is on, with what it gives, when memory is on", () => {
     const html = render(true);
     expect(html).toContain('<input type="checkbox" checked=""/>Use memory');
-    expect(html).toContain("Runs get their agent&#x27;s notes");
+    // GA-393: one line
+    expect(html).toContain("Runs and the Chief&#x27;s chat get their notes. An agent&#x27;s form can turn it off.");
   });
   it("says what off means when it is off", () => {
     const html = render(false);
     expect(html).toContain('<input type="checkbox"/>Use memory');
-    expect(html).toContain("Off for every agent");
+    expect(html).toContain("Off for every agent: no notes in runs and chat, and nothing learned is kept.");
   });
-  it("names the Chief, on and off (GA-254)", () => {
-    expect(render(true)).toContain("and the Chief&#x27;s chat gets its notes.");
-    expect(render(false)).toContain("The Chief&#x27;s memory tools still work.");
+  // GA-393: the line for off no longer names the Chief's memory tools; neither names the Team Lead
+  it("names the Chief, not the Team Lead (GA-254)", () => {
+    expect(render(true)).toContain("the Chief&#x27;s chat get their notes.");
     for (const on of [true, false]) expect(render(on)).not.toContain("Team Lead");
   });
   it("can't be switched before it has loaded", () => {

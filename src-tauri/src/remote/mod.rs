@@ -54,13 +54,23 @@ pub const KEEP_AWAKE_KEY: &str = "remote_keep_awake";
 /// …and the host the window showed last (GA-373).
 pub const LAST_HOST_KEY: &str = "remote_last_host";
 
-/// The session's app string: `hersir-desktop 0.21.0`.
-pub fn app_string() -> String {
-    format!("hersir-desktop {}", env!("CARGO_PKG_VERSION"))
+/// The session's app string: `hersir-desktop 0.22.0`, this Hersir's version, which the other side checks against its
+/// `MIN_VERSION`.
+pub fn app_string(st: &AppState) -> String {
+    format!("hersir-desktop {}", this_version(st))
 }
 
-/// The oldest Hersir on the other side of a session that this one talks to: the first with session version 1.
-pub const MIN_VERSION: &str = "0.21.0";
+/// This Hersir's version as its sessions say it and check it: its own, or a test's (`Remote::set_app_version`).
+pub(crate) fn this_version(st: &AppState) -> String {
+    lock(&st.remote.app_version).clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
+}
+
+/// The oldest Hersir on the other side of a session that this one talks to: 0.22.0, the first with GA-380's session
+/// (each part's place sealed in its frame, and blob keys with a salt). An older one passed 0.21.0's check and then
+/// couldn't talk (GA-386). A host older than this, or a host whose `min_device` this Hersir is older than, shows "Update
+/// Hersir on PC to use it from here." (`old_version`); a host answers an older device's session with its `min_device`,
+/// so the device says so, and keeps no session for it.
+pub const MIN_VERSION: &str = "0.22.0";
 
 // ---- the refusals, word for word (research 5.8), with the host's own name ----
 
@@ -244,6 +254,8 @@ pub struct Remote {
     /// Held while the list of devices Hersir Cloud still has to hear were removed changes (GA-380,
     /// `pairing::UNPAIR_KEY`).
     pub(crate) unpairing: Mutex<()>,
+    /// Tests: the version this Hersir's sessions say it runs instead of its own (`set_app_version`, GA-386).
+    app_version: Mutex<Option<String>>,
 }
 
 /// Sets the tray item's text (`tray_item` makes it). A function rather than the item itself, so `AppState` holds nothing
@@ -348,6 +360,12 @@ impl Remote {
     /// Tests: this computer has a battery or not, whatever the system says.
     pub fn set_battery(&self, battery: bool) {
         *lock(&self.battery) = Some(battery);
+    }
+
+    /// Tests: this Hersir's sessions say it runs `version` ("0.21.0") in their app string, and check it against the other
+    /// side's `min_device`, as a Hersir of that version would (GA-386): one of two Hersirs of the same build made older.
+    pub fn set_app_version(&self, version: &str) {
+        *lock(&self.app_version) = Some(version.trim().to_string());
     }
 
     /// Tests: keep-awake is only remembered, never asked of the system (`awake_held` says whether it would be held).

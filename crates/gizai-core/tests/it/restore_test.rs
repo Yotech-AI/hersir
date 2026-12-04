@@ -830,3 +830,35 @@ fn schema_26_has_remotes_tables_and_a_restore_keeps_todays_rows_of_them() {
     assert!(result.unwrap().ok);
     assert_eq!(remote_tables(&e), (vec![], vec![], vec![]), "no pairing comes back from a snapshot");
 }
+
+/// GA-386 QA: a computer renamed after its snapshot keeps today's name when that snapshot comes back (as it keeps its
+/// settings); another computer's snapshot leaves this computer's name as it is too.
+#[test]
+fn this_computers_own_snapshot_keeps_the_name_it_has_today() {
+    let d = data();
+    gizai_core::devices::rename(&d.db, "PC").unwrap();
+    let usb = chosen(&d, "usb");
+    let m = d.snapshot(&usb, Reason::Manual);
+    assert_eq!(m.device.name, "PC");
+    // renamed in Settings → Hersir Cloud after the snapshot
+    gizai_core::devices::rename(&d.db, "Studio").unwrap();
+    let devices = d.devices();
+    stage(&d, &usb, &m.name, &usb);
+    let (d, result) = d.restart();
+    assert!(result.expect("a result").ok);
+    assert_eq!(gizai_core::devices::this_name(&d.db).as_deref(), Some("Studio"), "today's name, not the snapshot's");
+    assert_eq!(d.devices(), devices, "otherwise devices is as it was");
+
+    // another computer's snapshot (its computer named "Laptop"): this computer stays "Studio"
+    let o = data();
+    gizai_core::devices::rename(&o.db, "Laptop").unwrap();
+    let theirs = chosen(&o, "usb");
+    let m = o.snapshot(&theirs, Reason::Manual);
+    let own = chosen(&d, "mine");
+    stage(&d, &theirs, &m.name, &own);
+    let (d, result) = d.restart();
+    assert!(result.expect("a result").ok);
+    assert_eq!(gizai_core::devices::this_name(&d.db).as_deref(), Some("Studio"));
+    let names: Vec<(String, i64)> = d.devices().into_iter().map(|(_, n, _, s)| (n, s)).collect();
+    assert!(names.contains(&("Laptop".to_string(), 0)) && names.contains(&("Studio".to_string(), 1)), "{names:?}");
+}

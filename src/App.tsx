@@ -1,7 +1,7 @@
 import { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { TriangleAlert, X } from "lucide-react";
 import { appInfo, exitApp, getDoc, getTask, getTeam, listRuns, saveDoc, updateTask, listClients, listProjects, listTasks, selftestReport, tourStill, tourSteps, youId } from "./api";
-import { href, parseHash, useRoute, type Route } from "./router";
+import { go, href, inWindow, parseHash, useRoute, type Route } from "./router";
 import type { AppInfo } from "./types";
 import { Sidebar } from "./components/Sidebar";
 import { SidebarToolbar } from "./components/SidebarToolbar";
@@ -18,6 +18,7 @@ import { dismissHostError, leaveBand, startHosts, useWorkspace } from "./lib/hos
 import { editorElsewhere, isReachable, terminalElsewhere } from "./lib/remote";
 import { HostRail } from "./components/HostRail";
 import { HostBand, HostOffline, HostOnly } from "./components/HostOffline";
+import { isSettingsKey } from "./lib/settingsWindow";
 // GA-328: Add a computer opens from the rail's + (and the offline page of a removed device)
 const AddComputer = lazy(() => import("./components/AddComputer").then((m) => ({ default: m.AddComputer })));
 
@@ -25,20 +26,19 @@ const AddComputer = lazy(() => import("./components/AddComputer").then((m) => ({
 const Placeholder = lazy(() => import("./pages/Placeholder").then((m) => ({ default: m.Placeholder })));
 const ClientsPage = lazy(() => import("./pages/ClientsPage").then((m) => ({ default: m.ClientsPage })));
 const ClientPage = lazy(() => import("./pages/ClientPage").then((m) => ({ default: m.ClientPage })));
-const UsersPage = lazy(() => import("./pages/UsersPage").then((m) => ({ default: m.UsersPage })));
 const ProjectsPage = lazy(() => import("./pages/ProjectsPage").then((m) => ({ default: m.ProjectsPage })));
 const ProjectPage = lazy(() => import("./pages/ProjectPage").then((m) => ({ default: m.ProjectPage })));
 const DocsPage = lazy(() => import("./pages/DocsPage").then((m) => ({ default: m.DocsPage })));
 const TaskPage = lazy(() => import("./pages/TaskPage").then((m) => ({ default: m.TaskPage })));
 const DocPage = lazy(() => import("./pages/DocPage").then((m) => ({ default: m.DocPage })));
 const TeamPage = lazy(() => import("./pages/TeamPage").then((m) => ({ default: m.TeamPage })));
-const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const AgentPage = lazy(() => import("./pages/AgentPage").then((m) => ({ default: m.AgentPage })));
 const ChatPage = lazy(() => import("./pages/ChatPage").then((m) => ({ default: m.ChatPage })));
-const UsagePage = lazy(() => import("./pages/UsagePage").then((m) => ({ default: m.UsagePage })));
 const MemoryPage = lazy(() => import("./pages/MemoryPage").then((m) => ({ default: m.MemoryPage })));
 const EditorPage = lazy(() => import("./pages/EditorPage").then((m) => ({ default: m.EditorPage })));
 const TerminalPage = lazy(() => import("./pages/TerminalPage").then((m) => ({ default: m.TerminalPage })));
+// GA-389: Settings, Usage and Users open in the Settings window, over the page you were on
+const SettingsWindow = lazy(() => import("./components/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
 // GA-164: only a new install's first start shows it
 const OnboardingPage = lazy(() => import("./pages/OnboardingPage").then((m) => ({ default: m.OnboardingPage })));
 
@@ -53,6 +53,13 @@ function newTaskReq(stateId?: string): DrawerReq {
  *  until it is finished or skipped; without it Gizai opens as it always did. */
 export default function App({ onboarding = false }: { onboarding?: boolean }) {
   const route = useRoute();
+  // GA-389: the Settings window's addresses (#/settings, #/usage, #/users) open it over the page you were on, which stays as
+  // it was behind it, with its own address kept for when the window closes. Hersir started at one of them shows it over Tasks.
+  const behind = useRef<{ route: Route; hash: string }>(inWindow(route) ? { route: { page: "tasks" }, hash: href({ page: "tasks" }) } : { route, hash: window.location.hash || href(route) });
+  if (!inWindow(route) && behind.current.route !== route) behind.current = { route, hash: window.location.hash || href(route) };
+  const page = inWindow(route) ? behind.current.route : route;
+  /** Close, Escape or a click on the dimmed app: back to the page under the window, with its address. */
+  const closeWindow = useCallback(() => { window.location.hash = behind.current.hash; }, []);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
@@ -123,6 +130,8 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => !p); return; }
+      // Ctrl+, (Cmd+, on macOS): the Settings window at Settings → General (GA-389)
+      if (isSettingsKey(e)) { e.preventDefault(); go({ page: "settings", id: "general" }); return; }
       const t = e.target as HTMLElement;
       if (t.closest("input, textarea, select, [contenteditable], .cm-editor") || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "n" && !document.querySelector("[role=dialog]")) { e.preventDefault(); setDrawer(newTaskReq()); }
@@ -317,7 +326,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
         <HostRail onAdd={() => setAddComputer(true)} />
         {sideClosed
           ? <SidebarToolbar youId={you} onShow={() => sideTo(false)} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onWidth={setToolsWidth} />
-          : <Sidebar youId={you} dataLabel={info?.data_label} dataDir={info?.data_dir} route={route} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onClose={() => sideTo(true)} />}
+          : <Sidebar youId={you} dataLabel={info?.data_label} dataDir={info?.data_dir} route={page} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onClose={() => sideTo(true)} />}
         {/* the page's top bar sits on the background over the island (app.css: .page-island .topbar) */}
         <main className="main">{band && shown && <HostBand host={shown} at={band.at} />}<div className={`page-island${band ? " host-gone" : ""}`} inert={band ? true : undefined}>
           {error && <div className="error-banner">{error}</div>}
@@ -334,32 +343,31 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
           {/* while a page's code loads the first time, the page area stays empty (no spinner); useRoute's transition keeps
               the page you came from until the next one is ready (GA-178) */}
           {ws.switching ? null : cut && shown && !band ? (
-            <HostOffline host={shown} marked={route.page === "project" ? route.id : route.project} onAddComputer={() => setAddComputer(true)} />
+            <HostOffline host={shown} marked={page.page === "project" ? page.id : page.project} onAddComputer={() => setAddComputer(true)} />
           ) : (
           <Suspense fallback={null}>
-            {route.page === "chat" || route.page === "chats" ? <ChatPage id={route.id} archive={route.page === "chats"} youId={you} />
-              : route.page === "inbox" ? <TasksPage key="inbox" inboxFor={you} project={route.project} onNewTask={newTask} />
-              : route.page === "tasks" || route.page === "board" ? <TasksPage key={route.page} initialView={route.page === "board" ? "board" : undefined} project={route.project} onNewTask={newTask} />
-              : route.page === "task" && route.id ? <TaskPage key={route.id} id={route.id} view={route.view === "changes" || route.view === "screenshots" ? route.view : "card"} run={route.run} youId={you} />
-              : route.page === "doc" && route.id ? <DocPage key={route.id} id={route.id} />
-              : route.page === "agent" && route.id ? <AgentPage key={route.id} id={route.id} />
-              : route.page === "team" ? <TeamPage />
-              : route.page === "settings" ? <SettingsPage tab={route.id} />
-              : route.page === "clients" ? <ClientsPage />
-              : route.page === "client" && route.id ? <ClientPage key={route.id} id={route.id} />
-              : route.page === "users" ? <UsersPage />
-              : route.page === "usage" ? <UsagePage />
-              : route.page === "memory" ? <MemoryPage key={route.scope ?? "all"} route={route} youId={you} />
+            {page.page === "chat" || page.page === "chats" ? <ChatPage id={page.id} archive={page.page === "chats"} youId={you} />
+              : page.page === "inbox" ? <TasksPage key="inbox" inboxFor={you} project={page.project} onNewTask={newTask} />
+              : page.page === "tasks" || page.page === "board" ? <TasksPage key={page.page} initialView={page.page === "board" ? "board" : undefined} project={page.project} onNewTask={newTask} />
+              : page.page === "task" && page.id ? <TaskPage key={page.id} id={page.id} view={page.view === "changes" || page.view === "screenshots" ? page.view : "card"} run={page.run} youId={you} />
+              : page.page === "doc" && page.id ? <DocPage key={page.id} id={page.id} />
+              : page.page === "agent" && page.id ? <AgentPage key={page.id} id={page.id} />
+              : page.page === "team" ? <TeamPage />
+              : page.page === "clients" ? <ClientsPage />
+              : page.page === "client" && page.id ? <ClientPage key={page.id} id={page.id} />
+              : page.page === "memory" ? <MemoryPage key={page.scope ?? "all"} route={page} youId={you} />
               // the editor and the terminal work on the host itself (3.12, C7)
-              : route.page === "editor" ? (ws.remote && shown ? <HostOnly title="Editor" text={editorElsewhere(shown.name)} /> : <EditorPage id={route.id} youId={you} />)
-              : route.page === "terminal" ? (ws.remote && shown ? <HostOnly title="Terminal" text={terminalElsewhere(shown.name)} /> : <TerminalPage id={route.id} youId={you} />)
-              : route.page === "projects" ? <ProjectsPage />
-              : route.page === "project" && route.id ? <ProjectPage key={route.id} id={route.id} view={route.view === "time" ? "time" : "overview"} />
-              : route.page === "devdocs" && route.id ? <DocsPage key={route.id} id={route.id} docs={route.docs} />
-              : <Placeholder route={route} info={info} />}
+              : page.page === "editor" ? (ws.remote && shown ? <HostOnly title="Editor" text={editorElsewhere(shown.name)} /> : <EditorPage id={page.id} youId={you} />)
+              : page.page === "terminal" ? (ws.remote && shown ? <HostOnly title="Terminal" text={terminalElsewhere(shown.name)} /> : <TerminalPage id={page.id} youId={you} />)
+              : page.page === "projects" ? <ProjectsPage />
+              : page.page === "project" && page.id ? <ProjectPage key={page.id} id={page.id} view={page.view === "time" ? "time" : "overview"} />
+              : page.page === "devdocs" && page.id ? <DocsPage key={page.id} id={page.id} docs={page.docs} />
+              : <Placeholder route={page} info={info} />}
           </Suspense>
           )}
         </div></main>
+        {/* GA-389: the Settings window, over the page (not while the window's workspace can't be used) */}
+        {inWindow(route) && !ws.switching && !cut && <Suspense fallback={null}><SettingsWindow route={route} onClose={closeWindow} /></Suspense>}
         <CommandPalette open={palette} onClose={() => setPalette(false)} onNewTask={() => newTask()} />
         <CloseGuard />
         {addComputer && <Suspense fallback={null}><AddComputer onClose={() => setAddComputer(false)} /></Suspense>}

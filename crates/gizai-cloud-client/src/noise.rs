@@ -2,8 +2,10 @@
 //! `Noise_KK_25519_AESGCM_SHA256` with `snow`, both sides knowing the other's X25519 key from pairing.
 //!
 //! - **The handshake**: the prologue is `"hersir-remote/1" ‖ host id ‖ device id` (the ids in lowercase); the device
-//!   starts. Its payload is `{ "v": 1, "app": "hersir-desktop 0.21.0", "scope_seen": "full" | "board" }`, the host's
-//!   `{ "v": 1, "app": …, "name": "PC", "scope": "full" | "board", "min_device": "0.21.0" }`.
+//!   starts. Its payload is `{ "v": 1, "app": "hersir-desktop 0.22.0", "scope_seen": "full" | "board" }`, the host's
+//!   `{ "v": 1, "app": …, "name": "PC", "scope": "full" | "board", "min_device": "0.22.0" }`. Each side talks only to a
+//!   Hersir of 0.22.0 or later (GA-386; the app's `remote::MIN_VERSION`): the first with the parts' places sealed in
+//!   their frames and blob keys with a salt (GA-380), which an older one passes the handshake with and then can't read.
 //! - **Messages**: JSON, at most 1 MiB, with one flag byte in front of it: 0 as it is, 1 deflated (raw DEFLATE, for a
 //!   message over 1 KiB; the DEFLATE stream ends exactly where the text ends). That text is cut into parts of at most
 //!   49,128 bytes (`PART_DATA`). Each part is sealed as one Noise transport message of at most 49,152 bytes

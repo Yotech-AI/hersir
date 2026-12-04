@@ -8,7 +8,7 @@ import { detectGh, githubCheck, githubLogin, githubLoginCancel, githubLoginWait,
 import { accountLine, canLogIn, ghLine, PUSH_OVER, pushOverHint } from "../lib/github";
 import type { ConnectionCheck, GithubLoginCode, GithubStatus, PushOver, Settings } from "../types";
 import { ConnectionChecks, Line } from "./ConnectionChecks";
-import { Field, FormSection } from "./Form";
+import { Field, FieldControls, FormSection } from "./Form";
 
 /** `savedAt` changes after Settings are saved (a new gh path): the status is asked again. */
 export function GithubSettings({ s, setS, save, say, savedAt }: {
@@ -87,14 +87,14 @@ export function GithubSettings({ s, setS, save, say, savedAt }: {
   const account = status ? accountLine(status) : null;
   const pushOver = s.pushOver ?? "ssh";
   const accountHint = status?.account ? "gh opens pull requests as this account."
-    : status?.loginCommand ? <>Log in with GitHub runs gh's own login in your browser. In a terminal: <span className="mono">{status.loginCommand}</span></> : undefined;
+    : status?.loginCommand ? <>Or in a terminal: <span className="mono">{status.loginCommand}</span></> : undefined;
   return (
-    <FormSection title="GitHub" text="Hersir pushes a card's branch to GitHub after every agent run, and Open pull request pushes it and opens its pull request with the GitHub CLI (gh). Every two minutes Hersir asks GitHub about the pull requests of cards in Review; a merge moves the card to Done. Hersir never stores a token or password: it uses gh's login and your SSH keys.">
-      <Field label="GitHub CLI" htmlFor="s-gh" wide hint="Empty: Hersir finds gh when it needs it. Detect looks in your login shell and the usual install folders.">
+    <FormSection title="GitHub" text="Branches and pull requests go through the GitHub CLI (gh) and your SSH keys.">
+      <Field label="GitHub CLI" htmlFor="s-gh" hint="Empty: Hersir finds gh itself. Detect looks in your shell and the usual folders."><FieldControls>
         {gh ? <Line mark={gh.mark}>{gh.text}</Line> : <div className="gh-line muted">Checking…</div>}
         <div className="input-group"><input id="s-gh" className="input mono" value={s.ghBin ?? ""} onChange={(e) => setS({ ...s, ghBin: e.target.value })} placeholder="/usr/bin/gh" />
           <button className="btn" onClick={findGh} disabled={detecting}>{detecting ? "Looking…" : "Detect"}</button></div>
-      </Field>
+      </FieldControls></Field>
       <Field label="Account" wide hint={accountHint}>
         {account ? <Line mark={account.mark}>{account.text}</Line> : <div className="gh-line muted">Checking…</div>}
         {login ? (
@@ -111,14 +111,14 @@ export function GithubSettings({ s, setS, save, say, savedAt }: {
         ) : null}
         {loginErr && <div className="gh-line failed" role="alert"><CircleX className="icon" /><span>{loginErr}</span></div>}
       </Field>
-      <Field label="Push over" wide hint={pushOverHint(pushOver)}>
+      <Field label="Push over" hint={pushOverHint(pushOver)}>
         <div className="radios" role="radiogroup" aria-label="Push over">
           {PUSH_OVER.map((o) => (
             <label key={o.value}><input type="radio" name="push-over" checked={pushOver === o.value} onChange={() => setPushOver(o.value)} /> {o.label}</label>
           ))}
         </div>
       </Field>
-      <Field label="Connection" wide hint="Checks gh and its login, ssh to GitHub, and whether you can push to each project with a GitHub link. Nothing is pushed.">
+      <Field label="Connection" wide hint="Checks gh, its login, ssh and each GitHub project. Nothing is pushed.">
         <div><button className="btn" onClick={runCheck} disabled={checking}><PlugZap className="icon" />{checking ? "Checking…" : "Check connection"}</button></div>
         {check && <ConnectionChecks check={check} host="GitHub" />}
       </Field>

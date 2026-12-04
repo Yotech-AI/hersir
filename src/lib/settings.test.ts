@@ -93,13 +93,20 @@ describe("the hint under Memory for agent runs", () => {
     expect(runsMemoryHint({ computerMemoryGb: 64, runsMemoryEnforced: true })).toBe("All agent runs together. This computer has 64 GB.");
     expect(runsMemoryHint({ computerMemoryGb: 16, runsMemoryEnforced: true })).toBe("All agent runs together. This computer has 16 GB.");
   });
+  // GA-393: in one line, keeping this computer's GB
   it("says that Hersir only waits for free memory where the system doesn't enforce the limit", () => {
     expect(runsMemoryHint({ computerMemoryGb: 16, runsMemoryEnforced: false }))
-      .toBe("All agent runs together. This computer has 16 GB. On this system Hersir only waits for free memory before it starts a run.");
+      .toBe("This computer has 16 GB; here Hersir only waits for free memory to start a run.");
   });
   it("leaves out the computer's memory when the system doesn't say it (0) or the backend doesn't send it", () => {
     expect(runsMemoryHint({ computerMemoryGb: 0, runsMemoryEnforced: true })).toBe("All agent runs together.");
-    expect(runsMemoryHint({})).toBe("All agent runs together. On this system Hersir only waits for free memory before it starts a run.");
+    expect(runsMemoryHint({ computerMemoryGb: 0, runsMemoryEnforced: false })).toBe("Here Hersir only waits for free memory to start a run.");
+    expect(runsMemoryHint({})).toBe("Here Hersir only waits for free memory to start a run.");
+  });
+  it("is one line of about 80 characters at most, also with a three-digit GB (GA-393)", () => {
+    for (const computerMemoryGb of [0, 8, 64, 512]) for (const runsMemoryEnforced of [true, false]) {
+      expect(runsMemoryHint({ computerMemoryGb, runsMemoryEnforced }).length).toBeLessThanOrEqual(80);
+    }
   });
 });
 
@@ -117,8 +124,9 @@ describe("what Save settings refuses in Memory for agent runs", () => {
 
 // GA-277: the hint under Memory per run, word for word, and what Save settings refuses there before it asks the backend.
 describe("Memory per run (GA-277)", () => {
-  it("has the card's hint, word for word", () => {
-    expect(RUNS_MEMORY_PER_RUN_HINT).toBe("One run at most: its agent and everything it starts. Linux ends the biggest process of a run that reaches it, and the run goes on. Half of Memory for agent runs until you set it. Runs that start after you save get it.");
+  it("has the card's hint, word for word, in one line (GA-393)", () => {
+    expect(RUNS_MEMORY_PER_RUN_HINT).toBe("One run and all it starts. Half of Memory for agent runs until you set it.");
+    expect(RUNS_MEMORY_PER_RUN_HINT.length).toBeLessThanOrEqual(80);
   });
   it("refuses anything but a whole number of GB from 2 up", () => {
     for (const gb of [2, 3, 16, 32]) expect(runsMemoryPerRunError(gb)).toBeNull();
@@ -134,18 +142,25 @@ describe("Memory per run (GA-277)", () => {
 // the system holds the cap: Linux's slice and Windows's job at once, macOS none), what Save settings refuses there, and
 // the note above the one command that turns the missing cpu and io controllers on.
 describe("CPU for agents (GA-369)", () => {
-  it("says the cap holds at once on Linux and Windows, and that macOS has none", () => {
-    expect(runsCpuHint({ computerCores: 16, runsCpuCap: "slice" })).toBe("All agents' work together, at low priority. This computer has 16 cores. A change holds at once, for runs at work too.");
-    expect(runsCpuHint({ computerCores: 8, runsCpuCap: "job" })).toBe("All agents' work together, at low priority. This computer has 8 cores. A change holds at once, for runs at work too.");
-    expect(runsCpuHint({ computerCores: 10, runsCpuCap: "macos" })).toBe("All agents' work together, at low priority. This computer has 10 cores. macOS has no CPU cap: agents only run at low priority.");
+  // GA-393: in one line, keeping this computer's cores; where the cap holds (Linux's slice, Windows's job) it says no more
+  it("says all agents work together at low priority on Linux and Windows, and that macOS has no cap", () => {
+    expect(runsCpuHint({ computerCores: 16, runsCpuCap: "slice" })).toBe("This computer has 16 cores. All agents together, at low priority.");
+    expect(runsCpuHint({ computerCores: 8, runsCpuCap: "job" })).toBe("This computer has 8 cores. All agents together, at low priority.");
+    expect(runsCpuHint({ computerCores: 10, runsCpuCap: "macos" })).toBe("This computer has 10 cores. Low priority only: macOS has no CPU cap.");
   });
   it("says why the cap doesn't hold on a Linux without a systemd user session or without the cpu controller", () => {
-    expect(runsCpuHint({ computerCores: 16, runsCpuCap: "no_slice" })).toBe("All agents' work together, at low priority. This computer has 16 cores. Without a systemd user session Hersir can't cap the CPU: agents only run at low priority.");
-    expect(runsCpuHint({ computerCores: 16, runsCpuCap: "no_cpu" })).toBe("All agents' work together, at low priority. This computer has 16 cores. The cap doesn't hold yet: your user's systemd doesn't hand Hersir the cpu controller. Agents only run at low priority.");
+    expect(runsCpuHint({ computerCores: 16, runsCpuCap: "no_slice" })).toBe("This computer has 16 cores. Low priority only: no systemd user session.");
+    expect(runsCpuHint({ computerCores: 16, runsCpuCap: "no_cpu" })).toBe("This computer has 16 cores. Low priority only: systemd lacks the cpu controller.");
   });
   it("leaves out what the backend didn't send", () => {
-    expect(runsCpuHint({})).toBe("All agents' work together, at low priority.");
-    expect(runsCpuHint({ computerCores: 0, runsCpuCap: "something new" })).toBe("All agents' work together, at low priority.");
+    expect(runsCpuHint({})).toBe("All agents together, at low priority.");
+    expect(runsCpuHint({ computerCores: 0, runsCpuCap: "something new" })).toBe("All agents together, at low priority.");
+    expect(runsCpuHint({ runsCpuCap: "macos" })).toBe("Low priority only: macOS has no CPU cap.");
+  });
+  it("is one line of about 80 characters at most, also with a three-digit number of cores (GA-393)", () => {
+    for (const runsCpuCap of ["slice", "job", "macos", "no_slice", "no_cpu", undefined]) for (const computerCores of [0, 4, 128]) {
+      expect(runsCpuHint({ computerCores, runsCpuCap }).length).toBeLessThanOrEqual(81);
+    }
   });
   it("refuses anything but a whole number of cores from 1 up, and leaves the computer's cores as the most to the backend", () => {
     for (const n of [1, 2, 12, 16, 10_000]) expect(runsCpuError(n)).toBeNull();

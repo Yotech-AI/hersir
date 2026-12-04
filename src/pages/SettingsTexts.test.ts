@@ -1,0 +1,34 @@
+// GA-393 QA: the section texts and hints that Settings' tabs take from lib/ are one line each, about 80 characters at most,
+// and the longer texts other screens show stay as they were (onboarding's Restore from Hersir Cloud keeps RESTORE_TEXT).
+import { describe, expect, it } from "vitest";
+import { BACKUP_TEXT, CLOUD_TEXT, CLOUD_TEXT_SIGNED_IN, COMPUTERS_HINT, LAPSED_HINT, LIST_HINT, NAME_HINT, NEW_CODE_HINT, PLAN_PRICE, QUOTA_HINT,
+  RECOVERY_HINT, RESTORE_TEXT, RESTORE_TEXT_SHORT, SIGN_IN_HINT, WAITING_HINT } from "../lib/cloud";
+import { CD_NO_CONFIG, CD_TEXT } from "../lib/claudeDesktop";
+import { pushOverHint } from "../lib/github";
+import { LOGS_HINT } from "../lib/logs";
+import { AWAKE_HINT, remoteText, useHint } from "../lib/remote";
+import { RUNS_MEMORY_PER_RUN_HINT, runsCpuHint, runsMemoryHint } from "../lib/settings";
+import { packageText } from "../lib/update";
+
+const LINE = 80;
+
+describe("Settings' texts from lib/ (GA-393)", () => {
+  it("are one line of about 80 characters at most", () => {
+    const texts: Record<string, string> = {
+      BACKUP_TEXT, CLOUD_TEXT, CLOUD_TEXT_SIGNED_IN, COMPUTERS_HINT, LAPSED_HINT, LIST_HINT, NAME_HINT, NEW_CODE_HINT, PLAN_PRICE, QUOTA_HINT,
+      RECOVERY_HINT, RESTORE_TEXT_SHORT, SIGN_IN_HINT, WAITING_HINT, CD_NO_CONFIG, CD_TEXT, LOGS_HINT, AWAKE_HINT, RUNS_MEMORY_PER_RUN_HINT,
+      "pushOverHint(ssh)": pushOverHint("ssh"), "pushOverHint(https)": pushOverHint("https"),
+      // a long computer name is the user's own; these are with a usual one
+      "remoteText(Workstation)": remoteText("Workstation"), "useHint(Workstation)": useHint("Workstation"),
+      "packageText(homebrew)": packageText("homebrew"), "packageText(nix)": packageText("nix"),
+      "runsMemoryHint(128 GB, not enforced)": runsMemoryHint({ computerMemoryGb: 128, runsMemoryEnforced: false }),
+      "runsCpuHint(64 cores, no_cpu)": runsCpuHint({ computerCores: 64, runsCpuCap: "no_cpu" }),
+    };
+    const long = Object.entries(texts).filter(([, t]) => t.length > LINE || t.includes("\n")).map(([k, t]) => `${k} (${t.length}): ${t}`);
+    expect(long).toEqual([]);
+  });
+  it("leave onboarding's Restore from Hersir Cloud text as it was", () => {
+    expect(RESTORE_TEXT).toBe("Your data from a backup in Hersir Cloud. It replaces what is on this computer, which Hersir saves first.");
+    expect(RESTORE_TEXT_SHORT).not.toBe(RESTORE_TEXT);
+  });
+});

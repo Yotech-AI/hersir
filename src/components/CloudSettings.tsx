@@ -1,5 +1,7 @@
 // Settings → Hersir Cloud (GA-360, GA-317's design: design/hersir-cloud.md, sheet A and frame 1), on GA-359's commands
 // (research 5.4). One status, `cloud_status` and then `cloud-changed`, picks what shows:
+// - always at the top (GA-386): This computer's name with Save (Enter saves too); a refusal (empty, over 60 characters)
+//   shows under it and changes nothing; once saved, Your computers is read again, so it lists the new name;
 // - signed out: the plan and Sign in, then Restore from Hersir Cloud (CloudRestore); signing in: the waiting line and Cancel;
 // - signed in on the account's first computer (key "missing"): Save your recovery code, which can't be skipped: Cloud Backup
 //   stays off and the rest of the tab waits until the code's last group is typed back;
@@ -15,20 +17,20 @@ import { useEffect, useRef, useState } from "react";
 import { CircleX, DatabaseBackup, ExternalLink, KeyRound, LoaderCircle, LogIn, LogOut, Monitor, Trash2, TriangleAlert } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { cloudBackUpNow, cloudCancelSignIn, cloudComputers, cloudConfirmRecovery, cloudEnterRecovery, cloudListBackups, cloudMakeKey, cloudNewRecovery,
-  cloudOpenAccount, cloudRemoveComputer, cloudSaveSettings, cloudSignIn, cloudSignOut, cloudStartRestore } from "../api";
+  cloudOpenAccount, cloudRemoveComputer, cloudSaveSettings, cloudSetName, cloudSignIn, cloudSignOut, cloudStartRestore } from "../api";
 import { BACKUP_TEXT, BACKUP_TEXT_SHORT, CLOUD_EVERY, CLOUD_TEXT, CLOUD_TEXT_SIGNED_IN, CODE_PLACEHOLDER, cloudConfirmText, cloudStepText, computerLine,
-  COMPUTERS_HINT, day, failedLine, isDownloadStep, isLastGroup, LAPSED_HINT, lapsed, lapsedLine, LAST_GROUP_LABEL, lastLine, LIST_HINT,
+  COMPUTERS_HINT, day, failedLine, isDownloadStep, isLastGroup, LAPSED_HINT, lapsed, lapsedLine, LAST_GROUP_LABEL, lastLine, LIST_HINT, NAME_HINT, NAME_LABEL,
   NEW_CODE_ASK, NEW_CODE_ASK_TEXT, NEW_CODE_HINT, NEW_CODE_SAVE, ON_QUIT, PLAN_PRICE, planLine, QUOTA_HINT, quotaFull, quotaLine, RECOVERY_HINT,
-  REGISTER_URL, REMOVE_TEXT, removeAsk, RESTORE_TEXT, RESTORE_TITLE, SAVE_CODE_TEXT, SAVE_CODE_TITLE, SIGN_IN_HINT, storageShare, storageText,
+  REGISTER_URL, REMOVE_TEXT, removeAsk, RESTORE_TEXT_SHORT, RESTORE_TITLE, SAVE_CODE_TEXT, SAVE_CODE_TITLE, SIGN_IN_HINT, storageShare, storageText,
   WAITING, WAITING_HINT, WRONG_GROUP } from "../lib/cloud";
 import { useCloud } from "../lib/useCloud";
 import { useRestore } from "../lib/useRestore";
 import type { CloudBackup, CloudComputer, CloudSettingsChange } from "../types";
 import { CloudAsk, CloudBackupRows, CloudRestore, CodeBox, RestoreProgress, showsRestore } from "./CloudRestore";
-import { Field, FormSection } from "./Form";
+import { Field, FieldControls, FormSection } from "./Form";
 
 /** The fields a refusal shows under. */
-type Errs = Partial<Record<"account" | "key" | "code" | "newCode" | "every" | "now" | "list" | "computers" | "restore", string | null>>;
+type Errs = Partial<Record<"name" | "account" | "key" | "code" | "newCode" | "every" | "now" | "list" | "computers" | "restore", string | null>>;
 /** What the ask asks: a new recovery code, removing a computer, or restoring a backup. */
 type Asking = { kind: "new-code" } | { kind: "remove"; computer: CloudComputer } | { kind: "restore"; backup: CloudBackup };
 
@@ -41,6 +43,8 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
   const restore = useRestore();
   const [errs, setErrs] = useState<Errs>({});
   const [busy, setBusy] = useState<string | null>(null);
+  // This computer's name as typed, until it is saved (null: the status's name shows)
+  const [nameTyped, setNameTyped] = useState<string | null>(null);
   // Save your recovery code (key "missing"): the code cloud_make_key made, and its last group as typed
   const [code, setCode] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
@@ -95,13 +99,15 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
     cloudListBackups().then((l) => { if (live) { setList(l ?? []); setErr("list", null); } }).catch((e) => { if (live) setErr("list", String(e)); });
     return () => { live = false; };
   }, [listKey]);
+  // read again when this computer is renamed (GA-386): Hersir Cloud has the new name by then
+  const thisName = s?.name;
   useEffect(() => {
     if (!signedIn) { setComputers(null); return; }
     if (!seen) return;
     let live = true;
     cloudComputers().then((l) => { if (live) { setComputers(l ?? []); setErr("computers", null); } }).catch((e) => { if (live) setErr("computers", String(e)); });
     return () => { live = false; };
-  }, [seen, signedIn, key]);
+  }, [seen, signedIn, key, thisName]);
 
   if (!s) {
     return loadErr ? (
@@ -158,6 +164,24 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
     setErr("restore", null);
     cloudStartRestore(b.name).catch((e) => { if (alive.current) setErr("restore", String(e)); });
   };
+  // GA-386: Hersir trims it and refuses an empty name or one over 60 characters with its sentence
+  const saveName = () => {
+    if (busy === "name") return;
+    const typed = nameTyped ?? s.name;
+    run("name", "name", () => answer(() => cloudSetName(typed)), () => setNameTyped(null));
+  };
+
+  /** This computer's name and Save, at the top of the tab whatever else it shows. */
+  const nameField = (
+    <Field label={NAME_LABEL} htmlFor="cloud-computer-name" error={errs.name} hint={NAME_HINT}>
+      <div className="cloud-code-row">
+        <input id="cloud-computer-name" className="input cloud-name-input" value={nameTyped ?? s.name} spellCheck={false} autoComplete="off"
+          aria-invalid={errs.name ? true : undefined} onChange={(e) => { setNameTyped(e.target.value); if (errs.name) setErr("name", null); }}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveName(); } }} />
+        <button type="button" className="btn" disabled={busy === "name"} onClick={saveName}>Save</button>
+      </div>
+    </Field>
+  );
 
   const signing = s.signingIn || busy === "signIn";
   const plan = s.plan;
@@ -184,11 +208,12 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
   /** Signed out: the plan and Sign in; signing in: the waiting line and Cancel. */
   const signedOut = (
     <FormSection title="Hersir Cloud" text={CLOUD_TEXT}>
+      {nameField}
       {signing && restoring ? (
         // the restore's steps below show the waiting line
-        <Field label="Personal plan" wide><span className="muted">{PLAN_PRICE}</span></Field>
+        <Field label="Personal plan"><span className="muted">{PLAN_PRICE}</span></Field>
       ) : signing ? (
-        <Field label="Account" wide error={errs.account} hint={WAITING_HINT}>
+        <Field label="Account" error={errs.account} hint={WAITING_HINT}>
           <div className="bk-actions">
             <span className="gh-line bk-step" role="status"><LoaderCircle className="icon spin" /><span>{WAITING}</span></span>
             <button type="button" className="btn sm ghost" onClick={cancelSignIn}>Cancel</button>
@@ -196,8 +221,8 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
         </Field>
       ) : (
         <>
-          <Field label="Personal plan" wide><span className="muted">{PLAN_PRICE}</span></Field>
-          <Field label="Account" wide error={errs.account} hint={SIGN_IN_HINT}>
+          <Field label="Personal plan"><span className="muted">{PLAN_PRICE}</span></Field>
+          <Field label="Account" error={errs.account} hint={SIGN_IN_HINT}>
             <div className="bk-actions">
               <button type="button" className="btn primary" onClick={signIn}><LogIn className="icon" />Sign in</button>
               <button type="button" className="btn" onClick={() => { openUrl(REGISTER_URL).catch((e) => setErr("account", String(e))); }}>
@@ -210,7 +235,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
   );
 
   const restoreSection = (
-    <FormSection title={RESTORE_TITLE} text={RESTORE_TEXT}>
+    <FormSection title={RESTORE_TITLE} text={RESTORE_TEXT_SHORT}>
       <div className="field wide"><CloudRestore status={s} answer={answer} onSignIn={() => setRestoring(true)} idPrefix="cloud-settings-restore" /></div>
     </FormSection>
   );
@@ -221,7 +246,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
   if (key === "missing") {
     return (
       <>
-        <FormSection title="Hersir Cloud" text={CLOUD_TEXT}>{account(false)}</FormSection>
+        <FormSection title="Hersir Cloud" text={CLOUD_TEXT}>{nameField}{account(false)}</FormSection>
         <FormSection title="Cloud Backup" text={BACKUP_TEXT_SHORT}>
           <div className="field wide cloud-save-code">
             <div className="cloud-needs"><KeyRound className="icon" /><h4>{SAVE_CODE_TITLE}</h4><span className="badge needs">Needs you</span></div>
@@ -257,9 +282,10 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
   return (
     <>
       <FormSection title="Hersir Cloud" text={CLOUD_TEXT_SIGNED_IN}>
+        {nameField}
         {account(true)}
         {plan && (
-          <Field label="Storage" wide hint={full ? QUOTA_HINT : undefined}>
+          <Field label="Storage" hint={full ? QUOTA_HINT : undefined}><FieldControls>
             <div className="cloud-storage">
               <span className={`cloud-meter${full ? " full" : ""}`} role="meter" aria-label="Storage used" aria-valuemin={0} aria-valuemax={plan.quotaBytes}
                 aria-valuenow={Math.min(plan.usedBytes, plan.quotaBytes)} aria-valuetext={storageText(plan)}>
@@ -267,7 +293,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
               <span className="mono">{storageText(plan)}</span>
             </div>
             {full && <div className="gh-line failed" role="alert"><CircleX className="icon" /><span>{quotaLine(plan)}</span></div>}
-          </Field>
+          </FieldControls></Field>
         )}
         {key === "here" && (newCode ? (
           <Field label="Recovery code" wide error={errs.newCode} hint={NEW_CODE_HINT}>
@@ -281,7 +307,7 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
             </div>
           </Field>
         ) : (
-          <Field label="Recovery code" wide error={errs.newCode} hint={RECOVERY_HINT}>
+          <Field label="Recovery code" error={errs.newCode} hint={RECOVERY_HINT}>
             <div className="bk-actions">
               <span>{s.recoveryMadeAt != null ? `Made on ${day(s.recoveryMadeAt)}` : "Made"}</span>
               <button type="button" className="btn sm" disabled={busy === "newCode"} onClick={() => setAsking({ kind: "new-code" })}>Make a new recovery code</button>
@@ -313,8 +339,8 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
       {restoreSteps ? restoreSection : (
         <FormSection title="Cloud Backup" text={BACKUP_TEXT}>
           {key === "needed" ? (
-            <Field label="Your recovery code" htmlFor="cloud-enter-code" wide error={errs.code}
-              hint="This account has a recovery code already. Type it to back up this computer and to see your backups.">
+            <Field label="Your recovery code" htmlFor="cloud-enter-code" error={errs.code}
+              hint="This account has one already: type it to back up and see your backups.">
               <div className="cloud-code-row">
                 <input id="cloud-enter-code" className="input mono cloud-code-input" value={entered} placeholder={CODE_PLACEHOLDER} spellCheck={false} autoComplete="off"
                   aria-invalid={errs.code ? true : undefined} onChange={(e) => { setEntered(e.target.value); if (errs.code) setErr("code", null); }}
@@ -325,21 +351,21 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
           ) : (
             <>
               {!s.backup.on ? (
-                <Field label="Cloud Backup" wide error={errs.every}>
+                <Field label="Cloud Backup" error={errs.every}>
                   <div className="bk-actions">
                     <span className="muted">Off on this computer.</span>
                     <button type="button" className="btn primary" disabled={busy === "save"} onClick={() => save({ on: true })}>Turn on Cloud Backup</button>
                   </div>
                 </Field>
               ) : (
-                <Field label="Back up" wide error={errs.every}>
+                <Field label="Back up" error={errs.every}><FieldControls>
                   <div className="radios" role="radiogroup" aria-label="Back up">
                     {CLOUD_EVERY.map(([value, label]) => (
                       <label key={value}><input type="radio" name="cloud-every" checked={s.backup.every === value} onChange={() => save({ every: value })} />{label}</label>
                     ))}
                   </div>
                   <label className="check"><input type="checkbox" checked={s.backup.onQuit} onChange={(e) => save({ onQuit: e.target.checked })} />{ON_QUIT}</label>
-                </Field>
+                </FieldControls></Field>
               )}
               <Field label="Last backup" wide error={errs.now}>
                 <span>{lastLine(s.backup, now)}</span>

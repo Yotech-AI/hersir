@@ -145,6 +145,18 @@ vi.mock("../api", async (orig) => {
     cloudComputers: cmd("cloudComputers", () => clone(h.computers)),
     cloudRemoveComputer: cmd("cloudRemoveComputer", (id: string) => { h.computers = h.computers.filter((c) => (c as CloudComputer).id !== id); return clone(h.computers); }),
     cloudOpenAccount: cmd("cloudOpenAccount", () => undefined),
+    // GA-386: Hersir trims the name and refuses an empty one or one over 60 characters, word for word; Hersir Cloud's
+    // computers then list the new name
+    cloudSetName: cmd("cloudSetName", async (typed: string) => {
+      if (h.hold) await h.hold;
+      const name = typed.trim();
+      if (!name) throw "Type a name for this computer.";
+      if ([...name].length > 60) throw "A computer's name can be at most 60 characters.";
+      st().name = name;
+      h.computers = h.computers.map((c) => ((c as CloudComputer).this ? { ...(c as CloudComputer), name } : c));
+      sendCloud();
+      return clone(st());
+    }),
     restoreStatus: cmd("restoreStatus", () => clone(h.restore)),
     onRestoreChanged: (cb: (s: unknown) => void) => { h.restoreCbs.add(cb); return Promise.resolve(() => { h.restoreCbs.delete(cb); }); },
     cancelRestore: cmd("cancelRestore", () => { h.restore = clone(NO_RESTORE); sendRestore(); return clone(h.restore); }),
@@ -312,9 +324,9 @@ const PLAN = { name: "personal" as const, status: "active" as const, validUntil:
   quotaBytes: 10 * GB, usedBytes: Math.round(1.4 * GB) };
 const backup = (over: Partial<CloudStatus["backup"]> = {}): CloudStatus["backup"] => ({ on: true, every: "daily", onQuit: false, running: null,
   last: { at: at(25, 9, 2), name: "hc-daily-1", sentBytes: 38 * MB }, next: at(26, 9, 2), lastError: null, ...over });
-const SIGNED_OUT: CloudStatus = { signedIn: false, email: null, signingIn: false, plan: null, key: "missing", recoveryMadeAt: null,
+const SIGNED_OUT: CloudStatus = { name: "PC", signedIn: false, email: null, signingIn: false, plan: null, key: "missing", recoveryMadeAt: null,
   backup: backup({ on: false, last: null, next: null }) };
-const SIGNED_IN: CloudStatus = { signedIn: true, email: "you@example.com", signingIn: false, plan: PLAN, key: "here",
+const SIGNED_IN: CloudStatus = { name: "PC", signedIn: true, email: "you@example.com", signingIn: false, plan: PLAN, key: "here",
   recoveryMadeAt: new Date(2026, 10, 9, 10, 0).getTime(), backup: backup() };
 /** The account's first computer, just signed in: no key made yet. */
 const FIRST: CloudStatus = { ...SIGNED_IN, key: "missing", recoveryMadeAt: null, backup: backup({ on: false, last: null, next: null }) };
@@ -369,8 +381,10 @@ describe("A1 · signed out", () => {
   it("shows the plan and Sign in, Create an account and the hint, word for word, then Restore from Hersir Cloud", async () => {
     await show(SIGNED_OUT);
     expect(sections()).toEqual(["Hersir Cloud", "Restore from Hersir Cloud"]);
-    expect(sectionText("Hersir Cloud")).toBe("Encrypted backups of your data, kept off your computer. Restore them on a new one.");
-    expect(fields()).toEqual(["Personal plan", "Account"]);
+    // GA-393: the texts and hints in this tab are one line each
+    expect(sectionText("Hersir Cloud")).toBe("Encrypted backups of your data, off your computer. Restore them on a new one.");
+    // GA-386: This computer's name, first in the tab whatever else it shows
+    expect(fields()).toEqual(["This computer's name", "Personal plan", "Account"]);
     expect(fieldText("Personal plan")).toBe("€5 a month or €48 a year, VAT included. Hersir can't read what it stores.");
     const account = kids(field("Account"));
     expect(buttons("Sign in", account).map((b) => b.className)).toEqual(["btn primary"]);
@@ -387,7 +401,8 @@ describe("A1 · signed out", () => {
 
   it("has Restore from Hersir Cloud below: its text, step 1 on accent, step 2's field off, step 3 later", async () => {
     await show(SIGNED_OUT);
-    expect(sectionText("Restore from Hersir Cloud")).toBe("Your data from a backup in Hersir Cloud. It replaces what is on this computer, which Hersir saves first.");
+    // GA-393: Settings' own short line; onboarding keeps the longer RESTORE_TEXT
+    expect(sectionText("Restore from Hersir Cloud")).toBe("It replaces the data on this computer, which Hersir saves first.");
     expect(steps()).toEqual(["on: Sign in", "later: Your recovery code", "later: Pick a backup"]);
     expect(stepBody(1)).toBe("Sign inSign inOpens your browser: your password, then your authenticator's code.");
     const code = input("cloud-settings-restore-code");
@@ -414,11 +429,11 @@ describe("A1 · signed out", () => {
 describe("A2 · signing in", () => {
   it("shows the spinner's waiting line, Cancel and the hint, from signingIn", async () => {
     await show({ ...SIGNED_OUT, signingIn: true });
-    expect(fields()).toEqual(["Account"]);
+    expect(fields()).toEqual(["This computer's name", "Account"]);
     expect(statusLines()).toEqual(["Waiting for you to sign in in your browser…"]);
     expect(byClass("spin").length).toBe(1);
     expect(button("Cancel").className).toBe("btn sm ghost");
-    expect(under("Account")).toBe("hint: Sign in with your password and your authenticator's code. Didn't a tab open? Cancel and sign in again.");
+    expect(under("Account")).toBe("hint: Use your password and authenticator code. No tab? Cancel and sign in again.");
     expect(buttons("Sign in")).toEqual([]);
   });
 
@@ -457,7 +472,7 @@ describe("A2 · signing in", () => {
     await show(SIGNED_OUT);
     await click(button("Sign in", stepsNode()));
     expect(called("cloudSignIn")).toHaveLength(1);
-    expect(fields()).toEqual(["Personal plan"]);
+    expect(fields()).toEqual(["This computer's name", "Personal plan"]);
     expect(fieldText("Personal plan")).toBe("€5 a month or €48 a year, VAT included. Hersir can't read what it stores.");
     expect(statusLines()).toEqual(["Waiting for you to sign in in your browser…"]);
     expect(stepBody(1)).toContain("Waiting for you to sign in in your browser…");
@@ -478,7 +493,7 @@ describe("A3 · the recovery code and its warning (the account's first computer)
     expect(byClass("cloud-code-text").map((c) => [classes(c).includes("mono"), textOf(kids(c))])).toEqual([[true, CODE]]);
     expect(buttons("Copy")).toHaveLength(1);
     expect(buttons("Save as a file…")).toHaveLength(1);
-    expect(fields()).toEqual(["Account", "Type its last group to show you have it"]);
+    expect(fields()).toEqual(["This computer's name", "Account", "Type its last group to show you have it"]);
   });
 
   it("can't be skipped: no Back up now, no settings, no backups and no Restore until the last group is typed back", async () => {
@@ -515,7 +530,7 @@ describe("A3 · the recovery code and its warning (the account's first computer)
     await enter("cloud-last-group");
     expect(called("cloudConfirmRecovery")).toEqual([["q8yc"]]);
     expect(byClass("cloud-code-text")).toEqual([]);
-    expect(fields()).toEqual(["Account", "Storage", "Recovery code", "Your computers", "Back up", "Last backup", "Backups"]);
+    expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Recovery code", "Your computers", "Back up", "Last backup", "Backups"]);
     expect(fieldText("Recovery code")).toBe("Made on 25 Nov 2026Make a new recovery code");
     expect(button("Back up now").disabled).toBe(false);
     expect(called("cloudMakeKey")).toHaveLength(1);
@@ -566,16 +581,16 @@ describe("frame 1 · signed in", () => {
   it("shows the account, storage, recovery code and computers, then Cloud Backup, word for word", async () => {
     await show(SIGNED_IN);
     expect(sections()).toEqual(["Hersir Cloud", "Cloud Backup"]);
-    expect(sectionText("Hersir Cloud")).toBe("Encrypted backups of your data, kept off your computer. Restore them on a new one. Hersir can't read what it stores.");
-    expect(sectionText("Cloud Backup")).toBe("A copy of this computer's data in Hersir Cloud, encrypted before it leaves. Each backup is kept 7 days, then one a day up to 90 days.");
-    expect(fields()).toEqual(["Account", "Storage", "Recovery code", "Your computers", "Back up", "Last backup", "Backups"]);
+    expect(sectionText("Hersir Cloud")).toBe("Encrypted backups of your data, kept off your computer. Hersir can't read them.");
+    expect(sectionText("Cloud Backup")).toBe("A copy of this computer's data, encrypted before it leaves, kept up to 90 days.");
+    expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Recovery code", "Your computers", "Back up", "Last backup", "Backups"]);
     expect(fieldText("Account")).toBe("you@example.com · Personal, renews 9 Nov 2027Account pageSign out");
     expect(fieldText("Storage")).toBe("1.4 of 10 GB");
     const meter = findAll(tree, (f) => f.props.role === "meter")[0]!;
     expect(meter.props["aria-valuetext"]).toBe("1.4 of 10 GB");
     expect(classes(meter)).toEqual(["cloud-meter"]);
     expect(fieldText("Recovery code")).toBe("Made on 9 Nov 2026Make a new recovery code");
-    expect(under("Recovery code")).toBe("hint: Hersir never keeps it on a computer. A new code replaces the old one, which stops working.");
+    expect(under("Recovery code")).toBe("hint: Never kept on a computer. A new code replaces the old one.");
     expect(radios().map((r) => [r.label, r.input.checked])).toEqual([["Daily", true], ["Only when I ask", false]]);
     expect(checkbox().label).toBe("Also when I quit Hersir completely");
     expect(checkbox().input.checked).toBe(false);
@@ -600,7 +615,7 @@ describe("frame 1 · signed in", () => {
       "PC · this computer | Linux · Hersir 0.21.0 · online | ",
       "Laptop | macOS · Hersir 0.21.0 · seen yesterday 18:40 | Remove…",
     ]);
-    expect(under("Your computers")).toBe("hint: Each has its own sign-in. Remove one you no longer use, or lost: it is signed out at once.");
+    expect(under("Your computers")).toBe("hint: Each has its own sign-in. Removing one signs it out at once.");
   });
 
   it("saves Back up at once: Only when I ask (and then there is no next), Daily, and On quit", async () => {
@@ -730,7 +745,7 @@ describe("A7 · the quota full", () => {
     await show(FULL);
     expect(classes(findAll(tree, (f) => f.props.role === "meter")[0]!)).toEqual(["cloud-meter", "full"]);
     expect(alerts()).toEqual(["Hersir Cloud is full: 10.0 of 10 GB."]);
-    expect(under("Storage")).toBe("hint: Backups stop until there is room. Older backups go after 90 days, or delete some on the account page.");
+    expect(under("Storage")).toBe("hint: Backups stop until there is room; older ones go after 90 days.");
     expect(button("Back up now").disabled).toBe(true);
     expect(buttons("Account page", kids(field("Last backup")))).toHaveLength(1);
     await click(buttons("Account page", kids(field("Last backup")))[0]!);
@@ -746,7 +761,7 @@ describe("A8 · a lapsed plan", () => {
     await show(LAPSED);
     expect(fieldText("Account")).toBe("you@example.com · Personal ended on 9 Dec 2026Renew on the account pageSign outYour plan ended on 9 Dec 2026: backups can be restored until 7 Feb 2027.");
     expect(findAll(kids(field("Account")), (f) => f.props.role === "status").map((f) => f.props.className)).toEqual(["gh-line warning"]);
-    expect(under("Account")).toBe("hint: Hersir makes no new cloud backups until you renew. Your data on this computer is untouched.");
+    expect(under("Account")).toBe("hint: No new cloud backups until you renew; your data here is untouched.");
     expect(buttons("Account page")).toEqual([]);
     await click(button("Renew on the account page"));
     expect(called("cloudOpenAccount")).toEqual([[]]);
@@ -1016,8 +1031,8 @@ describe("A9 · Restore from Hersir Cloud, in the tab", () => {
 
   it("on a computer whose key is needed, Cloud Backup asks for the recovery code first, and shows a wrong one's refusal as it is", async () => {
     await show(NEEDED);
-    expect(fields()).toEqual(["Account", "Storage", "Your computers", "Your recovery code"]);
-    expect(under("Your recovery code")).toBe("hint: This account has a recovery code already. Type it to back up this computer and to see your backups.");
+    expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Your computers", "Your recovery code"]);
+    expect(under("Your recovery code")).toBe("hint: This account has one already: type it to back up and see your backups.");
     expect(buttons("Back up now")).toEqual([]);
     expect(called("cloudListBackups")).toEqual([]);
     await type("cloud-enter-code", "HC-1111-1111-1111-1111-1111-1111");
@@ -1026,7 +1041,7 @@ describe("A9 · Restore from Hersir Cloud, in the tab", () => {
     await type("cloud-enter-code", ` ${CODE} `);
     await click(button("Check"));
     expect(called("cloudEnterRecovery").at(-1)).toEqual([CODE]);
-    expect(fields()).toEqual(["Account", "Storage", "Recovery code", "Your computers", "Cloud Backup", "Last backup", "Backups"]);
+    expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Recovery code", "Your computers", "Cloud Backup", "Last backup", "Backups"]);
     expect(rows()).toHaveLength(4);
   });
 
@@ -1122,5 +1137,106 @@ describe("GA-371 · the Personal plan's price, VAT included", () => {
     const docs = flat(read("docs/settings.md"));
     expect(docs).toContain("It needs an account with the Personal plan, €5 a month or €48 a year, VAT included.");
     expect(docs).not.toContain("excl. VAT");
+  });
+});
+
+// ---- GA-386 QA: This computer's name, at the top of Settings → Hersir Cloud ----
+describe("GA-386 · This computer's name", () => {
+  const NAME = "This computer's name";
+  const HINT = "hint: Your other computers and Hersir Cloud show this name.";
+
+  it("shows first in the tab with this computer's name and Save, signed out, on the first computer and signed in", async () => {
+    for (const s of [SIGNED_OUT, FIRST, NEEDED, SIGNED_IN]) {
+      await show(s);
+      expect(fields()[0], `${s.signedIn} ${s.key}`).toBe(NAME);
+      expect(input("cloud-computer-name").value).toBe("PC");
+      expect(button("Save", kids(field(NAME))).disabled).toBeFalsy();
+      expect(under(NAME)).toBe(HINT);
+      root = () => null; render();
+      for (const [k, inst] of insts) { unmount(inst); insts.delete(k); }
+    }
+  });
+
+  it("Save sends the typed name; it shows at once, and Your computers is read again and lists it as this computer", async () => {
+    await show(SIGNED_IN);
+    expect(computerRows()[0]).toMatch(/^PC · this computer \|/);
+    const reads = called("cloudComputers").length;
+    await type("cloud-computer-name", "  MacBook ");
+    expect(input("cloud-computer-name").value).toBe("  MacBook ");
+    await click(button("Save", kids(field(NAME))));
+    expect(called("cloudSetName")).toEqual([["  MacBook "]]);
+    // the status's name (Hersir trimmed it) shows, and the computers were read again
+    expect(input("cloud-computer-name").value).toBe("MacBook");
+    expect(called("cloudComputers").length).toBe(reads + 1);
+    expect(computerRows()[0]).toMatch(/^MacBook · this computer \|/);
+    expect(computerRows()[1]).toMatch(/^Laptop \|/);
+    expect(under(NAME)).toBe(HINT);
+  });
+
+  it("Enter saves too", async () => {
+    await show(SIGNED_IN);
+    await type("cloud-computer-name", "Studio");
+    await enter("cloud-computer-name");
+    expect(called("cloudSetName")).toEqual([["Studio"]]);
+    expect(input("cloud-computer-name").value).toBe("Studio");
+    expect(computerRows()[0]).toMatch(/^Studio · this computer \|/);
+  });
+
+  it("an empty name, or one over 60 characters, is refused with a line under the field, and nothing changes", async () => {
+    await show(SIGNED_IN);
+    const reads = called("cloudComputers").length;
+    for (const [typed, why] of [["", "Type a name for this computer."], ["   ", "Type a name for this computer."],
+      ["x".repeat(61), "A computer's name can be at most 60 characters."]] as const) {
+      await type("cloud-computer-name", typed);
+      await click(button("Save", kids(field(NAME))));
+      expect(under(NAME), JSON.stringify(typed)).toBe(`error: ${why}`);
+      // what was typed stays to be put right; the status, and the computers, are as they were
+      expect(input("cloud-computer-name").value).toBe(typed);
+      expect(st().name).toBe("PC");
+      expect(computerRows()[0]).toMatch(/^PC · this computer \|/);
+      expect(called("cloudComputers").length).toBe(reads);
+    }
+    // typing again takes the line away; 60 characters save
+    await type("cloud-computer-name", "y".repeat(60));
+    expect(under(NAME)).toBe(HINT);
+    await click(button("Save", kids(field(NAME))));
+    expect(st().name).toBe("y".repeat(60));
+    expect(input("cloud-computer-name").value).toBe("y".repeat(60));
+  });
+
+  it("signed out, Save renames this computer too (the next sign-in sends it)", async () => {
+    await show(SIGNED_OUT);
+    await type("cloud-computer-name", "MacBook");
+    await click(button("Save", kids(field(NAME))));
+    expect(called("cloudSetName")).toEqual([["MacBook"]]);
+    expect(input("cloud-computer-name").value).toBe("MacBook");
+    expect(called("cloudComputers")).toEqual([]);
+  });
+
+  it("a rename in another window shows here, unless something is being typed", async () => {
+    await show(SIGNED_IN);
+    await changed((s) => { s.name = "Office"; });
+    expect(input("cloud-computer-name").value).toBe("Office");
+    await type("cloud-computer-name", "Mine");
+    await changed((s) => { s.name = "Elsewhere"; });
+    expect(input("cloud-computer-name").value).toBe("Mine");
+  });
+
+  it("Save waits while the name is being saved: pressed again, or Enter, sends nothing more", async () => {
+    await show(SIGNED_IN);
+    let release = () => {};
+    h.hold = new Promise<void>((r) => { release = r; });
+    await type("cloud-computer-name", "MacBook");
+    await click(button("Save", kids(field(NAME))));
+    expect(button("Save", kids(field(NAME))).disabled).toBe(true);
+    await click(button("Save", kids(field(NAME))));
+    await enter("cloud-computer-name");
+    expect(called("cloudSetName")).toEqual([["MacBook"]]);
+    release();
+    h.hold = null;
+    await settle();
+    expect(called("cloudSetName")).toEqual([["MacBook"]]);
+    expect(button("Save", kids(field(NAME))).disabled).toBeFalsy();
+    expect(input("cloud-computer-name").value).toBe("MacBook");
   });
 });

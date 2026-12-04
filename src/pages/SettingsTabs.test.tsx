@@ -1,8 +1,10 @@
-// GA-42: Settings in tabs. The tabs look and work like the Usage page's (the shared Tabs component, role="tablist", an icon
-// and a label each); #/settings/<tab> picks the open one and General opens first; each tab has the sections the card lists.
-// Every tab stays on the page and only the open one shows, so an edit not saved yet survives a tab switch and Save settings
-// (in the top bar) saves it from any tab. Rendered to HTML on the server like SettingsQuitNotifications.test.tsx: the page's
-// state is handed in in the order of its useState calls (settings, budget, msg, detecting, savedAt, agents), and the
+// GA-42: Settings in tabs. Since GA-389 the tabs are the Settings window's items under Settings (lib/settingsWindow.ts;
+// SettingsWindow.test.tsx renders the window's sidebar), and the page has no top bar or tab bar of its own: the content's
+// header holds the open tab's name and Save settings. #/settings/<tab> picks the open one and General opens first; each tab
+// has the sections the card lists. Every tab stays on the page and only the open one shows, so an edit not saved yet
+// survives opening another tab, and Save settings (in the content's header) saves it from any tab. Rendered to HTML on the server like SettingsQuitNotifications.test.tsx: the page's
+// state is handed in in the order of its useState calls (settings, budget, msg, detecting, savedAt, the screenshot value
+// refused last (GA-185), the Memory or CPU value refused last (GA-393), agents), and the
 // sections other cards own are stubs that only say where they are.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
@@ -66,6 +68,7 @@ vi.mock("../components/RemoteSettings", () => ({
 
 const { SettingsPage } = await import("./SettingsPage");
 const { parseHash, href } = await import("../router");
+const { SETTINGS_ITEMS, WINDOW_GROUPS, itemRoute } = await import("../lib/settingsWindow");
 
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -76,7 +79,7 @@ const SETTINGS: Settings = {
   notifications: { hold: true, waiting: true, leadAsks: true, leadAnswered: true }, editorRoots: ["~/Herd"],
   screenshotsPerRun: 12, screenshotMaxMb: 10, screenshotsKeepSets: 3, screenshotsKeepDays: 30, previewPortFrom: 47100, previewPortTo: 47999,
 };
-const states = (s: Settings = SETTINGS, budget = "") => [s, budget, null, false, 0, []];
+const states = (s: Settings = SETTINGS, budget = "", runsErr: unknown = null) => [s, budget, null, false, 0, null, runsErr, []];
 
 function render(tab?: string, s?: Settings, budget?: string) {
   queue.push(...states(s, budget));
@@ -114,27 +117,26 @@ function panels(html: string) {
   const starts = [...html.matchAll(/<div role="tabpanel" class="form settings-panel"( hidden="")? aria-label="([^"]+)">/g)];
   return starts.map((m, i) => ({ label: m[2] ?? "", hidden: !!m[1], html: html.slice(m.index ?? 0, starts[i + 1]?.index ?? html.length) }));
 }
+/** The open tab's name, as the content's header shows it (GA-389). */
+const title = (html: string) => /^<header class="sw-head"><h3 id="sw-item" class="sw-title">([^<]+)<\/h3>/.exec(html)?.[1];
 const sections = (html: string) => [...html.matchAll(/<section class="form-section"><header><h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
 
 beforeEach(() => { calls.length = 0; went.length = 0; });
 
 describe("Settings' tabs", () => {
-  it("look like the Usage page's: a tablist with an icon and a label per tab, in the card's order", () => {
+  it("are the Settings window's items, word for word in the card's order; the content's header has the open tab's name and Save settings (GA-389)", () => {
+    expect(SETTINGS_ITEMS.map(([k, , l]) => [k, l])).toEqual(KEYS.map((k, i) => [k, LABELS[i]]));
+    expect(WINDOW_GROUPS.find((g) => g.page === "settings")?.items).toBe(SETTINGS_ITEMS);
     const html = render();
-    // GA-295 (design/islands-settings: Settings): Island tabs in the island's header, right under the top bar and above the
-    // scrolling form, with Save settings still in the top bar
-    expect(html).toContain('</div><div class="island-head settings-head"><div class="tabs island-tabs" role="tablist" aria-label="Settings">');
-    expect(html.indexOf('class="island-head settings-head"')).toBeLessThan(html.indexOf('<div class="content">'));
-    expect(html.slice(0, html.indexOf('class="island-head'))).toContain('<div class="actions"><button class="btn primary">Save settings</button></div>');
-    const tabs = [...html.matchAll(/<button class="tab" role="tab" aria-selected="(true|false)"><svg[^>]*class="lucide[^"]*icon"[^>]*>.*?<\/svg>([^<]+)<\/button>/g)];
-    expect(tabs.map((m) => m[2])).toEqual(LABELS);
-    // the tabs come before the panels
-    expect(html.indexOf('role="tablist"')).toBeLessThan(html.indexOf('role="tabpanel"'));
+    // the content's header first, then the form that scrolls under it; the page's own top bar and tab bar are gone
+    expect(html.startsWith('<header class="sw-head"><h3 id="sw-item" class="sw-title">General</h3><div class="actions"><button class="btn primary">Save settings</button></div></header><div class="sw-body">')).toBe(true);
+    for (const gone of ['class="topbar"', 'role="tablist"', 'role="tab"', "island-head", 'class="content"']) expect(html).not.toContain(gone);
+    expect(html.indexOf("</header>")).toBeLessThan(html.indexOf('role="tabpanel"'));
   });
   it("open General first, with only its panel showing", () => {
     for (const tab of [undefined, "", "nope"]) {
       const html = render(tab);
-      expect(html.match(/aria-selected="true">.*?<\/svg>([^<]+)<\/button>/)?.[1]).toBe("General");
+      expect(title(html)).toBe("General");
       expect(panels(html).map((p) => [p.label, p.hidden])).toEqual(LABELS.map((l) => [l, l !== "General"]));
     }
   });
@@ -142,7 +144,7 @@ describe("Settings' tabs", () => {
     KEYS.forEach((key, i) => {
       const route = parseHash(`#/settings/${key}`);
       const html = render(route.id);
-      expect(html.match(/aria-selected="true">.*?<\/svg>([^<]+)<\/button>/)?.[1]).toBe(LABELS[i]);
+      expect(title(html)).toBe(LABELS[i]);
       expect(panels(html).filter((p) => !p.hidden).map((p) => p.label)).toEqual([LABELS[i]]);
     });
     expect(panels(render(parseHash("#/settings").id)).filter((p) => !p.hidden).map((p) => p.label)).toEqual(["General"]);
@@ -153,12 +155,14 @@ describe("Settings' tabs", () => {
     expect(general?.hidden).toBe(false);
     expect(sections(general?.html ?? "")).toContain("Updates");
   });
-  it("a click on a tab puts it in the address", () => {
+  it("a click on an item puts it in the address: each item links to #/settings/<tab> (GA-389: the window's sidebar)", () => {
+    expect(SETTINGS_ITEMS.map(([k]) => href(itemRoute("settings", k)))).toEqual(KEYS.map((k) => `#/settings/${k}`));
+    // the Settings row opens its first item, General
+    expect(href(itemRoute("settings", WINDOW_GROUPS.find((g) => g.page === "settings")?.items[0]?.[0]))).toBe("#/settings/general");
+    // the page itself has no tab buttons any more, and moves nowhere by itself
     const { t } = tree();
-    const tabs = findAll(t, (p) => p.role === "tab") as unknown as { onClick: () => void; children: unknown }[];
-    expect(tabs.length).toBe(7);
-    tabs.forEach((b) => b.onClick());
-    expect(went).toEqual(KEYS.map((id) => ({ page: "settings", id })));
+    expect(findAll(t, (p) => p.role === "tab")).toEqual([]);
+    expect(went).toEqual([]);
   });
 });
 
@@ -195,7 +199,8 @@ describe("what each tab has", () => {
     expect(sections(of("MCP servers"))).toEqual(["MCP servers", "Claude Desktop"]);
     const t = text(of("MCP servers"));
     expect(t).toContain("the MCP server list");
-    expect(t).toContain("Claude Desktop Use your Hersir board from the Claude Desktop app on this computer: Claude gets the Chief's tools and works by its rules. Hersir must be open. the Claude Desktop section");
+    // GA-393: GA-341's text in one line
+    expect(t).toContain("Claude Desktop Your board in Claude Desktop, with the Chief's tools, while Hersir is open. the Claude Desktop section");
     expect(t.indexOf("the MCP server list")).toBeLessThan(t.indexOf("the Claude Desktop section"));
   });
   it("GitHub and Bitbucket: GitHub, then Bitbucket", () => {
@@ -211,8 +216,9 @@ describe("what each tab has", () => {
     expect(open?.hidden).toBe(false);
     expect(text(open?.html ?? "")).toContain("the cloud tab, shown");
     expect(text(open?.html ?? "")).toContain("remote, shown");
-    const tab = [...render().matchAll(/<button class="tab" role="tab" aria-selected="(?:true|false)">(<svg[^>]*>)/g)][6]?.[1] ?? "";
-    expect(tab).toContain("lucide-cloud");
+    // its item comes right after GitHub and Bitbucket, last under Settings in the window (GA-389)
+    expect(SETTINGS_ITEMS.map(([, , l]) => l).slice(-2)).toEqual(["GitHub and Bitbucket", "Hersir Cloud"]);
+    expect(title(render("cloud"))).toBe("Hersir Cloud");
   });
   it("every section is on exactly one tab", () => {
     const all = sections(html);
@@ -230,7 +236,7 @@ describe("saving across tabs", () => {
     expect(agents?.html).toMatch(/id="s-max"[^>]*value="7"/);
     expect(agents?.html).toMatch(/id="s-usd"[^>]*value="12.5"/);
   });
-  it("Save settings in the top bar saves an edit made on another tab", async () => {
+  it("Save settings in the content's header saves an edit made on another tab", async () => {
     // edit the Claude Code program on Agents and runs
     const onAgents = tree("agents");
     const bin = findAll(onAgents.t, (p) => p.id === "s-bin")[0] as { onChange: (e: unknown) => void };
@@ -246,12 +252,13 @@ describe("saving across tabs", () => {
     const saved = calls.filter(([k]) => k === "saveSettings").map(([, a]) => a[0] as Settings);
     expect(saved).toEqual([{ ...SETTINGS, claudeBin: "/opt/claude-next", maxRunUsd: 3 }]);
   });
-  it("the Save settings button is in the top bar, outside the tabs, whichever tab is open", () => {
-    for (const key of KEYS) {
+  it("the Save settings button is in the content's header, beside the open tab's name, whichever tab is open (GA-389)", () => {
+    KEYS.forEach((key, i) => {
       const html = render(key);
-      const bar = html.slice(html.indexOf('<div class="topbar">'), html.indexOf('<div class="content">'));
-      expect(bar).toContain('<button class="btn primary">Save settings</button>');
-    }
+      const head = html.slice(0, html.indexOf('<div class="sw-body">'));
+      expect(head).toBe(`<header class="sw-head"><h3 id="sw-item" class="sw-title">${LABELS[i]}</h3><div class="actions"><button class="btn primary">Save settings</button></div></header>`);
+      expect(html.match(/Save settings<\/button>/g)).toHaveLength(1);
+    });
   });
   it("Pause all agents still saves at once, on its own tab", async () => {
     const { t } = tree("agents");
@@ -361,7 +368,8 @@ describe("Memory for agent runs in Runs (GA-202)", () => {
   it("says that Hersir only waits for free memory where the system doesn't enforce the limit", () => {
     const t = text(runsOf(render("agents", { ...MEM, computerMemoryGb: 16, runsMemoryGb: 8, runsMemoryEnforced: false })));
     expect(runsOf(render("agents", { ...MEM, computerMemoryGb: 16, runsMemoryGb: 8, runsMemoryEnforced: false }))).toMatch(/id="s-memory"[^>]*max="16"[^>]*value="8"/);
-    expect(t).toContain("Memory for agent runs GB All agent runs together. This computer has 16 GB. On this system Hersir only waits for free memory before it starts a run.");
+    // GA-393: in one line, with this computer's GB
+    expect(t).toContain("Memory for agent runs GB This computer has 16 GB; here Hersir only waits for free memory to start a run.");
   });
   it("Save settings saves an edited value with the rest", async () => {
     const first = tree("agents", MEM);
@@ -406,7 +414,8 @@ describe("Memory for agent runs in Runs (GA-202)", () => {
 // backend has now.
 describe("Memory per run in Runs (GA-277)", () => {
   const MEM: Settings = { ...SETTINGS, runsMemoryGb: 32, runsMemoryPerRunGb: 16, computerMemoryGb: 64, runsMemoryEnforced: true };
-  const HINT = "One run at most: its agent and everything it starts. Linux ends the biggest process of a run that reaches it, and the run goes on. Half of Memory for agent runs until you set it. Runs that start after you save get it.";
+  // GA-393: in one line
+  const HINT = "One run and all it starts. Half of Memory for agent runs until you set it.";
   const runsOf = (html: string) => {
     const agents = panels(html).find((p) => p.label === "Agents and runs")?.html ?? "";
     return agents.slice(agents.indexOf("<h3>Runs</h3>"));
@@ -503,15 +512,17 @@ function checkboxLabelled(t: ReactNode, label: string) {
 // (<data folder>/logs until get_logs_info answers; LogsSetting.test.tsx tests the answer), Open folder, and the card's hint
 // word for word. The other rows of Data stay as they were, and no other tab has it.
 describe("Hersir's logs in General → Data (GA-282)", () => {
-  const HINT = "One file per start; the 20 newest are kept. If Hersir crashed, send us the file of that start.";
+  // GA-393: in one line
+  const HINT = "One file per start; the 20 newest are kept.";
   const dataOf = (html: string) => {
     const general = panels(html).find((p) => p.label === "General")?.html ?? "";
     const from = general.indexOf("<h3>Data</h3>");
     return general.slice(from, general.indexOf("<h3>Backups</h3>", from));
   };
-  const labels = (html: string) => [...html.matchAll(/<div class="field wide"[^>]*><label[^>]*>([^<]+)<\/label>/g)].map((m) => m[1]!.replace(/&#x27;/g, "'"));
+  const labels = (html: string) => [...html.matchAll(/<div class="field( wide)?"[^>]*><label[^>]*>([^<]+)<\/label>/g)].map((m) => [m[2]!.replace(/&#x27;/g, "'"), !!m[1]]);
+  // GA-393: the folders are rows in the Settings window; Worktrees of finished cards, a list, stays wide
   it("comes right after Run logs, and Data's other rows are as they were", () => {
-    expect(labels(dataOf(render()))).toEqual(["Data folder", "Worktrees", "Run logs", "Hersir's logs", "Worktrees of finished cards"]);
+    expect(labels(dataOf(render()))).toEqual([["Data folder", false], ["Worktrees", false], ["Run logs", false], ["Hersir's logs", false], ["Worktrees of finished cards", true]]);
   });
   it("shows the folder in mono like the rows above it, an Open folder button and the hint word for word", () => {
     const data = dataOf(render());
@@ -553,7 +564,8 @@ describe("CPU for agents in Runs (GA-369)", () => {
     const runs = runsOf(render("agents", CPU));
     expect(runs).toMatch(/<label for="s-cpu">CPU for agents<\/label>.*<input id="s-cpu" class="input" type="number" min="1" max="16" step="1" value="12"\/><span class="faint">cores<\/span>/);
     const t = text(runs);
-    expect(t).toContain("CPU for agents cores All agents' work together, at low priority. This computer has 16 cores. A change holds at once, for runs at work too.");
+    // GA-393: in one line, with this computer's cores
+    expect(t).toContain("CPU for agents cores This computer has 16 cores. All agents together, at low priority.");
     const at = (s: string) => t.indexOf(s);
     expect(at("Memory per run")).toBeLessThan(at("CPU for agents"));
     expect(at("CPU for agents")).toBeLessThan(at("Spend per run"));
@@ -563,7 +575,7 @@ describe("CPU for agents in Runs (GA-369)", () => {
   });
   it("says macOS has no cap", () => {
     expect(text(runsOf(render("agents", { ...CPU, computerCores: 10, runsCpuCores: 6, runsCpuCap: "macos" }))))
-      .toContain("CPU for agents cores All agents' work together, at low priority. This computer has 10 cores. macOS has no CPU cap: agents only run at low priority.");
+      .toContain("CPU for agents cores This computer has 10 cores. Low priority only: macOS has no CPU cap.");
   });
   it("shows what the slice lacks and the one command that turns it on as Run this for me, without Done, continue", () => {
     const html = runsOf(render("agents", { ...CPU, runsMissingControllers: ["io"], runsControllersFix: FIX }));
@@ -577,7 +589,7 @@ describe("CPU for agents in Runs (GA-369)", () => {
     expect(at("CPU and disk priority")).toBeLessThan(at("Spend per run"));
     // the cpu controller missing too: the cap doesn't hold, and the note names both
     const both = plain(runsOf(render("agents", { ...CPU, runsCpuCap: "no_cpu", runsMissingControllers: ["cpu", "io"], runsControllersFix: FIX })));
-    expect(both).toContain("The cap doesn't hold yet: your user's systemd doesn't hand Hersir the cpu controller.");
+    expect(both).toContain("CPU for agents cores This computer has 16 cores. Low priority only: systemd lacks the cpu controller.");
     expect(both).toContain("Agents get no CPU weight, CPU cap or disk priority: your user's systemd doesn't hand Hersir the cpu and io controllers. Run this once to turn them on:");
     // without the command, nothing is shown
     expect(runsOf(render("agents", { ...CPU, runsMissingControllers: ["io"], runsControllersFix: null }))).not.toContain("run-for-me");
@@ -660,5 +672,102 @@ describe("on PC's workspace (GA-328): host-only tabs are read-only", () => {
     expect(html).not.toContain("host-lock");
     expect(html).not.toContain("host-locked");
     expect(KEYS.every((k) => save(k))).toBe(true);
+  });
+});
+
+// GA-393 QA: a Memory for agent runs, Memory per run or CPU for agents value that Save settings refuses (its own check or the
+// backend's "may be between" refusal) shows in full under its own row, as well as in the message, and the row keeps its
+// hint with this computer's GB or cores beside it. Another refusal, or a save that works, shows under no row.
+describe("a refused Memory or CPU value under its row (GA-393)", () => {
+  const RUNS: Settings = { ...SETTINGS, runsMemoryGb: 32, runsMemoryPerRunGb: 16, computerMemoryGb: 64, runsMemoryEnforced: true,
+    runsCpuCores: 12, computerCores: 16, runsCpuCap: "slice", runsMissingControllers: [], runsControllersFix: null };
+  const IDS = { memory: "s-memory", perRun: "s-memory-run", cpu: "s-cpu" } as const;
+  const HINTS = { memory: "All agent runs together. This computer has 64 GB.", perRun: "One run and all it starts. Half of Memory for agent runs until you set it.",
+    cpu: "This computer has 16 cores. All agents together, at low priority." } as const;
+  /** The page as it shows with `runsErr`, the refused value it keeps (its seventh state). */
+  const withRefused = (runsErr: unknown, s: Settings = RUNS) => {
+    queue.push(...states(s, "", runsErr));
+    try { return renderToStaticMarkup(<SettingsPage tab="agents" />); } finally { queue.length = 0; }
+  };
+  /** One field's markup, from its label to the next field. */
+  const row = (html: string, id: string) => {
+    const from = html.indexOf(`<label for="${id}">`);
+    expect(from).toBeGreaterThan(-1);
+    return html.slice(from, html.indexOf('<div class="field', from));
+  };
+  const saveButton = (t: ReactNode) =>
+    findAll(t, (p) => p.className === "btn primary" && typeof p.onClick === "function")[0] as { onClick: () => void };
+  const edit = (id: string, value: string) => {
+    const first = tree("agents", RUNS);
+    (findAll(first.t, (p) => p.id === id)[0] as { onChange: (e: unknown) => void }).onChange({ target: { value } });
+    return first.got[0]?.[0] as Settings;
+  };
+  /** Save settings on `s`: what the page set as its message (third state) and as the refused value (seventh). */
+  const save = async (s: Settings, refused?: string) => {
+    const api = await import("../api");
+    const spy = refused ? vi.spyOn(api, "saveSettings").mockRejectedValueOnce(refused) : null;
+    const r = tree("agents", s);
+    saveButton(r.t).onClick();
+    await settle();
+    await settle();
+    spy?.mockRestore();
+    return { msg: r.got[2], runsErr: r.got[6] };
+  };
+
+  it("shows a refused value in full under its own row, after the row's hint, and under no other row", () => {
+    const texts = {
+      memory: "memory for agent runs may be between 2 and 64 GB: this computer has 64 GB",
+      perRun: "memory per run may be between 2 and 32 GB: memory for agent runs is 32 GB",
+      cpu: "CPU for agents may be between 1 and 16 cores: this computer has 16",
+    } as const;
+    for (const key of ["memory", "perRun", "cpu"] as const) {
+      const html = withRefused({ key, text: texts[key] });
+      expect(row(html, IDS[key])).toMatch(new RegExp(`<span class="hint">${HINTS[key]}</span><span class="error">${texts[key]}</span></div>$`));
+      for (const other of (["memory", "perRun", "cpu"] as const).filter((k) => k !== key)) {
+        expect(row(html, IDS[other])).not.toContain('class="error"');
+        expect(row(html, IDS[other])).toContain(`<span class="hint">${HINTS[other]}</span>`);
+      }
+    }
+  });
+  it("shows no error under the rows when nothing was refused", () => {
+    const html = withRefused(null);
+    for (const key of ["memory", "perRun", "cpu"] as const) {
+      expect(row(html, IDS[key])).toMatch(new RegExp(`<span class="hint">${HINTS[key]}</span></div>$`));
+    }
+  });
+  it("keeps Settings' own refusal of an emptied field for the field it is about, with the message", async () => {
+    const own = [
+      ["s-memory", "1", "memory", "Memory for agent runs is a whole number of GB, 2 or more."],
+      ["s-memory-run", "", "perRun", "Memory per run is a whole number of GB, 2 or more."],
+      ["s-cpu", "0", "cpu", "CPU for agents is a whole number of cores, 1 or more."],
+    ] as const;
+    for (const [id, value, key, text] of own) {
+      calls.length = 0;
+      const got = await save(edit(id, value));
+      expect(calls.filter(([k]) => k === "saveSettings")).toEqual([]);
+      expect(got.msg).toEqual([{ ok: false, text }]);
+      expect(got.runsErr).toEqual([{ key, text }]);
+    }
+  });
+  it("keeps the backend's refusal for the field it names: Memory per run's names Memory for agent runs too, and is Memory per run's", async () => {
+    const backend = [
+      ["memory for agent runs may be between 2 and 64 GB: this computer has 64 GB", "memory"],
+      ["memory per run may be between 2 and 32 GB: memory for agent runs is 32 GB", "perRun"],
+      ["CPU for agents may be between 1 and 16 cores: this computer has 16", "cpu"],
+    ] as const;
+    for (const [text, key] of backend) {
+      const got = await save({ ...RUNS, runsMemoryGb: 33 }, text);
+      expect(got.msg).toEqual([{ ok: false, text }]);
+      // cleared before the save, then the refusal
+      expect(got.runsErr).toEqual([null, { key, text }]);
+    }
+  });
+  it("shows another refusal in the message only, and a save that works clears the refused value", async () => {
+    const other = await save(RUNS, "database is locked");
+    expect(other.msg).toEqual([{ ok: false, text: "database is locked" }]);
+    expect(other.runsErr).toEqual([null]);
+    const ok = await save(RUNS);
+    expect(ok.msg).toEqual([{ ok: true, text: "Settings saved." }]);
+    expect(ok.runsErr).toEqual([null]);
   });
 });

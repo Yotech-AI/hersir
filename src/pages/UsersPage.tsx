@@ -5,7 +5,9 @@ import { useDrawer } from "../lib/drawers";
 import type { Person } from "../types";
 import { DataTable, type Col } from "../components/DataTable";
 import { Avatar } from "../components/Avatar";
+import { WindowPane } from "../components/WindowPane";
 
+/** Users in the Settings window (GA-389), #/users: the people, with their number and Add person in the content's header. */
 export function UsersPage() {
   const { data, error } = useData(() => listUsers());
   const open = useDrawer();
@@ -16,16 +18,12 @@ export function UsersPage() {
     { key: "open", header: "Open tasks", align: "right", sort: (p) => p.openTasks, cell: (p) => p.openTasks },
   ];
   return (
-    <>
-      <div className="topbar"><div className="crumbs"><b>Users</b><span className="faint">{data?.length ?? ""} people</span></div></div>
-      {/* the toolbar is the island's header, 44 high (design/islands-settings: Users) */}
-      <div className="toolbar island-head bar">
-        <button className="btn" onClick={() => open({ kind: "person" })}><Plus className="icon" />Add person</button>
-        <span className="spacer" /><span className="faint" style={{ fontSize: "var(--fs-sm)" }}>People can be assigned tasks and mentioned. Agents are set up on the Team page.</span>
-      </div>
+    <WindowPane title="Users" className="sw-table" extra={<span className="faint sw-extra">{data?.length ?? ""} people</span>}
+      actions={<button className="btn" onClick={() => open({ kind: "person" })}><Plus className="icon" />Add person</button>}>
+      <p className="sw-note faint">People can be assigned tasks and mentioned. Agents are set up on the Team page.</p>
       {error && <div className="error-banner">{error}</div>}
       <DataTable rows={data ?? []} columns={cols} rowId={(p) => p.id} initialSort={[{ id: "name", desc: false }]}
         footer={<span>Only you sign in for now; the shared (paid) version adds logins for others.</span>} />
-    </>
+    </WindowPane>
   );
 }
