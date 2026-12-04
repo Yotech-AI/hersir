@@ -21,7 +21,7 @@ import { applyAppearance, getAppearance } from "../lib/appearance";
 import { HOST_PARAM, select } from "../lib/hosts";
 import { markWebApp, setFileUploader } from "../lib/webApp";
 import type { Host } from "../types";
-import { APP_VERSION, Client, WATCH, removed, type BlobAnswer } from "./client";
+import { APP_VERSION, Client, WATCH, offline, removed, type BlobAnswer } from "./client";
 import {
   DEFAULT_SERVER, forgetDevice, forgetHost, installFixture, loadDevice, saveRegistered, saveToken, type DeviceFixture, type WebDevice, type WebHost,
 } from "./device";
@@ -137,11 +137,22 @@ let showNote: ((s: string | null) => void) | null = null;
 let go: (s: Screen) => void = () => {};
 const offlineSince = new Map<string, number>();
 
-/** The hosts as the screens know them: one that is connecting counts as there, since a call waits for its session. */
+/** The hosts as the screens know them (GA-321 P3, P12, P13): one that is connecting shows Connecting… until its session
+ *  is up, so a computer that is off shows its offline page (P12), and the band (P13) only one that went offline while its
+ *  chat was open. A computer that is off says 3.11's text on its page, not the client's "MacBook is offline." again; the
+ *  relay's own reason (it can't be reached) still shows. */
 const hostList = (): Host[] => (client?.hosts() ?? []).map((h) => ({
-  id: h.id, name: h.name, state: h.state === "connecting" ? "connected" : h.state, offlineSince: offlineSince.get(h.id) ?? null, inbox: 0,
-  projects: [], message: h.message,
+  id: h.id, name: h.name, state: h.state, offlineSince: offlineSince.get(h.id) ?? null, inbox: 0,
+  projects: [], message: h.state === "offline" && h.message === offline(h.name) ? null : h.message,
 }));
+
+/** Tries every computer that has no session yet, so the switcher says how each one is, the shown one first. */
+function connectAll(c: Client) {
+  if (selected) c.connect(selected).catch(() => {});
+  for (const h of c.hosts()) {
+    if (h.id !== selected && (h.state === "connecting" || h.state === "offline")) c.connect(h.id).catch(() => {});
+  }
+}
 
 const listened = new Set<string>();
 function listen(c: Client, hostId: string) {
@@ -258,8 +269,8 @@ function startApp(d: WebDevice): Client {
     const id = (data as { id?: unknown } | null)?.id;
     if (event === "device.removed" && typeof id === "string" && device && id.toLowerCase() === device.deviceId) void checkPairs();
   };
-  // a session from the start, so the chat's first reads find one
-  if (selected) c.connect(selected).catch(() => {});
+  // sessions from the start: the chat's first reads find one, and the switcher knows how each computer is
+  connectAll(c);
   window.addEventListener("pagehide", () => c.close());
   return c;
 }
@@ -269,6 +280,7 @@ function added(d: WebDevice, host: WebHost) {
   d.hosts = [...d.hosts.filter((h) => h.hostId !== host.hostId), host];
   if (!client) { startApp(d); return; }
   client.addHost(host);
+  client.connect(host.hostId).catch(() => {});
   listen(client, host.hostId);
   void emit("hosts-changed", hostList());
 }
@@ -346,7 +358,7 @@ function Pwa() {
   useEffect(() => { go = setScreen; showNote = setNote; return () => { showNote = null; }; }, []);
   useEffect(() => {
     // back online: the computers are tried again at once (S8)
-    const on = () => { setOnline(true); if (client && selected) client.connect(selected).catch(() => {}); };
+    const on = () => { setOnline(true); if (client) connectAll(client); };
     const off = () => setOnline(false);
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
@@ -376,7 +388,7 @@ function Pwa() {
       if (!d) return null;
       const c = startApp(d);
       return createElement(WebApp, {
-        retry: () => (selected ? c.connect(selected) : Promise.resolve()).finally(() => setOnline(navigator.onLine !== false)),
+        retry: () => { connectAll(c); return (selected ? c.connect(selected) : Promise.resolve()).finally(() => setOnline(navigator.onLine !== false)); },
         note, closeNote: () => setNote(null), online, onPair: toPair,
       });
     }
