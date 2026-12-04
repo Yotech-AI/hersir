@@ -24,7 +24,15 @@
 //! - `GET /calls`: the calls the fake answered (method, path, status);
 //! - `GET /chat`: PC's chats with its Chief, oldest first: each message's role, text and files (name, size and SHA-256
 //!   as PC stored them, and the size and SHA-256 of the copy in the Chief's folder);
-//! - `GET /prompts`: the prompts the fake Claude Code got, in order.
+//! - `GET /prompts`: the prompts the fake Claude Code got, in order;
+//! - GA-397: `GET /signin` (the web client's id `hersir-web-test`, the account's email, password, authenticator code and
+//!   recovery code for the fake's sign-in pages), `GET /devices` (the devices paired with PC) and `GET /pairs` (the fake's).
+//!
+//! And does what a test asks (`POST`, GA-397): `/pair/start` (PC's Add a device, with the QR link's `hash`), `/pair/add`
+//! (`?scope=board|full`), `/pair/refuse`, `/pair/expire`, `/pair/swap-host-key`, `/remove?device=<id>` (PC removes it) and
+//! `/revoke?device=<id>` (the account page removes it). To sign in and pair the PWA itself, build it without a fixture:
+//! `HERSIR_WEB_CLOUD=<the fake's address> VITE_HERSIR_WEB_CLIENT_ID=hersir-web-test npx vite build --mode web` (start the
+//! harness with `--cloud <port>` so the address is known before the build).
 //!
 //! `HERSIR_WEB_HOST_DEBUG=1` prints each of PC's events as it tells its window. It runs until it is stopped. Nothing of
 //! it touches the Hersir you use: its own data folder, a keychain in memory, the fake Hersir Cloud and the fake Claude
@@ -298,6 +306,69 @@ mod harness {
         let _ = stream.write_all(body.as_bytes());
     }
 
+    /// GA-397: what a test asks PC or the fake to do (`POST` on the control port), for the PWA's sign-in and pairing:
+    /// - `/pair/start`: PC's Add a device: `{ pairingId, qr, code, expiresAt, hash }` (`hash`: the QR link's part after
+    ///   `#`, for the PWA's own address: `<the PWA>/pair#<hash>`);
+    /// - `/pair/add?scope=board|full`: waits (30 s at most) for a device to join PC's pairing, then PC adds it;
+    /// - `/pair/refuse`: PC's Cancel on the device that joined;
+    /// - `/pair/expire`: the pairing's 5 minutes end now on the fake;
+    /// - `/pair/swap-host-key`: the fake puts its own key in PC's next confirmation, so the device's check fails;
+    /// - `/remove?device=<id>`: PC removes that device (Settings → Your devices → Remove);
+    /// - `/revoke?device=<id>`: the account page removes that device, so its token answers 401.
+    fn act(path: &str, query: &std::collections::HashMap<String, String>, f: &FakeCloud, pc: &AppState) -> Result<Value, String> {
+        let current = || remote::status(pc).pairing.ok_or_else(|| "PC shows no pairing: POST /pair/start first".to_string());
+        match path {
+            "/pair/start" => {
+                let p = remote::pairing::start(pc)?;
+                let hash = p.qr.split_once('#').map(|(_, h)| h.to_string()).unwrap_or_default();
+                let mut v = serde_json::to_value(&p).map_err(|e| e.to_string())?;
+                v["hash"] = Value::String(hash);
+                Ok(v)
+            }
+            "/pair/add" => {
+                let id = current()?.pairing_id;
+                let end = Instant::now() + Duration::from_secs(30);
+                let joined = loop {
+                    if let Some(j) = remote::status(pc).pairing.and_then(|p| p.joined) {
+                        break j;
+                    }
+                    if Instant::now() > end {
+                        return Err("no device joined PC's pairing in 30 seconds".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                };
+                let scope = query.get("scope").map(String::as_str).unwrap_or("board");
+                remote::pairing::answer(pc, &id, true, scope)?;
+                Ok(json!({ "deviceId": joined.device_id, "name": joined.name, "kind": joined.kind }))
+            }
+            "/pair/refuse" => {
+                let id = current()?.pairing_id;
+                remote::pairing::answer(pc, &id, false, "board")?;
+                Ok(json!({ "refused": id }))
+            }
+            "/pair/expire" => {
+                let id = current()?.pairing_id;
+                f.expire_pairing(&id);
+                Ok(json!({ "expired": id }))
+            }
+            "/pair/swap-host-key" => {
+                f.replace_next_confirm_key();
+                Ok(json!({ "swapped": true }))
+            }
+            "/remove" => {
+                let id = query.get("device").ok_or("?device=<id> is needed")?;
+                remote::pairing::remove_device(pc, id)?;
+                Ok(json!({ "removed": id }))
+            }
+            "/revoke" => {
+                let id = query.get("device").ok_or("?device=<id> is needed")?;
+                f.remove_device(id, false);
+                Ok(json!({ "revoked": id }))
+            }
+            _ => Err(format!("No POST {path} here.")),
+        }
+    }
+
     /// One request on the control port: its method and path, then its answer.
     fn control(mut stream: TcpStream, f: &FakeCloud, pc: &AppState, r: &Ready) {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
@@ -314,13 +385,29 @@ mod harness {
         let (method, target) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
         let path = target.split('?').next().unwrap_or_default();
         if method == "OPTIONS" {
-            let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET\r\nConnection: close\r\n\r\n");
+            let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST\r\nConnection: close\r\n\r\n");
             return;
         }
+        let query: std::collections::HashMap<String, String> = target.split_once('?').map(|(_, q)| q).unwrap_or_default().split('&')
+            .filter_map(|p| p.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        if method == "POST" {
+            return match act(path, &query, f, pc) {
+                Ok(body) => answer(&mut stream, "200 OK", &body),
+                Err(why) => answer(&mut stream, "409 Conflict", &json!({ "message": why })),
+            };
+        }
         if method != "GET" {
-            return answer(&mut stream, "405 Method Not Allowed", &json!({ "message": "Only GET." }));
+            return answer(&mut stream, "405 Method Not Allowed", &json!({ "message": "Only GET and POST." }));
         }
         let body = match path {
+            "/signin" => json!({
+                "clientId": fake::WEB_CLIENT_ID, "email": f.account().email, "password": fake::WEB_PASSWORD, "code": fake::WEB_CODE,
+                "recoveryCode": fake::WEB_RECOVERY_CODE,
+            }),
+            "/devices" => Value::Array(remote::pairing::devices(pc).into_iter().map(|d| json!({
+                "id": d.device_id, "name": d.name, "kind": d.kind, "scope": d.scope, "removedAt": d.removed_at,
+            })).collect()),
+            "/pairs" => Value::Array(f.pairs().into_iter().map(|(h, d)| json!({ "hostId": h, "deviceId": d })).collect()),
             "/" | "/ready" => json!({ "ready": true, "cloud": r.cloud, "hostId": r.host_id, "deviceId": r.device_id, "fixture": r.fixture }),
             "/relayed" => Value::Array(f.relayed().into_iter().map(|x| json!({ "channel": x.channel, "from": x.from, "data": x.data })).collect()),
             "/received" => json!({ "bytes": b64(&f.received()) }),
