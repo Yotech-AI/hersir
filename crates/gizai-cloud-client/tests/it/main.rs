@@ -17,3 +17,4 @@ mod no_plaintext_test;
 mod remote_pairing_code_test;
 mod remote_session_test;
 mod sign_in_test;
+mod web_vectors_test;
