@@ -379,20 +379,21 @@ jobs:
 
       # The list of every file it serves with its sha256, hersir-web.json, into the build, and the zip of both, with the
       # files at its root and no folder entries. Checked as Deploy app.hersir.dev checks it: unpacked into a fresh folder,
-      # it holds exactly the files its list names, of this version and commit.
+      # it holds exactly the files its list names, of this version and commit. The zip's name is in WEB_ZIP, never in ZIP:
+      # Info-ZIP's zip (Ubuntu's zip 3.0) reads $ZIP as its own options, and would pack the zip inside dist-web instead.
       - name: Pack hersir-web-X.Y.Z.zip
         env:
           VERSION: ${{ steps.version.outputs.version }}
           COMMIT: ${{ steps.version.outputs.commit }}
-          ZIP: ${{ steps.version.outputs.zip }}
+          WEB_ZIP: ${{ steps.version.outputs.zip }}
         run: |
           node scripts/web-release.mjs list dist-web "$VERSION" "$COMMIT"
           mkdir -p "$RUNNER_TEMP/web"
-          (cd dist-web && zip -q -X -D -r "$RUNNER_TEMP/web/$ZIP" .)
-          unzip -l "$RUNNER_TEMP/web/$ZIP"
-          unzip -q "$RUNNER_TEMP/web/$ZIP" -d "$RUNNER_TEMP/web-check"
+          (cd dist-web && zip -q -X -D -r "$RUNNER_TEMP/web/$WEB_ZIP" .)
+          unzip -l "$RUNNER_TEMP/web/$WEB_ZIP"
+          unzip -q "$RUNNER_TEMP/web/$WEB_ZIP" -d "$RUNNER_TEMP/web-check"
           node scripts/web-release.mjs check "$RUNNER_TEMP/web-check" "$VERSION" "$COMMIT"
-          ls -l "$RUNNER_TEMP/web/$ZIP"
+          ls -l "$RUNNER_TEMP/web/$WEB_ZIP"
 
       - uses: actions/upload-artifact@v4
         with:
