@@ -6,7 +6,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -453,5 +452,3 @@ describe("Release builds: the zip is signed with the rest", () => {
   });
 });
 
-// the files here are made by the tests; nothing is executable but what runStep runs with bash
-chmodSync(scratch, 0o700);
