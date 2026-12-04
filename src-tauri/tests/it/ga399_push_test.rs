@@ -389,8 +389,10 @@ fn a_second_push_of_a_kind_within_30_seconds_isnt_sent_and_another_kind_or_phone
     let mut kinds: Vec<&str> = got.iter().map(|p| p.kind.as_str()).collect();
     kinds.sort();
     assert_eq!(kinds, ["approval", "leadAnswered", "leadAsks"]);
+    // each send is posted on a thread of its own, so the two may reach Hersir Cloud in either order
     let got = pushes_to(&f, &pc, &b, 2);
-    assert_eq!(got[0].title, "PC: The Chief asks: Three");
+    assert_eq!(of_kind(&got, "leadAsks").title, "PC: The Chief asks: Three");
+    assert_eq!(of_kind(&got, "approval").title, "PC: The Chief waits for your OK: One");
     assert!(remote::push::send(&pc.st, PushKind::Approval, "again", "", "#/chat/one").is_empty());
     // the iPad hasn't had a leadAnswered yet: it gets one, the iPhone (within 30 seconds of its own) doesn't
     assert_eq!(remote::push::send(&pc.st, PushKind::LeadAnswered, "again", "", "#/chat/one"), [b.id.clone()]);
