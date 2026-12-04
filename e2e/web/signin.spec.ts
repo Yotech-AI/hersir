@@ -21,6 +21,8 @@ type Ready = { cloud: string; hostId: string; deviceId: string; fixture: string 
 type Started = { pairingId: string; qr: string; code: string; expiresAt: number; hash: string };
 type Added = { deviceId: string; name: string; kind: string };
 type Sent = { method: string; url: string; headers: Record<string, string>; body: string };
+/** A client-m the fake relay passed on (web_host's `GET /relayed`). */
+type Relayed = { channel: string; from: string; data: { s?: unknown; n?: unknown } };
 
 /** The phone: an iPhone's Safari, so this phone's name is GA-321's "iPhone (Safari)". */
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
@@ -507,6 +509,59 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     const menu = page.getByRole("dialog", { name: "Your computers" });
     await expect(menu.getByRole("button", { name: /^PC/ })).toContainText("Connected");
     await expect(menu.getByRole("button", { name: /^MacBook/ })).toContainText("Offline", { timeout: 20_000 });
+  });
+
+  test("a slow phone network (the relay's frames 1.25 s each way): the chat opens on the session of the newest handshake, the one PC keeps, never offline, and the Chief answers", async ({ page, request, baseURL }) => {
+    // QA round 3 (GA-397): the phone resends an unanswered handshake after 2 s; with 2.5 s there and back the first
+    // answer comes after that resend, and PC keeps only the newest handshake's session
+    test.setTimeout(120_000);
+    const DELAY = 1_250;
+    const ready = await get<Ready>(request, "/ready");
+    const channel = `private-remote.${ready.hostId}.${ready.deviceId}`;
+    const before = (await get<Relayed[]>(request, "/relayed")).length;
+    await page.routeWebSocket(/\/app\//, (ws) => {
+      const server = ws.connectToServer();
+      const later = (f: () => void) => setTimeout(() => { try { f(); } catch { /* closed by then */ } }, DELAY);
+      ws.onMessage((m) => later(() => server.send(m)));
+      server.onMessage((m) => later(() => ws.send(m)));
+    });
+    // whether the page ever said PC is offline (the offline page or the band), and whether it said Connecting…
+    await page.addInitScript(() => {
+      const look = () => {
+        const t = document.body?.innerText ?? "";
+        if (/PC is offline|PC went offline/.test(t)) sessionStorage.setItem("test-saw-offline", t.slice(0, 300));
+        if (t.includes("Connecting to PC…")) sessionStorage.setItem("test-saw-connecting", "1");
+      };
+      new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+
+    // the fixture's phone, already paired with PC
+    await page.goto(baseURL!);
+    await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 45_000 });
+    const text = `Over a slow network ${randomBytes(4).toString("hex")}`;
+    await page.locator(".composer-editor .cm-content").click();
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout: 30_000 });
+    await expect(page.getByText(ANSWER).last()).toBeVisible({ timeout: 45_000 });
+    expect(await page.evaluate(() => sessionStorage.getItem("test-saw-connecting"))).toBe("1");
+    expect(await page.evaluate(() => sessionStorage.getItem("test-saw-offline")), "PC never showed as offline").toBeNull();
+
+    // what PC and the phone sent on the phone's channel: two handshakes from the phone (at 0 and 2 s; the first answer
+    // stopped a third), PC's answer to each, and every later frame of the phone's on the second one's session
+    const mine = (await get<Relayed[]>(request, "/relayed")).slice(before).filter((r) => r.channel === channel);
+    const hs = mine.filter((r) => r.from === ready.deviceId && r.data.n === 0).map((r) => r.data.s);
+    expect(hs).toHaveLength(2);
+    expect(new Set(hs).size).toBe(2);
+    expect(mine.filter((r) => r.from === ready.hostId && r.data.n === 0).map((r) => r.data.s)).toEqual(hs);
+    const later = mine.filter((r) => r.from === ready.deviceId && r.data.n !== 0);
+    expect(later.length).toBeGreaterThan(0);
+    expect(new Set(later.map((r) => r.data.s))).toEqual(new Set([hs[1]]));
+    // and PC's frames after its answer to the second one are in that session too
+    const answered = mine.findIndex((r) => r.from === ready.hostId && r.data.n === 0 && r.data.s === hs[1]);
+    const fromPc = mine.slice(answered + 1).filter((r) => r.from === ready.hostId);
+    expect(fromPc.length).toBeGreaterThan(0);
+    expect(new Set(fromPc.map((r) => r.data.s))).toEqual(new Set([hs[1]]));
   });
 });
 

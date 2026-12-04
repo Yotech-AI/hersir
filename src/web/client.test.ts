@@ -14,7 +14,7 @@ import type { WebDevice } from "./device";
 
 // the web mode of vite.config.ts defines the app's version; vitest doesn't (0.0.0 would be older than the host's min_device)
 (globalThis as unknown as { __APP_VERSION__: string }).__APP_VERSION__ = "0.22.1";
-const { APP_VERSION, Client, RESEND_EVERY, removed } = await import("./client");
+const { ANSWER_GRACE, APP_VERSION, Client, HANDSHAKE_LIMIT, RESEND_EVERY, removed } = await import("./client");
 type Client = InstanceType<typeof Client>;
 
 const HOST_ID = "0193a5b0-7c1e-7d2a-9f00-00000000a001";
@@ -36,6 +36,10 @@ let host: {
   keys: BoxKeys; session: Session | null; calls: { cmd: string; args: Record<string, unknown> }[]; ws: FakeSocket | null; bye: string | null;
   /** GA-397 QA: handshakes the host never gets (it is not listening on the channel yet), and how long it takes to answer one. */
   missed: number; answerAfter: number;
+  /** GA-397 QA round 3: the handshakes sent so far (each one's number, 0 for the first, is its index here); the ones that
+   *  never reach the host; how long the answer to one takes to come back, by its number; and the sessions the host ended
+   *  as PC does (noise.rs host_frame: a message from another session than the one it keeps, or its first frame again). */
+  handshakes: number; sentAt: number[]; lost: number[]; backAfter: Record<number, number>; ended: string[];
 };
 let devicePub: Uint8Array;
 
@@ -44,16 +48,37 @@ async function hostGot(frame: Frame) {
   const ws = host.ws!;
   const deliver = (f: Frame) => ws.receive({ event: "client-m", channel: CHANNEL, data: JSON.stringify(f) });
   if (frame.n === 0) {
+    const k = host.handshakes++;
+    host.sentAt[k] = Date.now();
     if (host.missed > 0) { host.missed--; return; }
+    if (host.lost.includes(k)) return;
     if (host.answerAfter) await new Promise((r) => setTimeout(r, host.answerAfter));
+    // as PC: the first frame of the session it keeps, again, is a replay, which ends it
+    if (host.session?.id === frame.s) { host.ended.push(`replay of ${frame.s}`); host.session = null; return; }
     const { handshake, payload } = await HostHandshake.read(host.keys, devicePub, HOST_ID, DEVICE_ID, frame);
     expect(payload).toEqual({ v: 1, app: `hersir-web ${APP_VERSION}`, scope_seen: "full" });
     const { session, frame: answer } = await handshake.answer({ v: 1, app: "hersir-desktop 0.22.1", name: "PC", scope: "full", min_device: "0.22.0" });
+    // as PC: the session of the newest handshake it got replaces the one before
     host.session = session;
-    deliver(answer);
+    const back = host.backAfter[k] ?? 0;
+    if (back < 0) return; // its answer never comes back
+    if (back) setTimeout(() => deliver(answer), back);
+    else deliver(answer);
     return;
   }
-  const m = await host.session!.receive(frame) as Record<string, unknown> | undefined;
+  // as PC: a message from another session than the one it keeps ends that one, and the device hears a bye
+  const kept = host.session;
+  if (!kept) return;
+  let got: unknown;
+  try {
+    got = await kept.receive(frame);
+  } catch (e) {
+    host.ended.push(`${kept.id}: ${String(e)}`);
+    if (host.session === kept) host.session = null;
+    try { for (const f of await kept.seal({ t: "bye", why: "quit" })) deliver(f); } catch { /* no bye then */ }
+    return;
+  }
+  const m = got as Record<string, unknown> | undefined;
   if (!m || m.t !== "call") return;
   const id = m.id as number;
   const cmd = m.cmd as string;
@@ -138,7 +163,10 @@ async function device(token = TOKEN): Promise<WebDevice> {
 let clients: Client[] = [];
 beforeEach(async () => {
   relay = { sent: [], auths: [], urls: [], put: null, socketUrl: "" };
-  host = { keys: await generateBoxKeys(), session: null, calls: [], ws: null, bye: null, missed: 0, answerAfter: 0 };
+  host = {
+    keys: await generateBoxKeys(), session: null, calls: [], ws: null, bye: null, missed: 0, answerAfter: 0,
+    handshakes: 0, sentAt: [], lost: [], backAfter: {}, ended: [],
+  };
   g.WebSocket = FakeSocket;
   g.fetch = fakeFetch;
 });
@@ -259,6 +287,9 @@ describe("GA-397 QA: a handshake without an answer, and Hersir Cloud's code for 
     const c = await client();
     await expect(c.connect(HOST_ID)).resolves.toBeUndefined();
     expect(c.hosts()[0].state).toBe("connected");
+    // QA round 3: the phone's session is the one the host kept (the newest handshake's), so a call works
+    expect(await c.call(HOST_ID, "send_chat", { threadId: "t1", text: "hi" })).toEqual({ sent: true });
+    expect(host.ended).toEqual([]);
   }, 15_000);
 
   it("Hersir Cloud's refusal { error: 'removed' } on the channel's sign-in comes back with its code, which main.ts turns into the account page's sentence", async () => {
@@ -268,4 +299,120 @@ describe("GA-397 QA: a handshake without an answer, and Hersir Cloud's code for 
       expect(err, token).toMatchObject({ status: 401, code: "removed" });
     }
   });
+});
+
+// GA-397 QA round 3: the resend keeps every handshake it sent (sent at 0, 2 and 6 s, within HANDSHAKE_LIMIT), takes the
+// session of the newest one answered, the one the host (PC) keeps, and waits ANSWER_GRACE past an older one's answer for
+// the newest one's. The fake host plays PC: it keeps the session of the newest handshake it got, and ends it on a message
+// from another session or on its first frame again (host.ended).
+describe("GA-397 QA round 3: slow answers to the resent handshakes", () => {
+  const handshakes = () => relay.sent.filter((s) => s.event === "client-m" && (s.data as Frame).n === 0).map((s) => (s.data as Frame).s);
+  /** When each handshake was sent, from the first. */
+  const sentAfter = () => host.sentAt.map((t) => t - host.sentAt[0]);
+  const sleepUntil = (t: number) => new Promise((r) => setTimeout(r, Math.max(0, t - Date.now())));
+  /** Every state the host went through, in order. */
+  const states = (c: Client) => {
+    const seen: string[] = [];
+    c.onChange(() => { const s = c.hosts()[0]?.state; if (s && seen[seen.length - 1] !== s) seen.push(s); });
+    return seen;
+  };
+
+  it("2.5 s there and back: the newest handshake's answer starts the session at about 4.5 s, two handshakes only, the host keeps that session and a call works", async () => {
+    host.answerAfter = 2_500;
+    const c = await client();
+    const seen = states(c);
+    const t0 = Date.now();
+    await c.connect(HOST_ID);
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(RESEND_EVERY + 2_500 - 100);
+    // on the newest one's answer at once, not after waiting past the first answer (that would be about 5.5 s)
+    expect(took).toBeLessThan(RESEND_EVERY + 2_500 + ANSWER_GRACE - 300);
+    expect(seen).toEqual(["connecting", "connected"]);
+    expect(await c.call(HOST_ID, "send_chat", { threadId: "t1", text: "hi" })).toEqual({ sent: true });
+    // no third handshake (it would go at 6 s): the first answer stopped the resends
+    await sleepUntil(t0 + 3 * RESEND_EVERY + 700);
+    expect(handshakes()).toHaveLength(2);
+    expect(new Set(handshakes()).size).toBe(2);
+    expect(sentAfter()[1]).toBeGreaterThanOrEqual(RESEND_EVERY - 50);
+    expect(host.ended).toEqual([]);
+    expect(c.hosts()[0]).toMatchObject({ state: "connected", message: null });
+  }, 20_000);
+
+  it("7 s there and back: handshakes at 0, 2 and 6 s, Connecting… past the 10 s instead of offline, the session of the newest one at about 13 s, and a call works", async () => {
+    host.answerAfter = 7_000;
+    const c = await client();
+    const seen = states(c);
+    const t0 = Date.now();
+    const done = c.connect(HOST_ID);
+    await sleepUntil(t0 + HANDSHAKE_LIMIT + 500);
+    expect(c.hosts()[0]).toMatchObject({ state: "connecting", message: null });
+    await done;
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(6_000 + 7_000 - 100);
+    expect(took).toBeLessThan(6_000 + 7_000 + ANSWER_GRACE - 300);
+    expect(seen).toEqual(["connecting", "connected"]);
+    expect(handshakes()).toHaveLength(3);
+    expect(new Set(handshakes()).size).toBe(3);
+    const at = sentAfter();
+    expect(at[1]).toBeGreaterThanOrEqual(RESEND_EVERY - 50);
+    expect(at[1]).toBeLessThan(RESEND_EVERY + 500);
+    expect(at[2]).toBeGreaterThanOrEqual(3 * RESEND_EVERY - 50);
+    expect(at[2]).toBeLessThan(3 * RESEND_EVERY + 500);
+    expect(await c.call(HOST_ID, "send_chat", { threadId: "t1", text: "hi" })).toEqual({ sent: true });
+    expect(host.ended).toEqual([]);
+  }, 30_000);
+
+  it("the newest handshake never reaches the host (3 s to answer): the older one's session is taken once its grace is over, at about 6 s, and a call works", async () => {
+    host.answerAfter = 3_000;
+    host.lost = [1];
+    const c = await client();
+    const t0 = Date.now();
+    await c.connect(HOST_ID);
+    const took = Date.now() - t0;
+    // the first answer at 3 s; the newest was sent 2 s after the first, so its answer was due at 5 s, plus the grace
+    expect(took).toBeGreaterThanOrEqual(RESEND_EVERY + 3_000 + ANSWER_GRACE - 100);
+    expect(took).toBeLessThan(RESEND_EVERY + 3_000 + ANSWER_GRACE + 800);
+    expect(await c.call(HOST_ID, "send_chat", { threadId: "t1", text: "hi" })).toEqual({ sent: true });
+    await sleepUntil(t0 + 3 * RESEND_EVERY + 700);
+    expect(handshakes()).toHaveLength(2);
+    expect(host.ended).toEqual([]);
+    expect(c.hosts()[0].state).toBe("connected");
+  }, 20_000);
+
+  it("a late answer to a handshake whose session wasn't taken is let go, and the session that runs goes on", async () => {
+    // the host gets both at once; the first one's answer takes 4 s to come back, the second one's (sent at 2 s) none
+    host.backAfter = { 0: 4_000 };
+    host.missed = 0;
+    const c = await client();
+    const seen = states(c);
+    const t0 = Date.now();
+    await c.connect(HOST_ID);
+    expect(Date.now() - t0).toBeLessThan(RESEND_EVERY + 800);
+    expect(handshakes()).toHaveLength(2);
+    // the first handshake's answer comes at 4 s, after the session started
+    await sleepUntil(t0 + 4_000 + 500);
+    expect(c.hosts()[0]).toMatchObject({ state: "connected", message: null });
+    expect(await c.call(HOST_ID, "send_chat", { threadId: "t1", text: "hi" })).toEqual({ sent: true });
+    expect(seen).toEqual(["connecting", "connected"]);
+    expect(host.ended).toEqual([]);
+  }, 15_000);
+
+  it("a computer that answers none: three handshakes, all new, at 0, 2 and 6 s, then offline at 10 s with its sentence", async () => {
+    host.missed = 99;
+    const c = await client();
+    const seen = states(c);
+    const t0 = Date.now();
+    await expect(c.connect(HOST_ID)).rejects.toThrow("PC is offline.");
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(HANDSHAKE_LIMIT - 100);
+    expect(took).toBeLessThan(HANDSHAKE_LIMIT + 800);
+    expect(handshakes()).toHaveLength(3);
+    expect(new Set(handshakes()).size).toBe(3);
+    expect(sentAfter()[2]).toBeGreaterThanOrEqual(3 * RESEND_EVERY - 50);
+    expect(seen).toEqual(["connecting", "offline"]);
+    expect(c.hosts()[0]).toMatchObject({ state: "offline", message: "PC is offline." });
+    // and no handshake after it
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(handshakes()).toHaveLength(3);
+  }, 20_000);
 });
