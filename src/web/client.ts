@@ -132,6 +132,25 @@ export class Client {
    *  host and this device aren't paired any more (or the host's Remote is off). */
   onRefused: (hostId: string, e: CloudError) => void = () => {};
 
+  /** Hears Hersir Cloud's events on the account's channel (GA-397), such as `device.removed { id }`: a computer removed
+   *  this device, or the account page did. Only a device that signed in knows its account. */
+  onAccount: (event: string, data: unknown) => void = () => {};
+
+  private accountChannel(): string | null {
+    return this.device.account?.id ? `private-account.${this.device.account.id}` : null;
+  }
+
+  /** Joins the account's channel on a new relay connection. */
+  private watchAccount(rv: Reverb) {
+    const ch = this.accountChannel();
+    if (!ch || this.subscribed.has(ch)) return;
+    this.subscribed.add(ch);
+    rv.subscribe(ch).catch((e) => {
+      this.subscribed.delete(ch);
+      if (e instanceof CloudError && e.status === 401) { try { this.onRefused("", e); } catch { /* the listener's own */ } }
+    });
+  }
+
   /** Hears every change of a host's state; returns the way to stop. */
   onChange(f: () => void): () => void {
     this.changed.add(f);
@@ -179,6 +198,11 @@ export class Client {
     if (this.reverbing) return this.reverbing;
     const rv = new Reverb({ server: this.device.server, socket: this.device.socket, version: APP_VERSION, token: () => this.device.token });
     rv.onEvent = (e) => {
+      const account = this.accountChannel();
+      if (account && e.channel === account) {
+        try { this.onAccount(e.event, e.data); } catch { /* the listener's own */ }
+        return;
+      }
       if (e.event !== "client-m" || !e.channel) return;
       const prefix = "private-remote.";
       const suffix = `.${this.device.deviceId}`;
@@ -193,7 +217,7 @@ export class Client {
       for (const l of this.links.values()) this.end(l, wentOffline(l.host.name), "offline");
       this.moved();
     };
-    this.reverbing = rv.connect().then(() => { this.reverb = rv; return rv; }).finally(() => { this.reverbing = null; });
+    this.reverbing = rv.connect().then(() => { this.reverb = rv; this.watchAccount(rv); return rv; }).finally(() => { this.reverbing = null; });
     if (!this.ticker) this.ticker = setInterval(() => this.tick(), 1000);
     return this.reverbing;
   }

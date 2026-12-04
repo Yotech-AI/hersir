@@ -173,6 +173,19 @@ async function removedFrom(hostId: string, name: string) {
   showNote?.(note);
 }
 
+/** Forgets the computers Hersir Cloud no longer pairs this phone with (`GET /pairs`); signs in again when its token no
+ *  longer works. */
+async function checkPairs() {
+  const d = device;
+  if (!d) return;
+  try {
+    const paired = await pairedHosts(d);
+    for (const h of [...d.hosts]) if (!paired.has(h.hostId)) await removedFrom(h.hostId, h.name);
+  } catch (e) {
+    if (signedOut(e)) void signOut(e.code === "removed" ? REMOVED_FROM_CLOUD : e.message);
+  }
+}
+
 function startApp(d: WebDevice): Client {
   if (client) return client;
   const c = new Client(d);
@@ -236,12 +249,14 @@ function startApp(d: WebDevice): Client {
   });
   c.onRefused = (hostId, e) => {
     if (e.status === 401) { void signOut(e.code === "removed" ? REMOVED_FROM_CLOUD : e.message); return; }
-    if (e.status !== 403 || !device) return;
+    if (e.status !== 403 || !hostId) return;
     // a computer that removed this phone: Hersir Cloud has no pair for them any more
-    const name = device.hosts.find((h) => h.hostId === hostId)?.name ?? "";
-    pairedHosts(device).then((paired) => { if (!paired.has(hostId)) void removedFrom(hostId, name); }).catch((x) => {
-      if (signedOut(x)) void signOut(x.code === "removed" ? REMOVED_FROM_CLOUD : x.message);
-    });
+    void checkPairs();
+  };
+  // a computer removed this phone (or the account page did): `device.removed` on the account's channel
+  c.onAccount = (event, data) => {
+    const id = (data as { id?: unknown } | null)?.id;
+    if (event === "device.removed" && typeof id === "string" && device && id.toLowerCase() === device.deviceId) void checkPairs();
   };
   // a session from the start, so the chat's first reads find one
   if (selected) c.connect(selected).catch(() => {});
