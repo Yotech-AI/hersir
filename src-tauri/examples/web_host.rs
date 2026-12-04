@@ -7,8 +7,8 @@
 //! - the fake Hersir Cloud (gizai-cloud-client's `fake`) on 127.0.0.1 (`--cloud`, any free port by default), with its
 //!   relay, its Reverb and its R2;
 //! - "PC", a Hersir on a data folder of its own (`--data`, emptied first; `hersir-web-e2e` in the system's temp folder by
-//!   default) and a keychain in memory, signed in to the fake, with *Use from other devices* on and its Chief (the Team
-//!   Lead, chat on) worked by the fake Claude Code `crates/gizai-agents/tests/fake-claude-chat.py` and the MCP shim
+//!   default) and a keychain in memory, signed in to the fake, with *Use from other devices* on and its Chief (named
+//!   Chief, chat on) worked by the fake Claude Code `crates/gizai-agents/tests/fake-claude-chat.py` and the MCP shim
 //!   (`hersir-mcp`, built when missing). It runs its devices' calls with the real commands (Tauri's mock app), as the
 //!   remote tests' host does;
 //! - "Browser", a web device of the account (kind `web`, its own X25519 and Ed25519 keys and token), paired with PC
@@ -174,7 +174,7 @@ mod harness {
             .unwrap_or_else(|e| fail(&format!("a project: {e}")));
         let team = gizai_core::team::list(&st.db).ok().and_then(|t| t.into_iter().next()).unwrap_or_else(|| fail("PC has no team")).id;
         gizai_core::team::add_agent(&st.db, &st.you_id, &team, AgentInput {
-            name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() })
+            name: gizai_core::seed::CHIEF.into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() })
             .unwrap_or_else(|e| fail(&format!("the Chief: {e}")));
         let mcp_st = st.clone();
         tauri::async_runtime::block_on(async move { gizai_lib::mcp::start(&mcp_st) })
