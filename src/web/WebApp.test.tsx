@@ -6,8 +6,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-type Shown = { id: string; name: string; state: string; message: string | null } | null;
-const ws: { shown: Shown; selected: string | null; epoch: number } = { shown: null, selected: null, epoch: 0 };
+type Host = { id: string; name: string; state: string; message: string | null; offlineSince?: number | null; projects?: unknown[]; inbox?: number };
+type Shown = Host | null;
+const ws: { shown: Shown; selected: string | null; epoch: number; hosts: Host[]; went: { hostId: string; at: number } | null } =
+  { shown: null, selected: null, epoch: 0, hosts: [], went: null };
 
 vi.mock("../lib/hosts", () => ({ useWorkspace: () => ws, startHosts: () => {} }));
 vi.mock("../lib/drawers", () => ({ DrawerHost: ({ children }: { children: unknown }) => children }));
@@ -24,12 +26,19 @@ const g = globalThis as unknown as { window?: unknown };
 const before = g.window;
 afterEach(() => { g.window = before; });
 
-/** The web app's window at an address. */
-function at(hash: string, shown: Shown = { id: "h1", name: "PC", state: "connected", message: null }): string {
+/** A host as the web app's window lists it (main.ts hostList): no projects, no Inbox. */
+const host = (h: Host): Host => ({ offlineSince: null, projects: [], inbox: 0, ...h });
+
+/** The web app's window at an address. `hosts`: the window's computers (the shown one alone by default); `online`: the
+ *  phone's network; `went`: the shown host went offline while its page was open. */
+function at(hash: string, shown: Shown = { id: "h1", name: "PC", state: "connected", message: null },
+  { hosts, online = true, went = null }: { hosts?: Host[]; online?: boolean; went?: { hostId: string; at: number } | null } = {}): string {
   g.window = { location: { hash }, addEventListener() {}, removeEventListener() {} };
-  ws.shown = shown;
+  ws.shown = shown && host(shown);
   ws.selected = shown?.id ?? null;
-  return renderToStaticMarkup(createElement(WebApp, { retry: async () => {}, note: null, closeNote: () => {} }));
+  ws.hosts = (hosts ?? (shown ? [shown] : [])).map(host);
+  ws.went = went;
+  return renderToStaticMarkup(createElement(WebApp, { retry: async () => {}, note: null, closeNote: () => {}, online }));
 }
 
 const OTHER = [
@@ -81,13 +90,44 @@ describe("the web app shows only the Chief's chat (GA-396)", () => {
     }
   });
 
-  it("a computer that can't be reached shows its sentence and Try again instead of the chat; other addresses still say Open this on a computer.", () => {
+  // GA-397 (GA-321 P12): the offline page of GA-317 instead of GA-396's sentence and Try again
+  it("a computer that can't be reached shows its offline page (P12) instead of the chat; other addresses still say Open this on a computer.", () => {
     const off = at("#/chat", { id: "h1", name: "PC", state: "offline", message: null });
-    expect(off).toContain("PC is offline.");
-    expect(off).toContain("Try again");
+    expect(off).toContain(">PC is offline</h2>");
+    expect(off).toContain("Its projects are on PC, and Hersir keeps no copies of them, so they open again when PC is on, awake and running Hersir.");
+    expect(off).toContain("Check again");
+    expect(off).toContain("Tell me when PC is back");
     expect(off).not.toContain("data-chat-page");
     const why = at("#/chat/x", { id: "h1", name: "PC", state: "removed", message: "This device was removed from PC." });
-    expect(why).toContain("This device was removed from PC.");
+    expect(why).toContain(">This device was removed from PC</h2>");
+    expect(why).not.toContain("data-chat-page");
     expect(at("#/tasks", { id: "h1", name: "PC", state: "offline", message: null })).toContain(ON_A_COMPUTER);
+  });
+});
+
+describe("the computer chip, S8 and the band (GA-397)", () => {
+  it("the chip says which computer the chat works on and opens YOUR COMPUTERS", () => {
+    const html = at("#/chat");
+    expect(html).toContain('aria-label="PC: Connected · you work on PC now. Your computers"');
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(at("#/chat", { id: "h2", name: "MacBook", state: "offline", message: null })).toContain('aria-label="MacBook: Offline. Your computers"');
+  });
+
+  it("no network: S8 instead of the chat, naming the computers, and the chip shows the offline mark", () => {
+    const html = at("#/chat", undefined, { online: false, hosts: [{ id: "h1", name: "PC", state: "connected", message: null }, { id: "h2", name: "MacBook", state: "connected", message: null }] });
+    expect(html).toContain(">No connection</h2>");
+    expect(html).toContain("This phone is offline, so Hersir can&#x27;t reach PC or MacBook. It tries again as soon as the phone is back online.");
+    expect(html).toContain("Try again");
+    expect(html).not.toContain("data-chat-page");
+    expect(html).toContain('aria-label="PC: Offline. Your computers"');
+  });
+
+  it("a computer that went offline while its chat was open keeps the chat under the band (P13)", () => {
+    const at0 = new Date(2026, 11, 4, 9, 12).getTime();
+    const html = at("#/chat", { id: "h1", name: "PC", state: "offline", message: null, offlineSince: at0 }, { went: { hostId: "h1", at: at0 } });
+    expect(html).toContain("PC went offline at");
+    expect(html).toContain("What you see may be out of date; changes can&#x27;t be sent.");
+    expect(html).toContain("data-chat-page");
+    expect(html).toContain("host-gone");
   });
 });
