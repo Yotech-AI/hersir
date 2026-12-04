@@ -1266,7 +1266,7 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .chat-group { margin-bottom: 14px; }
   .web-app.phone .chat-body { padding-left: 0; }
   .web-app.phone .chat-msg.agent .prose { font-size: 15px; line-height: 24px; }
-  .web-app.phone .chat-msg.user .bubble { max-width: 85%; padding: 8px 12px; border-color: transparent; }
+  .web-app.phone .chat-msg.user .bubble { max-width: 85%; padding: 8px 12px; }
   .web-app.phone .chat-start { padding-top: 4vh; }
   .web-app.phone .chat-banner { flex-wrap: wrap; }
   /* the message box: a line above, the text in a raised box (line-2, radius 10), under it Take a photo, Add photos and Add
@@ -1288,7 +1288,7 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .pending-actions .pa-head { flex-direction: column; align-items: flex-start; gap: 10px; }
   .web-app.phone .pending-actions .pa-why { min-width: 0; line-height: 18px; }
   .web-app.phone .pending-actions .pa-head > .btn { align-self: stretch; justify-content: center; }
-  .web-app.phone .pending-actions .pa-card { gap: 10px; padding: 0; border: 0; background: none; }
+  .web-app.phone .pending-actions .pa-card { gap: 10px; padding: 0; border: 0; border-radius: 0; background: none; }
   .web-app.phone .pending-actions .pa-card + .pa-card { padding-top: 12px; border-top: 1px solid var(--line); }
   .web-app.phone .pending-actions .pa-text, .web-app.phone .pending-actions .pa-diff { border: 0; border-radius: var(--radius); background: var(--side);
     font-size: 12.5px; line-height: 20px; }
