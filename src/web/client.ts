@@ -29,6 +29,10 @@ export const WATCH = ["rows-changed", "runs-changed", "chat-changed", "chat-even
 /** The commands a host answers with a file. */
 export const FILES_OUT = ["open_file", "remote_file", "screenshot_bytes"];
 export const HANDSHAKE_LIMIT = 10_000;
+/** A handshake without an answer is sent again, as a new one, this often within `HANDSHAKE_LIMIT` (GA-397): a computer
+ *  that just added this phone listens on its channel only a moment after Hersir Cloud says it was added, so the first
+ *  may reach nobody. Never the same frame twice: a host ends a session whose first frame comes again (a replay). */
+export const RESEND_EVERY = 2_000;
 export const CALL_LIMIT = 60_000;
 export const TAKE_LIMIT = 30 * 60_000;
 export const PROBE_EVERY = 20_000;
@@ -67,7 +71,8 @@ class Link {
   message: string | null = null;
   scope: string | null = null;
   session: Session | null = null;
-  pending: { hs: DeviceHandshake; resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** The handshake on its way: `hs` is the newest one sent (see `RESEND_EVERY`); `stop` clears its timers. */
+  pending: { hs: DeviceHandshake; resolve: () => void; reject: (e: Error) => void; stop: () => void } | null = null;
   connecting: Promise<void> | null = null;
   nextId = 0;
   waiting = new Map<number, Waiting>();
@@ -256,22 +261,38 @@ export class Client {
       throw e;
     }
     const payload = { v: VERSION, app: `hersir-web ${APP_VERSION}`, scope_seen: l.scope ?? "full" };
-    const { handshake, frame } = await DeviceHandshake.start(this.device.box, l.host.boxPub, l.host.hostId, this.device.deviceId, payload);
+    const ch = this.channel(l.host.hostId);
+    const handshake = () => DeviceHandshake.start(this.device.box, l.host.boxPub, l.host.hostId, this.device.deviceId, payload);
+    const { handshake: hs, frame } = await handshake();
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (l.pending?.hs !== handshake) return;
+      let again: ReturnType<typeof setInterval> | null = null;
+      const stop = () => { clearTimeout(limit); if (again) clearInterval(again); again = null; };
+      const p = { hs, resolve, reject, stop };
+      const limit = setTimeout(() => {
+        if (l.pending !== p) return;
         l.pending = null;
+        stop();
         l.state = "offline";
         l.message = offline(name);
         this.moved();
         reject(new Error(offline(name)));
       }, HANDSHAKE_LIMIT);
-      l.pending = { hs: handshake, resolve, reject, timer };
-      if (!rv.trigger(this.channel(l.host.hostId), "client-m", frame)) {
-        clearTimeout(timer);
+      l.pending = p;
+      if (!rv.trigger(ch, "client-m", frame)) {
+        stop();
         l.pending = null;
         reject(new Error(offline(name)));
+        return;
       }
+      // no answer yet: a new handshake, whose answer is the one taken (an earlier one's answer is let go in `read`)
+      again = setInterval(() => {
+        if (l.pending !== p) { stop(); return; }
+        handshake().then((next) => {
+          if (l.pending !== p) return;
+          p.hs = next.handshake;
+          rv.trigger(ch, "client-m", next.frame);
+        }).catch(() => { /* the limit says offline */ });
+      }, RESEND_EVERY);
     });
   }
 
@@ -287,7 +308,7 @@ export class Client {
     if (p) {
       if (!frame || frame.s !== p.hs.sessionId) return;
       l.pending = null;
-      clearTimeout(p.timer);
+      p.stop();
       try {
         const { session, payload } = await p.hs.finish(frame);
         const pl = (payload ?? {}) as { v?: unknown; app?: unknown; scope?: unknown; min_device?: unknown };
@@ -394,7 +415,7 @@ export class Client {
     l.session = null;
     l.probe = null;
     if (l.pending) {
-      clearTimeout(l.pending.timer);
+      l.pending.stop();
       l.pending.reject(new Error(why));
       l.pending = null;
     }
