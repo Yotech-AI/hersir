@@ -679,6 +679,16 @@ impl Shared {
 
     fn answer(&self, r: &Request) -> Reply {
         let p = r.path.as_str();
+        // GA-396: a browser's preflight, as Hersir Cloud allows the PWA's origin (CORS): the PWA in a test calls the fake
+        // from its own port, with its token in Authorization and the presigned upload's headers
+        if r.method == "OPTIONS" {
+            let mut reply = Reply { status: 204, headers: vec![], body: vec![] };
+            reply.headers.push(("Access-Control-Allow-Methods".into(), "GET, POST, PUT, DELETE, OPTIONS".into()));
+            let asked = r.header("access-control-request-headers").unwrap_or("authorization, content-type, accept");
+            reply.headers.push(("Access-Control-Allow-Headers".into(), asked.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | ',' | ' ')).collect()));
+            reply.headers.push(("Access-Control-Max-Age".into(), "600".into()));
+            return reply;
+        }
         if let Some(f) = self.failure(r) {
             let mut reply = if f.code.is_empty() {
                 Reply::json(f.status, &json!({ "message": f.message }))
@@ -1546,6 +1556,8 @@ fn write_reply(stream: &mut TcpStream, reply: &Reply) {
     for (name, value) in &reply.headers {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
+    // GA-396: any origin may read its answers, as the PWA's may Hersir Cloud's (CORS); a token, never a cookie, signs in
+    head.push_str("Access-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: Retry-After\r\n");
     head.push_str(&format!("Content-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", reply.body.len()));
     let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&reply.body)).and_then(|()| stream.flush());
     let _ = stream.shutdown(std::net::Shutdown::Write);
