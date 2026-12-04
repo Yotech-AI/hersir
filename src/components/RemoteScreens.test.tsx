@@ -328,6 +328,22 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     expect(lucide(warn[0])).toEqual(["lucide-triangle-alert"]);
   });
 
+  it("GA-401 · app.hersir.dev serving files that aren't in a signed release: web_mismatch's sentence as a warning line, word for word, until remote-changed says it's gone", async () => {
+    await onPc();
+    const message = "app.hersir.dev serves files that aren't in Hersir 1.2.0's signed release. Remove your phones until this is explained.";
+    h.answers.remoteStatus = status({ problem: { kind: "web_mismatch", message } });
+    await mount(<RemoteSettings />);
+    expect(isDisabled(checkbox("Use PC's projects from my other computers and my phone"))).toBe(false);
+    const warn = byClass("warning");
+    expect(warn.map(text)).toEqual([message]);
+    expect(lucide(warn[0])).toEqual(["lucide-triangle-alert"]);
+    // the next check passes: the backend's remote-changed has no problem, and the line goes
+    act(() => { h.events.get("onRemoteChanged")!(status()); });
+    await settle();
+    expect(byClass("warning")).toHaveLength(0);
+    expect(shown()).not.toContain("Remove your phones");
+  });
+
   it("follows remote-changed (a device connecting elsewhere)", async () => {
     await onPc();
     h.answers.remoteStatus = status();

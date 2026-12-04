@@ -614,6 +614,71 @@ describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway k
     },
   );
 
+  // GA-401 QA: a release with the PWA, hersir-web-9.9.9.zip, as SHA256SUMS' fourth and last line, as Release builds
+  // writes it now. `zip` is what the release has as the zip (null: none), `line` the zip's line (null: none), and the
+  // run's artifact is the release's SHA256SUMS.
+  const WEB = "hersir-web-9.9.9.zip";
+  function webRelease({ zip = "the PWA's files\n", line } = {}) {
+    const rel = release({ runSums: null });
+    const built = "the PWA's files\n";
+    if (zip !== null) writeFileSync(join(rel, WEB), zip);
+    const sums = `${sumsOf()}${line === undefined ? `${sha256(built)}  ${WEB}\n` : (line ?? "")}`;
+    writeFileSync(join(rel, "SHA256SUMS"), sums);
+    artifact(rel, RUN, sums);
+    return rel;
+  }
+
+  it("a release with the PWA's zip as SHA256SUMS' fourth line: checks the zip with the archives, shows four lines, signs them and says to approve the deploy (GA-401)", async () => {
+    const rel = webRelease();
+    const sums = readFileSync(join(rel, "SHA256SUMS"), "utf8");
+    expect(sums.trimEnd().split("\n")).toHaveLength(4);
+    const r = await sign([TAG], { rel });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    const downloads = r.gh.filter((l) => l.startsWith("gh [release] [download]") && !l.includes("[SHA256SUMS]"));
+    expect(downloads.map((l) => l.match(/\[--pattern\] \[([^\]]+)\]/)[1])).toEqual([...ARCHIVES, WEB]);
+    const lines = sums.trimEnd().split("\n");
+    expect(r.stdout).toContain(`  SHA256SUMS  ${lines[0]}\n              ${lines[1]}\n              ${lines[2]}\n              ${lines[3]}\n`);
+    expect(r.stdout).toContain(`  PWA         ${WEB}: Deploy app.hersir.dev deploys it once this is signed and you approve it\n`);
+    expect(r.stdout).toContain(
+      "Now approve its deploy of app.hersir.dev: the run Deploy app.hersir.dev v9.9.9 waits for you in the pwa environment (gh run list --workflow deploy-web.yml --repo Yotech-AI/hersir).",
+    );
+    expect(verify(join(rel, SIG), message(COMMIT, readFileSync(join(rel, "SHA256SUMS")))).status).toBe(0);
+  });
+
+  it("a release from before GA-401, three lines: signs as before and says nothing of app.hersir.dev", async () => {
+    const r = await sign([TAG], { rel: release() });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.gh.some((l) => l.includes(WEB))).toBe(false);
+    expect(r.stdout).not.toContain("app.hersir.dev");
+  });
+
+  it("the PWA's zip that doesn't match its line: nothing is signed or uploaded (GA-401)", async () => {
+    const rel = webRelease({ zip: "other files\n" });
+    refused(await sign([TAG], { rel }), rel, /^The release's hersir-web-9\.9\.9\.zip doesn't match its sum in SHA256SUMS, so v9\.9\.9 isn't signed\.\n$/);
+  });
+
+  it("SHA256SUMS names the PWA's zip, but the release hasn't got it: nothing is signed or uploaded (GA-401)", async () => {
+    const rel = webRelease({ zip: null });
+    refused(await sign([TAG], { rel }), rel, /^The release v9\.9\.9 has no hersir-web-9\.9\.9\.zip, which its SHA256SUMS names, so it isn't signed\.\n$/);
+  });
+
+  it.each([
+    ["the zip of another version", `${"c".repeat(64)}  hersir-web-9.9.8.zip\n`],
+    ["a fifth line after the zip", `${sha256("the PWA's files\n")}  ${WEB}\n${"0".repeat(64)}  install.sh\n`],
+  ])("SHA256SUMS with %s isn't Release builds' SHA256SUMS: nothing is signed (GA-401)", async (_, line) => {
+    const rel = webRelease({ line });
+    refused(await sign([TAG], { rel }), rel, /^The SHA256SUMS of v9\.9\.9 isn't one line per archive/);
+  });
+
+  it("the PWA's zip before the archives isn't Release builds' order: nothing is signed (GA-401)", async () => {
+    const rel = release({ runSums: null });
+    writeFileSync(join(rel, WEB), "the PWA's files\n");
+    const sums = `${sha256("the PWA's files\n")}  ${WEB}\n${sumsOf()}`;
+    writeFileSync(join(rel, "SHA256SUMS"), sums);
+    artifact(rel, RUN, sums);
+    refused(await sign([TAG], { rel }), rel, /^The SHA256SUMS of v9\.9\.9 isn't one line per archive/);
+  });
+
   it("never uses ssh-agent or an askpass program: SSH_AUTH_SOCK and SSH_ASKPASS go, SSH_ASKPASS_REQUIRE is never", () => {
     const script = read("scripts/sign-release.sh");
     expect(script).toMatch(/^unset SSH_AUTH_SOCK SSH_ASKPASS .*$/m);
@@ -649,16 +714,16 @@ describe("release-signers", () => {
 describe("The release signature: the docs", () => {
   const releasing = read("docs/RELEASING.md");
 
-  it("RELEASING.md has the Sign it step after the builds, with the script, and step 4 lists the five assets", () => {
+  it("RELEASING.md has the Sign it step after the builds, with the script, and step 4 lists the six assets (GA-401: the PWA's zip)", () => {
     const step4 = releasing.indexOf("4. **Check it:**");
     const step5 = releasing.indexOf("5. **Sign it.**");
     expect(step4).toBeGreaterThan(0);
     expect(step5).toBeGreaterThan(step4);
     const check = releasing.slice(step4, step5);
-    for (const file of [...ARCHIVES.map((a) => a.replaceAll("9.9.9", "X.Y.Z")), "SHA256SUMS", "hersir-X.Y.Z.sig"]) {
+    for (const file of [...ARCHIVES.map((a) => a.replaceAll("9.9.9", "X.Y.Z")), "hersir-web-X.Y.Z.zip", "SHA256SUMS", "hersir-X.Y.Z.sig"]) {
       expect(check).toContain(`\`${file}\``);
     }
-    expect(check).toContain("it has five");
+    expect(check).toContain("it has six");
     expect(check).toContain("The DevOps Agent's part ends when the builds are uploaded: it asks Jeffrey to sign the release");
     const sign = releasing.slice(step5, releasing.indexOf("\n## ", step5));
     expect(sign).toContain("scripts/sign-release.sh vX.Y.Z");
@@ -677,7 +742,8 @@ describe("The release signature: the docs", () => {
     expect(sign).toContain("- A run of Release builds whose `headSha` is that commit, started by the release or by hand, succeeded, and no such run is still going.");
     expect(sign).toContain("a pull request's run doesn't count");
     expect(sign).toContain("is the release's `SHA256SUMS`, byte for byte.");
-    expect(sign).toContain("- Each of the release's three archives, downloaded, matches its line of that `SHA256SUMS`, with `sha256sum -c`");
+    expect(sign).toContain("- Each of the release's three archives, and its PWA's zip, `hersir-web-X.Y.Z.zip`, downloaded, matches its line of that `SHA256SUMS`, with `sha256sum -c`");
+    expect(sign).toContain("a release from before GA-401 has none, and signs with the three.");
     expect(sign).toContain("`--again` checks the same.");
     expect(sign).not.toMatch(/whether that is `production`'s latest commit/);
     // A run by hand must be on the tag, or step 5 won't sign its builds.
