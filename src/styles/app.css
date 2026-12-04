@@ -1308,3 +1308,7 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .phone-elsewhere p { margin: 0; color: var(--text); }
   .web-app.phone .phone-elsewhere .btn { margin-top: 6px; }
 }
+/* a touch screen keeps :hover on what was tapped last: there the top bar's buttons light only while pressed or open */
+@media (max-width: 599px) and (hover: none) {
+  .web-app.phone .phone-top .btn.ghost:hover:not(:active):not(.on) { background: transparent; color: var(--text-2); }
+}
