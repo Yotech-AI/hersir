@@ -232,6 +232,15 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
     const s = scroller.current;
     if (s && pinned.current) s.scrollTop = s.scrollHeight;
   }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size]);
+  // GA-398: on the phone the conversation gets shorter when the keyboard comes up; at the bottom, it stays there.
+  const phone = usePhoneLayout();
+  useEffect(() => {
+    const s = scroller.current;
+    if (!phone || !s || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => { if (pinned.current) s.scrollTop = s.scrollHeight; });
+    watch.observe(s);
+    return () => watch.disconnect();
+  }, [phone]);
   // The queue goes by itself when the answer is done; after a stopped or failed answer (or a restart) it waits.
   const waiting = queue.filter((q) => !working || q.held);
   // Stop spins until the answer has stopped, Send now until its messages have gone, Answer on until the answer starts.
