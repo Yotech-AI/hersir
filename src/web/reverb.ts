@@ -4,6 +4,7 @@
 // device's token, sends client events, answers Reverb's pings and pings it after `activity_timeout` of silence.
 //
 // `ws://` only for a server on this computer (the fake Hersir Cloud); anywhere else only `wss://`.
+import { CloudError } from "./errors";
 
 /** Reverb's public app key on Hersir Cloud (built in, not a secret): pusher.rs's `APP_KEY`. */
 export const APP_KEY = "e99e6509832b832ea4bd";
@@ -194,8 +195,9 @@ export class Reverb {
     });
     const body = await r.json().catch(() => null) as { auth?: string; message?: string } | null;
     if (!r.ok || !body?.auth) {
-      throw new Error(r.status === 401 ? "This device was removed or signed out of Hersir Cloud."
-        : body?.message || `Hersir Cloud refused the connection to the other computer (${r.status}).`);
+      const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
+      throw new CloudError(r.status === 401 ? "This device was removed or signed out of Hersir Cloud."
+        : body?.message || `Hersir Cloud refused the connection to the other computer (${r.status}).`, r.status, typeof code === "string" ? code : null);
     }
     return body.auth;
   }
