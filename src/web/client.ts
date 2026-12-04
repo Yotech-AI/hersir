@@ -28,11 +28,20 @@ export const MIN_VERSION = "0.22.0";
 export const WATCH = ["rows-changed", "runs-changed", "chat-changed", "chat-events"] as const;
 /** The commands a host answers with a file. */
 export const FILES_OUT = ["open_file", "remote_file", "screenshot_bytes"];
+/** A host that answers none of the handshakes within this time is offline. */
 export const HANDSHAKE_LIMIT = 10_000;
-/** A handshake without an answer is sent again, as a new one, this often within `HANDSHAKE_LIMIT` (GA-397): a computer
- *  that just added this phone listens on its channel only a moment after Hersir Cloud says it was added, so the first
- *  may reach nobody. Never the same frame twice: a host ends a session whose first frame comes again (a replay). */
+/** A handshake without an answer is sent again, as a new one, after this time, and each next one after twice the wait
+ *  before (2 s, then 4 s) within `HANDSHAKE_LIMIT` (GA-397): a computer that just added this phone listens on its channel
+ *  only a moment after Hersir Cloud says it was added, so the first may reach nobody. Never the same frame twice: a host
+ *  ends a session whose first frame comes again (a replay).
+ *
+ *  Every handshake's answer counts, so a slow network whose answer takes longer than this still connects. A host keeps
+ *  the session of the newest handshake it got, though, so once an older one is answered no new one is sent, and the
+ *  phone waits for the answer to the newest one it sent (`ANSWER_GRACE`) and takes that session. */
 export const RESEND_EVERY = 2_000;
+/** After the answer to an older handshake: how long the phone waits for the newest one's answer, on top of the time
+ *  the first answer took to come back. If it doesn't come, the newest answer that came is taken. */
+export const ANSWER_GRACE = 1_000;
 export const CALL_LIMIT = 60_000;
 export const TAKE_LIMIT = 30 * 60_000;
 export const PROBE_EVERY = 20_000;
@@ -65,14 +74,36 @@ export function older(a: string, b: string): boolean {
 
 type Waiting = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; cmd: string };
 
+/** A session that is starting: the handshakes sent for it, and the newest answer so far (see `RESEND_EVERY`). */
+type Pending = {
+  /** Every handshake sent, oldest first, with when it was sent. */
+  sent: { hs: DeviceHandshake; at: number }[];
+  /** The answer to the newest handshake answered so far, while the phone waits for the newest one sent. */
+  got: { i: number; frame: Frame } | null;
+  timers: Set<ReturnType<typeof setTimeout>>;
+  resolve: () => void;
+  reject: (e: Error) => void;
+};
+
+/** Runs `f` after `ms`, unless the pending handshake's timers are stopped first. */
+function later(p: Pending, f: () => void, ms: number) {
+  const t = setTimeout(() => { p.timers.delete(t); f(); }, ms);
+  p.timers.add(t);
+}
+
+function stopTimers(p: Pending) {
+  for (const t of p.timers) clearTimeout(t);
+  p.timers.clear();
+}
+
 class Link {
   host: WebHost;
   state: HostState = "connecting";
   message: string | null = null;
   scope: string | null = null;
   session: Session | null = null;
-  /** The handshake on its way: `hs` is the newest one sent (see `RESEND_EVERY`); `stop` clears its timers. */
-  pending: { hs: DeviceHandshake; resolve: () => void; reject: (e: Error) => void; stop: () => void } | null = null;
+  /** The handshakes on their way (see `RESEND_EVERY`). */
+  pending: Pending | null = null;
   connecting: Promise<void> | null = null;
   nextId = 0;
   waiting = new Map<number, Waiting>();
@@ -265,35 +296,95 @@ export class Client {
     const handshake = () => DeviceHandshake.start(this.device.box, l.host.boxPub, l.host.hostId, this.device.deviceId, payload);
     const { handshake: hs, frame } = await handshake();
     await new Promise<void>((resolve, reject) => {
-      let again: ReturnType<typeof setInterval> | null = null;
-      const stop = () => { clearTimeout(limit); if (again) clearInterval(again); again = null; };
-      const p = { hs, resolve, reject, stop };
-      const limit = setTimeout(() => {
-        if (l.pending !== p) return;
+      const p: Pending = { sent: [{ hs, at: Date.now() }], got: null, timers: new Set(), resolve, reject };
+      l.pending = p;
+      // none of the handshakes answered: offline (once one is answered, `answered` decides when the session starts)
+      later(p, () => {
+        if (l.pending !== p || p.got) return;
         l.pending = null;
-        stop();
+        stopTimers(p);
         l.state = "offline";
         l.message = offline(name);
         this.moved();
         reject(new Error(offline(name)));
       }, HANDSHAKE_LIMIT);
-      l.pending = p;
       if (!rv.trigger(ch, "client-m", frame)) {
-        stop();
+        stopTimers(p);
         l.pending = null;
         reject(new Error(offline(name)));
         return;
       }
-      // no answer yet: a new handshake, whose answer is the one taken (an earlier one's answer is let go in `read`)
-      again = setInterval(() => {
-        if (l.pending !== p) { stop(); return; }
-        handshake().then((next) => {
-          if (l.pending !== p) return;
-          p.hs = next.handshake;
-          rv.trigger(ch, "client-m", next.frame);
-        }).catch(() => { /* the limit says offline */ });
-      }, RESEND_EVERY);
+      // no answer yet: a new handshake (never the same frame) after 2 s, then after 4 s, within the limit
+      const again = (wait: number) => {
+        if (Date.now() + wait - p.sent[0].at >= HANDSHAKE_LIMIT) return;
+        later(p, () => {
+          if (l.pending !== p || p.got) return;
+          handshake().then((next) => {
+            if (l.pending !== p || p.got) return;
+            p.sent.push({ hs: next.handshake, at: Date.now() });
+            rv.trigger(ch, "client-m", next.frame);
+            again(wait * 2);
+          }).catch(() => { /* the limit says offline */ });
+        }, wait);
+      };
+      again(RESEND_EVERY);
     });
+  }
+
+  /** An answer to the `i`th handshake sent. The host keeps the session of the newest handshake it got: the answer to
+   *  the newest one sent starts the session at once; an older one's stops the resends and waits for the newest one's,
+   *  as long as the first answer took plus `ANSWER_GRACE`, then takes the newest answer that came. */
+  private async answered(l: Link, p: Pending, i: number, frame: Frame) {
+    if (p.got && p.got.i >= i) return;
+    const first = !p.got;
+    p.got = { i, frame };
+    const newest = p.sent.length - 1;
+    if (i === newest) {
+      await this.take(l, p);
+      return;
+    }
+    if (!first) return;
+    // no new handshake from here on: the limit and the resends are over, the host is there
+    stopTimers(p);
+    const took = Date.now() - p.sent[i].at;
+    const wait = Math.max(0, p.sent[newest].at + took + ANSWER_GRACE - Date.now());
+    // in line with the host's frames, as an answer read in `read` is
+    later(p, () => { l.chain = l.chain.then(() => this.take(l, p)).catch(() => {}); }, wait);
+  }
+
+  /** Starts the session of the newest handshake answered. */
+  private async take(l: Link, p: Pending) {
+    const name = l.host.name;
+    const got = p.got;
+    if (l.pending !== p || !got) return;
+    l.pending = null;
+    stopTimers(p);
+    try {
+      const { session, payload } = await p.sent[got.i].hs.finish(got.frame);
+      const pl = (payload ?? {}) as { v?: unknown; app?: unknown; scope?: unknown; min_device?: unknown };
+      const hostApp = typeof pl.app === "string" ? pl.app : "";
+      const minDevice = typeof pl.min_device === "string" ? pl.min_device : MIN_VERSION;
+      if (pl.v !== VERSION || older(hostApp, MIN_VERSION) || older(APP_VERSION, minDevice)) {
+        l.state = "old_version";
+        l.message = oldVersion(name);
+        this.moved();
+        p.reject(new Error(oldVersion(name)));
+        return;
+      }
+      l.session = session;
+      l.scope = typeof pl.scope === "string" ? pl.scope : null;
+      l.state = "connected";
+      l.message = null;
+      l.probe = null;
+      this.moved();
+      await this.send(l, { t: "watch", events: [...WATCH] });
+      p.resolve();
+    } catch (e) {
+      l.state = "offline";
+      l.message = offline(name);
+      this.moved();
+      p.reject(e instanceof Error ? e : new Error(String(e)));
+    }
   }
 
   /** A frame from a host. */
@@ -302,43 +393,18 @@ export class Client {
   }
 
   private async read(l: Link, frame: Frame) {
-    const name = l.host.name;
     l.lastIn = Date.now();
     const p = l.pending;
     if (p) {
-      if (!frame || frame.s !== p.hs.sessionId) return;
-      l.pending = null;
-      p.stop();
-      try {
-        const { session, payload } = await p.hs.finish(frame);
-        const pl = (payload ?? {}) as { v?: unknown; app?: unknown; scope?: unknown; min_device?: unknown };
-        const hostApp = typeof pl.app === "string" ? pl.app : "";
-        const minDevice = typeof pl.min_device === "string" ? pl.min_device : MIN_VERSION;
-        if (pl.v !== VERSION || older(hostApp, MIN_VERSION) || older(APP_VERSION, minDevice)) {
-          l.state = "old_version";
-          l.message = oldVersion(name);
-          this.moved();
-          p.reject(new Error(oldVersion(name)));
-          return;
-        }
-        l.session = session;
-        l.scope = typeof pl.scope === "string" ? pl.scope : null;
-        l.state = "connected";
-        l.message = null;
-        l.probe = null;
-        this.moved();
-        await this.send(l, { t: "watch", events: [...WATCH] });
-        p.resolve();
-      } catch (e) {
-        l.state = "offline";
-        l.message = offline(name);
-        this.moved();
-        p.reject(e instanceof Error ? e : new Error(String(e)));
-      }
+      const i = frame ? p.sent.findIndex((x) => x.hs.sessionId === frame.s) : -1;
+      if (i >= 0) await this.answered(l, p, i, frame);
       return;
     }
     const s = l.session;
     if (!s) return;
+    // a late answer to a handshake whose session wasn't taken (an older one, or one of an earlier try): not this
+    // session's, and no reason to end it (this session's own frames are numbered from 1)
+    if (frame && frame.n === 0 && frame.s !== s.id) return;
     let m: unknown;
     try {
       m = await s.receive(frame);
@@ -415,7 +481,7 @@ export class Client {
     l.session = null;
     l.probe = null;
     if (l.pending) {
-      l.pending.stop();
+      stopTimers(l.pending);
       l.pending.reject(new Error(why));
       l.pending = null;
     }
