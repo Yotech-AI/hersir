@@ -1,0 +1,173 @@
+//! Pushes to the phone (GA-399; research 3.14 and 5.8; docs/remote.md, *Pushes to the phone*): this computer, as a host,
+//! sends each paired web device (the PWA) a sealed push when the Chief asks, answers or waits for your OK, so the phone
+//! shows it while the PWA is closed. Hersir Cloud passes it on without being able to read it; card 5's service worker
+//! opens it.
+//!
+//! - **What sends one**: only the Chief's chats, from the same places as the desktop's notifications
+//!   (`notifications.rs`): `leadAsks` when the Chief starts a Question or Approval chat (`look`), `leadAnswered` when the
+//!   Chief answered (`answered`), and `approval` when an answer leaves calls waiting for your OK or cards on hold for your
+//!   OK (`answered`). `leadAsks` and `leadAnswered` follow their switches in Settings → Notifications, and
+//!   `leadAnswered`, like the desktop's own, only while Hersir's window is hidden, minimised or not focused.
+//! - **The text** is the desktop's, with this computer's name first: "PC: The Chief waits for your OK: Release notes"
+//!   (GA-321's frame N), and what a tap opens: `#/chat/<id>`.
+//! - **Who gets it**: each paired web device with push on (`remote_devices.push_on`, which the device sets with the session
+//!   command `remote_push_set`) that isn't removed and isn't connected now: a connected one has the session. Nothing while
+//!   *Use from other devices* is off, while signed out of Hersir Cloud, or while Hersir quits.
+//! - **At most one push of a kind per device every 30 seconds** (`EVERY`); one Hersir Cloud didn't take doesn't count.
+//! - **Sealed** (`gizai_cloud_client::push`): with the push key, `HKDF-SHA256(X25519(this computer's box key, the
+//!   device's box_pub pinned at pairing), "hersir-push-1" ‖ host id ‖ device id)`, derived for each push and never
+//!   stored or sent; as `"HP1" ‖ nonce ‖ AES-256-GCM(push key, { kind, title, body, url, host })`, at most 2,048 bytes
+//!   (the text is shortened to fit, never posted over it), in `POST /push { to, body }`.
+//! - **Hersir Cloud's answer**: 202 sent; `409 no_subscription` (the device subscribes again), `402`, `429` and any other
+//!   error only go in Hersir's log, never to you.
+use std::time::{Duration, Instant};
+
+use gizai_cloud_client::Error as CloudError;
+use gizai_cloud_client::push::{self, Push};
+use rusqlite::params;
+use serde_json::{Value, json};
+
+use super::{Caller, changed, is_on, lock, pairing};
+use crate::AppState;
+
+/// At most one push of a kind to a device in this long.
+pub const EVERY: Duration = Duration::from_secs(30);
+
+/// What a push is for: its `kind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PushKind {
+    /// The Chief started a Question or Approval chat.
+    LeadAsks,
+    /// The Chief answered in a chat, or couldn't.
+    LeadAnswered,
+    /// An answer left calls waiting for your OK, or cards on hold for your OK.
+    Approval,
+}
+
+impl PushKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PushKind::LeadAsks => "leadAsks",
+            PushKind::LeadAnswered => "leadAnswered",
+            PushKind::Approval => "approval",
+        }
+    }
+}
+
+/// The push this computer sends for a notice: `title` as the desktop says it, with this computer's name first.
+pub fn message(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str) -> Push {
+    Push {
+        kind: kind.as_str().into(),
+        title: format!("{}: {title}", crate::cloud::computer_name(st)),
+        body: body.to_string(),
+        url: url.to_string(),
+        host: st.db.device_id().to_ascii_lowercase(),
+    }
+}
+
+/// Whether any push could go now: *Use from other devices* is on and a paired web device has push on (connected or
+/// not). Without one, `notifications` doesn't work out what a push would say.
+pub fn wanted(st: &AppState) -> bool {
+    is_on(st) && pairing::devices(st).iter().any(|d| d.kind == "web" && d.push_on)
+}
+
+/// The paired web devices that get a push now: push on, not removed, not connected.
+pub fn recipients(st: &AppState) -> Vec<pairing::DeviceRow> {
+    let devices: Vec<pairing::DeviceRow> = pairing::devices(st).into_iter().filter(|d| d.kind == "web" && d.push_on).collect();
+    if devices.is_empty() {
+        return devices;
+    }
+    let live = lock(&st.remote.live);
+    devices.into_iter().filter(|d| !super::connected(&live, &d.device_id)).collect()
+}
+
+/// Sends a push of `kind` (`title` and `body` as the desktop says them, `url` what a tap opens) to each paired web device
+/// with push on that isn't connected now, at most one of a kind per device every 30 seconds. Nothing while *Use from
+/// other devices* is off or Hersir quits. Hersir Cloud is asked on a thread of its own, signed in there; it never says
+/// anything to you. Returns the devices it goes to, before Hersir Cloud answers.
+pub fn send(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str) -> Vec<String> {
+    if crate::runs::is_closing(st) || !is_on(st) {
+        return vec![];
+    }
+    let devices = recipients(st);
+    if devices.is_empty() {
+        return vec![];
+    }
+    // each device's 30 seconds for this kind are taken now, so a burst sends one
+    let now = Instant::now();
+    let devices: Vec<pairing::DeviceRow> = {
+        let mut pushed = lock(&st.remote.pushed);
+        devices.into_iter().filter(|d| {
+            let at = (d.device_id.clone(), kind);
+            if pushed.get(&at).is_some_and(|t| now.duration_since(*t) < EVERY) {
+                return false;
+            }
+            pushed.insert(at, now);
+            true
+        }).collect()
+    };
+    if devices.is_empty() {
+        return vec![];
+    }
+    let ids: Vec<String> = devices.iter().map(|d| d.device_id.clone()).collect();
+    let message = message(st, kind, title, body, url);
+    let st = st.clone();
+    let _ = std::thread::Builder::new().name("gizai-push".into()).spawn(move || {
+        // not sent: the device's 30 seconds for this kind are given back
+        let give_back = |d: &pairing::DeviceRow| {
+            let mut pushed = lock(&st.remote.pushed);
+            if pushed.get(&(d.device_id.clone(), kind)) == Some(&now) {
+                pushed.remove(&(d.device_id.clone(), kind));
+            }
+        };
+        // signed out: nothing is sent, and that is no news for the log
+        let Ok(signed) = crate::cloud::signed(&st) else {
+            devices.iter().for_each(give_back);
+            return;
+        };
+        for d in &devices {
+            if let Err(why) = send_one(&st, &signed, d, &message) {
+                give_back(d);
+                if let Some(why) = why {
+                    eprintln!("gizai: a push to {} wasn't sent: {why}", d.name);
+                }
+            }
+        }
+    });
+    ids
+}
+
+/// Seals `message` for one device and posts it. Err(None): Hersir Cloud says the device has no push subscription (it
+/// subscribes again), which isn't worth a line in the log; Err(Some(why)) for anything else.
+fn send_one(st: &AppState, s: &crate::cloud::Signed, d: &pairing::DeviceRow, message: &Push) -> Result<(), Option<String>> {
+    let device_box: [u8; 32] = d.box_pub.as_slice().try_into().map_err(|_| Some("its key isn't 32 bytes".to_string()))?;
+    let host = st.db.device_id().to_ascii_lowercase();
+    let key = push::key(&s.keys.box_secret(), &device_box, &host, &d.device_id).map_err(|e| Some(e.to_string()))?;
+    let fitted = push::fit(message.clone()).ok_or_else(|| Some(format!("it can't be made {} bytes or less", push::MAX_BODY)))?;
+    let sealed = push::seal(&key, &fitted).map_err(|e| Some(e.to_string()))?;
+    match s.api.push(&d.device_id, &sealed) {
+        Ok(()) => Ok(()),
+        Err(CloudError::NoSubscription(_)) => Err(None),
+        Err(e) => Err(Some(e.to_string())),
+    }
+}
+
+/// `remote_push_set { "on": true | false }` → `{ "on": true | false }` (GA-399): a session command every device may call,
+/// which turns pushes on or off for the calling device only (`remote_devices.push_on`).
+pub fn set(st: &AppState, caller: &Caller, args: &Value) -> Result<Value, (String, String)> {
+    let Some(on) = args.get("on").and_then(Value::as_bool) else {
+        return Err(("remote_push_set needs \"on\": true or false.".into(), "failed".into()));
+    };
+    let id = caller.device_id.to_ascii_lowercase();
+    let set = st.db.write(None, |w| {
+        Ok(w.conn().execute("UPDATE remote_devices SET push_on = ?2 WHERE device_id = ?1 AND removed_at IS NULL", params![id, i64::from(on)])?)
+    });
+    match set {
+        Ok(0) => Err((super::removed(&crate::cloud::computer_name(st)), "refused".into())),
+        Ok(_) => {
+            changed(st);
+            Ok(json!({ "on": on }))
+        }
+        Err(e) => Err((e.to_string(), "failed".into())),
+    }
+}

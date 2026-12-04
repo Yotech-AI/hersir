@@ -1,0 +1,24 @@
+{
+  "about": "GA-399: a host's sealed push to a paired web device (gizai_cloud_client::push; docs/remote.md, Pushes to the phone). Made by crates/gizai-cloud-client/examples/push-vector.rs. Byte strings are lowercase hex, except sealed_base64.",
+  "device_box_pub": "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
+  "device_box_secret": "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb",
+  "device_id": "0193a5b1-2c3d-7e4f-8a5b-6c7d8e9f0a1b",
+  "host_box_pub": "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+  "host_box_secret": "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+  "host_id": "0193a5b0-7e1f-7c3a-9d2e-1f2a3b4c5d6e",
+  "info": "6865727369722d707573682d3130313933613562302d376531662d376333612d396432652d31663261336234633564366530313933613562312d326333642d376534662d386135622d366337643865396630613162",
+  "json": "{\"kind\":\"approval\",\"title\":\"PC: The Chief waits for your OK: Café opening hours\",\"body\":\"2 actions to approve or discard\",\"url\":\"#/chat/0193a5c2-4d5e-7f60-8172-93a4b5c6d7e8\",\"host\":\"0193a5b0-7e1f-7c3a-9d2e-1f2a3b4c5d6e\"}",
+  "nonce": "000102030405060708090a0b",
+  "post_push": {
+    "body": "SFAxAAECAwQFBgcICQoLJF0z167rsZa564zrqY0WdyfN6egRW1m2DkCamzDzQKjoiaA/xbrYjwonJmMHpugZiWzpO5nrlDqeQQTVGQWpz3sCmXvguustS+TSq/JFuzW9rQ6oF2YgbABdGtWGB46WZuH8AhdKjVYXZyHmKGVfPl0vFReBwoTuTL9ODtdxMzZ36iKQurc/Kyb0OtyRFFOTwslHqv1GXDYBhnTYAVUklZMF0IYO14KCGvlGohPDijVyM4KtWdKShHMBErfgSRvGYaVB7LNB0MaD7jpiNF0WSHGQjU0D4Z1B7qaVkDkwfr7vs/cNRxemuOztBYQ7",
+    "to": "0193a5b1-2c3d-7e4f-8a5b-6c7d8e9f0a1b"
+  },
+  "push_key": "HKDF-SHA256 with no salt (32 zero bytes), ikm = the X25519 shared secret, info = \"hersir-push-1\" followed by the host id and the device id (UTF-8, lowercase, nothing between them), 32 bytes",
+  "push_key_hex": "3fa521e8f4598824ea03245d4d055b0f5b96613e618943d63958dba6e304f069",
+  "sealed": "\"HP1\" (3 bytes), the nonce (12 bytes), then AES-256-GCM(push key, nonce, the JSON's UTF-8 bytes) with no associated data and its 16-byte tag at the end",
+  "sealed_base64": "SFAxAAECAwQFBgcICQoLJF0z167rsZa564zrqY0WdyfN6egRW1m2DkCamzDzQKjoiaA/xbrYjwonJmMHpugZiWzpO5nrlDqeQQTVGQWpz3sCmXvguustS+TSq/JFuzW9rQ6oF2YgbABdGtWGB46WZuH8AhdKjVYXZyHmKGVfPl0vFReBwoTuTL9ODtdxMzZ36iKQurc/Kyb0OtyRFFOTwslHqv1GXDYBhnTYAVUklZMF0IYO14KCGvlGohPDijVyM4KtWdKShHMBErfgSRvGYaVB7LNB0MaD7jpiNF0WSHGQjU0D4Z1B7qaVkDkwfr7vs/cNRxemuOztBYQ7",
+  "sealed_bytes": 252,
+  "sealed_hex": "485031000102030405060708090a0b245d33d7aeebb196b9eb8ceba98d167727cde9e8115b59b60e409a9b30f340a8e889a03fc5bad88f0a27266307a6e819896ce93b99eb943a9e4104d51905a9cf7b02997be0baeb2d4be4d2abf245bb35bdad0ea81766206c005d1ad586078e9666e1fc02174a8d56176721e628655f3e5d2f151781c284ee4cbf4e0ed771333677ea2290bab73f2b26f43adc91145393c2c947aafd465c36018674d8015524959305d0860ed782821af946a213c38a35723382ad59d29284730112b7e0491bc661a541ecb341d0c683ee3a62345d164871908d4d03e19d41eea6959039307ebeefb3f70d4717a6b8eced05843b",
+  "shared_secret": "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742",
+  "x25519_keys": "RFC 7748, section 6.1: the host is Alice, the device is Bob"
+}

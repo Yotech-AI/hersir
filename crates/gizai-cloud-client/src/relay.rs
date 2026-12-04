@@ -1,7 +1,7 @@
 //! The relay's calls (PROTOCOL.md, *The relay*; GA-325): pairing a device with a host, the pairs, Reverb's channel
 //! authorisation, and the blobs (GA-374: a file between a host and a device, `blob`). Same rules as the rest of the API:
 //! `/api/v1`, this computer's token, times in ms, keys in base64. `POST /broadcasting/auth` is beside the API, at the
-//! server's root. Web Push is the PWA's.
+//! server's root. A host's sealed push to a web device (`POST /push`) is in `push`.
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
