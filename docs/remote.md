@@ -410,8 +410,9 @@ byte of, replay, swap, drop or change the `p` and `of` of the next `client-m` (`
 device's connections (`disconnect`), end a pairing's 5 minutes (`expire_pairing`) or make new ones shorter
 (`set_pairing_length`, which the host's own clock sees too), put another key in the next join or
 confirmation (`replace_next_join_key`, `replace_next_confirm_key`), give the next blob the id of the one before it
-(`repeat_next_blob_id`), send the server's events of a name to no one (`drop_events`, such as `pairing.joined`), give a
-device a push subscription without its token (`set_push_subscription`), list the pushes hosts sent with their sealed
+(`repeat_next_blob_id`), send the server's events of a name to no one (`drop_events`, such as `pairing.joined`), pair a
+host with a device without the pairing's calls (`add_pair`, for a web device no Hersir plays), give a device a push
+subscription without its token (`set_push_subscription`), list the pushes hosts sent with their sealed
 bytes (`pushes`), play a push service that dropped a subscription (`push_gone_next`: the next push answers `409
 no_subscription`), and fail the next call once (`fail_next`, such as `DELETE /pairs` for a Hersir Cloud that can't
 be reached). Noise's own test vectors for `Noise_KK_25519_AESGCM_SHA256`

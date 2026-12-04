@@ -14,7 +14,8 @@
 //! - Web Push (GA-399): `PUT` and `DELETE /devices/me/push` (a device's subscription) and `POST /push` (a host's sealed
 //!   body of 1 to 2,048 bytes for a device it is the host of, with a subscription, an active plan, 100 a day per device),
 //!   kept in `pushes` instead of going to a push service; `set_push_subscription` gives a device one without its
-//!   token, and `push_gone_next` plays a push service that dropped it;
+//!   token, `push_gone_next` plays a push service that dropped it, and `add_pair` pairs a host with a device (a web
+//!   device no Hersir plays) without the pairing's calls;
 //! - for tests: `tamper_next` changes a byte of, replays, swaps, drops or changes the `p` and `of` of the next
 //!   `client-m`; `disconnect` closes a device's connections, as when it quits or loses the network; `expire_pairing` ends
 //!   a pairing's 5 minutes; `relay_blobs`, `relay_blob_bytes` and `expire_relay_blob` show and age the blobs, and
@@ -308,6 +309,21 @@ impl super::FakeCloud {
     /// ends it as well (GA-383); `expire_pairing` ends only the fake's.
     pub fn set_pairing_length(&self, ms: i64) {
         self.state().relay.pairing_ms = Some(ms);
+    }
+
+    /// Pairs two devices of one account as (host, device) without the pairing's calls and MACs, as when a PWA paired with
+    /// the host (GA-399: a test's web device, which no Hersir plays). False when either isn't a device of the fake, they
+    /// are another account's each, or they are paired that way already.
+    pub fn add_pair(&self, host_id: &str, device_id: &str) -> bool {
+        let mut s = self.state();
+        let (host, device) = (host_id.to_ascii_lowercase(), device_id.to_ascii_lowercase());
+        let account = |id: &str| s.devices.iter().find(|d| d.id == id && d.revoked_at.is_none()).map(|d| d.account.clone());
+        let (Some(a), Some(b)) = (account(&host), account(&device)) else { return false };
+        if a != b || host == device || s.relay.paired(&host, &device) {
+            return false;
+        }
+        s.relay.pairs.push((host, device, a, now_ms()));
+        true
     }
 
     /// The pushes hosts sent so far (`POST /push` answered 202, GA-399), oldest first, with their sealed bytes.
