@@ -47,6 +47,7 @@ mod ga323_chat_allow_list_test;
 mod ga352_chat_cli_and_mode_test;
 mod ga380_host_files_test;
 mod ga386_device_names_test;
+mod ga399_push_test;
 mod ga31_flow_test;
 mod ga49_flow_test;
 mod git_folder_flow_test;
