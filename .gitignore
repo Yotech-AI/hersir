@@ -3,6 +3,7 @@ target/
 .npm-cache/
 node_modules/
 dist/
+dist-web/
 .devdata/
 src-tauri/gen/
 .superpowers/
