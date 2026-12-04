@@ -44,9 +44,19 @@ function notPaired(why?: string) {
 let device: Awaited<ReturnType<typeof loadDevice>> = null;
 let problem: string | undefined;
 try {
-  device = (await loadDevice()) ?? (FIXTURE ? await installFixture(FIXTURE) : null);
+  device = await loadDevice();
 } catch (e) {
   problem = `This browser's storage can't be used: ${message(e)}`;
+}
+// a test build's device, on its first start; and again where the stored one can't be read back (Playwright's WebKit on
+// Linux stores a CryptoKey in IndexedDB but can't read it)
+if (!device && FIXTURE) {
+  try {
+    device = await installFixture(FIXTURE);
+    problem = undefined;
+  } catch (e) {
+    problem = `This browser's storage can't be used: ${message(e)}`;
+  }
 }
 
 if (device && device.hosts.length > 0) {

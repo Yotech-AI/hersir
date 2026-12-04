@@ -41,7 +41,11 @@ function open(): Promise<IDBDatabase> {
 }
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+  return new Promise((resolve, reject) => {
+    // a stored CryptoKey this WebKit can't read back (Playwright's WebKit on Linux): `result` throws DataCloneError
+    r.onsuccess = () => { try { resolve(r.result); } catch (e) { reject(e); } };
+    r.onerror = () => reject(r.error);
+  });
 }
 
 function done(t: IDBTransaction): Promise<void> {
