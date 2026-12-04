@@ -14,7 +14,7 @@ import type { WebDevice } from "./device";
 
 // the web mode of vite.config.ts defines the app's version; vitest doesn't (0.0.0 would be older than the host's min_device)
 (globalThis as unknown as { __APP_VERSION__: string }).__APP_VERSION__ = "0.22.1";
-const { APP_VERSION, Client, removed } = await import("./client");
+const { APP_VERSION, Client, RESEND_EVERY, removed } = await import("./client");
 type Client = InstanceType<typeof Client>;
 
 const HOST_ID = "0193a5b0-7c1e-7d2a-9f00-00000000a001";
@@ -32,7 +32,11 @@ const saved = { WebSocket: g.WebSocket, fetch: g.fetch };
 
 /** What the stand-in relay and Hersir Cloud saw. */
 let relay: { sent: Sent[]; auths: { auth: string | null; body: string }[]; urls: string[]; put: Uint8Array | null; socketUrl: string };
-let host: { keys: BoxKeys; session: Session | null; calls: { cmd: string; args: Record<string, unknown> }[]; ws: FakeSocket | null; bye: string | null };
+let host: {
+  keys: BoxKeys; session: Session | null; calls: { cmd: string; args: Record<string, unknown> }[]; ws: FakeSocket | null; bye: string | null;
+  /** GA-397 QA: handshakes the host never gets (it is not listening on the channel yet), and how long it takes to answer one. */
+  missed: number; answerAfter: number;
+};
 let devicePub: Uint8Array;
 
 /** The host's side of the channel: answers the handshake and the calls, sends one event after send_chat. */
@@ -40,6 +44,8 @@ async function hostGot(frame: Frame) {
   const ws = host.ws!;
   const deliver = (f: Frame) => ws.receive({ event: "client-m", channel: CHANNEL, data: JSON.stringify(f) });
   if (frame.n === 0) {
+    if (host.missed > 0) { host.missed--; return; }
+    if (host.answerAfter) await new Promise((r) => setTimeout(r, host.answerAfter));
     const { handshake, payload } = await HostHandshake.read(host.keys, devicePub, HOST_ID, DEVICE_ID, frame);
     expect(payload).toEqual({ v: 1, app: `hersir-web ${APP_VERSION}`, scope_seen: "full" });
     const { session, frame: answer } = await handshake.answer({ v: 1, app: "hersir-desktop 0.22.1", name: "PC", scope: "full", min_device: "0.22.0" });
@@ -109,6 +115,9 @@ async function fakeFetch(input: string | URL, init?: RequestInit): Promise<Respo
   const auth = new Headers(init?.headers).get("Authorization");
   if (url === `${SERVER}/broadcasting/auth`) {
     relay.auths.push({ auth, body: String(init?.body) });
+    // GA-397 QA: Hersir Cloud's refusal of a device removed on the account page, its code as `error` itself (and nested)
+    if (auth === "Bearer removed-on-account-page") return json(401, { error: "removed", message: "This device was removed." });
+    if (auth === "Bearer removed-nested") return json(401, { error: { code: "removed", message: "This device was removed." } });
     return auth === `Bearer ${TOKEN}` ? json(200, { auth: `${APP_KEY}:signature` }) : json(401, { message: "Unauthenticated." });
   }
   if (url === `${SERVER}/api/v1/relay/blobs`) return json(201, { blob_id: "0193a5b0-7c1e-7d2a-9f00-00000000b001", url: "https://acct.eu.r2.cloudflarestorage.com/put?sig=1", headers: { "Content-Type": "application/octet-stream" } });
@@ -129,7 +138,7 @@ async function device(token = TOKEN): Promise<WebDevice> {
 let clients: Client[] = [];
 beforeEach(async () => {
   relay = { sent: [], auths: [], urls: [], put: null, socketUrl: "" };
-  host = { keys: await generateBoxKeys(), session: null, calls: [], ws: null, bye: null };
+  host = { keys: await generateBoxKeys(), session: null, calls: [], ws: null, bye: null, missed: 0, answerAfter: 0 };
   g.WebSocket = FakeSocket;
   g.fetch = fakeFetch;
 });
@@ -212,5 +221,51 @@ describe("the web app's client through the relay (GA-396)", () => {
     const c = await client("stale-token");
     await expect(c.connect(HOST_ID)).rejects.toThrow("This device was removed or signed out of Hersir Cloud.");
     expect(c.hosts()[0]).toMatchObject({ state: "offline", message: "This device was removed or signed out of Hersir Cloud." });
+  });
+});
+
+describe("GA-397 QA: a handshake without an answer, and Hersir Cloud's code for a removed device", () => {
+  /** The handshakes the relay got: each one's session id. */
+  const handshakes = () => relay.sent.filter((s) => s.event === "client-m" && (s.data as Frame).n === 0).map((s) => (s.data as Frame).s);
+
+  it("a computer that misses the first handshake (it listens a moment after it added the phone) gets a new one, and the session starts on its answer", async () => {
+    host.missed = 1;
+    const c = await client();
+    const t0 = Date.now();
+    await c.connect(HOST_ID);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(RESEND_EVERY - 50);
+    expect(c.hosts()[0]).toMatchObject({ state: "connected", message: null });
+    // a new handshake, never the same frame again (a host ends a session whose first frame comes twice)
+    const sent = handshakes();
+    expect(sent).toHaveLength(2);
+    expect(new Set(sent).size).toBe(2);
+    expect(host.session).not.toBeNull();
+    // the session works, and no handshake follows once it is up
+    expect(await c.call(HOST_ID, "send_chat", { threadId: "t1", text: "hi" })).toEqual({ sent: true });
+    await new Promise((r) => setTimeout(r, RESEND_EVERY + 300));
+    expect(handshakes()).toHaveLength(2);
+  }, 15_000);
+
+  it("a computer that answers at once gets one handshake only", async () => {
+    const c = await client();
+    await c.connect(HOST_ID);
+    await new Promise((r) => setTimeout(r, RESEND_EVERY + 300));
+    expect(handshakes()).toHaveLength(1);
+  }, 10_000);
+
+  it("a computer whose answer takes longer than the resend (a slow phone network: 2.5 s there and back) still connects within the 10 s", async () => {
+    // before the resend (GA-396), any answer within HANDSHAKE_LIMIT started the session
+    host.answerAfter = RESEND_EVERY + 500;
+    const c = await client();
+    await expect(c.connect(HOST_ID)).resolves.toBeUndefined();
+    expect(c.hosts()[0].state).toBe("connected");
+  }, 15_000);
+
+  it("Hersir Cloud's refusal { error: 'removed' } on the channel's sign-in comes back with its code, which main.ts turns into the account page's sentence", async () => {
+    for (const token of ["removed-on-account-page", "removed-nested"]) {
+      const c = await client(token);
+      const err = await c.connect(HOST_ID).then(() => null, (e: unknown) => e as { status?: number; code?: string | null });
+      expect(err, token).toMatchObject({ status: 401, code: "removed" });
+    }
   });
 });

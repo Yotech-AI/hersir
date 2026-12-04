@@ -449,15 +449,64 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
         mac.box, mac.sign, Buffer.from(join!.box_pub, "base64"), Buffer.from(join!.sign_pub, "base64"), Buffer.from([0])]),
     });
     await page.getByRole("button", { name: "Open MacBook's board" }).click();
-    await expect(page.getByRole("button", { name: /^MacBook: Offline/ })).toBeVisible({ timeout: 40_000 });
-    // GA-321: a computer that is off shows P12; the band (P13) is for one that went offline while you worked
-    await expect.soft(page.getByRole("heading", { name: "MacBook is offline" }), "P12 when a computer that is off is opened").toBeVisible({ timeout: 2_000 });
-    await expect.soft(page.getByText("MacBook went offline at"), "no band for a computer that was never reached").toHaveCount(0);
-    // past the band, if one shows: the next place is the offline page
-    await page.evaluate(() => { location.hash = "#/chats"; });
-    await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 10_000 });
-    // GA-321 P12: the title, then 3.11's text (src/lib/remote.ts offlineText), as GA-317's offline page has it
-    await expect(page.locator(".host-off-text")).toContainText("Its projects are on MacBook, and Hersir keeps no copies of them, so they open again when MacBook is on, awake and running Hersir.");
+    // QA round 2: a computer not reached yet shows Connecting… (no chat under it), then, after the handshake's 10 s, its
+    // offline page (P12); the band (P13) is only for one that went offline while its chat was open
+    await expect(page.getByRole("heading", { name: "Connecting to MacBook…" })).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText("Message the Chief on")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: /^MacBook: Offline/ })).toBeVisible();
+    await expect(page.getByText("MacBook went offline at")).toHaveCount(0);
+    await expect(page.getByText("Message the Chief on")).toHaveCount(0);
+    await expect(page.getByText("Error: MacBook is offline.")).toHaveCount(0);
+    // GA-321 P12: the title, then 3.11's text (src/lib/remote.ts offlineText), as GA-317's offline page has it; not the title again
+    const text = page.locator(".host-off-text");
+    await expect(text).toContainText("Its projects are on MacBook, and Hersir keeps no copies of them, so they open again when MacBook is on, awake and running Hersir.");
+    await expect(text).toContainText(/^Since /);
+    await expect(text).not.toHaveText("MacBook is offline.");
+    // Check again tries MacBook again: Connecting…, then the offline page, still with no band
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(page.getByRole("heading", { name: "Connecting to MacBook…" })).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "Check again" })).toBeVisible();
+    await expect(page.getByText("MacBook went offline at")).toHaveCount(0);
+  });
+
+  test("after a reload every computer is tried: the switcher says PC is connected and MacBook, which is off, is offline, whichever one shows", async ({ page, request, browserName }) => {
+    test.skip(browserName !== "chromium", "a reload reads the stored keys, which Playwright's WebKit on Linux can't");
+    test.setTimeout(150_000);
+    const ready = await get<Ready>(request, "/ready");
+    await signedInAndPaired(page, request);
+    const mac = await macBook(request, ready.hostId);
+    const pairing = await cloudCall<{ pairing_id: string }>(request, mac.token, "POST", "/pairings", {});
+    const secret = randomBytes(8);
+    await page.getByRole("button", { name: /^PC: .*Your computers$/ }).click();
+    await page.getByRole("dialog", { name: "Your computers" }).getByRole("button", { name: "Pair with a computer" }).click();
+    await typeCode(page, code(pairing.pairing_id, secret, hint(mac.id)));
+    let join: { device_id: string; box_pub: string; sign_pub: string } | null = null;
+    await expect.poll(async () => {
+      const r = await request.get(`${CLOUD}/api/v1/pairings/${pairing.pairing_id}`, { headers: { Authorization: `Bearer ${mac.token}` } });
+      join = r.ok() ? await r.json() : null;
+      return !!join;
+    }, { timeout: 20_000 }).toBe(true);
+    await cloudCall(request, mac.token, "POST", `/pairings/${pairing.pairing_id}/confirm`, {
+      host_box_pub: mac.box.toString("base64"), host_sign_pub: mac.sign.toString("base64"), both_ways: false,
+      mac: macOf(secret, pairing.pairing_id, [Buffer.from("host"), Buffer.from(pairing.pairing_id), Buffer.from(mac.id), Buffer.from(join!.device_id),
+        mac.box, mac.sign, Buffer.from(join!.box_pub, "base64"), Buffer.from(join!.sign_pub, "base64"), Buffer.from([0])]),
+    });
+    await expect(page.getByText("Paired with MacBook")).toBeVisible({ timeout: 20_000 });
+    expect((await stored(page)).hosts.map((h) => h.name).sort()).toEqual(["MacBook", "PC"]);
+
+    // back to PC's chat, then a reload: MacBook isn't opened, yet the switcher knows it is off
+    await page.getByRole("button", { name: "Open MacBook's board" }).click();
+    await page.getByRole("button", { name: /^MacBook: .*Your computers$/ }).click();
+    await page.getByRole("dialog", { name: "Your computers" }).getByRole("button", { name: /^PC/ }).click();
+    await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+    await page.reload();
+    await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: /^PC: .*Your computers$/ }).click();
+    const menu = page.getByRole("dialog", { name: "Your computers" });
+    await expect(menu.getByRole("button", { name: /^PC/ })).toContainText("Connected");
+    await expect(menu.getByRole("button", { name: /^MacBook/ })).toContainText("Offline", { timeout: 20_000 });
   });
 });
 
