@@ -223,6 +223,7 @@
   --size-term-panel-min: 120px;
   --size-term-code-min: 120px;
   --size-handle: 6px;
+  --size-touch: 44px;
   --font-sans: "Atkinson Hyperlegible Next", system-ui, sans-serif;
   --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
 }
