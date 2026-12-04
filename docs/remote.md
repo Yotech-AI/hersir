@@ -22,6 +22,8 @@ relays them, and this page has them as they are now.
 | The desktop as a device: the window's commands for another host, `host_select` | `src-tauri/src/remote/forward.rs` |
 | Files in and out: uploads, `remote:` paths, blob answers | `src-tauri/src/remote/files.rs` |
 | The host's directory, `repo_elsewhere` | `src-tauri/src/remote/directory.rs` |
+| Pushes to the phone: who gets one, `remote_push_set` (GA-399) | `src-tauri/src/remote/push.rs`, `src-tauri/src/notifications.rs` |
+| A push's key, its sealed body and `POST /push`; the test vector | `crates/gizai-cloud-client/src/push.rs`, `crates/gizai-cloud-client/tests/push-vector.json` |
 | The tables (schema 26) | `crates/gizai-core/migrations/0026_remote.sql` |
 
 ## The switch
@@ -172,8 +174,9 @@ then runs it with the same function as its own window, so every rule of the comm
 allowlist is research 3.12's groups *as they are* and *need a change*, plus `project_time`, the Docs page's
 `docs_index`, `docs_source` and `docs_commit`, `cloud_status` (read-only on a device's Settings) and `you_id` (*You on
 another computer*): the `remote_commands!` list in `dispatch.rs`. Every other command is on its `HOST_ONLY`. Beyond the
-window's commands, every device may call the session's own (`SESSION`): `remote_directory`, `remote_take_upload` and
-`remote_file`. An answer is `ok`, `blob` (*Files*), or `err` with a sentence and a kind:
+window's commands, every device may call the session's own (`SESSION`): `remote_directory`, `remote_take_upload`,
+`remote_file` and `remote_push_set` (*Pushes to the phone*). An answer is `ok`, `blob` (*Files*), or `err` with a sentence
+and a kind:
 
 | Kind | When | Sentence (PC is the host's name, MacBook the device's) |
 |---|---|---|
@@ -330,6 +333,59 @@ is `{ hostId, hostName, hostState, offlineSince, projectId, key, name }`.
 with its switch on), the MacBook shows a desktop notification "PC is back" once and forgets the request; one that is
 back already when it is asked is told about at once. `on: false` takes the request back.
 
+## Pushes to the phone (GA-399)
+
+A host sends a paired web device (the PWA) a push when the Chief asks, answers or waits for your OK, so the phone shows
+it while the PWA is closed. It is sealed with a key only the host and the device have: Hersir Cloud passes the bytes to
+the device's push service (`POST /push`, PROTOCOL.md's *Web Push*) and can't read them. The PWA's service worker opens
+it and shows the title and body; a tap opens `url` on that host.
+
+**The device's switch**: the session command `remote_push_set { "on": true | false }` → `{ "on": true | false }`, which
+any device may call (any scope), sets `remote_devices.push_on` for the calling device only. Off by default. A device
+that is removed gets "This device was removed from PC." (`refused`); without a boolean `on`, "remote_push_set needs
+"on": true or false." (`failed`). The PWA subscribes with Hersir Cloud itself (`PUT /devices/me/push`).
+
+**What sends one**: only the Chief's chats, from the same places as the desktop's notifications
+(`src-tauri/src/notifications.rs`):
+
+| `kind` | When | Under | Title (PC is the host's name) | Body |
+|---|---|---|---|---|
+| `leadAsks` | the Chief starts a Question or Approval chat (the Inbox's look) | Settings → Notifications, *The Chief asks you something* | PC: The Chief asks: *chat* | Question about *GA-321* / Approval for *GA-321* (no cards: Question / Approval) |
+| `leadAnswered` | an answer in a chat ended, while Hersir's window on the host is hidden, minimised or not focused (as the desktop's) | *The Chief answers in a chat…* | PC: The Chief answered: *chat* (failed: PC: The Chief couldn't answer: *chat*) | the answer's start, about 160 characters (failed: why) |
+| `approval` | an answer in a chat ended and the chat has calls waiting for your OK (GA-102), or cards its answers put on hold for your OK (GA-101) still on that hold, that it didn't have when its last answer ended | no switch | PC: The Chief waits for your OK: *chat* | 1 action to approve or discard / *n* actions to approve or discard; for cards GA-12 waits on hold for your OK (GA-12, GA-14 wait on hold for your OK); both with " · " between them |
+
+The texts are the desktop's with the host's name first (GA-321's frame N); `url` is always `#/chat/<chat id>`. Each call
+and each card's hold is told once. Cards, the board and the Inbox send no pushes, and neither does *PC is back*.
+
+**Who gets one**: each paired device of kind `web` with push on that isn't removed and isn't connected now (a session
+here, and in presence): a connected device has the session. Nothing while *Use from other devices* is off, while the
+host isn't signed in to Hersir Cloud, or while Hersir quits. At most one push of a kind per device every 30 seconds; one
+Hersir Cloud didn't take (any error) doesn't count, so the next one goes. Hersir Cloud's `409 no_subscription` (the
+device subscribes again), `402`, `429` and any other error never reach you; all but the 409 get a line in Hersir's log.
+
+**The push key**: `HKDF-SHA256(salt = none, ikm = X25519(the host's box key, the device's box key), info =
+"hersir-push-1" ‖ host id ‖ device id)`, 32 bytes. The ids are the devices' Hersir Cloud ids, as text, in lowercase,
+with nothing between them. As for the blob key, HKDF's salt is left out (RFC 5869: 32 zero bytes; WebCrypto: an empty
+`salt`). The host uses its own box secret and the device's `box_pub` pinned at pairing; the device its own box secret
+and the host's: X25519 gives both the same secret. A key that gives the all-zero secret is refused. The host derives it
+for each push and never stores or sends it.
+
+**The sealed body**, at most 2,048 bytes:
+
+```
+"HP1" (3 bytes) ‖ nonce (12 random bytes) ‖ AES-256-GCM(push key, nonce, JSON) with its 16-byte tag at the end, no associated data
+JSON: { "kind": "leadAsks" | "leadAnswered" | "approval", "title", "body", "url": "#/chat/<id>", "host": "<host id>" }
+```
+
+The JSON is UTF-8, its fields in that order. A push whose text would make it larger has its body cut, then its title,
+with "…", and one that still wouldn't fit isn't sent: a body over 2,048 bytes is never posted. `POST /push { "to":
+<device id>, "body": <base64 of the sealed body> }` → 202.
+
+**The test vector** for the PWA's service worker is `crates/gizai-cloud-client/tests/push-vector.json`: RFC 7748's
+X25519 keys (the host is Alice, the device Bob), two made-up ids, a fixed nonce, the info, the push key, the JSON and the
+sealed bytes in hex and base64. `cargo run -q -p gizai-cloud-client --example push-vector` makes it again (the same
+bytes each time) and checks that both sides derive the same key and that the body opens.
+
 ## Two Hersirs on one computer
 
 Each needs its own data folder and keychain, and a debug build:
@@ -356,8 +412,11 @@ byte of, replay, swap, drop or change the `p` and `of` of the next `client-m` (`
 device's connections (`disconnect`), end a pairing's 5 minutes (`expire_pairing`) or make new ones shorter
 (`set_pairing_length`, which the host's own clock sees too), put another key in the next join or
 confirmation (`replace_next_join_key`, `replace_next_confirm_key`), give the next blob the id of the one before it
-(`repeat_next_blob_id`), send the server's events of a name to no one (`drop_events`, such as `pairing.joined`), and
-fail the next call once (`fail_next`, such as `DELETE /pairs` for a Hersir Cloud that can't
+(`repeat_next_blob_id`), send the server's events of a name to no one (`drop_events`, such as `pairing.joined`), pair a
+host with a device without the pairing's calls (`add_pair`, for a web device no Hersir plays), give a device a push
+subscription without its token (`set_push_subscription`), list the pushes hosts sent with their sealed
+bytes (`pushes`), play a push service that dropped a subscription (`push_gone_next`: the next push answers `409
+no_subscription`), and fail the next call once (`fail_next`, such as `DELETE /pairs` for a Hersir Cloud that can't
 be reached). Noise's own test vectors for `Noise_KK_25519_AESGCM_SHA256`
 (cacophony's) run against `gizai_cloud_client::noise::snow` with `noise::params()`.
 

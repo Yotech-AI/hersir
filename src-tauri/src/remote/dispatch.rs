@@ -19,7 +19,8 @@
 //! GA-374: files. A device names files in `add_files`, `check_files` and `send_chat` by the `remote:` paths of its
 //! uploads (`files`), which the host reads from its uploads folder; `open_file` and `screenshot_bytes` are answered with
 //! the file as a blob (`files::file_out`, sent by `files::reply`). The session's own commands, beyond the window's
-//! (`SESSION`): `remote_directory` (the host's projects, research 3.11), `remote_take_upload` and `remote_file`.
+//! (`SESSION`): `remote_directory` (the host's projects, research 3.11), `remote_take_upload`, `remote_file` and
+//! `remote_push_set` (GA-399: the calling device's pushes on or off).
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -112,9 +113,10 @@ pub fn too_large(host: &str) -> String {
 }
 
 /// The session's own commands a device may call beyond the window's (PROTOCOL.md, *The session*), with any scope:
-/// `remote_directory` (the host's name and projects, no data), `remote_take_upload` (a file the device uploaded) and
-/// `remote_file` (a file of the host's, as a blob). They aren't the window's commands, so neither list has them.
-pub const SESSION: &[&str] = &["remote_directory", "remote_take_upload", "remote_file"];
+/// `remote_directory` (the host's name and projects, no data), `remote_take_upload` (a file the device uploaded),
+/// `remote_file` (a file of the host's, as a blob) and `remote_push_set` (pushes on or off for the calling device,
+/// GA-399). They aren't the window's commands, so neither list has them.
+pub const SESSION: &[&str] = &["remote_directory", "remote_take_upload", "remote_file", "remote_push_set"];
 
 // ---- the allowlist ----
 
@@ -594,6 +596,7 @@ pub fn handler(runner: Runner) -> Handler {
         match cmd {
             "remote_directory" => return Ok(super::directory::of_this(st)),
             "remote_take_upload" => return super::files::take_upload(st, caller, args),
+            "remote_push_set" => return super::push::set(st, caller, args),
             c if super::files::FILES_OUT.contains(&c) => return super::files::file_out(st, cmd, args),
             _ => {}
         }
