@@ -78,7 +78,8 @@ test.beforeEach(async ({ page }) => {
     const storage = navigator.storage as StorageManager | undefined;
     if (storage?.persist) {
       const real = storage.persist.bind(storage);
-      storage.persist = () => { sessionStorage.setItem("test-persist-asked", "1"); return real(); };
+      // on the object itself: WebKit ignores a plain assignment over its prototype's method
+      Object.defineProperty(storage, "persist", { configurable: true, value: () => { sessionStorage.setItem("test-persist-asked", "1"); return real(); } });
     }
   });
 });
@@ -245,8 +246,8 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     // PC and Hersir Cloud have the pair; the phone asked to keep its storage
     expect(await get<{ id: string; kind: string; name: string }[]>(request, "/devices")).toContainEqual(expect.objectContaining({ id: added.deviceId, kind: "web", name: PHONE }));
     expect(await get<{ hostId: string; deviceId: string }[]>(request, "/pairs")).toContainEqual({ hostId: ready.hostId, deviceId: added.deviceId });
-    // (Playwright's WebKit has no navigator.storage.persist; pair.ts goes on without it)
-    if (await page.evaluate(() => typeof navigator.storage?.persist === "function")) {
+    // (Chromium only: Playwright's WebKit doesn't show the spy on navigator.storage.persist, so it can't be checked there)
+    if (browserName === "chromium") {
       expect(await page.evaluate(() => sessionStorage.getItem("test-persist-asked"))).toBe("1");
     }
     expect(await page.evaluate(() => sessionStorage.getItem("hersir-pair")), "the waiting pairing is gone once read").toBeNull();
@@ -377,7 +378,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
   });
 
-  test("two computers: MacBook, which is off, paired by its code; the switcher changes whose chat shows, and MacBook shows its offline page", async ({ page, request }) => {
+  test("two computers: MacBook, which is off, paired by its code; the switcher changes whose chat shows, and picking MacBook shows its offline page", async ({ page, request }) => {
     test.setTimeout(150_000);
     const ready = await get<Ready>(request, "/ready");
     await signedInAndPaired(page, request);
@@ -409,12 +410,10 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await expect(page.getByText("Paired with MacBook")).toBeVisible({ timeout: 20_000 });
     await page.getByRole("button", { name: "Open MacBook's board" }).click();
 
-    // MacBook is off: its offline page (P12), not the chat
-    await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 40_000 });
-    await expect(page.getByRole("button", { name: "Check again" })).toBeVisible();
-    await expect(page.getByText("Message the Chief on")).toHaveCount(0);
+    // MacBook is off (what shows at first is the next test's)
+    await expect(page.getByRole("button", { name: /^MacBook: Offline/ })).toBeVisible({ timeout: 40_000 });
 
-    // the switcher: PC's chat, then MacBook's page again
+    // the switcher: PC's chat, then MacBook's offline page (P12)
     await page.getByRole("button", { name: /^MacBook: .*Your computers$/ }).click();
     await expect(menu.getByRole("button", { name: /^PC/ })).toContainText("Connected");
     await expect(menu.getByRole("button", { name: /^MacBook/ })).toContainText(/Offline/);
@@ -424,9 +423,11 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await page.getByRole("button", { name: /^PC: .*Your computers$/ }).click();
     await menu.getByRole("button", { name: /^MacBook/ }).click();
     await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 40_000 });
+    await expect(page.getByRole("button", { name: "Check again" })).toBeVisible();
+    await expect(page.getByText("Message the Chief on")).toHaveCount(0);
   });
 
-  test("P12's text for a computer that is off is 3.11's, not its title again", async ({ page, request }) => {
+  test("a computer that is off shows its offline page (P12) when opened, with 3.11's text, not the band (P13) over a chat that can't load", async ({ page, request }) => {
     test.setTimeout(150_000);
     const ready = await get<Ready>(request, "/ready");
     await signedInAndPaired(page, request);
@@ -449,6 +450,9 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     });
     await page.getByRole("button", { name: "Open MacBook's board" }).click();
     await expect(page.getByRole("button", { name: /^MacBook: Offline/ })).toBeVisible({ timeout: 40_000 });
+    // GA-321: a computer that is off shows P12; the band (P13) is for one that went offline while you worked
+    await expect.soft(page.getByRole("heading", { name: "MacBook is offline" }), "P12 when a computer that is off is opened").toBeVisible({ timeout: 2_000 });
+    await expect.soft(page.getByText("MacBook went offline at"), "no band for a computer that was never reached").toHaveCount(0);
     // past the band, if one shows: the next place is the offline page
     await page.evaluate(() => { location.hash = "#/chats"; });
     await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 10_000 });
