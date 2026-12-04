@@ -65,6 +65,12 @@ pub fn message(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str
     }
 }
 
+/// Whether any push could go now: *Use from other devices* is on and a paired web device has push on (connected or
+/// not). Without one, `notifications` doesn't work out what a push would say.
+pub fn wanted(st: &AppState) -> bool {
+    is_on(st) && pairing::devices(st).iter().any(|d| d.kind == "web" && d.push_on)
+}
+
 /// The paired web devices that get a push now: push on, not removed, not connected.
 pub fn recipients(st: &AppState) -> Vec<pairing::DeviceRow> {
     let devices: Vec<pairing::DeviceRow> = pairing::devices(st).into_iter().filter(|d| d.kind == "web" && d.push_on).collect();

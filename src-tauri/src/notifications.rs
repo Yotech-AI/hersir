@@ -324,9 +324,14 @@ pub fn answered(st: &AppState, thread_id: &str, summary: &TurnSummary) -> Option
         return None;
     }
     let thread = chat::get_thread(&st.db, thread_id).ok()?;
-    let messages = chat::messages(&st.db, thread_id).unwrap_or_default();
-    if let Some(ok) = waiting_for_ok(st, &thread, &messages) {
-        crate::remote::push::send(st, PushKind::Approval, &ok.title, &ok.body, &ok.route);
+    // GA-399: worked out only while a paired phone has pushes on
+    let mut messages = None;
+    if crate::remote::push::wanted(st) {
+        let all = chat::messages(&st.db, thread_id).unwrap_or_default();
+        if let Some(ok) = waiting_for_ok(st, &thread, &all) {
+            crate::remote::push::send(st, PushKind::Approval, &ok.title, &ok.body, &ok.route);
+        }
+        messages = Some(all);
     }
     if !switches(&st.db).lead_answered || !(st.desktop.away)() {
         return None;
@@ -335,6 +340,7 @@ pub fn answered(st: &AppState, thread_id: &str, summary: &TurnSummary) -> Option
         Notice { kind: Kind::LeadAnswered, title: format!("The Chief couldn't answer: {}", thread.title),
                  body: summary.error.as_deref().map(|e| short(e, BODY_CHARS)).unwrap_or_default(), route: format!("#/chat/{thread_id}") }
     } else {
+        let messages = messages.unwrap_or_else(|| chat::messages(&st.db, thread_id).unwrap_or_default());
         let answer = messages.into_iter().rev()
             .find(|m| m.role == "agent" && m.body_md.as_deref().is_some_and(|b| !b.trim().is_empty()))
             .and_then(|m| m.body_md).map(|b| short(&b, BODY_CHARS)).unwrap_or_default();
@@ -353,7 +359,8 @@ const HOLDING: [&str; 3] = ["create_task", "move_task", "update_task"];
 /// OK that it didn't have when its last answer ended: a call of the Chief's to approve or discard (GA-102), or a card its
 /// answers put on hold for your OK (GA-101) that is still on that hold. The text under it: "2 actions to approve or
 /// discard" (GA-321's frame N), and for cards "GA-12 waits on hold for your OK" ("GA-12, GA-14 wait…"), both with " · "
-/// between them. Each call, and each card's hold, is told once.
+/// between them. Each call, and each card's hold, is told once. Only the push says it: the desktop has its own "The Chief
+/// waits for your OK" in the Inbox (`inbox`, of kind `LeadAsks` like this one), so this is never shown there.
 pub fn waiting_for_ok(st: &AppState, thread: &chat::ChatThread, messages: &[chat::ChatMessage]) -> Option<Notice> {
     let calls: Vec<String> = gizai_core::pending::waiting(&st.db, &thread.id).unwrap_or_default().into_iter()
         .filter(|a| a.status == "pending").map(|a| a.id).collect();
