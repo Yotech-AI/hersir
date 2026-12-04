@@ -1,18 +1,21 @@
 #!/bin/bash
 # Signs one of Hersir's releases, on Jeffrey's own computer:   scripts/sign-release.sh vX.Y.Z [--again]
-# Run it once Release builds (.github/workflows/release-builds.yml) has uploaded the release's three archives and
-# SHA256SUMS (docs/RELEASING.md, step 5). It signs this message, byte for byte, with Hersir's release key: the line
-# "hersir vX.Y.Z <commit>" and a newline, where <commit> is the 40-character id of the commit the tag points to,
-# followed by the release's SHA256SUMS exactly as uploaded. The signature becomes the release's fifth asset,
-# hersir-X.Y.Z.sig, which the one-line install and Update check against the keys of release-signers, built into them,
-# before anything of the release runs. Then it starts One-line install (.github/workflows/one-line.yml) again.
+# Run it once Release builds (.github/workflows/release-builds.yml) has uploaded the release's three archives, the PWA's
+# zip (hersir-web-X.Y.Z.zip, from GA-401 on) and SHA256SUMS (docs/RELEASING.md, step 5). It signs this message, byte
+# for byte, with Hersir's release key: the line "hersir vX.Y.Z <commit>" and a newline, where <commit> is the
+# 40-character id of the commit the tag points to, followed by the release's SHA256SUMS exactly as uploaded. The
+# signature becomes the release's asset hersir-X.Y.Z.sig, which the one-line install and Update check against the keys
+# of release-signers, built into them, before anything of the release runs, and which Deploy app.hersir.dev
+# (.github/workflows/deploy-web.yml) checks before it deploys the PWA. Then it starts One-line install
+# (.github/workflows/one-line.yml) again.
 #
 # - It signs only the builds Release builds made for production's latest commit: whoever can write the release (a
 #   collaborator, an agent's gh login, a run of a changed workflow on another branch) could swap its archives and
 #   SHA256SUMS before they are signed. So, before it shows anything to sign: the commit must be production's latest
 #   commit; a run of release-builds.yml whose headSha is that commit, for the release or by hand, must have succeeded,
 #   with no such run still going; the SHA256SUMS that run made, its artifact, must be the release's, byte for byte; and
-#   each of the release's three archives, downloaded, must match its line of it (sha256sum -c). --again checks the same.
+#   each of the release's three archives and its PWA's zip, downloaded, must match its line of it (sha256sum -c). A
+#   release from before GA-401 has no zip and three lines. --again checks the same.
 # - It shows what it signs (the version, the commit with its subject, production, the run and SHA256SUMS) and signs only
 #   after y. Before that it stops, with one line that says why, for a version that isn't vX.Y.Z, for a release without
 #   SHA256SUMS or one of its archives, or with hersir-X.Y.Z.sig already (--again signs it again and replaces it), and
@@ -83,6 +86,7 @@ VERSION_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
 version="${tag#v}"
 sig="hersir-$version.sig"
 archives=("hersir-$version-linux-x86_64.tar.gz" "hersir-$version-macos-arm64.tar.gz" "hersir-$version-windows-x86_64.zip")
+web="hersir-web-$version.zip"
 
 command -v ssh-keygen >/dev/null || fail "ssh-keygen isn't installed: it comes with OpenSSH."
 command -v cmp >/dev/null || fail "cmp isn't installed: it comes with diffutils."
@@ -170,17 +174,25 @@ sums="$tmp/SHA256SUMS"
 # SHA256SUMS as Release builds writes it: "<sha256>  <file name>" for each archive, in its order, and nothing else.
 # So what the terminal shows below is what gets signed: no other line, and no character a terminal acts on rather than
 # shows.
+# Since GA-401 a fourth line, the PWA's zip, follows the three archives: it is signed with them, so Deploy app.hersir.dev
+# deploys it and every computer checks app.hersir.dev against it. A release from before it has three lines.
 bad_sums="The SHA256SUMS of $tag isn't one line per archive, as Release builds writes it, so it isn't signed."
 SUM_RE='^[0-9a-f]{64}  (.+)$'
+files=("${archives[@]}" "$web")
 n=0
 while IFS= read -r line || [ -n "$line" ]; do
-  if [ "$n" -ge 3 ] || ! [[ $line =~ $SUM_RE ]] || [ "${BASH_REMATCH[1]}" != "${archives[$n]}" ]; then
+  if [ "$n" -ge 4 ] || ! [[ $line =~ $SUM_RE ]] || [ "${BASH_REMATCH[1]}" != "${files[$n]}" ]; then
     fail "$bad_sums"
   fi
   sum_lines[$n]="$line"
   n=$((n + 1))
 done < "$sums"
-[ "$n" = 3 ] || fail "$bad_sums"
+[ "$n" = 3 ] || [ "$n" = 4 ] || fail "$bad_sums"
+# The files SHA256SUMS names, which the release must have: the three archives, and the PWA's zip when it has its line.
+files=("${files[@]:0:$n}")
+for file in "${files[@]}"; do
+  listed "$file" || fail "The release $tag has no $file, which its SHA256SUMS names, so it isn't signed."
+done
 
 # The Release builds run that made these builds: the newest successful run of release-builds.yml whose headSha is the
 # commit, started by the release (release) or by hand (workflow_dispatch). Such a run is the commit's own workflow, so a
@@ -215,18 +227,20 @@ github run download "$run" --repo "$REPO" --name SHA256SUMS --dir "$tmp/run" ||
 cmp -s "$tmp/run/SHA256SUMS" "$sums" ||
   fail "The SHA256SUMS of $tag isn't the one Release builds run $run made for $commit, so $tag isn't signed."
 
-# And each of the release's archives must be the one its line names: downloaded, and checked with sha256sum -c one line
-# at a time, so that a failure names its archive.
+# And each of the release's archives (and the PWA's zip) must be the one its line names: downloaded, and checked with
+# sha256sum -c one line at a time, so that a failure names its archive.
 say "Downloading the archives of $tag, to check them against SHA256SUMS."
-for file in "${archives[@]}"; do
+for file in "${files[@]}"; do
   github release download "$tag" --repo "$REPO" --pattern "$file" --dir "$tmp/release" ||
     fail "Couldn't download $file of $tag: $(why)"
   [ -f "$tmp/release/$file" ] || fail "gh downloaded no $file of $tag."
 done
-for i in 0 1 2; do
+i=0
+while [ "$i" -lt "$n" ]; do
   printf '%s\n' "${sum_lines[$i]}" > "$tmp/sum"
   (cd "$tmp/release" && check_sums "$tmp/sum") >/dev/null 2>&1 ||
-    fail "The release's ${archives[$i]} doesn't match its sum in SHA256SUMS, so $tag isn't signed."
+    fail "The release's ${files[$i]} doesn't match its sum in SHA256SUMS, so $tag isn't signed."
+  i=$((i + 1))
 done
 
 # The message, byte for byte as the one-line install and Update rebuild it. ssh-keygen writes its signature next to it,
@@ -243,6 +257,10 @@ say "  Builds      Release builds run $run made SHA256SUMS for this commit, and 
 say "  SHA256SUMS  ${sum_lines[0]}"
 say "              ${sum_lines[1]}"
 say "              ${sum_lines[2]}"
+if [ "$n" = 4 ]; then
+  say "              ${sum_lines[3]}"
+  say "  PWA         $web: Deploy app.hersir.dev deploys it once this is signed and you approve it"
+fi
 say "  Key         $key"
 if [ -n "${HERSIR_RELEASE_SIGNERS:-}" ]; then
   say "  Checked by  $signers (HERSIR_RELEASE_SIGNERS), not release-signers"
@@ -273,3 +291,6 @@ listed "$sig" || fail "Uploaded $sig, but the release $tag doesn't list it: see 
 github workflow run one-line.yml --repo "$REPO" ||
   fail "Signed $tag, but One-line install didn't start: $(why). Start it with gh workflow run one-line.yml --repo $REPO."
 say "Signed $tag: the release has $sig, and One-line install runs (gh run list --workflow one-line.yml --repo $REPO)."
+if [ "$n" = 4 ]; then
+  say "Now approve its deploy of app.hersir.dev: the run Deploy app.hersir.dev $tag waits for you in the pwa environment (gh run list --workflow deploy-web.yml --repo $REPO)."
+fi
