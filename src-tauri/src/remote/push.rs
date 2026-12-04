@@ -107,14 +107,21 @@ pub fn send(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str) -
     let message = message(st, kind, title, body, url);
     let st = st.clone();
     let _ = std::thread::Builder::new().name("gizai-push".into()).spawn(move || {
+        // not sent: the device's 30 seconds for this kind are given back
+        let give_back = |d: &pairing::DeviceRow| {
+            let mut pushed = lock(&st.remote.pushed);
+            if pushed.get(&(d.device_id.clone(), kind)) == Some(&now) {
+                pushed.remove(&(d.device_id.clone(), kind));
+            }
+        };
+        // signed out: nothing is sent, and that is no news for the log
+        let Ok(signed) = crate::cloud::signed(&st) else {
+            devices.iter().for_each(give_back);
+            return;
+        };
         for d in &devices {
-            if let Err(why) = send_one(&st, d, &message) {
-                // not sent: the device's 30 seconds for this kind are given back
-                let mut pushed = lock(&st.remote.pushed);
-                if pushed.get(&(d.device_id.clone(), kind)) == Some(&now) {
-                    pushed.remove(&(d.device_id.clone(), kind));
-                }
-                drop(pushed);
+            if let Err(why) = send_one(&st, &signed, d, &message) {
+                give_back(d);
                 if let Some(why) = why {
                     eprintln!("gizai: a push to {} wasn't sent: {why}", d.name);
                 }
@@ -126,8 +133,7 @@ pub fn send(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str) -
 
 /// Seals `message` for one device and posts it. Err(None): Hersir Cloud says the device has no push subscription (it
 /// subscribes again), which isn't worth a line in the log; Err(Some(why)) for anything else.
-fn send_one(st: &AppState, d: &pairing::DeviceRow, message: &Push) -> Result<(), Option<String>> {
-    let s = crate::cloud::signed(st).map_err(Some)?;
+fn send_one(st: &AppState, s: &crate::cloud::Signed, d: &pairing::DeviceRow, message: &Push) -> Result<(), Option<String>> {
     let device_box: [u8; 32] = d.box_pub.as_slice().try_into().map_err(|_| Some("its key isn't 32 bytes".to_string()))?;
     let host = st.db.device_id().to_ascii_lowercase();
     let key = push::key(&s.keys.box_secret(), &device_box, &host, &d.device_id).map_err(|e| Some(e.to_string()))?;
