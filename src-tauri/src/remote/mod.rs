@@ -23,6 +23,9 @@
 //!   host's files and answers over 1 MiB come back as blobs.
 //! - **The host's directory** (`directory`, GA-374): its projects, no data, kept on the device for the rail, an offline
 //!   host's page and the project form's note (`repo_elsewhere`); *Tell me when PC is back* (`host_notify_when_back`).
+//! - **Pushes to the phone** (`push`, GA-399): when the Chief asks, answers or waits for your OK, a host sends each paired
+//!   web device with push on that isn't connected a push sealed with their push key (`POST /push`); the device turns it on
+//!   and off with `remote_push_set`.
 //!
 //! Each change goes to the window as `remote-changed` (this computer as a host: `RemoteStatus`) and `hosts-changed` (the
 //! hosts this computer uses: `Host`s). Usable without a Tauri app (tests): the doorbell starts with `start`, and a test
@@ -35,6 +38,7 @@ pub mod files;
 pub mod forward;
 pub mod noise;
 pub mod pairing;
+pub mod push;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
@@ -256,6 +260,8 @@ pub struct Remote {
     pub(crate) unpairing: Mutex<()>,
     /// Tests: the version this Hersir's sessions say it runs instead of its own (`set_app_version`, GA-386).
     app_version: Mutex<Option<String>>,
+    /// When each device last got a push of each kind (GA-399, `push::EVERY`).
+    pub(crate) pushed: Mutex<HashMap<(String, push::PushKind), Instant>>,
 }
 
 /// Sets the tray item's text (`tray_item` makes it). A function rather than the item itself, so `AppState` holds nothing
@@ -329,6 +335,12 @@ impl Live {
     pub(crate) fn away_since(&self, id: &str) -> Option<i64> {
         if self.online.contains_key(id) { None } else { self.offline_since.get(id).copied() }
     }
+}
+
+/// Whether a device is connected to this host now: it has a session here and hasn't left presence. One that left keeps
+/// its session for a moment (`noise::AWAY_GRACE`), but isn't connected.
+pub(crate) fn connected(live: &Live, device_id: &str) -> bool {
+    live.host_sessions.get(device_id).is_some_and(|s| s.is_up()) && live.away_since(device_id).is_none()
 }
 
 /// A device in the presence channel.
@@ -629,7 +641,7 @@ pub fn status(st: &AppState) -> RemoteStatus {
     };
     // a device that left presence isn't connected, though its session waits a moment for it (`noise::AWAY_GRACE`)
     let devices = pairing::devices(st).into_iter().map(|d| RemoteDevice {
-        connected: live.host_sessions.get(&d.device_id).is_some_and(|s| s.is_up()) && live.away_since(&d.device_id).is_none(),
+        connected: connected(&live, &d.device_id),
         id: d.device_id,
         name: d.name,
         kind: d.kind,
