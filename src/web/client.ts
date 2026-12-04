@@ -197,7 +197,10 @@ export class Client {
         this.subscribed.add(ch);
       }
     } catch (e) {
-      this.end(l, String((e as Error).message ?? e), "offline");
+      const why = String((e as Error).message ?? e);
+      this.end(l, why, "offline");
+      // the relay's own reason (signed out, removed, not reachable), not just "offline"
+      l.message = why;
       this.moved();
       throw e;
     }
