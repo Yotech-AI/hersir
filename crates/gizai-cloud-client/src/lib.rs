@@ -11,6 +11,8 @@
 //!   `gizai_core::restore` takes as it is.
 //! - `relay`, `pairing`, `noise`, `pusher` and `blob`: Hersir on your other computers (GA-325, GA-374): the relay's calls,
 //!   pairing codes and MACs, the Noise session, Reverb's protocol, and the files between a host and a device.
+//! - `push`: a host's sealed push to a paired web device, the PWA (GA-399): the push key, the sealed body and
+//!   `POST /push`.
 //! - `fake`: a fake Hersir Cloud on 127.0.0.1, in memory, for tests and local runs (`cargo run -p gizai-cloud-client
 //!   --example fake-cloud`).
 //!
@@ -27,6 +29,7 @@ pub mod fake;
 pub mod keys;
 pub mod noise;
 pub mod pairing;
+pub mod push;
 pub mod pusher;
 pub mod relay;
 pub mod restore;
