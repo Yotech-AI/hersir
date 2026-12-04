@@ -18,6 +18,8 @@
 // - GA-383 QA: a host's waiting pairing asks Hersir Cloud every 3 seconds (`GET /pairings/{id}`, counted in the fake's
 //   calls), finds a device whose pairing.joined the fake dropped, and stops asking at a device found, Cancel on the
 //   question, a new code, Cancel, the switch turned off, quitting, and when the pairing runs out.
+// - GA-388 QA: the glued stop_run test's branch for a fast PC, taken every time: stop_run sent after PC's bye starts a
+//   session whose handshake takes the relay's second change, answers "PC is offline.", and Check again brings PC back.
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -94,6 +96,20 @@ fn until<T>(what: &str, secs: u64, mut ok: impl FnMut() -> Option<T>) -> T {
             return t;
         }
         assert!(Instant::now() < end, "timed out after {secs} s: {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// What `ok` gives within `secs` seconds, or None: for something that may not come at all.
+fn within<T>(secs: u64, mut ok: impl FnMut() -> Option<T>) -> Option<T> {
+    let end = Instant::now() + Duration::from_secs(secs);
+    loop {
+        if let Some(t) = ok() {
+            return Some(t);
+        }
+        if Instant::now() >= end {
+            return None;
+        }
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -1015,27 +1031,85 @@ fn a_stop_run_glued_to_the_deflated_call_before_it_ends_the_session_instead_of_v
     assert_eq!(big.join().unwrap().unwrap_err(), WENT_OFFLINE, "the session ended at the first frame");
     let stopped = stop.join().unwrap();
     assert!(stopped.is_err() && stopped != Err(UNKNOWN.to_string()), "stop_run wasn't taken as part of the first: {stopped:?}");
+    // MacBook sends nothing between the first frame and stop_run's, so stop_run's frame, when it sent one, is the one the
+    // relay passed on as p 1 of 2. GA-388: MacBook's doorbell sends what a call queued on its own thread, and PC's bye can
+    // end stop_run's call before that frame has gone out (on Windows CI this read came too early, and took the branch of
+    // a change still waiting). So the branch is picked once it has gone: a few seconds at most, as stop_run may send nothing.
+    let second_change = || {
+        f.relayed().into_iter().skip(mark).find(|r| r.from == mac.id && r.data["p"] == 1 && r.data["of"] == 2).map(|r| r.data)
+    };
+    let second = within(5, second_change);
     // the first frame went with p 0 of 2
     let sent: Vec<Value> = f.relayed().into_iter().skip(mark).filter(|r| r.from == mac.id).map(|r| r.data).collect();
     let glued: Vec<&Value> = sent.iter().filter(|d| d["n"] != 0).collect();
     assert!(glued.first().is_some_and(|d| d["p"] == 0 && d["of"] == 2), "{glued:?}");
-    if glued.iter().any(|d| d["p"] == 1 && d["of"] == 2) {
-        // stop_run went in the same session, glued to the first, as in GA-375's probe
-        a_new_session_follows(&f, &pc, &mac, &before);
-        return;
+    match second {
+        Some(d) if d["n"] != 0 => {
+            // stop_run went in the same session, glued to the first, as in GA-375's probe; PC's bye ended its call
+            assert_eq!(d["s"], glued[0]["s"], "stop_run's frame is in the first frame's session");
+            assert_eq!(stopped, Err(WENT_OFFLINE.to_string()), "PC's bye ended stop_run's call");
+            a_new_session_follows(&f, &pc, &mac, &before);
+            return;
+        }
+        // PC's bye reached MacBook before stop_run went (a fast PC, as on macOS and Windows CI): stop_run started a new
+        // session, and the relay's second change hit its handshake, which PC never answers: after its 10 seconds stop_run
+        // answered "PC is offline."
+        Some(_) => assert_eq!(stopped, Err(OFFLINE.to_string()), "stop_run's session didn't start"),
+        // PC's bye came between stop_run's look at the session and its call: stop_run sent nothing and answered "PC is
+        // offline." at once, so the change hits the next call's handshake, which fails the same way
+        None => {
+            assert_eq!(stopped, Err(OFFLINE.to_string()), "no frame of stop_run's reached the relay: it found the session gone");
+            assert_eq!(call(&mac, &pc).unwrap_err(), OFFLINE, "the next session's handshake was changed");
+            let took = second_change();
+            assert!(took.as_ref().is_some_and(|d| d["n"] == 0), "the next call's handshake took the change: {took:?}");
+        }
     }
-    // PC's bye reached MacBook before stop_run went (a fast PC, as on macOS and Windows CI), so the relay's second change
-    // hits the next session's handshake: stop_run's own, or, when stop_run found the session gone and sent nothing, the
-    // next call's. That handshake fails: after its 10 seconds the call answers "PC is offline." and MacBook shows PC
-    // offline. Check again then brings back a session that PC answers.
-    if !sent.iter().any(|d| d["n"] == 0 && d["p"] == 1 && d["of"] == 2) {
-        assert_eq!(call(&mac, &pc).unwrap_err(), OFFLINE, "the next session's handshake was changed");
-    }
+    // either way MacBook shows PC offline, and Check again brings back a session that PC answers
     state_is(&mac, &pc.id, "offline", 30);
     assert_eq!(remote::noise::check_again(&mac.st, &pc.id).unwrap().state, "connected", "Check again starts a session");
     assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN, "and PC answers it");
     let now = sessions_started(&f, &mac);
     assert!(now.len() > before.len() && now.is_superset(&before), "a new session: {before:?} → {now:?}");
+}
+
+#[test]
+fn a_stop_run_sent_after_pcs_bye_takes_the_relays_second_change_on_its_own_handshake_and_check_again_brings_pc_back() {
+    // GA-388 QA: the glued test's branch for a fast PC (Windows CI, macOS), which Linux doesn't reach: PC's bye ended the
+    // first session before stop_run went, so stop_run starts a new session and the relay's second change (p 1 of 2) hits
+    // that handshake. Here stop_run goes once the deflated call has failed, so this branch is taken every time.
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f);
+    let before = sessions_started(&f, &mac);
+    let mark = f.relayed().len();
+    f.tamper_next(Some(&mac.id), Tamper::Part { p: 0, of: 2 });
+    f.tamper_next(Some(&mac.id), Tamper::Part { p: 1, of: 2 });
+    let big = call_cmd(&mac, &pc, "board", json!({ "note": "The board's columns and cards. ".repeat(100) }));
+    assert_eq!(big.unwrap_err(), WENT_OFFLINE, "the session ended at the first frame");
+    assert_ne!(host(&mac, &pc.id).state, "connected", "PC's bye ended MacBook's session too");
+
+    let t = Instant::now();
+    let stopped = call_cmd(&mac, &pc, "stop_run", json!({ "runId": "r1" }));
+    assert_eq!(stopped, Err(OFFLINE.to_string()), "stop_run's session didn't start");
+    assert!(t.elapsed() >= remote::noise::HANDSHAKE_LIMIT - Duration::from_secs(1), "after its 10 seconds: {:?}", t.elapsed());
+    // MacBook sent the deflated call, passed on as p 0 of 2, and then only stop_run's handshake, a new session, passed on
+    // as p 1 of 2 (the glued test picks its branch from that frame)
+    let sent: Vec<Value> = f.relayed().into_iter().skip(mark).filter(|r| r.from == mac.id).map(|r| r.data).collect();
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert!(sent[0]["n"] != 0 && sent[0]["p"] == 0 && sent[0]["of"] == 2, "the deflated call: {sent:?}");
+    assert!(sent[1]["n"] == 0 && sent[1]["p"] == 1 && sent[1]["of"] == 2 && sent[1]["s"] != sent[0]["s"], "stop_run's handshake: {sent:?}");
+    // PC never answered that handshake
+    assert!(!f.relayed().iter().skip(mark).any(|r| r.from == pc.id && r.data["s"] == sent[1]["s"]), "PC answered a changed handshake");
+
+    // MacBook shows PC offline, and Check again brings back a session that PC answers
+    state_is(&mac, &pc.id, "offline", 30);
+    assert_eq!(remote::noise::check_again(&mac.st, &pc.id).unwrap().state, "connected", "Check again starts a session");
+    assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN, "and PC answers it");
+    let now = sessions_started(&f, &mac);
+    assert!(now.len() >= before.len() + 2 && now.is_superset(&before), "stop_run's session and Check again's: {before:?} → {now:?}");
+}
+
+fn call_cmd(mac: &Hersir, pc: &Hersir, cmd: &str, args: Value) -> Result<Value, String> {
+    remote::noise::call(&mac.st, &pc.id, cmd, &args, Duration::from_secs(20))
 }
 
 #[test]
