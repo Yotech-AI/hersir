@@ -26,6 +26,8 @@ import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
 import { useChat } from "./useChat";
 import { useWorkspace } from "../../lib/hosts";
+import { usePhoneLayout } from "../phone/usePhone";
+import { PhoneAttach } from "../phone/PhoneAttach";
 
 /** Stop, Send now and Answer on <CLI>: each spins from its click until the chat shows what it did. */
 type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
@@ -47,7 +49,11 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
   const valueRef = useRef(value);
   valueRef.current = value;
   useImperativeHandle(box, () => ({ text: () => valueRef.current, set: setValue, clear: () => { setValue(""); editor.current?.clear(); } }), [editor]);
-  useEffect(() => { if (!disabled) editor.current?.focus(); }, [disabled, editor]);
+  // GA-398: the web app on a phone. Opening a chat there doesn't put the keyboard up.
+  const phone = usePhoneLayout();
+  useEffect(() => { if (!disabled && !phone) editor.current?.focus(); }, [disabled, editor, phone]);
+  // on the phone, while picked files go up to the computer; the message waits for them
+  const [adding, setAdding] = useState(false);
   const ready = !!value.trim() || files.length > 0;
   // Images pasted from the clipboard (GA-304): their chips say so, instead of naming the folder Hersir saved them in.
   const pasted = useRef(new Set<string>());
@@ -69,15 +75,40 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
   };
   // GA-328: on another computer's workspace, that computer's Chief
   const ws = useWorkspace();
+  const chips = (
+    <PendingFileList paths={files} onRemove={onRemoveFile} disabled={disabled} compact
+      under={(p) => (pasted.current.has(p) ? "Pasted from the clipboard" : undefined)} />
+  );
+  // While the Team Lead answers, Enter queues the message: it goes when the answer is done. On a phone's keyboard Enter
+  // makes a new line, and the message goes with Send.
+  const text = (
+    <MarkdownEditor className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={phone ? undefined : (md) => onSend(md)} disabled={disabled}
+      onPasteNoText={disabled ? undefined : pasteImage}
+      pickerUp handle={editor} ariaLabel="Message the Chief"
+      placeholder={working ? "Queue a message for when this answer is done…" : ws.remote && ws.shown ? `Message the Chief on ${ws.shown.name}…` : "Message the Chief…"} />
+  );
+  // GA-398 (design/hersir-phone.md P10): on the phone the box holds the files and the text; under it Take a photo, Add
+  // photos and Add files, and a round Send (Stop beside it while the Chief answers), each 44px for a thumb.
+  if (phone) {
+    return (
+      <>
+        <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>{chips}{text}</div>
+        <div className="phone-composer-foot">
+          <PhoneAttach disabled={disabled} onAdd={onAddFiles} onAdding={setAdding} />
+          {working && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon" />} onClick={onStop}
+            title="Stop the answer">Stop</BusyButton>}
+          {(!working || ready) && (
+            <button type="button" className="btn primary icon-only phone-send" onClick={() => onSend()} disabled={disabled || busy || adding || !ready}
+              aria-label={working ? "Queue" : "Send"} title={working ? "Queue: it goes when this answer is done" : "Send"}><ArrowUp className="icon" /></button>
+          )}
+        </div>
+      </>
+    );
+  }
   return (
     <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>
-      <PendingFileList paths={files} onRemove={onRemoveFile} disabled={disabled} compact
-        under={(p) => (pasted.current.has(p) ? "Pasted from the clipboard" : undefined)} />
-      {/* While the Team Lead answers, Enter queues the message: it goes when the answer is done. */}
-      <MarkdownEditor className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={(md) => onSend(md)} disabled={disabled}
-        onPasteNoText={disabled ? undefined : pasteImage}
-        pickerUp handle={editor} ariaLabel="Message the Chief"
-        placeholder={working ? "Queue a message for when this answer is done…" : ws.remote && ws.shown ? `Message the Chief on ${ws.shown.name}…` : "Message the Chief…"} />
+      {chips}
+      {text}
       <div className="composer-foot">
         <Popover up label="Add to this message" disabled={disabled} button={(open) => (
           <button type="button" className={`btn ghost sm icon-only composer-plus${open ? " on" : ""}`} disabled={disabled}
@@ -164,8 +195,11 @@ function groupHeight(g: Group): number {
   return g.items.reduce((h, m) => h + 30 + 22 * Math.ceil(Math.max(1, (m.bodyMd ?? "").length) / 90), 50);
 }
 
-/** `youId`: you, for the folder picker of Open in terminal under the Team Lead's messages (GA-279). */
-export function ChatThread({ threadId, thread, agent, youId }: { threadId: string | null; thread?: Thread; agent: Member; youId?: string }) {
+/** `youId`: you, for the folder picker of Open in terminal under the Team Lead's messages (GA-279). `onCreated`: where a new
+ *  chat goes once its first message made it (the phone keeps it in the same step, GA-398); its address otherwise. */
+export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
+  threadId: string | null; thread?: Thread; agent: Member; youId?: string; onCreated?: (id: string) => void;
+}) {
   const { messages, draft, tool, working, queue, error, setWorking, pending: calls } = useChat(threadId);
   // GA-102: the Team Lead's calls that wait for your approval in this chat, each under the answer that tried it.
   const waitingCalls = useMemo(() => (calls ?? []).filter((a) => a.threadId === threadId), [calls, threadId]);
@@ -245,7 +279,7 @@ export function ChatThread({ threadId, thread, agent, youId }: { threadId: strin
       pinned.current = true;
       // the first message made the chat: it takes what New chat had open beside it
       if (!threadId) adoptNewChat(id);
-      if (id !== threadId) go({ page: "chat", id });
+      if (id !== threadId) (onCreated ?? ((made: string) => go({ page: "chat", id: made })))(id);
     } catch (e) {
       setSendError(String(e));
     } finally {
