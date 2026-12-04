@@ -84,7 +84,7 @@ pub fn recipients(st: &AppState) -> Vec<pairing::DeviceRow> {
 /// Sends a push of `kind` (`title` and `body` as the desktop says them, `url` what a tap opens) to each paired web device
 /// with push on that isn't connected now, at most one of a kind per device every 30 seconds. Nothing while *Use from
 /// other devices* is off or Hersir quits. Hersir Cloud is asked on a thread of its own, signed in there; it never says
-/// anything to you. Returns the devices it is sent to.
+/// anything to you. Returns the devices it goes to, before Hersir Cloud answers.
 pub fn send(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str) -> Vec<String> {
     if crate::runs::is_closing(st) || !is_on(st) {
         return vec![];
