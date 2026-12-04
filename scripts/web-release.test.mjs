@@ -251,6 +251,36 @@ function stepRun(text, name) {
   return `${body.map((l) => l.slice(pad)).join("\n").trimEnd()}\n`;
 }
 
+// A step's own lines, from its "- name:" to the next step or the end of its steps.
+function stepBlock(text, name) {
+  const lines = text.split("\n");
+  const at = lines.findIndex((l) => l.trim() === `- name: ${name}`);
+  if (at < 0) throw new Error(`no step named ${name}`);
+  const dash = lines[at].indexOf("-");
+  let end = at + 1;
+  while (end < lines.length && (lines[end].trim() === "" || lines[end].search(/\S/) > dash)) end++;
+  return lines.slice(at, end);
+}
+// Every step's name, in order.
+const stepNames = (text) => [...text.matchAll(/^ *- name: (.+)$/gm)].map((m) => m[1].trim());
+// A step's script (its run: block) or null when it has none, and its env: as written.
+function stepScript(text, name) {
+  const block = stepBlock(text, name);
+  const keys = block[0].indexOf("-") + 2;
+  return block.some((l) => l === `${" ".repeat(keys)}run: |`) ? stepRun(text, name) : null;
+}
+function stepEnv(text, name) {
+  const block = stepBlock(text, name);
+  const keys = block[0].indexOf("-") + 2;
+  const at = block.findIndex((l) => l === `${" ".repeat(keys)}env:`);
+  const env = {};
+  for (let i = at + 1; at >= 0 && i < block.length && block[i].search(/\S/) > keys; i++) {
+    const m = block[i].match(/^\s*([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$/);
+    if (m) env[m[1]] = m[2];
+  }
+  return env;
+}
+
 // A job's lines, from its "  <id>:" to the next job.
 function job(text, id) {
   const lines = text.split("\n");
@@ -390,6 +420,28 @@ describe("Release builds: the job build web (GA-401)", () => {
     });
   });
 
+  // GA-401 QA, round 2: the step's env is what the test below gives it, and no step that runs zip names a variable zip
+  // reads as its own options ($ZIP, $ZIPOPT), which made zip pack the zip inside dist-web on Ubuntu's runner.
+  it("Pack hersir-web-X.Y.Z.zip gets the zip's name in WEB_ZIP, and no step that runs zip sets ZIP or ZIPOPT", () => {
+    expect(stepEnv(workflow, "Pack hersir-web-X.Y.Z.zip")).toEqual({
+      VERSION: "${{ steps.version.outputs.version }}",
+      COMMIT: "${{ steps.version.outputs.commit }}",
+      WEB_ZIP: "${{ steps.version.outputs.zip }}",
+    });
+    const zipping = [];
+    for (const text of [workflow, read(".github/workflows/deploy-web.yml")]) {
+      for (const name of stepNames(text)) {
+        const run = stepScript(text, name);
+        if (run === null || !/(^|[\s;&|(])zip\s/m.test(run)) continue;
+        zipping.push(name);
+        const env = stepEnv(text, name);
+        expect(Object.keys(env), name).not.toContain("ZIP");
+        expect(Object.keys(env), name).not.toContain("ZIPOPT");
+      }
+    }
+    expect(zipping).toContain("Pack hersir-web-X.Y.Z.zip");
+  });
+
   const zipTools = linux && spawnSync("zip", ["-v"]).status === 0 && spawnSync("unzip", ["-v"]).status === 0;
   describe.runIf(zipTools)("Pack hersir-web-X.Y.Z.zip", () => {
     const script = stepRun(workflow, "Pack hersir-web-X.Y.Z.zip");
@@ -401,7 +453,7 @@ describe("Release builds: the job build web (GA-401)", () => {
       build(files, join(dir, "dist-web"));
       const temp = join(dir, "runner-temp");
       mkdirSync(temp);
-      const r = runStep(script, dir, { VERSION, COMMIT, ZIP: "hersir-web-1.2.3.zip", RUNNER_TEMP: temp });
+      const r = runStep(script, dir, { VERSION, COMMIT, WEB_ZIP: "hersir-web-1.2.3.zip", RUNNER_TEMP: temp });
       return { ...r, dir, zip: join(temp, "web/hersir-web-1.2.3.zip") };
     };
 
