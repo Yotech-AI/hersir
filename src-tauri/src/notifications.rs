@@ -16,7 +16,12 @@
 //! Every notification goes through `AppState::desktop`: the real one (`real`) shows it with notify-rust and, on a
 //! click, shows the window on the card or the chat (Linux and Windows; on macOS a notification only informs). Tests set
 //! their own, so no test shows a notification.
-use std::collections::HashSet;
+//!
+//! GA-399: the Chief's chats also go to the paired phones as sealed pushes (`remote::push`), from the same places: a new
+//! Question or Approval chat (`look`, under its switch), "The Chief answered" (`answered`, under its switch and while
+//! the window is out of sight, as on the desktop), and "The Chief waits for your OK" when an answer leaves calls waiting
+//! for your OK or cards on hold for your OK (`answered`, under no switch; each call or hold once, `waiting_for_ok`).
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -27,6 +32,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::AppState;
 use crate::chat::TurnSummary;
+use crate::remote::push::PushKind;
 
 /// A burst of changes (a run that ends moves its card, comments on it and may hold it) is one look: the look waits this
 /// long after a change, so there is at most one look every few seconds.
@@ -145,6 +151,9 @@ pub struct Watch {
     /// again.
     told: Mutex<HashSet<String>>,
     poke: tokio::sync::Notify,
+    /// GA-399: per chat, what waited for your OK when its last answer ended (`waiting_for_ok`'s keys): the phone is told
+    /// only of what is new since.
+    ok_told: Mutex<HashMap<String, HashSet<String>>>,
 }
 
 /// Tasks or chats changed: `watch` looks at the Inbox again soon.
@@ -273,6 +282,12 @@ pub fn look(st: &AppState) -> Vec<Notice> {
         return vec![];
     }
     let on = switches(&st.db);
+    // GA-399: a new Question or Approval chat of the Chief's goes to the paired phones too, under the same switch
+    if on.lead_asks {
+        for i in fresh.iter().filter(|i| i.key.starts_with("chat:")) {
+            crate::remote::push::send(st, PushKind::LeadAsks, &i.notice.title, &i.notice.body, &i.notice.route);
+        }
+    }
     let sent: Vec<Notice> = fresh.into_iter().map(|i| i.notice).filter(|n| on.on(n.kind)).collect();
     for n in &sent {
         (st.desktop.show)(n.clone());
@@ -295,29 +310,101 @@ pub async fn watch(st: AppState) {
 
 /// An answer in a chat ended (`chat::chain` returned: the answer and the messages queued after it are done). "The
 /// Chief answered: <chat>" with the start of the answer, or "The Chief couldn't answer: <chat>" with why, when its
-/// switch is on and Gizai's window is hidden, minimised or not focused. Nothing after Stop or while Gizai quits. Returns
-/// what it sent.
+/// switch is on and Gizai's window is hidden, minimised or not focused; the paired phones get it as a push too (GA-399).
+/// Whatever the switches say, the phones also hear "The Chief waits for your OK: <chat>" when the chat has calls or
+/// cards waiting for your OK that are new since its last answer (`waiting_for_ok`). Nothing after Stop or while Gizai
+/// quits. Returns the desktop notification it sent.
 pub fn answered(st: &AppState, thread_id: &str, summary: &TurnSummary) -> Option<Notice> {
     let failed = match summary.status.as_str() {
         "succeeded" => false,
         "failed" | "timed_out" => true,
         _ => return None,
     };
-    if crate::runs::is_closing(st) || !switches(&st.db).lead_answered || !(st.desktop.away)() {
+    if crate::runs::is_closing(st) {
         return None;
     }
     let thread = chat::get_thread(&st.db, thread_id).ok()?;
+    let messages = chat::messages(&st.db, thread_id).unwrap_or_default();
+    if let Some(ok) = waiting_for_ok(st, &thread, &messages) {
+        crate::remote::push::send(st, PushKind::Approval, &ok.title, &ok.body, &ok.route);
+    }
+    if !switches(&st.db).lead_answered || !(st.desktop.away)() {
+        return None;
+    }
     let n = if failed {
         Notice { kind: Kind::LeadAnswered, title: format!("The Chief couldn't answer: {}", thread.title),
                  body: summary.error.as_deref().map(|e| short(e, BODY_CHARS)).unwrap_or_default(), route: format!("#/chat/{thread_id}") }
     } else {
-        let answer = chat::messages(&st.db, thread_id).unwrap_or_default().into_iter().rev()
+        let answer = messages.into_iter().rev()
             .find(|m| m.role == "agent" && m.body_md.as_deref().is_some_and(|b| !b.trim().is_empty()))
             .and_then(|m| m.body_md).map(|b| short(&b, BODY_CHARS)).unwrap_or_default();
         Notice { kind: Kind::LeadAnswered, title: format!("The Chief answered: {}", thread.title), body: answer, route: format!("#/chat/{thread_id}") }
     };
     (st.desktop.show)(n.clone());
+    crate::remote::push::send(st, PushKind::LeadAnswered, &n.title, &n.body, &n.route);
     Some(n)
+}
+
+/// The tools whose result says when they put a card on the hold that waits for your OK (`on_hold`, GA-312's
+/// `task_done`).
+const HOLDING: [&str; 3] = ["create_task", "move_task", "update_task"];
+
+/// GA-399: "The Chief waits for your OK: <chat>", for the phones, when the chat `thread` has something waiting for your
+/// OK that it didn't have when its last answer ended: a call of the Chief's to approve or discard (GA-102), or a card its
+/// answers put on hold for your OK (GA-101) that is still on that hold. The text under it: "2 actions to approve or
+/// discard" (GA-321's frame N), and for cards "GA-12 waits on hold for your OK" ("GA-12, GA-14 wait…"), both with " · "
+/// between them. Each call, and each card's hold, is told once.
+pub fn waiting_for_ok(st: &AppState, thread: &chat::ChatThread, messages: &[chat::ChatMessage]) -> Option<Notice> {
+    let calls: Vec<String> = gizai_core::pending::waiting(&st.db, &thread.id).unwrap_or_default().into_iter()
+        .filter(|a| a.status == "pending").map(|a| a.id).collect();
+    // a card still on the hold the answer put on it, not on one put on later (a result without the hold's time counts)
+    let cards: Vec<(String, String, Option<i64>)> = held_cards(messages).into_iter().filter_map(|(id, at)| {
+        let t = tasks::get(&st.db, &id).ok()?;
+        (t.waits_for_your_ok() && (at.is_none() || t.hold_at == at)).then(|| (id, t.identifier, t.hold_at.or(at)))
+    }).collect();
+    let keys: HashSet<String> = calls.iter().map(|id| format!("pending:{id}"))
+        .chain(cards.iter().map(|(id, _, at)| format!("held:{id}:{}", at.unwrap_or_default()))).collect();
+    let before = st.inbox.ok_told.lock().unwrap_or_else(|p| p.into_inner()).insert(thread.id.clone(), keys.clone()).unwrap_or_default();
+    if keys.is_subset(&before) {
+        return None;
+    }
+    let mut lines = vec![];
+    match calls.len() {
+        0 => {}
+        1 => lines.push("1 action to approve or discard".to_string()),
+        n => lines.push(format!("{n} actions to approve or discard")),
+    }
+    let names: Vec<&str> = cards.iter().map(|(_, identifier, _)| identifier.as_str()).collect();
+    match names.len() {
+        0 => {}
+        1 => lines.push(format!("{} waits on hold for your OK", names[0])),
+        _ => lines.push(format!("{} wait on hold for your OK", names.join(", "))),
+    }
+    Some(Notice { kind: Kind::LeadAsks, title: format!("The Chief waits for your OK: {}", thread.title), body: lines.join(" · "),
+                  route: format!("#/chat/{}", thread.id) })
+}
+
+/// The cards the Chief's answers in a chat put on the hold that waits for your OK, from their create_task, move_task and
+/// update_task results with `on_hold` (as the Chat page finds them, `src/lib/pending.ts`'s `heldCards`): each card's id
+/// once, for the answer that held it last, with when that hold was set, when the result says.
+fn held_cards(messages: &[chat::ChatMessage]) -> Vec<(String, Option<i64>)> {
+    use serde_json::Value;
+    let mut held: Vec<(String, Option<i64>)> = vec![];
+    for m in messages {
+        let Some(name) = m.tool_name.as_deref().filter(|n| m.role == "tool" && n.starts_with("mcp__gizai__")) else { continue };
+        if !HOLDING.contains(&name.rsplit("__").next().unwrap_or_default()) {
+            continue;
+        }
+        let Some(tool) = m.tool.as_ref().filter(|t| !t.get("isError").and_then(Value::as_bool).unwrap_or(false)) else { continue };
+        let Some(result) = tool.get("result").and_then(Value::as_str).and_then(|r| serde_json::from_str::<Value>(r).ok()) else { continue };
+        let task = result.get("task");
+        let id = task.and_then(|t| t.get("id")).and_then(Value::as_str);
+        let (Some(_), Some(id)) = (result.get("on_hold").and_then(Value::as_str), id) else { continue };
+        let at = task.and_then(|t| t.get("hold_at")).and_then(Value::as_i64);
+        held.retain(|(h, _)| h != id);
+        held.push((id.to_string(), at));
+    }
+    held
 }
 
 /// The Chief merged `task`'s pull request `number` (merge_pull_request, GA-86): "The Chief merged GA-12's pull
