@@ -16,6 +16,7 @@ import {
   BLOB_SALT, DeviceHandshake, MAX_FILE, Session, SessionEnded, TOO_LARGE, VERSION, fromBase64, openBlob, random, sealBlob, sealedLen,
   toBase64, type Frame,
 } from "./noise";
+import { CloudError } from "./errors";
 import { Reverb } from "./reverb";
 import type { WebDevice, WebHost } from "./device";
 
@@ -105,6 +106,31 @@ export class Client {
   hosts(): HostInfo[] {
     return [...this.links.values()].map((l) => ({ id: l.host.hostId, name: l.host.name, state: l.state, message: l.message, scope: l.scope }));
   }
+
+  /** A host this device just paired with (GA-397): its session starts with the next `connect`. */
+  addHost(host: WebHost) {
+    const id = host.hostId.trim().toLowerCase();
+    const old = this.links.get(id);
+    if (old) this.end(old, offline(old.host.name), "offline");
+    this.links.set(id, new Link({ ...host, hostId: id }));
+    this.moved();
+  }
+
+  /** Forgets a host (this device was removed from it): its session ends, its calls get `why`. */
+  dropHost(hostId: string, why = "This browser isn't paired with that computer.") {
+    const id = hostId.trim().toLowerCase();
+    const l = this.links.get(id);
+    if (!l) return;
+    this.end(l, why, "removed");
+    this.links.delete(id);
+    const ch = this.channel(id);
+    if (this.subscribed.delete(ch)) this.reverb?.unsubscribe(ch);
+    this.moved();
+  }
+
+  /** Hears Hersir Cloud refusing a host's channel (GA-397): 401 when this device's token no longer works, 403 when the
+   *  host and this device aren't paired any more (or the host's Remote is off). */
+  onRefused: (hostId: string, e: CloudError) => void = () => {};
 
   /** Hears every change of a host's state; returns the way to stop. */
   onChange(f: () => void): () => void {
@@ -202,6 +228,7 @@ export class Client {
       // the relay's own reason (signed out, removed, not reachable), not just "offline"
       l.message = why;
       this.moved();
+      if (e instanceof CloudError) { try { this.onRefused(l.host.hostId, e); } catch { /* the listener's own */ } }
       throw e;
     }
     const payload = { v: VERSION, app: `hersir-web ${APP_VERSION}`, scope_seen: l.scope ?? "full" };
