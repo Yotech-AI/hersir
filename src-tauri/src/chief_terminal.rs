@@ -158,6 +158,21 @@ struct Hooked {
     /// The calls of Hersir's tools that act that the hook had Claude Code ask you about, in a marked session: the tool
     /// (without `mcp__gizai__`), its input, and when (ms). One runs once, within `ASKED_FOR_MS` (`each`).
     asked: Vec<(String, serde_json::Value, i64)>,
+    /// The calls of Hersir's tools that act that the hook told Hersir about without asking you (the session wasn't marked,
+    /// or on Auto): the tool and when (ms). One runs at once while the session isn't marked, once, within `ASKED_FOR_MS`
+    /// (`each`): a call the hook didn't tell Hersir about (hooks turned off since, or one sent straight to Hersir's socket)
+    /// waits for your Approve, as on Codex.
+    seen: Vec<(String, i64)>,
+}
+
+/// GA-408: at most this many of the calls the hook told Hersir about are kept (`Hooked::asked`, `Hooked::seen`), the
+/// newest.
+const HEARD_KEPT: usize = 100;
+
+/// Keeps the newest `HEARD_KEPT` of `calls`, oldest first.
+fn keep_newest<T>(calls: &mut Vec<T>) {
+    let over = calls.len().saturating_sub(HEARD_KEPT);
+    calls.drain(..over);
 }
 
 /// GA-408: what the Chief's CLI in a terminal used so far, and the chat run that counts it (`count_usage`).
@@ -619,6 +634,7 @@ fn mark_thread(st: &AppState, thread: &str, tool: &str, auto: bool) {
 ///   note, `mark_thread`): no decision, so the CLI's own rules and prompts apply;
 /// - a call of Hersir's tools that acts, in a marked session: `ask` with `ask_reason`, and Hersir notes the call (tool and
 ///   input) as asked, so it runs once if you say yes (`each`);
+/// - one in a session that isn't marked: no decision, and Hersir notes it as seen, so it runs at once (`each`);
 /// - anything else (Read, Glob and Grep, a source on Allow, Hersir's tools that read): no decision.
 ///
 /// Never allow, never deny. GA-418: with the Chief's tools from outside Hersir on Auto it never asks, and a tool from outside
@@ -656,12 +672,23 @@ pub fn hook(st: &AppState, run: &str, q: &gizai_mcp::hook::Question) -> gizai_mc
                 newly = Some(thread);
             }
             Decision::None
-        } else if let Some(first) = h.marked.clone().filter(|_| !auto)
-            && let Some(name) = hersir_tool(&q.tool).filter(|n| !reads_only(n))
-        {
-            h.asked.retain(|(t, i, at)| now - at < ASKED_FOR_MS && !(t == name && *i == q.input));
-            h.asked.push((name.to_string(), q.input.clone(), now));
-            Decision::Ask(ask_reason(&first))
+        } else if let Some(name) = hersir_tool(&q.tool).filter(|n| !reads_only(n)) {
+            match h.marked.clone().filter(|_| !auto) {
+                // a marked session: Claude Code's prompt asks you, and the call may run once you said yes
+                Some(first) => {
+                    h.asked.retain(|(t, i, at)| now - at < ASKED_FOR_MS && !(t == name && *i == q.input));
+                    h.asked.push((name.to_string(), q.input.clone(), now));
+                    keep_newest(&mut h.asked);
+                    Decision::Ask(ask_reason(&first))
+                }
+                // the hook saw the call: it may run at once while the session isn't marked
+                None => {
+                    h.seen.retain(|(_, at)| now - at < ASKED_FOR_MS);
+                    h.seen.push((name.to_string(), now));
+                    keep_newest(&mut h.seen);
+                    Decision::None
+                }
+            }
         } else {
             Decision::None
         }
@@ -681,10 +708,12 @@ pub fn hook(st: &AppState, run: &str, q: &gizai_mcp::hook::Question) -> gizai_mc
 ///   the chat's own rules (`Each::Chat`);
 /// - no hook (Codex), or one that hasn't asked yet (Claude Code whose hooks don't run): it waits for your Approve, as each
 ///   call that acts there does (GA-407, `Each::Waits`);
-/// - the session used no tool from outside Hersir: it runs at once (`Each::Run`);
+/// - the session used no tool from outside Hersir: it runs at once (`Each::Run`) when the hook told Hersir about a call of
+///   this tool in the last 10 minutes (`ASKED_FOR_MS`), once, as Claude Code's hook does right before each call; one the
+///   hook didn't tell Hersir about (hooks turned off since, one sent straight to Hersir's socket) waits as on Codex;
 /// - it did: it runs when the hook had Claude Code ask you about this same call (same tool, same input) in the last 10
-///   minutes (`ASKED_FOR_MS`), once, so you said yes there; any other (the same call a second time, one asked longer ago,
-///   one sent straight to Hersir's socket) waits for your Approve (`Each::Outside`).
+///   minutes, once, so you said yes there; any other (the same call a second time, one asked longer ago, one sent
+///   straight to Hersir's socket) waits for your Approve (`Each::Outside`).
 pub(crate) fn each(st: &AppState, thread_id: &str, name: &str, args: &serde_json::Map<String, serde_json::Value>) -> crate::chat::Each {
     use crate::chat::Each;
     if !approves_each(st, thread_id) || crate::chat::outside_auto(st) {
@@ -695,7 +724,15 @@ pub(crate) fn each(st: &AppState, thread_id: &str, name: &str, args: &serde_json
     let Some(h) = open.as_mut().filter(|o| o.thread == thread_id).and_then(|o| o.hook.as_mut()).filter(|h| h.heard) else {
         return Each::Waits(TERMINAL_TOOLS);
     };
-    let Some(tool) = h.marked.clone() else { return Each::Run };
+    let Some(tool) = h.marked.clone() else {
+        return match h.seen.iter().position(|(t, at)| t == name && now - at < ASKED_FOR_MS) {
+            Some(at) => {
+                h.seen.remove(at);
+                Each::Run
+            }
+            None => Each::Waits(TERMINAL_TOOLS),
+        };
+    };
     let same = |input: &serde_json::Value| input.as_object().map_or(input.is_null() && args.is_empty(), |i| i == args);
     match h.asked.iter().position(|(t, i, at)| t == name && now - at < ASKED_FOR_MS && same(i)) {
         Some(at) => {

@@ -395,13 +395,14 @@ pub(crate) enum Each {
     /// The chat's own rules decide: any chat but the Chief in the terminal's, or that one while the Chief's tools from outside
     /// Hersir are on Auto (GA-418).
     Chat,
-    /// GA-407: it waits for your Approve, as each call that acts does there without a hook (Codex), kept under this name.
+    /// GA-407: it waits for your Approve, as each call that acts does there without a hook (Codex) or one the hook didn't
+    /// tell Hersir about, kept under this name.
     Waits(&'static str),
     /// GA-408: it waits for your Approve: the session used this tool from outside Hersir, and the hook didn't ask you about
     /// this call (not in the last 10 minutes, or it ran once already).
     Outside(String),
-    /// GA-408: it runs, the rules about tools from outside Hersir done: the session used none, or the hook asked you about
-    /// this call in Claude Code's own prompt and you said yes. Every other rule holds.
+    /// GA-408: it runs, the rules about tools from outside Hersir done: the session used none and the hook told Hersir about
+    /// this call, or the hook asked you about it in Claude Code's own prompt and you said yes. Every other rule holds.
     Run,
 }
 
