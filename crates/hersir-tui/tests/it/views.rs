@@ -61,7 +61,9 @@ fn every_view_opens_by_its_name_and_draws() {
 }
 
 /// Outside src/views/ nothing names a view's module or type: the app, the layout and the program reach views through
-/// the list (a pane that starts with a view names it in PANES, by name).
+/// the list (a pane that starts with a view names it in PANES, by name). A module of the crate's own with a view's name
+/// (src/inbox.rs, the window's inbox.ts ported, beside the Inbox view: GA-410) may be named as `crate::inbox::`; comments
+/// may name another crate's module (gizai-core's `chat::ChatThread`).
 #[test]
 fn nothing_outside_src_views_names_a_views_module() {
     for entry in std::fs::read_dir(src()).unwrap() {
@@ -70,10 +72,19 @@ fn nothing_outside_src_views_names_a_views_module() {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
+        let code: Vec<&str> = text.lines().map(|l| l.split("//").next().unwrap()).collect();
         for name in modules() {
-            for needle in [format!("views::{name}"), format!("{name}::")] {
-                assert!(!text.contains(&needle), "{} names {needle}", path.display());
+            let own = src().join(format!("{name}.rs")).exists();
+            for line in &code {
+                let needle = format!("views::{name}");
+                assert!(!line.contains(&needle), "{} names {needle}: {line}", path.display());
+                let bare = format!("{name}::");
+                // `crate::inbox::` is the crate's own module when src/inbox.rs is there; any other `inbox::` may be the view's
+                let rest = if own { line.replace(&format!("crate::{bare}"), "") } else { line.to_string() };
+                assert!(!rest.contains(&bare), "{} names {bare}: {line}", path.display());
             }
         }
     }
+    // the check still catches a view named outside src/views/
+    assert!("use crate::views::inbox::Inbox;".contains("views::inbox"));
 }

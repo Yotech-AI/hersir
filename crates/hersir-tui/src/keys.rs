@@ -24,6 +24,7 @@ pub const GLOBAL: &[KeyHelp] = &[
     help("/", "Search"),
     help("w", "At work: the runs that work now"),
     help("?", "These keys"),
+    help("i", "The Inbox: what needs you"),
     help("q  Ctrl+C", "Close hersir-tui (Hersir keeps running)"),
 ];
 

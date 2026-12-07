@@ -27,4 +27,4 @@
                                         │   • Mollie's own retries stay on; ours only cover our downtime.
                                         │
                                         │    Schedule::job(new RetryPaymentEvents)->everyMinute();
- ◆ 4 need you   ● 3 at work                                                                          Demo data   ? keys
+ ◆ 8 need you   ● 3 at work                                                                          Demo data   ? keys

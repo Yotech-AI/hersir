@@ -6,6 +6,7 @@ mod card;
 mod client;
 mod colours;
 mod fake;
+mod inbox;
 mod keys;
 mod layout;
 mod live;

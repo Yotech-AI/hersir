@@ -39,6 +39,9 @@ const GA342_NAMES = /^`(ask_chief|chief_reply)`$/;
 // C2's sentence names it word for word: "This chat is the Chief in the terminal: answer there (hersir chief)."
 const GA407_NAMES = /^`hersir chief`$/;
 const GA407_SENTENCE = "answer there (hersir chief).";
+// GA-408: the code of the Chief in the terminal (src-tauri/src/chief_terminal.rs, since GA-407) as docs/agent-tools.md names
+// it: its hook's answer, its rule for a call, and the setting that keeps the marked sessions.
+const GA408_NAMES = /^`(chief_terminal::(hook|each)|chief_terminal_marks)`$/;
 
 // The code in a Markdown file: each line of its code blocks, and its `code` spans. A ```markdown block is a sample
 // for people (RELEASING.md's release notes), so it is prose, not code.
@@ -138,7 +141,7 @@ describe("what stays", () => {
   it("no code name in the docs became Chief: their code spans and code blocks don't say it", () => {
     // but the Memory folder's paths (`Chief/Notes`, `[[Chief/Notes]]`, `path:"Chief"`) and GA-258's own names
     const memoryPath = (c) => /^`(\[\[)?Chief\/|^`path:"Chief"`$/.test(c) || GA258_NAMES.test(c) || GA341_NAMES.test(c) || GA342_NAMES.test(c)
-      || GA407_NAMES.test(c);
+      || GA407_NAMES.test(c) || GA408_NAMES.test(c);
     const left = DOCS.filter((doc) => doc.endsWith(".md")).flatMap((doc) => codeParts(read(doc)).filter((c) => /chief/i.test(c) && !memoryPath(c)).map((c) => `${doc}: ${c}`));
     expect(left).toEqual([]);
   });

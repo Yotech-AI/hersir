@@ -91,8 +91,16 @@ pub fn wrap(spans: &[Span<'static>], max: usize, first: &[Span<'static>], rest: 
         *used = spans_width(rest);
         *empty = true;
     };
+    // a word is the pieces between two spaces, also when they differ in style ("**browser**," stays one word)
+    let mut words: Vec<(Vec<(String, Style)>, bool)> = Vec::new();
     for (tok, style, space) in tokens(spans) {
-        let w = width(&tok);
+        match words.last_mut() {
+            Some((parts, last_space)) if *last_space == space => parts.push((tok, style)),
+            _ => words.push((vec![(tok, style)], space)),
+        }
+    }
+    for (parts, space) in words {
+        let w: usize = parts.iter().map(|(p, _)| width(p)).sum();
         if space {
             if empty {
                 continue;
@@ -101,39 +109,46 @@ pub fn wrap(spans: &[Span<'static>], max: usize, first: &[Span<'static>], rest: 
                 newline(&mut line, &mut used, &mut empty);
                 continue;
             }
-            line.push(Span::styled(tok, style));
+            line.extend(parts.into_iter().map(|(p, style)| Span::styled(p, style)));
             used += w;
             continue;
         }
         if used + w > max && !empty {
             newline(&mut line, &mut used, &mut empty);
         }
-        let mut word = tok.as_str();
-        while used + width(word) > max {
-            let room = max - used;
-            let mut split = 0;
-            let mut taken = 0;
-            for (i, ch) in word.char_indices() {
-                let cw = ch.width().unwrap_or(0);
-                if taken + cw > room {
-                    break;
+        for (tok, style) in parts {
+            let mut word = tok.as_str();
+            while used + width(word) > max {
+                let room = max - used;
+                if room == 0 && !empty {
+                    // the line is full: the rest of the word goes on the next
+                    newline(&mut line, &mut used, &mut empty);
+                    continue;
                 }
-                taken += cw;
-                split = i + ch.len_utf8();
+                let mut split = 0;
+                let mut taken = 0;
+                for (i, ch) in word.char_indices() {
+                    let cw = ch.width().unwrap_or(0);
+                    if taken + cw > room {
+                        break;
+                    }
+                    taken += cw;
+                    split = i + ch.len_utf8();
+                }
+                if split == 0 {
+                    // not even one character fits after the indent: put it on a line of its own
+                    split = word.chars().next().map(char::len_utf8).unwrap_or(word.len());
+                }
+                line.push(Span::styled(word[..split].to_string(), style));
+                empty = false;
+                newline(&mut line, &mut used, &mut empty);
+                word = &word[split..];
             }
-            if split == 0 {
-                // not even one character fits after the indent: put it on a line of its own
-                split = word.chars().next().map(char::len_utf8).unwrap_or(word.len());
+            if !word.is_empty() {
+                used += width(word);
+                line.push(Span::styled(word.to_string(), style));
+                empty = false;
             }
-            line.push(Span::styled(word[..split].to_string(), style));
-            empty = false;
-            newline(&mut line, &mut used, &mut empty);
-            word = &word[split..];
-        }
-        if !word.is_empty() {
-            used += width(word);
-            line.push(Span::styled(word.to_string(), style));
-            empty = false;
         }
     }
     if !empty || out.is_empty() {

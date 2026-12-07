@@ -1,0 +1,49 @@
+ Inbox 8
+ From the Chief 2
+ ◆ Approval  Chief in the termina… · 2 to approve · 12m ago
+     This chat used fetching a web page, a tool from
+     outside Hersir, so Hersir didn't run these.
+     Move GFW-7 to In progress
+       move_task
+       Card    GFW-7 Stock sync with the warehouse every 15
+               minutes, and a war…
+       Column  To do → In progress
+     Save a new version of the note Lessons/Warehouse CSV
+       memory_write
+       Note  Lessons/Warehouse CSV
+         # Warehouse CSV
+
+         The warehouse exports its stock as CSV, one row p…
+       − It comes once a day.
+       + It comes every 15 minutes, in `stock_on_hand`.
+       + Two failed reads in a row warn in the admin.
+ ◆ Question  GFW-5: a wishlist in the brow… GFW-5 · 25m ago
+
+ Run this for me 1
+ ◆ KADE-5 Driver app: sign-off photo on delivery
+     Blocked · Frontend Agent · Kade portal
+     The Frontend Agent needs adb to put the driver app on
+     the test phone.
+     Frontend Agent asks you to run:
+       sudo pacman -S android-tools
+
+ To do · My team 2
+ ◆ GFW-6 Checkout: show the delivery date before payment
+     Waits for your OK · High · Frontend Agent · Groene Fi…
+     Waiting for your OK: the Chief put this card here
+     after using WebFetch, a tool from outside Hersir. …
+ ◆ GFW-5 Wishlist: save a bike for later
+     Needs your decision · Medium · Frontend Agent · Groen…
+     Should a wishlist without an account live in the
+     browser, or ask the customer to sign in first?
+
+ Review · My team 2
+ ◆ GFW-2 Product filters: price range slider
+     Waits for your review · Low · Jeffrey · Groene Fiets …
+ ◆ KADE-3 Filament table: remember column order per user
+     Waits for your review · Medium · Jeffrey · Kade portal
+
+ Deploy · My team 1
+ ◆ GFW-8 Mollie refunds from the order page
+     Waits for your deploy · High · Jeffrey · Groene Fiets…
+ Enter answer · A approve all 2
