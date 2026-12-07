@@ -34,6 +34,10 @@ export const CONTROL = `http://127.0.0.1:${CONTROL_PORT}`;
 /** GA-397: the fake Hersir Cloud, and the PWA built without a fixture, which signs in to it and pairs. */
 export const CLOUD = `http://127.0.0.1:${CLOUD_PORT}`;
 export const SIGN_IN_PWA = `http://127.0.0.1:${SIGN_IN_PORT}`;
+/** GA-400: the fixture's PWA is built with this VAPID public key (base64url, a throwaway P-256 key); the second PWA without. */
+export const VAPID_PUBLIC_KEY = "BBNpWBuxGUt_bz__ezHNvvRiqhBELITIeLkRoqsUFp2nt6FKj37xfcgxRL5RwU_GEuuBFxaBAxxCudyztcotER0";
+/** The harness's fixture: the web device paired with PC, with its X25519 secret (GA-400's pushes are sealed with it). */
+export const FIXTURE_FILE = FIXTURE;
 
 export default defineConfig({
   testDir: "e2e/web",
@@ -65,7 +69,9 @@ export default defineConfig({
     },
     {
       command: `npx vite build --mode web --outDir ${q(join(DIR, "dist"))} && exec npx vite preview --mode web --outDir ${q(join(DIR, "dist"))} --port ${PORT} --strictPort`,
-      env: { HERSIR_WEB_FIXTURE: FIXTURE },
+      // GA-400: a made-up VAPID public key (P-256), so Allow notifications goes on to subscribe (notifications.spec.ts
+      // stands in for the browser's push service)
+      env: { HERSIR_WEB_FIXTURE: FIXTURE, VITE_VAPID_PUBLIC_KEY: VAPID_PUBLIC_KEY },
       url: `http://127.0.0.1:${PORT}/`,
       timeout: 2 * 60_000,
       reuseExistingServer: false,

@@ -343,12 +343,19 @@ test("every address but the chat's says Open this on a computer, a card link in 
   await expect(page).not.toHaveURL(/#\/chat/);
   await expect(page.locator(".composer-editor")).toHaveCount(0);
 
-  for (const at of ["#/board", "#/inbox", "#/task/KADE-1", "#/project/KADE", "#/memory", "#/settings", "#/team", "#/docs", "#/no-such-page"]) {
+  for (const at of ["#/board", "#/inbox", "#/task/KADE-1", "#/project/KADE", "#/memory", "#/team", "#/docs", "#/no-such-page"]) {
     await page.goto(`/${at}`);
     await expect(page.getByText(ON_A_COMPUTER), at).toBeVisible();
     await expect(page.locator(".composer-editor"), at).toHaveCount(0);
     await expect(page.locator("#sidebar"), at).toHaveCount(0);
   }
+  // GA-400: #/settings is the PWA's own Settings (notifications and this phone), not the computer's
+  await page.goto("/#/settings");
+  await expect(page.getByRole("heading", { name: "NOTIFICATIONS", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "THIS PHONE", exact: true })).toBeVisible();
+  await expect(page.getByText(ON_A_COMPUTER)).toHaveCount(0);
+  await expect(page.locator(".composer-editor")).toHaveCount(0);
+  await expect(page.locator("#sidebar")).toHaveCount(0);
   // back on the chat, the chat again; and the chats' list
   await page.goto("/#/chats");
   await expect(page.getByText(ON_A_COMPUTER)).toHaveCount(0);

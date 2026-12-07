@@ -9,6 +9,8 @@
 // GA-398: under 600px wide the phone's layout (components/phone, design/hersir-phone.md): the chats' list, then one chat
 // full screen with Back, kept above the keyboard. There the chip is at the left of the chats list's top bar (a chat and the
 // Archive have Back there), and P12, P13 and S8 are drawn in the phone's top bar and island.
+//
+// GA-400: Settings (#/settings, S6 and S7: notifications and this phone), from the menu the chip opens, which also has Chat.
 import { useEffect, useState, type CSSProperties } from "react";
 import { Monitor, X } from "lucide-react";
 import { useRoute } from "../router";
@@ -22,6 +24,7 @@ import { NEW_CHAT, PhoneChat, PhoneTopBar } from "../components/phone/PhoneChat"
 import { PhoneOnComputer } from "../components/phone/PhoneOnComputer";
 import { usePhoneLayout, useVisualViewport } from "../components/phone/usePhone";
 import { HostChip, HostSwitcher, NoConnection } from "./screens";
+import { WebSettings, type SettingsModel } from "./WebSettings";
 
 /** Every place but the chat. */
 export function OnComputer() {
@@ -34,9 +37,10 @@ export function OnComputer() {
 }
 
 /** `retry`: new sessions with the computers. `note`: a sentence for the web app's banner (a file that couldn't go up, a
- *  computer that removed this phone), and its way to close. `online`: whether the phone has network. `onPair`: S3. */
-export function WebApp({ retry, note, closeNote, online = true, onPair = () => {} }: {
-  retry: () => Promise<void>; note: string | null; closeNote: () => void; online?: boolean; onPair?: () => void;
+ *  computer that removed this phone), and its way to close. `online`: whether the phone has network. `onPair`: S3.
+ *  `settings`: what Settings works with (GA-400); without it #/settings is a place for a computer. */
+export function WebApp({ retry, note, closeNote, online = true, onPair = () => {}, settings = null }: {
+  retry: () => Promise<void>; note: string | null; closeNote: () => void; online?: boolean; onPair?: () => void; settings?: SettingsModel | null;
 }) {
   const route = useRoute();
   const ws = useWorkspace();
@@ -48,9 +52,10 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
   useVisualViewport(phone);
   const shown = ws.shown;
   const chat = route.page === "chat" || route.page === "chats";
+  const inSettings = route.page === "settings" && !!settings;
   const cut = !!shown && !isReachable(shown.state);
   const band = cut && shown && ws.went?.hostId === shown.id ? ws.went : null;
-  const gone = !!band && online;
+  const gone = !!band && online && !inSettings;
   // without network the chip shows the offline mark: no computer can be reached (S8)
   const chip = shown && <HostChip host={online ? shown : { ...shown, state: "offline" }} onOpen={() => setMenu(true)} />;
   const banner = note && (
@@ -60,13 +65,15 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
   const noConnection = <NoConnection hosts={ws.hosts.map((h) => h.name)} onRetry={() => { void retry().catch(() => {}); }} />;
   const switcher = menu && (
     <HostSwitcher hosts={ws.hosts} selected={ws.selected} onPick={(id) => { if (id !== ws.selected) void select(id); }} onPair={onPair}
-      onClose={() => setMenu(false)} />
+      onClose={() => setMenu(false)} place={inSettings ? "settings" : chat ? "chat" : null} />
   );
+  const settingsPage = inSettings && settings && <WebSettings model={settings} hosts={ws.hosts.map((h) => h.name)} />;
   if (phone) {
     return (
       <div className="app side-closed web-app phone">
         {banner}
-        {!online ? <><PhoneTopBar left={chip} title="Chat" /><div className="phone-island">{noConnection}</div></>
+        {!online ? <><PhoneTopBar left={chip} title={inSettings ? "Settings" : "Chat"} /><div className="phone-island">{noConnection}</div></>
+          : inSettings ? <><PhoneTopBar left={chip} title="Settings" /><div className="phone-island"><div className="content">{settingsPage}</div></div></>
           : !chat ? <PhoneOnComputer route={route} host={shown?.name ?? null} />
           : cut && shown && !band ? <><PhoneTopBar left={chip} title={shown.name} /><div className="phone-island"><HostOffline host={shown} onAddComputer={onPair} bar={false} /></div></>
           : !shown ? null
@@ -85,6 +92,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
         <div className={`page-island${gone ? " host-gone" : ""}`} inert={gone ? true : undefined}>
           {banner}
           {!online ? noConnection
+            : inSettings ? <><div className="topbar"><div className="crumbs"><span>Settings</span></div></div><div className="content">{settingsPage}</div></>
             : !chat ? <OnComputer />
             : cut && shown && !band ? <HostOffline host={shown} onAddComputer={onPair} />
             : !shown ? null

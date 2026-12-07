@@ -65,16 +65,25 @@ describe("GA-321's screens, word for word", () => {
     expect(orList(["PC", "MacBook", "Mini"])).toBe("PC, MacBook or Mini");
   });
 
-  it("P3's YOUR COMPUTERS: a row per computer with GA-321's lines, the selected one marked, and Pair with a computer", () => {
+  it("P3's YOUR COMPUTERS: a row per computer with GA-321's lines, the selected one marked, Pair with a computer, then Chat and Settings (GA-400)", () => {
     const since = new Date(2026, 11, 4, 9, 12).getTime();
     const hosts = [
       host({ id: "h1", name: "PC", state: "connected" }), host({ id: "h2", name: "MacBook", state: "offline", offlineSince: since }),
       host({ id: "h3", name: "Mini", state: "connecting" }), host({ id: "h4", name: "Studio", state: "connected" }),
     ];
     const html = renderToStaticMarkup(createElement(HostSwitcher, { hosts, selected: "h1", onPick: () => {}, onPair: () => {}, onClose: () => {} }));
-    expect(text(html)).toBe("YOUR COMPUTERS PC PC Connected · you work on PC now MB MacBook Offline since 09:12 MI Mini Connecting… ST Studio Connected Pair with a computer");
+    expect(text(html)).toBe("YOUR COMPUTERS PC PC Connected · you work on PC now MB MacBook Offline since 09:12 MI Mini Connecting… ST Studio Connected Pair with a computer Chat Settings");
     expect(html).toContain('aria-label="Your computers"');
     expect(html.match(/aria-current="true"/g)).toHaveLength(1);
+    // GA-400: Chat and Settings link to #/chat and #/settings; the place the PWA is on is marked, and only that one
+    expect(html).toContain('href="#/chat"');
+    expect(html).toContain('href="#/settings"');
+    expect(html).not.toContain('aria-current="page"');
+    const inSettings = renderToStaticMarkup(createElement(HostSwitcher, { hosts, selected: "h1", onPick: () => {}, onPair: () => {}, onClose: () => {}, place: "settings" }));
+    expect(inSettings.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(inSettings).toMatch(/<a[^>]*aria-current="page"[^>]*href="#\/settings"|<a[^>]*href="#\/settings"[^>]*aria-current="page"/);
+    const inChat = renderToStaticMarkup(createElement(HostSwitcher, { hosts, selected: "h1", onPick: () => {}, onPair: () => {}, onClose: () => {}, place: "chat" }));
+    expect(inChat).toMatch(/<a[^>]*href="#\/chat"[^>]*aria-current="page"|<a[^>]*aria-current="page"[^>]*href="#\/chat"/);
     expect(hostLine(hosts[1], false)).toBe("Offline since 09:12");
     expect(hostLine(host({ id: "h5", name: "PC", state: "removed" }), true)).toBe("This device was removed from PC");
   });

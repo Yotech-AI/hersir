@@ -430,8 +430,9 @@ mod harness {
                 "clientId": fake::WEB_CLIENT_ID, "email": f.account().email, "password": fake::WEB_PASSWORD, "code": fake::WEB_CODE,
                 "recoveryCode": fake::WEB_RECOVERY_CODE,
             }),
+            // GA-400 QA: pushOn, what the phone's remote_push_set set (GA-399)
             "/devices" => Value::Array(remote::pairing::devices(pc).into_iter().map(|d| json!({
-                "id": d.device_id, "name": d.name, "kind": d.kind, "scope": d.scope, "removedAt": d.removed_at,
+                "id": d.device_id, "name": d.name, "kind": d.kind, "scope": d.scope, "removedAt": d.removed_at, "pushOn": d.push_on,
             })).collect()),
             "/pairs" => Value::Array(f.pairs().into_iter().map(|(h, d)| json!({ "hostId": h, "deviceId": d })).collect()),
             "/" | "/ready" => json!({ "ready": true, "cloud": r.cloud, "hostId": r.host_id, "deviceId": r.device_id, "fixture": r.fixture }),

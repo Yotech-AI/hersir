@@ -24,6 +24,7 @@ relays them, and this page has them as they are now.
 | The host's directory, `repo_elsewhere` | `src-tauri/src/remote/directory.rs` |
 | Pushes to the phone: who gets one, `remote_push_set` (GA-399) | `src-tauri/src/remote/push.rs`, `src-tauri/src/notifications.rs` |
 | A push's key, its sealed body and `POST /push`; the test vector | `crates/gizai-cloud-client/src/push.rs`, `crates/gizai-cloud-client/tests/push-vector.json` |
+| The phone's side of pushes: the service worker, Allow notifications, installing (GA-400) | `src/web/sw.ts`, `src/web/push.ts`, `src/web/notify.ts`, `src/web/WebSettings.tsx`, `public/` |
 | The tables (schema 26) | `crates/gizai-core/migrations/0026_remote.sql` |
 
 ## The switch
@@ -385,6 +386,40 @@ with "…", and one that still wouldn't fit isn't sent: a body over 2,048 bytes 
 X25519 keys (the host is Alice, the device Bob), two made-up ids, a fixed nonce, the info, the push key, the JSON and the
 sealed bytes in hex and base64. `cargo run -q -p gizai-cloud-client --example push-vector` makes it again (the same
 bytes each time) and checks that both sides derive the same key and that the body opens.
+
+### On the phone (GA-400)
+
+**The service worker** (`src/web/sw.ts`, built by `vite.config.ts` as `/sw.js`, one classic script) opens each push with
+the device's X25519 key from IndexedDB and each paired computer's `box_pub` in turn (`src/web/push.ts`): AES-GCM opens
+with only the right one. It always shows a notification: the computer's title and body, or, for one it can't open,
+"Hersir: something on PC needs you" (with several computers, "PC or MacBook": it can't tell which). A push's data may
+also be the base64 text of the sealed body, as Chrome DevTools' Push button and CDP's `ServiceWorker.deliverPushMessage`
+carry only text. A tap focuses an open PWA, which switches to that computer and opens `url`; with none open, it opens
+`/?hersir.host=<host id><url>`. A new subscription from the push service (`pushsubscriptionchange`) goes to
+`PUT /devices/me/push` with the stored token.
+
+**Allow notifications** (Settings, `#/settings`, from the menu the computer chip opens) asks the browser from the tap,
+subscribes with Hersir Cloud's VAPID public key, sends the subscription's JSON with `PUT /devices/me/push`, then
+`remote_push_set { "on": true }` to each computer connected now; a computer that connects later is told then, at each
+session. **Turn off notifications** sends `remote_push_set { "on": false }`, `DELETE /devices/me/push`, and drops the
+subscription; a computer that was off then is told when it connects again. At each start with notifications on, the
+subscription goes to Hersir Cloud again (it drops one a push service said is gone). Signing out from Settings turns them
+off first.
+
+**The VAPID key** is a build setting: `VITE_VAPID_PUBLIC_KEY=<base64url public key> npm run build:web` (Hersir Cloud's
+RUNBOOK, step 9; a `.env.web` file works too). A build without it says "Notifications can't be turned on in this
+version of Hersir." at Allow notifications.
+
+**Installing**: `public/manifest.webmanifest` (name, 192 and 512 px icons and a maskable one, `start_url`, `display:
+standalone`, the canvas colour) and `apple-touch-icon.png`; `node design/brand/make-icons.mjs` makes the icons again.
+In Safari on an iPhone or iPad outside the Home Screen (`navigator.standalone === false`), where no web app gets pushes,
+S5 (Add to Home Screen) shows at the start and after pairing until Not now (for that tab), and Allow notifications opens
+it.
+
+**Offline**: at install the worker keeps the build's page and files in `hersir-shell-<hash of the file list>`; a page
+asked for without network comes from it and says No connection (S8). The page is asked of the network first, the hashed
+files come from the cache, and nothing from another origin passes through it. The dev server's worker keeps no shell.
+Cloudflare should serve `/sw.js` without caching it (card 6). After pairing, the PWA asks for persistent storage.
 
 ## Two Hersirs on one computer
 
