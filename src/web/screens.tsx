@@ -1,11 +1,14 @@
-// The PWA's own screens (GA-321's S1, S3, S4 and S8, and the computer chip and switcher of P3; GA-397), word for word as
+// The PWA's own screens (GA-321's S1, S3, S4, S5 and S8, and the computer chip and switcher of P3; GA-397, GA-400), word for word as
 // design/hersir-phone.md has them. One island under a bar on the background with the Hersir mark and Hersir; a title in
 // t-drawer-title, the text in t-small text-2, fields and buttons 44 high and full width, numbered steps on 24 px discs.
 //
 // S1 starts signing in: Hersir Cloud asks for the email address, the password and the authenticator's code (S2) on its
 // own pages in this tab, as its CORS keeps them off this origin (PROTOCOL.md, *The PWA (Hersir web)*).
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, CircleAlert, CircleCheck, Columns3, LoaderCircle, LogIn, MonitorOff, Plus, RefreshCw, WifiOff, X } from "lucide-react";
+import {
+  ArrowLeft, ArrowRight, BellRing, CircleAlert, CircleCheck, Columns3, LoaderCircle, LogIn, MessagesSquare, MonitorOff, Plus, RefreshCw, Settings,
+  Share, SquarePlus, WifiOff, X, type LucideIcon,
+} from "lucide-react";
 import markSvg from "../../design/brand/mark-on-dark.svg?raw";
 import { initials } from "../lib/remote";
 import type { Host } from "../types";
@@ -39,7 +42,7 @@ export function OwnScreen({ onBack, children, label }: { onBack?: () => void; ch
   );
 }
 
-function Problem({ text }: { text: string | null | undefined }) {
+export function Problem({ text }: { text: string | null | undefined }) {
   if (!text) return null;
   return <p className="web-error" role="alert"><CircleAlert className="icon" /><span>{text}</span></p>;
 }
@@ -157,6 +160,32 @@ export function PairWait({ host, phone, onPhone, view, onCancel, onOpen }: {
   );
 }
 
+// ---- S5 Add to Home Screen ----
+
+export const HOME_SCREEN_TITLE = "Add Hersir to your Home Screen";
+
+const IconStep = ({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) => (
+  <li><span className="web-step" aria-hidden="true"><Icon className="icon" /></span><span>{children}</span></li>
+);
+
+/** S5: in Safari on an iPhone, outside the Home Screen, where no web app gets notifications; three taps, and Not now. */
+export function AddToHomeScreen({ onNotNow }: { onNotNow: () => void }) {
+  const later = useRef<HTMLButtonElement>(null);
+  useEffect(() => { later.current?.focus({ preventScroll: true }); }, []);
+  return (
+    <OwnScreen label={HOME_SCREEN_TITLE}>
+      <h1 className="t-drawer-title">{HOME_SCREEN_TITLE}</h1>
+      <p className="web-text">On iPhone, Hersir can notify you only when it opens from your Home Screen. It takes three taps.</p>
+      <ol className="web-steps web-icon-steps">
+        <IconStep icon={Share}>Tap Share in Safari's toolbar.</IconStep>
+        <IconStep icon={SquarePlus}>Choose Add to Home Screen, then Add.</IconStep>
+        <IconStep icon={BellRing}>Open Hersir from your Home Screen, then allow notifications in its Settings.</IconStep>
+      </ol>
+      <button ref={later} type="button" className="btn ghost web-wide" onClick={onNotNow}>Not now</button>
+    </OwnScreen>
+  );
+}
+
 // ---- S8 No connection ----
 
 /** "PC", "PC or MacBook", "PC, MacBook or Mini". */
@@ -218,9 +247,12 @@ export function HostChip({ host, onOpen }: { host: Host; onOpen: () => void }) {
   );
 }
 
-/** P3's menu, its top part: YOUR COMPUTERS, a row per host (a tap switches the chat to it), and Pair with a computer. */
-export function HostSwitcher({ hosts, selected, onPick, onPair, onClose }: {
+/** P3's menu: YOUR COMPUTERS, a row per host (a tap switches the chat to it), and Pair with a computer; then the PWA's
+ *  places, Chat and, at the foot, Settings (GA-400), the current one marked. */
+export function HostSwitcher({ hosts, selected, onPick, onPair, onClose, place }: {
   hosts: Host[]; selected: string | null; onPick: (id: string) => void; onPair: () => void; onClose: () => void;
+  /** Where the PWA is: its Chat or its Settings. */
+  place?: "chat" | "settings" | null;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -251,6 +283,10 @@ export function HostSwitcher({ hosts, selected, onPick, onPair, onClose }: {
           })}
         </ul>
         <button type="button" className="web-nav-row" onClick={() => { onClose(); onPair(); }}><Plus className="icon" />{PAIR_TITLE}</button>
+        <a className={`web-nav-row web-place${place === "chat" ? " on" : ""}`} href="#/chat" aria-current={place === "chat" ? "page" : undefined}
+          onClick={onClose}><MessagesSquare className="icon" />Chat</a>
+        <a className={`web-nav-row web-foot${place === "settings" ? " on" : ""}`} href="#/settings" aria-current={place === "settings" ? "page" : undefined}
+          onClick={onClose}><Settings className="icon" />Settings</a>
       </div>
     </div>
   );
