@@ -386,3 +386,59 @@ describe("After the Chief uses it, for Web and the browser (GA-271)", () => {
     expect(fitCliTools({ ...web, webTrusted: true }, "codex").webTrusted).toBe(true);
   });
 });
+
+// GA-418 QA: while the Chief's After the Chief uses a tool from outside Hersir is on Auto (`auto`), Web's and the browser's
+// choices are disabled and say "Auto is on", without the warning under Allow, and keep their values; the form keeps
+// `outsideAuto` with the rest of the CLI tools, and reads it as Ask when it is left out.
+describe("After the Chief uses it, for Web and the browser, while Auto is on (GA-418)", () => {
+  const radio = (html: string, id: string, value: string) =>
+    (html.match(/<input type="radio"[^>]*>/g) ?? []).find((i) => i.includes(`name="${id}"`) && i.includes(`value="${value}"`)) ?? "";
+  const web = { ...NO_CLI_TOOLS, webSearch: true, webFetch: true };
+  const renderAuto = (p: Props, auto: boolean) => {
+    queue.push(p.view ?? claude, null, false, "");
+    try { return renderToStaticMarkup(<AgentCliToolsFields {...props(p)} auto={auto} />); } finally { queue.length = 0; }
+  };
+
+  it("disables both choices with Auto is on, keeps Allow and Ask as saved, and shows no warning", () => {
+    const html = renderAuto({ lead: true, value: { ...web, webTrusted: true, outsideAuto: true }, mcp: browserSwitch }, true);
+    expect(text(html).match(/Auto is on/g)).toHaveLength(2);
+    for (const id of ["trust-web", "trust-browser"]) {
+      expect(radio(html, id, "ask"), id).toContain("disabled");
+      expect(radio(html, id, "allow"), id).toContain("disabled");
+    }
+    expect(radio(html, "trust-web", "allow")).toContain('checked=""');
+    expect(radio(html, "trust-browser", "ask")).toContain('checked=""');
+    expect(text(html)).not.toContain("can steer the Chief");
+    // Web's hint no longer says the Chief asks before it acts
+    expect(text(html)).not.toContain("it asks you before it starts runs or changes agents");
+    expect(text(html)).toContain("For the Chief, its chat answers get these too.");
+  });
+
+  it("is as before on Ask, and other agents' forms show none of it", () => {
+    const ask = renderAuto({ lead: true, value: { ...web, webTrusted: true }, mcp: browserSwitch }, false);
+    expect(text(ask)).not.toContain("Auto is on");
+    expect(radio(ask, "trust-web", "allow")).not.toContain("disabled");
+    expect(text(ask)).toContain("can steer the Chief");
+    expect(text(ask)).toContain("it asks you before it starts runs or changes agents");
+    const other = renderAuto({ lead: false, value: web, mcp: browserSwitch }, true);
+    expect(text(other)).not.toContain("Auto is on");
+    expect(other).not.toContain('type="radio"');
+  });
+
+  it("reads saved tools without outsideAuto as Ask, keeps Auto, and counts Auto and Ask as a change to save", async () => {
+    const { cliToolsToSave } = await import("../lib/cliTools");
+    expect(cliToolsFrom({ ...web }).outsideAuto).toBeUndefined();
+    expect(cliToolsFrom(null).outsideAuto).toBeUndefined();
+    expect(cliToolsFrom({ ...web, outsideAuto: false }).outsideAuto).toBeUndefined();
+    expect(cliToolsFrom({ ...web, outsideAuto: true }).outsideAuto).toBe(true);
+    expect(cliToolsFrom({ ...web, webTrusted: true, outsideAuto: true })).toMatchObject({ webTrusted: true, outsideAuto: true });
+    expect(sameCliTools(web, { ...web, outsideAuto: true })).toBe(false);
+    expect(sameCliTools({ ...web, outsideAuto: true }, { ...web, outsideAuto: true })).toBe(true);
+    expect(cliToolsToSave({ ...web, outsideAuto: true }, web)).toMatchObject({ outsideAuto: true });
+    // a move to another CLI keeps it: it is no tool of the CLI's
+    for (const kind of ["claude_code", "codex", "gemini", "other"] as const) {
+      expect(fitCliTools({ ...web, outsideAuto: true }, kind).outsideAuto, kind).toBe(true);
+      expect(fitCliTools(web, kind).outsideAuto, kind).toBeFalsy();
+    }
+  });
+});
