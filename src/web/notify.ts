@@ -53,12 +53,19 @@ export function registerWorker(): void {
   navigator.serviceWorker.register(WORKER, { scope: "/" }).catch(() => {});
 }
 
-/** The worker's registration, registering it again if it has none (a browser that dropped it). */
+export const NOT_STARTED = "Hersir's service worker didn't start. Reload the page and try again.";
+
+/** The worker's registration once it is active (a push subscription needs that; on a first visit it may still be
+ *  installing), registering it again if it has none (a browser that dropped it). */
 async function registration(): Promise<ServiceWorkerRegistration> {
-  const reg = await navigator.serviceWorker.getRegistration("/");
-  if (reg) return reg;
-  await navigator.serviceWorker.register(WORKER, { scope: "/" });
-  return navigator.serviceWorker.ready;
+  if (!(await navigator.serviceWorker.getRegistration("/"))) await navigator.serviceWorker.register(WORKER, { scope: "/" });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(NOT_STARTED)), 15_000); });
+  try {
+    return await Promise.race([navigator.serviceWorker.ready, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function subscription(): Promise<PushSubscription | null> {

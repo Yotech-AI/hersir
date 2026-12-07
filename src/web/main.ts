@@ -264,6 +264,7 @@ navigator.serviceWorker?.addEventListener("message", (e: MessageEvent) => {
   if (host && host !== selected && device.hosts.some((h) => h.hostId === host)) void select(host).catch(() => {});
   location.hash = safeUrl(typeof m.url === "string" ? m.url : null);
 });
+navigator.serviceWorker?.startMessages();
 
 function startApp(d: WebDevice): Client {
   if (client) return client;
