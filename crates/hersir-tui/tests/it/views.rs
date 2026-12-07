@@ -1,0 +1,79 @@
+//! The view list: each view is one module under src/views/ and one name in `views![…]`, opened by name; nothing outside
+//! src/views/ names a view's module, so adding one touches nothing else.
+use crate::support::{NOW, no_color};
+use hersir_tui::app::Data;
+use hersir_tui::demo::DemoSource;
+use hersir_tui::views::{self, Ctx, Route, VIEWS};
+use std::path::Path;
+
+fn src() -> &'static Path {
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))
+}
+
+/// The modules in src/views/ (not mod.rs), by name.
+fn modules() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(src().join("views")).unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "rs") && p.file_stem().unwrap() != "mod")
+        .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn every_module_in_src_views_is_in_the_view_list_by_its_name() {
+    let mut listed: Vec<String> = VIEWS.iter().map(|v| v.name.to_string()).collect();
+    listed.sort();
+    assert_eq!(listed, modules(), "each module under src/views/ is a view in VIEWS, named as its file");
+    let mut dedup = listed.clone();
+    dedup.dedup();
+    assert_eq!(dedup, listed, "names are unique");
+
+    // the list is the one line views![…] in views/mod.rs
+    let module = std::fs::read_to_string(src().join("views/mod.rs")).unwrap();
+    let line = module.lines().find(|l| l.starts_with("views![")).expect("the views![…] line");
+    let mut in_line: Vec<String> = line.trim_start_matches("views![").trim_end_matches("];").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    in_line.sort();
+    assert_eq!(in_line, modules());
+}
+
+#[test]
+fn every_view_opens_by_its_name_and_draws() {
+    let source = DemoSource::at(NOW);
+    let mut data = Data::load(&source);
+    data.now = NOW;
+    let theme = no_color();
+    let ctx = Ctx { source: &source, data: &data, theme: &theme, focused: true };
+    for info in VIEWS {
+        let route = if info.name == "card" {
+            let id = data.tasks.iter().find(|t| t.identifier == "GFW-1").unwrap().id.clone();
+            Route::item(info.name, id)
+        } else {
+            Route::to(info.name)
+        };
+        let mut view = views::open(&route, &ctx).unwrap_or_else(|| panic!("{} opens", info.name));
+        assert_eq!(view.info().name, info.name);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        term.draw(|f| view.draw(f, f.area(), &ctx)).unwrap();
+    }
+    assert!(views::open(&Route::to("no-such-view"), &ctx).is_none());
+}
+
+/// Outside src/views/ nothing names a view's module or type: the app, the layout and the program reach views through
+/// the list (a pane that starts with a view names it in PANES, by name).
+#[test]
+fn nothing_outside_src_views_names_a_views_module() {
+    for entry in std::fs::read_dir(src()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        for name in modules() {
+            for needle in [format!("views::{name}"), format!("{name}::")] {
+                assert!(!text.contains(&needle), "{} names {needle}", path.display());
+            }
+        }
+    }
+}

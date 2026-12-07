@@ -1,0 +1,85 @@
+//! Where the views' data comes from: a `Source` answers the window's own commands (`src/api.ts`), by name and with the
+//! window's arguments. `--demo` has the demo data (`demo.rs`); card 3 adds Hersir's socket. No view knows which it has.
+use crate::model::{LiveRun, Team};
+use gizai_core::builds_on::BuildsOn;
+use gizai_core::model::{Comment, FileRow, Project, Run, Task, TaskFilter};
+use gizai_core::team::TeamSummary;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use std::fmt;
+
+/// Why a command has no answer, as a sentence to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceError(pub String);
+
+impl fmt::Display for SourceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+pub type Answer<T> = Result<T, SourceError>;
+
+/// What the status bar says about the connection: "Demo data", later "Hersir on <computer>" or "Hersir isn't running".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connection {
+    pub text: String,
+    /// Something is wrong (not connected): the status bar shows it as an error.
+    pub problem: bool,
+}
+
+pub trait Source {
+    /// The answer to one of the window's commands, with its arguments in camelCase as the window's `invoke` sends them
+    /// (`list_comments` with `{"taskId": …}`).
+    fn call(&self, cmd: &str, args: Value) -> Answer<Value>;
+    /// The connection, for the status bar.
+    fn connection(&self) -> Connection;
+}
+
+/// The window's commands the views use, typed: `source.list_tasks(…)`. Each is `call` with the window's arguments; the
+/// answer is read into gizai-core's model types, else into the crate's own (`model.rs`).
+pub trait Commands: Source {
+    fn you_id(&self) -> Answer<String> {
+        ask(self, "you_id", json!({}))
+    }
+    fn list_teams(&self) -> Answer<Vec<TeamSummary>> {
+        ask(self, "list_teams", json!({}))
+    }
+    /// A team with its board's columns and members; None: the first team.
+    fn get_team(&self, id: Option<&str>) -> Answer<Team> {
+        ask(self, "get_team", json!({ "id": id }))
+    }
+    fn list_projects(&self) -> Answer<Vec<Project>> {
+        ask(self, "list_projects", json!({}))
+    }
+    fn list_tasks(&self, filter: &TaskFilter) -> Answer<Vec<Task>> {
+        ask(self, "list_tasks", json!({ "filter": filter }))
+    }
+    fn get_task(&self, id: &str) -> Answer<Task> {
+        ask(self, "get_task", json!({ "id": id }))
+    }
+    fn get_builds_on(&self, id: &str) -> Answer<BuildsOn> {
+        ask(self, "get_builds_on", json!({ "id": id }))
+    }
+    fn list_comments(&self, task_id: &str) -> Answer<Vec<Comment>> {
+        ask(self, "list_comments", json!({ "taskId": task_id }))
+    }
+    fn list_runs(&self, task_id: &str) -> Answer<Vec<Run>> {
+        ask(self, "list_runs", json!({ "taskId": task_id }))
+    }
+    /// A card's files (`ownerType` "task").
+    fn list_files(&self, owner_type: &str, owner_id: &str) -> Answer<Vec<FileRow>> {
+        ask(self, "list_files", json!({ "ownerType": owner_type, "ownerId": owner_id }))
+    }
+    /// The runs that work now, on any card.
+    fn live_runs(&self) -> Answer<Vec<LiveRun>> {
+        ask(self, "live_runs", json!({}))
+    }
+}
+
+impl<S: Source + ?Sized> Commands for S {}
+
+fn ask<T: DeserializeOwned, S: Source + ?Sized>(source: &S, cmd: &str, args: Value) -> Answer<T> {
+    let value = source.call(cmd, args)?;
+    serde_json::from_value(value).map_err(|e| SourceError(format!("Hersir's answer to {cmd} didn't fit: {e}")))
+}

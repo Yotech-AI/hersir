@@ -1,0 +1,238 @@
+//! Colours, from Hersir's own tokens (`design/tokens.json`), dark and light, in truecolor or the nearest of 256 colours;
+//! no colour at all with `NO_COLOR`. `design/terminal.md` → Colours says which token draws what. As in the window, teal
+//! (`live`) means only "an agent works on it now", gold (`needs`) only "needs you", and blue (`focus`, `accent`) is focus
+//! and links.
+use ratatui::style::{Color, Modifier, Style};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Colors {
+    /// The tokens' own values (`COLORTERM=truecolor` or `24bit`).
+    TrueColor,
+    /// The nearest of the terminal's 256 colours.
+    Ansi256,
+    /// No colour (`NO_COLOR`): bold, underline and reverse only.
+    Off,
+}
+
+/// The tokens the terminal uses, as 0xRRGGBB.
+struct Palette {
+    bg: u32,
+    side: u32,
+    raised: u32,
+    float: u32,
+    selected: u32,
+    line_2: u32,
+    text: u32,
+    text_2: u32,
+    text_3: u32,
+    accent: u32,
+    focus: u32,
+    live: u32,
+    needs: u32,
+    success: u32,
+    warning: u32,
+    danger: u32,
+}
+
+/// design/tokens.json, dark: `bg` is `island`.
+const DARK: Palette = Palette {
+    bg: 0x181a1c,
+    side: 0x141519,
+    raised: 0x1f2125,
+    float: 0x22242a,
+    selected: 0x2e3138,
+    line_2: 0x3f434a,
+    text: 0xededf0,
+    text_2: 0xa5a8b1,
+    text_3: 0x8a8e98,
+    accent: 0x6f97ff,
+    focus: 0x8aabff,
+    live: 0x2fd3c6,
+    needs: 0xf2a53a,
+    success: 0x4cc38a,
+    warning: 0xdcd839,
+    danger: 0xf2706b,
+};
+
+/// design/tokens.json, light. `raised` is white there, like the island; a card on the board shows on `side` instead.
+const LIGHT: Palette = Palette {
+    bg: 0xffffff,
+    side: 0xf3f4f7,
+    raised: 0xf0f2f5,
+    float: 0xffffff,
+    selected: 0xe6e9f0,
+    line_2: 0xd0d3da,
+    text: 0x14161b,
+    text_2: 0x4b4f59,
+    text_3: 0x636772,
+    accent: 0x2f5bdb,
+    focus: 0x2f5bdb,
+    live: 0x0b7d73,
+    needs: 0x9a5800,
+    success: 0x1a7f4e,
+    warning: 0x756a18,
+    danger: 0xc93530,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Theme {
+    pub mode: Mode,
+    pub colors: Colors,
+}
+
+impl Theme {
+    pub fn new(mode: Mode, colors: Colors) -> Theme {
+        Theme { mode, colors }
+    }
+
+    /// The colours this terminal takes, from its environment: `NO_COLOR` (set and not empty) turns them off, `COLORTERM`
+    /// `truecolor` or `24bit` gives the tokens' own values, anything else the nearest of 256.
+    pub fn detect(mode: Mode, env: impl Fn(&str) -> Option<String>) -> Theme {
+        let colors = if env("NO_COLOR").is_some_and(|v| !v.is_empty()) {
+            Colors::Off
+        } else if env("COLORTERM").is_some_and(|v| v == "truecolor" || v == "24bit") {
+            Colors::TrueColor
+        } else {
+            Colors::Ansi256
+        };
+        Theme { mode, colors }
+    }
+
+    fn palette(&self) -> &'static Palette {
+        match self.mode {
+            Mode::Dark => &DARK,
+            Mode::Light => &LIGHT,
+        }
+    }
+
+    pub fn has_color(&self) -> bool {
+        self.colors != Colors::Off
+    }
+
+    fn color(&self, hex: u32) -> Color {
+        let (r, g, b) = ((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
+        match self.colors {
+            Colors::TrueColor => Color::Rgb(r, g, b),
+            Colors::Ansi256 => Color::Indexed(nearest_256(r, g, b)),
+            Colors::Off => Color::Reset,
+        }
+    }
+
+    fn fg(&self, hex: u32) -> Style {
+        if self.has_color() { Style::new().fg(self.color(hex)) } else { Style::new() }
+    }
+
+    fn bg(&self, hex: u32) -> Style {
+        if self.has_color() { Style::new().bg(self.color(hex)) } else { Style::new() }
+    }
+
+    /// The screen: `text` on `bg`.
+    pub fn base(&self) -> Style {
+        let p = self.palette();
+        self.fg(p.text).patch(self.bg(p.bg))
+    }
+
+    /// Plain text: `text`.
+    pub fn text(&self) -> Style {
+        self.fg(self.palette().text)
+    }
+
+    /// Headings and titles: bold `text`.
+    pub fn strong(&self) -> Style {
+        self.text().add_modifier(Modifier::BOLD)
+    }
+
+    /// Secondary text (ids, who has it, a comment's author): `text-2`.
+    pub fn dim(&self) -> Style {
+        self.fg(self.palette().text_2)
+    }
+
+    /// Faint text (labels, counts, "No cards"): `text-3`.
+    pub fn faint(&self) -> Style {
+        self.fg(self.palette().text_3)
+    }
+
+    /// An agent works on it now: `live` (teal).
+    pub fn live(&self) -> Style {
+        self.fg(self.palette().live)
+    }
+
+    /// Needs you: `needs` (gold).
+    pub fn needs(&self) -> Style {
+        self.fg(self.palette().needs)
+    }
+
+    /// What has the focus (the focused pane's name, the focused column's name): bold `focus` (blue).
+    pub fn focus(&self) -> Style {
+        self.fg(self.palette().focus).add_modifier(Modifier::BOLD)
+    }
+
+    /// A link: underlined `accent`.
+    pub fn link(&self) -> Style {
+        self.fg(self.palette().accent).add_modifier(Modifier::UNDERLINED)
+    }
+
+    /// Urgent priority (`pr-urgent`) and a failed run: `danger`.
+    pub fn danger(&self) -> Style {
+        self.fg(self.palette().danger)
+    }
+
+    /// A run that ended well: `success`.
+    pub fn success(&self) -> Style {
+        self.fg(self.palette().success)
+    }
+
+    /// A run that hit a limit: `warning`.
+    pub fn warning(&self) -> Style {
+        self.fg(self.palette().warning)
+    }
+
+    /// Rules and the line between panes: `line-2`.
+    pub fn rule(&self) -> Style {
+        self.fg(self.palette().line_2)
+    }
+
+    /// The selected card or line: a `selected` fill, bold while its pane has the focus; reversed without colour.
+    pub fn selected(&self, focused: bool) -> Style {
+        let s = if self.has_color() { self.bg(self.palette().selected) } else { Style::new().add_modifier(Modifier::REVERSED) };
+        if focused { s.add_modifier(Modifier::BOLD) } else { s }
+    }
+
+    /// A code block: on `side` (a recess), as in the window.
+    pub fn code(&self) -> Style {
+        self.text().patch(self.bg(self.palette().side))
+    }
+
+    /// Code in a line of text: on `raised`.
+    pub fn code_inline(&self) -> Style {
+        self.text().patch(self.bg(self.palette().raised))
+    }
+
+    /// What floats (the keys, a picker): `text` on `float`.
+    pub fn float(&self) -> Style {
+        self.fg(self.palette().text).patch(self.bg(self.palette().float))
+    }
+}
+
+/// The nearest colour of the 256 (the 6×6×6 cube and the 24 greys; the first 16 are the terminal's own theme, so never).
+pub fn nearest_256(r: u8, g: u8, b: u8) -> u8 {
+    const LEVELS: [i32; 6] = [0, 95, 135, 175, 215, 255];
+    let near = |v: u8| -> usize { (0..6).min_by_key(|&i| (LEVELS[i] - v as i32).abs()).unwrap_or(0) };
+    let (ri, gi, bi) = (near(r), near(g), near(b));
+    let cube = (LEVELS[ri], LEVELS[gi], LEVELS[bi]);
+    // the greys: 232 is 8, each next one 10 lighter, 255 is 238
+    let avg = (r as i32 + g as i32 + b as i32) / 3;
+    let step = ((avg - 8).max(0) / 10).min(23);
+    let grey = 8 + step * 10;
+    let dist = |(x, y, z): (i32, i32, i32)| {
+        let (dr, dg, db) = (x - r as i32, y - g as i32, z - b as i32);
+        dr * dr + dg * dg + db * db
+    };
+    if dist((grey, grey, grey)) < dist(cube) { 232 + step as u8 } else { 16 + (36 * ri + 6 * gi + bi) as u8 }
+}

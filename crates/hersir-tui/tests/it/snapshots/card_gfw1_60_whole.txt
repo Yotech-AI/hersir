@@ -1,0 +1,64 @@
+ Mollie webhook: retry failed payment updates
+
+ Column        In progress  ● Backend Agent works on it
+ Assignee      Backend Agent
+ Priority      Urgent
+ Labels        backend · bug
+ Builds on     GFW-4 BTW 9% for the books category · merged
+ Needed by     GFW-7 Stock sync with the warehouse… · To do
+ Hold          None
+ Pull request  None yet
+
+ Description
+   Context
+
+   Mollie calls our webhook when a payment changes. When
+   the shop is down for a deploy, the call fails and the
+   order stays open, even though the customer paid.
+
+   What to build
+
+   1. Keep each webhook call in `payment_events` before
+      handling it.
+   2. Retry a failed one after 1, 5 and 30 minutes.
+   3. After the third failure, put the order on the Needs
+      attention list.
+
+   • The retry runs in the queue worker, not in the
+     request.
+   • Mollie's own retries stay on; ours only cover our
+     downtime.
+
+    Schedule::job(new RetryPaymentEvents)->everyMinute();
+
+   │ Mollie's docs: a webhook must answer within 15
+   │ seconds.
+
+   See Mollie's webhook guide
+   (https://docs.mollie.com/reference/webhooks).
+
+ Acceptance criteria 2 of 4
+   ☑ A failed webhook call is kept with its payload
+   ☑ It is retried after 1, 5 and 30 minutes
+   ☐ After three failures the order shows on Needs
+     attention
+   ☐ The retries show in the order's history
+
+ Comments 2
+   Backend Agent · 2h ago
+   Stopped at the run's limit. Done: `payment_events` and
+   the retry job. Left: the Needs attention list.
+
+   Jeffrey · 30m ago
+   Go on with the list. Keep the retries at 1, 5 and 30
+   minutes.
+
+ Runs 2
+   Backend Agent · Failed
+     47 min · 2.4M in · 31k out
+   Backend Agent · Running
+     14 min · 410k in · 5k out
+
+ Files 2
+   mollie-webhook-sample.json  1.3 KB
+   order-history.png  178 KB
