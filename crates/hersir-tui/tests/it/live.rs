@@ -1,9 +1,12 @@
 //! hersir-tui on the fake Hersir (`hersir::open`, the real `Source`), drawn on a test screen as the program's loop does it
 //! (`pump`: what Hersir says goes to the app, it loads again what changed, one draw): the real board within a second, a
 //! card moved shows without a key press and loads only what the window loads again, two at once, "Reconnecting…" and
-//! back on the same view, waiting longer each time, a refused call's sentence, and the status bar's counts.
+//! back on the same view, waiting longer each time, a refused call's sentence, and the status bar's counts. Runs (GA-409):
+//! At work changes within a second as runs start and end, a live run's events show within a second in order and once,
+//! and after Hersir restarts during a live run its log goes on without missing or doubled events.
 use crate::fake::{self, FakeHersir, HOST, Hello, KEY, NOT_THE_KEY, wait_until};
 use crate::layout::card_at;
+use crate::runs::{GFW_1, GFW_1_LIVE, count, demo_by, open_run, step, step_text, whole_log};
 use crate::support::{NOW, Screen, demo_json, no_color};
 use hersir_tui::client;
 use hersir_tui::hersir::{self, HersirSource, Options, Stop};
@@ -92,7 +95,8 @@ fn the_real_board_shows_within_a_second_with_the_same_cards_as_the_window() {
     // it said hello with the key, and watches what it shows
     assert_eq!(fake.hellos().len(), 1);
     assert_eq!(fake.hellos()[0]["token"], KEY);
-    assert_eq!(fake.watches(), vec![vec!["rows-changed".to_string(), "runs-changed".to_string()]]);
+    // (a live run's new events too, for At work and a run's log: GA-409)
+    assert_eq!(fake.watches(), vec![vec!["rows-changed".to_string(), "runs-changed".to_string(), "run-events".to_string()]]);
     // with the window's commands and arguments
     let calls = fake.calls();
     for (cmd, args) in [
@@ -354,4 +358,127 @@ fn the_status_bar_counts_as_the_windows_inbox_and_live_runs() {
     fake.emit("rows-changed", json!({"table": "tasks"}));
     let want = inbox_count(&held, &fewer, fake::YOU);
     pump_until(&mut s, &rx, SECOND, "one need more", |s| s.row(29).contains(&format!("◆ {want} need you")));
+}
+
+// Runs (GA-409): At work and a run's log on the fake Hersir, live.
+
+/// Whether row `y` of the screen holds `text`.
+fn row_has(s: &Screen, y: u16, text: &str) -> bool {
+    s.row(y).contains(text)
+}
+
+#[test]
+fn at_work_changes_within_a_second_when_a_run_starts_or_ends() {
+    let fake = FakeHersir::start();
+    let (mut s, rx) = screen(&fake, 120, 30);
+    s.keys("w");
+    assert_eq!(s.view(), "work");
+    s.assert_shows("At work 3");
+    s.assert_shows("Mollie webhook: retry failed payment updates");
+    // GFW-1's run ends: the window's live_runs has two
+    let live = demo_json("live_runs");
+    let fewer: Vec<Value> = live.as_array().unwrap().iter().filter(|r| r["runId"] != GFW_1_LIVE).cloned().collect();
+    fake.answer("live_runs", Value::Array(fewer));
+    let t = Instant::now();
+    fake.emit("runs-changed", json!({}));
+    pump_until(&mut s, &rx, SECOND, "GFW-1's run gone from At work", |s| s.shows("At work 2") && !s.shows("Mollie webhook"));
+    assert!(t.elapsed() < SECOND, "{:?}", t.elapsed());
+    assert!(s.row(29).contains("● 2 at work"));
+    // and one starts
+    fake.answer("live_runs", live);
+    let t = Instant::now();
+    fake.emit("runs-changed", json!({}));
+    pump_until(&mut s, &rx, SECOND, "GFW-1's run back in At work", |s| s.shows("At work 3") && s.shows("Mollie webhook: retry failed payment updates"));
+    assert!(t.elapsed() < SECOND, "{:?}", t.elapsed());
+    // its last line follows its log
+    let t = Instant::now();
+    fake.emit("run-events", json!({"runId": GFW_1_LIVE, "events": [step(24)]}));
+    pump_until(&mut s, &rx, SECOND, "GFW-1's last line", |s| s.shows(&step_text(24)));
+    assert!(t.elapsed() < SECOND, "{:?}", t.elapsed());
+}
+
+#[test]
+fn a_live_runs_new_events_show_within_a_second_in_order_and_once() {
+    let fake = FakeHersir::start();
+    let (mut s, rx) = screen(&fake, 120, 30);
+    s.keys("w G Enter");
+    assert_eq!(s.view(), "run");
+    assert!(s.row(0).contains("● GFW-1 · Backend Agent · Running"), "{}", s.row(0));
+    // following: each new event at the end (the pane's last row) within a second, without a key
+    for seq in 24..32 {
+        let t = Instant::now();
+        fake.emit("run-events", json!({"runId": GFW_1_LIVE, "events": [step(seq)]}));
+        pump_until(&mut s, &rx, SECOND, "the new event at the end", |s| row_has(s, 28, &step_text(seq)));
+        assert!(t.elapsed() < SECOND, "{seq}: {:?}", t.elapsed());
+    }
+    // a batch, as Hersir sends them at most every 250 ms, and one it has already
+    fake.emit("run-events", json!({"runId": GFW_1_LIVE, "events": [step(31), step(32), step(33), step(34)]}));
+    pump_until(&mut s, &rx, SECOND, "the batch", |s| row_has(s, 28, &step_text(34)));
+    // another run's events don't show here
+    fake.emit("run-events", json!({"runId": "demo-run-kade-6-1", "events": [{"seq": 50, "event": {"kind": "tool_use", "name": "Bash", "summary": "not-this-run"}}]}));
+    pump(&mut s, &rx, Duration::from_millis(300), |_| false);
+    let lines = whole_log(&mut s);
+    for seq in 24..=34 {
+        assert_eq!(count(&lines, &step_text(seq)), 1, "{seq} once:\n{}", lines.join("\n"));
+    }
+    let at = |seq: u64| lines.iter().position(|l| l.contains(&step_text(seq))).unwrap();
+    assert!((24..34).all(|seq| at(seq) < at(seq + 1)), "in order:\n{}", lines.join("\n"));
+    assert_eq!(count(&lines, "not-this-run"), 0);
+    // nothing was missing: it never asked for the events after one
+    let after: Vec<Value> = fake.calls().iter().filter(|(c, _)| c == "run_events").map(|(_, a)| a["afterSeq"].clone()).collect();
+    assert!(after.iter().all(Value::is_null), "{after:?}");
+}
+
+#[test]
+fn after_hersir_restarts_during_a_live_run_its_log_goes_on_without_missing_or_doubled_events() {
+    let mut fake = FakeHersir::start();
+    let mut log: Vec<Value> = demo_by("run_events", GFW_1_LIVE).as_array().unwrap().clone();
+    fake.run_log(GFW_1_LIVE, log.clone());
+    let (mut s, rx) = screen(&fake, 120, 30);
+    open_run(&mut s, GFW_1, GFW_1_LIVE);
+    // two events come live
+    log.extend([step(24), step(25)]);
+    fake.run_log(GFW_1_LIVE, log.clone());
+    fake.emit("run-events", json!({"runId": GFW_1_LIVE, "events": [step(24), step(25)]}));
+    pump_until(&mut s, &rx, SECOND, "25 at the end", |s| row_has(s, 28, &step_text(25)));
+    // Hersir restarts (the connection ends, it listens on); the run goes on meanwhile
+    fake.drop_all();
+    pump_until(&mut s, &rx, 2 * SECOND, "Reconnecting…", |s| s.row(29).contains("Reconnecting…"));
+    log.extend((26..=30).map(step));
+    fake.run_log(GFW_1_LIVE, log.clone());
+    let before = fake.calls().len();
+    pump_until(&mut s, &rx, 5 * SECOND, "back, with what came meanwhile", |s| s.row(29).contains(CONNECTED) && row_has(s, 28, &step_text(30)));
+    let asked = |fake: &FakeHersir, from: usize| -> Vec<Value> {
+        fake.calls()[from..].iter().filter(|(c, a)| c == "run_events" && a["runId"] == GFW_1_LIVE).map(|(_, a)| a["afterSeq"].clone()).collect()
+    };
+    assert_eq!(asked(&fake, before), vec![json!(25)], "it asks from the last event it had");
+    // the next batch overlaps what it got meanwhile
+    log.extend((31..=32).map(step));
+    fake.run_log(GFW_1_LIVE, log.clone());
+    fake.emit("run-events", json!({"runId": GFW_1_LIVE, "events": [step(29), step(30), step(31), step(32)]}));
+    pump_until(&mut s, &rx, SECOND, "32 at the end", |s| row_has(s, 28, &step_text(32)));
+    // Hersir quits, and starts again later
+    fake.quit();
+    pump_until(&mut s, &rx, 2 * SECOND, "Reconnecting… after a quit", |s| s.row(29).contains("Reconnecting…"));
+    log.extend((33..=36).map(step));
+    fake.run_log(GFW_1_LIVE, log.clone());
+    std::thread::sleep(Duration::from_millis(300));
+    let before = fake.calls().len();
+    fake.listen();
+    pump_until(&mut s, &rx, 10 * SECOND, "back after a quit, with what came meanwhile", |s| s.row(29).contains(CONNECTED) && row_has(s, 28, &step_text(36)));
+    assert_eq!(asked(&fake, before), vec![json!(32)]);
+    // live again
+    log.push(step(37));
+    fake.run_log(GFW_1_LIVE, log.clone());
+    fake.emit("run-events", json!({"runId": GFW_1_LIVE, "events": [step(37)]}));
+    pump_until(&mut s, &rx, SECOND, "37 at the end", |s| row_has(s, 28, &step_text(37)));
+    // every event once, in order
+    let lines = whole_log(&mut s);
+    for seq in 24..=37 {
+        assert_eq!(count(&lines, &step_text(seq)), 1, "{seq} once:\n{}", lines.join("\n"));
+    }
+    let at = |seq: u64| lines.iter().position(|l| l.contains(&step_text(seq))).unwrap();
+    assert!((24..37).all(|seq| at(seq) < at(seq + 1)), "in order:\n{}", lines.join("\n"));
+    assert_eq!(count(&lines, "Read resources/views/admin/orders/index.blade.php"), 1, "the demo's last event once");
+    assert_eq!(count(&lines, "I'll pick up where the last run stopped"), 1, "the demo's first text once");
 }

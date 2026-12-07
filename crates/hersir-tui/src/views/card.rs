@@ -1,6 +1,7 @@
 //! A card: its title, its properties (column, assignee, priority, labels, builds on and needed by, a hold and its reason,
 //! its pull request), its description and acceptance criteria as Markdown, its comments (newest last), its runs and its
-//! files. It scrolls; `/` finds a word in it.
+//! files. It scrolls; `/` finds a word in it. Enter selects one of its runs (the first in sight, else the newest), ↑ ↓
+//! move between them, and Enter opens the selected run's log.
 use super::{Ctx, Reply, Route, View, ViewInfo};
 use crate::keys::{KeyHelp, Move, Typed, help, is, movement, type_into};
 use crate::live::Changed;
@@ -12,7 +13,7 @@ use crate::views::board::priority_name;
 use gizai_core::builds_on::{BuildsOn, Linked};
 use gizai_core::model::{Comment, FileRow, Run, Task};
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -25,7 +26,9 @@ const KEYS: &[KeyHelp] = &[
     help("g G  Home End", "Top, bottom"),
     help("/", "Find in this card; Enter goes to it"),
     help("n", "The next one found"),
-    help("Esc", "Back to the board, on this card"),
+    help("Enter", "Select a run (the first in sight, else the newest); on a run: open its log"),
+    help("↑ ↓  j k on a run", "The run above, below"),
+    help("Esc", "Back to the board, on this card (on a run: scroll again)"),
 ];
 
 /// The width of a property's name: "Pull request" and a space.
@@ -39,7 +42,7 @@ fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
         task: s.get_task(&id).map_err(err),
         builds_on: s.get_builds_on(&id).map_err(err),
         comments: s.list_comments(&id).map_err(err),
-        runs: s.list_runs(&id).map_err(err),
+        runs: s.list_runs(&id).map(newest_first).map_err(err),
         files: s.list_files("task", &id).map_err(err),
         id,
         lines: Vec::new(),
@@ -49,6 +52,10 @@ fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
         find: String::new(),
         finding: false,
         found: None,
+        run_rows: Vec::new(),
+        run_sel: None,
+        reveal: false,
+        body: Rect::default(),
     })
 }
 
@@ -69,6 +76,14 @@ pub struct Card {
     finding: bool,
     /// The line the search found.
     found: Option<usize>,
+    /// Each run's lines in `lines`: its id, its first line and how many.
+    run_rows: Vec<(String, usize, usize)>,
+    /// The selected run (Enter opens it); None: the keys scroll.
+    run_sel: Option<String>,
+    /// The selected run comes into sight at the next draw.
+    reveal: bool,
+    /// Where the lines were drawn, for the mouse.
+    body: Rect,
 }
 
 impl Card {
@@ -89,11 +104,13 @@ impl Card {
         }
     }
 
-    fn build(&self, w: usize, ctx: &Ctx) -> Vec<Line<'static>> {
+    /// Its lines at width `w`, and where each run's are.
+    fn build(&self, w: usize, ctx: &Ctx) -> (Vec<Line<'static>>, Vec<(String, usize, usize)>) {
         let t = ctx.theme;
+        let mut rows = Vec::new();
         let task = match &self.task {
             Ok(task) => task,
-            Err(e) => return wrap(&[Span::styled(format!("Couldn't load the card: {e}"), t.danger())], w, &[], &[]),
+            Err(e) => return (wrap(&[Span::styled(format!("Couldn't load the card: {e}"), t.danger())], w, &[], &[]), rows),
         };
         let mut out: Vec<Line<'static>> = Vec::new();
         out.extend(wrap(&[Span::styled(task.title.clone(), t.strong())], w, &[], &[]));
@@ -117,9 +134,48 @@ impl Card {
         }
 
         self.comments_section(w, ctx, &mut out);
-        self.runs_section(w, ctx, &mut out);
+        self.runs_section(w, ctx, &mut out, &mut rows);
         self.files_section(w, t, &mut out);
-        out
+        (out, rows)
+    }
+
+    /// The runs in order, by id.
+    fn run_ids(&self) -> Vec<String> {
+        self.runs.as_ref().map(|rs| rs.iter().map(|r| r.id.clone()).collect()).unwrap_or_default()
+    }
+
+    /// Selects run `id` and brings it into sight.
+    fn select_run(&mut self, id: String) {
+        self.run_sel = Some(id);
+        self.reveal = true;
+    }
+
+    /// The run whose lines hold line `i`.
+    fn run_at_line(&self, i: usize) -> Option<&str> {
+        self.run_rows.iter().find(|(_, first, n)| i >= *first && i < first + n).map(|(id, _, _)| id.as_str())
+    }
+
+    /// Enter: opens the selected run; else selects the first run in sight, or else the newest.
+    fn enter(&mut self) -> Reply {
+        if let Some(id) = &self.run_sel {
+            return Reply::Open(super::run::route(&self.id, id));
+        }
+        let in_sight = self.run_rows.iter().find(|(_, first, n)| first + n > self.top && *first < self.top + self.page).map(|(id, _, _)| id.clone());
+        match in_sight.or_else(|| self.run_ids().into_iter().next()) {
+            Some(id) => {
+                self.select_run(id);
+                Reply::Done
+            }
+            None => Reply::Ignored,
+        }
+    }
+
+    /// ↑ ↓ on a run: the run above or below (it stays on the first or the last).
+    fn step_run(&mut self, down: bool) {
+        let ids = self.run_ids();
+        let Some(at) = self.run_sel.as_ref().and_then(|id| ids.iter().position(|x| x == id)) else { return };
+        let to = if down { (at + 1).min(ids.len() - 1) } else { at.saturating_sub(1) };
+        self.select_run(ids[to].clone());
     }
 
     fn properties(&self, task: &Task, w: usize, ctx: &Ctx, out: &mut Vec<Line<'static>>) {
@@ -226,7 +282,7 @@ impl Card {
         }
     }
 
-    fn runs_section(&self, w: usize, ctx: &Ctx, out: &mut Vec<Line<'static>>) {
+    fn runs_section(&self, w: usize, ctx: &Ctx, out: &mut Vec<Line<'static>>, rows: &mut Vec<(String, usize, usize)>) {
         let t = ctx.theme;
         let runs = match &self.runs {
             Err(e) => {
@@ -249,6 +305,7 @@ impl Card {
                 None => "–".into(),
             };
             let tokens = format!("{} in · {} out", text::tokens_count(r.input_tokens), text::tokens_count(r.output_tokens));
+            let first = out.len();
             if one_line {
                 out.push(cut_line(vec![Span::raw("  "), Span::styled(text::pad(&r.agent_name, 18), t.text()), Span::styled(text::pad(&state, 22), style),
                     Span::styled(text::pad(&took, 12), t.dim()), Span::styled(tokens, t.faint())], w));
@@ -256,6 +313,7 @@ impl Card {
                 out.push(cut_line(vec![Span::raw("  "), Span::styled(r.agent_name.clone(), t.text()), Span::styled(" · ", t.faint()), Span::styled(state, style)], w));
                 out.push(cut_line(vec![Span::raw("    "), Span::styled(took, t.dim()), Span::styled(" · ", t.faint()), Span::styled(tokens, t.faint())], w));
             }
+            rows.push((r.id.clone(), first, out.len() - first));
         }
     }
 
@@ -277,6 +335,12 @@ impl Card {
             }
         }
     }
+}
+
+/// A card's runs newest first, as Hersir lists them (`runs::list_for_task`), whatever order they came in.
+fn newest_first(mut runs: Vec<Run>) -> Vec<Run> {
+    runs.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.id.cmp(&a.id)));
+    runs
 }
 
 /// A section's heading, after an empty line: "Comments 2".
@@ -406,6 +470,10 @@ impl View for Card {
     /// Loads again each part that may have changed, as the window's card page does for the same tables; it is drawn
     /// again (who works on it comes from the shared data), at the same place.
     fn changed(&mut self, changed: &Changed, ctx: &Ctx) {
+        // a live run's new events change nothing a card shows
+        if changed.only_run_events() {
+            return;
+        }
         let s = ctx.source;
         let id = self.id.as_str();
         let err = |e: crate::source::SourceError| e.0;
@@ -418,8 +486,13 @@ impl View for Card {
         if changed.read("list_comments") {
             self.comments = s.list_comments(id).map_err(err);
         }
-        if changed.read("list_runs") {
-            self.runs = s.list_runs(id).map_err(err);
+        if changed.read("list_runs") || changed.runs {
+            self.runs = s.list_runs(id).map(newest_first).map_err(err);
+            if let Some(sel) = &self.run_sel
+                && !self.run_ids().contains(sel)
+            {
+                self.run_sel = None;
+            }
         }
         if changed.read("list_files") {
             self.files = s.list_files("task", id).map_err(err);
@@ -442,6 +515,31 @@ impl View for Card {
                 Typed::Changed | Typed::Ignored => {}
             }
             return Reply::Done;
+        }
+        if self.run_sel.is_some() {
+            match k.code {
+                KeyCode::Esc => {
+                    self.run_sel = None;
+                    return Reply::Done;
+                }
+                KeyCode::Enter => return self.enter(),
+                _ => {}
+            }
+            match movement(&k) {
+                Some(Move::Up) => {
+                    self.step_run(false);
+                    return Reply::Done;
+                }
+                Some(Move::Down) => {
+                    self.step_run(true);
+                    return Reply::Done;
+                }
+                // any other key scrolls again, from the run
+                _ => self.run_sel = None,
+            }
+        }
+        if k.code == KeyCode::Enter {
+            return self.enter();
         }
         if is(&k, '/') {
             self.finding = true;
@@ -477,10 +575,25 @@ impl View for Card {
         Reply::Done
     }
 
+    /// The wheel scrolls; a click on a run selects it, a click on the selected run opens it.
     fn mouse(&mut self, m: MouseEvent, _ctx: &Ctx) -> Reply {
         match m.kind {
             MouseEventKind::ScrollUp => self.top = self.top.saturating_sub(3),
             MouseEventKind::ScrollDown => self.top = self.top.saturating_add(3),
+            MouseEventKind::Down(MouseButton::Left) => {
+                let b = self.body;
+                if m.row < b.y || m.row >= b.y + b.height {
+                    return Reply::Ignored;
+                }
+                let Some(id) = self.run_at_line(self.top + (m.row - b.y) as usize).map(str::to_string) else {
+                    self.run_sel = None;
+                    return Reply::Done;
+                };
+                if self.run_sel.as_deref() == Some(id.as_str()) {
+                    return Reply::Open(super::run::route(&self.id, &id));
+                }
+                self.run_sel = Some(id);
+            }
             _ => return Reply::Ignored,
         }
         Reply::Done
@@ -494,14 +607,26 @@ impl View for Card {
         // one column of margin on each side
         let w = area.width - 2;
         if self.built_for != w || self.lines.is_empty() {
-            self.lines = self.build(w as usize, ctx);
+            (self.lines, self.run_rows) = self.build(w as usize, ctx);
             self.built_for = w;
         }
         let find_line = self.finding || !self.find.is_empty();
         let body_h = area.height.saturating_sub(1 + find_line as u16) as usize;
         self.page = body_h.max(1);
         let n = self.lines.len();
+        let selected = self.run_sel.as_ref().and_then(|id| self.run_rows.iter().find(|(r, _, _)| r == id)).map(|(_, first, len)| (*first, *len));
+        if self.reveal
+            && let Some((first, len)) = selected
+        {
+            if first < self.top {
+                self.top = first;
+            } else if first + len > self.top + body_h {
+                self.top = (first + len).saturating_sub(body_h);
+            }
+        }
+        self.reveal = false;
         self.top = self.top.min(n.saturating_sub(body_h));
+        self.body = Rect { x: area.x, y: area.y + 1, width: area.width, height: body_h as u16 };
 
         // the header: mark, id and project (the title is the first line under it), and where it is scrolled to
         let mut head = vec![Span::raw(" ")];
@@ -530,7 +655,8 @@ impl View for Card {
         for (i, line) in self.lines.iter().skip(self.top).take(body_h).enumerate() {
             let y = area.y + 1 + i as u16;
             f.buffer_mut().set_line(area.x + 1, y, line, w);
-            if self.found == Some(self.top + i) {
+            let at = self.top + i;
+            if self.found == Some(at) || selected.is_some_and(|(first, len)| at >= first && at < first + len) {
                 f.buffer_mut().set_style(Rect { x: area.x, y, width: area.width, height: 1 }, t.selected(ctx.focused));
             }
         }
