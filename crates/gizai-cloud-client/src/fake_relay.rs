@@ -21,11 +21,12 @@
 //!   a pairing's 5 minutes; `relay_blobs`, `relay_blob_bytes` and `expire_relay_blob` show and age the blobs, and
 //!   `repeat_next_blob_id` plays a Hersir Cloud that gives a blob id twice (GA-380); `drop_events` keeps the server's
 //!   events of a name, such as `pairing.joined`, from everyone, and `set_pairing_length` makes new pairings shorter
-//!   (GA-383).
-use std::collections::{HashMap, HashSet};
+//!   (GA-383); `set_relay_delay` makes each `client-m` reach the other member that much later, in order, as over a
+//!   slow relay (GA-421).
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::TcpStream;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -78,6 +79,8 @@ pub(super) struct RelayState {
     tamper: Vec<(Option<String>, Tamper)>,
     held: Option<(String, String, Value)>,
     relayed: Vec<Relayed>,
+    /// How much later each `client-m` reaches the other member (`set_relay_delay`).
+    delay: Duration,
     /// The next join's, or confirmation's, X25519 key is replaced (`replace_next_join_key`).
     swap_join: bool,
     swap_confirm: bool,
@@ -158,6 +161,8 @@ struct SocketState {
 
 enum Out {
     Text(String),
+    /// A `client-m` sent at this time, after the ones before it (`set_relay_delay`).
+    Later(Instant, String),
     Close,
 }
 
@@ -215,6 +220,12 @@ impl super::FakeCloud {
     /// The next `client-m` (from `from`, a device id; None: from anyone) is tampered with as `how` says.
     pub fn tamper_next(&self, from: Option<&str>, how: Tamper) {
         self.state().relay.tamper.push((from.map(|f| f.to_ascii_lowercase()), how));
+    }
+
+    /// Each `client-m` reaches the other member `delay` later from now on, in the order they came, as over a slow relay
+    /// (GA-421: a call and its answer each take one); `Duration::ZERO`: at once, as before.
+    pub fn set_relay_delay(&self, delay: Duration) {
+        self.state().relay.delay = delay;
     }
 
     /// Closes a device's connections to Reverb, as when its Hersir quits or its network goes: presence says it left.
@@ -789,6 +800,8 @@ pub(super) fn socket(shared: &Shared, stream: TcpStream) {
     };
     let hello = json!({ "socket_id": socket_id, "activity_timeout": 30 });
     let mut alive = ws.send(Message::Text(json!({ "event": "pusher:connection_established", "data": hello.to_string() }).to_string().into())).is_ok();
+    // delayed client-m, in the order they came (set_relay_delay)
+    let mut later: VecDeque<(Instant, String)> = VecDeque::new();
     while alive && !shared.stop.load(std::sync::atomic::Ordering::SeqCst) {
         match ws.read() {
             Ok(Message::Text(t)) => handle(shared, &socket_id, &t),
@@ -800,6 +813,7 @@ pub(super) fn socket(shared: &Shared, stream: TcpStream) {
         while let Ok(out) = rx.try_recv() {
             match out {
                 Out::Text(t) => alive = ws.send(Message::Text(t.into())).is_ok(),
+                Out::Later(at, t) => later.push_back((at, t)),
                 Out::Close => {
                     let _ = ws.close(None);
                     let _ = ws.flush();
@@ -809,6 +823,10 @@ pub(super) fn socket(shared: &Shared, stream: TcpStream) {
             if !alive {
                 break;
             }
+        }
+        while alive && later.front().is_some_and(|(at, _)| *at <= Instant::now()) {
+            let Some((_, t)) = later.pop_front() else { break };
+            alive = ws.send(Message::Text(t.into())).is_ok();
         }
     }
     gone(shared, &socket_id);
@@ -936,9 +954,11 @@ fn handle(shared: &Shared, socket_id: &str, text: &str) {
 fn pass(s: &mut State, socket_id: &str, channel: &str, from: &str, data: &Value) {
     s.relay.relayed.push(Relayed { channel: channel.to_string(), from: from.to_string(), data: data.clone() });
     let text = json!({ "event": "client-m", "channel": channel, "data": data }).to_string();
+    let delay = s.relay.delay;
     for (sid, sock) in &s.relay.sockets {
         if sid != socket_id && sock.channels.contains(channel) {
-            let _ = sock.out.send(Out::Text(text.clone()));
+            let out = if delay.is_zero() { Out::Text(text.clone()) } else { Out::Later(Instant::now() + delay, text.clone()) };
+            let _ = sock.out.send(out);
         }
     }
 }
