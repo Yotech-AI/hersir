@@ -1,7 +1,9 @@
 //! Terminals (GA-133): your shell in a pseudo-terminal, as many as you open, kept in memory while Gizai runs and never
 //! written anywhere: no file, database row, log, Memory note or card gets what a terminal shows or is sent
-//! (docs/research/terminal.md §3.2, §5.5 and §5.6). Gizai's window is their only user; no agent or Chief tool
-//! reaches them. The app checks the folder first (src-tauri/src/terminal.rs).
+//! (docs/research/terminal.md §3.2, §5.5 and §5.6). Gizai's window and the terminal app on this computer (GA-404) are
+//! their only users; no agent or Chief tool reaches them. The app checks the folder first (src-tauri/src/terminal.rs).
+//! GA-407: the Chief's CLI runs in one too, started by the app in the Chief's own folder (src-tauri/src/chief_terminal.rs);
+//! `tree` gives its program's process tree, to which the app binds the CLI's key for Hersir's tools.
 //! - A terminal is portable-pty's pseudo-terminal (ConPTY on Windows) with a shell in it (`os::user_shell`), started in
 //!   an Editor folder with the environment it is given (`environment`).
 //! - Output: a thread per terminal reads up to 64 KB at a time and keeps the last 256 KB; another sends what came to the
@@ -219,7 +221,7 @@ impl Terminals {
         let job = {
             let added = os::Job::new().and_then(|job| {
                 let process = child.as_raw_handle().ok_or_else(|| io::Error::other("it has no handle"))?;
-                job.add(process as _).map(|()| job)
+                job.add(process as _).map(|()| Arc::new(job))
             });
             match added {
                 Ok(job) => job,
@@ -391,6 +393,20 @@ impl Terminals {
         }
     }
 
+    /// GA-407: the terminal's program and everything it starts, as `os::Tree::contains` checks them: on Linux and macOS
+    /// the session the program leads (a pseudo-terminal's first program leads one of its own), on Windows the terminal's
+    /// Job Object. For a terminal that is open and still runs its program; else why not.
+    pub fn tree(&self, id: &str) -> Result<os::Tree, String> {
+        let s = self.find(id)?;
+        if lock(&s.state).ended.is_some() || s.reaped.load(Ordering::SeqCst) {
+            return Err(closed());
+        }
+        #[cfg(unix)]
+        return Ok(os::Tree::session_led_by(s.pid));
+        #[cfg(windows)]
+        return Ok(os::Tree::in_job(s.job.clone()));
+    }
+
     fn find(&self, id: &str) -> Result<Arc<Session>, String> {
         lock(&self.list.sessions).iter().find(|s| s.id == id).cloned().ok_or_else(closed)
     }
@@ -428,9 +444,9 @@ struct Session {
     /// Linux and macOS: stops the reader and the writer when the terminal closes.
     #[cfg(unix)]
     wake: Wake,
-    /// Windows: the shell and everything it starts.
+    /// Windows: the shell and everything it starts (shared with its `Tree`, GA-407).
     #[cfg(windows)]
-    job: os::Job,
+    job: Arc<os::Job>,
     list: Weak<List>,
     changed: Changed,
 }

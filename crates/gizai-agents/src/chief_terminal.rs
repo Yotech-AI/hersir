@@ -1,0 +1,218 @@
+//! GA-407: the Chief's CLI in a Hersir terminal (`hersir chief`, contract C2): Claude Code or Codex, interactive, with the
+//! CLI's own screen and its full tools. The app starts it in a terminal (src-tauri/src/chief_terminal.rs); this is its
+//! command line, built as a chat turn's is (`claude::ClaudeArgs`, `cli::codex_args`), but interactive: no `-p`, no stream
+//! output, no prompt.
+//!
+//! Full tools, no bypass (Jefsev, 7 Dec 2026): your own settings of the CLI, its MCP servers, skills, slash commands and
+//! hooks apply, with the CLI's own permission prompts. So the command has none of `--strict-mcp-config`,
+//! `--allowedTools`, `--setting-sources`, `--settings`, `--restricted`, `--tools`, `--disable-slash-commands` and
+//! `--permission-mode` (Claude Code), nor Codex's approval and sandbox settings; and never a flag that skips the prompts
+//! (`BYPASS`). Only the folders it may read are kept read only, on Claude Code (`--disallowedTools` with
+//! `cli::claude_read_only`'s rules).
+use std::ffi::OsString;
+use std::io::BufRead;
+use std::path::{Path, PathBuf};
+
+use crate::cli::{Kind, RunFolder, claude_read_only};
+
+/// The name Hersir's MCP server has in the Chief's CLI, as in a chat turn's MCP config: its tools are `mcp__gizai__…`.
+pub const SERVER: &str = "gizai";
+
+/// The variables Hersir's MCP shim reads (`hersir-mcp`): the socket and the key. Codex passes them on to the shim from its
+/// own environment (`mcp_servers.gizai.env_vars`), so the key is never in its command line.
+pub const SHIM_VARS: [&str; 2] = ["HERSIR_SOCKET", "HERSIR_TOKEN"];
+
+/// The flags and settings that would let the CLI skip its own permission prompts: never in the Chief's command line.
+pub const BYPASS: [&str; 6] = ["--dangerously-skip-permissions", "bypassPermissions", "--dangerously-bypass-approvals-and-sandbox", "--yolo",
+                               "danger-full-access", "--allow-dangerously-skip-permissions"];
+
+/// Which session the CLI starts with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Session {
+    /// A new one: Claude Code's with this id (`--session-id`, so Hersir knows it); Codex picks its own id (None), which
+    /// Hersir reads from its session log afterwards (`codex_session_since`).
+    New(Option<String>),
+    /// Continue this one: `claude --resume <id>`, `codex resume <id>`.
+    Resume(String),
+}
+
+/// The Chief's CLI as its terminal starts it.
+#[derive(Debug, Clone)]
+pub struct ChiefCli {
+    /// Claude Code or Codex (`can_run`).
+    pub kind: Kind,
+    pub session: Session,
+    /// The Chief's model and effort, when the CLI is of the kind its own Runs on is (a Claude model means nothing to Codex).
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The Chief's instructions and memory, as its chat's system prompt, with the terminal's own lines.
+    pub system_prompt: String,
+    /// Claude Code: the MCP config file with Hersir's server (`SERVER`), user-only. Your own MCP servers load beside it.
+    pub mcp_config: Option<PathBuf>,
+    /// Codex: Hersir's MCP shim, which gets the socket and the key from Codex's environment (`SHIM_VARS`).
+    pub shim: Option<PathBuf>,
+    /// The folders it may read: the Chief's copies of the code (read only) and its own folders (agent form → Folders). Claude
+    /// Code gets each with `--add-dir`, and Edit and Write refused in the read ones (`claude_read_only`); Codex none, as
+    /// it reads outside its writable roots anyway.
+    pub folders: Vec<RunFolder>,
+}
+
+/// Whether the Chief can run in a terminal on a CLI of this kind: Claude Code or Codex.
+pub fn can_run(kind: Kind) -> bool {
+    matches!(kind, Kind::ClaudeCode | Kind::Codex)
+}
+
+impl ChiefCli {
+    /// The arguments after the program.
+    pub fn args(&self) -> Vec<String> {
+        match self.kind {
+            Kind::ClaudeCode => self.claude_args(),
+            Kind::Codex => self.codex_args(),
+            Kind::Gemini | Kind::Other => vec![],
+        }
+    }
+
+    /// `claude [--session-id <id> | --resume <id>] [--mcp-config <file>] [--model …] [--effort …] --append-system-prompt …
+    /// [--add-dir <folders…>] [--disallowedTools=Edit(//<folder>/**),Write(//<folder>/**),…]`.
+    fn claude_args(&self) -> Vec<String> {
+        let mut a: Vec<String> = vec![];
+        match &self.session {
+            Session::Resume(id) => a.extend(["--resume".into(), id.clone()]),
+            Session::New(Some(id)) => a.extend(["--session-id".into(), id.clone()]),
+            Session::New(None) => {}
+        }
+        if let Some(p) = &self.mcp_config {
+            a.extend(["--mcp-config".into(), p.display().to_string()]);
+        }
+        if let Some(m) = &self.model {
+            a.extend(["--model".into(), m.clone()]);
+        }
+        if let Some(e) = &self.effort {
+            a.extend(["--effort".into(), e.clone()]);
+        }
+        if !self.system_prompt.is_empty() {
+            a.extend(["--append-system-prompt".into(), self.system_prompt.clone()]);
+        }
+        // Variadic options last, each followed only by its own values (as `ClaudeArgs::argv`).
+        if !self.folders.is_empty() {
+            a.push("--add-dir".into());
+            a.extend(self.folders.iter().map(|f| f.path.clone()));
+        }
+        a.extend(crate::claude::tools_flag("--disallowedTools", &claude_read_only(&self.folders)));
+        a
+    }
+
+    /// `codex [resume <id>] [-m …] [-c model_reasoning_effort=…] -c mcp_servers.gizai.command=<shim>
+    /// -c mcp_servers.gizai.env_vars=["HERSIR_SOCKET","HERSIR_TOKEN"] -c developer_instructions=<the system prompt>`.
+    fn codex_args(&self) -> Vec<String> {
+        let mut a: Vec<String> = vec![];
+        if let Session::Resume(id) = &self.session {
+            a.extend(["resume".into(), id.clone()]);
+        }
+        if let Some(m) = &self.model {
+            a.extend(["-m".into(), m.clone()]);
+        }
+        if let Some(e) = &self.effort {
+            a.extend(["-c".into(), format!("model_reasoning_effort={}", toml_string(e))]);
+        }
+        if let Some(shim) = &self.shim {
+            a.extend(["-c".into(), format!("mcp_servers.{SERVER}.command={}", toml_string(&shim.display().to_string()))]);
+            a.extend(["-c".into(), format!("mcp_servers.{SERVER}.env_vars=[{}]", SHIM_VARS.map(toml_string).join(","))]);
+        }
+        if !self.system_prompt.is_empty() {
+            a.extend(["-c".into(), format!("developer_instructions={}", toml_string(&self.system_prompt))]);
+        }
+        a
+    }
+}
+
+/// `s` as a TOML basic string, for `codex -c key=value`: in double quotes, with `\`, `"` and every control character
+/// escaped (a basic string can't hold a line break as it is). JSON's string escapes are TOML's, but for DEL.
+pub fn toml_string(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into()).replace('\u{7f}', "\\u007F")
+}
+
+/// What to start in the terminal for the CLI's program `bin`, and the arguments that go before its own: on Windows an npm
+/// `.cmd` shim runs what the shim would (`os::npm_shim`, as `os::command` does), so the arguments reach the CLI unchanged.
+pub fn program(bin: &Path) -> (PathBuf, Vec<OsString>) {
+    #[cfg(windows)]
+    if let Some((runs, script)) = crate::os::npm_shim(bin) {
+        return (runs, script.into_iter().map(OsString::from).collect());
+    }
+    (bin.to_path_buf(), vec![])
+}
+
+/// A session id as the CLIs write them: letters, digits and `-` (a UUID), so it can be part of a file name.
+fn plain_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// Whether Claude Code keeps the session `id` in the account folder `config_dir` (its CLAUDE_CONFIG_DIR, else `~/.claude`):
+/// `projects/<the folder it ran in>/<id>.jsonl`. Claude Code writes it once the session has a message, so a session nobody
+/// wrote in can't be resumed and the next one starts anew. Only reads.
+pub fn claude_session_saved(config_dir: &Path, id: &str) -> bool {
+    if !plain_id(id) {
+        return false;
+    }
+    let name = format!("{id}.jsonl");
+    std::fs::read_dir(config_dir.join("projects")).into_iter().flatten().flatten().any(|e| e.path().join(&name).is_file())
+}
+
+/// How many of the newest date folders of Codex's session logs `codex_session_since` looks in.
+const CODEX_RECENT_DAYS: usize = 3;
+
+/// The longest first line of a Codex session log Hersir reads (its `session_meta`, with Codex's instructions in it).
+const CODEX_META_MAX: u64 = 1024 * 1024;
+
+/// Codex: the session it wrote in `cwd` since `since_ms` (ms since 1970), the one written last: its id. From its session
+/// logs in the account folder `codex_home` (CODEX_HOME, else `~/.codex`), `sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`,
+/// in the newest `CODEX_RECENT_DAYS` date folders: a log changed since then whose first line (`session_meta`) names `cwd`.
+/// None when there is none, as when nothing was said in the session (Codex writes a session's log with its first message).
+/// Only reads.
+pub fn codex_session_since(codex_home: &Path, cwd: &Path, since_ms: i64) -> Option<String> {
+    let since = std::time::UNIX_EPOCH + std::time::Duration::from_millis(u64::try_from(since_ms).unwrap_or(0));
+    let numbered = |dir: &Path| -> Vec<PathBuf> {
+        let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir(dir).into_iter().flatten().flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .filter_map(|e| Some((e.file_name().to_str()?.parse::<u32>().ok()?, e.path())))
+            .collect();
+        found.sort_by_key(|a| std::cmp::Reverse(a.0));
+        found.into_iter().map(|(_, p)| p).collect()
+    };
+    let days: Vec<PathBuf> = numbered(&codex_home.join("sessions")).iter()
+        .flat_map(|year| numbered(year).into_iter().flat_map(|month| numbered(&month)).collect::<Vec<_>>())
+        .take(CODEX_RECENT_DAYS).collect();
+    let wanted = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let mut best: Option<(std::time::SystemTime, String)> = None;
+    for day in days {
+        for e in std::fs::read_dir(&day).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !name.starts_with("rollout-") || !name.ends_with(".jsonl") {
+                continue;
+            }
+            let Some(changed) = e.metadata().ok().and_then(|m| m.modified().ok()).filter(|t| *t >= since) else { continue };
+            if best.as_ref().is_some_and(|(t, _)| *t >= changed) {
+                continue;
+            }
+            let Some((id, at)) = codex_meta(&e.path()) else { continue };
+            let at = PathBuf::from(at);
+            if at == cwd || std::fs::canonicalize(&at).is_ok_and(|c| c == wanted) {
+                best = Some((changed, id));
+            }
+        }
+    }
+    best.map(|(_, id)| id)
+}
+
+/// A Codex session log's id and the folder it ran in, from its first line (`{"type":"session_meta","payload":{"id":…,
+/// "cwd":…}}`; older logs have them at the top of the line).
+fn codex_meta(log: &Path) -> Option<(String, String)> {
+    let f = std::fs::File::open(log).ok()?;
+    let mut line = String::new();
+    std::io::BufReader::new(std::io::Read::take(f, CODEX_META_MAX)).read_line(&mut line).ok()?;
+    let v: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
+    let meta = v.get("payload").filter(|p| p.is_object()).unwrap_or(&v);
+    let id = meta.get("id").and_then(|i| i.as_str()).filter(|i| plain_id(i))?.to_string();
+    let cwd = meta.get("cwd").and_then(|c| c.as_str())?.to_string();
+    Some((id, cwd))
+}

@@ -436,6 +436,12 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     if desktop == Desktop::Answering && name == "attach_file" {
         write::attachable(&cx, &a)?;
     }
+    // GA-407: the Chief in the terminal has its CLI's full tools, which Hersir doesn't see: from its first session each call of
+    // Hersir's tools that acts waits in its chat for your Approve, and the tools that read run at once. A call you approved
+    // runs, with every other rule in force.
+    if !approved && from.is_some() && !reads_only(name) && let Some(t) = thread && crate::chief_terminal::is_its_chat(st, t) {
+        return Err(cx.keep_in_terminal(name, &a));
+    }
     // A call you approved (GA-102) was kept because of that rule, so it doesn't apply to it; every other rule does.
     if NOT_AFTER_OUTSIDE.contains(&name) && let Some(tool) = cx.outside(name, &a).await? {
         // Not run: kept under the answer for the user to approve with one click, or discard (GA-102).
@@ -539,6 +545,23 @@ impl Cx<'_> {
             None => Err("there is no chat to keep it in".into()),
         };
         not_run(name, tool, kept)
+    }
+
+    /// GA-407: keeps the call `name` of the Chief in the terminal for your Approve (`pending::keep`), as each call of Hersir's
+    /// tools that acts does there (`call_scoped`): what the call returns, for the Chief.
+    pub fn keep_in_terminal(&self, name: &str, a: &Args) -> String {
+        let kept = match self.thread {
+            Some(t) => crate::pending::keep(self.st, self.actor, t, self.from.map(|s| s.run), name, &a.0, crate::chief_terminal::TERMINAL_TOOLS)
+                .map(|_| ()),
+            None => Err("there is no chat to keep it in".into()),
+        };
+        match kept {
+            Ok(()) => format!("{name} wasn't run: in the terminal you have your CLI's full tools, so what you do in Hersir waits for the user's \
+                Approve. Hersir keeps the call for them to approve with one click, in hersir-tui or on Hersir's Chat page. Tell them in a sentence \
+                what it does."),
+            Err(e) => format!("{name} wasn't run: in the terminal what you do in Hersir waits for the user's Approve, and Hersir couldn't keep the \
+                call for them ({e}). Tell the user what you would do, so they can do it themselves in Hersir."),
+        }
     }
 
     /// GA-323: keeps the call `name` (create_agent or update_agent) for the user's Approve, as it gives the agent `who` what

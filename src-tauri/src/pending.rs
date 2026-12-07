@@ -100,10 +100,12 @@ static ENDING: Mutex<()> = Mutex::new(());
 
 /// You decided on `a`: its note in the chat, then `ANSWER_DONE` when no call of the chat waits any more (of an earlier
 /// answer neither) and the Chief isn't answering there. That one is for you only: it isn't a decision note, so the
-/// Chief's next answer (`for_turn`) and a hand-over leave it out.
+/// Chief's next answer (`for_turn`) and a hand-over leave it out. GA-407: not in the chat of the Chief in the terminal,
+/// where nobody sends a message: the Chief goes on in the terminal.
 fn decided(st: &AppState, a: &PendingAction, text: &str) {
     note(st, a, text);
-    if crate::chat::answering(st, &a.thread_id) || !core::waiting(&st.db, &a.thread_id).is_ok_and(|w| w.is_empty()) {
+    if crate::chat::answering(st, &a.thread_id) || !core::waiting(&st.db, &a.thread_id).is_ok_and(|w| w.is_empty())
+        || crate::chief_terminal::is_its_chat(st, &a.thread_id) {
         return;
     }
     crate::chat::note(st, &a.thread_id, ANSWER_DONE, json!({"kind": "pending_done", "run": a.run_id}));

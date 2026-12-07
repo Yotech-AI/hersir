@@ -247,6 +247,49 @@ pub fn desktop_thread(db: &Db, you: &str, agent_id: &str) -> Result<(String, boo
     })
 }
 
+/// GA-407: the title of the chat of the Chief in the terminal (`terminal_thread`), word for word as the card has it.
+pub const IN_THE_TERMINAL: &str = "Chief in the terminal";
+
+/// GA-407: the setting that holds the id of the chat of the Chief in the terminal (`terminal_thread`), so it stays that chat
+/// when you rename it.
+pub const TERMINAL_CHAT: &str = "chief_terminal_chat";
+
+/// GA-407: the chat of the Chief in the terminal (`hersir chief`): the one made for it before (`TERMINAL_CHAT`), else, in the
+/// same write, a new chat of yours with the Chief `agent_id`, titled `IN_THE_TERMINAL` and marked as having used `outside`,
+/// a tool from outside Hersir (`mark_outside`), from the start: the Chief there has its CLI's full tools, which Hersir doesn't
+/// see. One that was deleted since is replaced by a new one. Returns its id and whether it is new.
+pub fn terminal_thread(db: &Db, you: &str, agent_id: &str, outside: &str) -> Result<(String, bool)> {
+    db.write(Some(you), |w| {
+        if let Some(id) = kept_terminal_thread(w.conn())? {
+            return Ok((id, false));
+        }
+        let id = insert_thread(w, you, agent_id, IN_THE_TERMINAL, None)?;
+        mark_in(w, &id, outside)?;
+        crate::settings::set_in(w, TERMINAL_CHAT, &id)?;
+        Ok((id, true))
+    })
+}
+
+/// GA-407: the chat of the Chief in the terminal, when there is one (it was made and isn't deleted): its id.
+pub fn terminal_thread_id(db: &Db) -> Result<Option<String>> {
+    db.read(kept_terminal_thread)
+}
+
+/// GA-407: whether `thread_id` is the chat of the Chief in the terminal.
+pub fn is_terminal_thread(db: &Db, thread_id: &str) -> Result<bool> {
+    Ok(db.read(|c| Ok(crate::settings::get_in::<String>(c, TERMINAL_CHAT)?))?.is_some_and(|id| id == thread_id))
+}
+
+/// The chat `TERMINAL_CHAT` names, when it exists.
+fn kept_terminal_thread(c: &rusqlite::Connection) -> Result<Option<String>> {
+    let Some(id) = crate::settings::get_in::<String>(c, TERMINAL_CHAT)? else { return Ok(None) };
+    match get_thread_in(c, &id) {
+        Ok(()) => Ok(Some(id)),
+        Err(Error::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// GA-351: who a message of yours came from, in its meta (`from`), when it came from Claude Desktop's ask_chief: saved as
 /// yours, but the Chief's answer to it has Claude Desktop's limits, and a path in it isn't one you named.
 pub const CLAUDE_DESKTOP: &str = "claude-desktop";

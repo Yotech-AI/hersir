@@ -5,7 +5,11 @@
 //! - Your shell (`os::user_shell`) gets Gizai's environment with the PATH runs get (`runs::command_path`).
 //! - Every change goes to the window as `terminals-changed`, with the whole list.
 //! - Gizai quitting ends every terminal (`end_all`, from `quit`); closing the window keeps them running.
-//! - These are the window's commands only: no MCP tool and no agent or Chief tool reaches a terminal.
+//! - These are the window's commands, and the terminal app's on this computer (`LOCAL`, contract C1); a Remote device gets
+//!   `host_only`. No MCP tool and no agent or Chief tool reaches a terminal.
+//! - GA-407: the Chief's CLI runs in one too, named "Chief" (`chief_terminal`, contract C2): not in an Editor folder but in
+//!   the Chief's own (`<data>/lead`), and opened only by a caller on this computer (`chief_terminal_open`, on `LOCAL`).
+//!   From then on it is a terminal like the others: listed, attached, typed into, resized, closed and ended at a quit.
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -45,9 +49,11 @@ pub fn attach(st: &AppState, id: &str, output: Output) -> R<()> {
     st.terminals.attach(id, output)
 }
 
-/// Gizai quits: every terminal ends (SIGHUP, the pseudo-terminal closed, SIGKILL after 3 s; on Windows the Job Object).
+/// Gizai quits: every terminal ends (SIGHUP, the pseudo-terminal closed, SIGKILL after 3 s; on Windows the Job Object),
+/// and with the Chief's its key for Hersir's tools (GA-407, `chief_terminal::ended`).
 pub fn end_all(st: &AppState) {
     st.terminals.close_all();
+    crate::chief_terminal::ended(st);
 }
 
 /// Tells the window the list, through `notify` as it is now.

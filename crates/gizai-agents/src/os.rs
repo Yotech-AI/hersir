@@ -195,10 +195,17 @@ pub enum End {
 ///   still runs in it when its last handle closes (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`): when the last clone of the
 ///   `Tree` drops, or when Gizai exits or crashes, so nothing outlives Gizai. Keep a clone for as long as the program is
 ///   tracked; dropping the last one after it ended is what ends its leftovers.
+///
+/// GA-407: a terminal's program (the Chief's CLI in a Hersir terminal, `terminal::Terminals::tree`) is a tree too: on
+/// Linux and macOS the session it leads, as a pseudo-terminal's first program leads one of its own (`session_led_by`); on
+/// Windows the terminal's Job Object.
 #[derive(Clone, Debug)]
 pub struct Tree {
     #[cfg(unix)]
     group: u32,
+    /// Linux and macOS: the tree is the session `group` leads, not only its process group (`contains`).
+    #[cfg(unix)]
+    session: bool,
     #[cfg(windows)]
     job: Arc<Job>,
 }
@@ -207,7 +214,21 @@ impl Tree {
     /// Linux and macOS: the process group `pid` leads (a run a previous Gizai started).
     #[cfg(unix)]
     pub fn led_by(pid: u32) -> Tree {
-        Tree { group: pid }
+        Tree { group: pid, session: false }
+    }
+
+    /// GA-407, Linux and macOS: the session `pid` leads, which a pseudo-terminal's first program does (`terminal`): it and
+    /// everything it starts that doesn't leave the session (`setsid`), also what it puts in a process group of its own, as
+    /// Codex does with its MCP servers. `end` still signals only `pid`'s own process group.
+    #[cfg(unix)]
+    pub fn session_led_by(pid: u32) -> Tree {
+        Tree { group: pid, session: true }
+    }
+
+    /// GA-407, Windows: the Job Object `job` holds (a terminal's, `terminal`): its program and everything it starts.
+    #[cfg(windows)]
+    pub(crate) fn in_job(job: Arc<Job>) -> Tree {
+        Tree { job }
     }
 
     /// Asks everything in the tree to end (see `End`), and returns at once. Hersir's log names it (`end_for`).
@@ -259,6 +280,9 @@ impl Tree {
     /// - Windows: whether `pid`'s process is in the tree's Job Object (IsProcessInJob). Everything the program starts
     ///   is in the job and can't break away from it, and no other process can be put in it: only Hersir holds a handle
     ///   to the job, which isn't inherited.
+    /// - GA-407, a terminal's program on Linux and macOS (`session_led_by`): the session `pid` is in (getsid), which must
+    ///   be the one the program leads. No process can move itself into another session (setsid only makes a new one), so
+    ///   only what the program starts is ever in it.
     ///
     /// Never true for pid 0 or 1, or for a process that is gone.
     pub fn contains(&self, pid: u32) -> bool {
@@ -268,8 +292,8 @@ impl Tree {
         #[cfg(unix)]
         {
             let (Ok(p), Ok(g)) = (libc::pid_t::try_from(pid), libc::pid_t::try_from(self.group)) else { return false };
-            // SAFETY: getpgid only reads; it fails (-1) for a process that is gone.
-            g > 1 && unsafe { libc::getpgid(p) } == g
+            // SAFETY: getsid and getpgid only read; each fails (-1) for a process that is gone.
+            g > 1 && unsafe { if self.session { libc::getsid(p) } else { libc::getpgid(p) } } == g
         }
         #[cfg(windows)]
         return self.job.holds(pid);
@@ -325,7 +349,7 @@ fn spawn_std(cmd: &mut Command, priority: Priority) -> io::Result<(std::process:
         }
         let child = cmd.spawn()?;
         let group = child.id();
-        Ok((child, Tree { group }))
+        Ok((child, Tree { group, session: false }))
     }
     #[cfg(windows)]
     {
@@ -391,7 +415,7 @@ fn spawn_tokio(cmd: &mut tokio::process::Command, agents: bool) -> io::Result<(t
         let child = cmd.spawn()?;
         // None only for a child that has been waited for
         let group = child.id().unwrap_or(0);
-        Ok((child, Tree { group }))
+        Ok((child, Tree { group, session: false }))
     }
     #[cfg(windows)]
     {
