@@ -1259,6 +1259,8 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .phone-th-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; }
   .web-app.phone .phone-th-when { flex: none; font-size: 12.5px; line-height: 18px; color: var(--text-3); }
   .web-app.phone .phone-th-badge { display: flex; }
+  /* the last message (t-small, text-2, one line): The Chief: … or You: … */
+  .web-app.phone .phone-th-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; line-height: 18px; color: var(--text-2); }
   .web-app.phone .phone-th-archive { margin-top: 6px; color: var(--text-2); }
   .web-app.phone .phone-th-archive .icon { color: var(--text-3); }
 

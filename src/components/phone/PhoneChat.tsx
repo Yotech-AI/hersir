@@ -1,6 +1,6 @@
 // The Chief's chat on a phone (GA-398; design/hersir-phone.md P9 and P10, GA-321): the web app under 600px. The chats'
-// list (#/chat): Pinned and Recent, each row the chat's title, when, and Waiting for your OK while the Chief's calls wait
-// in it; New chat in the top bar (#/chat/new) and the Archive at the list's foot (#/chats). A chat is full screen
+// list (#/chat): Pinned and Recent, each row the chat's title, when, Waiting for your OK while the Chief's calls wait
+// in it, and the last of your messages and the Chief's (The Chief: … or You: …, which PC sends); New chat in the top bar (#/chat/new) and the Archive at the list's foot (#/chats). A chat is full screen
 // (#/chat/<id>): Back to the list, its title, and More (Pin to the top or Unpin, New chat); the conversation and its
 // message box are the Chat page's own (ChatThread), with the phone's message box, and the Chief's waiting calls with
 // Approve and Discard full width (app.css). The desktop's chat list and side island aren't drawn: a card's link opens its
@@ -45,10 +45,32 @@ export function BackButton() {
   );
 }
 
-/** A chat in the list: its title and when, Waiting for your OK while calls wait in it (the desktop's label otherwise). */
+/** A message's text on one line, for the chats list: links as their text, Markdown's marks and line breaks left out. */
+export function oneLine(text: string): string {
+  return text
+    .replace(/```[^\n]*\n?/g, " ")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[((?:\\.|[^\\\]\n])+)\]\([^)\s]+\)/g, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/gm, "")
+    .replace(/(\*\*|__|~~|`)/g, "")
+    .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** P9's last line: whose message it is and its text. */
+function lastLine(t: Thread): string | null {
+  const text = t.lastText ? oneLine(t.lastText) : "";
+  if (!text) return null;
+  return `${t.lastRole === "user" ? "You" : "The Chief"}: ${text}`;
+}
+
+/** A chat in the list: its title and when, Waiting for your OK while calls wait in it (the desktop's label otherwise), and
+ *  the last of your messages and the Chief's (P9). */
 function Row({ t, live, renames }: { t: Thread; live: boolean; renames: Renames }) {
   const calls = (t.pendingActions ?? 0) > 0;
   const label = calls ? "Waiting for your OK" : chatLabel(t);
+  const last = lastLine(t);
   return (
     <a className="phone-th" href={href({ page: "chat", id: t.id })}>
       <span className="phone-th-top">
@@ -57,6 +79,7 @@ function Row({ t, live, renames }: { t: Thread; live: boolean; renames: Renames 
         <span className="phone-th-when">{relTime(t.updatedAt)}</span>
       </span>
       {label && <span className="phone-th-badge"><span className={`badge ${calls || chatWaits(t) ? "needs" : "outline"}`} title={chatLabelTitle(t)}>{label}</span></span>}
+      {last && <span className="phone-th-last">{last}</span>}
     </a>
   );
 }
