@@ -15,8 +15,10 @@
 //!   Codex's, read from its session log when the terminal ends. Nobody sends in it (`not_its_chat`).
 //! - Calls that wait for OK, for now: the CLI has tools Hersir doesn't see, so the chat counts as having used a tool from
 //!   outside Hersir from the start (`TERMINAL_TOOLS`, with one note, `NOTE`), and each call of Hersir's tools that acts
-//!   waits there for your Approve (`pending_actions`; `tools::call_scoped`, `Cx::keep_in_terminal`); tools that read run
+//!   waits there for your Approve (`pending_actions`; `chat::approve_each`, `tools::Cx::keep_each`); tools that read run
 //!   at once.
+//! - Claude Code's MCP config (user only, in `<data>/chat/`, with the key) stays while the terminal runs and goes when it
+//!   ends; one a crash left goes at the next start (`chat::remove_stray_configs`), and its key works for no process then.
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -120,7 +122,7 @@ struct Open {
     /// Its key's run in `mcp::Turns`, and the key.
     run: String,
     token: String,
-    /// Claude Code: the MCP config file, until the shim has connected (`connected`).
+    /// Claude Code: the MCP config file, removed when the terminal ends (`give_back`).
     config: Option<PathBuf>,
     /// When it started (ms since 1970).
     started: i64,
@@ -134,12 +136,23 @@ pub fn not_its_chat(st: &AppState, thread_id: &str) -> Result<(), String> {
     if is_its_chat(st, thread_id) { Err(ANSWER_THERE.into()) } else { Ok(()) }
 }
 
-/// Whether `thread_id` is the chat of the Chief in the terminal.
-pub fn is_its_chat(st: &AppState, thread_id: &str) -> bool {
+/// Whether `thread_id` is the chat of the Chief in the terminal: `unsure` when Hersir can't read which chat that is.
+fn is_chat(st: &AppState, thread_id: &str, unsure: bool) -> bool {
     chat::is_terminal_thread(&st.db, thread_id).unwrap_or_else(|e| {
         eprintln!("gizai: reading which chat is the Chief in the terminal's failed: {e}");
-        false
+        unsure
     })
+}
+
+/// Whether `thread_id` is the chat of the Chief in the terminal (no when Hersir can't read it).
+pub fn is_its_chat(st: &AppState, thread_id: &str) -> bool {
+    is_chat(st, thread_id, false)
+}
+
+/// Whether each call of Hersir's tools that acts in the chat `thread_id` waits for your Approve, as in the chat of the
+/// Chief in the terminal (`chat::approve_each`): yes too when Hersir can't read which chat that is, so none slips through.
+pub fn approves_each(st: &AppState, thread_id: &str) -> bool {
+    is_chat(st, thread_id, true)
 }
 
 /// The chat of the Chief in the terminal, made now (with its note) when there is none.
@@ -431,15 +444,6 @@ fn finish(st: &AppState, id: &str) {
 fn give_back(st: &AppState, run: &str, token: &str, config: Option<&Path>) {
     let _ = tokens::revoke(&st.db, token);
     crate::mcp::end_turn(st, run);
-    if let Some(p) = config {
-        let _ = std::fs::remove_file(p);
-    }
-}
-
-/// The shim of the Chief's terminal's run `run` connected with its key: Claude Code has read its MCP config, which goes now,
-/// so the key isn't left in a file (as a run's goes once its CLI started).
-pub fn connected(st: &AppState, run: &str) {
-    let config = st.chief.open.lock().unwrap().as_mut().filter(|o| o.run == run).and_then(|o| o.config.take());
     if let Some(p) = config {
         let _ = std::fs::remove_file(p);
     }

@@ -11,8 +11,7 @@
 //! GA-266: the user's other programs are the user's agents too, and any of them could read a turn's token (the
 //! shim's environment, the turn's MCP config). So a token whose scope names a run (a chat answer, a board check, the
 //! Chief's look at a question) works only for a process in that run's own tree (`Turns`): its Claude Code and what that
-//! starts, the shim among them. See `gizai_agents::os::Tree::contains` for what each system lets Gizai check. GA-407: the
-//! Chief's CLI in a terminal (`chief_terminal`) gets such a key too, bound to the terminal's tree (`Terminals::tree`).
+//! starts, the shim among them. See `gizai_agents::os::Tree::contains` for what each system lets Gizai check.
 //!
 //! GA-404: the same socket serves Hersir's client API (`client`, contract C1) beside MCP: a hello line that names a
 //! `protocol` (a client app's, with that app's own key) goes there; one without is MCP's, exactly as before. Nothing of
@@ -285,10 +284,6 @@ where
     // GA-266: a turn's token only from that turn's own processes (its Claude Code started the shim at the other end)
     if let Some(r) = &run && !st.chat.turns.admits(r, peer).await {
         return refuse(w, NOT_ITS_TURN).await;
-    }
-    // GA-407: the Chief's CLI in its terminal has read its MCP config, which goes now
-    if let Some(r) = &run {
-        crate::chief_terminal::connected(&st, r);
     }
     let question = grant.scope.get("question").and_then(|v| v.as_str()).map(str::to_string);
     // GA-338: Claude Desktop's lasting token says `{"client": "claude-desktop"}`; GA-341: it gets the Chief's tools with the

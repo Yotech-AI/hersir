@@ -375,6 +375,13 @@ pub fn used_outside(st: &AppState, thread_id: &str) -> Option<String> {
     Some(st.chat.outside.lock().unwrap().entry(thread_id.to_string()).or_insert(tool).clone())
 }
 
+/// GA-407: in the chat `thread_id` each call of Hersir's tools that acts waits for your Approve (`tools::Cx::keep_each`),
+/// kept under the tool from outside Hersir this names; the tools that read run at once. Only the chat of the Chief in the
+/// terminal (`chief_terminal`), whose CLI there has its full tools; None for any other.
+pub(crate) fn approve_each(st: &AppState, thread_id: &str) -> Option<&'static str> {
+    crate::chief_terminal::approves_each(st, thread_id).then_some(crate::chief_terminal::TERMINAL_TOOLS)
+}
+
 /// Marks the chat as having used `tool` from outside Gizai, for good (GA-261): its first such tool stays. The first time, a
 /// note in the chat says so (`OUTSIDE_NOTE`).
 pub fn mark_outside(st: &AppState, thread_id: &str, tool: &str) {

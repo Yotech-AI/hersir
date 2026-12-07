@@ -277,7 +277,7 @@ pub fn terminal_thread_id(db: &Db) -> Result<Option<String>> {
 
 /// GA-407: whether `thread_id` is the chat of the Chief in the terminal.
 pub fn is_terminal_thread(db: &Db, thread_id: &str) -> Result<bool> {
-    Ok(db.read(|c| Ok(crate::settings::get_in::<String>(c, TERMINAL_CHAT)?))?.is_some_and(|id| id == thread_id))
+    Ok(db.read(|c| crate::settings::get_in::<String>(c, TERMINAL_CHAT))?.is_some_and(|id| id == thread_id))
 }
 
 /// The chat `TERMINAL_CHAT` names, when it exists.

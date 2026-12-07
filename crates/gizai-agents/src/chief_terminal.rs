@@ -164,11 +164,12 @@ const CODEX_RECENT_DAYS: usize = 3;
 /// The longest first line of a Codex session log Hersir reads (its `session_meta`, with Codex's instructions in it).
 const CODEX_META_MAX: u64 = 1024 * 1024;
 
-/// Codex: the session it wrote in `cwd` since `since_ms` (ms since 1970), the one written last: its id. From its session
-/// logs in the account folder `codex_home` (CODEX_HOME, else `~/.codex`), `sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`,
-/// in the newest `CODEX_RECENT_DAYS` date folders: a log changed since then whose first line (`session_meta`) names `cwd`.
-/// None when there is none, as when nothing was said in the session (Codex writes a session's log with its first message).
-/// Only reads.
+/// Codex: the interactive session it wrote in `cwd` since `since_ms` (ms since 1970), the one written last: its id. From its
+/// session logs in the account folder `codex_home` (CODEX_HOME, else `~/.codex`),
+/// `sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`, in the newest `CODEX_RECENT_DAYS` date folders: a log changed
+/// since then whose first line (`session_meta`) names `cwd` and an interactive session (`codex_meta`), so not one of the
+/// `codex exec` runs Hersir starts in the same folder (the Chief's chat turns, board checks and questions). None when there
+/// is none, as when nothing was said in the session (Codex writes a session's log with its first message). Only reads.
 pub fn codex_session_since(codex_home: &Path, cwd: &Path, since_ms: i64) -> Option<String> {
     let since = std::time::UNIX_EPOCH + std::time::Duration::from_millis(u64::try_from(since_ms).unwrap_or(0));
     let numbered = |dir: &Path| -> Vec<PathBuf> {
@@ -205,13 +206,17 @@ pub fn codex_session_since(codex_home: &Path, cwd: &Path, since_ms: i64) -> Opti
 }
 
 /// A Codex session log's id and the folder it ran in, from its first line (`{"type":"session_meta","payload":{"id":…,
-/// "cwd":…}}`; older logs have them at the top of the line).
+/// "cwd":…,"source":"cli"}}`; older logs have them at the top of the line): only for an interactive session, whose `source`
+/// is "cli" (`codex exec`'s is "exec", a sub-agent's an object), or one of a Codex that doesn't write `source` yet.
 fn codex_meta(log: &Path) -> Option<(String, String)> {
     let f = std::fs::File::open(log).ok()?;
     let mut line = String::new();
     std::io::BufReader::new(std::io::Read::take(f, CODEX_META_MAX)).read_line(&mut line).ok()?;
     let v: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
     let meta = v.get("payload").filter(|p| p.is_object()).unwrap_or(&v);
+    if meta.get("source").is_some_and(|s| !s.is_null() && s.as_str() != Some("cli")) {
+        return None;
+    }
     let id = meta.get("id").and_then(|i| i.as_str()).filter(|i| plain_id(i))?.to_string();
     let cwd = meta.get("cwd").and_then(|c| c.as_str())?.to_string();
     Some((id, cwd))
