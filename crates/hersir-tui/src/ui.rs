@@ -20,6 +20,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let t = app.theme;
     f.buffer_mut().set_style(area, t.base());
     app.areas = vec![Rect::default(); app.panes.len()];
+    app.pictures.clear();
     app.tabs.clear();
     if area.width < 20 || area.height < 3 {
         let msg = text::cut("Make the terminal larger", area.width as usize);
@@ -70,8 +71,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
 fn draw_pane(f: &mut Frame, app: &mut App, i: usize, area: Rect) {
     app.areas[i] = area;
-    let ctx = Ctx { source: &*app.source, data: &app.data, theme: &app.theme, focused: i == app.focus };
-    app.panes[i].top().draw(f, area, &ctx);
+    let ctx = Ctx { source: &*app.source, data: &app.data, theme: &app.theme, focused: i == app.focus, images: &app.images };
+    let view = app.panes[i].stack.last_mut().expect("a pane always has a view");
+    view.draw(f, area, &ctx);
+    if let Some(picture) = view.picture() {
+        app.pictures.push(format!("{i}:{picture}"));
+    }
 }
 
 /// What needs you and the agents at work on the left, the connection and `? keys` on the right; shorter when narrow.

@@ -29,6 +29,13 @@ tokio = { workspace = true }
 # The terminal key, in the keychain (key.rs): the version and features gizai-agents uses.
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
 
+# Screenshots in the terminal (views/shot.rs, images.rs): kitty's graphics protocol, iTerm2's inline images or sixel,
+# found by asking the terminal; ratatui-image's own choice (docs/research/terminal-app.md, GA-403). Without its default
+# chafa (a C library found with pkg-config): halfblocks aren't used, a terminal without images opens the system viewer.
+ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }
+# The screenshots' formats: PNG, JPEG and WebP (gizai-agents' screenshots::collect keeps only those).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
 # setsid: Hersir started by hersir-tui gets a session of its own, so closing the terminal doesn't stop it (start.rs).
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

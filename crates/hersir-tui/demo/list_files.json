@@ -1,7 +1,24 @@
 {
  "$answers": {
   "01a1b19a-2be4-739a-8963-41af5a11f141": [],
-  "01a1b19a-2be4-739a-8963-41b143df7280": [],
+  "01a1b19a-2be4-739a-8963-41b143df7280": [
+   {
+    "id": "demo-file-4",
+    "name": "brand-guide.pdf",
+    "mime": "application/pdf",
+    "sizeBytes": 2480112,
+    "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+    "createdAt": 1791389034454
+   },
+   {
+    "id": "demo-file-5",
+    "name": "colours.txt",
+    "mime": "text/plain",
+    "sizeBytes": 96,
+    "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+    "createdAt": 1791389034454
+   }
+  ],
   "01a1b19a-2be5-77c9-94a7-49bd2a695281": [],
   "01a1b19a-2be5-77c9-94a7-49c1eb4154a3": [
    {
@@ -13,7 +30,16 @@
     "sizeBytes": 48
    }
   ],
-  "01a1b19a-2be6-769c-9af1-f72fdafe3dae": [],
+  "01a1b19a-2be6-769c-9af1-f72fdafe3dae": [
+   {
+    "id": "demo-file-3",
+    "name": "api-notes.md",
+    "mime": "text/markdown",
+    "sizeBytes": 2310,
+    "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "createdAt": 1793203434454
+   }
+  ],
   "01a1b19a-2be7-7753-b1c5-51e9c36c3a66": [],
   "01a1b19a-2be8-777e-b55a-c693701536ec": [],
   "01a1b19a-2be9-759c-86c1-365829fbd085": [],
@@ -50,7 +76,8 @@
   "demo-task-kda-1": [],
   "demo-task-kda-2": [],
   "demo-task-kda-3": [],
-  "demo-task-kda-4": []
+  "demo-task-kda-4": [],
+  "demo-project-kda": []
  },
  "$by": "ownerId"
 }

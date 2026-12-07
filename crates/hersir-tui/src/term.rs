@@ -1,8 +1,9 @@
 //! The terminal: hersir-tui draws on the alternate screen in raw mode with the mouse on, and gives the terminal back as it
-//! was (the screen and its output, the cursor, the colours) after q, Ctrl+C, an error or a panic.
+//! was (the screen and its output, the cursor, the colours) after q, Ctrl+C, an error or a panic. While your editor or
+//! shell runs (`handoff`), it gives the terminal back as it was (`suspend`) and takes it again after (`resume`).
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-use ratatui::crossterm::cursor::Show;
+use ratatui::crossterm::cursor::{Hide, Show};
 use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use ratatui::crossterm::execute;
 use ratatui::crossterm::style::{Attribute, ResetColor, SetAttribute};
@@ -41,4 +42,17 @@ pub fn restore() {
     }
     let _ = execute!(stdout(), DisableMouseCapture, SetAttribute(Attribute::Reset), ResetColor, LeaveAlternateScreen, Show);
     let _ = disable_raw_mode();
+}
+
+/// Gives the terminal back for a while (your editor or shell runs in it): the main screen, the cursor, no raw mode, no
+/// mouse. `resume` takes it again.
+pub fn suspend() -> io::Result<()> {
+    execute!(stdout(), DisableMouseCapture, SetAttribute(Attribute::Reset), ResetColor, LeaveAlternateScreen, Show)?;
+    disable_raw_mode()
+}
+
+/// Takes the terminal again after `suspend`; the caller clears the screen and draws everything anew.
+pub fn resume() -> io::Result<()> {
+    enable_raw_mode()?;
+    execute!(stdout(), EnterAlternateScreen, EnableMouseCapture, Hide)
 }

@@ -72,3 +72,94 @@ pub struct LiveRun {
     pub task_id: String,
     pub agent_id: String,
 }
+
+/// A card's or a run's changed files with their counts: `card_changes`' and `run_changes`' answer (src/types.ts's
+/// `CardChanges`; gizai-agents' `changes::CardChanges`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CardChanges {
+    /// worktree | branch | merge | pull | run | none: where the changes come from.
+    pub source: String,
+    /// The commit they are measured from; None without one.
+    pub from: Option<String>,
+    /// The commit they end at; None: the worktree as it is on disk.
+    pub to: Option<String>,
+    /// "origin/main", or "main" for a project without a link.
+    pub base_label: String,
+    pub additions: i64,
+    pub deletions: i64,
+    /// In path order.
+    pub files: Vec<FileChange>,
+    /// Why there is nothing to show, or where the changes come from when not the worktree.
+    pub note: Option<String>,
+}
+
+impl CardChanges {
+    /// How many files aren't committed yet.
+    pub fn uncommitted(&self) -> usize {
+        self.files.iter().filter(|f| f.uncommitted).count()
+    }
+}
+
+/// One changed file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FileChange {
+    pub path: String,
+    /// Renamed or copied from.
+    pub old_path: Option<String>,
+    /// added | modified | deleted | renamed | copied | typechange
+    pub status: String,
+    /// None for a binary file.
+    pub additions: Option<i64>,
+    pub deletions: Option<i64>,
+    pub binary: bool,
+    /// Not committed yet (the worktree only).
+    pub uncommitted: bool,
+}
+
+impl FileChange {
+    /// Renamed or copied, with the same content.
+    pub fn same_content(&self) -> bool {
+        (self.status == "renamed" || self.status == "copied") && !self.binary && self.additions.unwrap_or(0) == 0 && self.deletions.unwrap_or(0) == 0
+    }
+}
+
+/// One hunk as git prints it with -U0: lines count from 1; a side with 0 lines starts at the line before the change.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DiffHunk {
+    pub old_start: i64,
+    pub old_lines: i64,
+    pub new_start: i64,
+    pub new_lines: i64,
+}
+
+/// One changed file's texts and git's hunks: `card_file_diff`'s answer (src/types.ts's `FileDiff`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FileDiff {
+    pub path: String,
+    /// None when added, binary or too large.
+    pub old_text: Option<String>,
+    /// None when deleted, binary or too large.
+    pub new_text: Option<String>,
+    pub hunks: Vec<DiffHunk>,
+    /// Only for source "pull": this file's part of the pull request's diff.
+    pub patch: Option<String>,
+    pub binary: bool,
+    /// Over 1 MB on a side.
+    pub too_large: bool,
+    pub old_size: i64,
+    pub new_size: i64,
+    pub crlf: bool,
+}
+
+/// A file Hersir keeps on this computer: `open_file`'s and `screenshot_bytes`' answer to the terminal (contract C1). Its
+/// own stored file, by its absolute path: hersir-tui reads it and never changes it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FileHere {
+    pub path: String,
+    pub mime: Option<String>,
+}

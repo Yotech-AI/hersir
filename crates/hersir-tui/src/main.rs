@@ -5,7 +5,12 @@
 //! hersir-tui's. Then one loop takes the terminal's keys, the mouse and resizes (read on a thread of their own) and what
 //! Hersir says changed, from one channel: it waits for either, never asks Hersir again by itself, and draws once per
 //! batch. `q` closes hersir-tui only: Hersir keeps running.
+//!
+//! What a view hands off (`App::handoff`) happens here: your editor or shell with the terminal given to it (keys not read
+//! meanwhile) and everything drawn and loaded anew after; a file's app or the browser beside it. Whether the terminal
+//! draws pictures is asked here too, once, when a view first wants them, with the keys' reading paused.
 use hersir_tui::app::App;
+use hersir_tui::images;
 use hersir_tui::demo::DemoSource;
 use hersir_tui::hersir::{self, Options, Stop};
 use hersir_tui::live::Live;
@@ -17,6 +22,8 @@ use ratatui::crossterm::event::{self, Event, MouseEventKind};
 use std::io;
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 const USAGE: &str = "hersir-tui: Hersir in the terminal
 
@@ -106,8 +113,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    read_terminal(tx);
-    let result = run(&mut terminal, &mut app, rx);
+    let reader = read_terminal(tx);
+    let result = run(&mut terminal, &mut app, rx, &reader);
     term::restore();
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -118,23 +125,116 @@ fn main() -> ExitCode {
     }
 }
 
+/// The thread that reads the terminal's events. While your editor or shell runs, or while the terminal is asked what it
+/// draws, the input is theirs: `pause` stops the reading (and waits until it has stopped), `resume` starts it again.
+struct Reader {
+    state: Arc<(Mutex<Reading>, Condvar)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    On,
+    PauseAsked,
+    Paused,
+}
+
+impl Reader {
+    fn pause(&self) {
+        let (lock, cv) = &*self.state;
+        let mut s = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        *s = Reading::PauseAsked;
+        cv.notify_all();
+        while *s == Reading::PauseAsked {
+            s = cv.wait(s).unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    fn resume(&self) {
+        let (lock, cv) = &*self.state;
+        *lock.lock().unwrap_or_else(PoisonError::into_inner) = Reading::On;
+        cv.notify_all();
+    }
+}
+
+/// How long a wait for input lasts before the reading thread looks whether it should pause.
+const READ_EVERY: Duration = Duration::from_millis(50);
+
 /// Reads the terminal's events on a thread of its own, into the loop's channel, until it can't (that ends the loop).
-fn read_terminal(tx: Sender<Input>) {
+fn read_terminal(tx: Sender<Input>) -> Reader {
+    let state = Arc::new((Mutex::new(Reading::On), Condvar::new()));
+    let shared = state.clone();
     std::thread::spawn(move || {
+        let (lock, cv) = &*shared;
         loop {
-            let read = event::read();
+            {
+                let mut s = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                if *s == Reading::PauseAsked {
+                    *s = Reading::Paused;
+                    cv.notify_all();
+                    while *s == Reading::Paused {
+                        s = cv.wait(s).unwrap_or_else(PoisonError::into_inner);
+                    }
+                }
+            }
+            let read = match event::poll(READ_EVERY) {
+                Ok(false) => continue,
+                Ok(true) => event::read(),
+                Err(e) => Err(e),
+            };
             let failed = read.is_err();
             if tx.send(Input::Term(read)).is_err() || failed {
+                // a pause asked meanwhile mustn't wait for a thread that has ended
+                *lock.lock().unwrap_or_else(PoisonError::into_inner) = Reading::Paused;
+                cv.notify_all();
                 return;
             }
         }
     });
+    Reader { state }
 }
 
-fn run(terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<io::Stdout>>, app: &mut App, rx: Receiver<Input>) -> io::Result<()> {
+type Term = ratatui::Terminal<ratatui::backend::CrosstermBackend<io::Stdout>>;
+
+/// Does what a view handed off. Your editor and shell get the terminal: hersir-tui stops reading keys, gives the
+/// terminal back, waits for them to exit, then takes it again, clears it and loads everything again (a worktree may
+/// have changed). Why it couldn't shows in the status line.
+fn hand_off(terminal: &mut Term, app: &mut App, reader: &Reader) -> io::Result<()> {
+    let Some(handoff) = app.handoff.take() else { return Ok(()) };
+    if !handoff.takes_terminal() {
+        if let Err(why) = handoff.run() {
+            app.notice = Some(why);
+        }
+        return Ok(());
+    }
+    reader.pause();
+    term::suspend()?;
+    let result = handoff.run();
+    let back = term::resume();
+    reader.resume();
+    back?;
+    terminal.clear()?;
+    if let Err(why) = result {
+        app.notice = Some(why);
+    }
+    app.back_from_handoff();
+    Ok(())
+}
+
+/// Asks the terminal once whether it draws pictures, when a view first wants them; its answer is input, so the keys'
+/// reading pauses meanwhile.
+fn ask_images(app: &mut App, reader: &Reader) {
+    if !app.wants_images() {
+        return;
+    }
+    reader.pause();
+    app.images = images::detect(|k| std::env::var(k).ok());
+    reader.resume();
+}
+
+fn run(terminal: &mut Term, app: &mut App, rx: Receiver<Input>, reader: &Reader) -> io::Result<()> {
     // To check that a panic gives the terminal back: it panics after the first draw.
     let panic_now = std::env::var_os("HERSIR_TUI_TEST_PANIC").is_some();
-    terminal.draw(|f| ui::draw(f, app))?;
+    draw(terminal, app)?;
     if panic_now {
         panic!("HERSIR_TUI_TEST_PANIC is set, so hersir-tui panics after drawing once");
     }
@@ -150,13 +250,31 @@ fn run(terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<io::S
         if app.quit {
             return Ok(());
         }
+        // what a view handed off, then pictures when a view wants them
+        if app.handoff.is_some() {
+            hand_off(terminal, app, reader)?;
+            redraw = true;
+        }
+        ask_images(app, reader);
         // what Hersir said changed loads again once, before the draw
         redraw |= !app.pending.is_empty();
         app.refresh();
         if redraw {
-            terminal.draw(|f| ui::draw(f, app))?;
+            draw(terminal, app)?;
         }
     }
+}
+
+/// Draws; when a picture that showed has gone or changed, clears the screen and draws again, so no part of it stays
+/// (sixel and iTerm2 pictures stay until each of their cells is written again).
+fn draw(terminal: &mut Term, app: &mut App) -> io::Result<()> {
+    let before = std::mem::take(&mut app.pictures);
+    terminal.draw(|f| ui::draw(f, app))?;
+    if !before.is_empty() && before != app.pictures {
+        terminal.clear()?;
+        terminal.draw(|f| ui::draw(f, app))?;
+    }
+    Ok(())
 }
 
 /// Hands one input to the app; whether the screen should be drawn again for it.

@@ -3,6 +3,8 @@
 //! Keys: Ctrl+C always closes. While `?` shows the keys, Esc or ? hides them. While a view takes typed text (a search),
 //! every other key is the view's. Else q closes, ? shows the keys, Tab and Shift+Tab move the focus between panes, and
 //! the rest goes to the focused pane's view; Esc that the view doesn't use goes back to the view under it.
+use crate::handoff::Handoff;
+use crate::images::Images;
 use crate::keys::{self, Move, is, is_back_tab, is_ctrl_c, is_tab};
 use crate::live::{Changed, Live};
 use crate::model::{ChatThread, LiveRun};
@@ -150,6 +152,13 @@ pub struct App {
     /// The status line's message, until the next key: Hersir's sentence for a call it refused, or why reconnecting
     /// doesn't work (`Source::take_notice`).
     pub notice: Option<String>,
+    /// What a view asked to hand off (your editor, your shell, a file's app, the browser): the program does it
+    /// (`main.rs`), never a test.
+    pub handoff: Option<Handoff>,
+    /// Whether this terminal draws pictures; asked once, when a view first wants them (`wants_images`).
+    pub images: Images,
+    /// The pictures the last draw showed (`View::picture`).
+    pub pictures: Vec<String>,
 }
 
 /// The panes and the view each starts with.
@@ -159,7 +168,8 @@ impl App {
     pub fn new(source: Box<dyn Source>, theme: Theme) -> App {
         let data = Data::load(&*source);
         let panes = {
-            let ctx = Ctx { source: &*source, data: &data, theme: &theme, focused: false };
+            let images = Images::Unknown;
+            let ctx = Ctx { source: &*source, data: &data, theme: &theme, focused: false, images: &images };
             PANES.iter().filter_map(|name| views::open(&Route::to(name), &ctx)).map(|v| Pane { stack: vec![v] }).collect::<Vec<_>>()
         };
         let focus = panes.len().saturating_sub(1);
@@ -177,6 +187,9 @@ impl App {
             tabs: Vec::new(),
             pending: Changed::default(),
             notice,
+            handoff: None,
+            images: Images::Unknown,
+            pictures: Vec::new(),
         }
     }
 
@@ -201,9 +214,9 @@ impl App {
         }
         self.data.refresh(&*self.source, &changed);
         let focus = self.focus;
-        let App { source, data, theme, panes, .. } = self;
+        let App { source, data, theme, panes, images, .. } = self;
         for (i, pane) in panes.iter_mut().enumerate() {
-            let ctx = Ctx { source: &**source, data, theme, focused: i == focus };
+            let ctx = Ctx { source: &**source, data, theme, focused: i == focus, images };
             for view in pane.stack.iter_mut() {
                 view.changed(&changed, &ctx);
             }
@@ -271,7 +284,7 @@ impl App {
         }
         let i = self.focus;
         let reply = {
-            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true, images: &self.images };
             self.panes[i].top().key(k, &ctx)
         };
         match reply {
@@ -306,7 +319,7 @@ impl App {
             self.focus = i;
         }
         let reply = {
-            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: i == self.focus };
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: i == self.focus, images: &self.images };
             self.panes[i].top().mouse(m, &ctx)
         };
         self.reply(i, reply);
@@ -316,9 +329,11 @@ impl App {
         match reply {
             Reply::Ignored | Reply::Done => {}
             Reply::Back => self.back(pane),
+            Reply::Hand(handoff) => self.handoff = Some(handoff),
+            Reply::Say(sentence) => self.notice = Some(sentence),
             Reply::Open(route) => {
                 let view = {
-                    let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: pane == self.focus };
+                    let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: pane == self.focus, images: &self.images };
                     views::open(&route, &ctx)
                 };
                 if let Some(v) = view {
@@ -333,6 +348,16 @@ impl App {
         if self.panes[pane].stack.len() > 1 {
             self.panes[pane].stack.pop();
         }
+    }
+
+    /// A view wants pictures and the terminal hasn't been asked yet: the program asks it (`images::detect`).
+    pub fn wants_images(&self) -> bool {
+        matches!(self.images, Images::Unknown) && self.panes.iter().any(|p| p.stack.last().is_some_and(|v| v.wants_images()))
+    }
+
+    /// After your editor or shell: everything loads again (a worktree may have changed), on the same views.
+    pub fn back_from_handoff(&mut self) {
+        self.pending = Changed::everything();
     }
 
     /// The keys `?` shows: every view's, then the focused view's own.
