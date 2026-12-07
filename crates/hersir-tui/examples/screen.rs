@@ -5,13 +5,21 @@
 //!
 //! Keys: a character, or Enter, Esc, Tab, BackTab, Up, Down, Left, Right, PgUp, PgDn, Home, End, Space. `--light` and
 //! `--color` (truecolor) set the colours; they don't show in text, but the screen is drawn with them.
+//!
+//! `--hersir` shows the Hersir running on this computer instead (its data folder as hersir-tui finds it: set
+//! HERSIR_DATA_DIR to a scratch Hersir's), without starting it. `--after <ms>` then waits that long after the keys for
+//! what Hersir says changed, and prints the screen again: to see a change made meanwhile show up.
 use hersir_tui::app::App;
 use hersir_tui::demo::DemoSource;
+use hersir_tui::hersir::{self, Options, Stop};
+use hersir_tui::source::Source;
 use hersir_tui::theme::{Colors, Mode, Theme};
 use hersir_tui::ui;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -20,20 +28,60 @@ fn main() {
     let mut mode = Mode::Dark;
     let mut colors = Colors::Off;
     let mut keys = Vec::new();
-    for a in args {
+    let mut real = false;
+    let mut after = None;
+    while let Some(a) = args.next() {
         match a.as_str() {
             "--light" => mode = Mode::Light,
             "--color" => colors = Colors::TrueColor,
+            "--hersir" => real = true,
+            "--after" => after = args.next().and_then(|ms| ms.parse().ok()).map(Duration::from_millis),
             k => keys.push(key(k)),
         }
     }
-    let mut app = App::new(Box::new(DemoSource::new()), Theme::new(mode, colors));
+    let (tx, rx) = mpsc::channel();
+    let source: Box<dyn Source> = if real {
+        if let Some(why) = hersir::debug_guard() {
+            eprintln!("{why}");
+            std::process::exit(2);
+        }
+        let options = Options { start: false, ..Options::from_env() };
+        match hersir::open(options, &|s| eprintln!("{s}"), move |live| {
+            let _ = tx.send(live);
+        }) {
+            Ok(s) => Box::new(s),
+            Err(Stop(why)) => {
+                eprintln!("{why}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        Box::new(DemoSource::new())
+    };
+    let mut app = App::new(source, Theme::new(mode, colors));
     let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("a test terminal");
     terminal.draw(|f| ui::draw(f, &mut app)).expect("draws");
     for k in keys {
         app.key(k);
         terminal.draw(|f| ui::draw(f, &mut app)).expect("draws");
     }
+    print(&terminal);
+    if let Some(after) = after {
+        let until = Instant::now() + after;
+        while let Some(left) = until.checked_duration_since(Instant::now()) {
+            match rx.recv_timeout(left) {
+                Ok(live) => app.live(live),
+                Err(_) => break,
+            }
+        }
+        app.refresh();
+        terminal.draw(|f| ui::draw(f, &mut app)).expect("draws");
+        println!("--- after {} ms ---", after.as_millis());
+        print(&terminal);
+    }
+}
+
+fn print(terminal: &Terminal<TestBackend>) {
     let buf = terminal.backend().buffer();
     for y in 0..buf.area.height {
         let mut line = String::new();

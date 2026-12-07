@@ -3,6 +3,7 @@
 //! name to `views!`. A view opens another by name with `Reply::Open(Route)`, so it never needs the other's module.
 use crate::app::Data;
 use crate::keys::KeyHelp;
+use crate::live::Changed;
 use crate::source::Source;
 use crate::theme::Theme;
 use ratatui::Frame;
@@ -81,6 +82,10 @@ pub trait View {
     fn typing(&self) -> bool {
         false
     }
+    /// Hersir says `changed` changed (the shared data in `ctx` is loaded again already): the view loads again what it
+    /// shows of that (`Changed::read` says which of its reads), and stays where it is. A view that loads nothing of its
+    /// own leaves this out: it draws from `ctx.data`.
+    fn changed(&mut self, _changed: &Changed, _ctx: &Ctx) {}
 }
 
 /// Opens a route's view, by the name in the view list.

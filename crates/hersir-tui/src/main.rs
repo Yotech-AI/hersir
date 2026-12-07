@@ -1,23 +1,45 @@
 //! The `hersir-tui` program. Card 14 makes `hersir` start it.
+//!
+//! Without `--demo` it connects to the Hersir on this computer (`hersir::open`), starting it in the background when it
+//! doesn't run; what it waits for and why it can't go on print in the terminal as it is, before the screen is
+//! hersir-tui's. Then one loop takes the terminal's keys, the mouse and resizes (read on a thread of their own) and what
+//! Hersir says changed, from one channel: it waits for either, never asks Hersir again by itself, and draws once per
+//! batch. `q` closes hersir-tui only: Hersir keeps running.
 use hersir_tui::app::App;
 use hersir_tui::demo::DemoSource;
+use hersir_tui::hersir::{self, Options, Stop};
+use hersir_tui::live::Live;
+use hersir_tui::source::Source;
 use hersir_tui::term;
 use hersir_tui::theme::{Mode, Theme};
 use hersir_tui::ui;
 use ratatui::crossterm::event::{self, Event, MouseEventKind};
 use std::io;
 use std::process::ExitCode;
+use std::sync::mpsc::{self, Receiver, Sender};
 
 const USAGE: &str = "hersir-tui: Hersir in the terminal
 
-Usage: hersir-tui --demo [--theme dark|light]
+Usage: hersir-tui [--demo] [--theme dark|light]
+
+Without --demo it shows the Hersir running on this computer, live, and starts Hersir in the background (without its
+window) when it doesn't run.
 
   --demo            Show the board with sample data; no Hersir needed
   --theme <theme>   dark (the default) or light
   -h, --help        Show this
   -V, --version     Show the version
 
-NO_COLOR=1 draws without colour. In hersir-tui, ? shows the keys and q closes it.";
+HERSIR_DATA_DIR picks Hersir's data folder, as it does for Hersir. NO_COLOR=1 draws without colour.
+In hersir-tui, ? shows the keys and q closes it; Hersir keeps running.";
+
+/// What the loop waits for.
+enum Input {
+    /// The terminal: a key, the mouse, a resize; or why it can't be read.
+    Term(io::Result<Event>),
+    /// What Hersir said (`hersir::HersirSource`, from its thread).
+    Live(Live),
+}
 
 fn main() -> ExitCode {
     let mut demo = false;
@@ -55,12 +77,27 @@ fn main() -> ExitCode {
             }
         };
     }
-    if !demo {
-        eprintln!("This hersir-tui can't reach Hersir yet. Run hersir-tui --demo to see the board with sample data.");
+    if !demo && let Some(why) = hersir::debug_guard() {
+        eprintln!("{why}");
         return ExitCode::from(2);
     }
+    let (tx, rx) = mpsc::channel();
+    let source: Box<dyn Source> = if demo {
+        Box::new(DemoSource::new())
+    } else {
+        let to_loop = tx.clone();
+        match hersir::open(Options::from_env(), &|s| eprintln!("{s}"), move |live| {
+            let _ = to_loop.send(Input::Live(live));
+        }) {
+            Ok(source) => Box::new(source),
+            Err(Stop(why)) => {
+                eprintln!("{why}");
+                return ExitCode::from(1);
+            }
+        }
+    };
     let theme = Theme::detect(mode, |k| std::env::var(k).ok());
-    let mut app = App::new(Box::new(DemoSource::new()), theme);
+    let mut app = App::new(source, theme);
     let mut terminal = match term::enter() {
         Ok(t) => t,
         Err(e) => {
@@ -69,7 +106,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let result = run(&mut terminal, &mut app);
+    read_terminal(tx);
+    let result = run(&mut terminal, &mut app, rx);
     term::restore();
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -80,7 +118,20 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<io::Stdout>>, app: &mut App) -> io::Result<()> {
+/// Reads the terminal's events on a thread of its own, into the loop's channel, until it can't (that ends the loop).
+fn read_terminal(tx: Sender<Input>) {
+    std::thread::spawn(move || {
+        loop {
+            let read = event::read();
+            let failed = read.is_err();
+            if tx.send(Input::Term(read)).is_err() || failed {
+                return;
+            }
+        }
+    });
+}
+
+fn run(terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<io::Stdout>>, app: &mut App, rx: Receiver<Input>) -> io::Result<()> {
     // To check that a panic gives the terminal back: it panics after the first draw.
     let panic_now = std::env::var_os("HERSIR_TUI_TEST_PANIC").is_some();
     terminal.draw(|f| ui::draw(f, app))?;
@@ -88,18 +139,48 @@ fn run(terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<io::S
         panic!("HERSIR_TUI_TEST_PANIC is set, so hersir-tui panics after drawing once");
     }
     loop {
-        match event::read()? {
-            Event::Key(k) => app.key(k),
-            // the pointer moving changes nothing: no redraw
-            Event::Mouse(m) if m.kind == MouseEventKind::Moved => continue,
-            Event::Mouse(m) => app.mouse(m),
-            // a resize: the draw below fits the new size
-            Event::Resize(..) => {}
-            _ => continue,
+        // wait for something, then take whatever else came meanwhile, and draw once for all of it
+        let first = rx.recv().map_err(|_| io::Error::other("the terminal's events stopped"))?;
+        let mut redraw = take(app, first)?;
+        while !app.quit
+            && let Ok(more) = rx.try_recv()
+        {
+            redraw |= take(app, more)?;
         }
         if app.quit {
             return Ok(());
         }
-        terminal.draw(|f| ui::draw(f, app))?;
+        // what Hersir said changed loads again once, before the draw
+        redraw |= !app.pending.is_empty();
+        app.refresh();
+        if redraw {
+            terminal.draw(|f| ui::draw(f, app))?;
+        }
     }
+}
+
+/// Hands one input to the app; whether the screen should be drawn again for it.
+fn take(app: &mut App, input: Input) -> io::Result<bool> {
+    Ok(match input {
+        Input::Term(read) => match read? {
+            Event::Key(k) => {
+                app.key(k);
+                true
+            }
+            // the pointer moving changes nothing: no redraw
+            Event::Mouse(m) if m.kind == MouseEventKind::Moved => false,
+            Event::Mouse(m) => {
+                app.mouse(m);
+                true
+            }
+            // a resize: the draw fits the new size
+            Event::Resize(..) => true,
+            _ => false,
+        },
+        // a lost connection shows in the status bar; an event's change loads in `refresh`
+        Input::Live(live) => {
+            app.live(live);
+            true
+        }
+    })
 }
