@@ -332,7 +332,142 @@ answer). `ask_chief` from the pane uses it twice, as from Claude Desktop (`docs/
 
 ### 3.5 The board, a card and runs in a terminal (question 5)
 
-⟦TUI-LIBRARY⟧
+#### The library: ratatui
+
+⟦LIB-TABLE⟧
+
+**Why ratatui:**
+
+- **Beside the crates.** The TUI decodes Hersir's answers with `gizai-core`'s own model types (`Task`, `Project`,
+  `ChatMessage`, `TerminalSession`…, `crates/gizai-core/src/model.rs`, `crates/gizai-agents/src/terminal.rs:55-69`) and the
+  socket code of `gizai-mcp`, so a field added for the window reaches the TUI as a compile error, not a silent gap. Go or
+  TypeScript would declare every type again. [V the types exist; I the benefit]
+- **One program to ship.** A Rust binary goes next to `hersir` and `hersir-mcp` in the same release, the way
+  `install.sh` and `install.ps1` already ship two. Ink needs Node 22 or newer on the computer (`npm view ink engines`:
+  `node >=22`, [V]); Hersir doesn't ship Node, and only the agents' browser asks for it (`docs/features/tools.md:34`).
+- **Markdown without a new parser.** `pulldown-cmark` 0.13.6 is already in the workspace (`gizai-docs`, `gizai`;
+  `cargo tree -i pulldown-cmark`, [V]). Comments, descriptions and the Chief's answers render from it into ratatui text.
+- **Windows.** crossterm drives the Windows console, so one TUI runs in Windows Terminal, conhost and over SSH. [V in §8]
+- **Against it:** Ink would reuse the window's TypeScript (`src/types.ts`, the Markdown and mention helpers in `src/lib/`),
+  and React's way of building views; Bubble Tea has the most polished widgets (Glamour, Lip Gloss). Neither outweighs
+  sharing the Rust types and shipping one binary. [I]
+
+#### The board
+
+At 120 columns, five of the team's columns side by side; `←`/`→` show the rest. Teal `●` is an agent at work now, gold `◆`
+needs you (Hersir's two status colours); everything else is plain.
+
+```text
+ Hersir · My team · GA Giz AI          ◆ 3 need you   ● 3 at work   Max: 41% session · 63% week   14:02   ? keys
+┌ To do 6 · Auto ───────┐┌ In progress 3 · Auto ─┐┌ Testing 2 · Auto ─────┐┌ Review 4 ─────────────┐┌ Deploy 2 ─────────────┐
+│ GA-402 Export invoic… ││● GA-399 Pushes to th… ││● GA-396 Batch the ho… ││◆ GA-398 Chats list o… ││ GA-381 Board and ch… │
+│  P1 · Backend Agent   ││  Backend Agent · 14m  ││  QA Agent · 6m        ││  PR #355 · QA passed  ││  merged               │
+│  Must have            ││  ▸ cargo test         ││                       ││ GA-395 Phone sign-in  ││ GA-380 Safer frames   │
+│ GA-404 TUI design     ││● GA-400 Pair with a … ││◆ GA-397 TUI library   ││  PR #351 · QA passed  ││                       │
+│  ⧗ Waits for GA-403   ││  Frontend Agent · 2m  ││  on hold: needs a dec…││ GA-393 …              ││                       │
+│ GA-405 …              ││ GA-401 Check the PWA  ││                       ││ GA-392 …              ││                       │
+│ 3 more ↓              ││                       ││                       ││                       ││                       │
+└───────────────────────┘└───────────────────────┘└───────────────────────┘└───────────────────────┘└───────────────────────┘
+ Needs you  ◆ GA-397 needs a decision   ◆ GA-398 review   ◆ Chief: Question "Merge GA-381?"   ◆ 2 calls wait in "Plan the PWA"
+ enter open  m move  r run  s stop  c continue  / filter  t team  i inbox  : command                        ← columns 2–6 of 7 →
+```
+
+#### A card
+
+```text
+┌ GA-402 · Export invoices as CSV ──────────────────────────────── To do · Backend Agent · P1 · Must have ┐
+│ [Card]  Comments 4   Activity   Runs 2   Changes 3 files   Screenshots 0                              │
+├────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Project  Kade portal (KADE)            Builds on  GA-226 Team templates · merged                       │
+│ Hold     none                          Pull request  none yet                                          │
+│ Labels   Must have · backend           Testing  on        Screenshots before Review  follows Kade       │
+│                                                                                                        │
+│ Description                                                                                            │
+│   Export the month's invoices as **CSV** from the invoices page, one row per invoice.                   │
+│                                                                                                        │
+│ Acceptance criteria                                                              2 of 6                │
+│   ☑ A CSV has one row per invoice                                                                       │
+│   ☑ The header names each column                                                                        │
+│   ☐ Amounts use the client's currency                                                                   │
+│   ☐ …3 more                                                                                             │
+└ e edit  m move  r run  C comment  h clear hold  o open PR  g go to card  y copy id  tab next tab  esc back ┘
+```
+
+#### A live run
+
+Hersir's run events (`run_events` and the `run-events` event), not Claude Code's own screen (§3.6).
+
+```text
+┌ GA-399 · Backend Agent · run 3 (Continue) · 14m 02s of 120m · 41 of 600 tool calls · $1.84 of $10 ── ● working ┐
+│ 13:48:03  Read   src-tauri/src/remote/push.rs                                                                │
+│ 13:48:05  Grep   "remote_push_set" in src-tauri                                                              │
+│ 13:48:11  Bash   cargo test -p gizai --test it remote_push                              ✓ 2m 10s               │
+│ 13:50:20  ✗ Refused  Bash(curl https://cloud.hersir.dev/…): not in the agent's allowed commands               │
+│ 13:50:31  Edit   src-tauri/src/remote/push.rs                                           +12 −3                │
+│ 13:51:02  The push now goes once per device. Running the tests again…                                        │
+│ 13:51:04  Bash   cargo test -p gizai --test it remote_push                              ⋯ 0m 41s               │
+│                                                                                                    following ↓│
+└ s stop  c continue with a note  f follow  g top  / find  i open interactively (after Stop)  esc back ───────────┘
+```
+
+#### The Inbox
+
+```text
+┌ Inbox · 5 ────────────────────────────────────────────────────────────────────────────────────────┐
+│ The Chief                                                                                          │
+│ ◆ Question   GA-381: merge now that CI is green?                               12:02   enter open  │
+│ ◆ Approval   2 calls wait for your OK in "Plan the PWA"                         11:40   a  A  d     │
+│ Run this for me                                                                                    │
+│ ◆ GA-390     sudo pacman -S libayatana-appindicator                             y copy  D done, continue│
+│ Cards that need you                                                                                │
+│ ◆ GA-397     On hold: needs a decision. Which Rust TUI library?                  enter   h clear hold│
+│ ◆ GA-398     Review · PR #355 · QA passed                                       o open PR           │
+└ a approve  d discard  A approve all  enter open  esc back ─────────────────────────────────────────┘
+```
+
+#### The Chief in a pane (`hersir-tui up --tmux`, §3.6)
+
+```text
+┌ Chief · Claude Code (Max) ─────────────────────┬ Board ──────────────────────────────────────────────┐
+│ > Split GA-403's plan into cards               │ (the board, narrower: 3 columns)                    │
+│ ● hersir - create_task (MCP)                   │                                                     │
+│   ⎿ Made GA-404 in Backlog                     │                                                     │
+│ ● hersir - create_task (MCP)                   │                                                     │
+│   ⎿ Waiting for your OK: GA-405 (this chat     │                                                     │
+│     read a web page)                           │                                                     │
+├ Inbox ◆ 1 ─────────────────────────────────────┼ GA-399 · Backend Agent ● ───────────────────────────┤
+│ ◆ Approval  1 call waits in "Chief in the …"   │ (its live run)                                      │
+└────────────────────────────────────────────────┴─────────────────────────────────────────────────────┘
+```
+
+The Chief's pane is Claude Code's own screen (`hersir-tui attach chief`, §5.3); the others are `hersir-tui` views.
+
+#### How the rest works in a terminal
+
+- **Keyboard first.** Every action has a key, shown on the key line; `?` lists them; `:` (or `Ctrl+K`) opens a palette
+  of commands and items, as the window's ⌘K. `hjkl` and the arrows move; `Tab` cycles a card's tabs; `Esc` goes back.
+  Keys are single letters inside a view, so they never meet tmux's prefix (`Ctrl+B`) or Zellij's mode keys. [I]
+- **Mouse.** Click opens a card or a tab, the wheel scrolls; crossterm reports both. Dragging a card between columns is
+  left out: `m` moves it. Text selection stays the terminal's (Shift+drag in most). [I]
+- **Markdown.** Headings bold, emphasis and `code` styled, lists and task lists, quotes, code blocks with a dim
+  background, tables drawn with box lines, links underlined in the accent colour and sent as OSC 8 hyperlinks where the
+  terminal supports them. @ links show as the item's id and name. Images in Markdown show as their alt text. [I]
+- **Diffs.** The Changes tab draws the unified diff Hersir already computes (`card_file_diff`), with `+` lines green and
+  `−` lines red on the terminal's own palette, line numbers, and wrapped long lines; `o` hands the same diff to
+  `$GIT_PAGER` (delta, diff-so-fancy, less) for side-by-side and syntax colours. [I]
+- **Images and screenshots.** In a terminal with the kitty graphics protocol or sixel, ratatui-image draws the
+  screenshot in place, scaled to the pane; elsewhere it falls back to half blocks, which show the layout at a glance but
+  no text. Through tmux, images need passthrough and are fragile; over SSH every image is sent as bytes through the
+  connection. So the card's Screenshots tab lists the set with captions, draws the picked one inline when the terminal
+  can, and `Enter` opens the file in the system's viewer (`xdg-open`, `open`, `start`) on the computer Hersir runs on.
+  ⟦IMAGES⟧
+- **Narrow terminals.** The board needs about 24 columns per column: 5 at 120, 3 at 80, 1 under 60 with the column's name
+  and `←`/`→`. A card puts its properties above the description under 100 columns. The status bar drops the limits, then
+  the clock, before it cuts the counts. Under 20 rows the Needs-you strip goes. [I]
+- **Colour themes.** Dark by default, as Hersir; light with `--theme light` or when the terminal's background is light
+  (OSC 11); the tokens' hex values in truecolor terminals, the nearest in 256 colours, and only the terminal's 16 with
+  `--colors=terminal` or `NO_COLOR`, so a user's own theme (Omarchy's, say) rules. Teal and gold keep their meaning in
+  all three; in 16 colours they are cyan and yellow. [I, the tokens [V] `design/tokens.json:20-27`]
 
 ### 3.6 Multiplexers and agent runners (question 6)
 
