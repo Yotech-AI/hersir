@@ -3,10 +3,12 @@
 //   place otherwise (a chat opened from a link); a new chat's address takes its step's place.
 // - PhoneAttach: Take a photo (the camera: image/*, capture), Add photos (image/*, several) and Add files (any, several).
 // - the 44px touch target: GA-321's size-touch token, and the phone's rules only under 600px and only for .web-app.phone.
-import fs from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// the styles and tokens are read from disk; node:fs through a computed specifier, as ChatSide.test.tsx does (no Node types)
+const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
 
 const css = (path: string): string => fs.readFileSync(new URL(`../../styles/${path}`, import.meta.url), "utf8");
 const g = globalThis as unknown as Record<string, unknown>;
