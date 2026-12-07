@@ -7,7 +7,7 @@
 // timers; settle() lets the page settle as a browser does. useChat is a store the test changes; the api is a fake.
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatMessage, LiveRun, Member, Run, SeqEvent, Task, Team } from "../types";
+import type { ChatMessage, Host, LiveRun, Member, Run, SeqEvent, Task, Team } from "../types";
 
 // ---- a stand-in DOM, as much of it as React DOM and the virtualizer use ----
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -221,6 +221,8 @@ const h = vi.hoisted(() => ({
   calls: [] as [string, unknown[]][],
   live: [] as LiveRun[],
   runs: [] as Run[],
+  /** GA-420: the real useChat runs (else the store `chat`). */
+  real: false,
 }));
 
 vi.mock("react-markdown", async (orig) => {
@@ -240,10 +242,13 @@ vi.mock("../api", async (orig) => {
   }
   return out;
 });
-vi.mock("./chat/useChat", async () => {
+// GA-420 QA: with `h.real` (set before a mount, not changed while mounted) the chat runs the real useChat against the fake
+// api, as the window does.
+vi.mock("./chat/useChat", async (orig) => {
+  const actual = await orig<typeof import("./chat/useChat")>();
   const R = await import("react");
   const subscribe = (f: () => void) => { h.listeners.add(f); return () => { h.listeners.delete(f); }; };
-  return { useChat: () => R.useSyncExternalStore(subscribe, () => h.chat), useChatLive: () => [] };
+  return { useChat: (id: string | null) => (h.real ? actual.useChat(id) : R.useSyncExternalStore(subscribe, () => h.chat)), useChatLive: () => [] };
 });
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (...a: unknown[]) => { h.calls.push(["openUrl", a]); return Promise.resolve(); } }));
 vi.mock("./MarkdownEditor", () => ({ MarkdownEditor: () => null }));
@@ -280,6 +285,7 @@ beforeEach(() => {
   for (const k of Object.keys(h.api)) delete h.api[k];
   h.chat = { messages: [], draft: "", tool: null, working: false, queue: [], pending: [], error: null, setWorking: () => {}, reload: () => {} };
   layout.fixed = () => undefined;
+  h.real = false;
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -617,5 +623,262 @@ describe("Open in terminal under a Chief answer that asks you to run commands (G
     expect(s.scrollTop).toBe(at);
     expect(reading.isConnected).toBe(true);
     expect(rect(reading).top).toBe(y);
+  });
+});
+
+// ---- GA-420 QA: a long chat opens with its newest 100, and only what changed is asked again ----
+// The real useChat (h.real) against a fake Hersir that answers chat_messages_page as gizai-core's messages_page does: the
+// newest `limit` (100), the `limit` before a message, or those after one with hasLater; the chat's linked cards and holds
+// without `before`. It counts what each page held. Each group is as tall as its message's number says, wherever it is in
+// the list, so a group keeps its height when earlier ones go above it.
+const pages = await import("../lib/chatPages");
+const hosts = await import("../lib/hosts");
+const { chatCardsNow } = await import("../lib/chatSide");
+
+const srv = {
+  chats: new Map<string, ChatMessage[]>(),
+  linked: new Map<string, string[]>(),
+  /** While true, a page waits until release(). */
+  hold: false,
+  waiting: [] as (() => void)[],
+  /** How many messages each page held, in the order asked. */
+  answered: [] as number[],
+  changed: null as null | (() => void),
+  event: null as null | ((e: unknown) => void),
+};
+type At = { limit?: number; before?: string; after?: string };
+function serve(id: string, at: At) {
+  const all = srv.chats.get(id) ?? [];
+  const n = Math.min(500, Math.max(1, at.limit ?? 100));
+  const place = (m: string) => { const i = all.findIndex((x) => x.id === m); if (i < 0) throw new Error(`not found: message ${m}`); return i; };
+  let messages: ChatMessage[], hasEarlier: boolean, hasLater = false;
+  if (at.before) { const i = place(at.before); messages = all.slice(Math.max(0, i - n), i); hasEarlier = i - n > 0; hasLater = true; }
+  else if (at.after) { const i = place(at.after); messages = all.slice(i + 1, i + 1 + n); hasEarlier = true; hasLater = all.length > i + 1 + n; }
+  else { messages = all.slice(-n); hasEarlier = all.length > n; }
+  srv.answered.push(messages.length);
+  return { messages, hasEarlier, hasLater, linkedCards: at.before ? [] : srv.linked.get(id) ?? [], held: [] };
+}
+/** The number of the message a row shows (its first message), from the message text (the row also says when). */
+const numberIn = (n: FakeNode) => { const m = /(?:Answer|Question) (\d+)\b/.exec((byClass(n, "chat-msg")[0] ?? n).textContent); return m ? Number(m[1]) : null; };
+function realChat() {
+  h.real = true;
+  pages.forgetKept();
+  srv.chats.clear(); srv.linked.clear();
+  srv.hold = false; srv.waiting = []; srv.answered = []; srv.changed = null; srv.event = null;
+  h.api.chatMessagesPage = (id, at) => {
+    const p = serve(id as string, (at ?? {}) as At);
+    return srv.hold ? new Promise((ok) => { srv.waiting.push(() => ok(p)); }) : Promise.resolve(p);
+  };
+  h.api.chatQueue = () => Promise.resolve([]);
+  h.api.chatLive = () => Promise.resolve([]);
+  h.api.pendingActions = () => Promise.resolve([]);
+  h.api.onChatEvent = (f) => { srv.event = f as (e: unknown) => void; return Promise.resolve(() => {}); };
+  h.api.onChatChanged = (f) => { srv.changed = f as () => void; return Promise.resolve(() => {}); };
+  h.api.onRowsChanged = () => Promise.resolve(() => {});
+  h.api.hostSelect = () => Promise.resolve(null);
+  layout.fixed = (n) => {
+    if (!cls(n).includes("chat-row")) return undefined;
+    const k = numberIn(n);
+    return k === null ? undefined : groupHeight(k);
+  };
+}
+/** The pages asked for: [chat, {before | after}]. */
+const asked = () => h.calls.filter(([k]) => k === "chatMessagesPage").map(([, a]) => a);
+async function release() {
+  await act(async () => { const w = srv.waiting; srv.waiting = []; w.forEach((f) => f()); });
+  await settle();
+}
+async function open(id: string) {
+  await act(async () => { root!.render(<ChatThread threadId={id} agent={lead} />); });
+  await settle();
+}
+/** Chat `id`'s `n` messages, each saying which chat it is in. */
+const chatOf = (id: string, n: number) => conversation(n).map((m) => ({ ...m, id: `${id}-${m.id}`, threadId: id, bodyMd: `${m.bodyMd} (${id})` }));
+const showsChat = (id: string) => rows().some((r) => r.textContent.includes(`(${id})`));
+const earlierButton = () => buttonsNamed(container, "Show earlier messages");
+
+describe("a long chat in pages (GA-420)", () => {
+  afterEach(() => { hosts.resetHosts(); pages.forgetKept(); });
+
+  it("opens a 1,000-message chat at its end with its newest 100, and Show earlier messages above them", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(1000));
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(asked()).toEqual([["c1", {}]]);
+    expect(srv.answered).toEqual([100]);
+    const s = scroller();
+    // at the bottom as the chat counts it (pinned: within 80px). Measured after the scroll, a 1,000-message chat opens 20px
+    // short of its very end here, on main (before GA-420) too
+    expect(end(s) - s.scrollTop).toBeLessThan(80);
+    const last = rows().at(-1)!;
+    expect(indexOf(last)).toBe(99);
+    expect(numberIn(last)).toBe(999);
+    expect(rows().every((r) => numberIn(r)! >= 900)).toBe(true);
+    expect(earlierButton()).toHaveLength(1);
+    expect(container.textContent).not.toContain("Ask Team Lead");
+  });
+
+  it("Show earlier messages adds the 100 before, and what was in sight stays where it was", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(1000));
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    const s = scroller();
+    await scrollTo(s, end(s) - 3000);
+    const top = rowAtTop(s), k = top.textContent, i = indexOf(top), y = rect(top).top;
+    expect(asked()).toHaveLength(1);
+    await click(earlierButton()[0]);
+    expect(asked().at(-1)).toEqual(["c1", { before: "m900" }]);
+    expect(srv.answered).toEqual([100, 100]);
+    const same = rows().find((r) => r.textContent === k)!;
+    expect(same, `${k} still in the page`).toBeDefined();
+    expect(indexOf(same)).toBe(i + 100);
+    expect(rect(same).top).toBe(y);
+    expect(earlierButton()).toHaveLength(1);
+  });
+
+  it("scrolled while the earlier messages are on their way, what is in sight then stays where it was", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(1000));
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    const s = scroller();
+    await scrollTo(s, end(s) - 3000);
+    srv.hold = true;
+    await click(earlierButton()[0]);
+    expect(buttonsNamed(container, "Loading earlier messages…")).toHaveLength(1);
+    await scrollTo(s, s.scrollTop - 700);
+    const top = rowAtTop(s), k = top.textContent, y = rect(top).top;
+    await release();
+    const same = rows().find((r) => r.textContent === k)!;
+    expect(same).toBeDefined();
+    expect(rect(same).top).toBe(y);
+    expect(asked()).toHaveLength(2);
+  });
+
+  it("scrolling up to the top asks for the earlier messages, and at the chat's start the button is gone", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(250));
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    const s = scroller();
+    await scrollTo(s, 0);
+    expect(asked()).toEqual([["c1", {}], ["c1", { before: "m150" }]]);
+    expect(s.scrollTop, "what was in sight stays: the view moved down by what came above").toBeGreaterThan(0);
+    const first = rows().find((r) => numberIn(r) === 150)!;
+    expect(first, "the first message held before is in the page").toBeDefined();
+    expect(earlierButton()).toHaveLength(1);
+    await scrollTo(s, 0);
+    expect(asked().at(-1)).toEqual(["c1", { before: "m50" }]);
+    expect(earlierButton()).toHaveLength(0);
+    await scrollTo(s, 0);
+    expect(numberIn(rows()[0])).toBe(0);
+    await scrollTo(s, end(s));
+    await scrollTo(s, 0);
+    expect(asked(), "nothing more to ask, and scrolling down never asks").toHaveLength(3);
+    expect(srv.answered).toEqual([100, 100, 50]);
+  });
+
+  it("a change asks only for the messages after the oldest one that can still change; a live message shows as before", async () => {
+    realChat();
+    const base = conversation(996);
+    const call = message(997, "tool", "", { runId: "rL", toolName: "mcp__gizai__get_task", tool: { id: "call-997", input: { id: "GA-1" } } });
+    const tail = [message(996, "agent", "Answer 996: working", { runId: "rL" }), call, message(998, "agent", "Answer 998: still working", { runId: "rL" })];
+    srv.chats.set("c1", [...base, ...tail]);
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(srv.answered).toEqual([100]);
+    // the call's result is written into it, and the answer goes on
+    srv.chats.set("c1", [...base, tail[0]!, { ...call, tool: { ...call.tool, result: "{\"ok\":true}", isError: false } }, tail[2]!,
+      message(999, "agent", "Answer 999: DONE-999", { runId: "rL" })]);
+    await act(async () => { srv.changed!(); });
+    await settle();
+    expect(asked().at(-1)).toEqual(["c1", { after: "m996" }]);
+    expect(srv.answered).toEqual([100, 3]);
+    expect(container.textContent).toContain("DONE-999");
+    // nothing held can change any more: the next change asks after the last message
+    srv.chats.get("c1")!.push(message(1000, "user", "Question 1000"));
+    await act(async () => { srv.changed!(); });
+    await settle();
+    expect(asked().at(-1)).toEqual(["c1", { after: "m999" }]);
+    expect(srv.answered).toEqual([100, 3, 1]);
+    expect(rows().at(-1)!.textContent).toContain("Question 1000");
+    // a message as a live event: in the chat at once, nothing asked
+    await act(async () => { srv.event!({ threadId: "c1", kind: "message", message: message(1001, "agent", "Answer 1001: LIVE-1001", { runId: "r9" }) }); });
+    await settle();
+    expect(asked()).toHaveLength(3);
+    expect(container.textContent).toContain("LIVE-1001");
+    expect(scroller().scrollTop).toBe(end(scroller()));
+  });
+
+  it("going back to one of the last 5 chats shows its messages before any answer comes; a sixth drops the one opened longest ago", async () => {
+    realChat();
+    for (const id of ["c1", "c2", "c3", "c4", "c5", "c6"]) srv.chats.set(id, chatOf(id, 150));
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    for (const id of ["c2", "c3", "c4", "c5"]) await open(id);
+    expect(pages.keptChats("#0")).toEqual(["c1", "c2", "c3", "c4", "c5"]);
+    srv.hold = true;
+    await open("c1");
+    expect(srv.waiting).toHaveLength(1);
+    expect(showsChat("c1"), "c1's messages before its answer").toBe(true);
+    expect(showsChat("c5")).toBe(false);
+    expect(asked().at(-1), "only what changed since").toEqual(["c1", { after: "c1-m149" }]);
+    srv.chats.get("c1")!.push({ ...message(150, "agent", "Answer 150: NEW-IN-C1"), id: "c1-m150", threadId: "c1" });
+    await release();
+    expect(pages.keptChats("#0")).toEqual(["c2", "c3", "c4", "c5", "c1"]);
+    // the answer to that ask came before the message was added: the next change brings it
+    srv.hold = false;
+    await act(async () => { srv.changed!(); });
+    await settle();
+    expect(container.textContent).toContain("NEW-IN-C1");
+    await open("c6");
+    expect(pages.keptChats("#0")).toEqual(["c3", "c4", "c5", "c1", "c6"]);
+    srv.hold = true;
+    await open("c2");
+    expect(asked().at(-1), "c2 no longer kept: its newest page").toEqual(["c2", {}]);
+    expect(rows()).toHaveLength(0);
+    expect(container.textContent, "not shown as a new chat while its page comes").not.toContain("Ask Team Lead");
+    await release();
+    expect(showsChat("c2")).toBe(true);
+  });
+
+  it("after the window shows another workspace, no chat shows the other workspace's messages", async () => {
+    realChat();
+    srv.chats.set("c1", chatOf("c1", 150));
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(showsChat("c1")).toBe(true);
+    expect(pages.keptChats("#0")).toEqual(["c1"]);
+    // PC's chat c1 holds other messages; the window draws every screen again on a new workspace (App's DrawerHost key)
+    await act(async () => { root!.unmount(); });
+    const mac: Host = { id: "this", name: "MacBook", state: "this", offlineSince: null, inbox: 0, message: null, projects: [] };
+    const pc: Host = { id: "pc", name: "PC", state: "connected", offlineSince: null, inbox: 0, message: null, projects: [] };
+    await act(async () => { hosts.putHosts([mac, pc]); await hosts.select("pc"); });
+    srv.chats.set("c1", chatOf("pc", 150).map((m) => ({ ...m, threadId: "c1" })));
+    srv.hold = true;
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(showsChat("c1"), "nothing of this computer's c1 before PC's answer").toBe(false);
+    expect(asked().at(-1)).toEqual(["c1", {}]);
+    await release();
+    expect(showsChat("pc")).toBe(true);
+    expect(showsChat("c1")).toBe(false);
+    expect(pages.keptChats("pc#1")).toEqual(["c1"]);
+    expect(pages.keptChats("#0")).toEqual([]);
+  });
+
+  it("marks the cards the Chief linked before the newest 100 on the Board tab, and those linked since", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(1000));
+    srv.linked.set("c1", ["GA-7", "GA-8"]);
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(chatCardsNow("c1").named).toEqual(["GA-7", "GA-8"]);
+    await act(async () => { srv.event!({ threadId: "c1", kind: "message", message: message(1000, "agent", "See [GA-9](gizai:task/GA-9) and [GA-7](gizai:task/GA-7).") }); });
+    await settle();
+    expect(chatCardsNow("c1").named).toEqual(["GA-7", "GA-8", "GA-9"]);
+  });
+
+  it("offers Answer on another Claude Code under a usage-limit note that is a long chat's last message", async () => {
+    realChat();
+    h.api.chatClis = () => Promise.resolve([{ id: "cc-work", kind: "claude_code", name: "Claude Code (work)", problem: null }]);
+    const note = message(1000, "system", "Claude Code hit its usage limit.", { runId: null,
+      meta: { kind: "limit", cli: "cc-home", cliName: "Claude Code", limit: "five_hour", messageIds: ["m999"] } as ChatMessage["meta"] });
+    srv.chats.set("c1", [...conversation(1000), note]);
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(buttonsNamed(container, "Answer on Claude Code (work)")).toHaveLength(1);
   });
 });

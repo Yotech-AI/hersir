@@ -4,7 +4,7 @@
 // there, runs the waiting calls and then takes the listed cards' holds off. And the line above the text box of a chat that
 // used a tool from outside Hersir, with New chat. Rendered to HTML on the server with the conversation handed in; the
 // buttons' handlers are called from the elements PendingActions returns (usePending is a stand-in that runs the call).
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement, ReactNode } from "react";
 import type { ChatMessage, ChatThread as Thread, Member, PendingAction, Task } from "../../types";
@@ -33,9 +33,11 @@ vi.mock("../../lib/usePending", () => ({
     } };
   },
 }));
-const chat = vi.hoisted(() => ({ messages: [] as ChatMessage[], pending: [] as PendingAction[] }));
+// GA-420: `held` and `linkedCards` are what useChat has of the whole chat (null: no answer yet, the messages alone count)
+const chat = vi.hoisted(() => ({ messages: [] as ChatMessage[], pending: [] as PendingAction[], held: null as ChatMessage[] | null, linkedCards: null as string[] | null }));
 vi.mock("./useChat", () => ({
-  useChat: () => ({ messages: chat.messages, draft: "", tool: null, working: false, queue: [], pending: chat.pending, error: null, setWorking: () => {} }),
+  useChat: () => ({ messages: chat.messages, draft: "", tool: null, working: false, queue: [], pending: chat.pending, error: null, setWorking: () => {},
+    held: chat.held, linkedCards: chat.linkedCards, hasEarlier: chat.held !== null, loaded: true, showEarlier: () => {}, loadingEarlier: false }),
 }));
 // the cards as they are now: those on the waiting-for-OK hold (useHeldCards' own filter is tested in useHeldCards.test.ts)
 const board = vi.hoisted(() => ({ waiting: new Map<string, unknown>(), asked: [] as string[][] }));
@@ -434,5 +436,57 @@ describe("the hold its answer put on", () => {
     const h = render();
     expect(h).toContain("DU-37 TITLE-37");
     expect(h).not.toContain("DU-38 TITLE-38");
+  });
+});
+
+// ---- GA-420 QA: a long chat shows its newest messages; the holds and waiting calls of its whole conversation ----
+
+describe("a long chat whose answers held cards before the messages shown (GA-420)", () => {
+  afterEach(() => { chat.held = null; chat.linkedCards = null; chat.pending = []; chat.messages = []; });
+  /** A hold as gizai-core's chat_holds gives it (only what heldCards reads): the call's id, isError and on_hold with the card. */
+  const kept = (id: string, name: string, n: number, runId: string, minute: number) => msg(id, "tool", null, runId, minute, { toolName: `mcp__gizai__${name}`,
+    tool: { id: `call-${id}`, isError: false, result: JSON.stringify({ on_hold: `DU-${n} waits on hold for the user's OK, …`, task: { id: `t${n}`, identifier: `DU-${n}` } }) } });
+  // the newest messages: the end of answer r1 (its holds are before them), answer r2 with a hold of its own; answer r0 not shown at all
+  const newest = () => [msg("a1", "agent", "ANSWER-ONE", "r1", 10), msg("u2", "user", "QUESTION-TWO", null, 20), msg("a2", "agent", "ANSWER-TWO", "r2", 21),
+    toolMsg("t5", "create_task", 40, true, "r2", 21), msg("u3", "user", "QUESTION-THREE", null, 30)];
+  const waiting = () => new Map([36, 37, 40].map((n) => [`t${n}`, card(n, { title: `TITLE-${n}` })]));
+  const render = () => text(renderToStaticMarkup(<ChatThread threadId="c1" thread={thread({ outsideTool: OUTSIDE })} agent={lead} />));
+  const at = (h: string) => (s: string) => { const n = h.indexOf(s); expect(n, s).toBeGreaterThan(-1); return n; };
+
+  it("shows a card held before the messages shown under its answer when that answer shows, else at the end; and one held since", () => {
+    chat.messages = newest();
+    chat.held = [kept("t0", "create_task", 36, "r0", 1), kept("t1", "move_task", 37, "r1", 9)];
+    board.waiting = waiting();
+    board.asked = [];
+    const h = render(), i = at(h);
+    expect(board.asked.at(-1)).toEqual(["t36", "t37", "t40"]);
+    expect(i("ANSWER-ONE")).toBeLessThan(i("DU-37 TITLE-37"));
+    expect(i("DU-37 TITLE-37")).toBeLessThan(i("QUESTION-TWO"));
+    expect(i("ANSWER-TWO")).toBeLessThan(i("DU-40 TITLE-40"));
+    expect(i("DU-40 TITLE-40")).toBeLessThan(i("QUESTION-THREE"));
+    // its answer isn't loaded: at the end, as a card whose message isn't shown
+    expect(i("QUESTION-THREE")).toBeLessThan(i("DU-36 TITLE-36"));
+    expect(count(h, ">OK</button>")).toBe(3);
+  });
+
+  it("without the holds of the whole chat (no answer yet) only those in the messages shown count, as before", () => {
+    chat.messages = newest();
+    board.waiting = waiting();
+    board.asked = [];
+    const h = render();
+    expect(board.asked.at(-1)).toEqual(["t40"]);
+    expect(h).not.toContain("DU-37 TITLE-37");
+  });
+
+  it("shows a waiting call whose answer isn't among the messages shown at the end, where a call without its answer shows", () => {
+    chat.messages = newest();
+    chat.held = [];
+    board.waiting = new Map();
+    chat.pending = [action("p1", { runId: "r0", preview: { line: "CALL-OF-AN-OLD-ANSWER", fields: [] } }),
+      action("p2", { runId: "r2", preview: { line: "CALL-OF-TWO", fields: [] } })];
+    const h = render(), i = at(h);
+    expect(i("ANSWER-TWO")).toBeLessThan(i("CALL-OF-TWO"));
+    expect(i("CALL-OF-TWO")).toBeLessThan(i("QUESTION-THREE"));
+    expect(i("QUESTION-THREE")).toBeLessThan(i("CALL-OF-AN-OLD-ANSWER"));
   });
 });
