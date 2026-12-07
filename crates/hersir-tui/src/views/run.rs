@@ -275,6 +275,13 @@ impl RunLog {
         }
     }
 
+    /// Lines counted for what changed since the last draw (events can come between a draw and a key), at the width drawn.
+    fn fresh(&mut self, ctx: &Ctx) {
+        if self.dirty && self.built_for > 0 {
+            self.layout(self.built_for as usize, ctx);
+        }
+    }
+
     /// The cursor to line `to`; at the last line it follows.
     fn go(&mut self, to: usize) {
         let last = self.total.saturating_sub(1);
@@ -544,7 +551,8 @@ impl View for RunLog {
         }
     }
 
-    fn key(&mut self, k: KeyEvent, _ctx: &Ctx) -> Reply {
+    fn key(&mut self, k: KeyEvent, ctx: &Ctx) -> Reply {
+        self.fresh(ctx);
         if k.code == KeyCode::Esc {
             return Reply::Back;
         }
@@ -574,7 +582,8 @@ impl View for RunLog {
 
     /// The wheel scrolls (up stops following; down to the end follows again); a click selects a line, and a click on the
     /// selected one unfolds or folds its result.
-    fn mouse(&mut self, m: MouseEvent, _ctx: &Ctx) -> Reply {
+    fn mouse(&mut self, m: MouseEvent, ctx: &Ctx) -> Reply {
+        self.fresh(ctx);
         let page = self.page.max(1);
         match m.kind {
             MouseEventKind::ScrollUp => {
