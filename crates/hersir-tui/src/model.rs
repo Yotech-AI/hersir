@@ -72,3 +72,113 @@ pub struct LiveRun {
     pub task_id: String,
     pub agent_id: String,
 }
+
+/// A run's event, as the window's run panel shows it: gizai-agents' `stream::RunEvent` (the `event` of `run_events`'
+/// answer and of the `run-events` event). Fields the log doesn't show are left out; a kind it doesn't know (`limits`, or
+/// one a later Hersir adds) is `Unknown`, and shows nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RunEvent {
+    Init {
+        #[serde(default)]
+        model: String,
+    },
+    Text {
+        #[serde(default)]
+        text: String,
+    },
+    /// A tool call: its name, and its input in short (a file, a command, a pattern; Hersir cuts it at 120 characters).
+    ToolUse {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        summary: String,
+    },
+    /// A tool call's result: the start of its output (Hersir keeps 200 characters).
+    ToolResult {
+        #[serde(default)]
+        is_error: bool,
+        #[serde(default)]
+        preview: String,
+    },
+    /// The run's end, as its CLI said it.
+    Result {
+        #[serde(default)]
+        is_error: bool,
+        #[serde(default)]
+        subtype: String,
+        #[serde(default)]
+        cost_usd: Option<f64>,
+        #[serde(default)]
+        input_tokens: i64,
+        #[serde(default)]
+        output_tokens: i64,
+        #[serde(default)]
+        num_turns: i64,
+    },
+    /// A line of the CLI's that the log shows only for the run's caps (`cap_exceeded:time`, `:tools`).
+    Other {
+        #[serde(default)]
+        raw_type: String,
+    },
+    /// Hersir's note in the log (a folder left out, what it pushed after the run).
+    Note {
+        #[serde(default)]
+        text: String,
+    },
+    /// A tool call the CLI refused: nobody could approve it during the run.
+    Refused {
+        #[serde(default)]
+        tool: String,
+        #[serde(default)]
+        input: String,
+        #[serde(default)]
+        reason: String,
+    },
+    McpServers {
+        #[serde(default)]
+        servers: Vec<McpServer>,
+    },
+    #[serde(other)]
+    Unknown,
+}
+
+/// One MCP server in a run's start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServer {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub status: String,
+}
+
+/// A run's event with its number in the run: `run_events`' answer, and the `events` of `run-events`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SeqEvent {
+    pub seq: u64,
+    pub event: RunEvent,
+}
+
+/// How many of a run's events are kept: the last 500, as Hersir gives them (`run_events`) and the window keeps them.
+pub const RUN_EVENTS_KEPT: usize = 500;
+
+/// Adds `more` to a run's events `into` (oldest first): one copy per `seq`, in `seq` order, the newest `cap` kept. The
+/// window's `mergeEvents` (src/lib/runs.ts). Whether `into` changed.
+pub fn merge_events(into: &mut Vec<SeqEvent>, more: Vec<SeqEvent>, cap: usize) -> bool {
+    let before = (into.len(), into.first().map(|e| e.seq), into.last().map(|e| e.seq));
+    let last = into.last().map(|e| e.seq);
+    if more.windows(2).all(|w| w[0].seq < w[1].seq) && more.first().is_none_or(|e| last.is_none_or(|l| e.seq > l)) {
+        // the usual case: newer events, in order
+        into.extend(more);
+    } else {
+        let mut by_seq: std::collections::BTreeMap<u64, SeqEvent> = std::mem::take(into).into_iter().map(|e| (e.seq, e)).collect();
+        for e in more {
+            by_seq.entry(e.seq).or_insert(e);
+        }
+        *into = by_seq.into_values().collect();
+    }
+    if into.len() > cap {
+        into.drain(..into.len() - cap);
+    }
+    before != (into.len(), into.first().map(|e| e.seq), into.last().map(|e| e.seq))
+}

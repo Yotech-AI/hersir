@@ -1,6 +1,7 @@
 # Hersir in the terminal: views, keys and colours
 
-`hersir-tui` (`crates/hersir-tui`) is Hersir in a terminal: the board, a card and, from card 9, the Chief, in any terminal
+`hersir-tui` (`crates/hersir-tui`) is Hersir in a terminal: the board, a card, who works now and a run's log, and, from
+card 9, the Chief, in any terminal
 and inside tmux, Zellij or Herdr. It is a client of the Hersir running on the same computer, live, and starts that
 Hersir in the background when it doesn't run (see Connecting); `hersir-tui --demo` shows its views with sample data and
 needs no Hersir. Card 14 makes `hersir` start it. The research is `docs/research/terminal-app.md` (GA-403); this file is
@@ -23,7 +24,8 @@ again after waiting that long for Hersir's events.
   agent at work` at 0); on the right the connection (`Hersir on <computer>` in `text-2`, `Reconnecting…` in `danger`
   while the connection is lost, `Demo data` with `--demo`) and `? keys`. When it doesn't fit, `? keys` goes first, then
   the counts shorten to `◆ 4` and `● 3`. "Need you" counts as the window's Inbox does (`src/lib/inbox.ts`): the cards
-  that need you and the chats that wait for you; "at work" is the runs that work now (`live_runs`).
+  that need you and the chats that wait for you; "at work" is the runs that work now (`live_runs`). `w`, or a click on
+  the "at work" count, opens At work.
 - **A message** (Hersir's sentence for a call it refused, or why reconnecting doesn't work) takes the counts' place in
   `danger` until the next key, cut to fit beside the connection.
 
@@ -130,13 +132,118 @@ session here.
   `success`), quotes after `│`, code blocks on `side` broken at the width, tables as rows split by `│`, a link underlined
   with its address after it in `text-3`, an image as its alt text.
 - **Comments** (newest last): the author bold, `· 40m ago` (the window's `relTime`), the comment as Markdown.
-- **Runs** (as Hersir lists them, newest first): agent, outcome in the window's words and colours (`src/lib/runs.ts`:
-  Running in teal, Needs your decision and QA failed in gold, Failed in `danger`, Hit a limit in `warning`, the others in
-  `success`), minutes, tokens in and out. Under 76 columns each run takes two lines.
+- **Runs** (every run of the card, newest first, as Hersir lists them and sorted so whatever order they come in): agent,
+  outcome in the window's words and colours (`src/lib/runs.ts`: Running in teal, Needs your decision and QA failed in
+  gold, Failed in `danger`, Hit a limit in `warning`, the others in `success`), minutes, tokens in and out. Under 76
+  columns each run takes two lines. **Enter selects a run**: the first one in sight, else the newest (the card scrolls to
+  it); the selected run has the `selected` fill, ↑ ↓ (k j) go to the run above or below, Enter opens its log (Run), Esc
+  leaves the runs and the keys scroll again (as any other key does). A click selects a run; a click on the selected run
+  opens it.
 - **Files:** name and size.
 - **Find** (`/`): the bottom line shows `/` and what you type; Enter goes to the first line that holds it from where you
   are, `n` to the next (from the top again after the last), Esc stops. The line found has the `selected` fill.
 - Esc goes back to the board, on the same card.
+
+### At work (`views/work.rs`)
+
+`w` in any view (not while typing a search), or a click on the status bar's `● 3 at work`, opens it in the board's pane
+(over what that pane shows; Esc goes back there).
+
+```text
+ Chief                                  │ At work 3
+                                        │ ● KADE-6 Invoice PDF: client logo and IBAN in the footer
+                                        │   Frontend Agent · In progress · 2 min
+                                        │   Read resources/views/pdf/invoice.blade.php
+                                        │ ● KADE-2 Rate limit the public tracking endpoint
+          The Chief opens here.         │   QA Agent · Testing · 6 min
+                                        │   Bash npx playwright test tests/tracking.spec.ts
+                                        │ ● GFW-1  Mollie webhook: retry failed payment updates
+                                        │   Backend Agent · In progress · 14 min
+                                        │   Read resources/views/admin/orders/index.blade.php
+                                        │
+ ◆ 4 need you   ● 3 at work                                                                          Demo data   ? keys
+```
+
+- **The header:** `At work` (bold; in the focus colour while the pane has the focus) and how many (`text-3`); on the
+  right `↑ 1 ↓ 2 more` when not every run fits.
+- **Every run that works now** (`live_runs`, the same runs as the window's and the status bar's count), newest first:
+  `●` in teal, the card's id (`text-2`) and title (`text`), the agent (`text`), the card's column (`text-2`) and how
+  long it has run (`text-3`); under it, its log's last line (a tool call, the agent's last line of text, Hersir's note in
+  `warning`, an error or a refused call in `danger`; a result that went well doesn't count). From 90 columns a run takes
+  two lines, the card, agent, column and time side by side; narrower, three: the card, then agent · column · time, then
+  the last line. Titles and last lines are cut with `…`.
+- **Live:** a run that starts or ends shows or goes as Hersir says so (`runs-changed`), and the last lines follow the
+  runs' logs (`run-events`); the minutes count on by themselves. The selected run stays selected while others come and
+  go.
+- **The selected run** has the `selected` fill; Enter opens its log. `No agent at work.` (`text-3`) when none works.
+
+### Run (`views/run.rs`)
+
+A run's log, as the window's run panel shows it (`src/components/RunPanel.tsx` and `RunHistory.tsx`). It opens from At
+work and from a card's runs.
+
+```text
+ Chief  Board
+ ● GFW-1 · Backend Agent · Running                                  24–42 of 47
+ Mollie webhook: retry failed payment updates
+ Started 14m ago · 14 min · 410k in · 5k out · $0.62
+────────────────────────────────────────────────────────────────────────────────
+    "id": "tr_WDqYK6vllg",
+    "status": "paid",
+    "metadata": {
+      "order_id": 1042
+    }
+  }
+
+ Bash php artisan test --filter=RetryPaymentEvents
+   ▾ Error
+     FAILED  Tests\Feature\RetryPaymentEventsTest > it puts the order on needs
+     attention after three failures
+       Expected: true
+       Received: false
+ Refused: Bash curl -X POST https://api.mollie.com/v2/payments (not in the
+   agent's allowed commands)
+ Edit app/Jobs/RetryPaymentEvents.php
+   ▸ The file app/Jobs/RetryPaymentEvents.php has been updated.
+ Bash php artisan test --filter=RetryPaymentEvents
+   ▸ PASS  Tests\Feature\RetryPaymentEventsTest …
+ Not following · 5 more below · G follows the end
+ ◆ 4 need you   ● 3 at work                                  Demo data   ? keys
+```
+
+- **The header** (it stays while the log scrolls): `●` in teal while the run works, the card's id (bold; in the focus
+  colour while the pane has the focus), the agent and the run's state in the window's words and colours (as on the card);
+  on the right `24–42 of 47` when it scrolls. Under it the card's title (wrapped), then `Started 14m ago · 14 min · 410k
+  in · 5k out · $0.62` in `text-3` (wrapped between its parts, never inside one), then a rule in `line-2`.
+- **The log**, a line per event, oldest first:
+  - `Started · <model>` and `MCP servers: …` in `text-3`;
+  - the agent's text as Markdown (as a card's description; its `GIZAI_RESULT` line left out), with an empty line around
+    it; code blocks and JSON in it keep their indent;
+  - a tool call: its name (bold) and its input in short (`text-2`), wrapped under itself;
+  - its result, folded on one line under it: `▸` and its first line (`text-3`; `▸ Error: …` in `danger` when the call
+    failed; `…` when there is more). Unfolded: `▾ Output` (or `▾ Error`) and the output as it is, its lines and their
+    indent kept, a longer line broken with its indent kept;
+  - a refused call: `Refused: <tool> <input> (<why>)` in `danger`;
+  - Hersir's notes in `warning` (`Hersir pushed …` in `success`); `Stopped at the tool-call limit` and the like in
+    `danger`;
+  - the end: `Done · 41 turns` in `success`, or `Ended with <why> · 600 turns` in `danger`;
+  - once the run has ended: its outcome in its words and colour (bold), and its summary as Markdown, or why it ended
+    (the window's `runReason`), or `No summary.`
+  - `No output yet.` while a run that works has none; `No output.`; or `Couldn't load its output: …` in `danger`.
+- **The cursor:** one line has the `selected` fill; ↑ ↓ move it, and the log scrolls to keep it in sight. Enter on a
+  result (or on the tool call just above it) unfolds or folds it.
+- **Following**, as `tail -f`: the log opens at its end, and while the cursor is on the last line it stays there as new
+  lines come. Up, a page up, the top or the wheel up stop following; while the run works the bottom line then says `Not
+  following · 5 more below · G follows the end`. `G`, `End` or `f` go to the end and follow again, as going down to
+  the last line (or the wheel down to the end) does.
+- **Its events** come from `run_events` (`runId`, `afterSeq`: the last 500) when it opens, then from `run-events`,
+  merged by `seq`: one copy each, in order, the last 500 kept (as the window's `mergeEvents`). When a batch starts past
+  the event after the last one it has, when the connection comes back, and when the run ends, it asks `run_events` for
+  the events after its last `seq`, so none is missed or doubled. While you read above the end, the oldest events that go
+  past 500 leave without moving what you read.
+- **A long log** (a run's 500 events can make thousands of lines): each event's lines are made once for the width and
+  its fold and kept; only the lines in sight are drawn.
+- Esc goes back to the view it came from.
 
 ## Keys
 
@@ -157,6 +264,7 @@ and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothi
 | `Esc` | Back (to the view under this one; on the board: clear the search, then the project) |
 | `Tab`, `Shift+Tab` | The next pane, the previous one (under 120 columns: show it) |
 | `/` | Search (the board: titles; a card: its text) |
+| `w` | At work: the runs that work now |
 | `?` | The keys (↑ ↓ scroll them; `Esc` or `?` closes) |
 | `q`, `Ctrl+C` | Close hersir-tui; Hersir keeps running |
 
@@ -183,14 +291,36 @@ and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothi
 | `g` `G`, `Home` `End` | Top, bottom |
 | `/` | Find in this card; `Enter` goes to it |
 | `n` | The next one found |
-| `Esc` | Back to the board, on this card |
+| `Enter` | Select a run (the first in sight, else the newest); on a run: open its log |
+| `↑` `↓` `k` `j` on a run | The run above, below |
+| `Esc` | Back to the board, on this card (on a run: scroll again) |
+
+### At work
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The run above, below |
+| `g` `G`, `Home` `End` | The first, the last run |
+| `Enter` | Open the selected run's log |
+| `Esc` | Back |
+
+### Run
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The line above, below (up stops following) |
+| `PgUp` `PgDn`, `Space` | A page up, down |
+| `g`, `Home` | The first line |
+| `G`, `End`, `f` | The end, and follow it while the run works |
+| `Enter` | Unfold or fold a tool call's result |
+| `Esc` | Back |
 
 ### Mouse
 
 | | Does |
 |---|---|
-| Click | Focuses the pane and selects: a card, a column, a pane's name (under 120 columns), an item in a picker. A click on the selected card opens it. A click on the header's `←` or `→` scrolls the columns. A click closes the keys; a click outside a picker closes it. |
-| Wheel | Scrolls what is under the pointer: a board column, a card, a picker, the keys. With Shift (or a sideways wheel) the board's columns. |
+| Click | Focuses the pane and selects: a card, a column, a pane's name (under 120 columns), an item in a picker, a run (on a card, in At work), a line of a run's log. A click on the selected card or run opens it; on the selected line of a log, it unfolds or folds its result. A click on the status bar's "at work" count opens At work. A click on the header's `←` or `→` scrolls the columns. A click closes the keys; a click outside a picker closes it. |
+| Wheel | Scrolls what is under the pointer: a board column, a card, a run's log, a picker, the keys; in At work it moves the selection. With Shift (or a sideways wheel) the board's columns. |
 
 Selecting text stays the terminal's: Shift+drag in most terminals.
 
@@ -211,11 +341,11 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 | `raised` | `#1f2125` | `#f0f2f5` (`hover`) | `code` in text (light: `raised` is white like the screen, so `hover`) |
 | `focus` | `#8aabff` | `#2f5bdb` | **Focus**, bold: the focused pane's view name, the selected column's name, the shown pane's name |
 | `accent` | `#6f97ff` | `#2f5bdb` | Links, underlined |
-| `live` | `#2fd3c6` | `#0b7d73` | **An agent works on it now**: `●`, `● 3 at work`, `Running`, `works on it` |
+| `live` | `#2fd3c6` | `#0b7d73` | **An agent works on it now**: `●`, `● 3 at work`, `Running`, `works on it`, the runs in At work, a live run's header |
 | `needs` | `#f2a53a` | `#9a5800` | **Needs you**: `◆`, `◆ 4 need you`, `On hold`, the hold, Needs your decision, QA failed |
-| `danger` | `#f2706b` | `#c93530` | `Urgent` (`pr-urgent`), Failed, what couldn't load |
-| `success` | `#4cc38a` | `#1a7f4e` | A run that ended well, `☑` |
-| `warning` | `#dcd839` | `#756a18` | Hit a limit |
+| `danger` | `#f2706b` | `#c93530` | `Urgent` (`pr-urgent`), Failed, what couldn't load, a tool call's error, a refused call, a run's cap |
+| `success` | `#4cc38a` | `#1a7f4e` | A run that ended well, `☑`, `Done` and `Hersir pushed …` in a run's log |
+| `warning` | `#dcd839` | `#756a18` | Hit a limit, Hersir's notes in a run's log |
 
 - **Teal only for an agent at work, gold only for needs you, blue for focus and links.** Every other state is a word, not a
   colour.
@@ -241,13 +371,16 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 ## Data
 
 The views ask a `Source` (`source.rs`) for the window's own commands by name and arguments (`list_tasks`, `get_task`,
-`get_team`, `get_builds_on`, `list_comments`, `list_runs`, `list_files`, `live_runs`, `list_projects`, `list_teams`,
-`you_id`: `src/api.ts`), through the typed `Commands`, into gizai-core's model types (`Task`, `Project`, `Comment`, `Run`,
-`FileRow`, `BuildsOn`, `WorkflowState`, `TeamSummary`) or the crate's own small ones (`model.rs`: `Team`, `Member`,
-`LiveRun`). `--demo`'s source answers from `crates/hersir-tui/demo/`, made by `node crates/hersir-tui/demo/make-demo.mjs`
+`get_team`, `get_builds_on`, `list_comments`, `list_runs`, `list_files`, `live_runs`, `run_events`, `list_projects`,
+`list_teams`, `you_id`: `src/api.ts`), through the typed `Commands`, into gizai-core's model types (`Task`, `Project`,
+`Comment`, `Run`, `FileRow`, `BuildsOn`, `WorkflowState`, `TeamSummary`) or the crate's own small ones (`model.rs`:
+`Team`, `Member`, `LiveRun`, and `SeqEvent` with `RunEvent`, gizai-agents' run events without what the log doesn't
+show). `--demo`'s source answers from `crates/hersir-tui/demo/`, made by `node crates/hersir-tui/demo/make-demo.mjs`
 from the window's browser preview (`src/browser/fixtures.json`) plus a second team, agents at work, a hold, a card in
-Deploy on you and one with every kind of Markdown. Without `--demo` the source is the Hersir on this computer
-(`hersir.rs`, through `client.rs`); no view knows which it has.
+Deploy on you and one with every kind of Markdown, and each run's log (`run_events`): GFW-1's live run has text, tool
+calls with results that went well and one that failed, JSON, a refused call and notes; its earlier run hit its limit
+after 2,400 events, of which it gives the last 500, as Hersir does. Without `--demo` the source is the Hersir on this
+computer (`hersir.rs`, through `client.rs`); no view knows which it has.
 
 ## Connecting (GA-406)
 
@@ -281,11 +414,14 @@ Deploy on you and one with every kind of Markdown. Without `--demo` the source i
 
 ### Live
 
-hersir-tui watches `rows-changed` and `runs-changed` (`live::WATCH`; the cards that show runs, the Inbox and the Chief add
-theirs) and loads again what the open views show, as the window does for the same event: `rows-changed` loads each read
-whose tables it names (`live::reads`, from `src/lib/tables.ts`), `runs-changed` the runs at work. What came between two
-draws loads once (`App::refresh`). It never asks Hersir again by itself: no polling. The board keeps its selection on its
-card while that card is in the selected column; a card keeps its place.
+hersir-tui watches `rows-changed`, `runs-changed` and `run-events` (`live::WATCH`; the Inbox and the Chief add theirs)
+and loads again what the open views show, as the window does for the same event: `rows-changed` loads each read whose
+tables it names (`live::reads`, from `src/lib/tables.ts`), `runs-changed` the runs at work. `run-events` (a live run's
+new events, at most once per run every 250 ms) load nothing: the views that show a run take them as they come
+(`Changed::run_events`). What came between two draws loads once (`App::refresh`). It never asks Hersir again by itself:
+no polling. While an agent works the screen is drawn again each second, so how long a run has run counts on; that asks
+Hersir nothing. The board keeps its selection on its card while that card is in the selected column; a card keeps its
+place.
 
 **A lost connection** (Hersir quit, restarted, updated, or replaced the terminal key): the status bar says
 `Reconnecting…`; hersir-tui tries again after 0.25 s, then waiting twice as long each time, at most 5 seconds, with the

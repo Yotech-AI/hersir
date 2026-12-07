@@ -22,6 +22,7 @@ pub const GLOBAL: &[KeyHelp] = &[
     help("Esc", "Back"),
     help("Tab  Shift+Tab", "Next pane, previous pane"),
     help("/", "Search"),
+    help("w", "At work: the runs that work now"),
     help("?", "These keys"),
     help("q  Ctrl+C", "Close hersir-tui (Hersir keeps running)"),
 ];

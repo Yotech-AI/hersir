@@ -1,7 +1,7 @@
 //! Where the views' data comes from: a `Source` answers the window's own commands (`src/api.ts`), by name and with the
 //! window's arguments. `--demo` has the demo data (`demo.rs`); without it, the Hersir on this computer (`hersir.rs`). No
 //! view knows which it has.
-use crate::model::{ChatThread, LiveRun, Team};
+use crate::model::{ChatThread, LiveRun, SeqEvent, Team};
 use gizai_core::builds_on::BuildsOn;
 use gizai_core::model::{Comment, FileRow, Project, Run, Task, TaskFilter};
 use gizai_core::team::TeamSummary;
@@ -80,6 +80,10 @@ pub trait Commands: Source {
     /// The runs that work now, on any card.
     fn live_runs(&self) -> Answer<Vec<LiveRun>> {
         ask(self, "live_runs", json!({}))
+    }
+    /// A run's events numbered after `after_seq` (all of them for None), oldest first, at most the last 500.
+    fn run_events(&self, run_id: &str, after_seq: Option<u64>) -> Answer<Vec<SeqEvent>> {
+        ask(self, "run_events", json!({ "runId": run_id, "afterSeq": after_seq }))
     }
     /// Every chat, newest activity first (the Inbox counts those that wait for you).
     fn list_chat_threads(&self) -> Answer<Vec<ChatThread>> {
