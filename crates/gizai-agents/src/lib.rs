@@ -10,6 +10,7 @@ pub mod browser;
 pub mod changes;
 pub mod chat_stream;
 pub mod checkout;
+pub mod chief_terminal;
 pub mod claude;
 pub mod claude_desktop;
 pub mod cli;

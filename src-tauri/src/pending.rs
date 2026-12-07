@@ -26,10 +26,15 @@ pub struct PendingView {
     pub preview: Preview,
 }
 
-/// Open screens look again: the chat's calls that wait, and its count of them (Chat → Recent and the Inbox).
-fn changed(st: &AppState) {
+/// Open screens look again: the chat `thread_id`'s calls that wait, and its count of them (Chat → Recent and the Inbox).
+/// GA-407: in the chat of the Chief in the terminal with `chat-changed` too, as contract C2 promises the terminal app: no
+/// chat turn there sends one, and a call there waits, or is approved or discarded, while the Chief goes on in the terminal.
+fn changed(st: &AppState, thread_id: &str) {
     (st.notify)(Note::RowsChanged("pending_actions"));
     (st.notify)(Note::RowsChanged("chat_threads"));
+    if crate::chief_terminal::is_its_chat(st, thread_id) {
+        (st.notify)(Note::ChatChanged);
+    }
 }
 
 /// Keeps the call `tool` (with `args`) that the Chief `actor` made in the chat `thread_id` and that was refused because
@@ -42,7 +47,7 @@ pub(crate) fn keep(st: &AppState, actor: &str, thread_id: &str, run_id: Option<&
     let a = core::keep(&st.db, NewPending { thread_id: thread_id.into(), run_id, actor_id: actor.into(), tool: tool.into(),
                                             args: Value::Object(args.clone()), outside_tool: outside.into(), note_key })
         .map_err(|e| e.to_string())?;
-    changed(st);
+    changed(st, thread_id);
     // The Inbox: the chat waits for you now.
     crate::notifications::poke(st);
     Ok(a)
@@ -62,7 +67,7 @@ pub(crate) fn made(st: &AppState, thread_id: &str, tool: &str, args: &Map<String
                           json!({"kind": "pending_gone", "action": a.id, "tool": a.tool, "run": a.run_id}));
     }
     if !gone.is_empty() {
-        changed(st);
+        changed(st, thread_id);
     }
 }
 
@@ -100,10 +105,12 @@ static ENDING: Mutex<()> = Mutex::new(());
 
 /// You decided on `a`: its note in the chat, then `ANSWER_DONE` when no call of the chat waits any more (of an earlier
 /// answer neither) and the Chief isn't answering there. That one is for you only: it isn't a decision note, so the
-/// Chief's next answer (`for_turn`) and a hand-over leave it out.
+/// Chief's next answer (`for_turn`) and a hand-over leave it out. GA-407: not in the chat of the Chief in the terminal,
+/// where nobody sends a message: the Chief goes on in the terminal.
 fn decided(st: &AppState, a: &PendingAction, text: &str) {
     note(st, a, text);
-    if crate::chat::answering(st, &a.thread_id) || !core::waiting(&st.db, &a.thread_id).is_ok_and(|w| w.is_empty()) {
+    if crate::chat::answering(st, &a.thread_id) || !core::waiting(&st.db, &a.thread_id).is_ok_and(|w| w.is_empty())
+        || crate::chief_terminal::is_its_chat(st, &a.thread_id) {
         return;
     }
     crate::chat::note(st, &a.thread_id, ANSWER_DONE, json!({"kind": "pending_done", "run": a.run_id}));
@@ -114,7 +121,7 @@ fn decided(st: &AppState, a: &PendingAction, text: &str) {
 /// into the chat as a note of Gizai's, and to the Chief in its next answer.
 pub async fn approve(st: &AppState, id: &str) -> Result<PendingAction, String> {
     let a = core::claim(&st.db, &st.you_id, id).map_err(|e| e.to_string())?;
-    changed(st);
+    changed(st, &a.thread_id);
     let what = lower_first(&preview::preview(st, &a.actor_id, &a.thread_id, &a.tool, &a.args).line);
     let ran = crate::tools::call_approved(st, &a.actor_id, &a.thread_id, &a.tool, a.args.clone()).await;
     let (ok, text) = match &ran {
@@ -127,7 +134,7 @@ pub async fn approve(st: &AppState, id: &str) -> Result<PendingAction, String> {
         decided(st, &a, &text);
         a
     };
-    changed(st);
+    changed(st, &a.thread_id);
     Ok(a)
 }
 
@@ -159,7 +166,7 @@ pub fn discard(st: &AppState, id: &str) -> Result<PendingAction, String> {
         decided(st, &a, &text);
         a
     };
-    changed(st);
+    changed(st, &a.thread_id);
     Ok(a)
 }
 
