@@ -34,16 +34,16 @@ export type ChatPages = { messages: ChatMessage[]; hasEarlier: boolean; linkedCa
 export const waitsForResult = (m: ChatMessage) => m.role === "tool" && !(m.tool && typeof m.tool === "object" && "result" in m.tool);
 
 /** Where a change of the chat is asked from (`after`): the message before the oldest one held that can still change, else
- *  the last one. A tool call without its result can change, but only in the chat's last answer (the last run among the
- *  messages): a chat answers one message at a time, so an answer before it is done, and a call of its without a result (a
- *  stopped answer) never gets one. Null: ask for the newest page, as on opening (nothing is held, or the first message
- *  held can still change). */
+ *  the last one. That is a tool call without its result, but not one of an answer before the chat's last one (the last
+ *  run among the messages): a chat answers one message at a time, so that answer is done, and a call of its without a
+ *  result (a stopped answer) never gets one. A call without a run can't say: it can change. Null: ask for the newest
+ *  page, as on opening (nothing is held, or the first message held can still change). */
 export function changesAfter(messages: readonly ChatMessage[]): string | null {
   let run: string | null | undefined;
   for (let i = messages.length - 1; i >= 0 && !run; i--) run = messages[i]!.runId;
-  let oldest = messages.length;
-  if (run) messages.forEach((m, i) => { if (i < oldest && m.runId === run && waitsForResult(m)) oldest = i; });
-  return oldest > 0 ? messages[oldest - 1]!.id : null;
+  const oldest = messages.findIndex((m) => waitsForResult(m) && (!m.runId || !run || m.runId === run));
+  const at = oldest < 0 ? messages.length : oldest;
+  return at > 0 ? messages[at - 1]!.id : null;
 }
 
 /** Of a message held and the same message answered, the newer: the answer, unless it lacks a result the one held already
