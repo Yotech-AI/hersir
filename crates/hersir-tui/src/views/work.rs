@@ -33,7 +33,7 @@ const WIDE: usize = 90;
 
 fn open(_route: &Route, ctx: &Ctx) -> Box<dyn View> {
     let mut view = Work { runs: HashMap::new(), last: HashMap::new(), selected: None, top: 0, rows: Vec::new() };
-    view.load(ctx, true);
+    view.load(ctx, true, true);
     Box::new(view)
 }
 
@@ -51,14 +51,16 @@ pub struct Work {
 }
 
 impl Work {
-    /// Loads the runs at work it doesn't have yet (all of them with `again`), and forgets the ones that ended.
-    fn load(&mut self, ctx: &Ctx, again: bool) {
+    /// Loads the runs at work it doesn't have yet, and forgets the ones that ended: with `runs_again` every run's row
+    /// (its agent, its start), with `logs_again` every run's last line (after a reconnect: `run-events` keep them
+    /// otherwise).
+    fn load(&mut self, ctx: &Ctx, runs_again: bool, logs_again: bool) {
         let live = &ctx.data.live;
         self.runs.retain(|id, _| live.iter().any(|r| &r.run_id == id));
         self.last.retain(|id, _| live.iter().any(|r| &r.run_id == id));
         let mut by_task: HashMap<&str, Result<Vec<Run>, String>> = HashMap::new();
         for r in live {
-            if !again && self.runs.get(&r.run_id).is_some_and(|x| x.is_ok()) {
+            if !runs_again && self.runs.get(&r.run_id).is_some_and(|x| x.is_ok()) {
                 continue;
             }
             let runs = by_task.entry(r.task_id.as_str()).or_insert_with(|| ctx.source.list_runs(&r.task_id).map_err(|e| e.0));
@@ -69,7 +71,7 @@ impl Work {
             self.runs.insert(r.run_id.clone(), run);
         }
         for r in live {
-            if again || !self.last.contains_key(&r.run_id) {
+            if logs_again || !self.last.contains_key(&r.run_id) {
                 // its last line: the end of its log
                 match ctx.source.run_events(&r.run_id, None) {
                     Ok(events) => self.take(&r.run_id, &events, ctx.theme),
@@ -133,7 +135,7 @@ impl Work {
             (Some((_, line)), _) => line.clone(),
             (None, _) => Line::from(Span::styled("No output yet", t.faint())),
         };
-        let mut last_spans = vec![Span::raw(" ".repeat(4))];
+        let mut last_spans = vec![Span::raw("   ")];
         last_spans.extend(last.spans);
         let mut out = Vec::new();
         let head = vec![Span::raw(" "), Span::styled("● ", t.live()), Span::styled(text::pad(&ident, id_w), t.dim()), Span::raw(" ")];
@@ -156,7 +158,7 @@ impl Work {
             let mut line = head;
             line.push(Span::styled(title, t.text()));
             out.push(cut_line(line, w));
-            let mut second = vec![Span::raw("    ")];
+            let mut second = vec![Span::raw("   ")];
             for (i, (s, style)) in [(agent, t.text()), (column, t.dim()), (took, t.faint())].into_iter().filter(|(s, _)| !s.is_empty()).enumerate() {
                 if i > 0 {
                     second.push(Span::styled(" · ", t.faint()));
@@ -209,7 +211,7 @@ impl View for Work {
     /// the runs' new events. After a reconnect, everything again.
     fn changed(&mut self, changed: &Changed, ctx: &Ctx) {
         if !changed.only_run_events() {
-            self.load(ctx, changed.all || changed.read("list_runs"));
+            self.load(ctx, changed.all || changed.read("list_runs"), changed.all);
         }
         for (run_id, raw) in &changed.run_events {
             if !ctx.data.live.iter().any(|r| &r.run_id == run_id) {
@@ -249,10 +251,10 @@ impl View for Work {
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 let Some((_, id)) = self.rows.iter().find(|(r, _)| m.row >= r.y && m.row < r.y + r.height) else { return Reply::Ignored };
-                if self.selected.as_ref() == Some(id) {
-                    if let Some(r) = ctx.data.live.iter().find(|r| &r.run_id == id) {
-                        return Reply::Open(super::run::route(&r.task_id, &r.run_id));
-                    }
+                if self.selected.as_ref() == Some(id)
+                    && let Some(r) = ctx.data.live.iter().find(|r| &r.run_id == id)
+                {
+                    return Reply::Open(super::run::route(&r.task_id, &r.run_id));
                 }
                 self.selected = Some(id.clone());
                 Reply::Done

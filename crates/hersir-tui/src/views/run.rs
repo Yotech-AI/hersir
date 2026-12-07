@@ -137,10 +137,23 @@ impl RunLog {
         self.dirty = true;
     }
 
-    /// Takes events into the log (merged by `seq`); whether it changed.
+    /// Takes events into the log (merged by `seq`); whether it changed. Past the last 500 the oldest go: scrolled up, the
+    /// lines in sight stay in sight.
     fn take(&mut self, more: Vec<SeqEvent>) -> bool {
+        let overflows = self.events.len() + more.len() > RUN_EVENTS_KEPT;
+        let had: Vec<(u64, usize)> = if overflows {
+            self.shown.iter().map(|&(i, _)| self.events[i].seq).map(|seq| (seq, self.made.get(&seq).map_or(0, |m| m.lines.len()))).collect()
+        } else {
+            Vec::new()
+        };
         if !merge_events(&mut self.events, more, RUN_EVENTS_KEPT) {
             return false;
+        }
+        let first = self.events.first().map_or(0, |e| e.seq);
+        let gone: usize = had.iter().filter(|(seq, _)| *seq < first).map(|(_, n)| n).sum();
+        if !self.follow {
+            self.cursor = self.cursor.saturating_sub(gone);
+            self.top = self.top.saturating_sub(gone);
         }
         self.events_error = None;
         self.reshape();
@@ -510,8 +523,10 @@ impl View for RunLog {
         }
         if let Some(raw) = changed.run_events.get(&self.run_id) {
             let more: Vec<SeqEvent> = raw.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect();
+            // events it doesn't have between its last one and these, or none at all after its history failed
             let gap = match (self.events.last(), more.iter().map(|e| e.seq).min()) {
                 (Some(last), Some(first)) => first > last.seq + 1,
+                (None, Some(_)) => self.events_error.is_some(),
                 _ => false,
             };
             self.take(more);

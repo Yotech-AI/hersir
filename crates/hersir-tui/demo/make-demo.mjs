@@ -1,6 +1,8 @@
 // Makes hersir-tui's demo data (`hersir-tui --demo`) from the window's browser preview, src/browser/fixtures.json, plus what
 // the terminal's board needs to show that the preview has none of: a second team, agents at work (live_runs), a hold, a
-// card in Deploy on you, a card that builds on another, a long title and a card with every kind of Markdown.
+// card in Deploy on you, a card that builds on another, a long title and a card with every kind of Markdown; and each
+// run's log (run_events, which the preview has none of): text, tool calls and their results, a refused call, notes, and
+// a run whose log is longer than the 500 events Hersir gives.
 //
 //   node crates/hersir-tui/demo/make-demo.mjs
 //
@@ -142,6 +144,8 @@ runs[gfw8.id] = [run(gfw8, "Backend Agent", { status: "succeeded", outcome: "rea
   endedAt: now - 2 * DAY + 38 * MIN, inputTokens: 1_900_000, outputTokens: 22_000, costUsdMicros: 2_400_000 }),
   run(gfw8, "QA Agent", { n: 2, status: "succeeded", outcome: "qa_pass", createdAt: now - 1 * DAY, startedAt: now - 1 * DAY, endedAt: now - 1 * DAY + 21 * MIN,
     inputTokens: 1_100_000, outputTokens: 9_800, costUsdMicros: 1_300_000 })];
+runs[gfw8.id][0].summaryMd = "Refunds go through **Mollie** from the order page, and each refund is noted in the order's history. Checked with a test payment.";
+runs[gfw8.id][1].summaryMd = "QA passed: a refund shows in Mollie and in the order's history.";
 
 const comments = c.list_comments.$answers;
 const comment = (t, who, minsAgo, bodyMd, i = 1) => {
@@ -186,12 +190,95 @@ m2("KDA-4", "Sign in with the driver's code", 5, { priority: 0 });
 c.list_teams = [team1, team2];
 c.get_team.$answers[team2.id] = board2;
 
-// Every card has an answer for each of its commands
+// Every card has an answer for each of its commands; its runs newest first, as Hersir lists them
 for (const t of tasks) {
   comments[t.id] ??= [];
-  runs[t.id] ??= [];
+  runs[t.id] = (runs[t.id] ?? []).sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
   c.list_files.$answers[t.id] ??= [];
   buildsOn[t.id] ??= { buildsOn: [], neededBy: [] };
+}
+
+// ---- Runs' logs (run_events): by run id, as Hersir numbers them (seq), at most the last 500 ----
+const ev = (kind, fields = {}) => ({ kind, ...fields });
+const use = (name, summary) => ev("tool_use", { name, summary });
+const res = (preview, isError = false) => ev("tool_result", { is_error: isError, preview });
+const said = (text) => ev("text", { text });
+const numbered = (events, from = 0) => events.map((event, i) => ({ seq: from + i, event }));
+const logs = {};
+logs["demo-run-gfw-1-2"] = numbered([
+  ev("note", { text: "The folder ~/Herd/shared isn't there, so this run goes without it." }),
+  ev("init", { session_id: "demo-session-gfw-1-2", model: "claude-opus-5-5" }),
+  ev("mcp_servers", { servers: [{ name: "chrome-devtools", status: "connected" }, { name: "figma", status: "needs-auth" }] }),
+  said("I'll pick up where the last run stopped: the **Needs attention** list. First the order model and the retry job."),
+  use("Read", "app/Models/Order.php"),
+  res("<?php\n\nnamespace App\\Models;\n\nclass Order extends Model\n{\n    protected $casts = [\n        'paid_at' => 'datetime',\n    ];\n}"),
+  use("Grep", "needs_attention"),
+  res("No matches found"),
+  use("TodoWrite", JSON.stringify({ todos: [{ content: "Add needs_attention to orders", status: "in_progress" }, { content: "Mark the order after the third failure", status: "pending" }] }).slice(0, 120) + "…"),
+  res("Todos have been modified successfully."),
+  use("Bash", "php artisan make:migration add_needs_attention_to_orders"),
+  res("   INFO  Migration [database/migrations/2026_12_07_101500_add_needs_attention_to_orders.php] created successfully."),
+  use("Edit", "database/migrations/2026_12_07_101500_add_needs_attention_to_orders.php"),
+  res("The file has been updated."),
+  said("Mollie sends the payment's id and status; the job keeps the payload as it came, so a retry reads the same thing:\n\n```json\n{\n  \"id\": \"tr_WDqYK6vllg\",\n  \"status\": \"paid\",\n  \"metadata\": {\n    \"order_id\": 1042\n  }\n}\n```"),
+  use("Bash", "php artisan test --filter=RetryPaymentEvents"),
+  res("FAILED  Tests\\Feature\\RetryPaymentEventsTest > it puts the order on needs attention after three failures\n  Expected: true\n  Received: false", true),
+  ev("refused", { tool: "Bash", input: "curl -X POST https://api.mollie.com/v2/payments", reason: "not in the agent's allowed commands" }),
+  use("Edit", "app/Jobs/RetryPaymentEvents.php"),
+  res("The file app/Jobs/RetryPaymentEvents.php has been updated."),
+  use("Bash", "php artisan test --filter=RetryPaymentEvents"),
+  res("PASS  Tests\\Feature\\RetryPaymentEventsTest\n  ✓ it retries after 1, 5 and 30 minutes\n  ✓ it puts the order on needs attention after three failures\n\n  Tests:  2 passed (6 assertions)"),
+  said("The retry job now marks the order after the third failure. Next: the list on the admin's orders page."),
+  use("Read", "resources/views/admin/orders/index.blade.php"),
+]);
+// a run that hit its limit of tool calls: 2,400 events, of which Hersir gives the last 500
+{
+  const files = ["app/Http/Controllers/MollieWebhookController.php", "app/Jobs/RetryPaymentEvents.php", "app/Models/PaymentEvent.php", "tests/Feature/WebhookTest.php"];
+  const all = [ev("init", { session_id: "demo-session-gfw-1-1", model: "claude-opus-5-5" })];
+  for (let i = 0; all.length < 2_397; i++) {
+    const file = files[i % files.length];
+    if (i % 9 === 0) all.push(said(`Step ${i / 9 + 1}: the webhook keeps each call in \`payment_events\` before it handles it, so a call that fails while the shop is down can be retried later from the queue worker, not in the request.`));
+    if (i % 3 === 0) { all.push(use("Read", file)); all.push(res(`<?php\n\n// ${file}\n\nclass ${file.split("/").pop().replace(".php", "")}\n{\n    // …\n}`)); }
+    else if (i % 3 === 1) { all.push(use("Edit", file)); all.push(res(`The file ${file} has been updated.`)); }
+    else { all.push(use("Bash", "php artisan test --filter=Webhook")); all.push(res(`PASS  Tests\\Feature\\WebhookTest\n  ✓ it keeps the call (${i} ms)`)); }
+  }
+  all.push(ev("other", { raw_type: "cap_exceeded:tools" }));
+  all.push(ev("result", { is_error: true, subtype: "error_max_turns", text: "", cost_usd: 3.1, input_tokens: 2_400_000, output_tokens: 31_000, num_turns: 600 }));
+  all.push(ev("note", { text: "Hersir pushed gizai/gfw-1 (4 commits)." }));
+  logs["demo-run-gfw-1-1"] = numbered(all).slice(-500);
+}
+logs["demo-run-kade-6-1"] = numbered([
+  ev("init", { session_id: "demo-session-kade-6-1", model: "claude-opus-5-5" }),
+  said("Starting with the invoice PDF's footer: the client's IBAN comes from their billing settings."),
+  use("Read", "resources/views/pdf/invoice.blade.php"),
+  res("<footer class=\"invoice-footer\">\n    {{ $company->name }} · {{ $company->vat_number }}\n</footer>"),
+]);
+logs["demo-run-kade-2-2"] = numbered([
+  ev("init", { session_id: "demo-session-kade-2-2", model: "claude-sonnet-5-5" }),
+  said("Testing the rate limit on the public tracking page, on desktop and on a phone."),
+  use("Bash", "npx playwright test tests/tracking.spec.ts"),
+]);
+logs[runs[gfw8.id][0].id] = numbered([
+  ev("init", { session_id: "demo-session-gfw-8-1", model: "claude-opus-5-5" }),
+  said("A refund button on the order page, through Mollie's refunds API."),
+  use("Edit", "app/Http/Controllers/Admin/OrderRefundController.php"),
+  res("The file app/Http/Controllers/Admin/OrderRefundController.php has been updated."),
+  use("Bash", "php artisan test --filter=Refund"),
+  res("PASS  Tests\\Feature\\RefundTest\n  ✓ it refunds through Mollie\n  ✓ it notes the refund in the order's history"),
+  said("Refunds work from the order page.\n\nGIZAI_RESULT: {\"outcome\":\"ready_for_testing\",\"summary\":\"Refunds go through Mollie.\"}"),
+  ev("result", { is_error: false, subtype: "success", text: "", cost_usd: 2.4, input_tokens: 1_900_000, output_tokens: 22_000, num_turns: 41 }),
+  ev("note", { text: "Hersir pushed gizai/gfw-8-mollie-refunds-from-the-order-page (3 commits)." }),
+]);
+// every other run: a short log that ends as the run did
+for (const list of Object.values(runs)) {
+  for (const r of list) {
+    logs[r.id] ??= numbered([
+      ev("init", { session_id: `demo-session-${r.id}`, model: "claude-opus-5-5" }),
+      said(r.summaryMd ?? "Done."),
+      ev("result", { is_error: r.status !== "succeeded", subtype: r.status === "succeeded" ? "success" : "error_during_execution", text: "",
+        cost_usd: r.costUsdMicros / 1e6, input_tokens: r.inputTokens, output_tokens: r.outputTokens, num_turns: 12 }),
+    ]);
+  }
 }
 
 const out = {
@@ -206,6 +293,7 @@ const out = {
   list_runs: c.list_runs,
   list_files: c.list_files,
   live_runs: c.live_runs,
+  run_events: { $by: "runId", $answers: logs },
 };
 for (const [cmd, answer] of Object.entries(out)) writeFileSync(join(here, `${cmd}.json`), JSON.stringify(answer, null, 1) + "\n");
 writeFileSync(join(here, "writtenAt.json"), JSON.stringify(now) + "\n");

@@ -178,6 +178,6 @@ fn help(f: &mut Frame, app: &mut App, area: Rect) {
 
 /// The mouse, in every view.
 pub const MOUSE: &[KeyHelp] = &[
-    crate::keys::help("Click", "Selects; a click on the selected card opens it"),
+    crate::keys::help("Click", "Selects; a click on the selected card or run opens it (in a run's log: unfolds its result)"),
     crate::keys::help("Wheel", "Scrolls (with Shift, the board's columns sideways)"),
 ];

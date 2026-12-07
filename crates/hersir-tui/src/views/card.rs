@@ -42,7 +42,7 @@ fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
         task: s.get_task(&id).map_err(err),
         builds_on: s.get_builds_on(&id).map_err(err),
         comments: s.list_comments(&id).map_err(err),
-        runs: s.list_runs(&id).map_err(err),
+        runs: s.list_runs(&id).map(newest_first).map_err(err),
         files: s.list_files("task", &id).map_err(err),
         id,
         lines: Vec::new(),
@@ -337,6 +337,12 @@ impl Card {
     }
 }
 
+/// A card's runs newest first, as Hersir lists them (`runs::list_for_task`), whatever order they came in.
+fn newest_first(mut runs: Vec<Run>) -> Vec<Run> {
+    runs.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.id.cmp(&a.id)));
+    runs
+}
+
 /// A section's heading, after an empty line: "Comments 2".
 fn section(out: &mut Vec<Line<'static>>, name: &str, count: Option<String>, t: &Theme) {
     if out.last().is_some_and(|l| !l.spans.is_empty()) {
@@ -481,7 +487,7 @@ impl View for Card {
             self.comments = s.list_comments(id).map_err(err);
         }
         if changed.read("list_runs") || changed.runs {
-            self.runs = s.list_runs(id).map_err(err);
+            self.runs = s.list_runs(id).map(newest_first).map_err(err);
             if let Some(sel) = &self.run_sel
                 && !self.run_ids().contains(sel)
             {
