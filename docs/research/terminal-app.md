@@ -329,3 +329,137 @@ turn's stream, for the marks and usage below; and Hersir can stop it (`Tree::end
 
 What it costs: each message uses Claude once, on the account of the pane (Hersir's chat also uses Claude once per
 answer). `ask_chief` from the pane uses it twice, as from Claude Desktop (`docs/features/claude-desktop.md:74`). [V]
+
+### 3.5 The board, a card and runs in a terminal (question 5)
+
+⟦TUI-LIBRARY⟧
+
+### 3.6 Multiplexers and agent runners (question 6)
+
+#### What each one is
+
+| Tool | What it is | Licence, latest release | How another program drives it | Status of agents | Windows |
+|---|---|---|---|---|---|
+| **tmux** | The classic multiplexer: sessions, windows, panes, detach and attach. | ISC; 3.8 (9 Sep 2026) | `new-window`, `split-window`, `send-keys`, `capture-pane -p`, `pipe-pane`, hooks (`pane-exited`, `alert-bell`); control mode `tmux -C`/`-CC` streams `%output` and wraps answers in `%begin`/`%end` | None of its own | No: not native. psmux (MIT, Rust, on ConPTY) is a tmux-compatible program for Windows that reads `.tmux.conf` |
+| **Zellij** | A multiplexer with layouts in KDL, floating panes and WASM plugins. | MIT; 0.46.1 (24 Nov 2026) | `zellij action new-pane`, `write-chars`, `send-keys`, `dump-screen`, `list-panes`; `zellij run`; `zellij subscribe`; `zellij pipe` into plugins; layouts name a pane's command (`pane command="…"`) | 0.46 added an attention inbox fed by **OSC 7501** | Native since 0.44.0 (23 Mar 2026) |
+| **WezTerm** | A terminal with its own multiplexer (local, SSH, TLS) and Lua configuration. | MIT; last stable release 3 Feb 2024, then nightlies only; "a spare time project" | `wezterm cli spawn`, `split-pane`, `send-text`, `get-text`, `list` | None | Yes (ConPTY) |
+| **Herdr** (the tool Jefsev named) | "A terminal runtime for coding agents": its own multiplexer that owns the agents' terminals, a background server that keeps them alive after you detach, tmux-style prefix keys. One Rust binary. | Apache-2.0 (its LICENSE file; some write-ups say AGPL); v0.9.5 (14 Oct 2026), a preview build on 5 Dec 2026 | A socket (`~/.config/herdr/herdr.sock`, `HERDR_SOCKET_PATH`) with newline-delimited JSON: `pane.split`, `pane.send_text`, `pane.read`, `agent.prompt`, `agent.wait`, `events.subscribe` (`pane.agent_status_changed`…). The same as a CLI (`herdr pane split`, `herdr pane run w1:p2 "npm test"`, `herdr agent wait --until done`). No authentication documented. Plugins are local programs with a manifest. | idle, working, blocked, done: read from the bottom of each agent's screen against rules for Claude Code, Codex and ~20 others, or reported by the agent (`herdr pane report-agent`). `herdr integration install claude` adds a `SessionStart` hook to `~/.claude/settings.json` so a session survives a Herdr restart | Yes, "with documented limitations" |
+| **Rex** (the other tool Jefsev named) | Superlogical's "magical, modern terminal", built on libghostty: sessions live on a Rex Server (local or remote) and survive disconnects; a skill lets Claude Code or Codex open tabs and panes. Opened to everyone on 3 Dec 2026, free, no account. | Licence not stated on its pages (secondary sources say proprietary: unconfirmed) | `rex run`, `rex wait`, `rex capture`, `rex send`, `rex events`, Lua through `rex do` | Working, waiting on you, done; Superlogical publishes the **Program Status Protocol (OSC 7501)**, revision 0.4 (10 Oct 2026) | The app is macOS 15+ and iOS 26+; the server runs on Linux, Windows and FreeBSD; a Windows app is alpha, a Linux app planned |
+| Windows Terminal | Windows' terminal, tabs and panes. | MIT | `wt.exe new-tab`, `split-pane`, `-w 0` for the current window; it can't read a pane's output or state | None | Yes |
+
+Sources and dates are in §8. "Rex" could be another tool: Superlogical's Rex is the only terminal or agent runner by that
+name I found, and it fits Jefsev's list (open question 6).
+
+Others in the same space, for comparison: Claude Squad (AGPL-3.0, a TUI over one tmux session and one git worktree per
+agent), Agent Deck (MIT, Go, tmux, working/waiting/done detection), Vibe Kanban (Apache-2.0, a kanban web UI, now being
+wound down) and Crystal (MIT, desktop, deprecated for Nimbalyst). They are pane managers; none has a board whose columns
+decide who works, rules per agent, a Chief, holds or kept calls. Hersir's board is the part they don't have, so a terminal
+Hersir should live *inside* such tools, not compete with their panes. [V the tools' READMEs; I the conclusion]
+
+**OSC 7501, the one thing they share.** The Program Status Protocol is one escape sequence a program writes to its own
+terminal: `ESC ] 7501 ; state=<s>:id=<path>:kind=<k>:app=<name>:title=<base64>:msg=<base64> ST`, states `idle`, `working`,
+`blocked` (with `kind` `permission`, `question` or `auth`), `done`, `error`, and `clear`; at most 4,096 bytes; a program
+asks `OSC 7501 ; ?` to learn whether the terminal reads it. Zellij 0.46's inbox reads it, Rex defined it, the Herdr app
+reads it, and Claude Code from 2.1.295 and Codex CLI from 0.163.0 write it. Whether tmux passes it through to the outer
+terminal isn't documented; tmux's `allow-passthrough` with `ESC P tmux; … ESC \` is the known way. [V the spec and
+Zellij's page, §8; I for tmux]
+
+So Hersir's panes should write OSC 7501: a run's pane says `working` while the agent works, `blocked` with `kind=question`
+when the card goes on hold for you, `done` when it moves on, `error` when the run fails; the Inbox pane says `blocked`
+while anything waits for you. Then Zellij's inbox, Rex and the Herdr app show Hersir's state next to their own agents',
+with no integration code. An interactive Claude Code Chief in a pane reports its own state already. [I: design]
+
+#### Three setups
+
+| | One TUI with its own panes | Hersir drives a tmux or Zellij session | Hersir plugs into Herdr |
+|---|---|---|---|
+| What it is | `hersir-tui` draws Chief, board, Inbox and a run side by side itself (ratatui layout) | `hersir-tui up` makes a session `hersir`: a Chief pane, a board pane, an Inbox pane, and a pane per live run that opens when the run starts and closes a minute after it ends (`tmux split-window`/`kill-pane`, `zellij action new-pane`/`close-pane`, or a Zellij KDL layout) | `hersir-tui` views run in Herdr panes; Hersir asks Herdr's socket for a pane per live run (`pane.split`, `pane.run`) and listens to `events.subscribe` |
+| Needs | Nothing but a terminal (Windows Terminal, plain SSH) | tmux (Linux, macOS; psmux on Windows) or Zellij (all three) | Herdr |
+| The interactive Chief pane | Needs a terminal emulator inside a ratatui widget (a VT parser such as the `vt100` crate) to show Claude Code's own screen; scrollback, selection and mouse inside it are limited. The pane can show Hersir's own chat instead, which ratatui draws natively | A real pane running `hersir attach chief` (§5.3): Claude Code's screen, the multiplexer's scrollback and copy mode | A real Herdr pane, with Herdr's status detection for Claude Code |
+| Detach and come back over SSH | Only by running it inside tmux anyway | Yes (tmux detach, Zellij sessions) | Yes (Herdr's server) |
+| Your own keys and layout | The TUI's | The multiplexer's, plus the TUI's inside each view | Herdr's |
+| Risk | Embedding a terminal well is real work | Two integrations (tmux, Zellij) and their versions; panes per run can crowd: cap at 4, the rest as tabs | Herdr is young (0.9.x), its socket has no documented authentication, its API may change |
+| Verdict | **Build first**, as separate views: `hersir-tui board`, `inbox`, `card GA-12`, `run <id>`, `chat`, `attach chief`, plus a default layout of them | **Phase 2**: `up --tmux` and `up --zellij`, which only start those same views in panes | **Later, if asked**: the views already run in Herdr panes and write OSC 7501; a Herdr plugin waits for its API to settle (open question 5) |
+
+[I: the verdicts; the tools' facts are [V] above]
+
+The point of building views as separate programs is that every multiplexer, Herdr and Rex can host them without code of
+Hersir's own: a pane that runs `hersir-tui run GA-12` works in all of them.
+
+#### Agents' runs: headless with a pane, or interactive in a pane
+
+Today each run is `claude -p --output-format stream-json --verbose --permission-mode … --strict-mcp-config …`
+(`crates/gizai-agents/src/claude.rs:72-121`), started by Hersir in a process tree of its own (`os::spawn_tree_tokio`),
+its stream parsed line by line (`process.rs`, `stream.rs`). [V]
+
+| | Headless as now, output shown in a pane | Interactive Claude Code in a pane (`claude --resume <id>` style) |
+|---|---|---|
+| **The GIZAI_RESULT line** | Read from the run's last message; a run that ends without it gets one nudge, then holds the card "stalled" (`runs.rs:2176`, `docs/features/board.md:115-121`). [V] | An interactive session doesn't end after its answer: it waits for input. Hersir would need a `Stop` hook to learn that a turn ended, read the last message from the transcript, and then end the session itself or leave it to you. Anyone typing into the pane changes the run's task midway, and the result is whatever the last answer says. The nudge becomes typing. [I] |
+| **Permissions** | Headless: nobody can approve, so a call outside the allowed list is refused and the run goes on ("How this run works", `docs/features/tools.md:76`). [V] | Interactive Claude Code asks the person at the pane. Unwatched, the run stands still at the prompt until its time limit. To keep "refused, not asked", Hersir must start it with prompts off (`--permission-prompts none`, which chat turns use, `claude.rs:91-93`), and then it is a headless run drawn in a pane. [V the flag; I the rest] |
+| **Limits** | Time, tool calls and spending, counted from the stream; `--max-budget-usd`; Stop ends the tree (`claude.rs:110`, `runs.rs`). [V] | Time: Hersir can still end the tree. Tool calls: need a `PreToolUse` hook that counts and refuses. Spending: from the transcript's usage, after the fact. [I] |
+| **Refused calls** | Listed per run from the stream's `permission_denials` ("Refused in this run", `docs/features/tools.md:116-124`). [V] | Not reported in a structured way; at best read back from the transcript. [I] |
+| **Memory and CPU caps, environment** | The run starts in Hersir's slice (Linux) or Job Object (Windows), at low priority, with an environment that holds no other program's keys (`docs/features/cli.md:27-33`, `board.md:58-62`). [V] | A pane's program is the multiplexer's child, not Hersir's: it gets the multiplexer server's environment (with every key in it) and no cap, unless Hersir wraps the command (`env -i …`, `systemd-run --user --scope`), which tmux and Zellij can't check. [I] |
+| **Codex, Gemini, other CLIs** | All the same way (stream or text). [V] | Each CLI's own interactive screen and rules. [I] |
+| **What you see** | The run's events as Hersir parses them: tool lines, text, refusals, limits, pushes. Not Claude Code's own screen. | Claude Code's own screen, and you can step in. |
+
+**Recommendation: keep runs headless.** Everything that makes a card trustworthy (the result line, refusals, limits, caps,
+clean environment, nudge, push after the run) rests on the stream and on Hersir owning the process. A pane per live run
+shows its events (`hersir-tui run <id>`). To step in, **Stop** the run and press `i` (open interactively): a new pane
+runs `cd <worktree> && claude --resume <session id>`, the command the Run panel copies today (`src/lib/runs.ts:30`); Claude
+Code resumes a `-p` session by its id (code.claude.com/docs/en/sessions, §8). What you do there is yours, as a card you work
+on yourself is; **Continue** afterwards hands it back to the agent in the same session. [V the parts; I the flow]
+
+### 3.7 Platforms (question 7)
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| `hersir-tui` (ratatui on crossterm) | Yes | Yes | Yes: crossterm drives the Windows console (Windows Terminal, conhost) |
+| Reaching Hersir | The user-only socket in `$XDG_RUNTIME_DIR/gizai/` (`mcp.rs:37-72`) | `<data>/mcp.sock` (no `XDG_RUNTIME_DIR`) | The named pipe `\\.\pipe\gizai-<user>-<data>`, kept to the user by its DACL; the client checks the server's user (`mcp.rs:45-52`, `crates/gizai-mcp/src/bin/gizai-mcp.rs:130-159`) |
+| Over SSH into the computer | Yes, as the same user: the socket is there in the SSH session too (with `pam_systemd`, the same `XDG_RUNTIME_DIR`) [I] | Yes [I] | Through OpenSSH for Windows the pipe is reachable as the same user [I]; a remote pipe client is refused by design (`reject_remote_clients`, `mcp.rs:166`), which SSH isn't |
+| Multiplexer | tmux, Zellij | tmux, Zellij | Zellij (native since 0.44), psmux; Windows Terminal's `wt.exe` can open panes but not read them |
+| The Chief's interactive Claude Code | In a Hersir terminal (portable-pty) | The same | ConPTY, as Hersir's terminals already use (`docs/PLATFORMS.md:51`); Claude Code on Windows needs Git Bash, which Settings → Coding CLIs already checks (`docs/PLATFORMS.md:70`) |
+| Inline images | kitty, Ghostty, WezTerm, foot (sixel), Konsole | kitty, Ghostty, WezTerm, iTerm2 | Windows Terminal (sixel) ⟦CHECK⟧; else the system's viewer |
+| `hersir serve` (phase 3) | A systemd user unit | A launchd agent | A Scheduled Task at logon, or just a console window; not a Windows service (services run as another user, without your keychain or CLIs) [I] |
+
+Hersir runs the Windows-native CLIs, never inside WSL (`docs/PLATFORMS.md:7`). A TUI inside WSL can't reach a Windows
+Hersir's named pipe through the user's socket rules [I], so on Windows the TUI is the Windows build, in Windows Terminal
+or Zellij.
+
+### 3.8 Safety (question 8)
+
+The terminal app keeps the desktop app's rules. Rule by rule:
+
+- **The socket and its key.** The client API is on the same user-only socket: 0600 in a 0700 folder of yours, same-user
+  checks with `SO_PEERCRED` and `LOCAL_PEEREPID`, the named pipe's DACL (`mcp.rs:1-14`, `:86-122`, `:188-212`). [V] The TUI
+  gets a key of its own: a lasting token with the scope `{"client": "terminal"}`, minted by **Connect** in Settings (or a
+  first `hersir-tui` run that the desktop app confirms with a question, like a Remote pairing), kept in the OS keychain
+  (never in a file, never in an environment variable), with only its fingerprint in the database, as Claude Desktop's
+  (`claude_desktop.rs:1-6`). Disconnect revokes it; a revoked key ends an open connection at its next message, as
+  `serve_while` does for Claude Desktop (`crates/gizai-mcp/src/lib.rs:295-326`). [I: design on [V] parts]
+- **Why a key at all, when the socket checks the user?** Every program of yours is the same user, agents' `npm test`
+  included (`docs/features/tools.md:64-68`). Without a key, an agent's script could open the socket and approve its own
+  kept calls. The key doesn't remove that risk (a script can read the keychain too, on Linux without asking), it narrows
+  it to a secret that has to be stolen, as for Claude Desktop's key and Remote's device keys. [V the docs; I the weighing]
+- **Secrets in the keychain.** The TUI never sees MCP secrets, tokens or the Bitbucket login: Settings fields that hold
+  them only send them into the keychain, as the window does. [V `cli.md:24-26`]
+- **A run's environment holds no other programs' keys.** Unchanged: runs stay Hersir's (§3.6). The TUI's key lives in the
+  keychain, so even a `HERSIR_TOKEN`-style variable would be stripped from runs (`*_TOKEN`, `cli.md:27`). The Chief's
+  Claude Code gets its key only in its MCP config, deleted once read, and bound to its tree. [V the rules; I the design]
+- **The Chief's trust rules.** Marked chats: kept for the Chief's Claude Code by reading its transcript (§3.4); until that
+  spike passes, the rough form's rule holds: Claude Code's own permission prompt is the check, and the TUI says so above
+  the Chief pane, as `docs/features/claude-desktop.md:51` does. Holds only you clear: the TUI is you (its key's actor is
+  `you_id`), so Clear hold, OK, Approve and Discard work in it, as on a full Remote device (`docs/remote.md:154-163`). The
+  Claude Code Chief's key is the Chief's rules, so it can't. [V the rules; I the design]
+- **What the TUI must not do that the window does.** Nothing extra: it calls the same commands with the same checks, from
+  the same allowlist (§5.2), and `remote_log`-style "Last actions" lists what it did. [I]
+- **Copy and paste.** A terminal pastes text as keystrokes. The TUI turns on bracketed paste, so a pasted command lands in
+  an input box and never runs a key binding. [I]
+
+### 3.9 Verdict and size (question 9)
+
+**Verdict: feasible.** Nothing core needs to be dropped. The engine already doesn't depend on Tauri; Remote already
+proved that another client can call the window's commands with every rule in force and follow its events; the socket,
+the token scopes and the terminal sessions exist. What is new is a client API on the local socket, the TUI itself, a
+Hersir-started Claude Code Chief, and later a headless engine. [I, on the [V] findings of §3.3]
+
+⟦PHASES⟧
