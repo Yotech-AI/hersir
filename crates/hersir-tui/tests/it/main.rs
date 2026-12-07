@@ -10,6 +10,7 @@ mod keys;
 mod layout;
 mod live;
 mod program;
+mod runs;
 mod started;
 mod support;
 mod views;

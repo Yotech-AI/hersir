@@ -375,12 +375,23 @@ pub fn used_outside(st: &AppState, thread_id: &str) -> Option<String> {
     Some(st.chat.outside.lock().unwrap().entry(thread_id.to_string()).or_insert(tool).clone())
 }
 
+/// GA-407: in the chat `thread_id` each call of Hersir's tools that acts waits for your Approve (`tools::Cx::keep_each`),
+/// kept under the tool from outside Hersir this names; the tools that read run at once. Only the chat of the Chief in the
+/// terminal (`chief_terminal`), whose CLI there has its full tools; None for any other. That chat counts as having used a
+/// tool from outside Hersir, so with the Chief's tools from outside Hersir on Auto (GA-418, `outside_auto`) nothing waits
+/// there either, as in any chat: None, and its calls run as a marked chat's do then, with every other rule in force.
+pub(crate) fn approve_each(st: &AppState, thread_id: &str) -> Option<&'static str> {
+    (crate::chief_terminal::approves_each(st, thread_id) && !outside_auto(st)).then_some(crate::chief_terminal::TERMINAL_TOOLS)
+}
+
 /// GA-418: whether the Chief has After the Chief uses a tool from outside Hersir on Auto (agent form → Tools,
 /// `team::outside_auto`). Then nothing waits for the user's OK because of such a tool, in any chat: `tools::Cx::outside`
 /// finds none, so the Chief's calls run at once and no card goes on the hold that waits for the user's OK; a chat that uses
 /// one is still marked, without a note (`mark_outside`), and every chat shows as unmarked (`outside_tool` None); the
-/// Chief's prompt leaves out its line on such tools (`system_prompt`). Read at each call, so a change counts at once: back
-/// on Ask for my OK, the chats marked before or meanwhile wait again. Ask when it can't be read.
+/// Chief's prompt leaves out its line on such tools (`system_prompt`). GA-407: the Chief in the terminal's chat too
+/// (`approve_each`), made then without its note, with no line on kept calls in its prompt (`chief_terminal`). Read at each
+/// call, so a change counts at once: back on Ask for my OK, the chats marked before or meanwhile wait again. Ask when it
+/// can't be read.
 pub fn outside_auto(st: &AppState) -> bool {
     team::outside_auto(&st.db).unwrap_or_else(|e| {
         eprintln!("gizai: reading whether the Chief's tools from outside Hersir are on Auto failed: {e}");
@@ -612,9 +623,9 @@ struct NewTurn {
 
 const ANSWERING: &str = "The Chief is still answering in this chat: wait for it, or press Stop";
 
-/// Checks that the Chief can answer now and finds what the turn runs on: `thread`'s Runs on, or for a new chat
-/// `new_cli` (picked under the text box before its first message), else the Chief's.
-fn prepare(st: &AppState, thread: Option<&ChatThread>, new_cli: Option<&str>, bin_override: Option<String>) -> Result<Plan, String> {
+/// The Chief (the agent with Chat on) when it can answer now: it isn't paused, and hasn't used its monthly budget. Else why
+/// not, in the words Hersir's chat uses. GA-407: the Chief in the terminal is checked the same way.
+pub(crate) fn ready_chief(st: &AppState) -> Result<Member, String> {
     let agent = team::chat_agent(&st.db).map_err(|e| e.to_string())?
         .ok_or("Set up the Chief first: an agent with Chat turned on (Team page → Add agent).")?;
     if agent.status != "active" {
@@ -627,6 +638,13 @@ fn prepare(st: &AppState, thread: Option<&ChatThread>, new_cli: Option<&str>, bi
                                agent.name, spent as f64 / 1e6, budget as f64 / 1e6));
         }
     }
+    Ok(agent)
+}
+
+/// Checks that the Chief can answer now and finds what the turn runs on: `thread`'s Runs on, or for a new chat
+/// `new_cli` (picked under the text box before its first message), else the Chief's.
+fn prepare(st: &AppState, thread: Option<&ChatThread>, new_cli: Option<&str>, bin_override: Option<String>) -> Result<Plan, String> {
+    let agent = ready_chief(st)?;
     // The chat's own CLI (another account, say), else the Chief's; chat needs Claude Code's MCP and stream support.
     let new_cli = new_cli.filter(|c| !c.trim().is_empty());
     let cli = match (thread, new_cli) {
@@ -751,6 +769,10 @@ pub async fn send_from_desktop(st: &AppState, thread_id: String, text: String) -
 /// `send_message` for a message with details (`meta`), which it keeps sent or queued.
 async fn send_marked(st: &AppState, thread_id: Option<String>, text: String, cli: Option<String>, files: Vec<String>,
                      bin_override: Option<String>, meta: Option<serde_json::Value>) -> Result<Sent, String> {
+    // GA-407: the chat of the Chief in the terminal is answered there (contract C2)
+    if let Some(id) = &thread_id {
+        crate::chief_terminal::not_its_chat(st, id)?;
+    }
     let text = text.trim().to_string();
     if text.is_empty() && files.is_empty() {
         return Err("Type a message first".into());
@@ -945,6 +967,7 @@ pub fn remove_queued(st: &AppState, id: &str) -> Result<(), String> {
 /// Send now on a chat's queue: every queued message goes, together in one turn and in the order written, on the chat's
 /// Runs on as it is now. While the Chief is answering, they go when that answer is done instead (status "queued").
 pub async fn send_queue(st: &AppState, thread_id: &str, bin_override: Option<String>) -> Result<tokio::task::JoinHandle<TurnSummary>, String> {
+    crate::chief_terminal::not_its_chat(st, thread_id)?;
     if crate::runs::is_closing(st) {
         return Err("Hersir is quitting".into());
     }
@@ -1017,6 +1040,7 @@ pub fn set_cli(st: &AppState, thread_id: &str, cli: Option<&str>) -> Result<Chat
 /// the messages of that answer go again there, in a new session that gets the conversation handed over.
 pub async fn answer_on(st: &AppState, thread_id: &str, cli: &str, note_id: &str, bin_override: Option<String>)
     -> Result<tokio::task::JoinHandle<TurnSummary>, String> {
+    crate::chief_terminal::not_its_chat(st, thread_id)?;
     if crate::runs::is_closing(st) {
         return Err("Hersir is quitting".into());
     }
@@ -1262,7 +1286,7 @@ fn you_are(name: &str) -> String {
 /// `trusted`: the sources the Chief has on Allow in this turn (GA-271), named after the line on tools from outside Hersir.
 /// GA-418: with After the Chief uses a tool from outside Hersir on Auto (`CliTools::outside_auto`) that line is left out,
 /// with the sources on Allow: nothing the Chief does waits for the user's OK because of such a tool.
-fn system_prompt(st: &AppState, agent: &Member, trusted: &Trusted) -> String {
+pub(crate) fn system_prompt(st: &AppState, agent: &Member, trusted: &Trusted) -> String {
     let you = gizai_core::users::list(&st.db).ok().and_then(|l| l.into_iter().find(|p| p.id == st.you_id)).map(|p| p.name).unwrap_or_else(|| "the user".into());
     let instructions = agent.instructions_md.clone().filter(|i| !i.trim().is_empty()).unwrap_or_else(|| gizai_core::seed::role_template("lead"));
     // The same from turn to turn (only the projects change it), so the prompt cache keeps working.
@@ -1334,7 +1358,7 @@ fn memory_part(st: &AppState, agent: &Member) -> String {
 
 /// Writes `text` to `path`, readable only by you: mode 0600 on Linux and macOS. On Windows a file in your profile (the
 /// data folder is in it) inherits that folder's access list: you, SYSTEM and Administrators can read it.
-fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -1477,7 +1501,7 @@ fn lead_dirs(st: &AppState, agent: &Member, copies: &[String]) -> Vec<String> {
 
 /// What Hersir's MCP shim gets for one turn: the socket and the turn's token, each under its HERSIR_ and its GIZAI_ name
 /// (GA-249: the shim reads either, the HERSIR_ one first).
-fn shim_env(st: &AppState, token: &str) -> serde_json::Value {
+pub(crate) fn shim_env(st: &AppState, token: &str) -> serde_json::Value {
     let socket = st.mcp_socket.display().to_string();
     json!({"HERSIR_SOCKET": socket, "GIZAI_SOCKET": socket, "HERSIR_TOKEN": token, "GIZAI_TOKEN": token})
 }

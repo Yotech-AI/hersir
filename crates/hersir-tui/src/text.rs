@@ -212,3 +212,39 @@ pub fn bytes(n: i64) -> String {
     }
     if v < 10.0 { format!("{v:.1} {}", units[i]) } else { format!("{} {}", v.round() as i64, units[i]) }
 }
+
+/// "$0.62": the window's `formatCost` (src/lib/runs.ts), from millionths of a dollar.
+pub fn cost(micros: i64) -> String {
+    format!("${:.2}", micros as f64 / 1_000_000.0)
+}
+
+/// Preformatted text (a tool's output, code, JSON) in lines of at most `max` columns, each after `indent` spaces: its
+/// lines as they are (tabs as four spaces), so code and JSON keep their indent. A longer line is broken, and what follows
+/// keeps that line's own indent. Empty lines at its end are left out.
+pub fn pre(s: &str, max: usize, indent: usize, style: Style) -> Vec<Line<'static>> {
+    let room = max.saturating_sub(indent).max(4);
+    let mut out = Vec::new();
+    for raw in s.trim_end().split('\n') {
+        let raw = raw.trim_end_matches('\r').replace('\t', "    ");
+        // its own indent, kept on the lines it breaks into, as long as half the room is left for the text
+        let lead = raw.chars().take_while(|c| *c == ' ').count().min(room / 2);
+        let mut cur = String::new();
+        let mut used = 0;
+        let mut first = true;
+        for ch in raw.chars() {
+            let cw = ch.width().unwrap_or(0);
+            if used + cw > room && !cur.is_empty() {
+                out.push(Line::from(vec![Span::raw(" ".repeat(indent)), Span::styled(std::mem::take(&mut cur), style)]));
+                first = false;
+                cur = " ".repeat(lead);
+                used = lead;
+            }
+            cur.push(ch);
+            used += cw;
+        }
+        if first || cur.len() > lead {
+            out.push(Line::from(vec![Span::raw(" ".repeat(indent)), Span::styled(cur, style)]));
+        }
+    }
+    out
+}

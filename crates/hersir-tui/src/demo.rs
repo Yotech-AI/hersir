@@ -19,6 +19,7 @@ const ANSWERS: &[(&str, &str)] = &[
     ("list_runs", include_str!("../demo/list_runs.json")),
     ("list_files", include_str!("../demo/list_files.json")),
     ("live_runs", include_str!("../demo/live_runs.json")),
+    ("run_events", include_str!("../demo/run_events.json")),
     ("card_changes", include_str!("../demo/card_changes.json")),
     ("run_changes", include_str!("../demo/run_changes.json")),
     ("card_file_diff", include_str!("../demo/card_file_diff.json")),
