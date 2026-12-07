@@ -44,7 +44,14 @@ fn the_hello_names_the_key_the_protocol_and_hersir_tui_and_the_welcome_is_read()
     let want = Welcome { version: VERSION.into(), host: HOST.into(), you_id: YOU.into(), min_client: VERSION.into() };
     assert_eq!(c.welcome, want);
     assert!(c.is_open());
-    assert_eq!(fake.connections(), 1);
+    assert_eq!(connections_once_counted(&fake, 1), 1);
+}
+
+/// The fake's open connections once it counted at least `n`: it counts one just after it sent the welcome, so the
+/// client can have it a moment before (seen on Windows).
+fn connections_once_counted(fake: &FakeHersir, n: usize) -> usize {
+    crate::fake::wait_until(SECOND, || fake.connections() >= n);
+    fake.connections()
 }
 
 #[test]
@@ -79,7 +86,7 @@ fn each_hello_hersir_refuses_says_why() {
     assert_eq!(c.welcome.version, "0.30.0");
     fake.set_hello(Hello::Welcome { version: "0.30.0".into(), min_client: version.into() });
     let (_c2, _) = connect(&fake);
-    assert_eq!(fake.connections(), 2);
+    assert_eq!(connections_once_counted(&fake, 2), 2);
 }
 
 #[test]
@@ -248,7 +255,7 @@ fn a_dropped_connection_ends_the_waiting_calls_and_says_so_once_last() {
     assert_eq!(CallError::Lost.to_string(), "The connection to Hersir ended.");
     // close: the client ends it itself; Hersir sees it end once the client is gone
     let (c2, notes2) = connect(&fake);
-    assert_eq!(fake.connections(), 1);
+    assert_eq!(connections_once_counted(&fake, 1), 1);
     c2.close();
     assert_eq!(notes2.recv_timeout(SECOND).unwrap(), Note::Closed);
     assert!(!c2.is_open());
