@@ -462,4 +462,268 @@ proved that another client can call the window's commands with every rule in for
 the token scopes and the terminal sessions exist. What is new is a client API on the local socket, the TUI itself, a
 Hersir-started Claude Code Chief, and later a headless engine. [I, on the [V] findings of §3.3]
 
-⟦PHASES⟧
+**The phased plan** (cards in §6; sizes in agent time, against this project's median Done card of 44 agent minutes and
+90th percentile of 115; each build card also gets a QA run of roughly 30 to 45 minutes, more when QA sends it back):
+
+| Phase | What you get | Cards | Rough size |
+|---|---|---|---|
+| **1. The Chief on Claude Code CLI, and a read-only board** | `hersir-tui`: the board, a card, live runs and the Inbox, following Hersir's events; the Chief as interactive Claude Code in a pane, started by Hersir with a key of its own; Settings → Terminal app (Connect, Disconnect); OSC 7501 status for Zellij, Rex and Herdr. Needs the desktop app running (also over SSH into that computer). | 4 (design, client API, views, Chief) | about 6 h of building + 2 h of QA |
+| **2. Acting on cards and runs** | Move, comment, Run, Stop, Continue, holds, approvals and Run this for me from the TUI; cards made and edited (`$EDITOR`); Hersir's own chat in a pane (threads, queue, pins, kept calls); Changes and screenshots; `hersir-tui up --tmux` and `--zellij`, a pane per live run, Open in terminal, open interactively. | 3 | about 5 h + 2 h |
+| **3. Headless, and the rest** | The engine in a crate of its own; `hersir-tui serve` runs Hersir with no desktop (a server, a VM, SSH), with the same API; Settings, agents, teams and columns, clients and projects, Memory, Usage and files in the TUI. | 4 | about 7 h + 3 h |
+
+Altogether about 11 cards and **roughly 25 agent hours** (20 to 30 with rounds back from QA). Phases 1 and 2 have cards
+that can run at the same time (§6). [I: estimates from the sizes of comparable cards here]
+
+**What the desktop app must change:** a client protocol on its socket next to MCP (§5.2); Remote's allowlist and events
+usable by a local caller; a Terminal app section in Settings → MCP servers; a "Chief in the terminal" command, whose
+thread shows in its Chat list too; in phase 3, its engine moves into a crate both programs link. The window's screens
+don't change.
+
+**How the two stay in step, one source of truth:**
+
+- **One set of commands.** The TUI calls the window's own commands, by the same names and arguments (`src/api.ts`),
+  through the same allowlist; no rule is written twice. A new command fails a test until it is put on a list: the
+  test that already lists every `#[tauri::command]` against `ALLOWED` and `HOST_ONLY`
+  (`src-tauri/tests/it/remote_dispatch_test.rs:122`) gets the terminal's list too. [V the test]
+- **One set of events.** The TUI follows the window's event names and payloads (`events.rs:29-30`). [V]
+- **One release.** `hersir-tui` ships next to `hersir` and `hersir-mcp` from the same tag; its hello says its version and
+  Hersir answers with the oldest TUI it serves, as Remote's `min_device` does (`docs/remote.md:72-78`). [I]
+- **One definition of done.** A card that adds a feature says its terminal form, or "desktop only, because …", and its
+  `docs/features/*.md` page gets an "In the terminal" line. This is a Team Lead rule, not code. [I]
+
+---
+
+## 4. Options (question 3)
+
+Facts every option meets [V]:
+
+- **One Hersir per data folder.** `<data>/gizai.lock` is held with an exclusive lock while Hersir runs; a second one stops
+  ("Hersir is already running with the data in …", `src-tauri/src/lib.rs:268-278`), because it "would treat the first
+  one's running agents as left behind and stop them, and take over its chat socket". At start Hersir ends what it finds
+  of runs that were live (`lib.rs:415-426`). On Linux a second start brings the first window forward (`lib.rs:696-702`).
+- **SQLite in WAL mode** with one writer connection behind a mutex and a few readers, all in one process
+  (`crates/gizai-core/src/db.rs:1-50`, `:242`). Live runs, chat turns, the queue's state and the board check's timer live in
+  that process's memory (`runs::RunManager`, `chat::ChatManager`).
+- **Agents are that process's children**, in its process group, slice or Job Object, so Stop and quitting reach them.
+- **Events are callbacks in that process** (`AppState::notify`, `lib.rs:498-515`), and only Remote carries them elsewhere.
+
+### Option A: a headless Hersir; the desktop app and the TUI are two clients of one API
+
+The engine and its loops move out of `src-tauri` into a service (say `hersird`) that owns the data folder, the database,
+the runs, the chats and the board checks. The desktop app becomes a client: every `invoke` of its window goes over the
+socket to the service, and the service's events come back.
+
+- **What it takes:** (1) the engine into a crate with no Tauri (§3.3: 44 files already don't import it; `AppState`,
+  `open_data` and the loops move with them; desktop notifications behind a small trait); (2) each command's body into an
+  engine function, so the service can run it without an `AppHandle`; (3) the service program: lock, loops, socket, the
+  client API; (4) in the desktop app, a forwarder for all 266 commands and 14 events, including the terminals' byte streams
+  (Tauri `Channel`s today, `src-tauri/src/terminal.rs:75`) and the files it opens; (5) a lifecycle: who starts the service
+  (the app, a systemd unit, launchd), what closing the window and "Quit Hersir completely" mean now, and an update that
+  replaces two programs that must match.
+- **Libraries:** none new; tokio and the socket code Hersir has.
+- **Over SSH or on a server, no desktop:** yes.
+- **Desktop app and TUI on one data folder at once:** yes: the service owns it, both are clients.
+- **Live updates:** events pushed over the socket.
+- **Risks:** high. Every one of the window's calls changes path; a service and an app of two versions; a service that
+  crashes under a window that still looks fine; Windows' services run as another user, without your keychain and CLIs, so it
+  would be a logon task. Nothing reaches the terminal before steps (1) to (4) are done.
+- **Size:** 8 to 12 cards before a TUI shows a board. [I]
+
+### Option B: the TUI as a client of the running desktop app, over what exists
+
+Two doors exist today:
+
+- **B1, the MCP socket** (`hersir-mcp`'s, with a Claude Desktop-style key). It offers the Chief's 49 tools: answers
+  written for a model, no events (Claude Desktop's board view asks `board_changes` again and again, GA-344, `tools/mod.rs:155-170`),
+  no run output, and by design no tool that approves a kept call or clears a "waits for your OK" hold. A read-only board
+  that polls would work today; a TUI that acts and streams would not.
+- **B2, Remote's allowlist and events** (`dispatch.rs`, `events.rs`): exactly the window's commands, with every rule, and
+  the 8 events, batched every 250 ms. But they reach only a paired device, through Hersir Cloud's relay (Noise over
+  Reverb, `docs/remote.md`), so a TUI on the same computer would need the Personal plan and the internet to talk to the
+  Hersir next to it. (It would also let a TUI on another computer use this one: worth keeping in mind, not a first step.)
+
+- **What it takes:** B1: no backend change, a TUI that polls. B2: a TUI that pairs and speaks Noise (the Rust code is in
+  `crates/gizai-cloud-client`), and Remote turned on.
+- **Over SSH, no desktop:** only where the desktop app runs (SSH into that computer works: §3.7). Not on a server.
+- **On one data folder:** yes, the TUI is a client.
+- **Live updates:** B1 by polling (`board_changes`); B2 by events, through the cloud.
+- **Risks:** B1 can't do half of the inventory; B2 makes local use depend on Hersir Cloud.
+- **Size:** B1 small but incomplete; B2 3 to 4 cards of TUI and pairing.
+
+### Option C: a TUI that links the crates in its own process
+
+`hersir-tui` opens the database with `gizai-core` and starts runs with `gizai-agents`, as Hersir does.
+
+- **What it duplicates:** the whole engine, because it isn't in the crates: the run loop, the chat, the board check, the
+  tools, kept calls, PR checks (`runs.rs`, `chat.rs`, `board.rs`, `tools/`, `pending.rs`, `pulls.rs`, `ask_lead.rs`: 10,766
+  lines; 19,361 with every other `src-tauri` file that doesn't import Tauri). Linking `gizai_lib` instead pulls in Tauri and, on Linux, WebKitGTK and GTK (`src-tauri/Cargo.toml:27`,
+  `:63-65`): a terminal program that needs a desktop's libraries installed.
+- **Over SSH, no desktop:** yes, when it owns the data folder.
+- **On one data folder with the desktop app:** no. The lock refuses it, and rightly: two engines would each think the
+  other's runs were left behind, both would start agents from Auto columns and both would check the board. A read-only C
+  (the database opened read-only, which WAL allows) could show the board beside the desktop app, and nothing else.
+- **Live updates:** inside its own process, yes; from the desktop app's process, only by polling (`PRAGMA data_version`
+  or the change feed, `crates/gizai-core/src/feed.rs`).
+- **Risks:** two programs that can each own the data and drift apart; every rule written twice or the engine moved anyway.
+- **Size:** it ends up as A's engine move without A's single owner.
+
+### Option D (recommended): one client API, served first by the desktop app, then also by a headless Hersir
+
+Take B2's doorway (the allowlist and the events) and serve it **locally, on the socket `hersir-mcp` already dials**, to a
+`hersir-tui` with a key of its own (§5.2). In phase 1 the desktop app serves it: its engine stays in-process, the window
+changes nothing. In phase 3 the engine moves into a crate (A's step 1 and 2, nothing more), and `hersir-tui serve` runs it
+with no desktop and serves **the same API**, so the TUI doesn't change. Whichever program owns the data folder serves the
+API; the other one is a client or says why it can't start.
+
+- **What it takes:** phase 1: a client protocol beside MCP on the socket (the hello line says which), Remote's `check`
+  and `run` and its event queues for a local caller, a key, and the TUI. Phase 3: the engine crate and `serve`.
+- **Libraries:** ratatui and crossterm for the TUI (§3.5); nothing new in Hersir.
+- **Over SSH, no desktop:** phase 1 over SSH into a computer where the desktop app runs; phase 3 anywhere.
+- **On one data folder:** yes: one owner (the desktop app or `serve`), any number of TUIs.
+- **Live updates:** events, Remote's 8, with its 250 ms batches (`events.rs:32-33`); the Chief's pane is a terminal stream.
+- **Risks:** the allowlist leaves out what a local TUI needs and a device mustn't have (terminals, some Settings): a second
+  list for the local client fixes that (§5.2); the engine move in phase 3 is large but mechanical, and the test suite
+  (52k lines in `src-tauri/tests`) guards it.
+- **Size:** 11 cards over three phases (§3.9), with something useful after the first four.
+
+### Comparison
+
+| | A: headless service, two clients | B: client of the desktop app as it is | C: crates in-process | **D: one API, desktop first, headless later** |
+|---|---|---|---|---|
+| Effort before a first board in the terminal | 8 to 12 cards | B1: 1 card (polling, read-only); B2: 3 to 4 | 6+ (the engine moved anyway) | **3 cards** |
+| Effort for everything | 12 to 15 | can't reach it (B1), or cloud-bound (B2) | duplicates or moves the engine | **11** |
+| Risk | high: every call of the window changes path | low (B1), medium (B2) | high: two owners | **low in phase 1, medium in phase 3** |
+| Over SSH, no desktop | yes | no (yes into a computer running it) | yes, alone | **phase 3: yes; phase 1: into a computer running it** |
+| Beside the desktop app on one data folder | yes | yes | no (read-only at best) | **yes** |
+| Live updates | events | B1 polling, B2 events through the cloud | polling across processes | **events** |
+| Desktop app changes | becomes a client | none | none | **small, then the engine crate** |
+
+**Recommendation: D.** It gives Jefsev the Chief on Claude Code CLI and a live board in the terminal after four cards,
+keeps the desktop app as it is, reuses the one part of Hersir already built for "another client runs my commands with
+every rule" (Remote's allowlist and events), and reaches A's headless Hersir later without making the desktop app a
+client of a service. If running Hersir on a server with no desktop turns out to matter most, phase 3 can move first;
+nothing in phases 1 and 2 is lost. [I]
+
+---
+
+## 5. The design of option D
+
+### 5.1 The screens
+
+The sketches are in §3.5. How they fit Hersir's design system (`design/README.md`, `design/tokens.json`):
+
+- **Colours.** Hersir's rules carry over: teal `--live` only for an agent working now (`●`), gold `--needs` only for
+  "needs you" (`◆`), blue accent for focus and links, dark first. The TUI reads `design/tokens.json` at build time (a
+  `build.rs` that writes Rust constants), so a token changed for the window changes the TUI too. In a truecolor terminal
+  (`COLORTERM=truecolor`) it uses the tokens' hex values; in a 256-colour one the nearest; with `--colors=terminal` (or
+  `NO_COLOR`) only the terminal's 16 colours and bold, so a user's terminal theme rules. Light theme by `--theme light`, or
+  from the terminal's background when it answers the OSC 11 query. [I]
+- **Type.** The terminal's font. Hersir's fonts (Atkinson Hyperlegible Next and Mono) are a recommendation in the docs, not
+  something the TUI can set.
+- **Layout.** A status bar on top (team, project, "◆ 2 need you", "● 3 at work", the Claude Code accounts' limits, the
+  time), the view, and a key line at the bottom, as Hersir's top bar and the Changes view's keys (n, p, Esc) do. Widths:
+  from 120 columns the board shows 5 columns of 22; from 80, 3 columns with `←`/`→` to scroll the rest; under 60, one column at
+  a time with its name in the header. Height under 20 rows drops the Needs-you strip.
+- **Words.** The window's texts, word for word, where the TUI shows the same thing (holds, refusals, the questions before
+  Archive all or a removal): they come from Hersir's answers, not from the TUI.
+
+### 5.2 The data, the commands and the API
+
+No new tables in phase 1 but a token scope; the terminal's Chief thread is a chat thread with a kind of its own.
+
+**The client API, `hersir-client/1`** (contract C1, word for word in §6):
+
+- **Where:** the socket of `mcp::socket_path` (`src-tauri/src/mcp.rs:37-72`), moved to `gizai_mcp::socket_path` so
+  `hersir-tui` finds it the same way.
+- **Hello:** `{"token": "<key>", "protocol": "hersir-client/1", "app": "hersir-tui 0.23.0"}`. A hello without `protocol`
+  is MCP, as today (`crates/gizai-mcp/src/lib.rs:333-337` reads only `token`), so `hersir-mcp` and Claude Desktop are
+  untouched. Hersir answers `{"ok": true, "protocol": "hersir-client/1", "app": "hersir 0.23.0", "host": "<computer
+  name>", "you_id": "<id>", "min_client": "0.23.0"}`, or `{"error": "<why>"}` and closes. Only a key whose scope is
+  `{"client": "terminal"}` may speak it.
+- **Then JSON-RPC 2.0, one message per line, both ways**, any number of calls in flight:
+  - `call`: `{"jsonrpc": "2.0", "id": 7, "method": "call", "params": {"cmd": "list_tasks", "args": {"filter": {}}}}`, with
+    the command's arguments in camelCase as `invoke` sends them (as Remote's `call`, `docs/remote.md:169-176`). Answer:
+    `{"jsonrpc": "2.0", "id": 7, "result": <the command's value>}`, or `{"jsonrpc": "2.0", "id": 7, "error": {"code":
+    -32000, "message": "<the sentence>", "data": {"kind": "unknown" | "host_only" | "refused" | "failed"}}}`.
+  - `watch`: `{"method": "watch", "params": {"events": ["rows-changed", "runs-changed", "run-events", "chat-changed",
+    "chat-events", "update-changed"]}}`; answer `{"events": [...]}`. Then Hersir sends notifications `{"jsonrpc": "2.0",
+    "method": "event", "params": {"name": "<event>", "payload": <the window's payload>}}`, batched and ordered as for a
+    Remote device (`events.rs:1-16`).
+  - Files out (`open_file`, `screenshot_bytes`): the answer is `{"path": "<the file in the data folder>", "mime": "…"}`:
+    the TUI runs as you on the same computer, so it reads the file; nothing is copied.
+  - Terminals (the Chief's pane): `attach` `{"terminal": "<id>"}` starts notifications `{"method": "terminal-output",
+    "params": {"terminal": "<id>", "data": "<base64>", "seq": n}}`; `terminal_input`, `terminal_resize` and `terminal_ack`
+    are calls with the window's arguments (`docs/research/terminal.md` contract CT), so a flood can't outrun the client.
+- **What a terminal client may call:** Remote's `ALLOWED` (`dispatch.rs:242-401`) plus a list `LOCAL` of what only a
+  client on the same computer may do: in phase 1 the `terminal_*` commands and `chief_terminal_open`; in phase 3 the
+  Settings and agent commands Remote keeps on `HOST_ONLY` (`dispatch.rs:405-445`), because the TUI *is* on the host.
+  Writes go into `remote_log` under the caller "Terminal" (`docs/remote.md:201-203`), so Settings shows its Last actions.
+- **The key:** Settings → MCP servers → **Terminal app**: Connect, Connect again, Disconnect, Connected since, Last actions,
+  as Claude Desktop's section (`docs/features/claude-desktop.md:7-36`). Connect mints `tokens::mint_lasting(you,
+  {"client": "terminal"})` (`crates/gizai-core/src/tokens.rs:57`) and puts the key in the keychain
+  (`gizai_agents::secrets::Keychain`, `crates/gizai-agents/src/secrets.rs:23`, service "Hersir", account `terminal:<data folder key>`);
+  `hersir-tui` reads it there. No key: `hersir-tui` says "Connect the terminal app first: in Hersir, Settings → MCP servers →
+  Terminal app → Connect."
+
+**New commands** (phase 1):
+
+- `chief_terminal_open(cli: Option<String>) -> ChiefTerminal { terminal: TerminalSession, thread_id: String, session_id: String }`:
+  starts the Chief's interactive Claude Code in a Hersir terminal (§3.4), or answers the one that runs.
+- `terminal_client_status() -> TerminalClientStatus { connected_at: Option<i64> }`, `terminal_client_connect()`,
+  `terminal_client_disconnect()`: the Settings section.
+
+**Files that change** (by phase):
+
+| Phase | File | Change |
+|---|---|---|
+| 1 | `crates/gizai-mcp/src/lib.rs` | `socket_path` moves here; the hello's `protocol` |
+| 1 | `src-tauri/src/mcp.rs` | `serve_turn` hands a `hersir-client/1` hello to the client server |
+| 1 | `src-tauri/src/client.rs` (new) | The client API: calls through `dispatch::check` and `run`, `watch`, `attach` |
+| 1 | `src-tauri/src/remote/dispatch.rs`, `events.rs` | `LOCAL`; a local caller; queues for a local watcher |
+| 1 | `src-tauri/src/terminal_client.rs` (new), `commands.rs`, `lib.rs` | The key and its three commands |
+| 1 | `src-tauri/src/chief_terminal.rs` (new), `chat.rs` | The Chief's Claude Code: start, key, MCP config, transcript, marks, usage |
+| 1 | `src/components/settings/…`, `src/api.ts` | The Terminal app section |
+| 1 | `crates/hersir-tui/` (new), `Cargo.toml` | The TUI (ratatui, crossterm) |
+| 1 | `install.sh`, `install.ps1`, `packaging/`, `.github/workflows/` | Ship `hersir-tui` next to `hersir-mcp` |
+| 1 | `docs/features/terminal-app.md` (new), `docs/settings.md` | The user's docs |
+| 3 | `crates/hersir-engine/` (new), most of `src-tauri/src/` | The engine moves; `src-tauri` keeps the commands' wrappers, the window, tray and notifications |
+| 3 | `crates/hersir-tui/src/serve.rs` (new) | `hersir-tui serve` |
+
+### 5.3 The Chief's pane
+
+`hersir-tui attach chief` (and `attach <terminal id>`) is a plain relay, like `dtach`: it puts your terminal in raw mode,
+sends what you type with `terminal_input`, writes the terminal's bytes to your screen as they come, and sends your size on
+each resize (`SIGWINCH`; on Windows the console's resize events). It draws nothing itself, so Claude Code's own screen,
+colours and OSC 7501 reach your multiplexer as they are. Detach with a key (`Ctrl+\` twice) leaves the Chief running in
+Hersir; the desktop app's Terminal page can show the same terminal, one place at a time, as Hersir's terminals already
+work (`docs/research/terminal.md` §1). In the TUI's own layout (no multiplexer), the Chief's pane shows Hersir's own chat
+by default; showing Claude Code's screen inside a ratatui pane needs a terminal emulator widget (§3.5) and comes in phase 2
+if wanted. [I]
+
+### 5.4 Security and privacy
+
+§3.8 has each rule. In short: same user-only socket, a key of its own in the keychain, the window's commands and rules
+only, a log of what the TUI changed, the Chief's Claude Code on a key bound to its process tree, runs untouched. The TUI
+sends nothing anywhere but to Hersir's socket, and keeps nothing on disk but its own settings (keys, theme) in
+`~/.config/hersir/tui.toml` (`%APPDATA%\Hersir\tui.toml`). [I]
+
+### 5.5 How it is tested
+
+- **The client API** (Rust, `src-tauri/tests/it/`): a test Hersir (`test_state`) serving its socket in a temp folder; a
+  refused hello (no key, a Claude Desktop key, a revoked one), a call on `ALLOWED`, one on `HOST_ONLY` refused with its
+  kind, one on `LOCAL`, `watch` with a run's events in order and batched, a key revoked while connected, the Windows pipe
+  behind `cfg(windows)`. The existing test that every command is on a list gains `LOCAL`.
+- **The TUI** (`crates/hersir-tui/tests/`): each view drawn on ratatui's `TestBackend` and compared as text (the sketches
+  in §3.5 become the expected screens), keys driving state, narrow widths, no colours. Against a test Hersir with the fake
+  Claude Code (`crates/gizai-agents/tests/fake-claude*`), never the real one.
+- **The Chief's terminal:** a fake `claude` that writes a transcript with a tool from outside Hersir and then calls a
+  Hersir tool through the shim; the call must be kept for Approve. The spike's first test.
+- **Multiplexers:** the command lines `up --tmux` and `--zellij` build, as text; on Linux CI a detached tmux on its own
+  socket (`tmux -L hersir-test`), never the user's server.
+- **The window's section:** `npm test` and `scripts/ui-test.sh` (cage), as every Settings change.
+
+### 5.6 What is left out
+
+The PWA (unchanged; it already shares the allowlist), other AI apps as clients (GA-347), a Herdr plugin, running runs as
+interactive sessions, images over SSH, the TUI as a Remote device of another computer, a Windows service, the Memory
+graph, the Docs page itself, the Editor itself, and drag and drop.
