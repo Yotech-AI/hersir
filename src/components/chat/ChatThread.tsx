@@ -379,6 +379,14 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
     anchor.current = at ? { first: first.id, key: String(at.key), from: s.scrollTop - groupTop(at.start) } : null;
     showEarlier();
   };
+  // scrolled while they are on their way: what is in sight now stays
+  const keepAnchor = (s: HTMLElement) => {
+    const a = anchor.current;
+    if (!a || messages[0]?.id !== a.first) return;
+    const i = groups.findIndex((g) => g.key === a.key);
+    const item = i < 0 ? undefined : virt.measurementsCache[i];
+    if (item) a.from = s.scrollTop - groupTop(item.start);
+  };
   useLayoutEffect(() => {
     const a = anchor.current, s = scroller.current;
     if (!a) return;
@@ -419,6 +427,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
         pinned.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80;
         const up = s.scrollTop < lastTop.current;
         lastTop.current = s.scrollTop;
+        keepAnchor(s);
         if (up && s.scrollTop < EARLIER_AT) earlier();
       }}>
         <div className="chat-col">
