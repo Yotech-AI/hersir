@@ -179,15 +179,17 @@ impl Changes {
             s.top = 0;
             return Reply::Done;
         }
+        // A change is shown two lines below the top, so the next one is the first whose place is below the top now,
+        // and the previous one the last whose place is above it.
         if is(&k, ']') {
-            if let Some(&at) = s.starts.iter().find(|&&i| i > s.top + 1) {
-                s.top = at.saturating_sub(2);
+            if let Some(at) = s.starts.iter().map(|&i| change_top(i)).find(|&at| at > s.top) {
+                s.top = at;
             }
             return Reply::Done;
         }
         if is(&k, '[') {
-            if let Some(&at) = s.starts.iter().rev().find(|&&i| i + 2 < s.top) {
-                s.top = at.saturating_sub(2);
+            if let Some(at) = s.starts.iter().rev().map(|&i| change_top(i)).find(|&at| at < s.top) {
+                s.top = at;
             }
             return Reply::Done;
         }
@@ -360,9 +362,8 @@ fn files_count(n: usize) -> String {
 
 /// The window's sentence when Hersir can't find what a card changed, else the error.
 fn failed(e: &str, w: usize, t: &Theme) -> Vec<Line<'static>> {
-    let found = ["Hersir can't find what ", "Gizai can't find what "]
-        .iter()
-        .find_map(|p| e.strip_prefix(p))
+    let found = e
+        .strip_prefix("Hersir can't find what ")
         .and_then(|rest| rest.split_once(" changed: "))
         .map(|(_, why)| why.to_string());
     match found {
@@ -449,6 +450,11 @@ fn row_styles(kind: Kind, t: &Theme) -> (Style, &'static str, Style) {
         Kind::Removed => (t.removed(), "−", t.removed_line()),
         Kind::Same => (t.faint(), " ", Style::new()),
     }
+}
+
+/// The top line that shows a change starting at line `i`: two lines of context above it.
+fn change_top(i: usize) -> usize {
+    i.saturating_sub(2)
 }
 
 /// One column: each line's old number, new number, mark and text, wrapped under itself; the background of an added or
