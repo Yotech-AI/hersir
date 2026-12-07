@@ -79,6 +79,7 @@ mod office_docs;
 mod fake_soffice;
 mod onboarding_flow_test;
 mod option_links_flow_test;
+mod outside_auto_flow_test;
 mod outside_chat_mark_test;
 mod own_push_test;
 mod paste_guard_test;

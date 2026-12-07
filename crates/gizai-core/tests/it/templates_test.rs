@@ -167,7 +167,7 @@ fn save_writes_format_1_with_every_column_and_every_agent_field() {
         AgentServer { server_id: mcp_servers::BROWSER.into(), on: true, tools_off: vec![], trusted: false },
     ] }).unwrap();
     mcp_servers::set_cli_tools(&db, &s.you_id, &fe, CliTools {
-        web_search: true, web_fetch: true, fetch_domains: strs(&["docs.rs"]), insecure_certs: true, builtin: strs(&["NotebookEdit"]), slash_commands: true, web_trusted: false,
+        web_search: true, web_fetch: true, fetch_domains: strs(&["docs.rs"]), insecure_certs: true, builtin: strs(&["NotebookEdit"]), slash_commands: true, web_trusted: false, outside_auto: false,
     }).unwrap();
 
     let dir = tempfile::tempdir().unwrap();
