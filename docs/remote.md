@@ -504,6 +504,8 @@ The terminal app (`hersir-tui`) uses the Hersir that runs on the same computer t
   While it runs it answers that one with `resumed: true`; another CLI or `fresh: true` fails with "The Chief already runs
   in a terminal on <CLI>: end that session first." `chief_terminal_thread` answers `{"threadId", "terminalId",
   "runsOn"}`, the last two null when none runs. Its chat refuses `send_chat`, `send_chat_queue` and `answer_chat_on`.
+  Its calls that wait for Approve are that chat's `pending_actions`, approved or discarded as any chat's; each one kept,
+  approved or discarded comes with `chat-changed`.
 
 | Kind | When | Sentence |
 |---|---|---|

@@ -16,7 +16,8 @@
 //! - Calls that wait for OK, for now: the CLI has tools Hersir doesn't see, so the chat counts as having used a tool from
 //!   outside Hersir from the start (`TERMINAL_TOOLS`, with one note, `NOTE`), and each call of Hersir's tools that acts
 //!   waits there for your Approve (`pending_actions`; `chat::approve_each`, `tools::Cx::keep_each`); tools that read run
-//!   at once.
+//!   at once. Such a call kept, approved or discarded comes with `chat-changed` (`pending::changed`), as C2 promises: no
+//!   chat turn in that chat sends one.
 //! - Claude Code's MCP config (user only, in `<data>/chat/`, with the key) stays while the terminal runs and goes when it
 //!   ends; one a crash left goes at the next start (`chat::remove_stray_configs`), and its key works for no process then.
 use std::ffi::OsString;
