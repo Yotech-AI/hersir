@@ -29,7 +29,8 @@ only a run can settle is marked [I] and given to a card as a spike.
   A pane shows a run's live output; "open interactively" (`claude --resume`) stays the hand-over after a run (§3.6).
 - **The TUI: ratatui** (Rust, MIT), beside the crates, sharing `gizai-core`'s types (§3.5). It fits tmux, Zellij,
   Herdr and Rex as a plain program in a pane, and reports status with OSC 7501, which Herdr, Rex and Zellij 0.46 read (§3.6).
-- **Size:** about 11 cards in three phases, roughly 17 to 22 agent hours with QA (§3.9, §6). Seven open questions (§7).
+- **Size:** 11 cards in three phases, roughly 25 agent hours with QA (20 to 30); the first four (phase 1) give the Chief on
+  Claude Code CLI and a live board in about 8 (§3.9, §6). Seven open questions (§7).
 
 ---
 
@@ -1083,4 +1084,53 @@ Hersir Cloud's sign-in and Remote's pairing stay with the desktop app.
 
 All read on 7 December 2026.
 
-⟦SOURCES⟧
+**The tools Jefsev named, and the multiplexers**
+
+- Herdr, repository and README: https://github.com/herdrdev/herdr
+- Herdr's licence (Apache-2.0): https://raw.githubusercontent.com/herdrdev/herdr/HEAD/LICENSE
+- Herdr's releases (v0.9.5, 14 Oct 2026; a preview on 5 Dec 2026): https://github.com/herdrdev/herdr/releases
+- Herdr's install page (platforms, Windows): https://herdr.dev/tui/docs/install/
+- Herdr's socket API (path, methods, `events.subscribe`): https://herdr.dev/tui/docs/socket-api/
+- Herdr's agents (status detection): https://herdr.dev/tui/docs/agents/
+- Herdr's integrations (`herdr integration install claude`): https://herdr.dev/tui/docs/integrations/
+- Herdr's docs (plugins): https://herdr.dev/docs
+- Herdr's site (the Herdr app, OSC 7501): https://herdr.dev
+- Rex: https://superlogical.com/rex
+- Rex's docs (CLI, Lua, the skill): https://superlogical.com/rex/docs
+- Rex open to everyone, 3 Dec 2026 (platforms): https://superlogical.com/updates/rex-available-to-everyone
+- The Program Status Protocol (OSC 7501), revision 0.4: https://www.superlogical.com/rex/docs/build/program-status
+- tmux, repository (platforms): https://github.com/tmux/tmux
+- tmux, releases (3.8): https://github.com/tmux/tmux/releases
+- tmux, manual (control mode, commands, hooks, `allow-passthrough`): https://man.openbsd.org/tmux
+- Zellij, repository (licence, plugins): https://github.com/zellij-org/zellij
+- Zellij, releases (0.46.0, 0.46.1): https://github.com/zellij-org/zellij/releases
+- Zellij 0.46, the inbox and OSC 7501: https://zellij.dev/news/terminal-inbox-session-previews/
+- Zellij 0.44, native Windows and the new CLI: https://zellij.dev/news/remote-sessions-windows-cli/
+- Zellij, CLI actions: https://zellij.dev/documentation/cli-actions
+- Zellij, plugin pipes: https://zellij.dev/documentation/plugin-pipes
+- Zellij, layouts: https://zellij.dev/documentation/layouts
+- Zellij, inbox integrations (which agents write OSC 7501): https://zellij.dev/documentation/inbox-integrations.html
+- WezTerm, releases: https://github.com/wezterm/wezterm/releases
+- WezTerm, licence: https://raw.githubusercontent.com/wezterm/wezterm/main/LICENSE.md
+- WezTerm, features: https://wezterm.org/features.html
+- WezTerm, CLI: https://wezterm.org/cli/cli/index.html
+- Windows Terminal, command line: https://learn.microsoft.com/en-us/windows/terminal/command-line-arguments
+- ConPTY: https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session
+- psmux: https://github.com/psmux/psmux
+- Claude Squad: https://github.com/smtg-ai/claude-squad
+- Agent Deck: https://github.com/asheshgoplani/agent-deck
+- Vibe Kanban: https://github.com/BloopAI/vibe-kanban
+- Crystal: https://github.com/stravu/crystal
+
+**Claude Code**
+
+- Permissions (MCP rules, precedence): https://code.claude.com/docs/en/permissions
+- Status line (cost, rate limits, session id, transcript path): https://code.claude.com/docs/en/statusline
+- MCP (server instructions, elicitation, `list_changed`): https://code.claude.com/docs/en/mcp
+- Sessions (`--resume` of a `-p` session): https://code.claude.com/docs/en/sessions
+- Agent SDK, TypeScript (the result message, `permission_denials`, the rate limit event): https://code.claude.com/docs/en/agent-sdk/typescript
+
+**Libraries**
+
+- Ink 8.0.0, MIT, Node 22 or newer: `npm view ink version license engines` (run 7 Dec 2026)
+⟦LIB-SOURCES⟧
