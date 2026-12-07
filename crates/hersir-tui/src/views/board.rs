@@ -555,7 +555,7 @@ fn draw_column(f: &mut Frame, area: Rect, ci: usize, state: &WorkflowState, card
         return 0;
     }
     if cards.is_empty() {
-        f.buffer_mut().set_string(area.x, y0, text::cut("No cards", w), t.faint());
+        f.buffer_mut().set_string(area.x, y0, text::cut("  No cards", w), t.faint());
         *top = 0;
         return 0;
     }

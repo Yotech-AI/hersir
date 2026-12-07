@@ -116,36 +116,41 @@ fn status_bar(f: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-/// The keys: every view's, then the focused view's own, then the mouse.
-fn help(f: &mut Frame, app: &App, area: Rect) {
-    let t = &app.theme;
-    let w = area.width.saturating_sub(4).min(72);
-    let key_w = 20usize;
+/// The keys: every view's, then the focused view's own, then the mouse. It scrolls when the terminal is too short.
+fn help(f: &mut Frame, app: &mut App, area: Rect) {
+    let t = app.theme;
+    let w = area.width.saturating_sub(4).min(76);
+    if w < 24 || area.height < 5 {
+        return;
+    }
+    let key_w = 19usize;
+    let inner = w as usize - 2;
     let mut lines: Vec<Line> = Vec::new();
     let row = |k: &KeyHelp| {
-        cut_line(vec![Span::raw(" "), Span::styled(text::pad(k.keys, key_w), t.text()), Span::styled(k.what.to_string(), t.dim())], w as usize - 2)
+        let first = vec![Span::raw(" "), Span::styled(text::pad(k.keys, key_w), t.text()), Span::raw(" ")];
+        let rest = vec![Span::raw(" ".repeat(key_w + 2))];
+        text::wrap(&[Span::styled(k.what.to_string(), t.dim())], inner, &first, &rest)
     };
-    for (i, (title, keys)) in app.help_keys().into_iter().enumerate() {
+    let mut sections = app.help_keys();
+    sections.push(("Mouse", MOUSE));
+    for (i, (title, keys)) in sections.into_iter().enumerate() {
         if i > 0 {
             lines.push(Line::default());
         }
         lines.push(Line::from(Span::styled(format!(" {title}"), t.strong())));
-        lines.extend(keys.iter().map(row));
-    }
-    lines.push(Line::default());
-    lines.push(Line::from(Span::styled(" Mouse", t.strong())));
-    for k in MOUSE {
-        lines.push(row(k));
+        lines.extend(keys.iter().flat_map(row));
     }
     let h = (lines.len() as u16 + 2).min(area.height);
-    if w < 20 || h < 3 {
-        return;
-    }
+    let rows = (h - 2) as usize;
+    app.help_top = app.help_top.min(lines.len().saturating_sub(rows));
+    let more = lines.len() > rows;
     let rect = Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h };
     f.render_widget(Clear, rect);
+    let bottom = if more { " ↑ ↓ scroll · Esc or ? closes " } else { " Esc or ? closes " };
     let block = Block::default().borders(Borders::ALL).border_style(t.rule()).style(t.float())
-        .title(Span::styled(" Keys ", t.strong())).title_bottom(Span::styled(" Esc or ? closes ", t.faint()));
-    f.render_widget(Paragraph::new(lines).block(block), rect);
+        .title(Span::styled(" Keys ", t.strong())).title_bottom(Span::styled(bottom, t.faint()));
+    let shown: Vec<Line> = lines.into_iter().skip(app.help_top).take(rows).collect();
+    f.render_widget(Paragraph::new(shown).block(block), rect);
 }
 
 /// The mouse, in every view.

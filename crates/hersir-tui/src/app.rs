@@ -3,7 +3,7 @@
 //! Keys: Ctrl+C always closes. While `?` shows the keys, Esc or ? hides them. While a view takes typed text (a search),
 //! every other key is the view's. Else q closes, ? shows the keys, Tab and Shift+Tab move the focus between panes, and
 //! the rest goes to the focused pane's view; Esc that the view doesn't use goes back to the view under it.
-use crate::keys::{self, is, is_back_tab, is_ctrl_c, is_tab};
+use crate::keys::{self, Move, is, is_back_tab, is_ctrl_c, is_tab};
 use crate::model::LiveRun;
 use crate::source::{Commands, Source};
 use crate::theme::Theme;
@@ -101,8 +101,9 @@ pub struct App {
     /// The panes, left to right: the Chief's, then the board's.
     pub panes: Vec<Pane>,
     pub focus: usize,
-    /// `?`: the keys show.
+    /// `?`: the keys show, scrolled to this line.
     pub help: bool,
+    pub help_top: usize,
     pub quit: bool,
     /// Where each pane was drawn last (empty when it didn't show), and the narrow layout's pane names.
     pub areas: Vec<Rect>,
@@ -120,7 +121,7 @@ impl App {
             PANES.iter().filter_map(|name| views::open(&Route::to(name), &ctx)).map(|v| Pane { stack: vec![v] }).collect::<Vec<_>>()
         };
         let focus = panes.len().saturating_sub(1);
-        App { source, theme, data, panes, focus, help: false, quit: false, areas: Vec::new(), tabs: Vec::new() }
+        App { source, theme, data, panes, focus, help: false, help_top: 0, quit: false, areas: Vec::new(), tabs: Vec::new() }
     }
 
     /// The focused pane's top view.
@@ -141,6 +142,15 @@ impl App {
                 self.help = false;
             } else if is(&k, 'q') {
                 self.quit = true;
+            } else {
+                // the list scrolls when the terminal is too short for it (ui::help keeps it in range)
+                self.help_top = match keys::movement(&k) {
+                    Some(Move::Up) => self.help_top.saturating_sub(1),
+                    Some(Move::Down) => self.help_top.saturating_add(1),
+                    Some(Move::PageUp | Move::Top) => 0,
+                    Some(Move::PageDown | Move::Bottom) => usize::MAX,
+                    _ => self.help_top,
+                };
             }
             return;
         }
@@ -151,6 +161,7 @@ impl App {
             }
             if is(&k, '?') {
                 self.help = true;
+                self.help_top = 0;
                 return;
             }
             if is_tab(&k) {
@@ -177,8 +188,11 @@ impl App {
         let at = Position { x: m.column, y: m.row };
         let click = matches!(m.kind, MouseEventKind::Down(MouseButton::Left));
         if self.help {
-            if click {
-                self.help = false;
+            match m.kind {
+                MouseEventKind::ScrollUp => self.help_top = self.help_top.saturating_sub(1),
+                MouseEventKind::ScrollDown => self.help_top = self.help_top.saturating_add(1),
+                _ if click => self.help = false,
+                _ => {}
             }
             return;
         }
