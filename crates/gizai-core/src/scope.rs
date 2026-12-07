@@ -65,6 +65,8 @@ pub const THIS_COMPUTER: &[&str] = &[
     "remote_last_host",
     "remote_unpair_pending",
     "remote_web_check",
+    // the terminal app (GA-404): when this computer's terminal key, which is in its keychain, was last used
+    "terminal_key_used",
 ];
 
 /// This computer's own tables, which a restore keeps as they are today and sync never sends: Remote's paired devices,
