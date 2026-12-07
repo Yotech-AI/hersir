@@ -754,6 +754,89 @@ describe("a long chat in pages (GA-420)", () => {
     expect(asked()).toHaveLength(2);
   });
 
+  // GA-420 QA, round 2: the same with rows as tall as ChatThread's estimate (102px for a one-line message), all taller and
+  // all shorter (the first round's fault grew with how far off the estimate was), and twice in a row.
+  const SIZES: [string, number][] = [["as tall as estimated", 102], ["taller than estimated", 150], ["shorter than estimated", 70]];
+  const sized = (px: number) => { layout.fixed = (n) => (cls(n).includes("chat-row") && numberIn(n) !== null ? px : undefined); };
+
+  it.each(SIZES)("Show earlier messages keeps what was in sight in place, rows %s, twice in a row", async (_, px) => {
+    realChat();
+    sized(px);
+    srv.chats.set("c1", conversation(1000));
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    const s = scroller();
+    await scrollTo(s, end(s) - 2000);
+    const top = rowAtTop(s), k = top.textContent, i = indexOf(top), y = rect(top).top;
+    await click(earlierButton()[0]);
+    let same = rows().find((r) => r.textContent === k)!;
+    expect(same, `${k} still in the page`).toBeDefined();
+    expect(indexOf(same)).toBe(i + 100);
+    expect(rect(same).top).toBe(y);
+    await click(earlierButton()[0]);
+    expect(asked().at(-1)).toEqual(["c1", { before: "m800" }]);
+    same = rows().find((r) => r.textContent === k)!;
+    expect(same, `${k} still in the page after the second page`).toBeDefined();
+    expect(indexOf(same)).toBe(i + 200);
+    expect(rect(same).top).toBe(y);
+    expect(srv.answered).toEqual([100, 100, 100]);
+  });
+
+  it.each(SIZES)("scrolled while the earlier messages are on their way, what is in sight then stays, rows %s", async (_, px) => {
+    realChat();
+    sized(px);
+    srv.chats.set("c1", conversation(1000));
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    const s = scroller();
+    await scrollTo(s, end(s) - 3000);
+    srv.hold = true;
+    await click(earlierButton()[0]);
+    await scrollTo(s, s.scrollTop - 500);
+    await scrollTo(s, s.scrollTop + 200);
+    const top = rowAtTop(s), k = top.textContent, y = rect(top).top;
+    await release();
+    const same = rows().find((r) => r.textContent === k)!;
+    expect(same, `${k} still in the page`).toBeDefined();
+    expect(rect(same).top).toBe(y);
+    expect(asked()).toHaveLength(2);
+  });
+
+  it("scrolling up to the top keeps the group that was at the top where it was once the earlier messages are in", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(1000));
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    const s = scroller();
+    await scrollTo(s, 400);
+    srv.hold = true;
+    await scrollTo(s, 100);
+    expect(asked().at(-1)).toEqual(["c1", { before: "m900" }]);
+    const top = rowAtTop(s), k = top.textContent, y = rect(top).top;
+    await release();
+    const same = rows().find((r) => r.textContent === k)!;
+    expect(same, `${k} still in the page`).toBeDefined();
+    expect(rect(same).top).toBe(y);
+    expect(numberIn(rows()[0]!)! < 900, "the earlier messages are drawn above it").toBe(true);
+  });
+
+  it("a newest page that is one group (a long run): its messages in sight stay in place when earlier ones join that group", async () => {
+    realChat();
+    // 850 messages in turn, then a run of 150 of the Team Lead's steps a second apart: the newest 100 are one group, and
+    // the 50 steps before them join it when they come (its key, its first message, changes)
+    const steps = Array.from({ length: 150 }, (_, k) => message(850 + k, "agent", `Step ${850 + k} of the long run.`,
+      { runId: "rLong", createdAt: T0 + 850 * 10 * MIN + k * 1000 }));
+    srv.chats.set("c1", [...conversation(850), ...steps]);
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(rows()).toHaveLength(1);
+    const s = scroller();
+    await scrollTo(s, end(s) - 600);
+    const step = (n: number) => byClass(container, "chat-msg").find((m) => m.textContent.includes(`Step ${n} of`));
+    const seen = byClass(container, "chat-msg").find((m) => rect(m).bottom > view(s).top)!;
+    const n = Number(/Step (\d+)/.exec(seen.textContent)![1]), y = rect(seen).top;
+    await click(earlierButton()[0]);
+    expect(asked().at(-1)).toEqual(["c1", { before: "m900" }]);
+    expect(step(850), "the earlier steps joined the group").toBeDefined();
+    expect(rect(step(n)!).top).toBe(y);
+  });
+
   it("scrolling up to the top asks for the earlier messages, and at the chat's start the button is gone", async () => {
     realChat();
     srv.chats.set("c1", conversation(250));
