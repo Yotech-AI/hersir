@@ -80,6 +80,15 @@ exit ${{FAKE_EXIT:-0}}
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // Windows: no fake `hersir` beside it, and none from PATH either (CI's Windows runner has a hersir.exe on it), so
+        // hersir-tui finds no Hersir to ask its version or to start
+        #[cfg(windows)]
+        {
+            if let Some(path) = std::env::var_os("PATH") {
+                let dirs = std::env::split_paths(&path).filter(|d| !d.join("hersir.exe").is_file());
+                cmd.env("PATH", std::env::join_paths(dirs).unwrap());
+            }
+        }
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
