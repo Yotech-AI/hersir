@@ -1,13 +1,15 @@
 # Hersir in the terminal: views, keys and colours
 
 `hersir-tui` (`crates/hersir-tui`) is Hersir in a terminal: the board, a card and, from card 9, the Chief, in any terminal
-and inside tmux, Zellij or Herdr. It is a client of the Hersir running on the same computer (card 3); until then
-`hersir-tui --demo` shows its views with sample data. Card 14 makes `hersir` start it. The research is
-`docs/research/terminal-app.md` (GA-403); this file is what was built, and the later cards extend it. The window's design
-rules (`design/README.md`) hold here too.
+and inside tmux, Zellij or Herdr. It is a client of the Hersir running on the same computer, live, and starts that
+Hersir in the background when it doesn't run (see Connecting); `hersir-tui --demo` shows its views with sample data and
+needs no Hersir. Card 14 makes `hersir` start it. The research is `docs/research/terminal-app.md` (GA-403); this file is
+what was built, and the later cards extend it. The window's design rules (`design/README.md`) hold here too.
 
 To see a view at a size without a terminal: `cargo run -p hersir-tui --example screen -- 120x40 l j Enter` prints the
-screen after those keys as text. The screens below were made that way, without colour.
+screen after those keys as text. The screens below were made that way, without colour. With `--hersir` it shows a
+running Hersir instead (never starting one; a debug build needs `HERSIR_DATA_DIR`), and `--after <ms>` prints the screen
+again after waiting that long for Hersir's events.
 
 ## Layout
 
@@ -18,8 +20,12 @@ screen after those keys as text. The screens below were made that way, without c
 - **Under 20 columns or 3 lines:** "Make the terminal larger".
 - **A resize** redraws at the new size at once.
 - **The status bar:** on the left `◆ 4 need you` (gold; `Nothing needs you` in `text-3` at 0) and `● 3 at work` (teal; `No
-  agent at work` at 0); on the right the connection (`Demo data`; card 3: Hersir's) and `? keys`. When it doesn't fit,
-  `? keys` goes first, then the counts shorten to `◆ 4` and `● 3`.
+  agent at work` at 0); on the right the connection (`Hersir on <computer>` in `text-2`, `Reconnecting…` in `danger`
+  while the connection is lost, `Demo data` with `--demo`) and `? keys`. When it doesn't fit, `? keys` goes first, then
+  the counts shorten to `◆ 4` and `● 3`. "Need you" counts as the window's Inbox does (`src/lib/inbox.ts`): the cards
+  that need you and the chats that wait for you; "at work" is the runs that work now (`live_runs`).
+- **A message** (Hersir's sentence for a call it refused, or why reconnecting doesn't work) takes the counts' place in
+  `danger` until the next key, cut to fit beside the connection.
 
 At 160 columns:
 
@@ -224,7 +230,9 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 
 1. Write `crates/hersir-tui/src/views/<name>.rs` with `pub const INFO: ViewInfo` (its name, its title, its keys and an
    `open` function that loads what it shows from the `Source`) and a type that implements `View` (`draw`, `key`, and
-   `mouse` and `typing` when it needs them).
+   `mouse` and `typing` when it needs them). A view that loads its own data also implements `changed`: it loads again
+   the reads that `Changed::read` says may have changed, and stays where it is (see Live). Add the tables of a read the
+   window has and `live::reads` doesn't yet, from `src/lib/tables.ts`.
 2. Add `<name>` to `views![…]` in `views/mod.rs`. That is the only line outside the module.
 3. Another view opens it with `Reply::Open(Route::item("<name>", id))`, by name; Esc comes back. A pane that starts with
    it is a line in `PANES` (`app.rs`).
@@ -238,5 +246,43 @@ The views ask a `Source` (`source.rs`) for the window's own commands by name and
 `FileRow`, `BuildsOn`, `WorkflowState`, `TeamSummary`) or the crate's own small ones (`model.rs`: `Team`, `Member`,
 `LiveRun`). `--demo`'s source answers from `crates/hersir-tui/demo/`, made by `node crates/hersir-tui/demo/make-demo.mjs`
 from the window's browser preview (`src/browser/fixtures.json`) plus a second team, agents at work, a hold, a card in
-Deploy on you and one with every kind of Markdown. Card 3 adds the source over Hersir's socket; no view knows which it
-has.
+Deploy on you and one with every kind of Markdown. Without `--demo` the source is the Hersir on this computer
+(`hersir.rs`, through `client.rs`); no view knows which it has.
+
+## Connecting (GA-406)
+
+`hersir-tui` (without `--demo`) uses the Hersir running on this computer through its client API, contract C1
+(`docs/remote.md`, "The terminal app on this computer"). The client is `client.rs`, on its own so later cards reuse it
+(the Chief's pane attaches to a terminal with it).
+
+- **Where:** the data folder is `gizai_mcp::data_dir()` (`HERSIR_DATA_DIR` overrides it, as for Hersir), the socket
+  `gizai_mcp::socket_path` of it, the key in the keychain (service `Hersir`, account `terminal:<data dir key>`, read with
+  the keyring crate; a debug build reads `HERSIR_FAKE_KEYCHAIN` instead when it is set, as a debug Hersir writes it). On
+  macOS the keychain may ask once whether hersir-tui may read it.
+- **Starting Hersir:** when the socket doesn't answer, hersir-tui runs `hersir --background` (the `hersir` in its own
+  folder; on macOS `Hersir.app/Contents/MacOS/hersir` beside it or in /Applications or ~/Applications; else the one on
+  PATH), in a session of its own on Linux and macOS and as a detached process on Windows, in the home folder and without
+  the terminal's tmux, Zellij and screen variables, so closing the terminal leaves it running. It prints "Starting
+  Hersir…" and waits for the socket, at most 30 seconds, before the screen is hersir-tui's.
+- **Never a second Hersir:** while the data folder's lock (`gizai.lock`) is held, a Hersir runs (or is starting):
+  hersir-tui prints "Waiting for Hersir…", waits 10 seconds for its socket, then says Hersir doesn't answer and stops.
+- **What stops it** (printed, exit code 1): no keychain (on Linux: no Secret Service such as gnome-keyring or KeePassXC),
+  no key yet ("Start Hersir once: it makes the terminal key."), Hersir's refusal of the key, a hersir-tui older than the
+  welcome's `min_client` ("Update Hersir: hersir-tui <its version> is older than Hersir <version> serves."), a Hersir
+  without the client API ("Hersir <version> has no terminal API yet: update Hersir.", the version from `hersir
+  --version` when it says it), and a Hersir that doesn't start within 30 seconds.
+- **A debug build** (`cargo run`, `cargo test`) only uses a data folder named by `HERSIR_DATA_DIR`: without it, it says
+  so and exits with 2, so a test never reaches your own Hersir or starts `target/debug/hersir` on your data.
+
+### Live
+
+hersir-tui watches `rows-changed` and `runs-changed` (`live::WATCH`; the cards that show runs, the Inbox and the Chief add
+theirs) and loads again what the open views show, as the window does for the same event: `rows-changed` loads each read
+whose tables it names (`live::reads`, from `src/lib/tables.ts`), `runs-changed` the runs at work. What came between two
+draws loads once (`App::refresh`). It never asks Hersir again by itself: no polling. The board keeps its selection on its
+card while that card is in the selected column; a card keeps its place.
+
+**A lost connection** (Hersir quit, restarted, updated, or replaced the terminal key): the status bar says
+`Reconnecting…`; hersir-tui tries again after 0.25 s, then waiting twice as long each time, at most 5 seconds, with the
+key as the keychain has it then. Once back it watches again and loads everything again, on the same view and card. It
+never starts Hersir again by itself (you may have quit it on purpose), and `q` still closes it.
