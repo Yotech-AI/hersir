@@ -1,6 +1,7 @@
-import { existsSync, readFile, readFileSync, renameSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFile, readFileSync, renameSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defineConfig, type Plugin } from "vite";
+import { build as viteBuild, defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { viteSingleFile } from "vite-plugin-singlefile";
 
@@ -126,6 +127,51 @@ const webPage = (fixture: WebFixture | null): Plugin => {
   };
 };
 
+/** GA-400: the PWA's own files (public/): the manifest and the icons. Only the PWA has them; the app's builds don't. */
+const WEB_PUBLIC = fileURLToPath(new URL("public", import.meta.url));
+const SW_ENTRY = fileURLToPath(new URL("src/web/sw.ts", import.meta.url));
+
+/** GA-400: the service worker (src/web/sw.ts) as one classic script, with `shell` (the build's page and files, which it
+ *  keeps for offline; none from the dev server) and Hersir Cloud's VAPID public key (`VITE_VAPID_PUBLIC_KEY`). */
+async function buildWorker(shell: string[], vapid: string): Promise<string> {
+  const version = createHash("sha256").update(shell.join("\n")).digest("hex").slice(0, 16);
+  const out = await viteBuild({
+    configFile: false, logLevel: "warn", publicDir: false, clearScreen: false,
+    define: {
+      __HERSIR_SHELL__: JSON.stringify(shell), __HERSIR_SHELL_VERSION__: JSON.stringify(version), __HERSIR_VAPID__: JSON.stringify(vapid),
+    },
+    build: {
+      write: false, target: "es2022", emptyOutDir: false, copyPublicDir: false, modulePreload: false,
+      lib: { entry: SW_ENTRY, formats: ["iife"], name: "hersirWorker", fileName: () => "sw.js" },
+    },
+  });
+  const outputs = (Array.isArray(out) ? out : [out]) as { output?: { type: string; code?: string }[] }[];
+  const code = outputs.flatMap((o) => o.output ?? []).find((f) => f.type === "chunk")?.code;
+  if (!code) throw new Error("The service worker didn't build.");
+  return code;
+}
+
+/** GA-400: `/sw.js`. The build emits it with the build's files; the dev server builds it at each request, without them. */
+const webWorker = (vapid: string): Plugin => ({
+  name: "hersir-web-worker",
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if (req.url?.split("?")[0] !== "/sw.js") return next();
+      buildWorker([], vapid).then((code) => {
+        res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store");
+        res.end(code);
+      }, next);
+    });
+  },
+  async generateBundle(_, bundle) {
+    const files = Object.keys(bundle).filter((f) => f !== "web.html" && !f.endsWith(".map"));
+    const own = existsSync(WEB_PUBLIC) ? readdirSync(WEB_PUBLIC).filter((f) => !f.startsWith(".")) : [];
+    const shell = ["/", ...[...own, ...files].map((f) => `/${f}`)];
+    this.emitFile({ type: "asset", fileName: "sw.js", source: await buildWorker(shell, vapid) });
+  },
+});
+
 /** A dev server for a run's preview: 127.0.0.1 at the port in HERSIR_PREVIEW_PORT (GIZAI_PREVIEW_PORT before 0.17.0). */
 const preview = (port: number) => ({ host: "127.0.0.1", port: Number(process.env.HERSIR_PREVIEW_PORT || process.env.GIZAI_PREVIEW_PORT) || port,
   strictPort: true, watch });
@@ -148,8 +194,11 @@ const preview = (port: number) => ({ host: "127.0.0.1", port: Number(process.env
 export default defineConfig(({ mode }) => {
   if (mode === "web") {
     const fixture = webFixture();
+    // GA-400: Hersir Cloud's VAPID public key for Web Push (its RUNBOOK, step 9), from the environment or a .env file
+    const vapid = (loadEnv(mode, process.cwd(), "VITE_").VITE_VAPID_PUBLIC_KEY ?? "").trim();
     return {
-      plugins: [react(), webPage(fixture)],
+      plugins: [react(), webPage(fixture), webWorker(vapid)],
+      publicDir: WEB_PUBLIC,
       cacheDir: "node_modules/.vite-web",
       clearScreen: false,
       define: {
@@ -171,6 +220,7 @@ export default defineConfig(({ mode }) => {
   if (mode === "docs-web") {
     return {
       plugins: [react(), viteSingleFile()],
+      publicDir: false,
       clearScreen: false,
       // one file, so the docs server's Content-Security-Policy allows its one script by hash; no modulepreload polyfill,
       // which fetches
@@ -183,6 +233,7 @@ export default defineConfig(({ mode }) => {
   if (mode === "mcp-app") {
     return {
       plugins: [react(), viteSingleFile()],
+      publicDir: false,
       clearScreen: false,
       build: {
         // Claude Desktop draws a view in its Chromium; one file, every script, style and font inlined. No modulepreload
@@ -195,6 +246,7 @@ export default defineConfig(({ mode }) => {
   if (mode === "mcp-host") {
     return {
       plugins: [mcpHostPage()],
+      publicDir: false,
       cacheDir: "node_modules/.vite-mcp-host",
       clearScreen: false,
       server: preview(1431),
@@ -202,6 +254,8 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: mode === "browser" ? [react(), browserPage()] : [react()],
+    // public/ is the PWA's (GA-400): never in the app's build
+    publicDir: false,
     // its own prebundled dependencies, apart from the app's dev server (npm run dev), so the two never mix
     ...(mode === "browser" ? { cacheDir: "node_modules/.vite-browser" } : {}),
     clearScreen: false,

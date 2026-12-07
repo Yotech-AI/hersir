@@ -10,10 +10,16 @@
 //   sessionStorage only;
 // - then: not signed in → S1; a pairing link → S4; no computers yet → S3; else the chat of the computer the chip shows.
 //
+// GA-400: the service worker (sw.ts: the app shell offline, and the computers' sealed pushes) is registered first.
+// Safari on an iPhone outside the Home Screen shows S5 before the chat and after pairing, until Not now (for this visit).
+// Notifications (notify.ts, Settings' S6 and S7): with them on, each computer is told so (`remote_push_set`) as its session
+// comes up; one that was off when they were turned off is told when it comes back. A tap on a notification while the PWA
+// is open switches to that computer and opens the chat (the worker's `hersir-open` message).
+//
 // Tauri's mockIPC (as src/browser/main.ts uses it) sends every `invoke` of the app's screens to `call` for the selected
 // computer (client.ts), and answers the plugins' commands in the browser (shims.ts) and the window's own commands (the
 // hosts) here. The selected computer's events come through its session and are emitted to the screens under their names.
-import { createElement, useEffect, useState } from "react";
+import { createElement, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
@@ -28,10 +34,13 @@ import {
 import { fromBase64 } from "./noise";
 import { Cancelled, cloud, pair, pairedHosts, pairingEnds, rename, signedOut, whoShowed } from "./pair";
 import { readCode, readLink, type PairingOffer } from "./pairing";
-import { NoConnection, PairStart, PairWait, SignIn, type PairingView } from "./screens";
+import { allow, inIosTab, keepStorage, pushState, registerWorker, resubscribe, testNotification, turnOff } from "./notify";
+import { safeUrl } from "./push";
+import { AddToHomeScreen, NoConnection, PairStart, PairWait, SignIn, type PairingView } from "./screens";
 import { plugin } from "./shims";
 import { base64url, deviceName, finishSignIn, startSignIn } from "./signin";
 import { WebApp } from "./WebApp";
+import type { SettingsModel } from "./WebSettings";
 import "../styles/fonts.css";
 import "../styles/tokens.css";
 import "../styles/components.css";
@@ -53,6 +62,10 @@ if (path === "/pair") {
 
 markWebApp();
 applyAppearance(document.documentElement, getAppearance());
+// the browser's bars take the theme's canvas (data-theme, not the system's)
+document.querySelector('meta[name="theme-color"]')?.setAttribute("content",
+  getComputedStyle(document.documentElement).getPropertyValue("--canvas-from").trim() || "#26282e");
+registerWorker();
 // a file dropped beside a drop zone doesn't open in the tab instead of the app
 window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => e.preventDefault());
@@ -67,6 +80,10 @@ const CLOUD: { server: string; socket?: string } = (typeof __HERSIR_WEB_CLOUD__ 
 const PAIR_KEY = "hersir-pair";
 /** GA-321's sentence when Hersir Cloud no longer takes this device's token because it was removed on the account page. */
 const REMOVED_FROM_CLOUD = "This device was removed from Hersir Cloud on the account page. Sign in to use it again.";
+/** S5 was put off with Not now in this tab. */
+const HOME_LATER = "hersir-home-later";
+/** GA-400: the computers that were off when notifications were turned off, told when they connect again. */
+const PUSH_OFF_LATER = "hersir-push-off-later";
 /** A device token is renewed in its last 30 days (research 3.4). */
 const RENEW_BEFORE = 30 * 24 * 60 * 60 * 1000;
 
@@ -162,7 +179,8 @@ function listen(c: Client, hostId: string) {
 }
 
 /** This device is no longer on Hersir Cloud, or its token was withdrawn: it forgets everything and signs in again. */
-async function signOut(problem: string) {
+async function signOut(problem: string | null) {
+  localStorage.removeItem(PUSH_OFF_LATER);
   client?.close();
   client = null;
   await forgetDevice().catch(() => {});
@@ -196,6 +214,57 @@ async function checkPairs() {
     if (signedOut(e)) void signOut(e.code === "removed" ? REMOVED_FROM_CLOUD : e.message);
   }
 }
+
+// ---- notifications on each computer (GA-400) ----
+
+/** Whether this phone gets notifications: read at the start, set by Allow and Turn off. */
+let pushOn: Promise<boolean> = pushState().then((st) => st === "on", () => false);
+
+const offLater = (): string[] => { try { return JSON.parse(localStorage.getItem(PUSH_OFF_LATER) ?? "[]") as string[]; } catch { return []; } };
+const setOffLater = (ids: string[]) => {
+  if (ids.length) localStorage.setItem(PUSH_OFF_LATER, JSON.stringify([...new Set(ids)]));
+  else localStorage.removeItem(PUSH_OFF_LATER);
+};
+
+/** `remote_push_set` on every computer that is connected now; a sentence for each that refused. The others are told when
+ *  they connect (`pushOnConnect`). */
+async function pushOnComputers(on: boolean): Promise<string[]> {
+  pushOn = Promise.resolve(on);
+  const c = client;
+  if (!c) return [];
+  const up = c.hosts().filter((h) => h.state === "connected");
+  const failed: string[] = [];
+  await Promise.all(up.map((h) => c.call(h.id, "remote_push_set", { on }).catch((e) => { failed.push(`${h.name}: ${message(e)}`); })));
+  // those not told now: off when they come back
+  setOffLater(on ? [] : c.hosts().filter((h) => !up.includes(h)).map((h) => h.id));
+  return failed;
+}
+
+/** A computer's session just came up: it is told the phone wants notifications, or, if it missed being told it no longer
+ *  does, that. Quietly: a computer whose Hersir has no pushes yet refuses the command. */
+function pushOnConnect(c: Client, hostId: string) {
+  void pushOn.then((on) => {
+    const later = offLater();
+    if (!on && !later.includes(hostId)) return;
+    c.call(hostId, "remote_push_set", { on }).then(() => { if (!on) setOffLater(offLater().filter((id) => id !== hostId)); }, () => {});
+  });
+}
+
+/** Sign out, from Settings: notifications off first (where it can), then everything goes, and S1. */
+async function signOutByHand(d: WebDevice) {
+  if ((await pushState().catch(() => "off")) === "on") await turnOff(d, pushOnComputers).catch(() => {});
+  await signOut(null);
+}
+
+// a tap on a notification while the PWA is open (sw.ts): that computer, and its chat
+navigator.serviceWorker?.addEventListener("message", (e: MessageEvent) => {
+  const m = e.data as { type?: unknown; host?: unknown; url?: unknown } | null;
+  if (m?.type !== "hersir-open" || !client || !device) return;
+  const host = typeof m.host === "string" ? m.host.toLowerCase() : null;
+  if (host && host !== selected && device.hosts.some((h) => h.hostId === host)) void select(host).catch(() => {});
+  location.hash = safeUrl(typeof m.url === "string" ? m.url : null);
+});
+navigator.serviceWorker?.startMessages();
 
 function startApp(d: WebDevice): Client {
   if (client) return client;
@@ -251,8 +320,10 @@ function startApp(d: WebDevice): Client {
     }
   }, { shouldMockEvents: true });
   for (const h of d.hosts) listen(c, h.hostId);
+  const up = new Set<string>();
   c.onChange(() => {
     for (const h of c.hosts()) {
+      if (h.state === "connected") { if (!up.has(h.id)) { up.add(h.id); pushOnConnect(c, h.id); } } else up.delete(h.id);
       if (h.state === "offline") { if (!offlineSince.has(h.id)) offlineSince.set(h.id, Date.now()); } else offlineSince.delete(h.id);
       if (h.state === "removed") void removedFrom(h.id, h.name);
     }
@@ -302,7 +373,7 @@ async function renew(d: WebDevice) {
 // ---- the screens ----
 
 /** S4: joins the pairing, waits for the computer's Add, and keeps it. */
-function Pairing({ d, offer: o, back }: { d: WebDevice; offer: PairingOffer; back: () => void }) {
+function Pairing({ d, offer: o, back, opened }: { d: WebDevice; offer: PairingOffer; back: () => void; opened: () => void }) {
   const [host, setHost] = useState<{ hostId: string | null; name: string } | null>(null);
   const [view, setView] = useState<PairingView>({ kind: "waiting", until: pairingEnds(o.pairingId) });
   const [phone, setPhone] = useState(d.name ?? deviceName());
@@ -320,6 +391,8 @@ function Pairing({ d, offer: o, back }: { d: WebDevice; offer: PairingOffer; bac
         setHost({ hostId: h.hostId, name: h.name });
         setKept(h);
         added(d, h);
+        // the device's keys and its computers stay, where the browser grants it (research 3.14)
+        keepStorage();
         setView({ kind: "paired" });
       } catch (e) {
         if (!live || e instanceof Cancelled) return;
@@ -336,6 +409,7 @@ function Pairing({ d, offer: o, back }: { d: WebDevice; offer: PairingOffer; bac
     onPhone: (n: string) => { setPhone(n); d.name = n; void saveToken(d); rename(d, n).catch(() => {}); },
     onCancel: () => { abort.abort(); back(); },
     onOpen: () => {
+      opened();
       go({ kind: "app" });
       if (kept) void select(kept.hostId).catch(() => {});
       location.hash = "#/chat";
@@ -364,9 +438,24 @@ function Pwa() {
     window.addEventListener("offline", off);
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
-  useEffect(() => { if (device) void renew(device); }, []);
+  useEffect(() => { if (device) { void renew(device); void resubscribe(device); } }, []);
+  // S5: Safari on an iPhone outside the Home Screen, at the start and after pairing, until Not now in this tab; and from
+  // Allow notifications there
+  const later = () => sessionStorage.getItem(HOME_LATER) === "1";
+  const [install, setInstall] = useState(() => inIosTab() && !later());
   const d = device;
   const toPair = () => setScreen({ kind: "pair", note: null });
+  const settings = useMemo<SettingsModel | null>(() => d && {
+    phone: d.name ?? deviceName(),
+    account: d.account?.email ?? null,
+    pushState,
+    allow: () => allow(d, pushOnComputers),
+    turnOff: () => turnOff(d, pushOnComputers),
+    test: testNotification,
+    install: () => setInstall(true),
+    pair: toPair,
+    signOut: () => signOutByHand(d),
+  }, [d]);
   const home = () => setScreen(d && d.hosts.length > 0 ? { kind: "app" } : { kind: "pair", note: null });
   switch (screen.kind) {
     case "broken":
@@ -383,13 +472,16 @@ function Pwa() {
       });
     case "pairing":
       if (!d) return null;
-      return createElement(Pairing, { key: screen.offer.pairingId, d, offer: screen.offer, back: home });
+      return createElement(Pairing, {
+        key: screen.offer.pairingId, d, offer: screen.offer, back: home, opened: () => { if (inIosTab() && !later()) setInstall(true); },
+      });
     case "app": {
       if (!d) return null;
       const c = startApp(d);
+      if (install) return createElement(AddToHomeScreen, { onNotNow: () => { sessionStorage.setItem(HOME_LATER, "1"); setInstall(false); } });
       return createElement(WebApp, {
         retry: () => { connectAll(c); return (selected ? c.connect(selected) : Promise.resolve()).finally(() => setOnline(navigator.onLine !== false)); },
-        note, closeNote: () => setNote(null), online, onPair: toPair,
+        note, closeNote: () => setNote(null), online, onPair: toPair, settings,
       });
     }
   }

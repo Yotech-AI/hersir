@@ -99,12 +99,18 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
     // the host's payload have them: the prologue, the blob keys' info and the apps' names in the handshake.
     // GA-397: the pairing MACs' HKDF salt, byte for byte as pairing.rs has it, and two keys of the PWA's own tab
     // (sessionStorage, new with the PWA, which never had gizai names): a sign-in on its way and a pairing link waiting for it.
+    // GA-400: the push key's HKDF info, byte for byte as push.rs has it; the service worker's shell cache, its message to an
+    // open PWA and its notifications' tags; and two more keys of the PWA's own (S5's Not now in this tab, the computers to
+    // tell that notifications are off), all new with the PWA.
     const session: Record<string, string[]> = {
       "src/web/noise.ts": ['"hersir-remote/1"', '"hersir-blob"'],
       "src/web/client.ts": ['`hersir-web ${APP_VERSION}`', '"hersir-desktop 0.22.1"'],
       "src/web/pairing.ts": ['"hersir-pair-1"'],
       "src/web/signin.ts": ['"hersir-sign-in"'],
-      "src/web/main.ts": ['"hersir-pair"'],
+      "src/web/main.ts": ['"hersir-pair"', '"hersir-home-later"', '"hersir-push-off-later"', '"hersir-open"', '`hersir-open`'],
+      "src/web/push.ts": ['"hersir-push-1"'],
+      "src/web/sw.ts": ['"hersir-shell-"', '"hersir-open"'],
+      "src/web/notify.ts": ['"hersir-test"'],
     };
     const own = (f: string) => (session[f] ?? []).reduce((text, name) => text.split(name).join(""),
       read(f).replace('export const HOST_PARAM = "hersir.host";', ""));
