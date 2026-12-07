@@ -234,6 +234,12 @@ fn reads_only(name: &str) -> bool {
     catalog().iter().any(|t| t.name == name && t.read_only)
 }
 
+/// GA-407: a tool of the catalog that acts (one that doesn't only read); a name that is no tool isn't one, and gets "unknown
+/// tool".
+fn acts(name: &str) -> bool {
+    catalog().iter().any(|t| t.name == name && !t.read_only)
+}
+
 /// The chat answer a call over MCP comes from: its run, and the tool use the client named for the call, if it did.
 #[derive(Clone, Copy)]
 struct Stream<'a> {
@@ -438,6 +444,13 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     if desktop == Desktop::Answering && name == "attach_file" {
         write::attachable(&cx, &a)?;
     }
+    // GA-407: a chat where each call that acts waits for your Approve from the first (`chat::approve_each`): the Chief there
+    // has its CLI's full tools, which Hersir doesn't see. The tools that read run at once, and a call you approved runs,
+    // with every other rule in force. GA-418: with the Chief's tools from outside Hersir on Auto nothing waits there for
+    // that, as in any chat.
+    if !approved && from.is_some() && acts(name) && let Some(t) = thread && let Some(why) = crate::chat::approve_each(st, t) {
+        return Err(cx.keep_each(name, &a, why));
+    }
     // A call you approved (GA-102) was kept because of that rule, so it doesn't apply to it; every other rule does.
     if NOT_AFTER_OUTSIDE.contains(&name) && let Some(tool) = cx.outside(name, &a).await? {
         // Not run: kept under the answer for the user to approve with one click, or discard (GA-102).
@@ -554,6 +567,21 @@ impl Cx<'_> {
             None => Err("there is no chat to keep it in".into()),
         };
         not_run(name, tool, kept)
+    }
+
+    /// GA-407: keeps the call `name` for your Approve (`pending::keep`) in a chat where each call that acts waits for it
+    /// (`chat::approve_each`), under `why`, the tool from outside Hersir it names: what the call returns, for the Chief.
+    pub fn keep_each(&self, name: &str, a: &Args, why: &str) -> String {
+        let kept = match self.thread {
+            Some(t) => crate::pending::keep(self.st, self.actor, t, self.from.map(|s| s.run), name, &a.0, why).map(|_| ()),
+            None => Err("there is no chat to keep it in".into()),
+        };
+        match kept {
+            Ok(()) => format!("{name} wasn't run: here you have your CLI's full tools, so what you do in Hersir waits for the user's Approve. \
+                Hersir keeps the call for them to approve with one click. Tell them in a sentence what it does."),
+            Err(e) => format!("{name} wasn't run: here you have your CLI's full tools, so what you do in Hersir waits for the user's Approve, \
+                and Hersir couldn't keep the call for them ({e}). Tell the user what you would do, so they can do it themselves in Hersir."),
+        }
     }
 
     /// GA-323: keeps the call `name` (create_agent or update_agent) for the user's Approve, as it gives the agent `who` what

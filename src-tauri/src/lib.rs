@@ -4,6 +4,7 @@ pub mod bitbucket;
 pub mod board;
 pub mod changes;
 pub mod chat;
+pub mod chief_terminal;
 // Claude Desktop's chat reads your Hersir board: its lasting token and the entry for its settings (GA-338).
 pub mod claude_desktop;
 // Hersir's client API on its socket, beside MCP: the terminal app uses the Hersir that runs here (GA-404, contract C1).
@@ -137,6 +138,8 @@ pub struct AppState {
     pub terminal_keychain: Arc<dyn gizai_agents::secrets::Keychain>,
     /// GA-404: the client API's connections on Hersir's socket, and what runs their calls (see `client`).
     pub clients: Arc<client::Clients>,
+    /// GA-407: the Chief in a terminal while it runs (see `chief_terminal`).
+    pub chief: Arc<chief_terminal::ChiefTerminal>,
 }
 
 #[derive(Serialize)]
@@ -438,7 +441,7 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
                   terminals: Arc::new(gizai_agents::terminal::Terminals::default()), streams: Arc::new(stream::Streams::default()),
                   backups: Arc::new(backups::Backups::default()), restores: Arc::new(restore::Restores::default()),
                   cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice, terminal_keychain,
-                  clients: Arc::new(client::Clients::default()) };
+                  clients: Arc::new(client::Clients::default()), chief: Arc::new(chief_terminal::ChiefTerminal::default()) };
     // GA-102: the Chief's calls that wait for your approval stay waiting; one approved while Gizai closed counts as
     // failed, so it never runs twice, and its chat says so.
     pending::at_start(&st);
@@ -1027,6 +1030,7 @@ pub fn run(background: bool) {
             terminal::terminal_list, terminal::terminal_open, terminal::terminal_attach, terminal::terminal_input,
             terminal::terminal_resize, terminal::terminal_ack, terminal::terminal_rename, terminal::terminal_close,
             terminal_client::terminal_client_status, terminal_client::terminal_client_new_key,
+            chief_terminal::chief_terminal_open, chief_terminal::chief_terminal_thread,
         ]))
         .build(context)
         .expect("error while building Hersir")

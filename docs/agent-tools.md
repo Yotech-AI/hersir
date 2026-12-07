@@ -242,6 +242,7 @@ Checked with Gemini CLI 0.65.0:
   - a chat that uses such a tool is still marked (`chat_threads.outside_tool`, its first such tool), without a note, and so is a chat `start_chat` starts or writes in from a marked chat (GA-319), without a note and without `waits_for_approve` in the result;
   - every chat's `outsideTool` is null, also one marked before you chose Auto: Hersir's core gives the chats so (`chat::as_shown`), so the window, Remote, the phone and the terminal app show no line above the text box; `chat::outside_tool` still reads the mark. A note a chat got before you chose Auto stays in it;
   - the Chief's prompt leaves out its line on tools from outside Hersir and on the sources on Allow;
+  - the chat of the Chief in the terminal (GA-407, [In a terminal](features/chief.md#in-a-terminal)), whose every call that acts waits for your Approve on Ask for my OK (`chat::approve_each`), counts as marked and doesn't wait for that either: its calls run as above, a chat made then gets no note, and its prompt leaves out its line on calls kept for your Approve;
   - no "The Chief waits for your OK" comes for these, on the desktop or as a push to the phone, as nothing waits;
   - the choices per source are disabled with "Auto is on", and keep their values.
 
