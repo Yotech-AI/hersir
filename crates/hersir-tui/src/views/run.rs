@@ -160,9 +160,9 @@ impl RunLog {
         true
     }
 
-    /// Asks Hersir for the events after the last one it has (all of them when it has none).
-    fn catch_up(&mut self, ctx: &Ctx) {
-        match ctx.source.run_events(&self.run_id, self.events.last().map(|e| e.seq)) {
+    /// Asks Hersir for the events after `after` (all of them for None): the last one it had before what may be missing.
+    fn catch_up(&mut self, after: Option<u64>, ctx: &Ctx) {
+        match ctx.source.run_events(&self.run_id, after) {
             Ok(events) => {
                 self.take(events);
             }
@@ -528,22 +528,23 @@ impl View for RunLog {
         if changed.runs || changed.read("list_runs") {
             self.load_run(ctx);
         }
+        // the last event it had before these: what may be missing comes after it (after a reconnect, the first batch
+        // can come before the reconnect itself is told)
+        let had = self.events.last().map(|e| e.seq);
+        let mut gap = false;
         if let Some(raw) = changed.run_events.get(&self.run_id) {
             let more: Vec<SeqEvent> = raw.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect();
             // events it doesn't have between its last one and these, or none at all after its history failed
-            let gap = match (self.events.last(), more.iter().map(|e| e.seq).min()) {
-                (Some(last), Some(first)) => first > last.seq + 1,
+            gap = match (had, more.iter().map(|e| e.seq).min()) {
+                (Some(last), Some(first)) => first > last + 1,
                 (None, Some(_)) => self.events_error.is_some(),
                 _ => false,
             };
             self.take(more);
-            if gap {
-                self.catch_up(ctx);
-            }
         }
         let ended = was_live && !matches!(&self.run, Ok(Some(r)) if r.status == "running" || r.status == "queued");
-        if changed.all || ended {
-            self.catch_up(ctx);
+        if gap || changed.all || ended {
+            self.catch_up(had, ctx);
         }
         // the run's state, the card's title or the runs at work may have changed: the tail is made again
         if !changed.only_run_events() {
