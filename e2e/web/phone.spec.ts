@@ -39,7 +39,9 @@ const problems = new WeakMap<Page, string[]>();
 test.beforeEach(async ({ page }) => {
   const seen: string[] = [];
   problems.set(page, seen);
-  page.on("pageerror", (e) => seen.push(`uncaught: ${e.message}`));
+  // WebKit now and then reports "ResizeObserver loop completed with undelivered notifications" as an error: a notice that a
+  // ResizeObserver's answer changed a size in the same frame, harmless, and not an error of the app's
+  page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) seen.push(`uncaught: ${e.message}`); });
   await page.exposeFunction("__cspViolation", (v: string) => { seen.push(`CSP: ${v}`); });
   await page.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) => {
@@ -174,10 +176,11 @@ for (const size of SIZES) {
       await expect(topTitle(page)).toHaveText("Chat");
       const list = page.getByRole("navigation", { name: "Chats" });
       await expect(list.locator(".nav-label").filter({ hasText: /^Recent$/i })).toBeVisible();
-      const row = list.locator("a.phone-th").filter({ hasText: text.slice(0, 20) }).first();
+      const row = list.locator("a.phone-th").filter({ hasText: text });
+      await expect(row).toHaveCount(1);
       await expect(row).toBeVisible();
       await expect(row.locator(".phone-th-when")).not.toBeEmpty();
-      await expect(list.getByRole("link", { name: "Archive" })).toBeVisible();
+      await expect(list.getByRole("link", { name: "Archive", exact: true })).toBeVisible();
       // RECENT shows in capitals as drawn (t-nav-label)
       expect(await list.locator(".nav-label").first().evaluate((e) => getComputedStyle(e).textTransform)).toBe("uppercase");
 
@@ -198,7 +201,7 @@ for (const size of SIZES) {
       await page.getByRole("menuitem", { name: "Pin to the top" }).tap();
       await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
       await expect(list.locator(".nav-label").first()).toHaveText(/^Pinned$/i);
-      await expect(list.locator("a.phone-th").first()).toContainText(text.slice(0, 20));
+      await expect(list.locator("a.phone-th").first()).toContainText(text);
 
       for (const theme of ["dark", "light"] as const) {
         await setTheme(page, theme);
@@ -208,12 +211,13 @@ for (const size of SIZES) {
         const lum = (c: string) => { const [r, g, b] = c.match(/[\d.]+/g)!.map(Number); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
         if (theme === "light") expect(lum(islandBg)).toBeGreaterThan(lum(bodyText));
         else expect(lum(islandBg)).toBeLessThan(lum(bodyText));
-        expect(await smallTargets(page), `${theme}: every touch target at least 44px`).toEqual([]);
+        expect.soft(await smallTargets(page), `${theme}: every touch target at least 44px`).toEqual([]);
         await page.screenshot({ path: info.outputPath(`p9-${size.width}-${theme}.png`) });
       }
 
       // unpin again, so the other tests' lists start as they were
-      await list.locator("a.phone-th").first().tap();
+      await row.tap();
+      await expect(topTitle(page)).toHaveText(text);
       await page.locator(".phone-top").getByRole("button", { name: "More", exact: true }).tap();
       await page.getByRole("menuitem", { name: "Unpin" }).tap();
     });
@@ -284,31 +288,31 @@ for (const size of SIZES) {
       await expect(page).toHaveURL(/#\/chat$/);
       await expect(topTitle(page)).toHaveText("Chat");
 
-      expect(await smallTargets(page)).toEqual([]);
+      expect.soft(await smallTargets(page)).toEqual([]);
     });
   });
 }
 
 test("the message box stays above the keyboard: when the visible part gets shorter (iOS) or the page does (Android)", async ({ page }) => {
-  // iOS Safari: the keyboard covers the page and only visualViewport gets shorter (and may scroll). A stand-in for it,
-  // set before the app starts, that the test moves as the keyboard would.
-  await page.addInitScript(() => {
-    const target = new EventTarget();
-    const vv = { width: innerWidth, height: innerHeight, offsetTop: 0, offsetLeft: 0, pageTop: 0, pageLeft: 0, scale: 1, onresize: null, onscroll: null,
-      addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target),
-      dispatchEvent: target.dispatchEvent.bind(target) };
-    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => vv });
-    (window as unknown as { __keyboard(h: number, top?: number): void }).__keyboard = (h: number, top = 0) => {
-      vv.height = innerHeight - h;
-      vv.offsetTop = top;
-      target.dispatchEvent(new Event("resize"));
-      target.dispatchEvent(new Event("scroll"));
-    };
-  });
   await openList(page);
   const text = unique("Keyboard");
   await newChat(page, text);
   await answered(page, text);
+  // iOS Safari: the keyboard covers the page, and only the visual viewport gets shorter (and may scroll). The browser's
+  // own visualViewport, its height and top moved as the keyboard would, with the events it sends then.
+  await page.evaluate(() => {
+    const vv = window.visualViewport!;
+    let height = vv.height;
+    let top = 0;
+    Object.defineProperty(vv, "height", { configurable: true, get: () => height });
+    Object.defineProperty(vv, "offsetTop", { configurable: true, get: () => top });
+    (window as unknown as { __keyboard(h: number, top?: number): void }).__keyboard = (h: number, t = 0) => {
+      height = innerHeight - h;
+      top = t;
+      vv.dispatchEvent(new Event("resize"));
+      vv.dispatchEvent(new Event("scroll"));
+    };
+  });
   const keyboard = (h: number, top = 0) => page.evaluate(([h, top]) => (window as unknown as { __keyboard(h: number, top: number): void }).__keyboard(h, top), [h, top]);
   const bottomOfBox = async () => { const b = await box(page.locator(".chat-composer")); return b.y + b.height; };
 
@@ -399,7 +403,7 @@ test("Take a photo and Add photos take images (the camera's input with capture),
   for (const [n, b] of [[names.shot, shot], [names.library, library], [names.note, note]] as const) {
     expect(message.files.find((f) => f.name === n), n).toMatchObject({ bytes: b.length, sha256: sha(b), copyBytes: b.length, copySha256: sha(b) });
   }
-  expect(await smallTargets(page)).toEqual([]);
+  expect.soft(await smallTargets(page)).toEqual([]);
 });
 
 test("Approve and Discard on the Chief's waiting calls are full width, stacked, 44px, and PC acts on one tap; a held card's OK too", async ({ page, request }, info) => {
@@ -430,10 +434,10 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
     expect(b.width, `${name} is as wide as the box`).toBeCloseTo(card.width, 0);
   }
   expect(d.y, "Discard under Approve").toBeGreaterThanOrEqual(a.y + a.height);
-  expect(await smallTargets(page)).toEqual([]);
+  expect.soft(await smallTargets(page)).toEqual([]);
   await page.screenshot({ path: info.outputPath("p10-waiting-dark.png") });
   await setTheme(page, "light");
-  expect(await smallTargets(page)).toEqual([]);
+  expect.soft(await smallTargets(page)).toEqual([]);
   await page.screenshot({ path: info.outputPath("p10-waiting-light.png") });
   await setTheme(page, "dark");
 
@@ -448,15 +452,21 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
   // 2. another: Discard runs nothing
   const nope = unique("Discarded from the phone");
   await sendText(page, `FAKE_REMEMBER ${nope}`);
-  await expect(page.locator("section.pending-actions").getByRole("button", { name: "Discard", exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => (await control<Kept[]>(request, `/pending?thread=${id}`)).find((k) => String(k.args.text ?? "").includes(nope))?.status,
+    { timeout: 30_000 }).toBe("pending");
   const second = (await control<Kept[]>(request, `/pending?thread=${id}`)).find((k) => String(k.args.text ?? "").includes(nope));
-  expect(second?.status).toBe("pending");
+  await expect(page.locator("section.pending-actions").getByRole("button", { name: "Discard", exact: true })).toBeVisible({ timeout: 30_000 });
   await page.locator("section.pending-actions").getByRole("button", { name: "Discard", exact: true }).tap();
   await expect.poll(async () => (await control<Kept[]>(request, `/pending?thread=${id}`)).find((k) => k.id === second!.id)?.status, { timeout: 30_000 }).toBe("discarded");
 
   // 3. a card the Chief made here is held: its OK, full width, takes the hold off on PC
+  // (in To do, an Auto column: in Backlog no agent would start it, so it isn't held; GA-101)
   const title = unique("Held phone card");
-  await sendText(page, `create task ${title} in KADE`);
+  await composer(page).tap();
+  await page.keyboard.insertText(`create task ${title} in KADE`);
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("FAKE_COLUMN To do");
+  await sendButton(page).tap();
   const held = page.getByRole("group", { name: /^KADE-\d+ waits on hold$/ });
   await expect(held).toBeVisible({ timeout: 30_000 });
   const identifier = (await held.getAttribute("aria-label"))!.split(" ")[0];
@@ -469,7 +479,7 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
   expect(okBox.height).toBeGreaterThanOrEqual(TOUCH);
   expect(okBox.width, "OK is as wide as its box").toBeCloseTo(heldBox.width, 0);
   expect(okBox.x).toBeCloseTo(heldBox.x, 0);
-  expect(await smallTargets(page)).toEqual([]);
+  expect.soft(await smallTargets(page)).toEqual([]);
   await ok.tap();
   await expect.poll(async () => (await control<{ hold: string | null }>(request, `/task?id=${identifier}`)).hold ?? null, { timeout: 30_000 }).toBeNull();
 });
@@ -488,7 +498,7 @@ test("a card link in a chat says Open this on a computer., with Back to the chat
   await expect(page.getByText(`${identifier} opens in Hersir on PC.`, { exact: true })).toBeVisible();
   await expect(page.locator(".composer-editor")).toHaveCount(0);
   await expect(page.locator(".phone-top").getByRole("button", { name: "Back", exact: true })).toBeVisible();
-  expect(await smallTargets(page)).toEqual([]);
+  expect.soft(await smallTargets(page)).toEqual([]);
   await page.getByRole("link", { name: "Back to the chat" }).tap();
   await expect(page).toHaveURL(new RegExp(`#/chat/${id}$`));
   await expect(page.getByText(ON_A_COMPUTER)).toHaveCount(0);
@@ -505,11 +515,11 @@ test("the Archive on the phone: Back, and each chat a 44px row", async ({ page }
   await newChat(page, text);
   await answered(page, text);
   await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
-  await page.getByRole("navigation", { name: "Chats" }).getByRole("link", { name: "Archive" }).tap();
+  await page.getByRole("navigation", { name: "Chats" }).getByRole("link", { name: "Archive", exact: true }).tap();
   await expect(page).toHaveURL(/#\/chats$/);
   await expect(topTitle(page)).toHaveText("Archive");
-  await expect(page.getByText(text.slice(0, 20)).first()).toBeVisible({ timeout: 30_000 });
-  expect(await smallTargets(page)).toEqual([]);
+  await expect(page.getByText(text).first()).toBeVisible({ timeout: 30_000 });
+  expect.soft(await smallTargets(page)).toEqual([]);
   await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
   await expect(page).toHaveURL(/#\/chat$/);
 });

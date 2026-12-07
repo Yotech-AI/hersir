@@ -5,6 +5,8 @@ and prints a stream-json conversation with partial messages, like `claude -p --i
 
 The prompt (stdin) decides what happens:
   "create task <title> in <KEY>"  calls create_task; anything else calls get_overview
+  FAKE_COLUMN <name>              (with create task, on a line of its own) creates the card in that column (GA-398's PWA
+                                  test: in an Auto column a marked chat's card waits on hold)
   FAKE_CHAT_HANG                  hangs after init until SIGINT (exit 130)
   FAKE_CHAT_CRASH                 exits 1 with an error on stderr, before init
   FAKE_LOST_SESSION + --resume    exits 1 before init, like Claude Code when the session file is gone
@@ -214,6 +216,9 @@ elif project:
     name, args = "get_project", {"project": project.group(1)}
 else:
     name, args = ("create_task", {"project": m.group(2), "title": m.group(1)}) if m else ("get_overview", {})
+    column = re.search(r"^FAKE_COLUMN (.+)$", prompt, re.M)
+    if m and column:
+        args["column"] = column.group(1).strip()
 out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "mcp__gizai__" + name, "input": args}]}, "session_id": sid})
 res = rpc(3, "tools/call", {"name": name, "arguments": args}).get("result", {"content": [{"type": "text", "text": "no answer"}], "isError": True})
 text = res["content"][0]["text"]

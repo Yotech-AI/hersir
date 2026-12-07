@@ -12,7 +12,8 @@
 //!   (`hersir-mcp`, built when missing). It runs its devices' calls with the real commands (Tauri's mock app), as the
 //!   remote tests' host does;
 //! - "Browser", a web device of the account (kind `web`, its own X25519 and Ed25519 keys and token), paired with PC
-//!   through the relay as card 2's pairing will (scope `board`), written to `--fixture` as the PWA's test fixture
+//!   through the relay as card 2's pairing will (scope `full`: since 1 Dec a pairing has no What it may do choice, so a
+//!   phone may approve the Chief's calls), written to `--fixture` as the PWA's test fixture
 //!   (src/web/device.ts): `HERSIR_WEB_FIXTURE=<that file> npm run web`, or `npm run build:web` with it.
 //!
 //! Then it answers on 127.0.0.1:<control> (14396 by default) with what tests read, as JSON, for any origin:
@@ -219,7 +220,7 @@ mod harness {
             device_id: device_id.clone(), name: DEVICE_NAME.into(), kind: "web".into(), box_pub: b64(&bx), sign_pub: b64(&sg), mac: b64(&mac),
         }).unwrap_or_else(|e| fail(&format!("the device's join: {e}")));
         until("PC hears the device join", 30, || remote::status(pc).pairing.and_then(|p| p.joined));
-        remote::pairing::answer(pc, &shown.pairing_id, true, "board").unwrap_or_else(|e| fail(&format!("PC's Add: {e}")));
+        remote::pairing::answer(pc, &shown.pairing_id, true, "full").unwrap_or_else(|e| fail(&format!("PC's Add: {e}")));
         let confirmation = until("PC's confirmation", 30, || api.pairing_confirmation(&code.pairing_id).ok());
 
         // the device checks PC's keys against the code, as the PWA will
