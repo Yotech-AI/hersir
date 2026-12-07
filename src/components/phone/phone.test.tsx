@@ -161,3 +161,77 @@ describe("44px touch targets, only in the web app under 600px", () => {
     expect(rules).toMatch(/\.web-app\.phone input\.input, \.web-app\.phone textarea\.input, \.web-app\.phone \.composer-editor \.cm-editor \{ font-size: 16px; \}/);
   });
 });
+
+describe("the chats list's last line (P9): The Chief: … or You: …, the message's Markdown as plain text on one line", () => {
+  it("links and pictures as their text, Markdown's marks, lists, headings, quotes and line breaks left out", async () => {
+    const { oneLine } = await import("./PhoneChat");
+    expect(oneLine("Here is the overview.")).toBe("Here is the overview.");
+    expect(oneLine("**Two cards** wait: [KADE-1 Invoices](#/task/abc) and `KADE-2`.")).toBe("Two cards wait: KADE-1 Invoices and KADE-2.");
+    expect(oneLine("![a photo](remote:files/1.png) from the phone")).toBe("a photo from the phone");
+    expect(oneLine("# Plan\n\n- one\n- two\n1. three\n2) four\n- [x] done\n> quoted")).toBe("Plan one two three four done quoted");
+    expect(oneLine("```ts\nconst a = 1;\n```\nafter")).toBe("const a = 1; after");
+    expect(oneLine("__under__ and ~~gone~~")).toBe("under and gone");
+    // an escaped mark is the mark itself; a link's text with an escaped bracket stays whole
+    expect(oneLine("2 \\* 3 \\_ \\[x\\]")).toBe("2 * 3 _ [x]");
+    expect(oneLine("[a \\] b](https://example.com)")).toBe("a ] b");
+    // a colon, a URL on its own and a snake_case name are left as they are
+    expect(oneLine("Note: see https://hersir.dev and run_tests")).toBe("Note: see https://hersir.dev and run_tests");
+    expect(oneLine("  \n\t ")).toBe("");
+  });
+
+  it("italics with one star lose their stars too, as the Chief writes them (*KADE-101* needs your decision)", async () => {
+    const { oneLine } = await import("./PhoneChat");
+    expect(oneLine("Two cards wait, and *KADE-101* needs your decision.")).toBe("Two cards wait, and KADE-101 needs your decision.");
+    expect(oneLine("It is *done*, **really**.")).toBe("It is done, really.");
+  });
+});
+
+describe("a card link on the phone (PhoneOnComputer): Open this on a computer., and the card by its identifier", () => {
+  const render = async (route: Record<string, unknown>, host: string | null) => {
+    const { PhoneOnComputer } = await import("./PhoneOnComputer");
+    return renderToStaticMarkup(createElement(PhoneOnComputer, { route: route as never, host }));
+  };
+
+  it("a link with the card's identifier names it at once", async () => {
+    const html = await render({ page: "task", id: "KADE-12" }, "PC");
+    expect(html).toContain("Open this on a computer.");
+    expect(html).toContain("KADE-12 opens in Hersir on PC.");
+    expect(await render({ page: "task", id: "KADE-12" }, null)).toContain("KADE-12 opens in Hersir on your computer.");
+  });
+
+  it("a link with the card's internal id waits for PC's answer: the line is empty, not This and not the id", async () => {
+    const id = "01a2422d-7c3e-4b5a-9f00-123456789abc";
+    const html = await render({ page: "task", id }, "PC");
+    expect(html).toContain("Open this on a computer.");
+    expect(html).not.toContain(id);
+    expect(html).not.toContain("opens in Hersir");
+    expect(html).toContain("Back to the chat");
+  });
+
+  it("any other place says This", async () => {
+    expect(await render({ page: "board" }, "PC")).toContain("This opens in Hersir on PC.");
+    expect(await render({ page: "board" }, null)).toContain("This opens in Hersir on your computer.");
+  });
+});
+
+describe("the fix round's phone rules (GA-398 QA 2 to 4)", () => {
+  const app = css("app.css");
+  const rules = app.slice(app.indexOf("/* ---------- the phone (GA-398")).replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("every text field is 44 high (App/Input), the Archive's Search all chats too", () => {
+    expect(rules).toMatch(/\.web-app\.phone input\.input, \.web-app\.phone \.select \{ height: var\(--size-touch\); \}/);
+  });
+
+  it("a held card's link in the waiting box is at least 44 high", () => {
+    expect(rules).toMatch(/\.web-app\.phone \.pending-actions \.pa-held \.item-chip \{[^}]*min-height: var\(--size-touch\);/);
+  });
+
+  it("a row's last line is t-small in text-2, on one line with an ellipsis", () => {
+    const rule = rules.match(/\.web-app\.phone \.phone-th-last \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("white-space: nowrap;");
+    expect(rule).toContain("text-overflow: ellipsis;");
+    expect(rule).toContain("overflow: hidden;");
+    expect(rule).toContain("color: var(--text-2);");
+    expect(rule).toContain("font-size: 12.5px;");
+  });
+});

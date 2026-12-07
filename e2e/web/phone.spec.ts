@@ -222,6 +222,56 @@ for (const size of SIZES) {
       await page.getByRole("menuitem", { name: "Unpin" }).tap();
     });
 
+    test("each row's last line (P9): The Chief: <answer>, then You: <text> while it isn't answered, one line in t-small text-2, the row 62 high", async ({ page }) => {
+      await openList(page);
+      const text = unique("Last line");
+      await newChat(page, text);
+      await answered(page, text);
+      await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
+      await expect(page).toHaveURL(/#\/chat$/);
+      const row = page.getByRole("navigation", { name: "Chats" }).locator("a.phone-th").filter({ hasText: text });
+      await expect(row).toHaveCount(1);
+      const last = row.locator(".phone-th-last");
+      await expect(last).toHaveText("The Chief: Here is the overview.", { timeout: 30_000 });
+      // under the title, a row without a badge 62 high as drawn
+      await expect(row.locator(".phone-th-badge")).toHaveCount(0);
+      expect((await box(last)).y).toBeGreaterThanOrEqual((await box(row.locator(".phone-th-title"))).y + 18);
+      expect(Math.round((await box(row)).height)).toBe(62);
+      // more chats than fit (a shorter screen, so it doesn't hang on how many chats the run made): the list scrolls, and
+      // each row keeps its 62 and its last line, not squeezed to 44
+      await page.setViewportSize({ width: size.width, height: 160 });
+      await expect.poll(() => page.locator(".phone-threads").evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(true);
+      await row.scrollIntoViewIfNeeded();
+      expect(Math.round((await box(row)).height), "a row in a list that scrolls").toBe(62);
+      expect(Math.round((await box(last)).height), "its last line").toBe(18);
+      await page.setViewportSize(size);
+      for (const theme of ["dark", "light"] as const) {
+        await setTheme(page, theme);
+        // t-small (12.5 / 18) in text-2, on one line
+        const look = await last.evaluate((el) => {
+          const probe = document.createElement("span");
+          probe.style.color = "var(--text-2)";
+          el.parentElement!.appendChild(probe);
+          const text2 = getComputedStyle(probe).color;
+          probe.remove();
+          const s = getComputedStyle(el);
+          return { color: s.color, text2, size: s.fontSize, line: s.lineHeight, wrap: s.whiteSpace, overflow: s.textOverflow, height: el.getBoundingClientRect().height };
+        });
+        expect(look, theme).toMatchObject({ color: look.text2, size: "12.5px", line: "18px", wrap: "nowrap", overflow: "ellipsis", height: 18 });
+      }
+      await setTheme(page, "dark");
+
+      // your next message, not answered yet (the fake Claude Code waits 30 s): You: and your text
+      await row.tap();
+      await expect(topTitle(page)).toHaveText(text);
+      const waiting = unique("FAKE_CHAT_WAIT Still to answer");
+      await sendText(page, waiting);
+      await expect(page.locator(".chat-group.user").filter({ hasText: waiting })).toHaveCount(1, { timeout: 30_000 });
+      await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
+      await expect(page).toHaveURL(/#\/chat$/);
+      await expect(last).toHaveText(`You: ${waiting}`, { timeout: 20_000 });
+    });
+
     test("a chat full screen (P10): Back, its title and More; Enter makes a new line; Send; Back and the browser's back go to the list, not to an empty new chat", async ({ page, request }) => {
       await openList(page);
       await page.locator(".phone-top").getByRole("link", { name: "New chat", exact: true }).tap();
@@ -292,6 +342,26 @@ for (const size of SIZES) {
     });
   });
 }
+
+test("a row's last line is the Chief's Markdown as plain text, cut with an ellipsis on one line", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openList(page);
+  // FAKE_CHAT_STREAM: a long Markdown answer that starts "# Where KADE stands\n\nI went through the board, …"
+  const text = unique("FAKE_CHAT_STREAM Long answer");
+  await newChat(page, text);
+  await answered(page, text, "Where KADE stands");
+  await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
+  const last = page.getByRole("navigation", { name: "Chats" }).locator("a.phone-th").filter({ hasText: text }).locator(".phone-th-last");
+  await expect(last).toHaveText(/^The Chief: Where KADE stands I went through the board, this week's runs and the notes\. /, { timeout: 30_000 });
+  const shown = (await last.textContent())!;
+  expect(shown).not.toMatch(/[#*`\n]/);
+  expect(shown).not.toContain("](");
+  // its first 300 characters from PC, cut to the row: one line with an ellipsis
+  expect(shown.length).toBeLessThanOrEqual("The Chief: ".length + 300);
+  // (its height in a list longer than the screen: the 62-high row test above)
+  const fit = await last.evaluate((el) => ({ wrap: getComputedStyle(el).whiteSpace, cut: el.scrollWidth > el.clientWidth }));
+  expect(fit).toEqual({ wrap: "nowrap", cut: true });
+});
 
 test("the message box stays above the keyboard: when the visible part gets shorter (iOS) or the page does (Android)", async ({ page }) => {
   await openList(page);
