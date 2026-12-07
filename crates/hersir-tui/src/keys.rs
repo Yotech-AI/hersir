@@ -1,0 +1,100 @@
+//! The keys: the ones every view has (`GLOBAL`), and how a view reads a key. Each view lists its own keys in its `INFO`;
+//! `?` shows `GLOBAL` and the focused view's, and `design/terminal.md` has the same table. Only plain keys and Ctrl+C:
+//! no Ctrl or Alt chord, so tmux's prefix (Ctrl+B), Zellij's modes (Ctrl+G, P, T, N, H, S, O, Q, Alt+…) and Herdr's
+//! keys reach the multiplexer, never hersir-tui.
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+/// A line of the key table: the keys, and what they do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyHelp {
+    pub keys: &'static str,
+    pub what: &'static str,
+}
+
+pub const fn help(keys: &'static str, what: &'static str) -> KeyHelp {
+    KeyHelp { keys, what }
+}
+
+/// The keys of every view.
+pub const GLOBAL: &[KeyHelp] = &[
+    help("↑ ↓ ← →  h j k l", "Move"),
+    help("Enter", "Open"),
+    help("Esc", "Back"),
+    help("Tab  Shift+Tab", "Next pane, previous pane"),
+    help("/", "Search"),
+    help("?", "These keys"),
+    help("q  Ctrl+C", "Close hersir-tui (Hersir keeps running)"),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    Up,
+    Down,
+    Left,
+    Right,
+    PageUp,
+    PageDown,
+    Top,
+    Bottom,
+}
+
+/// The arrows and h j k l; Page Up and Page Down; Home and g, End and G.
+pub fn movement(k: &KeyEvent) -> Option<Move> {
+    if k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
+        return None;
+    }
+    Some(match k.code {
+        KeyCode::Up | KeyCode::Char('k') => Move::Up,
+        KeyCode::Down | KeyCode::Char('j') => Move::Down,
+        KeyCode::Left | KeyCode::Char('h') => Move::Left,
+        KeyCode::Right | KeyCode::Char('l') => Move::Right,
+        KeyCode::PageUp => Move::PageUp,
+        KeyCode::PageDown => Move::PageDown,
+        KeyCode::Home | KeyCode::Char('g') => Move::Top,
+        KeyCode::End | KeyCode::Char('G') => Move::Bottom,
+        _ => return None,
+    })
+}
+
+/// The character `c` typed on its own (Shift allowed, for capitals and `?`).
+pub fn is(k: &KeyEvent, c: char) -> bool {
+    k.code == KeyCode::Char(c) && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+}
+
+pub fn is_ctrl_c(k: &KeyEvent) -> bool {
+    k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL)
+}
+
+/// Shift+Tab: BackTab, or Tab with Shift on terminals that send it so.
+pub fn is_back_tab(k: &KeyEvent) -> bool {
+    k.code == KeyCode::BackTab || (k.code == KeyCode::Tab && k.modifiers.contains(KeyModifiers::SHIFT))
+}
+
+pub fn is_tab(k: &KeyEvent) -> bool {
+    k.code == KeyCode::Tab && !k.modifiers.contains(KeyModifiers::SHIFT)
+}
+
+/// What a key does to a line of text being typed (a search).
+pub enum Typed {
+    Changed,
+    Done,
+    Cancel,
+    Ignored,
+}
+
+/// Typing into `text`: characters and Backspace change it, Enter is Done, Esc is Cancel.
+pub fn type_into(text: &mut String, k: &KeyEvent) -> Typed {
+    match k.code {
+        KeyCode::Enter => Typed::Done,
+        KeyCode::Esc => Typed::Cancel,
+        KeyCode::Backspace => {
+            text.pop();
+            Typed::Changed
+        }
+        KeyCode::Char(c) if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+            text.push(c);
+            Typed::Changed
+        }
+        _ => Typed::Ignored,
+    }
+}

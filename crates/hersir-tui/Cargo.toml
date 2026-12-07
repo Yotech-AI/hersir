@@ -1,0 +1,22 @@
+[package]
+name = "hersir-tui"
+description = "Hersir in the terminal: the board, a card and (later) the Chief, as a client of the Hersir on this computer"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "hersir-tui"
+path = "src/main.rs"
+
+[dependencies]
+# The model types the window's commands answer with (Task, Project, Comment, Run…): no Tauri, GTK or WebKit.
+gizai-core = { path = "../gizai-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# ratatui draws, its crossterm backend (re-exported as ratatui::crossterm) reads keys, the mouse and resizes, on Linux,
+# macOS and Windows.
+ratatui = "0.30"
+# Descriptions, acceptance criteria and comments as Markdown (the version gizai-docs has).
+pulldown-cmark = { version = "0.13.6", default-features = false }
+unicode-width = "0.2"
