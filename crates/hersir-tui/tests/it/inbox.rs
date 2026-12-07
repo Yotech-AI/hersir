@@ -1212,3 +1212,96 @@ fn every_size_draws_the_inbox_and_the_chat_without_a_panic() {
         }
     }
 }
+
+// ---- with At work and a run's log (GA-409, merged) ----
+
+/// `i` and `w` both stay keys of every view: the Inbox opens over At work and a run's log, and At work over the Inbox and
+/// a chat (outside its answer box), each in the board's pane, Esc back to the view under it; `?` lists both.
+#[test]
+fn i_and_w_open_the_inbox_and_at_work_over_each_other() {
+    let mut s = Screen::new(160, 30);
+    s.keys("w");
+    assert_eq!(s.view(), "work");
+    s.keys("i");
+    assert_eq!(s.view(), "inbox");
+    s.assert_shows("Inbox 8");
+    s.keys("Esc");
+    assert_eq!(s.view(), "work");
+    s.keys("Esc i");
+    assert_eq!(s.view(), "inbox");
+    s.keys("w");
+    assert_eq!(s.view(), "work");
+    s.assert_shows("At work 3");
+    s.keys("Esc");
+    assert_eq!(s.view(), "inbox");
+    // from a run's log
+    s.keys("Esc");
+    crate::runs::open_run(&mut s, crate::runs::GFW_1, crate::runs::GFW_1_LIVE);
+    s.keys("i");
+    assert_eq!(s.view(), "inbox");
+    s.keys("Esc");
+    assert_eq!(s.view(), "run");
+    // from a chat: w is a letter in the answer box, At work outside it
+    let mut s = Screen::new(120, 30);
+    s.keys("i g j j j Enter");
+    assert_eq!(s.view(), "chat");
+    s.keys("w");
+    assert_eq!(s.view(), "chat", "w is typed in the box");
+    s.assert_shows("› w");
+    s.keys("Esc w");
+    assert_eq!(s.view(), "work");
+    s.keys("Esc");
+    assert_eq!(s.view(), "chat");
+    // ? lists both under Every view
+    let global: Vec<&str> = s.app.help_keys()[0].1.iter().map(|k| k.keys).collect();
+    assert!(global.contains(&"i") && global.contains(&"w"), "{global:?}");
+    s.keys("?");
+    s.assert_shows("At work: the runs that work now");
+    s.assert_shows("The Inbox: what needs you");
+}
+
+/// What Hersir says changed in one batch reaches every view: a live run's new events don't hide a chat's new message,
+/// and a chat's events don't make a run's new events load anything again.
+#[test]
+fn a_batch_with_run_events_and_chat_events_reaches_both() {
+    use hersir_tui::live::{Changed, Live};
+    let run = |seq: u64| Live::Event { name: "run-events".into(), payload: json!({"runId": "r1", "events": [{"seq": seq}]}) };
+    let reply = Live::Event { name: "chat-events".into(), payload: json!({"threadId": QUESTION, "events": [{"kind": "message"}]}) };
+    let mut c = Changed::default();
+    c.add(&run(1));
+    assert!(c.only_run_events() && !c.chat(QUESTION) && !c.is_empty());
+    c.add(&reply);
+    c.add(&run(2));
+    assert!(!c.only_run_events(), "a chat's message may change a read");
+    assert!(c.chat(QUESTION) && !c.chat(TERMINAL));
+    assert_eq!(c.run_events["r1"], [json!({"seq": 1}), json!({"seq": 2})]);
+    let mut c = Changed::default();
+    c.add(&Live::Event { name: "chat-changed".into(), payload: Value::Null });
+    assert!(c.chat_live && !c.is_empty() && !c.only_run_events());
+
+    // end to end: At work over the waiting chat; the run's new step and the Chief's reply come together
+    let fake = FakeHersir::start();
+    let (mut s, rx) = screen(&fake, 120, 40);
+    s.keys("i g j j j Enter Esc w");
+    assert_eq!(s.view(), "work");
+    let mut messages = demo_json("chat_messages")["$answers"][QUESTION].clone();
+    messages.as_array_mut().unwrap().push(json!({"id": "m-reply", "threadId": QUESTION, "role": "agent", "authorName": "Chief",
+        "bodyMd": "Then the wishlist lives in **localStorage**.", "createdAt": NOW}));
+    let mut by_thread = demo_json("chat_messages");
+    by_thread["$answers"][QUESTION] = messages;
+    fake.answer("chat_messages", by_thread);
+    let asked = || fake.calls().iter().filter(|(c, a)| c == "chat_messages" && a["threadId"] == QUESTION).count();
+    let before = asked();
+    fake.emit("run-events", json!({"runId": crate::runs::GFW_1_LIVE, "events": [crate::runs::step(24)]}));
+    fake.emit("chat-events", json!({"threadId": QUESTION, "events": [{"kind": "message", "message": {"id": "m-reply"}}]}));
+    // both while At work is on top: the step shows, and the chat under it loads its messages again
+    pump_until(&mut s, &rx, SECOND, "the run's new step in At work and the chat loaded again", |s| {
+        s.shows(&crate::runs::step_text(24)) && asked() > before
+    });
+    assert_eq!(s.view(), "work");
+    let loads = asked();
+    s.keys("Esc");
+    assert_eq!(s.view(), "chat");
+    s.assert_shows("Then the wishlist lives in localStorage.");
+    assert_eq!(asked(), loads, "the chat had its reply already: Esc loads nothing");
+}
