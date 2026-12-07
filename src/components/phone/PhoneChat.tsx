@@ -53,6 +53,9 @@ export function oneLine(text: string): string {
     .replace(/\[((?:\\.|[^\\\]\n])+)\]\([^)\s]+\)/g, "$1")
     .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/gm, "")
     .replace(/(\*\*|__|~~|`)/g, "")
+    // italics with one star or underscore (*KADE-101*, _done_), not an escaped one, a star between spaces or snake_case
+    .replace(/(^|[^\\*\w])\*(?=[^\s*])([^*\n]*?[^\s*\\])\*(?![*\w])/gm, "$1$2")
+    .replace(/(^|[^\\_\w])_(?=[^\s_])([^_\n]*?[^\s_\\])_(?![_\w])/gm, "$1$2")
     .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
