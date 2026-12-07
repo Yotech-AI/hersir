@@ -193,6 +193,12 @@ function Queued({ q, waiting, onError }: { q: QueuedMessage; waiting: boolean; o
  *  messages. */
 const EARLIER_AT = 300;
 
+/** GA-420: what is in sight while a long chat's earlier messages are on their way: the chat's first message then
+ *  (`first`); the group at the top of the view, by a message of its (`id`: its key, its first message; with `end`, its
+ *  last); and how far the view's top is below that group's top (with `end`, its end; below 0: above it). `waited`: they
+ *  were seen on their way. */
+type Sight = { first: string; id: string; from: number; end: boolean; waited: boolean };
+
 /** About how tall a group of messages draws, before it is measured: a header, and a line per 90 characters. */
 function groupHeight(g: Group): number {
   if (g.side === "system") return 52;
@@ -360,43 +366,76 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
     if (at !== above) setAbove(at);
   });
   // GA-420: a long chat shows its newest messages; Show earlier messages, or scrolling up to the top, puts the ones before
-  // them above, and what was in sight stays where it was. That is a group in sight (not the first one, which can take in
-  // the earlier messages' last ones: lib/chat's groupMessages) and how far the view is from its top, kept until the
-  // earlier messages are in. Where a group is in the column: its place in the list (less the list's start the virtualizer
-  // has) below where the list starts now (the button above it goes with the chat's first message).
-  const anchor = useRef<{ first: string; key: string; from: number } | null>(null);
-  const groupTop = (start: number) => {
+  // them above, and what is in sight when they come stays where it was. What is in sight is taken again at each scroll,
+  // and each change of the page (a group above the view measured, the button above the list), while they are on their way.
+  const anchor = useRef<Sight | null>(null);
+  /** How far the list is below where the virtualizer has it (its scrollMargin, `above`): the button above the list came,
+   *  went or changed since `above` was measured. */
+  const drift = () => {
     const s = scroller.current, l = list.current;
-    if (!s || !l || typeof l.getBoundingClientRect !== "function") return start;
-    return start - virt.options.scrollMargin + l.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop;
+    if (!s || !l || typeof l.getBoundingClientRect !== "function") return 0;
+    return l.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop - virt.options.scrollMargin;
+  };
+  /** Group `i`'s place now. The virtualizer works its places out again only when asked: a group it measured since leaves
+   *  measurementsCache with the places from before until then, and getTotalSize asks. */
+  const placeOf = (i: number) => {
+    virt.getTotalSize();
+    return virt.measurementsCache[i];
+  };
+  /** What is in sight now (Sight). Not the first group, which can take in the earlier messages' last ones and so get
+   *  another key (lib/chat's groupMessages): the next one; with none, the first group's end (its last message stays its
+   *  last). */
+  const sight = (): Omit<Sight, "first" | "waited"> | null => {
+    const s = scroller.current;
+    if (!s) return null;
+    const top = s.scrollTop - drift();
+    const at = virt.getVirtualItemForOffset(top);
+    if (!at) return null;
+    const group = at.index === 0 ? virt.measurementsCache[1] : at;
+    if (group) return { id: String(group.key), from: top - group.start, end: false };
+    const lastOne = groups[0]?.items[groups[0].items.length - 1];
+    return lastOne ? { id: lastOne.id, from: top - at.end, end: true } : null;
+  };
+  /** Where the view's top goes once they are in, in the virtualizer's places: as far below the group that was in sight as
+   *  it was. Null: that group is gone (another chat opened). */
+  const sightTop = (a: Sight) => {
+    const i = a.end ? groups.findIndex((g) => g.items.some((m) => m.id === a.id)) : groups.findIndex((g) => g.key === a.id);
+    const item = i < 0 ? undefined : placeOf(i);
+    return item ? (a.end ? item.end : item.start) + a.from : null;
+  };
+  /** While they are on their way: what is in sight now. */
+  const keepAnchor = () => {
+    const a = anchor.current, now = a && messages[0]?.id === a.first ? sight() : null;
+    if (a && now) Object.assign(a, now);
   };
   const earlier = () => {
-    const s = scroller.current, first = messages[0];
-    if (!hasEarlier || loadingEarlier || !showEarlier || !s || !first) return;
-    const items = virt.measurementsCache;
-    let at = virt.getVirtualItemForOffset(s.scrollTop);
-    if (at && at.index === 0 && items.length > 1) at = items[1];
-    anchor.current = at ? { first: first.id, key: String(at.key), from: s.scrollTop - groupTop(at.start) } : null;
+    const first = messages[0];
+    if (!hasEarlier || loadingEarlier || !showEarlier || !first) return;
+    const now = sight();
+    anchor.current = now ? { first: first.id, ...now, waited: false } : null;
     showEarlier();
-  };
-  // scrolled while they are on their way: what is in sight now stays
-  const keepAnchor = (s: HTMLElement) => {
-    const a = anchor.current;
-    if (!a || messages[0]?.id !== a.first) return;
-    const i = groups.findIndex((g) => g.key === a.key);
-    const item = i < 0 ? undefined : virt.measurementsCache[i];
-    if (item) a.from = s.scrollTop - groupTop(item.start);
   };
   useLayoutEffect(() => {
     const a = anchor.current, s = scroller.current;
-    if (!a) return;
-    // not in yet: it waits while they are on their way
-    if (messages[0]?.id === a.first) { if (!loadingEarlier) anchor.current = null; return; }
+    if (!a || !s) return;
+    if (messages[0]?.id === a.first) {
+      // on their way; done without any, nothing to keep (only once they were seen on their way: a render before that, as
+      // the virtualizer's own on a scroll, may not know yet that they were asked for)
+      if (loadingEarlier) a.waited = true;
+      else if (a.waited) { anchor.current = null; return; }
+      keepAnchor();
+      return;
+    }
+    // In: the view goes where the render had the virtualizer put it (below), now with the groups it measured since and
+    // the button gone from above the list.
     anchor.current = null;
-    const i = groups.findIndex((g) => g.key === a.key);
-    const item = i < 0 ? undefined : virt.measurementsCache[i];
-    if (s && item) s.scrollTop = Math.max(0, groupTop(item.start) + a.from);
-  }, [messages, loadingEarlier]); // eslint-disable-line react-hooks/exhaustive-deps
+    const top = sightTop(a);
+    if (top === null) return;
+    s.scrollTop = Math.max(0, top + drift());
+    // The virtualizer goes on from there: a group it measures before this scroll's event comes moves the view from there,
+    // not from where it was.
+    virt.scrollOffset = s.scrollTop;
+  });
   // the last scroll's place: scrolling up to the top asks for the earlier messages, scrolling down never does
   const lastTop = useRef(0);
   const last = groups[groups.length - 1];
@@ -416,6 +455,12 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
     </>
   ) : null;
 
+  // GA-420: the earlier messages are in. Before it works out the groups in sight, the virtualizer has the view where the
+  // group that was in sight is now (the layout effect above then puts the view there), so it draws those groups: not the
+  // earlier messages at the place the view had, which it would measure and so move the view from that old place.
+  const landed = anchor.current && messages[0]?.id !== anchor.current.first ? anchor.current : null;
+  const landedTop = landed ? sightTop(landed) : null;
+  if (landedTop !== null) virt.scrollOffset = Math.max(0, landedTop);
   const rows = virt.getVirtualItems();
   const below = rows.length ? virt.getTotalSize() - (rows[rows.length - 1]!.end - above) : 0;
 
@@ -427,7 +472,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
         pinned.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80;
         const up = s.scrollTop < lastTop.current;
         lastTop.current = s.scrollTop;
-        keepAnchor(s);
+        keepAnchor();
         if (up && s.scrollTop < EARLIER_AT) earlier();
       }}>
         <div className="chat-col">
