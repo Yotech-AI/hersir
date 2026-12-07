@@ -11,9 +11,12 @@
 //! - `ui`: the layout and the status bar; `term`: taking the terminal and giving it back.
 //! - `theme`, `keys`, `text`, `markdown`, `picker`: colours, the key table, text in columns, Markdown, a pick list.
 pub mod app;
+pub mod approvals;
 pub mod client;
 pub mod demo;
+pub mod editor;
 pub mod hersir;
+pub mod inbox;
 pub mod key;
 pub mod keys;
 pub mod live;

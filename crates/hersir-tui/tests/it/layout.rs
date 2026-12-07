@@ -74,7 +74,7 @@ fn the_status_bar_at_each_width() {
     for &(w, h) in SIZES {
         let s = Screen::new(w, h);
         let bar = s.row(h - 1);
-        assert!(bar.contains("◆ 4 need you"), "at {w}: {bar:?}");
+        assert!(bar.contains("◆ 8 need you"), "at {w}: {bar:?}");
         assert!(bar.contains("● 3 at work"), "at {w}: {bar:?}");
         assert!(bar.contains("Demo data"), "at {w}: {bar:?}");
         assert!(bar.contains("? keys"), "at {w}: {bar:?}");
@@ -82,7 +82,7 @@ fn the_status_bar_at_each_width() {
     // narrower: `? keys` goes first, then the counts shorten; the connection stays
     let s = Screen::new(40, 12);
     let bar = s.row(11);
-    assert!(bar.contains("◆ 4") && bar.contains("● 3") && bar.contains("Demo data"), "{bar:?}");
+    assert!(bar.contains("◆ 8") && bar.contains("● 3") && bar.contains("Demo data"), "{bar:?}");
 }
 
 /// A resize redraws at the new size: the screen is the one a terminal of that size draws, on the board and on a card.

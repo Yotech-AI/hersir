@@ -21,4 +21,4 @@
 
    ☐ a heart on each product card
    ☐ a Wishlist page in the menu
- ◆ 4 need you   ● 3 at work                                  Demo data   ? keys
+ ◆ 8 need you   ● 3 at work                                  Demo data   ? keys

@@ -1,7 +1,7 @@
 //! Where the views' data comes from: a `Source` answers the window's own commands (`src/api.ts`), by name and with the
 //! window's arguments. `--demo` has the demo data (`demo.rs`); without it, the Hersir on this computer (`hersir.rs`). No
 //! view knows which it has.
-use crate::model::{ChatThread, LiveRun, SeqEvent, Team};
+use crate::model::{ChatMessage, ChatStatus, ChatThread, LiveRun, PendingCall, SeqEvent, Team};
 use gizai_core::builds_on::BuildsOn;
 use gizai_core::model::{Comment, FileRow, Project, Run, Task, TaskFilter};
 use gizai_core::team::TeamSummary;
@@ -88,6 +88,43 @@ pub trait Commands: Source {
     /// Every chat, newest activity first (the Inbox counts those that wait for you).
     fn list_chat_threads(&self) -> Answer<Vec<ChatThread>> {
         ask(self, "list_chat_threads", json!({ "limit": null }))
+    }
+    /// A chat's calls of the Chief's that wait for your Approve, each with what it would do now.
+    fn pending_actions(&self, thread_id: &str) -> Answer<Vec<PendingCall>> {
+        ask(self, "pending_actions", json!({ "threadId": thread_id }))
+    }
+    /// Approve: runs exactly that call, once; its answer says what happened (`resultMd`). Refused, with Hersir's
+    /// sentence, for a call that no longer waits.
+    fn approve_pending_action(&self, id: &str) -> Answer<PendingCall> {
+        ask(self, "approve_pending_action", json!({ "id": id }))
+    }
+    /// Approve all: the calls `ids`, one after the other in that order; those that no longer wait are skipped.
+    fn approve_pending_actions(&self, ids: &[String]) -> Answer<Vec<PendingCall>> {
+        ask(self, "approve_pending_actions", json!({ "ids": ids }))
+    }
+    /// Discard: nothing runs.
+    fn discard_pending_action(&self, id: &str) -> Answer<PendingCall> {
+        ask(self, "discard_pending_action", json!({ "id": id }))
+    }
+    /// A chat's messages, oldest first.
+    fn chat_messages(&self, thread_id: &str) -> Answer<Vec<ChatMessage>> {
+        ask(self, "chat_messages", json!({ "threadId": thread_id }))
+    }
+    /// The chat answers being written now.
+    fn chat_live(&self) -> Answer<Vec<ChatStatus>> {
+        ask(self, "chat_live", json!({}))
+    }
+    /// Sends your message in the chat (queued while the Chief answers there) and starts its answer.
+    fn send_chat(&self, thread_id: &str, text: &str) -> Answer<String> {
+        ask(self, "send_chat", json!({ "threadId": thread_id, "text": text, "cli": null, "files": [] }))
+    }
+    /// × on a Chief chat in the Inbox: it no longer waits for you.
+    fn dismiss_chat(&self, thread_id: &str) -> Answer<()> {
+        ask::<Value, _>(self, "dismiss_chat", json!({ "threadId": thread_id })).map(|_| ())
+    }
+    /// Clear hold, and OK on a card that waits for your OK: the window's `updateTask(id, { hold: "" })`.
+    fn clear_hold(&self, id: &str) -> Answer<()> {
+        ask::<Value, _>(self, "update_task", json!({ "id": id, "patch": { "hold": "" } })).map(|_| ())
     }
 }
 

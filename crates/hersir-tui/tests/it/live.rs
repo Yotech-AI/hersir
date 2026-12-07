@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-const SECOND: Duration = Duration::from_secs(1);
+pub const SECOND: Duration = Duration::from_secs(1);
 const IN_PROGRESS: &str = "01a1b19a-2be3-7530-93d0-5b42ffde2a7a";
 const TESTING: &str = "01a1b19a-2be3-7530-93d0-5b4361a1d108";
 const CONNECTED: &str = "Hersir on fake-pc";
@@ -32,14 +32,14 @@ fn open(fake: &FakeHersir) -> (HersirSource, Receiver<Live>) {
     }
 }
 
-fn screen(fake: &FakeHersir, w: u16, h: u16) -> (Screen, Receiver<Live>) {
+pub fn screen(fake: &FakeHersir, w: u16, h: u16) -> (Screen, Receiver<Live>) {
     let (source, rx) = open(fake);
     (Screen::with(Box::new(source), no_color(), w, h), rx)
 }
 
 /// The program's loop, until `done` or `within`: what Hersir said goes to the app, what changed loads again once, then
 /// one draw. Whether `done` came.
-fn pump(s: &mut Screen, rx: &Receiver<Live>, within: Duration, done: impl Fn(&Screen) -> bool) -> bool {
+pub fn pump(s: &mut Screen, rx: &Receiver<Live>, within: Duration, done: impl Fn(&Screen) -> bool) -> bool {
     let end = Instant::now() + within;
     loop {
         if done(s) {
@@ -65,7 +65,7 @@ fn pump(s: &mut Screen, rx: &Receiver<Live>, within: Duration, done: impl Fn(&Sc
 }
 
 #[track_caller]
-fn pump_until(s: &mut Screen, rx: &Receiver<Live>, within: Duration, what: &str, done: impl Fn(&Screen) -> bool) {
+pub fn pump_until(s: &mut Screen, rx: &Receiver<Live>, within: Duration, what: &str, done: impl Fn(&Screen) -> bool) {
     assert!(pump(s, rx, within, done), "waited {within:?} for {what}:\n{}", s.text());
 }
 
@@ -91,12 +91,13 @@ fn the_real_board_shows_within_a_second_with_the_same_cards_as_the_window() {
     let demo = Screen::new(160, 30);
     assert_eq!(s.rows()[..29], demo.rows()[..29], "\n{}", s.text());
     let bar = s.row(29);
-    assert!(bar.contains("◆ 4 need you") && bar.contains("● 3 at work") && bar.contains(CONNECTED), "{bar}");
+    assert!(bar.contains("◆ 8 need you") && bar.contains("● 3 at work") && bar.contains(CONNECTED), "{bar}");
     // it said hello with the key, and watches what it shows
     assert_eq!(fake.hellos().len(), 1);
     assert_eq!(fake.hellos()[0]["token"], KEY);
-    // (a live run's new events too, for At work and a run's log: GA-409)
-    assert_eq!(fake.watches(), vec![vec!["rows-changed".to_string(), "runs-changed".to_string(), "run-events".to_string()]]);
+    // (a live run's new events too, for At work and a run's log: GA-409; the chats' events for the Inbox: GA-410)
+    assert_eq!(fake.watches(), vec![hersir_tui::live::WATCH.iter().map(|e| e.to_string()).collect::<Vec<_>>()]);
+    assert_eq!(hersir_tui::live::WATCH, ["rows-changed", "runs-changed", "run-events", "chat-events", "chat-changed"]);
     // with the window's commands and arguments
     let calls = fake.calls();
     for (cmd, args) in [
@@ -291,7 +292,7 @@ fn a_refused_call_shows_hersirs_sentence_until_the_next_key_and_hersir_tui_goes_
     assert!(!s.app.quit);
     assert_eq!(s.view(), "board");
     let bar = s.row(29);
-    assert!(!bar.contains(sentence) && bar.contains("◆ 4 need you"), "{bar}");
+    assert!(!bar.contains(sentence) && bar.contains("◆ 8 need you"), "{bar}");
     // still live
     fake.answer("list_tasks", FakeHersir::tasks_with_moved("KADE-4", IN_PROGRESS, "in_progress"));
     fake.emit("rows-changed", json!({"table": "tasks"}));
@@ -339,7 +340,7 @@ fn the_status_bar_counts_as_the_windows_inbox_and_live_runs() {
     let (mut s, rx) = screen(&fake, 160, 30);
     let tasks = demo_json("list_tasks");
     let want = inbox_count(&tasks, &chats, fake::YOU);
-    assert_eq!(want, 4 + 3);
+    assert_eq!(want, 6 + 3);
     assert_eq!(s.app.data.needs_count(), want);
     let bar = s.row(29);
     assert!(bar.contains(&format!("◆ {want} need you")) && bar.contains("● 3 at work") && bar.contains(&format!("Hersir on {HOST}")), "{bar}");
