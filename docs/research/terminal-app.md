@@ -296,7 +296,10 @@ claude --session-id <new id> \
 in `<data>/lead`, on the account the user picks (Runs on: the Coding CLI entry's `CLAUDE_CONFIG_DIR` and lines), with the
 `hersir` server being `hersir-mcp` with a key **minted for that terminal and bound to its process tree**, as each chat turn's
 is (`mcp::expect_turn` and `bind_turn`, `src-tauri/src/mcp.rs:262-269`; GA-266). The MCP config file is deleted once Claude
-Code's servers started, as a run's is (`docs/features/cli.md:34`). [I: design; each piece exists, the combination is new]
+Code's servers started, as a run's is (`docs/features/cli.md:34`). On Unix a turn's tree is a process group
+(`Tree::contains` compares `getpgid`, `crates/gizai-agents/src/os.rs:264-273`); a pseudo-terminal's first program leads a
+group of its own, and the `hersir-mcp` it starts stays in it, so the same check fits. On Windows it is the terminal's Job
+Object, which Hersir's terminals already have. [I: design; each piece exists, the combination is new]
 
 What that gives over the rough form: a key of its own that dies with the session (no file holds it for long); only this
 session has the Chief's tools; Hersir knows the session id, so it can read the session's transcript as it reads a chat
