@@ -42,7 +42,7 @@ fn the_web_and_built_in_switches_are_saved_cleaned_next_to_the_mcp_switches_and_
     let saved = m::set_cli_tools(&db, &you, &id, CliTools {
         web_search: true, web_fetch: true, insecure_certs: true,
         fetch_domains: strs(&[" https://Docs.rs/ ", "docs.rs", "*.laravel.com", "", "http://kade.test"]),
-        builtin: strs(&["FancyNewTool", " FancyNewTool ", "AnotherTool", ""]), slash_commands: true, web_trusted: false,
+        builtin: strs(&["FancyNewTool", " FancyNewTool ", "AnotherTool", ""]), slash_commands: true, web_trusted: false, outside_auto: false,
     }).unwrap();
     assert_eq!(saved.fetch_domains, ["docs.rs", "*.laravel.com", "kade.test"], "lower case, no scheme or slash, each once");
     assert_eq!(saved.builtin, ["AnotherTool", "FancyNewTool"]);

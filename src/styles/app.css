@@ -793,6 +793,10 @@ a.member:hover { border-color: var(--line-2); }
 .ma-trust-label { color: var(--text-2); }
 .ma-trust .warn { font-size: var(--fs-xs); color: var(--warning); }
 .ma-trust-web { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+/* GA-418: the Chief's one switch above them (OutsideChoice), and what a choice per source says while it is on Auto. */
+.ma-outside { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.ma-outside .hint { font-size: var(--fs-xs); color: var(--text-3); }
+.ma-trust-auto { color: var(--text-3); font-size: var(--fs-xs); }
 /* GA-340: Settings → MCP servers → Claude Desktop (ClaudeDesktopSettings): Connect, its answer, and the entry to paste. */
 .cd { gap: 10px; color: var(--text); font-size: var(--fs-sm); line-height: 1.5; }
 .cd .cd-line { display: flex; align-items: flex-start; gap: 8px; }

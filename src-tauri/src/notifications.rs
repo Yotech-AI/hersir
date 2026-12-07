@@ -360,7 +360,9 @@ const HOLDING: [&str; 3] = ["create_task", "move_task", "update_task"];
 /// answers put on hold for your OK (GA-101) that is still on that hold. The text under it: "2 actions to approve or
 /// discard" (GA-321's frame N), and for cards "GA-12 waits on hold for your OK" ("GA-12, GA-14 wait…"), both with " · "
 /// between them. Each call, and each card's hold, is told once. Only the push says it: the desktop has its own "The Chief
-/// waits for your OK" in the Inbox (`inbox`, of kind `LeadAsks` like this one), so this is never shown there.
+/// waits for your OK" in the Inbox (`inbox`, of kind `LeadAsks` like this one), so this is never shown there. GA-418: with
+/// the Chief's After the Chief uses a tool from outside Hersir on Auto, no call is kept and no card held for such a tool
+/// (`tools::Cx::outside`), so there is none of those to tell; a call kept for an agent change (GA-323, GA-352) still is.
 pub fn waiting_for_ok(st: &AppState, thread: &chat::ChatThread, messages: &[chat::ChatMessage]) -> Option<Notice> {
     let calls: Vec<String> = gizai_core::pending::waiting(&st.db, &thread.id).unwrap_or_default().into_iter()
         .filter(|a| a.status == "pending").map(|a| a.id).collect();

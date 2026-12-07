@@ -49,6 +49,8 @@ pub struct ChatThread {
     pub pending_actions: i64,
     /// GA-261: the first tool from outside Hersir the chat used (`outside_tool`), like `mcp__otus__search`: from then on what
     /// the Chief does there waits for your OK. None: the chat isn't marked. GA-312: the Chat page says so above the text box.
+    /// GA-418: None for every chat while the Chief has After the Chief uses a tool from outside Hersir on Auto (`as_shown`),
+    /// as nothing waits then; `outside_tool()` still reads the mark.
     pub outside_tool: Option<String>,
     /// GA-398: the newest of your messages and the Chief's that has text, `user` or `agent`, and its first
     /// 300 characters as written (Markdown for the Chief's): the phone's chats list shows it under the title.
@@ -180,6 +182,20 @@ fn thread_row(r: &rusqlite::Row) -> rusqlite::Result<ChatThread> {
 /// you in the Inbox. The database picks them (GA-191).
 pub fn chats_with_pending(db: &Db) -> Result<Vec<ChatThread>> {
     threads_where(db, "id IN (SELECT thread_id FROM pending_actions WHERE status = 'pending')", None)
+}
+
+/// The chats read with `thread_row` as Hersir shows them, with the identifiers of their cards (`with_tasks`). GA-418: while
+/// the Chief has After the Chief uses a tool from outside Hersir on Auto (`team::outside_auto`), nothing waits for your OK
+/// because of such a tool, so `outside_tool` is None for every chat: the window, Remote, the phone and the terminal app show
+/// no chat as marked. Each chat keeps its mark in the database (`outside_tool()`), and shows it again once that is back on
+/// Ask for my OK.
+fn as_shown(c: &rusqlite::Connection, mut threads: Vec<ChatThread>) -> Result<Vec<ChatThread>> {
+    if threads.iter().any(|t| t.outside_tool.is_some()) && crate::team::outside_auto_in(c)? {
+        for t in &mut threads {
+            t.outside_tool = None;
+        }
+    }
+    with_tasks(c, threads)
 }
 
 /// Fills in the identifiers of the cards Chief chats are about: one lookup for all the chats' cards (GA-191).
@@ -353,7 +369,7 @@ fn threads_where(db: &Db, filter: &str, limit: Option<usize>) -> Result<Vec<Chat
     db.read(|c| {
         let mut st = c.prepare(&format!(
             "SELECT {THREAD_COLS} FROM chat_threads WHERE deleted_at IS NULL AND ({filter}) ORDER BY updated_at DESC, rowid DESC LIMIT ?1"))?;
-        with_tasks(c, st.query_map([limit], thread_row)?.collect::<rusqlite::Result<Vec<_>>>()?)
+        as_shown(c, st.query_map([limit], thread_row)?.collect::<rusqlite::Result<Vec<_>>>()?)
     })
 }
 
@@ -400,7 +416,7 @@ pub fn search_threads(db: &Db, query: &str) -> Result<Vec<ThreadHit>> {
         let found = st.query_map([&pattern], |r| Ok((thread_row(r)?, r.get::<_, Option<i64>>(THREAD_COL_COUNT)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let (threads, rowids): (Vec<_>, Vec<_>) = found.into_iter().unzip();
         let mut msg = c.prepare(&format!("{MSG_SELECT} WHERE m.rowid=?1"))?;
-        with_tasks(c, threads)?.into_iter().zip(rowids).map(|(thread, rowid)| -> Result<ThreadHit> {
+        as_shown(c, threads)?.into_iter().zip(rowids).map(|(thread, rowid)| -> Result<ThreadHit> {
             let message = rowid.map(|r| msg.query_row([r], msg_row)).transpose()?;
             Ok(ThreadHit { thread, message })
         }).collect()
@@ -411,13 +427,14 @@ pub fn get_thread(db: &Db, id: &str) -> Result<ChatThread> {
     db.read(|c| {
         let t = c.query_row(&format!("SELECT {THREAD_COLS} FROM chat_threads WHERE id=?1 AND deleted_at IS NULL"), [id], thread_row)
             .optional()?.ok_or_else(|| Error::NotFound(format!("chat {id}")))?;
-        Ok(with_tasks(c, vec![t])?.remove(0))
+        Ok(as_shown(c, vec![t])?.remove(0))
     })
 }
 
 /// GA-261: the first tool from outside Hersir the chat used (an MCP server of the Chief's own, the web, the browser), like
 /// `mcp__otus__search`, if any (`mark_outside`): from then on what the Chief does there waits for your Approve. A new chat
-/// has none, and a chat that has one keeps it.
+/// has none, and a chat that has one keeps it. GA-418: the mark as kept, also while the Chief's After the Chief uses a tool
+/// from outside Hersir is on Auto, when nothing waits for it and the chats as shown have none (`as_shown`).
 pub fn outside_tool(db: &Db, thread_id: &str) -> Result<Option<String>> {
     db.read(|c| Ok(c.query_row("SELECT outside_tool FROM chat_threads WHERE id=?1", [thread_id], |r| r.get::<_, Option<String>>(0))
         .optional()?.flatten()))
@@ -460,7 +477,7 @@ pub fn pinned_threads(db: &Db) -> Result<Vec<ChatThread>> {
             "SELECT {THREAD_COLS} FROM chat_threads WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?1))"))?;
         let mut found = st.query_map([serde_json::to_string(&pins)?], thread_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         found.sort_by_key(|t| pins.iter().position(|id| *id == t.id));
-        with_tasks(c, found)
+        as_shown(c, found)
     })
 }
 

@@ -75,6 +75,16 @@ export const TRUST_ALLOW = "Allow";
 export const trustWarning = (name: string) =>
   `What ${name} returns can steer the Chief: with Allow, what the Chief does after using it runs without your OK.`;
 
+/** GA-418: the Chief's one switch for all its tools from outside Hersir, above the choices per source. Ask for my OK is the
+ * default, also for an agent saved before: the choices per source count. Auto: nothing waits for your OK because of such a
+ * tool, in any chat; the choices per source keep their values for when Ask comes back. */
+export const OUTSIDE_LABEL = "After the Chief uses a tool from outside Hersir:";
+export const OUTSIDE_AUTO = "Auto";
+export const OUTSIDE_ASK_TEXT = "What the Chief does after such a tool waits for your OK, unless you set its source to Allow below.";
+export const OUTSIDE_AUTO_TEXT = "Nothing waits for your OK: what the Chief does runs at once in every chat, also after it used the web, the browser or an MCP server. What they return could steer the Chief.";
+/** What a choice per source says while Auto is on. */
+export const AUTO_IS_ON = "Auto is on";
+
 /** Its state in the agent's last run, in a few words, and its badge. */
 export function lastRunLabel(status: string): { text: string; badge: string } {
   if (status === "connected") return { text: "Connected in its last run", badge: "ok" };
