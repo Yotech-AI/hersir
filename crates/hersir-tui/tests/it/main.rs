@@ -8,6 +8,7 @@ mod client;
 mod colours;
 mod fake;
 mod handoff;
+mod inbox;
 mod keys;
 mod layout;
 mod live;

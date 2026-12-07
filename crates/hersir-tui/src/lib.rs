@@ -14,12 +14,15 @@
 //!   Screenshots and Files views share.
 //! - `theme`, `keys`, `text`, `markdown`, `picker`: colours, the key table, text in columns, Markdown, a pick list.
 pub mod app;
+pub mod approvals;
 pub mod client;
 pub mod demo;
 pub mod diff;
+pub mod editor;
 pub mod handoff;
 pub mod hersir;
 pub mod images;
+pub mod inbox;
 pub mod key;
 pub mod keys;
 pub mod live;

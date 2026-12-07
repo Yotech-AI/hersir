@@ -1,8 +1,11 @@
 // Makes hersir-tui's demo data (`hersir-tui --demo`) from the window's browser preview, src/browser/fixtures.json, plus what
 // the terminal's board needs to show that the preview has none of: a second team, agents at work (live_runs), a hold, a
-// card in Deploy on you, a card that builds on another, a long title and a card with every kind of Markdown; and each
-// run's log (run_events, which the preview has none of): text, tool calls and their results, a refused call, notes, and
-// a run whose log is longer than the 500 events Hersir gives.
+// card in Deploy on you, a card that builds on another, a long title and a card with every kind of Markdown; each run's
+// log (run_events, which the preview has none of): text, tool calls and their results, a refused call, notes, and a run
+// whose log is longer than the 500 events Hersir gives; and for the Inbox (GA-410): the Chief's chats (a question that
+// waits for you, the thread "Chief in the terminal" with two calls that wait for your Approve, chats that don't wait),
+// their messages, a card whose agent asks you to run a command and a card that waits for your OK after a tool from
+// outside Hersir.
 //
 //   node crates/hersir-tui/demo/make-demo.mjs
 //
@@ -296,6 +299,78 @@ const opened = {
 };
 for (const [t, list] of Object.entries(c.list_files.$answers)) for (const f of list) opened[f.id] ??= { name: f.name, mime: f.mime ?? null, text: "" };
 
+// ---- The Inbox (GA-410) ----
+// Run this for me: an agent asks you to run a command it may not run
+Object.assign(kade5, assign(kade5, "Frontend Agent"), { hold: "blocked", holdAt: now - 50 * MIN, holdReason: "The Frontend Agent needs adb to put the driver app on the test phone.",
+  runForMe: ["sudo pacman -S android-tools"], updatedAt: now - 50 * MIN });
+pages[kade5.id] = structuredClone(kade5);
+// Waits for your OK: the Chief moved it after reading a web page
+const okHold = { hold: "needs_decision", holdKind: "waiting_for_ok", holdAt: now - 12 * MIN, updatedAt: now - 12 * MIN,
+  holdReason: "Waiting for your OK: the Chief put this card here after using WebFetch, a tool from outside Hersir. Check it, then take it off hold." };
+Object.assign(gfw6, okHold);
+Object.assign(pages[gfw6.id], okHold);
+
+const chief = member("Chief") ?? board1.members.find((m) => m.isLead) ?? board1.members.find((m) => m.kind === "agent");
+const thread = (id, title, patch) => ({ id, agentId: chief.actorId, title, sessionId: null, createdAt: now - DAY, updatedAt: now - DAY,
+  costUsdMicros: 0, inputTokens: 0, outputTokens: 0, createdBy: null, kind: null, taskIds: [], tasks: [], answeredAt: null, dismissedAt: null,
+  waiting: false, cli: null, sessionCli: null, pendingActions: 0, outsideTool: null, lastRole: null, lastText: null, ...patch });
+const msg = (threadId, n, role, minsAgo, bodyMd) => ({ id: `demo-msg-${threadId}-${n}`, threadId, role, authorId: role === "user" ? you : chief.actorId,
+  authorName: role === "user" ? "Jeffrey" : role === "agent" ? chief.name : null, bodyMd, runId: null, toolName: null, tool: null, createdAt: now - minsAgo * MIN,
+  meta: null, files: [] });
+const threads = [
+  thread("demo-chat-question", "GFW-5: a wishlist in the browser, or after signing in?", { kind: "question", waiting: true, createdBy: chief.actorId,
+    taskIds: [gfw5.id], tasks: ["GFW-5"], createdAt: now - 30 * MIN, updatedAt: now - 25 * MIN }),
+  thread("demo-chat-terminal", "Chief in the terminal, 7 Dec 14:02", { pendingActions: 2, outsideTool: "WebFetch", createdAt: now - 40 * MIN, updatedAt: now - 12 * MIN }),
+  thread("demo-chat-mine", "Plan the release notes", { createdAt: now - 3 * HOUR, updatedAt: now - 3 * HOUR }),
+  thread("demo-chat-answered", "Move KADE-1 to Review?", { kind: "approval", waiting: false, createdBy: chief.actorId, answeredAt: now - 5 * HOUR,
+    taskIds: [byIdent("KADE-1").id], tasks: ["KADE-1"], createdAt: now - 6 * HOUR, updatedAt: now - 5 * HOUR }),
+];
+const messages = {
+  "demo-chat-question": [
+    msg("demo-chat-question", 1, "agent", 25, [
+      "GFW-5 waits for a decision, and I'd rather ask you than guess.",
+      "",
+      "Should a wishlist without an account live in the **browser**, or should the shop ask the customer to **sign in** first?",
+      "",
+      "- In the browser: it works at once, but it is gone on another device.",
+      "- Sign in first: one list everywhere, one step more.",
+    ].join("\n")),
+  ],
+  "demo-chat-terminal": [
+    msg("demo-chat-terminal", 1, "user", 40, "Read the warehouse's CSV spec at https://warehouse.example/spec and get GFW-7 going."),
+    msg("demo-chat-terminal", 2, "agent", 12, "I read the spec: the export has a `stock_on_hand` column per SKU, every 15 minutes. GFW-7 can start, and I noted the format in Memory. Both wait for your OK, as this chat read a web page."),
+  ],
+  "demo-chat-mine": [
+    msg("demo-chat-mine", 1, "user", 185, "What went to Deploy this week?"),
+    msg("demo-chat-mine", 2, "agent", 180, "GFW-8, Mollie refunds from the order page. It waits for you in Deploy."),
+  ],
+  "demo-chat-answered": [
+    msg("demo-chat-answered", 1, "agent", 360, "KADE-1's tests pass. Shall I move it to Review?"),
+    msg("demo-chat-answered", 2, "user", 300, "Yes, go ahead."),
+  ],
+};
+const call = (id, threadId, tool, minsAgo, preview) => ({ id, threadId, runId: null, actorId: chief.actorId, tool, args: {}, outsideTool: "WebFetch",
+  status: "pending", createdAt: now - minsAgo * MIN, decidedAt: null, resultMd: null, preview });
+const gfw7Title = "Stock sync with the warehouse every 15 minutes, and a warning when it fails twice in a row";
+const pending = {
+  "demo-chat-question": [],
+  "demo-chat-mine": [],
+  "demo-chat-answered": [],
+  "demo-chat-terminal": [
+    call("demo-call-move", "demo-chat-terminal", "move_task", 12, { line: "Move GFW-7 to In progress", fields: [
+      { label: "Card", value: `GFW-7 ${gfw7Title.slice(0, 57)}…`, from: null }, { label: "Column", value: "In progress", from: "To do" }],
+      text: null, diff: null, warning: null }),
+    call("demo-call-note", "demo-chat-terminal", "memory_write", 12, { line: "Save a new version of the note Lessons/Warehouse CSV",
+      fields: [{ label: "Note", value: "Lessons/Warehouse CSV", from: null }], text: null, warning: null, diff: [
+        { kind: "same", text: "# Warehouse CSV" }, { kind: "same", text: "" },
+        { kind: "same", text: "The warehouse exports its stock as CSV, one row per SKU." },
+        { kind: "del", text: "It comes once a day." },
+        { kind: "add", text: "It comes every 15 minutes, in `stock_on_hand`." },
+        { kind: "add", text: "Two failed reads in a row warn in the admin." },
+      ] }),
+  ],
+};
+
 // Every card has an answer for each of its commands; its runs newest first, as Hersir lists them
 for (const t of tasks) {
   comments[t.id] ??= [];
@@ -411,6 +486,10 @@ const out = {
   list_screenshots: { $by: "taskId", $answers: shots },
   // not the window's answers: what --demo writes to a file to give its path (`demo.rs`), by file id
   open_file: { $by: "id", $answers: opened },
+  list_chat_threads: threads,
+  chat_messages: { $by: "threadId", $answers: messages },
+  pending_actions: { $by: "threadId", $answers: pending },
+  chat_live: [],
 };
 for (const [cmd, answer] of Object.entries(out)) writeFileSync(join(here, `${cmd}.json`), JSON.stringify(answer, null, 1) + "\n");
 writeFileSync(join(here, "writtenAt.json"), JSON.stringify(now) + "\n");

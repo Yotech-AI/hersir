@@ -1,8 +1,9 @@
 //! The app: the data every view shares, the panes with their views, the focus, and where keys and the mouse go.
 //!
-//! Keys: Ctrl+C always closes. While `?` shows the keys, Esc or ? hides them. While a view takes typed text (a search),
-//! every other key is the view's. Else q closes, ? shows the keys, Tab and Shift+Tab move the focus between panes, and
-//! the rest goes to the focused pane's view; Esc that the view doesn't use goes back to the view under it.
+//! Keys: Ctrl+C always closes. While `?` shows the keys, Esc or ? hides them. While a view takes typed text (a search, an
+//! answer), every other key is the view's. Else q closes, ? shows the keys, i opens the Inbox (in the board's pane), Tab
+//! and Shift+Tab move the focus between panes, and the rest goes to the focused pane's view; Esc that the view doesn't use
+//! goes back to the view under it.
 use crate::handoff::Handoff;
 use crate::images::Images;
 use crate::keys::{self, Move, is, is_back_tab, is_ctrl_c, is_tab};
@@ -95,20 +96,16 @@ impl Data {
     }
 
     /// The card needs you: on hold (unless its question is with the Chief), or in Review or Deploy on you. The window's
-    /// `needsYou` (src/lib/inbox.ts) and gizai-core's `tasks::needs_you`.
+    /// `needsYou` (src/lib/inbox.ts, ported in `inbox`) and gizai-core's `tasks::needs_you`.
     pub fn needs_you(&self, t: &Task) -> bool {
-        if t.state_category == "done" || t.state_category == "cancelled" {
-            return false;
-        }
-        (t.hold.is_some() && !t.with_lead)
-            || ((t.state_category == "review" || t.state_category == "deploy") && t.assignee_id.as_deref() == Some(self.you_id.as_str()))
+        crate::inbox::needs_you(t, &self.you_id)
     }
 
     /// What needs you, as the window's Inbox counts it (`inboxCount` in src/lib/inbox.ts): the cards that need you and
-    /// the chats that wait for you.
+    /// the chats that wait for you. The Inbox lists as many (`inbox::Sections::count`).
     pub fn needs_count(&self) -> usize {
-        let cards = self.tasks.iter().filter(|t| t.archived_at.is_none() && self.needs_you(t)).count();
-        cards + self.chats.iter().filter(|c| c.waits()).count()
+        let open: Vec<&Task> = self.tasks.iter().filter(|t| t.archived_at.is_none()).collect();
+        open.iter().filter(|t| self.needs_you(t)).count() + crate::inbox::waiting_chats(&self.chats).len()
     }
 
     /// How many agents work now: the runs that work now (`live_runs`).
@@ -162,6 +159,9 @@ pub struct App {
     pub handoff: Option<Handoff>,
     /// The pictures the last draw showed (`View::picture`).
     pub pictures: Vec<String>,
+    /// A view asked for `$EDITOR` (`Reply::Edit`): its pane and the text to start with. The program suspends the screen,
+    /// runs the editor and hands the text back (`edited`); a test can do the same.
+    pub edit: Option<(usize, String)>,
 }
 
 /// The panes and the view each starts with.
@@ -192,6 +192,7 @@ impl App {
             notice,
             handoff: None,
             pictures: Vec::new(),
+            edit: None,
         }
     }
 
@@ -240,7 +241,34 @@ impl App {
         // a key: the last message has been seen; a call this key makes may say a new one
         self.notice = None;
         self.key_inner(k);
+        // what the key wrote loads again at once (Hersir's own events say so too, a moment later)
+        self.refresh();
         self.take_notice();
+    }
+
+    /// The editor closed (`edit`): the text it saved goes to the view that asked for it, or why it didn't open.
+    pub fn edited(&mut self, pane: usize, text: Result<String, String>) {
+        if pane >= self.panes.len() {
+            return;
+        }
+        let reply = {
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: pane == self.focus };
+            self.panes[pane].top().edited(text, &ctx)
+        };
+        self.reply(pane, reply);
+        self.refresh();
+        self.take_notice();
+    }
+
+    /// `i`: the Inbox, in the board's pane, focused. One open already comes to the top (the views over it close).
+    pub fn open_inbox(&mut self) {
+        let pane = self.panes.iter().position(|p| p.stack.first().is_some_and(|v| v.info().name == "board")).unwrap_or(self.focus);
+        self.focus = pane;
+        if let Some(at) = self.panes[pane].stack.iter().position(|v| v.info().name == "inbox") {
+            self.panes[pane].stack.truncate(at + 1);
+            return;
+        }
+        self.reply(pane, Reply::Open(Route::to("inbox")));
     }
 
     fn key_inner(&mut self, k: KeyEvent) {
@@ -275,6 +303,10 @@ impl App {
                 self.help_top = 0;
                 return;
             }
+            if is(&k, 'i') {
+                self.open_inbox();
+                return;
+            }
             if is(&k, 'w') {
                 self.open_at_work();
                 return;
@@ -301,6 +333,7 @@ impl App {
 
     pub fn mouse(&mut self, m: MouseEvent) {
         self.mouse_inner(m);
+        self.refresh();
         self.take_notice();
     }
 
@@ -341,6 +374,8 @@ impl App {
             Reply::Back => self.back(pane),
             Reply::Hand(handoff) => self.handoff = Some(handoff),
             Reply::Say(sentence) => self.notice = Some(sentence),
+            Reply::Wrote(tables) => self.pending.tables.extend(tables.iter().map(|t| t.to_string())),
+            Reply::Edit(text) => self.edit = Some((pane, text)),
             Reply::Open(route) => {
                 let view = {
                     let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: pane == self.focus };

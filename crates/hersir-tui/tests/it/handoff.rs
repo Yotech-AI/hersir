@@ -23,6 +23,24 @@ fn the_editor_is_visual_else_editor_else_nano() {
     assert_eq!(editor(env(&[("EDITOR", "")])), [fallback]);
 }
 
+/// One editor for every `e` (GA-411 with GA-410): the card's worktree and a file to read start the same editor as the
+/// Inbox's answer box (`editor::command`), split as a shell splits it, so a path with spaces in quotes stays whole.
+#[test]
+fn the_card_its_files_and_the_inbox_start_the_same_editor() {
+    let cases: [&'static [(&'static str, &'static str)]; 6] = [
+        &[("VISUAL", "nvim"), ("EDITOR", "vim")],
+        &[("EDITOR", "code --wait")],
+        &[("EDITOR", "'/opt/My Editor/bin/edit' -w")],
+        &[("VISUAL", "  "), ("EDITOR", "hx")],
+        &[("EDITOR", "")],
+        &[],
+    ];
+    for pairs in cases {
+        assert_eq!(editor(env(pairs)), hersir_tui::editor::command(env(pairs)), "{pairs:?}");
+    }
+    assert_eq!(editor(env(&[("EDITOR", "'/opt/My Editor/bin/edit' -w")])), ["/opt/My Editor/bin/edit", "-w"]);
+}
+
 #[test]
 fn the_shell_is_shell_else_bin_sh() {
     if cfg!(windows) {

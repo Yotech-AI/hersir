@@ -27,4 +27,4 @@
                                         │ Frontend Agent · Needs a decision · 2d ago · 57160fb
                                         │   No screen changed, the agent says, so it took none.
                                         │
- ◆ 4 need you   ● 3 at work                                                                          Demo data   ? keys
+ ◆ 8 need you   ● 3 at work                                                                          Demo data   ? keys

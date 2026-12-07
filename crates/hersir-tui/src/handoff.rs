@@ -61,14 +61,10 @@ impl Handoff {
     }
 }
 
-/// The editor's words: `$VISUAL`, else `$EDITOR`, split at spaces (`code --wait`); else nano, notepad on Windows.
+/// The editor's words, the same as the Inbox's answer box starts (`editor::command`): `$VISUAL`, else `$EDITOR`, split
+/// as a shell splits it (`code --wait`); else nano, notepad on Windows.
 pub fn editor(env: impl Fn(&str) -> Option<String>) -> Vec<String> {
-    for var in ["VISUAL", "EDITOR"] {
-        if let Some(words) = env(var).map(|v| split(&v)).filter(|w| !w.is_empty()) {
-            return words;
-        }
-    }
-    vec![if cfg!(windows) { "notepad" } else { "nano" }.into()]
+    crate::editor::command(env)
 }
 
 /// Your shell: `$SHELL`, else /bin/sh; on Windows `%COMSPEC%`, else cmd.exe.
@@ -96,11 +92,6 @@ pub fn opener(what: &str, address: bool) -> Vec<String> {
         &["xdg-open"]
     };
     words.iter().map(|w| w.to_string()).chain([what.to_string()]).collect()
-}
-
-/// Words split at spaces, as a shell would for a plain `$EDITOR`.
-fn split(s: &str) -> Vec<String> {
-    s.split_whitespace().map(str::to_string).collect()
 }
 
 /// Runs a program in the terminal, in `dir`, and waits for it to exit. Ctrl+C there is the program's: hersir-tui ignores

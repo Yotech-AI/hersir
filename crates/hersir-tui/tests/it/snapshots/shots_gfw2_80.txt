@@ -21,4 +21,4 @@
    Left out 2: notes.txt isn't a PNG, JPEG or WebP image;
    05-product-list-full-desktop-dark.png is over 16,384 pixels high.
 
- ◆ 4 need you   ● 3 at work                                  Demo data   ? keys
+ ◆ 8 need you   ● 3 at work                                  Demo data   ? keys

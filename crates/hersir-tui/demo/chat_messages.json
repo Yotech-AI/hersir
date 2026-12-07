@@ -1,0 +1,111 @@
+{
+ "$by": "threadId",
+ "$answers": {
+  "demo-chat-question": [
+   {
+    "id": "demo-msg-demo-chat-question-1",
+    "threadId": "demo-chat-question",
+    "role": "agent",
+    "authorId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+    "authorName": "Chief",
+    "bodyMd": "GFW-5 waits for a decision, and I'd rather ask you than guess.\n\nShould a wishlist without an account live in the **browser**, or should the shop ask the customer to **sign in** first?\n\n- In the browser: it works at once, but it is gone on another device.\n- Sign in first: one list everywhere, one step more.",
+    "runId": null,
+    "toolName": null,
+    "tool": null,
+    "createdAt": 1793979534454,
+    "meta": null,
+    "files": []
+   }
+  ],
+  "demo-chat-terminal": [
+   {
+    "id": "demo-msg-demo-chat-terminal-1",
+    "threadId": "demo-chat-terminal",
+    "role": "user",
+    "authorId": "01a1b19a-2be2-73f2-bbd9-10196197322c",
+    "authorName": "Jeffrey",
+    "bodyMd": "Read the warehouse's CSV spec at https://warehouse.example/spec and get GFW-7 going.",
+    "runId": null,
+    "toolName": null,
+    "tool": null,
+    "createdAt": 1793978634454,
+    "meta": null,
+    "files": []
+   },
+   {
+    "id": "demo-msg-demo-chat-terminal-2",
+    "threadId": "demo-chat-terminal",
+    "role": "agent",
+    "authorId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+    "authorName": "Chief",
+    "bodyMd": "I read the spec: the export has a `stock_on_hand` column per SKU, every 15 minutes. GFW-7 can start, and I noted the format in Memory. Both wait for your OK, as this chat read a web page.",
+    "runId": null,
+    "toolName": null,
+    "tool": null,
+    "createdAt": 1793980314454,
+    "meta": null,
+    "files": []
+   }
+  ],
+  "demo-chat-mine": [
+   {
+    "id": "demo-msg-demo-chat-mine-1",
+    "threadId": "demo-chat-mine",
+    "role": "user",
+    "authorId": "01a1b19a-2be2-73f2-bbd9-10196197322c",
+    "authorName": "Jeffrey",
+    "bodyMd": "What went to Deploy this week?",
+    "runId": null,
+    "toolName": null,
+    "tool": null,
+    "createdAt": 1793969934454,
+    "meta": null,
+    "files": []
+   },
+   {
+    "id": "demo-msg-demo-chat-mine-2",
+    "threadId": "demo-chat-mine",
+    "role": "agent",
+    "authorId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+    "authorName": "Chief",
+    "bodyMd": "GFW-8, Mollie refunds from the order page. It waits for you in Deploy.",
+    "runId": null,
+    "toolName": null,
+    "tool": null,
+    "createdAt": 1793970234454,
+    "meta": null,
+    "files": []
+   }
+  ],
+  "demo-chat-answered": [
+   {
+    "id": "demo-msg-demo-chat-answered-1",
+    "threadId": "demo-chat-answered",
+    "role": "agent",
+    "authorId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+    "authorName": "Chief",
+    "bodyMd": "KADE-1's tests pass. Shall I move it to Review?",
+    "runId": null,
+    "toolName": null,
+    "tool": null,
+    "createdAt": 1793959434454,
+    "meta": null,
+    "files": []
+   },
+   {
+    "id": "demo-msg-demo-chat-answered-2",
+    "threadId": "demo-chat-answered",
+    "role": "user",
+    "authorId": "01a1b19a-2be2-73f2-bbd9-10196197322c",
+    "authorName": "Jeffrey",
+    "bodyMd": "Yes, go ahead.",
+    "runId": null,
+    "toolName": null,
+    "tool": null,
+    "createdAt": 1793963034454,
+    "meta": null,
+    "files": []
+   }
+  ]
+ }
+}

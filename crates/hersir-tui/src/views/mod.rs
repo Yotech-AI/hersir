@@ -20,7 +20,7 @@ macro_rules! views {
     };
 }
 
-views![board, card, chief, work, run, changes, shots, files];
+views![board, card, chief, work, run, inbox, chat, changes, shots, files];
 
 /// A view's entry in the view list.
 pub struct ViewInfo {
@@ -74,6 +74,12 @@ pub enum Reply {
     Hand(Handoff),
     /// A sentence for the status line until the next key: why a key can't do its thing now.
     Say(String),
+    /// It wrote (an Approve, a Clear hold, a message): what it shows of these tables loads again before the next draw,
+    /// as when Hersir says they changed (also with `--demo`, which says nothing).
+    Wrote(&'static [&'static str]),
+    /// Suspends hersir-tui and opens `$VISUAL` or `$EDITOR` (`editor`) on this text; when it closes, the screen is back
+    /// and the view gets what was saved (`View::edited`).
+    Edit(String),
 }
 
 pub trait View {
@@ -92,6 +98,10 @@ pub trait View {
     /// shows of that (`Changed::read` says which of its reads), and stays where it is. A view that loads nothing of its
     /// own leaves this out: it draws from `ctx.data`.
     fn changed(&mut self, _changed: &Changed, _ctx: &Ctx) {}
+    /// The text the editor saved, after `Reply::Edit` (or why it didn't open).
+    fn edited(&mut self, _text: Result<String, String>, _ctx: &Ctx) -> Reply {
+        Reply::Done
+    }
     /// It shows pictures when the terminal can: the program asks the terminal once (`images::detect`), into
     /// `Data::images`.
     fn wants_images(&self) -> bool {

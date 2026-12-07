@@ -9,7 +9,8 @@
 //!   the terminal is "Chief" in `terminal_list`, runs in `<data>/lead` with the PATH runs get and TERM=xterm-256color,
 //!   streams its screen to `attach` and gets `terminal_input`; `terminal_close` ends its session.
 //! - The CLI's arguments: no bypass, no `--strict-mcp-config`, no `--allowedTools`, no permission mode; the Chief's
-//!   system prompt with the terminal's lines.
+//!   system prompt with the terminal's lines. GA-408: Claude Code's one `--settings` holds only Hersir's hook and status
+//!   line. This fake never runs the hook (as a Claude Code whose hooks are off): each acting call still waits for Approve.
 //! - Its key works only from the CLI's process tree; another process with it is refused, and it ends with the terminal
 //!   (closed, or Hersir quitting).
 //! - A reading call runs at once; an acting one (`create_task`, `move_task`) waits in the thread's `pending_actions`:
@@ -337,10 +338,16 @@ fn argv(start: &Value) -> Vec<String> {
 
 /// Nothing that skips the CLI's permission prompts, narrows its tools or sets a permission mode (card item 3). The Chief's
 /// system prompt is text, not a flag (its rules name bypassPermissions as what it may not give an agent): left out.
+/// GA-408: Claude Code's one `--settings` is Hersir's, with only its PreToolUse hook and its status line (checked apart).
 fn assert_no_bypass(argv: &[String]) {
     let prompt_at = argv.iter().position(|a| a == "--append-system-prompt").map(|i| i + 1);
+    let settings_at = argv.iter().position(|a| a == "--settings").map(|i| i + 1);
+    if let Some(i) = settings_at {
+        assert_hersirs_settings_only(&argv[i]);
+        assert_eq!(argv.iter().filter(|a| a.starts_with("--settings")).count(), 1, "{argv:?}");
+    }
     for (i, a) in argv.iter().enumerate() {
-        if Some(i) == prompt_at || a.starts_with("developer_instructions=") {
+        if Some(i) == prompt_at || Some(i) == settings_at || a == "--settings" || a.starts_with("developer_instructions=") {
             continue;
         }
         for b in gizai_agents::chief_terminal::BYPASS {
@@ -351,6 +358,25 @@ fn assert_no_bypass(argv: &[String]) {
             assert!(!(a == f || a.starts_with(&format!("{f}="))), "{f} in {argv:?}");
         }
         assert!(!a.contains("disableAllHooks"), "{argv:?}");
+    }
+}
+
+/// GA-408: Hersir's `--settings` for Claude Code: only `hooks.PreToolUse` (one hook for every tool, the shim's `--hook`) and
+/// `statusLine` (the shim's `--status-line`); no permission, allow rule or anything that turns hooks off.
+fn assert_hersirs_settings_only(json: &str) {
+    let v: Value = serde_json::from_str(json).unwrap_or_else(|e| panic!("--settings isn't JSON ({e}): {json}"));
+    let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["hooks", "statusLine"], "{json}");
+    assert_eq!(v["hooks"].as_object().unwrap().keys().collect::<Vec<_>>(), ["PreToolUse"], "{json}");
+    assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "*", "{json}");
+    assert!(v["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap().contains("--hook"), "{json}");
+    assert!(v["statusLine"]["command"].as_str().unwrap().contains("--status-line"), "{json}");
+    for b in gizai_agents::chief_terminal::BYPASS {
+        assert!(!json.contains(b), "{b} in {json}");
+    }
+    for word in ["permissions", "disableAllHooks", "defaultMode", "\"allow\"", "\"deny\""] {
+        assert!(!json.contains(word), "{word} in {json}");
     }
 }
 

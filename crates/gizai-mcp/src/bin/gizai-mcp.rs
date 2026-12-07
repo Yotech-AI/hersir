@@ -14,6 +14,10 @@
 //! Claude Desktop starts the shim with `--desktop`, once, and keeps it running (GA-339): then it never exits while
 //! stdin is open, answers by itself while Hersir is closed or refuses the token, and connects when Hersir opens. See
 //! `gizai_mcp::desktop`. Without `--desktop` nothing of that applies.
+//!
+//! GA-408: `hersir-mcp --hook <config>` and `hersir-mcp --status-line <config>` are the Chief's Claude Code's PreToolUse hook
+//! and status line when Hersir starts it in a terminal (`gizai_mcp::hook`, `gizai_mcp::status`): one question or one
+//! report each, with the socket and the key from the session's MCP config, and always exit code 0.
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 #[cfg(unix)]
@@ -35,7 +39,16 @@ fn var(name: &str) -> Option<std::ffi::OsString> {
 }
 
 fn main() -> ExitCode {
-    let desktop = std::env::args_os().skip(1).any(|a| a == "--desktop");
+    // GA-408: the Chief's Claude Code that Hersir starts runs the shim as its PreToolUse hook and its status line, each with
+    // the session's MCP config, where they find the socket and the key (`gizai_mcp::hook`, `gizai_mcp::status`).
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--hook") {
+        return gizai_mcp::hook::run(&args);
+    }
+    if args.first().is_some_and(|a| a == "--status-line") {
+        return gizai_mcp::status::run(&args);
+    }
+    let desktop = args.iter().any(|a| a == "--desktop");
     let (Some(socket), Some(token)) = (var("SOCKET"), var("TOKEN").and_then(|t| t.into_string().ok())) else {
         return fail(if desktop {
             "HERSIR_SOCKET and HERSIR_TOKEN must be set (Hersir writes them into Claude Desktop's settings: in Hersir, Settings → MCP servers → Claude Desktop → Connect)"
