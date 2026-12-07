@@ -491,7 +491,8 @@ Hersir should live *inside* such tools, not compete with their panes. [V the too
 terminal: `ESC ] 7501 ; state=<s>:id=<path>:kind=<k>:app=<name>:title=<base64>:msg=<base64> ST`, states `idle`, `working`,
 `blocked` (with `kind` `permission`, `question` or `auth`), `done`, `error`, and `clear`; at most 4,096 bytes; a program
 asks `OSC 7501 ; ?` to learn whether the terminal reads it. Zellij 0.46's inbox reads it, Rex defined it, the Herdr app
-reads it, and Claude Code from 2.1.295 and Codex CLI from 0.163.0 write it. Whether tmux passes it through to the outer
+reads it, and Claude Code from 2.1.295 and Codex CLI from 0.163.0 write it (Claude Code on npm is 2.1.337 today:
+`npm view @anthropic-ai/claude-code version`). Whether tmux passes it through to the outer
 terminal isn't documented; tmux's `allow-passthrough` with `ESC P tmux; … ESC \` is the known way. [V the spec and
 Zellij's page, §8; I for tmux]
 
