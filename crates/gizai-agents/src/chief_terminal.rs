@@ -148,13 +148,32 @@ pub const HOOK_TIMEOUT_S: u64 = 5;
 /// tool, `<shim> --hook <config>`, and the status line, `<shim> --status-line <config>`, each told the session's MCP config
 /// `config` (where it finds the socket and the key, as the shim does). Nothing else: no permission and no allow rule, so
 /// your own settings and hooks apply as they are, beside these. Each command is run by Claude Code's shell, so both paths
-/// are quoted for it (`shell_quote`).
+/// are quoted for it (`shell_quote`). On Windows, where that shell is Git Bash or else PowerShell, the hook names the
+/// program and its arguments apart (`command` and `args`, which Claude Code runs without a shell), and both use the paths
+/// with forward slashes, which either shell takes.
 pub fn claude_settings(shim: &Path, config: &Path) -> String {
+    settings_json(shim, config).to_string()
+}
+
+#[cfg(not(windows))]
+fn settings_json(shim: &Path, config: &Path) -> serde_json::Value {
     let run = |flag: &str| format!("{} {flag} {}", shell_quote(&shim.display().to_string()), shell_quote(&config.display().to_string()));
     serde_json::json!({
         "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": run(HOOK_FLAG), "timeout": HOOK_TIMEOUT_S}]}]},
         "statusLine": {"type": "command", "command": run(STATUS_LINE_FLAG)},
-    }).to_string()
+    })
+}
+
+#[cfg(windows)]
+fn settings_json(shim: &Path, config: &Path) -> serde_json::Value {
+    let (shim, config) = (shim.display().to_string().replace('\\', "/"), config.display().to_string().replace('\\', "/"));
+    let quoted = |p: &str| if p.contains(' ') { format!("\"{p}\"") } else { p.to_string() };
+    let status_line = format!("{} {STATUS_LINE_FLAG} {}", quoted(&shim), quoted(&config));
+    serde_json::json!({
+        "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": shim, "args": [HOOK_FLAG, config],
+                                                             "timeout": HOOK_TIMEOUT_S}]}]},
+        "statusLine": {"type": "command", "command": status_line},
+    })
 }
 
 /// `s` for a POSIX shell, as Claude Code runs a hook's command (sh, or Git Bash on Windows): in single quotes, each `'`
