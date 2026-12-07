@@ -237,6 +237,14 @@ for (const size of SIZES) {
       await expect(row.locator(".phone-th-badge")).toHaveCount(0);
       expect((await box(last)).y).toBeGreaterThanOrEqual((await box(row.locator(".phone-th-title"))).y + 18);
       expect(Math.round((await box(row)).height)).toBe(62);
+      // RECENT and the Archive row at the list's foot, as tall as in a list that fits
+      const list = page.getByRole("navigation", { name: "Chats" });
+      const recent = list.locator(".nav-label").filter({ hasText: /^Recent$/i });
+      const archive = list.getByRole("link", { name: "Archive", exact: true });
+      const recentHeight = Math.round((await box(recent)).height);
+      const archiveHeight = Math.round((await box(archive)).height);
+      expect(recentHeight).toBeGreaterThan(0);
+      expect(archiveHeight).toBeGreaterThanOrEqual(TOUCH);
       // more chats than fit (a shorter screen, so it doesn't hang on how many chats the run made): the list scrolls, and
       // each row keeps its 62 and its last line, not squeezed to 44
       await page.setViewportSize({ width: size.width, height: 160 });
@@ -244,6 +252,10 @@ for (const size of SIZES) {
       await row.scrollIntoViewIfNeeded();
       expect(Math.round((await box(row)).height), "a row in a list that scrolls").toBe(62);
       expect(Math.round((await box(last)).height), "its last line").toBe(18);
+      await recent.scrollIntoViewIfNeeded();
+      expect(Math.round((await box(recent)).height), "RECENT in a list that scrolls").toBe(recentHeight);
+      await archive.scrollIntoViewIfNeeded();
+      expect(Math.round((await box(archive)).height), "the Archive row in a list that scrolls").toBe(archiveHeight);
       await page.setViewportSize(size);
       for (const theme of ["dark", "light"] as const) {
         await setTheme(page, theme);
