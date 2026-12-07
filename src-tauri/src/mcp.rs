@@ -17,7 +17,9 @@ use std::collections::HashMap;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 #[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::Path;
+use std::path::PathBuf;
 #[cfg(windows)]
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -34,42 +36,11 @@ use tokio::net::{UnixListener, UnixStream};
 use crate::AppState;
 use crate::tools::GizaiTools;
 
-/// `$XDG_RUNTIME_DIR/gizai/<12 hex of sha256(data dir)>.sock`, else `<data dir>/mcp.sock` (so on macOS, which has no
-/// XDG_RUNTIME_DIR). Per data dir, so a test Gizai with its own data never touches the socket of the Gizai you use.
+// Where the socket is (the named pipe on Windows), per data folder: in gizai-mcp since GA-404, so `hersir-tui` finds it
+// the same way.
 #[cfg(unix)]
-pub fn socket_path(data_dir: &Path) -> PathBuf {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_dir());
-    socket_path_in(runtime.as_deref(), data_dir)
-}
-
-/// Windows: the named pipe `\\.\pipe\gizai-<8 hex of sha256(the user's SID)>-<12 hex of sha256(data dir)>`. Pipe names
-/// are shared by everyone on the PC, so the user is in it too; per data dir like the socket.
-#[cfg(windows)]
-pub fn socket_path(data_dir: &Path) -> PathBuf {
-    let user = gizai_mcp::pipe::User::current().and_then(|u| u.sid_string()).unwrap_or_else(|_| std::env::var("USERNAME").unwrap_or_default());
-    let user = gizai_core::tokens::sha256_hex(&user);
-    PathBuf::from(format!(r"\\.\pipe\gizai-{}-{}", &user[..8], crate::data_dir_key(data_dir)))
-}
-
-/// Unix socket paths must fit in 108 bytes (104 on macOS); stay well under.
-#[cfg(unix)]
-const MAX_SOCKET_PATH: usize = 100;
-
-#[cfg(unix)]
-pub fn socket_path_in(runtime_dir: Option<&Path>, data_dir: &Path) -> PathBuf {
-    let name = format!("{}.sock", crate::data_dir_key(data_dir));
-    let wanted = match runtime_dir {
-        Some(run) => run.join("gizai").join(&name),
-        None => data_dir.join("mcp.sock"),
-    };
-    if wanted.as_os_str().len() < MAX_SOCKET_PATH {
-        return wanted;
-    }
-    // Too long for a socket: a private folder in the temp dir, still one socket per data dir.
-    // SAFETY: getuid has no preconditions.
-    let uid = unsafe { libc::getuid() };
-    std::env::temp_dir().join(format!("gizai-{uid}")).join(name)
-}
+pub use gizai_mcp::socket_path_in;
+pub use gizai_mcp::socket_path;
 
 /// The `hersir-mcp` shim (`hersir-mcp.exe` on Windows): `$HERSIR_MCP_BIN` (or `$GIZAI_MCP_BIN`, its name before
 /// 0.17.0), else next to Hersir's own program, where install.sh and install.ps1 put it.

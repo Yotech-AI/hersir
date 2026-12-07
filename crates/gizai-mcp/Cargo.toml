@@ -13,7 +13,13 @@ path = "src/bin/gizai-mcp.rs"
 
 [dependencies]
 serde_json = { workspace = true }
+# GA-404: the data folder's key (`paths::data_dir_key`), as gizai-core's sha256_hex makes it.
+sha2 = { workspace = true }
 tokio = { workspace = true }
+
+# GA-404: a socket path too long for the runtime folder goes in a temp folder named by the user's id (`paths`).
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
 
 # The named pipe's DACL and the user checks at both ends of it on Windows (see `pipe` in src/lib.rs).
 [target.'cfg(windows)'.dependencies]

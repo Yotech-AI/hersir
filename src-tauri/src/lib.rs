@@ -184,52 +184,9 @@ fn exit_app(app: AppHandle, code: i32) {
 /// ai.gizai.app before 0.17.0 (GA-248; see `webview_storage`).
 pub const APP_ID: &str = "dev.hersir.app";
 
-/// The data folder: HERSIR_DATA_DIR, else GIZAI_DATA_DIR, else the usual one.
-pub fn data_dir() -> PathBuf {
-    match env::var("HERSIR_DATA_DIR") {
-        Some(d) if !d.is_empty() => d.into(),
-        _ => default_data_dir(),
-    }
-}
-
-/// The data of the Hersir you use (GA-249): the `hersir` folder when it exists, else the `gizai` folder of a version
-/// before 0.17.0 when it holds Hersir's data (its gizai.db), else a new `hersir` folder (`data_dir_names`). Nothing is
-/// moved or copied: an install whose data is in the gizai folder keeps it there.
-pub fn default_data_dir() -> PathBuf {
-    let [new, old] = data_dir_names();
-    if !new.exists() && old.join("gizai.db").is_file() { old } else { new }
-}
-
-/// The usual data folder's two names, Hersir's and the one before 0.17.0: `$XDG_DATA_HOME/hersir` and `…/gizai`, else
-/// `~/.local/share/hersir` and `…/gizai`. On macOS `~/Library/Application Support/Hersir` and `…/Gizai`, on Windows
-/// `%APPDATA%\Hersir` and `%APPDATA%\Gizai`.
-pub fn data_dir_names() -> [PathBuf; 2] {
-    #[cfg(target_os = "macos")]
-    {
-        let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()));
-        return [home.join("Library/Application Support/Hersir"), home.join("Library/Application Support/Gizai")];
-    }
-    // Windows has no HOME: APPDATA is <your profile>\AppData\Roaming
-    #[cfg(windows)]
-    {
-        let base = std::env::var_os("APPDATA").filter(|a| !a.is_empty()).map(PathBuf::from)
-            .unwrap_or_else(|| std::env::home_dir().unwrap_or_else(|| ".".into()).join("AppData").join("Roaming"));
-        return [base.join("Hersir"), base.join("Gizai")];
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        let base = std::env::var("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".local/share"));
-        [base.join("hersir"), base.join("gizai")]
-    }
-}
-
-/// 12 hex characters naming a data folder (the same folder however it is spelled).
-pub fn data_dir_key(dir: &std::path::Path) -> String {
-    let canon = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-    gizai_core::tokens::sha256_hex(&canon.to_string_lossy())[..12].to_string()
-}
+// The data folder (HERSIR_DATA_DIR, else GIZAI_DATA_DIR, else the usual one), the usual one and its two names, and the
+// key that names a data folder: in gizai-mcp since GA-404, so `hersir-tui` finds them without linking Hersir.
+pub use gizai_mcp::{data_dir, data_dir_key, data_dir_names, default_data_dir};
 
 /// The D-Bus name that keeps Gizai to one window per data folder, so a test Gizai with its own data can run
 /// next to the one you use.
