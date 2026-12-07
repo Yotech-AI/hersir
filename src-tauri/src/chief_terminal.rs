@@ -34,6 +34,7 @@ use gizai_agents::terminal::{self, Changed, Start};
 use gizai_core::clis::{self as core_clis, Cli};
 use gizai_core::team::Member;
 use gizai_core::{chat, ids, tokens};
+use gizai_core::runs as core_runs;
 use serde::Serialize;
 use serde_json::json;
 use tauri::State;
@@ -120,6 +121,8 @@ impl ChiefTerminal {
 struct Open {
     terminal: String,
     thread: String,
+    /// GA-408: the Chief (its actor id), whose chat run counts what the CLI used.
+    chief: String,
     cli_id: String,
     cli_name: String,
     kind: Kind,
@@ -131,8 +134,53 @@ struct Open {
     /// When it started (ms since 1970).
     started: i64,
     /// Codex: its account folder, where Hersir reads which session it wrote when it ends, and the session it continued.
+    /// GA-408: Claude Code's too, where Hersir reads its transcript's tokens (`usage`).
     account: Option<PathBuf>,
     resumed: Option<String>,
+    /// GA-408: Claude Code, started with Hersir's hook (`gizai_mcp::hook`): what the hook told Hersir so far.
+    hook: Option<Hooked>,
+    /// GA-408: what the CLI used so far, as it counts on the Usage page (`usage`, `count_usage`).
+    usage: Used,
+}
+
+/// GA-408: what the hook told Hersir in the Chief's terminal on Claude Code.
+#[derive(Default)]
+struct Hooked {
+    /// The hook asked once at least. Until then each call that acts waits for your Approve, as on Codex (GA-407): a CLI
+    /// whose hooks don't run (your settings may turn them off) never gets the session's rule.
+    heard: bool,
+    /// The tool from outside Hersir the session used first, when it used one: for the rest of the session, also when it is
+    /// continued (`MARKS`).
+    marked: Option<String>,
+    /// The CLI's sessions in this terminal: the one Hersir started or continued, and any the hook named since (`/clear`
+    /// starts one). A mark counts for all of them.
+    sessions: Vec<String>,
+    /// The calls of Hersir's tools that act that the hook had Claude Code ask you about, in a marked session: the tool
+    /// (without `mcp__gizai__`), its input, and when (ms). One runs once, within `ASKED_FOR_MS` (`each`).
+    asked: Vec<(String, serde_json::Value, i64)>,
+}
+
+/// GA-408: what the Chief's CLI in a terminal used so far, and the chat run that counts it (`count_usage`).
+#[derive(Default)]
+struct Used {
+    /// The chat run that counts it on the Usage page and in the Chief's spend, made with the first use.
+    run: Option<String>,
+    /// The session's totals as the chat kept them when the terminal started (`chat::record_session_on`), for a session it
+    /// continues: a CLI may count on from them. Zero for a new session.
+    before: chat::Totals,
+    /// What the CLI reports as the session's so far: Claude Code's cost (status line), its tokens (its transcript), Codex's
+    /// tokens (its session log).
+    now: chat::Totals,
+    /// Where this terminal's own use starts (`before`, or zero when the CLI counted anew), fixed at its first report.
+    base: Option<chat::Totals>,
+    /// Claude Code's transcript, read as it grows.
+    transcript: Option<gizai_agents::chief_terminal::TranscriptTokens>,
+    /// Codex's session log, once found, and its session.
+    log: Option<PathBuf>,
+    session: Option<String>,
+    /// When it was last counted (ms), and what was counted then.
+    counted_at: i64,
+    counted: chat::Totals,
 }
 
 /// GA-407: refuses to send in the chat of the Chief in the terminal: it is answered there (C2, `ANSWER_THERE`).
@@ -262,10 +310,32 @@ pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fre
     // The Chief's model and effort only on a CLI of the kind its own Runs on is: a Claude model means nothing to Codex.
     let own_kind = core_clis::get(&st.db, chief.adapter.as_deref().unwrap_or_default()).map(|c| c.kind).ok();
     let same_kind = own_kind.as_deref() == Some(cli.kind.as_str());
+    // GA-408: Claude Code gets Hersir's hook and status line (`--settings`), which find the key in its MCP config.
+    let settings = config.as_deref().map(|c| command::claude_settings(&shim, c));
     let chief_cli = ChiefCli {
         kind: spec.kind, session: session.clone(), model: chief.model.clone().filter(|_| same_kind), effort: chief.effort.clone().filter(|_| same_kind),
-        system_prompt: system_prompt(st, &chief, &cli.name), mcp_config: config.clone(),
+        system_prompt: system_prompt(st, &chief, &cli.name), mcp_config: config.clone(), settings,
         shim: (spec.kind == Kind::Codex).then(|| shim.clone()), folders: folders(st, &chief),
+    };
+    // GA-408: the hook's state: a session it continues is marked when it was (its context still has what it read); a new
+    // one, also after fresh, isn't.
+    let hook = (spec.kind == Kind::ClaudeCode).then(|| {
+        let sessions: Vec<String> = match &session { Session::Resume(s) | Session::New(Some(s)) => vec![s.clone()], Session::New(None) => vec![] };
+        let marked = match &session { Session::Resume(s) => marked_before(st, s), Session::New(_) => None };
+        Hooked { sessions, marked, ..Hooked::default() }
+    });
+    // What it used so far counts from here: for a session it continues, from the totals the chat kept for it, and for Claude
+    // Code from the transcript's end as it is now.
+    let usage = Used {
+        before: match &session { Session::Resume(_) => thread.totals(), Session::New(_) => chat::Totals::default() },
+        transcript: (spec.kind == Kind::ClaudeCode).then(|| {
+            let at = match (&session, account.as_deref()) {
+                (Session::Resume(s), Some(a)) => command::claude_session_file(a, s).and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()).unwrap_or(0),
+                _ => 0,
+            };
+            gizai_agents::chief_terminal::TranscriptTokens::from(at)
+        }),
+        ..Used::default()
     };
     let (program, mut args) = command::program(&spec.bin);
     args.extend(chief_cli.args().into_iter().map(OsString::from));
@@ -284,9 +354,10 @@ pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fre
     let id = session_view.id.clone();
     let tree = st.terminals.tree(&id);
     *st.chief.open.lock().unwrap() = Some(Open {
-        terminal: id.clone(), thread: thread_id.clone(), cli_id: cli.id.clone(), cli_name: cli.name.clone(), kind: spec.kind, run: run.clone(),
-        token, config, started, account: account.filter(|_| spec.kind == Kind::Codex),
+        terminal: id.clone(), thread: thread_id.clone(), chief: chief.actor_id.clone(), cli_id: cli.id.clone(), cli_name: cli.name.clone(), kind: spec.kind, run: run.clone(),
+        token, config, started, account,
         resumed: match &session { Session::Resume(s) => Some(s.clone()), Session::New(_) => None },
+        hook, usage,
     });
     *st.chief.last.lock().unwrap() = Some(id.clone());
     // GA-266: the key works for the CLI's own processes from now on. One that ended at once has no tree: the watcher ends it.
@@ -414,6 +485,10 @@ fn watch(st: AppState, id: String) {
             finish(&st, &id);
             return;
         }
+        // GA-408: what Codex used so far, from its session log (Claude Code's status line reports its own)
+        if let Some(o) = st.chief.open.lock().unwrap().as_mut().filter(|o| o.terminal == id && o.kind == Kind::Codex) {
+            count_usage(&st, o, false);
+        }
         let ticks = st.chief.ticks.lock().unwrap_or_else(|e| e.into_inner());
         if *ticks == seen {
             let _ = st.chief.changed.wait_timeout(ticks, WATCH_EVERY);
@@ -437,11 +512,13 @@ pub fn ended(st: &AppState) {
 /// The Chief's terminal `id` ended: its key works for no one any more (revoked, and its tree forgotten), its MCP config is
 /// gone, and for Codex the chat keeps the session it wrote (else the one it continued).
 fn finish(st: &AppState, id: &str) {
-    let Some(o) = ({
+    let Some(mut o) = ({
         let mut open = st.chief.open.lock().unwrap();
         if open.as_ref().is_some_and(|o| o.terminal == id) { open.take() } else { None }
     }) else { return };
     give_back(st, &o.run, &o.token, o.config.as_deref());
+    // GA-408: what it used, counted once more as it ends
+    count_usage(st, &mut o, true);
     if o.kind == Kind::Codex {
         let lead = st.data_dir.join("lead");
         // a moment before it started: a file's time may be rounded down
@@ -463,6 +540,271 @@ fn give_back(st: &AppState, run: &str, token: &str, config: Option<&Path>) {
     if let Some(p) = config {
         let _ = std::fs::remove_file(p);
     }
+}
+
+// ---- GA-408: the hook on Claude Code, the session's rule, and what the CLI used ----
+
+/// GA-408: how long after the hook had Claude Code ask you about a call of Hersir's tools that acts that call may run (ms):
+/// 10 minutes, once.
+pub const ASKED_FOR_MS: i64 = 10 * 60 * 1000;
+
+/// GA-408: the setting that keeps the sessions of the Chief's Claude Code that used a tool from outside Hersir, each with
+/// the first such tool (`[[session, tool], …]`, newest last, at most `MARKS_KEPT`): a session continued later is still
+/// marked, as its context still has what that tool returned.
+pub const MARKS: &str = "chief_terminal_marks";
+
+const MARKS_KEPT: usize = 200;
+
+/// GA-408: how often what the CLI used is counted while it runs, at most (ms): its status line reports far more often.
+const COUNT_EVERY_MS: i64 = 5_000;
+
+/// GA-408: what Claude Code's prompt says for a call of Hersir's tools that acts after the session used `tool`, a tool from
+/// outside Hersir (`chat::outside_label` puts it in words), word for word as the card has it.
+pub fn ask_reason(tool: &str) -> String {
+    format!("This session used {}, a tool from outside Hersir: OK this call yourself.", crate::chat::outside_label(tool))
+}
+
+/// A session id as the CLIs write them (letters, digits and `-`).
+fn session_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+fn marks(st: &AppState) -> Vec<(String, String)> {
+    gizai_core::settings::get::<Vec<(String, String)>>(&st.db, MARKS).ok().flatten().unwrap_or_default()
+}
+
+/// The tool from outside Hersir the session `id` used first, when it used one before.
+fn marked_before(st: &AppState, id: &str) -> Option<String> {
+    marks(st).into_iter().find(|(s, _)| s == id).map(|(_, t)| t)
+}
+
+/// Keeps the sessions `ids` as having used `tool` (one marked before keeps its own first tool).
+fn keep_marks(st: &AppState, ids: &[String], tool: &str) {
+    let mut all = marks(st);
+    let before = all.len();
+    for id in ids.iter().filter(|id| session_id_ok(id)) {
+        if !all.iter().any(|(s, _)| s == id) {
+            all.push((id.clone(), tool.to_string()));
+        }
+    }
+    if all.len() == before {
+        return;
+    }
+    let over = all.len().saturating_sub(MARKS_KEPT);
+    all.drain(..over);
+    if let Err(e) = gizai_core::settings::set(&st.db, MARKS, &all) {
+        eprintln!("gizai: keeping that the Chief's terminal session used a tool from outside Hersir failed: {e}");
+    }
+}
+
+/// GA-408: the session used `tool`, a tool from outside Hersir: the chat of the Chief in the terminal is marked with it (its
+/// first such tool stays, `chat::mark_outside`) and gets the chat's usual note, once for each session that is marked; with
+/// the Chief's tools from outside Hersir on Auto (GA-418) it is marked without a note. With chat-changed, as C2 has it.
+fn mark_thread(st: &AppState, thread: &str, tool: &str, auto: bool) {
+    if let Err(e) = chat::mark_outside(&st.db, thread, tool) {
+        eprintln!("gizai: marking the chat of the Chief in the terminal as having used {tool} failed: {e}");
+    }
+    let _ = crate::chat::used_outside(st, thread);
+    if !auto {
+        crate::chat::note(st, thread, &crate::chat::outside_note(tool), json!({"kind": crate::chat::OUTSIDE_NOTE, "tool": tool}));
+    }
+    (st.notify)(Note::RowsChanged("chat_threads"));
+    (st.notify)(Note::ChatChanged);
+}
+
+/// GA-408: the hook's question before the Chief's Claude Code uses a tool (`chat::hook_answer`), asked with the key of the
+/// terminal's run `run`; anything else (another key, a terminal on Codex, one that ended) gets no decision. By Hersir's chat
+/// rule (`chat::marks_chat`, with the Chief's sources on Allow by their names, `mcp_servers::trusted_all`):
+/// - a tool from outside Hersir that isn't on Allow marks the session (for good, `MARKS`) and the chat (with its usual
+///   note, `mark_thread`): no decision, so the CLI's own rules and prompts apply;
+/// - a call of Hersir's tools that acts, in a marked session: `ask` with `ask_reason`, and Hersir notes the call (tool and
+///   input) as asked, so it runs once if you say yes (`each`);
+/// - anything else (Read, Glob and Grep, a source on Allow, Hersir's tools that read): no decision.
+///
+/// Never allow, never deny. GA-418: with the Chief's tools from outside Hersir on Auto it never asks, and a tool from outside
+/// Hersir still marks the session, without a note, so it counts once that is back on Ask for my OK. The first question
+/// tells Hersir the hook runs (`Hooked::heard`).
+pub fn hook(st: &AppState, run: &str, q: &gizai_mcp::hook::Question) -> gizai_mcp::hook::Decision {
+    use gizai_mcp::hook::{Decision, hersir_tool, reads_only};
+    let auto = crate::chat::outside_auto(st);
+    let trusted = gizai_core::team::chat_agent(&st.db).ok().flatten()
+        .map(|chief| crate::chat::Trusted { servers: crate::mcp_servers::trusted_all(st, &chief), web: chief.cli_tools.web_trusted })
+        .unwrap_or_default();
+    let now = ids::now_ms();
+    // What to keep once the terminal is let go of: sessions to keep marked, and the chat to mark.
+    let mut keep: Option<(Vec<String>, String)> = None;
+    let mut newly: Option<String> = None;
+    let decision = {
+        let mut open = st.chief.open.lock().unwrap();
+        let Some(o) = open.as_mut().filter(|o| o.run == run) else { return Decision::None };
+        let thread = o.thread.clone();
+        let Some(h) = o.hook.as_mut() else { return Decision::None };
+        h.heard = true;
+        // A session the hook names for the first time (`/clear` starts one): in a marked terminal it is marked too; one
+        // marked before (`/resume` in the CLI) marks the terminal.
+        if session_id_ok(&q.session) && !h.sessions.contains(&q.session) {
+            h.sessions.push(q.session.clone());
+            match &h.marked {
+                Some(t) => keep = Some((vec![q.session.clone()], t.clone())),
+                None => h.marked = marked_before(st, &q.session),
+            }
+        }
+        if crate::chat::marks_chat(&q.tool, &trusted) {
+            if h.marked.is_none() {
+                h.marked = Some(q.tool.clone());
+                keep = Some((h.sessions.clone(), q.tool.clone()));
+                newly = Some(thread);
+            }
+            Decision::None
+        } else if let Some(first) = h.marked.clone().filter(|_| !auto)
+            && let Some(name) = hersir_tool(&q.tool).filter(|n| !reads_only(n))
+        {
+            h.asked.retain(|(t, i, at)| now - at < ASKED_FOR_MS && !(t == name && *i == q.input));
+            h.asked.push((name.to_string(), q.input.clone(), now));
+            Decision::Ask(ask_reason(&first))
+        } else {
+            Decision::None
+        }
+    };
+    if let Some((ids, tool)) = &keep {
+        keep_marks(st, ids, tool);
+        if let Some(thread) = &newly {
+            mark_thread(st, thread, tool, auto);
+        }
+    }
+    decision
+}
+
+/// GA-408: the rule for a call of Hersir's tools that acts, `name` with `args`, over MCP in the chat `thread_id`
+/// (`chat::approve_each`):
+/// - any chat but the Chief in the terminal's, and that one with the Chief's tools from outside Hersir on Auto (GA-418):
+///   the chat's own rules (`Each::Chat`);
+/// - no hook (Codex), or one that hasn't asked yet (Claude Code whose hooks don't run): it waits for your Approve, as each
+///   call that acts there does (GA-407, `Each::Waits`);
+/// - the session used no tool from outside Hersir: it runs at once (`Each::Run`);
+/// - it did: it runs when the hook had Claude Code ask you about this same call (same tool, same input) in the last 10
+///   minutes (`ASKED_FOR_MS`), once, so you said yes there; any other (the same call a second time, one asked longer ago,
+///   one sent straight to Hersir's socket) waits for your Approve (`Each::Outside`).
+pub(crate) fn each(st: &AppState, thread_id: &str, name: &str, args: &serde_json::Map<String, serde_json::Value>) -> crate::chat::Each {
+    use crate::chat::Each;
+    if !approves_each(st, thread_id) || crate::chat::outside_auto(st) {
+        return Each::Chat;
+    }
+    let now = ids::now_ms();
+    let mut open = st.chief.open.lock().unwrap();
+    let Some(h) = open.as_mut().filter(|o| o.thread == thread_id).and_then(|o| o.hook.as_mut()).filter(|h| h.heard) else {
+        return Each::Waits(TERMINAL_TOOLS);
+    };
+    let Some(tool) = h.marked.clone() else { return Each::Run };
+    let same = |input: &serde_json::Value| input.as_object().map_or(input.is_null() && args.is_empty(), |i| i == args);
+    match h.asked.iter().position(|(t, i, at)| t == name && now - at < ASKED_FOR_MS && same(i)) {
+        Some(at) => {
+            h.asked.remove(at);
+            Each::Run
+        }
+        None => Each::Outside(tool),
+    }
+}
+
+/// GA-408: the status line's report for the terminal's run `run` (`chat::hook_answer`): the session's cost so far, counted
+/// (`count_usage`) at most every `COUNT_EVERY_MS`.
+pub fn usage(st: &AppState, run: &str, u: &gizai_mcp::status::Usage) {
+    let mut open = st.chief.open.lock().unwrap();
+    let Some(o) = open.as_mut().filter(|o| o.run == run && o.kind == Kind::ClaudeCode) else { return };
+    if let Some(c) = u.cost_usd {
+        o.usage.now.cost_usd_micros = (c * 1_000_000.0).round() as i64;
+    }
+    count_usage(st, o, false);
+}
+
+/// One total of what this terminal's CLI used: `now` from `base` on, or all of `now` when the CLI counted anew below it.
+fn own_part(base: i64, now: i64) -> i64 {
+    if now >= base { now - base } else { now }
+}
+
+/// Where a terminal's own use starts, by its first report `now`: the session's totals from before (`before`) for each one
+/// the CLI counted on from, else zero.
+fn base_of(before: chat::Totals, now: chat::Totals) -> chat::Totals {
+    let one = |b: i64, n: i64| if b > 0 && n >= b { b } else { 0 };
+    chat::Totals { cost_usd_micros: one(before.cost_usd_micros, now.cost_usd_micros), input_tokens: one(before.input_tokens, now.input_tokens),
+                   output_tokens: one(before.output_tokens, now.output_tokens) }
+}
+
+/// GA-408: counts what the Chief's CLI in this terminal used so far (`last`: as it ends, else at most every
+/// `COUNT_EVERY_MS`): Claude Code's cost from its status line and its tokens from its transcript; Codex's tokens from its
+/// session log (Codex reports no cost). It counts as a chat run of the Chief's in its chat, made with the first use
+/// (`runs::set_chat_usage`): on the Usage page and in the Chief's spend, as its chat turns. The chat keeps the session's
+/// totals, from which a session continued later counts on.
+fn count_usage(st: &AppState, o: &mut Open, last: bool) {
+    let now_ms = ids::now_ms();
+    if !last && now_ms - o.usage.counted_at < COUNT_EVERY_MS {
+        return;
+    }
+    o.usage.counted_at = now_ms;
+    let session = match o.kind {
+        Kind::ClaudeCode => o.hook.as_ref().and_then(|h| h.sessions.first().cloned()),
+        _ => o.usage.session.clone().or_else(|| o.resumed.clone()).or_else(|| {
+            // a moment before it started: a file's time may be rounded down
+            let lead = st.data_dir.join("lead");
+            o.account.as_deref().and_then(|a| command::codex_session_since(a, &lead, o.started - 2_000))
+        }),
+    };
+    o.usage.session = session.clone();
+    let u = &mut o.usage;
+    let own = match o.kind {
+        Kind::ClaudeCode => {
+            if let (Some(a), Some(s), Some(t)) = (o.account.as_deref(), session.as_deref(), u.transcript.as_mut())
+                && let Some(p) = command::claude_session_file(a, s)
+            {
+                t.read(&p);
+            }
+            let (input, output) = u.transcript.as_ref().map(|t| t.totals()).unwrap_or((0, 0));
+            let base = *u.base.get_or_insert_with(|| base_of(u.before, u.now));
+            chat::Totals { cost_usd_micros: own_part(base.cost_usd_micros, u.now.cost_usd_micros), input_tokens: input, output_tokens: output }
+        }
+        Kind::Codex => {
+            if u.log.is_none() {
+                u.log = o.account.as_deref().zip(session.as_deref()).and_then(|(a, s)| gizai_core::limits::codex_log_path(a, s));
+            }
+            match u.log.as_deref().and_then(command::codex_tokens) {
+                Some((input, output)) => {
+                    u.now = chat::Totals { cost_usd_micros: 0, input_tokens: input, output_tokens: output };
+                    let base = *u.base.get_or_insert_with(|| base_of(u.before, u.now));
+                    chat::Totals { cost_usd_micros: 0, input_tokens: own_part(base.input_tokens, input), output_tokens: own_part(base.output_tokens, output) }
+                }
+                None => u.counted,
+            }
+        }
+        _ => return,
+    };
+    if own == u.counted && !(last && u.run.is_some()) {
+        return;
+    }
+    if u.run.is_none() && own != chat::Totals::default() {
+        let made = core_runs::create_chat_on(&st.db, &o.chief, &o.thread, Some(&o.cli_id), session.as_deref().unwrap_or_default(),
+                                             &st.data_dir.join("lead").display().to_string(), "")
+            .and_then(|r| core_runs::finish_chat(&st.db, &r, "succeeded", 0, 0, 0, None).map(|_| r));
+        match made {
+            Ok(r) => u.run = Some(r),
+            Err(e) => eprintln!("gizai: counting what the Chief's terminal used failed: {e}"),
+        }
+    }
+    let Some(r) = u.run.clone() else { return };
+    if let Err(e) = core_runs::set_chat_usage(&st.db, &r, own.cost_usd_micros, own.input_tokens, own.output_tokens) {
+        eprintln!("gizai: counting what the Chief's terminal used failed: {e}");
+        return;
+    }
+    u.counted = own;
+    // The session's totals, for a session continued later: what was before this terminal and what it used.
+    let base = u.base.unwrap_or_default();
+    let kept = chat::Totals { cost_usd_micros: base.cost_usd_micros + own.cost_usd_micros, input_tokens: base.input_tokens.max(u.before.input_tokens) + own.input_tokens,
+                              output_tokens: base.output_tokens.max(u.before.output_tokens) + own.output_tokens };
+    if let Some(s) = session.as_deref()
+        && let Err(e) = chat::record_session_on(&st.db, &o.thread, s, &o.cli_id, kept)
+    {
+        eprintln!("gizai: keeping the session of the Chief in the terminal failed: {e}");
+    }
+    (st.notify)(Note::RowsChanged("runs"));
 }
 
 // ---- the commands, word for word as contract C2 names them: on `LOCAL` only (`remote::dispatch`) ----

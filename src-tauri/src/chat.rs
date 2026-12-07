@@ -380,8 +380,46 @@ pub fn used_outside(st: &AppState, thread_id: &str) -> Option<String> {
 /// terminal (`chief_terminal`), whose CLI there has its full tools; None for any other. That chat counts as having used a
 /// tool from outside Hersir, so with the Chief's tools from outside Hersir on Auto (GA-418, `outside_auto`) nothing waits
 /// there either, as in any chat: None, and its calls run as a marked chat's do then, with every other rule in force.
-pub(crate) fn approve_each(st: &AppState, thread_id: &str) -> Option<&'static str> {
-    (crate::chief_terminal::approves_each(st, thread_id) && !outside_auto(st)).then_some(crate::chief_terminal::TERMINAL_TOOLS)
+///
+/// GA-408: on Claude Code, whose hook asks Hersir before each tool (`hook_answer`), the session's rule instead
+/// (`chief_terminal::each`): a call that acts runs at once while the session used no tool from outside Hersir, and after one
+/// only when the hook had Claude Code ask you about that same call and you said yes (once); any other waits for your Approve.
+/// `name` and `args`: the call.
+pub(crate) fn approve_each(st: &AppState, thread_id: &str, name: &str, args: &serde_json::Map<String, serde_json::Value>) -> Each {
+    crate::chief_terminal::each(st, thread_id, name, args)
+}
+
+/// GA-407, GA-408: what happens to a call that acts in a chat over MCP, before the chat's own rules (`approve_each`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Each {
+    /// The chat's own rules decide: any chat but the Chief in the terminal's, or that one while the Chief's tools from outside
+    /// Hersir are on Auto (GA-418).
+    Chat,
+    /// GA-407: it waits for your Approve, as each call that acts does there without a hook (Codex), kept under this name.
+    Waits(&'static str),
+    /// GA-408: it waits for your Approve: the session used this tool from outside Hersir, and the hook didn't ask you about
+    /// this call (not in the last 10 minutes, or it ran once already).
+    Outside(String),
+    /// GA-408: it runs, the rules about tools from outside Hersir done: the session used none, or the hook asked you about
+    /// this call in Claude Code's own prompt and you said yes. Every other rule holds.
+    Run,
+}
+
+/// GA-408: the one answer to a hello on Hersir's socket that asks or reports for a chat's CLI, made with the key of its
+/// session (`run`, the run its scope names): the hook's question before a tool (`gizai_mcp::hook`), or the status line's
+/// report of the session's cost (`gizai_mcp::status`). None for any other hello, which goes on as MCP. They never get the
+/// tools, so they don't need to be in the CLI's process tree (Claude Code starts hooks in a session of their own): see
+/// `chief_terminal::hook`.
+pub(crate) fn hook_answer(st: &AppState, run: Option<&str>, hello: &serde_json::Value) -> Option<String> {
+    if let Some(q) = gizai_mcp::hook::question_of(hello) {
+        let decision = run.map(|r| crate::chief_terminal::hook(st, r, &q)).unwrap_or(gizai_mcp::hook::Decision::None);
+        return Some(gizai_mcp::hook::answer_line(&decision));
+    }
+    let usage = gizai_mcp::status::usage_of(hello)?;
+    if let Some(r) = run {
+        crate::chief_terminal::usage(st, r, &usage);
+    }
+    Some(gizai_mcp::status::noted_line())
 }
 
 /// GA-418: whether the Chief has After the Chief uses a tool from outside Hersir on Auto (agent form → Tools,
@@ -407,14 +445,19 @@ pub fn mark_outside(st: &AppState, thread_id: &str, tool: &str) {
         return;
     }
     match chat::mark_outside(&st.db, thread_id, tool) {
-        Ok(true) if !outside_auto(st) => note(st, thread_id, &format!("This chat used {}, a tool from outside Hersir: from now on, what the \
-                                                 Chief does here waits for your Approve.", outside_label(tool)), json!({"kind": OUTSIDE_NOTE, "tool": tool})),
+        Ok(true) if !outside_auto(st) => note(st, thread_id, &outside_note(tool), json!({"kind": OUTSIDE_NOTE, "tool": tool})),
         Ok(_) => {}
         Err(e) => eprintln!("gizai: marking chat {thread_id} as having used {tool}, a tool from outside Hersir, failed: {e}"),
     }
     // The chat's first such tool, as it keeps it (this one, unless it had one already).
     let first = chat::outside_tool(&st.db, thread_id).ok().flatten().unwrap_or_else(|| tool.to_string());
     st.chat.outside.lock().unwrap().entry(thread_id.to_string()).or_insert(first);
+}
+
+/// The note a chat gets when it is marked as having used `tool`, a tool from outside Hersir (`mark_outside`). GA-408: the
+/// chat of the Chief in the terminal gets it for each session of its CLI that uses one (`chief_terminal::hook`).
+pub(crate) fn outside_note(tool: &str) -> String {
+    format!("This chat used {}, a tool from outside Hersir: from now on, what the Chief does here waits for your Approve.", outside_label(tool))
 }
 
 /// GA-319: the Chief's message from a chat that used `tool`, a tool from outside Gizai, marked the chat `thread_id` (a chat
