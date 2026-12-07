@@ -6,12 +6,16 @@
 //! Keys: a character, or Enter, Esc, Tab, BackTab, Up, Down, Left, Right, PgUp, PgDn, Home, End, Space. `--light` and
 //! `--color` (truecolor) set the colours; they don't show in text, but the screen is drawn with them.
 //!
+//! `--pictures` draws screenshots as a terminal with pictures would (in half blocks: text can't show the real ones), so
+//! Enter on a screenshot shows it in the pane instead of handing it to the system viewer.
+//!
 //! `--hersir` shows the Hersir running on this computer instead (its data folder as hersir-tui finds it: set
 //! HERSIR_DATA_DIR to a scratch Hersir's), without starting it. `--after <ms>` then waits that long after the keys for
 //! what Hersir says changed, and prints the screen again: to see a change made meanwhile show up.
 use hersir_tui::app::App;
 use hersir_tui::demo::DemoSource;
 use hersir_tui::hersir::{self, Options, Stop};
+use hersir_tui::images::Images;
 use hersir_tui::source::Source;
 use hersir_tui::theme::{Colors, Mode, Theme};
 use hersir_tui::ui;
@@ -30,11 +34,13 @@ fn main() {
     let mut keys = Vec::new();
     let mut real = false;
     let mut after = None;
+    let mut pictures = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--light" => mode = Mode::Light,
             "--color" => colors = Colors::TrueColor,
             "--hersir" => real = true,
+            "--pictures" => pictures = true,
             "--after" => after = args.next().and_then(|ms| ms.parse().ok()).map(Duration::from_millis),
             k => keys.push(key(k)),
         }
@@ -59,10 +65,17 @@ fn main() {
         Box::new(DemoSource::new())
     };
     let mut app = App::new(source, Theme::new(mode, colors));
+    if pictures {
+        app.data.images = Images::Draw(ratatui_image::picker::Picker::halfblocks());
+    }
     let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("a test terminal");
     terminal.draw(|f| ui::draw(f, &mut app)).expect("draws");
     for k in keys {
         app.key(k);
+        // what a key handed off (an editor, the system viewer) isn't done here: said instead
+        if let Some(h) = app.handoff.take() {
+            eprintln!("Hands off: {h:?}");
+        }
         terminal.draw(|f| ui::draw(f, &mut app)).expect("draws");
     }
     print(&terminal);
