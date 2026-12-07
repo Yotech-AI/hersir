@@ -72,8 +72,22 @@ fn nothing_outside_src_views_names_a_views_module() {
         let text = std::fs::read_to_string(&path).unwrap();
         for name in modules() {
             for needle in [format!("views::{name}"), format!("{name}::")] {
-                assert!(!text.contains(&needle), "{} names {needle}", path.display());
+                assert!(!names(&text, &needle), "{} names {needle}", path.display());
             }
         }
     }
+}
+
+/// Whether `text` has `needle` as a whole name: not the end of a longer one (`shots::` in `gizai_core::screenshots::`
+/// is another module).
+fn names(text: &str, needle: &str) -> bool {
+    text.match_indices(needle).any(|(i, _)| !text[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_'))
+}
+
+#[test]
+fn a_name_is_whole() {
+    assert!(names("use crate::views::shots::Shots;", "shots::"));
+    assert!(names("shots::open()", "shots::"));
+    assert!(!names("use gizai_core::screenshots::ScreenshotSet;", "shots::"));
+    assert!(!names("my_shots::x", "shots::"));
 }

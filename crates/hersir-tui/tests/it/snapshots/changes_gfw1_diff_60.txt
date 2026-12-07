@@ -1,0 +1,24 @@
+ Chief  Board
+ ● GFW-1 · Changes · 1 of 5                      1–20 of 34
+ M app/Http/Controllers/MollieWebhookController.php   +5 −7
+  1  1   <?php
+  2  2
+  3  3   namespace App\Http\Controllers;
+  4  4
+  5    − use App\Models\Order;
+     5 + use App\Jobs\HandlePaymentEvent;
+     6 + use App\Models\PaymentEvent;
+  6  7   use Illuminate\Http\Request;
+  7    − use Mollie\Laravel\Facades\Mollie;
+  8  8
+  9  9   class MollieWebhookController extends Controller
+ 10 10   {
+ 11 11       public function __invoke(Request $request)
+ 12 12       {
+ 13    −         $payment = Mollie::api()->payments->get($r
+         equest->input('id'));
+ 14    −         $order = Order::where('payment_id', $payme
+         nt->id)->firstOrFail();
+    13 +         // keep the call first: when handling it f
+         ails (a deploy, a database that restarts), RetryPa
+ ◆ 4 need you   ● 3 at work              Demo data   ? keys

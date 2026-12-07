@@ -1,0 +1,30 @@
+ Chief                                  │ ● GFW-1 · Changes
+                                        │ Since origin/main
+                                        │ +32 −7 · 5 files · * 2 files not committed yet
+                                        │
+                                        │ M app/Http/Controllers/MollieWebhookController.php                      +5 −7
+                                        │ A app/Jobs/RetryPaymentEvents.php                                      +22 −0
+                                        │ R docs/payments.md → docs/payments/webhooks.md                        Renamed
+                                        │ A public/img/needs-attention.png                                     Binary *
+                                        │ A …ders/needs-attention/list-of-orders-that-need-attention.blade.php  +5 −0 *
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+          The Chief opens here.         │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+ ◆ 4 need you   ● 3 at work                                                                          Demo data   ? keys
