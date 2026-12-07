@@ -243,3 +243,89 @@ Hersir's behaviour, and the Tauri adapter around it.
 So: **the logic a terminal client needs is not tied to Tauri, only its doorway is.** Three things are: the commands'
 signatures, the start of the loops, and desktop notifications. That is what options A and D below change, and why it is
 smaller than "266 commands" sounds.
+
+### 3.4 The Chief in a terminal (question 4)
+
+There are two ways to have the Chief in a terminal pane, and the TUI should offer both:
+
+1. **Hersir's own Chief chat, in the TUI's chat pane.** The chat stays what it is: Hersir runs each answer as a headless
+   `claude -p` turn (`src-tauri/src/chat.rs:1471-1549`), and the pane is one more screen of it, like the PWA's. Every
+   feature of the chat is kept (the "same" rows of §3.2). This is phase 2.
+2. **The Chief on Claude Code CLI**: interactive `claude` in a pane, with Hersir's tools through the `hersir` MCP server,
+   as Claude Desktop has them (`docs/features/claude-desktop.md`). This is what Jefsev asked for ("run it using Claude Code
+   CLI … like herdr does"), and it is phase 1.
+
+#### What works today, through the `hersir` MCP server
+
+- **Claude Code CLI can already use Claude Desktop's key.** Connect (Settings → MCP servers → Claude Desktop) mints a
+  lasting token whose scope is exactly `{"client": "claude-desktop"}` (`src-tauri/src/claude_desktop.rs:74-76`, `:110`) and
+  gives an entry that starts `hersir-mcp --desktop` with `HERSIR_SOCKET` and `HERSIR_TOKEN`. Hersir decides what a
+  connection gets from the token's scope alone (`tools/mod.rs:54-56`, `mcp.rs:297-326`), not from which program connects.
+  So the same entry in Claude Code's settings (`claude mcp add-json hersir '<the entry>' --scope user`, or a file given
+  with `--mcp-config`) gets Claude Code the 50 tools Claude Desktop gets: `get_chief_brief`, `ask_chief`, `chief_reply` and
+  the Chief's 49 tools but `start_chat` and `update_checkout` (`tools/mod.rs:713-719`). **[V] in the code; not tried** (this
+  run may not start Claude Code, and `CLAUDE.md:29` forbids writing in `~/.claude`).
+- `--desktop` mode is right for an interactive session too: the shim keeps running, answers `hersir_status` while Hersir is
+  closed and connects when it opens (`crates/gizai-mcp/src/desktop.rs:1-13`). [V]
+- Claude Code loads an MCP server's tool names and its `instructions` at the start (code.claude.com/docs/en/mcp, §8), and
+  Hersir's `initialize` answer carries instructions (`crates/gizai-mcp/src/lib.rs:213`). A Claude Code session that reads
+  `get_chief_brief` first works by the Chief's instructions, as Claude Desktop does. [V the docs and the code; I that the
+  model reads the brief unprompted: Claude Desktop needs the same nudge]
+- MCP Apps' views (the board, a card and the thread inside Claude Desktop's chat, GA-343) don't show: Claude Code is a
+  terminal. Hersir sends them only to a client that declares the extension (`crates/gizai-mcp/src/lib.rs:112-133`), so
+  Claude Code gets the tools and answers in words. [V the code; I that Claude Code declares no MCP Apps support]
+
+What is wrong with that rough form, and why phase 1 should not stop there:
+
+- **One key for two apps.** Claude Desktop and Claude Code share it: Connect again ends both, and every message reaches
+  Hersir's chat as "From Claude Desktop". [V `claude_desktop.rs:137-139`, `tools/desktop.rs:68-87`]
+- **Every Claude Code session gets the Chief's powers**, in any folder, with a user-scope entry: also a session you started
+  on a client's repository that read a web page. Hersir's own agent runs don't, because they always run with
+  `--strict-mcp-config` (`crates/gizai-agents/src/claude.rs:84`). [V]
+- **The key sits in a file every program of yours can read** (`~/.claude.json` for a user-scope server), as Claude
+  Desktop's does in its settings (`docs/features/claude-desktop.md:89-96`). [I for the file: Claude Code's documented place
+  for user-scope servers]
+
+#### The recommended form: Hersir starts the Chief's Claude Code itself
+
+`hersir-tui` asks Hersir to start the Chief in one of Hersir's own terminals (`crates/gizai-agents/src/terminal.rs`,
+portable-pty, the same sessions the Terminal page has), and shows that terminal in its pane (§5.3). Hersir starts:
+
+```sh
+claude --session-id <new id> \
+       --mcp-config <data>/chat/<run>.mcp.json --strict-mcp-config \
+       --append-system-prompt "<the Chief's brief: chief_brief_line + its instructions>" \
+       --allowedTools mcp__hersir__get_overview,… (the tools that only read) \
+       --add-dir <data>/code/<KEY> …  (the Chief's copies of the code)
+```
+
+in `<data>/lead`, on the account the user picks (Runs on: the Coding CLI entry's `CLAUDE_CONFIG_DIR` and lines), with the
+`hersir` server being `hersir-mcp` with a key **minted for that terminal and bound to its process tree**, as each chat turn's
+is (`mcp::expect_turn` and `bind_turn`, `src-tauri/src/mcp.rs:262-269`; GA-266). The MCP config file is deleted once Claude
+Code's servers started, as a run's is (`docs/features/cli.md:34`). [I: design; each piece exists, the combination is new]
+
+What that gives over the rough form: a key of its own that dies with the session (no file holds it for long); only this
+session has the Chief's tools; Hersir knows the session id, so it can read the session's transcript as it reads a chat
+turn's stream, for the marks and usage below; and Hersir can stop it (`Tree::end`) when you quit.
+
+#### What changes against Hersir's own chat, item by item
+
+| Item | Hersir's chat today | The Chief on Claude Code CLI (recommended form) | Verdict |
+|---|---|---|---|
+| **Kept calls, and Approve after a tool from outside Hersir** | Hersir reads each answer's stream, sees every tool the Chief used, and once one came from outside Hersir it marks the chat for good: from then on the Chief's changes wait under the answer for Approve (`chat.rs:223-251`, `:283-327`, `:380-393`; `pending.rs`). [V] | Claude Desktop's model applies to the rough form: Hersir can't see what else the client used, so nothing is kept, and the client's own Allow prompt is the check (`tools/mod.rs:213-230`). [V] In the recommended form Hersir picks `--session-id`, so it can tail the session's transcript (`<CLAUDE_CONFIG_DIR>/projects/<folder>/<session>.jsonl`) and mark the terminal's own chat thread as `chat.rs` does; each Hersir call carries Claude Code's tool-use id (`_meta` `claudecode/toolUseId`, `tools/mod.rs:118`), which `wait_shown` already matches against a stream. A marked session's changes are then kept for Approve in that thread, and Approve and Discard work from the TUI's Inbox and the desktop app. [I: the transcript's place and format are Claude Code's, not documented as an API; a spike must check that a tool use is in the transcript before its MCP call arrives. A `PreToolUse` hook is the fallback: it gets the session id and transcript path] | adapted (needs the spike) |
+| **The queue** | Messages typed while the Chief answers wait in Hersir's queue, edit, remove, Send now (`chat_queue`). [V] | Claude Code's own: you can type while it works. Hersir's queue doesn't apply to this pane. Messages sent with `ask_chief` from elsewhere still queue in Hersir's chat. [I: Claude Code's behaviour, not checked in a run] | lost (Claude Code's own instead) |
+| **Threads** | Each chat is a thread, with Recent and Archive. [V] | One Claude Code session per pane. Hersir keeps one thread per Chief terminal ("Chief in the terminal, 7 Dec 14:02") holding its marks, kept calls and a line per message, so Archive finds it; the conversation's own text stays in Claude Code's transcript. `claude --resume` (Claude Code's picker) changes sessions inside the pane: Hersir learns the new id from the transcript folder or a `SessionStart` hook, or refuses the session's key after a switch. [I] | adapted |
+| **Pins** | Pin to the top. [V] | The terminal's thread can be pinned like any chat; Claude Code's sessions themselves have no pins. | adapted |
+| **Files** | + adds files; a pasted image becomes a file; Word and Excel get readable copies (`chat.rs:796-905`). [V] | Claude Code reads files by path itself, in its folder and `--add-dir`s, and takes pasted images. Hersir's readable copies (Word, Excel, Pages) don't happen: name a PDF or `.md` instead, or attach the file to a card with `attach_file` and read its `readable_path` (`get_task`). `attach_file` takes only files inside the Chief's copies of the code (`docs/features/claude-desktop.md:52`), as for Claude Desktop. [V for the rule; I for Claude Code's paste] | adapted |
+| **Runs on (accounts)** | A picker under the input moves the chat to another account; a usage limit offers Answer on another account, with a handover prompt (`chat.rs:1004-1033`, `:1216`). [V] | The TUI starts the pane on the account you pick (the Coding CLI entry's environment). Switching means a new session on the other account: Claude Code's sessions live in their account's folder, so `--resume` across accounts doesn't carry over. Hersir can start the new one with the same handover prompt. [I] | adapted |
+| **Usage counting** | Each turn's `result` line gives tokens and cost, counted under the Chief's line in Usage; rate-limit events feed Subscription limits (`chat.rs:1644`, `limits::from_claude`). [V] | Without a stream, Hersir reads usage from the transcript (each answer's `usage`) or from Claude Code's status line, which gets `cost.total_cost_usd` and, for Pro and Max, `rate_limits.five_hour` and `seven_day` with `used_percentage` and `resets_at` (code.claude.com/docs/en/statusline, §8). A status line command of Hersir's (`hersir-mcp --status-line`) can pass that JSON on and print a short line. [V the status line's fields; I the design] | adapted |
+| **Open in terminal** | A button under an answer that asks you to run commands opens a terminal in the named folder (`docs/features/editor-and-terminal.md:60`). [V] | Claude Code has its own `!` prefix to run a command yourself, in the session; and the TUI opens a pane in a folder with a key (§3.6). No button under a Claude Code answer: Hersir doesn't draw that pane. | adapted |
+| **Links to cards** | @ chips open the card beside the chat (GA-259). [V] | Plain ids in Claude Code's text (GA-12). The TUI's card pane follows: `g` then an id opens it. Claude Code shows Markdown links as terminal hyperlinks where the terminal supports OSC 8; a `hersir://card/GA-12` link would open the card only with a handler registered for that scheme, which Hersir doesn't have. [I] | adapted |
+| **The heartbeat (board check)** | Every N minutes, inside Hersir (`board.rs:124`, `lib.rs:923-931`). [V] | Unchanged: it runs where Hersir runs, whatever pane is open. Its Question and Approval chats land in the Inbox; the Claude Code Chief sees them with `read_inbox` and can answer through `ask_chief`. [V the tools] | same |
+| Limits per answer | 15 minutes and 60 tool calls per answer (`docs/features/chief.md:176-180`). [V] | An interactive session has no per-answer limit; you are there and press Esc. Hersir can still end the session (`Tree::end`). | adapted |
+| Trust per source (Allow or Ask for my OK) | Per MCP server, the browser and Web in the Chief's form (GA-271). [V] | The same `Trusted` list decides which tools in the transcript mark the thread. [I: follows from the design above] | same (with the spike) |
+| `start_chat`, `update_checkout` | The Chief's tools. [V] | Refused as for Claude Desktop (`tools/mod.rs:188`), until the terminal's thread can hold `update_checkout`'s result message. [V] | as Claude Desktop |
+| Holds only you clear | "Only the user takes this hold off, on the card" (`docs/features/chief.md:77`). [V] | The same rule, as for Claude Desktop: the Claude Code Chief can't clear them; the TUI, which is you, can (§3.8). [V] | same |
+
+What it costs: each message uses Claude once, on the account of the pane (Hersir's chat also uses Claude once per
+answer). `ask_chief` from the pane uses it twice, as from Claude Desktop (`docs/features/claude-desktop.md:74`). [V]
