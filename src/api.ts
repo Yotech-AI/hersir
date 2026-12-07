@@ -545,6 +545,12 @@ export const renameChat = (threadId: string, title: string) => invoke<T.ChatThre
 /** Chat → Archive: the chats whose title or messages (yours and the Team Lead's) hold `query`, newest first; all for "". */
 export const searchChatThreads = (query: string) => invoke<T.ChatHit[]>("search_chat_threads", { query });
 export const chatMessages = (threadId: string) => invoke<T.ChatMessage[]>("chat_messages", { threadId });
+/** GA-420: a page of a chat's messages, so a long chat opens at once (also on another computer's workspace): the newest
+ *  `limit` (100 when not given, at most 500), the `limit` written just `before` a message, or those `after` one, oldest
+ *  first. Without `before` it also has the cards the Chief's messages link and the calls that put cards on hold anywhere in
+ *  the chat. Not in lib/tables' READS: useChat asks for it itself and keeps what it has. */
+export const chatMessagesPage = (threadId: string, at: { limit?: number; before?: string; after?: string } = {}) =>
+  invoke<T.ChatPage>("chat_messages_page", { threadId, limit: at.limit ?? null, before: at.before ?? null, after: at.after ?? null });
 /** Sends a message (a new thread when threadId is null) and starts the answer; resolves with the thread id. */
 /** Sends a message (queued while the Team Lead answers in the chat); a new chat runs on `cli` when one was picked. `files`:
  *  paths of files added to the message, which go with it (the text may be empty then); one that can't be read fails the send. */

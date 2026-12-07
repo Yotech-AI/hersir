@@ -9,7 +9,7 @@ import { answerChatOn, chatClis, checkFiles, editQueuedChat, pasteClipboardImage
 import { go } from "../../router";
 import { chatRunsOn, groupMessages, SUGGESTIONS, toolName, type Group } from "../../lib/chat";
 import { adoptNewChat, chatSideKey, setChatCards } from "../../lib/chatSide";
-import { linkedCards } from "../../lib/chatOpen";
+import { chatCards, chatHolds } from "../../lib/chatPages";
 import { addPaths, keepUploads } from "../../lib/files";
 import { heldCards, onItsHold, outsideLabel, placeHeld, placePending } from "../../lib/pending";
 import { usePending, type Pending } from "../../lib/usePending";
@@ -189,6 +189,10 @@ function Queued({ q, waiting, onError }: { q: QueuedMessage; waiting: boolean; o
   );
 }
 
+/** GA-420: scrolled up to within this many pixels of the top, a long chat's earlier messages come, as with Show earlier
+ *  messages. */
+const EARLIER_AT = 300;
+
 /** About how tall a group of messages draws, before it is measured: a header, and a line per 90 characters. */
 function groupHeight(g: Group): number {
   if (g.side === "system") return 52;
@@ -200,11 +204,13 @@ function groupHeight(g: Group): number {
 export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
   threadId: string | null; thread?: Thread; agent: Member; youId?: string; onCreated?: (id: string) => void;
 }) {
-  const { messages, draft, tool, working, queue, error, setWorking, pending: calls } = useChat(threadId);
+  const { messages, draft, tool, working, queue, error, setWorking, pending: calls, hasEarlier, showEarlier, loadingEarlier, linkedCards: linked,
+    held: holds, loaded } = useChat(threadId);
   // GA-102: the Team Lead's calls that wait for your approval in this chat, each under the answer that tried it.
   const waitingCalls = useMemo(() => (calls ?? []).filter((a) => a.threadId === threadId), [calls, threadId]);
   // GA-312: the cards this chat's answers put on the waiting-for-OK hold, and of those, the ones on it now (kept live).
-  const held = useMemo(() => heldCards(messages), [messages]);
+  // GA-420: of the whole chat, also before the messages shown (useChat's `held`), and those held since.
+  const held = useMemo(() => heldCards(chatHolds(holds ?? null, messages)), [holds, messages]);
   const heldNow = useHeldCards(useMemo(() => held.map((c) => c.id), [held]));
   // GA-261: the chat used a tool from outside Hersir (the line above the text box says so); of this chat only.
   const outsideTool = thread && thread.id === threadId ? thread.outsideTool ?? null : null;
@@ -328,8 +334,9 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
   // Worked out again only when the messages or the waiting calls change, not for each streamed piece (GA-176).
   const groups = useMemo(() => groupMessages(messages), [messages]);
   // The cards the Chief's answers link are the chat's too (GA-298): the Board tab marks them, and their project is the
-  // chat's when the chat isn't about cards.
-  const named = useMemo(() => linkedCards(messages.filter((m) => m.role !== "user" && m.role !== "tool" && m.role !== "system").map((m) => m.bodyMd ?? "").join("\n\n")).join(" "), [messages]);
+  // chat's when the chat isn't about cards. GA-420: of the whole chat, also before the messages shown (useChat's
+  // `linkedCards`), and those linked since.
+  const named = useMemo(() => chatCards(linked ?? null, messages).join(" "), [linked, messages]);
   useEffect(() => { setChatCards(chatSideKey(threadId ?? undefined, false), "named", named ? named.split(" ") : []); }, [threadId, named]);
   // Only the groups in sight, and a margin around them, are in the page (GA-190): a long chat opens and scrolls like a
   // short one. Each group's height is measured as it shows; the others are space of the height they had, or are thought
@@ -352,6 +359,38 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
     const at = Math.round(l.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop);
     if (at !== above) setAbove(at);
   });
+  // GA-420: a long chat shows its newest messages; Show earlier messages, or scrolling up to the top, puts the ones before
+  // them above, and what was in sight stays where it was. That is a group in sight (not the first one, which can take in
+  // the earlier messages' last ones: lib/chat's groupMessages) and how far the view is from its top, kept until the
+  // earlier messages are in. Where a group is in the column: its place in the list (less the list's start the virtualizer
+  // has) below where the list starts now (the button above it goes with the chat's first message).
+  const anchor = useRef<{ first: string; key: string; from: number } | null>(null);
+  const groupTop = (start: number) => {
+    const s = scroller.current, l = list.current;
+    if (!s || !l || typeof l.getBoundingClientRect !== "function") return start;
+    return start - virt.options.scrollMargin + l.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop;
+  };
+  const earlier = () => {
+    const s = scroller.current, first = messages[0];
+    if (!hasEarlier || loadingEarlier || !showEarlier || !s || !first) return;
+    const items = virt.measurementsCache;
+    let at = virt.getVirtualItemForOffset(s.scrollTop);
+    if (at && at.index === 0 && items.length > 1) at = items[1];
+    anchor.current = at ? { first: first.id, key: String(at.key), from: s.scrollTop - groupTop(at.start) } : null;
+    showEarlier();
+  };
+  useLayoutEffect(() => {
+    const a = anchor.current, s = scroller.current;
+    if (!a) return;
+    // not in yet: it waits while they are on their way
+    if (messages[0]?.id === a.first) { if (!loadingEarlier) anchor.current = null; return; }
+    anchor.current = null;
+    const i = groups.findIndex((g) => g.key === a.key);
+    const item = i < 0 ? undefined : virt.measurementsCache[i];
+    if (s && item) s.scrollTop = Math.max(0, groupTop(item.start) + a.from);
+  }, [messages, loadingEarlier]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the last scroll's place: scrolling up to the top asks for the earlier messages, scrolling down never does
+  const lastTop = useRef(0);
   const last = groups[groups.length - 1];
   const placed = useMemo(() => placePending(groups, waitingCalls), [groups, waitingCalls]);
   // a card shows while it is on the hold its answer put on, not on one another chat put on after that came off
@@ -375,10 +414,17 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
   return (
     <section className={`chat-main${dropping ? " dropping" : ""}`} ref={zone}>
       {dropping && <div className="chat-drop" role="status"><span>Drop to add to this message</span></div>}
-      <div className="chat-scroll" ref={scroller} onScroll={(e) => { const s = e.currentTarget; pinned.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80; }}>
+      <div className="chat-scroll" ref={scroller} onScroll={(e) => {
+        const s = e.currentTarget;
+        pinned.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80;
+        const up = s.scrollTop < lastTop.current;
+        lastTop.current = s.scrollTop;
+        if (up && s.scrollTop < EARLIER_AT) earlier();
+      }}>
         <div className="chat-col">
           {error && <div className="error-banner" role="alert">{error}</div>}
-          {messages.length === 0 && !working && (
+          {/* GA-420: until its newest messages come, a chat that has some isn't shown as a new one */}
+          {messages.length === 0 && !working && loaded !== false && (
             <div className="chat-start">
               <Avatar name={agent.name} kind="agent" size="xl" role={agent.roleKey} />
               <h2>Ask {agent.name}</h2>
@@ -386,6 +432,12 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
               <div className="suggestions">
                 {SUGGESTIONS.map((s) => <button key={s.label} className="btn" onClick={() => box.current?.set(s.text)}>{s.label}</button>)}
               </div>
+            </div>
+          )}
+          {hasEarlier && messages.length > 0 && (
+            <div className="chat-earlier">
+              <button type="button" className="btn sm" onClick={earlier} disabled={loadingEarlier} aria-busy={loadingEarlier || undefined}>
+                {loadingEarlier ? "Loading earlier messages…" : "Show earlier messages"}</button>
             </div>
           )}
           <div ref={list}>

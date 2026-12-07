@@ -783,6 +783,13 @@ export type ChatMessage = { id: string; threadId: string; role: string; authorId
   meta?: ChatNoteMeta | null;
   /** The files you added to the message. */
   files?: FileRow[] };
+/** GA-420: a page of a chat's messages (chat_messages_page). `messages`: in the order written, as chat_messages gives them.
+ *  `hasEarlier`: the chat has messages before the first of them; `hasLater`: after the last. Without `before` (empty with
+ *  it): `linkedCards`, the cards the Chief's messages link anywhere in the chat (lib/chatOpen's linkedCards, in upper case,
+ *  each once, in order), and `held`, each tool message in the chat whose result put a card on the waiting-for-OK hold, in
+ *  order, as lib/pending's heldCards reads them: its tool holds only the call's `id`, `isError` and a `result` with
+ *  `on_hold` and the card's `id`, `identifier` and `hold_at`. */
+export type ChatPage = { messages: ChatMessage[]; hasEarlier: boolean; hasLater: boolean; linkedCards: string[]; held: ChatMessage[] };
 /** Paths picked or dropped for a chat message: those that can be added, and why each other one can't. */
 export type FileCheck = { ok: string[]; failed: string[] };
 /** A chat the Archive found, with the newest of its messages (yours or the Team Lead's) whose text matches; none when only
