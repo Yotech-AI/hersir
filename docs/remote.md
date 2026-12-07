@@ -497,6 +497,13 @@ The terminal app (`hersir-tui`) uses the Hersir that runs on the same computer t
 - **What it may call.** The allowlist as a full device, and `LOCAL` (`dispatch.rs`): every command of `HOST_ONLY` but
   the window's own. None of a device's argument checks apply: it runs on this computer, as you. A device still gets
   `host_only` for every command of `LOCAL`.
+- **The Chief in a terminal (GA-407, contract C2).** `chief_terminal_open {cols, rows, runsOn, fresh}` starts the
+  Chief's CLI (Claude Code or Codex: the chat's Runs on, or `runsOn` by its name in Settings → Coding CLIs) in a terminal
+  named "Chief", in `<data>/lead` (`chief_terminal.rs`), and answers `{"id", "threadId", "runsOn", "resumed": false}`;
+  `attach` and the terminal calls work on it as on any terminal. It continues the chat's last session unless `fresh`.
+  While it runs it answers that one with `resumed: true`; another CLI or `fresh: true` fails with "The Chief already runs
+  in a terminal on <CLI>: end that session first." `chief_terminal_thread` answers `{"threadId", "terminalId",
+  "runsOn"}`, the last two null when none runs. Its chat refuses `send_chat`, `send_chat_queue` and `answer_chat_on`.
 
 | Kind | When | Sentence |
 |---|---|---|

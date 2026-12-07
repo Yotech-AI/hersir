@@ -187,6 +187,15 @@ Its foot has **Comment** (the foot becomes the comment box: Ctrl+Enter or Commen
 
 The tool strip shows the Card icon with how many cards are open; a click or Alt+4 (Option+4 on macOS) shows or hides them, and its right-click menu has **Close all**. Ctrl+W (Cmd+W) closes the shown Card tab.
 
+## In a terminal
+
+`hersir chief`, in the terminal app, talks with the Chief in its coding CLI, Claude Code or Codex (its Runs on, or the one you name), in a terminal of Hersir's named Chief. There it has the CLI's full tools: your own settings, MCP servers, skills, slash commands and hooks, each with the CLI's own permission prompts. Hersir never starts it with a flag that skips them. It works in its own folder and reads its copies of your code and its folders, as in chat.
+
+- **One chat:** "Chief in the terminal", on the Chat page like any chat. It keeps the session, so the next `hersir chief` goes on where the last one stopped; a new session starts only when you ask for one. You answer in the terminal: sending a message in that chat on the Chat page says "This chat is the Chief in the terminal: answer there (hersir chief)."
+- **One at a time:** while it runs, `hersir chief` shows the same terminal. Another CLI or a new session waits until you end that one.
+- **Your Approve:** Hersir can't see what the CLI's own tools did, so the chat counts as having used a tool from outside Hersir from the start. It says so once: "The Chief in the terminal has its CLI's full tools: what it does in Hersir waits for your Approve." Every call of Hersir's tools that changes something waits in that chat for your Approve or Discard, as [above](#approve-with-one-click), and in [the Inbox](inbox.md); tools that only read run at once.
+- **Its key** for Hersir's tools works only for the CLI and what it starts, and ends with the terminal.
+
 ## Read more
 
 - [The Inbox](inbox.md): the Chief's questions and the calls that wait for your OK.

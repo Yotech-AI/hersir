@@ -562,8 +562,7 @@ impl Cx<'_> {
         };
         match kept {
             Ok(()) => format!("{name} wasn't run: here you have your CLI's full tools, so what you do in Hersir waits for the user's Approve. \
-                Hersir keeps the call for them to approve with one click, in hersir-tui or on Hersir's Chat page. Tell them in a sentence what \
-                it does."),
+                Hersir keeps the call for them to approve with one click. Tell them in a sentence what it does."),
             Err(e) => format!("{name} wasn't run: here you have your CLI's full tools, so what you do in Hersir waits for the user's Approve, \
                 and Hersir couldn't keep the call for them ({e}). Tell the user what you would do, so they can do it themselves in Hersir."),
         }

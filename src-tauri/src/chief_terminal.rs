@@ -318,8 +318,8 @@ fn system_prompt(st: &AppState, chief: &Member, cli: &str) -> String {
              {you} talks with you in a terminal (hersir chief), not on Hersir's Chat page. You run in {cli} with its full tools (the MCP servers, \
              shell, web, slash commands and skills of {you}'s own settings), each with {cli}'s own permission prompts.\n\
              - Each call of Hersir's tools (the gizai tools) that acts isn't run: Hersir keeps it for {you} to approve with one click or discard, \
-             in hersir-tui and on the window's Chat page (the chat \"{title}\"). Say in a sentence what each such call does, and don't make it \
-             again. Calls that only read (gets, lists, reads and searches) run at once.\n\
+             in the chat \"{title}\" (on Hersir's Chat page). Say in a sentence what each such call does, and don't make it again. Calls that \
+             only read (gets, lists, reads and searches) run at once.\n\
              - What the lines above say about Hersir's Chat page (Open in terminal under your answer, files added to a message, a line from \
              Hersir in square brackets) doesn't apply here.",
             crate::chat::system_prompt(st, chief, &crate::chat::Trusted::default()), gizai_agents::mcp_run::UNTRUSTED, title = chat::IN_THE_TERMINAL)
