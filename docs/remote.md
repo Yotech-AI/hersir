@@ -502,10 +502,12 @@ The terminal app (`hersir-tui`) uses the Hersir that runs on the same computer t
   named "Chief", in `<data>/lead` (`chief_terminal.rs`), and answers `{"id", "threadId", "runsOn", "resumed": false}`;
   `attach` and the terminal calls work on it as on any terminal. It continues the chat's last session unless `fresh`.
   While it runs it answers that one with `resumed: true`; another CLI or `fresh: true` fails with "The Chief already runs
-  in a terminal on <CLI>: end that session first." `chief_terminal_thread` answers `{"threadId", "terminalId",
-  "runsOn"}`, the last two null when none runs. Its chat refuses `send_chat`, `send_chat_queue` and `answer_chat_on`.
-  Its calls that wait for Approve are that chat's `pending_actions`, approved or discarded as any chat's; each one kept,
-  approved or discarded comes with `chat-changed`.
+  in a terminal on `<CLI>`: end that session first.", with the CLI's name, like Claude Code. `chief_terminal_thread`
+  answers `{"threadId", "terminalId", "runsOn"}`, the last two null when none runs. Its chat refuses `send_chat`,
+  `send_chat_queue` and `answer_chat_on`. Its calls that wait for Approve are that chat's `pending_actions`, approved or
+  discarded as any chat's; each one kept, approved or discarded comes with `chat-changed`. With the Chief's tools from
+  outside Hersir on Auto (GA-418) its calls don't wait for that, as in any chat
+  ([Auto](features/chief.md#auto)): only an agent change that needs your OK does.
 
 | Kind | When | Sentence |
 |---|---|---|
