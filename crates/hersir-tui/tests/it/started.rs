@@ -201,6 +201,30 @@ fn no_key_or_a_key_hersir_refuses_says_so_and_exits_with_code_1() {
     assert!(p.started().is_none(), "no Hersir started");
 }
 
+/// GA-406 QA 2: a Hersir that runs already gets one hello: a key it refuses, or no key (then the one hello, with no key,
+/// asks whether it has the client API), stops hersir-tui at once, with no waiting for a key.
+#[test]
+fn a_hersir_running_already_gets_one_hello_and_no_waiting() {
+    let p = Program::new();
+    let fake = FakeHersir::start();
+    let keychain = fake::keychain(&fake.dir, Some("an older key"));
+    let t = Instant::now();
+    let (code, _, err) = run(&mut p.command_with(&fake.dir, &keychain));
+    assert_eq!(code, 1, "{err}");
+    assert_eq!(err.trim(), NOT_THE_KEY);
+    assert!(t.elapsed() < Duration::from_secs(10), "it took {:?}", t.elapsed());
+    assert_eq!(fake.hellos().len(), 1, "{:?}", fake.hellos());
+    let t = Instant::now();
+    let (code, _, err) = run(&mut p.command(&fake.dir));
+    assert_eq!(code, 1, "{err}");
+    assert_eq!(err.trim(), "hersir-tui finds no terminal key. Start Hersir once: it makes the terminal key.");
+    assert!(t.elapsed() < Duration::from_secs(10), "it took {:?}", t.elapsed());
+    let hellos = fake.hellos();
+    assert_eq!(hellos.len(), 2, "{hellos:?}");
+    assert_eq!(hellos[1]["token"], "");
+    assert!(p.started().is_none(), "no Hersir started");
+}
+
 /// Linux: a keychain that can't be reached (no session bus, so no Secret Service) says what to do; a release build reads
 /// the keychain, as a debug one does without HERSIR_FAKE_KEYCHAIN.
 #[cfg(target_os = "linux")]
@@ -404,6 +428,143 @@ fn hersir_started_for_the_first_time_is_reached_once_it_made_its_key() {
     assert_eq!(fake.hellos().last().map(|h| h["token"].clone()), Some(json!(KEY)), "{err}");
     assert!(err.contains("hersir-tui can't draw in this terminal"), "{err}");
     fake.quit();
+}
+
+/// hersir-tui on the data folder `data` (with `keychain`) starts Hersir (the fake `hersir` beside it); once that ran, the
+/// fake Hersir listens on `data` and answers hellos as `hello` says. hersir-tui's output, and how long it took after the
+/// socket answered.
+#[cfg(unix)]
+fn started_then_listening(p: &Program, data: &Path, keychain: &Path, hello: Hello) -> (FakeHersir, Output, Duration) {
+    let child = spawn(&mut p.command_with(data, keychain));
+    assert!(fake::wait_until(Duration::from_secs(10), || p.started().is_some()), "hersir --background didn't run");
+    let mut fake = FakeHersir::at(data);
+    fake.set_hello(hello);
+    fake.listen();
+    let t = Instant::now();
+    let out = finish(child, Duration::from_secs(60));
+    (fake, out, t.elapsed())
+}
+
+#[cfg(unix)]
+fn stderr(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+/// GA-406 QA 2: a Hersir that starts while the keychain still holds a key it no longer knows makes a new one
+/// (terminal_client::ensure): hersir-tui, which started it, reads the key again and says hello again until Hersir
+/// accepts it, rather than stopping on the old key's refusal.
+#[cfg(unix)]
+#[test]
+fn a_started_hersir_that_replaces_an_old_key_is_reached_with_its_new_one() {
+    let p = Program::new();
+    let data = Folder::new("newkey");
+    let keychain = fake::keychain(&data.0, Some("an older key"));
+    let child = spawn(&mut p.command_with(&data.0, &keychain));
+    assert!(fake::wait_until(Duration::from_secs(10), || p.started().is_some()), "hersir --background didn't run");
+    let mut fake = FakeHersir::at(&data.0);
+    fake.listen();
+    // the old key is refused, and hersir-tui tries again
+    assert!(fake::wait_until(Duration::from_secs(10), || fake.hellos().len() >= 2), "no second hello: {:?}", fake.hellos());
+    fake::keychain(&data.0, Some(KEY));
+    let out = finish(child, Duration::from_secs(40));
+    let err = stderr(&out);
+    assert!(err.starts_with("Starting Hersir…"), "{err}");
+    assert!(!err.contains(NOT_THE_KEY), "it stopped on the old key:\n{err}");
+    let hellos = fake.hellos();
+    assert_eq!(hellos[0]["token"], "an older key");
+    assert_eq!(hellos.last().unwrap()["token"], KEY, "{hellos:?}");
+    // one connection that Hersir accepted, watching once
+    assert_eq!(fake.watches().len(), 1, "{err}");
+    assert!(err.contains("hersir-tui can't draw in this terminal"), "{err}");
+    fake.quit();
+}
+
+/// GA-406 QA 2: a Hersir that hersir-tui started but whose key never comes: after the start's 30 seconds (counted from
+/// the start), the no-key sentence and exit code 1. Meanwhile it asked once, with no key, whether this Hersir has the
+/// client API, and said no other hello.
+#[cfg(unix)]
+#[test]
+fn a_started_hersir_whose_key_never_comes_says_so_after_the_start_wait() {
+    let p = Program::new();
+    let parent = Folder::new("nokeyever");
+    let data = parent.0.join("data");
+    let keychain = fake::keychain(&data, None);
+    let t = Instant::now();
+    let (mut fake, out, _) = started_then_listening(&p, &data, &keychain, Hello::welcome());
+    let waited = t.elapsed();
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.starts_with("Starting Hersir…"), "{err}");
+    assert_eq!(err.lines().last(), Some("hersir-tui finds no terminal key. Start Hersir once: it makes the terminal key."), "{err}");
+    let start_wait = hersir_tui::hersir::START_WAIT;
+    assert!(waited >= start_wait - Duration::from_secs(1), "it gave up after {waited:?}");
+    assert!(waited < start_wait + Duration::from_secs(10), "it waited {waited:?}");
+    let hellos = fake.hellos();
+    assert_eq!(hellos.len(), 1, "{hellos:?}");
+    assert_eq!(hellos[0]["token"], "");
+    assert_eq!(hellos[0]["protocol"], "hersir-client/1");
+    fake.quit();
+}
+
+/// GA-406 QA 2: a Hersir that hersir-tui started and that turns out to be one from before the client API, or one that
+/// serves only newer hersir-tui, gets its sentence at once (not after the start's 30 seconds), with exit code 1.
+#[cfg(unix)]
+#[test]
+fn a_started_hersir_without_the_client_api_or_too_new_is_told_at_once() {
+    let p = Program::new();
+    // an older Hersir never makes a key
+    let parent = Folder::new("startedold");
+    let data = parent.0.join("data");
+    let keychain = fake::keychain(&data, None);
+    let (mut fake, out, took) = started_then_listening(&p, &data, &keychain, Hello::Mcp);
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.starts_with("Starting Hersir…"), "{err}");
+    assert_eq!(err.lines().last(), Some("Hersir 0.21.0 has no terminal API yet: update Hersir."), "{err}");
+    assert!(took < Duration::from_secs(10), "it took {took:?}");
+    assert_eq!(fake.hellos().len(), 1);
+    fake.quit();
+    // one that has a key, and serves only hersir-tui 99 and newer (started again: the fake `hersir` writes anew)
+    std::fs::remove_file(&p.started).unwrap();
+    let data = Folder::new("startednewer");
+    let keychain = fake::keychain(&data.0, Some(KEY));
+    let newer = Hello::Welcome { version: "99.1.0".into(), min_client: "99.0.0".into() };
+    let (mut fake, out, took) = started_then_listening(&p, &data.0, &keychain, newer);
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.starts_with("Starting Hersir…"), "{err}");
+    assert_eq!(err.lines().last(), Some(format!("Update Hersir: hersir-tui {VERSION} is older than Hersir 99.1.0 serves.").as_str()), "{err}");
+    assert!(took < Duration::from_secs(10), "it took {took:?}");
+    assert_eq!(fake.hellos().len(), 1);
+    fake.quit();
+}
+
+/// GA-406 QA 2: a Hersir that holds its lock and is still starting: hersir-tui waits for its socket, then for its key
+/// (within the same 30 seconds), and reaches it; it never starts a second Hersir.
+#[cfg(unix)]
+#[test]
+fn a_starting_hersir_that_holds_the_lock_is_reached_once_it_made_its_key() {
+    let p = Program::new();
+    let data = Folder::new("starting");
+    let lock = std::fs::File::create(data.0.join("gizai.lock")).unwrap();
+    lock.lock().unwrap();
+    let child = spawn(&mut p.command(&data.0));
+    std::thread::sleep(Duration::from_secs(1));
+    let mut fake = FakeHersir::at(&data.0);
+    fake.listen();
+    std::thread::sleep(Duration::from_millis(500));
+    fake::keychain(&data.0, Some(KEY));
+    let out = finish(child, Duration::from_secs(40));
+    let err = stderr(&out);
+    assert!(err.starts_with("Waiting for Hersir…"), "{err}");
+    assert!(!err.contains("Starting Hersir"), "{err}");
+    assert!(!err.contains("finds no terminal key"), "{err}");
+    assert!(p.started().is_none(), "a second Hersir was started: {:?}", p.started());
+    assert_eq!(fake.hellos().last().map(|h| h["token"].clone()), Some(json!(KEY)), "{err}");
+    assert_eq!(fake.watches().len(), 1, "{err}");
+    assert!(err.contains("hersir-tui can't draw in this terminal"), "{err}");
+    fake.quit();
+    drop(lock);
 }
 
 #[cfg(unix)]
