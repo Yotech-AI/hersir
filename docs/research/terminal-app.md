@@ -727,3 +727,225 @@ sends nothing anywhere but to Hersir's socket, and keeps nothing on disk but its
 The PWA (unchanged; it already shares the allowlist), other AI apps as clients (GA-347), a Herdr plugin, running runs as
 interactive sessions, images over SSH, the TUI as a Remote device of another computer, a Windows service, the Memory
 graph, the Docs page itself, the Editor itself, and drag and drop.
+
+---
+
+## 6. Proposed cards
+
+Eleven cards in three phases. One feature, the terminal app, but a big one: each card is one pull request that fits one
+agent run. The TUI is Rust: the agent that builds a TUI card needs `cargo` in its allowed commands (open question 7).
+
+| # | Card | Role | Starts in | Builds on | Can run beside |
+|---|---|---|---|---|---|
+| **Phase 1** |
+| T1 | Design: Hersir in the terminal: views, keys and colours | design | Design | — | T2 |
+| T2 | The terminal app's API on Hersir's socket, its key, and `hersir-tui status` | backend | To do | — | T1 |
+| T3 | `hersir-tui`: the board, a card, live runs and the Inbox (read-only) | frontend | To do | T1, T2 | T4 |
+| T4 | The Chief on Claude Code CLI, started by Hersir | backend | To do | T2 | T3 |
+| **Phase 2** |
+| T5 | `hersir-tui` acts: cards, runs, holds and approvals | frontend | To do | T3 | T6, T8 |
+| T6 | `hersir-tui`: Hersir's own chat with the Chief | frontend | To do | T3 | T5, T8 |
+| T7 | `hersir-tui` in tmux and Zellij; Changes and screenshots | frontend | To do | T5, T4 | T6, T8 |
+| **Phase 3** |
+| T8 | The engine in a crate of its own, part 1: state, start and loops | backend | To do | T4 | T5, T6, T7 |
+| T9 | The engine, part 2: the commands' bodies as engine functions | backend | To do | T8 | T7 |
+| T10 | `hersir-tui serve`: Hersir with no desktop | backend | To do | T9 | — |
+| T11 | `hersir-tui`: Settings, agents, teams, clients and projects, Memory, Usage, files | frontend | To do | T5, T10 | — |
+
+### Phase 1: the Chief on Claude Code CLI, and a read-only board
+
+**T1. Design: Hersir in the terminal: views, keys and colours** (design, Design)
+Writes `design/terminal.md`: the board, a card, a live run, the Inbox, the Chief's pane and the status bar as text
+screens at 160, 120, 80 and 60 columns, from the sketches in `docs/research/terminal-app.md` §3.5; one key table; the
+tokens' colours in truecolor, 256 and the terminal's 16; the empty, loading, offline and error states.
+- [ ] Each view at the four widths, with its empty state ("Nothing needs you."), "Hersir isn't running" and a refusal shown
+- [ ] One key table for all views; no key a view uses clashes with tmux's prefix (Ctrl+B), Zellij's default modes or Claude Code's own keys, in the Chief's pane
+- [ ] Teal only for an agent at work, gold only for needs you, blue for focus and links; each colour named by its token
+- [ ] Every text is the window's where the window says the same thing (named with its file)
+- [ ] Mouse: what a click and the wheel do in each view
+
+**T2. The terminal app's API on Hersir's socket, its key, and `hersir-tui status`** (backend, To do)
+Contract C1 below. The client protocol beside MCP on the socket; calls through Remote's allowlist plus `LOCAL`; `watch`
+with Remote's event queues; Settings → MCP servers → Terminal app; a crate `crates/hersir-tui` with `hersir-tui status`.
+- [ ] A hello with `"protocol": "hersir-client/1"` and a terminal key gets the welcome line; a hello without `protocol` is MCP as before (the `hersir-mcp` and Claude Desktop tests pass unchanged)
+- [ ] A Claude Desktop key, a chat turn's token, a revoked or unknown key: `{"error": …}` and the connection closes
+- [ ] `call` runs each command on `ALLOWED` and `LOCAL` with the window's arguments and rules; one on `HOST_ONLY` answers kind `host_only`, an unknown one `unknown`
+- [ ] `watch` delivers the window's payloads; `run-events` and `chat-events` at most once every 250 ms per run or chat, in order, a change never before the events that came first (GA-396)
+- [ ] Settings → MCP servers → Terminal app: Connect, Connect again, Disconnect, Connected since, Last actions; Disconnect ends an open connection at its next message
+- [ ] The key is in the keychain; the database keeps only its fingerprint; it never shows in a log
+- [ ] `hersir-tui status` prints "Connected to Hersir 0.23.0 on PC as Jeffrey", or why not ("Hersir isn't running", "Connect the terminal app first: …"), with exit codes 0 and 1
+- [ ] The test that puts every `#[tauri::command]` on a list knows `LOCAL`; CI green on Linux, macOS and Windows
+
+**T3. `hersir-tui`: the board, a card, live runs and the Inbox (read-only)** (frontend, To do; builds on T1, T2)
+The views of T1 on ratatui and crossterm, following Hersir's events: `hersir-tui` (a default layout), `hersir-tui board`,
+`card <id>`, `run <id>`, `inbox`; the status bar with the Claude Code accounts' limits; OSC 7501 from `run` and `inbox`.
+Nothing changes Hersir yet; a key that would says "Comes in a later version".
+- [ ] The board: columns side by side with Auto or Manual, cards with id, title, priority, labels, assignee, `● working` and `◆` needs you, "Waits for GA-226"; team and project filters; `/` search
+- [ ] A card: properties, description and criteria as Markdown, comments, activity, runs, pull request and QA's verdict
+- [ ] A live run: its events as they come (tool lines, text, refusals, pushes), its limits in the header, follow and scroll
+- [ ] The Inbox: the window's three groups in its order, with counts; the status bar's count matches the window's
+- [ ] Each view updates from events within a second of the window, with no polling; "Hersir isn't running" and back again when it returns
+- [ ] `run` writes OSC 7501 `working`, `blocked` (`kind=question`), `done` and `error`; `inbox` writes `blocked` while anything waits
+- [ ] Views drawn on `TestBackend` at 120, 80 and 60 columns match T1's screens; `NO_COLOR` and 16-colour modes
+- [ ] Runs on Linux, macOS and Windows (Windows Terminal)
+
+**T4. The Chief on Claude Code CLI, started by Hersir** (backend, To do; builds on T2)
+Contract C2 below. Hersir starts interactive Claude Code as the Chief in one of its terminals (§3.4), with a key bound to
+that terminal's process tree; reads the session's transcript for marks, kept calls and usage; `hersir-tui attach`.
+Starts with the spike: a fake `claude` that writes its transcript, and the real Claude Code's transcript format checked
+by hand on Jefsev's computer (a `run_for_me` line), before the rest is built on it.
+- [ ] `chief_terminal_open` starts it on the account picked, in `<data>/lead`, with the Chief's brief, its MCP servers and Hersir's as `hersir`, the code copies as `--add-dir`; a second call answers the one that runs
+- [ ] The MCP config file is gone once Claude Code's servers started; the key works only for processes in that terminal's tree, and ends with it
+- [ ] After a tool from outside Hersir in the session (not on Allow), Hersir's tools that change something are kept for Approve in the terminal's thread, with the window's previews; holds only the user clears stay refused
+- [ ] If the spike shows the transcript can't be read in time, the fallback holds instead: a `PreToolUse` hook, or Claude Desktop's rule with its sentence above the pane; the card says which and why
+- [ ] The session's tokens and cost count under the Chief's line in Usage; its limits feed Subscription limits
+- [ ] `hersir-tui attach chief` relays the terminal raw (keys, output, resize), detaches with Ctrl+\ twice and leaves the Chief running
+- [ ] The thread "Chief in the terminal" shows in the window's Chat list and Archive; quitting Hersir ends the session as it ends terminals
+
+### Phase 2: acting on cards and runs
+
+**T5. `hersir-tui` acts: cards, runs, holds and approvals** (frontend, To do; builds on T3)
+- [ ] Move (`m`, `<`, `>`), comment (box or `$EDITOR`), new card and edit its fields (long text in `$EDITOR`), labels, priority, builds on, archive and restore, Move all and Archive all with the window's questions, tick and Undo
+- [ ] Run, Stop, Continue with a note, Run this for me → Done, continue; Clear hold and OK
+- [ ] Approve, Discard and Approve all on kept calls, in the Inbox, with their previews
+- [ ] A refusal shows Hersir's sentence where the action was; nothing is changed by the TUI's own rules
+- [ ] Each action shows in the card's activity as the window's does, and in Settings → Terminal app → Last actions
+
+**T6. `hersir-tui`: Hersir's own chat with the Chief** (frontend, To do; builds on T3)
+- [ ] Recent, Pinned and Archive (search); pin and unpin; rename
+- [ ] The answer as it is written, with tool lines; Stop
+- [ ] The queue: edit, remove, Send now; a stopped answer's queue waits for Send now
+- [ ] Files by path (`Ctrl+O`), with the window's limits; `@` completion of tasks, projects, clients, agents, people and docs
+- [ ] Runs on, and Answer on another account after a usage limit
+- [ ] Kept calls under the answer with Approve and Discard; the marked chat's line; Waiting for your OK with OK
+- [ ] A card id in the chat opens the card pane beside it
+
+**T7. `hersir-tui` in tmux and Zellij; Changes and screenshots** (frontend, To do; builds on T5, T4)
+- [ ] `hersir-tui up --tmux` and `--zellij` start a session with the Chief (`attach chief`), the board, the Inbox, and a pane per live run that opens when it starts and closes a minute after it ends, at most 4 (the rest as one tab)
+- [ ] Open in terminal and open interactively (`cd <worktree> && claude --resume <id>`) open a new pane, never typing anything; without a multiplexer they print the command
+- [ ] `E` opens a project's folder or a card's worktree in `$EDITOR` in a new pane; a worktree an agent works in is refused with the window's sentence
+- [ ] A card's Changes: files and coloured diffs, `n`/`p`, a run's own changes, `o` to `$GIT_PAGER`
+- [ ] Screenshots inline in kitty, Ghostty and WezTerm (and sixel terminals), else a list that opens each in the system's viewer
+- [ ] Tested against a detached tmux on its own socket, never the user's
+
+### Phase 3: headless, and the rest
+
+**T8. The engine in a crate of its own, part 1: state, start and loops** (backend, To do; builds on T4)
+Moves `AppState`, `open_data`, the loops of `lib.rs`'s `setup`, `notify`, and the `src-tauri` modules that don't import
+Tauri into `crates/hersir-engine`; desktop notifications behind a trait; `src-tauri` keeps the window, tray, menu and
+commands. No behaviour changes.
+- [ ] `crates/hersir-engine` doesn't depend on Tauri, GTK or WebKit (`cargo tree -p hersir-engine` shows none)
+- [ ] The desktop app starts, runs agents, chats and checks the board as before; all tests pass, moved where they belong
+- [ ] `gizai_lib` re-exports what tests and examples used, so no test changes but its `use` lines
+
+**T9. The engine, part 2: the commands' bodies as engine functions** (backend, To do; builds on T8)
+- [ ] Each command on `ALLOWED` and `LOCAL` has its body in `hersir_engine::commands` as `fn(&AppState, …) -> Result<T, String>`; the Tauri command calls it
+- [ ] Remote's dispatch and the client API run them without an `AppHandle`; the tests' mock Tauri runtime goes from those tests
+- [ ] No answer, sentence or event changes (the existing contract tests pass)
+
+**T10. `hersir-tui serve`: Hersir with no desktop** (backend, To do; builds on T9)
+Contract C3 below.
+- [ ] `hersir-tui serve` takes the data folder's lock, starts the loops and the socket, and serves the client API; a desktop app started on that folder says so, as decided in open question 3
+- [ ] First start on an empty folder asks, as text, what onboarding asks; the terminal key is minted into the keychain
+- [ ] Quitting it (`Ctrl+C`, `hersir-tui serve --stop`, SIGTERM) stops runs first as the app does; a crash is recovered at the next start
+- [ ] Notifications: the Inbox's count and OSC 7501 to attached TUIs, a desktop notification through the terminal where supported, phone pushes when Remote is on
+- [ ] `LOCAL` gains the Settings and agent commands of C3
+- [ ] Docs: running it as a systemd user unit and a launchd agent; works over SSH on a server with no display (CI: Linux without a display)
+
+**T11. `hersir-tui`: Settings, agents, teams, clients and projects, Memory, Usage, files** (frontend, To do; builds on T5, T10)
+- [ ] The rows of §3.2 marked phase 3, each in its form there: forms, `$EDITOR` for long text, the browser for sign-ins and the Docs page, the desktop app for Memory's graph
+- [ ] Usage with bars per day and the per-agent and per-project tables; subscription limits as gauges
+- [ ] Every save shows Hersir's own refusals, as in the window
+
+### The contracts
+
+**C1, T2 → T3, T4, T5, T6, T7, T11: the client API** (`crates/gizai-mcp/src/client.rs`, used by both sides):
+
+```rust
+pub const PROTOCOL: &str = "hersir-client/1";
+
+/// The client's first line.
+#[derive(Serialize, Deserialize)]
+pub struct Hello { pub token: String, pub protocol: String, pub app: String }        // app: "hersir-tui 0.23.0"
+
+/// Hersir's answer to it, or `{"error": "<why>"}` and the connection ends.
+#[derive(Serialize, Deserialize)]
+pub struct Welcome { pub ok: bool, pub protocol: String, pub app: String, pub host: String, pub you_id: String, pub min_client: String }
+
+/// Where Hersir listens for a data folder (moved from src-tauri/src/mcp.rs; the same path).
+pub fn socket_path(data_dir: &Path) -> PathBuf;
+/// The keychain account of the terminal key for a data folder: "terminal:<12 hex of sha256(data dir)>", service "Hersir".
+pub fn key_account(data_dir: &Path) -> String;
+```
+
+Then JSON-RPC 2.0, one message per line, both ways:
+
+```text
+→ {"jsonrpc":"2.0","id":1,"method":"call","params":{"cmd":"<the window's command>","args":{<camelCase, as invoke>}}}
+← {"jsonrpc":"2.0","id":1,"result":<the command's value>}
+← {"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"<sentence>","data":{"kind":"unknown"|"host_only"|"refused"|"failed"}}}
+→ {"jsonrpc":"2.0","id":2,"method":"watch","params":{"events":["rows-changed","runs-changed","run-events","chat-changed","chat-events","update-changed"]}}
+← {"jsonrpc":"2.0","id":2,"result":{"events":[…]}}
+← {"jsonrpc":"2.0","method":"event","params":{"name":"<event>","payload":<the window's payload>}}
+→ {"jsonrpc":"2.0","id":3,"method":"attach","params":{"terminal":"<id>"}}           ← result {} then:
+← {"jsonrpc":"2.0","method":"terminal-output","params":{"terminal":"<id>","seq":<n>,"data":"<base64>"}}
+→ {"jsonrpc":"2.0","id":4,"method":"detach","params":{"terminal":"<id>"}}
+```
+
+Files out: `open_file` and `screenshot_bytes` answer `{"path": "<absolute path>", "mime": "<type>"}`. `LOCAL` in phase 1:
+`terminal_list`, `terminal_open`, `terminal_input`, `terminal_resize`, `terminal_ack`, `terminal_rename`, `terminal_close`,
+`chief_terminal_open`. The terminal commands take the window's arguments (`src-tauri/src/terminal.rs:68-96`):
+`terminal_input { id, data, binary }`, `terminal_resize { id, cols, rows }`, `terminal_ack { id, bytes }`.
+
+**C2, T4 → T3, T7: the Chief's terminal**
+
+```rust
+#[tauri::command] pub async fn chief_terminal_open(st: State<'_, AppState>, cli: Option<String>, cols: u16, rows: u16)
+    -> Result<ChiefTerminal, String>;
+#[derive(Serialize)] #[serde(rename_all = "camelCase")]
+pub struct ChiefTerminal { pub terminal: gizai_agents::terminal::TerminalSession, pub thread_id: String, pub session_id: String }
+```
+
+`cli`: a Coding CLI's id from Settings (a Claude Code account); None is the Chief's own. On `LOCAL`, never on `ALLOWED`.
+
+**C3, T10 → T11: what `LOCAL` gains for Settings** (from `HOST_ONLY`, `dispatch.rs:405-445`): `add_agent`, `update_agent`,
+`save_agent_mcp`, `save_agent_cli_tools`, `ask_cli_tools`, `save_clis`, `find_clis`, `detect_claude`, `detect_gh`,
+`save_mcp_server`, `remove_mcp_server`, `list_mcp_tools`, `scan_claude_code_mcp`, `import_mcp_servers`, `mcp_sign_in`,
+`mcp_sign_out`, `save_browser_entry`, `list_browser_tools`, `check_repo`, `check_agent_folders`, `list_old_worktrees`,
+`remove_old_worktrees`, `remove_old_worktree_anyway`, `save_backup_settings`, `list_backups`, `editor_main`,
+`editor_fetch`, `editor_update`, `team_templates`, `check_team_export`, `save_team_template`, `preview_team_template`,
+`import_team_template`, `github_login`, `github_login_wait`, `github_login_cancel`, `bitbucket_save_login`,
+`bitbucket_remove_login`, `docs_serve`, `claude_desktop_status`, `claude_desktop_connect`, `claude_desktop_disconnect`,
+`onboarding_pending`, `finish_onboarding`, `skip_onboarding`. Each with the window's arguments. The updater, restore,
+Hersir Cloud's sign-in and Remote's pairing stay with the desktop app.
+
+---
+
+## 7. Open questions
+
+1. **Which Chief does the TUI open by default?** Claude Code CLI (interactive, your wish) or Hersir's own chat (every
+   chat feature, phase 2)? *Recommendation:* Claude Code CLI in the Chief's pane; Hersir's chat a key away (`Tab`), both
+   from phase 2.
+2. **Should the Chief's Claude Code get Claude Code's full tools (Bash, Edit, Write)?** Hersir's chat gives it only Read,
+   Glob and Grep, plus Web when on (`chat.rs:1529-1533`). In an interactive session Claude Code asks you before each Bash or
+   Edit. *Recommendation:* Hersir's chat's set by default, and a switch in the Chief's form, "In the terminal: Claude
+   Code's own tools too", off.
+3. **When `hersir-tui serve` holds a data folder, what does the desktop app do on it?** *Recommendation:* in phase 3 it
+   refuses to start with a sentence ("Hersir runs headless on this data (hersir-tui serve): use hersir-tui, or stop it
+   first"); becoming a client of the service, as it is of another computer with Remote, only if you want both at once.
+4. **Is phase 3 (Hersir on a server, no desktop) wanted soon, or only the terminal on your PC?** It decides whether T8 to
+   T10 run beside phase 2 or wait. *Recommendation:* after phase 2, unless you plan to run Hersir on a server now.
+5. **A Herdr plugin?** *Recommendation:* no plugin now: `hersir-tui` views run in Herdr panes and write OSC 7501; revisit
+   when Herdr's socket has authentication and a 1.0.
+6. **Is "Rex" Superlogical's Rex** (the terminal on libghostty, opened to everyone on 3 Dec 2026)? It is the only match I
+   found. *Recommendation:* assume so; nothing in the plan depends on it beyond OSC 7501.
+7. **Who builds the TUI cards?** They are screens, but in Rust. *Recommendation:* the Frontend Agent, with `cargo build`,
+   `cargo test` and `cargo clippy` added to its allowed commands for this project (or a TUI Agent of its own).
+
+---
+
+## 8. Sources
+
+All read on 7 December 2026.
+
+⟦SOURCES⟧
