@@ -228,6 +228,19 @@ runs here too (`RUNS_HERE`): it reads this computer's clipboard into a file here
 of `add_files`, `check_files`, `send_chat`, `open_file` and `screenshot_bytes` are in *Files*. `tauri::ipc::Invoke`
 isn't stable across Tauri's minor versions, so Tauri is pinned to 2.12 (`~2.12`).
 
+### How long a page waits (GA-421)
+
+- **The log**: each forwarded call writes a line at debug level in Hersir's log (`logs::debug`, in a debug build, or a
+  release build started with `RUST_LOG=debug`): `forwarded list_tasks: 462406 bytes in 685 ms`, with `as a blob` and
+  when its blob's id came for an answer over 1 MiB, and `refused after … ms` for a refusal.
+- **Kept answers**: the window keeps the last answer of each screen's read in `READS` (`src/lib/share.ts`, at most 50,
+  the least recently used dropped first), so a page opened again draws at once and asks again in the background; an
+  equal answer draws nothing again. A write's notice marks a kept answer old. Another workspace (another host, this
+  computer, a host back after being offline) starts with none, and nothing is kept while the window switches.
+- **Measuring**: `cargo run -p gizai --example remote_perf -- <dir>` pairs a host on `prep_perf`'s workspace in
+  `<dir>/data` with a device through the fake relay, each message `--delay` ms late (`FakeCloud::set_relay_delay`), and
+  prints the Board's and the Chat's reads: their size, whether they came as a blob, and how long the page waits.
+
 ### You on another computer
 
 `app_info` stays the window's own, so its `you_id` is this computer's person. "You" are a person on each host (research
