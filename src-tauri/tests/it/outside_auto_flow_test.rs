@@ -472,6 +472,24 @@ async fn from_chat_update_agent_and_create_agent_cant_change_the_switch_and_noth
     assert!(t.chief().cli_tools.outside_auto, "a rename keeps the switch");
 }
 
+#[test]
+fn the_agent_forms_save_takes_outsideauto_as_the_window_sends_it_and_left_out_is_ask() {
+    let t = setup();
+    let send = |v: Value| gizai_lib::mcp_servers::save_cli_tools_input(&t.st, &t.lead, serde_json::from_value(v).unwrap()).unwrap();
+    let saved = send(json!({"webSearch": true, "webFetch": true, "fetchDomains": [], "insecureCerts": false, "builtin": [], "slashCommands": false,
+                            "webTrusted": true, "outsideAuto": true}));
+    assert!(saved.outside_auto && saved.web_trusted);
+    assert!(app_chat::outside_auto(&t.st));
+    // the form's Save as cliToolsToSave sends it after Ask again: outsideAuto false, or left out as in data saved before
+    for v in [json!({"webSearch": true, "webFetch": true, "webTrusted": true, "outsideAuto": false}), json!({"webSearch": true, "webFetch": true, "webTrusted": true})] {
+        send(json!({"webSearch": true, "webFetch": true, "outsideAuto": true}));
+        assert!(app_chat::outside_auto(&t.st));
+        let saved = send(v.clone());
+        assert!(!saved.outside_auto && saved.web_trusted, "{v}");
+        assert!(!app_chat::outside_auto(&t.st), "{v}");
+    }
+}
+
 // ---- over Remote ----
 
 #[test]
