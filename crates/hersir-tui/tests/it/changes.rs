@@ -434,6 +434,126 @@ fn folds_and_close_brackets_go_to_the_next_and_previous_change() {
     s.assert_hides("changed 180");
 }
 
+/// One file of 200 lines with one changed line at each of `at` (counted from 1), as card_changes and card_file_diff
+/// answer it; its diff open on a screen of `w` by `h`.
+fn diff_with_changes_at(at: &[usize], w: u16, h: u16) -> Screen {
+    let old: Vec<String> = (1..=200).map(|i| format!("line {i}")).collect();
+    let mut new = old.clone();
+    for &i in at {
+        new[i - 1] = format!("changed {i}");
+    }
+    let hunks: Vec<Value> = at.iter().map(|&i| json!({"oldStart": i, "oldLines": 1, "newStart": i, "newLines": 1})).collect();
+    let n = at.len();
+    let diff = json!({ "path": "big.txt", "oldText": old.join("\n") + "\n", "newText": new.join("\n") + "\n", "hunks": hunks,
+        "patch": null, "binary": false, "tooLarge": false, "oldSize": 2000, "newSize": 2000, "crlf": false });
+    let changes = json!({ "source": "worktree", "from": "abc", "to": null, "baseLabel": "origin/main", "additions": n, "deletions": n,
+        "files": [{ "path": "big.txt", "status": "modified", "additions": n, "deletions": n }], "note": null });
+    let (mut s, _) = recorded(w, h, move |cmd, _, a| match cmd {
+        "card_changes" => Ok(changes.clone()),
+        "card_file_diff" => Ok(diff.clone()),
+        _ => a,
+    });
+    card_then(&mut s, GFW_1, "c Enter");
+    s
+}
+
+/// The diff's rows on screen from its top: the pane's rows under the file's own line.
+fn diff_rows(s: &Screen) -> Vec<String> {
+    let rows = pane_lines(s);
+    let at = rows.iter().rposition(|r| r.contains("big.txt")).expect("the file's line");
+    rows[at + 1..].to_vec()
+}
+
+/// The change at line `c` is shown as `]` and `[` show a change: two rows above it at the top.
+fn assert_change_on_top(s: &Screen, c: usize, side: bool) {
+    let rows = diff_rows(s);
+    let all = rows.join("\n");
+    if side {
+        // one row: the old line on the left, the new one on the right
+        assert!(rows[2].contains(&format!("line {c} ")) && rows[2].ends_with(&format!("changed {c}")), "the change at {c} third:\n{all}");
+    } else {
+        // the removed line, then the added one
+        assert!(rows[2].ends_with(&format!("line {c}")) && rows[3].ends_with(&format!("changed {c}")), "the change at {c} third:\n{all}");
+    }
+}
+
+/// Changes only a few lines apart: each `]` goes on to the next one, each `[` back to the one just before (not the one
+/// before that), and neither goes past the first or the last change; one column and side by side alike.
+#[test]
+fn close_brackets_step_through_changes_a_few_lines_apart_one_by_one() {
+    for (w, side) in [(80, false), (160, true)] {
+        let mut s = diff_with_changes_at(&[20, 22, 24], w, 20);
+        s.keys("z");
+        assert!(diff_rows(&s)[0].ends_with("line 1"), "{w} columns: the top after z");
+        s.keys("]");
+        assert_change_on_top(&s, 20, side);
+        s.keys("]");
+        assert_change_on_top(&s, 22, side);
+        s.keys("]");
+        assert_change_on_top(&s, 24, side);
+        // past the last change: stays
+        s.keys("]");
+        assert_change_on_top(&s, 24, side);
+        s.keys("[");
+        assert_change_on_top(&s, 22, side);
+        s.keys("[");
+        assert_change_on_top(&s, 20, side);
+        // before the first change: stays
+        s.keys("[");
+        assert_change_on_top(&s, 20, side);
+        // ] [ right after each other: back where it was
+        s.keys("] [");
+        assert_change_on_top(&s, 20, side);
+        s.keys("] ] [");
+        assert_change_on_top(&s, 22, side);
+    }
+}
+
+/// Folded, `]` and `[` step through the changes the folds keep, the first one under its fold bar.
+#[test]
+fn close_brackets_step_through_a_folded_diff() {
+    let mut s = diff_with_changes_at(&[20, 22, 100, 180], 80, 12);
+    assert!(diff_rows(&s)[0].contains("16 unchanged lines"), "folded: {:?}", diff_rows(&s));
+    s.keys("]");
+    assert_change_on_top(&s, 20, false);
+    s.keys("]");
+    assert_change_on_top(&s, 22, false);
+    s.keys("]");
+    assert_change_on_top(&s, 100, false);
+    s.keys("[");
+    assert_change_on_top(&s, 22, false);
+    // scrolled by hand between two changes, ] and [ go to the nearest one on each side
+    s.keys("Down Down Down Down Down Down");
+    s.keys("[");
+    assert_change_on_top(&s, 22, false);
+    s.keys("Down");
+    s.keys("]");
+    assert_change_on_top(&s, 100, false);
+}
+
+/// Any error but Hersir's 'can't find what … changed' sentence shows as it is, under "Couldn't load the changes"; the
+/// sentence's reason keeps one full stop.
+#[test]
+fn any_other_changes_error_shows_as_it_is() {
+    let mut s = Screen::with(
+        edited(|cmd, _, a| if cmd == "card_changes" { Err(crate::support::fail("Hersir stopped answering")) } else { Ok(a) }),
+        no_color(), 120, 30);
+    card_then(&mut s, GFW_1, "c");
+    s.assert_shows("Couldn't load the changes: Hersir stopped answering");
+    s.assert_hides("Hersir can't find what this card changed");
+
+    let mut s = Screen::with(
+        edited(|cmd, _, a| {
+            if cmd == "card_changes" { Err(crate::support::fail("Hersir can't find what GFW-1 changed: fetch main, or log gh in (Settings → GitHub).")) } else { Ok(a) }
+        }),
+        no_color(), 120, 30);
+    card_then(&mut s, GFW_1, "c");
+    s.assert_shows("Hersir can't find what this card changed");
+    s.assert_shows("Fetch main, or log gh in (Settings → GitHub).");
+    s.assert_hides("GitHub)..");
+    s.assert_hides("Couldn't load the changes");
+}
+
 /// What Changes asks Hersir: card_changes with the card, run_changes with the run, card_file_diff with the file, its
 /// old path and the range the changes have (the worktree on disk: `to` null), as the window asks them.
 #[test]
