@@ -4,15 +4,19 @@
 //!   `READS`), once per frame however many came; here once per draw (`App::refresh`), with the same tables (`reads`).
 //! - `runs-changed`: a run started or ended. The window loads `live_runs` again (`src/lib/useLiveRuns.ts`): the status
 //!   bar's "at work" and the cards' ● marks.
+//! - `chat-events` `{threadId, events}`: a chat's answer as it is written, at most once per chat every 250 ms. A batch with
+//!   a `message` (yours, the Chief's, a tool's, a note) loads that chat's messages again (`Changed::chat`); the text being
+//!   written isn't shown: the Chief's reply shows when it is a message.
+//! - `chat-changed`: an answer started or ended; the open chat asks again whether the Chief answers there (`chat_live`).
 //! - The connection back after it was lost (`Live::Back`): everything, as nothing was heard meanwhile.
 //!
-//! The other events of contract C1 (`run-events`, `chat-events`, `chat-changed`, backups, restores, updates, terminals)
-//! show nothing here yet: the views that show them add them to `WATCH` (runs, card 6; the Chief, card 9).
+//! The other events of contract C1 (`run-events`, backups, restores, updates, terminals) show nothing here yet: the views
+//! that show them add them to `WATCH` (runs, card 6; the Chief, card 9).
 use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// The events hersir-tui watches.
-pub const WATCH: &[&str] = &["rows-changed", "runs-changed"];
+pub const WATCH: &[&str] = &["rows-changed", "runs-changed", "chat-events", "chat-changed"];
 
 /// What a `Source` connected to Hersir tells the app, from its own thread.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,6 +38,10 @@ pub struct Changed {
     pub tables: BTreeSet<String>,
     /// A run started or ended (`runs-changed`).
     pub runs: bool,
+    /// The chats with a new or changed message (`chat-events` with a `message`), by id.
+    pub chats: BTreeSet<String>,
+    /// A chat's answer started or ended (`chat-changed`).
+    pub chat_live: bool,
 }
 
 impl Changed {
@@ -42,7 +50,12 @@ impl Changed {
     }
 
     pub fn is_empty(&self) -> bool {
-        !self.all && !self.runs && self.tables.is_empty()
+        !self.all && !self.runs && self.tables.is_empty() && self.chats.is_empty() && !self.chat_live
+    }
+
+    /// Whether the chat `thread_id`'s messages may have changed: a message in it, or everything.
+    pub fn chat(&self, thread_id: &str) -> bool {
+        self.all || self.chats.contains(thread_id) || self.tables.contains("chat_messages")
     }
 
     /// Whether a read of these tables shows something that changed.
@@ -67,6 +80,14 @@ impl Changed {
                     None => self.all = true,
                 },
                 "runs-changed" => self.runs = true,
+                "chat-changed" => self.chat_live = true,
+                "chat-events" => {
+                    let events = payload.get("events").and_then(Value::as_array);
+                    let message = events.is_some_and(|evs| evs.iter().any(|e| e.get("kind").and_then(Value::as_str) == Some("message")));
+                    if message && let Some(id) = payload.get("threadId").and_then(Value::as_str) {
+                        self.chats.insert(id.to_string());
+                    }
+                }
                 _ => {}
             },
             Live::Lost => {}
@@ -89,6 +110,8 @@ pub fn reads(cmd: &str) -> &'static [&'static str] {
         "get_team" => &["teams", "team", "actors", "workflow_states", "labels"],
         "list_projects" => &["projects", "clients"],
         "list_chat_threads" => CHATS,
+        // a call's preview reads the board and memory as they are now (src-tauri's tools/preview.rs)
+        "pending_actions" => &["pending_actions", "chat_threads", "tasks", "docs", "actors", "team", "projects"],
         "list_runs" => &["runs", "tasks", "actors"],
         "list_files" => &["files"],
         _ => &[],
