@@ -9,24 +9,37 @@ use std::time::{Duration, Instant};
 const BIN: &str = env!("CARGO_BIN_EXE_hersir-tui");
 
 fn run(args: &[&str]) -> (i32, String, String) {
-    let out = Command::new(BIN).args(args).env_remove("HERSIR_TUI_TEST_PANIC").output().unwrap();
+    let out = Command::new(BIN)
+        .args(args)
+        .env_remove("HERSIR_TUI_TEST_PANIC")
+        .env_remove("HERSIR_DATA_DIR")
+        .env_remove("GIZAI_DATA_DIR")
+        .output()
+        .unwrap();
     (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
 #[test]
 fn its_arguments() {
-    let (code, out, _) = run(&["--help"]);
-    assert_eq!(code, 0);
-    assert!(out.contains("Usage: hersir-tui --demo"), "{out}");
-    assert!(out.contains("NO_COLOR=1"), "{out}");
-    let (code, out, _) = run(&["-V"]);
-    assert_eq!(code, 0);
-    assert!(out.starts_with("hersir-tui "), "{out}");
-    // without --demo it can't reach Hersir yet (card 3), and says so without touching the terminal
+    for help in ["--help", "-h"] {
+        let (code, out, _) = run(&[help]);
+        assert_eq!(code, 0);
+        assert!(out.contains("Usage: hersir-tui [--demo] [--theme dark|light]"), "{out}");
+        for option in ["--demo", "--theme <theme>", "-h, --help", "-V, --version", "HERSIR_DATA_DIR", "NO_COLOR=1"] {
+            assert!(out.contains(option), "{option} in {out}");
+        }
+    }
+    for version in ["--version", "-V"] {
+        let (code, out, _) = run(&[version]);
+        assert_eq!(code, 0);
+        assert_eq!(out, format!("hersir-tui {}\n", env!("CARGO_PKG_VERSION")));
+    }
+    // a debug build without a test Hersir's data folder named never reaches yours, and says so without touching the
+    // terminal (GA-406: a release build connects to the Hersir on this computer)
     let (code, out, err) = run(&[]);
     assert_eq!(code, 2);
     assert!(out.is_empty());
-    assert!(err.contains("hersir-tui --demo"), "{err}");
+    assert!(err.contains("HERSIR_DATA_DIR") && err.contains("hersir-tui --demo"), "{err}");
     let (code, _, err) = run(&["--demo", "--bogus"]);
     assert_eq!(code, 2);
     assert!(err.contains("--bogus"), "{err}");

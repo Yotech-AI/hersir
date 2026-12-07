@@ -1,11 +1,15 @@
-//! hersir-tui's tests (one test program; `support` has what they share). Snapshots of the screens are in
+//! hersir-tui's tests (one test program; `support` has what they share, `fake` a fake Hersir that speaks its client API). Snapshots of the screens are in
 //! `tests/it/snapshots/`: `HERSIR_TUI_SNAPSHOTS=update cargo test -p hersir-tui` writes them again after a change on
 //! purpose; read the diff before committing it.
 mod board;
 mod card;
+mod client;
 mod colours;
+mod fake;
 mod keys;
 mod layout;
+mod live;
 mod program;
+mod started;
 mod support;
 mod views;

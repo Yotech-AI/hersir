@@ -3,6 +3,7 @@
 //! files. It scrolls; `/` finds a word in it.
 use super::{Ctx, Reply, Route, View, ViewInfo};
 use crate::keys::{KeyHelp, Move, Typed, help, is, movement, type_into};
+use crate::live::Changed;
 use crate::markdown;
 use crate::source::Commands;
 use crate::text::{self, cut_line, wrap};
@@ -40,6 +41,7 @@ fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
         comments: s.list_comments(&id).map_err(err),
         runs: s.list_runs(&id).map_err(err),
         files: s.list_files("task", &id).map_err(err),
+        id,
         lines: Vec::new(),
         built_for: 0,
         top: 0,
@@ -51,6 +53,8 @@ fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
 }
 
 pub struct Card {
+    /// The card's id: what it shows loads again by it (`changed`).
+    id: String,
     task: Result<Task, String>,
     builds_on: Result<BuildsOn, String>,
     comments: Result<Vec<Comment>, String>,
@@ -397,6 +401,30 @@ impl View for Card {
 
     fn typing(&self) -> bool {
         self.finding
+    }
+
+    /// Loads again each part that may have changed, as the window's card page does for the same tables; it is drawn
+    /// again (who works on it comes from the shared data), at the same place.
+    fn changed(&mut self, changed: &Changed, ctx: &Ctx) {
+        let s = ctx.source;
+        let id = self.id.as_str();
+        let err = |e: crate::source::SourceError| e.0;
+        if changed.read("get_task") {
+            self.task = s.get_task(id).map_err(err);
+        }
+        if changed.read("get_builds_on") {
+            self.builds_on = s.get_builds_on(id).map_err(err);
+        }
+        if changed.read("list_comments") {
+            self.comments = s.list_comments(id).map_err(err);
+        }
+        if changed.read("list_runs") {
+            self.runs = s.list_runs(id).map_err(err);
+        }
+        if changed.read("list_files") {
+            self.files = s.list_files("task", id).map_err(err);
+        }
+        self.lines.clear();
     }
 
     fn key(&mut self, k: KeyEvent, _ctx: &Ctx) -> Reply {
