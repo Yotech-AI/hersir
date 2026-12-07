@@ -237,6 +237,18 @@ gives it to the sidebar, the Inbox (`TasksPage inboxFor`), the chat, a card, Mem
 computer's workspace it is this computer's own again. So the PC's workspace on the MacBook shows the PC's cards in
 Review and Deploy that wait for you on the PC, and counts them.
 
+### A long chat
+
+The Chat page asks for a chat's messages a page at a time (GA-420: `chat_messages_page`, a read on the allowlist), so a
+long chat opens at once and its answer stays one session message instead of a blob over 1 MiB: the newest 100 when it
+opens, the 100 before the first one shown with Show earlier messages, and at each `chat-changed` (and when the window
+shows again) only the messages after the oldest one that can still change, a tool call of the chat's last answer without
+its result, else after the last one. Without `before` the answer also has the cards the Chief's messages link and the
+calls that put cards on hold anywhere in the chat (only what the Chat page reads of them), so the Board tab's marked cards
+and the held cards under their answer don't need the whole chat. The window keeps the messages of the last 5 chats opened
+(`src/lib/chatPages.ts`), so going back to one shows them before any answer comes; it lets them go when it shows another
+workspace, or its host is back after being offline. `chat_messages`, the whole chat, stays as it was.
+
 ## Files
 
 A file between a host and a device goes through Hersir Cloud's relay as a **blob** (PROTOCOL.md, *Blobs*), sealed so the

@@ -7,9 +7,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { chatLive, chatMessagesPage, chatQueue, onChatChanged, onChatEvent, onRowsChanged, pendingActions } from "../../api";
 import { whenShown } from "../../lib/windowFocus";
 import { applyDraft, withSnapshot, type DraftChange, type LiveDraft } from "../../lib/chat";
-import { changesAfter, keepChat, keptChat, mergeAfter, openKept, pageOf, ROUNDS, upsert, withEarlier, withNewest, type ChatPages } from "../../lib/chatPages";
+import { changesAfter, keepChat, keptChat, mergeAfter, openKept, pageOf, ROUNDS, same, upsert, withEarlier, withNewest, type ChatPages } from "../../lib/chatPages";
 import { useWorkspace } from "../../lib/hosts";
-import type { ChatStatus, PendingAction, QueuedMessage } from "../../types";
+import type { ChatPage, ChatStatus, PendingAction, QueuedMessage } from "../../types";
 
 /** Every chat turn running right now (any thread), refreshed when one starts or ends. */
 export function useChatLive(): ChatStatus[] {
@@ -106,12 +106,24 @@ export function useChat(threadId: string | null) {
       const held = latest.current;
       let after = held.id === id && held.loaded ? changesAfter(held.messages) : null;
       for (let round = 1; ; round++) {
-        const page = pageOf(await chatMessagesPage(id, after ? { after } : {}));
+        let page: ChatPage;
+        try {
+          page = pageOf(await chatMessagesPage(id, after ? { after } : {}));
+        } catch (e) {
+          // the message it was asked from is gone: the newest page, as on opening
+          if (!after || !still()) throw e;
+          after = null;
+          continue;
+        }
         if (!still()) return;
         const from = after;
-        update(id, at, (v) => from
-          ? { ...v, messages: mergeAfter(v.messages, from, page.messages), linkedCards: page.linkedCards, held: page.held }
-          : { ...v, messages: withNewest(v.messages, page), hasEarlier: page.hasEarlier, linkedCards: page.linkedCards, held: page.held, loaded: true });
+        update(id, at, (v) => {
+          const whole = { linkedCards: same(v.linkedCards, page.linkedCards), held: same(v.held, page.held) };
+          if (!from) return { ...v, messages: withNewest(v.messages, page), hasEarlier: page.hasEarlier, ...whole, loaded: true };
+          const messages = mergeAfter(v.messages, from, page.messages);
+          // nothing changed: the chat doesn't draw again
+          return messages === v.messages && whole.linkedCards === v.linkedCards && whole.held === v.held ? v : { ...v, messages, ...whole };
+        });
         setError(null);
         const last = page.messages[page.messages.length - 1];
         if (!from || !page.hasLater || !last) return;

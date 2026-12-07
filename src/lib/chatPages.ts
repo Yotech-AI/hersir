@@ -54,9 +54,10 @@ const newer = (had: ChatMessage | undefined, got: ChatMessage) => (had && !waits
  *  in place of the one with its id, or added after the others. A message held between two answered ones that the answer
  *  doesn't have is gone (deleted); one held after the last answered one came after the answer was read, and stays at the
  *  end. Without `after` among those held (the chat was opened anew meanwhile), what is held stays as it is. */
-export function mergeAfter(held: readonly ChatMessage[], after: string, got: readonly ChatMessage[]): ChatMessage[] {
+export function mergeAfter(held: ChatMessage[], after: string, got: readonly ChatMessage[]): ChatMessage[] {
   const at = held.findIndex((m) => m.id === after);
-  if (at < 0) return held.slice();
+  // nothing new: the same list, so nothing draws again
+  if (at < 0 || got.length === 0) return held;
   const answered = new Set(got.map((m) => m.id));
   const had = new Map(held.map((m) => [m.id, m]));
   let lastHeld = at;
@@ -77,6 +78,11 @@ export function withNewest(held: readonly ChatMessage[], page: ChatPage): ChatMe
 export function withEarlier(held: readonly ChatMessage[], page: ChatPage): ChatMessage[] {
   const have = new Set(held.map((m) => m.id));
   return [...page.messages.filter((m) => !have.has(m.id)), ...held];
+}
+
+/** The last answer's list in place of the one held, unless it says the same: then the one held, so nothing draws again. */
+export function same<T>(had: T[] | null, got: T[]): T[] {
+  return had && had.length === got.length && JSON.stringify(had) === JSON.stringify(got) ? had : got;
 }
 
 /** One message in place of the one with its id, or added at the end (a live event). */
