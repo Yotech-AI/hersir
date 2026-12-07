@@ -15,22 +15,15 @@ only a run can settle is marked [I] and given to a card as a spike.
 
 ## 1. Summary
 
-- **Feasible, yes.** Hersir's engine (the run loop, the Chief's chat, the board check, the Chief's 49 tools, kept calls)
-  already lives in `src-tauri` files that don't import Tauri at all (§3.3). A terminal app is a new *client*; the work is
-  in giving it an API and a screen, not in rewriting what Hersir does.
-- **Recommended (§4, option D): one client API, served first by the desktop app, later by a headless Hersir.** Phase 1
-  opens Remote's allowlist and event stream (`src-tauri/src/remote/dispatch.rs`, `events.rs`) to a local `hersir-tui` on
-  the user-only socket `hersir-mcp` already dials, with a key of its own. Phase 3 moves the engine into a crate so
-  `hersir serve` can run it with no desktop (a server, SSH). The TUI doesn't change between the two.
-- **The Chief on Claude Code CLI works today in a rough form** (Claude Desktop's key in Claude Code's own settings,
-  [V] in the code, not tried). The recommended form has Hersir start interactive `claude` in one of its own terminals, with a
-  key bound to that process tree (as chat turns have, GA-266), so kept calls, marked chats and usage still work (§3.4).
-- **Agents' runs stay headless** (stream-json): the result line, refusals, limits, memory and CPU caps all depend on it.
-  A pane shows a run's live output; "open interactively" (`claude --resume`) stays the hand-over after a run (§3.6).
-- **The TUI: ratatui** (Rust, MIT), beside the crates, sharing `gizai-core`'s types (§3.5). It fits tmux, Zellij,
-  Herdr and Rex as a plain program in a pane, and reports status with OSC 7501, which Herdr, Rex and Zellij 0.46 read (§3.6).
-- **Size:** 11 cards in three phases, roughly 25 agent hours with QA (20 to 30); the first four (phase 1) give the Chief on
-  Claude Code CLI and a live board in about 8 (§3.9, §6). Seven open questions (§7).
+- **Feasible.** The engine (runs, the Chief's chat, board checks, 49 tools, kept calls) is in `src-tauri` files that don't import Tauri (§3.3).
+- **Recommended, option D (§4):** one client API on the socket `hersir-mcp` already uses, built from Remote's allowlist and events.
+  The desktop app serves it first; in phase 3 a headless `hersir-tui serve` serves the same API (a server, SSH).
+- **The Chief on Claude Code CLI** works today with Claude Desktop's key ([V] in code, not tried). Better: Hersir starts
+  `claude` in its own terminal, with a key bound to that process tree, and reads its transcript for kept calls and usage (§3.4, a spike).
+- **Agents' runs stay headless:** the result line, refusals, limits and caps depend on it. Panes show their output (§3.6).
+- **The TUI: ratatui** (Rust), sharing `gizai-core`'s types. Each view is its own program for tmux, Zellij, Herdr and Rex panes,
+  and writes OSC 7501, the status sequence Herdr, Rex and Zellij read (§3.5, §3.6).
+- **Size:** 11 cards, about 25 agent hours with QA; phase 1 (4 cards, about 8 hours) gives the Chief and a live board (§6). 7 open questions.
 
 ---
 
@@ -172,10 +165,10 @@ call. Phase is the phase of §3.9 that brings it to the terminal.
 
 | Feature | Where | Terminal form | Verdict | Phase |
 |---|---|---|---|---|
-| The board check (heartbeat), every N minutes | `src-tauri/src/board.rs:124`, the minute tick `lib.rs:923-931` | Runs in Hersir as now (desktop or `hersir serve`), whoever watches; its Question and Approval chats land in the Inbox | same | 1 |
+| The board check (heartbeat), every N minutes | `src-tauri/src/board.rs:124`, the minute tick `lib.rs:923-931` | Runs in Hersir as now (desktop or `hersir-tui serve`), whoever watches; its Question and Approval chats land in the Inbox | same | 1 |
 | Agents ask the Chief first | `src-tauri/src/ask_lead.rs` | Unchanged; "With the Chief" on the card | same | 1 |
 | The Inbox: chats that wait, Run this for me, held cards, Review and Deploy | `src-tauri/src/notifications.rs`, `TasksPage` `inboxFor`, tool `read_inbox` | A pane and a count in the status bar (§3.5) | same | 1 |
-| Desktop notifications | `notifications.rs:434` (`real`) | From the desktop app while it runs. From `hersir serve`: the terminal's bell and a desktop notification through the terminal (OSC 9 or OSC 777, where the terminal supports it), agent status by OSC 7501 for Herdr, Rex and Zellij, and phone pushes (GA-399) when Remote is on | adapted | 1 (status), 3 (serve) |
+| Desktop notifications | `notifications.rs:434` (`real`) | From the desktop app while it runs. From `hersir-tui serve`: the terminal's bell and a desktop notification through the terminal (OSC 9 or OSC 777, where the terminal supports it), agent status by OSC 7501 for Herdr, Rex and Zellij, and phone pushes (GA-399) when Remote is on | adapted | 1 (status), 3 (serve) |
 | Memory: folders, search, read, edit, wikilinks, backlinks | `crates/gizai-core/src/memory.rs`; `memory_notes`, `memory_search`, `memory_create`, `save_doc` | Tree and search; a note rendered; `e` edits it in `$EDITOR` (saved with its version, as the window's editor) | adapted | 3 |
 | Memory's Graph | `src/pages/MemoryPage.tsx` | Opens the desktop app's Memory page | handed off (desktop) | 3 |
 | Docs page (Reference, Guides, API, Changelog, Decisions, MCP) | `crates/gizai-docs`, `src-tauri/src/devdocs.rs`, `docs_server.rs` | `:docs GA` opens the page in the browser, as Open in browser does now (`docs_serve` on 127.0.0.1; over SSH, a forwarded port) | handed off (browser) | 3 |
@@ -196,8 +189,8 @@ call. Phase is the phase of §3.9 that brings it to the terminal.
 | Feature | Where | Terminal form | Verdict | Phase |
 |---|---|---|---|---|
 | General: Quit, Editor folders, Data | `runs::Settings` (`runs.rs:407`) | Form; "Quit" stops the service (headless) | adapted | 3 |
-| Updates | `src-tauri/src/update.rs` | The status bar says an update is there; the desktop app installs it. `hersir serve` gets `hersir update` (§3.7) | handed off (desktop) / adapted | 3 |
-| Backups: folder, when, keep, Back up now, Restore | `src-tauri/src/backups.rs`, `restore.rs` | Settings and Back up now in the TUI; Restore needs a restart of the program that owns the data: the desktop app's, or `hersir serve`'s | adapted | 3 |
+| Updates | `src-tauri/src/update.rs` | The status bar says an update is there; the desktop app installs it. `hersir-tui serve` says so in its log and the TUI's status bar; installing stays the desktop app's or `install.sh`'s until a card adds an update to `serve` | handed off (desktop) / adapted | 3 |
+| Backups: folder, when, keep, Back up now, Restore | `src-tauri/src/backups.rs`, `restore.rs` | Settings and Back up now in the TUI; Restore needs a restart of the program that owns the data: the desktop app's, or `hersir-tui serve`'s | adapted | 3 |
 | Appearance: font, text sizes, theme, density, glass | `src/lib/appearance.ts` | The terminal's own font; the TUI has dark, light or the terminal's 16 colours (§3.5) | handed off (terminal) / adapted | 1 |
 | Notifications | `notifications.rs` | Switches | same | 3 |
 | Agents and runs: Coding CLIs, runs, memory and CPU, Pause all, memory, Ask the Chief first, Screenshots | `clis.rs`, `runs.rs`, `run_memory.rs` | Forms; Pause all as `:pause` | adapted | 3 |
@@ -208,7 +201,7 @@ call. Phase is the phase of §3.9 that brings it to the terminal.
 | Remote: Use from other devices, Add a device (QR code and `HP-` code), devices, Last actions, Remove | `src-tauri/src/remote/` (`docs/remote.md`) | The switch and the list; the QR code drawn with Unicode half blocks, the `HP-` code beside it | adapted | 3 |
 | Remote: another computer's projects (the desktop as a device) | `remote/forward.rs` | Out of the TUI's first phases: a TUI talks to the Hersir on its own computer (§3.7); use the desktop app or the PWA for another host | handed off (desktop, PWA) | — |
 | Pushes to the phone | `remote/push.rs` | Unchanged (the host sends them) | same | — |
-| The window and the tray | `lib.rs:532-577` | No tray in a terminal; `hersir serve` runs as a user service (§5) | not applicable | 3 |
+| The window and the tray | `lib.rs:532-577` | No tray in a terminal; `hersir-tui serve` runs as a user service (§5) | not applicable | 3 |
 
 **The Editor, the Terminal and Onboarding** (`docs/features/editor-and-terminal.md`, `docs/install.md`)
 
@@ -217,7 +210,7 @@ call. Phase is the phase of §3.9 that brings it to the terminal.
 | The Editor: tree, tabs, save, Go to file, search, Open in | `src-tauri/src/editor.rs`, `crates/gizai-agents/src/editor.rs` | `$EDITOR` (Neovim, Helix, Micro…) in a new pane, in the project's folder or a card's worktree. The read-only rule while an agent works stays: the TUI refuses to open a worktree an agent works in, with the window's sentence | handed off (`$EDITOR`) | 2 |
 | Behind main, Fetch, Update | `editor_main`, `editor_fetch`, `editor_update` | "3 behind" on the project's row; `U` updates with the same rules | same | 3 |
 | Terminals (sidebar, own page, layouts, in the Chat) | `src-tauri/src/terminal.rs`, `crates/gizai-agents/src/terminal.rs` | The multiplexer's panes and the terminal's own tabs. Hersir's own terminals stay the desktop app's; `hersir attach <id>` can show one in a pane (§5.3) | handed off (multiplexer) | 2 |
-| Onboarding: first screen, CLIs, welcome chat, Restore from Hersir Cloud | `src-tauri/src/onboarding.rs`, `src/pages/OnboardingPage.tsx` | `hersir serve` on an empty data folder asks the same steps as text prompts; with the desktop app installed, onboarding stays there | adapted | 3 |
+| Onboarding: first screen, CLIs, welcome chat, Restore from Hersir Cloud | `src-tauri/src/onboarding.rs`, `src/pages/OnboardingPage.tsx` | `hersir-tui serve` on an empty data folder asks the same steps as text prompts; with the desktop app installed, onboarding stays there | adapted | 3 |
 | The tour | `src-tauri/src/tour.rs` | `?` shows the keys instead | not applicable | — |
 | Search and the command palette (Ctrl+K) | `src/components` | `:` or `Ctrl+K` opens a palette of commands and items | adapted | 1 |
 
@@ -236,7 +229,7 @@ Hersir's behaviour, and the Tauri adapter around it.
 | `gizai-docs` | Nothing: the Docs page is handed to the browser. | No. [V] |
 | `gizai-mcp` | Its socket code: the hello line (`lib.rs:328-337`), the Windows pipe's user checks (`lib.rs:339-…`), and the shim. The client API reuses the same socket. | No. [V] |
 | `gizai-cloud-client` | Nothing for a local TUI. | No ("No Tauri", `lib.rs:1-2`). [V] |
-| `src-tauri` engine: `runs.rs`, `chat.rs`, `board.rs`, `ask_lead.rs`, `pending.rs`, `pulls.rs`, `tools/*` (49 tools), `mcp.rs`, `code.rs`, `mcp_servers.rs`, `memory.rs`, `limits.rs`, `clis.rs`, `restore.rs`, `update.rs`, `remote/{events,noise,pairing,doorbell,files,push}.rs` and 20 more | Everything a user does goes through these. A client needs them to *run somewhere*: in the desktop app now, in `hersir serve` later. | **No: none of these files imports Tauri** (`grep -L "tauri::\|AppHandle"` over `src-tauri/src`: 44 of the 68 files). They work on `AppState` and tell screens what changed through one callback, `AppState::notify` (`lib.rs:107`, GA-344). [V] |
+| `src-tauri` engine: `runs.rs`, `chat.rs`, `board.rs`, `ask_lead.rs`, `pending.rs`, `pulls.rs`, `tools/*` (49 tools), `mcp.rs`, `code.rs`, `mcp_servers.rs`, `memory.rs`, `limits.rs`, `clis.rs`, `restore.rs`, `update.rs`, `remote/{events,noise,pairing,doorbell,files,push}.rs` and 20 more | Everything a user does goes through these. A client needs them to *run somewhere*: in the desktop app now, in `hersir-tui serve` later. | **No: none of these files imports Tauri** (`grep -L "tauri::\|AppHandle"` over `src-tauri/src`: 44 of the 68 files). They work on `AppState` and tell screens what changed through one callback, `AppState::notify` (`lib.rs:107`, GA-344). [V] |
 | `src-tauri` adapter: `commands.rs`, `editor.rs`, `terminal.rs`, `screenshots.rs`, `changes.rs`, `devdocs.rs`, `cloud.rs`, `remote/mod.rs`, `remote/dispatch.rs`, `remote/forward.rs` | The commands' *bodies* (what each of the 266 does). The TUI needs those bodies; it can't call them as they are written. | **Yes, thinly.** A command takes `State<'_, AppState>` and often `AppHandle<Rt>`, but uses the handle only to tell the window (`changed`, `commands.rs:22-26`, which only calls `st.notify`), to open a file or URL (`commands.rs:459`), or to quit (`:1070`). The bodies run on `tauri::async_runtime` (`commands.rs:30-33`), which is tokio. Remote's dispatch calls these commands with `app.state()` (`dispatch.rs:227-238`), so it needs an `AppHandle` too: in tests, Tauri's mock runtime. [V] |
 | `src-tauri` app: `lib.rs` (`AppState`, `open_data`, `run`, the loops in `setup`), `notifications.rs`, `quit.rs`, `logs.rs`, `backups.rs`, `glass.rs`, `navigation.rs`, `tour.rs`, `unsaved.rs`, `pasted.rs`, `paste_guard.rs`, `webview_storage.rs` | The loops (runs every minute, the board check, PR checks, backups, updates, Remote) must run wherever the engine runs. | **Yes.** The loops start in Tauri's `setup` (`lib.rs:738-933`); `AppState` holds `notifications::Desktop` (Tauri's notification plugin and the window, `notifications.rs:434-455`); the single-instance plugin, tray, menu, window and webview are Tauri's. The data folder's lock (`lib.rs:268-278`) and `open_data` are not. [V] |
 | `src/` (React) | Nothing: a TUI is a second screen, not a port of these files. Their *contracts* (command names, argument names, event payloads) are what it shares, as the PWA does (`src/web/client.ts`). | Yes (the webview). [V] |
@@ -555,7 +548,7 @@ on yourself is; **Continue** afterwards hands it back to the agent in the same s
 | Multiplexer | tmux, Zellij | tmux, Zellij | Zellij (native since 0.44), psmux; Windows Terminal's `wt.exe` can open panes but not read them |
 | The Chief's interactive Claude Code | In a Hersir terminal (portable-pty) | The same | ConPTY, as Hersir's terminals already use (`docs/PLATFORMS.md:51`); Claude Code on Windows needs Git Bash, which Settings → Coding CLIs already checks (`docs/PLATFORMS.md:70`) |
 | Inline images | kitty, Ghostty, WezTerm, foot (sixel), Konsole | kitty, Ghostty, WezTerm, iTerm2 | Windows Terminal (sixel) ⟦CHECK⟧; else the system's viewer |
-| `hersir serve` (phase 3) | A systemd user unit | A launchd agent | A Scheduled Task at logon, or just a console window; not a Windows service (services run as another user, without your keychain or CLIs) [I] |
+| `hersir-tui serve` (phase 3) | A systemd user unit | A launchd agent | A Scheduled Task at logon, or just a console window; not a Windows service (services run as another user, without your keychain or CLIs) [I] |
 
 Hersir runs the Windows-native CLIs, never inside WSL (`docs/PLATFORMS.md:7`). A TUI inside WSL can't reach a Windows
 Hersir's named pipe through the user's socket rules [I], so on Windows the TUI is the Windows build, in Windows Terminal
