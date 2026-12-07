@@ -11,6 +11,10 @@
 //
 // Playwright's WebKit on Linux stores a CryptoKey in IndexedDB but can't read it back, so what needs a reload or reads
 // the stored keys runs in Chromium only.
+//
+// The phone is 375 or 430 wide, so since main's GA-398 is merged the web app shows the phone's frame: the chats list of
+// the computer's Chief (#/chat), with the computer chip at the left of its top bar, a chat full screen with Back, and the
+// offline page (P12) and S8 in the phone's island (QA of GA-397 after the merge).
 import { createHash, createHmac, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
@@ -137,8 +141,30 @@ async function addedByPc(page: Page, request: APIRequestContext): Promise<Added>
   const added = await post<Added>(request, "/pair/add?scope=board");
   await expect(page.getByText("Paired with PC")).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Open PC's board" }).click();
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+  await chatsOf(page, "PC");
   return added;
+}
+
+/** The phone's chats list of `host`'s Chief, once it answers: the chip at the top bar's left says `host` is connected,
+ *  then Chat and New chat (GA-398's P9 with GA-397's chip). */
+async function chatsOf(page: Page, host = "PC", timeout = 30_000) {
+  const top = page.locator(".web-app.phone .phone-top");
+  await expect(top.getByRole("link", { name: "New chat", exact: true })).toBeVisible({ timeout });
+  await expect(top.locator(".phone-title")).toHaveText("Chat");
+  await expect(top.locator(".web-chip")).toHaveAttribute("aria-label", `${host}: Connected · you work on ${host} now. Your computers`);
+  expect(await top.evaluate((e) => e.firstElementChild?.classList.contains("web-chip")), "the chip at the top bar's left").toBe(true);
+  await expect(page.locator(".topbar")).toHaveCount(0);
+}
+
+/** New chat in the phone's top bar, `text` with Send (Enter is a new line on the phone), and the Chief's answer. */
+async function messageChief(page: Page, text: string, timeout = 30_000) {
+  await page.locator(".phone-top").getByRole("link", { name: "New chat", exact: true }).click();
+  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout });
+  await page.locator(".composer-editor .cm-content").click();
+  await page.keyboard.type(text);
+  await page.locator(".phone-composer-foot").getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout });
+  await expect(page.getByText(ANSWER).last()).toBeVisible({ timeout });
 }
 
 /** Signs in and pairs with PC by its typed code: the phone's id. */
@@ -264,11 +290,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
 
     // the chat works with the phone's own keys: the Chief on PC answers
     const text = `From the phone ${randomBytes(4).toString("hex")}`;
-    await page.locator(".composer-editor .cm-content").click();
-    await page.keyboard.type(text);
-    await page.keyboard.press("Enter");
-    await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout: 30_000 });
-    await expect(page.getByText(ANSWER).last()).toBeVisible({ timeout: 30_000 });
+    await messageChief(page, text);
 
     if (browserName !== "chromium") return;
     // IndexedDB hersir: the two key pairs as non-extractable CryptoKeys, the token and PC
@@ -278,12 +300,14 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     expect(db.device).toEqual({ deviceId: added.deviceId, server: CLOUD, email: (await get<SignInInfo>(request, "/signin")).email });
     expect(db.hosts).toEqual([{ hostId: ready.hostId, name: "PC", boxPub: 32 }]);
 
-    // after a reload the phone is still signed in and paired, and the chat opens
+    // after a reload the phone is still signed in and paired, and the chat opens, with what was said
     await page.reload();
+    await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout: 30_000 });
     await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Sign in to Hersir Cloud" })).toHaveCount(0);
     await page.goto(`${SIGN_IN_PWA}/`);
-    await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+    await chatsOf(page, "PC");
+    await expect(page.getByRole("navigation", { name: "Chats" }).locator("a.phone-th").filter({ hasText: text })).toHaveCount(1);
     expect(sent.filter((s) => s.url === `${CLOUD}/api/v1/devices` && s.method === "POST"), "registered once").toHaveLength(1);
   });
 
@@ -370,14 +394,18 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
   test("no network shows S8, and the chat comes back with it", async ({ page, context, baseURL }) => {
     // the fixture's phone, already paired with PC
     await page.goto(baseURL!);
-    await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+    await chatsOf(page, "PC");
     await context.setOffline(true);
     await expect(page.getByRole("heading", { name: "No connection" })).toBeVisible();
+    // in the phone's island, under its top bar: the chip's offline mark at the left, and Chat
+    await expect(page.locator(".phone-island").getByRole("heading", { name: "No connection" })).toBeVisible();
+    await expect(page.locator(".phone-top .web-chip")).toHaveAttribute("aria-label", /^PC: Offline/);
+    await expect(page.locator(".phone-top .phone-title")).toHaveText("Chat");
     await expect(page.getByText("This phone is offline, so Hersir can't reach PC. It tries again as soon as the phone is back online.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
     await context.setOffline(false);
     await expect(page.getByRole("heading", { name: "No connection" })).toHaveCount(0);
-    await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+    await chatsOf(page, "PC");
   });
 
   test("two computers: MacBook, which is off, paired by its code; the switcher changes whose chat shows, and picking MacBook shows its offline page", async ({ page, request }) => {
@@ -420,13 +448,17 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await expect(menu.getByRole("button", { name: /^PC/ })).toContainText("Connected");
     await expect(menu.getByRole("button", { name: /^MacBook/ })).toContainText(/Offline/);
     await menu.getByRole("button", { name: /^PC/ }).click();
-    await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+    await chatsOf(page, "PC");
     await expect(page.getByRole("heading", { name: "MacBook is offline" })).toHaveCount(0);
     await page.getByRole("button", { name: /^PC: .*Your computers$/ }).click();
     await menu.getByRole("button", { name: /^MacBook/ }).click();
     await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 40_000 });
     await expect(page.getByRole("button", { name: "Check again" })).toBeVisible();
     await expect(page.getByText("Message the Chief on")).toHaveCount(0);
+    // in the phone's frame: MacBook's name in the top bar, the chip at its left, the page in the island
+    await expect(page.locator(".phone-top .phone-title")).toHaveText("MacBook");
+    await expect(page.locator(".phone-island").getByRole("heading", { name: "MacBook is offline" })).toBeVisible();
+    await expect(page.locator(".topbar")).toHaveCount(0);
   });
 
   test("a computer that is off shows its offline page (P12) when opened, with 3.11's text, not the band (P13) over a chat that can't load", async ({ page, request }) => {
@@ -457,6 +489,11 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await expect(page.getByText("Message the Chief on")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole("button", { name: /^MacBook: Offline/ })).toBeVisible();
+    // in the phone's frame (GA-398 merged): the chip and MacBook's name in the top bar, P12 in the island, no desktop bar
+    await expect(page.locator(".phone-top .web-chip")).toHaveAttribute("aria-label", /^MacBook: Offline/);
+    await expect(page.locator(".phone-top .phone-title")).toHaveText("MacBook");
+    await expect(page.locator(".phone-island .host-off")).toBeVisible();
+    await expect(page.locator(".topbar")).toHaveCount(0);
     await expect(page.getByText("MacBook went offline at")).toHaveCount(0);
     await expect(page.getByText("Message the Chief on")).toHaveCount(0);
     await expect(page.getByText("Error: MacBook is offline.")).toHaveCount(0);
@@ -502,9 +539,9 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await page.getByRole("button", { name: "Open MacBook's board" }).click();
     await page.getByRole("button", { name: /^MacBook: .*Your computers$/ }).click();
     await page.getByRole("dialog", { name: "Your computers" }).getByRole("button", { name: /^PC/ }).click();
-    await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+    await chatsOf(page, "PC");
     await page.reload();
-    await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+    await chatsOf(page, "PC");
     await page.getByRole("button", { name: /^PC: .*Your computers$/ }).click();
     const menu = page.getByRole("dialog", { name: "Your computers" });
     await expect(menu.getByRole("button", { name: /^PC/ })).toContainText("Connected");
@@ -537,13 +574,9 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
 
     // the fixture's phone, already paired with PC
     await page.goto(baseURL!);
-    await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 45_000 });
+    await chatsOf(page, "PC", 45_000);
     const text = `Over a slow network ${randomBytes(4).toString("hex")}`;
-    await page.locator(".composer-editor .cm-content").click();
-    await page.keyboard.type(text);
-    await page.keyboard.press("Enter");
-    await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout: 30_000 });
-    await expect(page.getByText(ANSWER).last()).toBeVisible({ timeout: 45_000 });
+    await messageChief(page, text, 45_000);
     expect(await page.evaluate(() => sessionStorage.getItem("test-saw-connecting"))).toBe("1");
     expect(await page.evaluate(() => sessionStorage.getItem("test-saw-offline")), "PC never showed as offline").toBeNull();
 

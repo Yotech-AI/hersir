@@ -606,33 +606,36 @@ test("the Archive on the phone: Back, and each chat a 44px row", async ({ page }
   await expect(page).toHaveURL(/#\/chat$/);
 });
 
-test("a computer that can't be reached shows its sentence and Try again in the phone's top bar and island; Try again brings the chat back", async ({ page, context, browserName }) => {
-  // Playwright's WebKit keeps an open WebSocket while the context is offline, so PC stays reachable there
-  test.skip(browserName === "webkit", "WebKit's setOffline doesn't close the session's WebSocket");
+// GA-397 (merged with this): a phone without network shows S8 (No connection) instead of main's sentence with Try again,
+// in the phone's top bar and island; a computer that is off shows its offline page (P12), e2e/web/hosts-phone.spec.ts.
+test("no network shows S8 in the phone's top bar and island, with Try again; back online the chat comes back by itself", async ({ page, context }) => {
   await openList(page);
   const text = unique("Before offline");
   await newChat(page, text);
   await answered(page, text);
-  // the phone loses its connection: PC can't be reached
+  // the phone loses its connection
   await context.setOffline(true);
   const again = page.getByRole("button", { name: "Try again", exact: true });
   await expect(again).toBeVisible({ timeout: 60_000 });
-  // inside the phone's frame: its top bar says Chat, the sentence and Try again in the one island; no desktop topbar
+  // inside the phone's frame: its top bar says Chat, S8 and Try again in the one island; no desktop topbar
   await expect(phone(page)).toBeVisible();
   await expect(topTitle(page)).toHaveText("Chat");
   await expect(page.locator(".topbar")).toHaveCount(0);
   const status = page.locator(".phone-island").getByRole("status");
   await expect(status).toBeVisible();
-  await expect(status).toContainText(/PC/);
+  await expect(status.getByRole("heading", { name: "No connection" })).toBeVisible();
+  await expect(status).toContainText("This phone is offline, so Hersir can't reach PC. It tries again as soon as the phone is back online.");
   await expect(page.locator(".composer-editor")).toHaveCount(0);
   expect((await box(again)).height).toBeGreaterThanOrEqual(TOUCH);
   expect.soft(await smallTargets(page)).toEqual([]);
-  // back online: Try again opens the chat again
-  await context.setOffline(false);
+  // Try again while still offline: S8 stays
   await again.tap();
-  await expect(page.getByText("Message the Chief on PC…").or(page.locator(".phone-top").getByRole("link", { name: "New chat", exact: true })))
-    .toBeVisible({ timeout: 60_000 });
-  await expect(again).toHaveCount(0);
+  await expect(status.getByRole("heading", { name: "No connection" })).toBeVisible();
+  // back online: the phone tries again by itself, and the chat comes back where it was
+  await context.setOffline(false);
+  await expect(again).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator(".chat-group.user").filter({ hasText: text })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 60_000 });
 });
 
 test("at 600px and wider the web app has the desktop's chat, and turning the phone switches between them", async ({ page }) => {
