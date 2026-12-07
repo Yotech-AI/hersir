@@ -261,9 +261,10 @@ Deploy on you and one with every kind of Markdown. Without `--demo` the source i
   macOS the keychain may ask once whether hersir-tui may read it.
 - **Starting Hersir:** when the socket doesn't answer, hersir-tui runs `hersir --background` (the `hersir` in its own
   folder; on macOS `Hersir.app/Contents/MacOS/hersir` beside it or in /Applications or ~/Applications; else the one on
-  PATH), in a session of its own on Linux and macOS and as a detached process on Windows, in the home folder and without
-  the terminal's tmux, Zellij and screen variables, so closing the terminal leaves it running. It prints "Starting
-  Hersir…" and waits for the socket, at most 30 seconds, before the screen is hersir-tui's.
+  PATH) with `HERSIR_DATA_DIR` set to the folder it waits for, in a session of its own on Linux and macOS and as a
+  detached process on Windows, in the home folder and without the terminal's tmux, Zellij and screen variables, so
+  closing the terminal leaves it running. It prints "Starting Hersir…" and waits for the socket, at most 30 seconds,
+  before the screen is hersir-tui's.
 - **Never a second Hersir:** while the data folder's lock (`gizai.lock`) is held, a Hersir runs (or is starting):
   hersir-tui prints "Waiting for Hersir…", waits 10 seconds for its socket, then says Hersir doesn't answer and stops.
 - **What stops it** (printed, exit code 1): no keychain (on Linux: no Secret Service such as gnome-keyring or KeePassXC),

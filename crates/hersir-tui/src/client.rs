@@ -37,7 +37,7 @@ pub fn app() -> String {
 pub const HELLO_WAIT: Duration = Duration::from_secs(10);
 
 /// How long a call may take before hersir-tui stops waiting for its answer.
-pub const CALL_WAIT: Duration = Duration::from_secs(60);
+pub const CALL_WAIT: Duration = Duration::from_secs(30);
 
 /// Hersir's welcome: `{"ok": true, "version", "host", "you_id", "min_client"}`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

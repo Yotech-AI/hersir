@@ -62,12 +62,13 @@ fn is_program(p: &Path) -> bool {
     p.is_file()
 }
 
-/// Starts `program --background`, detached from this terminal, in the home folder (not the terminal's), without this
-/// terminal's own variables (`TERMINAL_VARS`). The rest of the environment stays, HERSIR_DATA_DIR with it, so Hersir
-/// uses the data folder hersir-tui looks for.
-pub fn start(program: &Path) -> io::Result<Child> {
+/// Starts `program --background` on the data folder `data_dir` (absolute: as HERSIR_DATA_DIR, so it uses exactly the
+/// folder hersir-tui waits for), detached from this terminal, in the home folder (not the terminal's), without this
+/// terminal's own variables (`TERMINAL_VARS`). The rest of the environment stays.
+pub fn start(program: &Path, data_dir: &Path) -> io::Result<Child> {
     let mut cmd = Command::new(program);
     cmd.arg("--background").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.env("HERSIR_DATA_DIR", data_dir);
     for var in TERMINAL_VARS {
         cmd.env_remove(var);
     }

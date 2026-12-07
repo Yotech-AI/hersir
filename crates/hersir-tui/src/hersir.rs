@@ -56,7 +56,7 @@ pub struct Stop(pub String);
 
 /// How `open` reaches Hersir.
 pub struct Options {
-    /// The data folder (`gizai_mcp::data_dir()`).
+    /// The data folder (`gizai_mcp::data_dir()`), absolute: a Hersir started here runs in the home folder.
     pub data_dir: PathBuf,
     /// Start Hersir when it doesn't run (`hersir --background`); else say so and stop.
     pub start: bool,
@@ -65,7 +65,8 @@ pub struct Options {
 impl Options {
     /// The data folder as Hersir finds it, and Hersir started when it doesn't run.
     pub fn from_env() -> Options {
-        Options { data_dir: gizai_mcp::data_dir(), start: true }
+        let dir = gizai_mcp::data_dir();
+        Options { data_dir: std::path::absolute(&dir).unwrap_or(dir), start: true }
     }
 }
 
@@ -73,16 +74,15 @@ impl Options {
 /// events from now on to `tell` (from another thread). `say` shows what it waits for ("Starting Hersir…") before the
 /// screen is hersir-tui's.
 pub fn open(options: Options, say: &dyn Fn(&str), tell: impl Fn(Live) + Send + Sync + 'static) -> Result<HersirSource, Stop> {
-    let data_dir = options.data_dir;
-    let socket = gizai_mcp::socket_path(&data_dir);
+    let data_dir = std::path::absolute(&options.data_dir).unwrap_or(options.data_dir);
     // the key first: without a keychain there is no use starting Hersir
     let mut key = match key::read(&data_dir) {
         Ok(k) => Some(k),
         Err(KeyError::Missing) => None,
         Err(e) => return Err(Stop(e.to_string())),
     };
-    if !client::answers(&socket) {
-        reach(&data_dir, &socket, options.start, say)?;
+    if !client::answers(&gizai_mcp::socket_path(&data_dir)) {
+        reach(&data_dir, options.start, say)?;
         // Hersir makes the key at its first start
         if key.is_none() {
             key = match key::read(&data_dir) {
@@ -92,6 +92,8 @@ pub fn open(options: Options, say: &dyn Fn(&str), tell: impl Fn(Live) + Send + S
             };
         }
     }
+    // where Hersir listens, now that its data folder exists (its key is the folder's, symlinks resolved)
+    let socket = gizai_mcp::socket_path(&data_dir);
     let Some(key) = key else {
         // a Hersir from before the client API never makes a key: say that, rather than to start it once
         return Err(Stop(match Client::connect(&socket, "", |_| {}) {
@@ -120,10 +122,10 @@ pub fn open(options: Options, say: &dyn Fn(&str), tell: impl Fn(Live) + Send + S
 }
 
 /// The socket doesn't answer: wait for the Hersir that holds the lock, or start one.
-fn reach(data_dir: &Path, socket: &Path, may_start: bool, say: &dyn Fn(&str)) -> Result<(), Stop> {
+fn reach(data_dir: &Path, may_start: bool, say: &dyn Fn(&str)) -> Result<(), Stop> {
     if start::lock_held(data_dir) {
         say("Waiting for Hersir…");
-        if wait_for(socket, LOCKED_WAIT, None)? {
+        if wait_for(data_dir, LOCKED_WAIT, None)? {
             return Ok(());
         }
         return Err(Stop(format!(
@@ -138,8 +140,9 @@ fn reach(data_dir: &Path, socket: &Path, may_start: bool, say: &dyn Fn(&str)) ->
         return Err(Stop("Hersir isn't running, and hersir-tui can't find it to start it: open Hersir, then try again.".into()));
     };
     say("Starting Hersir…");
-    let mut child = start::start(&program).map_err(|e| Stop(format!("hersir-tui couldn't start Hersir ({}): {e}", program.display())))?;
-    let started = wait_for(socket, START_WAIT, Some(&mut child))?;
+    let mut child =
+        start::start(&program, data_dir).map_err(|e| Stop(format!("hersir-tui couldn't start Hersir ({}): {e}", program.display())))?;
+    let started = wait_for(data_dir, START_WAIT, Some(&mut child))?;
     // its exit is collected whenever it comes, so it never lingers as a zombie while hersir-tui runs
     let _ = std::thread::Builder::new().name("hersir-started".into()).spawn(move || child.wait());
     if started {
@@ -149,11 +152,12 @@ fn reach(data_dir: &Path, socket: &Path, may_start: bool, say: &dyn Fn(&str)) ->
     }
 }
 
-/// Whether the socket answers within `within`. A Hersir we started that ends with an error meanwhile stops it at once.
-fn wait_for(socket: &Path, within: Duration, mut child: Option<&mut std::process::Child>) -> Result<bool, Stop> {
+/// Whether the data folder's socket answers within `within` (its path asked each time: it depends on the folder, which a
+/// first start makes). A Hersir we started that ends with an error meanwhile stops it at once.
+fn wait_for(data_dir: &Path, within: Duration, mut child: Option<&mut std::process::Child>) -> Result<bool, Stop> {
     let deadline = Instant::now() + within;
     loop {
-        if client::answers(socket) {
+        if client::answers(&gizai_mcp::socket_path(data_dir)) {
             return Ok(true);
         }
         if let Some(child) = child.as_deref_mut()
