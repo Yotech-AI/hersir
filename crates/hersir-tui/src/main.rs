@@ -4,7 +4,8 @@
 //! doesn't run; what it waits for and why it can't go on print in the terminal as it is, before the screen is
 //! hersir-tui's. Then one loop takes the terminal's keys, the mouse and resizes (read on a thread of their own) and what
 //! Hersir says changed, from one channel: it waits for either, never asks Hersir again by itself, and draws once per
-//! batch. `q` closes hersir-tui only: Hersir keeps running.
+//! batch. While an agent works it draws again each second as well, so how long a run has run keeps counting. `q` closes
+//! hersir-tui only: Hersir keeps running.
 use hersir_tui::app::App;
 use hersir_tui::demo::DemoSource;
 use hersir_tui::hersir::{self, Options, Stop};
@@ -16,7 +17,11 @@ use hersir_tui::ui;
 use ratatui::crossterm::event::{self, Event, MouseEventKind};
 use std::io;
 use std::process::ExitCode;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::time::Duration;
+
+/// How often the clock moves while an agent works: how long its run has run.
+const CLOCK: Duration = Duration::from_secs(1);
 
 const USAGE: &str = "hersir-tui: Hersir in the terminal
 
@@ -140,7 +145,20 @@ fn run(terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<io::S
     }
     loop {
         // wait for something, then take whatever else came meanwhile, and draw once for all of it
-        let first = rx.recv().map_err(|_| io::Error::other("the terminal's events stopped"))?;
+        let stopped = || io::Error::other("the terminal's events stopped");
+        let first = if app.data.live.is_empty() {
+            rx.recv().map_err(|_| stopped())?
+        } else {
+            match rx.recv_timeout(CLOCK) {
+                Ok(input) => input,
+                Err(RecvTimeoutError::Timeout) => {
+                    app.data.now = hersir_tui::demo::now_ms();
+                    terminal.draw(|f| ui::draw(f, app))?;
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => return Err(stopped()),
+            }
+        };
         let mut redraw = take(app, first)?;
         while !app.quit
             && let Ok(more) = rx.try_recv()
