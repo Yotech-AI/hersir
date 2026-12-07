@@ -1,0 +1,30 @@
+ Chief                                               │ My team · All projects                                                                      ← 1–4 of 7 →
+                                                     │ Backlog 3                 To do 5                   In progress 3             Testing 1
+                                                     │ ───────────────────────── ───────────────────────── ───────────────────────── ──────────────────────────
+                                                     │   KADE-4 Driver app: off…   GFW-3 Postcode and hou…   KADE-1 Export invoices… ● KADE-2 Rate limit the p…
+                                                     │     Low                       Medium                    High                      Medium
+                                                     │   KADE-5 Driver app: sig… ◆ GFW-5 Wishlist: save a… ● GFW-1 Mollie webhook: …
+                                                     │   GFW-9 Size guide per f…     On hold · Medium · F…     Urgent · Backend Age…
+                                                     │     Low                     GFW-6 Checkout: show t… ● KADE-6 Invoice PDF: cl…
+                                                     │                               High · Frontend Agent     Medium · Frontend Ag…
+                                                     │                             GFW-7 Stock sync with …
+                                                     │                               Medium · Waits for G…
+                                                     │                             KADE-8 Urgent: trackin…
+                                                     │                               Urgent
+                                                     │
+                The Chief opens here.                │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+ ◆ 4 need you   ● 3 at work                                                                                                                  Demo data   ? keys

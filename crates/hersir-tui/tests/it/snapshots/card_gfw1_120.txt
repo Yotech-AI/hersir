@@ -1,0 +1,30 @@
+ Chief                                  │ ● GFW-1 · Groene Fiets webshop                                     1–28 of 54
+                                        │ Mollie webhook: retry failed payment updates
+                                        │
+                                        │ Column        In progress  ● Backend Agent works on it
+                                        │ Assignee      Backend Agent
+                                        │ Priority      Urgent
+                                        │ Labels        backend · bug
+                                        │ Builds on     GFW-4 BTW 9% for the books category · merged
+                                        │ Needed by     GFW-7 Stock sync with the warehouse every 15 minutes, … · To do
+                                        │ Hold          None
+                                        │ Pull request  None yet
+                                        │
+                                        │ Description
+                                        │   Context
+          The Chief opens here.         │
+                                        │   Mollie calls our webhook when a payment changes. When the shop is down for
+                                        │   a deploy, the call fails and the order stays open, even though the customer
+                                        │   paid.
+                                        │
+                                        │   What to build
+                                        │
+                                        │   1. Keep each webhook call in `payment_events` before handling it.
+                                        │   2. Retry a failed one after 1, 5 and 30 minutes.
+                                        │   3. After the third failure, put the order on the Needs attention list.
+                                        │
+                                        │   • The retry runs in the queue worker, not in the request.
+                                        │   • Mollie's own retries stay on; ours only cover our downtime.
+                                        │
+                                        │    Schedule::job(new RetryPaymentEvents)->everyMinute();
+ ◆ 4 need you   ● 3 at work                                                                          Demo data   ? keys

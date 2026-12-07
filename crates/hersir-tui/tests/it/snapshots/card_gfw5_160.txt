@@ -1,0 +1,30 @@
+ Chief                                               │ ◆ GFW-5 · Groene Fiets webshop                                                                1–28 of 37
+                                                     │ Wishlist: save a bike for later
+                                                     │
+                                                     │ Column        To do
+                                                     │ Assignee      Frontend Agent
+                                                     │ Priority      Medium
+                                                     │ Labels        frontend
+                                                     │ Builds on     None
+                                                     │ Needed by     None
+                                                     │ Hold          ◆ Needs your decision
+                                                     │               Should a wishlist without an account live in the browser, or ask the customer to sign in
+                                                     │               first?
+                                                     │ Pull request  None yet
+                                                     │
+                The Chief opens here.                │ Description
+                                                     │   Context
+                                                     │
+                                                     │   Customers want to keep a bike for later and find it again on their next visit, also without an
+                                                     │   account.
+                                                     │
+                                                     │   ☐ a heart on each product card
+                                                     │   ☐ a Wishlist page in the menu
+                                                     │
+                                                     │ Acceptance criteria
+                                                     │   No acceptance criteria.
+                                                     │
+                                                     │ Comments 1
+                                                     │   Frontend Agent · 40m ago
+                                                     │   Should a wishlist without an account live in the browser, or ask the customer to sign in first?
+ ◆ 4 need you   ● 3 at work                                                                                                                  Demo data   ? keys
