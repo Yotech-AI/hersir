@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onRowsChanged } from "../api";
-import { forgetReads, runFetch } from "./share";
+import { forgetReads, peekFetch, runFetch } from "./share";
 import { tablesOf } from "./tables";
 
 // GA-190 (research docs/research/performance.md F1, P2): a write reloads only the reads that show its table, once per
@@ -114,12 +114,19 @@ export function keep<T>(prev: unknown, next: T): T {
 /** Loads data, and reloads it after a write to a table it shows (lib/tables.ts; a fetch the map doesn't know reloads after
  *  any write). Notices within one frame make one reload; while the window is hidden they wait until it shows. Hooks that
  *  ask for the same read at the same time share one backend call (lib/share.ts). `counts: false`: the screen shows none of
- *  the read's counts and sums (a project's open cards, its cost), so writes that change only those don't reload it. */
+ *  the read's counts and sums (a project's open cards, its cost), so writes that change only those don't reload it.
+ *
+ *  GA-421: a read whose last answer is kept (lib/share.ts) shows it at once, in the first render after the mount and when
+ *  the deps change, and is asked again all the same; its answer replaces the kept one through keep(), so an equal one
+ *  draws nothing again. A reload after a write or reload() doesn't show a kept answer: the data the screen has (setData)
+ *  stays until the answer comes. */
 export function useData<T>(fetch: () => Promise<T>, deps: unknown[] = [], { counts = true }: { counts?: boolean } = {}) {
-  const [data, setData] = useState<T | null>(null);
+  const [data, setData] = useState<T | null>(() => peekFetch(fetch)?.value ?? null);
   const [error, setError] = useState<string | null>(null);
   const fetchRef = useRef(fetch);
   fetchRef.current = fetch;
+  // the first run of the deps' effect: the first render had the kept answer already
+  const mounted = useRef(false);
   // the tables the last fetch read; null: any write counts
   const tables = useRef<Set<string> | null>(null);
   const countsRef = useRef(counts);
@@ -134,7 +141,15 @@ export function useData<T>(fetch: () => Promise<T>, deps: unknown[] = [], { coun
       .catch((e) => { if (n === asked.current) setError(String(e)); });
   }, []);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(reload, deps);
+  useEffect(() => {
+    if (mounted.current) {
+      // other deps: their kept answer at once, instead of the last deps' data until the answer comes
+      const now = peekFetch(() => fetchRef.current());
+      if (now) { setData((was) => keep(was, now.value)); setError(null); }
+    }
+    mounted.current = true;
+    reload();
+  }, deps);
   useEffect(() => onWrites((changed) => {
     const mine = tables.current;
     if (!mine || [...changed].some((t) => mine.has(t))) reload();

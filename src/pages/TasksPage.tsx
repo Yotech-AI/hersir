@@ -169,7 +169,8 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
   useEffect(() => { if (teams?.length && picked && shownTeam(teams, picked) !== picked) setPicked(null); }, [teams, picked]); // eslint-disable-line react-hooks/exhaustive-deps
   const chats = useMemo(() => (inbox ? waitingChats(threads ?? []) : []), [inbox, threads]);
   const dismiss = (id: string) => dismissChat(id).then(reloadThreads).catch((e) => setToast({ text: `Couldn't dismiss the chat: ${e}` }));
-  const [tasks, setTasks] = useState<Task[]>([]);
+  // GA-421: kept cards (useData) show in the first render
+  const [tasks, setTasks] = useState<Task[]>(() => fetched ?? []);
   useEffect(() => { if (fetched) setTasks(fetched); }, [fetched]);
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;

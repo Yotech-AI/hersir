@@ -12,6 +12,7 @@ import { useSyncExternalStore } from "react";
 import { hostSelect, hosts as readHosts, onHostsChanged, setHostRefusal } from "../api";
 import type { Host } from "../types";
 import { isReachable, offlineRefusal } from "./remote";
+import { forgetKept } from "./share";
 
 export const HOST_PARAM = "hersir.host";
 
@@ -31,8 +32,17 @@ type State = {
 let state: State = { hosts: [], selected: null, switching: false, epoch: 0, went: null, error: null };
 const subs = new Set<() => void>();
 
+/** Which workspace the window shows: this computer (also before the hosts are known) or a host, its fresh start, and
+ *  whether it is switching. */
+const workspaceKey = (s: State) =>
+  `${s.selected === null || s.selected === thisOf(s.hosts)?.id ? "" : s.selected}\n${s.epoch}\n${s.switching}`;
+
 function set(next: Partial<State>) {
+  const before = workspaceKey(state);
   state = { ...state, ...next };
+  // GA-421: the kept answers (lib/share.ts) are only the shown workspace's: gone before a page of the next one reads,
+  // and none kept while it switches
+  if (workspaceKey(state) !== before) forgetKept(state.switching);
   const h = shownHost(state);
   setHostRefusal(h && !isReachable(h.state) ? refusalOf(h) : null);
   for (const f of [...subs]) f();
@@ -185,4 +195,5 @@ export function resetHosts() {
   selecting = 0;
   state = { hosts: [], selected: null, switching: false, epoch: 0, went: null, error: null };
   setHostRefusal(null);
+  forgetKept();
 }
