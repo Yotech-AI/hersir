@@ -1,0 +1,96 @@
+//! Live: what Hersir says changed, and what hersir-tui loads again for it, as the window does for the same event.
+//!
+//! - `rows-changed` `{table}`: a write. The window loads again only the reads that show that table (`src/lib/tables.ts`,
+//!   `READS`), once per frame however many came; here once per draw (`App::refresh`), with the same tables (`reads`).
+//! - `runs-changed`: a run started or ended. The window loads `live_runs` again (`src/lib/useLiveRuns.ts`): the status
+//!   bar's "at work" and the cards' ● marks.
+//! - The connection back after it was lost (`Live::Back`): everything, as nothing was heard meanwhile.
+//!
+//! The other events of contract C1 (`run-events`, `chat-events`, `chat-changed`, backups, restores, updates, terminals)
+//! show nothing here yet: the views that show them add them to `WATCH` (runs, card 6; the Chief, card 9).
+use serde_json::Value;
+use std::collections::BTreeSet;
+
+/// The events hersir-tui watches.
+pub const WATCH: &[&str] = &["rows-changed", "runs-changed"];
+
+/// What a `Source` connected to Hersir tells the app, from its own thread.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Live {
+    /// One of Hersir's events (`WATCH`), with the window's payload.
+    Event { name: String, payload: Value },
+    /// The connection is lost: the status bar says "Reconnecting…" (`Source::connection`).
+    Lost,
+    /// Connected again, watching again: everything loads again.
+    Back,
+}
+
+/// What changed since the last draw.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Changed {
+    /// Everything (connected again).
+    pub all: bool,
+    /// The tables `rows-changed` named.
+    pub tables: BTreeSet<String>,
+    /// A run started or ended (`runs-changed`).
+    pub runs: bool,
+}
+
+impl Changed {
+    pub fn everything() -> Changed {
+        Changed { all: true, ..Changed::default() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        !self.all && !self.runs && self.tables.is_empty()
+    }
+
+    /// Whether a read of these tables shows something that changed.
+    pub fn any(&self, tables: &[&str]) -> bool {
+        self.all || tables.iter().any(|t| self.tables.contains(*t))
+    }
+
+    /// Whether the answer to the window's read command `cmd` may have changed (`reads`).
+    pub fn read(&self, cmd: &str) -> bool {
+        self.any(reads(cmd))
+    }
+
+    /// Adds what an event says changed; an event that changes nothing shown is left out.
+    pub fn add(&mut self, live: &Live) {
+        match live {
+            Live::Event { name, payload } => match name.as_str() {
+                "rows-changed" => match payload.get("table").and_then(Value::as_str) {
+                    Some(table) => {
+                        self.tables.insert(table.to_string());
+                    }
+                    // a write that doesn't say which table: every read, as the window's for a read it doesn't know
+                    None => self.all = true,
+                },
+                "runs-changed" => self.runs = true,
+                _ => {}
+            },
+            Live::Lost => {}
+            Live::Back => self.all = true,
+        }
+    }
+}
+
+const CARDS: &[&str] = &["tasks", "workflow_states", "projects", "actors", "runs", "labels"];
+const CHATS: &[&str] = &["chat_threads", "chat_messages", "pending_actions", "tasks"];
+
+/// The tables the answer to the window's read command `cmd` comes from, as `src/lib/tables.ts`'s `READS` has them
+/// (`list_projects` without the counts the terminal doesn't show, as the window's board and sidebar leave them out).
+/// A read it doesn't know: none, so only `Changed::everything` loads it again.
+pub fn reads(cmd: &str) -> &'static [&'static str] {
+    match cmd {
+        "list_tasks" | "get_task" | "get_builds_on" => CARDS,
+        "list_comments" => &["comments", "actors"],
+        "list_teams" => &["teams"],
+        "get_team" => &["teams", "team", "actors", "workflow_states", "labels"],
+        "list_projects" => &["projects", "clients"],
+        "list_chat_threads" => CHATS,
+        "list_runs" => &["runs", "tasks", "actors"],
+        "list_files" => &["files"],
+        _ => &[],
+    }
+}

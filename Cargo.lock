@@ -2469,10 +2469,14 @@ name = "hersir-tui"
 version = "0.22.2"
 dependencies = [
  "gizai-core",
+ "gizai-mcp",
+ "keyring",
+ "libc",
  "pulldown-cmark",
  "ratatui",
  "serde",
  "serde_json",
+ "tokio",
  "unicode-width",
 ]
 
