@@ -6,9 +6,10 @@ macro_rules! help {
     ($data:literal, $old:literal) => {
         concat!("Hersir: clients, projects and tasks, worked on by local AI agents.
 
-Usage: hersir [--version | --help | --backup [name]]
+Usage: hersir [--version | --help | --background | --backup [name]]
 
 Without options it opens the app (one at a time: starting it again brings the open window forward).
+--background  starts Hersir without showing its window, as after closing it: agents, board checks, chat, Remote and the tray run, and opening Hersir later shows its window. When Hersir runs already, it changes nothing.
 --backup  saves a snapshot of your data in <data folder>/backups (gizai-<name>-<time>.db, name \"manual\" by default) and prints where. Your data lives in ", $data, ", or in ", $old, " for an install from before 0.17.0 that keeps it there (HERSIR_DATA_DIR or GIZAI_DATA_DIR overrides it).")
     };
 }
@@ -45,7 +46,7 @@ fn main() {
         }
         return;
     }
-    gizai_lib::run()
+    gizai_lib::run(gizai_lib::background_start(&args))
 }
 
 /// Windows: an installed Gizai is a window app with no console, so what it prints for an option would go nowhere in the

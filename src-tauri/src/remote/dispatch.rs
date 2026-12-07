@@ -21,6 +21,11 @@
 //! the file as a blob (`files::file_out`, sent by `files::reply`). The session's own commands, beyond the window's
 //! (`SESSION`): `remote_directory` (the host's projects, research 3.11), `remote_take_upload`, `remote_file` and
 //! `remote_push_set` (GA-399: the calling device's pushes on or off).
+//!
+//! GA-404: the terminal app (contract C1, `client`) is a caller on this computer, "Terminal" with scope "full": it may call
+//! every command of `ALLOWED` and of `LOCAL`, the second list here, which holds the commands of `HOST_ONLY` a person at
+//! this computer uses (`check_terminal`, `terminal_handler`). A device still gets `host_only` for each of them. The
+//! terminal's writes go in `remote_log` under `TERMINAL_ID`, as a device's do.
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -167,13 +172,20 @@ macro_rules! lead {
     };
 }
 
-/// A command's answer as JSON: most commands answer `Result<T, String>`, a few (`plain`) their value.
+/// A command's answer as JSON: most commands are async and answer `Result<T, String>`, a few (`plain`) their value; a
+/// few of `LOCAL` aren't async (`sync`: `Result<T, String>`; `sync_plain`: their value).
 macro_rules! answer {
     (plain; $e:expr) => {
+        json_of(Ok::<_, String>($e.await))
+    };
+    (sync; $e:expr) => {
+        json_of($e)
+    };
+    (sync_plain; $e:expr) => {
         json_of(Ok::<_, String>($e))
     };
     (; $e:expr) => {
-        json_of($e)
+        json_of($e.await)
     };
 }
 
@@ -197,44 +209,76 @@ macro_rules! writes {
     };
 }
 
-/// The allowlist: each command as `read|write name = path [leading arguments] (arguments) plain? @ target?;`. It makes
-/// `ALLOWED`, `writes`, `target_of` and `run`.
-macro_rules! remote_commands {
-    ($( $kind:ident $name:ident = $($path:ident)::+ [ $($lead:ident)* ] ( $($arg:ident : $ty:ty),* ) $($plain:ident)?
+/// A list of commands, each as `read|write name = path [leading arguments] (arguments) plain|sync|sync_plain? @ target?;`,
+/// after the names on the list that aren't run from it (`[…]`). It makes the list, whether each writes, what each write
+/// is about and the function that runs them (`remote_commands!`: `ALLOWED`, `writes`, `target_of` and `run`;
+/// `local_commands!`: `LOCAL`, `local_writes`, `local_target_of` and `run_local`).
+macro_rules! command_list {
+    (#[doc = $list_doc:literal] $list:ident [ $($extra:ident),* ], $writes:ident, $target_of:ident, $run:ident;
+     $( $kind:ident $name:ident = $($path:ident)::+ [ $($lead:ident)* ] ( $($arg:ident : $ty:ty),* ) $($how:ident)?
         $(@ $target:ident ( $tkey:ident ))? ; )*) => {
-        /// Every command a device may call, as 3.12 groups them ("as they are" and "need a change").
-        pub const ALLOWED: &[&str] = &[$(stringify!($name)),*];
+        #[doc = $list_doc]
+        pub const $list: &[&str] = &[$(stringify!($extra),)* $(stringify!($name)),*];
 
-        /// Whether an allowed command writes: a device's writes go in `remote_log`.
-        pub fn writes(cmd: &str) -> bool {
+        /// Whether a command of the list writes: a device's writes, and the terminal's, go in `remote_log`.
+        pub fn $writes(cmd: &str) -> bool {
             match cmd {
                 $(stringify!($name) => writes!($kind),)*
                 _ => false,
             }
         }
 
-        /// What an allowed write is about: a card, a run's card, a chat, a project.
-        fn target_of(cmd: &str) -> Option<Target> {
+        /// What a write of the list is about: a card, a run's card, a chat, a project.
+        fn $target_of(cmd: &str) -> Option<Target> {
             match cmd {
                 $(stringify!($name) => target!($($target($tkey))?),)*
                 _ => None,
             }
         }
 
-        /// An allowed command, run as `generate_handler!` runs it: its arguments read from `args` by name, then the same
-        /// function with `app.state()` and `app.clone()`. None for a command not on the allowlist. Any runtime: the app's,
-        /// or a test's mock one (`tauri::test`).
-        pub fn run<Rt: Runtime>(app: AppHandle<Rt>, cmd: &str, args: Value) -> Option<Running> {
+        /// A command of the list, run as `generate_handler!` runs it: its arguments read from `args` by name, then the
+        /// same function with `app.state()` and `app.clone()`. None for a command not on the list. Any runtime: the
+        /// app's, or a test's mock one (`tauri::test`).
+        pub fn $run<Rt: Runtime>(app: AppHandle<Rt>, cmd: &str, args: Value) -> Option<Running> {
             match cmd {
                 $(stringify!($name) => Some(Box::pin(async move {
                     $(let $arg: $ty = arg(stringify!($name), &args, stringify!($arg))?;)*
                     let _ = &args;
                     let app = &app;
                     let _ = app;
-                    answer!($($plain)?; crate::$($path)::+($(lead!($lead, app),)* $($arg),*).await)
+                    answer!($($how)?; crate::$($path)::+($(lead!($lead, app),)* $($arg),*))
                 })),)*
                 _ => None,
             }
+        }
+    };
+}
+
+/// The allowlist: each command as `read|write name = path [leading arguments] (arguments) plain? @ target?;`. It makes
+/// `ALLOWED`, `writes`, `target_of` and `run`.
+macro_rules! remote_commands {
+    ($($entry:tt)*) => {
+        command_list! {
+            #[doc = "Every command a device may call, as 3.12 groups them (\"as they are\" and \"need a change\")."]
+            ALLOWED [], writes, target_of, run;
+            $($entry)*
+        }
+    };
+}
+
+/// GA-404: `LOCAL`, the commands of `HOST_ONLY` a client on this computer may call (the terminal app, contract C1), as
+/// `remote_commands!` lists the allowlist: first `by the connection:` the commands the client API answers itself, then
+/// each command as `read|write name = path [leading arguments] (arguments) plain|sync|sync_plain? @ target?;`. It makes
+/// `LOCAL`, `local_writes`, `local_target_of` and `run_local`.
+macro_rules! local_commands {
+    (by the connection: $($own:ident),* ; $($entry:tt)*) => {
+        command_list! {
+            #[doc = "GA-404: the commands of `HOST_ONLY` a person at this computer uses, which the terminal app may call \
+                (contract C1) beside `ALLOWED`: every one but the Editor and cards by hand, the Docs page's server, the \
+                other computers this one shows, the window's own and the onboarding's end. A Remote device still gets \
+                `host_only` for each of them (`check`)."]
+            LOCAL [$($own),*], local_writes, local_target_of, run_local;
+            $($entry)*
         }
     };
 }
@@ -442,7 +486,109 @@ pub const HOST_ONLY: &[&str] = &[
     "exit_app", "selftest_report", "selftest_panic", "selftest_paste", "tour_still", "tour_steps", "set_unsaved_edits",
     "close_answer", "glass_support", "onboarding_pending", "finish_onboarding", "skip_onboarding",
     "dismiss_unexpected_end",
+    // the terminal app's key (GA-404): this computer's own, never a device's
+    "terminal_client_status", "terminal_client_new_key",
 ];
+
+local_commands! {
+    // a terminal's output: the client API's own `attach` (`client`), as the window's Channel can't cross the socket
+    by the connection: terminal_attach;
+    // the terminal (`terminal_input`, `terminal_resize` and `terminal_ack` run in the order they come: `client`)
+    read terminal_list = terminal::terminal_list [st] ();
+    write terminal_open = terminal::terminal_open [st] (folder: String, cols: u16, rows: u16, name: Option<String>);
+    read terminal_input = terminal::terminal_input [st] (id: String, data: String, binary: bool) sync;
+    read terminal_resize = terminal::terminal_resize [st] (id: String, cols: u16, rows: u16) sync;
+    read terminal_ack = terminal::terminal_ack [st] (id: String, bytes: u32) sync;
+    write terminal_rename = terminal::terminal_rename [st] (id: String, name: String);
+    write terminal_close = terminal::terminal_close [st] (id: String);
+    // folders and worktrees
+    read check_repo = commands::check_repo [] (path: String);
+    read check_agent_folders = commands::check_agent_folders [st] (folders: Vec<gizai_core::folders::Folder>);
+    read list_old_worktrees = commands::list_old_worktrees [st] ();
+    write remove_old_worktrees = commands::remove_old_worktrees [st] (task_ids: Vec<String>) @ Tasks(task_ids);
+    write remove_old_worktree_anyway = commands::remove_old_worktree_anyway [st] (task_id: String) @ Task(task_id);
+    read open_logs_folder = logs::open_logs_folder [app st] ();
+    read scan_projects_folder = commands::scan_projects_folder [st] (folder: String);
+    read projects_folder_guess = commands::projects_folder_guess [st] ();
+    // what widens what an agent may run
+    write add_agent = commands::add_agent [app st] (team_id: String, input: AgentInput);
+    write update_agent = commands::update_agent [app st] (actor_id: String, input: AgentInput);
+    write save_agent_mcp = commands::save_agent_mcp [app st] (agent_id: String, tools: gizai_core::mcp_servers::AgentTools);
+    write save_agent_cli_tools = commands::save_agent_cli_tools [app st] (agent_id: String, tools: crate::mcp_servers::CliToolsInput);
+    read ask_cli_tools = commands::ask_cli_tools [st] (cli_id: String);
+    write save_clis = commands::save_clis [app st] (clis: Vec<gizai_core::clis::Cli>);
+    read find_clis = commands::find_clis [st] ();
+    read detect_claude = commands::detect_claude [st] ();
+    read detect_gh = commands::detect_gh [st] ();
+    write save_mcp_server = commands::save_mcp_server [app st] (input: crate::mcp_servers::ServerInput);
+    write remove_mcp_server = commands::remove_mcp_server [app st] (id: String);
+    read list_mcp_tools = commands::list_mcp_tools [app st] (id: String);
+    read scan_claude_code_mcp = commands::scan_claude_code_mcp [st] ();
+    write import_mcp_servers = commands::import_mcp_servers [app st] (picks: Vec<crate::mcp_servers::Pick>);
+    write mcp_sign_in = commands::mcp_sign_in [app st] (id: String);
+    write mcp_sign_out = commands::mcp_sign_out [app st] (id: String);
+    write save_browser_entry = commands::save_browser_entry [app st] (entry: gizai_core::mcp_servers::BrowserEntry);
+    read list_browser_tools = commands::list_browser_tools [app st] ();
+    read check_team_export = commands::check_team_export [st] (team_id: String);
+    write save_team_template = commands::save_team_template [st] (team_id: String, path: String);
+    read team_templates = commands::team_templates [] () plain;
+    read preview_team_template = commands::preview_team_template [st] (source: gizai_core::templates::Source);
+    write import_team_template = commands::import_team_template [app st] (source: gizai_core::templates::Source, name: String);
+    // Claude Desktop on this computer (GA-338)
+    read claude_desktop_status = commands::claude_desktop_status [st] ();
+    write claude_desktop_connect = commands::claude_desktop_connect [app st] (add_to_config: bool);
+    write claude_desktop_disconnect = commands::claude_desktop_disconnect [app st] ();
+    // the keychain and accounts
+    write github_login = commands::github_login [st] ();
+    read github_login_wait = commands::github_login_wait [st] ();
+    write github_login_cancel = commands::github_login_cancel [st] ();
+    write bitbucket_save_login = commands::bitbucket_save_login [st] (email: String, token: String);
+    write bitbucket_remove_login = commands::bitbucket_remove_login [st] ();
+    // the updater
+    read check_for_updates = commands::check_for_updates [st] ();
+    write set_update_auto_check = commands::set_update_auto_check [st] (on: bool);
+    write start_update = commands::start_update [st] (version: String);
+    write stop_update = commands::stop_update [st] ();
+    write restart_gizai = commands::restart_gizai [app st] ();
+    // backups and restore
+    write save_backup_settings = commands::save_backup_settings [st] (settings: gizai_core::backups::BackupSettings);
+    read list_backups = commands::list_backups [st] (folder: Option<String>);
+    write start_restore = commands::start_restore [st] (folder: String, name: String);
+    write cancel_restore = commands::cancel_restore [st] ();
+    write restart_to_restore = commands::restart_to_restore_on [app st] ();
+    write dismiss_restore_result = commands::dismiss_restore_result [st] ();
+    // Hersir Cloud: this computer's sign-in, its key, Cloud Backup, its computers and its name
+    write cloud_sign_in = cloud::cloud_sign_in [app st] ();
+    write cloud_cancel_sign_in = cloud::cloud_cancel_sign_in [st] ();
+    write cloud_sign_out = cloud::cloud_sign_out [st] ();
+    write cloud_make_key = cloud::cloud_make_key [st] ();
+    write cloud_confirm_recovery = cloud::cloud_confirm_recovery [st] (last_group: String);
+    write cloud_enter_recovery = cloud::cloud_enter_recovery [st] (code: String);
+    write cloud_new_recovery = cloud::cloud_new_recovery [st] ();
+    write cloud_save_settings = cloud::cloud_save_settings [st] (s: crate::cloud::SettingsChange);
+    write cloud_back_up_now = cloud::cloud_back_up_now [st] ();
+    read cloud_list_backups = cloud::cloud_list_backups [st] ();
+    write cloud_start_restore = cloud::cloud_start_restore [st] (name: String);
+    read cloud_computers = cloud::cloud_computers [st] ();
+    write cloud_remove_computer = cloud::cloud_remove_computer [st] (id: String, lost: bool);
+    read cloud_open_account = cloud::cloud_open_account [app st] ();
+    write cloud_set_name = cloud::cloud_set_name [st] (name: String);
+    // Use from other devices: this computer's own devices (not the hosts it shows: those are the window's)
+    read remote_status = remote::remote_status [st] ();
+    write remote_set = remote::remote_set [st] (s: super::RemoteChange);
+    write remote_pair_start = remote::remote_pair_start [st] ();
+    write remote_pair_answer = remote::remote_pair_answer [st] (pairing_id: String, add: bool, scope: String);
+    write remote_pair_cancel = remote::remote_pair_cancel [st] (pairing_id: String);
+    write remote_remove_device = remote::remote_remove_device [st] (id: String);
+    write remote_disconnect_all = remote::remote_disconnect_all [st] ();
+    read remote_device_log = remote::remote_device_log [st] (id: String);
+    // the app: Quit Hersir completely, and whether the onboarding waits
+    write exit_app = exit_app_from_terminal [app] (code: i32) sync_plain;
+    read onboarding_pending = commands::onboarding_pending [st] ();
+    // the terminal app's key (GA-404): its fingerprint and times, and a new one; never the key itself
+    read terminal_client_status = terminal_client::terminal_client_status [st] ();
+    write terminal_client_new_key = terminal_client::terminal_client_new_key [st] ();
+}
 
 /// What a device with *Board and chat only* may not do: Run, Stop, Continue and approvals.
 pub const BOARD_REFUSED: &[&str] = &[
@@ -612,6 +758,99 @@ pub fn handler(runner: Runner) -> Handler {
         }
         Ok(answer)
     })
+}
+
+// ---- the terminal app (GA-404, contract C1) ----
+
+/// The terminal app's caller: a client on this computer's socket with the terminal key (`client`), named "Terminal",
+/// with scope "full".
+pub const TERMINAL: &str = "Terminal";
+/// The terminal's id in `remote_log`, where a device's id is: `remote_device_log` with it lists the terminal's writes.
+pub const TERMINAL_ID: &str = "terminal";
+
+/// A command that works in Hersir's window only (`HOST_ONLY` but not `LOCAL`): the Editor and cards by hand, the Docs
+/// page's server, the other computers this one shows, the window's own and the onboarding's end. Its kind is `host_only`.
+pub const WINDOW_ONLY: &str = "This can only be done in Hersir's window.";
+
+/// A command this Hersir doesn't know (a newer terminal app). Its kind is `unknown`.
+pub const TERMINAL_UNKNOWN: &str = "Update Hersir to do this from the terminal.";
+
+/// The terminal app as a caller: "Terminal", scope "full".
+pub fn terminal_caller() -> Caller {
+    Caller { device_id: TERMINAL_ID.into(), name: TERMINAL.into(), scope: "full".into() }
+}
+
+/// What Hersir runs for a terminal's call (`client`): its answer, or the refusal's sentence and kind.
+pub type TerminalHandler = Arc<dyn Fn(&AppState, &str, &Value) -> Result<Value, (String, String)> + Send + Sync>;
+
+/// Whether the terminal may call `cmd`, before any argument is read: a command of `ALLOWED` (as a "full" device: Run,
+/// Stop, Continue and approvals too) or of `LOCAL`. A command of `HOST_ONLY` that isn't on `LOCAL` is the window's
+/// (`WINDOW_ONLY`, `host_only`), any other one unknown (`TERMINAL_UNKNOWN`, `unknown`). Unlike a device's call, nothing
+/// of its arguments is refused: the terminal runs on this computer, as you, so the project's folder and setup commands,
+/// the Settings that only this computer changes, its file paths and its clipboard are the terminal's as they are the
+/// window's.
+pub fn check_terminal(cmd: &str) -> Result<(), (String, String)> {
+    if ALLOWED.contains(&cmd) || LOCAL.contains(&cmd) {
+        return Ok(());
+    }
+    if HOST_ONLY.contains(&cmd) { no(WINDOW_ONLY.into(), "host_only") } else { no(TERMINAL_UNKNOWN.into(), "unknown") }
+}
+
+/// The app's runner for the terminal: a command of `ALLOWED` as `run` runs it, one of `LOCAL` as `run_local` does, on
+/// the async runtime, waited for on the call's own thread. A test may give it a mock app (`tauri::test::mock_builder`)
+/// that manages the host's `AppState`.
+pub fn terminal_runner<Rt: Runtime>(app: AppHandle<Rt>) -> Runner {
+    Arc::new(move |_st: &AppState, cmd: &str, args: Value| {
+        let running = if ALLOWED.contains(&cmd) { run(app.clone(), cmd, args) } else { run_local(app.clone(), cmd, args) };
+        match running {
+            Some(running) => tauri::async_runtime::block_on(running),
+            None => Err(TERMINAL_UNKNOWN.into()),
+        }
+    })
+}
+
+/// What Hersir runs for a terminal's call (`client::Clients::set_handler`): `check_terminal`, then the command
+/// (`runner`), then a write in `remote_log` under `TERMINAL_ID`, as a device's writes are kept. A command's own error is
+/// `failed`. `open_file` and `screenshot_bytes` answer the file on this computer (`file_here`).
+pub fn terminal_handler(runner: Runner) -> TerminalHandler {
+    Arc::new(move |st: &AppState, cmd: &str, args: &Value| {
+        check_terminal(cmd)?;
+        if super::files::FILES_OUT.contains(&cmd) {
+            return file_here(st, cmd, args);
+        }
+        let write = writes(cmd) || local_writes(cmd);
+        let target_of = |c: &str| target_of(c).or_else(|| local_target_of(c));
+        // a queued message is gone once it is sent or removed: its chat is read first
+        let before = if write { target_of(cmd).and_then(|t| t.of(st, args, None)) } else { None };
+        let answer = runner(st, cmd, args.clone()).map_err(|m| (m, "failed".to_string()))?;
+        if write {
+            let target = before.or_else(|| target_of(cmd).and_then(|t| t.of(st, args, Some(&answer))));
+            log_write(st, TERMINAL_ID, cmd, target.as_deref());
+        }
+        Ok(answer)
+    })
+}
+
+/// `open_file { id }` and `screenshot_bytes { fileId }` for the terminal (contract C1): `{ "path", "mime" }`, the file
+/// Hersir keeps on this computer, by its absolute path; nothing is copied. A client reads it and never changes it (it
+/// is Hersir's stored file: one to open in another app is copied first). A screenshot must be a run's, as in the window.
+fn file_here(st: &AppState, cmd: &str, args: &Value) -> Result<Value, (String, String)> {
+    let failed = |message: String| (message, "failed".to_string());
+    let key = if cmd == "open_file" { "id" } else { "fileId" };
+    let Some(id) = args.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(failed(format!("command {cmd} missing required key {key}")));
+    };
+    let f = if cmd == "screenshot_bytes" {
+        gizai_core::screenshots::shot(&st.db, id).map_err(|e| failed(e.to_string()))?
+    } else {
+        gizai_core::files::get(&st.db, id).map_err(|e| failed(e.to_string()))?
+    };
+    let path = gizai_core::files::blob_path(&st.data_dir, &f.sha256);
+    if !path.is_file() {
+        return Err(failed(format!("Hersir can't find the file {} on this computer.", f.name)));
+    }
+    let path = std::path::absolute(&path).unwrap_or(path);
+    Ok(serde_json::json!({ "path": path.to_string_lossy(), "mime": f.mime }))
 }
 
 // ---- remote_log ----
