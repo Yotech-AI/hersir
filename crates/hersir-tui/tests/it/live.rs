@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-const SECOND: Duration = Duration::from_secs(1);
+pub const SECOND: Duration = Duration::from_secs(1);
 const IN_PROGRESS: &str = "01a1b19a-2be3-7530-93d0-5b42ffde2a7a";
 const TESTING: &str = "01a1b19a-2be3-7530-93d0-5b4361a1d108";
 const CONNECTED: &str = "Hersir on fake-pc";
@@ -29,14 +29,14 @@ fn open(fake: &FakeHersir) -> (HersirSource, Receiver<Live>) {
     }
 }
 
-fn screen(fake: &FakeHersir, w: u16, h: u16) -> (Screen, Receiver<Live>) {
+pub fn screen(fake: &FakeHersir, w: u16, h: u16) -> (Screen, Receiver<Live>) {
     let (source, rx) = open(fake);
     (Screen::with(Box::new(source), no_color(), w, h), rx)
 }
 
 /// The program's loop, until `done` or `within`: what Hersir said goes to the app, what changed loads again once, then
 /// one draw. Whether `done` came.
-fn pump(s: &mut Screen, rx: &Receiver<Live>, within: Duration, done: impl Fn(&Screen) -> bool) -> bool {
+pub fn pump(s: &mut Screen, rx: &Receiver<Live>, within: Duration, done: impl Fn(&Screen) -> bool) -> bool {
     let end = Instant::now() + within;
     loop {
         if done(s) {
@@ -62,7 +62,7 @@ fn pump(s: &mut Screen, rx: &Receiver<Live>, within: Duration, done: impl Fn(&Sc
 }
 
 #[track_caller]
-fn pump_until(s: &mut Screen, rx: &Receiver<Live>, within: Duration, what: &str, done: impl Fn(&Screen) -> bool) {
+pub fn pump_until(s: &mut Screen, rx: &Receiver<Live>, within: Duration, what: &str, done: impl Fn(&Screen) -> bool) {
     assert!(pump(s, rx, within, done), "waited {within:?} for {what}:\n{}", s.text());
 }
 

@@ -242,3 +242,71 @@ fn no_color_sends_no_colour() {
     }
     assert_restored(&p, "0");
 }
+
+/// `e` in a chat's answer view (GA-410): the editor ($VISUAL before $EDITOR) gets the terminal as it was before
+/// hersir-tui (raw mode off, the normal screen, the mouse off) and a file that starts with the box's text; what it saves
+/// is sent; then hersir-tui's screen is back as it was (the alternate screen, raw mode and the mouse again, every row drawn
+/// again), and q still gives the terminal back. The file is removed after.
+#[test]
+fn the_editor_gets_the_terminal_and_hersir_tuis_screen_is_back_after() {
+    let Some(script) = script() else { return };
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ga410-editor-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let d = dir.display();
+    // the "editor": what the terminal is like for it, its file and what the file started with, then the answer saved
+    let visual = format!(
+        "sh -c 'stty -g > \"{d}/stty\"; echo \"$0\" > \"{d}/file\"; cat \"$0\" > \"{d}/start\"; printf \"From the editor, a longer answer.\" > \"$0\"'"
+    );
+    // the Inbox, the Chief's question (the 4th item), its box: Start, Esc, e; back to the Inbox, q
+    let p = in_pty(script, &[("VISUAL", visual.as_str()), ("EDITOR", "false")], &[b"i", b"j", b"j", b"j", b"\r", b"Start", b"\x1b", b"e", b"\x1b", b"q"]);
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_else(|e| panic!("the editor's {name}: {e}\n{:?}", p.out));
+    // the editor ran with the terminal as it was before hersir-tui (raw mode off), on a file with the box's text
+    assert_eq!(read("stty").trim(), p.line("STTY1="), "the editor gets the terminal out of raw mode");
+    assert_eq!(read("start"), "Start");
+    let file = read("file");
+    assert!(file.trim().ends_with(".md"), "{file}");
+    assert!(!std::path::Path::new(file.trim()).exists(), "the answer's file is removed after");
+    // hersir-tui left its screen for the editor and came back to it: twice in, twice out (the editor, then q)
+    assert_eq!(p.line("EXIT="), "0", "{:?}", p.out);
+    assert_eq!(p.line("STTY1="), p.line("STTY2="), "raw mode is off again at the end");
+    let run = &p.out[p.out.find("STTY1=").unwrap()..p.out.find("EXIT=").unwrap()];
+    assert_eq!(run.matches("\x1b[?1049h").count(), 2, "the alternate screen, again after the editor");
+    assert_eq!(run.matches("\x1b[?1049l").count(), 2);
+    let back = run.rfind("\x1b[?1049h").unwrap();
+    let away = run.find("\x1b[?1049l").unwrap();
+    assert!(away < back, "left for the editor, then back");
+    assert!(run[..away].contains("\x1b[?1000l"), "the mouse off for the editor");
+    assert!(run[back..].contains("\x1b[?1000h"), "and on again after");
+    // the whole screen again: cleared, the chat's header, what was sent, the status bar
+    let after = &run[back..];
+    assert!(after.contains("\x1b[2J"), "the screen cleared and drawn again whole");
+    let plain: String = strip(after);
+    for text in ["GFW-5: a wishlist in the browser", "From the editor, a longer answer.", "Sent.", "◆ 7 need you", "Demo data"] {
+        assert!(plain.contains(text), "{text:?} after the editor: {plain:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The text of a terminal's output without its escape sequences (and with spaces collapsed).
+fn strip(out: &str) -> String {
+    let mut text = String::new();
+    let mut chars = out.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for d in chars.by_ref() {
+                    if ('@'..='~').contains(&d) {
+                        break;
+                    }
+                }
+            }
+            // a cursor move stands between words
+            text.push(' ');
+            continue;
+        }
+        text.push(c);
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}

@@ -3,8 +3,9 @@
 //!
 //! - The hello: its welcome (`Hello::Welcome`, with the terminal key `KEY` only), Hersir's refusal (`Hello::Refuse`),
 //!   MCP's refusal as a Hersir before the client API answers (`Hello::Mcp`).
-//! - `call`: the demo data's answers (at `support::NOW`), or one set by the test (`answer`), or Hersir's refusal with its
-//!   sentence and kind (`refuse`); a command may answer late (`delay`). Every call is kept (`calls`).
+//! - `call`: the demo data's answers (at `support::NOW`), or one set by the test (`answer`, also per value of one argument as
+//!   the demo has them: `{"$by": …, "$answers": {…}}`), or Hersir's refusal with its sentence and kind (`refuse`); a command
+//!   may answer late (`delay`). Every call is kept (`calls`).
 //! - `watch`: the events each connection asked for; `emit` sends an event to those that watch it, as Hersir does.
 //! - `attach` and `detach`: `{}`, and after `attach` one `terminal-output`.
 //! - `drop_all` ends every connection (Hersir restarted); `quit` also stops listening (Hersir quit); `listen` again.
@@ -431,7 +432,14 @@ fn handle(state: &Arc<State>, conn: u64, msg: &Value, out: &mpsc::UnboundedSende
                 let answer = if let Some(refusal) = sets.refusals.get(&cmd) {
                     Err(refusal.clone())
                 } else if let Some(answer) = sets.answers.get(&cmd) {
-                    Ok(answer.clone())
+                    // an answer per value of one argument, in the demo's format: {"$by": "threadId", "$answers": {…}}
+                    match answer.get("$by").and_then(Value::as_str) {
+                        Some(by) => {
+                            let key = args.get(by).map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_default();
+                            Ok(answer["$answers"].get(&key).cloned().unwrap_or(Value::Array(Vec::new())))
+                        }
+                        None => Ok(answer.clone()),
+                    }
                 } else {
                     state.demo.call(&cmd, args).map_err(|e| (e.0, "unknown".to_string()))
                 };
