@@ -524,6 +524,35 @@ test("the Archive on the phone: Back, and each chat a 44px row", async ({ page }
   await expect(page).toHaveURL(/#\/chat$/);
 });
 
+test("a computer that can't be reached shows its sentence and Try again in the phone's top bar and island; Try again brings the chat back", async ({ page, context, browserName }) => {
+  // Playwright's WebKit keeps an open WebSocket while the context is offline, so PC stays reachable there
+  test.skip(browserName === "webkit", "WebKit's setOffline doesn't close the session's WebSocket");
+  await openList(page);
+  const text = unique("Before offline");
+  await newChat(page, text);
+  await answered(page, text);
+  // the phone loses its connection: PC can't be reached
+  await context.setOffline(true);
+  const again = page.getByRole("button", { name: "Try again", exact: true });
+  await expect(again).toBeVisible({ timeout: 60_000 });
+  // inside the phone's frame: its top bar says Chat, the sentence and Try again in the one island; no desktop topbar
+  await expect(phone(page)).toBeVisible();
+  await expect(topTitle(page)).toHaveText("Chat");
+  await expect(page.locator(".topbar")).toHaveCount(0);
+  const status = page.locator(".phone-island").getByRole("status");
+  await expect(status).toBeVisible();
+  await expect(status).toContainText(/PC/);
+  await expect(page.locator(".composer-editor")).toHaveCount(0);
+  expect((await box(again)).height).toBeGreaterThanOrEqual(TOUCH);
+  expect.soft(await smallTargets(page)).toEqual([]);
+  // back online: Try again opens the chat again
+  await context.setOffline(false);
+  await again.tap();
+  await expect(page.getByText("Message the Chief on PC…").or(page.locator(".phone-top").getByRole("link", { name: "New chat", exact: true })))
+    .toBeVisible({ timeout: 60_000 });
+  await expect(again).toHaveCount(0);
+});
+
 test("at 600px and wider the web app has the desktop's chat, and turning the phone switches between them", async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 812 });
   await page.goto("/");
