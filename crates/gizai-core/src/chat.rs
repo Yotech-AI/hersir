@@ -658,6 +658,266 @@ pub fn messages(db: &Db, thread_id: &str) -> Result<Vec<ChatMessage>> {
     })
 }
 
+/// GA-420: how many messages a page of a chat holds when none is asked for (`messages_page`), and at most.
+pub const PAGE: usize = 100;
+pub const PAGE_MAX: usize = 500;
+
+/// GA-420: a page of a chat's messages (`messages_page`), so a long chat opens without all of its messages.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessagesPage {
+    /// In the order they were written, deleted ones left out, each with its files: as `messages` gives them.
+    pub messages: Vec<ChatMessage>,
+    /// The chat has messages before the first one in `messages`.
+    pub has_earlier: bool,
+    /// The chat has messages after the last one in `messages`.
+    pub has_later: bool,
+    /// Without `before`: the cards the Chief's messages link anywhere in the chat (`linked_cards`), so the Board tab marks
+    /// them (GA-298) also when their message isn't on the page. Empty with `before`.
+    pub linked_cards: Vec<String>,
+    /// Without `before`: each tool message in the chat whose result put a card on the waiting-for-OK hold (`hold_of`), so
+    /// the card shows under its answer (GA-312) also when that answer isn't on the page. Empty with `before`.
+    pub held: Vec<ChatMessage>,
+}
+
+/// GA-420: a page of a chat's messages, in the order they were written, deleted ones left out, each with its files (as
+/// `messages` gives them): with neither `before` nor `after` the newest `limit`; with `before` (a message's id) the `limit`
+/// written just before it; with `after` the first `limit` written after it. `limit`: 100 when None, at most 500 (and at
+/// least 1). A chat without messages, or one that doesn't exist, gives an empty page, as `messages` gives an empty list; a
+/// `before` or `after` that isn't a message of the chat, or both at once, are refused.
+pub fn messages_page(db: &Db, thread_id: &str, limit: Option<usize>, before: Option<&str>, after: Option<&str>) -> Result<MessagesPage> {
+    if before.is_some() && after.is_some() {
+        return Err(Error::Invalid("A page of a chat is the messages before one message or after it, not both.".into()));
+    }
+    let n = limit.unwrap_or(PAGE).clamp(1, PAGE_MAX);
+    db.read(|c| {
+        // a message's place in the chat (its rowid), also a deleted one's; one of another chat isn't
+        let place = |id: &str| -> Result<i64> {
+            c.query_row("SELECT rowid FROM chat_messages WHERE id=?1 AND thread_id=?2", [id, thread_id], |r| r.get(0)).optional()?
+                .ok_or_else(|| Error::NotFound(format!("message {id}")))
+        };
+        // whether the chat has a message (not deleted) whose place is `op` `at`
+        let any = |op: &str, at: i64| -> Result<bool> {
+            Ok(c.query_row(&format!("SELECT EXISTS(SELECT 1 FROM chat_messages WHERE thread_id=?1 AND deleted_at IS NULL AND rowid {op} ?2)"),
+                           rusqlite::params![thread_id, at], |r| r.get(0))?)
+        };
+        // the page's messages from where it starts on, one more than asked to see whether there are more that way
+        let (op, at, newest_first) = match (before, after) {
+            (Some(id), _) => ("<", place(id)?, true),
+            (_, Some(id)) => (">", place(id)?, false),
+            _ => ("<=", i64::MAX, true),
+        };
+        let mut st = c.prepare(&format!("{MSG_SELECT} WHERE m.thread_id=?1 AND m.deleted_at IS NULL AND m.rowid {op} ?2 ORDER BY m.rowid {} LIMIT ?3",
+                                        if newest_first { "DESC" } else { "ASC" }))?;
+        let mut msgs = st.query_map(rusqlite::params![thread_id, at, n as i64 + 1], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let more = msgs.len() > n;
+        msgs.truncate(n);
+        let (has_earlier, has_later) = match (before, after) {
+            // nothing lies between the page and `before`, which is later than the page
+            (Some(_), _) => (more, any(">=", at)?),
+            (_, Some(_)) => (any("<=", at)?, more),
+            _ => (more, false),
+        };
+        if newest_first {
+            msgs.reverse();
+        }
+        with_files(c, &mut msgs)?;
+        let (linked_cards, held) = if before.is_some() { (vec![], vec![]) } else { (chat_linked_cards(c, thread_id)?, chat_holds(c, thread_id)?) };
+        Ok(MessagesPage { messages: msgs, has_earlier, has_later, linked_cards, held })
+    })
+}
+
+/// Each message's files, as `messages` gives them: in the order they were added.
+fn with_files(c: &rusqlite::Connection, msgs: &mut [ChatMessage]) -> Result<()> {
+    if msgs.is_empty() {
+        return Ok(());
+    }
+    let ids = Value::from(msgs.iter().map(|m| m.id.clone()).collect::<Vec<_>>()).to_string();
+    let mut by_message: HashMap<String, Vec<FileRow>> = HashMap::new();
+    let mut fs = c.prepare(&format!(
+        "SELECT owner_id, {} FROM files WHERE owner_type = ?1 AND deleted_at IS NULL
+           AND owner_id IN (SELECT value FROM json_each(?2)) ORDER BY created_at, rowid", files::ROW_COLS))?;
+    for found in fs.query_map([FILE_OWNER, ids.as_str()], |r| {
+        let owner: String = r.get(0)?;
+        Ok((owner, FileRow { id: r.get(1)?, name: r.get(2)?, mime: r.get(3)?, size_bytes: r.get(4)?, sha256: r.get(5)?, created_at: r.get(6)? }))
+    })? {
+        let (owner, f) = found?;
+        by_message.entry(owner).or_default().push(f);
+    }
+    for m in msgs {
+        if let Some(f) = by_message.remove(&m.id) {
+            m.files = f;
+        }
+    }
+    Ok(())
+}
+
+/// GA-420: the cards the Chief's messages link anywhere in a chat (`MessagesPage::linked_cards`): of its messages that
+/// aren't yours, a tool's or a system note, in the order written, each card once, as the Chat page's `linkedCards()`
+/// (src/lib/chatOpen.ts) finds them in those messages' text.
+fn chat_linked_cards(c: &rusqlite::Connection, thread_id: &str) -> Result<Vec<String>> {
+    let mut st = c.prepare("SELECT body_md FROM chat_messages WHERE thread_id=?1 AND deleted_at IS NULL AND role NOT IN ('user', 'tool', 'system')
+                              AND instr(body_md, 'gizai:task/') > 0 ORDER BY rowid")?;
+    let mut out = vec![];
+    for body in st.query_map([thread_id], |r| r.get::<_, String>(0))? {
+        linked_cards_in(&body?, &mut out);
+    }
+    Ok(out)
+}
+
+/// GA-420: the cards a text (Markdown) links with gizai:task chips, added to `out` in order, each once, in upper case:
+/// as `linkedCards()` in src/lib/chatOpen.ts finds them, with `ITEM_LINK_SOURCE` and `parseItemUrl` of
+/// src/lib/itemLinks.ts. A link is `[text](gizai:task/GA-12)`: its text one character or more, where a backslash takes the
+/// character after it along (not a line's end) and there is no other `]` or line break; its target has no parentheses
+/// or spaces, and for a card no `/`, `?` or `#` either. The card is the target decoded (as it is when that fails), without
+/// spaces around it, in upper case.
+pub fn linked_cards_in(md: &str, out: &mut Vec<String>) {
+    if !md.contains("gizai:task/") {
+        return;
+    }
+    let mut i = 0;
+    while let Some(found) = md[i..].find('[') {
+        let start = i + found;
+        match item_link_at(md, start) {
+            Some((end, kind, target)) => {
+                if kind == "task"
+                    && let Some(id) = task_key(target)
+                    && !out.contains(&id)
+                {
+                    out.push(id);
+                }
+                i = end;
+            }
+            None => i = start + 1,
+        }
+    }
+}
+
+/// The kinds a gizai: link names (`ITEM_KINDS` in src/lib/itemLinks.ts).
+const ITEM_KINDS: [&str; 6] = ["task", "project", "client", "agent", "person", "doc"];
+
+/// JavaScript's white space (its `\s` and what `trim()` takes off), which the Chat page's patterns use.
+fn js_space(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}'
+        | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+}
+
+/// A gizai: link that starts at `start` (a `[`): where it ends, its kind and its target. None when no link starts there.
+fn item_link_at(md: &str, start: usize) -> Option<(usize, &'static str, &str)> {
+    let text = &md[start + 1..];
+    let mut chars = text.char_indices();
+    let mut written = 0;
+    let close = loop {
+        let (at, ch) = chars.next()?;
+        match ch {
+            ']' => break start + 1 + at,
+            '\n' => return None,
+            // a backslash takes the next character along, but not a line's end
+            '\\' => match chars.next() {
+                Some((_, '\n' | '\r' | '\u{2028}' | '\u{2029}')) | None => return None,
+                Some(_) => written += 1,
+            },
+            _ => written += 1,
+        }
+    };
+    if written == 0 {
+        return None;
+    }
+    let rest = md[close + 1..].strip_prefix("(gizai:")?;
+    let kind = ITEM_KINDS.into_iter().find(|k| rest.strip_prefix(k).is_some_and(|r| r.starts_with('/')))?;
+    let target_at = md.len() - rest.len() + kind.len() + 1;
+    let target = &md[target_at..];
+    let len = target.find(|ch: char| ch == '(' || ch == ')' || js_space(ch)).unwrap_or(target.len());
+    if len == 0 || !target[len..].starts_with(')') {
+        return None;
+    }
+    Some((target_at + len + 1, kind, &target[..len]))
+}
+
+/// The card a gizai:task link's target names (`parseItemUrl`, then trimmed and in upper case), or None.
+fn task_key(target: &str) -> Option<String> {
+    if target.is_empty() || target.contains(|ch: char| ch == '/' || ch == '?' || ch == '#' || js_space(ch)) {
+        return None;
+    }
+    let key = decode_uri_component(target).unwrap_or_else(|| target.to_string());
+    let id = key.trim_matches(js_space).to_uppercase();
+    (!id.is_empty()).then_some(id)
+}
+
+/// JavaScript's `decodeURIComponent`: each `%` and two hex digits is a byte, and the bytes are UTF-8. None where it fails.
+fn decode_uri_component(s: &str) -> Option<String> {
+    if !s.contains('%') {
+        return Some(s.to_string());
+    }
+    let b = s.as_bytes();
+    let hex = |at: usize| b.get(at).and_then(|&x| (x as char).to_digit(16));
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            out.push((hex(i + 1)? * 16 + hex(i + 2)?) as u8);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// The tools whose result says that they put a card on the waiting-for-OK hold (`HOLDING` in src/lib/pending.ts).
+const HOLDING: [&str; 3] = ["mcp__gizai__create_task", "mcp__gizai__move_task", "mcp__gizai__update_task"];
+
+/// GA-420: each tool message in a chat whose result put a card on the waiting-for-OK hold, in the order written
+/// (`MessagesPage::held`, `hold_of`).
+fn chat_holds(c: &rusqlite::Connection, thread_id: &str) -> Result<Vec<ChatMessage>> {
+    let mut st = c.prepare(&format!("{MSG_SELECT} WHERE m.thread_id=?1 AND m.deleted_at IS NULL AND m.role = 'tool' AND m.tool_name IN ('{}')
+                                      AND instr(m.tool_json, 'on_hold') > 0 ORDER BY m.rowid", HOLDING.join("', '")))?;
+    let msgs = st.query_map([thread_id], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(msgs.iter().filter_map(hold_of).collect())
+}
+
+/// Whether JavaScript counts a JSON value as true.
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+/// GA-420: a tool message whose result put a card on the waiting-for-OK hold, as the Chat page's `heldCards()`
+/// (src/lib/pending.ts) finds them: a create_task, move_task or update_task of Hersir's that didn't fail, whose result (JSON)
+/// has `on_hold` and its card's `task.id`. It keeps only what `heldCards()` reads, so a chat's holds stay small: its tool
+/// is the call's `id`, `isError` false and a `result` with only `on_hold` and the card's `id`, `identifier` and `hold_at`,
+/// without the call's input. None for any other message.
+fn hold_of(m: &ChatMessage) -> Option<ChatMessage> {
+    if m.role != "tool" || !HOLDING.contains(&m.tool_name.as_deref()?) {
+        return None;
+    }
+    let tool = m.tool.as_ref()?;
+    if tool.get("isError").is_some_and(truthy) {
+        return None;
+    }
+    let result: Value = serde_json::from_str(tool.get("result")?.as_str()?).ok()?;
+    let on_hold = result.get("on_hold")?.as_str()?;
+    let task = result.get("task")?;
+    let mut card = serde_json::json!({ "id": task.get("id")?.as_str()? });
+    if let Some(identifier) = task.get("identifier").filter(|v| v.is_string()) {
+        card["identifier"] = identifier.clone();
+    }
+    if let Some(at) = task.get("hold_at").filter(|v| v.is_number()) {
+        card["hold_at"] = at.clone();
+    }
+    let mut kept = serde_json::json!({ "result": serde_json::json!({ "on_hold": on_hold, "task": card }).to_string(), "isError": false });
+    if let Some(call) = tool.get("id") {
+        kept["id"] = call.clone();
+    }
+    Some(ChatMessage { tool: Some(kept), files: vec![], ..m.clone() })
+}
+
 /// The files you added to your messages in a chat (sent ones, not those still queued), oldest first.
 pub fn thread_files(db: &Db, thread_id: &str) -> Result<Vec<FileRow>> {
     Ok(messages(db, thread_id)?.into_iter().filter(|m| m.role == "user").flat_map(|m| m.files).collect())
