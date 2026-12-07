@@ -139,8 +139,8 @@ every view, then the focused view's own, then the mouse, from those lists.
 
 **Only plain keys, and Ctrl+C.** No Ctrl or Alt chord: a multiplexer takes those before hersir-tui sees them (tmux's prefix
 `Ctrl+B`; Zellij's modes `Ctrl+G`, `Ctrl+P`, `Ctrl+T`, `Ctrl+N`, `Ctrl+H`, `Ctrl+S`, `Ctrl+O`, `Ctrl+Q` and its `Alt+`
-keys; Herdr's prefix keys), and plain letters always reach it. While a search or find takes text, letters are text: q, ?
-and Tab type, Esc and Enter end it.
+keys; Herdr's prefix keys), and plain letters always reach it. While a search or find takes text, every character is text (q
+and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothing.
 
 ### Every view
 
