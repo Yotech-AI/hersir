@@ -436,8 +436,8 @@ const AS_DRAWN_NAMES = /GizAi (colour|size|variables?)|are Gizai's there/g;
 // Homebrew, whose class for gizai.rb is Gizai): the data folders on macOS and Windows, the install folder on Windows
 // and the backups folder an older Hersir made, which is still found (GA-246; Hersir makes Hersir backups now).
 const KEPT = [
-  { name: /Application Support\/Gizai/, code: ["src-tauri/src/lib.rs", 'join("Library/Application Support/Gizai")'] },
-  { name: /APPDATA%\\Gizai/, code: ["src-tauri/src/lib.rs", '.join("Gizai")'] },
+  { name: /Application Support\/Gizai/, code: ["crates/gizai-mcp/src/paths.rs", 'join("Library/Application Support/Gizai")'] },
+  { name: /APPDATA%\\Gizai/, code: ["crates/gizai-mcp/src/paths.rs", '.join("Gizai")'] },
   { name: /Programs\\Gizai/, code: ["install.ps1", "Join-Path $env:LOCALAPPDATA 'Programs\\Gizai'"] },
   { name: /Gizai backups/, code: ["crates/gizai-core/src/backups.rs", 'pub const OLD_FOLDER_NAME: &str = "Gizai backups";'] },
   { name: /GizAi (colour|size)/ },
@@ -598,11 +598,13 @@ describe("one name: Hersir in the docs, and Gizai only in the names the code kee
     expect(read("install.sh")).toContain('cat > "$APPS/hersir.desktop" <<DESKTOP');
     expect(read("install.sh")).toMatch(/^Icon=hersir$/m);
     expect(read("install.sh")).toMatch(/^StartupWMClass=hersir$/m);
-    expect(read("src-tauri/src/lib.rs")).toContain('join("Library/Application Support/Gizai")');
-    expect(read("src-tauri/src/lib.rs")).toMatch(/\.join\("Gizai"\)/);
+    // GA-404: the data folders are found in gizai-mcp (paths.rs), so hersir-tui finds them too; Hersir re-exports them
+    expect(read("crates/gizai-mcp/src/paths.rs")).toContain('join("Library/Application Support/Gizai")');
+    expect(read("crates/gizai-mcp/src/paths.rs")).toMatch(/\.join\("Gizai"\)/);
+    expect(read("src-tauri/src/lib.rs")).toContain("pub use gizai_mcp::{data_dir, data_dir_key, data_dir_names, default_data_dir};");
     // GA-249: the data folders and the keychain service are Hersir's for a new install; the gizai ones are still found
-    expect(read("src-tauri/src/lib.rs")).toContain('join("Library/Application Support/Hersir")');
-    expect(read("src-tauri/src/lib.rs")).toMatch(/\.join\("Hersir"\)/);
+    expect(read("crates/gizai-mcp/src/paths.rs")).toContain('join("Library/Application Support/Hersir")');
+    expect(read("crates/gizai-mcp/src/paths.rs")).toMatch(/\.join\("Hersir"\)/);
     expect(read("crates/gizai-agents/src/secrets.rs")).toContain('pub const SERVICE: &str = "hersir";');
     expect(read("crates/gizai-agents/src/secrets.rs")).toContain('pub const OLD_SERVICE: &str = "gizai";');
   });
