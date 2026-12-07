@@ -19,6 +19,9 @@
 //! - `send_chat`, `send_chat_queue` and `answer_chat_on` on its thread are refused with C2's sentence; the thread is on
 //!   the Chat page with its waiting calls.
 //! - A Remote device gets `host_only` for both commands.
+//! - GA-418's Auto (After the Chief uses a tool from outside Hersir): its acting calls run at once and the Chat page shows
+//!   no mark, as in any chat; an agent change that needs OK still waits (with chat-changed); a chat made on Auto has no
+//!   note and the prompt no line on kept calls; calls kept before still wait; back on Ask they wait again, from the next call.
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -802,4 +805,150 @@ async fn a_remote_device_gets_host_only_for_both_commands_and_nothing_starts() {
     assert!(t.st.terminals.list().is_empty(), "nothing started");
     assert!(chat::terminal_thread_id(&t.st.db).unwrap().is_none(), "no chat made");
     assert!(t.starts().is_empty());
+}
+
+// ---- GA-418's Auto: After the Chief uses a tool from outside Hersir (agent form → Tools) ----
+
+/// The agent form's switch for the Chief: Auto (true) or Ask for my OK, saved with the rest of its CLI tools as they are.
+fn auto(st: &AppState, on: bool) {
+    let lead = team::chat_agent(&st.db).unwrap().unwrap();
+    let tools = gizai_core::mcp_servers::CliTools { outside_auto: on, ..lead.cli_tools.tools.clone() };
+    assert_eq!(gizai_lib::mcp_servers::save_cli_tools(st, &lead.actor_id, tools).unwrap().outside_auto, on);
+    assert_eq!(app_chat::outside_auto(st), on);
+}
+
+/// The line of the terminal's prompt on calls kept for Approve (Ask for my OK only).
+const KEPT_LINE: &str = "Hersir keeps it for";
+
+/// How the Chat page lists the thread: its mark (`outsideTool`) and how many calls wait.
+fn listed(t: &T, thread: &str) -> (Option<String>, i64) {
+    let c = chat::list_threads(&t.st.db).unwrap().into_iter().find(|c| c.id == thread).expect("on the Chat page");
+    (c.outside_tool, c.pending_actions)
+}
+
+fn notes_in(t: &T, thread: &str) -> usize {
+    chat::messages(&t.st.db, thread).unwrap().iter().filter(|m| m.body_md.as_deref() == Some(chief_terminal::NOTE)).count()
+}
+
+/// With Auto the terminal Chief's acting calls run at once (create_task, move_task), as in any chat; a reading call runs; the
+/// Chat page shows no mark. A call kept on Ask before still waits (Approve runs it once). The switch counts from the next
+/// call while the terminal runs: back on Ask, the next acting call waits again (Discard runs nothing) and the mark shows.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_auto_the_terminal_chiefs_acting_calls_run_at_once_and_back_on_ask_they_wait_again() {
+    let t = setup().await;
+    let o = t.open(None, false).await.unwrap();
+    let start = t.started(1).await;
+    let thread = o.thread_id.clone();
+    let system = after(&start["argv"], "--append-system-prompt").unwrap();
+    assert!(system.contains(KEPT_LINE) && system.contains("## In the terminal"), "on Ask: {system}");
+    assert_eq!(notes_in(&t, &thread), 1);
+
+    // on Ask: kept
+    let (err, text) = answer_text(&t.call(&o.id, "create_task", json!({"project": "KADE", "title": "Kept on Ask"})).await);
+    assert!(err && text.contains("create_task wasn't run"), "{text}");
+    assert_eq!(listed(&t, &thread), (Some(chief_terminal::TERMINAL_TOOLS.to_string()), 1));
+
+    // Auto, while the terminal runs: from the next call
+    auto(&t.st, true);
+    let (err, text) = answer_text(&t.call(&o.id, "list_tasks", json!({})).await);
+    assert!(!err, "{text}");
+    let (err, text) = answer_text(&t.call(&o.id, "create_task", json!({"project": "KADE", "title": "Made on Auto"})).await);
+    assert!(!err, "create_task runs at once on Auto: {text}");
+    let made = t.tasks().into_iter().find(|x| x.title == "Made on Auto").expect("made at once");
+    let (err, text) = answer_text(&t.call(&o.id, "move_task", json!({"task": made.identifier, "column": "In progress"})).await);
+    assert!(!err, "move_task runs at once on Auto: {text}");
+    let moved = t.tasks().into_iter().find(|x| x.title == "Made on Auto").unwrap();
+    assert_ne!(moved.state_id, made.state_id, "moved");
+    assert!(moved.hold.as_deref().unwrap_or("").is_empty(), "no hold that waits for your OK on Auto: {:?}", moved.hold);
+    let waiting = pending::list(&t.st, &thread).unwrap();
+    assert_eq!(waiting.iter().map(|p| p.action.tool.as_str()).collect::<Vec<_>>(), ["create_task"], "only the call kept on Ask waits");
+    assert_eq!(listed(&t, &thread), (None, 1), "on Auto the Chat page shows no mark (outsideTool null); the kept call still shows");
+
+    // the call kept on Ask still waits; Approve runs it once
+    assert!(!t.tasks().iter().any(|x| x.title == "Kept on Ask"));
+    assert_eq!(pending::approve(&t.st, &waiting[0].action.id).await.unwrap().status, "approved");
+    assert!(pending::approve(&t.st, &waiting[0].action.id).await.is_err());
+    assert_eq!(t.tasks().iter().filter(|x| x.title == "Kept on Ask").count(), 1, "ran once");
+
+    // back on Ask, while the terminal still runs: the next acting call waits again; Discard runs nothing
+    auto(&t.st, false);
+    let (err, text) = answer_text(&t.call(&o.id, "create_task", json!({"project": "KADE", "title": "Waits again"})).await);
+    assert!(err && text.contains("create_task wasn't run"), "{text}");
+    let waiting = pending::list(&t.st, &thread).unwrap();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(listed(&t, &thread), (Some(chief_terminal::TERMINAL_TOOLS.to_string()), 1), "the mark shows again");
+    assert_eq!(pending::discard(&t.st, &waiting[0].action.id).unwrap().status, "discarded");
+    assert!(!t.tasks().iter().any(|x| x.title == "Waits again"), "Discard ran nothing");
+    assert_eq!(notes_in(&t, &thread), 1, "still its one note");
+}
+
+/// With Auto an agent change that needs your OK (GA-323 a new command, GA-352 a move to Codex) still waits in the terminal
+/// Chief's chat, and comes with chat-changed (C2); Approve applies it.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_auto_an_agent_change_that_needs_ok_still_waits_in_its_chat_with_chat_changed() {
+    let t = setup().await;
+    let team_id = team::list(&t.st.db).unwrap()[0].id.clone();
+    let claude = clis::list(&t.st.db).unwrap().into_iter().find(|c| c.name == CLAUDE).unwrap().id;
+    let codex = clis::list(&t.st.db).unwrap().into_iter().find(|c| c.name == CODEX).unwrap().id;
+    let backend = team::add_agent(&t.st.db, &t.st.you_id, &team_id, AgentInput { name: "Backend Agent".into(), role_key: "backend".into(),
+                                                                                  adapter: claude.clone(), ..Default::default() }).unwrap();
+    auto(&t.st, true);
+    let o = t.open(None, false).await.unwrap();
+    t.started(1).await;
+    let before = team::agent(&t.st.db, &backend).unwrap();
+
+    t.notes.lock().unwrap().clear();
+    for args in [json!({"agent": "Backend Agent", "allowed_tools": ["Bash(make deploy-everything:*)"]}), json!({"agent": "Backend Agent", "runs_on": CODEX})] {
+        let (err, text) = answer_text(&t.call(&o.id, "update_agent", args.clone()).await);
+        assert!(err && text.starts_with("update_agent wasn't run: "), "{args}: {text}");
+    }
+    let notes = t.notes.lock().unwrap().clone();
+    assert!(notes.iter().filter(|n| *n == "chat-changed").count() >= 2, "each kept call comes with chat-changed: {notes:?}");
+    let w = pending::list(&t.st, &o.thread_id).unwrap();
+    assert_eq!(w.iter().map(|p| (p.action.tool.as_str(), p.action.outside_tool.as_str())).collect::<Vec<_>>(),
+               [("update_agent", gizai_core::pending::NEW_COMMANDS); 2], "kept for the change, not for the terminal");
+    let now = team::agent(&t.st.db, &backend).unwrap();
+    assert_eq!((now.allowed_tools, now.adapter), (before.allowed_tools, before.adapter), "nothing changed yet");
+
+    let id = w.iter().find(|p| p.action.args.to_string().contains("runs_on")).unwrap().action.id.clone();
+    t.notes.lock().unwrap().clear();
+    assert_eq!(pending::approve(&t.st, &id).await.unwrap().status, "approved");
+    assert!(t.notes.lock().unwrap().iter().any(|n| n == "chat-changed"));
+    assert_eq!(team::agent(&t.st.db, &backend).unwrap().adapter.as_deref(), Some(codex.as_str()), "Approve applies it");
+}
+
+/// With Auto on before the chat exists, chief_terminal_thread makes it without its note, and the terminal's prompt leaves
+/// out its line on kept calls but keeps the terminal's lines; acting calls run. Back on Ask, the next session's prompt has
+/// that line again and acting calls wait (on the Chat page with its mark).
+#[tokio::test(flavor = "multi_thread")]
+async fn with_auto_before_the_chat_exists_it_is_made_without_its_note_and_its_prompt_has_no_line_on_kept_calls() {
+    let t = setup().await;
+    let m = mock(&t.st);
+    auto(&t.st, true);
+    let th = local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap();
+    let thread = th["threadId"].as_str().unwrap().to_string();
+    assert_eq!(th, json!({"threadId": thread, "terminalId": null, "runsOn": null}));
+    assert_eq!(notes_in(&t, &thread), 0, "a chat made on Auto gets no note");
+    assert_eq!(listed(&t, &thread), (None, 0));
+
+    let o = t.open(None, false).await.unwrap();
+    assert_eq!(o.thread_id, thread);
+    let system = after(&t.started(1).await["argv"], "--append-system-prompt").unwrap();
+    assert!(system.contains("## In the terminal") && system.contains("hersir chief"), "{system}");
+    assert!(!system.contains(KEPT_LINE), "on Auto no line on kept calls: {system}");
+    let (err, text) = answer_text(&t.call(&o.id, "create_task", json!({"project": "KADE", "title": "On Auto"})).await);
+    assert!(!err, "{text}");
+    assert!(pending::list(&t.st, &thread).unwrap().is_empty());
+    t.close(&o.id).await;
+
+    // back on Ask
+    auto(&t.st, false);
+    let o2 = t.open(None, false).await.unwrap();
+    let system = after(&t.started(2).await["argv"], "--append-system-prompt").unwrap();
+    assert!(system.contains(KEPT_LINE) && system.contains("## In the terminal"), "on Ask: {system}");
+    let (err, text) = answer_text(&t.call(&o2.id, "create_task", json!({"project": "KADE", "title": "On Ask"})).await);
+    assert!(err && text.contains("create_task wasn't run"), "{text}");
+    assert_eq!(listed(&t, &thread), (Some(chief_terminal::TERMINAL_TOOLS.to_string()), 1));
+    assert!(!t.tasks().iter().any(|x| x.title == "On Ask"));
+    assert_eq!(notes_in(&t, &thread), 0, "no note added later");
 }
