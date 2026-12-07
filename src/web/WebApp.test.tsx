@@ -17,6 +17,19 @@ vi.mock("../pages/ChatPage", () => ({
   ChatPage: ({ id, archive }: { id?: string; archive?: boolean }) =>
     createElement("section", { "data-chat-page": id ?? "", "data-archive": String(!!archive) }, "the Chat page"),
 }));
+// GA-397 after GA-398 (merged): under 600px the phone's layout. `layout.phone` stands for usePhoneLayout's query; the
+// phone's chats (PhoneChat) is a stand-in that shows the chip and the band the window gives it (e2e/web covers its own).
+const layout = { phone: false };
+vi.mock("../components/phone/usePhone", () => ({ PHONE_QUERY: "(max-width: 599px)", usePhoneLayout: () => layout.phone, useVisualViewport: () => {} }));
+vi.mock("../components/phone/PhoneChat", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../components/phone/PhoneChat")>();
+  return {
+    ...real,
+    PhoneChat: ({ id, archive, chip, band }: { id?: string; archive?: boolean; chip?: unknown; band?: unknown }) =>
+      createElement("section", { "data-phone-chat": id ?? "", "data-archive": String(!!archive) },
+        createElement("div", { "data-chip": "" }, chip as never), createElement("div", { "data-band": "" }, band as never)),
+  };
+});
 
 const { WebApp } = await import("./WebApp");
 const { ON_A_COMPUTER } = await import("../lib/webApp");
@@ -129,5 +142,101 @@ describe("the computer chip, S8 and the band (GA-397)", () => {
     expect(html).toContain("What you see may be out of date; changes can&#x27;t be sent.");
     expect(html).toContain("data-chat-page");
     expect(html).toContain("host-gone");
+  });
+});
+
+describe("under 600px the phone's frame holds GA-397's chip, S8, P12 and P13 (GA-397 merged with GA-398)", () => {
+  afterEach(() => { layout.phone = false; });
+  const phoneAt = (...args: Parameters<typeof at>) => { layout.phone = true; return at(...args); };
+  /** The markup from the first `marker` on. */
+  const after = (html: string, marker: string) => html.slice(html.indexOf(marker));
+
+  it("the chats: the phone's frame, the chip given to the list's top bar (its left), and no desktop top bar or side tools", () => {
+    const html = phoneAt("#/chat");
+    expect(html).toContain('class="app side-closed web-app phone"');
+    expect(html).toContain("data-phone-chat");
+    expect(html).not.toContain("data-chat-page");
+    expect(after(html, "data-chip")).toMatch(/^data-chip=""><button type="button" class="web-chip"[^>]*aria-label="PC: Connected · you work on PC now. Your computers"/);
+    expect(html).not.toContain("web-side-tools");
+    expect(html).not.toContain('class="topbar"');
+    // no band while PC is connected
+    expect(after(html, "data-band")).toMatch(/^data-band=""><\/div>/);
+  });
+
+  it("a chat and the Archive get the chip and no band too; PhoneChat puts Back there itself", () => {
+    expect(phoneAt("#/chat/t1")).toContain('data-phone-chat="t1" data-archive="false"');
+    expect(phoneAt("#/chats")).toContain('data-phone-chat="" data-archive="true"');
+  });
+
+  it("no network (S8): the phone's top bar with the chip's offline mark at its left and Chat, then S8 in the island; no chat", () => {
+    const html = phoneAt("#/chat/t1", undefined, { online: false, hosts: [{ id: "h1", name: "PC", state: "connected", message: null }, { id: "h2", name: "MacBook", state: "connected", message: null }] });
+    expect(html).toMatch(/<header class="phone-top"><button type="button" class="web-chip"[^>]*aria-label="PC: Offline. Your computers"[\s\S]*?<h1 class="phone-title">Chat<\/h1><\/header><div class="phone-island"><div class="content web-center" role="status">/);
+    expect(html).toContain(">No connection</h2>");
+    expect(html).toContain("This phone is offline, so Hersir can&#x27;t reach PC or MacBook. It tries again as soon as the phone is back online.");
+    expect(html).toContain("Try again");
+    expect(html).not.toContain("data-phone-chat");
+    expect(html).not.toContain('class="topbar"');
+  });
+
+  it("no network wins over the band: S8, not the chat under the band", () => {
+    const at0 = new Date(2026, 11, 4, 9, 12).getTime();
+    const html = phoneAt("#/chat", { id: "h1", name: "PC", state: "offline", message: null, offlineSince: at0 }, { online: false, went: { hostId: "h1", at: at0 } });
+    expect(html).toContain(">No connection</h2>");
+    expect(html).not.toContain("went offline at");
+    expect(html).not.toContain("data-phone-chat");
+  });
+
+  it("a computer that is off (P12): the chip and its name in the phone's top bar, its offline page in the island with Check again, not main's Try again", () => {
+    const html = phoneAt("#/chat", { id: "h2", name: "MacBook", state: "offline", message: null });
+    expect(html).toMatch(/<header class="phone-top"><button type="button" class="web-chip"[^>]*aria-label="MacBook: Offline. Your computers"[\s\S]*?<h1 class="phone-title">MacBook<\/h1><\/header><div class="phone-island"><div class="content"><section class="host-off"/);
+    expect(html).toContain(">MacBook is offline</h2>");
+    expect(html).toContain("Its projects are on MacBook, and Hersir keeps no copies of them, so they open again when MacBook is on, awake and running Hersir.");
+    expect(html).toContain("Check again");
+    expect(html).toContain("Tell me when MacBook is back");
+    expect(html).not.toContain("Try again");
+    // HostOffline's own desktop top bar is left out in the phone's frame
+    expect(html).not.toContain('class="topbar"');
+    expect(html).not.toContain("data-phone-chat");
+  });
+
+  it("a computer not reached yet: Connecting to MacBook… in the island, no chat and no Check again yet", () => {
+    const html = phoneAt("#/chat", { id: "h2", name: "MacBook", state: "connecting", message: null });
+    expect(html).toContain(">Connecting to MacBook…</h2>");
+    expect(html).toContain('<h1 class="phone-title">MacBook</h1>');
+    expect(html).not.toContain("Check again");
+    expect(html).not.toContain("data-phone-chat");
+  });
+
+  it("a computer that removed this phone: its page in the island with Add a computer", () => {
+    const html = phoneAt("#/chat", { id: "h1", name: "PC", state: "removed", message: "This device was removed from PC." });
+    expect(html).toContain(">This device was removed from PC</h2>");
+    expect(html).toContain("Add a computer");
+    expect(html).not.toContain("data-phone-chat");
+  });
+
+  it("a computer that went offline while its chat was open (P13): the chat stays, with the band given to it, not the offline page", () => {
+    const at0 = new Date(2026, 11, 4, 9, 12).getTime();
+    const html = phoneAt("#/chat/t1", { id: "h1", name: "PC", state: "offline", message: null, offlineSince: at0 }, { went: { hostId: "h1", at: at0 } });
+    expect(html).toContain('data-phone-chat="t1"');
+    expect(after(html, "data-band")).toMatch(/^data-band=""><div class="host-band" role="status">/);
+    expect(html).toContain("PC went offline at 09:12.");
+    expect(html).not.toContain(">PC is offline</h2>");
+    // the band is the phone's: no desktop band over the page island
+    expect(html).not.toContain("page-island");
+  });
+
+  it("the band is only for the computer that went: another one's offline page shows as P12", () => {
+    const at0 = new Date(2026, 11, 4, 9, 12).getTime();
+    const html = phoneAt("#/chat", { id: "h2", name: "MacBook", state: "offline", message: null }, { went: { hostId: "h1", at: at0 } });
+    expect(html).toContain(">MacBook is offline</h2>");
+    expect(html).not.toContain("went offline at");
+  });
+
+  it("at 600px and wider the desktop's layout stays: the chip in the side tools, the Chat page, no phone frame", () => {
+    const html = at("#/chat");
+    expect(html).not.toContain("web-app phone");
+    expect(html).toMatch(/<div class="side-tools web-side-tools"><button type="button" class="web-chip"/);
+    expect(html).toContain("data-chat-page");
+    expect(html).not.toContain("phone-top");
   });
 });
