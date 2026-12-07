@@ -41,7 +41,7 @@ fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
     let id = route.id.clone().unwrap_or_default();
     Box::new(Changes {
         task: parts::task(&id, ctx),
-        changes: ctx.source.card_changes(&id).map_err(err),
+        changes: ctx.source.card_changes(&id).map_err(err).map(in_window_order),
         runs: ctx.source.list_runs(&id).map_err(err),
         id,
         run: None,
@@ -98,7 +98,8 @@ impl Changes {
         self.changes = match &self.run {
             Some(run) => ctx.source.run_changes(run).map_err(err),
             None => ctx.source.card_changes(&self.id).map_err(err),
-        };
+        }
+        .map(in_window_order);
         self.selected = self.selected.min(self.files().len().saturating_sub(1));
     }
 
@@ -339,6 +340,17 @@ impl Changes {
             f.buffer_mut().set_line(area.x + 1, area.y + 2 + i as u16, line, w);
         }
     }
+}
+
+/// The files in the order the window's Changes tab lists them (`groupFiles` in src/lib/changes.ts): by folder, the
+/// folders in name order and the files at the top level last, each folder's files in git's order.
+fn in_window_order(mut c: CardChanges) -> CardChanges {
+    let dir = |f: &FileChange| f.path.rfind('/').map(|i| f.path[..i].to_string()).unwrap_or_default();
+    c.files.sort_by_key(|f| {
+        let d = dir(f);
+        (d.is_empty(), d)
+    });
+    c
 }
 
 /// "1 file", "20 files".

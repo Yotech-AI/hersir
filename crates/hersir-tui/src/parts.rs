@@ -140,14 +140,15 @@ impl Listed {
     }
 }
 
-/// A row of a list: `left` then `right` at the far end, cut to fit.
+/// A row of a list: `left` then `right` at the far end; when both don't fit, `left` is cut with … (and `right` left out
+/// only when even a few characters of `left` wouldn't fit beside it).
 pub fn row(left: Vec<Span<'static>>, right: Vec<Span<'static>>, w: usize) -> ratatui::text::Line<'static> {
     let rw = text::spans_width(&right);
-    let lw = text::spans_width(&left);
-    if lw + rw + 2 > w || right.is_empty() {
+    if right.is_empty() || rw + 2 + 8 > w {
         return cut_line(left, w);
     }
-    let mut spans = left;
+    let mut spans = cut_line(left, w - rw - 2).spans;
+    let lw = text::spans_width(&spans);
     spans.push(Span::raw(" ".repeat(w - lw - rw)));
     spans.extend(right);
     cut_line(spans, w)
