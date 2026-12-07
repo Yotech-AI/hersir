@@ -20,3 +20,15 @@ ratatui = "0.30"
 # Descriptions, acceptance criteria and comments as Markdown (the version gizai-docs has).
 pulldown-cmark = { version = "0.13.6", default-features = false }
 unicode-width = "0.2"
+# Where Hersir's data and socket are (data_dir, socket_path) and the names of the client API's contract (C1), the same
+# code Hersir itself uses; on Windows also who serves the named pipe.
+gizai-mcp = { path = "../gizai-mcp" }
+# The client API's connection (client.rs): a unix socket, or on Windows a named pipe, which needs overlapped I/O (two
+# threads' blocking reads and writes on one pipe handle wait for each other).
+tokio = { workspace = true }
+# The terminal key, in the keychain (key.rs): the version and features gizai-agents uses.
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
+
+# setsid: Hersir started by hersir-tui gets a session of its own, so closing the terminal doesn't stop it (start.rs).
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }

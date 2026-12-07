@@ -1177,7 +1177,7 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
         builtin_tools.sort();
         let cli_tools = CliTools {
             web_search: a.web_search, web_fetch, fetch_domains: domains, insecure_certs: a.insecure_certs, builtin: builtin_tools,
-            slash_commands: a.slash_commands, web_trusted: false,
+            slash_commands: a.slash_commands, web_trusted: false, outside_auto: false,
         };
         let screenshots = a.screenshots.unwrap_or_else(|| mcp_servers::screenshots_default(&role));
         let mut extra = serde_json::Map::new();

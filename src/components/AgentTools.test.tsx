@@ -368,3 +368,38 @@ describe("After the Chief uses it, per server (GA-271)", () => {
     expect(form).toMatch(/<AgentCliToolsFields [^\n]*lead=\{d\.chat\}/);
   });
 });
+
+// GA-418 QA: while the Chief's After the Chief uses a tool from outside Hersir is on Auto (`auto`), each server's choice is
+// disabled and says "Auto is on", without the warning under Allow, and keeps its value for when Ask comes back.
+describe("After the Chief uses it, per server, while Auto is on (GA-418)", () => {
+  const radio = (html: string, id: string, value: string) =>
+    (html.match(/<input type="radio"[^>]*>/g) ?? []).find((i) => i.includes(`name="trust-${id}"`) && i.includes(`value="${value}"`)) ?? "";
+  const value: AgentServer[] = [{ serverId: "s-otus", on: true, toolsOff: [], trusted: true }, { serverId: "s-local", on: true, toolsOff: [] }];
+
+  it("disables every server's choice with Auto is on, keeps Allow and Ask as saved, and shows no warning", () => {
+    const html = render({ lead: true, auto: true, value });
+    for (const s of servers) {
+      const r = row(html, s.name);
+      expect(text(r), s.name).toContain("After the Chief uses it: Ask for my OK Allow Auto is on");
+      expect(radio(r, s.id, "ask"), s.name).toContain("disabled");
+      expect(radio(r, s.id, "allow"), s.name).toContain("disabled");
+      expect(radio(r, s.id, "allow"), s.name).not.toContain("aria-describedby");
+      expect(text(r), s.name).not.toContain("can steer the Chief");
+    }
+    expect(radio(row(html, "otus"), "s-otus", "allow")).toContain('checked=""');
+    expect(radio(row(html, "local"), "s-local", "ask")).toContain('checked=""');
+  });
+
+  it("is as before on Ask: enabled, no Auto is on, and the warning under Allow", () => {
+    const html = render({ lead: true, auto: false, value });
+    expect(text(html)).not.toContain("Auto is on");
+    expect(radio(row(html, "otus"), "s-otus", "allow")).not.toContain("disabled");
+    expect(text(row(html, "otus"))).toContain("can steer the Chief");
+  });
+
+  it("shows nothing of it in other agents' forms", () => {
+    const html = render({ lead: false, auto: true, value });
+    expect(text(html)).not.toContain("Auto is on");
+    expect(html).not.toContain('type="radio"');
+  });
+});

@@ -399,12 +399,14 @@ fn mcp_hellos_a_chat_turns_and_claude_desktops_work_as_before_beside_the_client_
             let (r, mut w) = open(&h.st.mcp_socket).await;
             let mut lines = BufReader::new(r).lines();
             w.write_all(gizai_mcp::hello_line(&token).as_bytes()).await.unwrap();
+            // a refused hello is answered and closed at once, so these may meet a closed socket (EPIPE on Linux, error
+            // 232 on Windows, as CI's runners do): what Hersir answered is what counts
             for q in [json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
                       json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
                       json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})] {
-                w.write_all(format!("{q}\n").as_bytes()).await.unwrap();
+                let _ = w.write_all(format!("{q}\n").as_bytes()).await;
             }
-            w.flush().await.unwrap();
+            let _ = w.flush().await;
             let mut out: Vec<Value> = vec![];
             while out.len() < 2 {
                 match tokio::time::timeout(Duration::from_secs(10), lines.next_line()).await {

@@ -1251,13 +1251,21 @@ pub async fn agent_cli_tools(st: State<'_, AppState>, agent_id: Option<String>, 
 }
 
 /// Saves the agent's Web and Built-in tool switches, and its Take screenshots of what it built (GA-182). Only you: no
-/// Chief tool calls this.
+/// Chief tool calls this. GA-418: when that turns the Chief's After the Chief uses a tool from outside Hersir to Auto or
+/// back to Ask for my OK, every chat's `outsideTool` changes with it, so open screens read the chats again.
 #[tauri::command]
 pub async fn save_agent_cli_tools<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, agent_id: String, tools: crate::mcp_servers::CliToolsInput)
     -> R<crate::mcp_servers::SavedCliTools> {
     let st = st.inner().clone();
-    let out = blocking(move || crate::mcp_servers::save_cli_tools_input(&st, &agent_id, tools)).await?;
+    let (out, auto_changed) = blocking(move || {
+        let was = crate::chat::outside_auto(&st);
+        let out = crate::mcp_servers::save_cli_tools_input(&st, &agent_id, tools)?;
+        Ok((out, crate::chat::outside_auto(&st) != was))
+    }).await?;
     changed(&app, "team");
+    if auto_changed {
+        changed(&app, "chat_threads");
+    }
     Ok(out)
 }
 

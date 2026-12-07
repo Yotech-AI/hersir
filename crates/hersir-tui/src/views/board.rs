@@ -5,6 +5,7 @@
 use super::{Ctx, Reply, Route, View, ViewInfo};
 use crate::app::Data;
 use crate::keys::{KeyHelp, Move, Typed, help, is, movement, type_into};
+use crate::live::Changed;
 use crate::model::Team;
 use crate::picker::{Picked, Picker};
 use crate::source::Commands;
@@ -43,7 +44,11 @@ enum Pick {
 }
 
 pub struct Board {
+    /// The team asked for (None: the first one), and its board.
+    team_id: Option<String>,
     team: Result<Team, String>,
+    /// The selected card at the last draw: after a refresh the selection stays on it while it is in its column.
+    chosen: Option<String>,
     /// Only this project's cards (its id).
     project: Option<String>,
     search: String,
@@ -92,7 +97,9 @@ fn columns<'a>(team: &'a Team, data: &'a Data, project: Option<&str>, search: &s
 impl Board {
     fn new(ctx: &Ctx, team_id: Option<&str>) -> Board {
         Board {
+            team_id: team_id.map(str::to_string),
             team: ctx.source.get_team(team_id).map_err(|e| e.0),
+            chosen: None,
             project: None,
             search: String::new(),
             typing: false,
@@ -324,6 +331,27 @@ impl View for Board {
         self.typing || self.picker.is_some()
     }
 
+    /// The team's board again when its columns or members may have changed (the cards are the shared data's); the
+    /// selection stays on its card while that is in the selected column, else at its place.
+    fn changed(&mut self, changed: &Changed, ctx: &Ctx) {
+        if changed.read("get_team") {
+            let id = self.team.as_ref().ok().map(|t| t.id.clone()).or_else(|| self.team_id.clone());
+            self.team = ctx.source.get_team(id.as_deref()).map_err(|e| e.0);
+        }
+        // scrolled with the wheel: it stays scrolled, unless the selected card moved
+        let mut follow = self.follow;
+        if let (Some(id), Ok(team)) = (&self.chosen, &self.team) {
+            let cols = columns(team, ctx.data, self.project.as_deref(), &self.search);
+            if let Some(row) = cols.get(self.col).and_then(|(_, cards)| cards.iter().position(|t| &t.id == id)) {
+                self.rows.resize(cols.len(), 0);
+                follow |= self.rows[self.col] != row;
+                self.rows[self.col] = row;
+            }
+        }
+        self.clamp(ctx.data);
+        self.follow = follow;
+    }
+
     fn key(&mut self, k: KeyEvent, ctx: &Ctx) -> Reply {
         if let Some((pick, picker)) = &mut self.picker {
             match picker.key(&k) {
@@ -520,6 +548,7 @@ impl View for Board {
         }
         self.page = if page == usize::MAX { 1 } else { page };
         self.follow = false;
+        self.chosen = cols.get(self.col).and_then(|(_, cards)| cards.get(self.rows[self.col])).map(|t| t.id.clone());
         self.header(f, Rect { height: 1, ..area }, n, shown, ctx);
         if let Some((_, picker)) = &mut self.picker {
             picker.draw(f, area, t);

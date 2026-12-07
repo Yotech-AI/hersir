@@ -4,16 +4,18 @@
 //! every other key is the view's. Else q closes, ? shows the keys, Tab and Shift+Tab move the focus between panes, and
 //! the rest goes to the focused pane's view; Esc that the view doesn't use goes back to the view under it.
 use crate::keys::{self, Move, is, is_back_tab, is_ctrl_c, is_tab};
-use crate::model::LiveRun;
-use crate::source::{Commands, Source};
+use crate::live::{Changed, Live};
+use crate::model::{ChatThread, LiveRun};
+use crate::source::{Answer, Commands, Source};
 use crate::theme::Theme;
 use crate::views::{self, Ctx, Reply, Route, View};
 use gizai_core::model::{Project, Task, TaskFilter};
 use gizai_core::team::TeamSummary;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
+use std::collections::BTreeMap;
 
-/// What every view may read: loaded once at the start (card 3 keeps it up to date).
+/// What every view may read: loaded at the start, and again as Hersir says it changed (`App::refresh`).
 #[derive(Debug, Clone, Default)]
 pub struct Data {
     pub you_id: String,
@@ -23,27 +25,63 @@ pub struct Data {
     pub tasks: Vec<Task>,
     /// The runs that work now.
     pub live: Vec<LiveRun>,
+    /// Every chat: the Inbox counts those that wait for you.
+    pub chats: Vec<ChatThread>,
     /// What couldn't be loaded, as sentences.
     pub problems: Vec<String>,
+    /// What couldn't be loaded, by its command: `problems` comes from it.
+    failed: BTreeMap<&'static str, String>,
     /// When it was loaded (ms): "2h ago" counts from here.
     pub now: i64,
 }
 
+/// The commands `Data` loads whose failure it shows, in the order `problems` lists them.
+const LOADS: &[&str] = &["you_id", "list_teams", "list_projects", "list_tasks", "live_runs"];
+
 impl Data {
     pub fn load(source: &dyn Source) -> Data {
-        fn keep<T: Default>(answer: crate::source::Answer<T>, problems: &mut Vec<String>) -> T {
-            answer.unwrap_or_else(|e| {
-                problems.push(e.0);
-                T::default()
-            })
+        let mut data = Data::default();
+        data.refresh(source, &Changed::everything());
+        data
+    }
+
+    /// Loads again what `changed` may have changed: each read whose tables it names (`live::reads`), the runs at work
+    /// after `runs-changed`, everything after `Changed::everything`. What fails keeps what it had, and says why in
+    /// `problems` until it loads again.
+    pub fn refresh(&mut self, source: &dyn Source, changed: &Changed) {
+        fn keep<T>(answer: Answer<T>, into: &mut T, cmd: &'static str, failed: &mut BTreeMap<&'static str, String>) {
+            match answer {
+                Ok(value) => {
+                    *into = value;
+                    failed.remove(cmd);
+                }
+                Err(e) => {
+                    failed.insert(cmd, e.0);
+                }
+            }
         }
-        let mut problems = Vec::new();
-        let you_id = keep(source.you_id(), &mut problems);
-        let teams = keep(source.list_teams(), &mut problems);
-        let projects = keep(source.list_projects(), &mut problems);
-        let tasks = keep(source.list_tasks(&TaskFilter { project_id: None, open_only: false }), &mut problems);
-        let live = keep(source.live_runs(), &mut problems);
-        Data { you_id, teams, projects, tasks, live, problems, now: crate::demo::now_ms() }
+        let failed = &mut self.failed;
+        if changed.all {
+            keep(source.you_id(), &mut self.you_id, "you_id", failed);
+        }
+        if changed.read("list_teams") {
+            keep(source.list_teams(), &mut self.teams, "list_teams", failed);
+        }
+        if changed.read("list_projects") {
+            keep(source.list_projects(), &mut self.projects, "list_projects", failed);
+        }
+        if changed.read("list_tasks") {
+            keep(source.list_tasks(&TaskFilter { project_id: None, open_only: false }), &mut self.tasks, "list_tasks", failed);
+        }
+        if changed.all || changed.runs {
+            keep(source.live_runs(), &mut self.live, "live_runs", failed);
+        }
+        // as the window's Inbox: chats that can't be loaded count as none, and say nothing
+        if changed.read("list_chat_threads") {
+            self.chats = source.list_chat_threads().unwrap_or_default();
+        }
+        self.problems = LOADS.iter().filter_map(|cmd| self.failed.get(cmd).cloned()).collect();
+        self.now = crate::demo::now_ms();
     }
 
     /// An agent works on the card now.
@@ -61,17 +99,16 @@ impl Data {
             || ((t.state_category == "review" || t.state_category == "deploy") && t.assignee_id.as_deref() == Some(self.you_id.as_str()))
     }
 
-    /// How many cards need you.
+    /// What needs you, as the window's Inbox counts it (`inboxCount` in src/lib/inbox.ts): the cards that need you and
+    /// the chats that wait for you.
     pub fn needs_count(&self) -> usize {
-        self.tasks.iter().filter(|t| t.archived_at.is_none() && self.needs_you(t)).count()
+        let cards = self.tasks.iter().filter(|t| t.archived_at.is_none() && self.needs_you(t)).count();
+        cards + self.chats.iter().filter(|c| c.waits()).count()
     }
 
-    /// How many agents work now.
+    /// How many agents work now: the runs that work now (`live_runs`).
     pub fn at_work(&self) -> usize {
-        let mut agents: Vec<&str> = self.live.iter().map(|r| r.agent_id.as_str()).collect();
-        agents.sort();
-        agents.dedup();
-        agents.len()
+        self.live.len()
     }
 
     pub fn project(&self, id: &str) -> Option<&Project> {
@@ -108,6 +145,11 @@ pub struct App {
     /// Where each pane was drawn last (empty when it didn't show), and the narrow layout's pane names.
     pub areas: Vec<Rect>,
     pub tabs: Vec<Rect>,
+    /// What Hersir said changed since the last `refresh`.
+    pub pending: Changed,
+    /// The status line's message, until the next key: Hersir's sentence for a call it refused, or why reconnecting
+    /// doesn't work (`Source::take_notice`).
+    pub notice: Option<String>,
 }
 
 /// The panes and the view each starts with.
@@ -121,7 +163,21 @@ impl App {
             PANES.iter().filter_map(|name| views::open(&Route::to(name), &ctx)).map(|v| Pane { stack: vec![v] }).collect::<Vec<_>>()
         };
         let focus = panes.len().saturating_sub(1);
-        App { source, theme, data, panes, focus, help: false, help_top: 0, quit: false, areas: Vec::new(), tabs: Vec::new() }
+        let notice = source.take_notice();
+        App {
+            source,
+            theme,
+            data,
+            panes,
+            focus,
+            help: false,
+            help_top: 0,
+            quit: false,
+            areas: Vec::new(),
+            tabs: Vec::new(),
+            pending: Changed::default(),
+            notice,
+        }
     }
 
     /// The focused pane's top view.
@@ -129,10 +185,50 @@ impl App {
         self.panes[self.focus].stack.last().expect("a pane always has a view").as_ref()
     }
 
+    /// What the source said (from its own thread, through the program's loop): an event adds what it changed to
+    /// `pending`, which `refresh` loads before the next draw; a lost connection shows in the status bar by itself.
+    pub fn live(&mut self, live: Live) {
+        self.pending.add(&live);
+        self.take_notice();
+    }
+
+    /// Loads again what changed since the last time (`pending`): the shared data, then each view in each pane (also
+    /// those under the top one, which show again on Esc), each where it was: the same card, the same place.
+    pub fn refresh(&mut self) {
+        let changed = std::mem::take(&mut self.pending);
+        if changed.is_empty() {
+            return;
+        }
+        self.data.refresh(&*self.source, &changed);
+        let focus = self.focus;
+        let App { source, data, theme, panes, .. } = self;
+        for (i, pane) in panes.iter_mut().enumerate() {
+            let ctx = Ctx { source: &**source, data, theme, focused: i == focus };
+            for view in pane.stack.iter_mut() {
+                view.changed(&changed, &ctx);
+            }
+        }
+        self.take_notice();
+    }
+
+    /// The source's newest message for the status line, when it has one.
+    fn take_notice(&mut self) {
+        if let Some(notice) = self.source.take_notice() {
+            self.notice = Some(notice);
+        }
+    }
+
     pub fn key(&mut self, k: KeyEvent) {
         if k.kind == KeyEventKind::Release {
             return;
         }
+        // a key: the last message has been seen; a call this key makes may say a new one
+        self.notice = None;
+        self.key_inner(k);
+        self.take_notice();
+    }
+
+    fn key_inner(&mut self, k: KeyEvent) {
         if is_ctrl_c(&k) {
             self.quit = true;
             return;
@@ -185,6 +281,11 @@ impl App {
     }
 
     pub fn mouse(&mut self, m: MouseEvent) {
+        self.mouse_inner(m);
+        self.take_notice();
+    }
+
+    fn mouse_inner(&mut self, m: MouseEvent) {
         let at = Position { x: m.column, y: m.row };
         let click = matches!(m.kind, MouseEventKind::Down(MouseButton::Left));
         if self.help {

@@ -1,6 +1,7 @@
 //! Where the views' data comes from: a `Source` answers the window's own commands (`src/api.ts`), by name and with the
-//! window's arguments. `--demo` has the demo data (`demo.rs`); card 3 adds Hersir's socket. No view knows which it has.
-use crate::model::{LiveRun, Team};
+//! window's arguments. `--demo` has the demo data (`demo.rs`); without it, the Hersir on this computer (`hersir.rs`). No
+//! view knows which it has.
+use crate::model::{ChatThread, LiveRun, Team};
 use gizai_core::builds_on::BuildsOn;
 use gizai_core::model::{Comment, FileRow, Project, Run, Task, TaskFilter};
 use gizai_core::team::TeamSummary;
@@ -20,7 +21,7 @@ impl fmt::Display for SourceError {
 
 pub type Answer<T> = Result<T, SourceError>;
 
-/// What the status bar says about the connection: "Demo data", later "Hersir on <computer>" or "Hersir isn't running".
+/// What the status bar says about the connection: "Demo data", "Hersir on <computer>" or "Reconnecting…".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Connection {
     pub text: String,
@@ -34,6 +35,11 @@ pub trait Source {
     fn call(&self, cmd: &str, args: Value) -> Answer<Value>;
     /// The connection, for the status bar.
     fn connection(&self) -> Connection;
+    /// What the status line should say once, taken: Hersir's sentence for a call it refused, or why reconnecting doesn't
+    /// work. None: nothing new.
+    fn take_notice(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The window's commands the views use, typed: `source.list_tasks(…)`. Each is `call` with the window's arguments; the
@@ -74,6 +80,10 @@ pub trait Commands: Source {
     /// The runs that work now, on any card.
     fn live_runs(&self) -> Answer<Vec<LiveRun>> {
         ask(self, "live_runs", json!({}))
+    }
+    /// Every chat, newest activity first (the Inbox counts those that wait for you).
+    fn list_chat_threads(&self) -> Answer<Vec<ChatThread>> {
+        ask(self, "list_chat_threads", json!({ "limit": null }))
     }
 }
 

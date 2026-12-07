@@ -42,6 +42,28 @@ pub struct Member {
     pub status: String,
 }
 
+/// A chat: `list_chat_threads`' answer, with what the Inbox counts (src/lib/inbox.ts's `Chat`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChatThread {
+    pub id: String,
+    /// question | approval: a chat the Chief started; None: your own.
+    pub kind: Option<String>,
+    /// A chat the Chief started that still waits for you.
+    pub waiting: bool,
+    pub updated_at: i64,
+    /// The Chief's calls that wait for your approval in it.
+    pub pending_actions: i64,
+}
+
+impl ChatThread {
+    /// It waits for you (the window's `chatWaits`): the Chief started it and you haven't answered or dismissed it, or
+    /// calls of the Chief's in it wait for your approval, whoever started it.
+    pub fn waits(&self) -> bool {
+        (self.kind.as_deref().is_some_and(|k| !k.is_empty()) && self.waiting) || self.pending_actions > 0
+    }
+}
+
 /// A run that works now: `live_runs`' answer (src-tauri's `runs::LiveRun`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

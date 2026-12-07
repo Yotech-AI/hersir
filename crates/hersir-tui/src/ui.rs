@@ -107,8 +107,19 @@ fn status_bar(f: &mut Frame, app: &App, area: Rect) {
         (long(true), vec![conn_span.clone(), keys.clone()]),
         (long(true), vec![conn_span.clone(), Span::raw(" ")]),
     ];
-    let (left, right) = options.iter().find(|(l, r)| text::spans_width(l) + text::spans_width(r) + 2 <= w).cloned()
+    let (mut left, mut right) = options.iter().find(|(l, r)| text::spans_width(l) + text::spans_width(r) + 2 <= w).cloned()
         .unwrap_or_else(|| (long(true), Vec::new()));
+    // a message (Hersir's sentence for a refused call) in place of the counts until the next key, as much as fits beside
+    // the connection
+    if let Some(notice) = &app.notice {
+        right = if text::spans_width(&[conn_span.clone(), keys.clone()]) * 2 <= w {
+            vec![conn_span.clone(), keys.clone()]
+        } else {
+            vec![conn_span.clone(), Span::raw(" ")]
+        };
+        let room = w.saturating_sub(text::spans_width(&right) + 2);
+        left = cut_line(vec![Span::raw(" "), Span::styled(notice.clone(), t.danger())], room).spans;
+    }
     let rw = text::spans_width(&right) as u16;
     f.buffer_mut().set_line(area.x, area.y, &cut_line(left, w), area.width);
     if rw > 0 && rw <= area.width {

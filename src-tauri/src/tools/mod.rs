@@ -285,7 +285,9 @@ const NOT_IN_A_CHECK: [&str; 8] = ["attach_file", "create_agent", "update_agent"
 /// Comments too (GA-261): an agent hears them, also in a Continue you approve. A card such a chat puts where an agent would
 /// start it, or changes there, waits on hold for the user's OK instead (GA-101, `Cx::outside`); some calls of
 /// `KEPT_SOMETIMES` are kept too. GA-319: start_chat runs, but the chat its message goes to is marked with the same tool,
-/// so what the Chief does there waits for the user's Approve too (`write::start_chat`).
+/// so what the Chief does there waits for the user's Approve too (`write::start_chat`). GA-418: none of this while the
+/// Chief has After the Chief uses a tool from outside Hersir on Auto (`Cx::outside` finds no tool then): such calls run at
+/// once, with every other rule in force. Calls kept before stay kept, and only the user takes a card's hold off.
 pub const NOT_AFTER_OUTSIDE: [&str; 16] = ["start_agent_run", "continue_agent_run", "create_agent", "update_agent", "set_agent_status", "add_column",
     "set_column", "attach_file", "update_checkout", "memory_write", "memory_append", "memory_move", "merge_pull_request", "archive_tasks",
     "comment_on_task", "record_decision"];
@@ -537,10 +539,23 @@ impl Cx<'_> {
     /// this answer or an earlier one); None outside a chat, and for a call the user approved. Like a tool in
     /// `NOT_AFTER_OUTSIDE`, a call from an answer's Claude Code first waits until the stream shows it, so an outside tool
     /// earlier in the same message counts too. Asked at most once per call: a call the stream showed is taken.
+    /// GA-418: None at once while the Chief has After the Chief uses a tool from outside Hersir on Auto
+    /// (`chat::outside_auto`): nothing waits for the user's OK because of such a tool, so the calls of `NOT_AFTER_OUTSIDE`
+    /// and `KEPT_SOMETIMES` run at once, no card goes on the hold that waits for the user's OK, and every other rule holds.
     pub async fn outside(&self, name: &str, a: &Args) -> Result<Option<String>, String> {
         let Some(t) = self.thread.filter(|_| !self.approved) else { return Ok(None) };
+        if crate::chat::outside_auto(self.st) {
+            return Ok(None);
+        }
         shown(self.st, t, self.from, name, a).await?;
         Ok(crate::chat::used_outside(self.st, t))
+    }
+
+    /// GA-418: the tool from outside Gizai this chat is marked with, whether or not calls wait for it (`outside`): with Auto
+    /// on, a chat the Chief writes in from here (`write::start_chat`) is still marked with it, without a note, so it waits
+    /// again once that is back on Ask for my OK. None outside a chat and for a call the user approved.
+    pub fn marked(&self) -> Option<String> {
+        self.thread.filter(|_| !self.approved).and_then(|t| crate::chat::used_outside(self.st, t))
     }
 
     /// Keeps the call `name` under the answer for the user to approve with one click or discard (GA-102, `pending::keep`),

@@ -1,0 +1,357 @@
+//! hersir-tui on the fake Hersir (`hersir::open`, the real `Source`), drawn on a test screen as the program's loop does it
+//! (`pump`: what Hersir says goes to the app, it loads again what changed, one draw): the real board within a second, a
+//! card moved shows without a key press and loads only what the window loads again, two at once, "Reconnecting…" and
+//! back on the same view, waiting longer each time, a refused call's sentence, and the status bar's counts.
+use crate::fake::{self, FakeHersir, HOST, Hello, KEY, NOT_THE_KEY, wait_until};
+use crate::layout::card_at;
+use crate::support::{NOW, Screen, demo_json, no_color};
+use hersir_tui::client;
+use hersir_tui::hersir::{self, HersirSource, Options, Stop};
+use hersir_tui::live::Live;
+use serde_json::{Value, json};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+const SECOND: Duration = Duration::from_secs(1);
+const IN_PROGRESS: &str = "01a1b19a-2be3-7530-93d0-5b42ffde2a7a";
+const TESTING: &str = "01a1b19a-2be3-7530-93d0-5b4361a1d108";
+const CONNECTED: &str = "Hersir on fake-pc";
+
+/// Opens the fake Hersir as the program does (without starting one): the source, and what it tells the app.
+fn open(fake: &FakeHersir) -> (HersirSource, Receiver<Live>) {
+    let (tx, rx) = mpsc::channel();
+    let options = Options { data_dir: fake.dir.clone(), start: false };
+    match hersir::open(options, &|_| {}, move |live| {
+        let _ = tx.send(live);
+    }) {
+        Ok(source) => (source, rx),
+        Err(Stop(why)) => panic!("hersir-tui didn't connect: {why}"),
+    }
+}
+
+fn screen(fake: &FakeHersir, w: u16, h: u16) -> (Screen, Receiver<Live>) {
+    let (source, rx) = open(fake);
+    (Screen::with(Box::new(source), no_color(), w, h), rx)
+}
+
+/// The program's loop, until `done` or `within`: what Hersir said goes to the app, what changed loads again once, then
+/// one draw. Whether `done` came.
+fn pump(s: &mut Screen, rx: &Receiver<Live>, within: Duration, done: impl Fn(&Screen) -> bool) -> bool {
+    let end = Instant::now() + within;
+    loop {
+        if done(s) {
+            return true;
+        }
+        let now = Instant::now();
+        if now >= end {
+            return false;
+        }
+        match rx.recv_timeout((end - now).min(Duration::from_millis(50))) {
+            Ok(live) => {
+                s.app.live(live);
+                while let Ok(more) = rx.try_recv() {
+                    s.app.live(more);
+                }
+                s.app.refresh();
+                s.app.data.now = NOW;
+            }
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
+        }
+        s.draw();
+    }
+}
+
+#[track_caller]
+fn pump_until(s: &mut Screen, rx: &Receiver<Live>, within: Duration, what: &str, done: impl Fn(&Screen) -> bool) {
+    assert!(pump(s, rx, within, done), "waited {within:?} for {what}:\n{}", s.text());
+}
+
+fn task(identifier: &str) -> Value {
+    demo_json("get_task")["$answers"].as_object().unwrap().values().find(|t| t["identifier"] == identifier).unwrap().clone()
+}
+
+fn open_card(s: &mut Screen, id: &str) {
+    let (x, y) = card_at(s, id).unwrap_or_else(|| panic!("{id} on the board:\n{}", s.text()));
+    s.click(x, y);
+    s.click(x, y);
+    assert_eq!(s.view(), "card", "{id} opened");
+}
+
+#[test]
+fn the_real_board_shows_within_a_second_with_the_same_cards_as_the_window() {
+    let fake = FakeHersir::start();
+    let t = Instant::now();
+    let (s, _rx) = screen(&fake, 160, 30);
+    let took = t.elapsed();
+    assert!(took < SECOND, "the board took {took:?}");
+    // the fake answers with the demo data: every row the same as the same data shown without Hersir, but the connection
+    let demo = Screen::new(160, 30);
+    assert_eq!(s.rows()[..29], demo.rows()[..29], "\n{}", s.text());
+    let bar = s.row(29);
+    assert!(bar.contains("◆ 4 need you") && bar.contains("● 3 at work") && bar.contains(CONNECTED), "{bar}");
+    // it said hello with the key, and watches what it shows
+    assert_eq!(fake.hellos().len(), 1);
+    assert_eq!(fake.hellos()[0]["token"], KEY);
+    assert_eq!(fake.watches(), vec![vec!["rows-changed".to_string(), "runs-changed".to_string()]]);
+    // with the window's commands and arguments
+    let calls = fake.calls();
+    for (cmd, args) in [
+        ("you_id", json!({})),
+        ("list_teams", json!({})),
+        ("list_projects", json!({})),
+        ("list_tasks", json!({"filter": {"projectId": null, "openOnly": false}})),
+        ("live_runs", json!({})),
+        ("list_chat_threads", json!({"limit": null})),
+        ("get_team", json!({"id": null})),
+    ] {
+        assert!(calls.contains(&(cmd.to_string(), args.clone())), "{cmd} {args} not called: {calls:?}");
+    }
+}
+
+#[test]
+fn a_card_moved_in_the_window_shows_without_a_key_press_and_loads_only_what_the_window_loads() {
+    let fake = FakeHersir::start();
+    let (mut s, rx) = screen(&fake, 160, 30);
+    s.assert_shows("Backlog 3");
+    s.assert_shows("In progress 3");
+    let before = fake.calls().len();
+    // the window moves KADE-4 to In progress: Hersir writes the card and says so
+    fake.answer("list_tasks", FakeHersir::tasks_with_moved("KADE-4", IN_PROGRESS, "in_progress"));
+    let t = Instant::now();
+    assert_eq!(fake.emit("rows-changed", json!({"table": "tasks"})), 1);
+    pump_until(&mut s, &rx, SECOND, "the card in its new column", |s| s.shows("Backlog 2") && s.shows("In progress 4"));
+    assert!(t.elapsed() < SECOND, "{:?}", t.elapsed());
+    // as the window: the reads that show the tasks table, once (the cards, and the Inbox's chats); not the team, the
+    // projects or the runs
+    let mut called = fake.called_since(before);
+    called.sort();
+    assert_eq!(called, ["list_chat_threads", "list_tasks"]);
+    // a run starts: the runs at work, only
+    let before = fake.calls().len();
+    fake.answer("live_runs", json!([{"runId": "r1", "taskId": "t1", "agentId": "a1"}]));
+    assert_eq!(fake.emit("runs-changed", json!({"id": "r1"})), 1);
+    pump_until(&mut s, &rx, SECOND, "one at work", |s| s.row(29).contains("● 1 at work"));
+    assert_eq!(fake.called_since(before), ["live_runs"]);
+    // a write of a table nothing here shows: nothing loads
+    let before = fake.calls().len();
+    fake.emit("rows-changed", json!({"table": "docs"}));
+    pump(&mut s, &rx, Duration::from_millis(300), |_| false);
+    assert_eq!(fake.called_since(before), Vec::<String>::new());
+    // a write that doesn't name its table: everything, as the window does
+    fake.emit("rows-changed", json!({}));
+    pump(&mut s, &rx, Duration::from_millis(300), |_| false);
+    assert!(fake.called_since(before).contains(&"list_tasks".to_string()));
+    // no polling: nothing is asked while nothing changes
+    let before = fake.calls().len();
+    pump(&mut s, &rx, Duration::from_millis(700), |_| false);
+    assert_eq!(fake.called_since(before), Vec::<String>::new());
+}
+
+#[test]
+fn the_board_keeps_its_card_selected_and_an_open_card_loads_again_by_its_id() {
+    let fake = FakeHersir::start();
+    let (mut s, rx) = screen(&fake, 160, 30);
+    // GFW-1 selected, under KADE-1 in In progress; KADE-1 moves to Testing
+    let (x, y) = card_at(&s, "GFW-1").unwrap();
+    s.click(x, y);
+    fake.answer("list_tasks", FakeHersir::tasks_with_moved("KADE-1", TESTING, "testing"));
+    fake.emit("rows-changed", json!({"table": "tasks"}));
+    pump_until(&mut s, &rx, SECOND, "KADE-1 in Testing", |s| s.shows("In progress 2") && s.shows("Testing 2"));
+    s.keys("Enter");
+    assert_eq!(s.view(), "card");
+    s.assert_shows("GFW-1");
+    // the card is renamed: it loads again by its id, where it was
+    let gfw1 = task("GFW-1");
+    let mut renamed = gfw1.clone();
+    renamed["title"] = json!("Mollie webhook: renamed in the window");
+    fake.answer("get_task", renamed);
+    let before = fake.calls().len();
+    fake.emit("rows-changed", json!({"table": "tasks"}));
+    pump_until(&mut s, &rx, SECOND, "the new title", |s| s.shows("renamed in the window"));
+    assert_eq!(s.view(), "card");
+    let calls = fake.calls();
+    assert!(calls[before..].contains(&("get_task".to_string(), json!({"id": gfw1["id"]}))), "{:?}", &calls[before..]);
+    // a comment: its comments only, of this card
+    let before = fake.calls().len();
+    fake.emit("rows-changed", json!({"table": "comments"}));
+    pump(&mut s, &rx, Duration::from_millis(300), |_| false);
+    assert_eq!(fake.calls()[before..], [("list_comments".to_string(), json!({"taskId": gfw1["id"]}))]);
+}
+
+#[test]
+fn two_at_once_both_stay_live() {
+    let fake = FakeHersir::start();
+    let (mut a, rx_a) = screen(&fake, 160, 30);
+    let (mut b, rx_b) = screen(&fake, 120, 30);
+    assert_eq!(fake.connections(), 2);
+    fake.answer("list_tasks", FakeHersir::tasks_with_moved("KADE-4", IN_PROGRESS, "in_progress"));
+    assert_eq!(fake.emit("rows-changed", json!({"table": "tasks"})), 2);
+    pump_until(&mut a, &rx_a, SECOND, "the move in the first", |s| s.shows("Backlog 2"));
+    pump_until(&mut b, &rx_b, SECOND, "the move in the second", |s| s.shows("Backlog 2"));
+    fake.answer("live_runs", json!([]));
+    assert_eq!(fake.emit("runs-changed", json!({})), 2);
+    pump_until(&mut a, &rx_a, SECOND, "no agent at work in the first", |s| s.shows("No agent at work"));
+    pump_until(&mut b, &rx_b, SECOND, "no agent at work in the second", |s| s.shows("No agent at work"));
+}
+
+#[test]
+fn hersir_quitting_shows_reconnecting_and_its_start_brings_back_the_same_view() {
+    let mut fake = FakeHersir::start();
+    let (mut s, rx) = screen(&fake, 160, 30);
+    open_card(&mut s, "GFW-1");
+    s.assert_shows(CONNECTED);
+    fake.quit();
+    pump_until(&mut s, &rx, 2 * SECOND, "Reconnecting…", |s| s.row(29).contains("Reconnecting…"));
+    s.assert_hides(CONNECTED);
+    // a call meanwhile says so, and nothing ends
+    let e = s.app.source.call("you_id", json!({})).unwrap_err();
+    assert_eq!(e.0, hersir::NOT_CONNECTED);
+    s.keys("j k");
+    assert!(!s.app.quit);
+    // what changed while Hersir was away shows once it is back, on the same card
+    let mut renamed = task("GFW-1");
+    renamed["title"] = json!("Mollie webhook: renamed while Hersir was away");
+    fake.answer("get_task", renamed);
+    fake.answer("list_tasks", FakeHersir::tasks_with_moved("KADE-4", IN_PROGRESS, "in_progress"));
+    let hellos = fake.hellos().len();
+    std::thread::sleep(Duration::from_millis(300));
+    let before = fake.calls().len();
+    fake.listen();
+    pump_until(&mut s, &rx, 10 * SECOND, "back on the card", |s| s.row(29).contains(CONNECTED) && s.shows("renamed while Hersir was away"));
+    assert_eq!(s.view(), "card");
+    assert!(fake.hellos().len() > hellos);
+    assert_eq!(fake.watches().len(), 2, "it watches again");
+    // everything loads again, as nothing was heard meanwhile
+    let called = fake.called_since(before);
+    for cmd in ["you_id", "list_teams", "list_projects", "list_tasks", "live_runs", "list_chat_threads", "get_team", "get_task"] {
+        assert!(called.iter().any(|c| c == cmd), "{cmd} not loaded again: {called:?}");
+    }
+    s.keys("Esc");
+    s.assert_shows("Backlog 2");
+    // a restart (the connection ends, Hersir listens on): back by itself, live again
+    fake.drop_all();
+    pump_until(&mut s, &rx, 2 * SECOND, "Reconnecting… after a restart", |s| s.row(29).contains("Reconnecting…"));
+    pump_until(&mut s, &rx, 5 * SECOND, "back after a restart", |s| s.row(29).contains(CONNECTED));
+    fake.answer("list_tasks", FakeHersir::tasks_with_moved("KADE-4", TESTING, "testing"));
+    fake.emit("rows-changed", json!({"table": "tasks"}));
+    pump_until(&mut s, &rx, SECOND, "live after the restart", |s| s.shows("Testing 2"));
+    // q closes hersir-tui only: Hersir keeps running
+    s.keys("q");
+    assert!(s.app.quit);
+    assert!(client::answers(&fake.socket()));
+}
+
+#[test]
+fn reconnecting_waits_longer_each_time_and_says_why_when_hersir_refuses() {
+    assert_eq!(hersir::RETRY_FIRST, Duration::from_millis(250));
+    assert_eq!(hersir::RETRY_MAX, Duration::from_secs(5));
+    let fake = FakeHersir::start();
+    let (mut s, rx) = screen(&fake, 160, 30);
+    // Hersir answers no hello (it is quitting): each try waits twice as long as the one before
+    fake.set_hello(Hello::Close);
+    let n = fake.hellos().len();
+    let lost = Instant::now();
+    fake.drop_all();
+    assert!(wait_until(6 * SECOND, || fake.hellos().len() >= n + 4), "{} tries", fake.hellos().len() - n);
+    let times = fake.hello_times()[n..n + 4].to_vec();
+    let first = times[0] - lost;
+    assert!(first >= Duration::from_millis(200) && first < Duration::from_millis(700), "first try after {first:?}");
+    let gaps: Vec<Duration> = times.windows(2).map(|w| w[1] - w[0]).collect();
+    for (gap, want) in gaps.iter().zip([500u64, 1000, 2000]) {
+        let want = Duration::from_millis(want);
+        assert!(*gap >= want.mul_f32(0.8) && *gap < want + Duration::from_millis(600), "gaps {gaps:?}");
+    }
+    // a key Hersir refuses (it made a new one): its sentence in the status line, and it tries on
+    fake::keychain(&fake.dir, Some("a key Hersir replaced"));
+    fake.set_hello(Hello::welcome());
+    pump_until(&mut s, &rx, 6 * SECOND, "Hersir's sentence", |s| s.row(29).contains("That isn't Hersir's terminal key"));
+    assert!(s.row(29).contains("Reconnecting…"), "{}", s.row(29));
+    assert!(NOT_THE_KEY.starts_with("That isn't Hersir's terminal key"));
+    // the keychain has the new key: back
+    fake::keychain(&fake.dir, Some(KEY));
+    pump_until(&mut s, &rx, 8 * SECOND, "back with the new key", |s| s.row(29).contains(CONNECTED));
+}
+
+#[test]
+fn a_refused_call_shows_hersirs_sentence_until_the_next_key_and_hersir_tui_goes_on() {
+    let fake = FakeHersir::start();
+    let (mut s, rx) = screen(&fake, 160, 30);
+    let sentence = "You can't open this card: it moved to another team.";
+    fake.refuse("get_task", sentence, "refused");
+    open_card(&mut s, "GFW-1");
+    let bar = s.row(29);
+    assert!(bar.contains(sentence), "{bar}");
+    assert!(bar.contains(CONNECTED), "{bar}");
+    // the next key: the counts again
+    s.keys("Esc");
+    assert!(!s.app.quit);
+    assert_eq!(s.view(), "board");
+    let bar = s.row(29);
+    assert!(!bar.contains(sentence) && bar.contains("◆ 4 need you"), "{bar}");
+    // still live
+    fake.answer("list_tasks", FakeHersir::tasks_with_moved("KADE-4", IN_PROGRESS, "in_progress"));
+    fake.emit("rows-changed", json!({"table": "tasks"}));
+    pump_until(&mut s, &rx, SECOND, "live after a refusal", |s| s.shows("Backlog 2"));
+}
+
+/// The window's Inbox count (src/lib/inbox.ts, `inboxCount`), written again here from its rules: the open cards on hold
+/// whose question isn't with the Chief, and those in Review or Deploy on you; and the chats that wait for you.
+fn inbox_count(tasks: &Value, chats: &Value, you: &str) -> usize {
+    let needs = |t: &Value| {
+        let cat = t["stateCategory"].as_str().unwrap_or_default();
+        if cat == "done" || cat == "cancelled" {
+            return false;
+        }
+        let hold = t["hold"].as_str().is_some_and(|h| !h.is_empty());
+        let with_lead = t["withLead"].as_bool().unwrap_or(false);
+        (hold && !with_lead) || ((cat == "review" || cat == "deploy") && t["assigneeId"] == you)
+    };
+    let waits = |c: &Value| {
+        let kind = c["kind"].as_str().is_some_and(|k| !k.is_empty());
+        (kind && c["waiting"].as_bool().unwrap_or(false)) || c["pendingActions"].as_i64().unwrap_or(0) > 0
+    };
+    tasks.as_array().unwrap().iter().filter(|t| needs(t)).count() + chats.as_array().unwrap().iter().filter(|c| waits(c)).count()
+}
+
+#[test]
+fn the_status_bar_counts_as_the_windows_inbox_and_live_runs() {
+    let fake = FakeHersir::start();
+    let chats = json!([
+        {"id": "a", "kind": "question", "waiting": true, "updatedAt": 1, "pendingActions": 0},
+        {"id": "b", "kind": "approval", "waiting": false, "updatedAt": 2, "pendingActions": 0},
+        {"id": "c", "kind": null, "waiting": true, "updatedAt": 3, "pendingActions": 0},
+        {"id": "d", "kind": null, "waiting": false, "updatedAt": 4, "pendingActions": 2},
+        {"id": "e", "kind": "approval", "waiting": true, "updatedAt": 5, "pendingActions": 1},
+        {"id": "f", "kind": "", "waiting": true, "updatedAt": 6}
+    ]);
+    fake.answer("list_chat_threads", chats.clone());
+    // two runs of one agent: two at work, as live_runs has them
+    let runs = json!([
+        {"runId": "r1", "taskId": "t1", "agentId": "same"},
+        {"runId": "r2", "taskId": "t2", "agentId": "same"},
+        {"runId": "r3", "taskId": "t3", "agentId": "other"}
+    ]);
+    fake.answer("live_runs", runs);
+    let (mut s, rx) = screen(&fake, 160, 30);
+    let tasks = demo_json("list_tasks");
+    let want = inbox_count(&tasks, &chats, fake::YOU);
+    assert_eq!(want, 4 + 3);
+    assert_eq!(s.app.data.needs_count(), want);
+    let bar = s.row(29);
+    assert!(bar.contains(&format!("◆ {want} need you")) && bar.contains("● 3 at work") && bar.contains(&format!("Hersir on {HOST}")), "{bar}");
+    // a chat answered: one less, once the chats load again
+    let mut fewer = chats.clone();
+    fewer[0]["waiting"] = json!(false);
+    fake.answer("list_chat_threads", fewer.clone());
+    fake.emit("rows-changed", json!({"table": "chat_threads"}));
+    let want = inbox_count(&tasks, &fewer, fake::YOU);
+    pump_until(&mut s, &rx, SECOND, "one need less", |s| s.row(29).contains(&format!("◆ {want} need you")));
+    // a card put on hold: one more
+    let mut held = tasks.clone();
+    let kade4 = held.as_array_mut().unwrap().iter_mut().find(|t| t["identifier"] == "KADE-4").unwrap();
+    kade4["hold"] = json!("needs_decision");
+    fake.answer("list_tasks", held.clone());
+    fake.emit("rows-changed", json!({"table": "tasks"}));
+    let want = inbox_count(&held, &fewer, fake::YOU);
+    pump_until(&mut s, &rx, SECOND, "one need more", |s| s.row(29).contains(&format!("◆ {want} need you")));
+}

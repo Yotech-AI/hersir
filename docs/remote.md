@@ -516,3 +516,6 @@ The terminal app (`hersir-tui`) uses the Hersir that runs on the same computer t
 
 Its writes go in `remote_log` under the id `terminal`: `remote_device_log("terminal")` lists them. `hersir --background`
 starts Hersir with its window hidden (*install.md*), so the terminal app can start the Hersir it uses.
+
+The client's side (GA-406) is `crates/hersir-tui/src/client.rs`: how hersir-tui finds Hersir, starts it, stays live and
+reconnects is in `design/terminal.md` under Connecting.
