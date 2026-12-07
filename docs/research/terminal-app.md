@@ -224,7 +224,7 @@ Hersir's behaviour, and the Tauri adapter around it.
 
 | Part | What a terminal client needs from it | Tied to Tauri or the webview? |
 |---|---|---|
-| `gizai-core` | Its model types (`Task`, `TaskFilter`, `Project`, `ChatMessage`…, `crates/gizai-core/src/model.rs`) to decode answers. Only through Hersir, never its own database connection (§4, option C). | No: "Never imports Tauri" (`crates/gizai-core/src/lib.rs:1`). [V] |
+| `gizai-core` | Its model types (`Task`, `TaskFilter`, `Project`… in `crates/gizai-core/src/model.rs`, `ChatMessage` in `chat.rs:68`) to decode answers. Only through Hersir, never its own database connection (§4, option C). | No: "Never imports Tauri" (`crates/gizai-core/src/lib.rs:1`). [V] |
 | `gizai-agents` | Nothing directly. Its `terminal.rs` (portable-pty) is what Hersir uses to host the Chief's interactive Claude Code (§3.4). | No (`crates/gizai-agents/src/lib.rs:1-6`). [V] |
 | `gizai-docs` | Nothing: the Docs page is handed to the browser. | No. [V] |
 | `gizai-mcp` | Its socket code: the hello line (`lib.rs:328-337`), the Windows pipe's user checks (`lib.rs:339-…`), and the shim. The client API reuses the same socket. | No. [V] |
@@ -332,9 +332,11 @@ answer). `ask_chief` from the pane uses it twice, as from Claude Desktop (`docs/
 
 **Why ratatui:**
 
-- **Beside the crates.** The TUI decodes Hersir's answers with `gizai-core`'s own model types (`Task`, `Project`,
-  `ChatMessage`, `TerminalSession`…, `crates/gizai-core/src/model.rs`, `crates/gizai-agents/src/terminal.rs:55-69`) and the
-  socket code of `gizai-mcp`, so a field added for the window reaches the TUI as a compile error, not a silent gap. Go or
+- **Beside the crates.** The TUI decodes Hersir's answers with `gizai-core`'s own model types (`Task` and `Project` in
+  `crates/gizai-core/src/model.rs:206`, `:77`; `ChatMessage` in `chat.rs:68`; `TerminalSession` in
+  `crates/gizai-agents/src/terminal.rs:55-69`) and the
+  socket code of `gizai-mcp`: it reads the very structs Hersir's answers are made from, so a renamed or removed field breaks
+  its build in CI rather than its screen. Go or
   TypeScript would declare every type again. [V the types exist; I the benefit]
 - **One program to ship.** A Rust binary goes next to `hersir` and `hersir-mcp` in the same release, the way
   `install.sh` and `install.ps1` already ship two. Ink needs Node 22 or newer on the computer (`npm view ink engines`:
