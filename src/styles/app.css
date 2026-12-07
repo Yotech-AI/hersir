@@ -1250,9 +1250,10 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
 
   /* P9: the chats. PINNED and RECENT (t-nav-label), each chat a row: its title (t-row), when (t-small, text-3) and its badge */
   .web-app.phone .phone-threads { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; padding: 8px 8px 12px; overflow-y: auto; }
-  .web-app.phone .phone-threads .nav-label { height: auto; margin: 0; padding: 8px 0 4px 8px; }
+  /* the list scrolls: its labels and rows keep their height (flex: none), so a long list doesn't squeeze them */
+  .web-app.phone .phone-threads .nav-label { flex: none; height: auto; margin: 0; padding: 8px 0 4px 8px; }
   .web-app.phone .phone-threads .empty { margin: 8px; }
-  .web-app.phone .phone-th { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: var(--size-touch); padding: 10px;
+  .web-app.phone .phone-th { display: flex; flex: none; flex-direction: column; justify-content: center; gap: 4px; min-height: var(--size-touch); padding: 10px;
     border-radius: var(--radius); color: var(--text); text-decoration: none; }
   .web-app.phone .phone-th:hover, .web-app.phone .phone-th:active { background: var(--hover); }
   .web-app.phone .phone-th-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
