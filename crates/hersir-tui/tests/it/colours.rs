@@ -159,7 +159,7 @@ fn working_needs_you_and_focus_have_their_own_colours() {
         assert_eq!(fg("● GFW-1"), rgb(teal), "{mode:?}");
         assert_eq!(fg("● KADE-6"), rgb(teal));
         assert_eq!(fg("◆ GFW-5"), rgb(gold));
-        assert_eq!(fg("◆ 4 need you"), rgb(gold));
+        assert_eq!(fg("◆ 8 need you"), rgb(gold));
         assert_eq!(fg("● 3 at work"), rgb(teal));
         assert_eq!(fg("On hold"), rgb(gold));
         // the focused board's selected column name and team are blue

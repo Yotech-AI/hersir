@@ -145,9 +145,8 @@ impl FakeHersir {
     /// A fake Hersir on the data folder `dir` (which must exist before `listen`), not listening yet.
     pub fn at(dir: &Path) -> FakeHersir {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-        let mut sets = Sets::default();
-        // the demo has no chats
-        sets.answers.insert("list_chat_threads".into(), json!([]));
+        // every answer the demo's, its chats too (GA-410 gave the demo chats and calls that wait for your Approve)
+        let sets = Sets::default();
         let state = Arc::new(State {
             hello: Mutex::new(Hello::welcome()),
             hellos: Mutex::new(Vec::new()),

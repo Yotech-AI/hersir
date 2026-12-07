@@ -60,10 +60,10 @@ fn columns_keep_board_order_when_the_answer_has_them_shuffled() {
 #[test]
 fn each_card_shows_its_id_title_priority_assignee_and_marks() {
     let s = Screen::new(1200, 40);
-    // the marks, from the demo data: live runs on GFW-1, KADE-6 and KADE-2; a hold on GFW-5; Review or Deploy on you
+    // the marks, from the demo data: live runs on GFW-1, KADE-6 and KADE-2; a hold on GFW-5, KADE-5 and GFW-6; Review or Deploy on you
     // (Jeffrey) for GFW-2, KADE-3 and GFW-8
     let working = ["GFW-1", "KADE-6", "KADE-2"];
-    let needs = ["GFW-5", "GFW-2", "KADE-3", "GFW-8"];
+    let needs = ["GFW-5", "KADE-5", "GFW-6", "GFW-2", "KADE-3", "GFW-8"];
     let states = team_states("01a1b19a-2be3-7530-93d0-5b3d0bcc2dde");
     let priority = |p: i64| match p {
         1 => Some("Urgent"),
@@ -135,7 +135,8 @@ fn needs_you_follows_the_hold_and_the_assignee() {
     assert_eq!(mark("GFW-2"), " ");
     assert_eq!(mark("KADE-3"), "◆");
     s.assert_shows("With the Chief");
-    assert!(s.row(s.height() - 1).contains("◆ 2 need you"), "{}", s.row(s.height() - 1));
+    // GFW-2 and GFW-5 no longer: KADE-3, KADE-5 and GFW-6 (on hold, GA-410), GFW-8, and the demo's two chats that wait
+    assert!(s.row(s.height() - 1).contains("◆ 6 need you"), "{}", s.row(s.height() - 1));
 }
 
 /// When not every column fits, ← → h l and the wheel scroll sideways, and the header says which show.
