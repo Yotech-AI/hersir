@@ -12,6 +12,8 @@ export const cliToolsFrom = (t?: CliTools | null): CliTools => ({
   slashCommands: !!t?.slashCommands, screenshots: !!t?.screenshots,
   // GA-271: Web on Allow for the Chief; left out is Ask for my OK, as in data saved before.
   ...(t?.webTrusted ? { webTrusted: true } : {}),
+  // GA-418: the Chief's tools from outside Hersir on Auto; left out is Ask for my OK, as in data saved before.
+  ...(t?.outsideAuto ? { outsideAuto: true } : {}),
 });
 
 /** Domains as typed (one per line, or separated by commas or spaces), each once. */
@@ -22,13 +24,14 @@ export function parseDomains(text: string): string[] {
 }
 
 /** What a CLI of `kind` keeps of the switches when an agent moves to it (and what is saved for it). Take screenshots goes
- *  with the browser, which waits on another CLI: it is kept. */
+ *  with the browser, which waits on another CLI: it is kept. So is the Chief's Auto for tools from outside Hersir (GA-418),
+ *  which is no tool of the CLI's. */
 export function fitCliTools(t: CliTools, kind: CliKind): CliTools {
   switch (kind) {
     case "claude_code": return t;
     case "codex": return { ...t, webFetch: false, fetchDomains: [], builtin: [], slashCommands: false };
     case "gemini": return { ...t, webSearch: false, fetchDomains: [], builtin: [], slashCommands: false };
-    default: return { ...NO_CLI_TOOLS, screenshots: t.screenshots };
+    default: return { ...NO_CLI_TOOLS, screenshots: t.screenshots, ...(t.outsideAuto ? { outsideAuto: true } : {}) };
   }
 }
 
@@ -40,7 +43,8 @@ export function cliToolsToSave(t: CliTools, was: CliTools): CliToolsSave {
 }
 
 export function sameCliTools(a: CliTools, b: CliTools): boolean {
-  const norm = (t: CliTools) => JSON.stringify({ ...t, fetchDomains: t.webFetch ? t.fetchDomains : [], builtin: [...t.builtin].sort(), webTrusted: !!t.webTrusted });
+  const norm = (t: CliTools) => JSON.stringify({ ...t, fetchDomains: t.webFetch ? t.fetchDomains : [], builtin: [...t.builtin].sort(), webTrusted: !!t.webTrusted,
+    outsideAuto: !!t.outsideAuto });
   return norm(a) === norm(b);
 }
 

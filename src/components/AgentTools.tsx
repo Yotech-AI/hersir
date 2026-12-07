@@ -17,9 +17,10 @@ export const MCP_NOT_YET = MCP_NOT_ON.other;
 
 /** The agent form's Tools: each MCP server from Settings with a switch, its sign-in state, its state in the agent's last run,
  * and its tools with a switch each, what they do and their risk. Everything is off until you switch it on. For an agent
- * with Chat on (`lead`, the Chief), each server has After the Chief uses it: Ask for my OK (the default) or Allow (GA-271). */
-export function AgentToolsField({ agentId, kind, allowedTools, value, onChange, lead }: {
-  agentId?: string; kind: CliKind; allowedTools: string[]; value: AgentServer[]; onChange: (v: AgentServer[]) => void; lead?: boolean;
+ * with Chat on (`lead`, the Chief), each server has After the Chief uses it: Ask for my OK (the default) or Allow (GA-271),
+ * disabled with "Auto is on" while its tools from outside Hersir are on Auto (`auto`, GA-418). */
+export function AgentToolsField({ agentId, kind, allowedTools, value, onChange, lead, auto }: {
+  agentId?: string; kind: CliKind; allowedTools: string[]; value: AgentServer[]; onChange: (v: AgentServer[]) => void; lead?: boolean; auto?: boolean;
 }) {
   const [servers, setServers] = useState<McpServerView[] | null>(null);
   const [view, setView] = useState<AgentMcpView | null>(null);
@@ -67,7 +68,7 @@ export function AgentToolsField({ agentId, kind, allowedTools, value, onChange, 
                 {s.signIn === "needs_sign_in" && <span className="warn">Needs sign-in: a run leaves it out until you sign in in Settings → MCP servers.</span>}
                 {s.missing.length > 0 && <span className="warn">No value saved for {s.missing.join(", ")}: a run leaves it out until you enter it in Settings → MCP servers.</span>}
                 {lead && (
-                  <TrustChoice id={`trust-${s.id}`} source={s.name} name={s.name} trusted={!!sw?.trusted} disabled={disabled}
+                  <TrustChoice id={`trust-${s.id}`} source={s.name} name={s.name} trusted={!!sw?.trusted} disabled={disabled} auto={auto}
                     onChange={(t) => onChange(trustServer(value, s.id, t))} />
                 )}
                 {on && tools.length > 0 && (

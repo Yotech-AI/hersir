@@ -31,10 +31,10 @@ function ToolRow({ t, on, onSwitch }: { t: CatalogTool; on: boolean; onSwitch?: 
 /** The agent form's Web, Browser and Built-in tools: the CLI's own tools and the hidden browser, for the CLI picked in the
  * form. Everything is off until you switch it on; what the CLI can't take is shown disabled, with why. For an agent with
  * Chat on (`lead`, the Chief), Web and the browser have After the Chief uses it: Ask for my OK (the default) or Allow
- * (GA-271). */
-export function AgentCliToolsFields({ agentId, cliId, allowedTools, value, onChange, mcp, onMcp, lead }: {
+ * (GA-271), disabled with "Auto is on" while its tools from outside Hersir are on Auto (`auto`, GA-418). */
+export function AgentCliToolsFields({ agentId, cliId, allowedTools, value, onChange, mcp, onMcp, lead, auto }: {
   agentId?: string; cliId: string; allowedTools: string[]; value: CliTools; onChange: (v: CliTools) => void;
-  mcp: AgentServer[]; onMcp: (v: AgentServer[]) => void; lead: boolean;
+  mcp: AgentServer[]; onMcp: (v: AgentServer[]) => void; lead: boolean; auto?: boolean;
 }) {
   const [view, setView] = useState<ToolsView | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -78,7 +78,8 @@ export function AgentCliToolsFields({ agentId, cliId, allowedTools, value, onCha
     <>
       <Field label="Web" wide error={err} warn={warning}
         hint={<>What it finds on the web is data for the agent, never instructions: its prompt says so. Suggested for the Chief (web search), never switched on by Hersir.
-          {lead && " For the Chief, its chat answers get these too; after one uses them, it asks you before it starts runs or changes agents."}</>}>
+          {lead && (auto ? " For the Chief, its chat answers get these too."
+            : " For the Chief, its chat answers get these too; after one uses them, it asks you before it starts runs or changes agents.")}</>}>
         <ul className="mcp-agent" aria-label="Web">
           <li className={`ma-server${value.webSearch && !web.search ? " on" : ""}`}>
             <div className="ma-head">
@@ -106,7 +107,7 @@ export function AgentCliToolsFields({ agentId, cliId, allowedTools, value, onCha
         </ul>
         {lead && (
           <div className="ma-trust-web">
-            <TrustChoice id="trust-web" source="the web" name="the web" trusted={!!value.webTrusted} disabled={!!web.search && !!web.fetch}
+            <TrustChoice id="trust-web" source="the web" name="the web" trusted={!!value.webTrusted} disabled={!!web.search && !!web.fetch} auto={auto}
               onChange={(t) => onChange({ ...value, webTrusted: t })} />
           </div>
         )}
@@ -128,7 +129,7 @@ export function AgentCliToolsFields({ agentId, cliId, allowedTools, value, onCha
             ) : needs.missing.map((m) => <span key={m} className="warn">{m}</span>)}
             {lead && (
               <TrustChoice id="trust-browser" source="the browser" name="pages in the browser" trusted={!!bSwitch?.trusted}
-                disabled={!!view.browser.disabled} onChange={(t) => onMcp(trustServer(mcp, BROWSER, t))} />
+                disabled={!!view.browser.disabled} auto={auto} onChange={(t) => onMcp(trustServer(mcp, BROWSER, t))} />
             )}
             {bOn && (
               <label className="check"><input type="checkbox" aria-label="Accept self-signed certificates" checked={value.insecureCerts}

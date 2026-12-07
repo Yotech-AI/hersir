@@ -883,6 +883,10 @@ export type CliTools = {
   /** GA-271, for an agent with Chat on (the Chief): After the Chief uses it, Allow (true) or Ask for my OK (false or left out,
    *  as in data saved before) for Web. With Allow, WebSearch and WebFetch don't mark a chat. */
   webTrusted?: boolean;
+  /** GA-418, for an agent with Chat on (the Chief): After the Chief uses a tool from outside Hersir, Auto (true) or Ask for my
+   *  OK (false or left out, as in data saved before), above the choices per source. With Auto nothing waits for your OK
+   *  because of such a tool, in any chat, and every chat's `outsideTool` is null; the choices per source keep their values. */
+  outsideAuto?: boolean;
   /** Take screenshots of what it built (GA-182, contract CP; agent form → Tools, under the browser). An agent's saved
    *  tools carry it (its role's default until set). */
   screenshots: boolean;               // only with the browser on; a new agent's default: true for frontend, design and qa (SB1)
