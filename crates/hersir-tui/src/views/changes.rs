@@ -124,10 +124,10 @@ impl Changes {
                 }
                 let (state, _) = run_state(r, &Theme::new(crate::theme::Mode::Dark, crate::theme::Colors::Off));
                 let when = r.started_at.unwrap_or(r.created_at);
-                items.push((Some(r.id.clone()), format!("{} · {state} · {}", r.agent_name, text::ago(when, now))));
+                items.push((Some(r.id.clone()), format!("Run by {} · {state} · {}", r.agent_name, text::ago(when, now))));
             }
         }
-        self.picker = Some(Picker::new("Changes of", items, at));
+        self.picker = Some(Picker::new("Changes", items, at));
     }
 
     fn list_key(&mut self, k: KeyEvent, ctx: &Ctx) -> Reply {
