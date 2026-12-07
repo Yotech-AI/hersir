@@ -184,6 +184,23 @@ describe("the chats list's last line (P9): The Chief: … or You: …, the messa
     expect(oneLine("Two cards wait, and *KADE-101* needs your decision.")).toBe("Two cards wait, and KADE-101 needs your decision.");
     expect(oneLine("It is *done*, **really**.")).toBe("It is done, really.");
   });
+
+  it("one-star and one-underscore italics: each pair on a line, a one-letter one and bold italics; stars and underscores that aren't italics stay", async () => {
+    const { oneLine } = await import("./PhoneChat");
+    // two in a line, a one-letter one, underscores, bold italics
+    expect(oneLine("Done: *KADE-1* and *KADE-2*.")).toBe("Done: KADE-1 and KADE-2.");
+    expect(oneLine("_done_ and *a*")).toBe("done and a");
+    expect(oneLine("see _this_.")).toBe("see this.");
+    expect(oneLine("***both***")).toBe("both");
+    // a star between spaces, between digits, one without its pair, snake_case and a URL's underscores
+    expect(oneLine("a * b * c")).toBe("a * b * c");
+    expect(oneLine("2*3*4")).toBe("2*3*4");
+    expect(oneLine("5 * 3 = 15 and *wow")).toBe("5 * 3 = 15 and *wow");
+    expect(oneLine("run_tests_now and my_var")).toBe("run_tests_now and my_var");
+    expect(oneLine("https://example.com/my_file_name")).toBe("https://example.com/my_file_name");
+    // escaped stars and underscores are the marks themselves, not italics
+    expect(oneLine("\\*not italic\\* and \\_nor this\\_")).toBe("*not italic* and _nor this_");
+  });
 });
 
 describe("a card link on the phone (PhoneOnComputer): Open this on a computer., and the card by its identifier", () => {
