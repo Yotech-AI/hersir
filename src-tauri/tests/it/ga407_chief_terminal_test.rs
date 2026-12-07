@@ -592,6 +592,78 @@ async fn a_call_that_waits_for_approve_comes_with_chat_changed() {
     assert!(without.is_empty(), "C2: the calls that wait come with chat-changed; without it: {without:?}");
 }
 
+/// C2: approve_pending_actions, as the terminal app calls it (C1, `LOCAL`), on two calls that wait in the thread: each runs
+/// once, and each change of a waiting call comes with chat-changed, as rows-changed pending_actions does.
+#[tokio::test(flavor = "multi_thread")]
+async fn approve_pending_actions_on_two_waiting_calls_runs_each_once_each_with_chat_changed() {
+    let t = setup().await;
+    let m = mock(&t.st);
+    let o = t.open(None, false).await.unwrap();
+    t.started(1).await;
+    for title in ["First from the terminal", "Second from the terminal"] {
+        let (err, text) = answer_text(&t.call(&o.id, "create_task", json!({"project": "KADE", "title": title})).await);
+        assert!(err && text.contains("create_task wasn't run"), "{text}");
+    }
+    let ids: Vec<String> = pending::list(&t.st, &o.thread_id).unwrap().into_iter().map(|p| p.action.id).collect();
+    assert_eq!(ids.len(), 2);
+    assert!(t.tasks().is_empty(), "nothing made before Approve");
+
+    t.notes.lock().unwrap().clear();
+    let done = local(&m, &t.st, "approve_pending_actions", json!({"ids": ids})).unwrap();
+    assert_eq!(done.as_array().unwrap().iter().map(|a| a["status"].as_str().unwrap()).collect::<Vec<_>>(), ["approved", "approved"]);
+    let mut titles: Vec<String> = t.tasks().into_iter().map(|x| x.title).collect();
+    titles.sort();
+    assert_eq!(titles, ["First from the terminal", "Second from the terminal"], "each ran once");
+    assert!(pending::list(&t.st, &o.thread_id).unwrap().is_empty());
+
+    let notes = t.notes.lock().unwrap().clone();
+    let count = |what: &str| notes.iter().filter(|n| *n == what).count();
+    assert!(count("rows:pending_actions") >= 2, "{notes:?}");
+    assert_eq!(count("chat-changed"), count("rows:pending_actions"), "each change of a waiting call comes with chat-changed: {notes:?}");
+    // approving them again runs nothing
+    let again = local(&m, &t.st, "approve_pending_actions", json!({"ids": ids}));
+    assert!(again.is_err(), "{again:?}");
+    assert_eq!(t.tasks().len(), 2);
+}
+
+/// The fix for C2's chat-changed is the terminal's chat's only: a normal chat's call that waits after a tool from outside
+/// Hersir (GA-102), kept, approved and discarded, sends rows-changed as before and no chat-changed for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_normal_chats_waiting_calls_send_no_chat_changed_for_being_kept_approved_or_discarded() {
+    let t = setup().await;
+    let lead = team::chat_agent(&t.st.db).unwrap().unwrap().actor_id;
+    let thread = chat::create_thread(&t.st.db, &t.st.you_id, &lead, "Plan the export").unwrap();
+    app_chat::mark_outside(&t.st, &thread, "mcp__otus__search");
+    assert!(!chief_terminal::is_its_chat(&t.st, &thread));
+
+    // memory_write is in NOT_AFTER_OUTSIDE: kept in a marked chat (create_task in Backlog would run there)
+    let keep = |path: &'static str| {
+        let (st, lead, thread) = (t.st.clone(), lead.clone(), thread.clone());
+        async move {
+            let e = gizai_lib::tools::call_in(&st, &lead, Some(&thread), "memory_write", json!({"path": path, "body_md": "Kept in a chat."}))
+                .await.unwrap_err();
+            assert!(e.contains("memory_write wasn't run"), "{e}");
+        }
+    };
+    t.notes.lock().unwrap().clear();
+    keep("Lessons/Waits in a chat").await;
+    let kept = t.notes.lock().unwrap().clone();
+    let id = pending::list(&t.st, &thread).unwrap()[0].action.id.clone();
+    t.notes.lock().unwrap().clear();
+    assert_eq!(pending::approve(&t.st, &id).await.unwrap().status, "approved");
+    let approved = t.notes.lock().unwrap().clone();
+    keep("Lessons/Waits again").await;
+    let id = pending::list(&t.st, &thread).unwrap()[0].action.id.clone();
+    t.notes.lock().unwrap().clear();
+    assert_eq!(pending::discard(&t.st, &id).unwrap().status, "discarded");
+    let discarded = t.notes.lock().unwrap().clone();
+
+    for (what, notes) in [("kept", &kept), ("approved", &approved), ("discarded", &discarded)] {
+        assert!(notes.iter().any(|n| n == "rows:pending_actions"), "{what}: {notes:?}");
+        assert!(!notes.iter().any(|n| n == "chat-changed"), "{what} in a normal chat: no chat-changed for it: {notes:?}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_open_answers_the_same_terminal_and_another_cli_or_fresh_gets_c2s_sentence() {
     let t = setup().await;
