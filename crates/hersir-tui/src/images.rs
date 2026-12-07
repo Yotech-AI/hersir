@@ -15,7 +15,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// What this terminal can do with pictures.
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 pub enum Images {
     /// Not asked yet: the program asks when a view wants pictures.
     #[default]

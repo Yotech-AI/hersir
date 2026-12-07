@@ -227,7 +227,7 @@ fn ask_images(app: &mut App, reader: &Reader) {
         return;
     }
     reader.pause();
-    app.images = images::detect(|k| std::env::var(k).ok());
+    app.data.images = images::detect(|k| std::env::var(k).ok());
     reader.resume();
 }
 

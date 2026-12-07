@@ -4,7 +4,7 @@
 //! Enter shows the selected screenshot in the terminal when it draws pictures (kitty's graphics protocol, iTerm2's
 //! inline images or sixel: `images`), filling the pane, ← → the previous and next; elsewhere Enter opens it in the system
 //! viewer, and `o` always does. Esc goes back to the list, then to the card.
-use super::parts::{self, Listed, row};
+use crate::parts::{self, Listed, row};
 use super::{Ctx, Reply, Route, View, ViewInfo};
 use crate::handoff::Handoff;
 use crate::images;
@@ -104,7 +104,7 @@ impl Shots {
 
     /// Shows the screenshot at `index` in the terminal.
     fn show(&mut self, index: usize, ctx: &Ctx) {
-        let Some(picker) = ctx.images.picker() else { return };
+        let Some(picker) = ctx.data.images.picker() else { return };
         let Some(shot) = self.shot(index) else { return };
         let picture = self.file(&shot, ctx).and_then(|(path, _)| images::load(&path)).map(|img| picker.new_resize_protocol(img));
         self.selected = index;
@@ -293,7 +293,7 @@ impl View for Shots {
             return Reply::Ignored;
         }
         if k.code == KeyCode::Enter {
-            if ctx.images.picker().is_some() {
+            if ctx.data.images.picker().is_some() {
                 self.show(self.selected, ctx);
                 return Reply::Done;
             }
@@ -319,7 +319,7 @@ impl View for Shots {
             MouseEventKind::ScrollDown => self.move_to(Move::Down, n),
             MouseEventKind::Down(MouseButton::Left) => match self.listed.item_at(self.list, self.top, m.row) {
                 Some(i) if i == self.selected => {
-                    if ctx.images.picker().is_some() {
+                    if ctx.data.images.picker().is_some() {
                         self.show(i, ctx);
                     } else {
                         return self.open_in_viewer(i, ctx);

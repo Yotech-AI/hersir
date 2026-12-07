@@ -71,7 +71,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
 fn draw_pane(f: &mut Frame, app: &mut App, i: usize, area: Rect) {
     app.areas[i] = area;
-    let ctx = Ctx { source: &*app.source, data: &app.data, theme: &app.theme, focused: i == app.focus, images: &app.images };
+    let ctx = Ctx { source: &*app.source, data: &app.data, theme: &app.theme, focused: i == app.focus };
     let view = app.panes[i].stack.last_mut().expect("a pane always has a view");
     view.draw(f, area, &ctx);
     if let Some(picture) = view.picture() {

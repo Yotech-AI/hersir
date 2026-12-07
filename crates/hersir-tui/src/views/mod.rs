@@ -3,7 +3,6 @@
 //! name to `views!`. A view opens another by name with `Reply::Open(Route)`, so it never needs the other's module.
 use crate::app::Data;
 use crate::handoff::Handoff;
-use crate::images::Images;
 use crate::keys::KeyHelp;
 use crate::live::Changed;
 use crate::source::Source;
@@ -22,9 +21,6 @@ macro_rules! views {
 }
 
 views![board, card, chief, changes, shots, files];
-
-/// What the card's own views (Changes, Screenshots, Files) share.
-pub mod parts;
 
 /// A view's entry in the view list.
 pub struct ViewInfo {
@@ -62,8 +58,6 @@ pub struct Ctx<'a> {
     pub data: &'a Data,
     pub theme: &'a Theme,
     pub focused: bool,
-    /// Whether this terminal draws pictures (`Images::Unknown` until a view wants them: `View::wants_images`).
-    pub images: &'a Images,
 }
 
 /// What a view did with a key or the mouse.
@@ -98,7 +92,8 @@ pub trait View {
     /// shows of that (`Changed::read` says which of its reads), and stays where it is. A view that loads nothing of its
     /// own leaves this out: it draws from `ctx.data`.
     fn changed(&mut self, _changed: &Changed, _ctx: &Ctx) {}
-    /// It shows pictures when the terminal can: the program asks the terminal once (`images::detect`).
+    /// It shows pictures when the terminal can: the program asks the terminal once (`images::detect`), into
+    /// `Data::images`.
     fn wants_images(&self) -> bool {
         false
     }

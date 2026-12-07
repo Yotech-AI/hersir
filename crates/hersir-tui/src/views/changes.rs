@@ -2,7 +2,7 @@
 //! says it, the totals, and the changed files with their added and removed lines. Enter shows a file's diff
 //! (`card_file_diff`): added and removed lines in colour with their numbers, side by side from 160 columns, one column
 //! below; unchanged stretches fold (`z` shows them). Esc goes back to the list, then to the card.
-use super::parts::{self, cut_left, follow, place};
+use crate::parts::{self, cut_left, follow, place};
 use super::{Ctx, Reply, Route, View, ViewInfo};
 use crate::diff::{self, Body, Item, Kind, Pair, Row};
 use crate::keys::{KeyHelp, Move, help, is, movement};

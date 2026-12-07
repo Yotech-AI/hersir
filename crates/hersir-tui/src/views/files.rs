@@ -1,7 +1,7 @@
 //! The files on a card, on its project and on its project's client (`list_files`), each part under its name. Enter opens
 //! the selected file in the app the system opens it with; `e` reads a text file in your editor (`$VISUAL` or `$EDITOR`,
 //! else nano; notepad on Windows). Both get a read-only copy under the file's name: Hersir's own file never changes.
-use super::parts::{self, Listed, row};
+use crate::parts::{self, Listed, row};
 use super::{Ctx, Reply, Route, View, ViewInfo};
 use crate::handoff::{self, Handoff};
 use crate::keys::{KeyHelp, Move, help, is, movement};

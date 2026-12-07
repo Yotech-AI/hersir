@@ -35,6 +35,9 @@ pub struct Data {
     failed: BTreeMap<&'static str, String>,
     /// When it was loaded (ms): "2h ago" counts from here.
     pub now: i64,
+    /// Whether this terminal draws pictures: not Hersir's data, the terminal's; asked once, when a view first wants
+    /// them (`App::wants_images`), and never loaded again.
+    pub images: Images,
 }
 
 /// The commands `Data` loads whose failure it shows, in the order `problems` lists them.
@@ -155,8 +158,6 @@ pub struct App {
     /// What a view asked to hand off (your editor, your shell, a file's app, the browser): the program does it
     /// (`main.rs`), never a test.
     pub handoff: Option<Handoff>,
-    /// Whether this terminal draws pictures; asked once, when a view first wants them (`wants_images`).
-    pub images: Images,
     /// The pictures the last draw showed (`View::picture`).
     pub pictures: Vec<String>,
 }
@@ -168,8 +169,7 @@ impl App {
     pub fn new(source: Box<dyn Source>, theme: Theme) -> App {
         let data = Data::load(&*source);
         let panes = {
-            let images = Images::Unknown;
-            let ctx = Ctx { source: &*source, data: &data, theme: &theme, focused: false, images: &images };
+            let ctx = Ctx { source: &*source, data: &data, theme: &theme, focused: false };
             PANES.iter().filter_map(|name| views::open(&Route::to(name), &ctx)).map(|v| Pane { stack: vec![v] }).collect::<Vec<_>>()
         };
         let focus = panes.len().saturating_sub(1);
@@ -188,7 +188,6 @@ impl App {
             pending: Changed::default(),
             notice,
             handoff: None,
-            images: Images::Unknown,
             pictures: Vec::new(),
         }
     }
@@ -214,9 +213,9 @@ impl App {
         }
         self.data.refresh(&*self.source, &changed);
         let focus = self.focus;
-        let App { source, data, theme, panes, images, .. } = self;
+        let App { source, data, theme, panes, .. } = self;
         for (i, pane) in panes.iter_mut().enumerate() {
-            let ctx = Ctx { source: &**source, data, theme, focused: i == focus, images };
+            let ctx = Ctx { source: &**source, data, theme, focused: i == focus };
             for view in pane.stack.iter_mut() {
                 view.changed(&changed, &ctx);
             }
@@ -284,7 +283,7 @@ impl App {
         }
         let i = self.focus;
         let reply = {
-            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true, images: &self.images };
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
             self.panes[i].top().key(k, &ctx)
         };
         match reply {
@@ -319,7 +318,7 @@ impl App {
             self.focus = i;
         }
         let reply = {
-            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: i == self.focus, images: &self.images };
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: i == self.focus };
             self.panes[i].top().mouse(m, &ctx)
         };
         self.reply(i, reply);
@@ -333,7 +332,7 @@ impl App {
             Reply::Say(sentence) => self.notice = Some(sentence),
             Reply::Open(route) => {
                 let view = {
-                    let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: pane == self.focus, images: &self.images };
+                    let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: pane == self.focus };
                     views::open(&route, &ctx)
                 };
                 if let Some(v) = view {
@@ -352,7 +351,7 @@ impl App {
 
     /// A view wants pictures and the terminal hasn't been asked yet: the program asks it (`images::detect`).
     pub fn wants_images(&self) -> bool {
-        matches!(self.images, Images::Unknown) && self.panes.iter().any(|p| p.stack.last().is_some_and(|v| v.wants_images()))
+        matches!(self.data.images, Images::Unknown) && self.panes.iter().any(|p| p.stack.last().is_some_and(|v| v.wants_images()))
     }
 
     /// After your editor or shell: everything loads again (a worktree may have changed), on the same views.

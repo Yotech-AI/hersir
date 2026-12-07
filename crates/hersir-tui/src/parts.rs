@@ -1,6 +1,6 @@
 //! What the card's own views (Changes, Screenshots, Files) share: their header, a selected list that scrolls, and a
 //! path cut from the left.
-use super::Ctx;
+use crate::views::Ctx;
 use crate::source::Commands;
 use crate::text::{self, cut_line};
 use gizai_core::model::Task;

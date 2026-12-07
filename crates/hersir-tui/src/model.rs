@@ -74,7 +74,7 @@ pub struct LiveRun {
 }
 
 /// A card's or a run's changed files with their counts: `card_changes`' and `run_changes`' answer (src/types.ts's
-/// `CardChanges`; gizai-agents' `changes::CardChanges`).
+/// `CardChanges`; gizai-agents' `CardChanges`, in its changes.rs).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CardChanges {
