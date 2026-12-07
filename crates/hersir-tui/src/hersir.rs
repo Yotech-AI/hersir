@@ -4,8 +4,9 @@
 //! - **Finding it** (`open`): the data folder is `gizai_mcp::data_dir()` (HERSIR_DATA_DIR overrides it, as for Hersir);
 //!   the socket and the key are where C1 says (`gizai_mcp::socket_path`, `key`).
 //! - **Starting it** when its socket doesn't answer: `hersir --background` (`start`), "Starting Hersir…", then its socket
-//!   within 30 seconds. Never a second Hersir: while the data folder's lock is held, Hersir runs (or is starting), and
-//!   hersir-tui waits a moment for its socket, then says so and stops.
+//!   and a hello it accepts within 30 seconds (its first start makes the key a moment after its socket answers). Never a
+//!   second Hersir: while the data folder's lock is held, Hersir runs (or is starting), and hersir-tui waits a moment
+//!   for its socket, then says so and stops.
 //! - **Live**: it watches Hersir's events (`live::WATCH`) and hands them to the app (`Live`), from its own thread.
 //! - **A lost connection** (Hersir quit, restarted or updated, or replaced the terminal key): "Reconnecting…" in the status
 //!   bar, and it tries again, waiting longer each time (at most 5 seconds); once back it watches again and tells the app
@@ -76,31 +77,20 @@ impl Options {
 pub fn open(options: Options, say: &dyn Fn(&str), tell: impl Fn(Live) + Send + Sync + 'static) -> Result<HersirSource, Stop> {
     let data_dir = std::path::absolute(&options.data_dir).unwrap_or(options.data_dir);
     // the key first: without a keychain there is no use starting Hersir
-    let mut key = match key::read(&data_dir) {
-        Ok(k) => Some(k),
-        Err(KeyError::Missing) => None,
-        Err(e) => return Err(Stop(e.to_string())),
-    };
+    let mut key = read_key(&data_dir)?;
+    // until when Hersir may still be starting (`START_WAIT` from now, its key included); None when it runs already
+    let mut starting = None;
     if !client::answers(&gizai_mcp::socket_path(&data_dir)) {
+        let began = Instant::now();
         reach(&data_dir, options.start, say)?;
+        starting = Some(began + START_WAIT);
         // Hersir makes the key at its first start
         if key.is_none() {
-            key = match key::read(&data_dir) {
-                Ok(k) => Some(k),
-                Err(KeyError::Missing) => None,
-                Err(e) => return Err(Stop(e.to_string())),
-            };
+            key = read_key(&data_dir)?;
         }
     }
     // where Hersir listens, now that its data folder exists (its key is the folder's, symlinks resolved)
     let socket = gizai_mcp::socket_path(&data_dir);
-    let Some(key) = key else {
-        // a Hersir from before the client API never makes a key: say that, rather than to start it once
-        return Err(Stop(match Client::connect(&socket, "", |_| {}) {
-            Err(HelloError::NoClientApi) => no_client_api(),
-            _ => KeyError::Missing.to_string(),
-        }));
-    };
     let (lost, lost_rx) = mpsc::channel();
     let inner = Arc::new(Inner {
         data_dir,
@@ -112,7 +102,7 @@ pub fn open(options: Options, say: &dyn Fn(&str), tell: impl Fn(Live) + Send + S
         tell: Box::new(tell),
         lost,
     });
-    inner.connect(&key).map_err(|e| Stop(sentence(e)))?;
+    first_hello(&inner, key, starting)?;
     let weak = Arc::downgrade(&inner);
     std::thread::Builder::new()
         .name("hersir-reconnect".into())
@@ -120,6 +110,51 @@ pub fn open(options: Options, say: &dyn Fn(&str), tell: impl Fn(Live) + Send + S
         .map_err(|e| Stop(format!("hersir-tui can't start its reconnecting thread: {e}")))?;
     Ok(HersirSource { inner })
 }
+
+/// The terminal key in the keychain now; None while Hersir hasn't made it.
+fn read_key(data_dir: &Path) -> Result<Option<String>, Stop> {
+    match key::read(data_dir) {
+        Ok(k) => Ok(Some(k)),
+        Err(KeyError::Missing) => Ok(None),
+        Err(e) => Err(Stop(e.to_string())),
+    }
+}
+
+/// The first hello, and watching. A Hersir that is starting (until `starting`) may answer on its socket before its key
+/// works: its first start makes the key on a task of its own, in the keychain first and then in its database, and a
+/// start may replace a key it no longer knows. Until then the key is read again and the hello sent again, every
+/// `KEY_EVERY`; past it, or with Hersir running already, the first answer is the last.
+fn first_hello(inner: &Arc<Inner>, mut key: Option<String>, starting: Option<Instant>) -> Result<(), Stop> {
+    let mut asked_for_api = false;
+    loop {
+        let why = match key.as_deref() {
+            Some(key) => match inner.connect(key) {
+                Ok(()) => return Ok(()),
+                // not this key (yet), or not up after all: worth another try while Hersir starts
+                Err(e @ (HelloError::Refused(_) | HelloError::Unreachable(_))) => sentence(e),
+                Err(e) => return Err(Stop(sentence(e))),
+            },
+            None => {
+                // a Hersir from before the client API never makes a key: say that, rather than to start it once
+                if !asked_for_api {
+                    asked_for_api = true;
+                    if let Err(HelloError::NoClientApi) = Client::connect(&inner.socket, "", |_| {}) {
+                        return Err(Stop(no_client_api()));
+                    }
+                }
+                KeyError::Missing.to_string()
+            }
+        };
+        if !starting.is_some_and(|deadline| Instant::now() + KEY_EVERY < deadline) {
+            return Err(Stop(why));
+        }
+        std::thread::sleep(KEY_EVERY);
+        key = read_key(&inner.data_dir)?;
+    }
+}
+
+/// How often a starting Hersir's key is read again (`first_hello`).
+const KEY_EVERY: Duration = Duration::from_millis(200);
 
 /// The socket doesn't answer: wait for the Hersir that holds the lock, or start one.
 fn reach(data_dir: &Path, may_start: bool, say: &dyn Fn(&str)) -> Result<(), Stop> {

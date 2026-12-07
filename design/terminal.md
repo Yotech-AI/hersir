@@ -263,10 +263,14 @@ Deploy on you and one with every kind of Markdown. Without `--demo` the source i
   folder; on macOS `Hersir.app/Contents/MacOS/hersir` beside it or in /Applications or ~/Applications; else the one on
   PATH) with `HERSIR_DATA_DIR` set to the folder it waits for, in a session of its own on Linux and macOS and as a
   detached process on Windows, in the home folder and without the terminal's tmux, Zellij and screen variables, so
-  closing the terminal leaves it running. It prints "Starting Hersir…" and waits for the socket, at most 30 seconds,
-  before the screen is hersir-tui's.
+  closing the terminal leaves it running. It prints "Starting Hersir…" and waits, at most 30 seconds in all, for the
+  socket and then for a hello Hersir accepts, before the screen is hersir-tui's: at its first start Hersir's socket can
+  answer before it has made the terminal key (in the keychain first, then in its database), so meanwhile hersir-tui
+  reads the key again and says hello again every 0.2 s, rather than saying "Start Hersir once".
 - **Never a second Hersir:** while the data folder's lock (`gizai.lock`) is held, a Hersir runs (or is starting):
   hersir-tui prints "Waiting for Hersir…", waits 10 seconds for its socket, then says Hersir doesn't answer and stops.
+  Once its socket answers, it waits for its key as for a Hersir it started, within the same 30 seconds. A Hersir that
+  was running already gets one hello: no key or a key it refuses stops hersir-tui at once.
 - **What stops it** (printed, exit code 1): no keychain (on Linux: no Secret Service such as gnome-keyring or KeePassXC),
   no key yet ("Start Hersir once: it makes the terminal key."), Hersir's refusal of the key, a hersir-tui older than the
   welcome's `min_client` ("Update Hersir: hersir-tui <its version> is older than Hersir <version> serves."), a Hersir
