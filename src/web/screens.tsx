@@ -170,8 +170,6 @@ const IconStep = ({ icon: Icon, children }: { icon: LucideIcon; children: ReactN
 
 /** S5: in Safari on an iPhone, outside the Home Screen, where no web app gets notifications; three taps, and Not now. */
 export function AddToHomeScreen({ onNotNow }: { onNotNow: () => void }) {
-  const later = useRef<HTMLButtonElement>(null);
-  useEffect(() => { later.current?.focus({ preventScroll: true }); }, []);
   return (
     <OwnScreen label={HOME_SCREEN_TITLE}>
       <h1 className="t-drawer-title">{HOME_SCREEN_TITLE}</h1>
@@ -181,7 +179,7 @@ export function AddToHomeScreen({ onNotNow }: { onNotNow: () => void }) {
         <IconStep icon={SquarePlus}>Choose Add to Home Screen, then Add.</IconStep>
         <IconStep icon={BellRing}>Open Hersir from your Home Screen, then allow notifications in its Settings.</IconStep>
       </ol>
-      <button ref={later} type="button" className="btn ghost web-wide" onClick={onNotNow}>Not now</button>
+      <button type="button" className="btn ghost web-wide web-later" onClick={onNotNow}>Not now</button>
     </OwnScreen>
   );
 }
