@@ -32,7 +32,7 @@ import { usePins, type Pins } from "../components/chat/usePins";
 import { useRenames, type Renames } from "../components/chat/useRenames";
 import type { ChatStatus, ChatThread as Thread } from "../types";
 
-function ChatSetup() {
+export function ChatSetup() {
   const open = useDrawer();
   const [teamId] = useCurrentTeam();
   // the web app (GA-396) shows only the chat: the Chief is set up on the computer

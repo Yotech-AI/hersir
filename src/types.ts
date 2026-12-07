@@ -757,7 +757,10 @@ export type ChatThread = { id: string; agentId: string; title: string; sessionId
   pendingActions?: number;
   /** GA-261: the first tool from outside Hersir the chat used, like `mcp__otus__search`: from then on what the Chief does in it
    *  waits for your OK (the Chat page says so above the text box, GA-312). Null: the chat isn't marked. */
-  outsideTool?: string | null };
+  outsideTool?: string | null;
+  /** GA-398: the newest of your messages (user) and the Chief's (agent) that has text, and its first 300 characters as
+   *  written (Markdown for the Chief's): the phone's chats list shows it under the title. Null: no message with text yet. */
+  lastRole?: "user" | "agent" | null; lastText?: string | null };
 /** One line of a preview's diff: in both texts (`same`), only in the new one (`add`) or only in the old one (`del`). */
 export type DiffLine = { kind: "same" | "add" | "del"; text: string };
 /** A label and the value a pending call gives; `from`: the value now, for a value that changes. */

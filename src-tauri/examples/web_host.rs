@@ -12,7 +12,8 @@
 //!   (`hersir-mcp`, built when missing). It runs its devices' calls with the real commands (Tauri's mock app), as the
 //!   remote tests' host does;
 //! - "Browser", a web device of the account (kind `web`, its own X25519 and Ed25519 keys and token), paired with PC
-//!   through the relay as card 2's pairing will (scope `board`), written to `--fixture` as the PWA's test fixture
+//!   through the relay as card 2's pairing will (scope `full`: since 1 Dec a pairing has no What it may do choice, so a
+//!   phone may approve the Chief's calls), written to `--fixture` as the PWA's test fixture
 //!   (src/web/device.ts): `HERSIR_WEB_FIXTURE=<that file> npm run web`, or `npm run build:web` with it.
 //!
 //! Then it answers on 127.0.0.1:<control> (14396 by default) with what tests read, as JSON, for any origin:
@@ -24,7 +25,11 @@
 //! - `GET /calls`: the calls the fake answered (method, path, status);
 //! - `GET /chat`: PC's chats with its Chief, oldest first: each message's role, text and files (name, size and SHA-256
 //!   as PC stored them, and the size and SHA-256 of the copy in the Chief's folder);
-//! - `GET /prompts`: the prompts the fake Claude Code got, in order.
+//! - `GET /prompts`: the prompts the fake Claude Code got, in order;
+//! - `POST /mark?thread=<id>`: marks that chat as one that used `mcp__otus__search`, a tool from outside Hersir (GA-261), as
+//!   if its answer had: from then on the Chief's calls there wait for your OK and its new cards are held (GA-398's tests);
+//! - `GET /pending?thread=<id>`: that chat's kept calls, oldest first: id, tool, arguments, status and what happened;
+//! - `GET /task?id=<KEY-n>`: a card's title, hold and hold kind.
 //!
 //! `HERSIR_WEB_HOST_DEBUG=1` prints each of PC's events as it tells its window. It runs until it is stopped. Nothing of
 //! it touches the Hersir you use: its own data folder, a keychain in memory, the fake Hersir Cloud and the fake Claude
@@ -67,6 +72,8 @@ mod harness {
     const FAKE_CHAT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
     const HOST_NAME: &str = "PC";
     const DEVICE_NAME: &str = "Browser";
+    /// The tool from outside Hersir `POST /mark` says a chat used (GA-261).
+    const OUTSIDE_TOOL: &str = "mcp__otus__search";
 
     struct Args {
         fixture: PathBuf,
@@ -213,7 +220,7 @@ mod harness {
             device_id: device_id.clone(), name: DEVICE_NAME.into(), kind: "web".into(), box_pub: b64(&bx), sign_pub: b64(&sg), mac: b64(&mac),
         }).unwrap_or_else(|e| fail(&format!("the device's join: {e}")));
         until("PC hears the device join", 30, || remote::status(pc).pairing.and_then(|p| p.joined));
-        remote::pairing::answer(pc, &shown.pairing_id, true, "board").unwrap_or_else(|e| fail(&format!("PC's Add: {e}")));
+        remote::pairing::answer(pc, &shown.pairing_id, true, "full").unwrap_or_else(|e| fail(&format!("PC's Add: {e}")));
         let confirmation = until("PC's confirmation", 30, || api.pairing_confirmation(&code.pairing_id).ok());
 
         // the device checks PC's keys against the code, as the PWA will
@@ -283,6 +290,21 @@ mod harness {
         Value::Array(text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).map(|c| c["prompt"].clone()).collect())
     }
 
+    /// The calls kept in chat `thread` for your OK (GA-102), oldest first, whatever became of them.
+    fn kept_calls(pc: &AppState, thread: &str) -> Value {
+        pc.db.read(|c| {
+            let mut q = c.prepare("SELECT id, tool, args_json, status, result_md FROM pending_actions WHERE thread_id = ?1 ORDER BY created_at, rowid")?;
+            let rows = q.query_map([thread], |r| Ok(json!({
+                "id": r.get::<_, String>(0)?,
+                "tool": r.get::<_, String>(1)?,
+                "args": serde_json::from_str::<Value>(&r.get::<_, String>(2)?).unwrap_or(Value::Null),
+                "status": r.get::<_, String>(3)?,
+                "result": r.get::<_, Option<String>>(4)?,
+            })))?.collect::<Result<Vec<_>, _>>()?;
+            Ok(Value::Array(rows))
+        }).unwrap_or_else(|e| json!({ "error": e.to_string() }))
+    }
+
     struct Ready {
         cloud: String,
         host_id: String,
@@ -317,9 +339,12 @@ mod harness {
             let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET\r\nConnection: close\r\n\r\n");
             return;
         }
-        if method != "GET" {
-            return answer(&mut stream, "405 Method Not Allowed", &json!({ "message": "Only GET." }));
+        if method != "GET" && !(method == "POST" && path == "/mark") {
+            return answer(&mut stream, "405 Method Not Allowed", &json!({ "message": "Only GET, and POST /mark." }));
         }
+        // the one value a route takes, `?<name>=<value>` (ids and card identifiers: nothing to decode)
+        let query = |name: &str| target.split_once('?').and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix(name)?.strip_prefix('=')))
+            .unwrap_or_default().to_string();
         let body = match path {
             "/" | "/ready" => json!({ "ready": true, "cloud": r.cloud, "hostId": r.host_id, "deviceId": r.device_id, "fixture": r.fixture }),
             "/relayed" => Value::Array(f.relayed().into_iter().map(|x| json!({ "channel": x.channel, "from": x.from, "data": x.data })).collect()),
@@ -331,6 +356,19 @@ mod harness {
             "/calls" => Value::Array(f.calls().into_iter().map(|c| json!({ "method": c.method, "path": c.path, "status": c.status })).collect()),
             "/chat" => chats(pc),
             "/prompts" => prompts(pc),
+            "/mark" => {
+                let thread = query("thread");
+                if gizai_core::chat::get_thread(&pc.db, &thread).is_err() {
+                    return answer(&mut stream, "404 Not Found", &json!({ "message": format!("No chat {thread}.") }));
+                }
+                gizai_lib::chat::mark_outside(pc, &thread, OUTSIDE_TOOL);
+                json!({ "thread": thread, "outsideTool": gizai_core::chat::outside_tool(&pc.db, &thread).ok().flatten() })
+            }
+            "/pending" => kept_calls(pc, &query("thread")),
+            "/task" => match gizai_core::tasks::id_of(&pc.db, &query("id")).and_then(|id| gizai_core::tasks::get(&pc.db, &id)) {
+                Ok(t) => json!({ "identifier": t.identifier, "title": t.title, "hold": t.hold, "holdKind": t.hold_kind }),
+                Err(e) => return answer(&mut stream, "404 Not Found", &json!({ "message": e.to_string() })),
+            },
             _ => return answer(&mut stream, "404 Not Found", &json!({ "message": format!("No {path} here.") })),
         };
         answer(&mut stream, "200 OK", &body);

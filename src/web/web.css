@@ -1,4 +1,4 @@
-/* The web app's own few rules (GA-396): the app's styles do the rest. Its phone layout is card 3's. */
+/* The web app's own few rules (GA-396): the app's styles do the rest. Its phone layout (GA-398) is in app.css, under .web-app.phone. */
 html, body, #root { height: 100%; }
 .web-app { height: 100%; }
 .web-app .page-island > .error-banner { margin: var(--space-2, 8px); }

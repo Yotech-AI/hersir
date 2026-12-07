@@ -1016,7 +1016,9 @@ describe("dark and light (GA-317's sheets B and C: 386:576 and 387:659 dark, 389
   const remoteCss = () => {
     const start = appCss.indexOf("/* ---------- Hersir on your other computers (GA-328");
     expect(start).toBeGreaterThan(-1);
-    return appCss.slice(start);
+    // up to the next section of app.css, if any (GA-398's phone came after it: its Stop is teal, an agent at work)
+    const end = appCss.indexOf("\n/* ---------- ", start + 1);
+    return appCss.slice(start, end < 0 ? undefined : end);
   };
   const block = (sel: string) => {
     const i = tokensCss.indexOf(`${sel} {`);
