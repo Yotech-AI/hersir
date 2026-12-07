@@ -4,7 +4,7 @@ use hersir_tui::demo::DemoSource;
 use hersir_tui::term;
 use hersir_tui::theme::{Mode, Theme};
 use hersir_tui::ui;
-use ratatui::crossterm::event::{self, Event};
+use ratatui::crossterm::event::{self, Event, MouseEventKind};
 use std::io;
 use std::process::ExitCode;
 
@@ -83,19 +83,23 @@ fn main() -> ExitCode {
 fn run(terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<io::Stdout>>, app: &mut App) -> io::Result<()> {
     // To check that a panic gives the terminal back: it panics after the first draw.
     let panic_now = std::env::var_os("HERSIR_TUI_TEST_PANIC").is_some();
+    terminal.draw(|f| ui::draw(f, app))?;
+    if panic_now {
+        panic!("HERSIR_TUI_TEST_PANIC is set, so hersir-tui panics after drawing once");
+    }
     loop {
-        terminal.draw(|f| ui::draw(f, app))?;
-        if panic_now {
-            panic!("HERSIR_TUI_TEST_PANIC is set, so hersir-tui panics after drawing once");
-        }
         match event::read()? {
             Event::Key(k) => app.key(k),
+            // the pointer moving changes nothing: no redraw
+            Event::Mouse(m) if m.kind == MouseEventKind::Moved => continue,
             Event::Mouse(m) => app.mouse(m),
-            // a resize: the next draw fits the new size
-            _ => {}
+            // a resize: the draw below fits the new size
+            Event::Resize(..) => {}
+            _ => continue,
         }
         if app.quit {
             return Ok(());
         }
+        terminal.draw(|f| ui::draw(f, app))?;
     }
 }

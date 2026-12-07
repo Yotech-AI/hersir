@@ -3,14 +3,14 @@
 //! their address after them, images as their alt text.
 use crate::text::{self, wrap};
 use crate::theme::Theme;
-use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 /// `md` as lines of at most `width` columns, each after `indent` spaces.
 pub fn render(md: &str, width: usize, indent: usize, theme: &Theme) -> Vec<Line<'static>> {
     let mut r = Renderer { theme, width: width.max(indent + 8), indent, out: Vec::new(), inline: Vec::new(), styles: vec![theme.text()],
-        items: Vec::new(), lists: Vec::new(), quotes: 0, code: None, links: Vec::new(), heading: false, cells: Vec::new() };
+        items: Vec::new(), lists: Vec::new(), quotes: 0, code: None, links: Vec::new(), cells: Vec::new() };
     let opts = Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES;
     for ev in Parser::new_ext(md, opts) {
         r.event(ev);
@@ -54,7 +54,6 @@ struct Renderer<'t> {
     quotes: usize,
     code: Option<String>,
     links: Vec<String>,
-    heading: bool,
     cells: Vec<Vec<Span<'static>>>,
 }
 
@@ -167,7 +166,6 @@ impl Renderer<'_> {
             Tag::Heading { level, .. } => {
                 self.flush();
                 self.blank();
-                self.heading = true;
                 let underline = matches!(level, HeadingLevel::H1);
                 self.push_style(|s| {
                     let s = s.add_modifier(Modifier::BOLD);
@@ -181,10 +179,9 @@ impl Renderer<'_> {
                 let faint = self.theme.dim();
                 self.push_style(|s| s.patch(faint));
             }
-            Tag::CodeBlock(kind) => {
+            Tag::CodeBlock(_) => {
                 self.flush();
                 self.blank();
-                let _ = matches!(kind, CodeBlockKind::Fenced(_));
                 self.code = Some(String::new());
             }
             Tag::List(start) => {
@@ -232,7 +229,6 @@ impl Renderer<'_> {
             TagEnd::Heading(_) => {
                 self.flush();
                 self.pop_style();
-                self.heading = false;
             }
             TagEnd::BlockQuote(_) => {
                 self.flush();

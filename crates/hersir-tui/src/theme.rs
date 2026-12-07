@@ -223,17 +223,16 @@ impl Theme {
 /// The nearest colour of the 256 (the 6×6×6 cube and the 24 greys; the first 16 are the terminal's own theme, so never).
 pub fn nearest_256(r: u8, g: u8, b: u8) -> u8 {
     const LEVELS: [i32; 6] = [0, 95, 135, 175, 215, 255];
-    let near = |v: u8| -> usize {
-        (0..6).min_by_key(|&i| (LEVELS[i] - v as i32).abs()).unwrap_or(0)
-    };
+    let near = |v: u8| -> usize { (0..6).min_by_key(|&i| (LEVELS[i] - v as i32).abs()).unwrap_or(0) };
     let (ri, gi, bi) = (near(r), near(g), near(b));
     let cube = (LEVELS[ri], LEVELS[gi], LEVELS[bi]);
+    // the greys: 232 is 8, each next one 10 lighter, 255 is 238
     let avg = (r as i32 + g as i32 + b as i32) / 3;
-    let gi_ = ((avg - 8).max(0) / 10).min(23);
-    let grey = 8 + gi_ * 10;
+    let step = ((avg - 8).max(0) / 10).min(23);
+    let grey = 8 + step * 10;
     let dist = |(x, y, z): (i32, i32, i32)| {
         let (dr, dg, db) = (x - r as i32, y - g as i32, z - b as i32);
         dr * dr + dg * dg + db * db
     };
-    if dist((grey, grey, grey)) < dist(cube) { 232 + gi_ as u8 } else { 16 + (36 * ri + 6 * gi + bi) as u8 }
+    if dist((grey, grey, grey)) < dist(cube) { 232 + step as u8 } else { 16 + (36 * ri + 6 * gi + bi) as u8 }
 }
