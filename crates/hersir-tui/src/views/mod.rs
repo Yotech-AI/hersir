@@ -19,7 +19,7 @@ macro_rules! views {
     };
 }
 
-views![board, card, chief, inbox, chat];
+views![board, card, chief, work, run, inbox, chat];
 
 /// A view's entry in the view list.
 pub struct ViewInfo {

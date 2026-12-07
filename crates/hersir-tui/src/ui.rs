@@ -21,6 +21,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.buffer_mut().set_style(area, t.base());
     app.areas = vec![Rect::default(); app.panes.len()];
     app.tabs.clear();
+    app.at_work = Rect::default();
     if area.width < 20 || area.height < 3 {
         let msg = text::cut("Make the terminal larger", area.width as usize);
         f.buffer_mut().set_string(area.x, area.y, msg, t.faint());
@@ -62,7 +63,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         let body = Rect { y: main.y + 1, height: main.height.saturating_sub(1), ..main };
         draw_pane(f, app, app.focus, body);
     }
-    status_bar(f, app, status);
+    app.at_work = status_bar(f, app, status);
     if app.help {
         help(f, app, area);
     }
@@ -75,7 +76,8 @@ fn draw_pane(f: &mut Frame, app: &mut App, i: usize, area: Rect) {
 }
 
 /// What needs you and the agents at work on the left, the connection and `? keys` on the right; shorter when narrow.
-fn status_bar(f: &mut Frame, app: &App, area: Rect) {
+/// Where the "at work" count is (a click on it opens At work), when it shows.
+fn status_bar(f: &mut Frame, app: &App, area: Rect) -> Rect {
     let t = &app.theme;
     let needs = app.data.needs_count();
     let work = app.data.at_work();
@@ -121,10 +123,20 @@ fn status_bar(f: &mut Frame, app: &App, area: Rect) {
         left = cut_line(vec![Span::raw(" "), Span::styled(notice.clone(), t.danger())], room).spans;
     }
     let rw = text::spans_width(&right) as u16;
+    // the count is the left side's last part, after the space, what needs you and the gap
+    let work_at = match (app.notice.is_none(), left.len()) {
+        (true, 4) => {
+            let x = text::spans_width(&left[..3]) as u16;
+            let cw = (text::width(&left[3].content) as u16).min(area.width.saturating_sub(x));
+            Rect { x: area.x + x, y: area.y, width: cw, height: 1 }
+        }
+        _ => Rect::default(),
+    };
     f.buffer_mut().set_line(area.x, area.y, &cut_line(left, w), area.width);
     if rw > 0 && rw <= area.width {
         f.buffer_mut().set_line(area.x + area.width - rw, area.y, &Line::from(right), rw);
     }
+    work_at
 }
 
 /// The keys: every view's, then the focused view's own, then the mouse. It scrolls when the terminal is too short.
@@ -166,6 +178,6 @@ fn help(f: &mut Frame, app: &mut App, area: Rect) {
 
 /// The mouse, in every view.
 pub const MOUSE: &[KeyHelp] = &[
-    crate::keys::help("Click", "Selects; a click on the selected card opens it"),
+    crate::keys::help("Click", "Selects; a click on the selected card or run opens it (in a run's log: unfolds its result)"),
     crate::keys::help("Wheel", "Scrolls (with Shift, the board's columns sideways)"),
 ];

@@ -4,19 +4,22 @@
 //!   `READS`), once per frame however many came; here once per draw (`App::refresh`), with the same tables (`reads`).
 //! - `runs-changed`: a run started or ended. The window loads `live_runs` again (`src/lib/useLiveRuns.ts`): the status
 //!   bar's "at work" and the cards' ● marks.
+//! - `run-events` `{runId, events: [{seq, event}]}`: a live run's new events, at most once per run every 250 ms. The
+//!   views that show a run take them (`Changed::run_events`); nothing is loaded again for them.
 //! - `chat-events` `{threadId, events}`: a chat's answer as it is written, at most once per chat every 250 ms. A batch with
 //!   a `message` (yours, the Chief's, a tool's, a note) loads that chat's messages again (`Changed::chat`); the text being
 //!   written isn't shown: the Chief's reply shows when it is a message.
 //! - `chat-changed`: an answer started or ended; the open chat asks again whether the Chief answers there (`chat_live`).
-//! - The connection back after it was lost (`Live::Back`): everything, as nothing was heard meanwhile.
+//! - The connection back after it was lost (`Live::Back`): everything, as nothing was heard meanwhile; a run's log asks
+//!   for its events after the last one it has.
 //!
-//! The other events of contract C1 (`run-events`, backups, restores, updates, terminals) show nothing here yet: the views
-//! that show them add them to `WATCH` (runs, card 6; the Chief, card 9).
+//! The other events of contract C1 (backups, restores, updates, terminals) show nothing here yet: the views that show
+//! them add them to `WATCH` (the Chief, card 9).
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The events hersir-tui watches.
-pub const WATCH: &[&str] = &["rows-changed", "runs-changed", "chat-events", "chat-changed"];
+pub const WATCH: &[&str] = &["rows-changed", "runs-changed", "run-events", "chat-events", "chat-changed"];
 
 /// What a `Source` connected to Hersir tells the app, from its own thread.
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +41,8 @@ pub struct Changed {
     pub tables: BTreeSet<String>,
     /// A run started or ended (`runs-changed`).
     pub runs: bool,
+    /// Live runs' new events (`run-events`), by run id, as Hersir sent them (`{seq, event}`), in the order they came.
+    pub run_events: BTreeMap<String, Vec<Value>>,
     /// The chats with a new or changed message (`chat-events` with a `message`), by id.
     pub chats: BTreeSet<String>,
     /// A chat's answer started or ended (`chat-changed`).
@@ -50,6 +55,11 @@ impl Changed {
     }
 
     pub fn is_empty(&self) -> bool {
+        !self.all && !self.runs && self.tables.is_empty() && self.run_events.is_empty() && self.chats.is_empty() && !self.chat_live
+    }
+
+    /// Only live runs' new events: no read may have changed.
+    pub fn only_run_events(&self) -> bool {
         !self.all && !self.runs && self.tables.is_empty() && self.chats.is_empty() && !self.chat_live
     }
 
@@ -80,6 +90,12 @@ impl Changed {
                     None => self.all = true,
                 },
                 "runs-changed" => self.runs = true,
+                "run-events" => {
+                    if let Some(run) = payload.get("runId").and_then(Value::as_str) {
+                        let events = payload.get("events").and_then(Value::as_array).cloned().unwrap_or_default();
+                        self.run_events.entry(run.to_string()).or_default().extend(events);
+                    }
+                }
                 "chat-changed" => self.chat_live = true,
                 "chat-events" => {
                     let events = payload.get("events").and_then(Value::as_array);

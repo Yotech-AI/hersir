@@ -142,6 +142,8 @@ pub struct App {
     /// Where each pane was drawn last (empty when it didn't show), and the narrow layout's pane names.
     pub areas: Vec<Rect>,
     pub tabs: Vec<Rect>,
+    /// Where the status bar's "at work" count was drawn: a click opens At work.
+    pub at_work: Rect,
     /// What Hersir said changed since the last `refresh`.
     pub pending: Changed,
     /// The status line's message, until the next key: Hersir's sentence for a call it refused, or why reconnecting
@@ -175,6 +177,7 @@ impl App {
             quit: false,
             areas: Vec::new(),
             tabs: Vec::new(),
+            at_work: Rect::default(),
             pending: Changed::default(),
             notice,
             edit: None,
@@ -292,6 +295,10 @@ impl App {
                 self.open_inbox();
                 return;
             }
+            if is(&k, 'w') {
+                self.open_at_work();
+                return;
+            }
             if is_tab(&k) {
                 self.focus = (self.focus + 1) % self.panes.len();
                 return;
@@ -330,6 +337,10 @@ impl App {
             }
             return;
         }
+        if click && self.at_work.contains(at) {
+            self.open_at_work();
+            return;
+        }
         if click && let Some(i) = self.tabs.iter().position(|r| r.contains(at)) {
             self.focus = i;
             return;
@@ -360,6 +371,16 @@ impl App {
                     self.panes[pane].stack.push(v);
                 }
             }
+        }
+    }
+
+    /// At work (`w`, or a click on the status bar's count): in the board's pane, which gets the focus; over the view it
+    /// shows, unless that is At work already.
+    pub fn open_at_work(&mut self) {
+        let pane = self.panes.iter().position(|p| p.stack.first().is_some_and(|v| v.info().name == "board")).unwrap_or(self.focus);
+        self.focus = pane;
+        if self.panes[pane].top().info().name != "work" {
+            self.reply(pane, Reply::Open(Route::to("work")));
         }
     }
 

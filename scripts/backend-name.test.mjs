@@ -21,6 +21,7 @@ const KEPT = [
   /%APPDATA%\\Gizai/, // gizai --help names the data folders as they are
   /OLD_FOLDER_NAME: &str = "Gizai backups";/, // the backups folder an older Hersir made, still found (GA-246)
   /"Stopped because Gizai quit\."/, // what runs an older version's quit stopped say: the board check reads it as a quit
+  /text\.starts_with\("Gizai pushed "\)/, // what runs from before GA-232 noted after their push: hersir-tui's run log reads it as good news, as the window's noteIsGood does (GA-409)
 ];
 
 const rustFiles = () => git("ls-files", "src-tauri/src", "crates").stdout.split("\n")

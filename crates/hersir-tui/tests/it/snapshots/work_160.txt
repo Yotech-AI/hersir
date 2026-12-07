@@ -1,0 +1,30 @@
+ Chief                                               │ At work 3
+                                                     │ ● KADE-6 Invoice PDF: client logo and IBAN in the footer        Frontend Agent   In progress        2 min
+                                                     │   Read resources/views/pdf/invoice.blade.php
+                                                     │ ● KADE-2 Rate limit the public tracking endpoint                QA Agent         Testing            6 min
+                                                     │   Bash npx playwright test tests/tracking.spec.ts
+                                                     │ ● GFW-1  Mollie webhook: retry failed payment updates           Backend Agent    In progress       14 min
+                                                     │   Read resources/views/admin/orders/index.blade.php
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                The Chief opens here.                │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+ ◆ 8 need you   ● 3 at work                                                                                                                  Demo data   ? keys

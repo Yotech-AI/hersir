@@ -84,6 +84,8 @@ struct Sets {
     answers: HashMap<String, Value>,
     refusals: HashMap<String, (String, String)>,
     delays: HashMap<String, Duration>,
+    /// A run's whole log, by run id: `run_events` answers from it as Hersir does.
+    run_logs: HashMap<String, Vec<Value>>,
 }
 
 struct State {
@@ -205,6 +207,12 @@ impl FakeHersir {
     /// `cmd` answers `answer` from now on.
     pub fn answer(&self, cmd: &str, answer: Value) {
         lock(&self.state.sets).answers.insert(cmd.into(), answer);
+    }
+
+    /// The run's whole log (`{seq, event}`, oldest first) from now on: `run_events` answers the events after its
+    /// `afterSeq`, at most the last 500, as Hersir does (`runs::events_after`).
+    pub fn run_log(&self, run_id: &str, events: Vec<Value>) {
+        lock(&self.state.sets).run_logs.insert(run_id.into(), events);
     }
 
     /// `cmd` is refused with Hersir's sentence and kind from now on.
@@ -440,6 +448,10 @@ fn handle(state: &Arc<State>, conn: u64, msg: &Value, out: &mpsc::UnboundedSende
                         }
                         None => Ok(answer.clone()),
                     }
+                } else if cmd == "run_events"
+                    && let Some(log) = sets.run_logs.get(args["runId"].as_str().unwrap_or_default())
+                {
+                    Ok(Value::Array(crate::runs::events_after(log, args["afterSeq"].as_u64())))
                 } else {
                     state.demo.call(&cmd, args).map_err(|e| (e.0, "unknown".to_string()))
                 };

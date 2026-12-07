@@ -29,6 +29,7 @@ const ANSWERS: &[(&str, &str)] = &[
     ("chat_messages", include_str!("../demo/chat_messages.json")),
     ("pending_actions", include_str!("../demo/pending_actions.json")),
     ("chat_live", include_str!("../demo/chat_live.json")),
+    ("run_events", include_str!("../demo/run_events.json")),
 ];
 
 /// When the demo's times were written (ms).
