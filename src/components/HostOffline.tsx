@@ -16,7 +16,8 @@ const ICON: Record<HostState, LucideIcon> = {
   this: Monitor, connected: MonitorSmartphone, connecting: LoaderCircle, offline: MonitorOff, remote_off: Unplug, old_version: CircleArrowUp, removed: Link2Off,
 };
 
-export function HostOffline({ host, marked, onAddComputer }: { host: Host; marked?: string; onAddComputer?: () => void }) {
+/** `bar`: its own top bar with the host's name; the web app's phone layout (GA-397) draws the phone's top bar instead. */
+export function HostOffline({ host, marked, onAddComputer, bar = true }: { host: Host; marked?: string; onAddComputer?: () => void; bar?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [tell, setTell] = useState(false);
@@ -48,7 +49,7 @@ export function HostOffline({ host, marked, onAddComputer }: { host: Host; marke
   const renew = () => { setErr(null); cloudOpenAccount().catch((e) => { if (alive.current) setErr(String(e)); }); };
   return (
     <>
-      <div className="topbar"><div className="crumbs"><b>{host.name}</b></div></div>
+      {bar && <div className="topbar"><div className="crumbs"><b>{host.name}</b></div></div>}
       <div className="content"><section className="host-off" aria-labelledby="host-off-title" data-state={plan ? "plan" : host.state}>
         <div className="host-off-head">
           <Icon className={`icon${host.state === "connecting" && !plan ? " spin" : ""}${host.state === "old_version" && !plan ? " needs" : ""}`} />
