@@ -12,12 +12,18 @@
 //! shim's environment, the turn's MCP config). So a token whose scope names a run (a chat answer, a board check, the
 //! Chief's look at a question) works only for a process in that run's own tree (`Turns`): its Claude Code and what that
 //! starts, the shim among them. See `gizai_agents::os::Tree::contains` for what each system lets Gizai check.
+//!
+//! GA-404: the same socket serves Hersir's client API (`client`, contract C1) beside MCP: a hello line that names a
+//! `protocol` (a client app's, with that app's own key) goes there; one without is MCP's, exactly as before. Nothing of
+//! MCP reaches what the client API serves: a turn's token, or Claude Desktop's, is refused there.
 use std::collections::HashMap;
 #[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 #[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::Path;
+use std::path::PathBuf;
 #[cfg(windows)]
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -34,42 +40,11 @@ use tokio::net::{UnixListener, UnixStream};
 use crate::AppState;
 use crate::tools::GizaiTools;
 
-/// `$XDG_RUNTIME_DIR/gizai/<12 hex of sha256(data dir)>.sock`, else `<data dir>/mcp.sock` (so on macOS, which has no
-/// XDG_RUNTIME_DIR). Per data dir, so a test Gizai with its own data never touches the socket of the Gizai you use.
+// Where the socket is (the named pipe on Windows), per data folder: in gizai-mcp since GA-404, so `hersir-tui` finds it
+// the same way.
 #[cfg(unix)]
-pub fn socket_path(data_dir: &Path) -> PathBuf {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_dir());
-    socket_path_in(runtime.as_deref(), data_dir)
-}
-
-/// Windows: the named pipe `\\.\pipe\gizai-<8 hex of sha256(the user's SID)>-<12 hex of sha256(data dir)>`. Pipe names
-/// are shared by everyone on the PC, so the user is in it too; per data dir like the socket.
-#[cfg(windows)]
-pub fn socket_path(data_dir: &Path) -> PathBuf {
-    let user = gizai_mcp::pipe::User::current().and_then(|u| u.sid_string()).unwrap_or_else(|_| std::env::var("USERNAME").unwrap_or_default());
-    let user = gizai_core::tokens::sha256_hex(&user);
-    PathBuf::from(format!(r"\\.\pipe\gizai-{}-{}", &user[..8], crate::data_dir_key(data_dir)))
-}
-
-/// Unix socket paths must fit in 108 bytes (104 on macOS); stay well under.
-#[cfg(unix)]
-const MAX_SOCKET_PATH: usize = 100;
-
-#[cfg(unix)]
-pub fn socket_path_in(runtime_dir: Option<&Path>, data_dir: &Path) -> PathBuf {
-    let name = format!("{}.sock", crate::data_dir_key(data_dir));
-    let wanted = match runtime_dir {
-        Some(run) => run.join("gizai").join(&name),
-        None => data_dir.join("mcp.sock"),
-    };
-    if wanted.as_os_str().len() < MAX_SOCKET_PATH {
-        return wanted;
-    }
-    // Too long for a socket: a private folder in the temp dir, still one socket per data dir.
-    // SAFETY: getuid has no preconditions.
-    let uid = unsafe { libc::getuid() };
-    std::env::temp_dir().join(format!("gizai-{uid}")).join(name)
-}
+pub use gizai_mcp::socket_path_in;
+pub use gizai_mcp::socket_path;
 
 /// The `hersir-mcp` shim (`hersir-mcp.exe` on Windows): `$HERSIR_MCP_BIN` (or `$GIZAI_MCP_BIN`, its name before
 /// 0.17.0), else next to Hersir's own program, where install.sh and install.ps1 put it.
@@ -277,10 +252,11 @@ pub fn end_turn(st: &AppState, run: &str) {
 
 /// One connection, the same on every system: the hello line with the turn's token, then the tools as its agent (or, for
 /// Claude Desktop's lasting token, as you: GA-338). `peer`: the process at the other end, when the system says.
+/// GA-404: a hello that names a protocol is the client API's (`client`, contract C1).
 async fn serve_turn<R, W>(st: AppState, r: R, w: W, same_user: bool, peer: Option<u32>)
 where
-    R: AsyncRead + Unpin,
-    W: AsyncWrite + Unpin,
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
 {
     if !same_user {
         return refuse(w, "this socket is for the user running Hersir").await;
@@ -290,6 +266,10 @@ where
     match tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut hello)).await {
         Ok(Ok(n)) if n > 0 => {}
         _ => return refuse(w, "expected a hello line with the turn's token").await,
+    }
+    // GA-404: a client app speaks Hersir's client API here; a hello without `protocol` is MCP, as before
+    if let Some(hello) = crate::client::hello_of(&hello) {
+        return crate::client::serve(st, reader, w, hello).await;
     }
     let Some(token) = gizai_mcp::parse_hello(&hello) else {
         return refuse(w, "expected a hello line with the turn's token").await;

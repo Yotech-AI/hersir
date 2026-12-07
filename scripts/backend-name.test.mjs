@@ -117,9 +117,8 @@ describe("the name in the backend's texts (GA-232)", () => {
     const worktree = read("crates/gizai-agents/src/worktree.rs");
     expect(worktree).toContain('format!("hersir/{}-{s}", identifier.to_lowercase())');
     expect(worktree).not.toMatch(/format!\("gizai\//);
-    // the files inside the data folder keep their names
-    const lib = read("src-tauri/src/lib.rs");
-    expect(lib).toContain('old.join("gizai.db")');
-    expect(lib).toMatch(/"gizai\.lock"/);
+    // the files inside the data folder keep their names (GA-404: the data folder is found in gizai-mcp's paths.rs)
+    expect(read("crates/gizai-mcp/src/paths.rs")).toContain('old.join("gizai.db")');
+    expect(read("src-tauri/src/lib.rs")).toMatch(/"gizai\.lock"/);
   });
 });

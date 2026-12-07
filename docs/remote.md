@@ -470,3 +470,40 @@ It answers what tests read on 127.0.0.1:14396 (`--control`): `/relayed` (every `
 files and the SHA-256 of PC's copy) and `/prompts` (what the fake Claude Code was asked). `npm run test:web` runs the
 specs in `e2e/web` with Playwright in Chromium and WebKit against it and against the PWA built with its fixture
 (`playwright.config.ts`).
+
+## The terminal app on this computer (GA-404)
+
+The terminal app (`hersir-tui`) uses the Hersir that runs on the same computer through Hersir's client API, contract C1
+(`client.rs`), on the socket of its MCP server: `gizai_mcp::socket_path(&gizai_mcp::data_dir())`. It is a caller named
+"Terminal" with scope "full", which reuses this page's allowlist, checks and events.
+
+- **The key.** Hersir makes the terminal key the first time it starts, with no switch, and keeps it only in the
+  keychain: service `Hersir`, account `terminal:` + `gizai_mcp::data_dir_key(&data_dir)` (`gizai_mcp::paths`). The
+  database keeps its sha256 as a lasting token with the scope `{"client": "terminal"}`, when it was made, and when it
+  was last used (this computer's setting `terminal_key_used`). `terminal_client_status` answers its fingerprint (16 hex
+  characters), `madeAt` and `lastUsedAt`; `terminal_client_new_key` replaces it, refuses the old one at once and ends
+  the connections that used it. Neither answers the key. It carries your full rights over this Hersir: a secret, like a
+  GitHub token.
+- **The hello.** `{"token", "protocol": "hersir-client/1", "app": "hersir-tui <version>"}`; a hello without `protocol`
+  is MCP's, as before. Hersir answers `{"ok": true, "version", "host", "you_id", "min_client"}`, or `{"ok": false,
+  "error"}` and closes: for another key (a chat turn's, Claude Desktop's, a replaced one), another protocol, or a
+  hersir-tui older than `min_client`.
+- **Then JSON-RPC 2.0 lines.** `call {cmd, args}` answers as the window's `invoke`, or with the error `{"code": 1,
+  "message", "data": {"kind"}}`. `watch {events}` answers `{}`; then `{"method": "event", "params": {"name",
+  "payload"}}` for this page's eight events and `terminals-changed`, batched as a device's are; a new `watch` replaces
+  the list. `attach {id}` answers `{}`; then `terminal-output {id, seq, data}` (base64, `seq` from 1), and `detach {id}`
+  stops it. Input, size and flow control are the calls `terminal_input`, `terminal_resize` and `terminal_ack`, run in
+  the order they came. `open_file` and `screenshot_bytes` answer `{"path", "mime"}`: the file Hersir keeps, not a copy.
+- **What it may call.** The allowlist as a full device, and `LOCAL` (`dispatch.rs`): every command of `HOST_ONLY` but
+  the window's own. None of a device's argument checks apply: it runs on this computer, as you. A device still gets
+  `host_only` for every command of `LOCAL`.
+
+| Kind | When | Sentence |
+|---|---|---|
+| `unknown` | a command this Hersir doesn't know | Update Hersir to do this from the terminal. |
+| `host_only` | the Editor and cards by hand, `docs_serve`, the hosts this computer shows (`hosts`, `host_*`, `repo_elsewhere`), self-tests, the tour, the window's own (`glass_support`, `set_unsaved_edits`, `close_answer`, `dismiss_unexpected_end`) and the onboarding's end | This can only be done in Hersir's window. |
+| `refused` | any message after the key was replaced (the connection ends) | The terminal key was replaced: connect again with the new one. |
+| `failed` | the command's own error | the command's own sentence |
+
+Its writes go in `remote_log` under the id `terminal`: `remote_device_log("terminal")` lists them. `hersir --background`
+starts Hersir with its window hidden (*install.md*), so the terminal app can start the Hersir it uses.

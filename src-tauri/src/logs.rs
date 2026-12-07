@@ -28,7 +28,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, Runtime};
 
 use crate::AppState;
 
@@ -552,7 +552,7 @@ pub async fn get_logs_info(st: tauri::State<'_, AppState>) -> Result<LogsInfo, S
 
 /// Opens the logs folder (`folder`) in the system's file manager, made first if it went missing.
 #[tauri::command]
-pub async fn open_logs_folder(app: AppHandle, st: tauri::State<'_, AppState>) -> Result<(), String> {
+pub async fn open_logs_folder<Rt: Runtime>(app: AppHandle<Rt>, st: tauri::State<'_, AppState>) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let dir = folder(&st.data_dir);
     let _ = fs::create_dir_all(&dir);

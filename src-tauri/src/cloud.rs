@@ -1498,7 +1498,7 @@ pub async fn cloud_status(st: tauri::State<'_, AppState>) -> R<CloudStatus> {
 
 /// Opens the browser to sign in and waits for it, up to 10 minutes.
 #[tauri::command]
-pub async fn cloud_sign_in(app: tauri::AppHandle, st: tauri::State<'_, AppState>) -> R<CloudStatus> {
+pub async fn cloud_sign_in<Rt: tauri::Runtime>(app: tauri::AppHandle<Rt>, st: tauri::State<'_, AppState>) -> R<CloudStatus> {
     use tauri_plugin_opener::OpenerExt;
     off(&st, move |st| {
         sign_in(st, |url| app.opener().open_url(url, None::<&str>).map_err(|e| format!("Couldn't open your browser: {e}")), SIGN_IN_TIMEOUT)
@@ -1576,7 +1576,7 @@ pub async fn cloud_remove_computer(st: tauri::State<'_, AppState>, id: String, l
 
 /// Opens the account page in the browser.
 #[tauri::command]
-pub async fn cloud_open_account(app: tauri::AppHandle, st: tauri::State<'_, AppState>) -> R<()> {
+pub async fn cloud_open_account<Rt: tauri::Runtime>(app: tauri::AppHandle<Rt>, st: tauri::State<'_, AppState>) -> R<()> {
     use tauri_plugin_opener::OpenerExt;
     let url = account_url(&st);
     app.opener().open_url(url, None::<&str>).map_err(|e| format!("Couldn't open your browser: {e}"))

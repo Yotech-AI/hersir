@@ -2256,7 +2256,9 @@ dependencies = [
 name = "gizai-mcp"
 version = "0.22.2"
 dependencies = [
+ "libc",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "windows-sys 0.61.2",
