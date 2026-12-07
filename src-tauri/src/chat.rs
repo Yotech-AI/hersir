@@ -377,17 +377,21 @@ pub fn used_outside(st: &AppState, thread_id: &str) -> Option<String> {
 
 /// GA-407: in the chat `thread_id` each call of Hersir's tools that acts waits for your Approve (`tools::Cx::keep_each`),
 /// kept under the tool from outside Hersir this names; the tools that read run at once. Only the chat of the Chief in the
-/// terminal (`chief_terminal`), whose CLI there has its full tools; None for any other.
+/// terminal (`chief_terminal`), whose CLI there has its full tools; None for any other. That chat counts as having used a
+/// tool from outside Hersir, so with the Chief's tools from outside Hersir on Auto (GA-418, `outside_auto`) nothing waits
+/// there either, as in any chat: None, and its calls run as a marked chat's do then, with every other rule in force.
 pub(crate) fn approve_each(st: &AppState, thread_id: &str) -> Option<&'static str> {
-    crate::chief_terminal::approves_each(st, thread_id).then_some(crate::chief_terminal::TERMINAL_TOOLS)
+    (crate::chief_terminal::approves_each(st, thread_id) && !outside_auto(st)).then_some(crate::chief_terminal::TERMINAL_TOOLS)
 }
 
 /// GA-418: whether the Chief has After the Chief uses a tool from outside Hersir on Auto (agent form → Tools,
 /// `team::outside_auto`). Then nothing waits for the user's OK because of such a tool, in any chat: `tools::Cx::outside`
 /// finds none, so the Chief's calls run at once and no card goes on the hold that waits for the user's OK; a chat that uses
 /// one is still marked, without a note (`mark_outside`), and every chat shows as unmarked (`outside_tool` None); the
-/// Chief's prompt leaves out its line on such tools (`system_prompt`). Read at each call, so a change counts at once: back
-/// on Ask for my OK, the chats marked before or meanwhile wait again. Ask when it can't be read.
+/// Chief's prompt leaves out its line on such tools (`system_prompt`). GA-407: the Chief in the terminal's chat too
+/// (`approve_each`), made then without its note, with no line on kept calls in its prompt (`chief_terminal`). Read at each
+/// call, so a change counts at once: back on Ask for my OK, the chats marked before or meanwhile wait again. Ask when it
+/// can't be read.
 pub fn outside_auto(st: &AppState) -> bool {
     team::outside_auto(&st.db).unwrap_or_else(|e| {
         eprintln!("gizai: reading whether the Chief's tools from outside Hersir are on Auto failed: {e}");

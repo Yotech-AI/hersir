@@ -74,9 +74,9 @@ Above the choices per source, the Chief's agent form → Tools has one switch fo
 
 Under **Auto** the form warns: "Nothing waits for your OK: what the Chief does runs at once in every chat, also after it used the web, the browser or an MCP server. What they return could steer the Chief." Choose it only when you trust every source the Chief has, like MCP servers you picked yourself. With Auto:
 
-- No chat waits for your OK because of a tool from outside Hersir. The Chief's calls that would wait (above) run at once, with every other rule in force, and no card goes on the hold "Waiting for your OK" ([below](#cards-that-wait-for-your-ok)).
+- No chat waits for your OK because of a tool from outside Hersir. The Chief's calls that would wait (above) run at once, with every other rule in force, and no card goes on the hold "Waiting for your OK" ([below](#cards-that-wait-for-your-ok)). That includes the chat of the Chief in the terminal, which counts as having used such a tool from the start: its calls run at once too ([In a terminal](#in-a-terminal)).
 - No chat shows the line above the text box, also one that used such a tool before you chose Auto, and none gets a note when it uses one now, nor does a chat the Chief starts or writes in from there. Hersir gives every chat `outsideTool` null, so the window, Remote, the phone and the terminal app show nothing. A note a chat got before you chose Auto stays where it is in the chat. Hersir still keeps which tool marked each chat, without a note.
-- The Chief's prompt leaves out its line on tools from outside Hersir and on the sources on Allow, and the tools' answers no longer say a new card waits on hold for your OK.
+- The Chief's prompt leaves out its line on tools from outside Hersir and on the sources on Allow, and the tools' answers no longer say a new card waits on hold for your OK. In the terminal, the Chief's prompt also leaves out its line on calls kept for your Approve, from the next time its CLI starts there.
 - No "The Chief waits for your OK" comes for these, on the desktop or on your phone: nothing waits.
 - The choices per source are disabled and say **Auto is on**. They keep their values.
 
@@ -214,7 +214,7 @@ The tool strip shows the Card icon with how many cards are open; a click or Alt+
 
 - **One chat:** "Chief in the terminal", on the Chat page like any chat. It keeps the session, so the next `hersir chief` goes on where the last one stopped; a new session starts only when you ask for one. You answer in the terminal: sending a message in that chat on the Chat page says "This chat is the Chief in the terminal: answer there (hersir chief)."
 - **One at a time:** while it runs, `hersir chief` shows the same terminal. Another CLI or a new session waits until you end that one.
-- **Your Approve:** Hersir can't see what the CLI's own tools did, so the chat counts as having used a tool from outside Hersir from the start. It says so once: "The Chief in the terminal has its CLI's full tools: what it does in Hersir waits for your Approve." Every call of Hersir's tools that changes something waits in that chat for your Approve or Discard, as [above](#approve-with-one-click), and in [the Inbox](inbox.md); tools that only read run at once.
+- **Your Approve:** Hersir can't see what the CLI's own tools did, so the chat counts as having used a tool from outside Hersir from the start. It says so once: "The Chief in the terminal has its CLI's full tools: what it does in Hersir waits for your Approve." Every call of Hersir's tools that changes something waits in that chat for your Approve or Discard, as [above](#approve-with-one-click), and in [the Inbox](inbox.md); tools that only read run at once. With the Chief's tools from outside Hersir on [Auto](#auto), nothing waits there for that either, as in any chat: its calls run at once with every other rule in force (an agent change that needs your OK still waits), the chat shows no line above its text box, and if it is made then it gets no note. Back on Ask for my OK, its calls wait again.
 - **Its key** for Hersir's tools works only for the CLI and what it starts, and ends with the terminal.
 
 ## Read more

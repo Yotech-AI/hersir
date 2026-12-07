@@ -17,7 +17,10 @@
 //!   outside Hersir from the start (`TERMINAL_TOOLS`, with one note, `NOTE`), and each call of Hersir's tools that acts
 //!   waits there for your Approve (`pending_actions`; `chat::approve_each`, `tools::Cx::keep_each`); tools that read run
 //!   at once. Such a call kept, approved or discarded comes with `chat-changed` (`pending::changed`), as C2 promises: no
-//!   chat turn in that chat sends one.
+//!   chat turn in that chat sends one. GA-418: with the Chief's tools from outside Hersir on Auto (`chat::outside_auto`)
+//!   nothing waits there either, as in any chat: its calls run at once with every other rule in force (an agent change
+//!   that needs your OK still waits), the chat made then gets no note, its prompt leaves out the line on kept calls, and
+//!   the Chat page shows no line above its text box (`outsideTool` null). Back on Ask for my OK its calls wait again.
 //! - Claude Code's MCP config (user only, in `<data>/chat/`, with the key) stays while the terminal runs and goes when it
 //!   ends; one a crash left goes at the next start (`chat::remove_stray_configs`), and its key works for no process then.
 use std::ffi::OsString;
@@ -156,11 +159,16 @@ pub fn approves_each(st: &AppState, thread_id: &str) -> bool {
     is_chat(st, thread_id, true)
 }
 
-/// The chat of the Chief in the terminal, made now (with its note) when there is none.
+/// The chat of the Chief in the terminal, made now (with its note) when there is none. GA-418: with the Chief's tools from
+/// outside Hersir on Auto (`chat::outside_auto`) nothing waits there, so a chat made then gets no note, as a chat marked
+/// then gets none (`chat::mark_outside`); back on Ask for my OK its calls wait, and the Chat page shows its line above the
+/// text box.
 fn chat_of(st: &AppState, chief: &Member) -> R<String> {
     let (id, new) = chat::terminal_thread(&st.db, &st.you_id, &chief.actor_id, TERMINAL_TOOLS).map_err(|e| e.to_string())?;
     if new {
-        crate::chat::note(st, &id, NOTE, json!({"kind": crate::chat::OUTSIDE_NOTE, "tool": TERMINAL_TOOLS}));
+        if !crate::chat::outside_auto(st) {
+            crate::chat::note(st, &id, NOTE, json!({"kind": crate::chat::OUTSIDE_NOTE, "tool": TERMINAL_TOOLS}));
+        }
         (st.notify)(Note::RowsChanged("chat_threads"));
         (st.notify)(Note::ChatChanged);
     }
@@ -311,19 +319,26 @@ fn cli_named(st: &AppState, name: &str) -> R<Cli> {
 }
 
 /// The Chief's system prompt in the terminal: its chat's (`chat::system_prompt`: its instructions and memory), what it does
-/// with what tools and pages bring (`mcp_run::UNTRUSTED`), and the lines for the terminal.
+/// with what tools and pages bring (`mcp_run::UNTRUSTED`), and the lines for the terminal. GA-418: with the Chief's tools
+/// from outside Hersir on Auto (`CliTools::outside_auto`, as the chat's prompt reads it) its line on calls kept for the
+/// user's Approve is left out, as nothing waits for that; a call that waits all the same (an agent change that needs the
+/// user's OK) says so in its result. A switch while the terminal runs counts from the next call, and the call's result
+/// says when it was kept.
 fn system_prompt(st: &AppState, chief: &Member, cli: &str) -> String {
     let you = gizai_core::users::list(&st.db).ok().and_then(|l| l.into_iter().find(|p| p.id == st.you_id)).map(|p| p.name)
         .unwrap_or_else(|| "the user".into());
+    let kept = if chief.cli_tools.outside_auto { String::new() } else {
+        format!("- Each call of Hersir's tools (the gizai tools) that acts isn't run: Hersir keeps it for {you} to approve with one click or \
+                 discard, in the chat \"{title}\" (on Hersir's Chat page). Say in a sentence what each such call does, and don't make it again. \
+                 Calls that only read (gets, lists, reads and searches) run at once.\n", title = chat::IN_THE_TERMINAL)
+    };
     format!("{}\n\n{}\n\n## In the terminal\n\n\
              {you} talks with you in a terminal (hersir chief), not on Hersir's Chat page. You run in {cli} with its full tools (the MCP servers, \
              shell, web, slash commands and skills of {you}'s own settings), each with {cli}'s own permission prompts.\n\
-             - Each call of Hersir's tools (the gizai tools) that acts isn't run: Hersir keeps it for {you} to approve with one click or discard, \
-             in the chat \"{title}\" (on Hersir's Chat page). Say in a sentence what each such call does, and don't make it again. Calls that \
-             only read (gets, lists, reads and searches) run at once.\n\
+             {kept}\
              - What the lines above say about Hersir's Chat page (Open in terminal under your answer, files added to a message, a line from \
              Hersir in square brackets) doesn't apply here.",
-            crate::chat::system_prompt(st, chief, &crate::chat::Trusted::default()), gizai_agents::mcp_run::UNTRUSTED, title = chat::IN_THE_TERMINAL)
+            crate::chat::system_prompt(st, chief, &crate::chat::Trusted::default()), gizai_agents::mcp_run::UNTRUSTED)
 }
 
 /// The folders the Chief may read (`chat::lead_dirs`): its copies of the code, read only, then its own folders (agent form →

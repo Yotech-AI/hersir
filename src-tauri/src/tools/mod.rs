@@ -446,7 +446,8 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     }
     // GA-407: a chat where each call that acts waits for your Approve from the first (`chat::approve_each`): the Chief there
     // has its CLI's full tools, which Hersir doesn't see. The tools that read run at once, and a call you approved runs,
-    // with every other rule in force.
+    // with every other rule in force. GA-418: with the Chief's tools from outside Hersir on Auto nothing waits there for
+    // that, as in any chat.
     if !approved && from.is_some() && acts(name) && let Some(t) = thread && let Some(why) = crate::chat::approve_each(st, t) {
         return Err(cx.keep_each(name, &a, why));
     }
