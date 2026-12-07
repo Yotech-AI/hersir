@@ -167,6 +167,14 @@ fn guard_agent_powers(a: &Args) -> Result<(), String> {
                         switched from chat: only the user does that, in the agent form → Tools. Nothing changed.".into());
         }
     }
+    // GA-418: After the Chief uses a tool from outside Hersir (Ask for my OK or Auto) is the user's choice too, in the agent
+    // form → Tools: Auto would let a chat skip their OK.
+    for k in ["outside_auto", "outsideAuto"] {
+        if a.0.get(k).is_some_and(|v| !v.is_null()) {
+            return Err("After the Chief uses a tool from outside Hersir (Ask for my OK or Auto) can't be switched from chat: only the user \
+                        does that, in the Chief's agent form → Tools. Nothing changed.".into());
+        }
+    }
     // The folders an agent may read or change: only the user sets them, in the agent form.
     if a.0.get("folders").is_some_and(|v| !v.is_null()) {
         return Err("an agent's folders can't be changed from chat: the user sets them in the agent form (Team page → the agent → Permissions → Folders). Nothing changed.".into());
@@ -1210,7 +1218,9 @@ pub(crate) async fn continue_run(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
 /// Asks the user in a chat that waits at the top of their Inbox (`chat::start_lead_chat`): one waiting chat per card.
 /// GA-319: from a chat that used a tool from outside Gizai, the chat its message goes to is marked with that tool
 /// (`chat::start_lead_chat_from`), as the message may carry what that tool returned, also where the user can't see it (an
-/// HTML comment): what the Chief does there waits for the user's Approve too.
+/// HTML comment): what the Chief does there waits for the user's Approve too. GA-418: with After the Chief uses a tool from
+/// outside Hersir on Auto, nothing waits: that chat is still marked with this chat's tool, but without a note, and the
+/// result says nothing of it; back on Ask for my OK it waits like this one.
 pub(crate) async fn start_chat(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
     let title = a.req("title")?;
     let kind = a.req("kind")?.to_lowercase();
@@ -1226,8 +1236,10 @@ pub(crate) async fn start_chat(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
             ids.push(t.id);
         }
     }
+    // What waits for the user's OK here; with Auto nothing does, but the chat it writes in still gets this chat's mark.
     let outside = cx.outside("start_chat", a).await?;
-    let (id, new, marked) = gizai_core::chat::start_lead_chat_from(cx.db(), cx.actor, &title, &kind, &ids, &body, cx.check, outside.as_deref())
+    let mark = if outside.is_none() && crate::chat::outside_auto(cx.st) { cx.marked() } else { outside.clone() };
+    let (id, new, marked) = gizai_core::chat::start_lead_chat_from(cx.db(), cx.actor, &title, &kind, &ids, &body, cx.check, mark.as_deref())
         .map_err(err)?;
     if let Some(tool) = outside.as_deref().filter(|_| marked) {
         crate::chat::marked_from_chat(cx.st, &id, tool);
