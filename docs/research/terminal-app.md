@@ -19,7 +19,7 @@ only a run can settle is marked [I] and given to a card as a spike.
 - **Recommended, option D (§4):** one client API on the socket `hersir-mcp` already uses, built from Remote's allowlist and events.
   The desktop app serves it first; in phase 3 a headless `hersir-tui serve` serves the same API (a server, SSH).
 - **The Chief on Claude Code CLI** works today with Claude Desktop's key ([V] in code, not tried). Better: Hersir starts
-  `claude` in its own terminal, with a key bound to that process tree, and reads its transcript for kept calls and usage (§3.4, a spike).
+  `claude` in its own terminal, with a key bound to that process tree, and reads its transcript (or a hook) for kept calls and usage (§3.4, a spike).
 - **Agents' runs stay headless:** the result line, refusals, limits and caps depend on it. Panes show their output (§3.6).
 - **The TUI: ratatui** (Rust), sharing `gizai-core`'s types. Each view is its own program for tmux, Zellij, Herdr and Rex panes,
   and writes OSC 7501, the status sequence Herdr, Rex and Zellij read (§3.5, §3.6).
@@ -267,7 +267,8 @@ There are two ways to have the Chief in a terminal pane, and the TUI should offe
   model reads the brief unprompted: Claude Desktop needs the same nudge]
 - MCP Apps' views (the board, a card and the thread inside Claude Desktop's chat, GA-343) don't show: Claude Code is a
   terminal. Hersir sends them only to a client that declares the extension (`crates/gizai-mcp/src/lib.rs:112-133`), so
-  Claude Code gets the tools and answers in words. [V the code; I that Claude Code declares no MCP Apps support]
+  Claude Code gets the tools and answers in words. [V the code; and Claude's MCP Apps docs say Claude Code "calls the tool
+  as text and doesn't render the UI", §8]
 
 What is wrong with that rough form, and why phase 1 should not stop there:
 
@@ -309,7 +310,7 @@ turn's stream, for the marks and usage below; and Hersir can stop it (`Tree::end
 
 | Item | Hersir's chat today | The Chief on Claude Code CLI (recommended form) | Verdict |
 |---|---|---|---|
-| **Kept calls, and Approve after a tool from outside Hersir** | Hersir reads each answer's stream, sees every tool the Chief used, and once one came from outside Hersir it marks the chat for good: from then on the Chief's changes wait under the answer for Approve (`chat.rs:223-251`, `:283-327`, `:380-393`; `pending.rs`). [V] | Claude Desktop's model applies to the rough form: Hersir can't see what else the client used, so nothing is kept, and the client's own Allow prompt is the check (`tools/mod.rs:213-230`). [V] In the recommended form Hersir picks `--session-id`, so it can tail the session's transcript (`<CLAUDE_CONFIG_DIR>/projects/<folder>/<session>.jsonl`) and mark the terminal's own chat thread as `chat.rs` does; each Hersir call carries Claude Code's tool-use id (`_meta` `claudecode/toolUseId`, `tools/mod.rs:118`), which `wait_shown` already matches against a stream. A marked session's changes are then kept for Approve in that thread, and Approve and Discard work from the TUI's Inbox and the desktop app. [I: the transcript's place and format are Claude Code's, not documented as an API; a spike must check that a tool use is in the transcript before its MCP call arrives. A `PreToolUse` hook is the fallback: it gets the session id and transcript path] | adapted (needs the spike) |
+| **Kept calls, and Approve after a tool from outside Hersir** | Hersir reads each answer's stream, sees every tool the Chief used, and once one came from outside Hersir it marks the chat for good: from then on the Chief's changes wait under the answer for Approve (`chat.rs:223-251`, `:283-327`, `:380-393`; `pending.rs`). [V] | Claude Desktop's model applies to the rough form: Hersir can't see what else the client used, so nothing is kept, and the client's own Allow prompt is the check (`tools/mod.rs:213-230`). [V] In the recommended form Hersir picks `--session-id`, so it can tail the session's transcript (`<CLAUDE_CONFIG_DIR>/projects/<folder>/<session>.jsonl`) and mark the terminal's own chat thread as `chat.rs` does; each Hersir call carries Claude Code's tool-use id (`_meta` `claudecode/toolUseId`, `tools/mod.rs:118`), which `wait_shown` already matches against a stream. A marked session's changes are then kept for Approve in that thread, and Approve and Discard work from the TUI's Inbox and the desktop app. [I: the transcript's place and format are Claude Code's, not documented as an API; a spike must check that a tool use is in the transcript before its MCP call arrives. Claude Code's hooks page itself warns that the transcript may lag the latest messages, so the spike may well end on the fallback: a `PreToolUse` hook, which runs before each tool and gets `session_id` and `transcript_path` with every hook's input ([V] the hook and the fields, code.claude.com/docs/en/hooks, §8)] | adapted (needs the spike) |
 | **The queue** | Messages typed while the Chief answers wait in Hersir's queue, edit, remove, Send now (`chat_queue`). [V] | Claude Code's own: you can type while it works. Hersir's queue doesn't apply to this pane. Messages sent with `ask_chief` from elsewhere still queue in Hersir's chat. [I: Claude Code's behaviour, not checked in a run] | lost (Claude Code's own instead) |
 | **Threads** | Each chat is a thread, with Recent and Archive. [V] | One Claude Code session per pane. Hersir keeps one thread per Chief terminal ("Chief in the terminal, 7 Dec 14:02") holding its marks, kept calls and a line per message, so Archive finds it; the conversation's own text stays in Claude Code's transcript. `claude --resume` (Claude Code's picker) changes sessions inside the pane: Hersir learns the new id from the transcript folder or a `SessionStart` hook, or refuses the session's key after a switch. [I] | adapted |
 | **Pins** | Pin to the top. [V] | The terminal's thread can be pinned like any chat; Claude Code's sessions themselves have no pins. | adapted |
@@ -324,6 +325,13 @@ turn's stream, for the marks and usage below; and Hersir can stop it (`Tree::end
 | `start_chat`, `update_checkout` | The Chief's tools. [V] | Refused as for Claude Desktop (`tools/mod.rs:188`), until the terminal's thread can hold `update_checkout`'s result message. [V] | as Claude Desktop |
 | Holds only you clear | "Only the user takes this hold off, on the card" (`docs/features/chief.md:77`). [V] | The same rule, as for Claude Desktop: the Claude Code Chief can't clear them; the TUI, which is you, can (§3.8). [V] | same |
 
+Telling the Chief's pane that something happened: Claude Code's **channels** let an MCP server push events into a running
+session, both ways, so Hersir could put "GA-12 needs you" straight into the Chief's Claude Code. They are a research
+preview: started with `--channels`, only allowlisted plugins can register, they need a claude.ai or Console login
+(not Bedrock, Google Cloud or Foundry), and Team and Enterprise organisations must turn them on (code.claude.com/docs/en/channels,
+§8, [V]). So the plan doesn't rest on them: the heartbeat's Question and Approval chats land in the Inbox, the TUI's
+status bar shows them, and the Chief reads them with `read_inbox`. Once channels leave the preview, a card can add one.
+
 What it costs: each message uses Claude once, on the account of the pane (Hersir's chat also uses Claude once per
 answer). `ask_chief` from the pane uses it twice, as from Claude Desktop (`docs/features/claude-desktop.md:74`). [V]
 
@@ -331,7 +339,18 @@ answer). `ask_chief` from the pane uses it twice, as from Claude Desktop (`docs/
 
 #### The library: ratatui
 
-⟦LIB-TABLE⟧
+| | ratatui on crossterm (Rust) | Bubble Tea, Lip Gloss, Glamour (Go) | Ink (TypeScript, React) |
+|---|---|---|---|
+| Version | ratatui 0.30.2 (19 Jun 2026; no 1.x yet); crossterm 0.29.0 (5 Apr 2025) | Bubble Tea v2.2.0 (26 Nov 2026; v2 since 24 Feb 2026, `charm.land/bubbletea/v2`); Lip Gloss v2.1.1; Glamour v2.1.0 | 8.0.0 |
+| Licence | MIT; MIT | MIT, all three | MIT |
+| Upkeep | The `ratatui` organisation, four maintainers named in `MAINTAINERS.md`, about 23.5k stars, 79.7M downloads; crossterm 251.9M downloads | Charm's; all three made a v2 this year | Ink's README lists Claude Code among its users (Ink's word; Anthropic says React and Ink only in an interview, §8). Upkeep not checked further |
+| Size on the computer | Built into the one binary; no runtime [I: not measured] | One Go binary, but a second language and toolchain in the repository [I] | Node 22 or newer must be installed (`node >=22`) |
+| Markdown | `tui-markdown` 0.3.13 (MIT or Apache-2.0), or Hersir's own over `pulldown-cmark` | Glamour | Not checked |
+| A terminal inside a pane | `tui-term` 0.3.4 (MIT), "work in progress", on `vt100` 0.16.2 (`vt100` itself is at 0.18.1) | Not checked | Not checked |
+| Images | `ratatui-image` 12.0.0 (MIT, 4 Dec 2026): kitty, sixel, iTerm2's protocol, else half blocks | Not checked | Not checked |
+| Windows | crossterm is tested on conhost (Windows 10, 8.1) and Windows Terminal (Windows 10, Windows 11 arm64) | Not checked | Through Node |
+
+All [V] on 7 Dec 2026 from crates.io, pkg.go.dev, npm and the projects' repositories (§8), except where marked.
 
 **Why ratatui:**
 
@@ -459,7 +478,12 @@ The Chief's pane is Claude Code's own screen (`hersir-tui attach chief`, §5.3);
   no text. Through tmux, images need passthrough and are fragile; over SSH every image is sent as bytes through the
   connection. So the card's Screenshots tab lists the set with captions, draws the picked one inline when the terminal
   can, and `Enter` opens the file in the system's viewer (`xdg-open`, `open`, `start`) on the computer Hersir runs on.
-  ⟦IMAGES⟧
+  What the terminals do, per ratatui-image's own table: kitty from 0.28; Ghostty through kitty's Unicode placeholders
+  (Ghostty 1.4.0 claims all of kitty's published protocol); WezTerm reliably only through iTerm2's protocol; Konsole's
+  sixel broken (an open bug); xterm only when started as a VT340 (`-ti 340`). Kitty's docs say its Unicode placeholders
+  are what let images work inside tmux. tmux 3.4 draws sixel itself when built with `--enable-sixel`, and 3.3 added
+  `allow-passthrough` (off by default; 3.4 added `all`); whether kitty images get through with passthrough alone is
+  unconfirmed. [V the sources in §8, except that last point] So: inline where the terminal can, and the viewer always works.
 - **Narrow terminals.** The board needs about 24 columns per column: 5 at 120, 3 at 80, 1 under 60 with the column's name
   and `←`/`→`. A card puts its properties above the description under 100 columns. The status bar drops the limits, then
   the clock, before it cuts the counts. Under 20 rows the Needs-you strip goes. [I]
@@ -532,7 +556,7 @@ its stream parsed line by line (`process.rs`, `stream.rs`). [V]
 | **The GIZAI_RESULT line** | Read from the run's last message; a run that ends without it gets one nudge, then holds the card "stalled" (`runs.rs:2176`, `docs/features/board.md:115-121`). [V] | An interactive session doesn't end after its answer: it waits for input. Hersir would need a `Stop` hook to learn that a turn ended, read the last message from the transcript, and then end the session itself or leave it to you. Anyone typing into the pane changes the run's task midway, and the result is whatever the last answer says. The nudge becomes typing. [I] |
 | **Permissions** | Headless: nobody can approve, so a call outside the allowed list is refused and the run goes on ("How this run works", `docs/features/tools.md:76`). [V] | Interactive Claude Code asks the person at the pane. Unwatched, the run stands still at the prompt until its time limit. To keep "refused, not asked", Hersir must start it with prompts off (`--permission-prompts none`, which chat turns use, `claude.rs:91-93`), and then it is a headless run drawn in a pane. [V the flag; I the rest] |
 | **Limits** | Time, tool calls and spending, counted from the stream; `--max-budget-usd`; Stop ends the tree (`claude.rs:110`, `runs.rs`). [V] | Time: Hersir can still end the tree. Tool calls: need a `PreToolUse` hook that counts and refuses. Spending: from the transcript's usage, after the fact. [I] |
-| **Refused calls** | Listed per run from the stream's `permission_denials` ("Refused in this run", `docs/features/tools.md:116-124`). [V] | Not reported in a structured way; at best read back from the transcript. [I] |
+| **Refused calls** | Listed per run from the stream's `permission_denials` ("Refused in this run", `docs/features/tools.md:116-124`). [V] | Not in a stream; a `PermissionDenied` hook could tell Hersir of each one (the event exists, code.claude.com/docs/en/hooks [V]), else they are read back from the transcript. [I] |
 | **Memory and CPU caps, environment** | The run starts in Hersir's slice (Linux) or Job Object (Windows), at low priority, with an environment that holds no other program's keys (`docs/features/cli.md:27-33`, `board.md:58-62`). [V] | A pane's program is the multiplexer's child, not Hersir's: it gets the multiplexer server's environment (with every key in it) and no cap, unless Hersir wraps the command (`env -i …`, `systemd-run --user --scope`), which tmux and Zellij can't check. [I] |
 | **Codex, Gemini, other CLIs** | All the same way (stream or text). [V] | Each CLI's own interactive screen and rules. [I] |
 | **What you see** | The run's events as Hersir parses them: tool lines, text, refusals, limits, pushes. Not Claude Code's own screen. | Claude Code's own screen, and you can step in. |
@@ -553,7 +577,7 @@ on yourself is; **Continue** afterwards hands it back to the agent in the same s
 | Over SSH into the computer | Yes, as the same user: the socket is there in the SSH session too (with `pam_systemd`, the same `XDG_RUNTIME_DIR`) [I]. A session without `XDG_RUNTIME_DIR` would compute `<data>/mcp.sock` instead (`mcp.rs:40-43`, `:59-72`) and miss the desktop's socket, so the TUI also tries `/run/user/<uid>/gizai/<key>.sock` [V the code; I the fix] | Yes [I] | Through OpenSSH for Windows the pipe is reachable as the same user [I]; the pipe refuses clients on other computers (`reject_remote_clients`, `mcp.rs:166`), but a program in an SSH session runs on the PC itself, so it counts as local |
 | Multiplexer | tmux, Zellij | tmux, Zellij | Zellij (native since 0.44), psmux; Windows Terminal's `wt.exe` can open panes but not read them |
 | The Chief's interactive Claude Code | In a Hersir terminal (portable-pty) | The same | ConPTY, as Hersir's terminals already use (`docs/PLATFORMS.md:51`); Claude Code on Windows needs Git Bash, which Settings → Coding CLIs already checks (`docs/PLATFORMS.md:70`) |
-| Inline images | kitty, Ghostty, WezTerm, foot (sixel), Konsole | kitty, Ghostty, WezTerm, iTerm2 | Windows Terminal (sixel) ⟦CHECK⟧; else the system's viewer |
+| Inline images | kitty, Ghostty, foot (sixel), WezTerm (iTerm2's protocol); Konsole's kitty support is experimental and its sixel is broken | kitty, Ghostty, WezTerm, iTerm2 | Windows Terminal and conhost: sixel since Preview 1.22.2362.0 (its page shows 27 Aug without a year; when it reached the stable channel is unconfirmed); else the system's viewer |
 | `hersir-tui serve` (phase 3) | A systemd user unit | A launchd agent | A Scheduled Task at logon, or just a console window; not a Windows service (services run as another user, without your keychain or CLIs) [I] |
 
 Hersir runs the Windows-native CLIs, never inside WSL (`docs/PLATFORMS.md:7`). A TUI inside WSL can't reach a Windows
@@ -1133,4 +1157,32 @@ All read on 7 December 2026.
 **Libraries**
 
 - Ink 8.0.0, MIT, Node 22 or newer: `npm view ink version license engines` (run 7 Dec 2026)
-⟦LIB-SOURCES⟧
+- Ink, repository ("Who's Using Ink?" lists Claude Code): https://github.com/vadimdemedes/ink
+- How Claude Code is built (React and Ink, 23 Sep 2025, an interview): https://newsletter.pragmaticengineer.com/p/how-claude-code-is-built
+- ratatui on crates.io (0.30.2, MIT): https://crates.io/api/v1/crates/ratatui
+- ratatui, repository and maintainers: https://github.com/ratatui/ratatui, https://github.com/ratatui/ratatui/blob/main/MAINTAINERS.md
+- crossterm on crates.io (0.29.0, MIT): https://crates.io/api/v1/crates/crossterm
+- crossterm, repository (Windows support and tested terminals): https://github.com/crossterm-rs/crossterm
+- tui-markdown (0.3.13): https://crates.io/api/v1/crates/tui-markdown
+- tui-term (0.3.4, "work in progress"): https://crates.io/api/v1/crates/tui-term, https://github.com/a-kenji/tui-term
+- vt100 (0.18.1): https://crates.io/api/v1/crates/vt100
+- ratatui-image (12.0.0, its table of terminals): https://crates.io/api/v1/crates/ratatui-image, https://github.com/ratatui/ratatui-image
+- Bubble Tea v2 versions: https://pkg.go.dev/charm.land/bubbletea/v2?tab=versions
+- Glamour v2 versions: https://pkg.go.dev/charm.land/glamour/v2?tab=versions
+- Lip Gloss v2 versions: https://pkg.go.dev/charm.land/lipgloss/v2?tab=versions
+- Charm's licences: https://github.com/charmbracelet/bubbletea/blob/main/LICENSE, https://github.com/charmbracelet/glamour/blob/master/LICENSE, https://github.com/charmbracelet/lipgloss/blob/main/LICENSE
+
+**Terminal images**
+
+- Kitty's graphics protocol (which terminals use it; Unicode placeholders and tmux): https://sw.kovidgoyal.net/kitty/graphics-protocol/
+- Ghostty 1.4.0 release notes: https://ghostty.org/docs/install/release-notes/1-4-0
+- Konsole's kitty graphics merge request (experimental): https://invent.kde.org/utilities/konsole/-/merge_requests/594
+- foot (sixel): https://codeberg.org/dnkl/foot
+- Windows Terminal Preview 1.22.2362.0 (sixel in Terminal and conhost): https://github.com/microsoft/terminal/releases/tag/v1.22.2362.0
+- tmux's CHANGES (sixel in 3.4, `allow-passthrough` in 3.3): https://raw.githubusercontent.com/tmux/tmux/master/CHANGES
+
+**Claude Code, read 7 Dec 2026**
+
+- Hooks (the 34 events; common input fields; the transcript may lag): https://code.claude.com/docs/en/hooks
+- Channels (research preview): https://code.claude.com/docs/en/channels
+- MCP Apps (Claude Code doesn't render the view): https://claude.com/docs/connectors/building/mcp-apps/quickstart
