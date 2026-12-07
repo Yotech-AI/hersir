@@ -429,7 +429,7 @@ const OLD = /Giz ?[Aa][Ii]/;
 // Figma's variable collections (GizAi colour, GizAi size, a GizAi variable) outside backticks, and the Chat's note says
 // Gizai's once for the app's own keys. Only those, and only in those four notes.
 // GA-360 merged GA-317's design/hersir-cloud.md, which names the same Figma collection and variables as drawn; GA-398
-// brought GA-321's design/hersir-phone.md, which does too.
+// brought GA-321's design/hersir-phone.md, which does too (GA-397 brought the same file).
 const AS_DRAWN = /^design\/(islands(-chat|-pages|-settings)?\/README|hersir-cloud|hersir-phone)\.md$/;
 const AS_DRAWN_NAMES = /GizAi (colour|size|variables?)|are Gizai's there/g;
 // The old name the docs keep, in backticks or a code block, as the code has it (or Figma, for the app's variables, and

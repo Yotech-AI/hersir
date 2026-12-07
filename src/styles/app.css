@@ -1266,7 +1266,8 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .phone-th-archive .icon { color: var(--text-3); }
 
   /* P10: a chat, full screen. Your messages in a raised bubble on the right, the Chief's answers as prose (t-prose) */
-  .web-app.phone .phone-island > .chat-main { flex: 1; border-radius: 0; background: none; }
+  .web-app.phone .phone-page { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .web-app.phone .phone-island > .chat-main, .web-app.phone .phone-page > .chat-main { flex: 1; border-radius: 0; background: none; }
   .web-app.phone .chat-col { max-width: none; padding: 14px; }
   .web-app.phone .chat-group { margin-bottom: 14px; }
   .web-app.phone .chat-body { padding-left: 0; }
@@ -1316,8 +1317,24 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .phone-elsewhere .icon { color: var(--text-3); }
   .web-app.phone .phone-elsewhere p { margin: 0; color: var(--text); }
   .web-app.phone .phone-elsewhere .btn { margin-top: 6px; }
+
+  /* GA-397 (P3, P12, P13): the computer chip in the top bar's 44px button place; the band at the island's top (needs-soft
+     over island, a needs border, radius 6), the page under it at 50 % and taking no taps; the offline page in the island,
+     centred: monitor-off over the title in t-drawer-title, the text, the projects, Check again full width and Tell me when
+     it is back as a 44px row */
+  .web-app.phone .phone-top .web-chip { margin-left: 0; }
+  .web-app.phone .phone-island > .host-band { position: static; flex: none; margin: var(--island-gap) var(--island-gap) 0; }
+  .web-app.phone .phone-page.host-gone, .web-app.phone .phone-top-off { opacity: .5; }
+  .web-app.phone .phone-top-off { display: flex; align-items: center; }
+  .web-app.phone .phone-island > .content { display: flex; flex-direction: column; }
+  .web-app.phone .host-off { max-width: none; margin: auto 0; padding: 24px 20px; }
+  .web-app.phone .host-off-head { flex-direction: column; align-items: flex-start; gap: 14px; }
+  .web-app.phone .host-off-head h2 { font-size: 20px; line-height: 26px; font-weight: 650; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .web-app.phone .host-off-actions { flex-direction: column; align-items: stretch; gap: 10px; }
+  .web-app.phone .host-off-actions .btn { justify-content: center; }
+  .web-app.phone .host-off-actions .check { display: flex; align-items: center; gap: 10px; min-height: var(--size-touch); }
 }
 /* a touch screen keeps :hover on what was tapped last: there the top bar's buttons light only while pressed or open */
 @media (max-width: 599px) and (hover: none) {
-  .web-app.phone .phone-top .btn.ghost:hover:not(:active):not(.on) { background: transparent; color: var(--text-2); }
+  .web-app.phone .phone-top .btn.ghost:hover:not(:active):not(.on), .web-app.phone .phone-top .web-chip:hover:not(:active) { background: transparent; color: var(--text-2); }
 }

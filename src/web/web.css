@@ -1,7 +1,95 @@
-/* The web app's own few rules (GA-396): the app's styles do the rest. Its phone layout (GA-398) is in app.css, under .web-app.phone. */
+/* The web app's own few rules (GA-396, GA-397): the app's styles do the rest. Its phone layout (GA-398) is in app.css, under .web-app.phone. */
 html, body, #root { height: 100%; }
 .web-app { height: 100%; }
 .web-app .page-island > .error-banner { margin: var(--space-2, 8px); }
 .web-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; padding: 24px;
   text-align: center; color: var(--text-2); }
 .web-empty h1 { margin: 0; color: var(--text); font-size: 1.5rem; }
+
+/* GA-397 (GA-321 decision 12): the PWA's own screens are one island under a bar on the background, with the Hersir mark
+   and Hersir; the title in t-drawer-title, the text in t-small text-2, fields 44 high, full-width buttons, numbered steps
+   on 24 px discs on raised with a line-2 border. The phone's own status bar and home indicator are the safe areas. */
+.web-own { display: flex; flex-direction: column; height: 100%; min-height: 100dvh;
+  padding: env(safe-area-inset-top, 0px) calc(var(--island-gap) + env(safe-area-inset-right, 0px)) calc(var(--island-gap) + env(safe-area-inset-bottom, 0px)) calc(var(--island-gap) + env(safe-area-inset-left, 0px));
+  background: linear-gradient(180deg, var(--canvas-from), var(--canvas-to)); }
+.web-bar { display: flex; flex: none; align-items: center; gap: 10px; height: var(--size-topbar); padding: 0 6px; color: var(--text); }
+.web-bar .web-icon-btn { margin-left: -6px; margin-right: -4px; }
+.web-name { font-size: var(--fs); font-weight: 650; }
+.web-bar-right { margin-left: auto; }
+.web-mark { display: inline-flex; flex: none; color: var(--needs); }
+.web-mark svg { display: block; width: 20px; height: 20px; }
+.web-island { flex: 1; min-height: 0; overflow: auto; border-radius: var(--island-radius); background: var(--island); }
+.web-page { display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; padding: 24px 20px 28px; }
+.web-page h1 { margin: 0 0 12px; color: var(--text); overflow-wrap: anywhere; }
+.web-text { margin: 0 0 18px; color: var(--text-2); font-size: 12.5px; line-height: 18px; }
+.web-text a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.web-text:last-child { margin-bottom: 0; }
+.web-wide { width: 100%; min-height: 44px; justify-content: center; font-size: 14px; }
+.web-wide .icon { width: 16px; height: 16px; }
+.web-page .web-wide + .web-text { margin-top: 18px; }
+.web-form { display: flex; flex-direction: column; }
+.web-label { display: block; margin: 0 0 8px; color: var(--text-2); font-size: 12.5px; font-weight: 500; }
+/* 16 px in a phone's field, so Safari doesn't zoom in when it takes the focus */
+.web-field { height: 44px; padding: 0 12px; font-size: 16px; }
+.web-field.mono { font-size: 15px; letter-spacing: .02em; }
+.web-hint { margin: 8px 0 18px; color: var(--text-3); font-size: var(--fs-xs); line-height: 16px; }
+.web-error { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 16px; color: var(--danger); font-size: 12.5px; line-height: 18px; }
+.web-error .icon { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+.web-steps { display: flex; flex-direction: column; gap: 14px; margin: 0 0 20px; padding: 0; list-style: none; color: var(--text); font-size: 13.5px; line-height: 20px; }
+.web-steps li { display: flex; align-items: flex-start; gap: 12px; }
+.web-step { display: inline-grid; flex: none; place-content: center; width: 24px; height: 24px; margin-top: -2px; border: 1px solid var(--line-2);
+  border-radius: 50%; background: var(--raised); color: var(--text); font-size: var(--fs-sm); font-weight: 600; }
+.web-arrow { display: inline; width: 13px; height: 13px; margin: 0 1px; vertical-align: -2px; color: var(--text-2); }
+.web-status { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line-2);
+  border-radius: var(--radius-l); background: var(--raised); color: var(--text); font-size: 12.5px; line-height: 18px; }
+.web-status .icon { flex: none; width: 16px; height: 16px; color: var(--text-2); }
+.web-paired { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; padding: 14px 12px 12px; border: 1px solid var(--line-2);
+  border-radius: var(--radius-l); }
+.web-paired p { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13.5px; }
+.web-paired p .icon { width: 16px; height: 16px; color: var(--success); }
+.web-icon-btn { display: inline-grid; flex: none; place-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius);
+  background: transparent; color: var(--text-2); cursor: pointer; }
+.web-icon-btn:hover { background: var(--canvas-hover); color: var(--text); }
+.web-icon-btn .icon { width: 16px; height: 16px; }
+
+/* S8 No connection, in the page island */
+.web-center { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
+.web-center .web-big-icon { width: 20px; height: 20px; color: var(--text-2); }
+.web-center-title { margin: 0; color: var(--text); font-size: 15px; line-height: 22px; font-weight: 600; }
+.web-center .web-text { max-width: 320px; margin: 0 0 6px; }
+.web-center .web-wide { max-width: 360px; }
+
+/* P3: the computer chip at the top bar's left (the host's initials in a 22 px mark, a 6 px success dot while connected;
+   dashed line-2 with monitor-off on an island disc while it is off), and the switcher it opens. */
+.web-side-tools { z-index: 2; }
+.web-chip { display: inline-grid; place-content: center; width: 44px; height: 44px; margin-left: -6px; padding: 0; border: 0; border-radius: var(--radius);
+  background: transparent; color: var(--text-2); cursor: pointer; }
+.web-chip:hover { background: var(--canvas-hover); }
+.web-chip-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.web-host-mark { position: relative; display: inline-grid; flex: none; place-content: center; border: 1px solid var(--line-2); border-radius: 6px;
+  background: var(--island); color: var(--text); font-size: 9.5px; font-weight: 700; letter-spacing: .02em; }
+.web-host-mark.chip { width: 22px; height: 22px; }
+.web-host-mark.row { width: 32px; height: 32px; border-radius: 8px; font-size: 11.5px; }
+.web-host-mark.off { border-style: dashed; color: var(--text-3); }
+.web-host-mark.off .icon { width: 12px; height: 12px; }
+.web-host-mark .web-dot { position: absolute; right: -3px; bottom: -3px; width: 6px; height: 6px; border: 1.5px solid var(--island); border-radius: 50%;
+  box-sizing: content-box; background: var(--success); }
+.web-host-mark .web-mark-spin { position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px; border-radius: 50%; background: var(--float); color: var(--text-2); }
+.web-scrim { position: fixed; inset: 0; z-index: 50; background: var(--scrim); }
+.web-menu { position: fixed; top: calc(var(--island-gap) + env(safe-area-inset-top, 0px)); bottom: calc(var(--island-gap) + env(safe-area-inset-bottom, 0px));
+  left: calc(var(--island-gap) + env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 2px; width: min(319px, calc(100vw - 56px));
+  padding: 6px 8px; overflow: auto; border: 1px solid var(--line-2); border-radius: var(--island-radius); background: var(--float); box-shadow: var(--shadow-drawer); }
+.web-menu-head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding-left: 10px; }
+.web-group { color: var(--text-3); font-size: 11.5px; line-height: 16px; font-weight: 700; letter-spacing: .06em; }
+.web-hosts { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.web-host-row, .web-nav-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 10px; border: 0; border-radius: var(--radius);
+  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.web-host-row { min-height: 56px; }
+.web-host-row:hover, .web-nav-row:hover { background: var(--hover); }
+.web-host-row.on { background: var(--selected); }
+.web-host-row[data-state="offline"] .web-host-text b, .web-host-row[data-state="removed"] .web-host-text b { color: var(--text-3); }
+.web-host-text { display: flex; flex-direction: column; min-width: 0; }
+.web-host-text b { overflow: hidden; font-size: 14px; line-height: 20px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.web-host-text span { overflow: hidden; color: var(--text-2); font-size: 12.5px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.web-nav-row { min-height: 44px; color: var(--text-2); font-size: 13.5px; }
+.web-nav-row .icon { width: 16px; height: 16px; }

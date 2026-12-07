@@ -82,6 +82,19 @@ export function webCsp(fixture: WebFixture | null, serve: boolean): string {
   ].join("; ");
 }
 
+/** GA-397: the Hersir Cloud a test build signs in to and pairs through: HERSIR_WEB_CLOUD (and HERSIR_WEB_SOCKET for a
+ *  Reverb on its own port), else a fixture's server; null in `npm run build:web` (cloud.hersir.dev). */
+const webCloud = (fixture: WebFixture | null): { server: string; socket?: string } | null => {
+  const server = (process.env.HERSIR_WEB_CLOUD || fixture?.server || "").trim().replace(/\/+$/, "");
+  if (!server) return null;
+  const socket = (process.env.HERSIR_WEB_CLOUD ? process.env.HERSIR_WEB_SOCKET : fixture?.socket)?.trim();
+  return { server, ...(socket ? { socket } : {}) };
+};
+
+/** GA-397: the PWA's own addresses besides `/`: Hersir Cloud sends the tab back to /callback, and a computer's QR link
+ *  opens /pair. Each is the PWA's page (Cloudflare serves it for them too, as a single-page app). */
+const webPath = (url: string | undefined): boolean => !!url && /^\/(callback|pair)\/?(\?|#|$)/.test(url);
+
 /** GA-396: web.html with its Content-Security-Policy; the address without a page is web.html in the dev server, and the
  *  build names it index.html, as Cloudflare serves a folder's page. */
 const webPage = (fixture: WebFixture | null): Plugin => {
@@ -93,11 +106,18 @@ const webPage = (fixture: WebFixture | null): Plugin => {
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         if (req.url === "/" || req.url?.startsWith("/?")) req.url = `/web.html${req.url.slice(1)}`;
+        else if (webPath(req.url)) req.url = `/web.html${req.url!.replace(/^\/[a-z]+\/?/, "")}`;
+        next();
+      });
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (webPath(req.url)) req.url = `/index.html${req.url!.replace(/^\/[a-z]+\/?/, "")}`;
         next();
       });
     },
     transformIndexHtml(html) {
-      return html.replace("%HERSIR_CSP%", webCsp(fixture, serve));
+      return html.replace("%HERSIR_CSP%", webCsp(webCloud(fixture), serve));
     },
     closeBundle() {
       const page = `${outDir}/web.html`;
@@ -136,6 +156,8 @@ export default defineConfig(({ mode }) => {
         __APP_VERSION__: JSON.stringify(process.env.npm_package_version || JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8")).version),
         // a test fixture's device, never in npm run build:web (src/web/device.ts)
         __HERSIR_WEB_FIXTURE__: JSON.stringify(fixture),
+        // GA-397: a test build's Hersir Cloud (HERSIR_WEB_CLOUD), null for cloud.hersir.dev
+        __HERSIR_WEB_CLOUD__: JSON.stringify(webCloud(fixture)),
       },
       server: preview(1432),
       preview: { host: "127.0.0.1", port: Number(process.env.HERSIR_PREVIEW_PORT) || 1433, strictPort: true },

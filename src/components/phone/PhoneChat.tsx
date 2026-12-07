@@ -126,8 +126,10 @@ function More({ thread, pins }: { thread?: Thread; pins: Pins }) {
   );
 }
 
-/** `id`: a chat, or NEW_CHAT; none: the list. `archive`: Chat → Archive (#/chats). */
-export function PhoneChat({ id, archive = false }: { id?: string; archive?: boolean }) {
+/** `id`: a chat, or NEW_CHAT; none: the list. `archive`: Chat → Archive (#/chats). `chip`: the computer chip (GA-397, P3),
+ *  at the left of the list's top bar, where a chat and the Archive have Back. `band`: the computer went offline while this
+ *  was open (P13): the band at the island's top, the page under it at 50 % and every write (More's Pin) disabled. */
+export function PhoneChat({ id, archive = false, chip, band }: { id?: string; archive?: boolean; chip?: ReactNode; band?: ReactNode }) {
   useEffect(() => { watchSteps(); }, []);
   const agent = useData(() => chatAgent().then((a) => ({ a })));
   const threads = useData(() => listChatThreads(RECENT_MAX));
@@ -149,12 +151,17 @@ export function PhoneChat({ id, archive = false }: { id?: string; archive?: bool
       {(renames.error || pins.error) && <div className="toast" role="status">{renames.error || pins.error}</div>}
     </>
   );
+  // the page stays the same element with the band or without, so a chat keeps its place and its draft under it
   const body = (inside: ReactNode) => (
     <div className="phone-island">
-      {errors}
-      {agent.data && !lead ? <ChatSetup /> : inside}
+      {band}
+      <div className={`phone-page${band ? " host-gone" : ""}`} inert={band ? true : undefined}>
+        {errors}
+        {agent.data && !lead ? <ChatSetup /> : inside}
+      </div>
     </div>
   );
+  const writes = (node: ReactNode) => (band ? <span className="phone-top-off" inert>{node}</span> : node);
 
   if (archive) {
     return (
@@ -168,7 +175,7 @@ export function PhoneChat({ id, archive = false }: { id?: string; archive?: bool
     return (
       <>
         <PhoneTopBar left={<BackButton />} title={fresh ? "New chat" : thread ? renames.title(thread) : ""}>
-          {lead && <More thread={thread} pins={pins} />}
+          {lead && writes(<More thread={thread} pins={pins} />)}
         </PhoneTopBar>
         {body(lead && (
           // the first message makes the chat: its address takes this step's place, so Back goes to the list
@@ -180,7 +187,7 @@ export function PhoneChat({ id, archive = false }: { id?: string; archive?: bool
   }
   return (
     <>
-      <PhoneTopBar title="Chat">
+      <PhoneTopBar left={chip} title="Chat">
         {lead && <a className="btn ghost icon-only" href={href({ page: "chat", id: NEW_CHAT })} aria-label="New chat" title="New chat"><SquarePen className="icon" /></a>}
       </PhoneTopBar>
       {body(lead && <ChatList threads={threads.data} pins={pins} renames={renames} live={live} />)}
