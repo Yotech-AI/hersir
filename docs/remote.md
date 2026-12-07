@@ -241,7 +241,8 @@ Review and Deploy that wait for you on the PC, and counts them.
 
 The Chat page asks for a chat's messages a page at a time (GA-420: `chat_messages_page`, a read on the allowlist), so a
 long chat opens at once and its answer stays one session message instead of a blob over 1 MiB: the newest 100 when it
-opens, the 100 before the first one shown with Show earlier messages, and at each `chat-changed` (and when the window
+opens, the 100 before the first one shown with Show earlier messages (fewer when they are over 768 KiB of JSON together,
+as tool calls with a long input can be), and at each `chat-changed` (and when the window
 shows again) only the messages after the oldest one that can still change, a tool call of the chat's last answer without
 its result, else after the last one. Without `before` the answer also has the cards the Chief's messages link and the
 calls that put cards on hold anywhere in the chat (only what the Chat page reads of them), so the Board tab's marked cards

@@ -661,6 +661,10 @@ pub fn messages(db: &Db, thread_id: &str) -> Result<Vec<ChatMessage>> {
 /// GA-420: how many messages a page of a chat holds when none is asked for (`messages_page`), and at most.
 pub const PAGE: usize = 100;
 pub const PAGE_MAX: usize = 500;
+/// GA-420: about how large (bytes of JSON) a page may be, so that on another computer's workspace it goes as one session
+/// message (at most 1 MiB of JSON; a larger answer goes as a blob): a page of large messages (tool calls with a long
+/// input) holds fewer than asked, at least one.
+pub const PAGE_BYTES: usize = 768 * 1024;
 
 /// GA-420: a page of a chat's messages (`messages_page`), so a long chat opens without all of its messages.
 #[derive(Debug, Clone, Serialize)]
@@ -683,8 +687,9 @@ pub struct MessagesPage {
 /// GA-420: a page of a chat's messages, in the order they were written, deleted ones left out, each with its files (as
 /// `messages` gives them): with neither `before` nor `after` the newest `limit`; with `before` (a message's id) the `limit`
 /// written just before it; with `after` the first `limit` written after it. `limit`: 100 when None, at most 500 (and at
-/// least 1). A chat without messages, or one that doesn't exist, gives an empty page, as `messages` gives an empty list; a
-/// `before` or `after` that isn't a message of the chat, or both at once, are refused.
+/// least 1); fewer when they would be over `PAGE_BYTES` together, and then `has_earlier` (`has_later` with `after`) says
+/// there are more. A chat without messages, or one that doesn't exist, gives an empty page, as `messages` gives an empty
+/// list; a `before` or `after` that isn't a message of the chat, or both at once, are refused.
 pub fn messages_page(db: &Db, thread_id: &str, limit: Option<usize>, before: Option<&str>, after: Option<&str>) -> Result<MessagesPage> {
     if before.is_some() && after.is_some() {
         return Err(Error::Invalid("A page of a chat is the messages before one message or after it, not both.".into()));
@@ -710,8 +715,18 @@ pub fn messages_page(db: &Db, thread_id: &str, limit: Option<usize>, before: Opt
         let mut st = c.prepare(&format!("{MSG_SELECT} WHERE m.thread_id=?1 AND m.deleted_at IS NULL AND m.rowid {op} ?2 ORDER BY m.rowid {} LIMIT ?3",
                                         if newest_first { "DESC" } else { "ASC" }))?;
         let mut msgs = st.query_map(rusqlite::params![thread_id, at, n as i64 + 1], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let more = msgs.len() > n;
-        msgs.truncate(n);
+        with_files(c, &mut msgs)?;
+        let (linked_cards, held) = if before.is_some() { (vec![], vec![]) } else { (chat_linked_cards(c, thread_id)?, chat_holds(c, thread_id)?) };
+        // as many as fit in the page's bytes beside the chat's cards and holds, at least one
+        let mut room = PAGE_BYTES.saturating_sub(json_len(&linked_cards) + json_len(&held));
+        let fit = msgs.iter().take(n).enumerate().take_while(|(i, m)| {
+            let len = json_len(m);
+            let fits = *i == 0 || len <= room;
+            room = room.saturating_sub(len);
+            fits
+        }).count();
+        let more = msgs.len() > fit;
+        msgs.truncate(fit);
         let (has_earlier, has_later) = match (before, after) {
             // nothing lies between the page and `before`, which is later than the page
             (Some(_), _) => (more, any(">=", at)?),
@@ -721,10 +736,24 @@ pub fn messages_page(db: &Db, thread_id: &str, limit: Option<usize>, before: Opt
         if newest_first {
             msgs.reverse();
         }
-        with_files(c, &mut msgs)?;
-        let (linked_cards, held) = if before.is_some() { (vec![], vec![]) } else { (chat_linked_cards(c, thread_id)?, chat_holds(c, thread_id)?) };
         Ok(MessagesPage { messages: msgs, has_earlier, has_later, linked_cards, held })
     })
+}
+
+/// How many bytes of JSON `v` is.
+fn json_len<T: Serialize + ?Sized>(v: &T) -> usize {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0 += b.len();
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut n = Count(0);
+    serde_json::to_writer(&mut n, v).map(|_| n.0).unwrap_or(0)
 }
 
 /// Each message's files, as `messages` gives them: in the order they were added.

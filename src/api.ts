@@ -547,8 +547,9 @@ export const searchChatThreads = (query: string) => invoke<T.ChatHit[]>("search_
 export const chatMessages = (threadId: string) => invoke<T.ChatMessage[]>("chat_messages", { threadId });
 /** GA-420: a page of a chat's messages, so a long chat opens at once (also on another computer's workspace): the newest
  *  `limit` (100 when not given, at most 500), the `limit` written just `before` a message, or those `after` one, oldest
- *  first. Without `before` it also has the cards the Chief's messages link and the calls that put cards on hold anywhere in
- *  the chat. Not in lib/tables' READS: useChat asks for it itself and keeps what it has. */
+ *  first; fewer when they are over 768 KiB of JSON together (at least one), and `hasEarlier` (`hasLater` with `after`)
+ *  says there are more. Without `before` it also has the cards the Chief's messages link and the calls that put cards on
+ *  hold anywhere in the chat. Not in lib/tables' READS: useChat asks for it itself and keeps what it has. */
 export const chatMessagesPage = (threadId: string, at: { limit?: number; before?: string; after?: string } = {}) =>
   invoke<T.ChatPage>("chat_messages_page", { threadId, limit: at.limit ?? null, before: at.before ?? null, after: at.after ?? null });
 /** Sends a message (a new thread when threadId is null) and starts the answer; resolves with the thread id. */
