@@ -2,8 +2,14 @@
 //! program, so it needs no Hersir. `demo/make-demo.mjs` makes them from the window's browser preview
 //! (`src/browser/fixtures.json`), in its format: a command's answer, or `{"$by": <argument>, "$answers": {<value>: …}}`
 //! for an answer per value of one argument.
+//!
+//! The Inbox's writes change the demo data in memory, as Hersir would change its own, until hersir-tui closes: Approve,
+//! Discard and Approve all take a call off its chat (nothing runs), Clear hold and OK take a card's hold off, × and an
+//! answer stop a chat waiting (the Chief doesn't reply in the demo). Other writes say the demo doesn't do them.
 use crate::source::{Answer, Connection, Source, SourceError};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// One file per command.
@@ -19,13 +25,22 @@ const ANSWERS: &[(&str, &str)] = &[
     ("list_runs", include_str!("../demo/list_runs.json")),
     ("list_files", include_str!("../demo/list_files.json")),
     ("live_runs", include_str!("../demo/live_runs.json")),
+    ("list_chat_threads", include_str!("../demo/list_chat_threads.json")),
+    ("chat_messages", include_str!("../demo/chat_messages.json")),
+    ("pending_actions", include_str!("../demo/pending_actions.json")),
+    ("chat_live", include_str!("../demo/chat_live.json")),
 ];
 
 /// When the demo's times were written (ms).
 const WRITTEN_AT: &str = include_str!("../demo/writtenAt.json");
 
 pub struct DemoSource {
-    answers: Map<String, Value>,
+    answers: Mutex<Map<String, Value>>,
+    /// The calls decided here, by id, and how: a second Approve or Discard is refused as Hersir refuses it.
+    decided: Mutex<BTreeMap<String, String>>,
+    /// The demo's now, and when that was: new messages and dismissals get their times from them.
+    now: i64,
+    started: i64,
 }
 
 impl DemoSource {
@@ -43,7 +58,135 @@ impl DemoSource {
             shift_times(&mut value, now - written);
             answers.insert((*cmd).to_string(), value);
         }
-        DemoSource { answers }
+        DemoSource { answers: Mutex::new(answers), decided: Mutex::new(BTreeMap::new()), now, started: now_ms() }
+    }
+
+    /// Now, in the demo's time.
+    fn time(&self) -> i64 {
+        self.now + (now_ms() - self.started).max(0)
+    }
+
+    /// The Inbox's writes (see the module's comment); None: not a write the demo does.
+    fn write(&self, cmd: &str, args: &Value) -> Option<Answer<Value>> {
+        let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        Some(match cmd {
+            "approve_pending_action" => self.decide(&text("id"), "approved"),
+            "discard_pending_action" => self.decide(&text("id"), "discarded"),
+            "approve_pending_actions" => {
+                let ids: Vec<String> = args.get("ids").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                let mut done = Vec::new();
+                let mut skipped = Vec::new();
+                for id in ids {
+                    match self.decide(&id, "approved") {
+                        Ok(a) => done.push(a),
+                        Err(e) => skipped.push(e.0),
+                    }
+                }
+                if done.is_empty() && !skipped.is_empty() { Err(SourceError(skipped.join(" "))) } else { Ok(Value::Array(done)) }
+            }
+            "update_task" => {
+                let clears = args.pointer("/patch/hold").and_then(Value::as_str) == Some("");
+                let only_hold = args.get("patch").and_then(Value::as_object).is_some_and(|p| p.len() == 1);
+                if !(clears && only_hold) {
+                    return Some(Err(SourceError("The demo data only takes holds off cards.".into())));
+                }
+                let id = text("id");
+                let mut answers = lock(&self.answers);
+                let off = |t: &mut Value| {
+                    for k in ["hold", "holdReason", "holdAt", "holdKind"] {
+                        t[k] = Value::Null;
+                    }
+                    t["runForMe"] = json!([]);
+                };
+                if let Some(tasks) = answers.get_mut("list_tasks").and_then(Value::as_array_mut) {
+                    tasks.iter_mut().filter(|t| t["id"] == id.as_str()).for_each(off);
+                }
+                if let Some(t) = answers.get_mut("get_task").and_then(|a| a.pointer_mut(&format!("/$answers/{id}"))) {
+                    off(t);
+                }
+                Ok(Value::Null)
+            }
+            "dismiss_chat" => {
+                let now = self.time();
+                self.thread(&text("threadId"), |t| {
+                    t["waiting"] = json!(false);
+                    t["dismissedAt"] = json!(now);
+                });
+                Ok(Value::Null)
+            }
+            "send_chat" => {
+                let id = text("threadId");
+                let now = self.time();
+                self.thread(&id, |t| {
+                    t["waiting"] = json!(false);
+                    t["answeredAt"] = json!(now);
+                    t["updatedAt"] = json!(now);
+                });
+                let mut answers = lock(&self.answers);
+                if let Some(list) = answers.get_mut("chat_messages").and_then(|a| a.pointer_mut(&format!("/$answers/{id}"))).and_then(Value::as_array_mut) {
+                    let n = list.len() + 1;
+                    list.push(json!({ "id": format!("demo-msg-{id}-sent-{n}"), "threadId": id, "role": "user", "authorName": "You",
+                        "bodyMd": text("text"), "createdAt": now }));
+                }
+                Ok(Value::String(id))
+            }
+            _ => return None,
+        })
+    }
+
+    /// Changes the chat `id` in the chats' list.
+    fn thread(&self, id: &str, change: impl Fn(&mut Value)) {
+        let mut answers = lock(&self.answers);
+        if let Some(threads) = answers.get_mut("list_chat_threads").and_then(Value::as_array_mut) {
+            threads.iter_mut().filter(|t| t["id"] == id).for_each(change);
+        }
+    }
+
+    /// Approves or discards the call `id`: it leaves its chat's list, and its chat counts one call less. Nothing runs.
+    fn decide(&self, id: &str, how: &str) -> Answer<Value> {
+        if let Some(was) = lock(&self.decided).get(id) {
+            return Err(SourceError(match was.as_str() {
+                "discarded" => "It was discarded already.".into(),
+                _ => "It was approved already, so it doesn't run again.".into(),
+            }));
+        }
+        let mut call = None;
+        {
+            let mut answers = lock(&self.answers);
+            if let Some(chats) = answers.get_mut("pending_actions").and_then(|a| a.get_mut("$answers")).and_then(Value::as_object_mut) {
+                for list in chats.values_mut().filter_map(Value::as_array_mut) {
+                    if let Some(i) = list.iter().position(|a| a["id"] == id) {
+                        call = Some(list.remove(i));
+                    }
+                }
+            }
+        }
+        let Some(mut call) = call else { return Err(SourceError(format!("There is no call {id} waiting."))) };
+        lock(&self.decided).insert(id.to_string(), how.to_string());
+        let what = lower_first(call.pointer("/preview/line").and_then(Value::as_str).unwrap_or("the call"));
+        let result = if how == "approved" { format!("Approved: {what}. The demo data doesn't run it.") } else { format!("Discarded: {what}.") };
+        call["status"] = json!(how);
+        call["resultMd"] = json!(result);
+        call["decidedAt"] = json!(self.time());
+        let thread = call["threadId"].as_str().unwrap_or("").to_string();
+        self.thread(&thread, |t| {
+            let n = t["pendingActions"].as_i64().unwrap_or(0);
+            t["pendingActions"] = json!((n - 1).max(0));
+        });
+        Ok(call)
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// "Move GFW-7 to In progress" → "move GFW-7 to In progress", after "Approved: ".
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_lowercase().chain(c).collect(),
+        None => String::new(),
     }
 }
 
@@ -55,7 +198,11 @@ impl Default for DemoSource {
 
 impl Source for DemoSource {
     fn call(&self, cmd: &str, args: Value) -> Answer<Value> {
-        let Some(answer) = self.answers.get(cmd) else {
+        if let Some(written) = self.write(cmd, &args) {
+            return written;
+        }
+        let answers = lock(&self.answers);
+        let Some(answer) = answers.get(cmd) else {
             return Err(SourceError(format!("The demo data has no answer to {cmd}")));
         };
         let Some(by) = answer.get("$by").and_then(Value::as_str) else {

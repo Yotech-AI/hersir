@@ -101,7 +101,8 @@ impl Chat {
                 self.typed.clear();
                 self.typing = false;
                 self.bottom = true;
-                self.answering = true;
+                // whether the Chief answers now is Hersir's to say (chat_live, and chat-changed when it starts)
+                self.load_live(ctx);
                 self.said = Some(Said::ok("Sent. The Chief's reply shows here when it is done."));
                 Reply::Wrote(SENT_WROTE)
             }
@@ -301,8 +302,15 @@ impl View for Chat {
 
         // the header: the label, the title, where it is scrolled to
         let mut head = vec![Span::raw(" ")];
-        if let Some(label) = thread.and_then(inbox::chat_label) {
-            head.push(Span::styled(format!("◆ {label}  "), t.needs()));
+        // ◆ and the label in gold while the chat waits for you; after, the label only
+        if let Some(chat) = thread
+            && let Some(label) = inbox::chat_label(chat)
+        {
+            if chat.waits() {
+                head.push(Span::styled(format!("◆ {label}  "), t.needs()));
+            } else {
+                head.push(Span::styled(format!("{label}  "), t.dim()));
+            }
         }
         let title = thread.map(|c| c.title.clone()).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "Chat".into());
         head.push(Span::styled(title, if ctx.focused { t.focus() } else { t.strong() }));

@@ -504,7 +504,11 @@ impl View for Inbox {
             // the selection stays on its item; else at its place
             match self.chosen.as_ref().and_then(|c| self.items.iter().position(|i| i == c)) {
                 Some(i) => self.sel = i,
-                None => self.sel = self.sel.min(self.items.len().saturating_sub(1)),
+                None => {
+                    // it left the list (approved, off hold, dismissed): the item now in its place, in sight
+                    self.sel = self.sel.min(self.items.len().saturating_sub(1));
+                    self.follow = true;
+                }
             }
             self.chosen = self.items.get(self.sel).cloned();
         }
