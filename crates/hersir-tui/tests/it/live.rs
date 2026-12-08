@@ -69,6 +69,13 @@ pub fn pump_until(s: &mut Screen, rx: &Receiver<Live>, within: Duration, what: &
     assert!(pump(s, rx, within, done), "waited {within:?} for {what}:\n{}", s.text());
 }
 
+/// The rows with the Chief's session blanked, below its pane's header.
+fn without_session(s: &Screen) -> Vec<String> {
+    let a = s.app.areas[0];
+    let inside = |x: usize, y: usize| a.width > 0 && y as u16 > a.y && (y as u16) < a.y + a.height && x as u16 >= a.x && (x as u16) < a.x + a.width;
+    s.rows().iter().enumerate().map(|(y, r)| r.chars().enumerate().map(|(x, c)| if inside(x, y) { ' ' } else { c }).collect()).collect()
+}
+
 fn task(identifier: &str) -> Value {
     demo_json("get_task")["$answers"].as_object().unwrap().values().find(|t| t["identifier"] == identifier).unwrap().clone()
 }
@@ -84,12 +91,24 @@ fn open_card(s: &mut Screen, id: &str) {
 fn the_real_board_shows_within_a_second_with_the_same_cards_as_the_window() {
     let fake = FakeHersir::start();
     let t = Instant::now();
-    let (s, _rx) = screen(&fake, 160, 30);
+    let (mut s, rx) = screen(&fake, 160, 30);
     let took = t.elapsed();
     assert!(took < SECOND, "the board took {took:?}");
     // the fake answers with the demo data: every row the same as the same data shown without Hersir, but the connection
+    // and the Chief's session below its pane's header (GA-413: the fake's terminal says only "hello")
     let demo = Screen::new(160, 30);
-    assert_eq!(s.rows()[..29], demo.rows()[..29], "\n{}", s.text());
+    assert_eq!(without_session(&s)[..29], without_session(&demo)[..29], "\n{}", s.text());
+    // the Chief's pane opened its session (C2) on the Chief's own Runs on, attached (C1), and its output shows and is
+    // acknowledged, without waiting for an answer
+    let b = s.app.areas[0];
+    assert!(fake.calls().contains(&("chief_terminal_open".to_string(), json!({"cols": b.width, "rows": b.height - 1, "runsOn": null, "fresh": false}))),
+        "{:?}", fake.calls());
+    assert!(fake.requests().iter().any(|r| r["method"] == "attach" && r["params"]["id"] == "demo-chief-terminal"), "{:?}", fake.requests());
+    pump_until(&mut s, &rx, SECOND, "the Chief's output", |s| s.row(1).starts_with("hello"));
+    assert!(wait_until(SECOND, || fake.calls().contains(&("terminal_ack".to_string(), json!({"id": "demo-chief-terminal", "bytes": 5})))),
+        "{:?}", fake.calls());
+    let ack = fake.requests().into_iter().find(|r| r["params"]["cmd"] == "terminal_ack").unwrap();
+    assert!(ack.get("id").is_none(), "an acknowledgement is a notification, with no answer to wait for: {ack}");
     let bar = s.row(29);
     assert!(bar.contains("◆ 8 need you") && bar.contains("● 3 at work") && bar.contains(CONNECTED), "{bar}");
     // it said hello with the key, and watches what it shows
@@ -97,10 +116,20 @@ fn the_real_board_shows_within_a_second_with_the_same_cards_as_the_window() {
     assert_eq!(fake.hellos()[0]["token"], KEY);
     // (a live run's new events too, for At work and a run's log: GA-409; the chats' events for the Inbox: GA-410)
     assert_eq!(fake.watches(), vec![hersir_tui::live::WATCH.iter().map(|e| e.to_string()).collect::<Vec<_>>()]);
-    // (and Settings' backups, restores and updates: GA-415)
+    // (the Chief's terminals: GA-413; and Settings' backups, restores and updates: GA-415)
     assert_eq!(
         hersir_tui::live::WATCH,
-        ["rows-changed", "runs-changed", "run-events", "chat-events", "chat-changed", "backups-changed", "restore-changed", "update-changed"]
+        [
+            "rows-changed",
+            "runs-changed",
+            "run-events",
+            "chat-events",
+            "chat-changed",
+            "terminals-changed",
+            "backups-changed",
+            "restore-changed",
+            "update-changed"
+        ]
     );
     // with the window's commands and arguments
     let calls = fake.calls();
@@ -132,7 +161,8 @@ fn a_card_moved_in_the_window_shows_without_a_key_press_and_loads_only_what_the_
     assert!(t.elapsed() < SECOND, "{:?}", t.elapsed());
     // as the window: the reads that show the tasks table, once (the cards, and the Inbox's chats); not the team, the
     // projects or the runs
-    let mut called = fake.called_since(before);
+    // (the Chief's pane acknowledging its terminal's output, GA-413, isn't a read)
+    let mut called: Vec<String> = fake.called_since(before).into_iter().filter(|c| !c.starts_with("terminal_")).collect();
     called.sort();
     assert_eq!(called, ["list_chat_threads", "list_tasks"]);
     // a run starts: the runs at work, only

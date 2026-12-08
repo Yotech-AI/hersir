@@ -1,7 +1,8 @@
 //! The keys: the ones every view has (`GLOBAL`), and how a view reads a key. Each view lists its own keys in its `INFO`;
 //! `?` shows `GLOBAL` and the focused view's, then the commands (`>`), and `design/terminal.md` has the same tables. Only plain keys and Ctrl+C:
 //! no Ctrl or Alt chord, so tmux's prefix (Ctrl+B), Zellij's modes (Ctrl+G, P, T, N, H, S, O, Q, Alt+…) and Herdr's
-//! keys reach the multiplexer, never hersir-tui.
+//! keys reach the multiplexer, never hersir-tui. One exception: Ctrl+] leaves the Chief's pane (`is_leave`), where every
+//! other key is the CLI's; neither Claude Code, Codex nor those multiplexers use it.
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// A line of the key table: the keys, and what they do.
@@ -24,6 +25,8 @@ pub const GLOBAL: &[KeyHelp] = &[
     help(">", "Commands: type to narrow them, Enter runs one (? lists them)"),
     help("/", "Search the cards (in a card: find in it)"),
     help("w", "At work: the runs that work now"),
+    help("z", "The Chief's pane full screen (Ctrl+] or >board show: the board again)"),
+    help("y", "The calls in the Chief's session that wait for your OK"),
     help("?", "These keys"),
     help("i", "The Inbox: what needs you"),
     help("q  Ctrl+C", "Close hersir-tui (Hersir keeps running)"),
@@ -62,6 +65,15 @@ pub fn movement(k: &KeyEvent) -> Option<Move> {
 /// The character `c` typed on its own (Shift allowed, for capitals and `?`).
 pub fn is(k: &KeyEvent, c: char) -> bool {
     k.code == KeyCode::Char(c) && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+}
+
+/// The key that leaves the Chief's pane (in `hersir-tui chief`: detaches and exits): Ctrl+], which neither Claude Code
+/// nor Codex uses. A terminal sends it as byte 0x1d, which crossterm reads as Ctrl+5 on Linux and macOS (as xterm's
+/// Ctrl+5 sends it) and as Ctrl+] on Windows; never with Alt, which on Windows is AltGr typing `]` on some layouts.
+pub fn is_leave(k: &KeyEvent) -> bool {
+    k.modifiers.contains(KeyModifiers::CONTROL)
+        && !k.modifiers.contains(KeyModifiers::ALT)
+        && matches!(k.code, KeyCode::Char(']' | '5' | '\x1d'))
 }
 
 pub fn is_ctrl_c(k: &KeyEvent) -> bool {

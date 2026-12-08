@@ -194,9 +194,9 @@ impl Part for Cloud {
         self.status().is_some_and(|s| s.signing_in || s.backup.running.is_some())
     }
 
-    fn tick(&mut self, ctx: &Ctx) -> bool {
+    fn tick(&mut self, ctx: &Ctx) {
         if self.asked.get().is_some_and(|at| at.elapsed() < ASK_EVERY) {
-            return false;
+            return;
         }
         self.asked.set(Some(Instant::now()));
         let was_in = self.status().is_some_and(|s| s.signed_in);
@@ -207,7 +207,6 @@ impl Part for Cloud {
                 self.computers = Some(read(ctx, "cloud_computers", json!({})));
             }
         }
-        true
     }
 
     fn rows(&self, w: usize, t: &Theme, ctx: &Ctx) -> Vec<Row> {

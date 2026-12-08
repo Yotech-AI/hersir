@@ -237,20 +237,19 @@ impl Part for Remote {
         matches!(&self.pairing, Some(Ok(p)) if p.joined.is_none() && p.problem.is_none())
     }
 
-    fn tick(&mut self, ctx: &Ctx) -> bool {
+    fn tick(&mut self, ctx: &Ctx) {
+        // between asks the minutes left still count down: the program draws after each tick
         if self.asked.get().is_some_and(|at| at.elapsed() < ASK_EVERY) {
-            // the minutes left still count down
-            return true;
+            return;
         }
         self.asked.set(Some(Instant::now()));
-        let Ok(s) = read::<Status>(ctx, "remote_status", json!({})) else { return true };
+        let Ok(s) = read::<Status>(ctx, "remote_status", json!({})) else { return };
         if let (Some(Ok(shown)), Some(p)) = (&self.pairing, &s.pairing)
             && shown.pairing_id.eq_ignore_ascii_case(&p.pairing_id)
         {
             self.pairing = Some(Ok(p.clone()));
         }
         self.status = Some(Ok(s));
-        true
     }
 
     fn rows(&self, w: usize, t: &Theme, ctx: &Ctx) -> Vec<Row> {

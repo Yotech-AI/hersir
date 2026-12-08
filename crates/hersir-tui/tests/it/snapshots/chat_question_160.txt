@@ -1,4 +1,4 @@
- Chief                                               │ ◆ Question  GFW-5: a wishlist in the browser, or after signing in?
+ Chief                ◆ 2 calls wait for your OK · y │ ◆ Question  GFW-5: a wishlist in the browser, or after signing in?
                                                      │ Chief · 25m ago
                                                      │   GFW-5 waits for a decision, and I'd rather ask you than guess.
                                                      │
@@ -12,7 +12,7 @@
                                                      │
                                                      │
                                                      │
-                The Chief opens here.                │
+                                                     │
                                                      │
                                                      │
                                                      │
@@ -25,6 +25,6 @@
                                                      │
                                                      │
                                                      │──────────────────────────────────────────────────────────────────────────────────────────────────────────
-                                                     │ ›
-                                                     │ Enter send · Esc leave the box
+ This source has no terminals.                       │ ›
+ Enter tries again · n starts a new session          │ Enter send · Esc leave the box
  ◆ 8 need you   ● 3 at work                                                                                                                  Test data   ? keys

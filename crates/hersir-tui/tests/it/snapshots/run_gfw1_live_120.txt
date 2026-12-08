@@ -1,18 +1,18 @@
- Chief                                  │ ● GFW-1 · Backend Agent · Running                                 20–44 of 44
-                                        │ Mollie webhook: retry failed payment updates
+ Chief · Claude Code                ◆ 2 │ ● GFW-1 · Backend Agent · Running                                 20–44 of 44
+> Split GA-403's plan into cards        │ Mollie webhook: retry failed payment updates
                                         │ Started 14m ago · 14 min · 410k in · 5k out · $0.62
-                                        │───────────────────────────────────────────────────────────────────────────────
-                                        │
+● I'll make one card per phase, in Backl│───────────────────────────────────────────────────────────────────────────────
+og.                                     │
                                         │ Mollie sends the payment's id and status; the job keeps the payload as it
-                                        │ came, so a retry reads the same thing:
-                                        │
-                                        │  {
-                                        │    "id": "tr_WDqYK6vllg",
-                                        │    "status": "paid",
+● hersir - create_task (MCP)            │ came, so a retry reads the same thing:
+  ⎿  Made GA-404 in Backlog             │
+● hersir - move_task (MCP)              │  {
+  ⎿  Waiting for your OK: move GFW-7 to │    "id": "tr_WDqYK6vllg",
+In progress                             │    "status": "paid",
                                         │    "metadata": {
-                                        │      "order_id": 1042
+>                                       │      "order_id": 1042
                                         │    }
-          The Chief opens here.         │  }
+                                        │  }
                                         │
                                         │ Bash php artisan test --filter=RetryPaymentEvents
                                         │   ▸ Error: FAILED  Tests\Feature\RetryPaymentEventsTest > it puts the order …

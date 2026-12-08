@@ -3,7 +3,9 @@
 //!
 //!   cargo run -p hersir-tui --example screen -- 120x40 l l Enter
 //!
-//! Keys: a character, or Enter, Esc, Tab, BackTab, Up, Down, Left, Right, PgUp, PgDn, Home, End, Space. `--light` and
+//! Keys: a character, or Enter, Esc, Tab, BackTab, Up, Down, Left, Right, PgUp, PgDn, Home, End, Space, Backspace,
+//! Ctrl+<c> (`Ctrl+]` leaves the Chief's pane, `Ctrl+d` ends the demo's Chief session). `--chief` shows only the
+//! Chief's pane, as `hersir-tui chief`. `--light` and
 //! `--color` (truecolor) set the colours; they don't show in text, but the screen is drawn with them.
 //!
 //! `--pictures` draws screenshots as a terminal with pictures would (in half blocks: text can't show the real ones), so
@@ -47,12 +49,14 @@ fn main() {
     let mut pictures = false;
     let mut folder = None;
     let mut finder = None;
+    let mut chief = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--light" => mode = Mode::Light,
             "--color" => colors = Colors::TrueColor,
             "--hersir" => real = true,
             "--pictures" => pictures = true,
+            "--chief" => chief = true,
             "--after" => after = args.next().and_then(|ms| ms.parse().ok()).map(Duration::from_millis),
             "--folder" => folder = args.next(),
             "--finder" => finder = args.next().and_then(|n| n.parse::<usize>().ok()),
@@ -79,6 +83,9 @@ fn main() {
         Box::new(DemoSource::new())
     };
     let mut app = App::new(source, Theme::new(mode, colors));
+    if chief {
+        app.chief_only();
+    }
     if pictures {
         app.data.images = Images::Draw(ratatui_image::picker::Picker::halfblocks());
     }
@@ -173,7 +180,10 @@ fn key(name: &str) -> KeyEvent {
         "End" => KeyCode::End,
         "Space" => KeyCode::Char(' '),
         "Backspace" => KeyCode::Backspace,
-        s => KeyCode::Char(s.chars().next().unwrap_or(' ')),
+        s => match s.strip_prefix("Ctrl+").and_then(|c| c.chars().next()) {
+            Some(c) => return KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL),
+            None => KeyCode::Char(s.chars().next().unwrap_or(' ')),
+        },
     };
     KeyEvent::new(code, KeyModifiers::NONE)
 }

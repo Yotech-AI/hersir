@@ -43,14 +43,15 @@ fn snapshots_of_the_whole_card_at_120_and_60() {
     }
 }
 
-/// From 120 columns the Chief's pane is on the left with "The Chief opens here.", a │ on every row, the board on the
-/// right; under 120 one pane shows, with the panes' names on the top line.
+/// From 120 columns the Chief's pane is on the left with the Chief's session (GA-413: the demo's on Claude Code), a │ on
+/// every row, the board on the right; under 120 one pane shows, with the panes' names on the top line.
 #[test]
 fn wide_shows_the_chief_beside_the_board_and_narrow_one_pane() {
     for &(w, h) in SIZES {
         let s = Screen::new(w, h);
         if w >= 120 {
-            s.assert_shows("The Chief opens here.");
+            assert!(s.row(0).starts_with(" Chief · Claude Code"), "{}", s.row(0));
+            s.assert_shows("Split GA-403's plan into cards");
             let chief = s.app.areas[0];
             let board = s.app.areas[1];
             assert!(chief.width >= 40, "the Chief's pane is at least 40 wide at {w}: {chief:?}");
@@ -60,7 +61,7 @@ fn wide_shows_the_chief_beside_the_board_and_narrow_one_pane() {
             }
             assert_eq!(board.x + board.width, w, "the board reaches the right edge at {w}");
         } else {
-            s.assert_hides("The Chief opens here.");
+            s.assert_hides("Split GA-403's plan into cards");
             assert!(s.row(0).starts_with(" Chief  Board"), "the panes' names at {w}: {:?}", s.row(0));
             assert_eq!(s.app.areas[0].width, 0, "the Chief's pane doesn't draw under 120 ({w})");
             assert_eq!(s.app.areas[1].width, w);
@@ -86,21 +87,35 @@ fn the_status_bar_at_each_width() {
 }
 
 /// A resize redraws at the new size: the screen is the one a terminal of that size draws, on the board and on a card.
+/// The Chief's session below its pane's header is left out: a CLI draws itself again at its new size (SIGWINCH), the
+/// demo's doesn't (tests/it/chief.rs checks that the size reaches it).
 #[test]
 fn a_resize_redraws() {
     let fresh = |w, h, keys: &str| {
         let mut s = Screen::new(w, h);
         s.keys(keys);
-        s.text()
+        without_session(&s)
     };
     for keys in ["", GFW_1] {
         let mut s = Screen::new(160, 30);
         s.keys(keys);
         for &(w, h) in &[(60, 24), (120, 30), (80, 24), (160, 30), (61, 20)] {
             s.resize(w, h);
-            assert_eq!(s.text(), fresh(w, h, keys), "after a resize to {w}x{h} (keys {keys:?})");
+            assert_eq!(without_session(&s), fresh(w, h, keys), "after a resize to {w}x{h} (keys {keys:?})");
         }
     }
+}
+
+/// The screen as text with the Chief's session blanked, below its pane's header.
+fn without_session(s: &Screen) -> String {
+    let a = s.app.areas[0];
+    let inside = |x: usize, y: usize| a.width > 0 && y as u16 > a.y && (y as u16) < a.y + a.height && x as u16 >= a.x && (x as u16) < a.x + a.width;
+    s.rows()
+        .iter()
+        .enumerate()
+        .map(|(y, r)| r.chars().enumerate().map(|(x, c)| if inside(x, y) { ' ' } else { c }).collect::<String>().trim_end().to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// No size makes it panic or draw outside the screen, in any view or overlay: from 1×1 up, growing and shrinking.

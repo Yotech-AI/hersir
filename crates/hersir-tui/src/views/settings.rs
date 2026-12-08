@@ -31,6 +31,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 
 mod cloud;
 mod clis;
@@ -119,14 +120,12 @@ pub trait Part {
     fn hint(&self, _id: Option<&str>) -> String {
         "Enter change".into()
     }
-    /// It changes by itself while shown (a pairing's code that runs out): `tick` each second.
+    /// It changes by itself while shown (a pairing's code that runs out): `tick` each second, and it draws again.
     fn ticking(&self) -> bool {
         false
     }
-    /// A second went by while `ticking`; whether to draw again.
-    fn tick(&mut self, _ctx: &Ctx) -> bool {
-        false
-    }
+    /// A second went by while `ticking` (it may ask Hersir).
+    fn tick(&mut self, _ctx: &Ctx) {}
 }
 
 /// A line of a section: a row you act on has an id.
@@ -263,7 +262,7 @@ const SIDE_BY_SIDE: u16 = 70;
 
 fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
     let parts = all_parts();
-    let mut v = Settings { loaded: vec![false; parts.len()], parts, at: 0, inside: false, sel: 0, top: 0, page: 1, listed: Listed::default(), ids: Vec::new(), body: Rect::default(), list: Rect::default() };
+    let mut v = Settings { loaded: vec![false; parts.len()], parts, at: 0, inside: false, sel: 0, top: 0, page: 1, listed: Listed::default(), ids: Vec::new(), body: Rect::default(), list: Rect::default(), ticked: Instant::now() };
     if let Some(key) = route.id.as_deref() {
         v.go(key, ctx);
     } else {
@@ -288,7 +287,12 @@ pub struct Settings {
     ids: Vec<String>,
     body: Rect,
     list: Rect,
+    /// When the section shown last ticked (`Part::ticking`).
+    ticked: Instant,
 }
+
+/// How often a section that changes by itself ticks.
+const TICK: Duration = Duration::from_secs(1);
 
 impl Settings {
     /// Loads the section shown, the first time it shows.
@@ -486,12 +490,17 @@ impl View for Settings {
         Reply::Done
     }
 
-    fn ticking(&self) -> bool {
-        self.parts[self.at].ticking()
+    /// A second after the last tick while the section shown changes by itself (a pairing's code, a sign-in).
+    fn due(&self) -> Option<Instant> {
+        self.parts[self.at].ticking().then(|| self.ticked + TICK)
     }
 
-    fn tick(&mut self, ctx: &Ctx) -> bool {
-        self.parts[self.at].tick(ctx)
+    fn tick(&mut self, ctx: &Ctx) {
+        // `tick` also comes after every key: the section ticks at most each second
+        if self.parts[self.at].ticking() && self.ticked.elapsed() >= TICK {
+            self.ticked = Instant::now();
+            self.parts[self.at].tick(ctx);
+        }
     }
 
     fn draw(&mut self, f: &mut Frame, area: Rect, ctx: &Ctx) {

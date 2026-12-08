@@ -13,16 +13,26 @@
 //! - The connection back after it was lost (`Live::Back`): everything, as nothing was heard meanwhile; a run's log asks
 //!   for its events after the last one it has.
 //!
+//! - `terminals-changed` (the whole list of Hersir's terminals): the Chief's pane sees its session end (GA-413).
+//! - A terminal's output (`Live::Output`, from C1's `attach`): not an event and not a read; it goes straight to the views
+//!   (`View::output`, the Chief's pane), with nothing loaded again.
 //! - `backups-changed`, `restore-changed` and `update-changed` (GA-415): Settings' Data and Updates load again
 //!   (`Changed::event`); a restore or an update ends with Hersir restarting, and hersir-tui reconnects.
-//!
-//! `terminals-changed` shows nothing here yet: the Chief's pane (card 9) adds it.
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The events hersir-tui watches.
-pub const WATCH: &[&str] =
-    &["rows-changed", "runs-changed", "run-events", "chat-events", "chat-changed", "backups-changed", "restore-changed", "update-changed"];
+pub const WATCH: &[&str] = &[
+    "rows-changed",
+    "runs-changed",
+    "run-events",
+    "chat-events",
+    "chat-changed",
+    "terminals-changed",
+    "backups-changed",
+    "restore-changed",
+    "update-changed",
+];
 
 /// The events that change nothing but what Settings shows of them (`Changed::events`).
 pub const SETTINGS_EVENTS: &[&str] = &["backups-changed", "restore-changed", "update-changed"];
@@ -32,6 +42,8 @@ pub const SETTINGS_EVENTS: &[&str] = &["backups-changed", "restore-changed", "up
 pub enum Live {
     /// One of Hersir's events (`WATCH`), with the window's payload.
     Event { name: String, payload: Value },
+    /// An attached terminal's output (`terminal-output`): its id, its number (from 1 after each `attach`) and its bytes.
+    Output { id: String, seq: u64, data: Vec<u8> },
     /// The connection is lost: the status bar says "Reconnecting…" (`Source::connection`).
     Lost,
     /// Connected again, watching again: everything loads again.
@@ -53,6 +65,8 @@ pub struct Changed {
     pub chats: BTreeSet<String>,
     /// A chat's answer started or ended (`chat-changed`).
     pub chat_live: bool,
+    /// Hersir's terminals as `terminals-changed` listed them last (the window's `TerminalSession`s).
+    pub terminals: Option<Value>,
     /// Other events that came (`SETTINGS_EVENTS`: `backups-changed`, …), by name.
     pub events: BTreeSet<String>,
 }
@@ -69,6 +83,7 @@ impl Changed {
             && self.run_events.is_empty()
             && self.chats.is_empty()
             && !self.chat_live
+            && self.terminals.is_none()
             && self.events.is_empty()
     }
 
@@ -116,6 +131,7 @@ impl Changed {
                     }
                 }
                 "chat-changed" => self.chat_live = true,
+                "terminals-changed" => self.terminals = Some(payload.clone()),
                 other if SETTINGS_EVENTS.contains(&other) => {
                     self.events.insert(other.to_string());
                 }
@@ -128,7 +144,7 @@ impl Changed {
                 }
                 _ => {}
             },
-            Live::Lost => {}
+            Live::Output { .. } | Live::Lost => {}
             Live::Back => self.all = true,
         }
     }
