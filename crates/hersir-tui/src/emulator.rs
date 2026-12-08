@@ -13,8 +13,9 @@ use ratatui::style::{Color, Modifier, Style};
 use std::fmt::Write as _;
 use std::num::NonZeroU16;
 
-/// The lines of history kept above the screen, for the wheel.
-pub const HISTORY: usize = 10_000;
+/// The lines of history kept above the screen, for the wheel: about 9 MB at 120 columns at most (a cell takes some 36
+/// bytes).
+pub const HISTORY: usize = 2_000;
 
 /// A terminal's screen and history.
 pub struct Emulator {

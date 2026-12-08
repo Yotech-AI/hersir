@@ -133,7 +133,7 @@ chief` the only one.
   (see Commands). A click outside the pane leaves it too.
 - **Paste** reaches the CLI as one paste: between `ESC [200~` and `ESC [201~` when the CLI asked for bracketed paste,
   line breaks as Enter. On Windows' console a paste comes as typed keys.
-- **The wheel** scrolls the pane's history (10,000 lines), or goes to the CLI as its own mouse report when it asked for
+- **The wheel** scrolls the pane's history (2,000 lines), or goes to the CLI as its own mouse report when it asked for
   the mouse; typing goes back to the bottom.
 - **Resizing** the terminal or zooming (`z`, `>board hide`): the CLI gets the pane's size (`terminal_resize`) and draws
   itself again. The bar is in the header line, so its coming and going doesn't resize the CLI.

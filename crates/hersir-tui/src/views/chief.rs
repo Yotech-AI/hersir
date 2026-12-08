@@ -155,7 +155,6 @@ impl Chief {
                 self.size = (cols, rows);
                 self.session = Session::Open { id: opened.id, runs_on: opened.runs_on };
                 self.at_start = true;
-                self.calls = None;
                 self.attach(ctx);
             }
             Err(e) => self.session = Session::Refused(e.0),
@@ -195,8 +194,9 @@ impl Chief {
         }
     }
 
-    /// Bytes typed into the CLI. A pane that got no output since its typing a moment ago attaches again first.
-    fn type_bytes(&mut self, bytes: &[u8], ctx: &Ctx) {
+    /// Bytes typed into the CLI. A pane that got no output since its typing a moment ago attaches again first. `shows`:
+    /// what was typed always shows in the CLI (a character, a paste), so no output for it means another client gets it.
+    fn type_bytes(&mut self, bytes: &[u8], shows: bool, ctx: &Ctx) {
         if self.unanswered.is_some_and(|at| at.elapsed() >= STALE) {
             self.attach(ctx);
         }
@@ -204,7 +204,9 @@ impl Chief {
         self.screen.bottom();
         let (data, binary) = emulator::input_text(bytes);
         ctx.source.send("terminal_input", json!({ "id": id, "data": data, "binary": binary }));
-        self.unanswered.get_or_insert_with(Instant::now);
+        if shows {
+            self.unanswered.get_or_insert_with(Instant::now);
+        }
     }
 
     /// Ends the session (`terminal_close`).
@@ -214,7 +216,6 @@ impl Chief {
         match ctx.source.terminal_close(&id) {
             Ok(()) => {
                 self.session = Session::Ended;
-                self.calls = None;
                 Reply::Done
             }
             Err(e) => Reply::Say(e.0),
@@ -459,13 +460,15 @@ impl View for Chief {
             return;
         }
         self.screen_at = body;
-        if !matches!(self.session, Session::Open { .. }) {
-            self.draw_ended(f, body, ctx);
-            return;
+        if matches!(self.session, Session::Open { .. }) {
+            self.fit(body, ctx);
         }
-        self.fit(body, ctx);
         if self.calls.is_some() {
             self.draw_calls(f, body, ctx);
+            return;
+        }
+        if !matches!(self.session, Session::Open { .. }) {
+            self.draw_ended(f, body, ctx);
             return;
         }
         let cursor = self.screen.draw(f.buffer_mut(), body, ctx.theme);
@@ -487,7 +490,8 @@ impl View for Chief {
                     return Reply::Cmd;
                 }
                 let Some(bytes) = emulator::key_bytes(&k, self.screen.application_cursor()) else { return Reply::Done };
-                self.type_bytes(&bytes, ctx);
+                let shows = matches!(k.code, KeyCode::Char(_)) && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+                self.type_bytes(&bytes, shows, ctx);
                 let enter = k.code == KeyCode::Enter && !k.modifiers.intersects(KeyModifiers::ALT | KeyModifiers::SHIFT);
                 self.at_start = enter || is_ctrl_c(&k);
                 Reply::Done
@@ -561,7 +565,7 @@ impl View for Chief {
             return Reply::Ignored;
         }
         let bytes = emulator::paste_bytes(text, self.screen.bracketed_paste());
-        self.type_bytes(&bytes, ctx);
+        self.type_bytes(&bytes, true, ctx);
         self.at_start = false;
         Reply::Done
     }
@@ -572,7 +576,6 @@ impl View for Chief {
             let mine = list.as_array().and_then(|l| l.iter().find(|t| t.get("id").and_then(Value::as_str) == Some(id.as_str())));
             if mine.is_none_or(|t| t.get("ended").is_some_and(|e| !e.is_null())) {
                 self.session = Session::Ended;
-                self.calls = None;
             }
         }
         // connected again (or back from your editor): attach again; a session that ended meanwhile shows as ended
@@ -580,10 +583,7 @@ impl View for Chief {
             match &self.session {
                 Session::Open { id, .. } => match ctx.source.chief_terminal_thread() {
                     Ok(t) if t.terminal_id.as_deref() == Some(id.as_str()) => self.attach(ctx),
-                    Ok(_) => {
-                        self.session = Session::Ended;
-                        self.calls = None;
-                    }
+                    Ok(_) => self.session = Session::Ended,
                     Err(_) => {}
                 },
                 Session::Refused(_) => self.open_next = Some(false),
@@ -619,7 +619,7 @@ impl View for Chief {
             "approve" => self.open_calls(ctx),
             // `>>`: one plain `>` for the CLI
             "type" if open => {
-                self.type_bytes(arg.unwrap_or_default().as_bytes(), ctx);
+                self.type_bytes(arg.unwrap_or_default().as_bytes(), true, ctx);
                 self.at_start = false;
                 Reply::Done
             }
