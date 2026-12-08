@@ -33,7 +33,7 @@ const KEYS: &[KeyHelp] = &[
 ];
 
 fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
-    let mut v = ProjectPage { id: route.id.clone().unwrap_or_default(), project: Err(String::new()), repo: None, docs: Ok(Vec::new()), files: Ok(Vec::new()), time: Err(String::new()), order: Vec::new(), rows: Rows::default() };
+    let mut v = ProjectPage { id: route.id.clone().unwrap_or_default(), project: Err(String::new()), repo: None, docs: Ok(Vec::new()), files: Ok(Vec::new()), time: Err(String::new()), order: Vec::new(), rows: Rows::page() };
     v.load(ctx, true);
     Box::new(v)
 }
@@ -116,8 +116,7 @@ impl ProjectPage {
         }
 
         let cards = self.cards(ctx);
-        let open: usize = cards.iter().map(|(_, c)| c.len()).sum();
-        heading(&mut lines, &format!("Cards  {open} open · {} done", p.done_tasks), t);
+        heading(&mut lines, &format!("Cards  {} open · {} done", p.open_tasks, p.done_tasks), t);
         if cards.is_empty() {
             lines.push((Line::from(Span::styled("   No open cards.", t.faint())), None));
         }

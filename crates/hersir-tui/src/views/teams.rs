@@ -38,7 +38,7 @@ const COMMANDS: &[Command] = &[Command {
     run: |call, _| Reply::Act(Act { view: "teams", card: None, command: "show", arg: call.about.team.clone() }),
 }];
 
-const COLS: &[Col] = &[grows("Column"), col("Mode", 5), col("Next", 4), col("Agents", 6)];
+const COLS: &[Col] = &[col("Column", 9), col("Mode", 5), col("Next", 4), grows("Agents")];
 
 fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
     let mut v = Teams { team_id: route.id.clone(), team: Err(String::new()), rows: Rows::default() };

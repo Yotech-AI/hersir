@@ -30,7 +30,7 @@ const KEYS: &[KeyHelp] = &[
 ];
 
 fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
-    let mut v = ClientPage { id: route.id.clone().unwrap_or_default(), client: Err(String::new()), contacts: Ok(Vec::new()), rows: Rows::default() };
+    let mut v = ClientPage { id: route.id.clone().unwrap_or_default(), client: Err(String::new()), contacts: Ok(Vec::new()), rows: Rows::page() };
     v.load(ctx);
     Box::new(v)
 }

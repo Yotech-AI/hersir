@@ -35,7 +35,7 @@ const KEYS: &[KeyHelp] = &[
 const RUNS: i64 = 30;
 
 fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
-    let mut v = AgentPage { id: route.id.clone().unwrap_or_default(), agent: Err(String::new()), runs: Ok(Vec::new()), spent: None, team: None, columns: Vec::new(), clis: Vec::new(), rows: Rows::default() };
+    let mut v = AgentPage { id: route.id.clone().unwrap_or_default(), agent: Err(String::new()), runs: Ok(Vec::new()), spent: None, team: None, columns: Vec::new(), clis: Vec::new(), rows: Rows::page() };
     v.load(ctx);
     Box::new(v)
 }

@@ -3,8 +3,11 @@
 //! the width (`Col`, `fit`).
 //!
 //! - **Rows:** ↑ ↓ (k j) the row above or below, PgUp PgDn a page, g G (Home End) the first or last; the selected row
-//!   stays in sight and has the `selected` fill. A page without rows scrolls by lines. A click selects a row, a click on
-//!   the selected one opens it; the wheel moves the selection (or scrolls).
+//!   stays in sight and has the `selected` fill. A click selects a row, a click on the selected one opens it; the wheel
+//!   moves the selection (or scrolls).
+//! - **A page** (`Rows::page`: a project's, a client's, an agent's) opens at its top with nothing selected: ↓ selects
+//!   the first row in sight (else scrolls a line), ↑ above the first row lets go of it and scrolls up, PgUp PgDn scroll
+//!   a page and select the first row in sight, g G go to the top or the end. Its text reads between its rows.
 //! - **Columns:** each has its natural width (its title's or its widest cell's); the one that `grows` takes what is
 //!   left; when they don't fit, the columns with the lowest `keep` go first.
 use crate::keys::{Move, movement};
@@ -46,15 +49,68 @@ pub struct Rows {
     height: usize,
     /// Where each row in sight was drawn, for the mouse.
     drawn: Vec<(Rect, String)>,
+    /// A page: nothing selected at first, and text to scroll through between its rows.
+    page: bool,
+    /// Each row's line, at the last draw (a page's keys need them).
+    at_line: Vec<(usize, String)>,
 }
 
 impl Rows {
+    /// A page's rows: it opens at its top, nothing selected.
+    pub fn page() -> Rows {
+        Rows { page: true, ..Rows::default() }
+    }
+
     /// The rows' ids in order, as loaded (so the keys work before the first draw); the selection stays on its row, else
-    /// the first.
+    /// the first (on a page: none).
     pub fn set_order(&mut self, ids: Vec<String>) {
         self.order = ids;
         if self.selected.as_ref().is_none_or(|s| !self.order.contains(s)) {
-            self.selected = self.order.first().cloned();
+            self.selected = if self.page { None } else { self.order.first().cloned() };
+        }
+    }
+
+    /// A page's key: see the module's notes.
+    fn page_step(&mut self, m: Move) {
+        let page = self.height.max(2) - 1;
+        let last = self.lines.saturating_sub(self.height);
+        let in_sight = |top: usize, rows: &[(usize, String)], h: usize| rows.iter().find(|(l, _)| *l >= top && *l < top + h).map(|(_, id)| id.clone());
+        let at = self.selected.as_ref().and_then(|s| self.order.iter().position(|x| x == s));
+        match (m, at) {
+            (Move::Down, None) => match in_sight(self.top, &self.at_line, self.height) {
+                Some(id) => {
+                    self.selected = Some(id);
+                    self.follow = true;
+                }
+                None => self.top = (self.top + 1).min(last),
+            },
+            (Move::Up, None) => self.top = self.top.saturating_sub(1),
+            (Move::Down, Some(i)) if i + 1 < self.order.len() => {
+                self.selected = Some(self.order[i + 1].clone());
+                self.follow = true;
+            }
+            (Move::Down, Some(_)) => self.top = (self.top + 1).min(last),
+            (Move::Up, Some(i)) if i > 0 => {
+                self.selected = Some(self.order[i - 1].clone());
+                self.follow = true;
+            }
+            (Move::Up, Some(_)) => {
+                self.selected = None;
+                self.top = self.top.saturating_sub(1);
+            }
+            (Move::PageDown | Move::PageUp, _) => {
+                self.top = if m == Move::PageDown { (self.top + page).min(last) } else { self.top.saturating_sub(page) };
+                self.selected = in_sight(self.top, &self.at_line, self.height);
+            }
+            (Move::Top, _) => {
+                self.top = 0;
+                self.selected = None;
+            }
+            (Move::Bottom, _) => {
+                self.top = last;
+                self.selected = None;
+            }
+            _ => {}
         }
     }
 
@@ -83,6 +139,9 @@ impl Rows {
     }
 
     fn step(&mut self, m: Move) {
+        if self.page {
+            return self.page_step(m);
+        }
         let page = self.height.max(2) - 1;
         if self.order.is_empty() {
             let last = self.lines.saturating_sub(self.height);
@@ -146,6 +205,7 @@ impl Rows {
     pub fn draw(&mut self, f: &mut Frame, area: Rect, lines: Vec<Shown>, focused: bool, t: &Theme) {
         self.drawn.clear();
         self.set_order(lines.iter().filter_map(|(_, id)| id.clone()).collect());
+        self.at_line = lines.iter().enumerate().filter_map(|(i, (_, id))| id.clone().map(|id| (i, id))).collect();
         self.lines = lines.len();
         self.height = area.height as usize;
         if area.height == 0 || area.width == 0 {
@@ -153,6 +213,11 @@ impl Rows {
         }
         let h = self.height;
         let at = self.selected.as_ref().and_then(|s| lines.iter().position(|(_, id)| id.as_ref() == Some(s)));
+        // on a page, a selected row that scrolled out of sight lets go
+        if self.page && !self.follow && at.is_some_and(|at| at < self.top || at >= self.top + h) {
+            self.selected = None;
+        }
+        let at = if self.page && self.selected.is_none() { None } else { at };
         if let Some(at) = at
             && (self.follow || at < self.top || at >= self.top + h)
             && (self.follow || self.top > 0 || at >= h)

@@ -1,0 +1,76 @@
+{
+ "$by": "period",
+ "$answers": {
+  "month": {
+   "since": 1791389034454,
+   "until": 1793981034454,
+   "total": {
+    "runs": 13,
+    "chatTurns": 0,
+    "inputTokens": 27072000,
+    "outputTokens": 333900,
+    "costUsdMicros": 16880000,
+    "unknownCostRuns": 0
+   },
+   "days": [],
+   "projects": [],
+   "chat": {
+    "runs": 0,
+    "chatTurns": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costUsdMicros": 0,
+    "unknownCostRuns": 0
+   },
+   "noProject": {
+    "runs": 0,
+    "chatTurns": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costUsdMicros": 0,
+    "unknownCostRuns": 0
+   },
+   "agents": [
+    {
+     "agentId": "01a1b19a-2fdb-7054-a275-adacd0076364",
+     "name": "Frontend Agent",
+     "roleKey": "frontend",
+     "totals": {
+      "runs": 6,
+      "chatTurns": 0,
+      "inputTokens": 17332000,
+      "outputTokens": 228800,
+      "costUsdMicros": 7580000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "agentId": "01a1b19a-2fdc-720e-b0ee-f42375b36a34",
+     "name": "Backend Agent",
+     "roleKey": "backend",
+     "totals": {
+      "runs": 3,
+      "chatTurns": 0,
+      "inputTokens": 4710000,
+      "outputTokens": 58200,
+      "costUsdMicros": 6120000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "agentId": "01a1b19a-2fde-77bf-b80e-d5dcbcbc10b7",
+     "name": "QA Agent",
+     "roleKey": "qa",
+     "totals": {
+      "runs": 4,
+      "chatTurns": 0,
+      "inputTokens": 5030000,
+      "outputTokens": 46900,
+      "costUsdMicros": 3180000,
+      "unknownCostRuns": 0
+     }
+    }
+   ]
+  }
+ }
+}
