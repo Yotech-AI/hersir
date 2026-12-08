@@ -92,6 +92,26 @@ pub fn cards(data: &Data) -> Vec<Item> {
     }).collect()
 }
 
+/// What the search finds after the cards (GA-414): every project (by key and name) and every client (by name), their
+/// ids with what they are (`project:`, `client:`).
+pub fn found_elsewhere(data: &Data) -> Vec<Item> {
+    let mut items: Vec<Item> = data.projects.iter().map(|p| Item::new(format!("project:{}", p.id), p.key.clone(), format!("{}  {}", p.key, p.name), " · Project")).collect();
+    let mut clients: Vec<_> = data.clients.iter().collect();
+    clients.sort_by_key(|c| c.name.to_lowercase());
+    items.extend(clients.into_iter().map(|c| Item::new(format!("client:{}", c.id), c.name.clone(), c.name.clone(), " · Client")));
+    items
+}
+
+/// Where a search's row opens: a project's or a client's page, else the card's.
+pub fn found(id: &str) -> crate::views::Route {
+    use crate::views::Route;
+    match (id.strip_prefix("project:"), id.strip_prefix("client:")) {
+        (Some(p), _) => Route::item("project", p),
+        (_, Some(c)) => Route::item("client", c),
+        _ => Route::item("card", id),
+    }
+}
+
 /// `GFW-10` sorts as ("GFW", 10): after GFW-9.
 fn id_order(id: &str) -> (String, u64, String) {
     match id.rsplit_once('-') {

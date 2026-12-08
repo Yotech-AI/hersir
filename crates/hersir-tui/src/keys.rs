@@ -22,7 +22,7 @@ pub const GLOBAL: &[KeyHelp] = &[
     help("Esc", "Back"),
     help("Tab  Shift+Tab", "Next pane, previous pane"),
     help(">", "Commands: type to narrow them, Enter runs one (? lists them)"),
-    help("/", "Search the cards (in a card: find in it)"),
+    help("/", "Search the cards, projects and clients (in a card: find in it)"),
     help("w", "At work: the runs that work now"),
     help("?", "These keys"),
     help("i", "The Inbox: what needs you"),
