@@ -1,9 +1,10 @@
 //! Where the views' data comes from: a `Source` answers the window's own commands (`src/api.ts`), by name and with the
 //! window's arguments. `--demo` has the demo data (`demo.rs`); without it, the Hersir on this computer (`hersir.rs`). No
 //! view knows which it has.
-use crate::model::{ChatMessage, ChatStatus, ChatThread, LiveRun, PendingCall, SeqEvent, Team};
+use crate::model::{CardChanges, ChatMessage, ChatStatus, ChatThread, FileDiff, FileHere, LiveRun, PendingCall, SeqEvent, Team};
 use gizai_core::builds_on::BuildsOn;
 use gizai_core::model::{Comment, FileRow, Project, Run, Task, TaskFilter};
+use gizai_core::screenshots::ScreenshotSet;
 use gizai_core::team::TeamSummary;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -73,7 +74,7 @@ pub trait Commands: Source {
     fn list_runs(&self, task_id: &str) -> Answer<Vec<Run>> {
         ask(self, "list_runs", json!({ "taskId": task_id }))
     }
-    /// A card's files (`ownerType` "task").
+    /// The files on a card, a project or a client (`ownerType` "task", "project" or "client").
     fn list_files(&self, owner_type: &str, owner_id: &str) -> Answer<Vec<FileRow>> {
         ask(self, "list_files", json!({ "ownerType": owner_type, "ownerId": owner_id }))
     }
@@ -88,6 +89,31 @@ pub trait Commands: Source {
     /// Every chat, newest activity first (the Inbox counts those that wait for you).
     fn list_chat_threads(&self) -> Answer<Vec<ChatThread>> {
         ask(self, "list_chat_threads", json!({ "limit": null }))
+    }
+    /// A card's changed files with their counts: its worktree, else its branch, the range saved at its merge, its merge
+    /// commit or its pull request (`note` says which when not the worktree).
+    fn card_changes(&self, task_id: &str) -> Answer<CardChanges> {
+        ask(self, "card_changes", json!({ "taskId": task_id }))
+    }
+    /// What one run committed: from the commit it started at to the one it ended at.
+    fn run_changes(&self, run_id: &str) -> Answer<CardChanges> {
+        ask(self, "run_changes", json!({ "runId": run_id }))
+    }
+    /// One changed file's texts at `from` and `to` (None: the worktree on disk) and git's hunks between them.
+    fn card_file_diff(&self, task_id: &str, path: &str, old_path: Option<&str>, from: &str, to: Option<&str>) -> Answer<FileDiff> {
+        ask(self, "card_file_diff", json!({ "taskId": task_id, "path": path, "oldPath": old_path, "from": from, "to": to }))
+    }
+    /// A card's screenshot sets, newest run first.
+    fn list_screenshots(&self, task_id: &str) -> Answer<Vec<ScreenshotSet>> {
+        ask(self, "list_screenshots", json!({ "taskId": task_id }))
+    }
+    /// Where a run's screenshot is on this computer (the terminal gets the path, not the bytes).
+    fn screenshot_bytes(&self, file_id: &str) -> Answer<FileHere> {
+        ask(self, "screenshot_bytes", json!({ "fileId": file_id }))
+    }
+    /// Where a file on a card, a project or a client is on this computer.
+    fn open_file(&self, id: &str) -> Answer<FileHere> {
+        ask(self, "open_file", json!({ "id": id }))
     }
     /// A chat's calls of the Chief's that wait for your Approve, each with what it would do now.
     fn pending_actions(&self, thread_id: &str) -> Answer<Vec<PendingCall>> {

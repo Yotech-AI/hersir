@@ -1,7 +1,8 @@
 //! The terminal: hersir-tui draws on the alternate screen in raw mode with the mouse on, and gives the terminal back as it
-//! was (the screen and its output, the cursor, the colours) after q, Ctrl+C, an error or a panic. For `$EDITOR` it gives
-//! the terminal to the editor (`suspend`: the key reader paused, so no key goes astray) and takes it back after
-//! (`resume`: hersir-tui's screen drawn again whole).
+//! was (the screen and its output, the cursor, the colours) after q, Ctrl+C, an error or a panic. For `$EDITOR`, your
+//! shell (`handoff`) or the Inbox's editor it gives the terminal to them (`suspend`: the key reader paused, so no key
+//! goes astray) and takes it back after (`resume`: hersir-tui's screen drawn again whole). The same pause keeps the key
+//! reader away while the terminal is asked whether it draws pictures.
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::cursor::Show;
@@ -46,8 +47,8 @@ pub fn restore() {
     let _ = disable_raw_mode();
 }
 
-/// Gives the terminal to another program (`$EDITOR`): the key reader stops reading first, then the mouse, the alternate
-/// screen and raw mode go, and the cursor shows.
+/// Gives the terminal to another program (`$EDITOR`, your shell): the key reader stops reading first, then the mouse,
+/// the alternate screen and raw mode go, and the cursor shows.
 pub fn suspend(reader: &Pause) -> io::Result<()> {
     reader.pause();
     execute!(stdout(), DisableMouseCapture, SetAttribute(Attribute::Reset), ResetColor, LeaveAlternateScreen, Show)?;

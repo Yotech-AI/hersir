@@ -942,6 +942,31 @@ fn enter_on_a_card_opens_it_and_on_a_call_its_chat() {
     s.assert_shows("Chief in the terminal, 7 Dec 14:02");
 }
 
+/// The Inbox (GA-410) and a card's changes (GA-411) side by side: `c` is the Inbox's Clear hold, and on a card opened
+/// from the Inbox its changes; Esc goes back from the changes to the card and from the card to the Inbox, where `c`
+/// clears the hold. Each view's keys are its own.
+#[test]
+fn c_clears_a_hold_in_the_inbox_and_opens_a_cards_changes_on_the_card() {
+    let (mut s, rec) = inbox(120, 40);
+    select(&mut s, card_item("GFW-5"));
+    s.keys("Enter");
+    assert_eq!(s.view(), "card");
+    s.keys("c");
+    assert_eq!(s.view(), "changes", "c on the card opens its changes");
+    assert!(rec.of("update_task").is_empty(), "c on the card doesn't clear its hold");
+    assert_eq!(rec.of("card_changes"), [json!({"taskId": task_id("GFW-5")})]);
+    s.keys("Esc");
+    assert_eq!(s.view(), "card");
+    s.keys("Esc");
+    assert_eq!(s.view(), "inbox");
+    assert_eq!(hint(&s), "Enter open · c clear hold", "the selection stays on GFW-5");
+    s.keys("c");
+    redraw(&mut s);
+    assert_eq!(s.view(), "inbox", "c in the Inbox stays in the Inbox");
+    assert_eq!(rec.of("update_task"), [json!({"id": task_id("GFW-5"), "patch": {"hold": ""}})]);
+    s.assert_shows("GFW-5 is off hold.");
+}
+
 // ---- live ----
 
 /// A new hold, a card reaching Review on you, a chat that waits and a kept call show within a second, without a key.
@@ -1103,10 +1128,12 @@ fn the_inbox_and_chat_keys_are_in_design_terminal_md_and_question_mark_lists_the
         }
         assert!(text.contains("i The Inbox: what needs you"), "{text}");
     }
-    // the Inbox's keys in its table do what it says: a d A c o x are the view's, not other views'
+    // the Inbox's keys in its table do what it says: a d A c o x are the view's, not the board's. On the card only c is
+    // taken, for its changes (GA-411); in the Inbox c stays Clear hold, as each view has its own keys
     for k in ["a", "d", "A", "c", "o", "x"] {
         assert!(table("Inbox").contains(&k.to_string()), "{k} in ### Inbox");
-        assert!(!table("Board").contains(&k.to_string()) && !table("Card").contains(&k.to_string()), "{k} isn't the board's or the card's");
+        assert!(!table("Board").contains(&k.to_string()), "{k} isn't the board's");
+        assert_eq!(table("Card").contains(&k.to_string()), k == "c", "{k} on the card: only c, its changes (GA-411)");
     }
 }
 

@@ -30,7 +30,15 @@ const ANSWERS: &[(&str, &str)] = &[
     ("pending_actions", include_str!("../demo/pending_actions.json")),
     ("chat_live", include_str!("../demo/chat_live.json")),
     ("run_events", include_str!("../demo/run_events.json")),
+    ("card_changes", include_str!("../demo/card_changes.json")),
+    ("run_changes", include_str!("../demo/run_changes.json")),
+    ("card_file_diff", include_str!("../demo/card_file_diff.json")),
+    ("list_screenshots", include_str!("../demo/list_screenshots.json")),
+    ("open_file", include_str!("../demo/open_file.json")),
 ];
+
+/// Every demo screenshot's picture: a board, as a PNG.
+const PICTURE: &[u8] = include_bytes!("../demo/shot.png");
 
 /// When the demo's times were written (ms).
 const WRITTEN_AT: &str = include_str!("../demo/writtenAt.json");
@@ -202,6 +210,45 @@ impl Source for DemoSource {
         if let Some(written) = self.write(cmd, &args) {
             return written;
         }
+        // as Hersir answers the terminal: where the file is on this computer (written for the demo)
+        if cmd == "screenshot_bytes" {
+            let id = args.get("fileId").and_then(Value::as_str).unwrap_or("shot");
+            return demo_file(id, PICTURE).map(|path| serde_json::json!({ "path": path, "mime": "image/png" }));
+        }
+        if cmd == "open_file" {
+            let file = self.answer(cmd, &args)?;
+            let id = args.get("id").and_then(Value::as_str).unwrap_or("file");
+            let bytes = if file.get("picture").and_then(Value::as_bool) == Some(true) {
+                PICTURE.to_vec()
+            } else {
+                file.get("text").and_then(Value::as_str).unwrap_or("").as_bytes().to_vec()
+            };
+            return demo_file(id, &bytes).map(|path| serde_json::json!({ "path": path, "mime": file.get("mime") }));
+        }
+        self.answer(cmd, &args)
+    }
+
+    fn connection(&self) -> Connection {
+        Connection { text: "Demo data".into(), problem: false }
+    }
+}
+
+/// Writes a demo file where Hersir would keep it (`hersir-tui-demo` in the temporary folder, named by its id, without
+/// an extension, as Hersir's stored files are) and gives its path.
+fn demo_file(id: &str, bytes: &[u8]) -> Answer<String> {
+    let fail = |e: std::io::Error| SourceError(format!("The demo couldn't write its file: {e}"));
+    let dir = std::env::temp_dir().join("hersir-tui-demo");
+    std::fs::create_dir_all(&dir).map_err(fail)?;
+    let name: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+    let path = dir.join(name);
+    if std::fs::metadata(&path).map(|m| m.len() != bytes.len() as u64).unwrap_or(true) {
+        std::fs::write(&path, bytes).map_err(fail)?;
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
+impl DemoSource {
+    fn answer(&self, cmd: &str, args: &Value) -> Answer<Value> {
         let answers = lock(&self.answers);
         let Some(answer) = answers.get(cmd) else {
             return Err(SourceError(format!("The demo data has no answer to {cmd}")));
@@ -219,10 +266,6 @@ impl Source for DemoSource {
             .and_then(|a| a.get(&key))
             .cloned()
             .ok_or_else(|| SourceError(format!("The demo data has no answer to {cmd} for {by} {key}")))
-    }
-
-    fn connection(&self) -> Connection {
-        Connection { text: "Demo data".into(), problem: false }
     }
 }
 

@@ -4,6 +4,8 @@
 //! answer), every other key is the view's. Else q closes, ? shows the keys, i opens the Inbox (in the board's pane), Tab
 //! and Shift+Tab move the focus between panes, and the rest goes to the focused pane's view; Esc that the view doesn't use
 //! goes back to the view under it.
+use crate::handoff::Handoff;
+use crate::images::Images;
 use crate::keys::{self, Move, is, is_back_tab, is_ctrl_c, is_tab};
 use crate::live::{Changed, Live};
 use crate::model::{ChatThread, LiveRun};
@@ -34,6 +36,9 @@ pub struct Data {
     failed: BTreeMap<&'static str, String>,
     /// When it was loaded (ms): "2h ago" counts from here.
     pub now: i64,
+    /// Whether this terminal draws pictures: not Hersir's data, the terminal's; asked once, when a view first wants
+    /// them (`App::wants_images`), and never loaded again.
+    pub images: Images,
 }
 
 /// The commands `Data` loads whose failure it shows, in the order `problems` lists them.
@@ -149,6 +154,11 @@ pub struct App {
     /// The status line's message, until the next key: Hersir's sentence for a call it refused, or why reconnecting
     /// doesn't work (`Source::take_notice`).
     pub notice: Option<String>,
+    /// What a view asked to hand off (your editor, your shell, a file's app, the browser): the program does it
+    /// (`main.rs`), never a test.
+    pub handoff: Option<Handoff>,
+    /// The pictures the last draw showed (`View::picture`).
+    pub pictures: Vec<String>,
     /// A view asked for `$EDITOR` (`Reply::Edit`): its pane and the text to start with. The program suspends the screen,
     /// runs the editor and hands the text back (`edited`); a test can do the same.
     pub edit: Option<(usize, String)>,
@@ -180,6 +190,8 @@ impl App {
             at_work: Rect::default(),
             pending: Changed::default(),
             notice,
+            handoff: None,
+            pictures: Vec::new(),
             edit: None,
         }
     }
@@ -360,6 +372,8 @@ impl App {
         match reply {
             Reply::Ignored | Reply::Done => {}
             Reply::Back => self.back(pane),
+            Reply::Hand(handoff) => self.handoff = Some(handoff),
+            Reply::Say(sentence) => self.notice = Some(sentence),
             Reply::Wrote(tables) => self.pending.tables.extend(tables.iter().map(|t| t.to_string())),
             Reply::Edit(text) => self.edit = Some((pane, text)),
             Reply::Open(route) => {
@@ -389,6 +403,16 @@ impl App {
         if self.panes[pane].stack.len() > 1 {
             self.panes[pane].stack.pop();
         }
+    }
+
+    /// A view wants pictures and the terminal hasn't been asked yet: the program asks it (`images::detect`).
+    pub fn wants_images(&self) -> bool {
+        matches!(self.data.images, Images::Unknown) && self.panes.iter().any(|p| p.stack.last().is_some_and(|v| v.wants_images()))
+    }
+
+    /// After your editor or shell: everything loads again (a worktree may have changed), on the same views.
+    pub fn back_from_handoff(&mut self) {
+        self.pending = Changed::everything();
     }
 
     /// The keys `?` shows: every view's, then the focused view's own.
