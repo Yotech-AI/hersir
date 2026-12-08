@@ -111,8 +111,7 @@ impl Emulator {
                 }
                 let Some(cell) = screen.cell(y, x) else { continue };
                 if cell.is_wide_continuation() {
-                    // the second half of a wide character: the first half's draw covers it
-                    out.set_symbol("");
+                    // the second half of a wide character: blank, as ratatui leaves it (the first half covers it)
                     out.set_style(style(cell, t));
                     continue;
                 }
