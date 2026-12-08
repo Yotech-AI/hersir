@@ -1,4 +1,4 @@
- Chief                                  │ Settings · Remote
+ Chief   ◆ 2 calls wait for your OK · y │ Settings · Remote
                                         │ Runs and limits       │ Work on this computer's projects from your other
                                         │ Coding CLIs           │ computers and your phone.
                                         │ MCP servers           │ Use from other devices    On
@@ -27,7 +27,7 @@
                                         │                       │ ██▀ ▄  ▀▄█▀█ ▀▄▀ █▄▄█▀▄▀ █▄█▄▄▀██
                                         │                       │ ██▄▀▄▀  ▄█▀▀ ▀▄▀█▄▀▄▄▀▄▀▀▄█▄ ▀▀██
                                         │                       │ ██  █▄  ▄▄▄█▄ ▀▀▄▀▀█▄  ▀ █ █▄ ▄██
-          The Chief opens here.         │                       │ ███ █▄  ▄█▄▀ █ ▀█ ▀█▀▄▄██▀▄ ▀ ███
+                                        │                       │ ███ █▄  ▄█▄▀ █ ▀█ ▀█▀▄▄██▀▄ ▀ ███
                                         │                       │ ██▄█ ▄▀▀▄█ ▄ ████▄▀▀ █▀█ ▄▄█ ████
                                         │                       │ ███▄▄▄██▄█▀▄ ▄▀ ▀▀  ▀  ▄▄▄   ▀▀██
                                         │                       │ ██ ▄▄▄▄▄ █ ▀ ██▄█▀ █▄▄ █▄█  █ ▀██
@@ -55,6 +55,6 @@
                                         │                       │
                                         │                       │
                                         │                       │
-                                        │                       │
-                                        │ Enter end the pairing
+ This source has no terminals.          │                       │
+ Enter tries again · n starts a new ses…│ Enter end the pairing
  ◆ 8 need you   ● 3 at work                                                                          Test data   ? keys

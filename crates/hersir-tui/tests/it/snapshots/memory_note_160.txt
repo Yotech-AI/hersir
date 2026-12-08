@@ -1,18 +1,18 @@
- Chief                                               │ Memory · Dependencies/Mollie webhooks
-                                                     │ Updated yesterday by Jeffrey · version 2
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ Memory · Dependencies/Mollie webhooks
+> Split GA-403's plan into cards                     │ Updated yesterday by Jeffrey · version 2
                                                      │
-                                                     │ type          dependency
+● I'll make one card per phase, in Backlog.          │ type          dependency
                                                      │ tags          payments
-                                                     │ project       Groene Fiets webshop
-                                                     │ updated       2026-11-05
+● hersir - create_task (MCP)                         │ project       Groene Fiets webshop
+  ⎿  Made GA-404 in Backlog                          │ updated       2026-11-05
+● hersir - move_task (MCP)                           │
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │ Mollie webhooks
                                                      │
-                                                     │ Mollie webhooks
-                                                     │
-                                                     │ What it is
+>                                                    │ What it is
                                                      │
                                                      │ Mollie calls `/webhooks/mollie` with only the payment's id; we fetch the payment to learn its status.
                                                      │
-                The Chief opens here.                │ Gotchas
+                                                     │ Gotchas
                                                      │
                                                      │ • A webhook can come before the redirect back from the checkout.
                                                      │ • Mollie retries a failed webhook for up to 26 hours: answer 200 once it is stored.

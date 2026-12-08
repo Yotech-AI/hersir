@@ -1,18 +1,18 @@
- Chief                                  │ Docs · GFW Groene Fiets webshop
-                                        │ Docs 2
+ Chief · Claude Code                ◆ 2 │ Docs · GFW Groene Fiets webshop
+> Split GA-403's plan into cards        │ Docs 2
                                         │   Payments with Mollie                                            v4 · 2h ago
-                                        │   Launch checklist                                                v1 · 3d ago
-                                        │
+● I'll make one card per phase, in Backl│   Launch checklist                                                v1 · 3d ago
+og.                                     │
                                         │ Decisions 3
-                                        │   2026-11-03  0003 Retry failed Mollie webhooks three times          accepted
-                                        │   2026-10-28  0002 Wishlists live in the browser until you sign in   proposed
-                                        │   2026-10-12  Prices include VAT everywhere in the shop              accepted
+● hersir - create_task (MCP)            │   2026-11-03  0003 Retry failed Mollie webhooks three times          accepted
+  ⎿  Made GA-404 in Backlog             │   2026-10-28  0002 Wishlists live in the browser until you sign in   proposed
+● hersir - move_task (MCP)              │   2026-10-12  Prices include VAT everywhere in the shop              accepted
+  ⎿  Waiting for your OK: move GFW-7 to │
+In progress                             │
+                                        │
+>                                       │
                                         │
                                         │
-                                        │
-                                        │
-                                        │
-          The Chief opens here.         │
                                         │
                                         │
                                         │

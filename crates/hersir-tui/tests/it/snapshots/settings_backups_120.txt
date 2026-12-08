@@ -1,18 +1,18 @@
- Chief                                  │ Settings · Data and backups                                        1–27 of 31
-                                        │ Runs and limits       │ Everything Hersir stores lives in this folder on this
+ Chief · Claude Code                ◆ 2 │ Settings · Data and backups                                        1–27 of 31
+> Split GA-403's plan into cards        │ Runs and limits       │ Everything Hersir stores lives in this folder on this
                                         │ Coding CLIs           │ computer.
-                                        │ MCP servers           │ Data folder               /home/you/.local/share/giza
-                                        │ Notifications         │                           i-browser
+● I'll make one card per phase, in Backl│ MCP servers           │ Data folder               /home/you/.local/share/giza
+og.                                     │ Notifications         │                           i-browser
                                         │ Data and backups      │ Worktrees                 /home/you/.local/share/giza
-                                        │ Worktrees             │                           i-browser/worktrees
-                                        │ Updates               │ Run logs                  /home/you/.local/share/giza
-                                        │ Remote                │                           i-browser/runs
-                                        │ Claude Desktop        │
-                                        │ Hersir Cloud          │ Backups
+● hersir - create_task (MCP)            │ Worktrees             │                           i-browser/worktrees
+  ⎿  Made GA-404 in Backlog             │ Updates               │ Run logs                  /home/you/.local/share/giza
+● hersir - move_task (MCP)              │ Remote                │                           i-browser/runs
+  ⎿  Waiting for your OK: move GFW-7 to │ Claude Desktop        │
+In progress                             │ Hersir Cloud          │ Backups
                                         │ Terminal key          │ Copies of your data in a folder you choose; keys and
-                                        │ Appearance            │ passwords are left out.
+>                                       │ Appearance            │ passwords are left out.
                                         │ GitHub and Bitbucket  │ Folder                    /home/you/Dropbox/Hersir
-          The Chief opens here.         │                       │                           backups
+                                        │                       │                           backups
                                         │                       │ When                      Daily
                                         │                       │ Also when I quit          Off
                                         │                       │ Keep                      10 backups

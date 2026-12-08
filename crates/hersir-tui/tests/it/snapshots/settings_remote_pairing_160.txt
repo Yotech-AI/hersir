@@ -1,4 +1,4 @@
- Chief                                               │ Settings · Remote
+ Chief                ◆ 2 calls wait for your OK · y │ Settings · Remote
                                                      │ Runs and limits       │ Work on this computer's projects from your other computers and your phone.
                                                      │ Coding CLIs           │ Use from other devices      On
                                                      │ MCP servers           │                             Through Hersir Cloud, end to end encrypted. This
@@ -27,7 +27,7 @@
                                                      │                       │ ██▄█ ▄▀▀▄█ ▄ ████▄▀▀ █▀█ ▄▄█ ████
                                                      │                       │ ███▄▄▄██▄█▀▄ ▄▀ ▀▀  ▀  ▄▄▄   ▀▀██
                                                      │                       │ ██ ▄▄▄▄▄ █ ▀ ██▄█▀ █▄▄ █▄█  █ ▀██
-                The Chief opens here.                │                       │ ██ █   █ █▀██ ▀▀ ▄▀▀██  ▄  ▀▄█▀██
+                                                     │                       │ ██ █   █ █▀██ ▀▀ ▄▀▀██  ▄  ▀▄█▀██
                                                      │                       │ ██ █▄▄▄█ █▄█▄  ▄▀█▄██ ▀▀█▄▀▀▄▀▄██
                                                      │                       │ ██▄▄▄▄▄▄▄█▄▄▄▄▄█▄██▄▄▄▄▄█▄▄██▄███
                                                      │                       │ █████████████████████████████████
@@ -55,6 +55,6 @@
                                                      │                       │
                                                      │                       │
                                                      │                       │
-                                                     │                       │
-                                                     │ Enter end the pairing
+ This source has no terminals.                       │                       │
+ Enter tries again · n starts a new session          │ Enter end the pairing
  ◆ 8 need you   ● 3 at work                                                                                                                  Test data   ? keys

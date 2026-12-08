@@ -1,18 +1,18 @@
- Chief                                  │ Docs · GFW Groene Fiets webshop
-                                        │ Payments with Mollie
+ Chief · Claude Code                ◆ 2 │ Docs · GFW Groene Fiets webshop
+> Split GA-403's plan into cards        │ Payments with Mollie
                                         │ GFW Groene Fiets webshop · version 4 · saved 2h ago
+● I'll make one card per phase, in Backl│
+og.                                     │ The shop takes payments through Mollie: iDEAL, cards and Bancontact.
                                         │
-                                        │ The shop takes payments through Mollie: iDEAL, cards and Bancontact.
-                                        │
-                                        │ Webhooks
-                                        │
-                                        │ Mollie calls `POST /webhooks/mollie` when a payment changes. The handler:
-                                        │
-                                        │ 1. reads the payment again from Mollie (never trusts the request),
+● hersir - create_task (MCP)            │ Webhooks
+  ⎿  Made GA-404 in Backlog             │
+● hersir - move_task (MCP)              │ Mollie calls `POST /webhooks/mollie` when a payment changes. The handler:
+  ⎿  Waiting for your OK: move GFW-7 to │
+In progress                             │ 1. reads the payment again from Mollie (never trusts the request),
                                         │ 2. updates the order,
-                                        │ 3. queues `RetryPaymentEvents` when Mollie can't be reached.
+>                                       │ 3. queues `RetryPaymentEvents` when Mollie can't be reached.
                                         │
-          The Chief opens here.         │ │ A webhook may come twice. Every step is safe to run again.
+                                        │ │ A webhook may come twice. Every step is safe to run again.
                                         │
                                         │ Refunds
                                         │

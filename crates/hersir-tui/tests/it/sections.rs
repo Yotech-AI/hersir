@@ -248,12 +248,11 @@ fn the_search_finds_notes_and_docs_after_the_cards_and_opens_them() {
     s.keys("Enter");
     assert_eq!(s.view(), "memory");
     s.assert_shows("Memory · Lessons/Warehouse CSV");
-    // Esc goes back out of Memory (through its notes, or straight back to where the search was)
+    // Esc goes to Memory's notes, then out of Memory (design/terminal.md, GA-415 QA 3)
     s.keys("Esc");
-    if s.view() == "memory" {
-        assert!(pane(&s).contains("Memory 7"), "{}", s.text());
-        s.keys("Esc");
-    }
+    assert_eq!(s.view(), "memory");
+    assert!(pane(&s).contains("Memory 7"), "{}", s.text());
+    s.keys("Esc");
     assert_eq!(s.view(), "board");
 
     s.keys("/").typed("launch checklist");
@@ -470,7 +469,8 @@ fn docs_edit_new_and_rename_go_through_the_editor_and_hersir() {
     s.keys("e");
     editor(&mut s, "mine\n");
     assert!(s.app.form.is_some(), "the window's conflict question:\n{}", s.text());
-    assert!(bottom(&s).contains("doc changed since you opened it") && bottom(&s).contains("Save yours as a new version?"), "{}", bottom(&s));
+    // a full stop after Hersir's sentence (GA-415 QA 2)
+    assert!(bottom(&s).contains("doc changed since you opened it. Save yours as a new version?"), "{}", bottom(&s));
     s.assert_shows("Enter saves yours as a new version · Esc discards yours");
     rec.answer("save_doc", Value::Null);
     s.keys("Enter");
@@ -484,6 +484,13 @@ fn docs_edit_new_and_rename_go_through_the_editor_and_hersir() {
     assert!(s.app.form.is_some(), "{}", s.text());
     s.keys("Esc");
     assert_eq!(rec.of("save_doc").len(), 4, "Esc saves nothing more");
+    // a sentence that already ends with a full stop gets no second one
+    rec.refuse("save_doc", "doc changed since you opened it.");
+    s.keys("e");
+    editor(&mut s, "mine once more\n");
+    assert!(bottom(&s).contains("doc changed since you opened it. Save yours as a new version?"), "{}", bottom(&s));
+    assert!(!bottom(&s).contains(".."), "{}", bottom(&s));
+    s.keys("Esc");
     rec.answer("save_doc", Value::Null);
 
     // n: a title, then the doc and the editor
@@ -727,6 +734,98 @@ fn settings_remote_pairs_a_device_with_its_qr_code_and_removes_one() {
     rec.answer("remote_pair_answer", demo_json("remote_status"));
     act_row(&mut s, "Add");
     assert_eq!(rec.of("remote_pair_answer"), [json!({"pairingId": "p-1", "add": true, "scope": "full"})]);
+}
+
+/// While a pairing waits, Settings is due a second after its last tick (`View::due`, as the Chief's pane after GA-413's
+/// merge), however often `tick` comes (after every key too) it asks `remote_status` at most every 2 seconds, and the
+/// minutes left count down with the clock the program sets before each tick.
+#[test]
+fn settings_remote_pairing_ticks_each_second_asks_at_most_every_2_seconds_and_counts_down() {
+    use std::time::{Duration, Instant};
+    let (mut s, rec) = screen(120, 60);
+    assert!(s.app.due().is_none(), "the board is due nothing");
+    run(&mut s, "settings remote");
+    assert!(s.app.due().is_none(), "Remote with no pairing is due nothing");
+    let pairing = json!({"pairingId": "p-2", "qr": "https://hersir.app/pair#p-2.WXYZ-1234", "code": "WXYZ-1234", "expiresAt": NOW + 5 * 60_000, "joined": null, "problem": null});
+    rec.answer("remote_pair_start", pairing.clone());
+    let mut status = demo_json("remote_status");
+    status["pairing"] = pairing;
+    rec.answer("remote_status", status);
+    act(&mut s, "Add a device");
+    s.assert_shows("Works for 5 more minutes.");
+
+    // due within a second, and right after a tick a second from then
+    let due = s.app.due().expect("due while the pairing waits");
+    assert!(due <= Instant::now() + Duration::from_secs(1), "due within a second");
+    std::thread::sleep(Duration::from_millis(1050));
+    s.app.tick();
+    let due = s.app.due().expect("still due");
+    let left = due.saturating_duration_since(Instant::now());
+    assert!(left > Duration::from_millis(800) && left <= Duration::from_secs(1), "a second after the tick: {left:?}");
+
+    // ticks after every key: Hersir is asked at most once in this burst
+    let asked = rec.of("remote_status").len();
+    s.app.tick();
+    s.app.tick();
+    s.keys("j k j k");
+    s.app.tick();
+    assert!(rec.of("remote_status").len() <= asked + 1, "at most every 2 seconds: {} after {asked}", rec.of("remote_status").len());
+
+    // the clock the program sets before a tick counts the minutes down
+    s.app.data.now = NOW + 61_000;
+    s.app.tick();
+    s.draw();
+    s.assert_shows("Works for 4 more minutes.");
+    s.app.data.now = NOW + 4 * 60_000 + 1_000;
+    s.app.tick();
+    s.draw();
+    s.assert_shows("Works for less than a minute more.");
+    s.app.data.now = NOW + 5 * 60_000;
+    s.app.tick();
+    s.draw();
+    s.assert_shows("This code has expired.");
+    s.assert_shows("Show a new code");
+
+    // leaving Settings: nothing is due
+    s.keys("Esc Esc");
+    assert_ne!(s.view(), "settings", "{}", s.text());
+    assert!(s.app.due().is_none(), "nothing is due once Settings is gone");
+}
+
+/// Esc from a note or a doc the search or the command opened on: Memory's notes (Docs' project list), then back where
+/// it was (design/terminal.md, GA-415 QA 3).
+#[test]
+fn esc_from_a_note_or_doc_opened_by_the_search_or_the_command_goes_to_its_list_then_back() {
+    let mut s = Screen::new(120, 30);
+    run(&mut s, "memory mollie");
+    assert_eq!(s.view(), "memory");
+    assert!(pane(&s).contains("Memory · Dependencies/Mollie webhooks"), "{}", s.text());
+    s.keys("Esc");
+    assert_eq!(s.view(), "memory");
+    assert!(pane(&s).contains("Memory 7") && !pane(&s).contains("Memory · Dependencies"), "Memory's notes:\n{}", s.text());
+    s.keys("Esc");
+    assert_eq!(s.view(), "board");
+
+    for open in ["/", ">"] {
+        s.keys(open).typed("launch checklist");
+        s.assert_shows("Launch checklist  GFW");
+        s.keys("Enter");
+        assert_eq!(s.view(), "docs");
+        assert!(!pane(&s).contains("Docs 2"), "the doc, not the list:\n{}", s.text());
+        s.keys("Esc");
+        assert_eq!(s.view(), "docs");
+        assert!(pane(&s).contains("Docs 2") && pane(&s).contains("Payments with Mollie"), "the project's list:\n{}", s.text());
+        s.keys("Esc");
+        assert_eq!(s.view(), "board", "{open}");
+    }
+
+    run(&mut s, "doc launch");
+    assert_eq!(s.view(), "docs");
+    assert!(!pane(&s).contains("Docs 2"), "the doc:\n{}", s.text());
+    s.keys("Esc");
+    assert!(pane(&s).contains("Docs 2"), "the project's list:\n{}", s.text());
+    s.keys("Esc");
+    assert_eq!(s.view(), "board");
 }
 
 /// Terminal key: its fingerprint, when it was made and last used; Make a new key asks first in the window's words, Esc

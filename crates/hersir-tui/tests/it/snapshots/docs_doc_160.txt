@@ -1,18 +1,18 @@
- Chief                                               │ Docs · GFW Groene Fiets webshop
-                                                     │ Payments with Mollie
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ Docs · GFW Groene Fiets webshop
+> Split GA-403's plan into cards                     │ Payments with Mollie
                                                      │ GFW Groene Fiets webshop · version 4 · saved 2h ago
-                                                     │
+● I'll make one card per phase, in Backlog.          │
                                                      │ The shop takes payments through Mollie: iDEAL, cards and Bancontact.
+● hersir - create_task (MCP)                         │
+  ⎿  Made GA-404 in Backlog                          │ Webhooks
+● hersir - move_task (MCP)                           │
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │ Mollie calls `POST /webhooks/mollie` when a payment changes. The handler:
                                                      │
-                                                     │ Webhooks
-                                                     │
-                                                     │ Mollie calls `POST /webhooks/mollie` when a payment changes. The handler:
-                                                     │
-                                                     │ 1. reads the payment again from Mollie (never trusts the request),
+>                                                    │ 1. reads the payment again from Mollie (never trusts the request),
                                                      │ 2. updates the order,
                                                      │ 3. queues `RetryPaymentEvents` when Mollie can't be reached.
                                                      │
-                The Chief opens here.                │ │ A webhook may come twice. Every step is safe to run again.
+                                                     │ │ A webhook may come twice. Every step is safe to run again.
                                                      │
                                                      │ Refunds
                                                      │

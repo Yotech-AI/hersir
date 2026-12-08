@@ -1,18 +1,18 @@
- Chief                                  │ Memory 7
-                                        │ Agents/Backend Agent 1
+ Chief · Claude Code                ◆ 2 │ Memory 7
+> Split GA-403's plan into cards        │ Agents/Backend Agent 1
                                         │   Notes                                                                3h ago
-                                        │
-                                        │ Agents/Frontend Agent 1
+● I'll make one card per phase, in Backl│
+og.                                     │ Agents/Frontend Agent 1
                                         │   Notes                                                                2d ago
-                                        │
-                                        │ Chief 1
-                                        │   Notes                                                               40m ago
-                                        │
-                                        │ Dependencies 1
+● hersir - create_task (MCP)            │
+  ⎿  Made GA-404 in Backlog             │ Chief 1
+● hersir - move_task (MCP)              │   Notes                                                               40m ago
+  ⎿  Waiting for your OK: move GFW-7 to │
+In progress                             │ Dependencies 1
                                         │   Mollie webhooks                                                   yesterday
-                                        │
+>                                       │
                                         │ Deployments 1
-          The Chief opens here.         │   Groene Fiets webshop                                                 5d ago
+                                        │   Groene Fiets webshop                                                 5d ago
                                         │
                                         │ Lessons 1
                                         │   Warehouse CSV                                                        2h ago

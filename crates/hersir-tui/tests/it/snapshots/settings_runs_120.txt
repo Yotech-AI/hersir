@@ -1,18 +1,18 @@
- Chief                                  │ Settings · Runs and limits                                         1–27 of 43
-                                        │ Runs and limits       │ Runs
+ Chief · Claude Code                ◆ 2 │ Settings · Runs and limits                                         1–27 of 43
+> Split GA-403's plan into cards        │ Runs and limits       │ Runs
                                         │ Coding CLIs           │ A run stops at the first of these limits; its agent
-                                        │ MCP servers           │ knows them in advance.
-                                        │ Notifications         │ Runs at once              3
+● I'll make one card per phase, in Backl│ MCP servers           │ knows them in advance.
+og.                                     │ Notifications         │ Runs at once              3
                                         │ Data and backups      │   All agents together, 1 to 20; each agent also has
-                                        │ Worktrees             │   its own cards at once
-                                        │ Updates               │ Memory for agent runs     16 GB
-                                        │ Remote                │   All agent runs together. This computer has 32 GB.
-                                        │ Claude Desktop        │ Memory per run            8 GB
-                                        │ Hersir Cloud          │   One run and all it starts. Half of Memory for agent
+● hersir - create_task (MCP)            │ Worktrees             │   its own cards at once
+  ⎿  Made GA-404 in Backlog             │ Updates               │ Memory for agent runs     16 GB
+● hersir - move_task (MCP)              │ Remote                │   All agent runs together. This computer has 32 GB.
+  ⎿  Waiting for your OK: move GFW-7 to │ Claude Desktop        │ Memory per run            8 GB
+In progress                             │ Hersir Cloud          │   One run and all it starts. Half of Memory for agent
                                         │ Terminal key          │   runs until you set it.
-                                        │ Appearance            │ CPU for agents            12 cores
+>                                       │ Appearance            │ CPU for agents            12 cores
                                         │ GitHub and Bitbucket  │   This computer has 16 cores. All agents together, at
-          The Chief opens here.         │                       │   low priority.
+                                        │                       │   low priority.
                                         │                       │ Spend per run ($)         $5
                                         │                       │   Claude Code stops a run that reaches this amount;
                                         │                       │   other CLIs don't report cost

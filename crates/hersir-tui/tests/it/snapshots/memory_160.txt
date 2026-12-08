@@ -1,18 +1,18 @@
- Chief                                               │ Memory 7
-                                                     │ Agents/Backend Agent 1
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ Memory 7
+> Split GA-403's plan into cards                     │ Agents/Backend Agent 1
                                                      │   Notes                                                                                           3h ago
-                                                     │
+● I'll make one card per phase, in Backlog.          │
                                                      │ Agents/Frontend Agent 1
-                                                     │   Notes                                                                                           2d ago
+● hersir - create_task (MCP)                         │   Notes                                                                                           2d ago
+  ⎿  Made GA-404 in Backlog                          │
+● hersir - move_task (MCP)                           │ Chief 1
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │   Notes                                                                                          40m ago
                                                      │
-                                                     │ Chief 1
-                                                     │   Notes                                                                                          40m ago
-                                                     │
-                                                     │ Dependencies 1
+>                                                    │ Dependencies 1
                                                      │   Mollie webhooks                                                                              yesterday
                                                      │
                                                      │ Deployments 1
-                The Chief opens here.                │   Groene Fiets webshop                                                                            5d ago
+                                                     │   Groene Fiets webshop                                                                            5d ago
                                                      │
                                                      │ Lessons 1
                                                      │   Warehouse CSV                                                                                   2h ago

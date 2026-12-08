@@ -1,18 +1,18 @@
- Chief                                  │ Memory · Recently changed
-                                        │ Who wrote each note last, and when: review what the agents add here.
+ Chief · Claude Code                ◆ 2 │ Memory · Recently changed
+> Split GA-403's plan into cards        │ Who wrote each note last, and when: review what the agents add here.
                                         │
-                                        │ Notes  Chief                                                     40m ago · v9
-                                        │   Chief
+● I'll make one card per phase, in Backl│ Notes  Chief                                                     40m ago · v9
+og.                                     │   Chief
                                         │ Warehouse CSV  Lessons                                            2h ago · v4
-                                        │   Backend Agent in a run on GFW-3
-                                        │ Notes  Agents/Backend Agent                                       3h ago · v6
-                                        │   Backend Agent in a run on KADE-2
-                                        │ Mollie webhooks  Dependencies                                  yesterday · v2
-                                        │   You
+● hersir - create_task (MCP)            │   Backend Agent in a run on GFW-3
+  ⎿  Made GA-404 in Backlog             │ Notes  Agents/Backend Agent                                       3h ago · v6
+● hersir - move_task (MCP)              │   Backend Agent in a run on KADE-2
+  ⎿  Waiting for your OK: move GFW-7 to │ Mollie webhooks  Dependencies                                  yesterday · v2
+In progress                             │   You
                                         │ Notes  Agents/Frontend Agent                                      2d ago · v3
-                                        │   Frontend Agent in a run on GFW-5
+>                                       │   Frontend Agent in a run on GFW-5
                                         │ Groene Fiets webshop  Deployments                                 5d ago · v1
-          The Chief opens here.         │   Chief
+                                        │   Chief
                                         │ Rust style  Standards                                             6d ago · v3
                                         │   You
                                         │

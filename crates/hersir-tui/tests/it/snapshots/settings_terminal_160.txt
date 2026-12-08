@@ -1,18 +1,18 @@
- Chief                                               │ Settings · Terminal key
-                                                     │ Runs and limits       │ hersir-tui uses this key to reach Hersir on this computer. It carries your full
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ Settings · Terminal key
+> Split GA-403's plan into cards                     │ Runs and limits       │ hersir-tui uses this key to reach Hersir on this computer. It carries your full
                                                      │ Coding CLIs           │ rights over this Hersir and stays in the keychain: like a GitHub token, keep it
-                                                     │ MCP servers           │ to yourself.
+● I'll make one card per phase, in Backlog.          │ MCP servers           │ to yourself.
                                                      │ Notifications         │ Fingerprint                 3f9a2c71d04be586
-                                                     │ Data and backups      │ Made                        21d ago
-                                                     │ Worktrees             │ Last used                   2m ago
-                                                     │ Updates               │
-                                                     │ Remote                │                             Make a new key
+● hersir - create_task (MCP)                         │ Data and backups      │ Made                        21d ago
+  ⎿  Made GA-404 in Backlog                          │ Worktrees             │ Last used                   2m ago
+● hersir - move_task (MCP)                           │ Updates               │
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │ Remote                │                             Make a new key
                                                      │ Claude Desktop        │                             hersir-tui and any other terminal app on this
-                                                     │ Hersir Cloud          │                             computer that uses the old key are disconnected, and
+>                                                    │ Hersir Cloud          │                             computer that uses the old key are disconnected, and
                                                      │ Terminal key          │                             reconnect with the new one from the keychain. The
                                                      │ Appearance            │                             old key is refused from then on.
                                                      │ GitHub and Bitbucket  │
-                The Chief opens here.                │                       │
+                                                     │                       │
                                                      │                       │
                                                      │                       │
                                                      │                       │

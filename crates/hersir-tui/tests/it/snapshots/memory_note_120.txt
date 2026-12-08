@@ -1,18 +1,18 @@
- Chief                                  │ Memory · Dependencies/Mollie webhooks                             1–27 of 28
-                                        │ Updated yesterday by Jeffrey · version 2
+ Chief · Claude Code                ◆ 2 │ Memory · Dependencies/Mollie webhooks                             1–27 of 28
+> Split GA-403's plan into cards        │ Updated yesterday by Jeffrey · version 2
                                         │
-                                        │ type          dependency
-                                        │ tags          payments
+● I'll make one card per phase, in Backl│ type          dependency
+og.                                     │ tags          payments
                                         │ project       Groene Fiets webshop
-                                        │ updated       2026-11-05
+● hersir - create_task (MCP)            │ updated       2026-11-05
+  ⎿  Made GA-404 in Backlog             │
+● hersir - move_task (MCP)              │ Mollie webhooks
+  ⎿  Waiting for your OK: move GFW-7 to │
+In progress                             │ What it is
                                         │
-                                        │ Mollie webhooks
-                                        │
-                                        │ What it is
-                                        │
-                                        │ Mollie calls `/webhooks/mollie` with only the payment's id; we fetch the
+>                                       │ Mollie calls `/webhooks/mollie` with only the payment's id; we fetch the
                                         │ payment to learn its status.
-          The Chief opens here.         │
+                                        │
                                         │ Gotchas
                                         │
                                         │ • A webhook can come before the redirect back from the checkout.

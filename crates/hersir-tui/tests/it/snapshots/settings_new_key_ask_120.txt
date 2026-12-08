@@ -1,4 +1,4 @@
- Chief                                  │ Settings · Terminal key
+ Chief   ◆ 2 calls wait for your OK · y │ Settings · Terminal key
                                         │ Runs and limits       │ hersir-tui uses this key to reach Hersir on this
                                         │ Coding CLIs           │ computer. It carries your full rights over this
                                         │ MCP servers           │ Hersir and stays in the keychain: like a GitHub
@@ -12,7 +12,7 @@
                                         │ Terminal key          │                           terminal app on this
                                         │ Appearance            │                           computer that uses the old
                                         │ GitHub and Bitbucket  │                           key are disconnected, and
-          The Chief opens here.         │                       │                           reconnect with the new one
+                                        │                       │                           reconnect with the new one
                                         │                       │                           from the keychain. The old
                                         │                       │                           key is refused from then
                                         │                       │                           on.

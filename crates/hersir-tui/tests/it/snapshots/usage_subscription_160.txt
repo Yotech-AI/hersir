@@ -1,18 +1,18 @@
- Chief                                               │ Usage · Subscription
-                                                     │ u the usage in a period
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ Usage · Subscription
+> Split GA-403's plan into cards                     │ u the usage in a period
                                                      │ Claude Code  ~/.claude
-                                                     │   Session  ██████████▏░░░░░░░░░░░░░ 42%
+● I'll make one card per phase, in Backlog.          │   Session  ██████████▏░░░░░░░░░░░░░ 42%
                                                      │            Resets in 2h 10m · as of 12m ago · a window of 5 hours
-                                                     │   Weekly   ███████████████████▉░░░░ 83%
-                                                     │            Resets in 3d 4h · as of 12m ago · a window of 7 days
-                                                     │   Fable    Not reported yet
-                                                     │   Claude Code reports these limits in the runs and chat turns on Claude Code when they change, on a
+● hersir - create_task (MCP)                         │   Weekly   ███████████████████▉░░░░ 83%
+  ⎿  Made GA-404 in Backlog                          │            Resets in 3d 4h · as of 12m ago · a window of 7 days
+● hersir - move_task (MCP)                           │   Fable    Not reported yet
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │   Claude Code reports these limits in the runs and chat turns on Claude Code when they change, on a
                                                      │   Claude subscription only. Hersir keeps the newest numbers.
-                                                     │   Agents on it: Frontend Agent, Backend Agent, Chief
+>                                                    │   Agents on it: Frontend Agent, Backend Agent, Chief
                                                      │   The Chief's chat runs here.
                                                      │
                                                      │ Codex  ~/.codex
-                The Chief opens here.                │   5-hour window  Not read yet
+                                                     │   5-hour window  Not read yet
                                                      │   Weekly window  ██▉░░░░░░░░░░░░░░░░░░░░░ 12%
                                                      │                  Resets in 5d · as of yesterday · a window of 7 days
                                                      │   Codex writes these limits in its session log (~/.codex/sessions). Hersir reads the log of each run on
