@@ -1,12 +1,12 @@
-//! The terminal: hersir-tui draws on the alternate screen in raw mode with the mouse on, and gives the terminal back as it
-//! was (the screen and its output, the cursor, the colours) after q, Ctrl+C, an error or a panic. For `$EDITOR`, your
+//! The terminal: hersir-tui draws on the alternate screen in raw mode with the mouse and bracketed paste on (a paste
+//! comes as one, for the Chief's CLI), and gives the terminal back as it was (the screen and its output, the cursor, the colours) after q, Ctrl+C, an error or a panic. For `$EDITOR`, your
 //! shell (`handoff`) or the Inbox's editor it gives the terminal to them (`suspend`: the key reader paused, so no key
 //! goes astray) and takes it back after (`resume`: hersir-tui's screen drawn again whole). The same pause keeps the key
 //! reader away while the terminal is asked whether it draws pictures.
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::cursor::Show;
-use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use ratatui::crossterm::event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture};
 use ratatui::crossterm::execute;
 use ratatui::crossterm::style::{Attribute, ResetColor, SetAttribute};
 use ratatui::crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
@@ -31,6 +31,7 @@ pub fn enter() -> io::Result<Terminal<CrosstermBackend<Stdout>>> {
     enable_raw_mode()?;
     TAKEN.store(true, Ordering::SeqCst);
     execute!(stdout(), EnterAlternateScreen, EnableMouseCapture)?;
+    paste(true);
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
     terminal.hide_cursor()?;
     terminal.clear()?;
@@ -43,6 +44,7 @@ pub fn restore() {
     if !TAKEN.swap(false, Ordering::SeqCst) {
         return;
     }
+    paste(false);
     let _ = execute!(stdout(), DisableMouseCapture, SetAttribute(Attribute::Reset), ResetColor, LeaveAlternateScreen, Show);
     let _ = disable_raw_mode();
 }
@@ -51,6 +53,7 @@ pub fn restore() {
 /// the alternate screen and raw mode go, and the cursor shows.
 pub fn suspend(reader: &Pause) -> io::Result<()> {
     reader.pause();
+    paste(false);
     execute!(stdout(), DisableMouseCapture, SetAttribute(Attribute::Reset), ResetColor, LeaveAlternateScreen, Show)?;
     disable_raw_mode()
 }
@@ -60,10 +63,16 @@ pub fn suspend(reader: &Pause) -> io::Result<()> {
 pub fn resume(terminal: &mut Terminal<CrosstermBackend<Stdout>>, reader: &Pause) -> io::Result<()> {
     enable_raw_mode()?;
     execute!(stdout(), EnterAlternateScreen, EnableMouseCapture)?;
+    paste(true);
     terminal.hide_cursor()?;
     terminal.clear()?;
     reader.resume();
     Ok(())
+}
+
+/// Bracketed paste on or off. Not every console has it (Windows' old one doesn't): there a paste comes as keys.
+fn paste(on: bool) {
+    let _ = if on { execute!(stdout(), EnableBracketedPaste) } else { execute!(stdout(), DisableBracketedPaste) };
 }
 
 /// The key reader's pause (`suspend`): while paused it doesn't read the terminal, so the editor gets every key.

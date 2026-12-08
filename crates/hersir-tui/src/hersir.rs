@@ -280,8 +280,13 @@ impl Inner {
     fn note(&self, generation: u64, note: Note) {
         match note {
             Note::Event { name, payload } => (self.tell)(Live::Event { name, payload }),
-            // the Chief's pane (card 9) attaches to terminals
-            Note::Output { .. } => {}
+            // an attached terminal's output (the Chief's pane), its bytes in base64
+            Note::Output { id, seq, data } => {
+                use base64::Engine as _;
+                if let Ok(data) = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()) {
+                    (self.tell)(Live::Output { id, seq, data });
+                }
+            }
             Note::Closed => {
                 if generation != self.generation.load(Ordering::SeqCst) {
                     return;
@@ -377,5 +382,21 @@ impl Source for HersirSource {
 
     fn take_notice(&self) -> Option<String> {
         lock(&self.inner.notice).take()
+    }
+
+    fn attach(&self, terminal_id: &str) -> Answer<()> {
+        let Some(client) = self.client() else { return Err(SourceError(NOT_CONNECTED.into())) };
+        client.attach(terminal_id).map_err(|e| SourceError(e.to_string()))
+    }
+
+    fn detach(&self, terminal_id: &str) -> Answer<()> {
+        let Some(client) = self.client() else { return Ok(()) };
+        client.detach(terminal_id).map_err(|e| SourceError(e.to_string()))
+    }
+
+    fn send(&self, cmd: &str, args: Value) {
+        if let Some(client) = self.client() {
+            let _ = client.send(cmd, args);
+        }
     }
 }

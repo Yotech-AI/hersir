@@ -1,8 +1,9 @@
 //! The layout. From 120 columns: the Chief's pane on the left (a third, 40 columns at least), the board or a card on the
 //! right, the status bar at the bottom. Under 120 columns: one pane at a time, its name among the panes' on the top line
 //! (Tab shows the next). The sidebar (`>sidebar`), when shown, comes first: beside the panes, and under 80 columns over
-//! the pane. A hidden pane (`>board hide`) takes no room. The command line covers the status bar, its list above it; `?`
-//! shows the keys and the commands over everything.
+//! the pane. A hidden pane (`>board hide`, `z`) takes no room. `hersir-tui chief` shows only the Chief's pane, without
+//! the panes' names. The command line covers the status bar, its list above it; `?` shows the keys and the commands over
+//! everything.
 use crate::app::App;
 use crate::keys::KeyHelp;
 use crate::sidebar::{self, FLOATS_UNDER};
@@ -19,6 +20,17 @@ pub const WIDE: u16 = 120;
 pub const CHIEF_MIN: u16 = 40;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
+    // what the source said by itself (the demo's terminal) reaches the views first; a view that opened something as it
+    // drew (the Chief's pane, its session) may have output already: drawn again with it
+    app.pump();
+    draw_once(f, app);
+    if app.pump() {
+        f.render_widget(Clear, f.area());
+        draw_once(f, app);
+    }
+}
+
+fn draw_once(f: &mut Frame, app: &mut App) {
     let area = f.area();
     let t = app.theme;
     f.buffer_mut().set_style(area, t.base());
@@ -43,7 +55,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         main = Rect { x: main.x + side_w, width: main.width - side_w, ..main };
     }
     let shown: Vec<usize> = (0..app.panes.len()).filter(|&i| !app.panes[i].hidden).collect();
-    if area.width >= WIDE {
+    if app.only_chief && shown.len() == 1 {
+        draw_pane(f, app, shown[0], main);
+    } else if area.width >= WIDE {
         // the first pane (the Chief's) at a third, the others sharing the rest, a line between each; one pane alone takes
         // all of it
         let n = shown.len() as u16;
@@ -214,5 +228,5 @@ fn help(f: &mut Frame, app: &mut App, area: Rect) {
 /// The mouse, in every view.
 pub const MOUSE: &[KeyHelp] = &[
     crate::keys::help("Click", "Selects; a click on the selected card or run opens it (in a run's log: unfolds its result)"),
-    crate::keys::help("Wheel", "Scrolls (with Shift, the board's columns sideways)"),
+    crate::keys::help("Wheel", "Scrolls (with Shift, the board's columns sideways); in the Chief's pane its history"),
 ];

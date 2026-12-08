@@ -1,16 +1,19 @@
 //! The app: the data every view shares, the panes with their views, the focus, and where keys and the mouse go.
 //!
-//! Keys: Ctrl+C always closes. While `?` shows the keys, Esc or ? hides them. While the command line is open (`>`, `/`,
+//! Keys: while the Chief's pane has the focus with its session open (`View::terminal`), every key is its CLI's (Ctrl+C
+//! too) but Ctrl+], which leaves the pane (in `hersir-tui chief`: closes, the session running on); `>` at a message's
+//! start the pane answers with the command line, where `>` typed first goes back to the CLI as one `>`. Else Ctrl+C
+//! always closes. While `?` shows the keys, Esc or ? hides them. While the command line is open (`>`, `/`,
 //! a pick), every other key is its. While a view takes typed text (a find, an answer), every other key is the view's.
 //! Else q closes, ? shows the keys, i opens the Inbox (in the board's pane), `>` opens the command line, Tab and
 //! Shift+Tab move the focus between the sidebar (while shown) and the panes, and the rest goes to the focused pane's view
-//! (or the sidebar); Esc that the view doesn't use goes back to the view under it, and `/` it doesn't use opens the
-//! search over the cards.
+//! (or the sidebar); Esc that the view doesn't use goes back to the view under it, `/` it doesn't use opens the search
+//! over the cards, `z` the Chief's pane full screen (`zoom`) and `a` the Chief's calls that wait for your OK.
 use crate::cmdline::{self, CmdLine, Out};
 use crate::commands::{Call, Command};
 use crate::handoff::Handoff;
 use crate::images::Images;
-use crate::keys::{self, Move, is, is_back_tab, is_ctrl_c, is_tab};
+use crate::keys::{self, Move, is, is_back_tab, is_ctrl_c, is_leave, is_tab};
 use crate::live::{Changed, Live};
 use crate::model::{ChatThread, LiveRun};
 use crate::source::{Answer, Commands, Source};
@@ -19,7 +22,7 @@ use crate::theme::Theme;
 use crate::views::{self, About, Act, Ctx, Reply, Route, View};
 use gizai_core::model::{Project, Task, TaskFilter};
 use gizai_core::team::TeamSummary;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use std::collections::BTreeMap;
 
@@ -174,6 +177,11 @@ pub struct App {
     pub history: Vec<String>,
     /// The sidebar (`>sidebar`).
     pub side: Sidebar,
+    /// The command line was opened from this pane's terminal (`>` at a message's start): `>` typed first goes back to it.
+    pub cmd_term: Option<usize>,
+    /// `hersir-tui chief`: only the Chief's pane, full screen; Ctrl+] closes hersir-tui (the session keeps running in
+    /// Hersir). A command that shows another pane (`>board show`, `>card GA-12`) turns it into the full layout.
+    pub only_chief: bool,
 }
 
 /// The panes and the view each starts with.
@@ -208,7 +216,29 @@ impl App {
             cmd: None,
             history: Vec::new(),
             side: Sidebar::default(),
+            cmd_term: None,
+            only_chief: false,
         }
+    }
+
+    /// `hersir-tui chief`: only the Chief's pane, full screen, with the focus.
+    pub fn chief_only(&mut self) {
+        let Some(chief) = self.pane_of("chief") else { return };
+        for (i, pane) in self.panes.iter_mut().enumerate() {
+            pane.hidden = i != chief;
+        }
+        self.focus = chief;
+        self.only_chief = true;
+    }
+
+    /// The pane that starts with the view `name`.
+    pub fn pane_of(&self, name: &str) -> Option<usize> {
+        self.panes.iter().position(|p| p.stack.first().is_some_and(|v| v.info().name == name))
+    }
+
+    /// The focused pane's top view is a terminal (the Chief's, its session open), and the keys go to it.
+    pub fn in_terminal(&self) -> bool {
+        !self.help && self.cmd.is_none() && !self.side.focused && self.view().terminal()
     }
 
     /// The focused pane's top view.
@@ -219,13 +249,41 @@ impl App {
     /// What the source said (from its own thread, through the program's loop): an event adds what it changed to
     /// `pending`, which `refresh` loads before the next draw; a lost connection shows in the status bar by itself.
     pub fn live(&mut self, live: Live) {
+        if let Live::Output { id, seq, data } = &live {
+            self.output(id, *seq, data);
+            return;
+        }
         self.pending.add(&live);
         self.take_notice();
+    }
+
+    /// A terminal's output, to every view (the Chief's pane takes its own terminal's), at once: nothing loads again.
+    fn output(&mut self, id: &str, seq: u64, bytes: &[u8]) {
+        let focus = self.focus;
+        let App { source, data, theme, panes, .. } = self;
+        for (i, pane) in panes.iter_mut().enumerate() {
+            let ctx = Ctx { source: &**source, data, theme, focused: i == focus };
+            for view in pane.stack.iter_mut() {
+                view.output(id, seq, bytes, &ctx);
+            }
+        }
+    }
+
+    /// What the source said by itself without a thread (`Source::take_live`: the demo's terminal), as `live`; whether
+    /// anything came.
+    pub fn pump(&mut self) -> bool {
+        let lives = self.source.take_live();
+        let any = !lives.is_empty();
+        for live in lives {
+            self.live(live);
+        }
+        any
     }
 
     /// Loads again what changed since the last time (`pending`): the shared data, then each view in each pane (also
     /// those under the top one, which show again on Esc), each where it was: the same card, the same place.
     pub fn refresh(&mut self) {
+        self.pump();
         let changed = std::mem::take(&mut self.pending);
         if changed.is_empty() {
             return;
@@ -298,6 +356,27 @@ impl App {
     }
 
     fn key_inner(&mut self, k: KeyEvent) {
+        // Ctrl+] leaves the Chief's pane, whatever it shows (in `hersir-tui chief` it closes hersir-tui)
+        if is_leave(&k) && !self.help && self.cmd.is_none() && !self.side.focused && self.view().info().name == "chief" {
+            self.leave();
+            return;
+        }
+        // the Chief's CLI gets every other key, Ctrl+C too
+        if self.in_terminal() {
+            let i = self.focus;
+            let reply = {
+                let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+                self.panes[i].top().key(k, &ctx)
+            };
+            self.reply(i, reply);
+            return;
+        }
+        // Ctrl+C in the command line opened from the Chief's pane closes it, as Esc: the CLI's Ctrl+C is close at hand
+        if is_ctrl_c(&k) && self.cmd.is_some() && self.cmd_term.is_some() {
+            self.cmd = None;
+            self.cmd_term = None;
+            return;
+        }
         if is_ctrl_c(&k) {
             self.quit = true;
             return;
@@ -366,8 +445,68 @@ impl App {
         match reply {
             Reply::Ignored if k.code == KeyCode::Esc => self.back(i),
             Reply::Ignored if is(&k, '/') => self.open_cmd("/", None),
+            Reply::Ignored if is(&k, 'z') => self.zoom(),
+            Reply::Ignored if is(&k, 'a') => self.chief_calls(),
             other => self.reply(i, other),
         }
+    }
+
+    /// Ctrl+] in the Chief's pane: the board's pane gets the focus, shown again when it was hidden (`z`, `>board
+    /// hide`). In `hersir-tui chief`: hersir-tui closes; the session keeps running in Hersir.
+    fn leave(&mut self) {
+        if self.only_chief {
+            self.quit = true;
+            return;
+        }
+        let board = self.main_pane();
+        self.show_pane(board);
+    }
+
+    /// `z`: the Chief's pane full screen, with the focus (the board's pane hidden); with the board hidden, it comes back.
+    pub fn zoom(&mut self) {
+        let Some(chief) = self.pane_of("chief") else { return };
+        let board = self.main_pane();
+        if board == chief {
+            return;
+        }
+        if self.panes[board].hidden {
+            self.show_pane(board);
+        } else {
+            self.panes[board].hidden = true;
+            self.show_pane(chief);
+        }
+    }
+
+    /// `a`: the Chief's calls that wait for your OK, in its pane.
+    fn chief_calls(&mut self) {
+        self.act(Act { view: "chief", card: None, command: "approve", arg: None });
+    }
+
+    /// A paste (the terminal's bracketed paste): the Chief's CLI takes it whole while you type there; the command line
+    /// or a view that takes text gets its characters (a line break as a space); elsewhere it does nothing.
+    pub fn paste(&mut self, text: &str) {
+        self.notice = None;
+        let chars = || text.chars().map(|c| if c == '\n' || c == '\r' { ' ' } else { c }).filter(|c| !c.is_control());
+        if self.help {
+        } else if self.cmd.is_some() {
+            for c in chars() {
+                self.cmd_key_inner(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+            }
+        } else if self.in_terminal() {
+            let i = self.focus;
+            let reply = {
+                let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+                self.panes[i].top().paste(text, &ctx)
+            };
+            self.reply(i, reply);
+        } else if !self.side.focused && self.view().typing() {
+            for c in chars() {
+                self.key_inner(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+            }
+        }
+        self.refresh();
+        self.take_notice();
+        self.tick();
     }
 
     /// Tab (forward) and Shift+Tab: the sidebar while shown, then each pane not hidden.
@@ -449,8 +588,26 @@ impl App {
         });
     }
 
-    /// A key for the command line: what it chose runs here.
+    /// A key for the command line: what it chose runs here. Opened from the Chief's terminal, `>` typed first closes it
+    /// and types one `>` there.
     fn cmd_key(&mut self, k: KeyEvent) {
+        if let Some(pane) = self.cmd_term
+            && is(&k, '>')
+            && self.cmd.as_ref().is_some_and(|c| c.text.is_empty())
+        {
+            self.cmd = None;
+            self.cmd_term = None;
+            let reply = {
+                let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: pane == self.focus };
+                self.panes[pane].top().command("type", Some(">"), &ctx)
+            };
+            self.reply(pane, reply);
+            return;
+        }
+        self.cmd_key_inner(k);
+    }
+
+    fn cmd_key_inner(&mut self, k: KeyEvent) {
         let about = self.about();
         let out = {
             let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
@@ -463,6 +620,9 @@ impl App {
     }
 
     fn cmd_out(&mut self, out: Out, about: About) {
+        if !matches!(out, Out::Stay) {
+            self.cmd_term = None;
+        }
         match out {
             Out::Stay => {}
             Out::Close => self.cmd = None,
@@ -521,6 +681,10 @@ impl App {
         self.panes[i].hidden = false;
         self.focus = i;
         self.side.focused = false;
+        // `hersir-tui chief`: another pane shown turns it into the full layout
+        if self.only_chief && self.pane_of("chief") != Some(i) {
+            self.only_chief = false;
+        }
     }
 
     /// One of Hersir's sections in the main pane: the board (the views over it close), the Inbox, At work.
@@ -539,7 +703,7 @@ impl App {
     /// A view's command: the view comes to the top of the main pane (opened for its card when it isn't there), focused,
     /// and does it.
     fn act(&mut self, act: Act) {
-        let pane = self.main_pane();
+        let pane = self.pane_of(act.view).unwrap_or_else(|| self.main_pane());
         self.show_pane(pane);
         let at = self.panes[pane].stack.iter().rposition(|v| v.info().name == act.view && (act.card.is_none() || v.about().card == act.card));
         match at {
@@ -665,6 +829,10 @@ impl App {
                 self.help_top = 0;
             }
             Reply::Quit => self.quit = true,
+            Reply::Cmd => {
+                self.open_cmd(">", None);
+                self.cmd_term = Some(pane);
+            }
             Reply::Open(route) => {
                 let view = {
                     let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: pane == self.focus };

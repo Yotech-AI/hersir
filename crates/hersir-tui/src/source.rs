@@ -1,7 +1,8 @@
 //! Where the views' data comes from: a `Source` answers the window's own commands (`src/api.ts`), by name and with the
 //! window's arguments. `--demo` has the demo data (`demo.rs`); without it, the Hersir on this computer (`hersir.rs`). No
 //! view knows which it has.
-use crate::model::{CardChanges, ChatMessage, ChatStatus, ChatThread, FileDiff, FileHere, LiveRun, PendingCall, SeqEvent, Team};
+use crate::live::Live;
+use crate::model::{CardChanges, ChatMessage, ChatStatus, ChatThread, ChiefTerminal, ChiefThread, FileDiff, FileHere, LiveRun, PendingCall, SeqEvent, Team};
 use gizai_core::builds_on::BuildsOn;
 use gizai_core::model::{Comment, FileRow, Project, Run, Task, TaskFilter};
 use gizai_core::screenshots::ScreenshotSet;
@@ -40,6 +41,26 @@ pub trait Source {
     /// work. None: nothing new.
     fn take_notice(&self) -> Option<String> {
         None
+    }
+    /// A terminal's output from now on (C1's `attach`), first what it kept: it comes as `Live::Output`, from the
+    /// source's thread or from `take_live`. It replaces what was attached to that terminal before.
+    fn attach(&self, _terminal_id: &str) -> Answer<()> {
+        Err(SourceError("This source has no terminals.".into()))
+    }
+    /// No more of a terminal's output (C1's `detach`); the terminal goes on.
+    fn detach(&self, _terminal_id: &str) -> Answer<()> {
+        Ok(())
+    }
+    /// One of the window's commands whose answer nobody waits for: a terminal's typed keys, its size, an
+    /// acknowledgement (`terminal_input`, `terminal_resize`, `terminal_ack`). Sent at once, in order; the caller never
+    /// waits, and what goes wrong is lost.
+    fn send(&self, cmd: &str, args: Value) {
+        let _ = self.call(cmd, args);
+    }
+    /// What the source says by itself without a thread of its own (the demo's terminal: its output, its end), taken
+    /// before each draw.
+    fn take_live(&self) -> Vec<Live> {
+        Vec::new()
     }
 }
 
@@ -147,6 +168,20 @@ pub trait Commands: Source {
     /// × on a Chief chat in the Inbox: it no longer waits for you.
     fn dismiss_chat(&self, thread_id: &str) -> Answer<()> {
         ask::<Value, _>(self, "dismiss_chat", json!({ "threadId": thread_id })).map(|_| ())
+    }
+    /// The Chief in a terminal (contract C2): continues its last session (`fresh` false) or starts a new one, at this
+    /// size, on the Chief's own Runs on. While it runs, the same one (`resumed`); refused with Hersir's sentence for a
+    /// new one meanwhile.
+    fn chief_terminal_open(&self, cols: u16, rows: u16, fresh: bool) -> Answer<ChiefTerminal> {
+        ask(self, "chief_terminal_open", json!({ "cols": cols, "rows": rows, "runsOn": null, "fresh": fresh }))
+    }
+    /// The chat of the Chief in the terminal, and its terminal while one runs.
+    fn chief_terminal_thread(&self) -> Answer<ChiefThread> {
+        ask(self, "chief_terminal_thread", json!({}))
+    }
+    /// Ends a terminal's session (the Chief's: `>chief stop`).
+    fn terminal_close(&self, id: &str) -> Answer<()> {
+        ask::<Value, _>(self, "terminal_close", json!({ "id": id })).map(|_| ())
     }
     /// Clear hold, and OK on a card that waits for your OK: the window's `updateTask(id, { hold: "" })`.
     fn clear_hold(&self, id: &str) -> Answer<()> {

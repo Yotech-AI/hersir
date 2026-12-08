@@ -104,6 +104,10 @@ pub enum Reply {
     Keys,
     /// Closes hersir-tui (`q`, `>quit`).
     Quit,
+    /// Opens Hersir's command line over this view (`>` at the start of a message in the Chief's pane). A `>` typed
+    /// first in it closes it and goes back to this view as one plain `>` (`View::command("type", ">")`), so `>>` types
+    /// a `>`.
+    Cmd,
 }
 
 /// A command whose argument the command line asks for, and the item to select first (the team or project shown).
@@ -172,6 +176,18 @@ pub trait View {
     /// The card, project and team it shows, for the commands that take the one in view.
     fn about(&self) -> About {
         About::default()
+    }
+    /// It is a terminal now (the Chief's pane, its session open): while its pane has the focus every key is its, Ctrl+C,
+    /// q, ?, i, Tab, Esc, `/` and `:` too, but the leave key (`keys::is_leave`); `>` at a message's start it answers with
+    /// `Reply::Cmd`.
+    fn terminal(&self) -> bool {
+        false
+    }
+    /// An attached terminal's output (`Live::Output`): its id, its number from 1 after each attach, its bytes.
+    fn output(&mut self, _terminal_id: &str, _seq: u64, _data: &[u8], _ctx: &Ctx) {}
+    /// A paste while its pane has the focus and it is a terminal: the whole text at once.
+    fn paste(&mut self, _text: &str, _ctx: &Ctx) -> Reply {
+        Reply::Ignored
     }
 }
 

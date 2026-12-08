@@ -1,4 +1,7 @@
-//! The `hersir-tui` program. Card 14 makes `hersir` start it.
+//! The `hersir-tui` program. Card 14 makes `hersir` start it, and `hersir chief` start `hersir-tui chief`: only the
+//! Chief's pane, full screen (`App::chief_only`). The Chief's pane is drawn through hersir-tui's own terminal emulator
+//! rather than relayed to the terminal as it comes, so the bar of calls that wait for your OK, `>` and its command line,
+//! and `>board show` turning it into the full layout work the same in both.
 //!
 //! Without `--demo` it connects to the Hersir on this computer (`hersir::open`), starting it in the background when it
 //! doesn't run; what it waits for and why it can't go on print in the terminal as it is, before the screen is
@@ -37,10 +40,12 @@ const WORK_EVERY: Duration = Duration::from_millis(15);
 
 const USAGE: &str = "hersir-tui: Hersir in the terminal
 
-Usage: hersir-tui [--demo] [--theme dark|light]
+Usage: hersir-tui [chief] [--demo] [--theme dark|light]
 
 Without --demo it shows the Hersir running on this computer, live, and starts Hersir in the background (without its
 window) when it doesn't run.
+
+  chief             Only the Chief's session, full screen; Ctrl+] closes hersir-tui and the session keeps running
 
   --demo            Show the board with sample data; no Hersir needed
   --theme <theme>   dark (the default) or light
@@ -48,7 +53,8 @@ window) when it doesn't run.
   -V, --version     Show the version
 
 HERSIR_DATA_DIR picks Hersir's data folder, as it does for Hersir. NO_COLOR=1 draws without colour.
-In hersir-tui, ? shows the keys and q closes it; Hersir keeps running.";
+In hersir-tui, ? shows the keys and q closes it; Hersir keeps running. In the Chief's pane every key goes to the
+Chief's CLI: Ctrl+] leaves it, and > at the start of a message opens Hersir's commands.";
 
 /// What the loop waits for.
 enum Input {
@@ -60,12 +66,17 @@ enum Input {
 
 fn main() -> ExitCode {
     let mut demo = false;
+    let mut chief = false;
     let mut mode = Mode::Dark;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let theme = match arg.as_str() {
             "--demo" => {
                 demo = true;
+                continue;
+            }
+            "chief" => {
+                chief = true;
                 continue;
             }
             "-h" | "--help" => {
@@ -115,6 +126,9 @@ fn main() -> ExitCode {
     };
     let theme = Theme::detect(mode, |k| std::env::var(k).ok());
     let mut app = App::new(source, theme);
+    if chief {
+        app.chief_only();
+    }
     let mut terminal = match term::enter() {
         Ok(t) => t,
         Err(e) => {
@@ -283,6 +297,10 @@ fn take(app: &mut App, input: Input) -> io::Result<bool> {
             }
             // a resize: the draw fits the new size
             Event::Resize(..) => true,
+            Event::Paste(text) => {
+                app.paste(&text);
+                true
+            }
             _ => false,
         },
         // a lost connection shows in the status bar; an event's change loads in `refresh`
