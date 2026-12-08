@@ -3,7 +3,8 @@
 //! moving one, and Memory on or off for every agent (`src/components/MemorySetting.tsx`).
 //!
 //! - **The notes** (`memory_notes`), a group per folder (bold, with its count), each note's title and when it changed;
-//!   Enter reads the selected one. Esc goes back (from a note to where it was opened, then out of Memory).
+//!   Enter reads the selected one. Esc goes back (from a note to where it was opened, to the notes when Memory opened
+//!   on it, then out of Memory).
 //! - **A note:** its path, who saved it last and when, its properties (the frontmatter) as `name  value`, its text as
 //!   Markdown, then its links: what it links to (`[[…]]`, found as the window finds them: by title, a path picking
 //!   between notes of one title, its own folder first) and the notes that link to it. Enter selects a link (the first in

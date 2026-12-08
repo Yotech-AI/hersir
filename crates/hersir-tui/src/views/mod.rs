@@ -206,3 +206,11 @@ pub trait View {
 pub fn open(route: &Route, ctx: &Ctx) -> Option<Box<dyn View>> {
     VIEWS.iter().find(|v| v.name == route.view).map(|v| (v.open)(route, ctx))
 }
+
+/// What the views add to the search (`/`, and words after `>` that are no command), after the cards: Memory's notes
+/// (their id starts with `note:`), then the projects' docs (`doc:`) (GA-415).
+pub fn found(ctx: &Ctx) -> Vec<crate::finder::Item> {
+    let mut items = memory::found(ctx);
+    items.extend(docs::found(ctx));
+    items
+}

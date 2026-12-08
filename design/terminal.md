@@ -509,7 +509,8 @@ Memory's notes, as the window's Memory page has them (`src/pages/MemoryPage.tsx`
 - **Move** (`m`): a new path (`memory_move`).
 - **Memory on or off** (`M`), for every agent (`set_memory_enabled`).
 - **Empty:** "No notes yet" and "Agents keep what they learn here, and the Chief its notes. n makes a note."
-- Esc goes back from a link to the note, from a note to where it was opened, then out of Memory.
+- Esc goes back from a link to the note, from a note to where it was opened (to the notes when Memory opened on it, by
+  the search or `>memory <note>`, as Docs goes to the project's list), then out of Memory.
 
 ### Docs (`views/docs.rs`, GA-415)
 

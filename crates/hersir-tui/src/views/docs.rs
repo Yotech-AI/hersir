@@ -502,7 +502,10 @@ fn save(id: &str, original: &str, base: i64, saved: String, ctx: &Ctx) -> Reply 
         // someone saved after you read it: as the window's conflict bar, yours is kept until you say
         Err(e) if e.0.contains("changed since") => {
             let id = id.to_string();
-            let question = format!("{} Save yours as a new version?", e.0);
+            // Hersir's sentence ("doc changed since you opened it") ends without a full stop
+            let said = e.0.trim_end();
+            let stop = if said.ends_with(['.', '!', '?']) { "" } else { "." };
+            let question = format!("{said}{stop} Save yours as a new version?");
             Reply::Form(Box::new(Form::confirm(
                 question,
                 "Enter saves yours as a new version · Esc discards yours",

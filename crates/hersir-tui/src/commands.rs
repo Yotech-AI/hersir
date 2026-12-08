@@ -11,7 +11,7 @@ use crate::app::Data;
 use crate::cmdline::{Pick, Preview};
 use crate::finder::{Finder, Item};
 use crate::handoff::Handoff;
-use crate::views::{About, Ask, Ctx, Reply, Route, VIEWS};
+use crate::views::{self, About, Ask, Ctx, Reply, Route, VIEWS};
 use std::path::PathBuf;
 
 /// A command: `>words [arg]`.
@@ -96,8 +96,7 @@ pub fn cards(data: &Data) -> Vec<Item> {
 /// projects' docs (GA-415), each matched by its own words. A note's id starts with `note:`, a doc's with `doc:`.
 pub fn found(ctx: &Ctx) -> Vec<Item> {
     let mut items = cards(ctx.data);
-    items.extend(crate::views::memory::found(ctx));
-    items.extend(crate::views::docs::found(ctx));
+    items.extend(views::found(ctx));
     items
 }
 
