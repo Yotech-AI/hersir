@@ -149,7 +149,7 @@ impl Chief {
     /// Opens the session at the size of `screen` (`fresh`: a new one), and attaches to it.
     fn start(&mut self, fresh: bool, screen: Rect, ctx: &Ctx) {
         let (cols, rows) = (screen.width.max(1), screen.height.max(1));
-        match ctx.source.chief_terminal_open(cols, rows, fresh) {
+        match ctx.source.chief_terminal_open(cols, rows, ctx.data.settings.runs_on.as_deref(), fresh) {
             Ok(opened) => {
                 self.thread = Some(opened.thread_id);
                 self.size = (cols, rows);
@@ -485,8 +485,8 @@ impl View for Chief {
         }
         match &self.session {
             Session::Open { .. } => {
-                // `>` at a message's start: Hersir's command line
-                if self.at_start && is(&k, '>') {
+                // `>` (or where `[keys]` moved it) at a message's start: Hersir's command line
+                if self.at_start && ctx.data.settings.keys.is_command(&k) {
                     return Reply::Cmd;
                 }
                 let Some(bytes) = emulator::key_bytes(&k, self.screen.application_cursor()) else { return Reply::Done };
@@ -558,6 +558,11 @@ impl View for Chief {
             ctx.source.send("terminal_input", json!({ "id": id, "data": text, "binary": binary }));
         }
         ctx.source.send("terminal_ack", json!({ "id": id, "bytes": data.len() }));
+    }
+
+    /// The CLI's own OSC 7501 reports, while its session is open.
+    fn reported(&self) -> Option<crate::outside::Reported> {
+        if matches!(self.session, Session::Open { .. }) { self.screen.reported() } else { None }
     }
 
     /// Typing that got no output: another client attached since, and this pane attaches again `STALE` after it.

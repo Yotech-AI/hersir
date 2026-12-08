@@ -18,17 +18,20 @@
 //! draws pictures is asked here too, once, when a view first wants them, with the keys' reading paused. One pause
 //! (`term::Pause`) and one `term::suspend` and `term::resume` serve all three.
 use hersir_tui::app::App;
+use hersir_tui::config::{self, ThemeSetting};
 use hersir_tui::demo::DemoSource;
 use hersir_tui::editor;
 use hersir_tui::images;
 use hersir_tui::hersir::{self, Options, Stop};
 use hersir_tui::live::Live;
+use hersir_tui::outside::Outside;
 use hersir_tui::source::Source;
 use hersir_tui::term;
-use hersir_tui::theme::{Mode, Theme};
+use hersir_tui::theme::{self, Mode, Theme};
 use hersir_tui::ui;
 use ratatui::crossterm::event::{self, Event, MouseEventKind};
 use std::io;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -37,10 +40,13 @@ use std::time::{Duration, Instant};
 const CLOCK: Duration = Duration::from_secs(1);
 /// How often the loop comes back while the fuzzy finder has work (`App::busy`).
 const WORK_EVERY: Duration = Duration::from_millis(15);
+/// How long `theme = "auto"` waits for the terminal to say its background (it answers at once; this is for one that
+/// answers nothing).
+const BACKGROUND_WAIT: Duration = Duration::from_millis(500);
 
 const USAGE: &str = "hersir-tui: Hersir in the terminal
 
-Usage: hersir-tui [chief] [--demo] [--theme dark|light]
+Usage: hersir-tui [chief] [--demo] [--theme dark|light] [--config <path>] [--print-config]
 
 Without --demo it shows the Hersir running on this computer, live, and starts Hersir in the background (without its
 window) when it doesn't run.
@@ -48,7 +54,10 @@ window) when it doesn't run.
   chief             Only the Chief's session, full screen; Ctrl+] closes hersir-tui and the session keeps running
 
   --demo            Show the board with sample data; no Hersir needed
-  --theme <theme>   dark (the default) or light
+  --theme <theme>   dark or light (else config.toml's theme; by default the terminal's background decides)
+  --config <path>   Read the settings from this file rather than config.toml in ~/.config/hersir/
+                    ($XDG_CONFIG_HOME/hersir/; on Windows %APPDATA%\\Hersir\\)
+  --print-config    Print every setting with its default and what it does, as a config.toml to start from
   -h, --help        Show this
   -V, --version     Show the version
 
@@ -67,7 +76,8 @@ enum Input {
 fn main() -> ExitCode {
     let mut demo = false;
     let mut chief = false;
-    let mut mode = Mode::Dark;
+    let mut mode = None;
+    let mut config_at: Option<PathBuf> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let theme = match arg.as_str() {
@@ -87,24 +97,54 @@ fn main() -> ExitCode {
                 println!("hersir-tui {}", env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;
             }
-            "--theme" => args.next(),
-            other => match other.strip_prefix("--theme=") {
-                Some(t) => Some(t.to_string()),
-                None => {
-                    eprintln!("hersir-tui doesn't know {other}.\n\n{USAGE}");
+            "--print-config" => {
+                print!("{}", config::print());
+                return ExitCode::SUCCESS;
+            }
+            "--config" => {
+                let Some(path) = args.next() else {
+                    eprintln!("--config takes the path of a settings file.");
                     return ExitCode::from(2);
+                };
+                config_at = Some(PathBuf::from(path));
+                continue;
+            }
+            "--theme" => args.next(),
+            other => {
+                if let Some(path) = other.strip_prefix("--config=") {
+                    config_at = Some(PathBuf::from(path));
+                    continue;
                 }
-            },
+                match other.strip_prefix("--theme=") {
+                    Some(t) => Some(t.to_string()),
+                    None => {
+                        eprintln!("hersir-tui doesn't know {other}.\n\n{USAGE}");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
         };
         mode = match theme.as_deref() {
-            Some("dark") => Mode::Dark,
-            Some("light") => Mode::Light,
+            Some("dark") => Some(Mode::Dark),
+            Some("light") => Some(Mode::Light),
             _ => {
                 eprintln!("--theme takes dark or light.");
                 return ExitCode::from(2);
             }
         };
     }
+    // the settings: config.toml (or --config's file); what is wrong in it shows in the status bar, its default used
+    let env = |k: &str| std::env::var(k).ok();
+    let mut loaded = match config_at.as_deref().or(config::config_path(env).as_deref()) {
+        Some(path) => config::load(path),
+        None => config::Loaded::default(),
+    };
+    if let Some(path) = &config_at
+        && !path.exists()
+    {
+        loaded.problems.insert(0, format!("{} isn't there; every setting is its default", path.display()));
+    }
+    let settings = loaded.settings;
     if !demo && let Some(why) = hersir::debug_guard() {
         eprintln!("{why}");
         return ExitCode::from(2);
@@ -124,10 +164,33 @@ fn main() -> ExitCode {
             }
         }
     };
-    let theme = Theme::detect(mode, |k| std::env::var(k).ok());
+    // dark or light: --theme, else config.toml's theme, else the terminal's background (asked, then COLORFGBG), else dark
+    let fixed = match settings.theme {
+        ThemeSetting::Fixed(m) => Some(m),
+        ThemeSetting::Auto => None,
+    };
+    let mode = mode
+        .or(fixed)
+        .or_else(|| term::background(BACKGROUND_WAIT).map(theme::mode_of))
+        .or_else(|| theme::mode_from_colorfgbg(&env))
+        .unwrap_or(Mode::Dark);
+    let theme = Theme::chosen(mode, settings.color, env);
+    let mut outside = Outside::new(&settings, env);
+    term::configure(settings.mouse, settings.bell);
     let mut app = App::new(source, theme);
+    app.configure(settings);
     if chief {
         app.chief_only();
+    }
+    if let Some(path) = config::state_path(env) {
+        app.keep_state_in(path, !chief);
+    }
+    if !loaded.problems.is_empty() {
+        let mut said = loaded.problems.join(" · ");
+        if let Some(notice) = app.notice.take() {
+            said = format!("{notice} · {said}");
+        }
+        app.notice = Some(said);
     }
     let mut terminal = match term::enter() {
         Ok(t) => t,
@@ -139,7 +202,7 @@ fn main() -> ExitCode {
     };
     let reader = term::Pause::default();
     read_terminal(tx, reader.clone());
-    let result = run(&mut terminal, &mut app, rx, &reader);
+    let result = run(&mut terminal, &mut app, &mut outside, rx, &reader);
     term::restore();
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -211,10 +274,10 @@ fn ask_images(app: &mut App, reader: &term::Pause) {
     reader.resume();
 }
 
-fn run(terminal: &mut Term, app: &mut App, rx: Receiver<Input>, reader: &term::Pause) -> io::Result<()> {
+fn run(terminal: &mut Term, app: &mut App, outside: &mut Outside, rx: Receiver<Input>, reader: &term::Pause) -> io::Result<()> {
     // To check that a panic gives the terminal back: it panics after the first draw.
     let panic_now = std::env::var_os("HERSIR_TUI_TEST_PANIC").is_some();
-    draw(terminal, app)?;
+    draw(terminal, app, outside)?;
     if panic_now {
         panic!("HERSIR_TUI_TEST_PANIC is set, so hersir-tui panics after drawing once");
     }
@@ -234,7 +297,7 @@ fn run(terminal: &mut Term, app: &mut App, rx: Receiver<Input>, reader: &term::P
                 Err(RecvTimeoutError::Timeout) => {
                     app.data.now = hersir_tui::demo::now_ms();
                     app.tick();
-                    draw(terminal, app)?;
+                    draw(terminal, app, outside)?;
                     continue;
                 }
                 Err(RecvTimeoutError::Disconnected) => return Err(stopped()),
@@ -265,19 +328,25 @@ fn run(terminal: &mut Term, app: &mut App, rx: Receiver<Input>, reader: &term::P
         redraw |= !app.pending.is_empty();
         app.refresh();
         if redraw {
-            draw(terminal, app)?;
+            draw(terminal, app, outside)?;
         }
     }
 }
 
 /// Draws; when a picture that showed has gone or changed, clears the screen and draws again, so no part of it stays
-/// (sixel and iTerm2 pictures stay until each of their cells is written again).
-fn draw(terminal: &mut Term, app: &mut App) -> io::Result<()> {
+/// (sixel and iTerm2 pictures stay until each of their cells is written again). Then the terminal around hersir-tui is
+/// told what changed (the status, the title, the bell: `Outside`), and what undoes it at the exit is kept up to date.
+fn draw(terminal: &mut Term, app: &mut App, outside: &mut Outside) -> io::Result<()> {
     let before = std::mem::take(&mut app.pictures);
     terminal.draw(|f| ui::draw(f, app))?;
     if !before.is_empty() && before != app.pictures {
         terminal.clear()?;
         terminal.draw(|f| ui::draw(f, app))?;
+    }
+    let told = outside.update(app);
+    if !told.is_empty() {
+        term::write(&told)?;
+        term::on_exit(outside.exit());
     }
     Ok(())
 }
@@ -309,11 +378,19 @@ fn take(app: &mut App, input: Input) -> io::Result<bool> {
             }
             // a resize: the draw fits the new size
             Event::Resize(..) => true,
+            // the terminal's focus (asked for with `bell = true`): the bell rings only while it is away
+            Event::FocusGained => {
+                app.terminal_focus = Some(true);
+                false
+            }
+            Event::FocusLost => {
+                app.terminal_focus = Some(false);
+                false
+            }
             Event::Paste(text) => {
                 app.paste(&text);
                 true
             }
-            _ => false,
         },
         // a lost connection shows in the status bar; an event's change loads in `refresh`
         Input::Live(live) => {
