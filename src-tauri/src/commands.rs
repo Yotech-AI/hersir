@@ -828,6 +828,15 @@ pub async fn search_chat_threads(st: State<'_, AppState>, query: String) -> R<Ve
 pub async fn chat_messages(st: State<'_, AppState>, thread_id: String) -> R<Vec<gizai_core::chat::ChatMessage>> {
     off(&st, move |st| gizai_core::chat::messages(&st.db, &thread_id).map_err(e)).await
 }
+/// GA-420: a page of a chat's messages (`chat::messages_page`), so a long chat opens at once, also from another computer:
+/// the newest `limit` (100 when None, at most 500), the `limit` just `before` a message, or those `after` one; whether
+/// there are more before and after it; and, without `before`, the cards the Chief's messages link and the calls that put
+/// cards on hold anywhere in the chat.
+#[tauri::command]
+pub async fn chat_messages_page(st: State<'_, AppState>, thread_id: String, limit: Option<usize>, before: Option<String>, after: Option<String>)
+    -> R<gizai_core::chat::MessagesPage> {
+    off(&st, move |st| gizai_core::chat::messages_page(&st.db, &thread_id, limit, before.as_deref(), after.as_deref()).map_err(e)).await
+}
 /// Sends a message (in a new thread when `thread_id` is None, which runs on `cli` when one was picked under the text box)
 /// with the `files` added to it (paths; the text may be empty then) and starts the Chief's answer; while it is
 /// answering in the thread, the message is queued with its files. Returns the thread id.
