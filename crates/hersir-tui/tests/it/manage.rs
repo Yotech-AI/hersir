@@ -948,3 +948,109 @@ fn at_60_columns_the_goals_hint_is_not_cut_off() {
     let row = row.trim_end();
     assert!(row.ends_with("d writes it.") || row.ends_with('…') || s.shows("d writes it."), "cut off at 60 columns: {row:?}\n{}", s.text());
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Made in the window, shown in hersir-tui (on the fake Hersir, as live.rs: its `rows-changed` notice, then the program's
+// loop)
+
+/// The row of the list that starts with `first` (after the pane's border), its words.
+fn list_row(s: &Screen, first: &str) -> Vec<String> {
+    let row = s.rows().into_iter().find(|r| r.split('│').next_back().unwrap_or("").trim_start().starts_with(first));
+    row.unwrap_or_else(|| panic!("a row for {first}:\n{}", s.text())).split('│').next_back().unwrap().split_whitespace().map(String::from).collect()
+}
+
+/// A project, a client and a label the window makes or changes show in hersir-tui's lists within a second of Hersir's
+/// notice.
+#[test]
+fn a_project_client_or_label_made_in_the_window_shows_within_a_second() {
+    use crate::fake::FakeHersir;
+    use crate::live::{SECOND, pump_until, screen as live};
+    use crate::support::demo_json;
+    use std::time::Instant;
+    let fake = FakeHersir::start();
+    let (mut s, rx) = live(&fake, 160, 30);
+    open(&mut s, Route::to("projects"));
+    s.assert_shows("Groene Fiets webshop");
+
+    // a project renamed in the window
+    let mut projects = demo_json("list_projects");
+    projects.as_array_mut().unwrap().iter_mut().find(|p| p["key"] == "GFW").unwrap()["name"] = json!("Groene Fiets shop two");
+    fake.answer("list_projects", projects);
+    let t = Instant::now();
+    fake.emit("rows-changed", json!({"table": "projects"}));
+    pump_until(&mut s, &rx, SECOND, "the renamed project", |s| s.shows("Groene Fiets shop two"));
+    assert!(t.elapsed() < SECOND);
+
+    // a client made in the window
+    open(&mut s, Route::to("clients"));
+    let mut clients = demo_json("list_clients");
+    let mut new = clients[0].clone();
+    new["id"] = json!("client-from-the-window");
+    new["name"] = json!("Zuidas Bakkerij");
+    clients.as_array_mut().unwrap().push(new);
+    fake.answer("list_clients", clients);
+    let t = Instant::now();
+    fake.emit("rows-changed", json!({"table": "clients"}));
+    pump_until(&mut s, &rx, SECOND, "the new client", |s| s.shows("Zuidas Bakkerij"));
+    assert!(t.elapsed() < SECOND);
+
+    // a label made in the window
+    open(&mut s, Route::to("labels"));
+    let mut labels = demo_json("list_labels");
+    labels.as_array_mut().unwrap().push(json!({"id": "label-from-the-window", "name": "accessibility", "color": "#6f97ff", "cards": 0}));
+    fake.answer("list_labels", labels);
+    let t = Instant::now();
+    fake.emit("rows-changed", json!({"table": "labels"}));
+    pump_until(&mut s, &rx, SECOND, "the new label", |s| s.shows("accessibility"));
+    assert!(t.elapsed() < SECOND);
+}
+
+/// The Projects list's Open column is the window's open cards per project: a card the window makes or closes changes
+/// it within a second (the window's Projects page reads `list_projects` with its counts: `tasks` and `runs` in
+/// src/lib/tables.ts READS).
+#[test]
+fn a_card_written_in_the_window_changes_the_projects_open_cards_within_a_second() {
+    use crate::fake::FakeHersir;
+    use crate::live::{SECOND, pump, screen as live};
+    use crate::support::demo_json;
+    let fake = FakeHersir::start();
+    let (mut s, rx) = live(&fake, 160, 30);
+    open(&mut s, Route::to("projects"));
+    assert_eq!(list_row(&s, "GFW").last().map(String::as_str), Some("4"), "{}", s.text());
+    let mut projects = demo_json("list_projects");
+    projects.as_array_mut().unwrap().iter_mut().find(|p| p["key"] == "GFW").unwrap()["openTasks"] = json!(5);
+    fake.answer("list_projects", projects);
+    fake.emit("rows-changed", json!({"table": "tasks"}));
+    pump(&mut s, &rx, SECOND, |s| list_row(s, "GFW").last().map(String::as_str) == Some("5"));
+    assert_eq!(list_row(&s, "GFW").last().map(String::as_str), Some("5"), "GFW's open cards a second after a card's write:\n{}", s.text());
+}
+
+/// The Clients list's Projects and Open columns are the window's: a project the window makes for a client, or a card
+/// it writes, changes them within a second (the window's Clients page reads `list_clients` with `tasks` and `projects`).
+#[test]
+fn a_project_or_card_made_in_the_window_changes_the_clients_counts_within_a_second() {
+    use crate::fake::FakeHersir;
+    use crate::live::{SECOND, pump, screen as live};
+    use crate::support::demo_json;
+    let fake = FakeHersir::start();
+    let (mut s, rx) = live(&fake, 160, 30);
+    open(&mut s, Route::to("clients"));
+    let counts = |s: &Screen| {
+        let row = list_row(s, "De Groene Fiets");
+        (row[row.len() - 3].clone(), row[row.len() - 2].clone())
+    };
+    assert_eq!(counts(&s), ("1".to_string(), "4".to_string()), "{}", s.text());
+    let mut clients = demo_json("list_clients");
+    let groene = clients.as_array_mut().unwrap().iter_mut().find(|c| c["id"] == GROENE_FIETS).unwrap();
+    groene["projects"] = json!(2);
+    groene["openTasks"] = json!(5);
+    fake.answer("list_clients", clients);
+    // the window makes a project for De Groene Fiets: Hersir writes the project
+    fake.emit("rows-changed", json!({"table": "projects"}));
+    pump(&mut s, &rx, SECOND, |s| counts(s).0 == "2");
+    assert_eq!(counts(&s).0, "2", "De Groene Fiets' projects a second after a project's write:\n{}", s.text());
+    // and a card
+    fake.emit("rows-changed", json!({"table": "tasks"}));
+    pump(&mut s, &rx, SECOND, |s| counts(s).1 == "5");
+    assert_eq!(counts(&s).1, "5", "De Groene Fiets' open cards a second after a card's write:\n{}", s.text());
+}
