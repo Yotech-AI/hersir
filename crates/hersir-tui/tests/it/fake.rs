@@ -90,6 +90,8 @@ struct Sets {
 
 struct State {
     hello: Mutex<Hello>,
+    /// The terminal key it takes now (`KEY`; `set_key`, as Make a new key replaces it).
+    key: Mutex<String>,
     hellos: Mutex<Vec<(Instant, Value)>>,
     requests: Mutex<Vec<Value>>,
     calls: Mutex<Vec<(String, Value)>>,
@@ -152,6 +154,7 @@ impl FakeHersir {
         let sets = Sets::default();
         let state = Arc::new(State {
             hello: Mutex::new(Hello::welcome()),
+            key: Mutex::new(KEY.to_string()),
             hellos: Mutex::new(Vec::new()),
             requests: Mutex::new(Vec::new()),
             calls: Mutex::new(Vec::new()),
@@ -198,6 +201,11 @@ impl FakeHersir {
             c.close.notify_one();
         }
         assert!(wait_until(Duration::from_secs(5), || self.connections() == 0), "connections still open");
+    }
+
+    /// The terminal key it takes from now on, as Hersir's Make a new key does: the old one is refused.
+    pub fn set_key(&self, key: &str) {
+        *lock(&self.state.key) = key.to_string();
     }
 
     pub fn set_hello(&self, hello: Hello) {
@@ -378,7 +386,7 @@ async fn serve(r: Reader, mut w: Writer, state: Arc<State>) {
         Hello::Mcp => (json!({"error": "That isn't Hersir's key."}), false),
         Hello::Refuse(sentence) => (json!({"ok": false, "error": sentence}), false),
         Hello::Welcome { .. } if hello["protocol"] != "hersir-client/1" => (json!({"ok": false, "error": "Hersir doesn't speak that."}), false),
-        Hello::Welcome { .. } if hello["token"] != KEY => (json!({"ok": false, "error": NOT_THE_KEY}), false),
+        Hello::Welcome { .. } if hello["token"] != json!(*lock(&state.key)) =>(json!({"ok": false, "error": NOT_THE_KEY}), false),
         Hello::Welcome { version, min_client } => {
             (json!({"ok": true, "version": version, "host": HOST, "you_id": YOU, "min_client": min_client}), true)
         }

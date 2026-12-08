@@ -16,6 +16,7 @@ mod layout;
 mod live;
 mod program;
 mod runs;
+mod sections;
 mod started;
 mod support;
 mod views;

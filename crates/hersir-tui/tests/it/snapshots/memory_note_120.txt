@@ -1,0 +1,30 @@
+ Chief                                  │ Memory · Dependencies/Mollie webhooks                             1–27 of 28
+                                        │ Updated yesterday by Jeffrey · version 2
+                                        │
+                                        │ type          dependency
+                                        │ tags          payments
+                                        │ project       Groene Fiets webshop
+                                        │ updated       2026-11-05
+                                        │
+                                        │ Mollie webhooks
+                                        │
+                                        │ What it is
+                                        │
+                                        │ Mollie calls `/webhooks/mollie` with only the payment's id; we fetch the
+                                        │ payment to learn its status.
+          The Chief opens here.         │
+                                        │ Gotchas
+                                        │
+                                        │ • A webhook can come before the redirect back from the checkout.
+                                        │ • Mollie retries a failed webhook for up to 26 hours: answer 200 once it is
+                                        │   stored.
+                                        │ • See [[Warehouse CSV]] for the same retry rule on stock, and [[Refund
+                                        │   flow]].
+                                        │
+                                        │ Links 2
+                                        │   Warehouse CSV                                                       Lessons
+                                        │   Refund flow                                                     No note yet
+                                        │
+                                        │ Linked from 1
+                                        │ Enter a link · e edit · m move · n new note · Esc back
+ ◆ 8 need you   ● 3 at work                                                                          Demo data   ? keys

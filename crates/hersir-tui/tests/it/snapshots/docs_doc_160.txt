@@ -1,0 +1,30 @@
+ Chief                                               │ Docs · GFW Groene Fiets webshop
+                                                     │ Payments with Mollie
+                                                     │ GFW Groene Fiets webshop · version 4 · saved 2h ago
+                                                     │
+                                                     │ The shop takes payments through Mollie: iDEAL, cards and Bancontact.
+                                                     │
+                                                     │ Webhooks
+                                                     │
+                                                     │ Mollie calls `POST /webhooks/mollie` when a payment changes. The handler:
+                                                     │
+                                                     │ 1. reads the payment again from Mollie (never trusts the request),
+                                                     │ 2. updates the order,
+                                                     │ 3. queues `RetryPaymentEvents` when Mollie can't be reached.
+                                                     │
+                The Chief opens here.                │ │ A webhook may come twice. Every step is safe to run again.
+                                                     │
+                                                     │ Refunds
+                                                     │
+                                                     │ ☑ Full refunds from the order page
+                                                     │ ☐ Partial refunds (GFW-8)
+                                                     │
+                                                     │ See the Mollie docs (https://docs.mollie.com) for the payment states.
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │ e edit in your editor · r rename · Esc back
+ ◆ 8 need you   ● 3 at work                                                                                                                  Demo data   ? keys

@@ -1,0 +1,30 @@
+ Chief                                               │ Settings · Data and backups
+                                                     │ Runs and limits       │ Everything Hersir stores lives in this folder on this computer.
+                                                     │ Coding CLIs           │ Data folder                 /home/you/.local/share/gizai-browser
+                                                     │ MCP servers           │ Worktrees                   /home/you/.local/share/gizai-browser/worktrees
+                                                     │ Notifications         │ Run logs                    /home/you/.local/share/gizai-browser/runs
+                                                     │ Data and backups      │
+                                                     │ Worktrees             │ Backups
+                                                     │ Updates               │ Copies of your data in a folder you choose; keys and passwords are left out.
+                                                     │ Remote                │ Folder                      /home/you/Dropbox/Hersir backups
+                                                     │ Claude Desktop        │ When                        Daily
+                                                     │ Hersir Cloud          │ Also when I quit            Off
+                                                     │ Terminal key          │ Keep                        10 backups
+                                                     │ Appearance            │ Last and next               Last backup: 3h ago (1.1 MB) · Next: within the hour
+                                                     │ GitHub and Bitbucket  │                             Back up now
+                The Chief opens here.                │                       │
+                                                     │                       │ Backups                     Newest first, from every computer that backs up to
+                                                     │                       │                             this folder.
+                                                     │                       │ 3h ago     Daily                                                          7.4 MB
+                                                     │                       │ yesterday  By hand                                                        7.3 MB
+                                                     │                       │ 2d ago     Daily · from work-laptop                                       7.1 MB
+                                                     │                       │   A newer Hersir made it (0.16.0): update Hersir to restore it
+                                                     │                       │ Restore from another folder: Open it in the window: hersir --window.
+                                                     │                       │
+                                                     │                       │
+                                                     │                       │
+                                                     │                       │
+                                                     │                       │
+                                                     │                       │
+                                                     │ Enter change the folder (empty: no backups)
+ ◆ 8 need you   ● 3 at work                                                                                                                  Demo data   ? keys

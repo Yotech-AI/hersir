@@ -1,0 +1,30 @@
+ Chief                                  │ Memory 7
+                                        │ Agents/Backend Agent 1
+                                        │   Notes                                                                3h ago
+                                        │
+                                        │ Agents/Frontend Agent 1
+                                        │   Notes                                                                2d ago
+                                        │
+                                        │ Chief 1
+                                        │   Notes                                                               40m ago
+                                        │
+                                        │ Dependencies 1
+                                        │   Mollie webhooks                                                   yesterday
+                                        │
+                                        │ Deployments 1
+          The Chief opens here.         │   Groene Fiets webshop                                                 5d ago
+                                        │
+                                        │ Lessons 1
+                                        │   Warehouse CSV                                                        2h ago
+                                        │
+                                        │ Standards 1
+                                        │   Rust style                                                           6d ago
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │ Enter read · / search · r recently changed · n new note
+ ◆ 8 need you   ● 3 at work                                                                          Demo data   ? keys

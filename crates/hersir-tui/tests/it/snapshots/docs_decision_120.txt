@@ -1,0 +1,30 @@
+ Chief                                  │ Docs · GFW Groene Fiets webshop
+                                        │ 0003 · Retry failed Mollie webhooks three times
+                                        │ accepted · Decided 2026-11-03 · docs/decisions/0003-retry-mollie-webhooks.md
+                                        │
+                                        │ Context
+                                        │ Mollie sometimes can't reach the shop, and a missed webhook left orders on
+                                        │ `open`.
+                                        │
+                                        │ Decision
+                                        │ The shop reads the payment again and retries three times, after 1, 5 and 30
+                                        │ minutes.
+                                        │
+                                        │ • After three failures the order needs attention.
+                                        │ • The admin lists those orders.
+          The Chief opens here.         │
+                                        │ Consequences
+                                        │ An order is never left on open without someone seeing it. See Mollie's
+                                        │ webhooks (https://docs.mollie.com/overview/webhooks).
+                                        │
+                                        │ Related files
+                                        │   app/Jobs/RetryPaymentEvents.php
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │ Esc back
+ ◆ 8 need you   ● 3 at work                                                                          Demo data   ? keys

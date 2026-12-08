@@ -392,7 +392,8 @@ fn slash_searches_every_card_and_words_after_gt_find_the_same() {
     let mut s = Screen::new(160, 30);
     s.keys("/");
     assert_eq!(bottom(&s), " /");
-    assert!(list_title(&s).contains(" Cards 20 of 20 "), "{}", list_title(&s));
+    // every open card, then Memory's notes and the docs (GA-415): 20 + 7 + 4
+    assert!(list_title(&s).contains(" Search 31 of 31 "), "{}", list_title(&s));
     // in the order of their ids with nothing typed
     assert!(list_rows(&s)[0].starts_with("GFW-1  Mollie webhook: retry failed payment updates · In progress"), "{:?}", list_rows(&s));
     s.typed("wishlst");
@@ -401,7 +402,7 @@ fn slash_searches_every_card_and_words_after_gt_find_the_same() {
         "{:?}",
         list_rows(&s)
     );
-    assert!(list_title(&s).contains(" of 20 "));
+    assert!(list_title(&s).contains(" of 31 "));
     // the preview from 120 columns: its column and assignee
     s.assert_shows("Column    To do");
     s.keys("Enter");
@@ -410,9 +411,9 @@ fn slash_searches_every_card_and_words_after_gt_find_the_same() {
     s.assert_shows("GFW-5 · Groene Fiets webshop");
     s.keys("Esc");
 
-    // >wishlist: no command, so the cards
+    // >wishlist: no command, so the search
     s.keys(">").typed("wishlist");
-    assert!(list_title(&s).contains(" Cards "), "{}", list_title(&s));
+    assert!(list_title(&s).contains(" Search "), "{}", list_title(&s));
     assert!(list_rows(&s)[0].starts_with("GFW-5  Wishlist"), "{:?}", list_rows(&s));
     s.keys("Enter");
     assert_eq!(s.view(), "card");
