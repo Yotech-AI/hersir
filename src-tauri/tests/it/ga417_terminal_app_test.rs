@@ -68,6 +68,44 @@ fn hersirs_own_options_are_the_ones_main_knows() {
     }
 }
 
+/// GA-427: main.rs answers --version, --help, --backup and --window --background before it reads the login shell's PATH
+/// (`adopt_login_path`, up to 5 seconds on macOS, and ending the shell can add a line on stderr), and it still reads it
+/// once, after `terminal_app::open` and before `gizai_lib::run`, with nothing before it that starts a thread.
+#[test]
+fn main_answers_its_own_options_before_it_reads_the_login_shell_and_reads_it_before_run() {
+    let main = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs")).unwrap();
+    let body = &main[main.find("fn main() {").expect("fn main")..];
+    let at = |needle: &str| body.find(needle).unwrap_or_else(|| panic!("{needle} not in main"));
+    let adopt = at("gizai_lib::shell_path::adopt_login_path();");
+    assert_eq!(body.matches("adopt_login_path()").count(), 1, "adopt_login_path once");
+    assert!(at("gizai_lib::terminal_app::open(&args);") < adopt, "terminal_app::open first");
+    for answer in [
+        "println!(\"hersir {}\", env!(\"CARGO_PKG_VERSION\"));",
+        "println!(\"{HELP}\");",
+        "gizai_lib::backup_data_dir(",
+        "std::process::exit(2);",
+    ] {
+        assert!(at(answer) < adopt, "{answer} comes before adopt_login_path");
+    }
+    assert!(adopt < at("gizai_lib::run("), "adopt_login_path before run");
+    let code: String = body[..adopt].lines().filter(|l| !l.trim_start().starts_with("//")).collect();
+    for word in ["thread", "spawn", "tokio", "tauri::"] {
+        assert!(!code.contains(word), "{word} before adopt_login_path");
+    }
+}
+
+/// GA-427: `hersir --version` outside a terminal prints exactly `hersir <version>`, and nothing on stderr (on macOS no
+/// line about ending the login shell: it isn't read for --version).
+#[test]
+fn version_prints_exactly_its_version_and_nothing_on_stderr() {
+    for arg in ["--version", "-V"] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_hersir")).arg(arg).output().unwrap();
+        assert!(out.status.success(), "{arg}: {out:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), format!("hersir {}\n", env!("CARGO_PKG_VERSION")), "{arg}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "", "{arg}");
+    }
+}
+
 #[test]
 fn window_with_background_is_refused_and_either_alone_is_not() {
     let wb = terminal_app::window_and_background::<&str>;
