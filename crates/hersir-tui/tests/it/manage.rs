@@ -1054,3 +1054,122 @@ fn a_project_or_card_made_in_the_window_changes_the_clients_counts_within_a_seco
     pump(&mut s, &rx, SECOND, |s| counts(s).1 == "5");
     assert_eq!(counts(&s).1, "5", "De Groene Fiets' open cards a second after a card's write:\n{}", s.text());
 }
+
+/// A client's page lists its projects with the window's counts: a card the window writes changes the `N open` on its
+/// project line within a second (the window's client page reads `list_projects` with `tasks`), and Enter on that line
+/// opens the project's page.
+#[test]
+fn a_card_written_in_the_window_changes_a_clients_project_line_and_enter_opens_the_project() {
+    use crate::fake::FakeHersir;
+    use crate::live::{SECOND, pump_until, screen as live};
+    use crate::support::demo_json;
+    let fake = FakeHersir::start();
+    let (mut s, rx) = live(&fake, 160, 30);
+    open(&mut s, Route::item("client", GROENE_FIETS));
+    assert_eq!(s.view(), "client");
+    s.assert_shows("Groene Fiets webshop · Active · 4 open");
+    let mut projects = demo_json("list_projects");
+    projects.as_array_mut().unwrap().iter_mut().find(|p| p["key"] == "GFW").unwrap()["openTasks"] = json!(6);
+    fake.answer("list_projects", projects);
+    fake.emit("rows-changed", json!({"table": "tasks"}));
+    pump_until(&mut s, &rx, SECOND, "GFW's open cards on De Groene Fiets' page", |s| s.shows("Groene Fiets webshop · Active · 6 open"));
+    // a run's write too (the window's list_projects reads runs for this month's cost)
+    let mut projects = demo_json("list_projects");
+    projects.as_array_mut().unwrap().iter_mut().find(|p| p["key"] == "GFW").unwrap()["openTasks"] = json!(7);
+    fake.answer("list_projects", projects);
+    fake.emit("rows-changed", json!({"table": "runs"}));
+    pump_until(&mut s, &rx, SECOND, "the project line after a run's write", |s| s.shows("Groene Fiets webshop · Active · 7 open"));
+    // Enter on the project line opens it: ↓ selects the first row in sight, its first contact; De Groene Fiets has two
+    // contacts, so the third ↓ is on the project
+    s.keys("Down").keys("Down").keys("Down");
+    s.keys("Enter");
+    assert_eq!(s.view(), "project", "{}", s.text());
+    s.assert_shows("Groene Fiets webshop");
+}
+
+/// What a write loads again with the Projects or the Clients list open: the list's own read with its counts, once; the
+/// shared projects and clients (the board's, the sidebar's, the pickers') only when a project or client itself changed,
+/// as the window's `COUNTS` and `counts: false`.
+#[test]
+fn the_projects_and_clients_lists_load_their_counts_once_and_the_shared_data_leaves_them_out() {
+    use crate::fake::FakeHersir;
+    use crate::live::{pump, screen as live};
+    use std::time::Duration;
+    let fake = FakeHersir::start();
+    let (mut s, rx) = live(&fake, 160, 30);
+    let wait = |s: &mut Screen| {
+        pump(s, &rx, Duration::from_millis(300), |_| false);
+    };
+    let called = |before: usize| -> Vec<String> {
+        let mut c: Vec<String> = fake.called_since(before).into_iter().filter(|c| !c.starts_with("terminal_")).collect();
+        c.sort();
+        c
+    };
+
+    open(&mut s, Route::to("projects"));
+    // a card's write: the Projects list's counts, not the shared projects
+    let before = fake.calls().len();
+    fake.emit("rows-changed", json!({"table": "tasks"}));
+    wait(&mut s);
+    assert_eq!(called(before), ["list_chat_threads", "list_projects", "list_tasks"]);
+    // a run's write: the Projects list's cost and counts, and the cards (a run's start sets its card's branch)
+    let before = fake.calls().len();
+    fake.emit("rows-changed", json!({"table": "runs"}));
+    wait(&mut s);
+    assert_eq!(called(before).iter().filter(|c| *c == "list_projects").count(), 1, "{:?}", called(before));
+    assert!(!called(before).contains(&"list_clients".to_string()), "{:?}", called(before));
+    // a project's write: the shared projects and the Projects list's own
+    let before = fake.calls().len();
+    fake.emit("rows-changed", json!({"table": "projects"}));
+    wait(&mut s);
+    assert_eq!(called(before).iter().filter(|c| *c == "list_projects").count(), 2, "{:?}", called(before));
+    s.keys("Esc");
+
+    open(&mut s, Route::to("clients"));
+    // a card's write: the Clients list's counts, not the shared clients or projects
+    let before = fake.calls().len();
+    fake.emit("rows-changed", json!({"table": "tasks"}));
+    wait(&mut s);
+    assert_eq!(called(before), ["list_chat_threads", "list_clients", "list_tasks"]);
+    // a project's write: the Clients list's counts and the shared projects, not the shared clients
+    let before = fake.calls().len();
+    fake.emit("rows-changed", json!({"table": "projects"}));
+    wait(&mut s);
+    let c = called(before);
+    assert_eq!(c.iter().filter(|c| *c == "list_clients").count(), 1, "{c:?}");
+    assert_eq!(c.iter().filter(|c| *c == "list_projects").count(), 1, "{c:?}");
+    // a contact's write: the Clients list and the shared clients
+    let before = fake.calls().len();
+    fake.emit("rows-changed", json!({"table": "contacts"}));
+    wait(&mut s);
+    assert_eq!(called(before), ["list_clients", "list_clients"]);
+}
+
+/// A reload that fails keeps the rows the list had; a list that never loaded says so, with Hersir's sentence.
+#[test]
+fn a_failed_reload_keeps_the_rows_and_a_list_that_never_loaded_says_why() {
+    use crate::fake::FakeHersir;
+    use crate::live::{pump, screen as live};
+    use std::time::Duration;
+    let fake = FakeHersir::start();
+    let (mut s, rx) = live(&fake, 160, 30);
+    open(&mut s, Route::to("projects"));
+    s.assert_shows("Groene Fiets webshop");
+    open(&mut s, Route::to("clients"));
+    s.assert_shows("De Groene Fiets");
+    fake.refuse("list_projects", "The database is busy.", "failed");
+    fake.refuse("list_clients", "The database is busy.", "failed");
+    fake.emit("rows-changed", json!({"table": "tasks"}));
+    pump(&mut s, &rx, Duration::from_millis(300), |_| false);
+    s.assert_shows("De Groene Fiets");
+    s.assert_hides("Couldn't load the clients");
+    s.keys("Esc");
+    assert_eq!(s.view(), "projects");
+    s.assert_shows("Groene Fiets webshop");
+    s.assert_hides("Couldn't load the projects");
+
+    open(&mut s, Route::to("projects"));
+    s.assert_shows("Couldn't load the projects: The database is busy.");
+    open(&mut s, Route::to("clients"));
+    s.assert_shows("Couldn't load the clients: The database is busy.");
+}
