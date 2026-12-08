@@ -1,18 +1,18 @@
- Chief                                               │ ● GFW-1 · Changes
-                                                     │ Since origin/main
+ Chief · Claude Code  ◆ 2 calls wait for your OK · a │ ● GFW-1 · Changes
+> Split GA-403's plan into cards                     │ Since origin/main
                                                      │ +32 −7 · 5 files · * 2 files not committed yet
-                                                     │
+● I'll make one card per phase, in Backlog.          │
                                                      │ M app/Http/Controllers/MollieWebhookController.php                                                 +5 −7
-                                                     │ A app/Jobs/RetryPaymentEvents.php                                                                 +22 −0
-                                                     │ R docs/payments.md → docs/payments/webhooks.md                                                   Renamed
-                                                     │ A public/img/needs-attention.png                                                                Binary *
-                                                     │ A …sources/views/components/orders/needs-attention/list-of-orders-that-need-attention.blade.php  +5 −0 *
+● hersir - create_task (MCP)                         │ A app/Jobs/RetryPaymentEvents.php                                                                 +22 −0
+  ⎿  Made GA-404 in Backlog                          │ R docs/payments.md → docs/payments/webhooks.md                                                   Renamed
+● hersir - move_task (MCP)                           │ A public/img/needs-attention.png                                                                Binary *
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │ A …sources/views/components/orders/needs-attention/list-of-orders-that-need-attention.blade.php  +5 −0 *
+                                                     │
+>                                                    │
                                                      │
                                                      │
                                                      │
                                                      │
-                                                     │
-                The Chief opens here.                │
                                                      │
                                                      │
                                                      │

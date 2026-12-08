@@ -17,8 +17,8 @@
 │ >files [id]             The card's files, its project's and its client's (as…│
 │ >shell [id]             Your shell in the card's worktree (as !)             │
 │ >pr [id]                The card's pull request in the browser (as p)        │
-│ >runs                   At work: the runs that work now (as w)               │
-│ >inbox                  The Inbox: what needs you (as i)                     │
-│ >sidebar                Show or hide the sidebar                             │
+│ >chief                  The Chief's pane, with focus, continuing its session │
+│ >chief open             The same as >chief                                   │
+│ >chief resume           The same as >chief                                   │
 └──────────────────────────────────────────────────────────────────────────────┘
  >

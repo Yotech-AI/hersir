@@ -526,10 +526,13 @@ fn i_opens_the_inbox_from_every_view_in_the_boards_pane() {
     s.keys("Esc");
     assert_eq!(s.view(), "card");
     s.keys("Esc");
-    // from the focused Chief pane: the Inbox opens in the board's pane, focused
+    // from the focused Chief pane, its session open, i is its CLI's (GA-413); >inbox at a message's start opens the
+    // Inbox in the board's pane, focused
     s.keys("Tab");
     assert_eq!(s.app.focus, 0);
     s.keys("i");
+    assert_eq!((s.app.focus, s.view()), (0, "chief"), "i in the Chief's pane goes to its CLI");
+    s.keys("Enter >").typed("inbox").keys("Enter");
     assert_eq!(s.app.focus, 1);
     assert_eq!(s.view(), "inbox");
     // a card opened from the Inbox; i brings the Inbox under it back, not a second one
@@ -540,9 +543,9 @@ fn i_opens_the_inbox_from_every_view_in_the_boards_pane() {
     assert_eq!(s.view(), "inbox");
     assert_eq!(s.app.panes[1].stack.len(), depth - 1);
     assert_eq!(s.app.panes[1].stack.iter().filter(|v| v.info().name == "inbox").count(), 1);
-    // under 120 columns too
+    // under 120 columns too (from the Chief's pane: >inbox)
     let mut s = Screen::new(80, 24);
-    s.keys("Tab i");
+    s.keys("Tab >").typed("inbox").keys("Enter");
     assert_eq!(s.view(), "inbox");
     s.assert_shows("Inbox 8");
 }

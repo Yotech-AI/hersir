@@ -1,18 +1,18 @@
- Chief                                  │ ◆ GFW-5 · Groene Fiets webshop                                     1–28 of 38
-                                        │ Wishlist: save a bike for later
+ Chief · Claude Code                ◆ 2 │ ◆ GFW-5 · Groene Fiets webshop                                     1–28 of 38
+> Split GA-403's plan into cards        │ Wishlist: save a bike for later
                                         │
-                                        │ Column        To do
-                                        │ Assignee      Frontend Agent
+● I'll make one card per phase, in Backl│ Column        To do
+og.                                     │ Assignee      Frontend Agent
                                         │ Priority      Medium
-                                        │ Labels        frontend
-                                        │ Builds on     None
-                                        │ Needed by     None
-                                        │ Hold          ◆ Needs your decision
-                                        │               Should a wishlist without an account live in the browser, or
+● hersir - create_task (MCP)            │ Labels        frontend
+  ⎿  Made GA-404 in Backlog             │ Builds on     None
+● hersir - move_task (MCP)              │ Needed by     None
+  ⎿  Waiting for your OK: move GFW-7 to │ Hold          ◆ Needs your decision
+In progress                             │               Should a wishlist without an account live in the browser, or
                                         │               ask the customer to sign in first?
-                                        │ Pull request  None yet
+>                                       │ Pull request  None yet
                                         │
-          The Chief opens here.         │ Description
+                                        │ Description
                                         │   Context
                                         │
                                         │   Customers want to keep a bike for later and find it again on their next

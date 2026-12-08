@@ -357,20 +357,23 @@ fn w_opens_at_work_from_every_view_but_not_while_typing_and_esc_goes_back() {
     s.keys("l l j Enter / w");
     assert_eq!(s.view(), "card");
     s.keys("Esc Esc");
-    // from the Chief's pane: in the board's pane, which gets the focus
+    // from the Chief's pane, its session open, w is its CLI's (GA-413); >runs opens At work in the board's pane, which
+    // gets the focus
     s.keys("Tab");
     assert_eq!(s.app.focus, 0);
     s.keys("w");
+    assert_eq!((s.app.focus, s.view()), (0, "chief"), "w in the Chief's pane goes to its CLI");
+    s.keys("Enter >").typed("runs").keys("Enter");
     assert_eq!(s.app.focus, 1);
     assert_eq!(s.view(), "work");
     // narrow, with the Chief's pane shown: the board's pane shows, with At work
     let mut s = Screen::new(80, 24);
     s.keys("Tab");
-    s.assert_shows("The Chief opens here.");
-    s.keys("w");
+    s.assert_shows("Split GA-403's plan into cards");
+    s.keys(">").typed("runs").keys("Enter");
     assert_eq!(s.view(), "work");
     s.assert_shows("At work 3");
-    s.assert_hides("The Chief opens here.");
+    s.assert_hides("Split GA-403's plan into cards");
 }
 
 #[test]

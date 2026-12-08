@@ -1,4 +1,4 @@
- Chief                                  │ Inbox 8                                                            1–27 of 46
+ Chief   ◆ 2 calls wait for your OK · a │ Inbox 8                                                            1–27 of 46
                                         │ From the Chief 2
                                         │ ◆ Approval  Chief in the terminal, 7 Dec 14:02 · 2 to approve · 12m ago
                                         │     This chat used fetching a web page, a tool from outside Hersir, so Hersir
@@ -12,7 +12,7 @@
                                         │       memory_write
                                         │       Note  Lessons/Warehouse CSV
                                         │         # Warehouse CSV
-          The Chief opens here.         │
+                                        │
                                         │         The warehouse exports its stock as CSV, one row per SKU.
                                         │       − It comes once a day.
                                         │       + It comes every 15 minutes, in `stock_on_hand`.
@@ -25,6 +25,6 @@
                                         │     The Frontend Agent needs adb to put the driver app on the test phone.
                                         │     Frontend Agent asks you to run:
                                         │       sudo pacman -S android-tools
-                                        │
-                                        │ Enter answer · A approve all 2
+ This source has no terminals.          │
+ Enter tries again · n starts a new ses…│ Enter answer · A approve all 2
  ◆ 8 need you   ● 3 at work                                                                          Test data   ? keys

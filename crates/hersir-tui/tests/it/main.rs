@@ -4,6 +4,7 @@
 mod board;
 mod card;
 mod changes;
+mod chief;
 mod client;
 mod colours;
 mod commands;

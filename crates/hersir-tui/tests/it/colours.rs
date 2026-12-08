@@ -103,11 +103,21 @@ fn dark_and_light_are_readable() {
             assert!(contrast(text_fg, screen_bg) >= 4.5, "text on the screen in {mode:?} {colors:?}: {:.2}", contrast(text_fg, screen_bg));
             let mut worst = (f64::MAX, String::new());
             for (keys, s) in screens(theme, 120, 40) {
+                // the Chief's session (GA-413) shows the CLI's own colours: its first 16 are the terminal's theme, as
+                // the CLI gets them on its own; its default colours are Hersir's, and checked as the rest
+                let session = {
+                    let a = s.app.areas[0];
+                    ratatui::layout::Rect { y: a.y + 1, height: a.height.saturating_sub(1), ..a }
+                };
                 for y in 0..40 {
                     for x in 0..120 {
                         let c = s.cell(x, y);
                         let sym = c.symbol();
                         if sym.trim().is_empty() || lines.contains(sym) {
+                            continue;
+                        }
+                        let clis_own = |c: Color| matches!(c, Color::Indexed(i) if i < 16);
+                        if session.contains(ratatui::layout::Position { x, y }) && (clis_own(c.fg) || clis_own(c.bg)) {
                             continue;
                         }
                         if c.fg == Color::Reset || c.bg == Color::Reset {

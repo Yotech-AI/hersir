@@ -17,8 +17,8 @@
 │ >files [id]             The card's files, its project's …│
 │ >shell [id]             Your shell in the card's worktre…│
 │ >pr [id]                The card's pull request in the b…│
-│ >runs                   At work: the runs that work now …│
-│ >inbox                  The Inbox: what needs you (as i) │
-│ >sidebar                Show or hide the sidebar         │
+│ >chief                  The Chief's pane, with focus, co…│
+│ >chief open             The same as >chief               │
+│ >chief resume           The same as >chief               │
 └──────────────────────────────────────────────────────────┘
  >

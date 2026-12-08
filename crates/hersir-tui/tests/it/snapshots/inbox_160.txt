@@ -1,4 +1,4 @@
- Chief                                               │ Inbox 8                                                                                       1–27 of 43
+ Chief                ◆ 2 calls wait for your OK · a │ Inbox 8                                                                                       1–27 of 43
                                                      │ From the Chief 2
                                                      │ ◆ Approval  Chief in the terminal, 7 Dec 14:02 · 2 to approve · 12m ago
                                                      │     This chat used fetching a web page, a tool from outside Hersir, so Hersir didn't run these.
@@ -12,7 +12,7 @@
                                                      │         # Warehouse CSV
                                                      │
                                                      │         The warehouse exports its stock as CSV, one row per SKU.
-                The Chief opens here.                │       − It comes once a day.
+                                                     │       − It comes once a day.
                                                      │       + It comes every 15 minutes, in `stock_on_hand`.
                                                      │       + Two failed reads in a row warn in the admin.
                                                      │ ◆ Question  GFW-5: a wishlist in the browser, or after signing in? GFW-5 · 25m ago
@@ -25,6 +25,6 @@
                                                      │       sudo pacman -S android-tools
                                                      │
                                                      │ To do · My team 2
-                                                     │ ◆ GFW-6 Checkout: show the delivery date before payment
-                                                     │ Enter answer · A approve all 2
+ This source has no terminals.                       │ ◆ GFW-6 Checkout: show the delivery date before payment
+ Enter tries again · n starts a new session          │ Enter answer · A approve all 2
  ◆ 8 need you   ● 3 at work                                                                                                                  Test data   ? keys

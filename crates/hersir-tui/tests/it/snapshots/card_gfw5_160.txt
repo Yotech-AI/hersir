@@ -1,18 +1,18 @@
- Chief                                               │ ◆ GFW-5 · Groene Fiets webshop                                                                1–28 of 37
-                                                     │ Wishlist: save a bike for later
+ Chief · Claude Code  ◆ 2 calls wait for your OK · a │ ◆ GFW-5 · Groene Fiets webshop                                                                1–28 of 37
+> Split GA-403's plan into cards                     │ Wishlist: save a bike for later
                                                      │
-                                                     │ Column        To do
+● I'll make one card per phase, in Backlog.          │ Column        To do
                                                      │ Assignee      Frontend Agent
-                                                     │ Priority      Medium
-                                                     │ Labels        frontend
-                                                     │ Builds on     None
-                                                     │ Needed by     None
+● hersir - create_task (MCP)                         │ Priority      Medium
+  ⎿  Made GA-404 in Backlog                          │ Labels        frontend
+● hersir - move_task (MCP)                           │ Builds on     None
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │ Needed by     None
                                                      │ Hold          ◆ Needs your decision
-                                                     │               Should a wishlist without an account live in the browser, or ask the customer to sign in
+>                                                    │               Should a wishlist without an account live in the browser, or ask the customer to sign in
                                                      │               first?
                                                      │ Pull request  None yet
                                                      │
-                The Chief opens here.                │ Description
+                                                     │ Description
                                                      │   Context
                                                      │
                                                      │   Customers want to keep a bike for later and find it again on their next visit, also without an

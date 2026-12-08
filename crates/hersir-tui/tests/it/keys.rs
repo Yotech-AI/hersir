@@ -135,12 +135,19 @@ fn the_keys_in_design_terminal_md_are_the_ones_question_mark_lists() {
 
 #[test]
 fn q_and_ctrl_c_close_from_every_view() {
-    for (keys, close) in [("", "q"), ("", "Ctrl+C"), ("l j Enter", "q"), ("l j Enter", "Ctrl+C"), ("Tab", "q"), ("Tab", "Ctrl+C"), ("/ a", "Ctrl+C"), ("l j Enter / a", "Ctrl+C"), ("t", "Ctrl+C"), ("?", "Ctrl+C")] {
+    for (keys, close) in [("", "q"), ("", "Ctrl+C"), ("l j Enter", "q"), ("l j Enter", "Ctrl+C"), ("Tab Ctrl+]", "q"), ("Tab Ctrl+]", "Ctrl+C"), ("/ a", "Ctrl+C"), ("l j Enter / a", "Ctrl+C"), ("t", "Ctrl+C"), ("?", "Ctrl+C")] {
         let mut s = Screen::new(120, 30);
         s.keys(keys);
         assert!(!s.app.quit);
         s.keys(close);
         assert!(s.app.quit, "{close} after {keys:?} closes hersir-tui");
+    }
+    // in the Chief's pane, its session open, q and Ctrl+C are its CLI's (GA-413): nothing closes
+    for close in ["q", "Ctrl+C"] {
+        let mut s = Screen::new(120, 30);
+        s.keys("Tab");
+        s.keys(close);
+        assert!(!s.app.quit, "{close} in the Chief's pane goes to its CLI");
     }
     // a capital Q isn't q
     let mut s = Screen::new(120, 30);
@@ -148,7 +155,8 @@ fn q_and_ctrl_c_close_from_every_view() {
     assert!(!s.app.quit);
 }
 
-/// Wide: Tab and Shift+Tab move the focus between the Chief's pane and the board. Narrow: they show the other pane.
+/// Wide: Tab and Shift+Tab move the focus from the board to the Chief's pane; there, its session open, they are its
+/// CLI's (GA-413), and Ctrl+] or a click on the board moves it back. Narrow: they show the other pane; Ctrl+] the board.
 #[test]
 fn tab_and_shift_tab_move_between_panes() {
     let mut s = Screen::new(120, 30);
@@ -156,36 +164,44 @@ fn tab_and_shift_tab_move_between_panes() {
     s.keys("Tab");
     assert_eq!(s.app.focus, 0);
     assert_eq!(s.view(), "chief");
-    // keys for the board don't reach it while the Chief's pane has the focus
-    let before = s.text();
+    // keys for the board don't reach it while the Chief's pane has the focus (they go to its CLI)
+    let board = |s: &Screen| s.rows().iter().map(|r| r.chars().skip(41).collect::<String>()).collect::<Vec<_>>();
+    let before = board(&s);
     s.keys("j l Enter");
-    assert_eq!(s.text(), before);
-    s.keys("Tab");
-    assert_eq!(s.app.focus, 1);
+    assert_eq!(board(&s), before);
+    // Tab and Shift+Tab are the CLI's in its pane
+    s.keys("Tab BackTab");
+    s.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::SHIFT));
+    assert_eq!(s.app.focus, 0, "Tab and Shift+Tab go to the Chief's CLI");
+    s.keys("Ctrl+]");
+    assert_eq!(s.app.focus, 1, "Ctrl+] leaves the pane");
     s.keys("BackTab");
     assert_eq!(s.app.focus, 0);
+    s.keys("Ctrl+]");
     s.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::SHIFT));
-    assert_eq!(s.app.focus, 1, "Tab with Shift is Shift+Tab");
+    assert_eq!(s.app.focus, 0, "Tab with Shift is Shift+Tab");
     // a click on a pane focuses it
+    s.click(100, 5);
+    assert_eq!(s.app.focus, 1);
     s.click(5, 5);
     assert_eq!(s.app.focus, 0);
 
     let mut s = Screen::new(80, 24);
-    s.assert_hides("The Chief opens here.");
+    s.assert_hides("Split GA-403's plan");
     s.keys("Tab");
-    s.assert_shows("The Chief opens here.");
-    s.assert_hides("Backlog");
-    s.keys("Tab");
-    s.assert_shows("Backlog");
+    s.assert_shows("Split GA-403's plan");
+    s.assert_hides("Backlog 3");
+    s.keys("Ctrl+]");
+    s.assert_shows("Backlog 3");
     s.keys("BackTab");
-    s.assert_shows("The Chief opens here.");
+    s.assert_shows("Split GA-403's plan");
     // a click on a pane's name shows it
     s.click_on("Board");
-    s.assert_shows("Backlog");
+    s.assert_shows("Backlog 3");
     s.click_on("Chief");
-    s.assert_shows("The Chief opens here.");
+    s.assert_shows("Split GA-403's plan");
     // the card stays open under Tab
-    s.keys("Tab l j Enter Tab Tab");
+    s.keys("Ctrl+] l j Enter Tab Ctrl+]");
     s.assert_shows("GFW-5 · Groene Fiets webshop");
 }
 
@@ -210,15 +226,18 @@ fn esc_goes_back() {
 fn the_multiplexers_keys_do_nothing() {
     let chords = ["Ctrl+B", "Ctrl+G", "Ctrl+P", "Ctrl+T", "Ctrl+N", "Ctrl+H", "Ctrl+S", "Ctrl+O", "Ctrl+Q", "Ctrl+A", "Ctrl+J", "Ctrl+K", "Ctrl+L",
         "Alt+h", "Alt+j", "Alt+k", "Alt+l", "Alt+n", "Alt+f", "Alt+i", "Alt+o", "Alt+[", "Alt+]", "Alt+=", "Alt+-", "Alt+q", "Alt+?", "Alt+/", "Ctrl+/"];
+    // in the Chief's pane (Tab), its session open, every chord is its CLI's (GA-413): the board's side stays as it was
+    let board = |s: &Screen| s.rows().iter().map(|r| r.chars().skip(41).collect::<String>()).collect::<Vec<_>>().join("\n");
     for start in ["", "l j Enter", "Tab"] {
         let mut s = Screen::new(120, 30);
         s.keys(start);
-        let (before, focus, view) = (s.text(), s.app.focus, s.view());
+        let seen = |s: &Screen| if start == "Tab" { board(s) } else { s.text() };
+        let (before, focus, view) = (seen(&s), s.app.focus, s.view());
         for c in chords {
             s.keys(c);
             assert!(!s.app.quit, "{c} closed hersir-tui");
             assert!(!s.app.help, "{c} showed the keys");
-            assert_eq!((s.text(), s.app.focus, s.view()), (before.clone(), focus, view), "{c} changed something after {start:?}");
+            assert_eq!((seen(&s), s.app.focus, s.view()), (before.clone(), focus, view), "{c} changed something after {start:?}");
         }
     }
 }
