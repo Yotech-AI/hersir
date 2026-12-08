@@ -4,7 +4,8 @@
 and, from card 9, the Chief, in any terminal
 and inside tmux, Zellij or Herdr. It is a client of the Hersir running on the same computer, live, and starts that
 Hersir in the background when it doesn't run (see Connecting); `hersir-tui --demo` shows its views with sample data and
-needs no Hersir. Card 14 makes `hersir` start it. The research is `docs/research/terminal-app.md` (GA-403); this file is
+needs no Hersir. It works with commands typed after `>` (`>card GFW-5`, `>edit GFW`, `>sidebar`: see The command line).
+Card 14 makes `hersir` start it. The research is `docs/research/terminal-app.md` (GA-403); this file is
 what was built, and the later cards extend it. The window's design rules (`design/README.md`) hold here too.
 
 To see a view at a size without a terminal: `cargo run -p hersir-tui --example screen -- 120x40 l j Enter` prints the
@@ -29,6 +30,13 @@ again after waiting that long for Hersir's events.
 - **A message** (Hersir's sentence for a call it refused, or why reconnecting doesn't work) takes the counts' place in
   `danger` until the next key, cut to fit beside the connection.
 - **`i` opens the Inbox** from every view, in the board's pane (focused); an Inbox open there already comes to the top.
+- **The sidebar** (`>sidebar`), when shown, comes first: from 120 columns sidebar, Chief, board; under 120 beside the one
+  pane shown; under 80 over the pane (see The sidebar).
+- **`>board hide`** hides the board's pane: from 120 columns the Chief's pane takes its width; under 120 the Chief's pane
+  shows and the top line lists only it. `>board show` (or `i`, `w`, a section, a command that opens a card) brings it
+  back with the focus.
+- **The command line** (`>`, `/` and every list to pick from) covers the status bar while it is open, its list floating
+  above it.
 
 At 160 columns:
 
@@ -77,7 +85,7 @@ session here.
 
 ### Board (`views/board.rs`)
 
-- **The header:** the team, `·`, the project shown (`All projects`), and `· /words` while a search is on. On the right,
+- **The header:** the team, `·`, the project shown (`All projects`). On the right,
   when not every column fits: `← 2–4 of 7 →` (an arrow in `text-3` when it can't go further; a click on one scrolls).
 - **Columns** side by side in board order (the team's `states` by `sortKey`), each at least 24 columns wide, as many as fit;
   the rest are a step sideways (`←` `→`, `h` `l`, Shift+wheel). Each has its name (bold; in the focus colour for the
@@ -91,9 +99,10 @@ session here.
 - **The selected card** has a `selected` fill (bold while the pane has the focus; reversed without colour). Each column
   remembers its selected card and scrolls by itself: `↑ 2 more` and `↓ 3 more` (`text-3`) show what is above and below.
 - **The team switcher** (`t`, with more than one team) and **the project filter** (`p`: `All projects` and the team's
-  projects) float over the board: a list on `float` with a `line-2` border; ↑ ↓ and Enter pick, Esc closes, a click picks.
-- **Search** (`/`): the header shows `/` and what you type, with the cursor; the board narrows to the cards whose title (or
-  id) holds it, as you type. Enter keeps it, Esc clears it. Esc on the board clears the search, then the project.
+  projects) are the fuzzy finder in the command line: `t` is `>team `, `p` is `>board show `, with the team or project
+  shown selected; type to narrow, ↑ ↓ and Enter pick, Esc closes and changes nothing, a click picks.
+- **`/`** is the search over every card (see The command line), no longer a filter of the board. Esc on the board shows
+  every project's cards again.
 - **Couldn't load:** "Couldn't load the board: …" in `danger`, or the first command that failed on the line under the
   header.
 
@@ -142,8 +151,9 @@ session here.
   leaves the runs and the keys scroll again (as any other key does). A click selects a run; a click on the selected run
   opens it.
 - **Files:** name and size.
-- **Find** (`/`): the bottom line shows `/` and what you type; Enter goes to the first line that holds it from where you
-  are, `n` to the next (from the top again after the last), Esc stops. The line found has the `selected` fill.
+- **Find** (`/`): in a card `/` stays find in this card (not the search over the cards). The bottom line shows `/` and
+  what you type; Enter goes to the first line that holds it from where you are, `n` to the next (from the top again after
+  the last), Esc stops. The line found has the `selected` fill.
 - Esc goes back to the board, on the same card.
 - **What a card opens** (GA-411): `c` its Changes, `s` its Screenshots, `f` its Files (each a view over the card, Esc
   comes back), `e` your editor and `!` your shell in its worktree, `p` its pull request in the browser (see Hand-offs).
@@ -277,7 +287,7 @@ work and from a card's runs.
 - **No changes:** "No changes yet" and "The first run makes this card's branch." without a branch; "No changes" and the
   note (or "This card's branch has no changes against origin/main.") with an empty one; the window's "Hersir can't find
   what this card changed" and why, when Hersir can't.
-- **One run's changes** (`r`, `run_changes`): a list of "All changes" and each run (`Run by Backend Agent · QA passed · 2h
+- **One run's changes** (`r`, `run_changes`): the fuzzy finder in the command line over "All changes" and each run (`Run by Backend Agent · QA passed · 2h
   ago`); a run shows `One run` in the header, `Run by …` as where its changes come from, and what it committed.
 - **A file's diff** (`Enter`, `card_file_diff` with the changes' `from` and `to`): the file's line over it, then every
   line with its numbers. An added line has `+`, its new number in `diff-add` and `diff-add-soft` behind it; a removed one
@@ -472,6 +482,115 @@ A chat of the Chief's that waits for you, to answer it: Enter on it in the Inbox
   empty file sends nothing and says so; an editor that ends with an error sends nothing either).
 - **×** (`x`, outside the box): as in the Inbox.
 
+## The command line (GA-419)
+
+Hersir's commands start with `>` (Jefsev, 7 Dec 2026): `/` stays Claude Code's and Codex's, `:` vim's, so Hersir's
+commands work next to them (card 9 opens this command line from the Chief's pane with `>` at the start of a message).
+The code: `cmdline.rs` (the prompt and its list), `finder.rs` (the fuzzy finder), `commands.rs` (the registry and the
+commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
+
+```text
+ Chief  Board
+ My team · All projects                                            ← 1–3 of 7 →
+ Backlog 3                 To do 5                   In progress 3
+ ───────────────────────── ───────────────────────── ──────────────────────────
+   KADE-4 Driver app: off…   GFW-3 Postcode and hou…   KADE-1 Export invoices …
+     Low                       Medium                    High
+┌ Commands ────────────────────────────────────────────────────────────────────┐
+│ >board show [project]   Show the board, with focus; with a project only its …│
+│ >board [project]        The same as >board show                              │
+│ >board hide             Hide the board: the Chief's pane takes its width     │
+└──────────────────────────────────────────────────────────────────────────────┘
+ >bo
+```
+
+- **`>`** (in every view, while nothing takes text) opens a prompt on the bottom line, over the status bar: ` >`, what
+  you type and the cursor (its end when it is longer than the line). Above it floats a list on `float` with a `line-2`
+  border, the width of the screen, at most two thirds of its height: the commands that start with your words, each with
+  its description (`text-3`), and once a command's words and a space are typed, its argument's items (`>card ` lists the
+  cards, `>edit ` the projects, `>board ` the board commands and then the projects).
+- **The longest command whose words match wins**, and what follows is its argument (`>board show GFW`). An item whose key
+  is typed exactly (a card's id, a project's key, a team's name, any case) is the one picked, whatever ranks first.
+- **A command that needs an argument you didn't give asks for it** with the fuzzy finder: the prompt becomes `>card ` and
+  lists the cards. A command that acts on a card or a project takes the one in view (the card shown, the board's project),
+  else asks.
+- **Keys:** ↑ ↓, PgUp PgDn, Home End choose a row; Tab completes the chosen row (a command's words, a space after one that
+  takes something; an item's key after its command); Enter runs the chosen row; a click runs a row; Esc closes and
+  changes nothing; Backspace on an empty prompt closes it; a click outside the list closes it. While it is open every
+  character is text (q, ?, j, k, g and G too). ↑ on an empty prompt brings back the commands you ran, newest first (this
+  session only; ↓ goes forward again).
+- **Words that are no command search the cards** (`>wishlist` finds GFW-5, Enter opens it). Words that are neither:
+  `No command >xyz. Type > to see them.` in the status line, in `danger`; an argument that matches nothing: `No card
+  ZZZ-9.`
+- **`/`** opens the same prompt with `/` over every open card (`Data.tasks`), matched by id and title, best match first:
+  `GFW-5  Wishlist: save a bike for later · To do · Groene Fiets webshop`. Enter opens the card in the board's pane. In a
+  card `/` stays find in this card.
+
+### The fuzzy finder
+
+One finder for every list you pick from: the commands' arguments, the search, the board's team switcher (`t`) and project
+filter (`p`), Changes' runs (`r`), `>edit`'s files, and the later cards' pickers (`Reply::Pick`).
+
+- **fzf's matching** (the `nucleo-matcher` crate, as the Helix editor uses it; MPL-2.0, as `cssparser` and `selectors`
+  Hersir already ships): the letters in order, with gaps (`wishlst` finds "Wishlist: save a bike for later"); matches at
+  the start and at word starts rank higher; smart case (a capital makes it match case); fzf's `'exact`, `^start`, `end$`
+  and `!not` work too. Best match first; among equal matches the list's order (cards by id), for files the shorter path
+  first.
+- **The look:** the title says what it lists and how many match, `Card 3 of 20` (`…` after it while a folder's files
+  still come in); the letters that matched are bold; the chosen row has the `selected` fill; `Nothing matches.` in
+  `text-3`.
+- **Never holding up drawing or keys:** a key only restarts the matching; the program matches between draws, at most
+  8 ms at a time, and comes back every 15 ms while there is more (`App::busy`, `App::tick`). Letters added at the end only
+  match what matched before. With 50,000 file names, a release build takes 3 ms for the longest key and its draw and
+  has matched everything after about 25 ms: `cargo run --release -p hersir-tui --example screen -- 120x40 --finder 50000
+  s r c m a i n` says so.
+- **A preview from 120 columns,** beside the list after a `│`: a card's title, column, assignee and the first lines of its
+  description; a file's first lines (`Not text.` for another).
+
+```text
+┌ Card 3 of 20 ────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ GFW-5  Wishlist: save a bike for later · To do · Groene Fiets …│ Wishlist: save a bike for later                     │
+│ GFW-7  Stock sync with the warehouse every 15 minutes, and a w…│                                                     │
+│ GFW-8  Mollie refunds from the order page · Deploy · Groene Fi…│ Column    To do                                     │
+│                                                                │ Assignee  Frontend Agent                            │
+│                                                                │                                                     │
+│                                                                │ Context                                             │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ >card wish
+```
+
+### `>edit [project]`
+
+The fuzzy finder over the project's files, in its linked folder (`repoPath` in `list_projects`), as git sees them: `git
+ls-files --cached --others --exclude-standard` (the tracked files, and new files `.gitignore` doesn't hide). A folder
+that isn't in a git repository (or no git): every file, skipping hidden folders, `node_modules`, `vendor` and `target`.
+The files are found on a thread of their own and the list fills as they come, so a big repository never freezes the
+screen. Enter opens the file in `$VISUAL` or `$EDITOR` in the project's folder (see Hand-offs), and hersir-tui comes back
+fully drawn. The argument completes from the projects' keys and names; without one, the project in view (the card's, or
+the one the board shows), else it asks which. A project without a folder says `KADE has no folder.`; a folder that is
+gone, `GFW's folder isn't there: <path>`.
+
+### The sidebar
+
+`>sidebar` shows Hersir's sections at the left edge, as the window's sidebar; `>sidebar` again hides it. It starts hidden
+(card 13 makes hersir-tui remember it).
+
+```text
+ Board            │ Chief                                  │ My team · All projects                        ← 1–2 of 7 →
+ Inbox          8 │                                        │ Backlog 3                    To do 5
+ Runs           3 │                                        │ ──────────────────────────── ─────────────────────────────
+```
+
+- **Its sections** (`SECTIONS` in `sidebar.rs`, each with the route it opens; a later card adds its line there): Board,
+  Inbox with the needs-you count (gold, as the status bar's), Runs with the at-work count (teal); a count of 0 shows
+  nothing. The section open in the board's pane (the board, the Inbox, At work, or the one under a card opened from it)
+  is in the focus colour.
+- **18 columns and a `│`** in `line-2`. From 120 columns: sidebar, Chief, board. From 80: the sidebar beside the one pane
+  shown. Under 80: it floats over the pane (on `float`) and hides after a pick.
+- **Keys:** while shown it comes first for Tab and Shift+Tab; with the focus ↑ ↓ (k j), g G choose a section (the
+  `selected` fill), Enter opens it in the board's pane (which gets the focus), Esc gives the focus back. A click opens a
+  section.
+
 ## Hand-offs (GA-411)
 
 What hersir-tui leaves to other programs (`handoff.rs`). A view asks with `Reply::Hand`; the program does it
@@ -482,6 +601,8 @@ What hersir-tui leaves to other programs (`handoff.rs`). A view asks with `Reply
   `worktreePath`. An editor that opens folders (Vim, Neovim, Helix, Emacs, VS Code and most) gets `.`; nano, micro and the
   like start in the folder without a file.
 - **Your shell** (`!` on a card): `$SHELL`, else `/bin/sh` (`%COMSPEC%`, else `cmd.exe`, on Windows), in the worktree.
+- **A project's file** (`>edit`, GA-419): the same editor with the file's path (relative to the folder), started in the
+  project's folder.
 - **The editor and the shell take the terminal** as the Chat's editor does (`term::suspend` and `term::resume`, with the
   same pause of the key reader): hersir-tui stops reading keys, gives the terminal back as it was (the main screen, no raw
   mode, no mouse, the cursor), waits for them to exit, then takes it again, clears it, draws everything anew and loads
@@ -517,8 +638,9 @@ every view, then the focused view's own, then the mouse, from those lists.
 
 **Only plain keys, and Ctrl+C.** No Ctrl or Alt chord: a multiplexer takes those before hersir-tui sees them (tmux's prefix
 `Ctrl+B`; Zellij's modes `Ctrl+G`, `Ctrl+P`, `Ctrl+T`, `Ctrl+N`, `Ctrl+H`, `Ctrl+S`, `Ctrl+O`, `Ctrl+Q` and its `Alt+`
-keys; Herdr's prefix keys), and plain letters always reach it. While a search or find takes text, every character is text (q
-and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothing.
+keys; Herdr's prefix keys), and plain letters always reach it. While the command line or a find takes text, every
+character is text (q and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothing (in the command
+line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 
 ### Every view
 
@@ -526,9 +648,10 @@ and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothi
 |---|---|
 | `↑` `↓` `←` `→`, `h` `j` `k` `l` | Move |
 | `Enter` | Open |
-| `Esc` | Back (to the view under this one; on the board: clear the search, then the project) |
-| `Tab`, `Shift+Tab` | The next pane, the previous one (under 120 columns: show it) |
-| `/` | Search (the board: titles; a card: its text) |
+| `Esc` | Back (to the view under this one; on the board: show every project's cards again) |
+| `Tab`, `Shift+Tab` | The next pane, the previous one (under 120 columns: show it); the sidebar first while shown |
+| `>` | Commands: type to narrow them, Enter runs one (see Commands) |
+| `/` | Search: every card, by id and title (in a card: find in it) |
 | `w` | At work: the runs that work now |
 | `?` | The keys (↑ ↓ scroll them; `Esc` or `?` closes) |
 | `i` | The Inbox: what needs you (in the board's pane) |
@@ -543,10 +666,9 @@ and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothi
 | `Enter` | Open the selected card |
 | `PgUp` `PgDn` | A page up or down the column |
 | `g` `G`, `Home` `End` | The column's first or last card |
-| `/` | Search the titles; `Enter` keeps the search, `Esc` clears it |
-| `t` | Switch team (when there are more) |
-| `p` | Show one project's cards |
-| `Esc` | Clear the search, then the project |
+| `t` | Switch team (when there are more): `>team ` |
+| `p` | Show one project's cards: `>board show ` |
+| `Esc` | Show every project's cards again |
 
 ### Card
 
@@ -598,7 +720,7 @@ and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothi
 | `n` `p` | In a diff: the next, the previous file |
 | `]` `[` | In a diff: the next, the previous change |
 | `z` | In a diff: show or fold the unchanged lines |
-| `r` | One run's changes, or all of them again |
+| `r` | One run's changes, or all of them again (in the fuzzy finder) |
 | `Esc` | Back to the files, then to the card |
 
 ### Screenshots
@@ -652,12 +774,39 @@ and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothi
 
 While the box takes text every character is text (`q`, `?`, `i` and `e` too), as in a search.
 
+### Commands
+
+`?` lists them after the keys, from each view's `INFO.commands` and `commands::OWN`, in this order. A later card adds its
+commands here and in its view's module.
+
+| Command | Does |
+|---|---|
+| `>board show [project]` | Show the board, with focus; with a project only its cards (as p) |
+| `>board [project]` | The same as >board show |
+| `>board hide` | Hide the board: the Chief's pane takes its width |
+| `>team [name]` | Switch the board's team (as t) |
+| `>card [id]` | Open a card |
+| `>changes [id]` | The card's changes (as c on a card) |
+| `>screenshots [id]` | The card's screenshots (as s) |
+| `>files [id]` | The card's files, its project's and its client's (as f) |
+| `>shell [id]` | Your shell in the card's worktree (as !) |
+| `>pr [id]` | The card's pull request in the browser (as p) |
+| `>runs` | At work: the runs that work now (as w) |
+| `>inbox` | The Inbox: what needs you (as i) |
+| `>sidebar` | Show or hide the sidebar |
+| `>edit [project]` | Open a file of the project's folder in your editor |
+| `>keys` | The keys and the commands (as ?) |
+| `>quit` | Close hersir-tui (as q); Hersir keeps running |
+
+`>changes`, `>screenshots`, `>files`, `>shell` and `>pr` run the card's own code for its key (`c`, `s`, `f`, `!`, `p`), on
+the card given, else the one in view, else they ask which.
+
 ### Mouse
 
 | | Does |
 |---|---|
-| Click | Focuses the pane and selects: a card, a column, a pane's name (under 120 columns), an item in a picker, a run (on a card, in At work), a line of a run's log, an item in the Inbox. A click on the selected card, run or Inbox item opens it; on the selected line of a log, it unfolds or folds its result. A click on the status bar's "at work" count opens At work. A click on the header's `←` or `→` scrolls the columns. A click closes the keys; a click outside a picker closes it. |
-| Wheel | Scrolls what is under the pointer: a board column, a card, a run's log, the Inbox, a chat, a picker, the keys; in At work it moves the selection. With Shift (or a sideways wheel) the board's columns. |
+| Click | Focuses the pane and selects: a card, a column, a pane's name (under 120 columns), a row of the command line's list (it runs), a section of the sidebar (it opens), a run (on a card, in At work), a line of a run's log, an item in the Inbox. A click on the selected card, run or Inbox item opens it; on the selected line of a log, it unfolds or folds its result. A click on the status bar's "at work" count opens At work. A click on the header's `←` or `→` scrolls the columns. A click closes the keys; a click outside the command line's list closes it. |
+| Wheel | Scrolls what is under the pointer: a board column, a card, a run's log, the Inbox, a chat, the command line's list, the keys; in At work it moves the selection. With Shift (or a sideways wheel) the board's columns. |
 
 Selecting text stays the terminal's: Shift+drag in most terminals.
 
@@ -672,11 +821,11 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 | `text-2` | `#a5a8b1` | `#4b4f59` | Ids, who has a card, the project |
 | `text-3` | `#8a8e98` | `#636772` | Property names, counts, `No cards`, times, `? keys` |
 | `line-2` | `#3f434a` | `#d0d3da` | The columns' rules, the line between panes, the border of what floats |
-| `selected` | `#2e3138` | `#e6e9f0` | The selected card, the line found, the picked item |
-| `float` | `#22242a` | `#ffffff` | The keys and the pickers |
+| `selected` | `#2e3138` | `#e6e9f0` | The selected card, the line found, the chosen row of the command line |
+| `float` | `#22242a` | `#ffffff` | The keys, the command line's list, the sidebar under 80 columns |
 | `side` | `#141519` | `#f3f4f7` | Code blocks |
 | `raised` | `#1f2125` | `#f0f2f5` (`hover`) | `code` in text (light: `raised` is white like the screen, so `hover`) |
-| `focus` | `#8aabff` | `#2f5bdb` | **Focus**, bold: the focused pane's view name, the selected column's name, the shown pane's name |
+| `focus` | `#8aabff` | `#2f5bdb` | **Focus**, bold: the focused pane's view name, the selected column's name, the shown pane's name, the sidebar's open section |
 | `accent` | `#6f97ff` | `#2f5bdb` | Links, underlined |
 | `live` | `#2fd3c6` | `#0b7d73` | **An agent works on it now**: `●`, `● 3 at work`, `Running`, `works on it`, the runs in At work, a live run's header |
 | `needs` | `#f2a53a` | `#9a5800` | **Needs you**: `◆`, `◆ 4 need you`, `On hold`, the hold, Needs your decision, QA failed |
@@ -709,6 +858,21 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 3. Another view opens it with `Reply::Open(Route::item("<name>", id))`, by name; Esc comes back. A pane that starts with
    it is a line in `PANES` (`app.rs`).
 4. Add its keys to the tables above.
+
+## Adding a command
+
+1. Write it as a line in its view's module, in `COMMANDS` (the view's `INFO.commands`): `Command { words, arg, what, run
+   }`. Its words are separate (`card add`), so `>card ` lists the card commands. A command of no view goes in `OWN`
+   (`commands.rs`).
+2. Its argument, when it takes one, is an `Arg`: its name in `?` (`[project]`), the list's title, the items to pick from
+   (`fn(&Ctx, &About) -> Vec<Item>`: an item's id is what `run` gets, its key what Tab completes and what typed exactly
+   picks it) and its preview from 120 columns (`Preview::Cards`, `Preview::Files`). `commands::CARD` and
+   `commands::PROJECT` are there to share.
+3. `run` gets the argument (`Call::arg`) and what is in view (`Call::about`: the card, project and team; a view says what
+   it shows with `View::about`) and answers a `Reply`: `Open` a view (in the board's pane), `Ask` for its argument when it
+   has none, `Act` for a view's own code (the view gets `View::command`, as its key does), `Pick` from a list of its own
+   (`>edit`'s files), `Go` to a section, `Pane`, `Sidebar`, `Keys`, `Quit`, `Hand`, `Say`.
+4. Add it to the Commands table above, with `>` before it.
 
 ## Data
 

@@ -353,7 +353,7 @@ impl CmdLine {
                     return match exact.or(item) {
                         Some(it) => Out::Run(c, Some(it.id.clone()), format!("{} {}", c.words, it.key)),
                         None if typed.is_empty() => Out::Run(c, None, c.words.to_string()),
-                        None => Out::Say(format!("No {} {typed}.", c.arg.map(|a| a.name).unwrap_or("such"))),
+                        None => Out::Say(format!("No {} {typed}.", c.arg.map(|a| a.title.to_lowercase()).unwrap_or_else(|| "such".into()))),
                     };
                 }
                 match item {
