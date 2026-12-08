@@ -651,7 +651,7 @@ runs with the card as Hersir has it then.
 - **Every change goes through Hersir.** What a write changed loads again at once (`Reply::Wrote`) and again at Hersir's
   `rows-changed` and `runs-changed`; nothing changes on screen before Hersir says so. A refusal shows Hersir's sentence in
   the status line (in `danger`) and changes nothing; the questions stay open with it.
-- **`--demo`** answers a card's writes with "The demo data doesn't change cards: hersir-tui does that with your Hersir."
+- **`--demo`** answers a card's writes with "The demo doesn't change cards." (Clear hold and OK work there, as in the Inbox).
 
 ### The questions (`form.rs`)
 

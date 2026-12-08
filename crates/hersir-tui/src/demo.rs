@@ -46,7 +46,7 @@ const PICTURE: &[u8] = include_bytes!("../demo/shot.png");
 const WRITTEN_AT: &str = include_str!("../demo/writtenAt.json");
 
 /// What a card's writes answer in the demo.
-pub const DEMO_CARDS: &str = "The demo data doesn't change cards: hersir-tui does that with your Hersir.";
+pub const DEMO_CARDS: &str = "The demo doesn't change cards.";
 
 pub struct DemoSource {
     answers: Mutex<Map<String, Value>>,
