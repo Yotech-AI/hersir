@@ -319,6 +319,15 @@ impl CmdLine {
             KeyCode::PageDown => self.step(Move::PageDown, rows),
             KeyCode::Home => self.step(Move::Top, rows),
             KeyCode::End => self.step(Move::Bottom, rows),
+            // a question (y or n): an answer's key chooses it (Enter does it), other characters do nothing
+            KeyCode::Char(c) if self.finder.as_ref().is_some_and(|(_, f)| f.is_answers()) => {
+                if let Some((_, f)) = &self.finder
+                    && let Some(row) = f.answer(c).and_then(|answer| f.row_of(&answer.id))
+                {
+                    self.selected = self.commands.len() + row;
+                    self.moved = true;
+                }
+            }
             KeyCode::Char(c) => {
                 self.text.push(c);
                 self.recall = None;

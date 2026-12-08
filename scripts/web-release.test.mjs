@@ -3,14 +3,18 @@
 // the workflow as they are and run here with bash, as GitHub runs a bash step (-eo pipefail): the version, Hersir Cloud's
 // R2 endpoint (HERSIR_WEB_R2) and the zip, packed with zip -X -D and checked unpacked. npm run build:web itself runs in
 // CI and by hand (the QA run built it with an R2 endpoint and checked its connect-src); here the page is a stand-in.
+// GA-422 QA: scripts/web-release.mjs settings, the steps that check HERSIR_WEB_CLIENT_ID and HERSIR_WEB_VAPID_PUBLIC_KEY,
+// and the real npm run build:web (vite build --mode web, into a scratch folder) with both, without one and without either.
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -19,8 +23,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
-import { LIST, checkCsp, checkFolder, connectSrc, listText, makeList, plainPath } from "./web-release.mjs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { CLIENT_ID, LIST, VAPID_KEY, WORKER, checkCsp, checkFolder, checkSettings, connectSrc, listText, makeList, plainPath } from "./web-release.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SCRIPT = join(ROOT, "scripts/web-release.mjs");
@@ -317,11 +321,15 @@ describe("Release builds: the job build web (GA-401)", () => {
     expect(job(workflow, "sums")).toContain("          pattern: hersir-*\n");
   });
 
-  it("builds with npm ci and npm run build:web, HERSIR_WEB_R2 from the checked variable, then checks the page's connect-src", () => {
+  // GA-422 QA: after the csp check, the build's settings check (scripts/web-release.mjs settings), on purpose.
+  it("builds with npm ci and npm run build:web, HERSIR_WEB_R2 from the checked variable, then checks the page's connect-src and its settings", () => {
     expect(web).toContain("          R2: ${{ vars.HERSIR_WEB_R2 }}\n");
     expect(web).toContain("          HERSIR_WEB_R2: ${{ steps.r2.outputs.r2 }}\n");
     const script = stepRun(workflow, "Build (npm run build:web)");
-    expect(script).toBe('npm ci\nnpm run build:web\nnode scripts/web-release.mjs csp dist-web/index.html "$HERSIR_WEB_R2"\n');
+    expect(script).toBe(
+      'npm ci\nnpm run build:web\nnode scripts/web-release.mjs csp dist-web/index.html "$HERSIR_WEB_R2"\n' +
+        'node scripts/web-release.mjs settings dist-web "$VITE_HERSIR_WEB_CLIENT_ID" "$VITE_VAPID_PUBLIC_KEY"\n',
+    );
     // the variable reaches the build only through the step that checks it
     expect(web.split("vars.HERSIR_WEB_R2")).toHaveLength(2);
   });
@@ -504,3 +512,416 @@ describe("Release builds: the zip is signed with the rest", () => {
   });
 });
 
+
+// ---------- GA-422: Hersir Cloud's client id and VAPID public key in the build ----------
+
+const CLIENT = "8b3aae4b-0f6e-451d-a356-a4917dd4094f";
+// a real P-256 public key, uncompressed, in base64url, as php artisan webpush:vapid --show prints VAPID_PUBLIC_KEY
+const VAPID = "BPT1f0rzkCJZauiDkE6AzNEnGHz0mHiXwEjvXXC0xWWmEUPwjEpTcGxDZGWgj1SfYSkvYJHPpHh9QK9Wqc1dZmc";
+const CLIENT_STEP = "Hersir Cloud's client id for the PWA (HERSIR_WEB_CLIENT_ID)";
+const VAPID_STEP = "Hersir Cloud's VAPID public key (HERSIR_WEB_VAPID_PUBLIC_KEY)";
+const WHERE = "(Settings → Secrets and variables → Actions → Variables)";
+
+// A stand-in build as npm run build:web leaves it with both: the page's script holds both, the service worker the key.
+const SET = {
+  ...BUILD,
+  "assets/web-1a2b.js": `const c="${CLIENT}",v="${VAPID}";console.log('the Chief');\n`,
+  "sw.js": `self.k="${VAPID}";\n`,
+};
+
+describe("scripts/web-release.mjs settings: the build has Hersir Cloud's client id and VAPID public key in it (GA-422)", () => {
+  const settingsError = (files) => {
+    try {
+      checkSettings(build(files), CLIENT, VAPID);
+      return "it checks";
+    } catch (e) {
+      return e.message;
+    }
+  };
+
+  it("passes when a script of the page holds both and sw.js the VAPID key, and says so in one line", () => {
+    const dir = build(SET);
+    const r = cli(["settings", dir, CLIENT, VAPID]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.err).toBe("");
+    expect(r.out).toBe(
+      `${dir}'s page holds Hersir Cloud's client id ${CLIENT} and VAPID public key ${VAPID}, and its service worker the VAPID public key.\n`,
+    );
+  });
+
+  it("passes when the page's two settings are in two of its scripts, wherever the build puts them", () => {
+    const r = cli([
+      "settings",
+      build({ ...BUILD, "assets/signin-0a1b.js": `x("${CLIENT}")\n`, "assets/deep/notify-2c3d.js": `y("${VAPID}")\n`, "sw.js": `"${VAPID}"\n` }),
+      CLIENT,
+      VAPID,
+    ]);
+    expect(r.status, r.err).toBe(0);
+  });
+
+  it.each([
+    ["the page without the client id (a build without VITE_HERSIR_WEB_CLIENT_ID)", { "assets/web-1a2b.js": `v="${VAPID}"\n` }, "client"],
+    ["the client id only in sw.js, which never signs in", { "assets/web-1a2b.js": `v="${VAPID}"\n`, "sw.js": `"${VAPID}","${CLIENT}"\n` }, "client"],
+    ["the client id only in index.html, not in a script", { "index.html": `${SET["index.html"]}<!-- ${CLIENT} -->\n`, "assets/web-1a2b.js": `v="${VAPID}"\n` }, "client"],
+    ["another client id (the pull request's stand-in)", { "assets/web-1a2b.js": `c="00000000-0000-0000-0000-000000000000",v="${VAPID}"\n` }, "client"],
+    ["the page without the VAPID key (a build without VITE_VAPID_PUBLIC_KEY)", { "assets/web-1a2b.js": `c="${CLIENT}"\n` }, "page key"],
+    ["the VAPID key only in sw.js", { "assets/web-1a2b.js": `c="${CLIENT}"\n`, "sw.js": `"${VAPID}"\n` }, "page key"],
+    ["sw.js without the VAPID key", { "sw.js": "self.k=\"\";\n" }, "worker key"],
+    ["another VAPID key in sw.js", { "sw.js": `self.k="B${"A".repeat(86)}";\n` }, "worker key"],
+  ])("fails on %s, with one line that says what the build didn't take", (_, change, what) => {
+    const dir = build({ ...SET, ...change });
+    const r = cli(["settings", dir, CLIENT, VAPID]);
+    expect(r.status).toBe(1);
+    expect(r.out).toBe("");
+    const line = {
+      client: `No script of ${dir}'s page holds the client id ${CLIENT}: the build didn't take VITE_HERSIR_WEB_CLIENT_ID, so the PWA can't sign in.\n`,
+      "page key": `No script of ${dir}'s page holds the VAPID public key ${VAPID}: the build didn't take VITE_VAPID_PUBLIC_KEY, so Allow notifications can't turn them on.\n`,
+      "worker key": `${dir}'s service worker, sw.js, doesn't hold the VAPID public key ${VAPID}: the build didn't take VITE_VAPID_PUBLIC_KEY.\n`,
+    }[what];
+    expect(r.err).toBe(line);
+  });
+
+  it("fails on a folder without sw.js or without any build, and checkSettings throws the line the command prints", () => {
+    const { "sw.js": _, ...noWorker } = SET;
+    const dir = build(noWorker);
+    expect(cli(["settings", dir, CLIENT, VAPID])).toMatchObject({ status: 1, err: `${dir} has no sw.js, the PWA's service worker: run npm run build:web first.\n` });
+    expect(settingsError(noWorker)).toMatch(/ has no sw\.js, the PWA's service worker: run npm run build:web first\.$/);
+    expect(cli(["settings", join(scratch, "nowhere"), CLIENT, VAPID]).status).not.toBe(0);
+    expect(settingsError(SET)).toBe("it checks");
+    expect(WORKER).toBe("sw.js");
+  });
+
+  it.each([
+    ["an empty client id", "", VAPID, 'The client id is "", not a UUID in lowercase hex.'],
+    ["a client id in capitals", CLIENT.toUpperCase(), VAPID, `The client id is "${CLIENT.toUpperCase()}", not a UUID in lowercase hex.`],
+    ["a client id without dashes", CLIENT.replaceAll("-", ""), VAPID, null],
+    ["a client id in braces", `{${CLIENT}}`, VAPID, null],
+    ["a part of a client id", CLIENT.slice(0, 8), VAPID, null],
+    ["an empty VAPID key", CLIENT, "", 'The VAPID public key is "", not 87 base64url characters starting with B.'],
+    ["a VAPID key one character short", CLIENT, VAPID.slice(0, 86), null],
+    ["a VAPID key with base64's padding", CLIENT, `${VAPID}=`, null],
+    ["a VAPID key in base64, not base64url (+)", CLIENT, `${VAPID.slice(0, 40)}+${VAPID.slice(41)}`, null],
+    ["a VAPID key in base64, not base64url (/)", CLIENT, `${VAPID.slice(0, 40)}/${VAPID.slice(41)}`, null],
+    ["a VAPID key that doesn't start with B (not an uncompressed key)", CLIENT, `A${VAPID.slice(1)}`, null],
+    ["a VAPID private key (43 characters)", CLIENT, "x".repeat(43), null],
+  ])("refuses %s with exit code 2, on a build that holds everything: an empty or partial value can't pass by matching any file", (_, id, key, line) => {
+    const r = cli(["settings", build(SET), id, key]);
+    expect(r.status).toBe(2);
+    if (line) expect(r.err).toBe(`${line}\n`);
+    else expect(r.err).toMatch(/^The (client id|VAPID public key) is ".*", not (a UUID in lowercase hex|87 base64url characters starting with B)\.\n$/);
+    // checkSettings refuses them too
+    expect(() => checkSettings(build(SET), id, key)).toThrow();
+  });
+
+  it("refuses a call without its three arguments, with the usage and exit code 2", () => {
+    const dir = build(SET);
+    for (const args of [["settings"], ["settings", dir], ["settings", dir, CLIENT], ["settings", dir, CLIENT, VAPID, "more"]]) {
+      const r = cli(args);
+      expect(r.status, args.join(" ")).toBe(2);
+      expect(r.err).toContain("settings <folder> <client id> <VAPID public key>");
+    }
+  });
+
+  it("CLIENT_ID takes what Passport 13 makes, a UUID in lowercase hex; VAPID_KEY a real P-256 public key, uncompressed, in base64url", () => {
+    for (let i = 0; i < 20; i++) {
+      expect(CLIENT_ID.test(randomUUID())).toBe(true);
+      const { x, y } = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).publicKey.export({ format: "jwk" });
+      const raw = Buffer.concat([Buffer.from([4]), Buffer.from(x, "base64url"), Buffer.from(y, "base64url")]);
+      expect(raw).toHaveLength(65);
+      expect(raw.toString("base64url"), "a VAPID key").toMatch(VAPID_KEY);
+    }
+    expect(CLIENT_ID.test(CLIENT)).toBe(true);
+    expect(VAPID_KEY.test(VAPID)).toBe(true);
+    expect(CLIENT_ID.test(`${CLIENT}\n`)).toBe(false);
+    expect(VAPID_KEY.test(`${VAPID}\n`)).toBe(false);
+  });
+});
+
+describe("Release builds: the job build web's client id and VAPID key (GA-422)", () => {
+  const web = job(workflow, "web");
+
+  it("checks HERSIR_WEB_R2, then HERSIR_WEB_CLIENT_ID and HERSIR_WEB_VAPID_PUBLIC_KEY, before it builds", () => {
+    expect(stepNames(web)).toEqual([
+      "The version",
+      "Hersir Cloud's R2 endpoint (HERSIR_WEB_R2)",
+      CLIENT_STEP,
+      VAPID_STEP,
+      "Build (npm run build:web)",
+      "Pack hersir-web-X.Y.Z.zip",
+    ]);
+    expect(web).toContain("        id: client\n");
+    expect(web).toContain("        id: vapid\n");
+  });
+
+  it("each variable reaches the build only through the step that checks it, by the names vite and the PWA read", () => {
+    expect(stepEnv(workflow, CLIENT_STEP)).toEqual({ CLIENT_ID: "${{ vars.HERSIR_WEB_CLIENT_ID }}" });
+    expect(stepEnv(workflow, VAPID_STEP)).toEqual({ VAPID: "${{ vars.HERSIR_WEB_VAPID_PUBLIC_KEY }}" });
+    expect(stepEnv(workflow, "Build (npm run build:web)")).toEqual({
+      HERSIR_WEB_R2: "${{ steps.r2.outputs.r2 }}",
+      VITE_HERSIR_WEB_CLIENT_ID: "${{ steps.client.outputs.id }}",
+      VITE_VAPID_PUBLIC_KEY: "${{ steps.vapid.outputs.key }}",
+    });
+    for (const name of ["vars.HERSIR_WEB_CLIENT_ID", "vars.HERSIR_WEB_VAPID_PUBLIC_KEY"]) expect(workflow.split(name), name).toHaveLength(2);
+    expect(workflow).not.toMatch(/secrets\.HERSIR_WEB/);
+    // the names the build reads
+    expect(read("src/web/signin.ts")).toContain("import.meta.env?.VITE_HERSIR_WEB_CLIENT_ID");
+    expect(read("src/web/notify.ts")).toContain("import.meta.env?.VITE_VAPID_PUBLIC_KEY");
+    expect(read("vite.config.ts")).toContain('loadEnv(mode, process.cwd(), "VITE_").VITE_VAPID_PUBLIC_KEY');
+  });
+
+  it("the steps take what scripts/web-release.mjs settings takes: the same patterns", () => {
+    const pattern = (name, v) => stepRun(workflow, name).match(new RegExp(`^${v}='(.*)'$`, "m"))[1];
+    expect(pattern(CLIENT_STEP, "id_re")).toBe(CLIENT_ID.source);
+    expect(pattern(VAPID_STEP, "key_re")).toBe(VAPID_KEY.source);
+  });
+
+  it("the workflow's header names the three variables, and that a release stops without any of them", () => {
+    const header = workflow.split("\non:")[0];
+    for (const name of ["HERSIR_WEB_R2", "HERSIR_WEB_CLIENT_ID", "HERSIR_WEB_VAPID_PUBLIC_KEY"]) expect(header).toContain(name);
+    expect(header).toContain("A release\n# stops without any of the three.");
+  });
+
+  // Both steps, run with bash as GitHub runs them, for each event.
+  const STEPS = [
+    {
+      name: CLIENT_STEP,
+      variable: "HERSIR_WEB_CLIENT_ID",
+      env: "CLIENT_ID",
+      output: "id",
+      good: CLIENT,
+      standIn: "00000000-0000-0000-0000-000000000000",
+      pattern: CLIENT_ID,
+      form: "a UUID in lowercase hex like 01234567-89ab-cdef-0123-456789abcdef",
+      said: `Hersir Cloud's client id for the PWA: ${CLIENT}`,
+      bad: [
+        CLIENT.toUpperCase(),
+        CLIENT.replaceAll("-", ""),
+        `{${CLIENT}}`,
+        `${CLIENT} `,
+        ` ${CLIENT}`,
+        `${CLIENT}\n`,
+        `${CLIENT},${CLIENT}`,
+        "1",
+        "9b1e3c3d-0000-4000-8000-00000000000g",
+        // a Passport client secret pasted by mistake
+        "s3cr3tS3CR3Ts3cr3tS3CR3Ts3cr3tS3CR3Ts3cr",
+      ],
+    },
+    {
+      name: VAPID_STEP,
+      variable: "HERSIR_WEB_VAPID_PUBLIC_KEY",
+      env: "VAPID",
+      output: "key",
+      good: VAPID,
+      standIn: `B${"A".repeat(86)}`,
+      pattern: VAPID_KEY,
+      form: "87 base64url characters starting with B",
+      said: `Hersir Cloud's VAPID public key: ${VAPID}`,
+      bad: [
+        VAPID.slice(0, 86),
+        `${VAPID}A`,
+        `${VAPID}=`,
+        `A${VAPID.slice(1)}`,
+        `${VAPID.slice(0, 40)}/${VAPID.slice(41)}`,
+        `${VAPID.slice(0, 40)}+${VAPID.slice(41)}`,
+        `${VAPID} `,
+        `${VAPID}\n`,
+        // the VAPID_PRIVATE_KEY that php artisan webpush:vapid --show prints beside it
+        "Kq3UoE0b7m0b2c5Xn1Kx7hQ0lW2yK9gT3bQ8tP4fZ1c",
+        `VAPID_PUBLIC_KEY=${VAPID}`,
+      ],
+    },
+  ];
+
+  describe.runIf(unix).each(STEPS)("$name", (s) => {
+    const script = stepRun(workflow, s.name);
+    const step = (event, value, dir = folder("settings")) => ({ ...runStep(script, dir, { GITHUB_EVENT_NAME: event, [s.env]: value }), dir });
+
+    it("is a script with no expressions in it", () => {
+      expect(script).not.toContain("${{");
+    });
+
+    it.each(["release", "workflow_dispatch", "pull_request"])("a %s with the variable: passes it on, and says it", (event) => {
+      const r = step(event, s.good);
+      expect(r.status, r.out).toBe(0);
+      expect(r.outputs).toEqual({ [s.output]: s.good });
+      expect(r.out).toBe(`${s.said}\n`);
+    });
+
+    it.each(["release", "workflow_dispatch"])("a %s without it: stops with one line that names it, its form and where to set it", (event) => {
+      const r = step(event, "");
+      expect(r.status).toBe(1);
+      expect(r.outputs).toEqual({});
+      expect(r.out.split("\n")).toHaveLength(2);
+      expect(r.out).toMatch(new RegExp(`^The repository has no variable ${s.variable}, so the PWA isn't built: `));
+      expect(r.out).toContain(s.form);
+      expect(r.out).toContain(WHERE);
+      expect(r.out).toMatch(/then build the release again\.\n$/);
+      expect(r.out).not.toContain("::warning::");
+    });
+
+    it("a pull request without it: a stand-in that the build's check takes, with a warning", () => {
+      const r = step("pull_request", "");
+      expect(r.status, r.out).toBe(0);
+      expect(r.outputs).toEqual({ [s.output]: s.standIn });
+      expect(s.standIn).toMatch(s.pattern);
+      const lines = r.out.split("\n");
+      expect(lines[0]).toMatch(new RegExp(`^::warning::The repository has no variable ${s.variable}, so this pull request's PWA .* stand-in .*${s.standIn}\\. A release stops without it\\.$`));
+      expect(lines.slice(1)).toEqual([s.said.replace(s.good, s.standIn), ""]);
+    });
+
+    it.each(s.bad.map((v) => [JSON.stringify(v), v]))("refuses %s on a release, a dispatch and a pull request, in one line that never prints it", (_, value) => {
+      for (const event of ["release", "workflow_dispatch", "pull_request"]) {
+        const r = step(event, value);
+        expect(r.status, `${event}: ${r.out}`).toBe(1);
+        expect(r.outputs).toEqual({});
+        expect(r.out.split("\n")).toHaveLength(2);
+        expect(r.out).toMatch(new RegExp(`^${s.variable} isn't `));
+        expect(r.out).toContain(`(it has ${value.length} characters)`);
+        expect(r.out).toContain(WHERE);
+        expect(r.out).toMatch(/then build the release again\.\n$/);
+        if (value.trim().length > 8) expect(r.out).not.toContain(value.trim());
+      }
+    });
+
+    it("runs nothing a value holds", () => {
+      const r = step("release", `$(touch pwned)\`touch pwned2\`'"; touch pwned3`);
+      expect(r.status).toBe(1);
+      expect(readdirSync(r.dir).filter((f) => f.startsWith("pwned"))).toEqual([]);
+    });
+  });
+});
+
+// The real npm run build:web (vite build --mode web), into scratch folders, never dist-web: with both settings, without
+// the client id, without the VAPID key, and without either (as Release builds built it before GA-422).
+describe("npm run build:web with Hersir Cloud's settings, and without one (GA-422)", () => {
+  const VITE = join(ROOT, "node_modules/vite/bin/vite.js");
+  const builds = {};
+  const viteBuild = (name, settings) => {
+    const out = folder(`vite-${name}`);
+    const env = { ...process.env, HERSIR_WEB_R2: R2, ...settings };
+    for (const k of ["HERSIR_WEB_FIXTURE", "HERSIR_WEB_CLOUD", "HERSIR_WEB_SOCKET"]) delete env[k];
+    for (const k of ["VITE_HERSIR_WEB_CLIENT_ID", "VITE_VAPID_PUBLIC_KEY"]) if (!(k in settings)) delete env[k];
+    const r = spawnSync(process.execPath, [VITE, "build", "--mode", "web", "--outDir", out, "--emptyOutDir", "--logLevel", "error"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env,
+    });
+    if (r.status !== 0) throw new Error(`vite build --mode web (${name}) failed: ${r.stdout}${r.stderr}`);
+    return out;
+  };
+  // every file of a build, by its path with /, and with vite's content hash taken out of its name
+  const paths = (dir, at = "") =>
+    readdirSync(join(dir, at), { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? paths(dir, `${at}${e.name}/`) : [`${at}${e.name}`],
+    );
+  const shape = (dir) => paths(dir).map((p) => p.replace(/-[A-Za-z0-9_-]{8}\.(js|css)$/, "-#.$1")).sort();
+  const holding = (dir, text) => paths(dir).filter((p) => readFileSync(join(dir, p), "utf8").includes(text));
+
+  beforeAll(() => {
+    builds.both = viteBuild("both", { VITE_HERSIR_WEB_CLIENT_ID: CLIENT, VITE_VAPID_PUBLIC_KEY: VAPID });
+    builds.noClient = viteBuild("no-client", { VITE_VAPID_PUBLIC_KEY: VAPID });
+    builds.noKey = viteBuild("no-key", { VITE_HERSIR_WEB_CLIENT_ID: CLIENT });
+    builds.neither = viteBuild("neither", {});
+  }, 240_000);
+
+  it("with both: the page's script holds the client id, the service worker and the page the VAPID key, and settings passes", () => {
+    const withId = holding(builds.both, CLIENT);
+    expect(withId.length).toBeGreaterThan(0);
+    expect(withId.every((p) => p.endsWith(".js") && p !== "sw.js")).toBe(true);
+    expect(holding(builds.both, VAPID)).toContain("sw.js");
+    expect(holding(builds.both, VAPID).some((p) => p.endsWith(".js") && p !== "sw.js")).toBe(true);
+    const r = cli(["settings", builds.both, CLIENT, VAPID]);
+    expect(r.status, r.err).toBe(0);
+  });
+
+  it("without the client id, settings fails with its line; without the VAPID key, with the key's line", () => {
+    expect(holding(builds.noClient, CLIENT)).toEqual([]);
+    let r = cli(["settings", builds.noClient, CLIENT, VAPID]);
+    expect(r.status).toBe(1);
+    expect(r.err).toBe(`No script of ${builds.noClient}'s page holds the client id ${CLIENT}: the build didn't take VITE_HERSIR_WEB_CLIENT_ID, so the PWA can't sign in.\n`);
+    expect(holding(builds.noKey, VAPID)).toEqual([]);
+    r = cli(["settings", builds.noKey, CLIENT, VAPID]);
+    expect(r.status).toBe(1);
+    expect(r.err).toBe(`No script of ${builds.noKey}'s page holds the VAPID public key ${VAPID}: the build didn't take VITE_VAPID_PUBLIC_KEY, so Allow notifications can't turn them on.\n`);
+    // the page with both, but a service worker built without the key
+    const mixed = folder("vite-mixed");
+    cpSync(builds.both, mixed, { recursive: true });
+    cpSync(join(builds.noKey, "sw.js"), join(mixed, "sw.js"));
+    r = cli(["settings", mixed, CLIENT, VAPID]);
+    expect(r.status).toBe(1);
+    expect(r.err).toBe(`${mixed}'s service worker, sw.js, doesn't hold the VAPID public key ${VAPID}: the build didn't take VITE_VAPID_PUBLIC_KEY.\n`);
+  });
+
+  it("nothing else changes: the same files as a build without either, and the csp check, the list and its check pass as before", () => {
+    expect(shape(builds.both)).toEqual(shape(builds.neither));
+    expect(shape(builds.noClient)).toEqual(shape(builds.neither));
+    expect(shape(builds.noKey)).toEqual(shape(builds.neither));
+    expect(paths(builds.both)).toContain("index.html");
+    expect(paths(builds.both)).toContain("sw.js");
+    for (const dir of [builds.both, builds.neither]) {
+      const copy = folder("vite-listed");
+      cpSync(dir, copy, { recursive: true });
+      expect(cli(["csp", join(copy, "index.html"), R2]).status).toBe(0);
+      expect(cli(["list", copy, VERSION, COMMIT]).status).toBe(0);
+      const r = cli(["check", copy, VERSION, COMMIT]);
+      expect(r.status, r.err).toBe(0);
+      expect(r.out).toBe(`${copy} holds exactly the ${paths(dir).length} files its ${LIST} names, of Hersir ${VERSION} (${COMMIT}), each with its sha256.\n`);
+    }
+    // the page is the same page: the same policy, and the same tags but for vite's file names
+    const page = (dir) => readFileSync(join(dir, "index.html"), "utf8").replace(/-[A-Za-z0-9_-]{8}\.(js|css)/g, "-#.$1");
+    expect(page(builds.both)).toBe(page(builds.neither));
+  });
+
+  // The step Build (npm run build:web) as it is in the workflow, with the env it gets there, and a stand-in npm that
+  // leaves one of the real builds in dist-web: it fails when the build hasn't taken either setting.
+  describe.runIf(unix)("the step Build (npm run build:web)", () => {
+    const script = stepRun(workflow, "Build (npm run build:web)");
+    const run = (built, settings = {}) => {
+      const dir = folder("build-step");
+      mkdirSync(join(dir, "scripts"));
+      cpSync(SCRIPT, join(dir, "scripts/web-release.mjs"));
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(
+        join(dir, "bin/npm"),
+        '#!/bin/sh\necho "npm $*" >> "$RAN"\nif [ "$1" = run ] && [ "$2" = build:web ]; then rm -rf dist-web && cp -R "$BUILT" dist-web; fi\n',
+      );
+      chmodSync(join(dir, "bin/npm"), 0o755);
+      const r = runStep(script, dir, {
+        PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+        RAN: join(dir, "ran.txt"),
+        BUILT: built,
+        HERSIR_WEB_R2: R2,
+        VITE_HERSIR_WEB_CLIENT_ID: CLIENT,
+        VITE_VAPID_PUBLIC_KEY: VAPID,
+        ...settings,
+      });
+      return { ...r, ran: readFileSync(join(dir, "ran.txt"), "utf8").trim().split("\n") };
+    };
+
+    it("passes on the build with both, after npm ci and npm run build:web", () => {
+      const r = run(builds.both);
+      expect(r.status, r.out).toBe(0);
+      expect(r.ran).toEqual(["npm ci", "npm run build:web"]);
+      expect(r.out).toContain("dist-web/index.html connects only to https://cloud.hersir.dev");
+      expect(r.out).toContain(`dist-web's page holds Hersir Cloud's client id ${CLIENT} and VAPID public key ${VAPID}`);
+    });
+
+    it.each([
+      ["without the client id", "noClient", /^No script of dist-web's page holds the client id /m],
+      ["without the VAPID key", "noKey", /^No script of dist-web's page holds the VAPID public key /m],
+      ["without either (a build that ignores them)", "neither", /^No script of dist-web's page holds the client id /m],
+    ])("fails on the build %s, so it is never packed", (_, which, line) => {
+      const r = run(builds[which]);
+      expect(r.status).toBe(1);
+      expect(r.out).toMatch(line);
+    });
+
+    it("fails, never passes, when a setting didn't reach the step (an empty value would be in every file)", () => {
+      for (const settings of [{ VITE_HERSIR_WEB_CLIENT_ID: "" }, { VITE_VAPID_PUBLIC_KEY: "" }]) {
+        const r = run(builds.both, settings);
+        expect(r.status, JSON.stringify(settings)).toBe(2);
+      }
+    });
+  });
+});

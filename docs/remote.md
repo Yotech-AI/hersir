@@ -434,7 +434,12 @@ off first.
 
 **The VAPID key** is a build setting: `VITE_VAPID_PUBLIC_KEY=<base64url public key> npm run build:web` (Hersir Cloud's
 RUNBOOK, step 9; a `.env.web` file works too). A build without it says "Notifications can't be turned on in this
-version of Hersir." at Allow notifications.
+version of Hersir." at Allow notifications. So is the client id the PWA signs in with, `VITE_HERSIR_WEB_CLIENT_ID`
+(Hersir Cloud's client *Hersir web*, its RUNBOOK, step 8); a build without it says "This build of Hersir has no Hersir
+Cloud client id (VITE_HERSIR_WEB_CLIENT_ID)." at sign-in. A release sets the VAPID key from the repository's variable
+`HERSIR_WEB_VAPID_PUBLIC_KEY` and the client id from `HERSIR_WEB_CLIENT_ID`: Release builds' `build web` stops without
+either, and checks that the built page holds both and its service worker the VAPID key (`docs/RELEASING.md`, *The
+PWA's one-time setup*).
 
 **Installing**: `public/manifest.webmanifest` (name, 192 and 512 px icons and a maskable one, `start_url`, `display:
 standalone`, the canvas colour) and `apple-touch-icon.png`; `node design/brand/make-icons.mjs` makes the icons again.

@@ -144,6 +144,31 @@ impl Theme {
         }
     }
 
+    /// A colour a program in the Chief's pane asked for: itself with truecolor, else the nearest of 256; none without
+    /// colour.
+    pub fn rgb(&self, r: u8, g: u8, b: u8) -> Color {
+        self.color(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b))
+    }
+
+    /// The colour of plain text (`text`) and of the screen (`island`), as a program in the Chief's pane draws with its
+    /// default colours: Reset without colour.
+    pub fn text_color(&self) -> Color {
+        self.color(self.palette().text)
+    }
+
+    pub fn screen_color(&self) -> Color {
+        self.color(self.palette().bg)
+    }
+
+    /// `text` and `island` as (r, g, b), for a program that asks its terminal's colours (OSC 10 and 11).
+    pub fn text_rgb(&self) -> (u8, u8, u8) {
+        split(self.palette().text)
+    }
+
+    pub fn screen_rgb(&self) -> (u8, u8, u8) {
+        split(self.palette().bg)
+    }
+
     fn fg(&self, hex: u32) -> Style {
         if self.has_color() { Style::new().fg(self.color(hex)) } else { Style::new() }
     }
@@ -271,6 +296,10 @@ impl Theme {
     pub fn float(&self) -> Style {
         self.fg(self.palette().text).patch(self.bg(self.palette().float))
     }
+}
+
+fn split(hex: u32) -> (u8, u8, u8) {
+    ((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
 /// The nearest colour of the 256 (the 6×6×6 cube and the 24 greys; the first 16 are the terminal's own theme, so never).

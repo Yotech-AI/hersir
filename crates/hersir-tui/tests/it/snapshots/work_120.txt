@@ -1,18 +1,18 @@
- Chief                                  │ At work 3
-                                        │ ● KADE-6 Invoice PDF: client logo and IBAN in the footer
+ Chief · Claude Code                ◆ 2 │ At work 3
+> Split GA-403's plan into cards        │ ● KADE-6 Invoice PDF: client logo and IBAN in the footer
                                         │   Frontend Agent · In progress · 2 min
-                                        │   Read resources/views/pdf/invoice.blade.php
-                                        │ ● KADE-2 Rate limit the public tracking endpoint
+● I'll make one card per phase, in Backl│   Read resources/views/pdf/invoice.blade.php
+og.                                     │ ● KADE-2 Rate limit the public tracking endpoint
                                         │   QA Agent · Testing · 6 min
-                                        │   Bash npx playwright test tests/tracking.spec.ts
-                                        │ ● GFW-1  Mollie webhook: retry failed payment updates
-                                        │   Backend Agent · In progress · 14 min
-                                        │   Read resources/views/admin/orders/index.blade.php
+● hersir - create_task (MCP)            │   Bash npx playwright test tests/tracking.spec.ts
+  ⎿  Made GA-404 in Backlog             │ ● GFW-1  Mollie webhook: retry failed payment updates
+● hersir - move_task (MCP)              │   Backend Agent · In progress · 14 min
+  ⎿  Waiting for your OK: move GFW-7 to │   Read resources/views/admin/orders/index.blade.php
+In progress                             │
+                                        │
+>                                       │
                                         │
                                         │
-                                        │
-                                        │
-          The Chief opens here.         │
                                         │
                                         │
                                         │

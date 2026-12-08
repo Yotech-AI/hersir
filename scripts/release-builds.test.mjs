@@ -603,6 +603,48 @@ describe("Release builds: the docs", () => {
     expect(releasing).not.toContain("No binaries attached yet");
   });
 
+  // GA-422 QA: the PWA's one-time setup, by the variables' names as Jeffrey sets them, word for word.
+  it("RELEASING.md's one-time setup lists HERSIR_WEB_R2, HERSIR_WEB_CLIENT_ID and HERSIR_WEB_VAPID_PUBLIC_KEY, with where they come from and where to set them", () => {
+    const sections = releasing.split(/\n(?=## )/);
+    const setup = sections.find((s) => s.startsWith("## The PWA's one-time setup\n"));
+    expect(setup).toBeDefined();
+    // before Making a release, which needs it
+    expect(sections.indexOf(setup)).toBe(sections.findIndex((s) => s.startsWith("## Making a release\n")) - 1);
+    expect(setup).toContain("Settings → Secrets and variables → Actions → Variables");
+    const item = (name) => setup.split("\n").find((l) => l.startsWith(`- \`${name}\`: `));
+    expect(item("HERSIR_WEB_R2")).toContain("`https://<account id>.eu.r2.cloudflarestorage.com`");
+    const client = item("HERSIR_WEB_CLIENT_ID");
+    expect(client).toContain("Hersir Cloud's RUNBOOK, step 8");
+    expect(client).toContain('`php artisan passport:client --public --name="Hersir web" --redirect_uri=https://app.hersir.dev/callback`');
+    expect(client).toContain("a UUID in lowercase hex");
+    expect(client).toContain("`VITE_HERSIR_WEB_CLIENT_ID`");
+    const vapid = item("HERSIR_WEB_VAPID_PUBLIC_KEY");
+    expect(vapid).toContain("Hersir Cloud's RUNBOOK, step 9");
+    expect(vapid).toContain("the `VAPID_PUBLIC_KEY` that `php artisan webpush:vapid --show` prints");
+    expect(vapid).toContain("87 base64url characters starting with `B`");
+    expect(vapid).toContain("`VITE_VAPID_PUBLIC_KEY`");
+    expect(vapid).toContain("Never its `VAPID_PRIVATE_KEY`");
+    expect(setup).toContain("A pull request without them builds with a stand-in for each, and a warning");
+    expect(setup).toContain("`scripts/web-release.mjs settings`");
+    // the zip's item in Making a release links to it, by the anchor GitHub gives the heading
+    const anchor = "the-pwas-one-time-setup";
+    expect("The PWA's one-time setup".toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-")).toBe(anchor);
+    const zip = releasing.split("\n").find((l) => l.trim().startsWith("- `hersir-web-X.Y.Z.zip`: "));
+    expect(zip).toContain(`(#${anchor})`);
+    for (const name of ["HERSIR_WEB_R2", "HERSIR_WEB_CLIENT_ID", "HERSIR_WEB_VAPID_PUBLIC_KEY"]) expect(zip).toContain(`\`${name}\``);
+  });
+
+  it("remote.md says a release sets the VAPID key and the client id from the two variables, with the PWA's own sentences", () => {
+    const remote = read("docs/remote.md").replace(/\n/g, " ");
+    expect(remote).toContain(
+      "A release sets the VAPID key from the repository's variable `HERSIR_WEB_VAPID_PUBLIC_KEY` and the client id from `HERSIR_WEB_CLIENT_ID`",
+    );
+    expect(remote).toContain('a build without it says "This build of Hersir has no Hersir Cloud client id (VITE_HERSIR_WEB_CLIENT_ID)." at sign-in');
+    expect(read("src/web/signin.ts")).toContain('"This build of Hersir has no Hersir Cloud client id (VITE_HERSIR_WEB_CLIENT_ID)."');
+    expect(remote).toContain(`A build without it says "Notifications can't be turned on in this version of Hersir." at Allow notifications.`);
+    expect(read("src/web/notify.ts")).toContain(`export const NO_KEY = "Notifications can't be turned on in this version of Hersir.";`);
+  });
+
   it("PLATFORMS.md says the same: the workflow, the three archives, and no binaries line left", () => {
     expect(platforms).toContain("`.github/workflows/release-builds.yml` attaches ready-made builds to every release");
     for (const file of ["hersir-X.Y.Z-linux-x86_64.tar.gz", "hersir-X.Y.Z-macos-arm64.tar.gz", "hersir-X.Y.Z-windows-x86_64.zip"]) {

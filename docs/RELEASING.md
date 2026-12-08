@@ -28,6 +28,16 @@ Versions are `MAJOR.MINOR.PATCH` and the tag is `v` plus the version: `v0.1.6`. 
 
 The new version must be higher than the last release (`gh release list`). Hersir only offers a release that is newer than itself.
 
+## The PWA's one-time setup
+
+Release builds makes the PWA's zip, `hersir-web-X.Y.Z.zip` (step 4), with three of the repository's variables, which Jeffrey sets once, by hand, in GitHub: Settings → Secrets and variables → Actions → Variables. None of them is a secret: each is in the built PWA anyway.
+
+- `HERSIR_WEB_R2`: Hersir Cloud's own R2 endpoint, `https://<account id>.eu.r2.cloudflarestorage.com`, with the id of the Cloudflare account that has Hersir Cloud's R2 storage. The PWA's page connects only to Hersir Cloud and this endpoint.
+- `HERSIR_WEB_CLIENT_ID`: the Client ID of Hersir Cloud's Passport client *Hersir web*, which the PWA signs in with: a UUID in lowercase hex. It comes from Hersir Cloud's RUNBOOK, step 8, where `php artisan passport:client --public --name="Hersir web" --redirect_uri=https://app.hersir.dev/callback` makes the client and prints it. `npm run build:web` builds it in as `VITE_HERSIR_WEB_CLIENT_ID`.
+- `HERSIR_WEB_VAPID_PUBLIC_KEY`: Hersir Cloud's VAPID public key, which Allow notifications and the PWA's service worker subscribe with: 87 base64url characters starting with `B`. It comes from Hersir Cloud's RUNBOOK, step 9: the `VAPID_PUBLIC_KEY` that `php artisan webpush:vapid --show` prints. Never its `VAPID_PRIVATE_KEY`, which it prints too: only Hersir Cloud's environment has that one. `npm run build:web` builds it in as `VITE_VAPID_PUBLIC_KEY`.
+
+Without one of them, or with one of another form, a release's `build web` stops with one line that names it, its form and where to set it. Once it is set, `gh workflow run release-builds.yml -f tag=vX.Y.Z --ref vX.Y.Z` builds the release again (step 4). A pull request without them builds with a stand-in for each, and a warning: its zip is only for QA, and is never released. After `npm run build:web`, `build web` checks that the page connects only to Hersir Cloud and that R2 endpoint (`scripts/web-release.mjs csp`), and that the client id and the VAPID key are in the build: the page's scripts hold both, and its service worker, `sw.js`, the VAPID key (`scripts/web-release.mjs settings`). So a build that leaves them out can't be released.
+
 ## Making a release
 
 Replace `X.Y.Z` with the new version.
@@ -114,7 +124,7 @@ Replace `X.Y.Z` with the new version.
    ```
 
    - `hersir-X.Y.Z-linux-x86_64.tar.gz`, `hersir-X.Y.Z-macos-arm64.tar.gz` and `hersir-X.Y.Z-windows-x86_64.zip`: each holds the files `install.sh --skip-build` (`install.ps1 -SkipBuild`) installs from a build, at the paths the build leaves them: `target/release/hersir` and `target/release/hersir-mcp`, on macOS also `target/release/bundle/macos/Hersir.app`, on Windows the two `.exe` files. Unpacked into the release's source, `--skip-build` installs them as if they had been built there.
-   - `hersir-web-X.Y.Z.zip`: the PWA for app.hersir.dev (GA-401), what `npm run build:web` makes, at the zip's root, with `hersir-web.json`, the list of every file it serves with its sha256 (`scripts/web-release.mjs`). Its page connects only to Hersir Cloud and Hersir Cloud's own R2 endpoint, the repository's variable `HERSIR_WEB_R2`: without it the release's `build web` stops, and `gh workflow run release-builds.yml -f tag=vX.Y.Z --ref vX.Y.Z` builds it again once it is set. Deploy app.hersir.dev deploys it after step 5.
+   - `hersir-web-X.Y.Z.zip`: the PWA for app.hersir.dev (GA-401), what `npm run build:web` makes, at the zip's root, with `hersir-web.json`, the list of every file it serves with its sha256 (`scripts/web-release.mjs`). Its page connects only to Hersir Cloud and Hersir Cloud's own R2 endpoint, the repository's variable `HERSIR_WEB_R2`, and it signs in and turns notifications on with Hersir Cloud's client id and VAPID public key, the variables `HERSIR_WEB_CLIENT_ID` and `HERSIR_WEB_VAPID_PUBLIC_KEY` ([the PWA's one-time setup](#the-pwas-one-time-setup)): without any of them the release's `build web` stops, and `gh workflow run release-builds.yml -f tag=vX.Y.Z --ref vX.Y.Z` builds it again once it is set. Deploy app.hersir.dev deploys it after step 5.
    - `SHA256SUMS`: one line per archive, `<sha256>  <file name>`, as `sha256sum` writes it, the PWA's zip last. `sha256sum -c SHA256SUMS` checks the four. The signature of step 5 is over it, so it covers the PWA too.
    - `hersir-X.Y.Z.sig`: the release's signature, which step 5 adds.
 

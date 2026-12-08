@@ -19,6 +19,8 @@
 //! - `commands`: the commands typed after `>` (each view lists its own in its `INFO`; those of no view are here);
 //!   `cmdline`: the command line, the search and every pick, on the bottom line; `finder`: the fuzzy finder (fzf's
 //!   matching); `folder`: a project's files for `>edit`; `sidebar`: Hersir's sections at the left edge.
+//! - `emulator`: the terminal inside the Chief's pane (`views/chief.rs`): its screen from the CLI's output, keys as a
+//!   terminal sends them, paste, and answers to what the CLI asks its terminal.
 //! - `theme`, `keys`, `text`, `markdown`: colours, the key table, text in columns, Markdown.
 pub mod actions;
 pub mod app;
@@ -29,6 +31,7 @@ pub mod commands;
 pub mod demo;
 pub mod diff;
 pub mod editor;
+pub mod emulator;
 pub mod finder;
 pub mod folder;
 pub mod form;

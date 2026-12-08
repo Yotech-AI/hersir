@@ -1,18 +1,18 @@
- Chief                                               │ ● GFW-1 · Groene Fiets webshop                                                                1–28 of 53
-                                                     │ Mollie webhook: retry failed payment updates
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ ● GFW-1 · Groene Fiets webshop                                                                1–28 of 53
+> Split GA-403's plan into cards                     │ Mollie webhook: retry failed payment updates
                                                      │
-                                                     │ Column        In progress  ● Backend Agent works on it
+● I'll make one card per phase, in Backlog.          │ Column        In progress  ● Backend Agent works on it
                                                      │ Assignee      Backend Agent
-                                                     │ Priority      Urgent
-                                                     │ Labels        backend · bug
-                                                     │ Testing       On
-                                                     │ Builds on     GFW-4 BTW 9% for the books category · merged
+● hersir - create_task (MCP)                         │ Priority      Urgent
+  ⎿  Made GA-404 in Backlog                          │ Labels        backend · bug
+● hersir - move_task (MCP)                           │ Testing       On
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │ Builds on     GFW-4 BTW 9% for the books category · merged
                                                      │ Needed by     GFW-7 Stock sync with the warehouse every 15 minutes, and a warning when it fails… · To do
-                                                     │ Hold          None
+>                                                    │ Hold          None
                                                      │ Pull request  None yet
                                                      │
                                                      │ Description
-                The Chief opens here.                │   Context
+                                                     │   Context
                                                      │
                                                      │   Mollie calls our webhook when a payment changes. When the shop is down for a deploy, the call fails
                                                      │   and the order stays open, even though the customer paid.

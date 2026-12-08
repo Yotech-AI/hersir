@@ -38,6 +38,11 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # The fuzzy finder's matching (finder.rs): fzf's algorithm, as the Helix editor uses it. MPL-2.0, as cssparser and
 # selectors Hersir already ships.
 nucleo-matcher = "0.3"
+# The Chief's pane (emulator.rs): a terminal's screen and history from the CLI's output, drawn cell by cell into
+# ratatui's buffer (as the tui-term widget does, without its older vt100). MIT.
+vt100 = "0.18"
+# A terminal's output comes in base64 (C1's `terminal-output`); the version src-tauri uses.
+base64 = "0.22"
 
 # setsid: Hersir started by hersir-tui gets a session of its own, so closing the terminal doesn't stop it (start.rs).
 [target.'cfg(unix)'.dependencies]

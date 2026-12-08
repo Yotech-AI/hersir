@@ -24,8 +24,8 @@ fn its_arguments() {
     for help in ["--help", "-h"] {
         let (code, out, _) = run(&[help]);
         assert_eq!(code, 0);
-        assert!(out.contains("Usage: hersir-tui [--demo] [--theme dark|light]"), "{out}");
-        for option in ["--demo", "--theme <theme>", "-h, --help", "-V, --version", "HERSIR_DATA_DIR", "NO_COLOR=1"] {
+        assert!(out.contains("Usage: hersir-tui [chief] [--demo] [--theme dark|light]"), "{out}");
+        for option in ["chief", "Ctrl+]", "--demo", "--theme <theme>", "-h, --help", "-V, --version", "HERSIR_DATA_DIR", "NO_COLOR=1"] {
             assert!(out.contains(option), "{option} in {out}");
         }
     }
@@ -79,7 +79,12 @@ impl Pty {
 /// the one before, so a lone Esc isn't read as Alt with the next key); the shell prints the terminal's settings (stty
 /// -g) before and after, and the exit code.
 fn in_pty(script: &str, env: &[(&str, &str)], keys: &[&[u8]]) -> Pty {
-    let cmd = format!("stty cols 100 rows 30; echo STTY1=$(stty -g); '{BIN}' --demo; echo EXIT=$?; echo STTY2=$(stty -g)");
+    in_pty_with(script, "--demo", env, keys)
+}
+
+/// `in_pty` with other arguments (`chief --demo`).
+fn in_pty_with(script: &str, args: &str, env: &[(&str, &str)], keys: &[&[u8]]) -> Pty {
+    let cmd = format!("stty cols 100 rows 30; echo STTY1=$(stty -g); '{BIN}' {args}; echo EXIT=$?; echo STTY2=$(stty -g)");
     let mut child = Command::new(script)
         .args(["-qefc", &cmd, "/dev/null"])
         .env("SHELL", "/bin/sh")
@@ -211,9 +216,29 @@ fn ctrl_c_gives_the_terminal_back() {
 #[test]
 fn keys_then_q_give_the_terminal_back() {
     let Some(script) = script() else { return };
-    // the keys, a search, a card and back, then q
-    let p = in_pty(script, &[], &[b"?", b"\x1b", b"l", b"j", b"\r", b"j", b"\x1b", b"/mollie", b"\x1b", b"\t", b"q"]);
+    // the keys, a search, a card and back, the Chief's pane (Tab; q there is its CLI's, GA-413) and out of it (Ctrl+],
+    // byte 0x1d), then q
+    let p = in_pty(script, &[], &[b"?", b"\x1b", b"l", b"j", b"\r", b"j", b"\x1b", b"/mollie", b"\x1b", b"\t", b"q", b"\x1d", b"q"]);
     assert_restored(&p, "0");
+}
+
+/// `hersir-tui chief` (GA-413): only the Chief's session, full screen; what you type and paste reaches its CLI (the
+/// demo's echoes it); Ctrl+] (byte 0x1d) closes hersir-tui and gives the terminal back, bracketed paste off again.
+#[test]
+fn hersir_tui_chief_in_a_terminal_and_ctrl_bracket_gives_it_back() {
+    let Some(script) = script() else { return };
+    let p = in_pty_with(script, "chief --demo", &[], &[b"hi", b"\x1b[200~pasted one\npasted two\x1b[201~", b"\x1d"]);
+    assert_restored(&p, "0");
+    let run = &p.out[p.out.find("STTY1=").unwrap()..p.out.find("EXIT=").unwrap()];
+    let plain = strip(run);
+    // the demo's CLI never asked for bracketed paste: the paste's line break reaches it as Enter
+    for text in ["Chief · Claude Code", "Split GA-403's plan into cards", "hi pasted one", "nothing runs. > pasted two", "Demo data"] {
+        assert!(plain.contains(text), "{text:?} in hersir-tui chief: {plain:?}");
+    }
+    assert!(!plain.contains("Backlog 3"), "only the Chief: {plain:?}");
+    assert!(run.contains("\x1b[?2004h"), "bracketed paste on");
+    let leave = run.rfind("\x1b[?1049l").unwrap();
+    assert!(run[..leave].rfind("\x1b[?2004l") > run.rfind("\x1b[?2004h"), "bracketed paste off before leaving");
 }
 
 #[test]
