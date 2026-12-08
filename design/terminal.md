@@ -695,7 +695,8 @@ GitHub and Bitbucket say "Open it in the window: hersir --window."
   Connecting); after a new terminal key it reconnects with the new key from the keychain, and the old one is refused.
 - **Live:** a section loads again when Hersir says what it shows changed: the `settings` rows, `backups-changed`,
   `restore-changed`, `update-changed` (`live::SETTINGS_EVENTS`). Remote's pairing and Hersir Cloud's sign-in get no event
-  in the terminal: while one waits, its section asks again every 2 seconds (`View::ticking`, `View::tick`), and only then.
+  in the terminal: while one waits, its section asks again every 2 seconds and draws each second (`View::due`,
+  `View::tick`, as the Chief's pane), and only then.
 - **`--demo`** shows sample settings; its writes say "The demo doesn't change this: it has no Hersir."
 
 ## The command line (GA-419)
