@@ -170,7 +170,7 @@ pub struct App {
     pub edit: Option<(usize, String)>,
     /// The command line (`>`), the search (`/`) or a list to pick from, while open.
     pub cmd: Option<CmdLine>,
-    /// The commands run this session, oldest first: ↑ on an empty prompt brings them back.
+    /// The commands run this session, oldest first: ↑ on an empty prompt's first row brings them back.
     pub history: Vec<String>,
     /// The sidebar (`>sidebar`).
     pub side: Sidebar,

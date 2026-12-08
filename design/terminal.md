@@ -515,10 +515,11 @@ commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
   lists the cards. A command that acts on a card or a project takes the one in view (the card shown, the board's project),
   else asks.
 - **Keys:** ↑ ↓, PgUp PgDn, Home End choose a row; Tab completes the chosen row (a command's words, a space after one that
-  takes something; an item's key after its command); Enter runs the chosen row; a click runs a row; Esc closes and
-  changes nothing; Backspace on an empty prompt closes it; a click outside the list closes it. While it is open every
-  character is text (q, ?, j, k, g and G too). ↑ on an empty prompt brings back the commands you ran, newest first (this
-  session only; ↓ goes forward again).
+  takes something; an item's key after its command); Enter runs the chosen row, also with nothing typed (`>`, ↓ to
+  `>sidebar`, Enter); a click runs a row; Esc closes and changes nothing; Backspace on an empty prompt closes it; a click
+  outside the list closes it. While it is open every character is text (q, ?, j, k, g and G too). ↑ on an empty
+  prompt's first row brings back the commands you ran, newest first (this session only; ↓ goes forward again); on any
+  other row, or before you ran one, ↑ chooses the row above.
 - **Words that are no command search the cards** (`>wishlist` finds GFW-5, Enter opens it). Words that are neither:
   `No command >xyz. Type > to see them.` in the status line, in `danger`; an argument that matches nothing: `No card
   ZZZ-9.`

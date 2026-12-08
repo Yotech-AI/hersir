@@ -6,9 +6,9 @@
 //! What you type after `>`: the commands that start with your words, each with its description; once a command's words
 //! and a space are typed, the items of its argument (`>card ` lists cards). The longest command whose words match wins,
 //! and what follows is its argument (`>board show GFW`). Words that are no command search the cards. ↑ ↓ choose, Tab
-//! completes the chosen row, Enter runs it, Esc closes and changes nothing, Backspace on an empty prompt closes it, a
-//! click runs a row. ↑ on an empty prompt brings back the commands you ran (this session only). While it is open every
-//! character is text.
+//! completes the chosen row, Enter runs it (with nothing typed too), Esc closes and changes nothing, Backspace on an
+//! empty prompt closes it, a click runs a row. ↑ on an empty prompt's first row brings back the commands you ran (this
+//! session only). While it is open every character is text.
 //!
 //! From 120 columns a list can show a preview beside it: a card's column, assignee and first lines; a file's first lines.
 use crate::app::Data;
@@ -103,7 +103,7 @@ pub struct CmdLine {
     top: usize,
     /// Select this item once the finder has it (the team or project shown, for `t` and `p`).
     at: Option<String>,
-    /// The history entry shown (↑ on an empty prompt), counted from the newest.
+    /// The history entry shown (↑ on an empty prompt's first row), counted from the newest.
     recall: Option<usize>,
     /// Where the rows were drawn, and the whole box with its prompt line, for the mouse.
     rows_at: Rect,
@@ -250,7 +250,12 @@ impl CmdLine {
                 self.recall = None;
                 self.update(ctx, about);
             }
-            KeyCode::Up if matches!(self.mode, Mode::Command) && (self.text.is_empty() || self.recall.is_some()) => {
+            // ↑ brings back a past command from the first row of an empty prompt (or while one is shown); elsewhere it
+            // chooses the row above
+            KeyCode::Up
+                if matches!(self.mode, Mode::Command)
+                    && (self.recall.is_some() || (self.text.is_empty() && self.selected == 0 && !history.is_empty())) =>
+            {
                 let back = self.recall.map(|r| r + 1).unwrap_or(0);
                 if back < history.len() {
                     self.recall = Some(back);
@@ -343,9 +348,7 @@ impl CmdLine {
             },
             Mode::Command => {
                 let line = self.text.trim().to_string();
-                if line.is_empty() {
-                    return Out::Close;
-                }
+                // with nothing typed every command is listed: the chosen one runs too
                 if let Some(c) = self.commands.get(self.selected) {
                     return Out::Run(c, None, c.words.to_string());
                 }
@@ -360,6 +363,7 @@ impl CmdLine {
                 }
                 match item {
                     Some(it) => Out::Reply(Reply::Open(Route::item("card", it.id)), Some(line)),
+                    None if line.is_empty() => Out::Close,
                     None => {
                         let word = line.split_whitespace().next().unwrap_or("");
                         Out::Say(format!("No command >{word}. Type > to see them."))
