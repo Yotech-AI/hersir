@@ -79,7 +79,7 @@ pub const PROJECT: Arg = Arg { name: "project", title: "Project", items: |ctx, _
 /// its id and title, in the order of their ids (GFW-2 before GFW-10).
 pub fn cards(data: &Data) -> Vec<Item> {
     let mut open: Vec<_> = data.tasks.iter().filter(|t| t.archived_at.is_none()).collect();
-    open.sort_by(|a, b| id_order(&a.identifier).cmp(&id_order(&b.identifier)));
+    open.sort_by_cached_key(|t| id_order(&t.identifier));
     open.into_iter().map(|t| {
         let mut extra = format!(" · {}", t.state_name);
         if let Some(p) = &t.project_name {
@@ -118,12 +118,12 @@ fn edit(call: &Call, ctx: &Ctx) -> Reply {
         return Reply::Say(format!("{}'s folder isn't there: {folder}", project.key));
     }
     let then_dir = dir.clone();
-    Reply::Pick(Pick {
+    Reply::Pick(Box::new(Pick {
         title: format!("{} files", project.key),
         prompt: format!(">edit {} ", project.key),
         finder: Finder::paths(crate::folder::files(dir.clone())),
         then: Box::new(move |item: &Item| Reply::Hand(Handoff::Edit { dir: then_dir.clone(), file: item.id.clone() })),
         preview: Preview::Files(dir),
         at: None,
-    })
+    }))
 }

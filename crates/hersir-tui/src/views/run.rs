@@ -15,7 +15,7 @@
 //!
 //! Its route's id is `<card id>/<run id>`: `list_runs` finds the run by its card.
 use super::card::run_state;
-use super::{Ctx, Reply, Route, View, ViewInfo};
+use super::{About, Ctx, Reply, Route, View, ViewInfo};
 use crate::keys::{KeyHelp, Move, help, is, movement};
 use crate::live::Changed;
 use crate::markdown;
@@ -519,6 +519,11 @@ fn pack(items: &[String], w: usize, style: Style, t: &Theme) -> Vec<Line<'static
 impl View for RunLog {
     fn info(&self) -> &'static ViewInfo {
         &INFO
+    }
+
+    /// Its card, for the commands that act on the card in view.
+    fn about(&self) -> About {
+        About { card: Some(self.task_id.clone()), project: self.task.as_ref().and_then(|t| t.project_id.clone()), team: None }
     }
 
     /// Its new events from `run-events`, merged; the run again when runs changed; and after a reconnect, a gap or the

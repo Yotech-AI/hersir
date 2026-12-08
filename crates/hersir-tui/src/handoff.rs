@@ -1,5 +1,6 @@
-//! Handing off to another program: your editor or your shell in a card's worktree, a file Hersir keeps read in your
-//! editor or opened in its app, a screenshot in the system viewer, a pull request in the browser.
+//! Handing off to another program: your editor or your shell in a card's worktree, a project's file in your editor
+//! (`>edit`), a file Hersir keeps read in your editor or opened in its app, a screenshot in the system viewer, a pull
+//! request in the browser.
 //!
 //! A view asks for one with `Reply::Hand`; the program (`main.rs`) does it, so a test never starts anything. The editor
 //! and the shell take the terminal: hersir-tui gives it back (`term::suspend`), stops reading keys, waits for them to

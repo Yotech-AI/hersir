@@ -4,7 +4,8 @@
 //!
 //! Matching is fzf's, from the `nucleo-matcher` crate (as the Helix editor uses it): the letters in order, with gaps;
 //! matches at the start and at word starts rank higher; smart case (a capital in what you type makes it match case);
-//! fzf's `'exact`, `^start`, `end$` and `!not` work too. Best match first, then the shorter, then the list's order.
+//! fzf's `'exact`, `^start`, `end$` and `!not` work too. Best match first, then (file paths) the shorter, then the list's
+//! order.
 //!
 //! It never holds up drawing or keys: a new query only restarts the matching, and `work` matches for at most a given
 //! time, from where it stopped (the program calls it between draws until it is done). When the query grows by letters
@@ -56,6 +57,8 @@ pub struct Finder {
     tail: usize,
     /// Whether `hits` holds every match of `query` among the items there are.
     done: bool,
+    /// Among equal matches the shorter text first (file paths, as fzf); else the list's order (cards by id).
+    shorter_first: bool,
     buf: Vec<char>,
 }
 
@@ -67,7 +70,9 @@ impl Finder {
 
     /// A finder over file paths: `/` counts as a word start. Items come in through `feed` as they are found.
     pub fn paths(feed: Receiver<Vec<Item>>) -> Finder {
-        Finder::make(Vec::new(), Some(feed), Config::DEFAULT.match_paths())
+        let mut f = Finder::make(Vec::new(), Some(feed), Config::DEFAULT.match_paths());
+        f.shorter_first = true;
+        f
     }
 
     fn make(items: Vec<Item>, feed: Option<Receiver<Vec<Item>>>, config: Config) -> Finder {
@@ -83,6 +88,7 @@ impl Finder {
             scan_at: 0,
             tail: 0,
             done: false,
+            shorter_first: false,
             buf: Vec::new(),
         };
         f.restart(false);
@@ -213,11 +219,12 @@ impl Finder {
         }
     }
 
-    /// Best first; among equals the shorter text, then the list's order. Nothing typed: the list's order.
+    /// Best first; among equals (paths) the shorter text, then the list's order. Nothing typed: the list's order.
     fn sort(&mut self) {
         if !self.pattern.atoms.is_empty() {
-            let items = &self.items;
-            self.hits.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| items[a.1 as usize].text.len().cmp(&items[b.1 as usize].text.len())).then(a.1.cmp(&b.1)));
+            let (items, shorter) = (&self.items, self.shorter_first);
+            let len = |i: u32| if shorter { items[i as usize].text.len() } else { 0 };
+            self.hits.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| len(a.1).cmp(&len(b.1))).then(a.1.cmp(&b.1)));
         }
         self.sorted = true;
     }
@@ -257,7 +264,7 @@ impl Finder {
             marks.sort_unstable();
             marks.dedup();
         }
-        let base = if selected { t.selected(true) } else { t.text() };
+        let base = if selected { t.text().patch(t.selected(true)) } else { t.text() };
         let bold = base.add_modifier(Modifier::BOLD);
         let mut spans = vec![Span::styled(" ", base)];
         let mut run = String::new();
@@ -274,7 +281,7 @@ impl Finder {
             spans.push(Span::styled(run, if run_bold { bold } else { base }));
         }
         if !item.extra.is_empty() {
-            spans.push(Span::styled(item.extra.clone(), if selected { t.selected(true) } else { t.faint() }));
+            spans.push(Span::styled(item.extra.clone(), if selected { t.faint().patch(t.selected(true)) } else { t.faint() }));
         }
         let mut line = text::cut_line(spans, w);
         let used = text::spans_width(&line.spans);

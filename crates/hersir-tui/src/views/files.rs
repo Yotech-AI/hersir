@@ -2,7 +2,7 @@
 //! the selected file in the app the system opens it with; `e` reads a text file in your editor (`$VISUAL` or `$EDITOR`,
 //! else nano; notepad on Windows). Both get a read-only copy under the file's name: Hersir's own file never changes.
 use crate::parts::{self, Listed, row};
-use super::{Ctx, Reply, Route, View, ViewInfo};
+use super::{About, Ctx, Reply, Route, View, ViewInfo};
 use crate::handoff::{self, Handoff};
 use crate::keys::{KeyHelp, Move, help, is, movement};
 use crate::live::Changed;
@@ -125,6 +125,11 @@ impl Files {
 impl View for Files {
     fn info(&self) -> &'static ViewInfo {
         &INFO
+    }
+
+    /// Its card, for the commands that act on the card in view.
+    fn about(&self) -> About {
+        About { card: Some(self.id.clone()), project: self.task.as_ref().and_then(|t| t.project_id.clone()), team: None }
     }
 
     fn changed(&mut self, changed: &Changed, ctx: &Ctx) {

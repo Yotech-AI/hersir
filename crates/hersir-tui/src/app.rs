@@ -651,7 +651,7 @@ impl App {
             Reply::Pick(pick) => {
                 let about = self.about();
                 let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
-                self.cmd = Some(CmdLine::pick(pick, &ctx, &about));
+                self.cmd = Some(CmdLine::pick(*pick, &ctx, &about));
             }
             Reply::Act(act) => self.act(act),
             Reply::Go(route) => self.go(route),

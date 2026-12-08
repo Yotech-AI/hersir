@@ -89,7 +89,7 @@ pub enum Reply {
     /// takes (`t` is `>team `, `>card` alone asks which card).
     Ask(Ask),
     /// A list to pick from in the command line (a project's files for `>edit`), and what picking one does.
-    Pick(Pick),
+    Pick(Box<Pick>),
     /// A view does a command (`>board show GFW`, `>changes`): that view comes to the top of the board's pane (opened
     /// for its card when it isn't there), with the focus, and gets `View::command`, through the same code as its key.
     Act(Act),

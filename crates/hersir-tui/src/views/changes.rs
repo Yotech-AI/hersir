@@ -125,14 +125,14 @@ impl Changes {
             }
         }
         let card = self.id.clone();
-        Reply::Pick(Pick {
+        Reply::Pick(Box::new(Pick {
             title: "Changes".into(),
             prompt: "Changes of ".into(),
             finder: Finder::new(items),
             then: Box::new(move |item: &Choice| Reply::Act(Act { view: "changes", card: Some(card.clone()), command: "run", arg: Some(item.id.clone()) })),
             preview: Preview::None,
             at: Some(self.run.clone().unwrap_or_default()),
-        })
+        }))
     }
 
     /// Shows one run's changes (an empty id: all of them).

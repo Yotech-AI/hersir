@@ -26,11 +26,15 @@ pub enum Tone {
     Live,
 }
 
-/// A section: its name, the route it opens (`Reply::Go`), the views that count as it being open, and its count.
+/// How many a section counts, from the shared data.
+pub type Count = fn(&Data) -> usize;
+
+/// A section: its name, the route it opens (`Reply::Go`; it is open while that view is in the main pane), and what it
+/// counts.
 pub struct Section {
     pub name: &'static str,
     pub route: &'static str,
-    pub count: Option<(fn(&Data) -> usize, Tone)>,
+    pub count: Option<(Count, Tone)>,
 }
 
 /// Hersir's sections, in the sidebar's order.
