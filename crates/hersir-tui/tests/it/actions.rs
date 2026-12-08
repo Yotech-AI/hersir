@@ -524,6 +524,133 @@ fn b_adds_and_removes_builds_on() {
     s.assert_hides("GFW-5  Wishlist");
 }
 
+/// The rows of the list open in the command line, top to bottom: from the row under its title (`title`) to its box's
+/// bottom, without the box.
+fn list_rows(s: &Screen, title: &str) -> Vec<String> {
+    let rows = s.rows();
+    let top = rows.iter().rposition(|r| r.contains(title)).unwrap_or_else(|| panic!("{title:?} shows:\n{}", s.text()));
+    rows[top + 1..]
+        .iter()
+        .map(|r| r.trim())
+        .take_while(|r| !r.starts_with('└'))
+        .map(|r| r.trim_matches('│').trim().to_string())
+        .filter(|r| !r.is_empty())
+        .collect()
+}
+
+/// Where the row holding `needle` is among `rows`.
+fn at(rows: &[String], needle: &str) -> usize {
+    rows.iter().position(|r| r.contains(needle)).unwrap_or_else(|| panic!("{needle:?} in {rows:#?}"))
+}
+
+/// In the labels (`#`): typing `done` or `do`, which no label is called, leaves the Done row alone and Enter on it closes
+/// the list with no write; typing `d` ranks the labels with a d (backend, frontend) before the Done row, and Enter takes
+/// or leaves the first of them, the list staying.
+#[test]
+fn hash_the_done_row_matches_only_its_word_and_comes_last_once_something_is_typed() {
+    for typed in ["done", "do", "Done"] {
+        let (mut s, rec) = screen(120, 30);
+        card(&mut s, GFW_5);
+        s.keys("#");
+        s.typed(typed);
+        settle(&mut s);
+        let rows = list_rows(&s, "Labels · GFW-5");
+        assert_eq!(rows.len(), 1, "typing {typed:?} leaves only the Done row: {rows:#?}");
+        assert!(rows[0].starts_with("Done: frontend"), "{rows:#?}");
+        s.keys("Enter");
+        assert!(s.app.cmd.is_none(), "Enter on the Done row closes the list ({typed:?}):\n{}", s.text());
+        assert!(rec.of("set_task_labels").is_empty(), "nothing is written ({typed:?})");
+    }
+    let (mut s, rec) = screen(120, 30);
+    card(&mut s, GFW_5);
+    s.keys("#");
+    s.typed("d");
+    settle(&mut s);
+    let rows = list_rows(&s, "Labels · GFW-5");
+    assert_eq!(rows.len(), 3, "backend, frontend and the Done row match d: {rows:#?}");
+    assert_eq!(at(&rows, "Done: frontend"), 2, "the Done row comes after every label: {rows:#?}");
+    s.keys("Enter");
+    let sent = rec.of("set_task_labels");
+    assert_eq!(sent.len(), 1, "Enter takes or leaves the first label, not the Done row:\n{}", s.text());
+    assert!(s.app.cmd.is_some(), "the list stays:\n{}", s.text());
+}
+
+/// In the builds on (`b`): with nothing typed the Done row is first and Home, Enter closes the list with no write; once
+/// something is typed it comes after every card that matches (cards' titles match `done` fuzzily), and Esc closes the
+/// list with no write.
+#[test]
+fn b_the_done_row_is_first_with_nothing_typed_and_last_once_something_is() {
+    let (mut s, rec) = recorded_with(120, 30, |r| {
+        takes_writes(r);
+        r.answer("get_builds_on", json!({ "buildsOn": [{ "id": GFW_3, "identifier": "GFW-3", "title": "Postcode and house number lookup on checkout", "projectId": GFW, "column": "To do", "category": "ready", "merged": false, "hold": null, "archived": false }], "neededBy": [] }));
+    });
+    card(&mut s, GFW_5);
+    s.keys("b");
+    settle(&mut s);
+    let rows = list_rows(&s, "Builds on · GFW-5");
+    assert!(rows[0].starts_with("Done: GFW-3"), "the Done row first while nothing is typed: {rows:#?}");
+    s.keys("Home Enter");
+    assert!(s.app.cmd.is_none(), "Enter on the Done row closes the list:\n{}", s.text());
+    s.keys("b");
+    s.typed("done");
+    settle(&mut s);
+    let rows = list_rows(&s, "Builds on · GFW-5");
+    assert!(rows.len() > 1, "cards match done too: {rows:#?}");
+    assert_eq!(at(&rows, "Done: GFW-3"), rows.len() - 1, "the Done row comes after every card: {rows:#?}");
+    s.keys("Esc");
+    assert!(s.app.cmd.is_none(), "Esc closes the list:\n{}", s.text());
+    assert!(rec.of("add_builds_on").is_empty() && rec.of("remove_builds_on").is_empty(), "nothing is written");
+}
+
+/// `>card add`'s Labels question: typing a label taken already and Enter leaves it (its tick goes, the question stays);
+/// typing `done` leaves only the Done row and Enter moves on; with nothing typed Enter on the Done row moves on too, and the
+/// card is made with the labels the list showed.
+#[test]
+fn in_the_new_cards_labels_a_typed_name_takes_or_leaves_it_and_the_done_row_moves_on() {
+    let (mut s, rec) = screen(120, 30);
+    s.keys("n Enter");
+    s.typed("Wishlist: share a list").keys("Enter Enter Enter");
+    s.assert_shows("New card 5 of 9 · Labels");
+    s.typed("frontend");
+    settle(&mut s);
+    s.keys("Enter");
+    settle(&mut s);
+    s.assert_shows("✓ frontend");
+    s.assert_shows("Done: frontend");
+    // typed again: Enter leaves it, and the question stays
+    s.typed("frontend");
+    settle(&mut s);
+    s.keys("Enter");
+    settle(&mut s);
+    s.assert_shows("New card 5 of 9 · Labels");
+    s.assert_hides("✓ frontend");
+    s.assert_shows("Done: none");
+    // bug taken, then `done` typed: only the Done row, and Enter moves on
+    s.typed("bug");
+    settle(&mut s);
+    s.keys("Enter");
+    settle(&mut s);
+    s.assert_shows("Done: bug");
+    s.typed("done");
+    settle(&mut s);
+    let rows = list_rows(&s, "New card 5 of 9 · Labels");
+    assert_eq!(rows.len(), 1, "typing done leaves only the Done row: {rows:#?}");
+    s.keys("Enter");
+    s.assert_shows("New card 6 of 9 · Priority");
+    // back to Labels from the summary: Enter on the Done row with nothing typed moves on
+    s.keys("Enter Enter Enter Enter");
+    s.assert_shows("Make the card");
+    s.assert_shows("Labels        bug");
+    s.keys("Down Down Down Down Down Enter");
+    settle(&mut s);
+    s.assert_shows("New card 5 of 9 · Labels");
+    s.assert_shows("✓ bug");
+    s.keys("Home Enter");
+    s.assert_shows("Make the card");
+    s.keys("Home Enter");
+    assert_eq!(rec.of("create_task")[0]["input"]["labelIds"], json!([BUG_LABEL]));
+}
+
 // ---- comments ----
 
 /// `C`: a comment in the box (Enter adds it), or in your editor (Tab; saving there adds it); empty adds nothing.
