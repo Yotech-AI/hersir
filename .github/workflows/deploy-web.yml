@@ -162,7 +162,8 @@ jobs:
         if: ${{ inputs.dry_run }}
         env:
           TAG: ${{ steps.tag.outputs.tag }}
-        run: echo "Dry run: $TAG is signed and its PWA checks, so it could be deployed. app.hersir.dev wasn't changed."
+        run: |
+          echo "Dry run: $TAG is signed and its PWA checks, so it could be deployed. app.hersir.dev wasn't changed."
 
       # wrangler from its lock file, in a step without the secrets, so no package's install script sees them.
       - name: Install wrangler (scripts/deploy-web/package-lock.json)
