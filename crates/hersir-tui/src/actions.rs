@@ -115,6 +115,10 @@ pub fn named(name: &str) -> Option<&'static Action> {
 /// Does an action on a card: a write (with Hersir's sentence when it is refused), or what it asks first (a list to
 /// pick from, the questions, your editor).
 pub fn run(d: &Do, ctx: &Ctx) -> Reply {
+    // an archived card picked from the archived ones: back to its Done column, whatever else is read
+    if d.action == "restore" {
+        return wrote(ctx.source.restore_task(&d.card), TASK);
+    }
     let task = match ctx.source.get_task(&d.card) {
         Ok(t) => t,
         Err(e) => return Reply::Say(e.0),
@@ -155,7 +159,6 @@ pub fn run(d: &Do, ctx: &Ctx) -> Reply {
         ("clear-hold", _) => clear_hold(&task, false, ctx),
         ("ok", _) => clear_hold(&task, true, ctx),
         ("archive", _) => wrote(s.archive_task(&id), TASK),
-        ("restore", _) => wrote(s.restore_task(&id), TASK),
         (name @ ("changes" | "screenshots" | "files" | "editor" | "shell" | "pr"), _) => {
             Reply::Act(Act { view: "card", card: Some(id), command: name, arg: None })
         }
@@ -439,13 +442,19 @@ fn start(task: &Task, agent: Option<String>, ctx: &Ctx) -> Reply {
     }
 }
 
-/// Stop: the run given, else the card's live run.
+/// Stop: the run given (from its log, or selected on the card) while it works, else the card's live run.
 fn stop(task: &Task, run: Option<String>, ctx: &Ctx) -> Reply {
     let live = ctx.data.live.iter().find(|r| r.task_id == task.id).map(|r| r.run_id.clone());
-    let Some(run) = run.filter(|r| live.as_deref() == Some(r.as_str())).or(live) else {
-        return Reply::Say(format!("No agent works on {} now.", task.identifier));
-    };
-    wrote(ctx.source.stop_run(&run), RUNS)
+    if let Some(run) = run {
+        if live.as_deref() != Some(run.as_str()) {
+            return Reply::Say("This run isn't working now.".into());
+        }
+        return wrote(ctx.source.stop_run(&run), RUNS);
+    }
+    match live {
+        Some(run) => wrote(ctx.source.stop_run(&run), RUNS),
+        None => Reply::Say(format!("No agent works on {} now.", task.identifier)),
+    }
 }
 
 /// The run Continue picks up: the card's latest run, when it stopped part-way after doing some work (the window's
