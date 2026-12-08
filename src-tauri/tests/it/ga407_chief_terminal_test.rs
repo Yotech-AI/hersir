@@ -389,10 +389,30 @@ async fn from_outside(path: &Path, token: &str) -> Value {
     let stream = UnixStream::connect(path).await.unwrap();
     let (r, mut w) = stream.into_split();
     w.write_all(format!("{}{PING}\n", gizai_mcp::hello_line(token)).as_bytes()).await.unwrap();
-    w.shutdown().await.unwrap();
+    shut_down(w.shutdown().await);
     let mut lines = BufReader::new(r).lines();
     let line = tokio::time::timeout(Duration::from_secs(30), lines.next_line()).await.unwrap().unwrap().unwrap();
     serde_json::from_str(&line).unwrap()
+}
+
+/// GA-427: what `from_outside`'s shutdown of its write half may answer. macOS answers NotConnected (os error 57) when
+/// Hersir has already answered and closed the socket; the answer line is in the buffer either way. Any other error fails.
+fn shut_down(r: std::io::Result<()>) {
+    if let Err(e) = r {
+        assert_eq!(e.kind(), std::io::ErrorKind::NotConnected, "shutdown of the write half: {e}");
+    }
+}
+
+/// GA-427: `shut_down` takes Ok and NotConnected, and fails on any other error.
+#[test]
+fn shutdown_of_the_write_half_takes_not_connected_and_fails_on_any_other_error() {
+    use std::io::{Error, ErrorKind};
+    shut_down(Ok(()));
+    shut_down(Err(Error::new(ErrorKind::NotConnected, "Socket is not connected (os error 57)")));
+    for kind in [ErrorKind::BrokenPipe, ErrorKind::ConnectionReset, ErrorKind::PermissionDenied, ErrorKind::Other] {
+        let failed = std::panic::catch_unwind(|| shut_down(Err(Error::new(kind, "test"))));
+        assert!(failed.is_err(), "{kind:?} passed");
+    }
 }
 
 fn not_its_turn(v: &Value) -> bool {
