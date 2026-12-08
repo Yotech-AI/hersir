@@ -1,1 +1,30 @@
-null
+{
+  "on": true,
+  "keepAwake": true,
+  "signedIn": true,
+  "plan": true,
+  "problem": null,
+  "pairing": null,
+  "devices": [
+    {
+      "id": "d-mac",
+      "name": "MacBook",
+      "kind": "desktop",
+      "scope": "full",
+      "connected": true,
+      "lastSeenAt": 1793980974454,
+      "pairedAt": 1793203434454,
+      "push": false
+    },
+    {
+      "id": "d-iphone",
+      "name": "iPhone (Safari)",
+      "kind": "web",
+      "scope": "full",
+      "connected": false,
+      "lastSeenAt": 1793973834454,
+      "pairedAt": 1793721834454,
+      "push": true
+    }
+  ]
+}

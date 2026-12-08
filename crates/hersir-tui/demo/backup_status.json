@@ -1,1 +1,18 @@
-null
+{
+  "folder": "/home/you/Dropbox/Hersir backups",
+  "folderProblem": null,
+  "last": {
+    "bytes": 1153434,
+    "madeAt": 1793970234454,
+    "name": "gizai-daily-20261106-140354-454-0db1d872"
+  },
+  "lastError": null,
+  "next": 1794056634454,
+  "running": null,
+  "settings": {
+    "every": "daily",
+    "folder": "/home/you/Dropbox",
+    "keep": 10,
+    "onQuit": false
+  }
+}

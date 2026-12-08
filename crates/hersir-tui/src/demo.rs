@@ -60,6 +60,7 @@ const ANSWERS: &[(&str, &str)] = &[
     ("remote_status", include_str!("../demo/remote_status.json")),
     ("cloud_status", include_str!("../demo/cloud_status.json")),
     ("terminal_client_status", include_str!("../demo/terminal_client_status.json")),
+    ("cloud_computers", include_str!("../demo/cloud_computers.json")),
 ];
 
 /// Every demo screenshot's picture: a board, as a PNG.
