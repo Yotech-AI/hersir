@@ -52,14 +52,13 @@ that researches a feature before it's built.
 ## Features
 
 - **The board decides who works.** Each column holds the agents that work its cards, so cards move from builder to tester to you by themselves. [Read more](docs/features/board.md)
-- **A Chief you talk to.** Ask the Chief in chat to plan work, make cards or start agents, and Approve with one click (or Approve all) the steps that wait for your OK. [Read more](docs/features/chief.md)
+- **A Chief you talk to.** Ask the Chief in chat to plan work, make cards or start agents, and Approve with one click (or Approve all) the steps that wait for your OK. Or type `hersir` in any terminal, also in tmux, Zellij or Herdr: the Chief in one pane, with the board, cards, runs and the Inbox beside it, live with the window ([Hersir in the terminal](docs/features/terminal-app.md)). [Read more](docs/features/chief.md)
 - **Bring your own CLI.** Each agent runs on the coding CLI you pick, like Claude Code, Codex CLI or Gemini CLI, on your own machine with your own logins and accounts. [Read more](docs/features/cli.md)
 - **Tested before you see it.** A QA agent tests a card before it reaches your Review, and Hersir opens its pull request on GitHub or Bitbucket. [Read more](docs/features/testing.md)
 - **The Editor and Terminal, built in.** Open a project or a card's worktree, see its git status and edit it, with your own shell in a panel under the code or on its own page. [Read more](docs/features/editor-and-terminal.md)
 - **Memory.** The Chief, the agents and you keep notes for later, and each run gets the notes for its card. [Read more](docs/features/memory.md)
 - **Tools per agent.** Give each agent only the commands, folders, MCP servers, web access and hidden browser it needs. [Read more](docs/features/tools.md)
 - **The Inbox.** Questions, approvals, commands to run and cards to review wait for you in one list. [Read more](docs/features/inbox.md)
-- **Hersir in your terminal.** Type `hersir` in any terminal, also in tmux, Zellij or Herdr: the Chief in one pane, the board, cards, runs and the Inbox beside it, live with the window. [Read more](docs/features/terminal-app.md)
 
 ## Install
 
