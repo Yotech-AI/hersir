@@ -94,7 +94,7 @@ function Invoke-Hersir([string]$Exe, [string[]]$Arguments) {
 }
 
 if ($Help) {
-  Get-Content -LiteralPath $PSCommandPath -TotalCount 22 | ForEach-Object { $_ -replace '^# ?', '' }
+  Get-Content -LiteralPath $PSCommandPath -TotalCount 23 | ForEach-Object { $_ -replace '^# ?', '' }
   exit 0
 }
 if ($BuildOnly -and $SkipBuild) {
