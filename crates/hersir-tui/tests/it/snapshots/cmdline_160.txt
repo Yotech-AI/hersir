@@ -1,0 +1,30 @@
+ Chief                                               │ My team · All projects                                                                      ← 1–4 of 7 →
+                                                     │ Backlog 3                 To do 5                   In progress 3             Testing 1
+                                                     │ ───────────────────────── ───────────────────────── ───────────────────────── ──────────────────────────
+                                                     │   KADE-4 Driver app: off…   GFW-3 Postcode and hou…   KADE-1 Export invoices… ● KADE-2 Rate limit the p…
+                                                     │     Low                       Medium                    High                      Medium
+                                                     │ ◆ KADE-5 Driver app: sig… ◆ GFW-5 Wishlist: save a… ● GFW-1 Mollie webhook: …
+                                                     │     On hold · Frontend A…     On hold · Medium · F…     Urgent · Backend Age…
+                                                     │   GFW-9 Size guide per f… ◆ GFW-6 Checkout: show t… ● KADE-6 Invoice PDF: cl…
+                                                     │     Low                       On hold · High · Fro…     Medium · Frontend Ag…
+                                                     │                             GFW-7 Stock sync with …
+                                                     │                               Medium · Waits for G…
+┌ Commands ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ >board show [project]   Show the board, with focus; with a project only its cards (as p)                                                                     │
+│ >board [project]        The same as >board show                                                                                                              │
+│ >board hide             Hide the board: the Chief's pane takes its width                                                                                     │
+│ >team [name]            Switch the board's team (as t)                                                                                                       │
+│ >card [id]              Open a card                                                                                                                          │
+│ >changes [id]           The card's changes (as c on a card)                                                                                                  │
+│ >screenshots [id]       The card's screenshots (as s)                                                                                                        │
+│ >files [id]             The card's files, its project's and its client's (as f)                                                                              │
+│ >shell [id]             Your shell in the card's worktree (as !)                                                                                             │
+│ >pr [id]                The card's pull request in the browser (as p)                                                                                        │
+│ >runs                   At work: the runs that work now (as w)                                                                                               │
+│ >inbox                  The Inbox: what needs you (as i)                                                                                                     │
+│ >sidebar                Show or hide the sidebar                                                                                                             │
+│ >edit [project]         Open a file of the project's folder in your editor                                                                                   │
+│ >keys                   The keys and the commands (as ?)                                                                                                     │
+│ >quit                   Close hersir-tui (as q); Hersir keeps running                                                                                        │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ >

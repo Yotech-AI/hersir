@@ -78,7 +78,16 @@ fn the_keys_scroll_when_the_terminal_is_short() {
     s.keys("k");
     assert_eq!(help_text(&s), first);
     s.keys("G");
-    assert!(help_text(&s).contains("Scrolls (with Shift"), "the last lines: {}", help_text(&s));
+    // the commands come last, after the mouse (GA-419)
+    assert!(help_text(&s).contains(">quit Close hersir-tui"), "the last lines: {}", help_text(&s));
+    let mut ups = 0;
+    while !help_text(&s).contains("Scrolls (with Shift") && ups < 100 {
+        s.keys("k");
+        ups += 1;
+    }
+    assert!(help_text(&s).contains("Scrolls (with Shift"), "the mouse above the commands: {}", help_text(&s));
+    assert!(ups > 0, "the commands follow the mouse");
+    s.keys("G");
     s.keys("g");
     assert_eq!(help_text(&s), first);
     s.mouse(MouseEventKind::ScrollDown, 30, 7, KeyModifiers::NONE);

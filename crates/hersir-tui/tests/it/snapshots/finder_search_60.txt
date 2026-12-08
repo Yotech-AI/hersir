@@ -1,0 +1,24 @@
+ Chief  Board
+ My team · All projects                        ← 1–2 of 7 →
+ Backlog 3                    To do 5
+ ──────────────────────────── ─────────────────────────────
+   KADE-4 Driver app: offlin…   GFW-3 Postcode and house n…
+     Low                          Medium
+ ◆ KADE-5 Driver app: sign-o… ◆ GFW-5 Wishlist: save a bik…
+     On hold · Frontend Agent     On hold · Medium · Front…
+┌ Cards 20 of 20 ──────────────────────────────────────────┐
+│ GFW-1  Mollie webhook: retry failed payment updates · In…│
+│ GFW-2  Product filters: price range slider · Review · Gr…│
+│ GFW-3  Postcode and house number lookup on checkout · To…│
+│ GFW-4  BTW 9% for the books category · Done · Groene Fie…│
+│ GFW-5  Wishlist: save a bike for later · To do · Groene …│
+│ GFW-6  Checkout: show the delivery date before payment ·…│
+│ GFW-7  Stock sync with the warehouse every 15 minutes, a…│
+│ GFW-8  Mollie refunds from the order page · Deploy · Gro…│
+│ GFW-9  Size guide per frame type · Backlog · Groene Fiet…│
+│ KADE-1  Export invoices as CSV from the portal · In prog…│
+│ KADE-2  Rate limit the public tracking endpoint · Testin…│
+│ KADE-3  Filament table: remember column order per user ·…│
+│ KADE-4  Driver app: offline queue, one-page spec · Backl…│
+└──────────────────────────────────────────────────────────┘
+ /
