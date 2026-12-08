@@ -11,14 +11,17 @@
 //! Shift+Tab move the focus between the sidebar (while shown) and the panes, and the rest goes to the focused pane's view
 //! (or the sidebar); Esc that the view doesn't use goes back to the view under it, `/` it doesn't use opens the search
 //! over the cards, `z` the Chief's pane full screen (`zoom`) and `y` the Chief's calls that wait for your OK (`a` is a
-//! card's actions on the board, a card and a run's log).
+//! card's actions on the board, a card and a run's log). Each of these keys is where `[keys]` in config.toml put it
+//! (`Bindings::read`; the command key and Ctrl+] in the Chief's pane too).
 use crate::cmdline::{self, CmdLine, Out};
+use crate::config::{ChiefSide, Settings, Start, State};
 use crate::form::{self, Form};
 use crate::commands::{Call, Command};
 use crate::handoff::Handoff;
 use crate::images::Images;
-use crate::keys::{self, Move, is, is_back_tab, is_ctrl_c, is_leave, is_tab};
+use crate::keys::{self, Move, is, is_back_tab, is_ctrl_c, is_tab};
 use crate::live::{Changed, Live};
+use crate::outside::Reported;
 use crate::model::{ChatThread, LiveRun};
 use crate::source::{Answer, Commands, Source};
 use crate::sidebar::{SECTIONS, Sidebar};
@@ -29,6 +32,7 @@ use gizai_core::team::TeamSummary;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::time::Instant;
 
 /// What every view may read: loaded at the start, and again as Hersir says it changed (`App::refresh`).
@@ -52,6 +56,9 @@ pub struct Data {
     /// Whether this terminal draws pictures: not Hersir's data, the terminal's; asked once, when a view first wants
     /// them (`App::wants_images`), and never loaded again.
     pub images: Images,
+    /// hersir-tui's settings (`config.toml`): not Hersir's data either; the views read your keys (`keys`) and the CLI
+    /// the Chief in the terminal runs on (`runs_on`) here. The defaults until `App::configure`.
+    pub settings: Settings,
 }
 
 /// The commands `Data` loads whose failure it shows, in the order `problems` lists them.
@@ -191,6 +198,12 @@ pub struct App {
     pub form: Option<Form>,
     /// What to do with the text your editor saves (`Reply::Write`: a card's description).
     write_then: Option<views::Saved>,
+    /// Whether the terminal has the focus, as it says (focus events, asked for with `bell = true`); None until it says.
+    pub terminal_focus: Option<bool>,
+    /// `state.toml`, where whether the sidebar shows is kept (`keep_state_in`); None: nowhere (tests, the demo's screens).
+    state_file: Option<PathBuf>,
+    /// Whether the sidebar showed as `state_file` last kept it.
+    kept_sidebar: bool,
 }
 
 /// `App::edit`'s pane for the questions' editor (`Form::edited`) and for a `Reply::Write`: no pane's view gets it.
@@ -233,6 +246,9 @@ impl App {
             only_chief: false,
             form: None,
             write_then: None,
+            terminal_focus: None,
+            state_file: None,
+            kept_sidebar: false,
         }
     }
 
@@ -244,6 +260,62 @@ impl App {
         }
         self.focus = chief;
         self.only_chief = true;
+    }
+
+    /// `config.toml`'s settings: the views read them from `data.settings` (your keys, the Chief's CLI); the layout is set
+    /// here: the Chief's pane on the right (after the board's, for Tab and the panes' names too) or hidden (`off`, until
+    /// `>chief` or `z`), and the view it opens on (the board, the Inbox, or the Chief's pane with the focus).
+    pub fn configure(&mut self, settings: Settings) {
+        if let Some(chief) = self.pane_of("chief") {
+            match settings.chief {
+                ChiefSide::Left => {}
+                ChiefSide::Right => {
+                    let pane = self.panes.remove(chief);
+                    self.panes.push(pane);
+                }
+                ChiefSide::Off => self.panes[chief].hidden = true,
+            }
+        }
+        let start = settings.start;
+        self.data.settings = settings;
+        self.focus = self.main_pane();
+        match start {
+            Start::Board => {}
+            Start::Inbox => self.open_inbox(),
+            Start::Chief => {
+                if let Some(chief) = self.pane_of("chief") {
+                    self.show_pane(chief);
+                }
+            }
+        }
+    }
+
+    /// Keeps whether the sidebar shows in `path` (`state.toml`) from now on, written each time it changes; it starts as
+    /// it was kept there (`show`: false for `hersir-tui chief`, which starts with the Chief's pane alone).
+    pub fn keep_state_in(&mut self, path: PathBuf, show: bool) {
+        let shown = show && State::read(&path).sidebar;
+        self.side.shown = shown;
+        self.kept_sidebar = shown;
+        self.state_file = Some(path);
+    }
+
+    /// The sidebar was shown or hidden since it was last kept: `state.toml` says so now. Why it couldn't shows in the
+    /// status line.
+    fn keep_sidebar(&mut self) {
+        let Some(path) = &self.state_file else { return };
+        if self.side.shown == self.kept_sidebar {
+            return;
+        }
+        self.kept_sidebar = self.side.shown;
+        if let Err(e) = (State { sidebar: self.side.shown }).write(path) {
+            self.notice = Some(format!("Couldn't keep whether the sidebar shows in {}: {e}", path.display()));
+        }
+    }
+
+    /// What the Chief's CLI says about itself in its pane (its own OSC 7501), while its session is open.
+    pub fn chief_reported(&self) -> Option<Reported> {
+        let i = self.pane_of("chief")?;
+        self.panes[i].stack.iter().find_map(|v| v.reported())
     }
 
     /// The pane that starts with the view `name`.
@@ -348,6 +420,7 @@ impl App {
         self.refresh();
         self.take_notice();
         self.tick();
+        self.keep_sidebar();
     }
 
     /// The command line's finder still matches, or its items still come in: the program draws again soon (`tick`).
@@ -452,7 +525,7 @@ impl App {
         // Ctrl+] leaves the Chief's pane, whatever it shows (in `hersir-tui chief` it closes hersir-tui); not while the
         // keys, the command line or the questions are open over it: they have every key
         let over = self.help || self.cmd.is_some() || self.form.is_some();
-        if is_leave(&k) && !over && !self.side.focused && self.view().info().name == "chief" {
+        if self.data.settings.keys.is_leave(&k) && !over && !self.side.focused && self.view().info().name == "chief" {
             self.leave();
             return;
         }
@@ -481,6 +554,10 @@ impl App {
             self.quit = true;
             return;
         }
+        // hersir-tui's own keys from here, as `[keys]` moved them (`Bindings::read`); what takes text (the questions, the
+        // command line, a view's find) gets each key as it is
+        let text = !self.help && (self.form.is_some() || self.cmd.is_some() || (self.view().typing() && !self.side.focused));
+        let k = if text { k } else { self.data.settings.keys.read(k) };
         if self.help {
             if k.code == KeyCode::Esc || is(&k, '?') {
                 self.help = false;
@@ -615,6 +692,7 @@ impl App {
         self.refresh();
         self.take_notice();
         self.tick();
+        self.keep_sidebar();
     }
 
     /// Tab (forward) and Shift+Tab: the sidebar while shown, then each pane not hidden.
@@ -700,14 +778,16 @@ impl App {
     /// and types one `>` there.
     fn cmd_key(&mut self, k: KeyEvent) {
         if let Some(pane) = self.cmd_term
-            && is(&k, '>')
+            && self.data.settings.keys.is_command(&k)
             && self.cmd.as_ref().is_some_and(|c| c.text.is_empty())
         {
             self.cmd = None;
             self.cmd_term = None;
+            // the command key typed again: the CLI gets it as a character (`>>` types a `>`)
+            let KeyCode::Char(c) = k.code else { return };
             let reply = {
                 let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: pane == self.focus };
-                self.panes[pane].top().command("type", Some(">"), &ctx)
+                self.panes[pane].top().command("type", Some(&c.to_string()), &ctx)
             };
             self.reply(pane, reply);
             return;
@@ -873,6 +953,7 @@ impl App {
         self.refresh();
         self.take_notice();
         self.tick();
+        self.keep_sidebar();
     }
 
     fn mouse_inner(&mut self, m: MouseEvent) {

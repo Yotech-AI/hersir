@@ -102,6 +102,8 @@ struct DemoTerm {
     /// The line typed since the last Enter, Ctrl+C or Ctrl+D.
     line: String,
     live: Vec<Live>,
+    /// The CLI it runs on, when `runsOn` named one (`[chief] runs_on`); else `DEMO_CLI`.
+    cli: Option<String>,
 }
 
 impl DemoTerm {
@@ -307,19 +309,21 @@ impl DemoSource {
         Some(match cmd {
             "chief_terminal_open" => {
                 let fresh = args.get("fresh").and_then(Value::as_bool).unwrap_or(false);
-                if t.open && fresh {
-                    return Some(Err(SourceError(format!("The Chief already runs in a terminal on {DEMO_CLI}: end that session first."))));
+                let asked = args.get("runsOn").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty()).map(str::to_string);
+                let runs_on = t.cli.clone().unwrap_or_else(|| DEMO_CLI.to_string());
+                if t.open && (fresh || asked.as_ref().is_some_and(|a| *a != runs_on)) {
+                    return Some(Err(SourceError(format!("The Chief already runs in a terminal on {runs_on}: end that session first."))));
                 }
                 let resumed = t.open;
                 if !t.open {
-                    *t = DemoTerm { open: true, live: std::mem::take(&mut t.live), ..DemoTerm::default() };
+                    *t = DemoTerm { open: true, live: std::mem::take(&mut t.live), cli: asked, ..DemoTerm::default() };
                     t.write(DEMO_SCREEN);
                     t.write(DEMO_PROMPT);
                 }
-                Ok(json!({ "id": DEMO_TERMINAL, "threadId": DEMO_THREAD, "runsOn": DEMO_CLI, "resumed": resumed }))
+                Ok(json!({ "id": DEMO_TERMINAL, "threadId": DEMO_THREAD, "runsOn": t.cli.as_deref().unwrap_or(DEMO_CLI), "resumed": resumed }))
             }
             "chief_terminal_thread" => Ok(json!({ "threadId": DEMO_THREAD, "terminalId": t.open.then_some(DEMO_TERMINAL),
-                                                  "runsOn": t.open.then_some(DEMO_CLI) })),
+                                                  "runsOn": t.open.then(|| t.cli.as_deref().unwrap_or(DEMO_CLI)) })),
             "terminal_close" => {
                 if ours && t.open {
                     t.end();

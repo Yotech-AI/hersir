@@ -5,18 +5,23 @@ and, from card 9, the Chief, in any terminal
 and inside tmux, Zellij or Herdr. It is a client of the Hersir running on the same computer, live, and starts that
 Hersir in the background when it doesn't run (see Connecting); `hersir-tui --demo` shows its views with sample data and
 needs no Hersir. It works with commands typed after `>` (`>card GFW-5`, `>edit GFW`, `>sidebar`: see The command line).
+Its settings are in `config.toml` (see Settings), and it tells the terminal around it its state, its title and, when
+asked, rings the bell (see The terminal around it).
 Card 14 makes `hersir` start it. The research is `docs/research/terminal-app.md` (GA-403); this file is
 what was built, and the later cards extend it. The window's design rules (`design/README.md`) hold here too.
 
 To see a view at a size without a terminal: `cargo run -p hersir-tui --example screen -- 120x40 l j Enter` prints the
 screen after those keys as text. The screens below were made that way, without colour. With `--hersir` it shows a
 running Hersir instead (never starting one; a debug build needs `HERSIR_DATA_DIR`), and `--after <ms>` prints the screen
-again after waiting that long for Hersir's events.
+again after waiting that long for Hersir's events. With `--config <path>` it reads a settings file first (the layout, your keys)
+and prints the lines it would show for what is wrong in it.
 
 ## Layout
 
 - **From 120 columns:** the Chief's pane on the left (a third of the width, 40 columns at least), a `│` in `line-2`, then
-  the board or a card. The status bar is the bottom line.
+  the board or a card. The status bar is the bottom line. `config.toml` can put the Chief's pane on the right (after the
+  board's, for Tab and the panes' names too) or leave it out until `>chief` or `z` (`layout.chief`), and give it another
+  width (`layout.chief_width`: columns, or a share; at least 20 columns, and 20 left for the board); see Settings.
 - **Under 120 columns:** one pane at a time. The top line lists the panes (`Chief  Board`), the shown one in the focus
   colour; Tab shows the next. Usable at 80 and at 60 columns.
 - **Under 20 columns or 3 lines:** "Make the terminal larger".
@@ -115,8 +120,8 @@ chief` the only one.
  ◆ 8 need you   ● 3 at work                                                      Demo data   ? keys
 ```
 
-- **Opening:** at its first draw, `chief_terminal_open` at the pane's size with `runsOn` null (the Chief's own Runs on;
-  card 13 adds a choice) and `fresh` false: it continues the Chief's last terminal session, or starts one. Then
+- **Opening:** at its first draw, `chief_terminal_open` at the pane's size with `runsOn` from `[chief] runs_on` in
+  config.toml (null by default: the Chief's own Runs on; see Settings) and `fresh` false: it continues the Chief's last terminal session, or starts one. Then
   `attach`: what the terminal kept, then its output as it comes. Every message of output is acknowledged once it is on the
   pane's screen (`terminal_ack`), so output never piles up in Hersir; keys, sizes and acknowledgements go without waiting
   for Hersir's answer, in order.
@@ -822,8 +827,9 @@ gone, `GFW's folder isn't there: <path>`.
 
 ### The sidebar
 
-`>sidebar` shows Hersir's sections at the left edge, as the window's sidebar; `>sidebar` again hides it. It starts hidden
-(card 13 makes hersir-tui remember it).
+`>sidebar` shows Hersir's sections at the left edge, as the window's sidebar; `>sidebar` again hides it. hersir-tui starts
+with it as it was when it last closed, kept in `state.toml` (see Settings); hidden the first time, and in `hersir-tui
+chief`.
 
 ```text
  Board            │ Chief                                  │ My team · All projects                        ← 1–2 of 7 →
@@ -997,6 +1003,16 @@ keys; Herdr's prefix keys), and plain letters always reach it. One exception: **
 is the CLI's; neither Claude Code nor Codex nor those multiplexers use it. While the command line or a find takes text, every
 character is text (q and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothing (in the command
 line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
+
+**Your own keys** (`[keys]` in `config.toml`, see Settings): any key of these tables moves to another,
+`">" = "\\"` for example. The new key then does what the old one did in every view, and the old one does nothing (in
+the Chief's pane it goes to the CLI). It counts only where hersir-tui reads keys as keys: while something takes text
+(the command line, a find, the questions, the Chief's CLI) every key is the text it types. In the Chief's pane the
+command key moves too (`\` at a message's start opens the command line, `\\` types a `\`, `>` goes to the CLI), and so
+does Ctrl+]. `?` and the status bar's `? keys` show the moved keys; the hints inside the views (the Chief's bar's `· y`,
+a view's bottom line) still name the defaults. A move is refused, with a line in the status bar that says why, when its
+key isn't one of these, when the new key already does something else (unless that key moves too: `"q" = "x"` with
+`"x" = "q"` swaps them), when two moves want the same new key, or for Ctrl+C, which always closes.
 
 ### Every view
 
@@ -1340,12 +1356,149 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 
 - **Teal only for an agent at work, gold only for needs you, blue for focus and links.** Every other state is a word, not a
   colour.
-- **Dark** by default; `--theme light` for light. Both paint their own `island` background, so light reads the same in a
-  dark terminal.
-- **Truecolor** (`COLORTERM=truecolor` or `24bit`): the tokens' values. **Otherwise the nearest of 256** (the 6×6×6 cube and
-  the greys; never the first 16, which are the terminal's own theme).
-- **`NO_COLOR`** (set and not empty): no colour at all, not even the background. The marks keep their shapes (`●` `◆`),
+- **Dark or light** as the terminal's background is (`theme = "auto"`, the default): hersir-tui asks the terminal its
+  background colour (OSC 11, followed by DA1 so a terminal that doesn't answer costs nothing; at most 0.5 s for one that
+  answers neither) and takes light when it is light; without an answer `COLORFGBG` (Konsole, rxvt) decides, else dark.
+  Not asked on Windows. `theme = "dark"` or `"light"` in config.toml, or `--theme dark` or `light`, fixes it. Both paint
+  their own `island` background, so light reads the same in a dark terminal.
+- **Truecolor** (`color = "auto"`, the default: `COLORTERM=truecolor` or `24bit`; else `TERM` ending in `-direct` or
+  naming a terminal with 24-bit colour, `xterm-kitty`, `xterm-ghostty`, `alacritty`, `wezterm`, `foot`, `contour`; or
+  `TERM_PROGRAM` `iTerm.app`, `WezTerm`, `ghostty` or `vscode`; or Windows Terminal's `WT_SESSION`): the tokens' values.
+  **Otherwise the nearest of 256** (the 6×6×6 cube and the greys; never the first 16, which are the terminal's own
+  theme). `TERM=dumb`: no colour. tmux sets `TERM=tmux-256color` and `COLORTERM=truecolor` in its panes (3.8 does) and
+  draws the nearest of 256 itself for a terminal outside it without 24-bit colour. `color = "truecolor"`, `"256"` or
+  `"none"` fixes it.
+- **`NO_COLOR`** (set and not empty): no colour at all, not even the background, whatever `color` says. The marks keep their shapes (`●` `◆`),
   the selected card is reversed, focus and headings are bold, links underlined.
+
+## Settings (GA-416)
+
+**`config.toml`** holds hersir-tui's settings: `$XDG_CONFIG_HOME/hersir/config.toml` (by default
+`~/.config/hersir/config.toml`) on Linux and macOS, `%APPDATA%\Hersir\config.toml` on Windows; `hersir-tui --config
+<path>` reads another file. It is yours: hersir-tui only reads it, never writes it, so your comments stay. Without it
+every setting is its default. `crates/hersir-tui/src/config.rs` reads it.
+
+`hersir-tui --print-config` prints every setting with its default and a comment, as a file to start from:
+
+```toml
+# hersir-tui's settings. On Linux and macOS: $XDG_CONFIG_HOME/hersir/config.toml (by default
+# ~/.config/hersir/config.toml); on Windows: %APPDATA%\Hersir\config.toml. hersir-tui --config <path> reads another
+# file. Each setting below has its default; keep only the ones you change. hersir-tui never writes this file. A wrong
+# value is named in the status bar, and its default is used.
+
+# The colours: auto (light or dark from the terminal's background), dark or light. --theme overrides it.
+theme = "auto"
+# How many colours: auto (from COLORTERM and TERM), truecolor, 256 or none. NO_COLOR=1 always means none.
+color = "auto"
+# Clicks and the wheel. Off: the terminal selects text without Shift.
+mouse = true
+# The terminal's bell, once, when something new needs you while the terminal isn't focused.
+bell = false
+# The terminal's title: Hersir, with what needs you ("Hersir · 2 need you"); the terminal's own again at the end.
+title = true
+# Hersir's state for the terminal around it (Herdr, Zellij 0.46 or later, Rex) as OSC 7501: needs you, working or idle.
+status = true
+
+[layout]
+# The Chief's pane, from 120 columns: left, right or off (hidden until >chief).
+chief = "left"
+# Its width: auto (a third, at least 40 columns), a number of columns (50) or a share ("40%").
+chief_width = "auto"
+# The view hersir-tui opens on: board, inbox or chief.
+start = "board"
+
+[keys]
+# A key from the key list (?) moved to another: "key" = "new key". The new key does what the key did, and the key
+# does nothing. For example the command key, also in the Chief's pane:
+# ">" = "\\"
+
+[chief]
+# The coding CLI the Chief in the terminal runs on, by its name in Settings → Coding CLIs ("Codex"); empty: the
+# Chief's own Runs on in Hersir.
+runs_on = ""
+```
+
+- **`theme`, `color`:** see Colours. `--theme` wins over `theme`; `NO_COLOR` wins over `color`.
+- **`mouse = false`:** hersir-tui doesn't take the mouse, so the terminal selects text without Shift; clicks and the
+  wheel do nothing in hersir-tui.
+- **`layout`:** `chief = "right"` puts the Chief's pane after the board's (on the right from 120 columns, second in the
+  panes' names under 120, after the board for Tab); `"off"` hides it until `>chief`, `y` or `z` shows it (its session
+  isn't opened until then). `chief_width` is `"auto"` (a third, 40 columns at least), a number of columns (`50`, 1 to
+  1000) or a share (`"40%"`, 10 % to 90 %); either way at least 20 columns, and 20 left for the board. `start` is the
+  view it opens on: `"board"`, `"inbox"` (the Inbox in the board's pane), or `"chief"` (the Chief's pane with the
+  focus). `hersir-tui chief` ignores `layout`.
+- **`[keys]`:** see Keys.
+- **`[chief] runs_on`:** the coding CLI the Chief in the terminal runs on, by its name as Settings → Coding CLIs lists it
+  (`"Codex"`; Hersir also takes its id, or the name in another case), sent as `runsOn` to `chief_terminal_open`. Hersir's
+  own Runs on for the Chief doesn't change. Empty (the default): the Chief's own Runs on. While the Chief already runs in
+  a terminal on another CLI (started from the window), Hersir refuses with its sentence in the pane, and Enter tries
+  again.
+- **`mouse`, `bell`, `title`, `status`:** see The terminal around it.
+- **A wrong value** says which in the status bar, and its default is used: `config.toml: theme is auto, dark or light, not
+  "blue"; auto is used`, `config.toml has no setting foo`, `config.toml: [keys] j for q is taken: j already does
+  something else; q stays`. Several are joined with `·`. A file that isn't TOML says on which line, and every setting is
+  its default; a `--config` file that isn't there says so. Never a crash; the line goes at the next key, as every
+  message.
+
+**`state.toml`** is hersir-tui's own, not a setting: `$XDG_STATE_HOME/hersir/state.toml` (by default
+`~/.local/state/hersir/state.toml`) on Linux and macOS, `%LOCALAPPDATA%\Hersir\state.toml` on Windows. It keeps whether
+the sidebar was shown (`sidebar = true`), written each time the sidebar shows or hides (`>sidebar`, or the floating one
+hiding after a pick), so hersir-tui starts with the sidebar as it was at the last close. Missing, unreadable or broken:
+the sidebar starts hidden, without a word. `hersir-tui chief` starts without it.
+
+## The terminal around it (GA-416)
+
+hersir-tui runs in any terminal, and inside tmux, Zellij or Herdr, like any program: no plugin, and it drives none of them.
+It tells the terminal around it three things (`crates/hersir-tui/src/outside.rs`), each written when it changes, after a
+draw.
+
+- **The status** (`status = true`): the Program Status Protocol, OSC 7501, which Zellij 0.46 and later, Rex and the
+  Herdr app read (the research, `docs/research/terminal-app.md` §3.6): `ESC ] 7501 ; state=…:kind=…:app=hersir:msg=…
+  ESC \` with `msg` in base64.
+  - `state=blocked:kind=question`, `msg` "2 need you", while anything needs you as the status bar counts it (the
+    Inbox), or the Chief's CLI says it waits for you (then counted as one more; with nothing else, its own `kind` and "The
+    Chief waits for you");
+  - `state=working`, `msg` "3 at work" or "The Chief works", while an agent works (`live_runs`) or the Chief's CLI says
+    it works;
+  - `state=idle` otherwise, and `state=clear` at the exit.
+
+  The Chief's CLI (Claude Code from 2.1.295, Codex from 0.163.0) writes its own OSC 7501 in the pane: the Chief's pane
+  answers its question (`OSC 7501 ; ?`) as a terminal that reads it, and keeps what it reports (`Emulator::reported`;
+  blocked before working before idle, by record), while its session is open.
+- **The title** (`title = true`): `Hersir`, or `Hersir · 1 needs you`, `Hersir · 2 need you` (OSC 2). The terminal's own
+  title is pushed on its title stack first (`CSI 22;0t`) and popped at the exit (`CSI 23;0t`), after an empty title, so a
+  terminal without the stack shows its default title instead of Hersir's.
+- **The bell** (`bell = false` by default): with `bell = true`, BEL once when something new needs you (a card, a chat, the
+  Chief's CLI waiting) while the terminal isn't focused. hersir-tui then asks the terminal for focus events (`CSI ?
+  1004 h`); a terminal that never reports them counts as not focused, so it rings there. Nothing rings for what needed
+  you when hersir-tui started.
+
+**Inside tmux** (`TMUX` set) the status goes through tmux's passthrough (`ESC P tmux; … ESC \`, each `ESC` doubled), which
+reaches the terminal around tmux when tmux allows it (`set -g allow-passthrough on`; off by default, then tmux drops it).
+The title is tmux's pane title (`#{pane_title}`; the terminal's own title only with tmux's `set-titles on`), and the bell
+is tmux's bell (`monitor-bell`, `bell-action`). Focus events reach hersir-tui only with `set -g focus-events on`. tmux has
+no title stack, so at the exit the pane's title is empty and tmux shows its default.
+
+**Keys and the multiplexers:** hersir-tui's keys are plain keys, with Ctrl+C and Ctrl+] (see Keys): none is tmux's prefix
+(Ctrl+B), Zellij's mode keys (Ctrl+G, P, T, N, H, S, O, Q, and Alt+…) or Herdr's prefix (Ctrl+B). Moving a key onto one of
+those with `[keys]` gives it to the multiplexer.
+
+### Checked terminals and multiplexers
+
+On Jefsev's computer (Omarchy, Linux), 8 Dec 2026, with `hersir-tui --demo` (debug build) and a settings file and state
+folder of the check's own (`XDG_CONFIG_HOME`, `XDG_STATE_HOME`). Installed there: Ghostty, foot, tmux 3.8 and Herdr 0.9.5;
+not installed: Alacritty, kitty, WezTerm, GNOME Terminal, Konsole, Zellij, Rex; Windows Terminal, macOS Terminal and
+iTerm2 are other systems.
+
+| Where | Checked | Works | Differences |
+|---|---|---|---|
+| tmux 3.8 (its own server, `-f /dev/null`, 120×30) | Keys sent with `send-keys` (`w`, `>`, Tab, typing in the Chief's pane, Ctrl+], `q`), what hersir-tui wrote (`pipe-pane`), the pane's title, `>sidebar` then `q` and a new start | Every key; 24-bit colour (tmux sets `COLORTERM=truecolor`); the title `Hersir · 8 need you` as `#{pane_title}`; OSC 7501 wrapped in tmux's passthrough, and `state=clear` at `q`; the title popped; the sidebar shown again at the next start, hidden after it was hidden, hidden with a broken `state.toml`; `config.toml` never written | `send-keys Escape >` arrives as Alt+> (tmux's `escape-time`), as with any program; no title stack, so the pane's title is tmux's default after `q`. Not checked: the mouse (send-keys can't click), and whether the passthrough reaches a terminal around tmux (the server was detached) |
+| Herdr 0.9.5 (a named session of its own, inside that tmux) | hersir-tui `--demo` in a Herdr pane; `herdr pane list` | It draws, keys work, the pane's `terminal_title` is `Hersir · 8 need you`, and after `q` the shell's title again | **Herdr 0.9.5 doesn't show OSC 7501**: while hersir-tui writes `state=blocked` (checked twice, the second time with `TMUX` unset), the pane's `agent_status` stays `unknown` and Herdr's agents list stays empty. Herdr learns an agent's state from its screen (rules for known agents) or from `herdr pane report-agent`; the research says the Herdr app reads OSC 7501, so a later Herdr may show it. Its prefix is Ctrl+B: no clash |
+| Ghostty, foot | Not run: they open windows on the desktop, so they are for a check by hand | — | 24-bit colour is chosen from their `TERM` (`xterm-ghostty`, `foot`) even without `COLORTERM`. Whether each keeps a title stack (so the title comes back exactly) wasn't checked |
+| Zellij 0.46+ | Not installed | — | Its docs say its inbox reads OSC 7501 from every pane, `blocked` as needs you, and passes the pane that most needs you on to a terminal around it that reads OSC 7501 (`host_status`) |
+
+The parts that don't need a terminal (the settings, moved keys, the layout, the status's bytes) can be seen with the screen
+example's `--config`, and the program's own escape sequences in a pseudo-terminal (`tests/it/program.rs`).
 
 ## Adding a view
 

@@ -257,6 +257,9 @@ const snapshot = () => snap!;
 function Watch() { snap = hosts.useWorkspace(); return null; }
 let watchEl: FakeNode;
 let watchRoot: ReturnType<typeof createRoot> | null = null;
+/** Roots a test renders beside the page (the sidebar); afterEach unmounts one a failed test left, so its data hooks and
+ *  useData's notice timer don't carry over into the next test. */
+let sides: ReturnType<typeof createRoot>[] = [];
 
 beforeEach(async () => {
   h.calls = [];
@@ -277,8 +280,12 @@ beforeEach(async () => {
   await act(async () => { watchRoot!.render(<Watch />); });
 });
 afterEach(async () => {
+  // a test that faked the clock and failed before it gave it back (settle() below needs real timers)
+  vi.useRealTimers();
   h.hold = false;
   for (const c of h.calls) c.answer();
+  await act(async () => { for (const s of sides) s.unmount(); });
+  sides = [];
   await close();
   await act(async () => { watchRoot?.unmount(); });
   watchRoot = null;
@@ -322,6 +329,7 @@ describe("the Board page opened again", () => {
     // (useData listens only while a data hook is mounted)
     const sideEl = doc.createElement("div");
     const side = createRoot(sideEl as unknown as HTMLElement);
+    sides.push(side);
     await act(async () => { side.render(<Probe fetch={() => api.memoryNotes()} seen={newSeen()} />); });
     await open(<Board />);
     await settle();
@@ -340,6 +348,56 @@ describe("the Board page opened again", () => {
     expect(since(from, "list_tasks")).toBe(1);
     // one round trip: the answers to the reads the open asked
     await release();
+    expect(column("In Progress")).toContain("Mac card one");
+    expect(column("Todo")).not.toContain("Mac card one");
+    expect(since(from, "list_tasks")).toBe(1);
+    await act(async () => { side.unmount(); });
+  });
+
+  // GA-424 QA: the tests run no frames, so a notice is told to the hooks by its 100 ms timer. On GitHub's Windows runner
+  // setTimeout(0) takes about 15 ms, so release()'s settle() outlasted that timer after the answers had come, and the
+  // Board opened after the notice asked list_tasks again at it (while the read was still on its way, the reload joined it,
+  // lib/share.ts). Here that time passes on purpose: after the answers (the clock moves past the timer, or 150 ms of real
+  // time pass, as in settle() on that runner), or before them (a relay slower than the timer).
+  it.each([
+    ["the answers come, then the clock moves past the notice's 100 ms timer", "clock"],
+    ["the answers come, then more than 100 ms pass before the test looks", "slow machine"],
+    ["the relay answers only after the notice's 100 ms timer", "slow relay"],
+  ] as const)("the card moved while the Board was closed: also when %s, one list_tasks for its round trip", async (_, how) => {
+    const sideEl = doc.createElement("div");
+    const side = createRoot(sideEl as unknown as HTMLElement);
+    sides.push(side);
+    // beside the sidebar's hook, one whose fetch the table map doesn't know (it reloads after any write and is never
+    // shared): it shows that the notice's timer has told the hooks
+    await act(async () => {
+      side.render(<><Probe fetch={() => api.memoryNotes()} seen={newSeen()} /><Probe fetch={() => api.appInfo()} seen={newSeen()} /></>);
+    });
+    await open(<Board />);
+    await settle();
+    expect(column("Todo")).toContain("Mac card one");
+    await close();
+
+    if (how === "clock") vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    cards.mac = cards.mac.map((t) => (t.id === "t1" ? { ...t, stateId: "doing", stateName: "In Progress", stateCategory: "started" } : t));
+    await act(async () => { rowsChanged("tasks"); });
+    h.hold = true;
+    const from = h.calls.length;
+    await open(<Board />);
+    // at once: the kept board, a moment old, and one list_tasks asked
+    expect(column("Todo")).toContain("Mac card one");
+    expect(since(from, "list_tasks")).toBe(1);
+    const witness = since(from, "app_info");
+    if (how === "slow relay") await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+    // one round trip: the answers to the reads asked so far come
+    const held = h.calls.filter((c) => !c.done);
+    await act(async () => { for (const c of held) c.answer(); });
+    if (how === "clock") {
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      vi.useRealTimers();
+    }
+    if (how === "slow machine") await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+    await settle();
+    expect(since(from, "app_info"), "the notice's timer told the hooks").toBeGreaterThan(witness);
     expect(column("In Progress")).toContain("Mac card one");
     expect(column("Todo")).not.toContain("Mac card one");
     expect(since(from, "list_tasks")).toBe(1);

@@ -5,11 +5,13 @@
 //! the CLI's own mouse reports when it asked for them (`wheel_bytes`), and answers what a program asks its terminal:
 //! where the cursor is, what terminal it is, its size, its modes and its colours (`Answers`), as xterm.js does in the
 //! window's Terminal page. Default colours are Hersir's own (`text` on `island`), so the pane matches the rest.
+use crate::outside::{self, Reported};
 use crate::theme::Theme;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::num::NonZeroU16;
 
@@ -28,6 +30,8 @@ struct Answers {
     /// The default colours, for OSC 10 and 11.
     fg: (u8, u8, u8),
     bg: (u8, u8, u8),
+    /// What the program reported about itself (OSC 7501), by record id (empty: the root).
+    reports: BTreeMap<String, Reported>,
 }
 
 fn size(n: u16) -> NonZeroU16 {
@@ -37,7 +41,7 @@ fn size(n: u16) -> NonZeroU16 {
 impl Emulator {
     /// An empty screen of `rows` × `cols` (at least 1 × 1); `theme` gives the colours a program asking for them gets.
     pub fn new(rows: u16, cols: u16, theme: &Theme) -> Emulator {
-        let answers = Answers { out: Vec::new(), fg: theme.text_rgb(), bg: theme.screen_rgb() };
+        let answers = Answers { out: Vec::new(), fg: theme.text_rgb(), bg: theme.screen_rgb(), reports: BTreeMap::new() };
         Emulator { parser: vt100::Parser::new_with_callbacks(size(rows), size(cols), HISTORY, answers) }
     }
 
@@ -77,6 +81,12 @@ impl Emulator {
     /// Back at the bottom: what the program shows now.
     pub fn bottom(&mut self) {
         self.parser.screen_mut().set_scrollback(0);
+    }
+
+    /// What the program says about itself (its OSC 7501 reports together): blocked, working or idle; None when it said
+    /// nothing (or cleared it).
+    pub fn reported(&self) -> Option<Reported> {
+        outside::together(self.parser.callbacks().reports.values())
     }
 
     /// The program asked for bracketed paste: a paste comes between `ESC [200~` and `ESC [201~`.
@@ -206,6 +216,27 @@ impl vt100::Callbacks for Answers {
     }
 
     fn unhandled_osc(&mut self, _: &mut vt100::Screen, params: &[&[u8]]) {
+        // OSC 7501, the Program Status Protocol: the question whether this terminal reads it (yes), and the program's
+        // reports, kept by record (`state=clear` removes the record and those under it; without an id, all)
+        match params {
+            [b"7501", b"?"] => {
+                self.out.extend_from_slice(b"\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\");
+                return;
+            }
+            [b"7501", payload] => {
+                if let Some((id, report)) = outside::parse_report(payload) {
+                    match report {
+                        Some(r) => {
+                            self.reports.insert(id, r);
+                        }
+                        None if id.is_empty() => self.reports.clear(),
+                        None => self.reports.retain(|k, _| k != &id && !k.starts_with(&format!("{id}/"))),
+                    }
+                }
+                return;
+            }
+            _ => {}
+        }
         // OSC 10 and 11: the default foreground and background, as `rgb:rrrr/gggg/bbbb`
         let which = match params {
             [b"10", b"?"] => (10, self.fg),

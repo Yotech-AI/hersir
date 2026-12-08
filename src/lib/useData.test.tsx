@@ -521,3 +521,136 @@ describe("answers out of order", () => {
     expect(seen.data).toEqual([{ id: "after", title: "after the write", labels: [] }]);
   });
 });
+
+// GA-424 QA: a hook that asks between a write's notice and that notice's frame (a page opened, or its deps changed, in
+// that moment) has read after the write: the frame, or the 100 ms timer when no frame comes, doesn't ask it again. A notice
+// that came after it asked still reloads it, once; a hook that asked before the notice still reloads at the frame.
+describe("a read asked between a notice and its frame (GA-424)", () => {
+  /** A hook that stays mounted, as the sidebar does: useData hears the backend's notices only while one is mounted. */
+  const sidebar = () => mount(() => api.listDocs("p1"));
+
+  it("a page opened after a notice asks once, with the write in its answer: not again at the frame, nor later", async () => {
+    await sidebar();
+    tasks = [{ id: "z", title: "Z", labels: [] }];
+    await act(async () => { rowsChanged("tasks"); });
+    const page = await mount(() => api.listTasks());
+    expect(calls("list_tasks")).toBe(1);
+    expect(page.data).toEqual([{ id: "z", title: "Z", labels: [] }]);
+    await frame();
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    await frame();
+    expect(calls("list_tasks")).toBe(1);
+  });
+
+  it("frames that don't come (the Windows runner's case): the 100 ms timer, after its answer came, doesn't ask it again", async () => {
+    await sidebar();
+    await act(async () => { rowsChanged("tasks", "runs"); });
+    // over a slow relay: its answer comes before the timer runs out (a reload while it was still on its way would join it)
+    h.hold = true;
+    await mount(() => api.listTasks());
+    expect(calls("list_tasks")).toBe(1);
+    const [asked] = h.calls.filter((c) => c.cmd === "list_tasks");
+    await act(async () => { asked.answer(tasksAnswer()); });
+    await settle();
+    await act(async () => { vi.advanceTimersByTime(100); });
+    await settle();
+    expect(calls("list_tasks")).toBe(1);
+  });
+
+  it("frames that don't come, a slow relay: the 100 ms timer while its read is on its way asks nothing more", async () => {
+    await sidebar();
+    await act(async () => { rowsChanged("tasks"); });
+    h.hold = true;
+    const page = await mount(() => api.listTasks());
+    await act(async () => { vi.advanceTimersByTime(100); });
+    await settle();
+    expect(calls("list_tasks")).toBe(1);
+    tasks = [{ id: "z", title: "Z", labels: [] }];
+    for (const c of h.calls.filter((c) => c.cmd === "list_tasks")) await act(async () => { c.answer(tasksAnswer()); });
+    await settle();
+    expect(page.data).toEqual([{ id: "z", title: "Z", labels: [] }]);
+  });
+
+  it("after it asked, a notice for a table it doesn't show reloads nothing; one for a table it shows reloads it once", async () => {
+    await sidebar();
+    await act(async () => { rowsChanged("tasks"); });
+    const page = await mount(() => api.listTasks());
+    await act(async () => { rowsChanged("docs", "contacts"); });
+    await frame();
+    expect(calls("list_tasks")).toBe(1);
+    expect(calls("list_docs")).toBe(2);
+    tasks = [{ id: "y", title: "Y", labels: [] }];
+    await act(async () => { rowsChanged("labels"); });
+    await frame();
+    expect(calls("list_tasks")).toBe(2);
+    expect(page.data).toEqual([{ id: "y", title: "Y", labels: [] }]);
+  });
+
+  it("the same table noticed before and after it asked, within one frame: one reload at the frame", async () => {
+    await sidebar();
+    await act(async () => { rowsChanged("tasks"); });
+    await mount(() => api.listTasks());
+    await act(async () => { rowsChanged("tasks"); });
+    await frame();
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(calls("list_tasks")).toBe(2);
+  });
+
+  it("a hook that asked before the notice reloads at its frame; one that mounted after it doesn't", async () => {
+    await mount(() => api.listTasks({ projectId: "p1" }));
+    await act(async () => { rowsChanged("tasks"); });
+    await mount(() => api.listTasks({ projectId: "p2" }));
+    await frame();
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(h.calls.filter((c) => c.cmd === "list_tasks").map((c) => (c.args as { filter: { projectId: string } }).filter.projectId))
+      .toEqual(["p1", "p2", "p1"]);
+  });
+
+  it("deps that change between a notice and its frame: the new deps' read once, not again at the frame; a later write reloads it", async () => {
+    const seen = newSeen();
+    const el = doc.createElement("div");
+    body.appendChild(el);
+    const root = createRoot(el as unknown as HTMLElement);
+    roots.push({ root, el });
+    const render = (projectId: string) => act(async () => {
+      root.render(<Probe fetch={() => api.listTasks({ projectId })} deps={[projectId]} seen={seen} />);
+    });
+    await render("p1");
+    await settle();
+    await act(async () => { rowsChanged("tasks"); });
+    await render("p2");
+    await settle();
+    await frame();
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    const asked = () => h.calls.filter((c) => c.cmd === "list_tasks").map((c) => (c.args as { filter: { projectId: string } }).filter.projectId);
+    expect(asked()).toEqual(["p1", "p2"]);
+    await act(async () => { rowsChanged("tasks"); });
+    await frame();
+    expect(asked()).toEqual(["p1", "p2", "p2"]);
+  });
+
+  it("a fetch the map doesn't know (app_info), opened after a notice: asked once; the next write of any table reloads it", async () => {
+    await sidebar();
+    await act(async () => { rowsChanged("contacts"); });
+    await mount(() => api.appInfo());
+    await frame();
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(calls("app_info")).toBe(1);
+    await act(async () => { rowsChanged("contacts"); });
+    await frame();
+    expect(calls("app_info")).toBe(2);
+  });
+
+  it("hidden: a page opened after a notice asks once; shown again, it isn't asked again", async () => {
+    await sidebar();
+    setHidden(true);
+    await act(async () => { rowsChanged("tasks"); });
+    await mount(() => api.listTasks());
+    expect(calls("list_tasks")).toBe(1);
+    await act(async () => { setHidden(false); });
+    await settle();
+    await frame();
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(calls("list_tasks")).toBe(1);
+  });
+});

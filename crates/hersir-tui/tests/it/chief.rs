@@ -794,7 +794,7 @@ fn the_bars_key_outside_the_pane_opens_the_chiefs_calls_from_the_board_and_a_car
     assert_eq!((s.app.focus, s.view()), (0, "chief"), "{key} on a card opens the Chief's calls:\n{}", s.text());
 }
 
-// ---- the fix round: the question's y and n, the catch-up without a key, Windows' paste ----
+// ---- the fix round: the question's y and n, Windows' paste ----
 
 /// At `>chief start`'s and `>chief stop`'s question y and n (either case) choose Yes or No and Enter does the chosen
 /// one; Yes is chosen first; other characters neither narrow the list nor answer.
