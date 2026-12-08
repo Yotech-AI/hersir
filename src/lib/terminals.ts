@@ -4,6 +4,11 @@
 // - A terminal's view is made when it appears in the list and attached to its output once: it takes in everything the
 //   shell prints, wherever you are, and acknowledges it every 100,000 bytes xterm.js has written (the backend's flow
 //   control). It is disposed of when the terminal leaves the list.
+// - GA-423: a terminal shows in one place at a time, the place that attached last: this window or hersir-tui (the list's
+//   attachedTo). The window attaches only a terminal no other place has (attachedTo null or "window"): when its view is
+//   made, and by itself when attachedTo becomes null (hersir-tui let go). While another place has it, the window sends
+//   it no typing, sizes or acknowledgements, and each of its places says where it is, with Show here, which takes it
+//   back. Attaching again first clears the view (reset), as the backend sends what it kept first: nothing shows twice.
 // - A place (the Terminal page, a folder's panel in the Editor) shows a view by moving its element in. The place that
 //   asked last shows it; the others show "Show here" (design §5). Moving the element keeps the buffer, the scrollback,
 //   the cursor and the selection. Only a view on screen holds a WebGL context.
@@ -30,6 +35,13 @@ export const placeKey = (p: TerminalPlace) => (p.kind === "panel" ? `panel:${p.f
 export const samePlace = (a: TerminalPlace | null, b: TerminalPlace | null) => !!a && !!b && placeKey(a) === placeKey(b);
 
 // ---------- pure parts (tested in Node) ----------
+
+/** GA-423: the place that has the terminal when it isn't this window ("hersir-tui"), else null (the window has it, or no
+ *  place has it, which the window takes back). */
+export function elsewhereOf(s: Pick<TerminalSession, "attachedTo"> | undefined): string | null {
+  const at = s?.attachedTo;
+  return at && at !== "window" ? at : null;
+}
 
 /** xterm.js's write callback adds up what it wrote; every 100,000 bytes the backend hears it (terminalAck). */
 export const ACK_EVERY = 100_000;
@@ -212,14 +224,23 @@ type View = {
   /** Output that came while no place showed it or the window was hidden, not written to xterm.js yet (GA-190). */
   held: Uint8Array[];
   heldBytes: number;
-  /** Counts what xterm.js wrote, for the backend's flow control. */
+  /** Counts what xterm.js wrote, for the backend's flow control: one counter per attach. */
   ack: (bytes: number) => void;
+  /** GA-423: counts the window's attaches, so output and acknowledgements of an attach before are dropped. */
+  epoch: number;
+  /** GA-423: what xterm.js wrote of this attach while the list said another place had it (a list from before the
+   *  attach): acknowledged once the list says the window has it after all. */
+  owed: number;
+  /** GA-423: the window took the terminal from a place with its own size: the next fit sends this place's size. */
+  resend: boolean;
 };
 
 let sessions: TerminalSession[] = [];
 let loaded = false;
 const views = new Map<string, View>();
 const making = new Set<string>();
+/** GA-423: the terminals whose output comes to this window now: it attached, and no other place took them since. */
+const live = new Set<string>();
 /** Per terminal: the places that asked for it, oldest first; the last one shows it. */
 const asked = new Map<string, TerminalPlace[]>();
 const shown = new Map<string, TerminalPlace>();
@@ -300,10 +321,28 @@ function setSessions(list: TerminalSession[]) {
   for (const id of [...views.keys()]) if (!ids.has(id)) drop(id);
   for (const s of list) {
     const v = views.get(s.id);
-    if (v) v.term.options.disableStdin = !!s.ended;
-    else make(s);
+    if (v) {
+      v.term.options.disableStdin = !!s.ended;
+      placeChanged(v, s);
+    } else make(s);
   }
   changed();
+}
+
+/** GA-423: where the list says the terminal shows now. Another place took it: the window lets go (it sends nothing
+ *  more, and its places say where it is). The window: it has it (a list from before its attach may have said otherwise
+ *  meanwhile). Nowhere (the other place let go): the window takes it back by itself. */
+function placeChanged(v: View, s: TerminalSession) {
+  if (elsewhereOf(s)) {
+    live.delete(v.id);
+  } else if (s.attachedTo === "window") {
+    if (!live.has(v.id)) {
+      live.add(v.id);
+      if (v.owed) { terminalAck(v.id, v.owed).catch(() => {}); v.owed = 0; }
+    }
+  } else if (!live.has(v.id)) {
+    attachHere(v, s);
+  }
 }
 
 /** A terminal just opened (terminalOpen's answer): in the list at once, before terminals-changed brings it. */
@@ -344,16 +383,66 @@ function make(s: TerminalSession) {
     term.unicode.activeVersion = "11";
     const host = document.createElement("div");
     host.className = "term-host";
-    const ack = ackCounter((n) => { terminalAck(s.id, n).catch(() => {}); });
-    const v: View = { id: s.id, term, fit, search, host, el: null, want: null, webgl: null, sent: { cols: s.cols, rows: s.rows }, dpr: dprNow(), held: [], heldBytes: 0, ack };
+    const v: View = {
+      id: s.id, term, fit, search, host, el: null, want: null, webgl: null, sent: { cols: s.cols, rows: s.rows }, dpr: dprNow(), held: [],
+      heldBytes: 0, ack: () => {}, epoch: 0, owed: 0, resend: false,
+    };
     term.attachCustomKeyEventHandler((e) => keyIn(v, e));
-    term.onData((d) => { terminalInput(s.id, d).catch(() => {}); });
-    term.onBinary((d) => { terminalInput(s.id, d, true).catch(() => {}); });
+    // typing goes only while the window has the terminal (GA-423)
+    term.onData((d) => { if (live.has(s.id)) terminalInput(s.id, d).catch(() => {}); });
+    term.onBinary((d) => { if (live.has(s.id)) terminalInput(s.id, d, true).catch(() => {}); });
     views.set(s.id, v);
-    // out of sight its output waits (take), and xterm.js keeps what is written in its buffer until a place first shows it
-    terminalAttach(s.id, (bytes) => take(v, bytes)).catch(() => {});
+    // GA-423: not while another place has it (hersir-tui shows the Chief): its places say where it is meanwhile
+    const now = sessions.find((y) => y.id === s.id) ?? s;
+    if (!elsewhereOf(now)) attachHere(v, now);
     changed();
   }).catch(() => { making.delete(s.id); });
+}
+
+/** GA-423: the window takes the terminal (its view was made, Show here, or no place has it any more). Out of sight its
+ *  output waits (take), and xterm.js keeps what is written in its buffer until a place shows it. Attaching again, the
+ *  view first writes what it still has to, then starts clean (reset), as the backend sends what it kept first; then the
+ *  place showing it sends its size. */
+function attachHere(v: View, s: TerminalSession) {
+  const epoch = ++v.epoch;
+  live.add(v.id);
+  v.owed = 0;
+  v.held = [];
+  v.heldBytes = 0;
+  v.ack = ackCounter((n) => {
+    if (v.epoch !== epoch) return;
+    if (live.has(v.id)) terminalAck(v.id, n).catch(() => {});
+    else v.owed += n;
+  });
+  const attach = () => {
+    if (v.epoch !== epoch || views.get(v.id) !== v) return;
+    if (epoch > 1) v.term.reset();
+    terminalAttach(v.id, (bytes) => { if (v.epoch === epoch) take(v, bytes); })
+      .then(() => { if (v.epoch === epoch && live.has(v.id)) sizeTaken(v, s); })
+      .catch(() => {});
+  };
+  // the first attach has nothing written yet
+  if (epoch === 1) attach();
+  else v.term.write(new Uint8Array(0), attach);
+  changed();
+}
+
+/** GA-423: the window just took the terminal, which has the size the other place gave it: the place that shows it sends
+ *  its own at once (or once it is measured). Out of sight the view takes the size the list last gave (so what the
+ *  terminal prints fits), until a place shows it and sends its own (fitView). */
+function sizeTaken(v: View, s: TerminalSession) {
+  v.resend = true;
+  if (v.el) { fitView(v.id); return; }
+  const now = sessions.find((y) => y.id === v.id) ?? s;
+  if (now.cols > 1 && now.rows > 0 && (now.cols !== v.term.cols || now.rows !== v.term.rows)) v.term.resize(now.cols, now.rows);
+}
+
+/** Show here while another place has the terminal (GA-423): this place shows it, and the window takes it back. */
+export function showHere(id: string, place: TerminalPlace): void {
+  showIn(id, place);
+  const v = views.get(id);
+  const s = sessions.find((y) => y.id === id);
+  if (v && s && !live.has(id)) attachHere(v, s);
 }
 
 // ---------- out of sight: the output waits (GA-190; research docs/research/performance.md F7, P9) ----------
@@ -365,7 +454,11 @@ export const HOLD_MAX = 256_000;
 /** A place shows the view, and the window isn't hidden. */
 const inSight = (v: View) => !!v.el && !hidden();
 
-const write = (v: View, bytes: Uint8Array) => v.term.write(bytes, () => v.ack(bytes.length));
+/** Writes to xterm.js, acknowledged to the attach it came from (GA-423: the counter of a later attach is another). */
+const write = (v: View, bytes: Uint8Array) => {
+  const ack = v.ack;
+  v.term.write(bytes, () => ack(bytes.length));
+};
 
 /** Output from the backend: written at once while the view is in sight; else it waits, until the view shows again or
  *  HOLD_MAX bytes wait. Nothing is lost, and it comes in its order. */
@@ -401,6 +494,7 @@ function drop(id: string) {
   views.delete(id);
   asked.delete(id);
   shown.delete(id);
+  live.delete(id);
 }
 
 /** The keys of research §5.2: copy, paste and find here, Gizai's own keys let through, every other key to the shell. */
@@ -520,6 +614,12 @@ export function useTerminalsLoaded(): boolean {
 export function useShownIn(id: string): TerminalPlace | null {
   return useSyncExternalStore(subscribe, () => shown.get(id) ?? null, () => shown.get(id) ?? null);
 }
+/** GA-423: the place that has the terminal while this window doesn't ("hersir-tui"), else null: then its places say
+ *  where it is, with Show here (showHere). */
+export function useElsewhere(id: string): string | null {
+  const get = () => (live.has(id) ? null : elsewhereOf(sessions.find((s) => s.id === id)));
+  return useSyncExternalStore(subscribe, get, get);
+}
 /** The terminals a place shows now, one id per line ("" for none): a string, so it compares by value. The Editor's panel
  *  opens on a terminal Show in Editor put there (GA-137). */
 export function useShownHere(place: TerminalPlace): string {
@@ -563,7 +663,8 @@ export function detachView(id: string, el: HTMLElement) {
   v.el = null;
 }
 
-/** Fits the view to its place and tells the backend the size when it changed. */
+/** Fits the view to its place and tells the backend the size when it changed, or when the window just took the
+ *  terminal from a place with a size of its own (`resend`). GA-423: only while the window has the terminal. */
 export function fitView(id: string) {
   const v = views.get(id);
   if (!v?.el || !v.term.element) return;
@@ -572,7 +673,8 @@ export function fitView(id: string) {
   if (!d || !Number.isFinite(d.cols) || !Number.isFinite(d.rows) || d.cols < 2 || d.rows < 1) return;
   if (d.cols !== v.term.cols || d.rows !== v.term.rows) v.term.resize(d.cols, d.rows);
   const { cols, rows } = v.term;
-  if (cols !== v.sent.cols || rows !== v.sent.rows) {
+  if (live.has(id) && (v.resend || cols !== v.sent.cols || rows !== v.sent.rows)) {
+    v.resend = false;
     v.sent = { cols, rows };
     terminalResize(id, cols, rows).catch(() => {});
     changed(); // the page's top bar says the size
