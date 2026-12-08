@@ -13,7 +13,7 @@
 //! - What it does (`Then`) can be refused: Hersir's sentence shows in the form, which stays open with every answer.
 use crate::app::Data;
 use crate::cmdline::{CmdLine, Out as LineOut, Preview};
-use crate::finder::Item;
+use crate::finder::{Finder, Item};
 use crate::source::Source;
 use crate::text::{self, cut_line};
 use crate::theme::Theme;
@@ -221,7 +221,7 @@ impl Form {
                     Some(Value::One(id)) => Some(id.unwrap_or_default()),
                     _ => default.or(Some(String::new())),
                 };
-                let line = CmdLine::choose(title, format!("{label} "), items, preview, at, ctx, &About::default());
+                let line = CmdLine::choose(title, format!("{label} "), Finder::new(items), preview, at, ctx, &About::default());
                 Asking::List { line: Box::new(line), many: None }
             }
             Ask::Many { items, default } => {
@@ -603,13 +603,14 @@ impl Form {
 /// The list of a question of several: its first row moves on (`Done: frontend · backend`), then each item, a `✓` before
 /// those taken.
 fn many_line(title: &str, label: &str, items: &[Item], taken: &[String], at: Option<String>, ctx: &Ctx) -> CmdLine {
-    let done = if taken.is_empty() { "Done: none".to_string() } else { format!("Done: {}", many_shown(items, taken)) };
-    let mut rows = vec![Item::new("", "", done, "")];
+    // only `Done` is matched: a name typed picks its item, not this row (which also comes after every match)
+    let done = if taken.is_empty() { ": none".to_string() } else { format!(": {}", many_shown(items, taken)) };
+    let mut rows = vec![Item::new("", "", "Done", done)];
     rows.extend(items.iter().map(|it| {
         let mark = if taken.contains(&it.id) { "✓ " } else { "  " };
         Item::new(it.id.clone(), it.key.clone(), format!("{mark}{}", it.text), it.extra.clone())
     }));
-    CmdLine::choose(title.to_string(), format!("{label} "), rows, Preview::None, at, ctx, &About::default())
+    CmdLine::choose(title.to_string(), format!("{label} "), Finder::new(rows).first_last_when_typed(), Preview::None, at, ctx, &About::default())
 }
 
 /// The items taken, by name: `frontend · backend`, or `None`.

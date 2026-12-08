@@ -13,10 +13,9 @@ use crate::cmdline::{Pick, Preview};
 use crate::commands;
 use crate::finder::{Finder, Item};
 use crate::form::{Answers, Ask, Form, Question};
-use crate::model::Team;
+use crate::model::{Team, priority_name};
 use crate::source::Commands;
 use crate::text;
-use crate::views::board::priority_name;
 use crate::views::{About, Act, Ctx, Reply, Write};
 use gizai_core::model::{Run, Task};
 use serde_json::{Value, json};
@@ -35,11 +34,19 @@ pub struct Do {
     pub action: &'static str,
     pub arg: Option<String>,
     pub run: Option<String>,
+    /// What the list Enter was in shows as the card's (the `✓` labels or cards it builds on, as of the list's last
+    /// write): the label or card is taken or left from these, as the window's picker does from its own copy.
+    pub taken: Option<Vec<String>>,
 }
 
 impl Do {
     pub fn new(card: impl Into<String>, action: &'static str) -> Do {
-        Do { card: card.into(), action, arg: None, run: None }
+        Do { card: card.into(), action, arg: None, run: None, taken: None }
+    }
+
+    pub fn taken(mut self, taken: Vec<String>) -> Do {
+        self.taken = Some(taken);
+        self
     }
 
     pub fn arg(mut self, arg: Option<String>) -> Do {
@@ -141,11 +148,11 @@ pub fn run(d: &Do, ctx: &Ctx) -> Reply {
         }
         ("assign", Some(who)) => wrote(s.update_task(&id, json!({ "assigneeId": who })), TASK),
         ("label", None) => labels(&task, task.labels.iter().map(|l| l.id.clone()).collect(), None, ctx),
-        ("label", Some(label)) => toggle_label(&task, &label, ctx),
+        ("label", Some(label)) => toggle_label(&task, &label, d.taken.clone(), ctx),
         ("priority", None) => pick(&task, "priority", "Priority", priorities(), Some(task.priority.to_string())),
         ("priority", Some(p)) => wrote(s.update_task(&id, json!({ "priority": p.parse::<i64>().unwrap_or(0) })), TASK),
         ("builds-on", None) => builds_on(&task, None, ctx),
-        ("builds-on", Some(on)) => toggle_builds_on(&task, &on, ctx),
+        ("builds-on", Some(on)) => toggle_builds_on(&task, &on, d.taken.as_deref(), ctx),
         ("testing", None) => pick(&task, "testing", "Testing", testing_items(), Some(if task.testing { "on" } else { "off" }.into())),
         ("testing", Some(v)) => wrote(s.update_task(&id, json!({ "testing": v == "on" })), TASK),
         ("comment", None) => Reply::Form(Box::new(comment_form(&task))),
@@ -337,27 +344,34 @@ fn labels(task: &Task, taken: Vec<String>, at: Option<String>, ctx: &Ctx) -> Rep
 /// list stays; its first row closes it.
 fn toggles(task: &Task, action: &'static str, title: &str, items: Vec<Item>, taken: &[String], at: Option<String>) -> Reply {
     let names: Vec<String> = taken.iter().filter_map(|id| items.iter().find(|it| &it.id == id)).map(|it| it.key.clone()).collect();
-    let done = if names.is_empty() { "Done: none".to_string() } else { format!("Done: {}", names.join(" · ")) };
-    let mut rows = vec![Item::new("", "", done, "")];
+    // only `Done` is matched: a name typed picks its item, not this row (which also comes after every match)
+    let done = if names.is_empty() { ": none".to_string() } else { format!(": {}", names.join(" · ")) };
+    let mut rows = vec![Item::new("", "", "Done", done)];
     rows.extend(items.into_iter().map(|it| {
         let mark = if taken.contains(&it.id) { "✓ " } else { "  " };
         Item::new(it.id.clone(), it.key.clone(), format!("{mark}{}", it.text), it.extra)
     }));
-    let card = task.id.clone();
+    let (card, taken) = (task.id.clone(), taken.to_vec());
     Reply::Pick(Box::new(Pick {
         title: format!("{title} · {}", task.identifier),
         prompt: format!(">card {action} "),
-        finder: Finder::new(rows),
+        finder: Finder::new(rows).first_last_when_typed(),
         then: Box::new(move |it: &Item| {
-            if it.id.is_empty() { Reply::Done } else { Reply::Do(Do::new(card.clone(), action).arg(Some(it.id.clone()))) }
+            if it.id.is_empty() {
+                Reply::Done
+            } else {
+                Reply::Do(Do::new(card.clone(), action).arg(Some(it.id.clone())).taken(taken.clone()))
+            }
         }),
         preview: Preview::None,
         at: at.or(Some(String::new())),
     }))
 }
 
-fn toggle_label(task: &Task, label: &str, ctx: &Ctx) -> Reply {
-    let mut ids: Vec<String> = task.labels.iter().map(|l| l.id.clone()).collect();
+/// Takes or leaves `label`: from the labels the list showed (`taken`), else the card's; sends every label of the card,
+/// as the window's setTaskLabels.
+fn toggle_label(task: &Task, label: &str, taken: Option<Vec<String>>, ctx: &Ctx) -> Reply {
+    let mut ids: Vec<String> = taken.unwrap_or_else(|| task.labels.iter().map(|l| l.id.clone()).collect());
     match ids.iter().position(|x| x == label) {
         Some(i) => {
             ids.remove(i);
@@ -387,8 +401,12 @@ fn builds_on(task: &Task, at: Option<String>, ctx: &Ctx) -> Reply {
     toggles(task, "builds-on", "Builds on", items, &taken, at)
 }
 
-fn toggle_builds_on(task: &Task, on: &str, ctx: &Ctx) -> Reply {
-    let has = ctx.source.get_builds_on(&task.id).map(|b| b.builds_on.iter().any(|l| l.id == on)).unwrap_or(false);
+/// Leaves `on` when the card builds on it (as the list showed, `taken`, else as Hersir says), else takes it.
+fn toggle_builds_on(task: &Task, on: &str, taken: Option<&[String]>, ctx: &Ctx) -> Reply {
+    let has = match taken {
+        Some(taken) => taken.iter().any(|id| id == on),
+        None => ctx.source.get_builds_on(&task.id).map(|b| b.builds_on.iter().any(|l| l.id == on)).unwrap_or(false),
+    };
     let done = if has { ctx.source.remove_builds_on(&task.id, on) } else { ctx.source.add_builds_on(&task.id, on) };
     match done {
         Ok(()) => Reply::All(vec![Reply::Wrote(TASK), builds_on(task, Some(on.to_string()), ctx)]),

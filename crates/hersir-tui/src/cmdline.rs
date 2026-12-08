@@ -143,8 +143,8 @@ impl CmdLine {
     }
 
     /// A list to choose from, for a part that asks (`form`): Enter or a click gives the chosen item (`Out::Chosen`).
-    pub fn choose(title: String, prompt: String, items: Vec<Item>, preview: Preview, at: Option<String>, ctx: &Ctx, about: &About) -> CmdLine {
-        let mut c = CmdLine::make(Mode::Choose { title, prompt, preview }, Some((Lists::Pick, Finder::new(items))), at);
+    pub fn choose(title: String, prompt: String, finder: Finder, preview: Preview, at: Option<String>, ctx: &Ctx, about: &About) -> CmdLine {
+        let mut c = CmdLine::make(Mode::Choose { title, prompt, preview }, Some((Lists::Pick, finder)), at);
         c.update(ctx, about);
         c
     }

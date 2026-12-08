@@ -631,7 +631,9 @@ runs with the card as Hersir has it then.
   labels (`#`: the team's labels, `✓` before the card's; Enter takes or leaves one and the list stays; its first row,
   `Done: …`, closes it: `set_task_labels`), the priority (`P`), builds on (`b`: every open card, `✓` before those it
   builds on; Enter takes or leaves one: `add_builds_on`, `remove_builds_on`) and testing (`t`: On or Off). Each is the
-  fuzzy finder in the command line, the card's value selected.
+  fuzzy finder in the command line, the card's value selected. In the labels and builds on, typing matches only the
+  word `Done` of the first row (the names after it are in `text-3`), and once something is typed that row comes after
+  every match: typing a name the card has and Enter leaves it.
 - **A comment** (`C`): a one-line box; Enter adds it, `Tab` writes it in your editor and saving there adds it
   (`add_comment`).
 - **Archive** (`x` on a card in Done, `archive_task`) and **restore** (`x` on an archived card, `restore_task`).
@@ -678,7 +680,7 @@ A part of its own, not of a view: `>card add` asks with it, and GA-414 reuses it
   nothing (`Give the card a title.`, Hersir's sentence) in `danger`.
 - **Kinds:** a line of text (`Ask::Text`); one of a list (`Ask::One`: the fuzzy finder, as the command line's, the
   default selected); several of a list (`Ask::Many`: `✓` before those taken, Enter takes or leaves one, the first row
-  `Done: …` moves on); Markdown (`Ask::Long`: Enter skips it, or keeps what was written; `e` writes it in your editor).
+  `Done: …` moves on, and once something is typed it comes after every match, as in the labels' list); Markdown (`Ask::Long`: Enter skips it, or keeps what was written; `e` writes it in your editor).
   Each question is asked with the answers before it, so a column comes from the project's team.
 - **The summary:** every answer, its name in `text-3` in a column of 14; the first row (`Make the card`) is selected:
   Enter does it. ↑ ↓ (k j) choose an answer and Enter (or a click) goes back to its question, then to the summary
