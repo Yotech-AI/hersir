@@ -230,6 +230,21 @@ fn attach_gives_a_terminals_output_and_detach_ends_it() {
     assert_eq!(fake.calls().last().unwrap().0, "terminal_input");
 }
 
+/// GA-423: another place took an attached terminal: `terminal-taken` comes as `Note::Taken` with the terminal and who
+/// took it, in its order with the output; one without an id or `by` is dropped.
+#[test]
+fn terminal_taken_comes_as_a_note_with_the_terminal_and_who_took_it() {
+    let fake = FakeHersir::start();
+    let (c, notes) = connect(&fake);
+    c.attach("term-1").unwrap();
+    assert_eq!(notes.recv_timeout(SECOND).unwrap(), Note::Output { id: "term-1".into(), seq: 1, data: "aGVsbG8=".into() });
+    fake.take("term-1", "window");
+    assert_eq!(notes.recv_timeout(SECOND).unwrap(), Note::Taken { id: "term-1".into(), by: "window".into() });
+    fake.send_raw(r#"{"jsonrpc":"2.0","method":"terminal-taken","params":{"id":"term-1"}}"#);
+    fake.take("term-1", "hersir-tui");
+    assert_eq!(notes.recv_timeout(SECOND).unwrap(), Note::Taken { id: "term-1".into(), by: "hersir-tui".into() }, "the one without by is dropped");
+}
+
 #[test]
 fn a_dropped_connection_ends_the_waiting_calls_and_says_so_once_last() {
     let fake = FakeHersir::start();

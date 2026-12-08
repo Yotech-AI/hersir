@@ -7,7 +7,8 @@
 //!   the demo has them: `{"$by": …, "$answers": {…}}`), or Hersir's refusal with its sentence and kind (`refuse`); a command
 //!   may answer late (`delay`). Every call is kept (`calls`).
 //! - `watch`: the events each connection asked for; `emit` sends an event to those that watch it, as Hersir does.
-//! - `attach` and `detach`: `{}`, and after `attach` one `terminal-output`.
+//! - `attach` and `detach`: `{}`, and after `attach` one `terminal-output`. `take` sends `terminal-taken`, as Hersir does
+//!   when another place takes an attached terminal (GA-423).
 //! - `drop_all` ends every connection (Hersir restarted); `quit` also stops listening (Hersir quit); `listen` again.
 //!
 //! The terminal key is in a file that stands in for the keychain (HERSIR_FAKE_KEYCHAIN, which a debug hersir-tui reads):
@@ -273,6 +274,12 @@ impl FakeHersir {
         let line = format!("{}\n", json!({"jsonrpc": "2.0", "method": "event", "params": {"name": name, "payload": payload}}));
         let conns = lock(&self.state.conns);
         conns.iter().filter(|c| c.events.iter().any(|e| e == name)).filter(|c| c.out.send(line.clone()).is_ok()).count()
+    }
+
+    /// Another place took the terminal `id` (GA-423): `terminal-taken`, word for word as Hersir sends it, to every
+    /// connection (the test's is the one that had it).
+    pub fn take(&self, id: &str, by: &str) {
+        self.send_raw(&json!({"jsonrpc": "2.0", "method": "terminal-taken", "params": {"id": id, "by": by}}).to_string());
     }
 
     /// Sends a line as is to every connection.

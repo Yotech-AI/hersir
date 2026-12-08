@@ -4,7 +4,10 @@
 //! message's start opens Hersir's command line (`>>` types one `>`); a paste goes as one; the wheel scrolls the history;
 //! the size follows the pane (zoom and `>board hide` too); output is acknowledged, and a long stream arrives whole; the
 //! bar counts the calls that wait for your OK and Approve runs one once; the session's end offers continue and new;
-//! `>chief`, `>chief start` and `>chief stop`; a refused open shows Hersir's sentence; `hersir-tui chief`.
+//! `>chief`, `>chief start` and `>chief stop`; a refused open shows Hersir's sentence; `hersir-tui chief`. GA-423: one
+//! place at a time: after `terminal-taken` the pane says where the Chief is (kept right by `terminals-changed`) with
+//! Enter, sends the CLI nothing meanwhile and never takes it back by itself; Enter and the `>chief` commands take it
+//! back, clean and at the pane's size.
 use crate::support::{NOW, Screen, no_color};
 use hersir_tui::demo::{DEMO_CLI, DEMO_TERMINAL, DEMO_THREAD, DemoSource};
 use hersir_tui::live::Live;
@@ -26,7 +29,7 @@ struct Rec {
     attaches: Arc<Mutex<Vec<String>>>,
     live: Arc<Mutex<Vec<Live>>>,
     answers: Arc<Mutex<HashMap<String, Result<Value, String>>>>,
-    /// The demo terminal's own output is dropped (another client gets it), as Hersir does after a second `attach`.
+    /// The demo terminal's own output is dropped (another place has it), as Hersir does after `terminal-taken`.
     deaf: Arc<Mutex<bool>>,
 }
 
@@ -725,28 +728,6 @@ fn hersir_tui_chief_shows_only_the_chief_and_ctrl_bracket_closes_it() {
     assert_eq!(s.view(), "board");
 }
 
-// ---- two at once ----
-
-/// Hersir sends a terminal's output to the client that attached last: a pane whose typing got no output for a second
-/// attaches again before it sends more, and then shows what the terminal kept.
-#[test]
-fn a_pane_whose_typing_got_no_output_attaches_again() {
-    let (mut s, rec) = chief(120, 30);
-    focus_pane(&mut s);
-    assert_eq!(rec.attaches.lock().unwrap().len(), 1);
-    // another client attached: this one hears nothing
-    *rec.deaf.lock().unwrap() = true;
-    s.keys("h");
-    std::thread::sleep(hersir_tui::views::chief::STALE + Duration::from_millis(100));
-    s.keys("i");
-    assert_eq!(rec.attaches.lock().unwrap().len(), 2, "attached again before sending i");
-    assert_eq!(rec.inputs(), ["h", "i"]);
-    s.draw();
-    let text = pane_text(&s);
-    assert!(text[0].contains("Split GA-403's plan"), "what the terminal kept: {text:#?}");
-    assert!(text.iter().any(|l| l.ends_with("> hi")), "with what was typed meanwhile: {text:#?}");
-}
-
 /// `>chief start` and `>chief stop` ask "End the Chief's session…?": design/terminal.md says `n` or Esc keeps it. `n`
 /// then Enter (the way a pick is answered) must keep the session, never end it.
 #[test]
@@ -847,36 +828,6 @@ fn y_and_n_choose_at_the_question_and_enter_does_it() {
         s.keys("Down Enter");
         assert!(rec.of("terminal_close").is_empty(), ">{words}: Down Enter keeps it");
     }
-}
-
-/// A pane whose typing got no output (another client attached) attaches again `STALE` later by itself: the program
-/// comes back then (`App::due`) and `App::tick` attaches, with no other key.
-#[test]
-fn a_pane_whose_typing_got_no_output_attaches_again_without_another_key() {
-    let (mut s, rec) = chief(120, 30);
-    assert_eq!(s.app.due(), None, "nothing due before typing");
-    focus_pane(&mut s);
-    *rec.deaf.lock().unwrap() = true;
-    let typed = Instant::now();
-    s.keys("h");
-    let due = s.app.due().expect("due after typing that got no output");
-    let stale = hersir_tui::views::chief::STALE;
-    assert!(due >= typed + stale && due <= Instant::now() + stale, "due {stale:?} after the key");
-    s.app.tick();
-    assert_eq!(rec.attaches.lock().unwrap().len(), 1, "not before it is due");
-    std::thread::sleep(stale + Duration::from_millis(50));
-    s.app.tick();
-    assert_eq!(rec.attaches.lock().unwrap().len(), 2, "attached again with no other key");
-    assert_eq!(s.app.due(), None, "nothing due after");
-    assert_eq!(rec.inputs(), ["h"], "nothing else sent");
-    s.draw();
-    assert!(pane_text(&s).iter().any(|l| l.ends_with("> h")), "what was typed shows: {:#?}", pane_text(&s));
-    // typing that got its output asks for nothing
-    let (mut s, rec) = chief(120, 30);
-    focus_pane(&mut s);
-    s.keys("h");
-    s.draw();
-    assert_eq!(s.app.due(), None, "the demo echoed it: {:?}", rec.inputs());
 }
 
 // ---- the second fix round: y for the Chief's calls, questions over the pane ----
@@ -1139,4 +1090,212 @@ mod gather {
         let (out, _, _) = run(ch('A'), vec![altgr, ch('日'), ch('本'), ch('🙂')]);
         assert_eq!(out, vec![Event::Paste("A€日本🙂".into())]);
     }
+}
+
+// ---- one place at a time (GA-423) ----
+
+/// Hersir's `terminal-taken` for the Chief's terminal: another place (`by`) attached, and its output comes no more.
+fn taken(s: &mut Screen, rec: &Rec, by: &str) {
+    *rec.deaf.lock().unwrap() = true;
+    rec.push(Live::Taken { id: DEMO_TERMINAL.into(), by: by.into() });
+    s.draw();
+}
+
+/// Hersir's `terminals-changed` with the Chief's terminal shown at `at` ("window", "hersir-tui" or null), loaded.
+fn listed_at(s: &mut Screen, rec: &Rec, at: Value) {
+    let list = json!([{"id": DEMO_TERMINAL, "name": "Chief", "ended": null, "attachedTo": at}]);
+    rec.push(Live::Event { name: "terminals-changed".into(), payload: list });
+    s.app.refresh();
+    s.draw();
+}
+
+/// The window takes the Chief (`terminal-taken`, by "window"): the pane stops drawing the CLI and says where it is,
+/// with Enter; no key, paste, size, acknowledgement or `>>` reaches the CLI meanwhile, output after it isn't drawn, and
+/// typing no longer takes it back by itself (GA-413's attaching again is gone: nothing is due).
+#[test]
+fn when_the_window_takes_the_chief_the_pane_says_where_it_is_and_sends_the_cli_nothing() {
+    let (mut s, rec) = chief(120, 30);
+    focus_pane(&mut s);
+    s.keys("h");
+    assert_eq!(rec.inputs(), ["h"]);
+    taken(&mut s, &rec, "window");
+    s.assert_shows("The Chief is shown in the window.");
+    s.assert_shows("Enter: show it here");
+    assert!(!pane_text(&s).iter().any(|l| l.contains("Split GA-403's plan")), "it stops drawing the CLI: {:#?}", pane_text(&s));
+    assert!(s.app.view().terminal(), "the pane still takes the keys, and does nothing with them");
+    let (sizes, acked) = (rec.sizes().len(), rec.acked());
+
+    // keys, a paste and Ctrl+C don't reach the CLI, and leave hersir-tui as it is
+    s.keys("x y q Tab BackTab Esc Ctrl+C Ctrl+D Up Down Backspace Space i ?");
+    s.app.paste("pasted text");
+    s.draw();
+    assert_eq!(rec.inputs(), ["h"], "nothing typed reaches the CLI");
+    assert!(!s.app.quit, "q and Ctrl+C don't close hersir-tui here");
+    assert_eq!((s.app.focus, s.view()), (0, "chief"), "Tab doesn't move the focus either");
+    s.assert_shows("The Chief is shown in the window.");
+    // output the window's attach let through before it took it isn't drawn, nor acknowledged
+    rec.push(Live::Output { id: DEMO_TERMINAL.into(), seq: 900, data: b"\r\nLATE OUTPUT".to_vec() });
+    s.draw();
+    s.assert_hides("LATE OUTPUT");
+    // a new pane size: only the place that has the terminal sends its size
+    s.resize(140, 34);
+    s.resize(130, 32);
+    assert_eq!((rec.sizes().len(), rec.acked()), (sizes, acked), "no size and no acknowledgement while it shows elsewhere");
+    // nothing comes back by itself: not after a second, not at a tick
+    assert_eq!(s.app.due(), None, "nothing is due");
+    std::thread::sleep(Duration::from_millis(1100));
+    s.app.tick();
+    s.keys("z");
+    assert_eq!(rec.attaches.lock().unwrap().len(), 1, "typing no longer takes it back");
+    assert!(rec.of("detach").is_empty());
+}
+
+/// Enter takes the Chief back: a clean screen (a new emulator), then the attach, then the pane's size, so the CLI draws
+/// itself again at this size; it is live again, at a message's start.
+#[test]
+fn enter_shows_the_chief_here_again_clean_and_at_the_panes_size() {
+    let (mut s, rec) = chief(120, 30);
+    focus_pane(&mut s);
+    taken(&mut s, &rec, "window");
+    // the window had another size meanwhile; the pane changed size too while it showed elsewhere
+    s.resize(150, 36);
+    let b = body(&s);
+    let sizes = rec.sizes().len();
+    let calls = rec.calls.lock().unwrap().len();
+    s.keys("Enter");
+    assert_eq!(rec.attaches.lock().unwrap().len(), 2, "attached again");
+    assert_eq!(rec.sizes()[sizes..], [(u64::from(b.width), u64::from(b.height))], "then the pane's size, once");
+    let after: Vec<String> = rec.calls.lock().unwrap()[calls..].iter().map(|(c, _)| c.clone()).collect();
+    assert_eq!(after.first().map(String::as_str), Some("terminal_resize"), "the size after the attach: {after:?}");
+    assert!(!after.iter().any(|c| c == "terminal_input"), "Enter isn't typed into the CLI: {after:?}");
+    s.draw();
+    s.assert_hides("The Chief is shown in the window.");
+    s.assert_hides("Enter: show it here");
+    let text = pane_text(&s);
+    assert_eq!(text[0], "> Split GA-403's plan into cards", "what the terminal kept, drawn once from the top: {text:#?}");
+    assert_eq!(text.iter().filter(|l| l.contains("Split GA-403's plan")).count(), 1, "nothing doubled: {text:#?}");
+    // live again: typing reaches the CLI, `>` at a message's start opens the command line
+    s.keys("o k");
+    assert_eq!(rec.inputs(), ["o", "k"]);
+    s.keys("Enter >");
+    assert!(s.app.cmd.is_some(), "> at a message's start: the command line");
+}
+
+/// While the Chief shows elsewhere: `>` opens the command line (as at a message's start), Ctrl+] leaves the pane, and
+/// back in the pane it still says where the Chief is.
+#[test]
+fn while_the_chief_shows_elsewhere_gt_opens_the_command_line_and_ctrl_bracket_leaves_the_pane() {
+    let (mut s, rec) = chief(160, 30);
+    focus_pane(&mut s);
+    s.keys("a b");
+    taken(&mut s, &rec, "window");
+    s.keys(">");
+    assert!(s.app.cmd.is_some(), "> opens the command line, also in the middle of a message");
+    s.keys("Esc");
+    assert!(s.app.cmd.is_none());
+    assert_eq!(rec.inputs(), ["a", "b"], "no > reached the CLI");
+    s.keys("Ctrl+]");
+    assert_ne!(s.app.focus, 0, "Ctrl+] leaves the pane");
+    assert!(!s.app.quit);
+    s.assert_shows("The Chief is shown in the window.");
+    assert_eq!(rec.attaches.lock().unwrap().len(), 1, "leaving doesn't take it back");
+}
+
+/// Another hersir-tui takes it (`by` "hersir-tui"): "The Chief is shown in another hersir-tui."; `terminals-changed`
+/// keeps the sentence right while it shows elsewhere: "window", then null ("isn't shown anywhere"), then "hersir-tui".
+/// A `terminal-taken` of another terminal changes nothing.
+#[test]
+fn the_sentence_follows_who_took_it_and_terminals_changed() {
+    let (mut s, rec) = chief(160, 30);
+    rec.push(Live::Taken { id: "another-terminal".into(), by: "window".into() });
+    s.draw();
+    s.assert_hides("The Chief is shown");
+    assert!(pane_text(&s)[0].contains("Split GA-403's plan"));
+
+    taken(&mut s, &rec, "hersir-tui");
+    s.assert_shows("The Chief is shown in another hersir-tui.");
+    s.assert_shows("Enter: show it here");
+    listed_at(&mut s, &rec, json!("window"));
+    s.assert_shows("The Chief is shown in the window.");
+    s.assert_hides("another hersir-tui");
+    listed_at(&mut s, &rec, Value::Null);
+    s.assert_shows("The Chief isn't shown anywhere.");
+    s.assert_shows("Enter: show it here");
+    listed_at(&mut s, &rec, json!("hersir-tui"));
+    s.assert_shows("The Chief is shown in another hersir-tui.");
+    assert_eq!(rec.attaches.lock().unwrap().len(), 1, "none of it takes the Chief back");
+    // Enter does, also from "isn't shown anywhere"
+    listed_at(&mut s, &rec, Value::Null);
+    focus_pane(&mut s);
+    s.keys("Enter");
+    assert_eq!(rec.attaches.lock().unwrap().len(), 2);
+    s.assert_hides("The Chief isn't shown anywhere.");
+    // a pane that has the Chief ignores attachedTo: Hersir's list says hersir-tui for every hersir-tui
+    listed_at(&mut s, &rec, json!("hersir-tui"));
+    s.assert_hides("The Chief is shown");
+}
+
+/// Opening the pane takes the Chief, as at start: `>chief`, `>chief open` and `>chief resume` while it shows elsewhere
+/// attach again at the pane's size.
+#[test]
+fn chief_commands_take_the_chief_back_while_it_shows_elsewhere() {
+    for words in ["chief", "chief open", "chief resume"] {
+        let (mut s, rec) = chief(160, 30);
+        taken(&mut s, &rec, "window");
+        s.assert_shows("The Chief is shown in the window.");
+        let sizes = rec.sizes().len();
+        s.keys(">").typed(words).keys("Enter");
+        s.draw();
+        assert_eq!(rec.attaches.lock().unwrap().len(), 2, ">{words} takes it back");
+        assert_eq!(rec.sizes().len(), sizes + 1, ">{words} sends the pane's size");
+        s.assert_hides("The Chief is shown in the window.");
+        assert!(pane_text(&s)[0].contains("Split GA-403's plan"), ">{words}: {:#?}", pane_text(&s));
+    }
+}
+
+/// `hersir-tui chief` while another place takes the Chief: the same sentence and keys; Enter takes it back, Ctrl+]
+/// closes hersir-tui and leaves the session running.
+#[test]
+fn hersir_tui_chief_says_where_the_chief_is_and_enter_takes_it_back() {
+    let rec = Rec::default();
+    let mut app = hersir_tui::app::App::new(Box::new(TermSource { demo: DemoSource::at(NOW), rec: rec.clone() }), no_color());
+    app.data.now = NOW;
+    app.chief_only();
+    let term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+    let mut s = Screen { app, term };
+    s.draw();
+    taken(&mut s, &rec, "hersir-tui");
+    s.assert_shows("The Chief is shown in another hersir-tui.");
+    s.assert_shows("Enter: show it here");
+    s.keys("h i");
+    assert!(rec.inputs().is_empty());
+    s.keys("Enter");
+    assert_eq!(rec.attaches.lock().unwrap().len(), 2);
+    assert_eq!(rec.sizes().last(), Some(&(100, 28)), "the pane's size: full screen but its header and the bar");
+    s.keys("h i");
+    assert_eq!(rec.inputs(), ["h", "i"]);
+    taken(&mut s, &rec, "window");
+    s.keys("Ctrl+]");
+    assert!(s.app.quit, "Ctrl+] closes hersir-tui chief");
+    assert!(rec.of("terminal_close").is_empty(), "the session runs on");
+}
+
+/// After a reconnect a pane that showed elsewhere asks Hersir where the Chief is (`terminal_list`) and doesn't take it;
+/// a pane that had it attaches again.
+#[test]
+fn after_a_reconnect_a_pane_that_showed_elsewhere_says_where_and_one_that_had_it_attaches_again() {
+    let (mut s, rec) = chief(160, 30);
+    taken(&mut s, &rec, "hersir-tui");
+    rec.set("terminal_list", Ok(json!([{"id": DEMO_TERMINAL, "name": "Chief", "ended": null, "attachedTo": "window"}])));
+    rec.push(Live::Back);
+    s.app.refresh();
+    s.draw();
+    assert_eq!(rec.attaches.lock().unwrap().len(), 1, "it doesn't take it back");
+    s.assert_shows("The Chief is shown in the window.");
+
+    let (mut s, rec) = chief(160, 30);
+    rec.push(Live::Back);
+    s.app.refresh();
+    s.draw();
+    assert_eq!(rec.attaches.lock().unwrap().len(), 2, "a pane that had it attaches again");
 }

@@ -447,6 +447,8 @@ async fn the_terminal_app_opens_the_chief_on_its_runs_on_in_its_folder_named_chi
     let list = local(&m, &t.st, "terminal_list", json!({})).unwrap();
     let listed = list.as_array().unwrap().iter().find(|x| x["id"] == id.as_str()).expect("in terminal_list");
     assert_eq!(listed["name"], "Chief");
+    // GA-423: the terminal app attaches next; until then it shows there already, so the window doesn't take it first
+    assert_eq!(listed["attachedTo"], "hersir-tui", "{listed}");
     assert_eq!(local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap(), json!({"threadId": thread_id, "terminalId": id, "runsOn": CLAUDE}));
 
     // its screen streams to attach, and terminal_input reaches it
