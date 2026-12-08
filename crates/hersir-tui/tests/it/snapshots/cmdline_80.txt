@@ -12,13 +12,13 @@
 │ >board hide             Hide the board: the Chief's pane takes its width     │
 │ >team [name]            Switch the board's team (as t)                       │
 │ >card [id]              Open a card                                          │
-│ >changes [id]           The card's changes (as c on a card)                  │
-│ >screenshots [id]       The card's screenshots (as s)                        │
-│ >files [id]             The card's files, its project's and its client's (as…│
-│ >shell [id]             Your shell in the card's worktree (as !)             │
-│ >pr [id]                The card's pull request in the browser (as p)        │
-│ >runs                   At work: the runs that work now (as w)               │
-│ >inbox                  The Inbox: what needs you (as i)                     │
-│ >sidebar                Show or hide the sidebar                             │
+│ >card add               A new card: asks for each field, then makes it       │
+│ >card edit [id]         The card's actions, each with its key (as a)         │
+│ >card title             Edit the title (as r)                                │
+│ >card description       Edit the description in your editor (as d)           │
+│ >card criteria          Edit the acceptance criteria in your editor (as A)   │
+│ >card move [column]     Move to another column (as m)                        │
+│ >card up                Move up in its column (as K)                         │
+│ >card down              Move down in its column (as J)                       │
 └──────────────────────────────────────────────────────────────────────────────┘
  >
