@@ -1,11 +1,12 @@
  Chief  Board
- ◆ GFW-5 · Groene Fiets webshop                  1–21 of 40
+ ◆ GFW-5 · Groene Fiets webshop                  1–21 of 41
  Wishlist: save a bike for later
 
  Column        To do
  Assignee      Frontend Agent
  Priority      Medium
  Labels        frontend
+ Testing       On
  Builds on     None
  Needed by     None
  Hold          ◆ Needs your decision
@@ -20,5 +21,4 @@
    Customers want to keep a bike for later and find it
    again on their next visit, also without an account.
 
-   ☐ a heart on each product card
  ◆ 8 need you   ● 3 at work              Demo data   ? keys

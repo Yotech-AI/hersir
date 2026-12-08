@@ -61,6 +61,8 @@ pub struct Finder {
     shorter_first: bool,
     /// A question's answers (`y`, `n`): a key typed chooses its answer, nothing narrows the list.
     answers: bool,
+    /// The first item (a list's `Done` row) comes after every other match once something is typed.
+    first_last_when_typed: bool,
     buf: Vec<char>,
 }
 
@@ -112,10 +114,18 @@ impl Finder {
             done: false,
             shorter_first: false,
             answers: false,
+            first_last_when_typed: false,
             buf: Vec::new(),
         };
         f.restart(false);
         f
+    }
+
+    /// The first item (a list's `Done` row, which moves on) shows first while nothing is typed, and once something is,
+    /// after every other match: a typed name picks its item, not that row.
+    pub fn first_last_when_typed(mut self) -> Finder {
+        self.first_last_when_typed = true;
+        self
     }
 
     pub fn query(&self) -> &str {
@@ -242,12 +252,16 @@ impl Finder {
         }
     }
 
-    /// Best first; among equals (paths) the shorter text, then the list's order. Nothing typed: the list's order.
+    /// Best first; among equals (paths) the shorter text, then the list's order. Nothing typed: the list's order. With
+    /// `first_last_when_typed` the first item comes after every other match.
     fn sort(&mut self) {
         if !self.pattern.atoms.is_empty() {
-            let (items, shorter) = (&self.items, self.shorter_first);
+            let (items, shorter, first_last) = (&self.items, self.shorter_first, self.first_last_when_typed);
             let len = |i: u32| if shorter { items[i as usize].text.len() } else { 0 };
-            self.hits.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| len(a.1).cmp(&len(b.1))).then(a.1.cmp(&b.1)));
+            let last = |i: u32| first_last && i == 0;
+            self.hits.sort_unstable_by(|a, b| {
+                last(a.1).cmp(&last(b.1)).then(b.0.cmp(&a.0)).then_with(|| len(a.1).cmp(&len(b.1))).then(a.1.cmp(&b.1))
+            });
         }
         self.sorted = true;
     }

@@ -117,7 +117,7 @@ fn gt_opens_the_command_line_in_every_view_and_esc_changes_nothing() {
             assert!(s.app.cmd.is_some(), "> opens the command line on {name}");
             assert_eq!(bottom(&s), " >", "the prompt on the bottom line, over the status bar, on {name} at {w}");
             assert!(list_title(&s).contains(" Commands "), "{name}:\n{}", s.text());
-            s.assert_shows(">board hide");
+            s.assert_shows(">board show");
             s.keys("Esc");
             assert!(s.app.cmd.is_none());
             assert_eq!(s.text(), before, "Esc on {name} at {w} changes nothing");
@@ -204,19 +204,27 @@ fn typing_narrows_the_commands_tab_completes_enter_and_a_click_run() {
 /// With nothing typed after `>` the list shows every command: a click on one runs it, and ↓ to one then Enter runs it.
 #[test]
 fn with_nothing_typed_a_click_or_enter_runs_the_chosen_command() {
-    let mut s = Screen::new(120, 40);
+    // the >card commands (GA-412) come before >inbox: ↓ brings it in sight, nothing typed
+    let mut s = Screen::new(120, 30);
     s.keys(">");
+    for _ in 0..hersir_tui::commands::all().count() {
+        if list_rows(&s).iter().any(|r| r.starts_with(">inbox")) {
+            break;
+        }
+        s.keys("Down");
+    }
+    assert_eq!(typed(&s), "");
     s.click_on(">inbox");
     assert!(s.app.cmd.is_none());
     assert_eq!(s.view(), "inbox", "a click on >inbox with nothing typed runs it:\n{}", s.text());
 
     let mut s = Screen::new(120, 40);
     s.keys(">");
-    let rows = list_rows(&s);
-    let sidebar = rows.iter().position(|r| r.starts_with(">sidebar")).unwrap();
+    let sidebar = hersir_tui::commands::all().position(|c| c.words == "sidebar").unwrap();
     for _ in 0..sidebar {
         s.keys("Down");
     }
+    assert!(list_rows(&s).iter().any(|r| r.starts_with(">sidebar")), "↓ to >sidebar brings it in sight:\n{}", s.text());
     s.keys("Enter");
     assert!(s.app.side.shown, "↓ to >sidebar and Enter runs it:\n{}", s.text());
 }

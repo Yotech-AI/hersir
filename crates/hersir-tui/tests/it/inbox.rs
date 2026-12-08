@@ -1131,12 +1131,13 @@ fn the_inbox_and_chat_keys_are_in_design_terminal_md_and_question_mark_lists_the
         }
         assert!(text.contains("i The Inbox: what needs you"), "{text}");
     }
-    // the Inbox's keys in its table do what it says: a d A c o x are the view's, not the board's. On the card only c is
-    // taken, for its changes (GA-411); in the Inbox c stays Clear hold, as each view has its own keys
+    // the Inbox's keys in its table do what it says there: a d A c o x are the Inbox's own. Each view has its own keys:
+    // the board has a (a card's actions, GA-412) and the card has a d A c o x for its own actions (GA-411's c its
+    // changes, GA-412's the rest); in the Inbox they stay Approve, Discard, Approve all, Clear hold, OK and ×
     for k in ["a", "d", "A", "c", "o", "x"] {
         assert!(table("Inbox").contains(&k.to_string()), "{k} in ### Inbox");
-        assert!(!table("Board").contains(&k.to_string()), "{k} isn't the board's");
-        assert_eq!(table("Card").contains(&k.to_string()), k == "c", "{k} on the card: only c, its changes (GA-411)");
+        assert_eq!(table("Board").contains(&k.to_string()), k == "a", "{k} on the board: only a, the selected card's actions (GA-412)");
+        assert!(table("Card").contains(&k.to_string()), "{k} on the card (GA-411, GA-412)");
     }
 }
 

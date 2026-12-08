@@ -14,17 +14,17 @@
 │ >board hide             Hide the board: the Chief's pane takes its width                                                                                     │
 │ >team [name]            Switch the board's team (as t)                                                                                                       │
 │ >card [id]              Open a card                                                                                                                          │
-│ >changes [id]           The card's changes (as c on a card)                                                                                                  │
-│ >screenshots [id]       The card's screenshots (as s)                                                                                                        │
-│ >files [id]             The card's files, its project's and its client's (as f)                                                                              │
-│ >shell [id]             Your shell in the card's worktree (as !)                                                                                             │
-│ >pr [id]                The card's pull request in the browser (as p)                                                                                        │
-│ >chief                  The Chief's pane, with focus, continuing its session                                                                                 │
-│ >chief open             The same as >chief                                                                                                                   │
-│ >chief resume           The same as >chief                                                                                                                   │
-│ >chief start            A new session of the Chief (asks first while one is open)                                                                            │
-│ >chief stop             End the Chief's session (asks first)                                                                                                 │
-│ >approve                The Chief's calls that wait for your OK (as a)                                                                                       │
-│ >runs                   At work: the runs that work now (as w)                                                                                               │
+│ >card add               A new card: asks for each field, then makes it                                                                                       │
+│ >card edit [id]         The card's actions, each with its key (as a)                                                                                         │
+│ >card title             Edit the title (as r)                                                                                                                │
+│ >card description       Edit the description in your editor (as d)                                                                                           │
+│ >card criteria          Edit the acceptance criteria in your editor (as A)                                                                                   │
+│ >card move [column]     Move to another column (as m)                                                                                                        │
+│ >card up                Move up in its column (as K)                                                                                                         │
+│ >card down              Move down in its column (as J)                                                                                                       │
+│ >card assign [who]      The assignee: a person or an agent (as @)                                                                                            │
+│ >card label             Take or leave labels (as #)                                                                                                          │
+│ >card priority          The priority (as P)                                                                                                                  │
+│ >card builds-on         The cards it builds on (as b)                                                                                                        │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  >

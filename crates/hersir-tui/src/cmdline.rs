@@ -66,6 +66,8 @@ enum Mode {
     Search,
     /// A list to pick from.
     Pick { title: String, prompt: String, then: Box<dyn Fn(&Item) -> Reply>, preview: Preview },
+    /// A list to choose from for a part that asks (`form`): Enter gives the item (`Out::Chosen`).
+    Choose { title: String, prompt: String, preview: Preview },
 }
 
 /// What the finder lists now: it is made again only when this changes.
@@ -86,6 +88,8 @@ pub enum Out {
     Reply(Reply, Option<String>),
     /// A sentence for the status line (an unknown command); the command line closes so it shows.
     Say(String),
+    /// The item chosen in a list to choose from (`CmdLine::choose`).
+    Chosen(Item),
 }
 
 pub struct CmdLine {
@@ -134,6 +138,13 @@ impl CmdLine {
     pub fn pick(pick: Pick, ctx: &Ctx, about: &About) -> CmdLine {
         let Pick { title, prompt, finder, then, preview, at } = pick;
         let mut c = CmdLine::make(Mode::Pick { title, prompt, then, preview }, Some((Lists::Pick, finder)), at);
+        c.update(ctx, about);
+        c
+    }
+
+    /// A list to choose from, for a part that asks (`form`): Enter or a click gives the chosen item (`Out::Chosen`).
+    pub fn choose(title: String, prompt: String, finder: Finder, preview: Preview, at: Option<String>, ctx: &Ctx, about: &About) -> CmdLine {
+        let mut c = CmdLine::make(Mode::Choose { title, prompt, preview }, Some((Lists::Pick, finder)), at);
         c.update(ctx, about);
         c
     }
@@ -198,12 +209,14 @@ impl CmdLine {
         self.peeked = None;
         let lists = match &self.mode {
             Mode::Search => Some((Lists::Cards, self.text.trim().to_string())),
-            Mode::Pick { .. } => Some((Lists::Pick, self.text.clone())),
+            Mode::Pick { .. } | Mode::Choose { .. } => Some((Lists::Pick, self.text.clone())),
             Mode::Command => {
                 let (commands, chosen) = read(&self.text);
                 self.commands = commands;
                 self.chosen = chosen;
                 match &self.chosen {
+                    // a free argument is typed text: no list
+                    Some((c, _)) if c.arg.is_some_and(|a| a.free) => None,
                     Some((c, arg)) if c.arg.is_some() => Some((Lists::Arg(c.words), arg.clone())),
                     Some(_) => None,
                     None if self.commands.is_empty() && !self.text.trim().is_empty() => Some((Lists::Cards, self.text.trim().to_string())),
@@ -355,6 +368,10 @@ impl CmdLine {
                 Some(it) => Out::Reply(then(&it), None),
                 None => Out::Stay,
             },
+            Mode::Choose { .. } => match item {
+                Some(it) => Out::Chosen(it),
+                None => Out::Stay,
+            },
             Mode::Command => {
                 let line = self.text.trim().to_string();
                 // with nothing typed every command is listed: the chosen one runs too
@@ -363,6 +380,10 @@ impl CmdLine {
                 }
                 if let Some((c, arg)) = &self.chosen {
                     let typed = arg.trim();
+                    if c.arg.is_some_and(|a| a.free) {
+                        let line = if typed.is_empty() { c.words.to_string() } else { format!("{} {typed}", c.words) };
+                        return Out::Run(c, (!typed.is_empty()).then(|| typed.to_string()), line);
+                    }
                     let exact = if self.moved { None } else { self.finder.as_ref().and_then(|(_, f)| f.exactly(typed)).cloned() };
                     return match exact.or(item) {
                         Some(it) => Out::Run(c, Some(it.id.clone()), format!("{} {}", c.words, it.key)),
@@ -428,6 +449,11 @@ impl CmdLine {
         // the list: as many rows as there are (at least one, for "Nothing matches"; ten beside a preview), at most two
         // thirds of the screen
         let rows = self.rows();
+        // a free argument being typed: only the prompt
+        if rows == 0 && self.finder.is_none() {
+            self.rows_at = Rect::default();
+            return;
+        }
         let room = (area.height - 1).min(((area.height - 1) * 2 / 3).max(3)).min(MOST_ROWS + 2);
         let least = if preview.is_some() { PREVIEW_ROWS } else { 1 };
         let h = (rows.max(least) as u16 + 2).min(room);
@@ -505,7 +531,7 @@ impl CmdLine {
         let mark = match &self.mode {
             Mode::Command => ">".to_string(),
             Mode::Search => "/".to_string(),
-            Mode::Pick { prompt, .. } => prompt.clone(),
+            Mode::Pick { prompt, .. } | Mode::Choose { prompt, .. } => prompt.clone(),
         };
         let room = (line.width as usize).saturating_sub(text::width(&mark) + 2);
         let mut typed = self.text.clone();
@@ -524,7 +550,7 @@ impl CmdLine {
     fn title(&self) -> String {
         match (&self.mode, &self.chosen, &self.finder) {
             (Mode::Search, _, _) => "Cards".into(),
-            (Mode::Pick { title, .. }, _, _) => title.clone(),
+            (Mode::Pick { title, .. } | Mode::Choose { title, .. }, _, _) => title.clone(),
             (Mode::Command, Some((c, _)), Some(_)) => c.arg.map(|a| a.title).unwrap_or("Commands").into(),
             (Mode::Command, None, Some(_)) => "Cards".into(),
             _ => "Commands".into(),
@@ -534,7 +560,7 @@ impl CmdLine {
     fn preview(&self) -> Option<Preview> {
         match (&self.mode, &self.chosen, &self.finder) {
             (Mode::Search, _, _) | (Mode::Command, None, Some(_)) => Some(Preview::Cards),
-            (Mode::Pick { preview, .. }, _, _) => Some(preview.clone()),
+            (Mode::Pick { preview, .. } | Mode::Choose { preview, .. }, _, _) => Some(preview.clone()),
             (Mode::Command, Some((c, _)), Some(_)) => c.arg.map(|a| a.preview.clone()),
             _ => None,
         }

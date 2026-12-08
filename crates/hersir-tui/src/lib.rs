@@ -12,12 +12,15 @@
 //! - `handoff`: your editor or shell in a card's worktree, a file in its app, the browser; `images`: whether the terminal
 //!   draws pictures; `diff`: a changed file's lines; `parts`: what the card's Changes,
 //!   Screenshots and Files views share.
+//! - `actions`: a card's actions (new, edit, move, fields, comments, archive, Run, Stop, Continue, holds), from its keys,
+//!   its menu and its commands; `form`: questions one at a time with a summary (`>card add`), reused by later cards.
 //! - `commands`: the commands typed after `>` (each view lists its own in its `INFO`; those of no view are here);
 //!   `cmdline`: the command line, the search and every pick, on the bottom line; `finder`: the fuzzy finder (fzf's
 //!   matching); `folder`: a project's files for `>edit`; `sidebar`: Hersir's sections at the left edge.
 //! - `emulator`: the terminal inside the Chief's pane (`views/chief.rs`): its screen from the CLI's output, keys as a
 //!   terminal sends them, paste, and answers to what the CLI asks its terminal.
 //! - `theme`, `keys`, `text`, `markdown`: colours, the key table, text in columns, Markdown.
+pub mod actions;
 pub mod app;
 pub mod approvals;
 pub mod client;
@@ -29,6 +32,7 @@ pub mod editor;
 pub mod emulator;
 pub mod finder;
 pub mod folder;
+pub mod form;
 pub mod handoff;
 pub mod hersir;
 pub mod images;

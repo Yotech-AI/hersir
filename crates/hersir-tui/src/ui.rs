@@ -101,6 +101,9 @@ fn draw_once(f: &mut Frame, app: &mut App) {
     if let Some(cmd) = app.cmd.as_mut() {
         cmd.draw(f, area, &app.data, &*app.source, &t);
     }
+    if let Some(form) = app.form.as_mut() {
+        form.draw(f, area, &app.data, &*app.source, &t);
+    }
     if app.help {
         help(f, app, area);
     }

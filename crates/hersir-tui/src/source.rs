@@ -2,9 +2,9 @@
 //! window's arguments. `--demo` has the demo data (`demo.rs`); without it, the Hersir on this computer (`hersir.rs`). No
 //! view knows which it has.
 use crate::live::Live;
-use crate::model::{CardChanges, ChatMessage, ChatStatus, ChatThread, ChiefTerminal, ChiefThread, FileDiff, FileHere, LiveRun, PendingCall, SeqEvent, Team};
+use crate::model::{BulkResult, CardChanges, ChatMessage, ChatStatus, ChatThread, ChiefTerminal, ChiefThread, FileDiff, FileHere, LiveRun, PendingCall, SeqEvent, Team};
 use gizai_core::builds_on::BuildsOn;
-use gizai_core::model::{Comment, FileRow, Project, Run, Task, TaskFilter};
+use gizai_core::model::{Comment, FileRow, Person, Project, Run, Task, TaskFilter};
 use gizai_core::screenshots::ScreenshotSet;
 use gizai_core::team::TeamSummary;
 use serde::de::DeserializeOwned;
@@ -185,7 +185,71 @@ pub trait Commands: Source {
     }
     /// Clear hold, and OK on a card that waits for your OK: the window's `updateTask(id, { hold: "" })`.
     fn clear_hold(&self, id: &str) -> Answer<()> {
-        ask::<Value, _>(self, "update_task", json!({ "id": id, "patch": { "hold": "" } })).map(|_| ())
+        self.update_task(id, json!({ "hold": "" }))
+    }
+
+    // A card's writes (GA-412), each the window's own command with its arguments.
+
+    /// People: the assignee picker's first group (agents are the team's members).
+    fn list_users(&self) -> Answer<Vec<Person>> {
+        ask(self, "list_users", json!({}))
+    }
+    /// A new card (the window's `createTask`): its id.
+    fn create_task(&self, input: Value) -> Answer<String> {
+        ask(self, "create_task", json!({ "input": input }))
+    }
+    /// Changes the fields in `patch` (camelCase, as the window's `TaskPatch`; "" clears an optional one).
+    fn update_task(&self, id: &str, patch: Value) -> Answer<()> {
+        ask::<Value, _>(self, "update_task", json!({ "id": id, "patch": patch })).map(|_| ())
+    }
+    /// To a column, at a place in it (`sort_key`).
+    fn move_task(&self, id: &str, state_id: &str, sort_key: &str) -> Answer<()> {
+        ask::<Value, _>(self, "move_task", json!({ "id": id, "stateId": state_id, "sortKey": sort_key })).map(|_| ())
+    }
+    /// The card's labels, all of them.
+    fn set_task_labels(&self, id: &str, label_ids: &[String]) -> Answer<()> {
+        ask::<Value, _>(self, "set_task_labels", json!({ "id": id, "labelIds": label_ids })).map(|_| ())
+    }
+    fn add_builds_on(&self, id: &str, on: &str) -> Answer<()> {
+        ask::<Value, _>(self, "add_builds_on", json!({ "id": id, "on": on })).map(|_| ())
+    }
+    fn remove_builds_on(&self, id: &str, on: &str) -> Answer<()> {
+        ask::<Value, _>(self, "remove_builds_on", json!({ "id": id, "on": on })).map(|_| ())
+    }
+    fn add_comment(&self, task_id: &str, body_md: &str) -> Answer<String> {
+        ask(self, "add_comment", json!({ "taskId": task_id, "bodyMd": body_md }))
+    }
+    /// The archived cards of every project, the most recently archived first.
+    fn list_archived_tasks(&self) -> Answer<Vec<Task>> {
+        ask(self, "list_archived_tasks", json!({ "projectId": null }))
+    }
+    /// Archives a card in Done; refused for another column or while an agent works on it.
+    fn archive_task(&self, id: &str) -> Answer<()> {
+        ask::<Value, _>(self, "archive_task", json!({ "id": id })).map(|_| ())
+    }
+    /// Archives these cards (each in Done) in one write; a card that can't go is skipped with why.
+    fn archive_tasks(&self, ids: &[String]) -> Answer<BulkResult> {
+        ask(self, "archive_tasks", json!({ "ids": ids }))
+    }
+    /// Puts an archived card back at the bottom of its Done column.
+    fn restore_task(&self, id: &str) -> Answer<()> {
+        ask::<Value, _>(self, "restore_task", json!({ "id": id })).map(|_| ())
+    }
+    /// Who a Run without a chosen agent would start now: the assigned agent, else the first agent on the card's column.
+    fn suggest_agent(&self, task_id: &str) -> Answer<Option<String>> {
+        ask(self, "suggest_agent", json!({ "taskId": task_id }))
+    }
+    /// Run: starts an agent on the card (None: the suggested one); the run's id.
+    fn start_run(&self, task_id: &str, agent_id: Option<&str>) -> Answer<String> {
+        ask(self, "start_run", json!({ "taskId": task_id, "agentId": agent_id }))
+    }
+    fn stop_run(&self, run_id: &str) -> Answer<()> {
+        ask::<Value, _>(self, "stop_run", json!({ "runId": run_id })).map(|_| ())
+    }
+    /// Continue: resumes a stopped run's session, with your note (it goes on the card as your comment too).
+    fn continue_run(&self, run_id: &str, note: Option<&str>) -> Answer<String> {
+        let note = note.map(str::trim).filter(|n| !n.is_empty());
+        ask(self, "continue_run", json!({ "runId": run_id, "note": note }))
     }
 }
 

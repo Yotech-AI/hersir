@@ -1,14 +1,15 @@
- Chief · Claude Code  ◆ 2 calls wait for your OK · a │ ● GFW-1 · Groene Fiets webshop                                                                1–28 of 52
+ Chief · Claude Code  ◆ 2 calls wait for your OK · a │ ● GFW-1 · Groene Fiets webshop                                                                1–28 of 53
 > Split GA-403's plan into cards                     │ Mollie webhook: retry failed payment updates
                                                      │
 ● I'll make one card per phase, in Backlog.          │ Column        In progress  ● Backend Agent works on it
                                                      │ Assignee      Backend Agent
 ● hersir - create_task (MCP)                         │ Priority      Urgent
   ⎿  Made GA-404 in Backlog                          │ Labels        backend · bug
-● hersir - move_task (MCP)                           │ Builds on     GFW-4 BTW 9% for the books category · merged
-  ⎿  Waiting for your OK: move GFW-7 to In progress  │ Needed by     GFW-7 Stock sync with the warehouse every 15 minutes, and a warning when it fails… · To do
-                                                     │ Hold          None
->                                                    │ Pull request  None yet
+● hersir - move_task (MCP)                           │ Testing       On
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │ Builds on     GFW-4 BTW 9% for the books category · merged
+                                                     │ Needed by     GFW-7 Stock sync with the warehouse every 15 minutes, and a warning when it fails… · To do
+>                                                    │ Hold          None
+                                                     │ Pull request  None yet
                                                      │
                                                      │ Description
                                                      │   Context
@@ -26,5 +27,4 @@
                                                      │   • Mollie's own retries stay on; ours only cover our downtime.
                                                      │
                                                      │    Schedule::job(new RetryPaymentEvents)->everyMinute();
-                                                     │
  ◆ 8 need you   ● 3 at work                                                                                                                  Demo data   ? keys
