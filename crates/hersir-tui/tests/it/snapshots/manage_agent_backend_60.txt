@@ -6,7 +6,7 @@
    Effort          Default
    Cards at once   1
    Budget          No budget
-   This month      $6.12
+   This month      $2.95
    Permission mode acceptEdits · Edits files freely; runs o…
    Columns         To do, In progress
    Allowed         40 commands

@@ -132,12 +132,12 @@ fn summary_has(s: &Screen, row: &str) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The sidebar and the search
 
-/// The sidebar lists Projects, Clients, Team, Agents, People and Labels after the board's sections, and Enter on each
-/// opens its view in the board's pane.
+/// The sidebar lists Projects, Clients, Team, Agents, People and Labels after the board's sections (and before GA-415's
+/// Memory, Docs, Usage and Settings), and a click on each opens its view in the board's pane.
 #[test]
 fn the_sidebar_lists_the_six_sections_and_each_opens_its_view() {
     let names: Vec<&str> = hersir_tui::sidebar::SECTIONS.iter().map(|s| s.name).collect();
-    assert_eq!(names, ["Board", "Inbox", "Runs", "Projects", "Clients", "Team", "Agents", "People", "Labels"]);
+    assert_eq!(names, ["Board", "Inbox", "Runs", "Projects", "Clients", "Team", "Agents", "People", "Labels", "Memory", "Docs", "Usage", "Settings"]);
     for (i, (section, view)) in
         [("Projects", "projects"), ("Clients", "clients"), ("Team", "teams"), ("Agents", "agents"), ("People", "people"), ("Labels", "labels")].iter().enumerate()
     {
