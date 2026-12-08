@@ -200,7 +200,13 @@ fn run(terminal: &mut Term, app: &mut App, rx: Receiver<Input>, reader: &term::P
     loop {
         // wait for something, then take whatever else came meanwhile, and draw once for all of it
         let stopped = || io::Error::other("the terminal's events stopped");
-        let wait = if app.busy() { Some(WORK_EVERY) } else if app.data.live.is_empty() { None } else { Some(CLOCK) };
+        let wait = if app.busy() {
+            Some(WORK_EVERY)
+        } else if app.data.live.is_empty() && !app.ticking() {
+            None
+        } else {
+            Some(CLOCK)
+        };
         let first = match wait {
             None => rx.recv().map_err(|_| stopped())?,
             Some(wait) => match rx.recv_timeout(wait) {

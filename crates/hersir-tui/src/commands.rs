@@ -11,7 +11,7 @@ use crate::app::Data;
 use crate::cmdline::{Pick, Preview};
 use crate::finder::{Finder, Item};
 use crate::handoff::Handoff;
-use crate::views::{About, Ask, Ctx, Reply, VIEWS};
+use crate::views::{About, Ask, Ctx, Reply, Route, VIEWS};
 use std::path::PathBuf;
 
 /// A command: `>words [arg]`.
@@ -90,6 +90,26 @@ pub fn cards(data: &Data) -> Vec<Item> {
         }
         Item::new(t.id.clone(), t.identifier.clone(), format!("{}  {}", t.identifier, t.title), extra)
     }).collect()
+}
+
+/// What the search finds (`/`, and words after `>` that are no command): every open card, then Memory's notes and the
+/// projects' docs (GA-415), each matched by its own words. A note's id starts with `note:`, a doc's with `doc:`.
+pub fn found(ctx: &Ctx) -> Vec<Item> {
+    let mut items = cards(ctx.data);
+    items.extend(crate::views::memory::found(ctx));
+    items.extend(crate::views::docs::found(ctx));
+    items
+}
+
+/// What a found item opens: a note in Memory, a doc in Docs, else the card.
+pub fn found_route(id: &str) -> Route {
+    if id.starts_with("note:") {
+        Route::item("memory", id)
+    } else if id.starts_with("doc:") {
+        Route::item("docs", id)
+    } else {
+        Route::item("card", id)
+    }
 }
 
 /// `GFW-10` sorts as ("GFW", 10): after GFW-9.

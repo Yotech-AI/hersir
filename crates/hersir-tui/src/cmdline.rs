@@ -19,7 +19,7 @@ use crate::markdown;
 use crate::text::{self, cut_line};
 use crate::source::{Commands, Source};
 use crate::theme::Theme;
-use crate::views::{About, Ctx, Reply, Route};
+use crate::views::{About, Ctx, Reply};
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
@@ -229,7 +229,7 @@ impl CmdLine {
             Some((lists, query)) => {
                 if self.finder.as_ref().is_none_or(|(l, _)| *l != lists) {
                     let items = match &lists {
-                        Lists::Cards => commands::cards(ctx.data),
+                        Lists::Cards => commands::found(ctx),
                         Lists::Arg(words) => commands::named(words).and_then(|c| c.arg).map(|a| (a.items)(ctx, about)).unwrap_or_default(),
                         Lists::Pick => Vec::new(),
                     };
@@ -352,7 +352,7 @@ impl CmdLine {
         let item = self.item_at(self.selected).cloned();
         match &self.mode {
             Mode::Search => match item {
-                Some(it) => Out::Reply(Reply::Open(Route::item("card", it.id)), None),
+                Some(it) => Out::Reply(Reply::Open(commands::found_route(&it.id)), None),
                 None => Out::Stay,
             },
             Mode::Pick { then, .. } => match item {
@@ -383,7 +383,7 @@ impl CmdLine {
                     };
                 }
                 match item {
-                    Some(it) => Out::Reply(Reply::Open(Route::item("card", it.id)), Some(line)),
+                    Some(it) => Out::Reply(Reply::Open(commands::found_route(&it.id)), Some(line)),
                     None if line.is_empty() => Out::Close,
                     None => {
                         let word = line.split_whitespace().next().unwrap_or("");
@@ -540,10 +540,10 @@ impl CmdLine {
     /// The list's title: what it lists.
     fn title(&self) -> String {
         match (&self.mode, &self.chosen, &self.finder) {
-            (Mode::Search, _, _) => "Cards".into(),
+            (Mode::Search, _, _) => "Search".into(),
             (Mode::Pick { title, .. } | Mode::Choose { title, .. }, _, _) => title.clone(),
             (Mode::Command, Some((c, _)), Some(_)) => c.arg.map(|a| a.title).unwrap_or("Commands").into(),
-            (Mode::Command, None, Some(_)) => "Cards".into(),
+            (Mode::Command, None, Some(_)) => "Search".into(),
             _ => "Commands".into(),
         }
     }

@@ -278,10 +278,32 @@ impl App {
         self.cmd.as_ref().is_some_and(|c| c.busy()) || self.form.as_ref().is_some_and(|f| f.busy())
     }
 
-    /// Matches for a moment (`cmdline::WORK`) so drawing and keys never wait for it; whether what shows changed.
+    /// Matches for a moment (`cmdline::WORK`) so drawing and keys never wait for it, and lets the views that change by
+    /// themselves (`View::ticking`) look again; whether what shows changed.
     pub fn tick(&mut self) -> bool {
         let form = self.form.as_mut().is_some_and(|f| f.work(Some(cmdline::WORK)));
-        self.cmd.as_mut().is_some_and(|c| c.work(Some(cmdline::WORK))) || form
+        let views = self.tick_views();
+        self.cmd.as_mut().is_some_and(|c| c.work(Some(cmdline::WORK))) || form || views
+    }
+
+    /// A view shown changes by itself (`View::ticking`): the program comes back each second.
+    pub fn ticking(&self) -> bool {
+        self.panes.iter().any(|p| !p.hidden && p.stack.last().is_some_and(|v| v.ticking()))
+    }
+
+    fn tick_views(&mut self) -> bool {
+        let focus = self.focus;
+        let App { source, data, theme, panes, .. } = self;
+        let mut changed = false;
+        for (i, pane) in panes.iter_mut().enumerate() {
+            let ctx = Ctx { source: &**source, data, theme, focused: i == focus };
+            if let Some(v) = pane.stack.last_mut()
+                && v.ticking()
+            {
+                changed |= v.tick(&ctx);
+            }
+        }
+        changed
     }
 
     /// The editor closed (`edit`): the text it saved goes to the view that asked for it, or why it didn't open.
@@ -591,15 +613,26 @@ impl App {
         self.side.focused = false;
     }
 
-    /// One of Hersir's sections in the main pane: the board (the views over it close), the Inbox, At work.
-    fn go(&mut self, route: &str) {
+    /// One of Hersir's sections in the main pane: the board (the views over it close), the Inbox, At work, or another
+    /// section's view (Memory, Docs, Usage, Settings: one open already comes to the top, else it opens over the board).
+    fn go(&mut self, route: &'static str) {
         match route {
             "inbox" => self.open_inbox(),
             "work" => self.open_at_work(),
-            _ => {
+            "board" => {
                 let pane = self.main_pane();
                 self.show_pane(pane);
                 self.panes[pane].stack.truncate(1);
+            }
+            view => {
+                let pane = self.main_pane();
+                self.show_pane(pane);
+                if let Some(at) = self.panes[pane].stack.iter().position(|v| v.info().name == view) {
+                    self.panes[pane].stack.truncate(at + 1);
+                    return;
+                }
+                self.panes[pane].stack.truncate(1);
+                self.reply(pane, Reply::Open(Route::to(view)));
             }
         }
     }

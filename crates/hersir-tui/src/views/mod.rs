@@ -23,7 +23,7 @@ macro_rules! views {
     };
 }
 
-views![board, card, chief, work, run, inbox, chat, changes, shots, files];
+views![board, card, chief, work, run, inbox, chat, changes, shots, files, memory, docs, usage, settings];
 
 /// A view's entry in the view list.
 pub struct ViewInfo {
@@ -190,6 +190,15 @@ pub trait View {
     /// The card, project and team it shows, for the commands that take the one in view.
     fn about(&self) -> About {
         About::default()
+    }
+    /// It changes by itself while shown (a pairing's code that runs out, an update's progress): the program draws again
+    /// each second and calls `tick` first.
+    fn ticking(&self) -> bool {
+        false
+    }
+    /// A second went by while `ticking`: what it shows may have changed (it may ask Hersir); whether to draw again.
+    fn tick(&mut self, _ctx: &Ctx) -> bool {
+        false
     }
 }
 
