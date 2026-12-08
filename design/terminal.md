@@ -160,6 +160,8 @@ session here.
   `e` and `!` are refused in the status line with "An agent is working on it: you can open it when the run ends." while
   a run of the card works (`live_runs`), "This card has no worktree yet." when no run made one, and "This card's worktree
   was removed." when its folder is gone; `p` says "This card has no pull request yet." without one.
+- **Testing** (`On` or `Off`) is a property, after Labels; an archived card has `Archived  2d ago by … · x restores it`.
+- **What you change on it** (GA-412): see A card's actions. `a` lists them all.
 
 ### At work (`views/work.rs`)
 
@@ -514,6 +516,8 @@ commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
 - **A command that needs an argument you didn't give asks for it** with the fuzzy finder: the prompt becomes `>card ` and
   lists the cards. A command that acts on a card or a project takes the one in view (the card shown, the board's project),
   else asks.
+- **A free argument** (`>card continue [note]`) is typed text, not an item: no list floats, and Enter runs the command
+  with what follows its words.
 - **Keys:** ↑ ↓, PgUp PgDn, Home End choose a row; Tab completes the chosen row (a command's words, a space after one that
   takes something; an item's key after its command); Enter runs the chosen row, also with nothing typed (`>`, ↓ to
   `>sidebar`, Enter); a click runs a row; Esc closes and changes nothing; Backspace on an empty prompt closes it; a click
@@ -591,6 +595,104 @@ gone, `GFW's folder isn't there: <path>`.
 - **Keys:** while shown it comes first for Tab and Shift+Tab; with the focus ↑ ↓ (k j), g G choose a section (the
   `selected` fill), Enter opens it in the board's pane (which gets the focus), Esc gives the focus back. A click opens a
   section.
+
+## A card's actions (GA-412)
+
+Everything the window lets you do with a card (`actions.rs`), each with the window's own command (`src/api.ts`), from a
+card (its keys), from the board (the selected card: `a`, `m`, `K` `J`; `n` a new card, `X` archive Done), from a run's log
+(`S`, `U`, `a`) and with the commands (`>card move`, …; the Commands table). Each asks as `Reply::Do`, which the program
+runs with the card as Hersir has it then.
+
+```text
+┌ GFW-5 actions 18 of 18 ──────────────────────────────────────────────────────┐
+│ r   Rename: edit the title                                                   │
+│ d   Edit the description in your editor                                      │
+│ A   Edit the acceptance criteria in your editor                              │
+│ m   Move to another column                                                   │
+│ K   Move up in its column                                                    │
+│ J   Move down in its column                                                  │
+│ @   Assignee: a person or an agent                                           │
+└──────────────────────────────────────────────────────────────────────────────┘
+ >card edit GFW-5
+```
+
+- **The actions menu** (`a`, `>card edit [id]`): the fuzzy finder over this card's actions now, each with its key (Stop
+  only while an agent works on it, Continue only after a run that stopped part-way, Clear hold and OK only on a hold,
+  Archive in Done, Restore on an archived card); Enter does the one chosen.
+- **Title** (`r`): a one-line box on the bottom line with the title; Enter saves it, an unchanged title saves nothing.
+  **Description** (`d`) and **acceptance criteria** (`A`): Markdown in `$VISUAL` or `$EDITOR` (else `nano`, `notepad` on
+  Windows) with hersir-tui suspended, as the Chat's `e` (see Hand-offs); closing it without a change saves nothing
+  (`update_task`).
+- **Move** (`m`, `>card move [column]`): the team's columns, the card's selected; it goes to the bottom of the column
+  picked, as the window's Properties (`move_task` with a sort key after the column's last card). **Up and down** in its
+  column (`K` `J`, `>card up`, `>card down`): a sort key between the cards around its new place (gizai-core's
+  `sortkey`, the window's `keyForDrop`); at the top or bottom it says so.
+- **Fields:** the assignee (`@`: Nobody, the people from `list_users`, then the team's agents, a paused one marked), the
+  labels (`#`: the team's labels, `✓` before the card's; Enter takes or leaves one and the list stays; its first row,
+  `Done: …`, closes it: `set_task_labels`), the priority (`P`), builds on (`b`: every open card, `✓` before those it
+  builds on; Enter takes or leaves one: `add_builds_on`, `remove_builds_on`) and testing (`t`: On or Off). Each is the
+  fuzzy finder in the command line, the card's value selected.
+- **A comment** (`C`): a one-line box; Enter adds it, `Tab` writes it in your editor and saving there adds it
+  (`add_comment`).
+- **Archive** (`x` on a card in Done, `archive_task`) and **restore** (`x` on an archived card, `restore_task`).
+  `>card restore` away from an archived card lists the archived cards (`list_archived_tasks`, newest first); Enter
+  restores one. **Archive every card in Done** (`X` on the board, `>card archive-done`): the cards in the Done columns of
+  the board's team (of the project it shows), after a question on the bottom line with how many (`Archive the 4 cards in
+  Done?  Enter archives them · Esc keeps them`); `archive_tasks`, and the cards it skipped with why in the status line.
+- **Run** (`R`, `>card run [agent]`): the team's active agents (a paused one isn't offered), the suggested one first
+  (`suggest_agent`: `suggested: assigned` or `suggested: on the column`); `start_run`. Refused here as in the window
+  while the card is on hold ("clear the hold to run an agent") or an agent works on it. **Stop** (`S`): the card's live
+  run (`stop_run`). **Continue** (`U`, `>card continue [note]`): the card's latest run when it stopped part-way after doing
+  some work (the window's `canContinue`); `U` asks for a note in a one-line box (Enter with none continues without),
+  the command takes it after its words (`>card continue use the CSV writer`); `continue_run`, and the note shows on the
+  card as your comment. From a run's log, and on a run selected on a card, `S` and `U` act on that run.
+- **Clear hold** (`H`) and **OK** (`o`, on a card that waits for your OK) as the Inbox's `c` and `o` (`update_task` with
+  `hold: ""`).
+- **Every change goes through Hersir.** What a write changed loads again at once (`Reply::Wrote`) and again at Hersir's
+  `rows-changed` and `runs-changed`; nothing changes on screen before Hersir says so. A refusal shows Hersir's sentence in
+  the status line (in `danger`) and changes nothing; the questions stay open with it.
+- **`--demo`** answers a card's writes with "The demo data doesn't change cards: hersir-tui does that with your Hersir."
+
+### The questions (`form.rs`)
+
+A part of its own, not of a view: `>card add` asks with it, and GA-414 reuses it for `>project add` and `>client add`.
+
+```text
+┌ New card ────────────────────────────────────────────────────────────────────┐
+│ Make the card                                                                │
+│ Project       GFW  Groene Fiets webshop                                      │
+│ Title         Wishlist: share a list                                         │
+│ Column        Backlog                                                        │
+│ Assignee      Frontend Agent                                                 │
+│ Labels        frontend                                                       │
+│ Priority      Medium                                                         │
+│ Testing       On                                                             │
+│ Description   Context (12 lines)                                             │
+│ Acceptance    None                                                           │
+└──────────────────────────────────────────────────────────────────────────────┘
+ Enter makes the card and opens it · ↓ choose an answer to change · Esc makes nothing
+```
+
+- **One question at a time** on the bottom line (over the status bar, as the command line), each starting with its
+  default so Enter moves on. A box above it says which (`New card 2 of 9`) and what the keys do, or why Enter did
+  nothing (`Give the card a title.`, Hersir's sentence) in `danger`.
+- **Kinds:** a line of text (`Ask::Text`); one of a list (`Ask::One`: the fuzzy finder, as the command line's, the
+  default selected); several of a list (`Ask::Many`: `✓` before those taken, Enter takes or leaves one, the first row
+  `Done: …` moves on); Markdown (`Ask::Long`: Enter skips it, or keeps what was written; `e` writes it in your editor).
+  Each question is asked with the answers before it, so a column comes from the project's team.
+- **The summary:** every answer, its name in `text-3` in a column of 14; the first row (`Make the card`) is selected:
+  Enter does it. ↑ ↓ (k j) choose an answer and Enter (or a click) goes back to its question, then to the summary
+  again. An answer that no longer fits (a column of another team after the project changed) takes its question's
+  default.
+- **Esc** makes nothing, from any question or the summary; **Backspace** on an empty answer goes to the question before.
+- A form of **one question** (the title, a comment, Continue's note) has no summary: Enter does it. A form of **no
+  question** is a confirmation (`Form::confirm`): Enter does it, Esc doesn't.
+
+**`>card add`** asks: the project (the one the board shows, else the first of the board's team), the title (needed), the
+column (the team's first), the assignee (the first active agent on that column, as `suggest_agent` answers for a card
+with nobody assigned; else Nobody), labels, priority (none), testing (On), the description and the acceptance criteria.
+Enter on the summary makes the card (`create_task`) and opens it; Hersir's refusal keeps the summary open with its
+sentence.
 
 ## Hand-offs (GA-411)
 
@@ -670,6 +772,11 @@ line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 | `t` | Switch team (when there are more): `>team ` |
 | `p` | Show one project's cards: `>board show ` |
 | `Esc` | Show every project's cards again |
+| `a` | The selected card's actions, each with its key (see A card's actions) |
+| `m` | Move the selected card to another column |
+| `K` `J` | Move the selected card up, down in its column |
+| `n` | A new card: `>card add` |
+| `X` | Archive every card in Done (asks first, with how many) |
 
 ### Card
 
@@ -689,6 +796,24 @@ line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 | `e` | Your editor in its worktree (refused while an agent works on it) |
 | `!` | Your shell in its worktree (refused while an agent works on it) |
 | `p` | Its pull request in the browser |
+| `a` | Its actions: every one, with its key |
+| `r` | Rename: edit the title in a one-line box |
+| `d` | Edit the description in your editor |
+| `A` | Edit the acceptance criteria in your editor |
+| `m` | Move to another column |
+| `K` `J` | Move up, down in its column |
+| `@` | Assignee: a person or an agent |
+| `#` | Labels: Enter takes or leaves one |
+| `P` | Priority |
+| `b` | Builds on: Enter takes or leaves a card |
+| `t` | Testing on or off |
+| `C` | Add a comment (`Tab` in the box: in your editor) |
+| `R` | Run: start an agent on it (the suggested one first) |
+| `S` | Stop the agent that works on it (on a selected run: that run) |
+| `U` | Continue its stopped run, with a note (on a selected run: that run) |
+| `H` | Clear hold |
+| `o` | OK: take off the hold that waits for your OK |
+| `x` | Archive a card in Done; on an archived card: restore it |
 
 ### At work
 
@@ -708,6 +833,9 @@ line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 | `g`, `Home` | The first line |
 | `G`, `End`, `f` | The end, and follow it while the run works |
 | `Enter` | Unfold or fold a tool call's result |
+| `S` | Stop this run while it works |
+| `U` | Continue this run when it stopped part-way, with a note |
+| `a` | The card's actions |
 | `Esc` | Back |
 
 ### Changes
@@ -787,6 +915,28 @@ commands here and in its view's module.
 | `>board hide` | Hide the board: the Chief's pane takes its width |
 | `>team [name]` | Switch the board's team (as t) |
 | `>card [id]` | Open a card |
+| `>card add` | A new card: asks for each field, then makes it |
+| `>card edit [id]` | The card's actions, each with its key (as a) |
+| `>card title` | Edit the title (as r) |
+| `>card description` | Edit the description in your editor (as d) |
+| `>card criteria` | Edit the acceptance criteria in your editor (as A) |
+| `>card move [column]` | Move to another column (as m) |
+| `>card up` | Move up in its column (as K) |
+| `>card down` | Move down in its column (as J) |
+| `>card assign [who]` | The assignee: a person or an agent (as @) |
+| `>card label` | Take or leave labels (as #) |
+| `>card priority` | The priority (as P) |
+| `>card builds-on` | The cards it builds on (as b) |
+| `>card testing` | Testing on or off (as t) |
+| `>card comment` | Add a comment (as C) |
+| `>card run [agent]` | Run: start an agent on it (as R) |
+| `>card stop` | Stop the agent that works on it (as S) |
+| `>card continue [note]` | Continue its stopped run, with a note (as U) |
+| `>card archive` | Archive a card in Done (as x) |
+| `>card archive-done` | Archive every card in Done (asks first, with how many) |
+| `>card restore` | Restore an archived card (as x on one; else the archived cards) |
+| `>card clear-hold` | Clear hold (as H) |
+| `>card ok` | OK: take off the hold that waits for your OK (as o) |
 | `>changes [id]` | The card's changes (as c on a card) |
 | `>screenshots [id]` | The card's screenshots (as s) |
 | `>files [id]` | The card's files, its project's and its client's (as f) |
@@ -872,7 +1022,8 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 3. `run` gets the argument (`Call::arg`) and what is in view (`Call::about`: the card, project and team; a view says what
    it shows with `View::about`) and answers a `Reply`: `Open` a view (in the board's pane), `Ask` for its argument when it
    has none, `Act` for a view's own code (the view gets `View::command`, as its key does), `Pick` from a list of its own
-   (`>edit`'s files), `Go` to a section, `Pane`, `Sidebar`, `Keys`, `Quit`, `Hand`, `Say`.
+   (`>edit`'s files), `Go` to a section, `Pane`, `Sidebar`, `Keys`, `Quit`, `Hand`, `Say`; `Do` one of a card's actions
+   (`actions.rs`), `Form` questions (`form.rs`), `Write` a text in your editor, `All` several in order.
 4. Add it to the Commands table above, with `>` before it.
 
 ## Data
@@ -882,7 +1033,10 @@ The views ask a `Source` (`source.rs`) for the window's own commands by name and
 `list_teams`, `you_id`, `list_chat_threads`, `pending_actions`, `chat_messages`, `chat_live`, `card_changes`,
 `run_changes`, `card_file_diff`, `list_screenshots`, and to the terminal `open_file` and `screenshot_bytes` with the file's
 path: `src/api.ts`) and its writes (`approve_pending_action`, `approve_pending_actions`, `discard_pending_action`,
-`send_chat`, `dismiss_chat`, `update_task` with `hold: ""`), through the typed `Commands`, into gizai-core's model types
+`send_chat`, `dismiss_chat`, `update_task` with `hold: ""`; for a card's actions `list_users`, `suggest_agent`,
+`list_archived_tasks`, `create_task`, `update_task`, `move_task`, `set_task_labels`, `add_builds_on`, `remove_builds_on`,
+`add_comment`, `archive_task`, `archive_tasks`, `restore_task`, `start_run`, `stop_run`, `continue_run`), through the typed
+`Commands`, into gizai-core's model types
 (`Task`, `Project`, `Comment`, `Run`, `FileRow`, `BuildsOn`, `WorkflowState`, `TeamSummary`, `ScreenshotSet`) or the
 crate's own small ones (`model.rs`: `Team`, `Member`, `LiveRun`, `SeqEvent` with `RunEvent`, gizai-agents' run events
 without what the log doesn't show, `ChatThread`, `PendingCall`, `ChatMessage`, `ChatStatus`, `CardChanges`, `FileDiff`,
