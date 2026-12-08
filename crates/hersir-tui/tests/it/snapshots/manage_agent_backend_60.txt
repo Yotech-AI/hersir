@@ -1,0 +1,24 @@
+ Chief  Board
+ Backend Agent Backend · Active · My team  ● at… ↓ 146 more
+ Settings
+   Runs on         Claude Code
+   Model           Default
+   Effort          Default
+   Cards at once   1
+   Budget          No budget
+   This month      $6.12
+   Permission mode acceptEdits · Edits files freely; runs o…
+   Columns         To do, In progress
+   Allowed         40 commands
+                   Bash(git status:*)
+                   Bash(git diff:*)
+                   Bash(git log:*)
+                   Bash(git add:*)
+                   Bash(git commit:*)
+                   Bash(git merge:*)
+                   Bash(npm:*)
+                   Bash(npx:*)
+                   Bash(composer:*)
+                   Bash(php:*)
+                   Bash(./vendor/bin/*)
+ ◆ 8 need you   ● 3 at work              Test data   ? keys

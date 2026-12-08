@@ -1,0 +1,24 @@
+ Chief  Board
+ Team My team · 7 columns · t switches team
+ Column       Mode    Next            Agents
+ Backlog      —       —               —
+ To do        Auto    In progress     Frontend Agent, Backe…
+ In progress  Auto    Testing         Frontend Agent, Backe…
+ Testing      Auto    Review          QA Agent
+ Review       —       Merged: Deploy  —
+ Deploy       Manual  Done            None
+ Done         —       —               —
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ◆ 8 need you   ● 3 at work              Test data   ? keys

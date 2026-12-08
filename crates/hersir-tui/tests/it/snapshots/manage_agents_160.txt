@@ -1,0 +1,30 @@
+ Chief                ◆ 2 calls wait for your OK · y │ Agents 5 · 3 at work
+                                                     │ Agent           Role      Status  Team     Columns             Model    Working on  This month  Budget
+                                                     │ Backend Agent   Backend   Active  My team  To do, In progress  Default  ● GFW-1          $6.12       —
+                                                     │ Chief           Chief     Active  My team  None                Default  —                $0.00       —
+                                                     │ Frontend Agent  Frontend  Active  My team  To do, In progress  Default  ● KADE-6         $7.58       —
+                                                     │ Mobile Agent    Mobile    Active  Mobile   None                Default  —                $0.00       —
+                                                     │ QA Agent        QA        Active  My team  Testing             Default  ● KADE-2         $3.18       —
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+ This source has no terminals.                       │
+ Enter tries again · n starts a new session          │
+ ◆ 8 need you   ● 3 at work                                                                                                                  Test data   ? keys

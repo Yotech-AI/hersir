@@ -1,0 +1,30 @@
+ Chief   ◆ 2 calls wait for your OK · y │ Backend Agent Backend · Active · My team  ● at work on GFW-1       ↓ 118 more
+                                        │ Settings
+                                        │   Runs on         Claude Code
+                                        │   Model           Default
+                                        │   Effort          Default
+                                        │   Cards at once   1
+                                        │   Budget          No budget
+                                        │   This month      $6.12
+                                        │   Permission mode acceptEdits · Edits files freely; runs only the commands al…
+                                        │   Columns         To do, In progress
+                                        │   Allowed         40 commands
+                                        │                   Bash(git status:*)
+                                        │                   Bash(git diff:*)
+                                        │                   Bash(git log:*)
+                                        │                   Bash(git add:*)
+                                        │                   Bash(git commit:*)
+                                        │                   Bash(git merge:*)
+                                        │                   Bash(npm:*)
+                                        │                   Bash(npx:*)
+                                        │                   Bash(composer:*)
+                                        │                   Bash(php:*)
+                                        │                   Bash(./vendor/bin/*)
+                                        │                   Bash(cargo:*)
+                                        │                   Bash(pytest:*)
+                                        │                   Bash(ls:*)
+                                        │                   Bash(cat:*)
+                                        │                   Bash(rg:*)
+ This source has no terminals.          │                   Bash(head:*)
+ Enter tries again · n starts a new ses…│                   Bash(tail:*)
+ ◆ 8 need you   ● 3 at work                                                                          Test data   ? keys

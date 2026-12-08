@@ -393,7 +393,7 @@ fn slash_searches_every_card_and_words_after_gt_find_the_same() {
     let mut s = Screen::new(160, 30);
     s.keys("/");
     assert_eq!(bottom(&s), " /");
-    assert!(list_title(&s).contains(" Cards 20 of 20 "), "{}", list_title(&s));
+    assert!(list_title(&s).contains(" Cards, projects and clients 26 of 26 "), "{}", list_title(&s));
     // in the order of their ids with nothing typed
     assert!(list_rows(&s)[0].starts_with("GFW-1  Mollie webhook: retry failed payment updates · In progress"), "{:?}", list_rows(&s));
     s.typed("wishlst");
@@ -402,7 +402,7 @@ fn slash_searches_every_card_and_words_after_gt_find_the_same() {
         "{:?}",
         list_rows(&s)
     );
-    assert!(list_title(&s).contains(" of 20 "));
+    assert!(list_title(&s).contains(" of 26 "));
     // the preview from 120 columns: its column and assignee
     s.assert_shows("Column    To do");
     s.keys("Enter");
@@ -413,7 +413,7 @@ fn slash_searches_every_card_and_words_after_gt_find_the_same() {
 
     // >wishlist: no command, so the cards
     s.keys(">").typed("wishlist");
-    assert!(list_title(&s).contains(" Cards "), "{}", list_title(&s));
+    assert!(list_title(&s).contains(" Cards, projects and clients "), "{}", list_title(&s));
     assert!(list_rows(&s)[0].starts_with("GFW-5  Wishlist"), "{:?}", list_rows(&s));
     s.keys("Enter");
     assert_eq!(s.view(), "card");
@@ -550,7 +550,8 @@ fn the_team_and_project_pickers_narrow_with_bold_letters_and_a_count() {
     s.keys("t");
     assert_eq!(typed(&s), "team ");
     assert!(list_title(&s).contains(" Team 2 of 2 "), "{}", list_title(&s));
-    assert_eq!(list_rows(&s), ["My team", "Mobile"]);
+    // the command that starts with its words first (GA-414: >team columns), then the teams
+    assert_eq!(list_rows(&s), [">team columns   The team's columns: their agents, Auto or Manual, next column", "My team", "Mobile"]);
     s.typed("m");
     // the second row is not selected: only its matched letter is bold
     let rows = s.rows();
