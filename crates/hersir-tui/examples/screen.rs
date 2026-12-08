@@ -11,6 +11,9 @@
 //! `--pictures` draws screenshots as a terminal with pictures would (in half blocks: text can't show the real ones), so
 //! Enter on a screenshot shows it in the pane instead of handing it to the system viewer.
 //!
+//! `--config <path>` reads a settings file as `hersir-tui --config` does (the layout, your keys, the Chief's CLI) and
+//! prints the lines it would show for what is wrong in it.
+//!
 //! `--folder <dir>` gives the demo's projects this folder, to try `>edit` on a real one (`>edit GFW`).
 //!
 //! `--finder <n>` opens the fuzzy finder over n made-up file paths first (as `>edit` on a big repository), then types
@@ -50,6 +53,7 @@ fn main() {
     let mut folder = None;
     let mut finder = None;
     let mut chief = false;
+    let mut config_at = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--light" => mode = Mode::Light,
@@ -59,6 +63,7 @@ fn main() {
             "--chief" => chief = true,
             "--after" => after = args.next().and_then(|ms| ms.parse().ok()).map(Duration::from_millis),
             "--folder" => folder = args.next(),
+            "--config" => config_at = args.next(),
             "--finder" => finder = args.next().and_then(|n| n.parse::<usize>().ok()),
             k => keys.push(key(k)),
         }
@@ -83,6 +88,13 @@ fn main() {
         Box::new(DemoSource::new())
     };
     let mut app = App::new(source, Theme::new(mode, colors));
+    if let Some(path) = config_at {
+        let loaded = hersir_tui::config::load(std::path::Path::new(&path));
+        for line in &loaded.problems {
+            eprintln!("{line}");
+        }
+        app.configure(loaded.settings);
+    }
     if chief {
         app.chief_only();
     }

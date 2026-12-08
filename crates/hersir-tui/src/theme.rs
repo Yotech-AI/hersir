@@ -298,7 +298,8 @@ impl Theme {
 ///   Windows Terminal (`WT_SESSION`): the tokens' values;
 /// - `TERM=dumb`: none;
 /// - anything else (`xterm-256color`, `tmux-256color`, `screen-256color`, Apple's Terminal, the Linux console): the nearest
-///   of 256. Inside tmux `TERM` is tmux's own, so `COLORTERM` decides there.
+///   of 256. Inside tmux `TERM` is tmux's own and tmux sets `COLORTERM=truecolor` (3.8 does), drawing the nearest of 256
+///   itself for a terminal outside it that has no 24-bit colour.
 pub fn colors_from(env: &impl Fn(&str) -> Option<String>) -> Colors {
     if env("COLORTERM").is_some_and(|v| v == "truecolor" || v == "24bit") {
         return Colors::TrueColor;

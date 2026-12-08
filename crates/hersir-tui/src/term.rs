@@ -126,9 +126,9 @@ pub fn resume(terminal: &mut Terminal<CrosstermBackend<Stdout>>, reader: &Pause)
 
 /// The terminal's background colour, for `theme = "auto"`: asks it (OSC 11) and waits for its answer at most `wait`,
 /// before hersir-tui reads keys. The question is followed by DA1 (`ESC [ c`), which every terminal answers, so its
-/// answer coming first means the terminal doesn't say its background, and nothing more is waited for. tmux (3.3 and
-/// later) and Zellij answer for the terminal they run in. None: not a terminal, no answer, or Windows (whose console
-/// gives answers as keys).
+/// answer coming first means the terminal doesn't say its background, and nothing more is waited for. Inside a
+/// multiplexer the multiplexer answers, when it does. None: not a terminal, no answer, or Windows (whose console gives
+/// answers as keys).
 #[cfg(unix)]
 pub fn background(wait: Duration) -> Option<(u8, u8, u8)> {
     use std::io::IsTerminal;

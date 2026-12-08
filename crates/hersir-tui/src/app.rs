@@ -11,7 +11,8 @@
 //! Shift+Tab move the focus between the sidebar (while shown) and the panes, and the rest goes to the focused pane's view
 //! (or the sidebar); Esc that the view doesn't use goes back to the view under it, `/` it doesn't use opens the search
 //! over the cards, `z` the Chief's pane full screen (`zoom`) and `y` the Chief's calls that wait for your OK (`a` is a
-//! card's actions on the board, a card and a run's log).
+//! card's actions on the board, a card and a run's log). Each of these keys is where `[keys]` in config.toml put it
+//! (`Bindings::read`; the command key and Ctrl+] in the Chief's pane too).
 use crate::cmdline::{self, CmdLine, Out};
 use crate::config::{ChiefSide, Settings, Start, State};
 use crate::form::{self, Form};
