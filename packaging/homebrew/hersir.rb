@@ -28,23 +28,26 @@ class Hersir < Formula
   def install
     # Homebrew unpacks the archive and goes into its one folder, target/: the build is in release/.
     app = buildpath/"release/bundle/macos/Hersir.app"
-    # hersir-mcp, the helper the Chief's chat starts, goes into the app beside hersir, where Hersir looks for it. Then
-    # the app is signed ad hoc again, as install.sh does, so its seal covers hersir-mcp too: Apple silicon runs only
-    # signed programs. An ad hoc signature names no one.
-    (app/"Contents/MacOS").install "release/hersir-mcp"
+    # hersir-mcp, the helper the Chief's chat starts, and hersir-tui, Hersir in a terminal, go into the app beside
+    # hersir, where Hersir looks for hersir-mcp and hersir in a terminal runs hersir-tui. Then the app is signed ad hoc
+    # again, as install.sh does, so its seal covers them too: Apple silicon runs only signed programs. An ad hoc
+    # signature names no one.
+    (app/"Contents/MacOS").install "release/hersir-mcp", "release/hersir-tui"
     system "/usr/bin/codesign", "--force", "--deep", "--sign", "-", app
     prefix.install app
     # The hersir command starts the app's own program, so macOS shows it as Hersir and Hersir finds hersir-mcp beside
-    # it. Not a link: macOS tells a program the path of the link it was started from.
+    # it (in a terminal, hersir runs the hersir-tui beside it). Not a link: macOS tells a program the path of the link
+    # it was started from.
     bin.write_exec_script prefix/"Hersir.app/Contents/MacOS/hersir"
     bin.install_symlink prefix/"Hersir.app/Contents/MacOS/hersir-mcp"
+    bin.install_symlink prefix/"Hersir.app/Contents/MacOS/hersir-tui"
   end
 
   def caveats
     <<~EOS
       To open Hersir from Finder, Spotlight and the Dock, link it into Applications in your home folder, once:
         mkdir -p ~/Applications && ln -sfn #{opt_prefix}/Hersir.app ~/Applications/Hersir.app
-      Or start it with: hersir
+      In a terminal, hersir opens Hersir right there, and hersir --window opens its window.
 
       Hersir doesn't update itself when Homebrew installed it. Update it with
         brew update && brew upgrade hersir

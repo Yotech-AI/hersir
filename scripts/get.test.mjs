@@ -571,7 +571,9 @@ function tarGz(name, files) {
   if (run.status !== 0) throw new Error(`tar failed: ${run.stderr}`);
   return run.stdout;
 }
-const BUILD = { "target/release/hersir": "hersir from the archive\n", "target/release/hersir-mcp": "hersir-mcp from the archive\n" };
+// GA-417: hersir-tui is in each archive too.
+const BUILD = { "target/release/hersir": "hersir from the archive\n", "target/release/hersir-mcp": "hersir-mcp from the archive\n",
+  "target/release/hersir-tui": "hersir-tui from the archive\n" };
 
 // uname as on Linux on `machine`, whatever runs the tests: get.sh picks the archive by it.
 function linuxOn(c, machine = "x86_64") {
@@ -730,6 +732,7 @@ describe.skipIf(!unix)("scripts/get.sh: the release's ready-made build (GA-252)"
     expect(runs(c).map((run) => run.args)).toEqual(["--check --skip-build", "--skip-build"]);
     expect(readFileSync(join(c.src, "target", "release", "hersir"), "utf8")).toBe(BUILD["target/release/hersir"]);
     expect(readFileSync(join(c.src, "target", "release", "hersir-mcp"), "utf8")).toBe(BUILD["target/release/hersir-mcp"]);
+    expect(readFileSync(join(c.src, "target", "release", "hersir-tui"), "utf8")).toBe(BUILD["target/release/hersir-tui"]);
     // only the files --skip-build installs come out of the archive
     expect(readFileSync(join(c.src, "VERSION"), "utf8")).toBe("0.1.0\n");
     expect(existsSync(join(c.src, "README.md"))).toBe(false);

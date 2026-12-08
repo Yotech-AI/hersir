@@ -4,7 +4,8 @@
         "The zip is the release's own, as Release builds made it. Its sha256 is its line in the release's SHA256SUMS, which the release's signature (hersir-X.Y.Z.sig) covers.",
         "scripts/packages.sh in Yotech-AI/hersir writes this file for each signed release, from packaging/scoop/hersir.json there: changes to it go there.",
         "No checkver or autoupdate: only that script changes the version, and only after the release's signature checks.",
-        "The hersir command is hersir.ps1, which pre_install writes beside hersir.exe: Scoop's shim for a window app such as hersir.exe returns at once, without its output, so hersir --version would print nothing."
+        "The hersir command is hersir.ps1, which pre_install writes beside hersir.exe: Scoop's shim for a window app such as hersir.exe returns at once, without its output, so hersir --version would print nothing.",
+        "hersir-tui.exe, Hersir in a terminal, is a console program: its shim on the PATH runs it in the terminal it is typed in."
     ],
     "version": "0.18.1",
     "description": "Talk to one Chief that runs a team of AI coding agents through your board",
@@ -12,7 +13,8 @@
     "license": "Apache-2.0",
     "notes": [
         "Hersir doesn't update itself when Scoop installed it: quit Hersir, then run scoop update; scoop update hersir",
-        "Your data stays in %APPDATA%\\Hersir, also after scoop uninstall hersir"
+        "Your data stays in %APPDATA%\\Hersir, also after scoop uninstall hersir",
+        "In a terminal, type hersir-tui for Hersir right there, and hersir-tui chief for the Chief; hersir opens the window"
     ],
     "architecture": {
         "64bit": {
@@ -58,7 +60,8 @@
     ],
     "bin": [
         "hersir.ps1",
-        "hersir-mcp.exe"
+        "hersir-mcp.exe",
+        "hersir-tui.exe"
     ],
     "post_install": [
         "Set-Content -LiteralPath \"$dir\\hersir-package.txt\" -Value 'scoop' -Encoding Ascii",

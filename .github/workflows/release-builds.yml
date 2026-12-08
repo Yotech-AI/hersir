@@ -2,9 +2,10 @@
 # by the release's own installer as someone would make it (install.sh --build-only, install.ps1 -BuildOnly). An archive
 # holds exactly the files install.sh --skip-build (install.ps1 -SkipBuild) installs from a build, at the paths the build
 # leaves them in the source:
-#   hersir-X.Y.Z-linux-x86_64.tar.gz   target/release/hersir and target/release/hersir-mcp
-#   hersir-X.Y.Z-macos-arm64.tar.gz    the same, and target/release/bundle/macos/Hersir.app
-#   hersir-X.Y.Z-windows-x86_64.zip    target/release/hersir.exe and target/release/hersir-mcp.exe
+#   hersir-X.Y.Z-linux-x86_64.tar.gz   target/release/hersir, target/release/hersir-mcp and target/release/hersir-tui
+#   hersir-X.Y.Z-macos-arm64.tar.gz    the same, and target/release/bundle/macos/Hersir.app (the install copies
+#                                      hersir-mcp and hersir-tui into it and signs it ad hoc again)
+#   hersir-X.Y.Z-windows-x86_64.zip    target/release/hersir.exe, hersir-mcp.exe and hersir-tui.exe
 #   hersir-web-X.Y.Z.zip               the PWA for app.hersir.dev (GA-401): what npm run build:web makes, at the zip's
 #                                      root, with hersir-web.json, the list of every file it serves with its sha256
 #                                      (scripts/web-release.mjs)
@@ -12,7 +13,7 @@
 #                                      zip last
 # Each archive is checked before it counts: unpacked into a fresh checkout of the same commit, it installs with
 # --skip-build (-SkipBuild) into a scratch folder, and the installed hersir --version says the version. On Windows, first
-# dumpbin /dependents must list no VCRUNTIME140.dll for either program, as a fresh Windows has none. The PWA's zip,
+# dumpbin /dependents must list no VCRUNTIME140.dll for any program, as a fresh Windows has none. The PWA's zip,
 # unpacked, must hold exactly the files its list names, and its page must connect only to Hersir Cloud and Hersir Cloud's
 # own R2 endpoint (the repository's variable HERSIR_WEB_R2). Its build must have Hersir Cloud's client id for the PWA
 # and VAPID public key in it (the variables HERSIR_WEB_CLIENT_ID and HERSIR_WEB_VAPID_PUBLIC_KEY, GA-422). A release
@@ -188,17 +189,18 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -BuildOnly
           if ($LASTEXITCODE -ne 0) { 'install.ps1 -BuildOnly failed'; exit 1 }
 
-      # A fresh Windows has no Visual C++ Redistributable, so neither program may need its VCRUNTIME140.dll or another
-      # of its DLLs: hersir.exe carries the VC runtime (tauri-build), and install.ps1 builds hersir-mcp.exe with a
-      # static C runtime. What each program needs to start, from dumpbin of the Visual Studio the build used.
-      - name: hersir.exe and hersir-mcp.exe need no VCRUNTIME140.dll
+      # A fresh Windows has no Visual C++ Redistributable, so no program may need its VCRUNTIME140.dll or another of
+      # its DLLs: hersir.exe carries the VC runtime (tauri-build), and install.ps1 builds hersir-mcp.exe and
+      # hersir-tui.exe with a static C runtime. What each program needs to start, from dumpbin of the Visual Studio the
+      # build used.
+      - name: hersir.exe, hersir-mcp.exe and hersir-tui.exe need no VCRUNTIME140.dll
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $dumpbin = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
           if (-not $dumpbin) { "vswhere found no dumpbin.exe"; exit 1 }
-          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe')) {
+          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')) {
             $deps = @(& $dumpbin /nologo /dependents "target\release\$exe")
             if ($LASTEXITCODE -ne 0) { "dumpbin /dependents $exe failed"; exit 1 }
             $deps | ForEach-Object { Write-Host $_ }
@@ -220,9 +222,9 @@ jobs:
           out="$RUNNER_TEMP/builds/$ARCHIVE"
           if [ "$RUNNER_OS" = macOS ]; then
             COPYFILE_DISABLE=1 /usr/bin/tar --no-xattrs -czf "$out" \
-              target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app
+              target/release/hersir target/release/hersir-mcp target/release/hersir-tui target/release/bundle/macos/Hersir.app
           else
-            tar --owner=0 --group=0 --numeric-owner -czf "$out" target/release/hersir target/release/hersir-mcp
+            tar --owner=0 --group=0 --numeric-owner -czf "$out" target/release/hersir target/release/hersir-mcp target/release/hersir-tui
           fi
           tar -tzvf "$out"
           ls -l "$out"
@@ -240,7 +242,7 @@ jobs:
           $out = Join-Path $builds $env:ARCHIVE
           $zip = [System.IO.Compression.ZipFile]::Open($out, 'Create')
           try {
-            foreach ($p in @('hersir.exe', 'hersir-mcp.exe')) {
+            foreach ($p in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')) {
               $file = Join-Path $env:GITHUB_WORKSPACE "target\release\$p"
               [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, "target/release/$p", 'Optimal') | Out-Null
             }
@@ -257,7 +259,7 @@ jobs:
         run: git worktree add --detach "$RUNNER_TEMP/fresh" HEAD
 
       # ... with the archive unpacked into it, installs with its own install.sh --skip-build into a scratch folder, and
-      # the installed hersir says the version.
+      # the installed hersir says the version, and so does hersir-tui, Hersir in a terminal (GA-417).
       - name: Check the archive (Linux, macOS)
         if: runner.os != 'Windows'
         shell: bash
@@ -274,9 +276,14 @@ jobs:
           got="$("$HERSIR_PREFIX/bin/hersir" --version)" || { echo "$HERSIR_PREFIX/bin/hersir --version failed: $got"; exit 1; }
           echo "hersir --version: $got"
           if [ "$got" != "hersir $VERSION" ]; then echo "The installed hersir says $got, not hersir $VERSION."; exit 1; fi
+          tui="$HERSIR_PREFIX/lib/hersir/hersir-tui"
+          got="$("$tui" --version)" || { echo "$tui --version failed: $got"; exit 1; }
+          echo "hersir-tui --version: $got"
+          if [ "$got" != "hersir-tui $VERSION" ]; then echo "The installed hersir-tui says $got, not hersir-tui $VERSION."; exit 1; fi
 
       # The same with install.ps1 -SkipBuild, in Windows PowerShell 5.1, which unpacks the zip with Expand-Archive.
-      # install.ps1 writes what the installed hersir.exe --version says into hersir-installed.txt.
+      # install.ps1 writes what the installed hersir.exe --version says into hersir-installed.txt; hersir-tui.exe, a
+      # console program, says it itself.
       - name: Check the archive (Windows)
         if: runner.os == 'Windows'
         shell: powershell
@@ -294,6 +301,9 @@ jobs:
           $got = Get-Content -LiteralPath (Join-Path $env:HERSIR_PREFIX 'hersir-installed.txt')
           "hersir --version: $got"
           if ("$got" -ne "hersir $env:VERSION") { "The installed hersir.exe says $got, not hersir $env:VERSION."; exit 1 }
+          $got = "$(& (Join-Path $env:HERSIR_PREFIX 'hersir-tui.exe') --version)".Trim()
+          "hersir-tui --version: $got"
+          if ($got -ne "hersir-tui $env:VERSION") { "The installed hersir-tui.exe says $got, not hersir-tui $env:VERSION."; exit 1 }
 
       # The archive as the run's artifact, by its own name: for SHA256SUMS and the release, or for QA on a pull request.
       # Stored as it is: it is compressed already. A run that is run again replaces it.

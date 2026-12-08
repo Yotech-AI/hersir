@@ -234,6 +234,10 @@ export const listBrowserTools = () => invoke<T.BrowserView>("list_browser_tools"
 export const claudeDesktopStatus = () => invoke<T.ClaudeDesktopStatus>("claude_desktop_status");
 export const claudeDesktopConnect = (addToConfig: boolean) => invoke<T.ClaudeDesktopConnection>("claude_desktop_connect", { addToConfig });
 export const claudeDesktopDisconnect = () => invoke<T.ClaudeDesktopStatus>("claude_desktop_disconnect");
+/** Settings → MCP servers → Terminal app (GA-417): the terminal key's fingerprint and times; Make a new key replaces it (the
+ *  old one is refused at once, and the terminal clients that used it reconnect with the new one). Never the key itself. */
+export const terminalClientStatus = () => invoke<T.TerminalClientStatus>("terminal_client_status");
+export const terminalClientNewKey = () => invoke<T.TerminalClientStatus>("terminal_client_new_key");
 
 /** Settings → Coding CLIs. */
 export const listClis = () => invoke<T.CliStatus[]>("list_clis");

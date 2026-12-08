@@ -6248,6 +6248,11 @@
       },
       "$by": "taskId"
     },
+    "terminal_client_status": {
+      "fingerprint": "3f9a1c0e5b7d2a64",
+      "lastUsedAt": 1793970234454,
+      "madeAt": 1793628234454
+    },
     "terminal_list": [],
     "update_status": {
       "autoCheck": true,

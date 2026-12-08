@@ -42,6 +42,9 @@ const GA407_SENTENCE = "answer there (hersir chief).";
 // GA-408: the code of the Chief in the terminal (src-tauri/src/chief_terminal.rs, since GA-407) as docs/agent-tools.md names
 // it: its hook's answer, its rule for a call, and the setting that keeps the marked sessions.
 const GA408_NAMES = /^`(chief_terminal::(hook|each)|chief_terminal_marks)`$/;
+// GA-417: docs/features/terminal-app.md names Windows' command for the Chief's session, `hersir-tui chief`, and the
+// settings file's key `[chief] runs_on` (GA-416), as you type them.
+const GA417_NAMES = /^`(hersir-tui chief|\[chief\] runs_on)`$/;
 
 // The code in a Markdown file: each line of its code blocks, and its `code` spans. A ```markdown block is a sample
 // for people (RELEASING.md's release notes), so it is prose, not code.
@@ -104,7 +107,7 @@ describe("the docs say Chief", () => {
 
   it("Chief has a capital C wherever it names the agent: only the headline and link targets have chief in lower case", () => {
     const left = DOCS.flatMap((doc) => lines(doc, (l) => l !== HEADLINE && /\bchief\b/.test(l.replace(/\]\([^)]*\)/g, "](link)")
-      .replaceAll(GA407_SENTENCE, "").replace(/`[^`]*`/g, (c) => (GA258_NAMES.test(c) || GA407_NAMES.test(c) ? "`code`" : c)))));
+      .replaceAll(GA407_SENTENCE, "").replace(/`[^`]*`/g, (c) => (GA258_NAMES.test(c) || GA407_NAMES.test(c) || GA417_NAMES.test(c) ? "`code`" : c)))));
     expect(left).toEqual([]);
   });
 
@@ -141,7 +144,7 @@ describe("what stays", () => {
   it("no code name in the docs became Chief: their code spans and code blocks don't say it", () => {
     // but the Memory folder's paths (`Chief/Notes`, `[[Chief/Notes]]`, `path:"Chief"`) and GA-258's own names
     const memoryPath = (c) => /^`(\[\[)?Chief\/|^`path:"Chief"`$/.test(c) || GA258_NAMES.test(c) || GA341_NAMES.test(c) || GA342_NAMES.test(c)
-      || GA407_NAMES.test(c) || GA408_NAMES.test(c);
+      || GA407_NAMES.test(c) || GA408_NAMES.test(c) || GA417_NAMES.test(c);
     const left = DOCS.filter((doc) => doc.endsWith(".md")).flatMap((doc) => codeParts(read(doc)).filter((c) => /chief/i.test(c) && !memoryPath(c)).map((c) => `${doc}: ${c}`));
     expect(left).toEqual([]);
   });

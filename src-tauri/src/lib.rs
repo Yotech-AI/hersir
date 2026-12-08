@@ -50,6 +50,8 @@ pub mod screenshots;
 pub mod shell_path;
 pub mod stream;
 pub mod terminal;
+// `hersir` in a terminal opens the terminal app, hersir-tui, and `hersir --window` the window (GA-417).
+pub mod terminal_app;
 // The terminal key, which the terminal app sends to use Hersir's client API (GA-404).
 pub mod terminal_client;
 pub mod tools;
