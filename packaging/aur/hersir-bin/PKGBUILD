@@ -78,7 +78,10 @@ package() {
   # hersir-tui beside it.
   install -Dm755 target/release/hersir "$pkgdir$lib/hersir"
   install -Dm755 target/release/hersir-mcp "$pkgdir$lib/hersir-mcp"
-  install -Dm755 target/release/hersir-tui "$pkgdir$lib/hersir-tui"
+  # Every release from GA-417 on has hersir-tui; an older one's archive has none, and its package goes without it.
+  if [ -e target/release/hersir-tui ]; then
+    install -Dm755 target/release/hersir-tui "$pkgdir$lib/hersir-tui"
+  fi
   # Hersir's mark for a package's install (GA-199): it doesn't update itself, and Settings > Updates names yay.
   printf 'aur\n' > hersir-package.txt
   install -Dm644 hersir-package.txt "$pkgdir$lib/hersir-package.txt"
