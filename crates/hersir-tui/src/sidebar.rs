@@ -3,7 +3,8 @@
 //!
 //! Enter or a click opens a section in the main pane (the board's); the open one is in the focus colour. While shown it
 //! comes first for Tab and Shift+Tab. From 120 columns: sidebar, Chief, board; under 120 beside the one pane shown;
-//! under 80 it floats over the pane and hides after a pick. It starts hidden (card 13 makes hersir-tui remember it).
+//! under 80 it floats over the pane and hides after a pick. hersir-tui starts with it as it was at the last close (kept in
+//! `state.toml`, `App::keep_state_in`); hidden the first time.
 use crate::app::Data;
 use crate::text::{self, cut_line};
 use crate::theme::Theme;

@@ -22,12 +22,16 @@
 //! - `emulator`: the terminal inside the Chief's pane (`views/chief.rs`): its screen from the CLI's output, keys as a
 //!   terminal sends them, paste, and answers to what the CLI asks its terminal.
 //! - `theme`, `keys`, `text`, `markdown`: colours, the key table, text in columns, Markdown.
+//! - `config`: the settings file (`config.toml`) and hersir-tui's own state (`state.toml`); `bindings`: your keys
+//!   (`[keys]`); `outside`: what the terminal around it is told (the status as OSC 7501, the title, the bell).
 pub mod actions;
 pub mod app;
 pub mod approvals;
+pub mod bindings;
 pub mod client;
 pub mod cmdline;
 pub mod commands;
+pub mod config;
 pub mod demo;
 pub mod diff;
 pub mod editor;
@@ -45,6 +49,7 @@ pub mod live;
 pub mod manage;
 pub mod markdown;
 pub mod model;
+pub mod outside;
 pub mod parts;
 pub mod sidebar;
 pub mod source;

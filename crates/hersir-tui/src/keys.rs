@@ -2,7 +2,8 @@
 //! `?` shows `GLOBAL` and the focused view's, then the commands (`>`), and `design/terminal.md` has the same tables. Only plain keys and Ctrl+C:
 //! no Ctrl or Alt chord, so tmux's prefix (Ctrl+B), Zellij's modes (Ctrl+G, P, T, N, H, S, O, Q, Alt+…) and Herdr's
 //! keys reach the multiplexer, never hersir-tui. One exception: Ctrl+] leaves the Chief's pane (`is_leave`), where every
-//! other key is the CLI's; neither Claude Code, Codex nor those multiplexers use it.
+//! other key is the CLI's; neither Claude Code, Codex nor those multiplexers use it. `[keys]` in config.toml moves any
+//! of these keys to another (`bindings`).
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// A line of the key table: the keys, and what they do.

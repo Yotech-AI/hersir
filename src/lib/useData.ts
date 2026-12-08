@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onRowsChanged } from "../api";
-import { forgetReads, peekFetch, runFetch } from "./share";
+import { forgetReads, noticedAfter, noticesSoFar, peekFetch, runFetch } from "./share";
 import { tablesOf } from "./tables";
 
 // GA-190 (research docs/research/performance.md F1, P2): a write reloads only the reads that show its table, once per
@@ -112,9 +112,11 @@ export function keep<T>(prev: unknown, next: T): T {
 }
 
 /** Loads data, and reloads it after a write to a table it shows (lib/tables.ts; a fetch the map doesn't know reloads after
- *  any write). Notices within one frame make one reload; while the window is hidden they wait until it shows. Hooks that
- *  ask for the same read at the same time share one backend call (lib/share.ts). `counts: false`: the screen shows none of
- *  the read's counts and sums (a project's open cards, its cost), so writes that change only those don't reload it.
+ *  any write). Notices within one frame make one reload; while the window is hidden they wait until it shows. A notice
+ *  that came before the hook's last fetch was asked (it mounted, or its deps changed, between the notice and its frame)
+ *  reloads nothing: that fetch read after its write (GA-424). Hooks that ask for the same read at the same time share one
+ *  backend call (lib/share.ts). `counts: false`: the screen shows none of the read's counts and sums (a project's open
+ *  cards, its cost), so writes that change only those don't reload it.
  *
  *  GA-421: a read whose last answer is kept (lib/share.ts) shows it at once, in the first render after the mount and when
  *  the deps change, and is asked again all the same; its answer replaces the kept one through keep(), so an equal one
@@ -133,8 +135,11 @@ export function useData<T>(fetch: () => Promise<T>, deps: unknown[] = [], { coun
   countsRef.current = counts;
   // answers can come back out of order: only the last one asked shows
   const asked = useRef(0);
+  // the backend's notices so far when the last fetch was asked: their writes are in its answer
+  const seen = useRef(0);
   const reload = useCallback(() => {
     const n = ++asked.current;
+    seen.current = noticesSoFar();
     const { answer, commands } = runFetch(() => fetchRef.current());
     tables.current = tablesOf(commands, countsRef.current);
     answer.then((d) => { if (n === asked.current) { setData((was) => keep(was, d)); setError(null); } })
@@ -152,7 +157,9 @@ export function useData<T>(fetch: () => Promise<T>, deps: unknown[] = [], { coun
   }, deps);
   useEffect(() => onWrites((changed) => {
     const mine = tables.current;
-    if (!mine || [...changed].some((t) => mine.has(t))) reload();
+    // GA-424: a notice that came before the last fetch was asked is in its answer already (a page opened between a
+    // notice and its frame), so only a later one reloads
+    if ([...changed].some((t) => (!mine || mine.has(t)) && noticedAfter(t, seen.current))) reload();
   }), [reload]);
   return { data, error, reload, setData };
 }

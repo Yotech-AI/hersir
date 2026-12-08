@@ -86,6 +86,13 @@ export function forgetReads(table: string) {
   for (const k of kept.values()) if (k.tables.includes(table)) k.old = true;
 }
 
+/** How many notices have come so far. A read asked now reads after each of their writes. */
+export const noticesSoFar = () => notices;
+
+/** Whether a notice about `table` came after `seen` notices (noticesSoFar() at the time): a read asked then may have read
+ *  before its write. */
+export const noticedAfter = (table: string, seen: number) => (lastNotice.get(table) ?? 0) > seen;
+
 /** The window shows another workspace (another host, this computer again, or a host back after being offline), or is
  *  switching to one: no answer of the workspace before is kept or shared from now on, also none that is on its way. While
  *  `switching`, nothing is kept. */
