@@ -386,3 +386,23 @@ pub fn merge_events(into: &mut Vec<SeqEvent>, more: Vec<SeqEvent>, cap: usize) -
     }
     before != (into.len(), into.first().map(|e| e.seq), into.last().map(|e| e.seq))
 }
+
+/// What `chief_terminal_open` answers (contract C2): the terminal, the chat of the Chief in the terminal, the CLI it runs
+/// on, and whether it was open already.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChiefTerminal {
+    pub id: String,
+    pub thread_id: String,
+    pub runs_on: String,
+    pub resumed: bool,
+}
+
+/// What `chief_terminal_thread` answers (C2): the chat, and the terminal and its CLI while one runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChiefThread {
+    pub thread_id: String,
+    pub terminal_id: Option<String>,
+    pub runs_on: Option<String>,
+}

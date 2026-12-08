@@ -13,6 +13,7 @@ use crate::theme::Theme;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyEvent, MouseEvent};
 use ratatui::layout::Rect;
+use std::time::Instant;
 
 /// The view list: one name per view, each a module in this folder.
 macro_rules! views {
@@ -104,6 +105,10 @@ pub enum Reply {
     Keys,
     /// Closes hersir-tui (`q`, `>quit`).
     Quit,
+    /// Opens Hersir's command line over this view (`>` at the start of a message in the Chief's pane). A `>` typed
+    /// first in it closes it and goes back to this view as one plain `>` (`View::command("type", ">")`), so `>>` types
+    /// a `>`.
+    Cmd,
     /// One of a card's actions (`crate::actions`): the program does it, wherever it was asked (a key, the actions menu, a
     /// command, a pick).
     Do(crate::actions::Do),
@@ -191,6 +196,25 @@ pub trait View {
     fn about(&self) -> About {
         About::default()
     }
+    /// It is a terminal now (the Chief's pane, its session open): while its pane has the focus every key is its, Ctrl+C,
+    /// q, ?, i, Tab, Esc, `/` and `:` too, but the leave key (`keys::is_leave`); `>` at a message's start it answers with
+    /// `Reply::Cmd`.
+    fn terminal(&self) -> bool {
+        false
+    }
+    /// An attached terminal's output (`Live::Output`): its id, its number from 1 after each attach, its bytes.
+    fn output(&mut self, _terminal_id: &str, _seq: u64, _data: &[u8], _ctx: &Ctx) {}
+    /// A paste while its pane has the focus and it is a terminal: the whole text at once.
+    fn paste(&mut self, _text: &str, _ctx: &Ctx) -> Reply {
+        Reply::Ignored
+    }
+    /// When it wants `tick` though nothing happens (the Chief's pane: when its typing has had no output for
+    /// `chief::STALE`): the program comes back then.
+    fn due(&self) -> Option<Instant> {
+        None
+    }
+    /// What is due now (`due`); also after every key and paste.
+    fn tick(&mut self, _ctx: &Ctx) {}
 }
 
 /// Opens a route's view, by the name in the view list.

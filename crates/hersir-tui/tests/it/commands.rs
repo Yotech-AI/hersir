@@ -218,7 +218,7 @@ fn with_nothing_typed_a_click_or_enter_runs_the_chosen_command() {
     assert!(s.app.cmd.is_none());
     assert_eq!(s.view(), "inbox", "a click on >inbox with nothing typed runs it:\n{}", s.text());
 
-    let mut s = Screen::new(120, 30);
+    let mut s = Screen::new(120, 40);
     s.keys(">");
     let sidebar = hersir_tui::commands::all().position(|c| c.words == "sidebar").unwrap();
     for _ in 0..sidebar {
@@ -308,7 +308,8 @@ fn gt_then_enter_runs_the_first_row_board_show() {
     // under 120 columns, from the Chief's pane, > Enter shows the board's pane
     let mut s = Screen::new(80, 24);
     run(&mut s, "board hide");
-    s.assert_shows("The Chief opens here.");
+    assert_eq!(s.view(), "chief");
+    s.assert_shows("Split GA-403's plan into cards");
     s.keys("> Enter");
     assert_eq!(s.view(), "board");
     s.assert_shows("Backlog");
@@ -507,17 +508,18 @@ fn board_hide_gives_the_chief_the_width_and_board_show_brings_it_back() {
         assert!(s.app.panes[1].hidden);
         assert_eq!(s.app.focus, 0);
         assert_eq!(s.app.areas[0].width, w, "the Chief's pane takes the board's width at {w}");
-        s.assert_hides("Backlog");
-        s.assert_shows("The Chief opens here.");
+        s.assert_hides("Backlog 3");
+        s.assert_shows("Split GA-403's plan into cards");
         assert!(s.rows().iter().all(|r| !r.contains('│')), "no line between panes at {w}:\n{}", s.text());
         s.keys("Tab");
-        assert_eq!(s.app.focus, 0, "Tab passes the hidden pane");
+        assert_eq!(s.app.focus, 0, "Tab passes the hidden pane (in the Chief's pane it is its CLI's)");
+        s.keys("Ctrl+C");
         run(&mut s, "board show");
         assert!(!s.app.panes[1].hidden);
         assert_eq!(s.app.focus, 1, "the board has the focus");
         assert_eq!(s.view(), "board");
         assert!(s.app.areas[0].width < w);
-        s.assert_shows("Backlog");
+        s.assert_shows("Backlog 3");
     }
     for &(w, h) in &[(80, 24), (60, 24)] {
         let mut s = Screen::new(w, h);
@@ -527,15 +529,16 @@ fn board_hide_gives_the_chief_the_width_and_board_show_brings_it_back() {
         assert!(s.row(0).contains("Chief") && !s.row(0).contains("Board"), "the top line lists only the Chief: {}", s.row(0));
         s.keys("Tab");
         assert_eq!(s.view(), "chief");
+        s.keys("Ctrl+C");
         run(&mut s, "board");
         assert_eq!(s.view(), "board");
         assert!(s.row(0).contains("Board"));
-        s.assert_shows("Backlog");
+        s.assert_shows("Backlog 3");
     }
     // i, w and a command that opens a card bring it back too
     let mut s = Screen::new(160, 30);
     run(&mut s, "board hide");
-    s.keys("i");
+    run(&mut s, "inbox");
     assert!(!s.app.panes[1].hidden);
     assert_eq!(s.view(), "inbox");
 }
@@ -754,8 +757,15 @@ fn the_sidebar_shows_the_sections_with_their_counts_and_opens_them() {
     s.keys("Tab");
     assert!(!s.app.side.focused);
     assert_eq!(s.app.focus, 0);
+    // in the Chief's pane, its session open, Shift+Tab is its CLI's (GA-413); Ctrl+] leaves it for the board
     s.keys("BackTab");
-    assert!(s.app.side.focused, "Shift+Tab too");
+    assert_eq!((s.app.focus, s.app.side.focused), (0, false), "Shift+Tab in the Chief's pane is its CLI's");
+    s.keys("Ctrl+] Tab");
+    assert!(s.app.side.focused, "Tab from the board reaches the sidebar again");
+    s.keys("BackTab");
+    assert_eq!((s.app.focus, s.app.side.focused), (1, false), "Shift+Tab from the sidebar: the board, the last pane");
+    s.keys("Tab");
+    assert!(s.app.side.focused);
     // Enter on Inbox opens it in the board's pane, with the focus
     s.keys("j Enter");
     assert!(!s.app.side.focused);

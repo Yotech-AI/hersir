@@ -59,6 +59,8 @@ pub struct Finder {
     done: bool,
     /// Among equal matches the shorter text first (file paths, as fzf); else the list's order (cards by id).
     shorter_first: bool,
+    /// A question's answers (`y`, `n`): a key typed chooses its answer, nothing narrows the list.
+    answers: bool,
     /// The first item (a list's `Done` row) comes after every other match once something is typed.
     first_last_when_typed: bool,
     buf: Vec<char>,
@@ -77,6 +79,26 @@ impl Finder {
         f
     }
 
+    /// A question's answers, each with a one-letter key (`y`, `n`): typing a key chooses its answer, Enter does the
+    /// chosen one.
+    pub fn answers(items: Vec<Item>) -> Finder {
+        let mut f = Finder::make(items, None, Config::DEFAULT);
+        f.answers = true;
+        f
+    }
+
+    /// Whether these are a question's answers: then what is typed chooses one and never narrows the list.
+    pub fn is_answers(&self) -> bool {
+        self.answers
+    }
+
+    /// The answer whose key is typed (`y` or `Y`), when these are a question's answers.
+    pub fn answer(&self, typed: char) -> Option<&Item> {
+        let mut key = [0; 4];
+        let typed: &str = typed.encode_utf8(&mut key);
+        self.items.iter().find(|it| self.answers && it.key.eq_ignore_ascii_case(typed))
+    }
+
     fn make(items: Vec<Item>, feed: Option<Receiver<Vec<Item>>>, config: Config) -> Finder {
         let mut f = Finder {
             items,
@@ -91,6 +113,7 @@ impl Finder {
             tail: 0,
             done: false,
             shorter_first: false,
+            answers: false,
             first_last_when_typed: false,
             buf: Vec::new(),
         };

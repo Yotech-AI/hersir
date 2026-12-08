@@ -204,6 +204,18 @@ impl Client {
         self.request("detach", json!({"id": terminal_id})).map(drop)
     }
 
+    /// One of Hersir's commands whose answer nobody waits for: a terminal's typed keys, its size, an acknowledgement
+    /// (`terminal_input`, `terminal_resize`, `terminal_ack`). A JSON-RPC notification (no id, so Hersir sends no answer),
+    /// written at once after the lines before it; Hersir runs these one after the other in the order they came. The
+    /// calling thread never waits. Lost when the connection is.
+    pub fn send(&self, cmd: &str, args: Value) -> Result<(), CallError> {
+        if !self.is_open() {
+            return Err(CallError::Lost);
+        }
+        let line = format!("{}\n", json!({"jsonrpc": "2.0", "method": "call", "params": {"cmd": cmd, "args": args}}));
+        self.out.send(line).map_err(|_| CallError::Lost)
+    }
+
     /// Ends the connection: `Note::Closed` follows.
     pub fn close(&self) {
         self.shared.stop.notify_one();

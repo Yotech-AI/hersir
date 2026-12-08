@@ -35,25 +35,33 @@ again after waiting that long for Hersir's events.
 - **`>board hide`** hides the board's pane: from 120 columns the Chief's pane takes its width; under 120 the Chief's pane
   shows and the top line lists only it. `>board show` (or `i`, `w`, a section, a command that opens a card) brings it
   back with the focus.
+- **`z`** (in any view that doesn't use it, outside the Chief's pane) makes the Chief's pane full screen with the focus,
+  as `>board hide` does; Ctrl+] in the pane, or `>board show`, brings the board back with the focus. The Chief's CLI is
+  resized to the pane each time and draws itself again.
+- **`hersir-tui chief`** shows only the Chief's pane, full screen, without the panes' names; the status bar stays. Ctrl+]
+  closes hersir-tui and the session keeps running in Hersir. A command that shows another view (`>board show`, `>card
+  GA-12`, `>inbox`) turns it into the full layout, where Ctrl+] leaves the pane as usual.
 - **The command line** (`>`, `/` and every list to pick from) covers the status bar while it is open, its list floating
   above it.
 
 At 160 columns:
 
 ```text
- Chief                                               │ My team · All projects                                                                      ← 1–4 of 7 →
-                                                     │ Backlog 3                 To do 5                   In progress 3             Testing 1
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ My team · All projects                                                                      ← 1–4 of 7 →
+> Split GA-403's plan into cards                     │ Backlog 3                 To do 5                   In progress 3             Testing 1
                                                      │ ───────────────────────── ───────────────────────── ───────────────────────── ──────────────────────────
-                                                     │   KADE-4 Driver app: off…   GFW-3 Postcode and hou…   KADE-1 Export invoices… ● KADE-2 Rate limit the p…
+● I'll make one card per phase, in Backlog.          │   KADE-4 Driver app: off…   GFW-3 Postcode and hou…   KADE-1 Export invoices… ● KADE-2 Rate limit the p…
                                                      │     Low                       Medium                    High                      Medium
-                                                     │ ◆ KADE-5 Driver app: sig… ◆ GFW-5 Wishlist: save a… ● GFW-1 Mollie webhook: …
-                The Chief opens here.                │     On hold · Frontend A…     On hold · Medium · F…     Urgent · Backend Age…
-                                                     │   GFW-9 Size guide per f… ◆ GFW-6 Checkout: show t… ● KADE-6 Invoice PDF: cl…
-                                                     │     Low                       On hold · High · Fro…     Medium · Frontend Ag…
+● hersir - create_task (MCP)                         │ ◆ KADE-5 Driver app: sig… ◆ GFW-5 Wishlist: save a… ● GFW-1 Mollie webhook: …
+  ⎿  Made GA-404 in Backlog                          │     On hold · Frontend A…     On hold · Medium · F…     Urgent · Backend Age…
+● hersir - move_task (MCP)                           │   GFW-9 Size guide per f… ◆ GFW-6 Checkout: show t… ● KADE-6 Invoice PDF: cl…
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │     Low                       On hold · High · Fro…     Medium · Frontend Ag…
                                                      │                             GFW-7 Stock sync with …
-                                                     │                               Medium · Waits for G…
+>                                                    │                               Medium · Waits for G…
                                                      │                             KADE-8 Urgent: trackin…
                                                      │                               Urgent
+                                                     │
+                                                     │
  ◆ 8 need you   ● 3 at work                                                                                                                  Demo data   ? keys
 ```
 
@@ -80,8 +88,74 @@ At 60 columns:
 
 ### Chief (`views/chief.rs`)
 
-Until card 9: the pane's name and "The Chief opens here." in `text-3`, centred. Card 9 puts the Chief's Claude Code or Codex
-session here.
+The Chief's Claude Code or Codex session (GA-413), running in a Hersir terminal named "Chief" (contract C2, GA-407) and
+drawn through hersir-tui's own terminal emulator (`emulator.rs`, on the `vt100` crate), so it looks as it does on its
+own: its colours (the 16 the terminal's own, 256 and truecolor; truecolor turned to the nearest of 256 where the terminal
+has no truecolor), bold, dim, italic, underline and inverse, wide characters (emoji, CJK), the cursor where the CLI puts
+it, and its menus and permission prompts. Its default colours are Hersir's (`text` on `island`), and a CLI that asks its
+terminal's colours (OSC 10 and 11) gets those. Under 120 columns it is one of the panes (`Chief  Board`); in `hersir-tui
+chief` the only one.
+
+```text
+ Chief  Board
+ Chief · Claude Code                           ◆ 2 calls wait for your OK · >approve  Ctrl+] leaves
+> Split GA-403's plan into cards
+
+● I'll make one card per phase, in Backlog.
+
+● hersir - create_task (MCP)
+  ⎿  Made GA-404 in Backlog
+● hersir - move_task (MCP)
+  ⎿  Waiting for your OK: move GFW-7 to In progress
+
+> hello
+
+
+
+ ◆ 8 need you   ● 3 at work                                                      Demo data   ? keys
+```
+
+- **Opening:** at its first draw, `chief_terminal_open` at the pane's size with `runsOn` null (the Chief's own Runs on;
+  card 13 adds a choice) and `fresh` false: it continues the Chief's last terminal session, or starts one. Then
+  `attach`: what the terminal kept, then its output as it comes. Every message of output is acknowledged once it is on the
+  pane's screen (`terminal_ack`), so output never piles up in Hersir; keys, sizes and acknowledgements go without waiting
+  for Hersir's answer, in order.
+- **The header:** ` Chief` (bold; in the focus colour while the pane has the focus), the CLI it runs on and, scrolled back,
+  `12 lines up` (`text-3`). On the right **the bar**: `◆ 2 calls wait for your OK` in gold while the chat "Chief in the
+  terminal" has calls that wait for your Approve (its `pendingActions`, loaded again at `rows-changed` and `chat-changed`,
+  so a new one shows within a second), then how to open them (`· a` outside the pane, `· >approve` in it); while you type
+  in the pane, `Ctrl+] leaves`. When it doesn't fit: `Ctrl+] leaves` goes first, then the bar shortens to `◆ 2 wait for
+  your OK` and `◆ 2`, then the CLI's name goes.
+- **Focus:** a click in the pane, Tab from the other pane, `z` or `>chief` gives it the focus; the cursor shows only then.
+  With the focus every key goes to the CLI as a terminal sends it (xterm's sequences; the arrows as the CLI asked, with
+  Shift, Alt and Ctrl), Tab, Shift+Tab, Esc, Ctrl+C, the arrows, q, ?, i, w, `/` and `:` too, but two: **Ctrl+]** leaves
+  the pane (to the board, shown again when hidden), and **`>` at the start of a message** opens Hersir's command line
+  (see Commands). A click outside the pane leaves it too.
+- **Paste** reaches the CLI as one paste: between `ESC [200~` and `ESC [201~` when the CLI asked for bracketed paste,
+  line breaks as Enter. Windows' console has no bracketed paste, so there a paste comes as keys; keys that come together
+  (faster than anyone types: they wait to be read at once) are one paste again.
+- **The wheel** scrolls the pane's history (2,000 lines), or goes to the CLI as its own mouse report when it asked for
+  the mouse; typing goes back to the bottom.
+- **Resizing** the terminal or zooming (`z`, `>board hide`): the CLI gets the pane's size (`terminal_resize`) and draws
+  itself again. The bar is in the header line, so its coming and going doesn't resize the CLI.
+- **The calls that wait for your OK:** `y` (outside the pane; not `a`, which is a card's actions on the board, a card
+  and a run's log), `>approve` or a click on the bar opens card 7's Approve list (`approvals.rs`) in the pane, over the
+  CLI: what Hersir answered last, why they wait, each call as the Inbox shows it, the selected one filled. `a` approves
+  the selected call (it runs, once), `d` discards it, `A` approves every call shown in that order, ↑ ↓ (j k) choose, Esc
+  goes back to the CLI.
+- **The session ends** when the CLI exits (its terminal leaves `terminals-changed`'s list, or is listed as ended) or with
+  `>chief stop`: the pane keeps the last screen and says `The Chief's session ended.` with `Enter continues it · n
+  starts a new one` (`chief_terminal_open` with `fresh` false, or true).
+- **Refused:** a refused `chief_terminal_open` shows Hersir's sentence in `danger` (`The Chief already runs in a terminal
+  on Codex: end that session first.`), with `Enter tries again · n starts a new session`.
+- **`q` only detaches** (as closing hersir-tui ends its connection): the session keeps running in Hersir, and the next
+  hersir-tui shows it again. Hersir sends a terminal's output to the client that attached last, so of two hersir-tui on
+  one session the one you type in catches up: a pane whose typing got no output for a second attaches again then (no
+  other key needed), shows what the terminal kept and goes on live; the other stands still until you type in it. After
+  a lost connection it attaches again once back.
+- **`--demo`** has a session of its own on "Claude Code" in the chat "Chief in the terminal" (two calls wait): what you
+  type shows, Enter answers that nothing runs, Ctrl+C starts a new line, Ctrl+D on an empty line ends the session as the
+  CLI exiting would.
 
 ### Board (`views/board.rs`)
 
@@ -174,7 +248,7 @@ session here.
                                         │   Frontend Agent · In progress · 2 min
                                         │   Read resources/views/pdf/invoice.blade.php
                                         │ ● KADE-2 Rate limit the public tracking endpoint
-          The Chief opens here.         │   QA Agent · Testing · 6 min
+                                        │   QA Agent · Testing · 6 min
                                         │   Bash npx playwright test tests/tracking.spec.ts
                                         │ ● GFW-1  Mollie webhook: retry failed payment updates
                                         │   Backend Agent · In progress · 14 min
@@ -383,7 +457,7 @@ kept call shows at the next event, without a key.
                                         │         # Warehouse CSV
                                         │
                                         │         The warehouse exports its stock as CSV, one row per SKU.
-          The Chief opens here.         │       − It comes once a day.
+                                        │       − It comes once a day.
                                         │       + It comes every 15 minutes, in `stock_on_hand`.
                                         │       + Two failed reads in a row warn in the admin.
                                         │ ◆ Question  GFW-5: a wishlist in the browser, or after signi… GFW-5 · 25m ago
@@ -527,6 +601,12 @@ commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
 - **Words that are no command search the cards** (`>wishlist` finds GFW-5, Enter opens it). Words that are neither:
   `No command >xyz. Type > to see them.` in the status line, in `danger`; an argument that matches nothing: `No card
   ZZZ-9.`
+- **From the Chief's pane** (`>` at the start of a message, see Commands) the command line opens over the pane: `>`
+  typed first closes it and types one `>` into the CLI (`>>` types a `>`), Esc or Ctrl+C closes it and sends nothing, and
+  after a command the focus goes where the command says, else back to the pane. A command that asks questions
+  (`>card add`, a confirmation) or gives a list to pick from keeps the keys until it closes: typing, Enter, a paste and
+  Ctrl+] are its, none of it reaches the CLI; Esc or Ctrl+C closes the questions and makes nothing, and the pane has the
+  keys again.
 - **`/`** opens the same prompt with `/` over every open card (`Data.tasks`), matched by id and title, best match first:
   `GFW-5  Wishlist: save a bike for later · To do · Groene Fiets webshop`. Enter opens the card in the board's pane. In a
   card `/` stays find in this card.
@@ -743,7 +823,8 @@ every view, then the focused view's own, then the mouse, from those lists.
 
 **Only plain keys, and Ctrl+C.** No Ctrl or Alt chord: a multiplexer takes those before hersir-tui sees them (tmux's prefix
 `Ctrl+B`; Zellij's modes `Ctrl+G`, `Ctrl+P`, `Ctrl+T`, `Ctrl+N`, `Ctrl+H`, `Ctrl+S`, `Ctrl+O`, `Ctrl+Q` and its `Alt+`
-keys; Herdr's prefix keys), and plain letters always reach it. While the command line or a find takes text, every
+keys; Herdr's prefix keys), and plain letters always reach it. One exception: **Ctrl+]** leaves the Chief's pane, where every other key
+is the CLI's; neither Claude Code nor Codex nor those multiplexers use it. While the command line or a find takes text, every
 character is text (q and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothing (in the command
 line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 
@@ -758,6 +839,8 @@ line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 | `>` | Commands: type to narrow them, Enter runs one (see Commands) |
 | `/` | Search: every card, by id and title (in a card: find in it) |
 | `w` | At work: the runs that work now |
+| `z` | The Chief's pane full screen, with the focus (Ctrl+] or `>board show`: the board again) |
+| `y` | The calls in the Chief's session that wait for your OK, in its pane |
 | `?` | The keys (↑ ↓ scroll them; `Esc` or `?` closes) |
 | `i` | The Inbox: what needs you (in the board's pane) |
 | `q`, `Ctrl+C` | Close hersir-tui; Hersir keeps running |
@@ -816,6 +899,18 @@ line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 | `H` | Clear hold |
 | `o` | OK: take off the hold that waits for your OK |
 | `x` | Archive a card in Done; on an archived card: restore it |
+
+### Chief
+
+With the focus in the pane and its session open, every key goes to the Chief's CLI but these two:
+
+| Keys | Does |
+|---|---|
+| `Ctrl+]` | Leave the pane (to the board, shown again when hidden); in `hersir-tui chief`: close, the session keeps running |
+| `>` at the start of a message | Hersir's command line over the pane; `>>` types one `>` |
+
+After the session ended or was refused: `Enter` continues it (tries again), `n` starts a new one. In the calls that wait
+for your OK: `a` approve, `d` discard, `A` approve all, `↑` `↓` (`j` `k`) choose, `Esc` back to the CLI.
 
 ### At work
 
@@ -944,12 +1039,31 @@ commands here and in its view's module.
 | `>files [id]` | The card's files, its project's and its client's (as f) |
 | `>shell [id]` | Your shell in the card's worktree (as !) |
 | `>pr [id]` | The card's pull request in the browser (as p) |
+| `>chief` | The Chief's pane, with focus, continuing its session |
+| `>chief open` | The same as >chief |
+| `>chief resume` | The same as >chief |
+| `>chief start` | A new session of the Chief (asks first while one is open) |
+| `>chief stop` | End the Chief's session (asks first) |
+| `>approve` | The Chief's calls that wait for your OK (as y) |
 | `>runs` | At work: the runs that work now (as w) |
 | `>inbox` | The Inbox: what needs you (as i) |
 | `>sidebar` | Show or hide the sidebar |
 | `>edit [project]` | Open a file of the project's folder in your editor |
 | `>keys` | The keys and the commands (as ?) |
 | `>quit` | Close hersir-tui (as q); Hersir keeps running |
+
+**`>` in the Chief's pane:** with the focus there, `>` typed as the first character of a message opens this command line
+over the pane instead of going to the CLI. A message starts when the session opens or continues, after Enter and after
+Ctrl+C; hersir-tui keeps track of whether anything went to the CLI since (a character, a paste, ↑ or ↓, Tab, any key),
+and after anything `>` is a plain character for the CLI. In the command line `>` as its first character closes it and
+sends one `>` (so `>>` types a `>`); Esc sends nothing. Every other key goes to the CLI, `/` and `:` included.
+
+`>chief`, `>chief open` and `>chief resume` show the Chief's pane with the focus (under 120 columns: that pane) and
+continue its last session (`chief_terminal_open` with `fresh` false). `>chief start` and `>chief stop` ask in the command
+line first while a session is open (`End the Chief's session and start a new one?`, `End the Chief's session?`: `y`
+chooses `Yes` (chosen first) and `n` chooses `No`, as ↑ and ↓ do; Enter does the chosen one, Esc keeps the session; other
+characters do nothing), then end it (`terminal_close`) and, for start, open a new one (`fresh` true). `>board hide` and
+`>board show` are the pane's zoom too; in `hersir-tui chief` a command that shows a view turns it into the full layout.
 
 `>changes`, `>screenshots`, `>files`, `>shell` and `>pr` run the card's own code for its key (`c`, `s`, `f`, `!`, `p`), on
 the card given, else the one in view, else they ask which.
@@ -958,8 +1072,9 @@ the card given, else the one in view, else they ask which.
 
 | | Does |
 |---|---|
-| Click | Focuses the pane and selects: a card, a column, a pane's name (under 120 columns), a row of the command line's list (it runs), a section of the sidebar (it opens), a run (on a card, in At work), a line of a run's log, an item in the Inbox. A click on the selected card, run or Inbox item opens it; on the selected line of a log, it unfolds or folds its result. A click on the status bar's "at work" count opens At work. A click on the header's `←` or `→` scrolls the columns. A click closes the keys; a click outside the command line's list closes it. |
-| Wheel | Scrolls what is under the pointer: a board column, a card, a run's log, the Inbox, a chat, the command line's list, the keys; in At work it moves the selection. With Shift (or a sideways wheel) the board's columns. |
+| Click | Focuses the pane and selects: a card, a column, a pane's name (under 120 columns), a row of the command line's list (it runs), a section of the sidebar (it opens), a run (on a card, in At work), a line of a run's log, an item in the Inbox, the Chief's pane (it gets the focus; a click outside it leaves it). A click on the Chief's bar opens
+the calls that wait for your OK. A click on the selected card, run or Inbox item opens it; on the selected line of a log, it unfolds or folds its result. A click on the status bar's "at work" count opens At work. A click on the header's `←` or `→` scrolls the columns. A click closes the keys; a click outside the command line's list closes it. |
+| Wheel | Scrolls what is under the pointer: a board column, a card, a run's log, the Inbox, a chat, the command line's list, the keys, the Chief's history (or the CLI's own, when it asked for the mouse); in At work it moves the selection. With Shift (or a sideways wheel) the board's columns. |
 
 Selecting text stays the terminal's: Shift+drag in most terminals.
 
@@ -1037,7 +1152,9 @@ The views ask a `Source` (`source.rs`) for the window's own commands by name and
 path: `src/api.ts`) and its writes (`approve_pending_action`, `approve_pending_actions`, `discard_pending_action`,
 `send_chat`, `dismiss_chat`, `update_task` with `hold: ""`; for a card's actions `list_users`, `suggest_agent`,
 `list_archived_tasks`, `create_task`, `update_task`, `move_task`, `set_task_labels`, `add_builds_on`, `remove_builds_on`,
-`add_comment`, `archive_task`, `archive_tasks`, `restore_task`, `start_run`, `stop_run`, `continue_run`), through the typed
+`add_comment`, `archive_task`, `archive_tasks`, `restore_task`, `start_run`, `stop_run`, `continue_run`), the Chief's
+terminal (`chief_terminal_open`, `chief_terminal_thread`, `terminal_close`; `terminal_input`, `terminal_resize` and
+`terminal_ack` sent without waiting for an answer, `Source::send`; C1's `attach` and `detach`), through the typed
 `Commands`, into gizai-core's model types
 (`Task`, `Project`, `Comment`, `Run`, `FileRow`, `BuildsOn`, `WorkflowState`, `TeamSummary`, `ScreenshotSet`) or the
 crate's own small ones (`model.rs`: `Team`, `Member`, `LiveRun`, `SeqEvent` with `RunEvent`, gizai-agents' run events
@@ -1088,13 +1205,14 @@ Hersir on this computer (`hersir.rs`, through `client.rs`); no view knows which 
 
 ### Live
 
-hersir-tui watches `rows-changed`, `runs-changed`, `run-events`, `chat-events` and `chat-changed` (`live::WATCH`; the
-Chief adds its own) and loads again what the open views show, as the window does for the same event: `rows-changed`
+hersir-tui watches `rows-changed`, `runs-changed`, `run-events`, `chat-events`, `chat-changed` and `terminals-changed`
+(`live::WATCH`; the Chief's pane sees its session end in the last) and loads again what the open views show, as the window does for the same event: `rows-changed`
 loads each read whose tables it names (`live::reads`, from `src/lib/tables.ts`; `pending_actions` also after the board or
 memory changed, as a call's preview reads them), `runs-changed` the runs at work, `chat-events` with a message the open
 chat's messages, `chat-changed` whether the Chief answers there. `run-events` (a live run's new events, at most once per
 run every 250 ms) load nothing: the views that show a run take them as they come (`Changed::run_events`). What came
-between two draws loads once (`App::refresh`). It never asks Hersir again by itself: no polling. While an agent works the
+between two draws loads once (`App::refresh`). An attached terminal's output (`terminal-output`) is no event: it goes to
+the Chief's pane as it comes and loads nothing. It never asks Hersir again by itself: no polling. While an agent works the
 screen is drawn again each second, so how long a run has run counts on; that asks Hersir nothing. The board keeps its
 selection on its card while that card is in the selected column; a card keeps its place.
 

@@ -13,19 +13,25 @@
 //! - The connection back after it was lost (`Live::Back`): everything, as nothing was heard meanwhile; a run's log asks
 //!   for its events after the last one it has.
 //!
-//! The other events of contract C1 (backups, restores, updates, terminals) show nothing here yet: the views that show
-//! them add them to `WATCH` (the Chief, card 9).
+//! - `terminals-changed` (the whole list of Hersir's terminals): the Chief's pane sees its session end (GA-413).
+//! - A terminal's output (`Live::Output`, from C1's `attach`): not an event and not a read; it goes straight to the views
+//!   (`View::output`, the Chief's pane), with nothing loaded again.
+//!
+//! The other events of contract C1 (backups, restores, updates) show nothing here yet: the views that show them add them
+//! to `WATCH`.
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The events hersir-tui watches.
-pub const WATCH: &[&str] = &["rows-changed", "runs-changed", "run-events", "chat-events", "chat-changed"];
+pub const WATCH: &[&str] = &["rows-changed", "runs-changed", "run-events", "chat-events", "chat-changed", "terminals-changed"];
 
 /// What a `Source` connected to Hersir tells the app, from its own thread.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Live {
     /// One of Hersir's events (`WATCH`), with the window's payload.
     Event { name: String, payload: Value },
+    /// An attached terminal's output (`terminal-output`): its id, its number (from 1 after each `attach`) and its bytes.
+    Output { id: String, seq: u64, data: Vec<u8> },
     /// The connection is lost: the status bar says "Reconnecting…" (`Source::connection`).
     Lost,
     /// Connected again, watching again: everything loads again.
@@ -47,6 +53,8 @@ pub struct Changed {
     pub chats: BTreeSet<String>,
     /// A chat's answer started or ended (`chat-changed`).
     pub chat_live: bool,
+    /// Hersir's terminals as `terminals-changed` listed them last (the window's `TerminalSession`s).
+    pub terminals: Option<Value>,
 }
 
 impl Changed {
@@ -56,6 +64,7 @@ impl Changed {
 
     pub fn is_empty(&self) -> bool {
         !self.all && !self.runs && self.tables.is_empty() && self.run_events.is_empty() && self.chats.is_empty() && !self.chat_live
+            && self.terminals.is_none()
     }
 
     /// Only live runs' new events: no read may have changed.
@@ -97,6 +106,7 @@ impl Changed {
                     }
                 }
                 "chat-changed" => self.chat_live = true,
+                "terminals-changed" => self.terminals = Some(payload.clone()),
                 "chat-events" => {
                     let events = payload.get("events").and_then(Value::as_array);
                     let message = events.is_some_and(|evs| evs.iter().any(|e| e.get("kind").and_then(Value::as_str) == Some("message")));
@@ -106,7 +116,7 @@ impl Changed {
                 }
                 _ => {}
             },
-            Live::Lost => {}
+            Live::Output { .. } | Live::Lost => {}
             Live::Back => self.all = true,
         }
     }

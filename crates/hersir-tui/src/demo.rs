@@ -8,6 +8,11 @@
 //! answer stop a chat waiting (the Chief doesn't reply in the demo). A card's other writes (GA-412: a new card, a field,
 //! a move, a comment, archive, Run, Stop, Continue) say the demo doesn't do them; their lists (people, the suggested agent,
 //! the archived cards) answer from the demo's own data.
+//!
+//! The Chief in the terminal (`DemoTerm`): `chief_terminal_open` starts a session on "Claude Code" with a screen to begin
+//! with, in the chat "Chief in the terminal" (two calls wait there); what you type shows, Enter answers that nothing runs,
+//! Ctrl+C starts a new line, Ctrl+D on an empty line ends the session (as the CLI exiting), `terminal_close` ends it.
+use crate::live::Live;
 use crate::source::{Answer, Connection, Source, SourceError};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -45,11 +50,110 @@ const PICTURE: &[u8] = include_bytes!("../demo/shot.png");
 /// When the demo's times were written (ms).
 const WRITTEN_AT: &str = include_str!("../demo/writtenAt.json");
 
+/// The demo's Chief terminal, its chat and its CLI.
+pub const DEMO_TERMINAL: &str = "demo-chief-terminal";
+pub const DEMO_THREAD: &str = "demo-chat-terminal";
+pub const DEMO_CLI: &str = "Claude Code";
+
+/// The demo's Chief session as it starts: a request, the Chief's answer, two of Hersir's tools (one waiting for your
+/// OK), then the prompt.
+const DEMO_SCREEN: &str = "\x1b[2m>\x1b[0m Split GA-403's plan into cards\r\n\r\n\
+\x1b[1m●\x1b[0m I'll make one card per phase, in Backlog.\r\n\r\n\
+\x1b[32m●\x1b[0m \x1b[1mhersir - create_task\x1b[0m (MCP)\r\n\
+\x20 ⎿  Made GA-404 in Backlog\r\n\
+\x1b[32m●\x1b[0m \x1b[1mhersir - move_task\x1b[0m (MCP)\r\n\
+\x20 ⎿  \x1b[33mWaiting for your OK\x1b[0m: move GFW-7 to In progress\r\n\r\n";
+
+/// The prompt, and what Enter answers.
+const DEMO_PROMPT: &str = "\x1b[1m>\x1b[0m ";
+const DEMO_REPLY: &str = "\x1b[2mThe demo's Chief doesn't answer: nothing runs.\x1b[0m\r\n\r\n";
+
+/// The demo's Chief in the terminal: open or not, what it wrote (for an attach), what it says by itself.
+#[derive(Default)]
+struct DemoTerm {
+    open: bool,
+    attached: bool,
+    kept: Vec<u8>,
+    seq: u64,
+    /// The line typed since the last Enter, Ctrl+C or Ctrl+D.
+    line: String,
+    live: Vec<Live>,
+}
+
+impl DemoTerm {
+    /// Writes to its screen: kept, and sent while attached.
+    fn write(&mut self, text: &str) {
+        self.kept.extend_from_slice(text.as_bytes());
+        if self.attached && !text.is_empty() {
+            self.seq += 1;
+            self.live.push(Live::Output { id: DEMO_TERMINAL.into(), seq: self.seq, data: text.as_bytes().to_vec() });
+        }
+    }
+
+    /// The session ends (the CLI exited, or `terminal_close`): Hersir's terminals change.
+    fn end(&mut self) {
+        self.open = false;
+        self.attached = false;
+        self.live.push(Live::Event { name: "terminals-changed".into(), payload: json!([]) });
+    }
+
+    /// What you type: shown as a terminal echoes it.
+    fn input(&mut self, data: &str) {
+        // a paste: its text, line breaks shown as new lines
+        if let Some(text) = data.strip_prefix("\x1b[200~").and_then(|d| d.strip_suffix("\x1b[201~")) {
+            self.line.push_str(text);
+            self.write(&text.replace('\r', "\r\n"));
+            return;
+        }
+        // other escape sequences (the arrows, Esc): nothing shows
+        if data.starts_with('\x1b') {
+            return;
+        }
+        let mut out = String::new();
+        for c in data.chars() {
+            match c {
+                '\r' => {
+                    out.push_str("\r\n");
+                    if !self.line.trim().is_empty() {
+                        out.push_str(DEMO_REPLY);
+                    }
+                    out.push_str(DEMO_PROMPT);
+                    self.line.clear();
+                }
+                '\x7f' | '\x08' => {
+                    if let Some(gone) = self.line.pop() {
+                        let w = unicode_width::UnicodeWidthChar::width(gone).unwrap_or(1).max(1);
+                        out.push_str(&"\x08 \x08".repeat(w));
+                    }
+                }
+                '\x03' => {
+                    out.push_str("^C\r\n");
+                    out.push_str(DEMO_PROMPT);
+                    self.line.clear();
+                }
+                '\x04' if self.line.is_empty() => {
+                    self.write(&out);
+                    self.write("\r\n");
+                    self.end();
+                    return;
+                }
+                c if !c.is_control() => {
+                    self.line.push(c);
+                    out.push(c);
+                }
+                _ => {}
+            }
+        }
+        self.write(&out);
+    }
+}
+
 /// What a card's writes answer in the demo.
 pub const DEMO_CARDS: &str = "The demo doesn't change cards.";
 
 pub struct DemoSource {
     answers: Mutex<Map<String, Value>>,
+    term: Mutex<DemoTerm>,
     /// The calls decided here, by id, and how: a second Approve or Discard is refused as Hersir refuses it.
     decided: Mutex<BTreeMap<String, String>>,
     /// The demo's now, and when that was: new messages and dismissals get their times from them.
@@ -72,7 +176,7 @@ impl DemoSource {
             shift_times(&mut value, now - written);
             answers.insert((*cmd).to_string(), value);
         }
-        DemoSource { answers: Mutex::new(answers), decided: Mutex::new(BTreeMap::new()), now, started: now_ms() }
+        DemoSource { answers: Mutex::new(answers), term: Mutex::new(DemoTerm::default()), decided: Mutex::new(BTreeMap::new()), now, started: now_ms() }
     }
 
     /// Now, in the demo's time.
@@ -157,6 +261,43 @@ impl DemoSource {
         })
     }
 
+    /// The Chief in the terminal's commands (see the module's comment); None: not one of them.
+    fn terminal(&self, cmd: &str, args: &Value) -> Option<Answer<Value>> {
+        let mut t = lock(&self.term);
+        let ours = args.get("id").and_then(Value::as_str) == Some(DEMO_TERMINAL);
+        Some(match cmd {
+            "chief_terminal_open" => {
+                let fresh = args.get("fresh").and_then(Value::as_bool).unwrap_or(false);
+                if t.open && fresh {
+                    return Some(Err(SourceError(format!("The Chief already runs in a terminal on {DEMO_CLI}: end that session first."))));
+                }
+                let resumed = t.open;
+                if !t.open {
+                    *t = DemoTerm { open: true, live: std::mem::take(&mut t.live), ..DemoTerm::default() };
+                    t.write(DEMO_SCREEN);
+                    t.write(DEMO_PROMPT);
+                }
+                Ok(json!({ "id": DEMO_TERMINAL, "threadId": DEMO_THREAD, "runsOn": DEMO_CLI, "resumed": resumed }))
+            }
+            "chief_terminal_thread" => Ok(json!({ "threadId": DEMO_THREAD, "terminalId": t.open.then_some(DEMO_TERMINAL),
+                                                  "runsOn": t.open.then_some(DEMO_CLI) })),
+            "terminal_close" => {
+                if ours && t.open {
+                    t.end();
+                }
+                Ok(Value::Null)
+            }
+            "terminal_input" => {
+                if ours && t.open {
+                    t.input(args.get("data").and_then(Value::as_str).unwrap_or(""));
+                }
+                Ok(Value::Null)
+            }
+            "terminal_resize" | "terminal_ack" => Ok(Value::Null),
+            _ => return None,
+        })
+    }
+
     /// Changes the chat `id` in the chats' list.
     fn thread(&self, id: &str, change: impl Fn(&mut Value)) {
         let mut answers = lock(&self.answers);
@@ -224,6 +365,9 @@ impl Source for DemoSource {
         if let Some(written) = self.write(cmd, &args) {
             return written;
         }
+        if let Some(answer) = self.terminal(cmd, &args) {
+            return answer;
+        }
         // as Hersir answers the terminal: where the file is on this computer (written for the demo)
         if cmd == "screenshot_bytes" {
             let id = args.get("fileId").and_then(Value::as_str).unwrap_or("shot");
@@ -244,6 +388,29 @@ impl Source for DemoSource {
 
     fn connection(&self) -> Connection {
         Connection { text: "Demo data".into(), problem: false }
+    }
+
+    /// The demo's Chief terminal only: what it wrote, from its start, then what you type.
+    fn attach(&self, terminal_id: &str) -> Answer<()> {
+        let mut t = lock(&self.term);
+        if terminal_id != DEMO_TERMINAL || !t.open {
+            return Err(SourceError("The terminal has ended.".into()));
+        }
+        t.attached = true;
+        t.seq = 0;
+        let kept = String::from_utf8_lossy(&t.kept).into_owned();
+        t.kept.clear();
+        t.write(&kept);
+        Ok(())
+    }
+
+    fn detach(&self, _terminal_id: &str) -> Answer<()> {
+        lock(&self.term).attached = false;
+        Ok(())
+    }
+
+    fn take_live(&self) -> Vec<Live> {
+        std::mem::take(&mut lock(&self.term).live)
     }
 }
 
