@@ -7,6 +7,7 @@
 //! (or the sidebar); Esc that the view doesn't use goes back to the view under it, and `/` it doesn't use opens the
 //! search over the cards.
 use crate::cmdline::{self, CmdLine, Out};
+use crate::form::{self, Form};
 use crate::commands::{Call, Command};
 use crate::handoff::Handoff;
 use crate::images::Images;
@@ -16,7 +17,7 @@ use crate::model::{ChatThread, LiveRun};
 use crate::source::{Answer, Commands, Source};
 use crate::sidebar::{SECTIONS, Sidebar};
 use crate::theme::Theme;
-use crate::views::{self, About, Act, Ctx, Reply, Route, View};
+use crate::views::{self, About, Act, Ctx, Reply, Route, View, Write};
 use gizai_core::model::{Project, Task, TaskFilter};
 use gizai_core::team::TeamSummary;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
@@ -174,7 +175,15 @@ pub struct App {
     pub history: Vec<String>,
     /// The sidebar (`>sidebar`).
     pub side: Sidebar,
+    /// Questions (`Reply::Form`: a new card, a title, a comment, a confirmation), while open: every key is theirs.
+    pub form: Option<Form>,
+    /// What to do with the text your editor saves (`Reply::Write`: a card's description).
+    write_then: Option<views::Saved>,
 }
+
+/// `App::edit`'s pane for the questions' editor (`Form::edited`) and for a `Reply::Write`: no pane's view gets it.
+const FORM_EDIT: usize = usize::MAX;
+const WRITE_EDIT: usize = usize::MAX - 1;
 
 /// The panes and the view each starts with.
 const PANES: &[&str] = &["chief", "board"];
@@ -208,6 +217,8 @@ impl App {
             cmd: None,
             history: Vec::new(),
             side: Sidebar::default(),
+            form: None,
+            write_then: None,
         }
     }
 
@@ -264,16 +275,23 @@ impl App {
 
     /// The command line's finder still matches, or its items still come in: the program draws again soon (`tick`).
     pub fn busy(&self) -> bool {
-        self.cmd.as_ref().is_some_and(|c| c.busy())
+        self.cmd.as_ref().is_some_and(|c| c.busy()) || self.form.as_ref().is_some_and(|f| f.busy())
     }
 
     /// Matches for a moment (`cmdline::WORK`) so drawing and keys never wait for it; whether what shows changed.
     pub fn tick(&mut self) -> bool {
-        self.cmd.as_mut().is_some_and(|c| c.work(Some(cmdline::WORK)))
+        let form = self.form.as_mut().is_some_and(|f| f.work(Some(cmdline::WORK)));
+        self.cmd.as_mut().is_some_and(|c| c.work(Some(cmdline::WORK))) || form
     }
 
     /// The editor closed (`edit`): the text it saved goes to the view that asked for it, or why it didn't open.
     pub fn edited(&mut self, pane: usize, text: Result<String, String>) {
+        if pane == FORM_EDIT || pane == WRITE_EDIT {
+            self.edited_here(pane, text);
+            self.refresh();
+            self.take_notice();
+            return;
+        }
         if pane >= self.panes.len() {
             return;
         }
@@ -284,6 +302,47 @@ impl App {
         self.reply(pane, reply);
         self.refresh();
         self.take_notice();
+    }
+
+    /// What the editor saved for the questions, or for a `Reply::Write`.
+    fn edited_here(&mut self, pane: usize, text: Result<String, String>) {
+        let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+        if pane == FORM_EDIT {
+            let Some(f) = self.form.as_mut() else { return };
+            let out = f.edited(text, &ctx);
+            self.form_out(out);
+            return;
+        }
+        let Some(then) = self.write_then.take() else { return };
+        let reply = match text {
+            Ok(saved) => then(saved, &ctx),
+            Err(why) => Reply::Say(why),
+        };
+        self.command_reply(reply);
+    }
+
+    /// A key while the questions are open.
+    fn form_key(&mut self, k: KeyEvent) {
+        let out = {
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+            match self.form.as_mut() {
+                Some(f) => f.key(k, &ctx),
+                None => return,
+            }
+        };
+        self.form_out(out);
+    }
+
+    fn form_out(&mut self, out: form::Out) {
+        match out {
+            form::Out::Stay => {}
+            form::Out::Close => self.form = None,
+            form::Out::Edit(text) => self.edit = Some((FORM_EDIT, text)),
+            form::Out::Reply(reply) => {
+                self.form = None;
+                self.command_reply(reply);
+            }
+        }
     }
 
     /// `i`: the Inbox, in the board's pane, focused. One open already comes to the top (the views over it close).
@@ -317,6 +376,10 @@ impl App {
                     _ => self.help_top,
                 };
             }
+            return;
+        }
+        if self.form.is_some() {
+            self.form_key(k);
             return;
         }
         if self.cmd.is_some() {
@@ -464,7 +527,7 @@ impl App {
 
     fn cmd_out(&mut self, out: Out, about: About) {
         match out {
-            Out::Stay => {}
+            Out::Stay | Out::Chosen(_) => {}
             Out::Close => self.cmd = None,
             Out::Say(sentence) => {
                 self.cmd = None;
@@ -506,6 +569,11 @@ impl App {
                 let pane = self.main_pane();
                 self.show_pane(pane);
                 self.reply(pane, reply);
+            }
+            Reply::All(replies) => {
+                for r in replies {
+                    self.command_reply(r);
+                }
             }
             other => self.reply(self.focus, other),
         }
@@ -599,6 +667,17 @@ impl App {
             }
             return;
         }
+        if self.form.is_some() {
+            let out = {
+                let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+                match self.form.as_mut() {
+                    Some(f) => f.mouse(&m, &ctx),
+                    None => return,
+                }
+            };
+            self.form_out(out);
+            return;
+        }
         if self.cmd.is_some() {
             let about = self.about();
             let out = {
@@ -665,6 +744,28 @@ impl App {
                 self.help_top = 0;
             }
             Reply::Quit => self.quit = true,
+            Reply::Do(d) => {
+                let reply = {
+                    let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+                    crate::actions::run(&d, &ctx)
+                };
+                self.command_reply(reply);
+            }
+            Reply::Form(mut f) => {
+                let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+                f.begin(&ctx);
+                self.cmd = None;
+                self.form = Some(*f);
+            }
+            Reply::Write(Write { text, then }) => {
+                self.write_then = Some(then);
+                self.edit = Some((WRITE_EDIT, text));
+            }
+            Reply::All(replies) => {
+                for r in replies {
+                    self.reply(pane, r);
+                }
+            }
             Reply::Open(route) => {
                 let view = {
                     let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: pane == self.focus };

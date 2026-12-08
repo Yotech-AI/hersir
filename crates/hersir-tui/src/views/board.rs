@@ -8,7 +8,7 @@ use crate::commands::{Arg, Call, Command};
 use crate::finder::Item;
 use crate::keys::{KeyHelp, Move, help, is, movement};
 use crate::live::Changed;
-use crate::model::Team;
+use crate::model::{Team, priority_name};
 use crate::source::Commands;
 use crate::text::{self, cut_line};
 use crate::theme::Theme;
@@ -28,6 +28,11 @@ const KEYS: &[KeyHelp] = &[
     help("t", "Switch team (when there are more)"),
     help("p", "Show one project's cards"),
     help("Esc", "Show every project's cards again"),
+    help("a", "The selected card's actions, each with its key"),
+    help("m", "Move the selected card to another column"),
+    help("K J", "Move the selected card up, down in its column"),
+    help("n", "A new card (>card add)"),
+    help("X", "Archive every card in Done (asks first)"),
 ];
 
 /// The board's commands.
@@ -39,10 +44,10 @@ const COMMANDS: &[Command] = &[
 ];
 
 /// A project to show the board's cards of: `All projects`, then the projects on the board's team.
-const BOARD_PROJECT: Arg = Arg { name: "project", title: "Project", items: board_projects, preview: crate::cmdline::Preview::None };
+const BOARD_PROJECT: Arg = Arg { name: "project", title: "Project", items: board_projects, preview: crate::cmdline::Preview::None, free: false };
 
 /// A team.
-const TEAM: Arg = Arg { name: "name", title: "Team", items: |ctx, _| ctx.data.teams.iter().map(|t| Item::new(t.id.clone(), t.name.clone(), t.name.clone(), "")).collect(), preview: crate::cmdline::Preview::None };
+const TEAM: Arg = Arg { name: "name", title: "Team", items: |ctx, _| ctx.data.teams.iter().map(|t| Item::new(t.id.clone(), t.name.clone(), t.name.clone(), "")).collect(), preview: crate::cmdline::Preview::None, free: false };
 
 /// `All projects` (its id empty), then the projects whose cards are on the board's team (every project when the team
 /// isn't known).
@@ -283,17 +288,6 @@ fn second_line(task: &Task, t: &Theme) -> Vec<Span<'static>> {
     out
 }
 
-/// The window's priority names (src/lib/taskView.ts); None for no priority.
-pub fn priority_name(p: i64) -> Option<&'static str> {
-    match p {
-        1 => Some("Urgent"),
-        2 => Some("High"),
-        3 => Some("Medium"),
-        4 => Some("Low"),
-        _ => None,
-    }
-}
-
 /// The cards from `top` that fit in `room` lines: the end (exclusive). "↑ n more" takes a line when `top` > 0, "↓ n more"
 /// one when not all the rest fit.
 fn visible(heights: &[usize], top: usize, room: usize) -> usize {
@@ -372,6 +366,18 @@ impl View for Board {
                 return Reply::Done;
             }
             return Reply::Ask(Ask { command: "board show", at: Some(self.project.clone().unwrap_or_default()) });
+        }
+        // a card's actions on the selected card, a new card, and archiving Done (GA-412)
+        if is(&k, 'n') {
+            return Reply::Form(Box::new(crate::actions::new_card(&self.about())));
+        }
+        if is(&k, 'X') {
+            return crate::actions::archive_done(ctx, &self.about());
+        }
+        for (c, action) in [('a', "menu"), ('m', "move"), ('K', "up"), ('J', "down")] {
+            if is(&k, c) {
+                return self.selected(ctx.data).map(|id| Reply::Do(crate::actions::Do::new(id, action))).unwrap_or(Reply::Done);
+            }
         }
         match movement(&k) {
             Some(m) => {

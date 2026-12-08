@@ -12,6 +12,36 @@ pub struct Team {
     /// The board's columns, in any order: `columns` puts them in the board's.
     pub states: Vec<WorkflowState>,
     pub members: Vec<Member>,
+    /// The labels a card can have (every label: the window's Properties picker lists these).
+    #[serde(default)]
+    pub labels: Vec<gizai_core::model::Label>,
+}
+
+/// The window's priority names (src/lib/taskView.ts); None for no priority.
+pub fn priority_name(p: i64) -> Option<&'static str> {
+    match p {
+        1 => Some("Urgent"),
+        2 => Some("High"),
+        3 => Some("Medium"),
+        4 => Some("Low"),
+        _ => None,
+    }
+}
+
+/// What archiving several cards did (`archive_tasks`, the window's `BulkResult`): the cards that went, and those skipped
+/// with why.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BulkResult {
+    pub done: Vec<String>,
+    pub skipped: Vec<Skipped>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Skipped {
+    pub identifier: String,
+    pub reason: String,
 }
 
 impl Team {

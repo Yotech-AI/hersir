@@ -104,7 +104,25 @@ pub enum Reply {
     Keys,
     /// Closes hersir-tui (`q`, `>quit`).
     Quit,
+    /// One of a card's actions (`crate::actions`): the program does it, wherever it was asked (a key, the actions menu, a
+    /// command, a pick).
+    Do(crate::actions::Do),
+    /// Questions (`crate::form`): they take the bottom line until they are done or Esc.
+    Form(Box<crate::form::Form>),
+    /// Your editor on a text (a card's description); what it saved goes to `then`.
+    Write(Write),
+    /// Several, in order: a write, then the list again (a label taken or left).
+    All(Vec<Reply>),
 }
+
+/// A text to write in your editor, and what to do with what it saved.
+pub struct Write {
+    pub text: String,
+    pub then: Saved,
+}
+
+/// What to do with the text your editor saved.
+pub type Saved = Box<dyn Fn(String, &Ctx) -> Reply>;
 
 /// A command whose argument the command line asks for, and the item to select first (the team or project shown).
 pub struct Ask {

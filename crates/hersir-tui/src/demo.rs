@@ -5,7 +5,9 @@
 //!
 //! The Inbox's writes change the demo data in memory, as Hersir would change its own, until hersir-tui closes: Approve,
 //! Discard and Approve all take a call off its chat (nothing runs), Clear hold and OK take a card's hold off, × and an
-//! answer stop a chat waiting (the Chief doesn't reply in the demo). Other writes say the demo doesn't do them.
+//! answer stop a chat waiting (the Chief doesn't reply in the demo). A card's other writes (GA-412: a new card, a field,
+//! a move, a comment, archive, Run, Stop, Continue) say the demo doesn't do them; their lists (people, the suggested agent,
+//! the archived cards) answer from the demo's own data.
 use crate::source::{Answer, Connection, Source, SourceError};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -42,6 +44,9 @@ const PICTURE: &[u8] = include_bytes!("../demo/shot.png");
 
 /// When the demo's times were written (ms).
 const WRITTEN_AT: &str = include_str!("../demo/writtenAt.json");
+
+/// What a card's writes answer in the demo.
+pub const DEMO_CARDS: &str = "The demo doesn't change cards.";
 
 pub struct DemoSource {
     answers: Mutex<Map<String, Value>>,
@@ -93,11 +98,20 @@ impl DemoSource {
                 }
                 if done.is_empty() && !skipped.is_empty() { Err(SourceError(skipped.join(" "))) } else { Ok(Value::Array(done)) }
             }
+            "create_task" | "move_task" | "set_task_labels" | "add_builds_on" | "remove_builds_on" | "add_comment" | "archive_task"
+            | "archive_tasks" | "restore_task" | "start_run" | "stop_run" | "continue_run" => Err(SourceError(DEMO_CARDS.into())),
+            // you, as the only person
+            "list_users" => {
+                let you = lock(&self.answers).get("you_id").cloned().unwrap_or(Value::Null);
+                Ok(json!([{ "id": you, "name": "You", "handle": "you", "title": null, "email": null, "openTasks": 0 }]))
+            }
+            "suggest_agent" => Ok(Value::Null),
+            "list_archived_tasks" => Ok(json!([])),
             "update_task" => {
                 let clears = args.pointer("/patch/hold").and_then(Value::as_str) == Some("");
                 let only_hold = args.get("patch").and_then(Value::as_object).is_some_and(|p| p.len() == 1);
                 if !(clears && only_hold) {
-                    return Some(Err(SourceError("The demo data only takes holds off cards.".into())));
+                    return Some(Err(SourceError(DEMO_CARDS.into())));
                 }
                 let id = text("id");
                 let mut answers = lock(&self.answers);

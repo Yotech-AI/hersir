@@ -1,11 +1,12 @@
  Chief  Board
- ● GFW-1 · Groene Fiets webshop                  1–21 of 64
+ ● GFW-1 · Groene Fiets webshop                  1–21 of 65
  Mollie webhook: retry failed payment updates
 
  Column        In progress  ● Backend Agent works on it
  Assignee      Backend Agent
  Priority      Urgent
  Labels        backend · bug
+ Testing       On
  Builds on     GFW-4 BTW 9% for the books category · merged
  Needed by     GFW-7 Stock sync with the warehouse… · To do
  Hold          None
@@ -20,5 +21,4 @@
 
    What to build
 
-   1. Keep each webhook call in `payment_events` before
  ◆ 8 need you   ● 3 at work              Demo data   ? keys

@@ -43,6 +43,9 @@ pub struct Arg {
     pub items: fn(&Ctx, &About) -> Vec<Item>,
     /// What shows beside the list from 120 columns.
     pub preview: Preview,
+    /// Free text, not an item (`>card continue [note]`): what follows the command's words is the argument, and no list
+    /// floats.
+    pub free: bool,
 }
 
 /// What a command runs with: its argument (the picked item's id, or the item whose key was typed), and what is in view.
@@ -70,10 +73,10 @@ pub fn named(words: &str) -> Option<&'static Command> {
 }
 
 /// A card: every open card, by id and title.
-pub const CARD: Arg = Arg { name: "id", title: "Card", items: |ctx, _| cards(ctx.data), preview: Preview::Cards };
+pub const CARD: Arg = Arg { name: "id", title: "Card", items: |ctx, _| cards(ctx.data), preview: Preview::Cards, free: false };
 
 /// A project: every project, by key and name.
-pub const PROJECT: Arg = Arg { name: "project", title: "Project", items: |ctx, _| projects(ctx.data), preview: Preview::None };
+pub const PROJECT: Arg = Arg { name: "project", title: "Project", items: |ctx, _| projects(ctx.data), preview: Preview::None, free: false };
 
 /// Every open card as a row to pick: `GFW-5  Wishlist: save a bike for later · To do · Groene Fiets webshop`, matched by
 /// its id and title, in the order of their ids (GFW-2 before GFW-10).

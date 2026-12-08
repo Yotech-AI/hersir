@@ -4,6 +4,7 @@
  Assignee      Backend Agent
  Priority      Urgent
  Labels        backend · bug
+ Testing       On
  Builds on     GFW-4 BTW 9% for the books category · merged
  Needed by     GFW-7 Stock sync with the warehouse… · To do
  Hold          None
