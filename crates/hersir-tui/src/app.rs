@@ -95,7 +95,9 @@ impl Data {
         if changed.read("list_teams") {
             keep(source.list_teams(), &mut self.teams, "list_teams", failed);
         }
-        if changed.read("list_projects") {
+        // the board, the sidebar and the pickers don't show a project's counts: a card's write doesn't load them again
+        // (the Projects list, a project's page and a client's page load their own, with the counts)
+        if changed.read_without_counts("list_projects") {
             keep(source.list_projects(), &mut self.projects, "list_projects", failed);
         }
         if changed.read("list_tasks") {
@@ -108,9 +110,10 @@ impl Data {
         if changed.read("list_chat_threads") {
             self.chats = source.list_chat_threads().unwrap_or_default();
         }
-        // the search's clients: as the chats, what can't be loaded says nothing (the board doesn't need them); their
-        // counts aren't shown, so a card's write doesn't load them again
-        if changed.any(&["clients", "contacts"]) && let Ok(clients) = source.list_clients() {
+        // the search's and the pickers' clients: as the chats, what can't be loaded says nothing (the board doesn't need
+        // them); their counts aren't shown, so a card's or a project's write doesn't load them again (the Clients list
+        // loads its own, with the counts)
+        if changed.read_without_counts("list_clients") && let Ok(clients) = source.list_clients() {
             self.clients = clients;
         }
         self.problems = LOADS.iter().filter_map(|cmd| self.failed.get(cmd).cloned()).collect();

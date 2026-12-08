@@ -112,6 +112,13 @@ impl Changed {
         self.any(reads(cmd))
     }
 
+    /// As `read`, without the tables that only feed its counts (`counts`): for what shows the read but not its counts
+    /// (the board, the sidebar, a picker), as the window's `useData` with `counts: false`.
+    pub fn read_without_counts(&self, cmd: &str) -> bool {
+        let skip = counts(cmd);
+        self.all || reads(cmd).iter().any(|t| !skip.contains(t) && self.tables.contains(*t))
+    }
+
     /// Adds what an event says changed; an event that changes nothing shown is left out.
     pub fn add(&mut self, live: &Live) {
         match live {
@@ -153,23 +160,22 @@ impl Changed {
 const CARDS: &[&str] = &["tasks", "workflow_states", "projects", "actors", "runs", "labels"];
 const CHATS: &[&str] = &["chat_threads", "chat_messages", "pending_actions", "tasks"];
 
-/// The tables the answer to the window's read command `cmd` comes from, as `src/lib/tables.ts`'s `READS` has them
-/// (`list_projects` without the counts the terminal doesn't show, as the window's board and sidebar leave them out).
-/// A read it doesn't know: none, so only `Changed::everything` loads it again.
+/// The tables the answer to the window's read command `cmd` comes from, as `src/lib/tables.ts`'s `READS` has them,
+/// counts included (`counts` names those; `Changed::read_without_counts` leaves them out). A read it doesn't know:
+/// none, so only `Changed::everything` loads it again.
 pub fn reads(cmd: &str) -> &'static [&'static str] {
     match cmd {
         "list_tasks" | "get_task" | "get_builds_on" => CARDS,
         "list_comments" => &["comments", "actors"],
         "list_teams" => &["teams"],
         "get_team" => &["teams", "team", "actors", "workflow_states", "labels"],
-        "list_projects" => &["projects", "clients"],
         "list_chat_threads" => CHATS,
         // a call's preview reads the board and memory as they are now (src-tauri's tools/preview.rs)
         "pending_actions" => &["pending_actions", "chat_threads", "tasks", "docs", "actors", "team", "projects"],
         "list_runs" => &["runs", "tasks", "actors"],
         "list_files" => &["files"],
         // GA-414: the projects', clients', agents', people's and labels' pages, with their counts
-        "get_project" => &["projects", "clients", "tasks", "runs"],
+        "list_projects" | "get_project" => &["projects", "clients", "tasks", "runs"],
         "list_clients" | "get_client" => &["clients", "contacts", "tasks", "projects"],
         "list_contacts" => &["contacts"],
         "get_agent" => &["actors", "team", "teams"],
@@ -184,6 +190,18 @@ pub fn reads(cmd: &str) -> &'static [&'static str] {
         "usage_summary" => &["runs", "tasks", "actors", "projects", "teams"],
         "subscription_limits" => &["subscription_limits", "settings", "actors", "team", "teams", "chat_threads"],
         "get_settings" | "list_clis" | "list_mcp_servers" | "ask_lead_enabled" | "memory_enabled" => &["settings"],
+        _ => &[],
+    }
+}
+
+/// Of a read's tables (`reads`), those that only feed its counts and sums, as `src/lib/tables.ts`'s `COUNTS`: a
+/// project's open and done cards and this month's cost, a person's open cards, a client's projects and cards. What
+/// doesn't show them (the board, the sidebar, a picker) leaves them out, so a card's write doesn't load its projects.
+pub fn counts(cmd: &str) -> &'static [&'static str] {
+    match cmd {
+        "list_projects" | "get_project" => &["tasks", "runs"],
+        "list_users" => &["tasks"],
+        "list_clients" | "get_client" => &["tasks", "projects"],
         _ => &[],
     }
 }

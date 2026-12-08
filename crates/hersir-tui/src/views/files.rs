@@ -136,7 +136,7 @@ impl View for Files {
         if changed.read("get_task") {
             self.task = parts::task(&self.id, ctx).or(self.task.take());
         }
-        if changed.read("list_files") || changed.read("list_projects") {
+        if changed.read("list_files") || changed.read_without_counts("list_projects") {
             self.load(ctx);
         }
     }

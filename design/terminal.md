@@ -718,7 +718,10 @@ reads between its rows.
 Every change goes through Hersir with the window's own command, and Hersir checks its rules: a refusal shows Hersir's
 sentence (in the questions, which stay open; else in the status line) and changes nothing. What a change wrote loads
 again at once here, and the window gets Hersir's `rows-changed` as for its own changes, so each shows the other's within
-a second. A change opens the window's form as questions on their summary (`Form::at_summary`): every field with its value
+a second. The counts too, as on the window's pages: the Projects list, a project's page and a client's page load the
+projects again when a project, client, card or run is written, the Clients list its clients when a client, contact,
+project or card is, People when a person or card is. The board, the sidebar and the pickers don't show those counts, and
+a card's write doesn't load their projects or clients again (the window's `COUNTS`). A change opens the window's form as questions on their summary (`Form::at_summary`): every field with its value
 now; choosing one asks it, Enter saves them all as the window's Save does, and nothing changed saves nothing. Long texts
 (a project's goal, a client's notes, an agent's instructions and allowed commands) are written in your editor; closing
 it without a change saves nothing. The forms and writes are in `manage.rs`.
@@ -1863,7 +1866,8 @@ agent's settings. `Data::clients` holds every client, for the search and the pro
 hersir-tui watches `rows-changed`, `runs-changed`, `run-events`, `chat-events`, `chat-changed` and `terminals-changed`
 (`live::WATCH`; the Chief's pane sees its session end in the last) and loads again what the open views show, as the window does for the same event: `rows-changed`
 loads each read whose tables it names (`live::reads`, from `src/lib/tables.ts`; `pending_actions` also after the board or
-memory changed, as a call's preview reads them), `runs-changed` the runs at work, `chat-events` with a message the open
+memory changed, as a call's preview reads them; what doesn't show a read's counts leaves out the tables that only feed
+them, `live::counts` from its `COUNTS`, as the window's `counts: false`), `runs-changed` the runs at work, `chat-events` with a message the open
 chat's messages, `chat-changed` whether the Chief answers there. `run-events` (a live run's new events, at most once per
 run every 250 ms) load nothing: the views that show a run take them as they come (`Changed::run_events`). What came
 between two draws loads once (`App::refresh`). An attached terminal's output (`terminal-output`) is no event: it goes to

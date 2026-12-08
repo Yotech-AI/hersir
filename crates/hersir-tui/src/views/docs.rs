@@ -555,7 +555,7 @@ impl View for Docs {
     }
 
     fn changed(&mut self, changed: &Changed, ctx: &Ctx) {
-        if changed.read("list_docs") || changed.read("list_projects") {
+        if changed.read("list_docs") || changed.read_without_counts("list_projects") {
             if let Some(project) = self.project.clone() {
                 self.docs = list(ctx, &project);
             }

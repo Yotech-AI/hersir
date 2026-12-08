@@ -11,7 +11,7 @@ use crate::manage::{self, cap};
 use crate::source::Commands;
 use crate::table::{self, Out, Rows, Shown, field, heading};
 use crate::text::cut_line;
-use gizai_core::model::{Client, Contact};
+use gizai_core::model::{Client, Contact, Project};
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseEvent};
 use ratatui::layout::Rect;
@@ -30,7 +30,7 @@ const KEYS: &[KeyHelp] = &[
 ];
 
 fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
-    let mut v = ClientPage { id: route.id.clone().unwrap_or_default(), client: Err(String::new()), contacts: Ok(Vec::new()), rows: Rows::page() };
+    let mut v = ClientPage { id: route.id.clone().unwrap_or_default(), client: Err(String::new()), contacts: Ok(Vec::new()), projects: Vec::new(), rows: Rows::page() };
     v.load(ctx);
     Box::new(v)
 }
@@ -39,6 +39,9 @@ pub struct ClientPage {
     id: String,
     client: Result<Client, String>,
     contacts: Result<Vec<Contact>, String>,
+    /// Its projects with their counts, as the window's client page lists them (`list_projects`); what can't be loaded
+    /// keeps what it had.
+    projects: Vec<Project>,
     rows: Rows,
 }
 
@@ -46,19 +49,18 @@ impl ClientPage {
     fn load(&mut self, ctx: &Ctx) {
         self.client = ctx.source.get_client(&self.id).map_err(|e| e.0);
         self.contacts = ctx.source.list_contacts(&self.id).map_err(|e| e.0);
-        self.rows.set_order(self.ids(ctx));
+        if let Ok(ps) = ctx.source.list_projects() {
+            let mut ps: Vec<Project> = ps.into_iter().filter(|p| p.client_id.as_deref() == Some(self.id.as_str())).collect();
+            ps.sort_by_key(|p| p.key.clone());
+            self.projects = ps;
+        }
+        self.rows.set_order(self.ids());
     }
 
-    fn ids(&self, ctx: &Ctx) -> Vec<String> {
+    fn ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.contacts.as_ref().map(|cs| cs.iter().map(|c| format!("contact:{}", c.id)).collect()).unwrap_or_default();
-        ids.extend(self.projects(ctx).iter().map(|p| format!("project:{}", p.id)));
+        ids.extend(self.projects.iter().map(|p| format!("project:{}", p.id)));
         ids
-    }
-
-    fn projects<'a>(&self, ctx: &'a Ctx) -> Vec<&'a gizai_core::model::Project> {
-        let mut ps: Vec<_> = ctx.data.projects.iter().filter(|p| p.client_id.as_deref() == Some(self.id.as_str())).collect();
-        ps.sort_by_key(|p| p.key.clone());
-        ps
     }
 
     fn contact(&self, id: &str) -> Option<&Contact> {
@@ -123,7 +125,7 @@ impl ClientPage {
             }
         }
 
-        let ps = self.projects(ctx);
+        let ps = &self.projects;
         heading(&mut lines, &format!("Projects  {}", ps.len()), t);
         if ps.is_empty() {
             lines.push((Line::from(Span::styled("   No projects: >project add makes one.", t.faint())), None));
