@@ -1,0 +1,55 @@
+[package]
+name = "hersir-tui"
+description = "Hersir in the terminal: the board, a card and (later) the Chief, as a client of the Hersir on this computer"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "hersir-tui"
+path = "src/main.rs"
+
+[dependencies]
+# The model types the window's commands answer with (Task, Project, Comment, Run…): no Tauri, GTK or WebKit.
+gizai-core = { path = "../gizai-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# ratatui draws, its crossterm backend (re-exported as ratatui::crossterm) reads keys, the mouse and resizes, on Linux,
+# macOS and Windows.
+ratatui = "0.30"
+# Descriptions, acceptance criteria and comments as Markdown (the version gizai-docs has).
+pulldown-cmark = { version = "0.13.6", default-features = false }
+unicode-width = "0.2"
+# Where Hersir's data and socket are (data_dir, socket_path) and the names of the client API's contract (C1), the same
+# code Hersir itself uses; on Windows also who serves the named pipe.
+gizai-mcp = { path = "../gizai-mcp" }
+# The client API's connection (client.rs): a unix socket, or on Windows a named pipe, which needs overlapped I/O (two
+# threads' blocking reads and writes on one pipe handle wait for each other).
+tokio = { workspace = true }
+# The terminal key, in the keychain (key.rs): the version and features gizai-agents uses.
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
+
+# Screenshots in the terminal (views/shot.rs, images.rs): kitty's graphics protocol, iTerm2's inline images or sixel,
+# found by asking the terminal; ratatui-image's own choice (docs/research/terminal-app.md, GA-403). Without its default
+# chafa (a C library found with pkg-config): halfblocks aren't used, a terminal without images opens the system viewer.
+ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }
+# The screenshots' formats: PNG, JPEG and WebP (gizai-agents' screenshots::collect keeps only those).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+# The fuzzy finder's matching (finder.rs): fzf's algorithm, as the Helix editor uses it. MPL-2.0, as cssparser and
+# selectors Hersir already ships.
+nucleo-matcher = "0.3"
+# The Chief's pane (emulator.rs): a terminal's screen and history from the CLI's output, drawn cell by cell into
+# ratatui's buffer (as the tui-term widget does, without its older vt100). MIT.
+vt100 = "0.18"
+# A terminal's output comes in base64 (C1's `terminal-output`); the version src-tauri uses.
+base64 = "0.22"
+# The suggested task key (manage.rs suggest_key) as the window's: the name in NFD without its marks (\p{M}), so
+# "Café Örebro shop" is COS. The versions url's idna already brings into the workspace.
+icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
+icu_properties = { version = "2.3", default-features = false, features = ["compiled_data"] }
+# The settings file (config.toml) and hersir-tui's state (state.toml): the version the workspace has already.
+toml = "1"
+
+# setsid: Hersir started by hersir-tui gets a session of its own, so closing the terminal doesn't stop it (start.rs).
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }

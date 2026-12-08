@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Hersir installer for Linux and macOS. Builds Hersir from source and installs it for you alone (no sudo):
-#   ~/.local/lib/hersir/    hersir, hersir-mcp (the helper chat uses) and hersir-launch; on macOS also Hersir.app
-#   ~/.local/bin/hersir     the command
+#   ~/.local/lib/hersir/    hersir, hersir-mcp (the helper chat uses), hersir-tui (Hersir in a terminal) and
+#                           hersir-launch; on macOS also Hersir.app, which holds them
+#   ~/.local/bin/hersir     the command: in a terminal it opens Hersir there (hersir-tui), else the window
 #   Linux: a desktop entry and an icon, so Hersir shows up in your app launcher
 #   macOS: a link to Hersir.app in ~/Applications, so Hersir starts from Finder and the Dock
 # An install from before 0.17.0, in ~/.local/lib/gizai, is updated where it is: it gets the hersir names beside its
@@ -66,7 +67,7 @@ for arg in "$@"; do
     --skip-build) SKIP_BUILD=1 ;;
     --uninstall) UNINSTALL=1 ;;
     --purge) PURGE=1 ;;
-    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -292,11 +293,11 @@ if [ "$SKIP_BUILD" = 0 ]; then
     else
       npm run tauri build -- --no-bundle
     fi
-    # the crate gizai-mcp builds the program hersir-mcp
-    cargo build --release -p gizai-mcp
+    # the crate gizai-mcp builds the program hersir-mcp, and hersir-tui Hersir in a terminal
+    cargo build --release -p gizai-mcp -p hersir-tui
   )
 fi
-for b in hersir hersir-mcp; do
+for b in hersir hersir-mcp hersir-tui; do
   if [ ! -x "$SRC/target/release/$b" ]; then
     say "$SRC/target/release/$b is missing: build first (run without --skip-build)."
     exit 1
@@ -329,8 +330,9 @@ if [ -f "$DATA/gizai.db" ]; then
 fi
 
 # ---------- install (macOS) ----------
-# Hersir.app holds both programs (Hersir looks for hersir-mcp next to itself). lib/hersir/hersir and hersir-mcp link into
-# it, and hersir-launch, behind the hersir command, starts the app's own program, so macOS shows it as Hersir.
+# Hersir.app holds the three programs (Hersir looks for hersir-mcp next to itself, and hersir in a terminal runs the
+# hersir-tui beside it). lib/hersir/hersir, hersir-mcp and hersir-tui link into it, and hersir-launch, behind the hersir
+# command, starts the app's own program, so macOS shows it as Hersir.
 if [ "$OS" = Darwin ]; then
   step "Installing"
   mkdir -p "$LIB" "$BIN"
@@ -338,18 +340,21 @@ if [ "$OS" = Darwin ]; then
   # with renames: a copy that fails (a full disk) leaves the installed Hersir as it was.
   new_app="$LIB/.Hersir.app.new.$$" old_app="$LIB/.Hersir.app.old.$$" new_launch="$LIB/.hersir-launch.new.$$"
   trap 'rm -rf "$new_app" "$new_launch"' EXIT
-  if ! ditto "$APP_BUILT" "$new_app" || ! install -m 755 "$SRC/target/release/hersir-mcp" "$new_app/Contents/MacOS/hersir-mcp"; then
+  if ! ditto "$APP_BUILT" "$new_app" || ! install -m 755 "$SRC/target/release/hersir-mcp" "$new_app/Contents/MacOS/hersir-mcp" \
+    || ! install -m 755 "$SRC/target/release/hersir-tui" "$new_app/Contents/MacOS/hersir-tui"; then
     say "Could not copy Hersir into $LIB, so nothing was installed."
     exit 1
   fi
-  # Sign the app ad hoc again, so its signature covers hersir-mcp too (Apple silicon runs only signed programs, and a file
-  # added after the build leaves a stale seal). An ad hoc signature names no one: Hersir stays unsigned in that sense.
+  # Sign the app ad hoc again, so its signature covers hersir-mcp and hersir-tui too (Apple silicon runs only signed
+  # programs, and a file added after the build leaves a stale seal). An ad hoc signature names no one: Hersir stays
+  # unsigned in that sense.
   codesign --force --deep --sign - "$new_app" >/dev/null 2>&1 || true
   cat > "$new_launch" <<LAUNCH
 #!/bin/sh
 # Starts Hersir: the program inside Hersir.app, so macOS shows it as the app. Not a link to it: macOS tells a program the
 # path of the link it was started from, and Hersir looks for hersir-mcp next to that. Hersir reads your login shell's
-# PATH itself, so its agents find claude, git, npm and cargo also when it starts from the Dock.
+# PATH itself, so its agents find claude, git, npm and cargo also when it starts from the Dock. In a terminal, hersir
+# runs the hersir-tui beside it in Hersir.app instead (hersir --window opens the window).
 exec "$LIB/Hersir.app/Contents/MacOS/hersir" "\$@"
 LAUNCH
   chmod 755 "$new_launch"
@@ -363,6 +368,7 @@ LAUNCH
   mv -f "$new_launch" "$LIB/hersir-launch"
   ln -sfn Hersir.app/Contents/MacOS/hersir "$LIB/hersir"
   ln -sfn Hersir.app/Contents/MacOS/hersir-mcp "$LIB/hersir-mcp"
+  ln -sfn Hersir.app/Contents/MacOS/hersir-tui "$LIB/hersir-tui"
   ln -sfn "$LIB/hersir-launch" "$BIN/hersir"
   # An install from before 0.17.0 keeps its gizai names, now links to Hersir's: the gizai command, and what 0.16.0's
   # own update checks (lib/gizai/gizai) and restarts (lib/gizai/gizai-launch), start the new Hersir.
@@ -395,10 +401,11 @@ LAUNCH
   version="$("$LIB/hersir" --version 2>/dev/null || echo "hersir")"
   step "Done: $version"
   if [ -L "$APP_LINK" ] && [ "$(readlink "$APP_LINK")" = "$LIB/Hersir.app" ]; then
-    say "Start Hersir from Applications in your home folder (Finder: Go > Home), and keep it in the Dock. Or run: hersir"
+    say "Start Hersir from Applications in your home folder (Finder: Go > Home), and keep it in the Dock."
   else
-    say "Start Hersir by opening $LIB/Hersir.app, or run: hersir"
+    say "Start Hersir by opening $LIB/Hersir.app."
   fi
+  say "In a terminal, hersir opens Hersir right there, and hersir --window opens its window."
   if [ "$OLD_LAYOUT" = 1 ]; then say "Your install from before 0.17.0 stays in $LIB, and the gizai command still works."; fi
   case ":$PATH:" in *":$BIN:"*) ;; *) say "Note: $BIN is not on your PATH; add it to use the hersir command." ;; esac
   say "Your data: $DATA"
@@ -411,9 +418,10 @@ step "Installing"
 mkdir -p "$LIB" "$BIN" "$APPS" "$ICONS/scalable/apps"
 # Each program goes in under a temporary name of this installer's own first, then replaces the old one in one step (a
 # rename): a copy that fails (a full disk) leaves the installed Hersir as it was.
-new_hersir="$LIB/.hersir.new.$$" new_mcp="$LIB/.hersir-mcp.new.$$" new_launch="$LIB/.hersir-launch.new.$$"
-trap 'rm -f "$new_hersir" "$new_mcp" "$new_launch"' EXIT
-if ! install -m 755 "$SRC/target/release/hersir" "$new_hersir" || ! install -m 755 "$SRC/target/release/hersir-mcp" "$new_mcp"; then
+new_hersir="$LIB/.hersir.new.$$" new_mcp="$LIB/.hersir-mcp.new.$$" new_tui="$LIB/.hersir-tui.new.$$" new_launch="$LIB/.hersir-launch.new.$$"
+trap 'rm -f "$new_hersir" "$new_mcp" "$new_tui" "$new_launch"' EXIT
+if ! install -m 755 "$SRC/target/release/hersir" "$new_hersir" || ! install -m 755 "$SRC/target/release/hersir-mcp" "$new_mcp" \
+  || ! install -m 755 "$SRC/target/release/hersir-tui" "$new_tui"; then
   say "Could not copy Hersir into $LIB, so nothing was installed."
   exit 1
 fi
@@ -421,6 +429,7 @@ cat > "$new_launch" <<LAUNCH
 #!/bin/sh
 # Starts Hersir with your login shell's PATH, so its agents find claude, git, npm and cargo even when
 # Hersir is started from the app launcher. On machines without an NVIDIA GPU, WebKitGTK needs Mesa's EGL.
+# In a terminal, hersir runs the hersir-tui beside it instead (hersir --window opens the window).
 if ! lspci 2>/dev/null | grep -i nvidia >/dev/null && [ -f /usr/share/glvnd/egl_vendor.d/50_mesa.json ]; then
   export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
 fi
@@ -432,6 +441,7 @@ LAUNCH
 chmod 755 "$new_launch"
 mv -f "$new_hersir" "$LIB/hersir"
 mv -f "$new_mcp" "$LIB/hersir-mcp"
+mv -f "$new_tui" "$LIB/hersir-tui"
 mv -f "$new_launch" "$LIB/hersir-launch"
 ln -sfn "$LIB/hersir-launch" "$BIN/hersir"
 # An install from before 0.17.0 keeps its gizai names, now links to Hersir's: the gizai command, and what 0.16.0's own
@@ -450,13 +460,14 @@ for pair in 32:32x32.png 64:64x64.png 128:128x128.png 256:128x128@2x.png 512:ico
   install -m 644 "$SRC/src-tauri/icons/$file" "$ICONS/${size}x${size}/apps/hersir.png"
 done
 install -m 644 "$SRC/src-tauri/icons/gizai.svg" "$ICONS/scalable/apps/hersir.svg"
-# The window class is the program's name, hersir: StartupWMClass ties its windows to this entry.
+# The window class is the program's name, hersir: StartupWMClass ties its windows to this entry. --window: the window,
+# also from a launcher that hands its own terminal on (in a terminal, hersir alone opens hersir-tui).
 cat > "$APPS/hersir.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Hersir
 Comment=Clients, projects and tasks, worked on by local AI agents
-Exec=$LIB/hersir-launch
+Exec=$LIB/hersir-launch --window
 Icon=hersir
 Terminal=false
 Categories=Development;ProjectManagement;
@@ -473,7 +484,7 @@ remove_old_clone
 
 version="$("$LIB/hersir" --version 2>/dev/null || echo "hersir")"
 step "Done: $version"
-say "Start Hersir from your app launcher, or run: hersir"
+say "Start Hersir from your app launcher. In a terminal, hersir opens Hersir right there, and hersir --window opens its window."
 if [ "$OLD_LAYOUT" = 1 ]; then say "Your install from before 0.17.0 stays in $LIB, and the gizai command still works."; fi
 case ":$PATH:" in *":$BIN:"*) ;; *) say "Note: $BIN is not on your PATH; add it to use the hersir command." ;; esac
 say "Your data: $DATA"

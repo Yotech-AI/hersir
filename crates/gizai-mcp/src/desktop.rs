@@ -442,13 +442,13 @@ fn refusal(msg: &Value) -> Option<String> {
 }
 
 #[cfg(unix)]
-async fn connect(socket: &OsStr) -> std::io::Result<tokio::net::UnixStream> {
+pub(crate) async fn connect(socket: &OsStr) -> std::io::Result<tokio::net::UnixStream> {
     tokio::net::UnixStream::connect(socket).await
 }
 
 /// Windows: Hersir's named pipe, with the checks a chat turn's shim makes (see src/bin/gizai-mcp.rs).
 #[cfg(windows)]
-async fn connect(socket: &OsStr) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+pub(crate) async fn connect(socket: &OsStr) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
     use std::os::windows::io::AsRawHandle;
 
     use tokio::net::windows::named_pipe::ClientOptions;

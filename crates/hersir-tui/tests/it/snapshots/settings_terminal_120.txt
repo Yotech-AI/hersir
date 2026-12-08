@@ -1,0 +1,30 @@
+ Chief · Claude Code                ◆ 2 │ Settings · Terminal key
+> Split GA-403's plan into cards        │ Runs and limits       │ hersir-tui uses this key to reach Hersir on this
+                                        │ Coding CLIs           │ computer. It carries your full rights over this
+● I'll make one card per phase, in Backl│ MCP servers           │ Hersir and stays in the keychain: like a GitHub
+og.                                     │ Notifications         │ token, keep it to yourself.
+                                        │ Data and backups      │ Fingerprint               3f9a2c71d04be586
+● hersir - create_task (MCP)            │ Worktrees             │ Made                      21d ago
+  ⎿  Made GA-404 in Backlog             │ Updates               │ Last used                 2m ago
+● hersir - move_task (MCP)              │ Remote                │
+  ⎿  Waiting for your OK: move GFW-7 to │ Claude Desktop        │                           Make a new key
+In progress                             │ Hersir Cloud          │                           hersir-tui and any other
+                                        │ Terminal key          │                           terminal app on this
+>                                       │ Appearance            │                           computer that uses the old
+                                        │ GitHub and Bitbucket  │                           key are disconnected, and
+                                        │                       │                           reconnect with the new one
+                                        │                       │                           from the keychain. The old
+                                        │                       │                           key is refused from then
+                                        │                       │                           on.
+                                        │                       │
+                                        │                       │
+                                        │                       │
+                                        │                       │
+                                        │                       │
+                                        │                       │
+                                        │                       │
+                                        │                       │
+                                        │                       │
+                                        │                       │
+                                        │ Enter make a new key (asks first)
+ ◆ 8 need you   ● 3 at work                                                                          Demo data   ? keys

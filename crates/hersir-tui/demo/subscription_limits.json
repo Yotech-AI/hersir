@@ -1,0 +1,113 @@
+[
+ {
+  "cliId": "claude_code",
+  "name": "Claude Code",
+  "kind": "claude_code",
+  "readable": true,
+  "accountDir": "~/.claude",
+  "limits": [
+   {
+    "key": "five_hour",
+    "name": "Session",
+    "windowMinutes": 300,
+    "reading": {
+     "key": "five_hour",
+     "usedPercent": 42,
+     "status": "allowed",
+     "resetsAt": 1793988834454,
+     "resetsText": null,
+     "windowMinutes": 300,
+     "observedAt": 1793980314454,
+     "runId": null
+    }
+   },
+   {
+    "key": "seven_day",
+    "name": "Weekly",
+    "windowMinutes": 10080,
+    "reading": {
+     "key": "seven_day",
+     "usedPercent": 83,
+     "status": "allowed_warning",
+     "resetsAt": 1794254634454,
+     "resetsText": null,
+     "windowMinutes": 10080,
+     "observedAt": 1793980314454,
+     "runId": null
+    }
+   },
+   {
+    "key": "seven_day_overage_included",
+    "name": "Fable",
+    "windowMinutes": 10080,
+    "reading": null
+   }
+  ],
+  "agents": [
+   {
+    "agentId": "01a1b19a-2fdb-7054-a275-adacd0076364",
+    "name": "Frontend Agent",
+    "roleKey": "frontend",
+    "status": "active",
+    "isLead": false
+   },
+   {
+    "agentId": "01a1b19a-2fdc-720e-b0ee-f42375b36a34",
+    "name": "Backend Agent",
+    "roleKey": "backend",
+    "status": "active",
+    "isLead": false
+   },
+   {
+    "agentId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+    "name": "Chief",
+    "roleKey": "lead",
+    "status": "active",
+    "isLead": true
+   }
+  ],
+  "leadChat": true,
+  "chats": 0
+ },
+ {
+  "cliId": "codex",
+  "name": "Codex",
+  "kind": "codex",
+  "readable": true,
+  "accountDir": "~/.codex",
+  "limits": [
+   {
+    "key": "primary",
+    "name": "5-hour window",
+    "windowMinutes": 300,
+    "reading": null
+   },
+   {
+    "key": "secondary",
+    "name": "Weekly window",
+    "windowMinutes": 10080,
+    "reading": {
+     "key": "secondary",
+     "usedPercent": 12,
+     "status": null,
+     "resetsAt": 1794413034454,
+     "resetsText": null,
+     "windowMinutes": 10080,
+     "observedAt": 1793891034454,
+     "runId": null
+    }
+   }
+  ],
+  "agents": [
+   {
+    "agentId": "01a1b19a-2fde-77bf-b80e-d5dcbcbc10b7",
+    "name": "QA Agent",
+    "roleKey": "qa",
+    "status": "paused",
+    "isLead": false
+   }
+  ],
+  "leadChat": false,
+  "chats": 1
+ }
+]

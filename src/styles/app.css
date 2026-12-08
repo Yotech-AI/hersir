@@ -793,6 +793,10 @@ a.member:hover { border-color: var(--line-2); }
 .ma-trust-label { color: var(--text-2); }
 .ma-trust .warn { font-size: var(--fs-xs); color: var(--warning); }
 .ma-trust-web { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+/* GA-418: the Chief's one switch above them (OutsideChoice), and what a choice per source says while it is on Auto. */
+.ma-outside { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.ma-outside .hint { font-size: var(--fs-xs); color: var(--text-3); }
+.ma-trust-auto { color: var(--text-3); font-size: var(--fs-xs); }
 /* GA-340: Settings → MCP servers → Claude Desktop (ClaudeDesktopSettings): Connect, its answer, and the entry to paste. */
 .cd { gap: 10px; color: var(--text); font-size: var(--fs-sm); line-height: 1.5; }
 .cd .cd-line { display: flex; align-items: flex-start; gap: 8px; }
@@ -1206,3 +1210,135 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
 .repo-elsewhere > .icon { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--text-2); }
 .repo-elsewhere p { margin: 0 0 4px; line-height: 1.45; }
 .repo-elsewhere .bk-actions { margin-top: 6px; }
+
+/* ---------- the phone (GA-398; design/hersir-phone.md: GA-321's P9, P10 and P14) ----------
+   The web app (the PWA) under 600px wide: .web-app.phone, which components/phone/usePhone.ts sets from the same query and
+   only in the web app, so the desktop app never gets these rules, also in a narrow window. The background (no glow, opaque:
+   a browser has no glass) holds the top bar, 44 high under the phone's own status bar (safe-area-inset-top), and the page
+   is one island, island-gap from the screen's sides and foot, above the home indicator's room (safe-area-inset-bottom,
+   none while the keyboard is up: html.kb-open). The frame is as high as what the keyboard leaves of the screen and starts
+   where the visible part does (--phone-h, --phone-top: usePhone's useVisualViewport), so the message box stays above the
+   keyboard on iOS Safari and Android Chrome. Every button, icon button and row is at least size-touch (44px) high. */
+.phone-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+@media (max-width: 599px) {
+  html:has(.web-app.phone), html:has(.web-app.phone) body { overflow: hidden; overscroll-behavior: none; }
+  .app.web-app.phone { position: fixed; top: var(--phone-top, 0px); left: 0; right: 0; display: flex; flex-direction: column; gap: 0;
+    height: var(--phone-h, 100dvh); padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    background: linear-gradient(180deg, var(--canvas-from), var(--canvas-to)); }
+  /* the top bar (Phone/Icon button: 44 x 44, a 16px icon in text-2, canvas-hover while pressed) */
+  .web-app.phone .phone-top { display: flex; flex: none; align-items: center; gap: 2px; height: calc(var(--size-touch) + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 2px 0; }
+  .web-app.phone .phone-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 13.5px; line-height: 20px; font-weight: 600; color: var(--text); }
+  .web-app.phone .phone-top > .phone-title:first-child { padding-left: 14px; }
+  .web-app.phone .phone-top .btn.ghost:hover, .web-app.phone .phone-top .btn.ghost:active, .web-app.phone .phone-top .btn.ghost.on { background: var(--canvas-hover); color: var(--text); }
+  .web-app.phone > .error-banner { order: 1; flex: none; margin: 0 var(--island-gap) var(--island-gap); }
+  .web-app.phone .phone-island { order: 2; position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0;
+    margin: 0 var(--island-gap) calc(var(--island-gap) + env(safe-area-inset-bottom)); overflow: hidden; border-radius: var(--island-radius); background: var(--island); }
+  html.kb-open .web-app.phone .phone-island { margin-bottom: var(--island-gap); }
+  .web-app.phone .toast { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: none; }
+
+  /* touch targets: Phone/Button (44 high, padding 0 16, t-button) and Phone/Icon button (44 x 44) */
+  .web-app.phone .btn { min-height: var(--size-touch); }
+  .web-app.phone .btn.sm { padding: 0 16px; font-size: var(--fs); }
+  .web-app.phone .btn.icon-only { width: var(--size-touch); min-width: var(--size-touch); padding: 0; }
+  .web-app.phone .pop .opt { min-height: var(--size-touch); }
+  .web-app.phone .tool-card .tc-row { min-height: var(--size-touch); }
+  .web-app.phone .tool-card a.tc-label { display: flex; align-items: center; align-self: stretch; }
+  .web-app.phone .tool-card .tc-more { width: var(--size-touch); height: var(--size-touch); }
+  .web-app.phone .chat-msg .file, .web-app.phone .pending-actions .pa-fold { min-height: var(--size-touch); }
+  /* fields 44 high (App/Input), as the Archive's Search all chats */
+  .web-app.phone input.input, .web-app.phone .select { height: var(--size-touch); }
+  /* a text box under 16px makes iOS zoom into the page when it gets the focus */
+  .web-app.phone input.input, .web-app.phone textarea.input, .web-app.phone .composer-editor .cm-editor { font-size: 16px; }
+
+  /* P9: the chats. PINNED and RECENT (t-nav-label), each chat a row: its title (t-row), when (t-small, text-3) and its badge */
+  .web-app.phone .phone-threads { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; padding: 8px 8px 12px; overflow-y: auto; }
+  /* the list scrolls: its labels and rows keep their height (flex: none), so a long list doesn't squeeze them */
+  .web-app.phone .phone-threads .nav-label { flex: none; height: auto; margin: 0; padding: 8px 0 4px 8px; }
+  .web-app.phone .phone-threads .empty { margin: 8px; }
+  .web-app.phone .phone-th { display: flex; flex: none; flex-direction: column; justify-content: center; gap: 4px; min-height: var(--size-touch); padding: 10px;
+    border-radius: var(--radius); color: var(--text); text-decoration: none; }
+  .web-app.phone .phone-th:hover, .web-app.phone .phone-th:active { background: var(--hover); }
+  .web-app.phone .phone-th-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .web-app.phone .phone-th-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; }
+  .web-app.phone .phone-th-when { flex: none; font-size: 12.5px; line-height: 18px; color: var(--text-3); }
+  .web-app.phone .phone-th-badge { display: flex; }
+  /* the last message (t-small, text-2, one line): The Chief: … or You: … */
+  .web-app.phone .phone-th-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; line-height: 18px; color: var(--text-2); }
+  .web-app.phone .phone-th-archive { margin-top: 6px; color: var(--text-2); }
+  .web-app.phone .phone-th-archive .icon { color: var(--text-3); }
+
+  /* P10: a chat, full screen. Your messages in a raised bubble on the right, the Chief's answers as prose (t-prose) */
+  .web-app.phone .phone-page { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .web-app.phone .phone-island > .chat-main, .web-app.phone .phone-page > .chat-main { flex: 1; border-radius: 0; background: none; }
+  .web-app.phone .chat-col { max-width: none; padding: 14px; }
+  .web-app.phone .chat-group { margin-bottom: 14px; }
+  .web-app.phone .chat-body { padding-left: 0; }
+  .web-app.phone .chat-msg.agent .prose { font-size: 15px; line-height: 24px; }
+  .web-app.phone .chat-msg.user .bubble { max-width: 85%; padding: 8px 12px; }
+  .web-app.phone .chat-start { padding-top: 4vh; }
+  .web-app.phone .chat-banner { flex-wrap: wrap; }
+  /* the message box: a line above, the text in a raised box (line-2, radius 10), under it Take a photo, Add photos and Add
+     files, and a round Send in accent */
+  .web-app.phone .chat-composer { flex: none; border-top: 1px solid var(--line); background: none; }
+  .web-app.phone .chat-composer .chat-col { display: flex; flex-direction: column; gap: 4px; padding: 10px 10px 8px; }
+  .web-app.phone .composer-box { padding: 12px; border-radius: var(--radius-l); }
+  .web-app.phone .composer-editor .cm-editor { max-height: 30vh; }
+  .web-app.phone .composer-editor .cm-content { min-height: 0; }
+  .web-app.phone .phone-composer-foot { display: flex; align-items: center; gap: 8px; }
+  .web-app.phone .phone-attach { display: flex; flex: 1; align-items: center; min-width: 0; }
+  .web-app.phone .phone-pick { position: relative; display: flex; }
+  .web-app.phone .phone-send { border-radius: 50%; }
+  .web-app.phone .phone-composer-foot .stop-btn { border-color: var(--live); background: transparent; color: var(--live); }
+  /* the Chief's waiting calls: a raised box with Waiting for your OK, the sentence, the call on side, then Approve and
+     Discard full width, stacked, so a thumb can't hit the wrong one; a held card's OK the same; Approve all over them */
+  .web-app.phone .pending-actions { max-width: none; gap: 10px; padding: 12px 14px; border-color: var(--line); background: var(--raised); font-size: 12.5px; }
+  .web-app.phone .chat-col > .pending-actions { margin: 0 0 14px; }
+  .web-app.phone .pending-actions .pa-head { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .web-app.phone .pending-actions .pa-why { min-width: 0; line-height: 18px; }
+  .web-app.phone .pending-actions .pa-head > .btn { align-self: stretch; justify-content: center; }
+  .web-app.phone .pending-actions .pa-card { gap: 10px; padding: 0; border: 0; border-radius: 0; background: none; }
+  .web-app.phone .pending-actions .pa-card + .pa-card { padding-top: 12px; border-top: 1px solid var(--line); }
+  .web-app.phone .pending-actions .pa-text, .web-app.phone .pending-actions .pa-diff { border: 0; border-radius: var(--radius); background: var(--side);
+    font-size: 12.5px; line-height: 20px; }
+  .web-app.phone .pending-actions .pa-actions { flex-direction: column; align-items: stretch; gap: 10px; }
+  .web-app.phone .pending-actions .pa-actions .btn { justify-content: center; }
+  .web-app.phone .pending-actions .pa-held .pa-line { flex-wrap: wrap; row-gap: 10px; }
+  .web-app.phone .pending-actions .pa-held .pa-line > .btn { flex: 1 0 100%; justify-content: center; }
+  /* a held card's link (KADE-n and its title): a 44px target, its title wrapping inside it */
+  .web-app.phone .pending-actions .pa-held .pa-card-name { display: flex; }
+  .web-app.phone .pending-actions .pa-held .item-chip { display: inline-flex; align-items: center; min-height: var(--size-touch); padding: 4px 10px;
+    border-radius: var(--radius); line-height: 18px; }
+  /* the Archive (#/chats) in the island */
+  .web-app.phone .archive-row { justify-content: center; min-height: var(--size-touch); }
+  .web-app.phone .archive-item > .archive-row { padding-right: 52px; }
+  .web-app.phone .archive-item > .pin-btn { top: 0; right: 0; opacity: 1; }
+
+  /* P14: a place the web app doesn't show */
+  .web-app.phone .phone-elsewhere { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; flex: 1; padding: 24px;
+    color: var(--text-2); font-size: 12.5px; line-height: 18px; text-align: center; }
+  .web-app.phone .phone-elsewhere .icon { color: var(--text-3); }
+  .web-app.phone .phone-elsewhere p { margin: 0; color: var(--text); }
+  .web-app.phone .phone-elsewhere .btn { margin-top: 6px; }
+
+  /* GA-397 (P3, P12, P13): the computer chip in the top bar's 44px button place; the band at the island's top (needs-soft
+     over island, a needs border, radius 6), the page under it at 50 % and taking no taps; the offline page in the island,
+     centred: monitor-off over the title in t-drawer-title, the text, the projects, Check again full width and Tell me when
+     it is back as a 44px row */
+  .web-app.phone .phone-top .web-chip { margin-left: 0; }
+  .web-app.phone .phone-island > .host-band { position: static; flex: none; margin: var(--island-gap) var(--island-gap) 0; }
+  .web-app.phone .phone-page.host-gone, .web-app.phone .phone-top-off { opacity: .5; }
+  .web-app.phone .phone-top-off { display: flex; align-items: center; }
+  .web-app.phone .phone-island > .content { display: flex; flex-direction: column; }
+  .web-app.phone .host-off { max-width: none; margin: auto 0; padding: 24px 20px; }
+  .web-app.phone .host-off-head { flex-direction: column; align-items: flex-start; gap: 14px; }
+  .web-app.phone .host-off-head h2 { font-size: 20px; line-height: 26px; font-weight: 650; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .web-app.phone .host-off-actions { flex-direction: column; align-items: stretch; gap: 10px; }
+  .web-app.phone .host-off-actions .btn { justify-content: center; }
+  .web-app.phone .host-off-actions .check { display: flex; align-items: center; gap: 10px; min-height: var(--size-touch); }
+}
+/* a touch screen keeps :hover on what was tapped last: there the top bar's buttons light only while pressed or open */
+@media (max-width: 599px) and (hover: none) {
+  .web-app.phone .phone-top .btn.ghost:hover:not(:active):not(.on), .web-app.phone .phone-top .web-chip:hover:not(:active) { background: transparent; color: var(--text-2); }
+}

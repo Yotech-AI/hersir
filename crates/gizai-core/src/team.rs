@@ -153,6 +153,18 @@ pub(crate) fn chat_agent_in(c: &rusqlite::Connection) -> Result<Option<Member>> 
                              ORDER BY g.updated_at DESC LIMIT 1"), [], member_row).optional()?)
 }
 
+/// GA-418: whether the Chief (`chat_agent`) has After the Chief uses a tool from outside Hersir on Auto (agent form → Tools,
+/// `CliTools::outside_auto`): then nothing waits for your OK because of such a tool, in any chat. False without a Chief, and
+/// on Ask for my OK, the default.
+pub fn outside_auto(db: &Db) -> Result<bool> {
+    db.read(outside_auto_in)
+}
+
+/// `outside_auto` on a connection that is open already.
+pub(crate) fn outside_auto_in(c: &rusqlite::Connection) -> Result<bool> {
+    Ok(chat_agent_in(c)?.is_some_and(|m| m.cli_tools.outside_auto))
+}
+
 /// One agent's settings.
 pub fn agent(db: &Db, agent_id: &str) -> Result<Member> {
     db.read(|c| {

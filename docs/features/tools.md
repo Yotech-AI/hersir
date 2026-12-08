@@ -140,6 +140,8 @@ Once a chat used an outside tool (an MCP server, the web, the browser), for the 
 
 In the Chief's form, each MCP server, the browser and Web have **After the Chief uses it:** with **Ask for my OK** (the default) or **Allow**. A source on Allow doesn't mark the chat, so what the Chief does after using it runs without your OK. See [Sources you trust](chief.md#sources-you-trust).
 
+One switch above them, **After the Chief uses a tool from outside Hersir:**, has **Ask for my OK** (the default) or **Auto**: with Auto nothing waits for your OK after such a tool, in any chat, and the choices per source say **Auto is on**. See [Auto](chief.md#auto).
+
 ## Read more
 
 - [docs/agent-tools.md](../agent-tools.md): MCP servers, signing in, the web, the browser, built-in tools and every safety rule, in full.

@@ -1,0 +1,30 @@
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ ● GFW-1 · Files
+> Split GA-403's plan into cards                     │ Card GFW-1 2
+                                                     │   mollie-webhook-sample.json                                                                      1.3 KB
+● I'll make one card per phase, in Backlog.          │   order-history.png                                                                               178 KB
+                                                     │
+● hersir - create_task (MCP)                         │ Project Groene Fiets webshop 1
+  ⎿  Made GA-404 in Backlog                          │   api-notes.md                                                                                    2.3 KB
+● hersir - move_task (MCP)                           │
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │ Client De Groene Fiets 2
+                                                     │   brand-guide.pdf                                                                                 2.4 MB
+>                                                    │   colours.txt                                                                                       96 B
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+ ◆ 8 need you   ● 3 at work                                                                                                                  Demo data   ? keys

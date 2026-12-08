@@ -1,0 +1,30 @@
+ Chief                ◆ 2 calls wait for your OK · y │ Clients 3 · All · f shows another
+                                                     │ Client               Main contact    City       KvK       BTW-nummer      Projects  Open  Status
+                                                     │ Atelier Mees         —               Haarlem                                     0     0  Lead
+                                                     │ De Groene Fiets      —               Utrecht    68873310  NL857712093B01         1     4  Active
+                                                     │ Kade Logistics B.V.  Marloes Visser  Amsterdam  34098812  NL004512378B01         1     4  Active
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+ This source has no terminals.                       │
+ Enter tries again · n starts a new session          │
+ ◆ 8 need you   ● 3 at work                                                                                                                  Test data   ? keys

@@ -131,7 +131,7 @@ impl ClaudeArgs {
 /// parentheses), so the rules come through as they did as separate values. A rule that doesn't start with a letter isn't
 /// a tool's rule and is left out (none of Gizai's does: tool names, allowed commands and MCP servers are checked on save,
 /// and runs leave out a name saved before that); none left: no flag.
-fn tools_flag(flag: &str, rules: &[String]) -> Option<String> {
+pub(crate) fn tools_flag(flag: &str, rules: &[String]) -> Option<String> {
     let rules: Vec<&str> = rules.iter().map(|r| r.trim()).filter(|r| r.starts_with(|c: char| c.is_ascii_alphabetic())).collect();
     (!rules.is_empty()).then(|| format!("{flag}={}", rules.join(",")))
 }

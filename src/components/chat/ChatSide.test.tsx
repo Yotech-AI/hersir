@@ -67,7 +67,7 @@ const chat = (n: number): ChatThread => ({ id: `c${n}`, agentId: "lead", title: 
 const HERD = "/home/you/Herd";
 const session = (id: string, name: string, more: Partial<TerminalSession> = {}): TerminalSession => ({
   id, name, folder: `${HERD}/doq-studio`, folderPath: "~/Herd/doq-studio", taskId: null, shell: "sh", busy: null, ended: null,
-  cols: 80, rows: 24, openedAt: 1, ...more,
+  cols: 80, rows: 24, openedAt: 1, attachedTo: null, ...more,
 });
 /** The Chat page of chat `id` (New chat without, the Archive with `archive`), as the page tells chatSide it shows. */
 const page = (id?: string, archive = false) => {
@@ -321,7 +321,9 @@ describe("the layout's CSS", () => {
         expect(body, `${name}: ${selectors}`).not.toMatch(/(^|;|\s)(margin(-left|-right|-inline(-start|-end)?)?|left|right|inset|translate|transform|justify-self|align-self|float)\s*:/);
       }
     }
-    expect(others.sort()).toEqual(["app.css: .archive-head .chat-col", "app.css: .chat-composer .chat-col"]);
+    // GA-398: the phone's (the web app under 600px, which has no side island) set its padding and let it fill the island
+    expect(others.sort()).toEqual(["app.css: .archive-head .chat-col", "app.css: .chat-composer .chat-col",
+      "app.css: .web-app.phone .chat-col", "app.css: .web-app.phone .chat-composer .chat-col"]);
     // the comment above the side island's rules says so too
     expect(appCss).toContain("The conversation, the text box and the Archive stay centred in their column,\n   with the side island as without it (GA-302).");
     expect(appCss).not.toContain("start at the left of their column");

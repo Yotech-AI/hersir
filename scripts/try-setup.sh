@@ -56,4 +56,5 @@ if [ "$(uname)" = Linux ] && ! lspci 2>/dev/null | grep -qi nvidia; then
   export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
 fi
 echo "Hersir on the test data in ${DATA/#$HOME/~}, starting with the onboarding. Quit it with Cmd+Q (Ctrl+Q on Linux)."
-exec "$BIN/hersir"
+# --window: in a terminal, hersir alone opens the terminal app (GA-417)
+exec "$BIN/hersir" --window

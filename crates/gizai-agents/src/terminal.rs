@@ -1,13 +1,19 @@
 //! Terminals (GA-133): your shell in a pseudo-terminal, as many as you open, kept in memory while Gizai runs and never
 //! written anywhere: no file, database row, log, Memory note or card gets what a terminal shows or is sent
-//! (docs/research/terminal.md §3.2, §5.5 and §5.6). Gizai's window is their only user; no agent or Chief tool
-//! reaches them. The app checks the folder first (src-tauri/src/terminal.rs).
+//! (docs/research/terminal.md §3.2, §5.5 and §5.6). Gizai's window and the terminal app on this computer (GA-404) are
+//! their only users; no agent or Chief tool reaches them. The app checks the folder first (src-tauri/src/terminal.rs).
+//! GA-407: the Chief's CLI runs in one too, started by the app in the Chief's own folder (src-tauri/src/chief_terminal.rs);
+//! `tree` gives its program's process tree, to which the app binds the CLI's key for Hersir's tools.
 //! - A terminal is portable-pty's pseudo-terminal (ConPTY on Windows) with a shell in it (`os::user_shell`), started in
 //!   an Editor folder with the environment it is given (`environment`).
 //! - Output: a thread per terminal reads up to 64 KB at a time and keeps the last 256 KB; another sends what came to the
 //!   window's listener (`attach`), at most one message every 8 ms. The window acknowledges what it has written (`ack`):
 //!   with more than 500,000 bytes not acknowledged, reading pauses until fewer than 200,000 are, and the program waits
 //!   in its write meanwhile, as in any terminal. A new listener replaces the last one and first gets the bytes kept.
+//! - GA-423: one place at a time, the place that attached last (`attach_to`): the window or the terminal app (`Place`),
+//!   listed as `attachedTo`. The place that had it hears who took it (`Taken`) and gets nothing more. A place that lets
+//!   go (`detach`), or whose listener fails (the window closed or reloaded), frees it: `attachedTo` null. Every change of
+//!   `attachedTo` goes out with the list (`Changed`).
 //! - Input goes to a thread of the terminal's own, so the window never waits on a program that doesn't read. On Windows
 //!   that thread also resizes and closes the pseudo console: ConPTY's calls can wait on the terminal.
 //! - `busy`: the program in the foreground when it isn't the shell, looked at about once a second.
@@ -42,6 +48,8 @@ const PAUSE_ABOVE: u64 = 500_000;
 const GO_ON_BELOW: u64 = 200_000;
 /// How often `busy` is looked at.
 const BUSY_EVERY: Duration = Duration::from_secs(1);
+/// GA-423: how long a terminal opened for a place (`open_for`) shows there before that place attaches.
+const HELD_FOR: Duration = Duration::from_secs(10);
 /// Linux and macOS: how long `close` waits after SIGHUP before SIGKILL.
 const KILL_AFTER: Duration = Duration::from_secs(3);
 /// The longest name, in characters.
@@ -73,6 +81,29 @@ pub struct TerminalSession {
     pub rows: u16,
     /// Ms since 1970.
     pub opened_at: i64,
+    /// GA-423: the place its output goes to now ("window", "hersir-tui"); None (null): nowhere.
+    #[serde(default)]
+    pub attached_to: Option<Place>,
+}
+
+/// GA-423: a place a terminal shows in, one at a time (`Terminals::attach_to`): `attachedTo` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Place {
+    /// Hersir's window ("window": `terminal_attach`, contract CT).
+    Window,
+    /// The terminal app on this computer ("hersir-tui": C1's `attach`).
+    HersirTui,
+}
+
+impl Place {
+    /// Its name, as `attachedTo` and C1's `terminal-taken` say it: "window", "hersir-tui".
+    pub fn name(self) -> &'static str {
+        match self {
+            Place::Window => "window",
+            Place::HersirTui => "hersir-tui",
+        }
+    }
 }
 
 /// How a terminal's shell ended.
@@ -113,7 +144,11 @@ pub struct Start {
 /// The window's listener for a terminal's output: it takes one message of bytes, and says false when it is gone.
 pub type Output = Box<dyn FnMut(Vec<u8>) -> bool + Send>;
 
-/// Told the whole list after an open, a rename, a close, a shell's end and a change of `busy`.
+/// GA-423: told once, when another place's attach takes the terminal from a listener: the place that took it. Not told
+/// when the place lets go itself (`detach`), its listener fails, or the terminal closes.
+pub type Taken = Box<dyn FnOnce(Place) + Send>;
+
+/// Told the whole list after an open, a rename, a close, a shell's end and a change of `busy` or of `attachedTo`.
 pub type Changed = Arc<dyn Fn(Vec<TerminalSession>) + Send + Sync>;
 
 /// The environment of a terminal's shell: `own` (Hersir's) with `path` as PATH (the PATH runs get), TERM=xterm-256color,
@@ -181,6 +216,17 @@ impl Terminals {
     /// Starts `start.program` in a new pseudo-terminal in `start.folder` and adds it to the list; `changed` hears of it
     /// and of everything that happens to it later. Nothing starts when the pseudo-terminal or the shell can't.
     pub fn open(&self, start: Start, changed: Changed) -> Result<TerminalSession, String> {
+        self.open_held(start, changed, None)
+    }
+
+    /// GA-423: `open` for `place`, which attaches next (hersir-tui opening the Chief's session): the list says it shows
+    /// there from the start, so the window, which takes what shows nowhere, doesn't take it before that attach comes.
+    /// When `place` hasn't attached within `HELD_FOR`, it shows nowhere.
+    pub fn open_for(&self, start: Start, changed: Changed, place: Place) -> Result<TerminalSession, String> {
+        self.open_held(start, changed, Some(place))
+    }
+
+    fn open_held(&self, start: Start, changed: Changed, held: Option<Place>) -> Result<TerminalSession, String> {
         // GA-322: not in a card worktree whose git folder a run changed, which the shell's git (its prompt's too) follows
         if let Some(why) = crate::worktree::card_problem(std::path::Path::new(&start.folder)) {
             return Err(why);
@@ -219,7 +265,7 @@ impl Terminals {
         let job = {
             let added = os::Job::new().and_then(|job| {
                 let process = child.as_raw_handle().ok_or_else(|| io::Error::other("it has no handle"))?;
-                job.add(process as _).map(|()| job)
+                job.add(process as _).map(|()| Arc::new(job))
             });
             match added {
                 Ok(job) => job,
@@ -240,7 +286,7 @@ impl Terminals {
             opened_at: now_ms(),
             pid,
             state: Mutex::new(State { name: String::new(), busy: None, ended: None, cols, rows, closing: false }),
-            out: Mutex::new(Out::default()),
+            out: Mutex::new(Out { place: held, held_until: held.map(|_| Instant::now() + HELD_FOR), ..Out::default() }),
             out_moved: Condvar::new(),
             pty: Mutex::new(Some(pty.master)),
             todo: Mutex::new(Some(todo)),
@@ -285,19 +331,63 @@ impl Terminals {
         Ok(session.view())
     }
 
-    /// Sends the terminal's output to `output`: first what it kept (at most 256 KB, from the start of a line once it
-    /// has dropped older output), then everything new, in order. It replaces the listener attached before.
+    /// The window's attach (`attach_to` with `Place::Window`, told nothing when another place takes it: the window reads
+    /// `attachedTo`).
     pub fn attach(&self, id: &str, output: Output) -> Result<(), String> {
+        self.attach_to(id, Place::Window, output, None).map(|_| ())
+    }
+
+    /// Sends the terminal's output to `output`: first what it kept (at most 256 KB, from the start of a line once it
+    /// has dropped older output), then everything new, in order. It replaces the listener attached before, which gets
+    /// nothing more; its `taken` hears `place`. `attachedTo` becomes `place`, and a change of it goes out with the list.
+    /// Answers this attach's number, for `detach`.
+    pub fn attach_to(&self, id: &str, place: Place, output: Output, taken: Option<Taken>) -> Result<u64, String> {
         let s = self.find(id)?;
-        let mut out = lock(&s.out);
-        out.generation += 1;
-        out.listener = Some(output);
-        out.attached = true;
-        out.pending = kept(&out.kept, out.wrapped);
-        out.unacked = out.pending.len() as u64;
-        out.paused = out.unacked > PAUSE_ABOVE;
-        s.out_moved.notify_all();
-        Ok(())
+        let (before, told, attachment) = {
+            let mut out = lock(&s.out);
+            if out.closing {
+                return Err(closed());
+            }
+            out.generation += 1;
+            out.listener = Some(output);
+            out.attached = true;
+            out.pending = kept(&out.kept, out.wrapped);
+            out.unacked = out.pending.len() as u64;
+            out.paused = out.unacked > PAUSE_ABOVE;
+            out.held_until = None;
+            let before = out.place.replace(place);
+            let told = std::mem::replace(&mut out.taken, taken);
+            s.out_moved.notify_all();
+            (before, told, out.generation)
+        };
+        // outside the lock: a place that hears it may call back (`ack`, `detach`)
+        if let Some(told) = told {
+            told(place);
+        }
+        if before != Some(place) {
+            s.tell();
+        }
+        Ok(attachment)
+    }
+
+    /// GA-423: the place that attached with `attachment` (`attach_to`'s answer) lets the terminal go. When it still has
+    /// it, the output goes nowhere from now on (the terminal keeps it for the next attach) and `attachedTo` is null at
+    /// once, told with the list, also when the terminal prints nothing. When another place took it since, or the
+    /// terminal is closed, nothing changes.
+    pub fn detach(&self, id: &str, attachment: u64) {
+        let Ok(s) = self.find(id) else { return };
+        let freed = {
+            let mut out = lock(&s.out);
+            if out.generation != attachment || !out.attached {
+                return;
+            }
+            // a send under way to this listener drops it when it returns (`send_loop`)
+            out.generation += 1;
+            s.let_go(&mut out)
+        };
+        if freed {
+            s.tell();
+        }
     }
 
     /// Types `data` into the terminal: as UTF-8, or with `binary` one byte per character (xterm.js's onBinary, as
@@ -391,6 +481,20 @@ impl Terminals {
         }
     }
 
+    /// GA-407: the terminal's program and everything it starts, as `os::Tree::contains` checks them: on Linux and macOS
+    /// the session the program leads (a pseudo-terminal's first program leads one of its own), on Windows the terminal's
+    /// Job Object. For a terminal that is open and still runs its program; else why not.
+    pub fn tree(&self, id: &str) -> Result<os::Tree, String> {
+        let s = self.find(id)?;
+        if lock(&s.state).ended.is_some() || s.reaped.load(Ordering::SeqCst) {
+            return Err(closed());
+        }
+        #[cfg(unix)]
+        return Ok(os::Tree::session_led_by(s.pid));
+        #[cfg(windows)]
+        return Ok(os::Tree::in_job(s.job.clone()));
+    }
+
     fn find(&self, id: &str) -> Result<Arc<Session>, String> {
         lock(&self.list.sessions).iter().find(|s| s.id == id).cloned().ok_or_else(closed)
     }
@@ -428,9 +532,9 @@ struct Session {
     /// Linux and macOS: stops the reader and the writer when the terminal closes.
     #[cfg(unix)]
     wake: Wake,
-    /// Windows: the shell and everything it starts.
+    /// Windows: the shell and everything it starts (shared with its `Tree`, GA-407).
     #[cfg(windows)]
-    job: os::Job,
+    job: Arc<os::Job>,
     list: Weak<List>,
     changed: Changed,
 }
@@ -457,8 +561,15 @@ struct Out {
     listener: Option<Output>,
     /// A listener is attached (also while the sender calls it): what is read goes to `pending`.
     attached: bool,
-    /// Counts the listeners attached, so a send to one that was replaced meanwhile doesn't bring it back.
+    /// Counts the listeners attached (and let go), so a send to one that was replaced meanwhile doesn't bring it back.
     generation: u64,
+    /// GA-423: where the listener's output goes (`attachedTo`), or the place it was opened for (`held_until`); None
+    /// while none is attached.
+    place: Option<Place>,
+    /// GA-423: what the listener's place hears when another place takes the terminal.
+    taken: Option<Taken>,
+    /// GA-423: opened for `place` (`open_for`), which hasn't attached yet: until then the list says it shows there.
+    held_until: Option<Instant>,
     /// Sent, or about to be, and not acknowledged.
     unacked: u64,
     paused: bool,
@@ -498,6 +609,8 @@ type Writer = Box<dyn Write + Send>;
 
 impl Session {
     fn view(&self) -> TerminalSession {
+        // never both locks at once (the sender holds `out` while it decides, and never takes `state` meanwhile)
+        let attached_to = lock(&self.out).place;
         let st = lock(&self.state);
         TerminalSession {
             id: self.id.clone(),
@@ -511,7 +624,22 @@ impl Session {
             cols: st.cols,
             rows: st.rows,
             opened_at: self.opened_at,
+            attached_to,
         }
+    }
+
+    /// GA-423: no listener any more (it let go, or it failed): what was read and not sent is dropped (the terminal keeps
+    /// it for the next attach), and reading goes on. Whether `attachedTo` changed (to null), for the caller to tell
+    /// once it has let go of `out`.
+    fn let_go(&self, out: &mut Out) -> bool {
+        out.listener = None;
+        out.taken = None;
+        out.attached = false;
+        out.pending.clear();
+        out.unacked = 0;
+        out.paused = false;
+        self.out_moved.notify_all();
+        out.place.take().is_some()
     }
 
     fn name(&self) -> String {
@@ -624,6 +752,19 @@ impl Session {
                 continue;
             }
             let mut until = next_look;
+            // GA-423: opened for a place that didn't attach in time (`open_for`): it shows nowhere, for the window to take
+            if let Some(at) = out.held_until {
+                if at <= now {
+                    out.held_until = None;
+                    if out.place.take().is_some() {
+                        drop(out);
+                        self.tell();
+                        out = lock(&self.out);
+                    }
+                    continue;
+                }
+                until = until.min(at);
+            }
             if !out.pending.is_empty() && out.listener.is_some() {
                 let at = next_send(out.last_sent, now);
                 if at <= now {
@@ -638,13 +779,12 @@ impl Session {
                     if out.generation == generation {
                         if alive {
                             out.listener = Some(listener);
-                        } else {
-                            // gone (the window reloaded): reading goes on, for the next listener
-                            out.attached = false;
-                            out.pending.clear();
-                            out.unacked = 0;
-                            out.paused = false;
-                            self.out_moved.notify_all();
+                        } else if self.let_go(&mut out) {
+                            // gone (the window closed or reloaded, a client's connection ended): reading goes on, for
+                            // the next listener, and the list says it shows nowhere (GA-423)
+                            drop(out);
+                            self.tell();
+                            out = lock(&self.out);
                         }
                     }
                     continue;
@@ -883,6 +1023,9 @@ impl Session {
             out.attached = false;
             out.pending = Vec::new();
             out.kept = VecDeque::new();
+            // it leaves the list: no place has it, and none hears that it was taken
+            out.place = None;
+            out.taken = None;
             self.out_moved.notify_all();
         }
         #[cfg(windows)]

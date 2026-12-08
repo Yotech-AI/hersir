@@ -80,7 +80,8 @@ export function ChatBoardBody() {
   const { teams, first, teamId } = useBoardTeam(project);
   const { data: team } = useData(() => (teamId === undefined ? Promise.resolve(null) : getTeam(teamId)), [teamId ?? "-"]);
   const { data: fetched } = useData(() => (project === undefined ? Promise.resolve(null) : listTasks(project ? { projectId: project.id } : {})), [project === undefined ? "-" : project?.id ?? ""]);
-  const [tasks, setTasks] = useState<Task[]>([]);
+  // GA-421: kept cards (useData) show in the first render
+  const [tasks, setTasks] = useState<Task[]>(() => fetched ?? []);
   useEffect(() => { if (fetched) setTasks(fetched); }, [fetched]);
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;

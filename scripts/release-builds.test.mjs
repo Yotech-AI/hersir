@@ -118,7 +118,7 @@ describe("Release builds: when it runs, and who may write to a release", () => {
 
   it("reads with its token everywhere, and only 'upload to the release' may write, never on a pull request", () => {
     expect(on).toContain("\npermissions:\n  contents: read\n");
-    expect(JOBS).toEqual(["what", "build", "sums", "upload"]);
+    expect(JOBS).toEqual(["what", "build", "web", "sums", "upload"]);
     expect(workflow.split("contents: write")).toHaveLength(2);
     for (const id of JOBS.filter((j) => j !== "upload")) expect(job(id), id).not.toContain("permissions:");
     const upload = job("upload");
@@ -157,22 +157,24 @@ describe("Release builds: when it runs, and who may write to a release", () => {
     );
   });
 
-  it("uploads nothing when a build fails: SHA256SUMS waits for all three builds, and the upload for SHA256SUMS", () => {
+  it("uploads nothing when a build fails: SHA256SUMS waits for all three builds and the PWA's (GA-401), and the upload for SHA256SUMS", () => {
     expect(job("build")).toContain("      fail-fast: false\n");
-    expect(job("sums")).toContain("    needs: [what, build]\n");
+    expect(job("web")).toContain("    needs: what\n");
+    expect(job("sums")).toContain("    needs: [what, build, web]\n");
     expect(job("upload")).toContain("    needs: [what, sums]\n");
     // nothing runs a job after a failure anyway
     expect(workflow).not.toMatch(/always\(\)|failure\(\)|cancelled\(\)|continue-on-error/);
   });
 
-  it("names its checks as RELEASING.md does: What to build, build <system>, SHA256SUMS and upload to the release", () => {
-    expect(JOBS.map(jobName)).toEqual(["What to build", "build ${{ matrix.system }}", "SHA256SUMS", "upload to the release"]);
+  it("names its checks as RELEASING.md does: What to build, build <system>, build web, SHA256SUMS and upload to the release", () => {
+    expect(JOBS.map(jobName)).toEqual(["What to build", "build ${{ matrix.system }}", "build web", "SHA256SUMS", "upload to the release"]);
     const releasing = read("docs/RELEASING.md");
     for (const check of [
       "What to build",
       "build linux-x86_64",
       "build macos-arm64",
       "build windows-x86_64",
+      "build web",
       "SHA256SUMS",
       "upload to the release",
     ]) {
@@ -217,10 +219,11 @@ describe("Release builds: the three systems and their archives (the contract)", 
 
   it("packs exactly the files --skip-build installs, at the paths the build leaves them", () => {
     const pack = stepRun("Pack (Linux, macOS)");
-    expect(pack).toContain("target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app\n");
-    expect(pack).toContain("-czf \"$out\" target/release/hersir target/release/hersir-mcp\n");
+    // GA-417: hersir-tui, Hersir in a terminal, in each archive
+    expect(pack).toContain("target/release/hersir target/release/hersir-mcp target/release/hersir-tui target/release/bundle/macos/Hersir.app\n");
+    expect(pack).toContain("-czf \"$out\" target/release/hersir target/release/hersir-mcp target/release/hersir-tui\n");
     const zip = stepRun("Pack (Windows)");
-    expect(zip).toContain("foreach ($p in @('hersir.exe', 'hersir-mcp.exe'))");
+    expect(zip).toContain("foreach ($p in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe'))");
     expect(zip).toContain('"target/release/$p"');
   });
 
@@ -406,18 +409,18 @@ describe.runIf(linux)("Release builds: the system packages on ubuntu-22.04, as i
 
 // Pack (Linux, macOS), then the check: the archive unpacked into a copy of the source (install.sh, tauri.conf.json and
 // the icons), installed with the real install.sh --skip-build into a scratch prefix, home and data folder. The build is
-// a stand-in: a hersir that says its version (GA-248: the programs are hersir and hersir-mcp).
+// a stand-in: a hersir that says its version (GA-248: the programs are hersir and hersir-mcp; GA-417: and hersir-tui).
 describe.runIf(linux)("Release builds: the Linux archive, and its check with install.sh --skip-build", () => {
   const pack = stepRun("Pack (Linux, macOS)");
   const check = stepRun("Check the archive (Linux, macOS)");
   const ARCHIVE = "hersir-1.2.3-linux-x86_64.tar.gz";
 
   // A build in target/release whose hersir says hersir <says>, packed; and a fresh copy of the source to unpack it into.
-  function packed({ says = "1.2.3", files = ["hersir", "hersir-mcp"] } = {}) {
+  function packed({ says = "1.2.3", tuiSays = says, files = ["hersir", "hersir-mcp", "hersir-tui"] } = {}) {
     const dir = folder("archive");
     const build = join(dir, "build");
     for (const f of files) {
-      tool(join(build, "target", "release"), f, `#!/bin/sh\n[ "$1" = --version ] && echo "${f} ${says}"\nexit 0\n`);
+      tool(join(build, "target", "release"), f, `#!/bin/sh\n[ "$1" = --version ] && echo "${f} ${f === "hersir-tui" ? tuiSays : says}"\nexit 0\n`);
     }
     writeFileSync(join(build, "target", "release", "hersir.d"), "not in the archive\n");
     const temp = join(dir, "runner-temp");
@@ -441,11 +444,11 @@ describe.runIf(linux)("Release builds: the Linux archive, and its check with ins
       HERSIR_DATA_DIR: join(temp, "scratch", "share", "hersir"),
     });
 
-  it("holds target/release/hersir and target/release/hersir-mcp and nothing else, owned by root", () => {
+  it("holds target/release/hersir, target/release/hersir-mcp and target/release/hersir-tui and nothing else, owned by root", () => {
     const { pack: r, archive } = packed();
     expect(r.status, r.out).toBe(0);
     const list = spawnSync("tar", ["--numeric-owner", "-tzvf", archive], { encoding: "utf8" }).stdout.trim().split("\n");
-    expect(list.map((l) => l.split(/\s+/).at(-1))).toEqual(["target/release/hersir", "target/release/hersir-mcp"]);
+    expect(list.map((l) => l.split(/\s+/).at(-1))).toEqual(["target/release/hersir", "target/release/hersir-mcp", "target/release/hersir-tui"]);
     for (const line of list) expect(line).toMatch(/^-rwx\S+ 0\/0 /);
   });
 
@@ -454,8 +457,9 @@ describe.runIf(linux)("Release builds: the Linux archive, and its check with ins
     const r = checked(build);
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("hersir --version: hersir 1.2.3\n");
+    expect(r.out).toContain("hersir-tui --version: hersir-tui 1.2.3\n");
     const prefix = join(build.temp, "scratch");
-    expect(readdirSync(join(prefix, "lib", "hersir")).sort()).toEqual(["hersir", "hersir-launch", "hersir-mcp"]);
+    expect(readdirSync(join(prefix, "lib", "hersir")).sort()).toEqual(["hersir", "hersir-launch", "hersir-mcp", "hersir-tui"]);
     expect(existsSync(join(prefix, "bin", "hersir"))).toBe(true);
     expect(existsSync(join(prefix, "share", "applications", "hersir.desktop"))).toBe(true);
     expect(existsSync(join(prefix, "lib", "gizai")) || existsSync(join(prefix, "bin", "gizai"))).toBe(false);
@@ -470,22 +474,42 @@ describe.runIf(linux)("Release builds: the Linux archive, and its check with ins
   });
 
   it("fails when the build has no hersir-mcp: the pack can't find it", () => {
-    const r = packed({ files: ["hersir"] }).pack;
+    const r = packed({ files: ["hersir", "hersir-tui"] }).pack;
     expect(r.status).not.toBe(0);
+  });
+
+  // GA-417
+  it("fails when the build has no hersir-tui: the pack can't find it", () => {
+    const r = packed({ files: ["hersir", "hersir-mcp"] }).pack;
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain("target/release/hersir-tui");
+  });
+
+  it("fails when the installed hersir-tui says another version than hersir", () => {
+    const r = checked(packed({ tuiSays: "1.2.2" }));
+    expect(r.status).toBe(1);
+    expect(r.out).toContain("hersir --version: hersir 1.2.3\n");
+    expect(r.out).toContain("The installed hersir-tui says hersir-tui 1.2.2, not hersir-tui 1.2.3.");
   });
 });
 
 // Write SHA256SUMS, in a folder with the downloaded archives (each holding its own name).
 describe.runIf(linux)("Release builds: SHA256SUMS", () => {
   const script = stepRun("Write SHA256SUMS");
-  const NAMES = ["hersir-1.2.3-linux-x86_64.tar.gz", "hersir-1.2.3-macos-arm64.tar.gz", "hersir-1.2.3-windows-x86_64.zip"];
+  // GA-401: the PWA's zip is the last line
+  const NAMES = [
+    "hersir-1.2.3-linux-x86_64.tar.gz",
+    "hersir-1.2.3-macos-arm64.tar.gz",
+    "hersir-1.2.3-windows-x86_64.zip",
+    "hersir-web-1.2.3.zip",
+  ];
   const step = (names, env = {}) => {
     const dir = folder("sums");
     for (const name of names) writeFileSync(join(dir, name), `${name}\n`);
     return { dir, ...runStep(script, dir, { TAG: "", ...env }) };
   };
 
-  it("lists the three archives, one line each as sha256sum writes it, and sha256sum -c passes", () => {
+  it("lists the three archives and the PWA's zip last, one line each as sha256sum writes it, and sha256sum -c passes", () => {
     const r = step(NAMES, { TAG: "v1.2.3" });
     expect(r.status, r.out).toBe(0);
     const sums = readFileSync(join(r.dir, "SHA256SUMS"), "utf8");
@@ -500,8 +524,10 @@ describe.runIf(linux)("Release builds: SHA256SUMS", () => {
   });
 
   it.each([
-    ["one archive is missing", NAMES.slice(0, 2)],
-    ["one is another version", [NAMES[0], "hersir-1.2.4-macos-arm64.tar.gz", NAMES[2]]],
+    ["one archive is missing", [NAMES[0], NAMES[2], NAMES[3]]],
+    ["the PWA's zip is missing", NAMES.slice(0, 3)],
+    ["one is another version", [NAMES[0], "hersir-1.2.4-macos-arm64.tar.gz", NAMES[2], NAMES[3]]],
+    ["the PWA's zip is another version", [...NAMES.slice(0, 3), "hersir-web-1.2.4.zip"]],
     ["there is one too many", [...NAMES, "hersir-1.2.3-linux-arm64.tar.gz"]],
   ])("fails when %s", (_, names) => {
     const r = step(names);
@@ -520,7 +546,12 @@ describe.runIf(linux)("Release builds: SHA256SUMS", () => {
 // Upload to the release, in a folder with what the run kept, with a stand-in gh whose release lists $ASSETS.
 describe.runIf(linux)("Release builds: the upload", () => {
   const script = stepRun("Upload to the release");
-  const NAMES = ["hersir-1.2.3-linux-x86_64.tar.gz", "hersir-1.2.3-macos-arm64.tar.gz", "hersir-1.2.3-windows-x86_64.zip"];
+  const NAMES = [
+    "hersir-1.2.3-linux-x86_64.tar.gz",
+    "hersir-1.2.3-macos-arm64.tar.gz",
+    "hersir-1.2.3-windows-x86_64.zip",
+    "hersir-web-1.2.3.zip",
+  ];
   const ALL = [...NAMES, "SHA256SUMS"];
   const GH = `#!/bin/sh
 { printf 'gh'; for a in "$@"; do printf ' [%s]' "$a"; done; echo; } >> "$RAN"
@@ -540,7 +571,7 @@ exit 0
     expect(script).not.toContain("${{");
   });
 
-  it("uploads the three archives, then SHA256SUMS, replacing any, and checks the release lists the four", () => {
+  it("uploads the three archives and the PWA's zip, then SHA256SUMS, replacing any, and checks the release lists the five", () => {
     const r = step({ assets: ["hersir-1.2.2-linux-x86_64.tar.gz", ...ALL] });
     expect(r.status, r.out).toBe(0);
     expect(r.ran).toEqual([
@@ -586,6 +617,48 @@ describe("Release builds: the docs", () => {
     expect(rule).toContain("on macOS, the ad-hoc signature every Apple silicon build has");
     expect(rule).toContain("never set up an account or buy a certificate");
     expect(releasing).not.toContain("No binaries attached yet");
+  });
+
+  // GA-422 QA: the PWA's one-time setup, by the variables' names as Jeffrey sets them, word for word.
+  it("RELEASING.md's one-time setup lists HERSIR_WEB_R2, HERSIR_WEB_CLIENT_ID and HERSIR_WEB_VAPID_PUBLIC_KEY, with where they come from and where to set them", () => {
+    const sections = releasing.split(/\n(?=## )/);
+    const setup = sections.find((s) => s.startsWith("## The PWA's one-time setup\n"));
+    expect(setup).toBeDefined();
+    // before Making a release, which needs it
+    expect(sections.indexOf(setup)).toBe(sections.findIndex((s) => s.startsWith("## Making a release\n")) - 1);
+    expect(setup).toContain("Settings → Secrets and variables → Actions → Variables");
+    const item = (name) => setup.split("\n").find((l) => l.startsWith(`- \`${name}\`: `));
+    expect(item("HERSIR_WEB_R2")).toContain("`https://<account id>.eu.r2.cloudflarestorage.com`");
+    const client = item("HERSIR_WEB_CLIENT_ID");
+    expect(client).toContain("Hersir Cloud's RUNBOOK, step 8");
+    expect(client).toContain('`php artisan passport:client --public --name="Hersir web" --redirect_uri=https://app.hersir.dev/callback`');
+    expect(client).toContain("a UUID in lowercase hex");
+    expect(client).toContain("`VITE_HERSIR_WEB_CLIENT_ID`");
+    const vapid = item("HERSIR_WEB_VAPID_PUBLIC_KEY");
+    expect(vapid).toContain("Hersir Cloud's RUNBOOK, step 9");
+    expect(vapid).toContain("the `VAPID_PUBLIC_KEY` that `php artisan webpush:vapid --show` prints");
+    expect(vapid).toContain("87 base64url characters starting with `B`");
+    expect(vapid).toContain("`VITE_VAPID_PUBLIC_KEY`");
+    expect(vapid).toContain("Never its `VAPID_PRIVATE_KEY`");
+    expect(setup).toContain("A pull request without them builds with a stand-in for each, and a warning");
+    expect(setup).toContain("`scripts/web-release.mjs settings`");
+    // the zip's item in Making a release links to it, by the anchor GitHub gives the heading
+    const anchor = "the-pwas-one-time-setup";
+    expect("The PWA's one-time setup".toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-")).toBe(anchor);
+    const zip = releasing.split("\n").find((l) => l.trim().startsWith("- `hersir-web-X.Y.Z.zip`: "));
+    expect(zip).toContain(`(#${anchor})`);
+    for (const name of ["HERSIR_WEB_R2", "HERSIR_WEB_CLIENT_ID", "HERSIR_WEB_VAPID_PUBLIC_KEY"]) expect(zip).toContain(`\`${name}\``);
+  });
+
+  it("remote.md says a release sets the VAPID key and the client id from the two variables, with the PWA's own sentences", () => {
+    const remote = read("docs/remote.md").replace(/\n/g, " ");
+    expect(remote).toContain(
+      "A release sets the VAPID key from the repository's variable `HERSIR_WEB_VAPID_PUBLIC_KEY` and the client id from `HERSIR_WEB_CLIENT_ID`",
+    );
+    expect(remote).toContain('a build without it says "This build of Hersir has no Hersir Cloud client id (VITE_HERSIR_WEB_CLIENT_ID)." at sign-in');
+    expect(read("src/web/signin.ts")).toContain('"This build of Hersir has no Hersir Cloud client id (VITE_HERSIR_WEB_CLIENT_ID)."');
+    expect(remote).toContain(`A build without it says "Notifications can't be turned on in this version of Hersir." at Allow notifications.`);
+    expect(read("src/web/notify.ts")).toContain(`export const NO_KEY = "Notifications can't be turned on in this version of Hersir.";`);
   });
 
   it("PLATFORMS.md says the same: the workflow, the three archives, and no binaries line left", () => {

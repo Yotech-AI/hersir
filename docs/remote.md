@@ -22,6 +22,9 @@ relays them, and this page has them as they are now.
 | The desktop as a device: the window's commands for another host, `host_select` | `src-tauri/src/remote/forward.rs` |
 | Files in and out: uploads, `remote:` paths, blob answers | `src-tauri/src/remote/files.rs` |
 | The host's directory, `repo_elsewhere` | `src-tauri/src/remote/directory.rs` |
+| Pushes to the phone: who gets one, `remote_push_set` (GA-399) | `src-tauri/src/remote/push.rs`, `src-tauri/src/notifications.rs` |
+| A push's key, its sealed body and `POST /push`; the test vector | `crates/gizai-cloud-client/src/push.rs`, `crates/gizai-cloud-client/tests/push-vector.json` |
+| The phone's side of pushes: the service worker, Allow notifications, installing (GA-400) | `src/web/sw.ts`, `src/web/push.ts`, `src/web/notify.ts`, `src/web/WebSettings.tsx`, `public/` |
 | The tables (schema 26) | `crates/gizai-core/migrations/0026_remote.sql` |
 
 ## The switch
@@ -172,8 +175,9 @@ then runs it with the same function as its own window, so every rule of the comm
 allowlist is research 3.12's groups *as they are* and *need a change*, plus `project_time`, the Docs page's
 `docs_index`, `docs_source` and `docs_commit`, `cloud_status` (read-only on a device's Settings) and `you_id` (*You on
 another computer*): the `remote_commands!` list in `dispatch.rs`. Every other command is on its `HOST_ONLY`. Beyond the
-window's commands, every device may call the session's own (`SESSION`): `remote_directory`, `remote_take_upload` and
-`remote_file`. An answer is `ok`, `blob` (*Files*), or `err` with a sentence and a kind:
+window's commands, every device may call the session's own (`SESSION`): `remote_directory`, `remote_take_upload`,
+`remote_file` and `remote_push_set` (*Pushes to the phone*). An answer is `ok`, `blob` (*Files*), or `err` with a sentence
+and a kind:
 
 | Kind | When | Sentence (PC is the host's name, MacBook the device's) |
 |---|---|---|
@@ -206,7 +210,9 @@ A device sends `{ "t": "watch", "events": [...] }` to the host its window shows,
 `update-changed`), and `{ "t": "watch", "events": [] }` to a host it no longer shows; a new session watches nothing until
 the device says so. The host sends `{ "t": "event", "name", "payload" }` with the payload its own window gets.
 `run-events` and `chat-events` go at most once every 250 ms per device and per run or chat, with every event since the
-one before, in order; the others go at once (the same one twice in a round, once). A device emits them to its window under
+one before, in order; the others go at once (the same one twice in a round, once), except while that device's batch
+waits: then they wait too, and go right after it (GA-396), so a turn's `chat-changed` never reaches a screen before the
+turn's messages. A device emits them to its window under
 their own names (`Note::Forwarded`) only while the window shows that host, and meanwhile keeps its own eight events out of
 the window. Another computer's events never go on to this computer's own devices.
 
@@ -222,6 +228,19 @@ runs here too (`RUNS_HERE`): it reads this computer's clipboard into a file here
 of `add_files`, `check_files`, `send_chat`, `open_file` and `screenshot_bytes` are in *Files*. `tauri::ipc::Invoke`
 isn't stable across Tauri's minor versions, so Tauri is pinned to 2.12 (`~2.12`).
 
+### How long a page waits (GA-421)
+
+- **The log**: each forwarded call writes a line at debug level in Hersir's log (`logs::debug`, in a debug build, or a
+  release build started with `RUST_LOG=debug`): `forwarded list_tasks: 462406 bytes in 685 ms`, with `as a blob` and
+  when its blob's id came for an answer over 1 MiB, and `refused after … ms` for a refusal.
+- **Kept answers**: the window keeps the last answer of each screen's read in `READS` (`src/lib/share.ts`, at most 50,
+  the least recently used dropped first), so a page opened again draws at once and asks again in the background; an
+  equal answer draws nothing again. A write's notice marks a kept answer old. Another workspace (another host, this
+  computer, a host back after being offline) starts with none, and nothing is kept while the window switches.
+- **Measuring**: `cargo run -p gizai --example remote_perf -- <dir>` pairs a host on `prep_perf`'s workspace in
+  `<dir>/data` with a device through the fake relay, each message `--delay` ms late (`FakeCloud::set_relay_delay`), and
+  prints the Board's and the Chat's reads: their size, whether they came as a blob, and how long the page waits.
+
 ### You on another computer
 
 `app_info` stays the window's own, so its `you_id` is this computer's person. "You" are a person on each host (research
@@ -230,6 +249,19 @@ person. `App.tsx` reads it each time the workspace changes (once `host_select` a
 gives it to the sidebar, the Inbox (`TasksPage inboxFor`), the chat, a card, Memory, the Editor and the Terminal; on this
 computer's workspace it is this computer's own again. So the PC's workspace on the MacBook shows the PC's cards in
 Review and Deploy that wait for you on the PC, and counts them.
+
+### A long chat
+
+The Chat page asks for a chat's messages a page at a time (GA-420: `chat_messages_page`, a read on the allowlist), so a
+long chat opens at once and its answer stays one session message instead of a blob over 1 MiB: the newest 100 when it
+opens, the 100 before the first one shown with Show earlier messages (fewer when they are over 768 KiB of JSON together,
+as tool calls with a long input can be), and at each `chat-changed` (and when the window
+shows again) only the messages after the oldest one that can still change, a tool call of the chat's last answer without
+its result, else after the last one. Without `before` the answer also has the cards the Chief's messages link and the
+calls that put cards on hold anywhere in the chat (only what the Chat page reads of them), so the Board tab's marked cards
+and the held cards under their answer don't need the whole chat. The window keeps the messages of the last 5 chats opened
+(`src/lib/chatPages.ts`), so going back to one shows them before any answer comes; it lets them go when it shows another
+workspace, or its host is back after being offline. `chat_messages`, the whole chat, stays as it was.
 
 ## Files
 
@@ -328,6 +360,98 @@ is `{ hostId, hostName, hostState, offlineSince, projectId, key, name }`.
 with its switch on), the MacBook shows a desktop notification "PC is back" once and forgets the request; one that is
 back already when it is asked is told about at once. `on: false` takes the request back.
 
+## Pushes to the phone (GA-399)
+
+A host sends a paired web device (the PWA) a push when the Chief asks, answers or waits for your OK, so the phone shows
+it while the PWA is closed. It is sealed with a key only the host and the device have: Hersir Cloud passes the bytes to
+the device's push service (`POST /push`, PROTOCOL.md's *Web Push*) and can't read them. The PWA's service worker opens
+it and shows the title and body; a tap opens `url` on that host.
+
+**The device's switch**: the session command `remote_push_set { "on": true | false }` → `{ "on": true | false }`, which
+any device may call (any scope), sets `remote_devices.push_on` for the calling device only. Off by default. A device
+that is removed gets "This device was removed from PC." (`refused`); without a boolean `on`, "remote_push_set needs
+"on": true or false." (`failed`). The PWA subscribes with Hersir Cloud itself (`PUT /devices/me/push`).
+
+**What sends one**: only the Chief's chats, from the same places as the desktop's notifications
+(`src-tauri/src/notifications.rs`):
+
+| `kind` | When | Under | Title (PC is the host's name) | Body |
+|---|---|---|---|---|
+| `leadAsks` | the Chief starts a Question or Approval chat (the Inbox's look) | Settings → Notifications, *The Chief asks you something* | PC: The Chief asks: *chat* | Question about *GA-321* / Approval for *GA-321* (no cards: Question / Approval) |
+| `leadAnswered` | an answer in a chat ended, while Hersir's window on the host is hidden, minimised or not focused (as the desktop's) | *The Chief answers in a chat…* | PC: The Chief answered: *chat* (failed: PC: The Chief couldn't answer: *chat*) | the answer's start, about 160 characters (failed: why) |
+| `approval` | an answer in a chat ended and the chat has calls waiting for your OK (GA-102), or cards its answers put on hold for your OK (GA-101) still on that hold, that it didn't have when its last answer ended | no switch | PC: The Chief waits for your OK: *chat* | 1 action to approve or discard / *n* actions to approve or discard; for cards GA-12 waits on hold for your OK (GA-12, GA-14 wait on hold for your OK); both with " · " between them |
+
+The texts are the desktop's with the host's name first (GA-321's frame N); `url` is always `#/chat/<chat id>`. Each call
+and each card's hold is told once. Cards, the board and the Inbox send no pushes, and neither does *PC is back*.
+
+**Who gets one**: each paired device of kind `web` with push on that isn't removed and isn't connected now (a session
+here, and in presence): a connected device has the session. Nothing while *Use from other devices* is off, while the
+host isn't signed in to Hersir Cloud, or while Hersir quits. At most one push of a kind per device every 30 seconds; one
+Hersir Cloud didn't take (any error) doesn't count, so the next one goes. Hersir Cloud's `409 no_subscription` (the
+device subscribes again), `402`, `429` and any other error never reach you; all but the 409 get a line in Hersir's log.
+
+**The push key**: `HKDF-SHA256(salt = none, ikm = X25519(the host's box key, the device's box key), info =
+"hersir-push-1" ‖ host id ‖ device id)`, 32 bytes. The ids are the devices' Hersir Cloud ids, as text, in lowercase,
+with nothing between them. As for the blob key, HKDF's salt is left out (RFC 5869: 32 zero bytes; WebCrypto: an empty
+`salt`). The host uses its own box secret and the device's `box_pub` pinned at pairing; the device its own box secret
+and the host's: X25519 gives both the same secret. A key that gives the all-zero secret is refused. The host derives it
+for each push and never stores or sends it.
+
+**The sealed body**, at most 2,048 bytes:
+
+```
+"HP1" (3 bytes) ‖ nonce (12 random bytes) ‖ AES-256-GCM(push key, nonce, JSON) with its 16-byte tag at the end, no associated data
+JSON: { "kind": "leadAsks" | "leadAnswered" | "approval", "title", "body", "url": "#/chat/<id>", "host": "<host id>" }
+```
+
+The JSON is UTF-8, its fields in that order. A push whose text would make it larger has its body cut, then its title,
+with "…", and one that still wouldn't fit isn't sent: a body over 2,048 bytes is never posted. `POST /push { "to":
+<device id>, "body": <base64 of the sealed body> }` → 202.
+
+**The test vector** for the PWA's service worker is `crates/gizai-cloud-client/tests/push-vector.json`: RFC 7748's
+X25519 keys (the host is Alice, the device Bob), two made-up ids, a fixed nonce, the info, the push key, the JSON and the
+sealed bytes in hex and base64. `cargo run -q -p gizai-cloud-client --example push-vector` makes it again (the same
+bytes each time) and checks that both sides derive the same key and that the body opens.
+
+### On the phone (GA-400)
+
+**The service worker** (`src/web/sw.ts`, built by `vite.config.ts` as `/sw.js`, one classic script) opens each push with
+the device's X25519 key from IndexedDB and each paired computer's `box_pub` in turn (`src/web/push.ts`): AES-GCM opens
+with only the right one. It always shows a notification: the computer's title and body, or, for one it can't open,
+"Hersir: something on PC needs you" (with several computers, "PC or MacBook": it can't tell which). A push's data may
+also be the base64 text of the sealed body, as Chrome DevTools' Push button and CDP's `ServiceWorker.deliverPushMessage`
+carry only text. A tap focuses an open PWA, which switches to that computer and opens `url`; with none open, it opens
+`/?hersir.host=<host id><url>`. A new subscription from the push service (`pushsubscriptionchange`) goes to
+`PUT /devices/me/push` with the stored token.
+
+**Allow notifications** (Settings, `#/settings`, from the menu the computer chip opens) asks the browser from the tap,
+subscribes with Hersir Cloud's VAPID public key, sends the subscription's JSON with `PUT /devices/me/push`, then
+`remote_push_set { "on": true }` to each computer connected now; a computer that connects later is told then, at each
+session. **Turn off notifications** sends `remote_push_set { "on": false }`, `DELETE /devices/me/push`, and drops the
+subscription; a computer that was off then is told when it connects again. At each start with notifications on, the
+subscription goes to Hersir Cloud again (it drops one a push service said is gone). Signing out from Settings turns them
+off first.
+
+**The VAPID key** is a build setting: `VITE_VAPID_PUBLIC_KEY=<base64url public key> npm run build:web` (Hersir Cloud's
+RUNBOOK, step 9; a `.env.web` file works too). A build without it says "Notifications can't be turned on in this
+version of Hersir." at Allow notifications. So is the client id the PWA signs in with, `VITE_HERSIR_WEB_CLIENT_ID`
+(Hersir Cloud's client *Hersir web*, its RUNBOOK, step 8); a build without it says "This build of Hersir has no Hersir
+Cloud client id (VITE_HERSIR_WEB_CLIENT_ID)." at sign-in. A release sets the VAPID key from the repository's variable
+`HERSIR_WEB_VAPID_PUBLIC_KEY` and the client id from `HERSIR_WEB_CLIENT_ID`: Release builds' `build web` stops without
+either, and checks that the built page holds both and its service worker the VAPID key (`docs/RELEASING.md`, *The
+PWA's one-time setup*).
+
+**Installing**: `public/manifest.webmanifest` (name, 192 and 512 px icons and a maskable one, `start_url`, `display:
+standalone`, the canvas colour) and `apple-touch-icon.png`; `node design/brand/make-icons.mjs` makes the icons again.
+In Safari on an iPhone or iPad outside the Home Screen (`navigator.standalone === false`), where no web app gets pushes,
+S5 (Add to Home Screen) shows at the start and after pairing until Not now (for that tab), and Allow notifications opens
+it.
+
+**Offline**: at install the worker keeps the build's page and files in `hersir-shell-<hash of the file list>`; a page
+asked for without network comes from it and says No connection (S8). The page is asked of the network first, the hashed
+files come from the cache, and nothing from another origin passes through it. The dev server's worker keeps no shell.
+Cloudflare should serve `/sw.js` without caching it (card 6). After pairing, the PWA asks for persistent storage.
+
 ## Two Hersirs on one computer
 
 Each needs its own data folder and keychain, and a debug build:
@@ -354,7 +478,86 @@ byte of, replay, swap, drop or change the `p` and `of` of the next `client-m` (`
 device's connections (`disconnect`), end a pairing's 5 minutes (`expire_pairing`) or make new ones shorter
 (`set_pairing_length`, which the host's own clock sees too), put another key in the next join or
 confirmation (`replace_next_join_key`, `replace_next_confirm_key`), give the next blob the id of the one before it
-(`repeat_next_blob_id`), send the server's events of a name to no one (`drop_events`, such as `pairing.joined`), and
-fail the next call once (`fail_next`, such as `DELETE /pairs` for a Hersir Cloud that can't
+(`repeat_next_blob_id`), send the server's events of a name to no one (`drop_events`, such as `pairing.joined`), pair a
+host with a device without the pairing's calls (`add_pair`, for a web device no Hersir plays), give a device a push
+subscription without its token (`set_push_subscription`), list the pushes hosts sent with their sealed
+bytes (`pushes`), play a push service that dropped a subscription (`push_gone_next`: the next push answers `409
+no_subscription`), and fail the next call once (`fail_next`, such as `DELETE /pairs` for a Hersir Cloud that can't
 be reached). Noise's own test vectors for `Noise_KK_25519_AESGCM_SHA256`
 (cacophony's) run against `gizai_cloud_client::noise::snow` with `noise::params()`.
+
+## The PWA against a local Hersir
+
+`src-tauri/examples/web_host.rs` (GA-396) starts the fake Hersir Cloud, "PC" (a Hersir on a data folder of its own, its
+Chief on the fake Claude Code) and "Browser", a web device paired with PC, which it writes as the PWA's test fixture:
+
+```sh
+cargo run -p gizai --example web_host -- --fixture /tmp/web/fixture.json --data /tmp/web/host
+HERSIR_WEB_FIXTURE=/tmp/web/fixture.json npm run web      # the PWA at 127.0.0.1:1432, its chat on PC
+```
+
+It answers what tests read on 127.0.0.1:14396 (`--control`): `/relayed` (every `client-m` the fake relay passed on),
+`/received` (every byte the fake and its R2 got over HTTP), `/blobs`, `/calls`, `/chat` (PC's chats with each message's
+files and the SHA-256 of PC's copy) and `/prompts` (what the fake Claude Code was asked). `npm run test:web` runs the
+specs in `e2e/web` with Playwright in Chromium and WebKit against it and against the PWA built with its fixture
+(`playwright.config.ts`).
+
+## The terminal app on this computer (GA-404)
+
+The terminal app (`hersir-tui`) uses the Hersir that runs on the same computer through Hersir's client API, contract C1
+(`client.rs`), on the socket of its MCP server: `gizai_mcp::socket_path(&gizai_mcp::data_dir())`. It is a caller named
+"Terminal" with scope "full", which reuses this page's allowlist, checks and events.
+
+- **The key.** Hersir makes the terminal key the first time it starts, with no switch, and keeps it only in the
+  keychain: service `Hersir`, account `terminal:` + `gizai_mcp::data_dir_key(&data_dir)` (`gizai_mcp::paths`). The
+  database keeps its sha256 as a lasting token with the scope `{"client": "terminal"}`, when it was made, and when it
+  was last used (this computer's setting `terminal_key_used`). `terminal_client_status` answers its fingerprint (16 hex
+  characters), `madeAt` and `lastUsedAt`; `terminal_client_new_key` replaces it, refuses the old one at once and ends
+  the connections that used it. Neither answers the key. It carries your full rights over this Hersir: a secret, like a
+  GitHub token.
+- **The hello.** `{"token", "protocol": "hersir-client/1", "app": "hersir-tui <version>"}`; a hello without `protocol`
+  is MCP's, as before. Hersir answers `{"ok": true, "version", "host", "you_id", "min_client"}`, or `{"ok": false,
+  "error"}` and closes: for another key (a chat turn's, Claude Desktop's, a replaced one), another protocol, or a
+  hersir-tui older than `min_client`.
+- **Then JSON-RPC 2.0 lines.** `call {cmd, args}` answers as the window's `invoke`, or with the error `{"code": 1,
+  "message", "data": {"kind"}}`. `watch {events}` answers `{}`; then `{"method": "event", "params": {"name",
+  "payload"}}` for this page's eight events and `terminals-changed`, batched as a device's are; a new `watch` replaces
+  the list. `attach {id}` answers `{}`; then `terminal-output {id, seq, data}` (base64, `seq` from 1), and `detach {id}`
+  stops it. Input, size and flow control are the calls `terminal_input`, `terminal_resize` and `terminal_ack`, run in
+  the order they came. `open_file` and `screenshot_bytes` answer `{"path", "mime"}`: the file Hersir keeps, not a copy.
+- **One place at a time (GA-423).** A terminal shows in the place that attached last: the window or a client.
+  `terminals-changed` and `terminal_list` give each terminal's `attachedTo`: `"window"`, `"hersir-tui"` or null. A
+  client's `attach` takes the terminal from the window or another client, and the window's attach takes it back; the
+  client that loses it gets `{"method": "terminal-taken", "params": {"id", "by": "window" | "hersir-tui"}}` and no more
+  `terminal-output` for it. `detach`, and the connection's end, free what the client still has at once (`attachedTo`
+  null), also when the terminal prints nothing; the window then takes it back by itself. A client's `detach` or end
+  changes nothing for a terminal another place took since. A Chief's session that `chief_terminal_open` starts is
+  listed with `attachedTo` `"hersir-tui"` from the start, so the window doesn't take it before the client's `attach`
+  comes; when no `attach` comes within 10 seconds, it shows nowhere (null).
+- **What it may call.** The allowlist as a full device, and `LOCAL` (`dispatch.rs`): every command of `HOST_ONLY` but
+  the window's own. None of a device's argument checks apply: it runs on this computer, as you. A device still gets
+  `host_only` for every command of `LOCAL`.
+- **The Chief in a terminal (GA-407, contract C2).** `chief_terminal_open {cols, rows, runsOn, fresh}` starts the
+  Chief's CLI (Claude Code or Codex: the chat's Runs on, or `runsOn` by its name in Settings → Coding CLIs) in a terminal
+  named "Chief", in `<data>/lead` (`chief_terminal.rs`), and answers `{"id", "threadId", "runsOn", "resumed": false}`;
+  `attach` and the terminal calls work on it as on any terminal. It continues the chat's last session unless `fresh`.
+  While it runs it answers that one with `resumed: true`; another CLI or `fresh: true` fails with "The Chief already runs
+  in a terminal on `<CLI>`: end that session first.", with the CLI's name, like Claude Code. `chief_terminal_thread`
+  answers `{"threadId", "terminalId", "runsOn"}`, the last two null when none runs. Its chat refuses `send_chat`,
+  `send_chat_queue` and `answer_chat_on`. Its calls that wait for Approve are that chat's `pending_actions`, approved or
+  discarded as any chat's; each one kept, approved or discarded comes with `chat-changed`. With the Chief's tools from
+  outside Hersir on Auto (GA-418) its calls don't wait for that, as in any chat
+  ([Auto](features/chief.md#auto)): only an agent change that needs your OK does.
+
+| Kind | When | Sentence |
+|---|---|---|
+| `unknown` | a command this Hersir doesn't know | Update Hersir to do this from the terminal. |
+| `host_only` | the Editor and cards by hand, `docs_serve`, the hosts this computer shows (`hosts`, `host_*`, `repo_elsewhere`), self-tests, the tour, the window's own (`glass_support`, `set_unsaved_edits`, `close_answer`, `dismiss_unexpected_end`) and the onboarding's end | This can only be done in Hersir's window. |
+| `refused` | any message after the key was replaced (the connection ends) | The terminal key was replaced: connect again with the new one. |
+| `failed` | the command's own error | the command's own sentence |
+
+Its writes go in `remote_log` under the id `terminal`: `remote_device_log("terminal")` lists them. `hersir --background`
+starts Hersir with its window hidden (*install.md*), so the terminal app can start the Hersir it uses.
+
+The client's side (GA-406) is `crates/hersir-tui/src/client.rs`: how hersir-tui finds Hersir, starts it, stays live and
+reconnects is in `design/terminal.md` under Connecting.

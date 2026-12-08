@@ -1,0 +1,30 @@
+ Chief   ◆ 2 calls wait for your OK · y │ Inbox 8                                                            1–27 of 46
+                                        │ From the Chief 2
+                                        │ ◆ Approval  Chief in the terminal, 7 Dec 14:02 · 2 to approve · 12m ago
+                                        │     This chat used fetching a web page, a tool from outside Hersir, so Hersir
+                                        │     didn't run these.
+                                        │     Move GFW-7 to In progress
+                                        │       move_task
+                                        │       Card    GFW-7 Stock sync with the warehouse every 15 minutes, and a
+                                        │               war…
+                                        │       Column  To do → In progress
+                                        │     Save a new version of the note Lessons/Warehouse CSV
+                                        │       memory_write
+                                        │       Note  Lessons/Warehouse CSV
+                                        │         # Warehouse CSV
+                                        │
+                                        │         The warehouse exports its stock as CSV, one row per SKU.
+                                        │       − It comes once a day.
+                                        │       + It comes every 15 minutes, in `stock_on_hand`.
+                                        │       + Two failed reads in a row warn in the admin.
+                                        │ ◆ Question  GFW-5: a wishlist in the browser, or after signi… GFW-5 · 25m ago
+                                        │
+                                        │ Run this for me 1
+                                        │ ◆ KADE-5 Driver app: sign-off photo on delivery
+                                        │     Blocked · Frontend Agent · Kade portal
+                                        │     The Frontend Agent needs adb to put the driver app on the test phone.
+                                        │     Frontend Agent asks you to run:
+                                        │       sudo pacman -S android-tools
+ This source has no terminals.          │
+ Enter tries again · n starts a new ses…│ Enter answer · A approve all 2
+ ◆ 8 need you   ● 3 at work                                                                          Test data   ? keys

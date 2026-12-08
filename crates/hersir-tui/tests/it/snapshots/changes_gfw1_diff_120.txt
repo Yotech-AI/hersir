@@ -1,0 +1,30 @@
+ Chief · Claude Code                ◆ 2 │ ● GFW-1 · Changes · 1 of 5                                         1–27 of 32
+> Split GA-403's plan into cards        │ M app/Http/Controllers/MollieWebhookController.php                      +5 −7
+                                        │  1  1   <?php
+● I'll make one card per phase, in Backl│  2  2
+og.                                     │  3  3   namespace App\Http\Controllers;
+                                        │  4  4
+● hersir - create_task (MCP)            │  5    − use App\Models\Order;
+  ⎿  Made GA-404 in Backlog             │     5 + use App\Jobs\HandlePaymentEvent;
+● hersir - move_task (MCP)              │     6 + use App\Models\PaymentEvent;
+  ⎿  Waiting for your OK: move GFW-7 to │  6  7   use Illuminate\Http\Request;
+In progress                             │  7    − use Mollie\Laravel\Facades\Mollie;
+                                        │  8  8
+>                                       │  9  9   class MollieWebhookController extends Controller
+                                        │ 10 10   {
+                                        │ 11 11       public function __invoke(Request $request)
+                                        │ 12 12       {
+                                        │ 13    −         $payment = Mollie::api()->payments->get($request->input('id')
+                                        │         );
+                                        │ 14    −         $order = Order::where('payment_id', $payment->id)->firstOrFai
+                                        │         l();
+                                        │    13 +         // keep the call first: when handling it fails (a deploy, a d
+                                        │         atabase that restarts), RetryPaymentEvents tries it again after 1, 5
+                                        │         and 30 minutes
+                                        │    14 +         $event = PaymentEvent::create(['payment_id' => $request->inpu
+                                        │         t('id'), 'received_at' => now()]);
+                                        │ 15 15
+                                        │ 16    −         if ($payment->isPaid()) {
+                                        │ 17    −             $order->markPaid();
+                                        │ 18    −         }
+ ◆ 8 need you   ● 3 at work                                                                          Demo data   ? keys

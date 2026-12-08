@@ -2,14 +2,25 @@
 # by the release's own installer as someone would make it (install.sh --build-only, install.ps1 -BuildOnly). An archive
 # holds exactly the files install.sh --skip-build (install.ps1 -SkipBuild) installs from a build, at the paths the build
 # leaves them in the source:
-#   hersir-X.Y.Z-linux-x86_64.tar.gz   target/release/hersir and target/release/hersir-mcp
-#   hersir-X.Y.Z-macos-arm64.tar.gz    the same, and target/release/bundle/macos/Hersir.app
-#   hersir-X.Y.Z-windows-x86_64.zip    target/release/hersir.exe and target/release/hersir-mcp.exe
-#   SHA256SUMS                         one line per archive, "<sha256>  <file name>", as sha256sum writes it
+#   hersir-X.Y.Z-linux-x86_64.tar.gz   target/release/hersir, target/release/hersir-mcp and target/release/hersir-tui
+#   hersir-X.Y.Z-macos-arm64.tar.gz    the same, and target/release/bundle/macos/Hersir.app (the install copies
+#                                      hersir-mcp and hersir-tui into it and signs it ad hoc again)
+#   hersir-X.Y.Z-windows-x86_64.zip    target/release/hersir.exe, hersir-mcp.exe and hersir-tui.exe
+#   hersir-web-X.Y.Z.zip               the PWA for app.hersir.dev (GA-401): what npm run build:web makes, at the zip's
+#                                      root, with hersir-web.json, the list of every file it serves with its sha256
+#                                      (scripts/web-release.mjs)
+#   SHA256SUMS                         one line per archive, "<sha256>  <file name>", as sha256sum writes it, the PWA's
+#                                      zip last
 # Each archive is checked before it counts: unpacked into a fresh checkout of the same commit, it installs with
 # --skip-build (-SkipBuild) into a scratch folder, and the installed hersir --version says the version. On Windows, first
-# dumpbin /dependents must list no VCRUNTIME140.dll for either program, as a fresh Windows has none.
-# - A published release: it builds the release's tag and attaches the four files to the release, with the workflow's
+# dumpbin /dependents must list no VCRUNTIME140.dll for any program, as a fresh Windows has none. The PWA's zip,
+# unpacked, must hold exactly the files its list names, and its page must connect only to Hersir Cloud and Hersir Cloud's
+# own R2 endpoint (the repository's variable HERSIR_WEB_R2). Its build must have Hersir Cloud's client id for the PWA
+# and VAPID public key in it (the variables HERSIR_WEB_CLIENT_ID and HERSIR_WEB_VAPID_PUBLIC_KEY, GA-422). A release
+# stops without any of the three.
+# So the release's signature (scripts/sign-release.sh, over SHA256SUMS) covers the PWA too. Deploy app.hersir.dev
+# (deploy-web.yml) deploys it, once the release is signed and Jeffrey approves.
+# - A published release: it builds the release's tag and attaches the five files to the release, with the workflow's
 #   own token, in the one job that may write. By hand, with a release's tag, it does the same for a release that exists
 #   (and replaces the builds it has).
 # - A pull request that changes this workflow or an installer: it builds the pull request's last commit and keeps the
@@ -26,12 +37,13 @@ on:
         description: "The release's tag, like v1.2.3"
         required: true
         type: string
-  # Any change to an installer, not only to its build steps: a path filter can't tell them apart.
+  # Any change to an installer, not only to its build steps: a path filter can't tell them apart. And the PWA's packing.
   pull_request:
     paths:
       - .github/workflows/release-builds.yml
       - install.sh
       - install.ps1
+      - scripts/web-release.mjs
 
 permissions:
   contents: read
@@ -177,17 +189,18 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -BuildOnly
           if ($LASTEXITCODE -ne 0) { 'install.ps1 -BuildOnly failed'; exit 1 }
 
-      # A fresh Windows has no Visual C++ Redistributable, so neither program may need its VCRUNTIME140.dll or another
-      # of its DLLs: hersir.exe carries the VC runtime (tauri-build), and install.ps1 builds hersir-mcp.exe with a
-      # static C runtime. What each program needs to start, from dumpbin of the Visual Studio the build used.
-      - name: hersir.exe and hersir-mcp.exe need no VCRUNTIME140.dll
+      # A fresh Windows has no Visual C++ Redistributable, so no program may need its VCRUNTIME140.dll or another of
+      # its DLLs: hersir.exe carries the VC runtime (tauri-build), and install.ps1 builds hersir-mcp.exe and
+      # hersir-tui.exe with a static C runtime. What each program needs to start, from dumpbin of the Visual Studio the
+      # build used.
+      - name: hersir.exe, hersir-mcp.exe and hersir-tui.exe need no VCRUNTIME140.dll
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $dumpbin = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
           if (-not $dumpbin) { "vswhere found no dumpbin.exe"; exit 1 }
-          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe')) {
+          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')) {
             $deps = @(& $dumpbin /nologo /dependents "target\release\$exe")
             if ($LASTEXITCODE -ne 0) { "dumpbin /dependents $exe failed"; exit 1 }
             $deps | ForEach-Object { Write-Host $_ }
@@ -209,9 +222,9 @@ jobs:
           out="$RUNNER_TEMP/builds/$ARCHIVE"
           if [ "$RUNNER_OS" = macOS ]; then
             COPYFILE_DISABLE=1 /usr/bin/tar --no-xattrs -czf "$out" \
-              target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app
+              target/release/hersir target/release/hersir-mcp target/release/hersir-tui target/release/bundle/macos/Hersir.app
           else
-            tar --owner=0 --group=0 --numeric-owner -czf "$out" target/release/hersir target/release/hersir-mcp
+            tar --owner=0 --group=0 --numeric-owner -czf "$out" target/release/hersir target/release/hersir-mcp target/release/hersir-tui
           fi
           tar -tzvf "$out"
           ls -l "$out"
@@ -229,7 +242,7 @@ jobs:
           $out = Join-Path $builds $env:ARCHIVE
           $zip = [System.IO.Compression.ZipFile]::Open($out, 'Create')
           try {
-            foreach ($p in @('hersir.exe', 'hersir-mcp.exe')) {
+            foreach ($p in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')) {
               $file = Join-Path $env:GITHUB_WORKSPACE "target\release\$p"
               [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, "target/release/$p", 'Optimal') | Out-Null
             }
@@ -246,7 +259,7 @@ jobs:
         run: git worktree add --detach "$RUNNER_TEMP/fresh" HEAD
 
       # ... with the archive unpacked into it, installs with its own install.sh --skip-build into a scratch folder, and
-      # the installed hersir says the version.
+      # the installed hersir says the version, and so does hersir-tui, Hersir in a terminal (GA-417).
       - name: Check the archive (Linux, macOS)
         if: runner.os != 'Windows'
         shell: bash
@@ -263,9 +276,14 @@ jobs:
           got="$("$HERSIR_PREFIX/bin/hersir" --version)" || { echo "$HERSIR_PREFIX/bin/hersir --version failed: $got"; exit 1; }
           echo "hersir --version: $got"
           if [ "$got" != "hersir $VERSION" ]; then echo "The installed hersir says $got, not hersir $VERSION."; exit 1; fi
+          tui="$HERSIR_PREFIX/lib/hersir/hersir-tui"
+          got="$("$tui" --version)" || { echo "$tui --version failed: $got"; exit 1; }
+          echo "hersir-tui --version: $got"
+          if [ "$got" != "hersir-tui $VERSION" ]; then echo "The installed hersir-tui says $got, not hersir-tui $VERSION."; exit 1; fi
 
       # The same with install.ps1 -SkipBuild, in Windows PowerShell 5.1, which unpacks the zip with Expand-Archive.
-      # install.ps1 writes what the installed hersir.exe --version says into hersir-installed.txt.
+      # install.ps1 writes what the installed hersir.exe --version says into hersir-installed.txt; hersir-tui.exe, a
+      # console program, says it itself.
       - name: Check the archive (Windows)
         if: runner.os == 'Windows'
         shell: powershell
@@ -283,6 +301,9 @@ jobs:
           $got = Get-Content -LiteralPath (Join-Path $env:HERSIR_PREFIX 'hersir-installed.txt')
           "hersir --version: $got"
           if ("$got" -ne "hersir $env:VERSION") { "The installed hersir.exe says $got, not hersir $env:VERSION."; exit 1 }
+          $got = "$(& (Join-Path $env:HERSIR_PREFIX 'hersir-tui.exe') --version)".Trim()
+          "hersir-tui --version: $got"
+          if ($got -ne "hersir-tui $env:VERSION") { "The installed hersir-tui.exe says $got, not hersir-tui $env:VERSION."; exit 1 }
 
       # The archive as the run's artifact, by its own name: for SHA256SUMS and the release, or for QA on a pull request.
       # Stored as it is: it is compressed already. A run that is run again replaces it.
@@ -294,11 +315,172 @@ jobs:
           compression-level: 0
           overwrite: true
 
-  # SHA256SUMS, once all three archives are there and are the same version (the release's, for a release): one line per
-  # archive, as sha256sum writes it, checked with sha256sum -c. Kept as the run's artifact too.
+  # The PWA for app.hersir.dev (GA-401; docs/research/hersir-cloud-personal.md 3.13, "The PWA's code"): npm run build:web
+  # of the same commit, its list of files (scripts/web-release.mjs) and the zip of both, hersir-web-X.Y.Z.zip.
+  web:
+    name: build web
+    needs: what
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # No caches, as the other builds: the packages come from package-lock.json, with npm ci as install.sh runs it.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The version, as the other builds read it, which package.json (the version the PWA says) must say too, and the
+      # commit, which the list names: the release's signature is over "hersir vX.Y.Z <commit>" and SHA256SUMS.
+      - name: The version
+        id: version
+        env:
+          TAG: ${{ needs.what.outputs.tag }}
+        run: |
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          npm_version="$(node -p 'require("./package.json").version')"
+          if [ -n "$TAG" ] && [ "$TAG" != "v$version" ]; then
+            echo "The release is $TAG, but its src-tauri/tauri.conf.json says version $version."
+            exit 1
+          fi
+          if [ "$npm_version" != "$version" ]; then
+            echo "package.json says version $npm_version, but src-tauri/tauri.conf.json says $version, so the PWA would say another version than the release."
+            exit 1
+          fi
+          commit="$(git rev-parse HEAD)"
+          echo "Building hersir-web-$version.zip from $commit."
+          { echo "version=$version"; echo "commit=$commit"; echo "zip=hersir-web-$version.zip"; } >> "$GITHUB_OUTPUT"
+
+      # Hersir Cloud's own R2 endpoint, where the PWA uploads: https://<account id>.eu.r2.cloudflarestorage.com, from the
+      # repository's variable HERSIR_WEB_R2 (not a secret: the page's Content-Security-Policy shows it). npm run build:web
+      # puts it in the page's connect-src instead of R2's wildcard, which would let the page connect to every EU R2
+      # account. A release without it stops here. A pull request without it (one from a fork, or before it is set) builds
+      # with a stand-in endpoint, for QA only: a pull request's zip is never released.
+      - name: Hersir Cloud's R2 endpoint (HERSIR_WEB_R2)
+        id: r2
+        env:
+          R2: ${{ vars.HERSIR_WEB_R2 }}
+        run: |
+          r2_re='^https://[0-9a-f]{32}\.eu\.r2\.cloudflarestorage\.com$'
+          if [ -z "$R2" ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            R2=https://00000000000000000000000000000000.eu.r2.cloudflarestorage.com
+            echo "::warning::The repository has no variable HERSIR_WEB_R2, so this pull request's PWA connects to a stand-in R2 endpoint, $R2. A release stops without it."
+          fi
+          if [ -z "$R2" ]; then
+            echo "The repository has no variable HERSIR_WEB_R2, so the PWA isn't built: set it to Hersir Cloud's R2 endpoint, https://<account id>.eu.r2.cloudflarestorage.com (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          if ! [[ "$R2" =~ $r2_re ]]; then
+            echo "HERSIR_WEB_R2 is $R2, not an R2 endpoint like https://<32-character account id>.eu.r2.cloudflarestorage.com."
+            exit 1
+          fi
+          echo "Hersir Cloud's R2 endpoint: $R2"
+          echo "r2=$R2" >> "$GITHUB_OUTPUT"
+
+      # The Client ID of Hersir Cloud's Passport client "Hersir web", which the PWA signs in with (src/web/signin.ts), from
+      # the repository's variable HERSIR_WEB_CLIENT_ID (Hersir Cloud's RUNBOOK, step 8): a UUID in lowercase hex, as
+      # Hersir Cloud's oauth_clients.id. Not a secret: a public client's id is in the page anyway. npm run build:web
+      # builds it in as VITE_HERSIR_WEB_CLIENT_ID; without it the PWA can't sign in. A release without it stops here, as
+      # does one with a value of another form, which this doesn't print: a client secret pasted by mistake stays out of
+      # the log. A pull request without it (one from a fork, or before it is set) builds with a stand-in, for QA only.
+      - name: Hersir Cloud's client id for the PWA (HERSIR_WEB_CLIENT_ID)
+        id: client
+        env:
+          CLIENT_ID: ${{ vars.HERSIR_WEB_CLIENT_ID }}
+        run: |
+          id_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          if [ -z "$CLIENT_ID" ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            CLIENT_ID=00000000-0000-0000-0000-000000000000
+            echo "::warning::The repository has no variable HERSIR_WEB_CLIENT_ID, so this pull request's PWA signs in with a stand-in client id, $CLIENT_ID. A release stops without it."
+          fi
+          if [ -z "$CLIENT_ID" ]; then
+            echo "The repository has no variable HERSIR_WEB_CLIENT_ID, so the PWA isn't built: set it to the Client ID of Hersir Cloud's client Hersir web (its RUNBOOK, step 8), a UUID in lowercase hex like 01234567-89ab-cdef-0123-456789abcdef (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          if ! [[ "$CLIENT_ID" =~ $id_re ]]; then
+            echo "HERSIR_WEB_CLIENT_ID isn't a UUID in lowercase hex like 01234567-89ab-cdef-0123-456789abcdef (it has ${#CLIENT_ID} characters): set it to the Client ID of Hersir Cloud's client Hersir web (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          echo "Hersir Cloud's client id for the PWA: $CLIENT_ID"
+          echo "id=$CLIENT_ID" >> "$GITHUB_OUTPUT"
+
+      # Hersir Cloud's VAPID public key, which Allow notifications and the service worker subscribe with
+      # (src/web/notify.ts, src/web/sw.ts), from the repository's variable HERSIR_WEB_VAPID_PUBLIC_KEY (Hersir Cloud's
+      # RUNBOOK, step 9): 87 base64url characters starting with B, an uncompressed P-256 public key, as php artisan
+      # webpush:vapid --show prints VAPID_PUBLIC_KEY. Not a secret: it is in the page anyway. npm run build:web builds it
+      # in as VITE_VAPID_PUBLIC_KEY; without it notifications can't be turned on. A release without it stops here, as does
+      # one with a value of another form, which this doesn't print: VAPID_PRIVATE_KEY, which that command prints with it,
+      # stays out of the log when it is pasted by mistake. A pull request without it builds with a stand-in, for QA only.
+      - name: Hersir Cloud's VAPID public key (HERSIR_WEB_VAPID_PUBLIC_KEY)
+        id: vapid
+        env:
+          VAPID: ${{ vars.HERSIR_WEB_VAPID_PUBLIC_KEY }}
+        run: |
+          key_re='^B[A-Za-z0-9_-]{86}$'
+          if [ -z "$VAPID" ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            VAPID=BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+            echo "::warning::The repository has no variable HERSIR_WEB_VAPID_PUBLIC_KEY, so this pull request's PWA subscribes to notifications with a stand-in VAPID public key, $VAPID. A release stops without it."
+          fi
+          if [ -z "$VAPID" ]; then
+            echo "The repository has no variable HERSIR_WEB_VAPID_PUBLIC_KEY, so the PWA isn't built: set it to Hersir Cloud's VAPID public key (its RUNBOOK, step 9), the VAPID_PUBLIC_KEY that php artisan webpush:vapid --show prints, 87 base64url characters starting with B (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          if ! [[ "$VAPID" =~ $key_re ]]; then
+            echo "HERSIR_WEB_VAPID_PUBLIC_KEY isn't a VAPID public key, 87 base64url characters starting with B (it has ${#VAPID} characters): set it to the VAPID_PUBLIC_KEY that php artisan webpush:vapid --show prints on Hersir Cloud (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          echo "Hersir Cloud's VAPID public key: $VAPID"
+          echo "key=$VAPID" >> "$GITHUB_OUTPUT"
+
+      # The page must connect only to Hersir Cloud, its Reverb and that one endpoint. And the build must have the client id
+      # and the VAPID key in it: the page's scripts both, its service worker (sw.js) the VAPID key. A build that left them
+      # out would sign in and notify nowhere, and say so only on the phone.
+      - name: Build (npm run build:web)
+        env:
+          HERSIR_WEB_R2: ${{ steps.r2.outputs.r2 }}
+          VITE_HERSIR_WEB_CLIENT_ID: ${{ steps.client.outputs.id }}
+          VITE_VAPID_PUBLIC_KEY: ${{ steps.vapid.outputs.key }}
+        run: |
+          npm ci
+          npm run build:web
+          node scripts/web-release.mjs csp dist-web/index.html "$HERSIR_WEB_R2"
+          node scripts/web-release.mjs settings dist-web "$VITE_HERSIR_WEB_CLIENT_ID" "$VITE_VAPID_PUBLIC_KEY"
+
+      # The list of every file it serves with its sha256, hersir-web.json, into the build, and the zip of both, with the
+      # files at its root and no folder entries. Checked as Deploy app.hersir.dev checks it: unpacked into a fresh folder,
+      # it holds exactly the files its list names, of this version and commit. The zip's name is in WEB_ZIP, never in ZIP:
+      # Info-ZIP's zip (Ubuntu's zip 3.0) reads $ZIP as its own options, and would pack the zip inside dist-web instead.
+      - name: Pack hersir-web-X.Y.Z.zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          COMMIT: ${{ steps.version.outputs.commit }}
+          WEB_ZIP: ${{ steps.version.outputs.zip }}
+        run: |
+          node scripts/web-release.mjs list dist-web "$VERSION" "$COMMIT"
+          mkdir -p "$RUNNER_TEMP/web"
+          (cd dist-web && zip -q -X -D -r "$RUNNER_TEMP/web/$WEB_ZIP" .)
+          unzip -l "$RUNNER_TEMP/web/$WEB_ZIP"
+          unzip -q "$RUNNER_TEMP/web/$WEB_ZIP" -d "$RUNNER_TEMP/web-check"
+          node scripts/web-release.mjs check "$RUNNER_TEMP/web-check" "$VERSION" "$COMMIT"
+          ls -l "$RUNNER_TEMP/web/$WEB_ZIP"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.zip }}
+          path: ${{ runner.temp }}/web/${{ steps.version.outputs.zip }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  # SHA256SUMS, once the three archives and the PWA's zip are there and are the same version (the release's, for a
+  # release): one line per archive, as sha256sum writes it, the PWA's zip last, checked with sha256sum -c. Kept as the
+  # run's artifact too.
   sums:
     name: SHA256SUMS
-    needs: [what, build]
+    needs: [what, build, web]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -318,7 +500,7 @@ jobs:
           set -- hersir-*
           version="${1#hersir-}"
           version="${version%%-*}"
-          archives="hersir-$version-linux-x86_64.tar.gz hersir-$version-macos-arm64.tar.gz hersir-$version-windows-x86_64.zip"
+          archives="hersir-$version-linux-x86_64.tar.gz hersir-$version-macos-arm64.tar.gz hersir-$version-windows-x86_64.zip hersir-web-$version.zip"
           [ "$*" = "$archives" ] || fail "The archives are $*, not $archives."
           if [ -n "$TAG" ] && [ "$TAG" != "v$version" ]; then fail "The archives are version $version, not the release's, $TAG."; fi
           sha256sum $archives > SHA256SUMS
@@ -332,8 +514,8 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # The only job whose token may write, and it never runs for a pull request: it attaches the three archives to the
-  # release, then SHA256SUMS (replacing any the release has), and checks that the release has all four.
+  # The only job whose token may write, and it never runs for a pull request: it attaches the three archives and the
+  # PWA's zip to the release, then SHA256SUMS (replacing any the release has), and checks that the release has all five.
   upload:
     name: upload to the release
     needs: [what, sums]

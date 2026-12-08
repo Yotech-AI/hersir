@@ -128,6 +128,11 @@ pub struct CliTools {
     /// With Allow, `WebSearch` and `WebFetch` don't mark a chat as having used a tool from outside Hersir. Ask until you
     /// choose Allow, also in data saved before it.
     pub web_trusted: bool,
+    /// GA-418, for an agent with Chat on (the Chief): After the Chief uses a tool from outside Hersir, Auto (true) or Ask for
+    /// my OK (false), above the choices per source. With Auto nothing waits for your OK because of such a tool, in any chat:
+    /// the chats' marks are still kept, without a note, and count again once it is back on Ask. Ask until you choose Auto,
+    /// also in data saved before it; only the agent form sets it.
+    pub outside_auto: bool,
 }
 
 impl CliTools {
@@ -513,7 +518,8 @@ pub fn valid_builtin_name(n: &str) -> bool {
 /// cleaned; one that can't be used is refused with why.
 pub fn set_cli_tools(db: &Db, actor: &str, agent_id: &str, tools: CliTools) -> Result<CliTools> {
     let mut clean = CliTools { web_search: tools.web_search, web_fetch: tools.web_fetch, insecure_certs: tools.insecure_certs,
-                               slash_commands: tools.slash_commands, web_trusted: tools.web_trusted, ..Default::default() };
+                               slash_commands: tools.slash_commands, web_trusted: tools.web_trusted, outside_auto: tools.outside_auto,
+                               ..Default::default() };
     for raw in tools.fetch_domains.iter().filter(|d| !d.trim().is_empty()) {
         let d = clean_domain(raw).ok_or_else(|| Error::Invalid(format!("\"{}\" isn't a domain: write it like docs.rs or *.example.com", raw.trim())))?;
         if !clean.fetch_domains.contains(&d) {
@@ -535,7 +541,7 @@ pub fn set_cli_tools(db: &Db, actor: &str, agent_id: &str, tools: CliTools) -> R
     agent_cli(db, agent_id)?;
     let change = serde_json::json!({"web_search": clean.web_search, "web_fetch": clean.web_fetch, "fetch_domains": clean.fetch_domains,
                                     "insecure_certs": clean.insecure_certs, "builtin_tools_on": clean.builtin,
-                                    "slash_commands": clean.slash_commands, "web_trusted": clean.web_trusted});
+                                    "slash_commands": clean.slash_commands, "web_trusted": clean.web_trusted, "outside_auto": clean.outside_auto});
     write_extra(db, actor, agent_id, "cli", serde_json::to_value(&clean)?, change)?;
     Ok(clean)
 }

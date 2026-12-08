@@ -11,16 +11,22 @@
 //! - the relay's blobs (GA-374): `POST /relay/blobs` (a device of the account paired either way, at most 100 MB and 1%
 //!   sealed, 2 GB a day per account, an active plan), the presigned `PUT` to `b/<account>/<blob id>`, `…/sent` (R2's
 //!   size checked against the one given), `…/download` (the receiver only, after `sent`, within 24 hours) and `DELETE`;
+//! - Web Push (GA-399): `PUT` and `DELETE /devices/me/push` (a device's subscription) and `POST /push` (a host's sealed
+//!   body of 1 to 2,048 bytes for a device it is the host of, with a subscription, an active plan, 100 a day per device),
+//!   kept in `pushes` instead of going to a push service; `set_push_subscription` gives a device one without its
+//!   token, `push_gone_next` plays a push service that dropped it, and `add_pair` pairs a host with a device (a web
+//!   device no Hersir plays) without the pairing's calls;
 //! - for tests: `tamper_next` changes a byte of, replays, swaps, drops or changes the `p` and `of` of the next
 //!   `client-m`; `disconnect` closes a device's connections, as when it quits or loses the network; `expire_pairing` ends
 //!   a pairing's 5 minutes; `relay_blobs`, `relay_blob_bytes` and `expire_relay_blob` show and age the blobs, and
 //!   `repeat_next_blob_id` plays a Hersir Cloud that gives a blob id twice (GA-380); `drop_events` keeps the server's
 //!   events of a name, such as `pairing.joined`, from everyone, and `set_pairing_length` makes new pairings shorter
-//!   (GA-383).
-use std::collections::{HashMap, HashSet};
+//!   (GA-383); `set_relay_delay` makes each `client-m` reach the other member that much later, in order, as over a
+//!   slow relay (GA-421).
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::TcpStream;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -73,6 +79,8 @@ pub(super) struct RelayState {
     tamper: Vec<(Option<String>, Tamper)>,
     held: Option<(String, String, Value)>,
     relayed: Vec<Relayed>,
+    /// How much later each `client-m` reaches the other member (`set_relay_delay`).
+    delay: Duration,
     /// The next join's, or confirmation's, X25519 key is replaced (`replace_next_join_key`).
     swap_join: bool,
     swap_confirm: bool,
@@ -86,7 +94,30 @@ pub(super) struct RelayState {
     dropped: HashSet<String>,
     /// How long a new pairing lasts, in ms (`set_pairing_length`); None: 5 minutes.
     pairing_ms: Option<i64>,
+    /// The devices' push subscriptions (GA-399): device → its endpoint.
+    subscriptions: HashMap<String, String>,
+    /// The pushes hosts sent, oldest first.
+    pushes: Vec<PushSent>,
+    /// How many pushes each device got each day (UTC): (device, day) → count.
+    push_days: HashMap<(String, i64), u32>,
+    /// Devices whose next push finds their subscription gone at the push service (`push_gone_next`).
+    push_gone: HashSet<String>,
 }
+
+/// A push a host sent (`POST /push`, GA-399): the host, the device, the sealed body's bytes as the push service would get
+/// them, and when (ms).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushSent {
+    pub from: String,
+    pub to: String,
+    pub body: Vec<u8>,
+    pub at: i64,
+}
+
+/// The most a push's sealed body may be (PROTOCOL.md).
+pub const MAX_PUSH: usize = 2048;
+/// How many pushes a device may get a day.
+pub const DAILY_PUSHES: u32 = 100;
 
 /// A relay blob: its sender and receiver, its sealed size, and where it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,6 +161,8 @@ struct SocketState {
 
 enum Out {
     Text(String),
+    /// A `client-m` sent at this time, after the ones before it (`set_relay_delay`).
+    Later(Instant, String),
     Close,
 }
 
@@ -162,6 +195,7 @@ impl RelayState {
     /// connections close.
     pub(super) fn device_removed(&mut self, account: &str, device: &str) {
         self.pairs.retain(|(h, d, _, _)| h != device && d != device);
+        self.subscriptions.remove(device);
         for p in self.pairings.iter_mut().filter(|p| p.host == device || p.device.as_deref() == Some(device)) {
             p.cancelled = true;
         }
@@ -186,6 +220,12 @@ impl super::FakeCloud {
     /// The next `client-m` (from `from`, a device id; None: from anyone) is tampered with as `how` says.
     pub fn tamper_next(&self, from: Option<&str>, how: Tamper) {
         self.state().relay.tamper.push((from.map(|f| f.to_ascii_lowercase()), how));
+    }
+
+    /// Each `client-m` reaches the other member `delay` later from now on, in the order they came, as over a slow relay
+    /// (GA-421: a call and its answer each take one); `Duration::ZERO`: at once, as before.
+    pub fn set_relay_delay(&self, delay: Duration) {
+        self.state().relay.delay = delay;
     }
 
     /// Closes a device's connections to Reverb, as when its Hersir quits or its network goes: presence says it left.
@@ -281,6 +321,59 @@ impl super::FakeCloud {
     pub fn set_pairing_length(&self, ms: i64) {
         self.state().relay.pairing_ms = Some(ms);
     }
+
+    /// Pairs two devices of one account as (host, device) without the pairing's calls and MACs, as when a PWA paired with
+    /// the host (GA-399: a test's web device, which no Hersir plays). False when either isn't a device of the fake, they
+    /// are another account's each, or they are paired that way already.
+    pub fn add_pair(&self, host_id: &str, device_id: &str) -> bool {
+        let mut s = self.state();
+        let (host, device) = (host_id.to_ascii_lowercase(), device_id.to_ascii_lowercase());
+        let account = |id: &str| s.devices.iter().find(|d| d.id == id && d.revoked_at.is_none()).map(|d| d.account.clone());
+        let (Some(a), Some(b)) = (account(&host), account(&device)) else { return false };
+        if a != b || host == device || s.relay.paired(&host, &device) {
+            return false;
+        }
+        s.relay.pairs.push((host, device, a, now_ms()));
+        true
+    }
+
+    /// The pushes hosts sent so far (`POST /push` answered 202, GA-399), oldest first, with their sealed bytes.
+    pub fn pushes(&self) -> Vec<PushSent> {
+        self.state().relay.pushes.clone()
+    }
+
+    /// Gives a device a push subscription (`on` true), as the PWA's `PUT /devices/me/push` does, or takes it away, as
+    /// `DELETE /devices/me/push` does.
+    pub fn set_push_subscription(&self, device_id: &str, on: bool) {
+        let mut s = self.state();
+        let id = device_id.to_ascii_lowercase();
+        if on {
+            s.relay.subscriptions.insert(id.clone(), format!("https://push.example.com/send/{id}"));
+        } else {
+            s.relay.subscriptions.remove(&id);
+        }
+    }
+
+    /// Whether a device has a push subscription now.
+    pub fn has_push_subscription(&self, device_id: &str) -> bool {
+        self.state().relay.subscriptions.contains_key(&device_id.to_ascii_lowercase())
+    }
+
+    /// Plays a push service that says a device's subscription is gone: the next push to it deletes the subscription and
+    /// answers `409 no_subscription`, as Hersir Cloud does.
+    pub fn push_gone_next(&self, device_id: &str) {
+        self.state().relay.push_gone.insert(device_id.to_ascii_lowercase());
+    }
+}
+
+/// A push subscription's key: base64url (with or without padding) of `len` bytes.
+fn push_key_ok(v: Option<&Value>, len: usize) -> bool {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    v.and_then(Value::as_str).and_then(|k| URL_SAFE_NO_PAD.decode(k.trim().trim_end_matches('=')).ok()).is_some_and(|b| b.len() == len)
+}
+
+fn no_subscription() -> Reply {
+    Reply::error(409, "no_subscription", "This device has not turned on notifications from Hersir Cloud.")
 }
 
 // ---- the API ----
@@ -539,6 +632,64 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             s.r2.remove(&format!("b/{account}/{id}"));
             Reply::empty(204)
         }
+        // Web Push (GA-399): the PWA's subscription, as `PushSubscription.toJSON()` gives it
+        ("PUT", ["devices", "me", "push"]) => {
+            let endpoint = body.get("endpoint").and_then(Value::as_str).unwrap_or_default().trim();
+            if !endpoint.starts_with("https://") || endpoint.len() > 2048 {
+                return Some(invalid("endpoint must be the https:// address of the browser's push service, at most 2,048 characters."));
+            }
+            let keys = body.get("keys");
+            if !push_key_ok(keys.and_then(|k| k.get("p256dh")), 65) || !push_key_ok(keys.and_then(|k| k.get("auth")), 16) {
+                return Some(invalid("keys must hold p256dh (65 bytes) and auth (16 bytes) in base64url."));
+            }
+            s.relay.subscriptions.insert(device.to_string(), endpoint.to_string());
+            Reply::empty(204)
+        }
+        ("DELETE", ["devices", "me", "push"]) => {
+            s.relay.subscriptions.remove(device);
+            Reply::empty(204)
+        }
+        // a host's sealed push for a device it is the host of, checked in Hersir Cloud's order
+        ("POST", ["push"]) => {
+            let Some(to) = body.get("to").and_then(Value::as_str).map(str::to_ascii_lowercase).filter(|t| super::is_uuid(t)) else {
+                return Some(invalid("The to field must be a valid UUID."));
+            };
+            let Some(sealed) = body.get("body").and_then(Value::as_str).and_then(unb64).filter(|b| (1..=MAX_PUSH).contains(&b.len())) else {
+                return Some(invalid("The body field must be base64 of 1 to 2,048 bytes."));
+            };
+            if !plan_active(&s, account) {
+                return Some(plan_required());
+            }
+            match s.devices.iter().find(|d| d.id == to) {
+                Some(d) if d.account == account && d.revoked_at.is_none() => {}
+                Some(d) if d.account != account => return Some(Reply::error(403, "not_yours", "This belongs to another Hersir Cloud account.")),
+                _ => return Some(not_found("There is no such device on Hersir Cloud.")),
+            }
+            if to == device {
+                return Some(invalid("The to field must be another device than this one."));
+            }
+            if !s.relay.paired(device, &to) {
+                return Some(Reply::error(403, "not_yours", "These two devices are not paired."));
+            }
+            if !s.relay.subscriptions.contains_key(&to) {
+                return Some(no_subscription());
+            }
+            let day = now.div_euclid(DAY);
+            let today = s.relay.push_days.get(&(to.clone(), day)).copied().unwrap_or(0);
+            if today >= DAILY_PUSHES {
+                let mut r = Reply::error(429, "slow_down", "Hersir Cloud sends up to 100 notifications a day to a device. Try again tomorrow.");
+                r.headers.push(("Retry-After".into(), ((day + 1) * DAY - now).div_euclid(1000).max(1).to_string()));
+                return Some(r);
+            }
+            // counted also when the push service refuses it, as on Hersir Cloud
+            s.relay.push_days.insert((to.clone(), day), today + 1);
+            if s.relay.push_gone.remove(&to) {
+                s.relay.subscriptions.remove(&to);
+                return Some(no_subscription());
+            }
+            s.relay.pushes.push(PushSent { from: device.to_string(), to, body: sealed, at: now });
+            Reply::json(202, &json!({}))
+        }
         _ => return None,
     };
     Some(reply)
@@ -649,6 +800,8 @@ pub(super) fn socket(shared: &Shared, stream: TcpStream) {
     };
     let hello = json!({ "socket_id": socket_id, "activity_timeout": 30 });
     let mut alive = ws.send(Message::Text(json!({ "event": "pusher:connection_established", "data": hello.to_string() }).to_string().into())).is_ok();
+    // delayed client-m, in the order they came (set_relay_delay)
+    let mut later: VecDeque<(Instant, String)> = VecDeque::new();
     while alive && !shared.stop.load(std::sync::atomic::Ordering::SeqCst) {
         match ws.read() {
             Ok(Message::Text(t)) => handle(shared, &socket_id, &t),
@@ -660,6 +813,7 @@ pub(super) fn socket(shared: &Shared, stream: TcpStream) {
         while let Ok(out) = rx.try_recv() {
             match out {
                 Out::Text(t) => alive = ws.send(Message::Text(t.into())).is_ok(),
+                Out::Later(at, t) => later.push_back((at, t)),
                 Out::Close => {
                     let _ = ws.close(None);
                     let _ = ws.flush();
@@ -669,6 +823,10 @@ pub(super) fn socket(shared: &Shared, stream: TcpStream) {
             if !alive {
                 break;
             }
+        }
+        while alive && later.front().is_some_and(|(at, _)| *at <= Instant::now()) {
+            let Some((_, t)) = later.pop_front() else { break };
+            alive = ws.send(Message::Text(t.into())).is_ok();
         }
     }
     gone(shared, &socket_id);
@@ -796,9 +954,11 @@ fn handle(shared: &Shared, socket_id: &str, text: &str) {
 fn pass(s: &mut State, socket_id: &str, channel: &str, from: &str, data: &Value) {
     s.relay.relayed.push(Relayed { channel: channel.to_string(), from: from.to_string(), data: data.clone() });
     let text = json!({ "event": "client-m", "channel": channel, "data": data }).to_string();
+    let delay = s.relay.delay;
     for (sid, sock) in &s.relay.sockets {
         if sid != socket_id && sock.channels.contains(channel) {
-            let _ = sock.out.send(Out::Text(text.clone()));
+            let out = if delay.is_zero() { Out::Text(text.clone()) } else { Out::Later(Instant::now() + delay, text.clone()) };
+            let _ = sock.out.send(out);
         }
     }
 }

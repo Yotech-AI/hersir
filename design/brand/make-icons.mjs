@@ -120,5 +120,20 @@ function icns(file) {
   return Buffer.concat([head, ...parts]);
 }
 writeFileSync(join(ICONS, "icon.icns"), icns(join(TMP, "mac/icon.icns")));
+
+// GA-400: the PWA's icons in public/ (its manifest's and the Home Screen's): the master at 192 and 512 px, and the tile
+// to its edges (no corners or margin: iOS and Android's maskable icons cut their own shape) at 180 and 512 px.
+const PUBLIC = join(ROOT, "public");
+const fullBleed = readFileSync(join(DIR, "app-icon-1024.svg"), "utf8")
+  .replace(/<rect x="64"[^>]*\/>\n?/, '<rect width="1024" height="1024" fill="url(#hs-tile)"/>\n')
+  .replace(/<rect x="65.75"[^>]*\/>\n?/, "");
+writeFileSync(join(TMP, "full.svg"), fullBleed);
+execFileSync("npx", ["tauri", "icon", join(DIR, "app-icon-1024.svg"), "-o", join(TMP, "web"), "-p", "192", "-p", "512"], { cwd: ROOT, stdio: "ignore" });
+execFileSync("npx", ["tauri", "icon", join(TMP, "full.svg"), "-o", join(TMP, "web-full"), "-p", "180", "-p", "512"], { cwd: ROOT, stdio: "ignore" });
+copyFileSync(join(TMP, "web/192x192.png"), join(PUBLIC, "icon-192.png"));
+copyFileSync(join(TMP, "web/512x512.png"), join(PUBLIC, "icon-512.png"));
+copyFileSync(join(TMP, "web-full/180x180.png"), join(PUBLIC, "apple-touch-icon.png"));
+copyFileSync(join(TMP, "web-full/512x512.png"), join(PUBLIC, "icon-maskable-512.png"));
+copyFileSync(join(DIR, "favicon.svg"), join(PUBLIC, "favicon.svg"));
 rmSync(TMP, { recursive: true, force: true });
-console.log(`wrote src-tauri/icons: ${PNGS.length + 2} PNGs, icon.ico and icon.icns (16 and 32 px: the pixel-grid cuts)`);
+console.log(`wrote src-tauri/icons: ${PNGS.length + 2} PNGs, icon.ico and icon.icns (16 and 32 px: the pixel-grid cuts); public/: the PWA's icons`);

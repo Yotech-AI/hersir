@@ -1,0 +1,30 @@
+ Chief · Claude Code                ◆ 2 │ ● GFW-1 · Changes
+> Split GA-403's plan into cards        │ Since origin/main
+                                        │ +32 −7 · 5 files · * 2 files not committed yet
+● I'll make one card per phase, in Backl│
+og.                                     │ M app/Http/Controllers/MollieWebhookController.php                      +5 −7
+                                        │ A app/Jobs/RetryPaymentEvents.php                                      +22 −0
+● hersir - create_task (MCP)            │ R docs/payments.md → docs/payments/webhooks.md                        Renamed
+  ⎿  Made GA-404 in Backlog             │ A public/img/needs-attention.png                                     Binary *
+● hersir - move_task (MCP)              │ A …ders/needs-attention/list-of-orders-that-need-attention.blade.php  +5 −0 *
+  ⎿  Waiting for your OK: move GFW-7 to │
+In progress                             │
+                                        │
+>                                       │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+ ◆ 8 need you   ● 3 at work                                                                          Demo data   ? keys

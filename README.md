@@ -52,7 +52,7 @@ that researches a feature before it's built.
 ## Features
 
 - **The board decides who works.** Each column holds the agents that work its cards, so cards move from builder to tester to you by themselves. [Read more](docs/features/board.md)
-- **A Chief you talk to.** Ask the Chief in chat to plan work, make cards or start agents, and Approve with one click (or Approve all) the steps that wait for your OK. [Read more](docs/features/chief.md)
+- **A Chief you talk to.** Ask the Chief in chat to plan work, make cards or start agents, and Approve with one click (or Approve all) the steps that wait for your OK. Or type `hersir` in any terminal, also in tmux, Zellij or Herdr: the Chief in one pane, with the board, cards, runs and the Inbox beside it, live with the window ([Hersir in the terminal](docs/features/terminal-app.md)). [Read more](docs/features/chief.md)
 - **Bring your own CLI.** Each agent runs on the coding CLI you pick, like Claude Code, Codex CLI or Gemini CLI, on your own machine with your own logins and accounts. [Read more](docs/features/cli.md)
 - **Tested before you see it.** A QA agent tests a card before it reaches your Review, and Hersir opens its pull request on GitHub or Bitbucket. [Read more](docs/features/testing.md)
 - **The Editor and Terminal, built in.** Open a project or a card's worktree, see its git status and edit it, with your own shell in a panel under the code or on its own page. [Read more](docs/features/editor-and-terminal.md)
@@ -126,7 +126,7 @@ Please send us the file of the start that crashed, and say roughly when it happe
 
 - [Install](docs/install.md): what each system needs, when macOS or Windows warns, updates, your data and no telemetry.
 - [Settings](docs/settings.md): what each tab holds, how Hersir looks, the tray, and the screenshot settings.
-- Features: [Board](docs/features/board.md) · [Chief](docs/features/chief.md) · [CLIs](docs/features/cli.md) · [Testing](docs/features/testing.md) · [Editor and Terminal](docs/features/editor-and-terminal.md) · [Memory](docs/features/memory.md) · [Tools](docs/features/tools.md) · [Inbox](docs/features/inbox.md) · [Screenshots](docs/features/screenshots.md) · [Claude Desktop](docs/features/claude-desktop.md)
+- Features: [Board](docs/features/board.md) · [Chief](docs/features/chief.md) · [CLIs](docs/features/cli.md) · [Testing](docs/features/testing.md) · [Editor and Terminal](docs/features/editor-and-terminal.md) · [Memory](docs/features/memory.md) · [Tools](docs/features/tools.md) · [Inbox](docs/features/inbox.md) · [Screenshots](docs/features/screenshots.md) · [Claude Desktop](docs/features/claude-desktop.md) · [Terminal app](docs/features/terminal-app.md)
 - [Memory in depth](docs/memory.md): folders, properties, links, search, and how runs get notes.
 - [Agent tools in depth](docs/agent-tools.md): MCP servers, signing in, the web, the browser and the safety rules.
 - [Linux, macOS and Windows](docs/PLATFORMS.md): what differs on each system.
@@ -144,6 +144,7 @@ scripts/tour-capture.sh --out <folder>   # the stills of each feature, in dark a
 scripts/perf.sh [scenario …]             # the benchmark: medians in .devdata/perf/<commit>.json; --compare a.json b.json
 node scripts/bundle-size.mjs             # after npm run build: each file's bytes and gzip bytes, the start files apart
 npm run mcp-host                         # after npm run build: Claude Desktop's board view in a stand-in host (GA-343), at 127.0.0.1:1431
+npm run test:web                         # the PWA end to end in Chromium and WebKit, against a local Hersir (docs/remote.md)
 ```
 
 A performance card runs `scripts/perf.sh` on `main` and on its branch, on the same machine with nothing else running, and puts `scripts/perf.sh --compare` of the two in its pull request (`docs/research/performance.md` §7 says what each scenario measures). For the database alone: `cargo run --release -p gizai-core --example bench_queries -- <data dir>` on `prep_perf`'s data.

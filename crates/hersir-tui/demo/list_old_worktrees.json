@@ -1,0 +1,37 @@
+[
+  {
+    "taskId": "01a1b19a-2bee-725e-bda8-a89f0cda6d78",
+    "identifier": "GFW-4",
+    "title": "BTW 9% for the books category",
+    "category": "done",
+    "projectName": "Groene Fiets webshop",
+    "branch": "gizai/gfw-4-btw-9-for-the-books-category",
+    "path": "/home/you/.local/share/gizai/worktrees/GFW/GFW-4",
+    "bytes": 412318720,
+    "uncommitted": 0,
+    "changes": [],
+    "live": false
+  },
+  {
+    "taskId": "demo-task-kda-4",
+    "identifier": "KDA-4",
+    "title": "Sign in with the driver's code",
+    "category": "cancelled",
+    "projectName": "Kade driver app",
+    "branch": "gizai/kda-4-sign-in-with-the-drivers-code",
+    "path": "/home/you/.local/share/gizai/worktrees/KDA/KDA-4",
+    "bytes": 98566144,
+    "uncommitted": 2,
+    "changes": [
+      {
+        "path": "app/src/login.ts",
+        "change": "changed"
+      },
+      {
+        "path": "app/src/code-pad.tsx",
+        "change": "new"
+      }
+    ],
+    "live": false
+  }
+]

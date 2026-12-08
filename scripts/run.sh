@@ -23,4 +23,6 @@ echo "Dev build on the data in ${HERSIR_DATA_DIR/#$HOME/\~}. The Hersir in your 
 if ! lspci 2>/dev/null | grep -qi nvidia; then
   export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
 fi
+# Without options, the window: in a terminal, hersir alone opens the terminal app (GA-417).
+[ "$#" -gt 0 ] || set -- --window
 exec target/release/hersir "$@"

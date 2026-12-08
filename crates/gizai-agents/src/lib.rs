@@ -10,6 +10,7 @@ pub mod browser;
 pub mod changes;
 pub mod chat_stream;
 pub mod checkout;
+pub mod chief_terminal;
 pub mod claude;
 pub mod claude_desktop;
 pub mod cli;
@@ -43,6 +44,7 @@ pub mod stream;
 pub mod terminal;
 pub mod tool_catalog;
 pub mod update;
+pub mod web_check;
 pub mod worktree;
 
 use std::path::PathBuf;

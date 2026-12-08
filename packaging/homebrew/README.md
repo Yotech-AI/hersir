@@ -16,7 +16,7 @@ mkdir -p ~/Applications && ln -sfn "$(brew --prefix)/opt/hersir/Hersir.app" ~/Ap
 
 Or start it from a terminal: `hersir`.
 
-- It is the release's ready-made build for macOS, the one Hersir's one-line install installs: `Hersir.app`, with `hersir-mcp`, the helper the Chief's chat starts, inside it, and the `hersir` and `hersir-mcp` commands.
+- It is the release's ready-made build for macOS, the one Hersir's one-line install installs: `Hersir.app`, with `hersir-mcp`, the helper the Chief's chat starts, and `hersir-tui`, Hersir in a terminal, inside it, and the `hersir`, `hersir-mcp` and `hersir-tui` commands. In a terminal, `hersir` opens Hersir there, and `hersir --window` its window.
 - A release reaches this tap only once it is signed, usually the same day. The formula pins the build's sha256 from the release's `SHA256SUMS`, which the release's signature covers, so Homebrew installs that build and no other.
 - Hersir.app is signed ad hoc, not by Apple. Homebrew doesn't put the quarantine mark on what a formula downloads, so macOS opens Hersir without asking, as after the one-line install.
 - Hersir needs git, which comes with Apple's Command Line Tools (`xcode-select --install`) or Homebrew (`brew install git`), and Claude Code or Codex, logged in: those stay your own installs. What else each system needs: [docs/install.md](https://github.com/Yotech-AI/hersir/blob/main/docs/install.md).

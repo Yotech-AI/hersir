@@ -166,6 +166,23 @@ pub fn finish_chat(db: &Db, run_id: &str, status: &str, cost_usd_micros: i64, in
     })
 }
 
+/// GA-408: what the chat run `run_id` used so far, set again as it grows: the Chief's CLI in a terminal counts its usage as a
+/// chat run of its own (finished as it is made, so nothing is left running when Hersir stops), whose cost and tokens follow
+/// what the CLI reports, and whose end is the last report's time.
+pub fn set_chat_usage(db: &Db, run_id: &str, cost_usd_micros: i64, input_tokens: i64, output_tokens: i64) -> Result<()> {
+    db.write(None, |w| {
+        let now = ids::now_ms();
+        let n = w.conn().execute(
+            "UPDATE runs SET cost_usd_micros=?2, input_tokens=?3, output_tokens=?4, ended_at=?5, updated_at=?5, version=version+1
+             WHERE id=?1 AND trigger='chat'",
+            rusqlite::params![run_id, cost_usd_micros, input_tokens, output_tokens, now])?;
+        if n == 0 {
+            return Err(Error::NotFound(format!("chat run {run_id}")));
+        }
+        w.update("runs", run_id, serde_json::json!({"cost_usd_micros": cost_usd_micros}))
+    })
+}
+
 /// The session the CLI started, when the CLI picks it (Codex names its thread once it runs). GA-344: logged, as what a
 /// run records shows on its card (`feed`).
 pub fn set_session(db: &Db, run_id: &str, session_id: &str) -> Result<()> {

@@ -9,7 +9,7 @@ import { answerChatOn, chatClis, checkFiles, editQueuedChat, pasteClipboardImage
 import { go } from "../../router";
 import { chatRunsOn, groupMessages, SUGGESTIONS, toolName, type Group } from "../../lib/chat";
 import { adoptNewChat, chatSideKey, setChatCards } from "../../lib/chatSide";
-import { linkedCards } from "../../lib/chatOpen";
+import { chatCards, chatHolds } from "../../lib/chatPages";
 import { addPaths, keepUploads } from "../../lib/files";
 import { heldCards, onItsHold, outsideLabel, placeHeld, placePending } from "../../lib/pending";
 import { usePending, type Pending } from "../../lib/usePending";
@@ -26,6 +26,8 @@ import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
 import { useChat } from "./useChat";
 import { useWorkspace } from "../../lib/hosts";
+import { usePhoneLayout } from "../phone/usePhone";
+import { PhoneAttach } from "../phone/PhoneAttach";
 
 /** Stop, Send now and Answer on <CLI>: each spins from its click until the chat shows what it did. */
 type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
@@ -47,7 +49,11 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
   const valueRef = useRef(value);
   valueRef.current = value;
   useImperativeHandle(box, () => ({ text: () => valueRef.current, set: setValue, clear: () => { setValue(""); editor.current?.clear(); } }), [editor]);
-  useEffect(() => { if (!disabled) editor.current?.focus(); }, [disabled, editor]);
+  // GA-398: the web app on a phone. Opening a chat there doesn't put the keyboard up.
+  const phone = usePhoneLayout();
+  useEffect(() => { if (!disabled && !phone) editor.current?.focus(); }, [disabled, editor, phone]);
+  // on the phone, while picked files go up to the computer; the message waits for them
+  const [adding, setAdding] = useState(false);
   const ready = !!value.trim() || files.length > 0;
   // Images pasted from the clipboard (GA-304): their chips say so, instead of naming the folder Hersir saved them in.
   const pasted = useRef(new Set<string>());
@@ -69,15 +75,40 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
   };
   // GA-328: on another computer's workspace, that computer's Chief
   const ws = useWorkspace();
+  const chips = (
+    <PendingFileList paths={files} onRemove={onRemoveFile} disabled={disabled} compact
+      under={(p) => (pasted.current.has(p) ? "Pasted from the clipboard" : undefined)} />
+  );
+  // While the Team Lead answers, Enter queues the message: it goes when the answer is done. On a phone's keyboard Enter
+  // makes a new line, and the message goes with Send.
+  const text = (
+    <MarkdownEditor className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={phone ? undefined : (md) => onSend(md)} disabled={disabled}
+      onPasteNoText={disabled ? undefined : pasteImage}
+      pickerUp handle={editor} ariaLabel="Message the Chief"
+      placeholder={working ? "Queue a message for when this answer is done…" : ws.remote && ws.shown ? `Message the Chief on ${ws.shown.name}…` : "Message the Chief…"} />
+  );
+  // GA-398 (design/hersir-phone.md P10): on the phone the box holds the files and the text; under it Take a photo, Add
+  // photos and Add files, and a round Send (Stop beside it while the Chief answers), each 44px for a thumb.
+  if (phone) {
+    return (
+      <>
+        <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>{chips}{text}</div>
+        <div className="phone-composer-foot">
+          <PhoneAttach disabled={disabled} onAdd={onAddFiles} onAdding={setAdding} />
+          {working && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon" />} onClick={onStop}
+            title="Stop the answer">Stop</BusyButton>}
+          {(!working || ready) && (
+            <button type="button" className="btn primary icon-only phone-send" onClick={() => onSend()} disabled={disabled || busy || adding || !ready}
+              aria-label={working ? "Queue" : "Send"} title={working ? "Queue: it goes when this answer is done" : "Send"}><ArrowUp className="icon" /></button>
+          )}
+        </div>
+      </>
+    );
+  }
   return (
     <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>
-      <PendingFileList paths={files} onRemove={onRemoveFile} disabled={disabled} compact
-        under={(p) => (pasted.current.has(p) ? "Pasted from the clipboard" : undefined)} />
-      {/* While the Team Lead answers, Enter queues the message: it goes when the answer is done. */}
-      <MarkdownEditor className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={(md) => onSend(md)} disabled={disabled}
-        onPasteNoText={disabled ? undefined : pasteImage}
-        pickerUp handle={editor} ariaLabel="Message the Chief"
-        placeholder={working ? "Queue a message for when this answer is done…" : ws.remote && ws.shown ? `Message the Chief on ${ws.shown.name}…` : "Message the Chief…"} />
+      {chips}
+      {text}
       <div className="composer-foot">
         <Popover up label="Add to this message" disabled={disabled} button={(open) => (
           <button type="button" className={`btn ghost sm icon-only composer-plus${open ? " on" : ""}`} disabled={disabled}
@@ -158,19 +189,34 @@ function Queued({ q, waiting, onError }: { q: QueuedMessage; waiting: boolean; o
   );
 }
 
+/** GA-420: scrolled up to within this many pixels of the top, a long chat's earlier messages come, as with Show earlier
+ *  messages. */
+const EARLIER_AT = 300;
+
+/** GA-420: what is in sight while a long chat's earlier messages are on their way: the chat's first message then
+ *  (`first`); the group at the top of the view, by a message of its (`id`: its key, its first message; with `end`, its
+ *  last); and how far the view's top is below that group's top (with `end`, its end; below 0: above it). `waited`: they
+ *  were seen on their way. */
+type Sight = { first: string; id: string; from: number; end: boolean; waited: boolean };
+
 /** About how tall a group of messages draws, before it is measured: a header, and a line per 90 characters. */
 function groupHeight(g: Group): number {
   if (g.side === "system") return 52;
   return g.items.reduce((h, m) => h + 30 + 22 * Math.ceil(Math.max(1, (m.bodyMd ?? "").length) / 90), 50);
 }
 
-/** `youId`: you, for the folder picker of Open in terminal under the Team Lead's messages (GA-279). */
-export function ChatThread({ threadId, thread, agent, youId }: { threadId: string | null; thread?: Thread; agent: Member; youId?: string }) {
-  const { messages, draft, tool, working, queue, error, setWorking, pending: calls } = useChat(threadId);
+/** `youId`: you, for the folder picker of Open in terminal under the Team Lead's messages (GA-279). `onCreated`: where a new
+ *  chat goes once its first message made it (the phone keeps it in the same step, GA-398); its address otherwise. */
+export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
+  threadId: string | null; thread?: Thread; agent: Member; youId?: string; onCreated?: (id: string) => void;
+}) {
+  const { messages, draft, tool, working, queue, error, setWorking, pending: calls, hasEarlier, showEarlier, loadingEarlier, linkedCards: linked,
+    held: holds, loaded } = useChat(threadId);
   // GA-102: the Team Lead's calls that wait for your approval in this chat, each under the answer that tried it.
   const waitingCalls = useMemo(() => (calls ?? []).filter((a) => a.threadId === threadId), [calls, threadId]);
   // GA-312: the cards this chat's answers put on the waiting-for-OK hold, and of those, the ones on it now (kept live).
-  const held = useMemo(() => heldCards(messages), [messages]);
+  // GA-420: of the whole chat, also before the messages shown (useChat's `held`), and those held since.
+  const held = useMemo(() => heldCards(chatHolds(holds ?? null, messages)), [holds, messages]);
   const heldNow = useHeldCards(useMemo(() => held.map((c) => c.id), [held]));
   // GA-261: the chat used a tool from outside Hersir (the line above the text box says so); of this chat only.
   const outsideTool = thread && thread.id === threadId ? thread.outsideTool ?? null : null;
@@ -198,6 +244,15 @@ export function ChatThread({ threadId, thread, agent, youId }: { threadId: strin
     const s = scroller.current;
     if (s && pinned.current) s.scrollTop = s.scrollHeight;
   }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size]);
+  // GA-398: on the phone the conversation gets shorter when the keyboard comes up; at the bottom, it stays there.
+  const phone = usePhoneLayout();
+  useEffect(() => {
+    const s = scroller.current;
+    if (!phone || !s || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => { if (pinned.current) s.scrollTop = s.scrollHeight; });
+    watch.observe(s);
+    return () => watch.disconnect();
+  }, [phone]);
   // The queue goes by itself when the answer is done; after a stopped or failed answer (or a restart) it waits.
   const waiting = queue.filter((q) => !working || q.held);
   // Stop spins until the answer has stopped, Send now until its messages have gone, Answer on until the answer starts.
@@ -245,7 +300,7 @@ export function ChatThread({ threadId, thread, agent, youId }: { threadId: strin
       pinned.current = true;
       // the first message made the chat: it takes what New chat had open beside it
       if (!threadId) adoptNewChat(id);
-      if (id !== threadId) go({ page: "chat", id });
+      if (id !== threadId) (onCreated ?? ((made: string) => go({ page: "chat", id: made })))(id);
     } catch (e) {
       setSendError(String(e));
     } finally {
@@ -285,8 +340,9 @@ export function ChatThread({ threadId, thread, agent, youId }: { threadId: strin
   // Worked out again only when the messages or the waiting calls change, not for each streamed piece (GA-176).
   const groups = useMemo(() => groupMessages(messages), [messages]);
   // The cards the Chief's answers link are the chat's too (GA-298): the Board tab marks them, and their project is the
-  // chat's when the chat isn't about cards.
-  const named = useMemo(() => linkedCards(messages.filter((m) => m.role !== "user" && m.role !== "tool" && m.role !== "system").map((m) => m.bodyMd ?? "").join("\n\n")).join(" "), [messages]);
+  // chat's when the chat isn't about cards. GA-420: of the whole chat, also before the messages shown (useChat's
+  // `linkedCards`), and those linked since.
+  const named = useMemo(() => chatCards(linked ?? null, messages).join(" "), [linked, messages]);
   useEffect(() => { setChatCards(chatSideKey(threadId ?? undefined, false), "named", named ? named.split(" ") : []); }, [threadId, named]);
   // Only the groups in sight, and a margin around them, are in the page (GA-190): a long chat opens and scrolls like a
   // short one. Each group's height is measured as it shows; the others are space of the height they had, or are thought
@@ -309,6 +365,79 @@ export function ChatThread({ threadId, thread, agent, youId }: { threadId: strin
     const at = Math.round(l.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop);
     if (at !== above) setAbove(at);
   });
+  // GA-420: a long chat shows its newest messages; Show earlier messages, or scrolling up to the top, puts the ones before
+  // them above, and what is in sight when they come stays where it was. What is in sight is taken again at each scroll,
+  // and each change of the page (a group above the view measured, the button above the list), while they are on their way.
+  const anchor = useRef<Sight | null>(null);
+  /** How far the list is below where the virtualizer has it (its scrollMargin, `above`): the button above the list came,
+   *  went or changed since `above` was measured. */
+  const drift = () => {
+    const s = scroller.current, l = list.current;
+    if (!s || !l || typeof l.getBoundingClientRect !== "function") return 0;
+    return l.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop - virt.options.scrollMargin;
+  };
+  /** Group `i`'s place now. The virtualizer works its places out again only when asked: a group it measured since leaves
+   *  measurementsCache with the places from before until then, and getTotalSize asks. */
+  const placeOf = (i: number) => {
+    virt.getTotalSize();
+    return virt.measurementsCache[i];
+  };
+  /** What is in sight now (Sight). Not the first group, which can take in the earlier messages' last ones and so get
+   *  another key (lib/chat's groupMessages): the next one; with none, the first group's end (its last message stays its
+   *  last). */
+  const sight = (): Omit<Sight, "first" | "waited"> | null => {
+    const s = scroller.current;
+    if (!s) return null;
+    const top = s.scrollTop - drift();
+    const at = virt.getVirtualItemForOffset(top);
+    if (!at) return null;
+    const group = at.index === 0 ? virt.measurementsCache[1] : at;
+    if (group) return { id: String(group.key), from: top - group.start, end: false };
+    const lastOne = groups[0]?.items[groups[0].items.length - 1];
+    return lastOne ? { id: lastOne.id, from: top - at.end, end: true } : null;
+  };
+  /** Where the view's top goes once they are in, in the virtualizer's places: as far below the group that was in sight as
+   *  it was. Null: that group is gone (another chat opened). */
+  const sightTop = (a: Sight) => {
+    const i = a.end ? groups.findIndex((g) => g.items.some((m) => m.id === a.id)) : groups.findIndex((g) => g.key === a.id);
+    const item = i < 0 ? undefined : placeOf(i);
+    return item ? (a.end ? item.end : item.start) + a.from : null;
+  };
+  /** While they are on their way: what is in sight now. */
+  const keepAnchor = () => {
+    const a = anchor.current, now = a && messages[0]?.id === a.first ? sight() : null;
+    if (a && now) Object.assign(a, now);
+  };
+  const earlier = () => {
+    const first = messages[0];
+    if (!hasEarlier || loadingEarlier || !showEarlier || !first) return;
+    const now = sight();
+    anchor.current = now ? { first: first.id, ...now, waited: false } : null;
+    showEarlier();
+  };
+  useLayoutEffect(() => {
+    const a = anchor.current, s = scroller.current;
+    if (!a || !s) return;
+    if (messages[0]?.id === a.first) {
+      // on their way; done without any, nothing to keep (only once they were seen on their way: a render before that, as
+      // the virtualizer's own on a scroll, may not know yet that they were asked for)
+      if (loadingEarlier) a.waited = true;
+      else if (a.waited) { anchor.current = null; return; }
+      keepAnchor();
+      return;
+    }
+    // In: the view goes where the render had the virtualizer put it (below), now with the groups it measured since and
+    // the button gone from above the list.
+    anchor.current = null;
+    const top = sightTop(a);
+    if (top === null) return;
+    s.scrollTop = Math.max(0, top + drift());
+    // The virtualizer goes on from there: a group it measures before this scroll's event comes moves the view from there,
+    // not from where it was.
+    virt.scrollOffset = s.scrollTop;
+  });
+  // the last scroll's place: scrolling up to the top asks for the earlier messages, scrolling down never does
+  const lastTop = useRef(0);
   const last = groups[groups.length - 1];
   const placed = useMemo(() => placePending(groups, waitingCalls), [groups, waitingCalls]);
   // a card shows while it is on the hold its answer put on, not on one another chat put on after that came off
@@ -326,16 +455,30 @@ export function ChatThread({ threadId, thread, agent, youId }: { threadId: strin
     </>
   ) : null;
 
+  // GA-420: the earlier messages are in. Before it works out the groups in sight, the virtualizer has the view where the
+  // group that was in sight is now (the layout effect above then puts the view there), so it draws those groups: not the
+  // earlier messages at the place the view had, which it would measure and so move the view from that old place.
+  const landed = anchor.current && messages[0]?.id !== anchor.current.first ? anchor.current : null;
+  const landedTop = landed ? sightTop(landed) : null;
+  if (landedTop !== null) virt.scrollOffset = Math.max(0, landedTop);
   const rows = virt.getVirtualItems();
   const below = rows.length ? virt.getTotalSize() - (rows[rows.length - 1]!.end - above) : 0;
 
   return (
     <section className={`chat-main${dropping ? " dropping" : ""}`} ref={zone}>
       {dropping && <div className="chat-drop" role="status"><span>Drop to add to this message</span></div>}
-      <div className="chat-scroll" ref={scroller} onScroll={(e) => { const s = e.currentTarget; pinned.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80; }}>
+      <div className="chat-scroll" ref={scroller} onScroll={(e) => {
+        const s = e.currentTarget;
+        pinned.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80;
+        const up = s.scrollTop < lastTop.current;
+        lastTop.current = s.scrollTop;
+        keepAnchor();
+        if (up && s.scrollTop < EARLIER_AT) earlier();
+      }}>
         <div className="chat-col">
           {error && <div className="error-banner" role="alert">{error}</div>}
-          {messages.length === 0 && !working && (
+          {/* GA-420: until its newest messages come, a chat that has some isn't shown as a new one */}
+          {messages.length === 0 && !working && loaded !== false && (
             <div className="chat-start">
               <Avatar name={agent.name} kind="agent" size="xl" role={agent.roleKey} />
               <h2>Ask {agent.name}</h2>
@@ -343,6 +486,12 @@ export function ChatThread({ threadId, thread, agent, youId }: { threadId: strin
               <div className="suggestions">
                 {SUGGESTIONS.map((s) => <button key={s.label} className="btn" onClick={() => box.current?.set(s.text)}>{s.label}</button>)}
               </div>
+            </div>
+          )}
+          {hasEarlier && messages.length > 0 && (
+            <div className="chat-earlier">
+              <button type="button" className="btn sm" onClick={earlier} disabled={loadingEarlier} aria-busy={loadingEarlier || undefined}>
+                {loadingEarlier ? "Loading earlier messages…" : "Show earlier messages"}</button>
             </div>
           )}
           <div ref={list}>

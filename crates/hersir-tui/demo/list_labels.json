@@ -1,0 +1,26 @@
+[
+ {
+  "cards": 4,
+  "color": "#f29a4a",
+  "id": "01a1b19a-2be3-7530-93d0-5b5003d34cb1",
+  "name": "backend"
+ },
+ {
+  "cards": 1,
+  "color": "#f2706b",
+  "id": "01a1b19a-2be3-7530-93d0-5b54814626a7",
+  "name": "bug"
+ },
+ {
+  "cards": 5,
+  "color": "#7b9bff",
+  "id": "01a1b19a-2be3-7530-93d0-5b4e9cd9a20c",
+  "name": "frontend"
+ },
+ {
+  "cards": 0,
+  "color": "#a98bfa",
+  "id": "01a1b19a-2be3-7530-93d0-5b52d61be7f2",
+  "name": "qa"
+ }
+]

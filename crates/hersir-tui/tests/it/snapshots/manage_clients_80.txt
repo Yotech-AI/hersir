@@ -1,0 +1,24 @@
+ Chief  Board
+ Clients 3 · All · f shows another
+ Client              Main contact    City       KvK       Projects  Open  Status
+ Atelier Mees        —               Haarlem                     0     0  Lead
+ De Groene Fiets     —               Utrecht    68873310         1     4  Active
+ Kade Logistics B.…  Marloes Visser  Amsterdam  34098812         1     4  Active
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ◆ 8 need you   ● 3 at work                                  Test data   ? keys

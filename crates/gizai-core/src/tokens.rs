@@ -1,7 +1,8 @@
 //! Tokens for the MCP socket. Mostly short-lived ones: one per chat turn, so the tools know which agent acts and nothing
 //! else on the machine can borrow them; the token itself lives in the turn's 0600 MCP config file and Claude Code's
 //! environment, and dies with the turn (revoked or expired). GA-338: a lasting one for Claude Desktop (`mint_lasting`),
-//! with no expiry, until it is revoked. Only the sha256 is stored.
+//! with no expiry, until it is revoked. GA-404: the terminal key is a lasting one too, made by `new_token` and kept with
+//! `keep_lasting` once it is in the keychain. Only the sha256 is stored.
 use rusqlite::OptionalExtension;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -55,22 +56,48 @@ pub fn mint(db: &Db, actor_id: &str, scope: Value, ttl_ms: i64) -> Result<String
 /// until it is revoked. The only valid token with exactly this `scope`: the earlier ones are revoked in the same write,
 /// first. Only its sha256 is stored, like every token's: the caller gets the token once, here.
 pub fn mint_lasting(db: &Db, actor_id: &str, scope: Value) -> Result<String> {
-    let token = random_token()?;
+    let token = new_token()?;
+    keep_lasting(db, actor_id, scope, &token)?;
+    Ok(token)
+}
+
+/// GA-404: a new random token (64 hex characters, 32 bytes from the system's random source), not kept anywhere yet: the
+/// caller saves it where it belongs first (the terminal key: the keychain), then keeps it with `keep_lasting`.
+pub fn new_token() -> Result<String> {
+    random_token()
+}
+
+/// GA-404: `token` (from `new_token`) as the lasting token for `actor_id` with exactly `scope`, as `mint_lasting` keeps
+/// one: the earlier ones with this scope are revoked in the same write, first. Only its sha256 is stored.
+pub fn keep_lasting(db: &Db, actor_id: &str, scope: Value, token: &str) -> Result<()> {
     let now = ids::now_ms();
     db.write(None, |w| {
         revoke_all(w.conn(), &scope, now)?;
-        insert(w.conn(), &token, actor_id, &scope, now, None)
-    })?;
-    Ok(token)
+        insert(w.conn(), token, actor_id, &scope, now, None)
+    })
 }
 
 /// When the valid token with exactly `scope` was made (ms), the newest if there are more; None when there is none.
 pub fn made_at(db: &Db, scope: &Value) -> Result<Option<i64>> {
+    Ok(lasting(db, scope)?.map(|t| t.created_at))
+}
+
+/// GA-404: what the database keeps of a valid token: its sha256 (its fingerprint) and when it was made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kept {
+    /// 64 hex characters.
+    pub sha256: String,
+    pub created_at: i64,
+}
+
+/// GA-404: the valid token with exactly `scope`, the newest if there are more; None when there is none.
+pub fn lasting(db: &Db, scope: &Value) -> Result<Option<Kept>> {
     let now = ids::now_ms();
     db.read(|c| {
         Ok(c.query_row(
-            "SELECT max(created_at) FROM api_tokens WHERE scopes_json=?1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?2)",
-            rusqlite::params![scope.to_string(), now], |r| r.get(0))?)
+            "SELECT token_sha256, created_at FROM api_tokens WHERE scopes_json=?1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?2)
+             ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            rusqlite::params![scope.to_string(), now], |r| Ok(Kept { sha256: r.get(0)?, created_at: r.get(1)? })).optional()?)
     })
 }
 

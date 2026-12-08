@@ -13,6 +13,8 @@
 //!   the server's events of a name it can drop (`drop_events`, such as `pairing.joined`);
 //!   and the relay's blobs (GA-374): `POST /relay/blobs`, `…/sent` (with R2's size checked), `…/download` and `DELETE`,
 //!   in R2 under `b/<account>/<blob id>` (`relay_blobs`, `relay_blob_bytes`, `expire_relay_blob`);
+//!   and Web Push (GA-399): a device's subscription (`PUT`/`DELETE /devices/me/push`, or `set_push_subscription`) and a
+//!   host's `POST /push`, whose sealed bodies it keeps (`pushes`) instead of sending them to a push service;
 //! - the OAuth calls `gizai_agents::oauth` makes: the two metadata documents, `/oauth/authorize`, which sends the
 //!   browser straight back to its loopback `redirect_uri` with a code (no sign-in page: `browse` plays the browser), and
 //!   `/oauth/token` (PKCE S256 checked).
@@ -41,7 +43,7 @@ use crate::util::{b64, hex, now_ms, random, unb64, unpct};
 
 #[path = "fake_relay.rs"]
 mod relay;
-pub use relay::{DAILY_BLOBS, MAX_BLOB, RelayBlob, Relayed, Tamper};
+pub use relay::{DAILY_BLOBS, DAILY_PUSHES, MAX_BLOB, MAX_PUSH, PushSent, RelayBlob, Relayed, Tamper};
 
 /// The quota of an account: 10 GB.
 pub const QUOTA: i64 = 10_000_000_000;
@@ -49,6 +51,15 @@ pub const QUOTA: i64 = 10_000_000_000;
 pub const EMAIL: &str = "you@example.com";
 /// The header a presigned upload must carry, with the value its URL gave.
 pub const UPLOAD_HEADER: &str = "x-fake-r2-check";
+/// GA-397: the PWA's client id in tests (*Hersir web*). Its sign-in asks for the email address and password, then the
+/// authenticator's code, on the fake's own pages, as Hersir Cloud's do; the desktop's client signs in at once.
+pub const WEB_CLIENT_ID: &str = "hersir-web-test";
+/// Every account's password on the web client's sign-in page.
+pub const WEB_PASSWORD: &str = "correct horse battery staple";
+/// The authenticator's code the web client's sign-in takes (any time).
+pub const WEB_CODE: &str = "123456";
+/// A recovery code the web client's sign-in takes instead of the authenticator's code.
+pub const WEB_RECOVERY_CODE: &str = "fake-recovery-code";
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
@@ -679,6 +690,16 @@ impl Shared {
 
     fn answer(&self, r: &Request) -> Reply {
         let p = r.path.as_str();
+        // GA-396: a browser's preflight, as Hersir Cloud allows the PWA's origin (CORS): the PWA in a test calls the fake
+        // from its own port, with its token in Authorization and the presigned upload's headers
+        if r.method == "OPTIONS" {
+            let mut reply = Reply { status: 204, headers: vec![], body: vec![] };
+            reply.headers.push(("Access-Control-Allow-Methods".into(), "GET, POST, PUT, DELETE, OPTIONS".into()));
+            let asked = r.header("access-control-request-headers").unwrap_or("authorization, content-type, accept");
+            reply.headers.push(("Access-Control-Allow-Headers".into(), asked.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | ',' | ' ')).collect()));
+            reply.headers.push(("Access-Control-Max-Age".into(), "600".into()));
+            return reply;
+        }
         if let Some(f) = self.failure(r) {
             let mut reply = if f.code.is_empty() {
                 Reply::json(f.status, &json!({ "message": f.message }))
@@ -708,6 +729,7 @@ impl Shared {
                 "grant_types_supported": ["authorization_code", "refresh_token"],
             })),
             ("GET", "/oauth/authorize") => self.authorize(r),
+            ("POST", "/login" | "/two-factor-challenge") => self.web_sign_in(r),
             ("POST", "/oauth/token") => self.token(r),
             ("POST", "/broadcasting/auth") => match self.device_auth(r) {
                 Ok((account, device)) => relay::channel_auth(self, r, &account, &device),
@@ -736,7 +758,45 @@ impl Shared {
     // ---- OAuth ----
 
     fn authorize(&self, r: &Request) -> Reply {
-        let q = &r.query;
+        self.authorize_as(&r.query, None)
+    }
+
+    /// GA-397: the web client's sign-in pages. `POST /login` (email and password) shows the authenticator's code;
+    /// `POST /two-factor-challenge` (the code, or a recovery code) goes on to the authorization, which sends the browser
+    /// back with a code. Each page carries the authorize request's query in `q`.
+    fn web_sign_in(&self, r: &Request) -> Reply {
+        let f = r.form();
+        let get = |k: &str| f.get(k).map(String::as_str).unwrap_or_default();
+        let q = query_params(get("q"));
+        let raw = get("q");
+        let account = {
+            let s = self.state();
+            s.accounts.iter().find(|a| a.email.eq_ignore_ascii_case(get("email").trim()) || a.id == get("who")).map(|a| (a.id.clone(), a.email.clone()))
+        };
+        match r.path.as_str() {
+            "/login" => match account {
+                Some((id, email)) if get("password") == WEB_PASSWORD => web_page(&code_page(raw, &id, &email, false, None)),
+                _ => web_page(&login_page(raw, get("email"), Some("That email and password don't match. Check both, or reset your password at cloud.hersir.dev."))),
+            },
+            _ => {
+                let Some((id, email)) = account else { return web_page(&login_page(raw, "", None)) };
+                if get("switch") == "1" {
+                    return web_page(&code_page(raw, &id, &email, true, None));
+                }
+                let recovery = get("recovery") == "1";
+                let code: String = get("code").chars().filter(|c| !c.is_whitespace()).collect();
+                let right = if recovery { code == WEB_RECOVERY_CODE } else { code == WEB_CODE };
+                if !right {
+                    return web_page(&code_page(raw, &id, &email, recovery, Some("That code didn't work. Codes change every 30 seconds: type the new one.")));
+                }
+                self.authorize_as(&q, Some(id))
+            }
+        }
+    }
+
+    /// The authorization: checks the request, then (for the web client once signed in) sends the browser back with a
+    /// code for `signed` (the account signing in otherwise).
+    fn authorize_as(&self, q: &HashMap<String, String>, signed: Option<String>) -> Reply {
         let get = |k: &str| q.get(k).map(String::as_str).unwrap_or_default();
         let redirect_uri = get("redirect_uri");
         if !loopback_callback(redirect_uri) {
@@ -764,9 +824,14 @@ impl Shared {
         }
         // `device:register` is the browser's only scope: asked for, or no scope at all; `cloud` is dropped.
         let scopes = if asked.is_empty() || asked.contains(&"device:register") { vec!["device:register".to_string()] } else { vec![] };
+        // GA-397: the web client signs in on the fake's pages first: email and password, then the authenticator's code
+        if get("client_id") == WEB_CLIENT_ID && signed.is_none() {
+            let raw: Vec<String> = q.iter().map(|(k, v)| format!("{}={}", crate::util::pct(k), crate::util::pct(v))).collect();
+            return web_page(&login_page(&raw.join("&"), "", None));
+        }
         let mut s = self.state();
         let code = token("hcc");
-        let account = s.signing_in.clone();
+        let account = signed.unwrap_or_else(|| s.signing_in.clone());
         s.codes.insert(code.clone(), Code {
             account,
             client_id: get("client_id").to_string(),
@@ -1427,6 +1492,55 @@ fn snapshot_name(s: &str) -> bool {
 }
 
 /// `http://127.0.0.1:<port>/callback` or `http://[::1]:<port>/callback`.
+/// Text for HTML.
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+}
+
+/// A sign-in page of the web client (GA-397), plain HTML with GA-321's S1 and S2 texts.
+fn web_page(body: &str) -> Reply {
+    let html = format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <title>Hersir Cloud</title><style>body{{font-family:sans-serif;max-width:420px;margin:24px auto;padding:0 16px}}\
+         label,input,button{{display:block;width:100%;box-sizing:border-box}}input,button{{height:44px;margin:6px 0 14px}}\
+         .error{{color:#c0392b}}</style></head><body>{body}</body></html>"
+    );
+    Reply { status: 200, headers: vec![("Content-Type".into(), "text/html; charset=utf-8".into())], body: html.into_bytes() }
+}
+
+fn error_line(error: Option<&str>) -> String {
+    error.map(|e| format!("<p class=\"error\" role=\"alert\">{}</p>", esc(e))).unwrap_or_default()
+}
+
+/// S1 on the fake: email and password.
+fn login_page(q: &str, email: &str, error: Option<&str>) -> String {
+    format!(
+        "<h1>Sign in to Hersir Cloud</h1><p>See and work on your computers' projects from this phone: their boards, cards, chats and Inbox. \
+         Your computers do the work.</p><form method=\"post\" action=\"/login\"><input type=\"hidden\" name=\"q\" value=\"{}\">\
+         <label for=\"email\">Email address</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"username\" value=\"{}\">\
+         <label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\">\
+         {}<button type=\"submit\">Sign in</button></form>\
+         <p>No account yet? Create one at cloud.hersir.dev, with Personal: Cloud Backup and Hersir on your other devices.</p>",
+        esc(q), esc(email), error_line(error),
+    )
+}
+
+/// S2 on the fake: the authenticator's code, or a recovery code.
+fn code_page(q: &str, who: &str, email: &str, recovery: bool, error: Option<&str>) -> String {
+    let label = if recovery { "Recovery code" } else { "Code from your app" };
+    let switch = if recovery { String::new() } else {
+        format!("<form method=\"post\" action=\"/two-factor-challenge\"><input type=\"hidden\" name=\"q\" value=\"{}\"><input type=\"hidden\" name=\"who\" value=\"{}\">\
+                 <input type=\"hidden\" name=\"switch\" value=\"1\"><button type=\"submit\">Use a recovery code instead</button></form>", esc(q), esc(who))
+    };
+    format!(
+        "<h1>Your authenticator's code</h1><p>Type the 6-digit code your authenticator app shows for {}.</p>\
+         <form method=\"post\" action=\"/two-factor-challenge\"><input type=\"hidden\" name=\"q\" value=\"{}\"><input type=\"hidden\" name=\"who\" value=\"{}\">\
+         <input type=\"hidden\" name=\"recovery\" value=\"{}\"><label for=\"code\">{label}</label>\
+         <input id=\"code\" name=\"code\" autocomplete=\"one-time-code\" inputmode=\"{}\"><button type=\"submit\">Continue</button></form>{switch}{}",
+        esc(email), esc(q), esc(who), if recovery { "1" } else { "" }, if recovery { "text" } else { "numeric" }, error_line(error),
+    )
+}
+
 fn loopback_callback(uri: &str) -> bool {
     let rest = uri.strip_prefix("http://127.0.0.1:").or_else(|| uri.strip_prefix("http://[::1]:"));
     rest.and_then(|r| r.split_once('/')).is_some_and(|(port, path)| port.parse::<u16>().is_ok() && path == "callback")
@@ -1546,6 +1660,8 @@ fn write_reply(stream: &mut TcpStream, reply: &Reply) {
     for (name, value) in &reply.headers {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
+    // GA-396: any origin may read its answers, as the PWA's may Hersir Cloud's (CORS); a token, never a cookie, signs in
+    head.push_str("Access-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: Retry-After\r\n");
     head.push_str(&format!("Content-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", reply.body.len()));
     let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&reply.body)).and_then(|()| stream.flush());
     let _ = stream.shutdown(std::net::Shutdown::Write);

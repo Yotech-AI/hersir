@@ -10,6 +10,12 @@
 //! remembers what its client declared ([`Session`]); Claude Desktop's shim, which answers `initialize` itself, tells
 //! Hersir with [`CLIENT_NOTE`].
 //!
+//! GA-404: where Hersir's data and socket are (`paths`), shared with `hersir-tui`, and the names of the client API's
+//! contract (C1) that both sides use: its protocol here, its key's keychain entry in `paths`.
+//!
+//! GA-408: the shim's two other modes for the Chief's Claude Code that Hersir starts itself: `--hook`, a `PreToolUse` hook
+//! that asks Hersir before each tool (`hook`), and `--status-line`, which reports the session's cost (`status`).
+//!
 //! No Tauri, no database.
 use std::borrow::Cow;
 use std::future::Future;
@@ -18,6 +24,13 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 
 pub mod desktop;
+pub mod hook;
+pub mod paths;
+pub mod status;
+
+#[cfg(unix)]
+pub use paths::socket_path_in;
+pub use paths::{CLIENT_PROTOCOL, data_dir, data_dir_key, data_dir_names, default_data_dir, socket_path};
 
 /// Answered when the client doesn't name a protocol version. Otherwise the server answers with the
 /// client's version: the four methods served here are the same in every version so far.

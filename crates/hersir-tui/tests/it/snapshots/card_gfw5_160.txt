@@ -1,0 +1,30 @@
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ ◆ GFW-5 · Groene Fiets webshop                                                                1–28 of 38
+> Split GA-403's plan into cards                     │ Wishlist: save a bike for later
+                                                     │
+● I'll make one card per phase, in Backlog.          │ Column        To do
+                                                     │ Assignee      Frontend Agent
+● hersir - create_task (MCP)                         │ Priority      Medium
+  ⎿  Made GA-404 in Backlog                          │ Labels        frontend
+● hersir - move_task (MCP)                           │ Testing       On
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │ Builds on     None
+                                                     │ Needed by     None
+>                                                    │ Hold          ◆ Needs your decision
+                                                     │               Should a wishlist without an account live in the browser, or ask the customer to sign in
+                                                     │               first?
+                                                     │ Pull request  None yet
+                                                     │
+                                                     │ Description
+                                                     │   Context
+                                                     │
+                                                     │   Customers want to keep a bike for later and find it again on their next visit, also without an
+                                                     │   account.
+                                                     │
+                                                     │   ☐ a heart on each product card
+                                                     │   ☐ a Wishlist page in the menu
+                                                     │
+                                                     │ Acceptance criteria
+                                                     │   No acceptance criteria.
+                                                     │
+                                                     │ Comments 1
+                                                     │   Frontend Agent · 40m ago
+ ◆ 8 need you   ● 3 at work                                                                                                                  Demo data   ? keys

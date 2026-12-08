@@ -282,8 +282,10 @@ describe("install.yml: the ready-made builds, packed as Release builds packs the
 
   it("packs exactly the files --skip-build installs, and signs only with a throwaway key made in the job", () => {
     const text = read(".github/workflows/install.yml");
-    expect(text).toContain("target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app");
-    expect(text).toContain("foreach ($p in @('hersir.exe', 'hersir-mcp.exe'))");
+    // GA-417: with hersir-tui, as Release builds packs it
+    expect(text).toContain("target/release/hersir target/release/hersir-mcp target/release/hersir-tui target/release/bundle/macos/Hersir.app");
+    expect(text).toContain('-czf "$out" target/release/hersir target/release/hersir-mcp target/release/hersir-tui\n');
+    expect(text).toContain("foreach ($p in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe'))");
     expect(text).toContain("ssh-keygen -q -t ed25519 -N '' -C 'Install test release key' -f \"$keys/test\"");
     expect(text).toContain('rm -rf "$keys"');
     // nothing reads a secret, and the release keys never come into it
@@ -904,14 +906,14 @@ describe("the docs on One-line install (GA-283)", () => {
     expect(bullet).not.toContain("a minute later");
   });
 
-  it("RELEASING.md: One-line install doesn't run on the release's pull request, right after Release builds' six checks", () => {
+  it("RELEASING.md: One-line install doesn't run on the release's pull request, right after Release builds' seven checks (GA-401: build web)", () => {
     const releasing = read("docs/RELEASING.md");
     const sentence =
       "   One-line install doesn't run on this pull request: it would install the published release with production's `get.sh`, nothing of the release; signing it (step 5) starts it.";
     expect(releasing.split(sentence)).toHaveLength(2);
     const paragraphs = releasing.split("\n\n");
     const at = paragraphs.indexOf(sentence);
-    expect(paragraphs[at - 1]).toMatch(/^ {3}A release that changes `install\.sh`, `install\.ps1` or `\.github\/workflows\/release-builds\.yml` has six more checks/);
+    expect(paragraphs[at - 1]).toMatch(/^ {3}A release that changes `install\.sh`, `install\.ps1`, `\.github\/workflows\/release-builds\.yml` or `scripts\/web-release\.mjs` has seven more checks/);
     expect(paragraphs[at + 1]).toMatch(/^ {3}Each must say `COMPLETED SUCCESS`/);
   });
 });

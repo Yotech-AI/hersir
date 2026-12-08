@@ -428,15 +428,16 @@ const OLD = /Giz ?[Aa][Ii]/;
 // GA-290 brings the islands' design notes onto main as they are on their design branches (GA-284 to GA-288): they name
 // Figma's variable collections (GizAi colour, GizAi size, a GizAi variable) outside backticks, and the Chat's note says
 // Gizai's once for the app's own keys. Only those, and only in those four notes.
-// GA-360 merged GA-317's design/hersir-cloud.md, which names the same Figma collection and variables as drawn.
-const AS_DRAWN = /^design\/(islands(-chat|-pages|-settings)?\/README|hersir-cloud)\.md$/;
+// GA-360 merged GA-317's design/hersir-cloud.md, which names the same Figma collection and variables as drawn; GA-398
+// brought GA-321's design/hersir-phone.md, which does too (GA-397 brought the same file).
+const AS_DRAWN = /^design\/(islands(-chat|-pages|-settings)?\/README|hersir-cloud|hersir-phone)\.md$/;
 const AS_DRAWN_NAMES = /GizAi (colour|size|variables?)|are Gizai's there/g;
 // The old name the docs keep, in backticks or a code block, as the code has it (or Figma, for the app's variables, and
 // Homebrew, whose class for gizai.rb is Gizai): the data folders on macOS and Windows, the install folder on Windows
 // and the backups folder an older Hersir made, which is still found (GA-246; Hersir makes Hersir backups now).
 const KEPT = [
-  { name: /Application Support\/Gizai/, code: ["src-tauri/src/lib.rs", 'join("Library/Application Support/Gizai")'] },
-  { name: /APPDATA%\\Gizai/, code: ["src-tauri/src/lib.rs", '.join("Gizai")'] },
+  { name: /Application Support\/Gizai/, code: ["crates/gizai-mcp/src/paths.rs", 'join("Library/Application Support/Gizai")'] },
+  { name: /APPDATA%\\Gizai/, code: ["crates/gizai-mcp/src/paths.rs", '.join("Gizai")'] },
   { name: /Programs\\Gizai/, code: ["install.ps1", "Join-Path $env:LOCALAPPDATA 'Programs\\Gizai'"] },
   { name: /Gizai backups/, code: ["crates/gizai-core/src/backups.rs", 'pub const OLD_FOLDER_NAME: &str = "Gizai backups";'] },
   { name: /GizAi (colour|size)/ },
@@ -597,11 +598,13 @@ describe("one name: Hersir in the docs, and Gizai only in the names the code kee
     expect(read("install.sh")).toContain('cat > "$APPS/hersir.desktop" <<DESKTOP');
     expect(read("install.sh")).toMatch(/^Icon=hersir$/m);
     expect(read("install.sh")).toMatch(/^StartupWMClass=hersir$/m);
-    expect(read("src-tauri/src/lib.rs")).toContain('join("Library/Application Support/Gizai")');
-    expect(read("src-tauri/src/lib.rs")).toMatch(/\.join\("Gizai"\)/);
+    // GA-404: the data folders are found in gizai-mcp (paths.rs), so hersir-tui finds them too; Hersir re-exports them
+    expect(read("crates/gizai-mcp/src/paths.rs")).toContain('join("Library/Application Support/Gizai")');
+    expect(read("crates/gizai-mcp/src/paths.rs")).toMatch(/\.join\("Gizai"\)/);
+    expect(read("src-tauri/src/lib.rs")).toContain("pub use gizai_mcp::{data_dir, data_dir_key, data_dir_names, default_data_dir};");
     // GA-249: the data folders and the keychain service are Hersir's for a new install; the gizai ones are still found
-    expect(read("src-tauri/src/lib.rs")).toContain('join("Library/Application Support/Hersir")');
-    expect(read("src-tauri/src/lib.rs")).toMatch(/\.join\("Hersir"\)/);
+    expect(read("crates/gizai-mcp/src/paths.rs")).toContain('join("Library/Application Support/Hersir")');
+    expect(read("crates/gizai-mcp/src/paths.rs")).toMatch(/\.join\("Hersir"\)/);
     expect(read("crates/gizai-agents/src/secrets.rs")).toContain('pub const SERVICE: &str = "hersir";');
     expect(read("crates/gizai-agents/src/secrets.rs")).toContain('pub const OLD_SERVICE: &str = "gizai";');
   });
@@ -660,8 +663,8 @@ describe("the installers' messages say Hersir (GA-234)", () => {
     // Hersir's own crates: third_party/ holds other people's crates with their own descriptions (GA-264)
     const tomls = git("ls-files", "Cargo.toml", "*/Cargo.toml").stdout.split("\n").filter((t) => t && !t.startsWith("third_party/"));
     const descriptions = tomls.flatMap((t) => [...read(t).matchAll(/^description = "(.*)"$/gm)].map((m) => m[1]));
-    // gizai-core, gizai-agents, gizai-docs, gizai-mcp, gizai-cloud-client (GA-358) and the app
-    expect(descriptions).toHaveLength(6);
+    // gizai-core, gizai-agents, gizai-docs, gizai-mcp, gizai-cloud-client (GA-358), hersir-tui (GA-405) and the app
+    expect(descriptions).toHaveLength(7);
     for (const d of descriptions) expect(d).toMatch(/^Hersir[: ]/);
     expect(descriptions.filter((d) => OLD.test(d))).toEqual([]);
     expect(read("browser.html")).toContain("<title>Hersir (browser mode)</title>");

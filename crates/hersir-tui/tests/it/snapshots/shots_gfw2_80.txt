@@ -1,0 +1,24 @@
+ Chief  Board
+ ◆ GFW-2 · Screenshots · 11 screenshots                              1–21 of 27
+ QA Agent · QA passed · 2h ago · 1e61cc6
+   AC 1: the slider filters the list as you drag                       1280×800
+   AC 3: a range without bikes says what to try                        1280×800
+
+ Frontend Agent · Ready for testing · 3h ago · 1e61cc6
+   Product list with the price slider below the menu                   1280×800
+   Slider dragged to € 400 to € 900: 12 bikes left                     1280×800
+   Product list on a phone, the filters folded                          390×844
+   Product list with the price slider, light                           1280×800
+
+ QA Agent · QA failed · yesterday · 408ad6a
+   Failure 1: the slider covers the menu                                390×844
+
+ Frontend Agent · Ready for testing · yesterday · 408ad6a
+   Product list with the price slider                                  1280×800
+   Slider dragged to € 400 to € 900: 12 bikes                          1280×800
+   Product list on a phone, the filters folded                          390×844
+   The filters open on a phone                                          390×844
+   Left out 2: notes.txt isn't a PNG, JPEG or WebP image;
+   05-product-list-full-desktop-dark.png is over 16,384 pixels high.
+
+ ◆ 8 need you   ● 3 at work                                  Demo data   ? keys

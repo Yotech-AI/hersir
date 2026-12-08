@@ -1,0 +1,204 @@
+# Deploys the PWA to app.hersir.dev from a signed release, after Jeffrey approves it (GA-401; docs/research/
+# hersir-cloud-personal.md 3.13, "The PWA's code"; docs/RELEASING.md, step 5).
+# A web app's code comes from its server every time, so whoever controls app.hersir.dev could serve code that uses the
+# phones' keys. So app.hersir.dev serves only a signed release's PWA, its files exactly as Release builds
+# (release-builds.yml) packed them in hersir-web-X.Y.Z.zip, which the release's SHA256SUMS lists and its signature covers.
+# Every computer with Use from other devices on checks once a day that it does (src-tauri/src/remote/check_web.rs).
+# - A published release starts it at once. Its one job, deploy-web, runs in the environment pwa, which waits for
+#   Jeffrey's approval: he approves it once he has signed the release (scripts/sign-release.sh). It is a workflow of its
+#   own, not a job of Release builds: a run that waits for approval is still going, and sign-release.sh signs only once
+#   no Release builds run of the release's commit is.
+# - By hand, for a release that exists (once the setup is done, or after a run that failed):
+#     gh workflow run deploy-web.yml --ref vX.Y.Z -f tag=vX.Y.Z               deploys it, after the approval
+#     gh workflow run deploy-web.yml --ref vX.Y.Z -f tag=vX.Y.Z -f dry_run=true  checks everything and stops before
+#                                                                                  Cloudflare
+# - Before it deploys anything, it checks, and stops with one line that says why: the release's signature,
+#   hersir-X.Y.Z.sig, over "hersir vX.Y.Z <commit>" and its SHA256SUMS, with the tag's commit and the keys of
+#   release-signers at that commit, as ssh-keygen -Y verify checks them; that SHA256SUMS has one line for
+#   hersir-web-X.Y.Z.zip, which the zip matches; and that the zip, unpacked, holds exactly the files its list
+#   (hersir-web.json) names, each with its sha256, of this version and commit (scripts/web-release.mjs).
+# - It deploys those files as Workers static assets, with no Worker code: the Worker hersir-web on the custom domain
+#   app.hersir.dev (scripts/deploy-web/wrangler.jsonc), with wrangler pinned by scripts/deploy-web/package-lock.json.
+#   The environment's secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID reach that one step only.
+# Then app.hersir.dev must serve this release's list, and index.html at /.
+name: Deploy app.hersir.dev
+run-name: Deploy app.hersir.dev ${{ github.event.release.tag_name || inputs.tag }}${{ inputs.dry_run && ' (dry run)' || '' }}
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release's tag, like v1.2.3"
+        required: true
+        type: string
+      dry_run:
+        description: "Check everything, then stop before Cloudflare"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer one waits for the one that runs.
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+jobs:
+  deploy-web:
+    name: deploy-web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: pwa
+      url: https://app.hersir.dev
+    steps:
+      - name: The release's tag
+        id: tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag="${RELEASE_TAG:-$INPUT_TAG}"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The tag ${tag:-(none)} isn't a version like v1.2.3, so there is no release to deploy."
+            exit 1
+          fi
+          version="${tag#v}"
+          echo "The release: $tag"
+          { echo "tag=$tag"; echo "version=$version"; } >> "$GITHUB_OUTPUT"
+
+      # The release's commit, with its release-signers and the scripts this job runs. No token is left in the checkout.
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: The tag's commit
+        id: commit
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          commit="$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}")" || { echo "The tag $TAG leads to no commit."; exit 1; }
+          [ "$(git rev-parse HEAD)" = "$commit" ] || { echo "The checkout isn't at $TAG's commit, $commit."; exit 1; }
+          echo "$TAG is commit $commit: $(git log -1 --format=%s "$commit")"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      # A published release (not a draft or a pre-release) with its signature, SHA256SUMS and the PWA's zip.
+      - name: Download the release's signature, SHA256SUMS and hersir-web-X.Y.Z.zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          fail() { echo "$*"; exit 1; }
+          sig="hersir-$VERSION.sig"
+          zip="hersir-web-$VERSION.zip"
+          release="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets \
+            --jq '"\(.isDraft) \(.isPrerelease)", (.assets[].name)')" || fail "$GITHUB_REPOSITORY has no release $TAG."
+          [ "$(printf '%s\n' "$release" | head -n 1)" = "false false" ] || fail "$TAG is a draft or a pre-release, so it isn't deployed."
+          has() { printf '%s\n' "$release" | tail -n +2 | grep -qxF "$1"; }
+          has SHA256SUMS || fail "$TAG has no SHA256SUMS yet: Release builds uploads it (gh run list --workflow release-builds.yml)."
+          has "$zip" || fail "$TAG has no $zip: a release from before the PWA, or Release builds hasn't uploaded it yet."
+          has "$sig" || fail "$TAG isn't signed yet ($sig): sign it with scripts/sign-release.sh $TAG, then run this again (docs/RELEASING.md, step 5)."
+          mkdir -p "$RUNNER_TEMP/release"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release" \
+            --pattern SHA256SUMS --pattern "$sig" --pattern "$zip"
+          ls -l "$RUNNER_TEMP/release"
+
+      # Over the message sign-release.sh signs, byte for byte: "hersir vX.Y.Z <commit>" and a newline, then SHA256SUMS.
+      - name: Check the signature (release-signers)
+        working-directory: ${{ runner.temp }}/release
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          VERSION: ${{ steps.tag.outputs.version }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
+          SIGNERS: ${{ github.workspace }}/release-signers
+        run: |
+          { printf 'hersir %s %s\n' "$TAG" "$COMMIT"; cat SHA256SUMS; } > message
+          if ! ssh-keygen -Y verify -f "$SIGNERS" -I hersir-release -n hersir-release -s "hersir-$VERSION.sig" < message; then
+            echo "The signature of $TAG doesn't check against release-signers, over $COMMIT and its SHA256SUMS: this isn't the release that was signed, so nothing is deployed."
+            exit 1
+          fi
+          cat SHA256SUMS
+
+      - name: Check hersir-web-X.Y.Z.zip against the signed SHA256SUMS
+        working-directory: ${{ runner.temp }}/release
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          zip="hersir-web-$VERSION.zip"
+          awk -v file="$zip" '$2 == file && NF == 2 && length($1) == 64 && $1 ~ /^[0-9a-f]+$/' SHA256SUMS > zip.sum
+          lines="$(wc -l < zip.sum | tr -d ' ')"
+          if [ "$lines" != 1 ]; then
+            echo "The signed SHA256SUMS has $lines lines for $zip, not one, so nothing is deployed."
+            exit 1
+          fi
+          if ! sha256sum -c zip.sum; then
+            echo "$zip doesn't match its sha256 in the signed SHA256SUMS, so nothing is deployed."
+            exit 1
+          fi
+
+      # Into the folder wrangler.jsonc deploys, fresh: exactly the files the list names, each with its sha256.
+      - name: Unpack it and check its files against its list
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
+          ZIP: ${{ runner.temp }}/release/hersir-web-${{ steps.tag.outputs.version }}.zip
+        run: |
+          site=scripts/deploy-web/site
+          rm -rf "$site"
+          unzip -q "$ZIP" -d "$site"
+          node scripts/web-release.mjs check "$site" "$VERSION" "$COMMIT"
+
+      - name: Dry run
+        if: ${{ inputs.dry_run }}
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          echo "Dry run: $TAG is signed and its PWA checks, so it could be deployed. app.hersir.dev wasn't changed."
+
+      # wrangler from its lock file, in a step without the secrets, so no package's install script sees them.
+      - name: Install wrangler (scripts/deploy-web/package-lock.json)
+        if: ${{ !inputs.dry_run }}
+        run: npm ci --prefix scripts/deploy-web --no-audit --no-fund
+
+      # The two secrets in this step only, and no telemetry.
+      - name: Deploy to app.hersir.dev (wrangler deploy)
+        if: ${{ !inputs.dry_run }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "The environment pwa has no CLOUDFLARE_API_TOKEN or no CLOUDFLARE_ACCOUNT_ID (Settings → Environments → pwa → Environment secrets), so nothing is deployed."
+            exit 1
+          fi
+          scripts/deploy-web/node_modules/.bin/wrangler deploy --config scripts/deploy-web/wrangler.jsonc
+
+      # What it serves now: this release's list, and its index.html at /. A first deploy may take a few minutes before
+      # app.hersir.dev has its DNS record and certificate.
+      - name: app.hersir.dev serves it
+        if: ${{ !inputs.dry_run }}
+        run: |
+          site=scripts/deploy-web/site
+          for i in $(seq 1 20); do
+            if curl -q -fsS --max-time 20 -o "$RUNNER_TEMP/served.json" https://app.hersir.dev/hersir-web.json &&
+               cmp -s "$RUNNER_TEMP/served.json" "$site/hersir-web.json" &&
+               curl -q -fsS --max-time 20 -o "$RUNNER_TEMP/served.html" https://app.hersir.dev/ &&
+               cmp -s "$RUNNER_TEMP/served.html" "$site/index.html"; then
+              echo "app.hersir.dev serves this release's hersir-web.json, and its index.html at /."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "app.hersir.dev doesn't serve this release's hersir-web.json and index.html after 5 minutes: check it with curl -s https://app.hersir.dev/hersir-web.json."
+          exit 1

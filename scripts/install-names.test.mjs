@@ -48,8 +48,8 @@ const next = (what) => join(scratch, `${what}-${++n}`);
 
 // A source folder as the update gets it, from this checkout or from a tag, built: the program says it is `version` and
 // backs up the data as the real one does, from HERSIR_DATA_DIR, else GIZAI_DATA_DIR; with BACKUP_ENV set, it notes both
-// there. On macOS the app bundle too, named after productName as Tauri names it. A build of this checkout makes hersir
-// and hersir-mcp; one of a tag from before 0.17.0, gizai and gizai-mcp.
+// there. On macOS the app bundle too, named after productName as Tauri names it. A build of this checkout makes hersir,
+// hersir-mcp and hersir-tui (GA-417: install.sh installs it too); one of a tag from before 0.17.0, gizai and gizai-mcp.
 function source(ref, version, os) {
   const dir = next("src");
   const icons = ref ? git("ls-tree", "-r", "--name-only", ref, "src-tauri/icons").stdout.toString() : git("ls-files", "src-tauri/icons").stdout.toString();
@@ -67,6 +67,7 @@ function source(ref, version, os) {
   ].join("\n");
   write(join(dir, `target/release/${name}`), program, 0o755);
   write(join(dir, `target/release/${name}-mcp`), "#!/bin/sh\nexit 0\n", 0o755);
+  if (!ref) write(join(dir, "target/release/hersir-tui"), `#!/bin/sh\n[ "$1" = --version ] && echo "hersir-tui ${version}"\nexit 0\n`, 0o755);
   if (os === "Darwin") {
     const app = JSON.parse(file(ref, "src-tauri/tauri.conf.json")).productName;
     const contents = join(dir, `target/release/bundle/macos/${app}.app/Contents`);
@@ -119,13 +120,16 @@ describe.runIf(linux)("install.sh on Linux: the launcher shows Hersir", () => {
     const entry = readFileSync(join(apps, "hersir.desktop"), "utf8").split("\n");
     expect(entry).toContain("Name=Hersir");
     expect(entry.filter((l) => l.startsWith("Name"))).toEqual(["Name=Hersir"]);
-    expect(entry).toContain(`Exec=${lib}/hersir-launch`);
+    expect(entry).toContain(`Exec=${lib}/hersir-launch --window`);
     expect(entry).toContain("Icon=hersir");
     expect(entry).toContain("StartupWMClass=hersir");
     expect(readlinkSync(join(home, ".local/bin/hersir"))).toBe(join(lib, "hersir-launch"));
     expect(says(home, "hersir")).toBe("hersir 0.17.0");
     for (const path of [".local/lib/gizai", ".local/bin/gizai", ".local/share/icons/hicolor/scalable/apps/gizai.svg"]) expect(there(join(home, path)), path).toBe(false);
-    expect(r.out).toContain("Start Hersir from your app launcher, or run: hersir");
+    expect(r.out).toContain("Start Hersir from your app launcher. In a terminal, hersir opens Hersir right there, and hersir --window opens its window.");
+    // GA-417: hersir-tui beside hersir, as the program itself
+    expect(lstatSync(join(lib, "hersir-tui")).isSymbolicLink()).toBe(false);
+    expect(spawnSync(join(lib, "hersir-tui"), ["--version"], { encoding: "utf8" }).stdout.trim()).toBe("hersir-tui 0.17.0");
     expect(r.out).not.toContain("before 0.17.0");
     // a new install's data folder is hersir's (GA-249)
     expect(r.out).toContain(`Your data: ${join(home, ".local/share/hersir")}`);
@@ -146,7 +150,7 @@ describe.runIf(linux)("install.sh on Linux: the launcher shows Hersir", () => {
     const lib = join(home, ".local/lib/gizai");
     expect(readdirSync(apps).filter((f) => f.endsWith(".desktop"))).toEqual(["hersir.desktop"]);
     expect(readFileSync(join(apps, "hersir.desktop"), "utf8")).toMatch(/^Name=Hersir$/m);
-    expect(readFileSync(join(apps, "hersir.desktop"), "utf8")).toContain(`Exec=${lib}/hersir-launch\n`);
+    expect(readFileSync(join(apps, "hersir.desktop"), "utf8")).toContain(`Exec=${lib}/hersir-launch --window\n`);
     expect(there(join(home, ".local/lib/hersir")), "updated where it is").toBe(false);
     expect(readlinkSync(join(lib, "gizai"))).toBe("hersir");
     expect(readlinkSync(join(lib, "gizai-launch"))).toBe("hersir-launch");
@@ -176,8 +180,10 @@ describe.runIf(linux)("install.sh on macOS (with stand-ins): the app is Hersir.a
     const lib = join(home, ".local/lib/hersir");
     expect(existsSync(join(lib, "Hersir.app/Contents/MacOS/hersir"))).toBe(true);
     expect(existsSync(join(lib, "Hersir.app/Contents/MacOS/hersir-mcp"))).toBe(true);
+    expect(existsSync(join(lib, "Hersir.app/Contents/MacOS/hersir-tui"))).toBe(true);
     expect(readlinkSync(join(lib, "hersir"))).toBe("Hersir.app/Contents/MacOS/hersir");
     expect(readlinkSync(join(lib, "hersir-mcp"))).toBe("Hersir.app/Contents/MacOS/hersir-mcp");
+    expect(readlinkSync(join(lib, "hersir-tui"))).toBe("Hersir.app/Contents/MacOS/hersir-tui");
     expect(readFileSync(join(lib, "hersir-launch"), "utf8")).toContain(`exec "${lib}/Hersir.app/Contents/MacOS/hersir" "$@"`);
     expect(readlinkSync(join(home, "Applications/Hersir.app"))).toBe(join(lib, "Hersir.app"));
     expect(there(join(lib, "Gizai.app"))).toBe(false);
@@ -186,7 +192,8 @@ describe.runIf(linux)("install.sh on macOS (with stand-ins): the app is Hersir.a
     expect(there(join(home, ".local/bin/gizai"))).toBe(false);
     expect(readdirSync(lib).filter((f) => f.startsWith("."))).toEqual([]);
     expect(says(home, "hersir")).toBe("hersir 0.17.0");
-    expect(r.out).toContain("Start Hersir from Applications in your home folder (Finder: Go > Home), and keep it in the Dock. Or run: hersir");
+    expect(r.out).toContain("Start Hersir from Applications in your home folder (Finder: Go > Home), and keep it in the Dock.\n");
+    expect(r.out).toContain("In a terminal, hersir opens Hersir right there, and hersir --window opens its window.");
     // a new install's data folder is Hersir's (GA-249)
     expect(r.out).toContain(`Your data: ${join(home, "Library/Application Support/Hersir")}`);
   });
@@ -207,7 +214,7 @@ describe.runIf(linux)("install.sh on macOS (with stand-ins): the app is Hersir.a
     expect(readdirSync(join(home, "Applications"))).toEqual(["Hersir.app"]);
     expect(readlinkSync(join(home, "Applications/Hersir.app"))).toBe(join(lib, "Hersir.app"));
     // updated where it is: Hersir's names beside the gizai ones, which are links to them now
-    expect(readdirSync(lib).sort()).toEqual(["Hersir.app", "gizai", "gizai-launch", "gizai-mcp", "hersir", "hersir-launch", "hersir-mcp"]);
+    expect(readdirSync(lib).sort()).toEqual(["Hersir.app", "gizai", "gizai-launch", "gizai-mcp", "hersir", "hersir-launch", "hersir-mcp", "hersir-tui"]);
     expect(readlinkSync(join(lib, "gizai"))).toBe("Hersir.app/Contents/MacOS/hersir");
     expect(readlinkSync(join(lib, "gizai-mcp"))).toBe("Hersir.app/Contents/MacOS/hersir-mcp");
     expect(readlinkSync(join(lib, "gizai-launch"))).toBe("hersir-launch");
@@ -527,7 +534,7 @@ describe.runIf(linux)("install.sh on Linux: 0.16.0's own update of its install, 
     expect(says(home, "hersir")).toBe("hersir 0.17.0");
     expect(there(join(home, ".local/lib/hersir")), "updated where it is").toBe(false);
     expect(readdirSync(join(share, "applications")).filter((f) => f.endsWith(".desktop"))).toEqual(["hersir.desktop"]);
-    expect(readFileSync(join(share, "applications/hersir.desktop"), "utf8")).toContain(`Exec=${lib}/hersir-launch\n`);
+    expect(readFileSync(join(share, "applications/hersir.desktop"), "utf8")).toContain(`Exec=${lib}/hersir-launch --window\n`);
     // the data: backed up with the new build in the gizai folder Hersir goes on using, unchanged, and no hersir folder
     expect(r.out).toContain(`Backed up your data to ${backupIn(data)}`);
     expect(readFileSync(backupIn(data), "utf8")).toBe("the 0.16.0 data");

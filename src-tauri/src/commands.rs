@@ -467,7 +467,7 @@ pub async fn add_team<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, 
     Ok(id)
 }
 #[tauri::command]
-pub async fn add_agent(app: AppHandle, st: State<'_, AppState>, team_id: String, input: AgentInput) -> R<String> {
+pub async fn add_agent<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, team_id: String, input: AgentInput) -> R<String> {
     let id = off(&st, move |st| team::add_agent(&st.db, &st.you_id, &team_id, input).map_err(e)).await?;
     changed(&app, "actors");
     // Its memory folder, or the one it shares (GA-96).
@@ -478,7 +478,7 @@ pub async fn add_agent(app: AppHandle, st: State<'_, AppState>, team_id: String,
     Ok(id)
 }
 #[tauri::command]
-pub async fn update_agent(app: AppHandle, st: State<'_, AppState>, actor_id: String, input: AgentInput) -> R<()> {
+pub async fn update_agent<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, actor_id: String, input: AgentInput) -> R<()> {
     let agent = actor_id.clone();
     off(&st, move |st| team::update_agent(&st.db, &st.you_id, &agent, input).map_err(e)).await?;
     changed(&app, "actors");
@@ -619,7 +619,7 @@ pub async fn preview_team_template(st: State<'_, AppState>, source: templates::S
 /// Makes a new team called `name` from the template; returns its id. Its agents come in paused from a file (active from a
 /// built-in), and nothing starts by itself: the new team has no cards yet.
 #[tauri::command]
-pub async fn import_team_template(app: AppHandle, st: State<'_, AppState>, source: templates::Source, name: String) -> R<String> {
+pub async fn import_team_template<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, source: templates::Source, name: String) -> R<String> {
     let id = off(&st, move |st| templates::import(&st.db, &st.you_id, &source, &name).map_err(e)).await?;
     changed(&app, "teams");
     changed(&app, "actors");
@@ -710,7 +710,7 @@ pub async fn list_clis(st: State<'_, AppState>) -> R<Vec<crate::clis::CliStatus>
 }
 
 #[tauri::command]
-pub async fn save_clis(app: AppHandle, st: State<'_, AppState>, clis: Vec<gizai_core::clis::Cli>) -> R<Vec<crate::clis::CliStatus>> {
+pub async fn save_clis<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, clis: Vec<gizai_core::clis::Cli>) -> R<Vec<crate::clis::CliStatus>> {
     let st = st.inner().clone();
     let out = tauri::async_runtime::spawn_blocking(move || crate::clis::save(&st, clis)).await.map_err(|e| e.to_string())??;
     changed(&app, "settings");
@@ -827,6 +827,15 @@ pub async fn search_chat_threads(st: State<'_, AppState>, query: String) -> R<Ve
 #[tauri::command]
 pub async fn chat_messages(st: State<'_, AppState>, thread_id: String) -> R<Vec<gizai_core::chat::ChatMessage>> {
     off(&st, move |st| gizai_core::chat::messages(&st.db, &thread_id).map_err(e)).await
+}
+/// GA-420: a page of a chat's messages (`chat::messages_page`), so a long chat opens at once, also from another computer:
+/// the newest `limit` (100 when None, at most 500), the `limit` just `before` a message, or those `after` one; whether
+/// there are more before and after it; and, without `before`, the cards the Chief's messages link and the calls that put
+/// cards on hold anywhere in the chat.
+#[tauri::command]
+pub async fn chat_messages_page(st: State<'_, AppState>, thread_id: String, limit: Option<usize>, before: Option<String>, after: Option<String>)
+    -> R<gizai_core::chat::MessagesPage> {
+    off(&st, move |st| gizai_core::chat::messages_page(&st.db, &thread_id, limit, before.as_deref(), after.as_deref()).map_err(e)).await
 }
 /// Sends a message (in a new thread when `thread_id` is None, which runs on `cli` when one was picked under the text box)
 /// with the `files` added to it (paths; the text may be empty then) and starts the Chief's answer; while it is
@@ -1060,7 +1069,7 @@ pub async fn start_update(st: State<'_, AppState>, version: String) -> R<crate::
 pub async fn stop_update(st: State<'_, AppState>) -> R<crate::update::UpdateStatus> { off(&st, |st| Ok(crate::update::stop(st))).await }
 /// Quits and starts the Gizai an update installed: agents at work are stopped first, as when you quit.
 #[tauri::command]
-pub async fn restart_gizai(app: AppHandle, st: State<'_, AppState>) -> R<()> {
+pub async fn restart_gizai<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>) -> R<()> {
     off(&st, |st| {
         let mut cmd = crate::update::restart_command(st)?;
         cmd.spawn().map(|_| ()).map_err(|e| format!("Couldn't restart Hersir: {e}"))
@@ -1114,6 +1123,10 @@ pub async fn cancel_restore(st: State<'_, AppState>) -> R<gizai_core::restore::R
 /// you quit. Refused while no restore is ready.
 #[tauri::command]
 pub async fn restart_to_restore(app: AppHandle, st: State<'_, AppState>) -> R<()> {
+    restart_to_restore_on(app, st).await
+}
+/// `restart_to_restore` on any runtime: the window's, and the terminal app's (GA-404: `remote::dispatch`'s `LOCAL`).
+pub async fn restart_to_restore_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>) -> R<()> {
     off(&st, |st| {
         let mut cmd = crate::restore::restart_command(st)?;
         cmd.spawn().map(|_| ()).map_err(|e| format!("Couldn't restart Hersir: {e}"))
@@ -1141,7 +1154,7 @@ pub async fn list_mcp_servers(st: State<'_, AppState>) -> R<Vec<crate::mcp_serve
 }
 
 #[tauri::command]
-pub async fn save_mcp_server(app: AppHandle, st: State<'_, AppState>, input: crate::mcp_servers::ServerInput) -> R<crate::mcp_servers::ServerView> {
+pub async fn save_mcp_server<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, input: crate::mcp_servers::ServerInput) -> R<crate::mcp_servers::ServerView> {
     let st = st.inner().clone();
     let out = blocking(move || crate::mcp_servers::save(&st, input)).await?;
     changed(&app, "settings");
@@ -1149,7 +1162,7 @@ pub async fn save_mcp_server(app: AppHandle, st: State<'_, AppState>, input: cra
 }
 
 #[tauri::command]
-pub async fn remove_mcp_server(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
+pub async fn remove_mcp_server<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<()> {
     let st = st.inner().clone();
     blocking(move || crate::mcp_servers::remove(&st, &id)).await?;
     changed(&app, "settings");
@@ -1158,7 +1171,7 @@ pub async fn remove_mcp_server(app: AppHandle, st: State<'_, AppState>, id: Stri
 
 /// List tools: starts or calls the server, lists its tools and stops it.
 #[tauri::command]
-pub async fn list_mcp_tools(app: AppHandle, st: State<'_, AppState>, id: String) -> R<crate::mcp_servers::ServerView> {
+pub async fn list_mcp_tools<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<crate::mcp_servers::ServerView> {
     let st = st.inner().clone();
     let out = blocking(move || crate::mcp_servers::list_tools(&st, &id)).await;
     changed(&app, "settings");
@@ -1173,7 +1186,7 @@ pub async fn scan_claude_code_mcp(st: State<'_, AppState>) -> R<crate::mcp_serve
 }
 
 #[tauri::command]
-pub async fn import_mcp_servers(app: AppHandle, st: State<'_, AppState>, picks: Vec<crate::mcp_servers::Pick>) -> R<Vec<crate::mcp_servers::ServerView>> {
+pub async fn import_mcp_servers<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, picks: Vec<crate::mcp_servers::Pick>) -> R<Vec<crate::mcp_servers::ServerView>> {
     let st = st.inner().clone();
     let out = blocking(move || crate::mcp_servers::import(&st, picks)).await?;
     changed(&app, "settings");
@@ -1182,7 +1195,7 @@ pub async fn import_mcp_servers(app: AppHandle, st: State<'_, AppState>, picks: 
 
 /// Sign in: opens the server's sign-in page in your default browser (the system opener) and waits up to 10 minutes for it.
 #[tauri::command]
-pub async fn mcp_sign_in(app: AppHandle, st: State<'_, AppState>, id: String) -> R<crate::mcp_servers::ServerView> {
+pub async fn mcp_sign_in<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<crate::mcp_servers::ServerView> {
     use tauri_plugin_opener::OpenerExt;
     let st = st.inner().clone();
     let opener = app.clone();
@@ -1194,7 +1207,7 @@ pub async fn mcp_sign_in(app: AppHandle, st: State<'_, AppState>, id: String) ->
 }
 
 #[tauri::command]
-pub async fn mcp_sign_out(app: AppHandle, st: State<'_, AppState>, id: String) -> R<crate::mcp_servers::ServerView> {
+pub async fn mcp_sign_out<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<crate::mcp_servers::ServerView> {
     let st = st.inner().clone();
     let out = blocking(move || crate::mcp_servers::sign_out(&st, &id)).await?;
     changed(&app, "settings");
@@ -1210,14 +1223,14 @@ pub async fn claude_desktop_status(st: State<'_, AppState>) -> R<crate::claude_d
 
 /// Called from JS with `{ addToConfig }`.
 #[tauri::command]
-pub async fn claude_desktop_connect(app: AppHandle, st: State<'_, AppState>, add_to_config: bool) -> R<crate::claude_desktop::ClaudeDesktopConnection> {
+pub async fn claude_desktop_connect<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, add_to_config: bool) -> R<crate::claude_desktop::ClaudeDesktopConnection> {
     let out = off(&st, move |st| crate::claude_desktop::connect(st, add_to_config)).await?;
     changed(&app, "settings");
     Ok(out)
 }
 
 #[tauri::command]
-pub async fn claude_desktop_disconnect(app: AppHandle, st: State<'_, AppState>) -> R<crate::claude_desktop::ClaudeDesktopStatus> {
+pub async fn claude_desktop_disconnect<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>) -> R<crate::claude_desktop::ClaudeDesktopStatus> {
     let out = off(&st, crate::claude_desktop::disconnect).await?;
     changed(&app, "settings");
     Ok(out)
@@ -1231,7 +1244,7 @@ pub async fn agent_mcp(st: State<'_, AppState>, agent_id: String) -> R<crate::mc
 }
 
 #[tauri::command]
-pub async fn save_agent_mcp(app: AppHandle, st: State<'_, AppState>, agent_id: String, tools: gizai_core::mcp_servers::AgentTools)
+pub async fn save_agent_mcp<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, agent_id: String, tools: gizai_core::mcp_servers::AgentTools)
     -> R<crate::mcp_servers::AgentMcpView> {
     let st = st.inner().clone();
     let out = blocking(move || crate::mcp_servers::save_agent(&st, &agent_id, tools)).await?;
@@ -1247,13 +1260,21 @@ pub async fn agent_cli_tools(st: State<'_, AppState>, agent_id: Option<String>, 
 }
 
 /// Saves the agent's Web and Built-in tool switches, and its Take screenshots of what it built (GA-182). Only you: no
-/// Chief tool calls this.
+/// Chief tool calls this. GA-418: when that turns the Chief's After the Chief uses a tool from outside Hersir to Auto or
+/// back to Ask for my OK, every chat's `outsideTool` changes with it, so open screens read the chats again.
 #[tauri::command]
-pub async fn save_agent_cli_tools(app: AppHandle, st: State<'_, AppState>, agent_id: String, tools: crate::mcp_servers::CliToolsInput)
+pub async fn save_agent_cli_tools<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, agent_id: String, tools: crate::mcp_servers::CliToolsInput)
     -> R<crate::mcp_servers::SavedCliTools> {
     let st = st.inner().clone();
-    let out = blocking(move || crate::mcp_servers::save_cli_tools_input(&st, &agent_id, tools)).await?;
+    let (out, auto_changed) = blocking(move || {
+        let was = crate::chat::outside_auto(&st);
+        let out = crate::mcp_servers::save_cli_tools_input(&st, &agent_id, tools)?;
+        Ok((out, crate::chat::outside_auto(&st) != was))
+    }).await?;
     changed(&app, "team");
+    if auto_changed {
+        changed(&app, "chat_threads");
+    }
     Ok(out)
 }
 
@@ -1273,7 +1294,7 @@ pub async fn browser_entry(st: State<'_, AppState>) -> R<crate::mcp_servers::Bro
 
 /// Saves the browser's version and program (the only parts that change).
 #[tauri::command]
-pub async fn save_browser_entry(app: AppHandle, st: State<'_, AppState>, entry: gizai_core::mcp_servers::BrowserEntry) -> R<crate::mcp_servers::BrowserView> {
+pub async fn save_browser_entry<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, entry: gizai_core::mcp_servers::BrowserEntry) -> R<crate::mcp_servers::BrowserView> {
     let st = st.inner().clone();
     let out = blocking(move || crate::mcp_servers::save_browser(&st, entry)).await?;
     changed(&app, "settings");
@@ -1282,7 +1303,7 @@ pub async fn save_browser_entry(app: AppHandle, st: State<'_, AppState>, entry: 
 
 /// List tools for the browser: starts its server (no browser yet), lists its tools and stops it.
 #[tauri::command]
-pub async fn list_browser_tools(app: AppHandle, st: State<'_, AppState>) -> R<crate::mcp_servers::BrowserView> {
+pub async fn list_browser_tools<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>) -> R<crate::mcp_servers::BrowserView> {
     let st = st.inner().clone();
     let out = blocking(move || crate::mcp_servers::list_browser_tools(&st)).await;
     changed(&app, "settings");

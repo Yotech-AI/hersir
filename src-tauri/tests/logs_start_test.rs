@@ -75,6 +75,13 @@ fn child_case() {
             logs::start(&data, true).unwrap();
             panic!("QA panic on purpose");
         }
+        // GA-421: a debug line, as a forwarded call writes one (forward::measure_line), in a debug build
+        "debug-line-then-quit" => {
+            logs::start(&data, false).unwrap();
+            logs::debug("forwarded list_tasks: 462406 bytes in 685 ms");
+            logs::quit();
+            std::process::exit(0);
+        }
         other => panic!("unknown case {other}"),
     }
 }
@@ -159,6 +166,23 @@ fn the_next_start_names_the_abrupt_end_and_a_quit_leaves_none() {
     std::thread::sleep(std::time::Duration::from_millis(1100));
     assert_eq!(child("no-redirect-then-quit", &data).status.code(), Some(0));
     assert_eq!(logs::info(&data, None).unexpected_end, None);
+}
+
+#[test]
+fn a_debug_line_goes_into_this_starts_log_with_its_time_and_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let out = child("debug-line-then-quit", &data);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let file = fs::read_to_string(logs_in(&data).remove(0)).unwrap();
+    let line = file.lines().find(|l| l.contains(" debug: ")).unwrap_or_else(|| panic!("no debug line: {file}"));
+    // "<time> debug: <text>", the time as the log's other lines have it
+    let (time, rest) = line.split_once(' ').unwrap();
+    assert_eq!(rest, "debug: forwarded list_tasks: 462406 bytes in 685 ms", "{file}");
+    assert!(time.len() == 20 && time.ends_with('Z') && time.as_bytes()[10] == b'T', "{line}");
+    // before the quit line, in the order written
+    assert!(file.lines().last().unwrap().ends_with("Z quit"), "{file}");
+    assert!(text(&out.stderr).contains(line), "a debug build prints it on stderr too");
 }
 
 #[test]

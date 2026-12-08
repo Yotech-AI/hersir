@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- the PWA's Content-Security-Policy (vite.config.ts, webCsp): scripts only from this origin, no eval, and it connects
+         only to Hersir Cloud, its Reverb and R2 -->
+    <meta http-equiv="Content-Security-Policy" content="%HERSIR_CSP%" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <!-- GA-400: installing (research 3.14): the manifest gives the name, icons, colours and display: standalone; iOS takes
+         its Home Screen icon and title from these, and draws its status bar over the page, which leaves its room -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- the canvas's colour; main.ts sets the theme's own (data-theme, not the system's) -->
+    <meta name="theme-color" content="#26282e" />
+    <meta name="apple-mobile-web-app-title" content="Hersir" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Hersir</title>
+  </head>
+  <body>
+    <!-- the PWA (npm run build:web, GA-396): the Chief's chat, worked by your computer over an end-to-end encrypted session -->
+    <div id="root"></div>
+    <script type="module" src="/src/web/main.ts"></script>
+  </body>
+</html>

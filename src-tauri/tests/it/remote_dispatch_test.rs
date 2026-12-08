@@ -12,6 +12,10 @@
 //! - What the forms may change still saves, and the device's Settings form saved as it was read goes through.
 //! - `remote_log` keeps a device's writes (not its reads, refusals or failures) for 30 days; `remote_device_log` lists
 //!   the last 50, newest first.
+//! - GA-404 QA: `LOCAL`, the commands of `HOST_ONLY` the terminal app may call, is exactly what contract C1 says (every
+//!   `HOST_ONLY` command but the window's own), each with its own arguments and the function `generate_handler!`
+//!   registers; a device still gets `host_only` for each of them, and the terminal gets `host_only` for the window's own
+//!   and `unknown` for the rest.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -200,6 +204,150 @@ fn the_allowlist_reads_each_commands_own_arguments_so_a_device_sends_what_the_wi
     assert!(differ.is_empty(), "{differ:#?}");
     assert_eq!(dispatch::camel("task_id"), "taskId");
     assert_eq!(dispatch::camel("old_path"), "oldPath");
+}
+
+// ---- GA-404: LOCAL, the commands of HOST_ONLY the terminal app may call (contract C1) ----
+
+/// GA-404 QA: dispatch.rs's `local_commands!` list: name → (the function it runs, the arguments it reads); and the names
+/// the client API answers itself (`by the connection:`).
+fn local_list() -> (BTreeMap<String, (String, Vec<String>)>, Vec<String>) {
+    let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/remote/dispatch.rs")).unwrap();
+    let at = src.find("\nlocal_commands! {").expect("the local_commands! list") + 1;
+    let open = at + src[at..].find('{').unwrap();
+    let body = inside(&src, open, ('{', '}'));
+    let own = body.split("by the connection:").nth(1).expect("by the connection:").split(';').next().unwrap()
+        .split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let mut out = BTreeMap::new();
+    for line in body.lines().map(str::trim).filter(|l| l.starts_with("read ") || l.starts_with("write ")) {
+        let name = line.split_whitespace().nth(1).unwrap().to_string();
+        let path = line.split_once('=').unwrap().1.split('[').next().unwrap().trim().to_string();
+        let lead_end = line.find(']').unwrap();
+        let open = lead_end + line[lead_end..].find('(').unwrap();
+        let args = top_level(inside(line, open, ('(', ')'))).into_iter().map(|p| p.split_once(':').unwrap().0.trim().to_string()).collect();
+        assert!(out.insert(name.clone(), (path, args)).is_none(), "{name} twice on local_commands!");
+    }
+    (out, own)
+}
+
+/// GA-404 QA: lib.rs's `generate_handler!` entries: a command's last name → the path it is registered with.
+fn registered_paths() -> BTreeMap<String, String> {
+    let lib = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs")).unwrap();
+    let at = lib.find("tauri::generate_handler![").unwrap() + "tauri::generate_handler!".len();
+    let list = inside(&lib, at, ('[', ']'));
+    let mut plain = String::new();
+    let mut rest = list;
+    while let Some(i) = rest.find("#[") {
+        plain.push_str(&rest[..i]);
+        let close = inside(rest, i + 1, ('[', ']')).len() + i + 2;
+        rest = &rest[close..];
+    }
+    plain.push_str(rest);
+    plain.split(',').map(str::trim).filter(|s| !s.is_empty()).map(|s| (s.rsplit("::").next().unwrap().to_string(), s.to_string())).collect()
+}
+
+/// C1's words: the commands of HOST_ONLY the terminal may not call. "Every HOST_ONLY command except the Editor and cards by
+/// hand (editor_*, open_in_app, start_by_hand, hand_*), docs_serve, the other computers this one shows (hosts, host_pair,
+/// host_select, host_check_again, host_notify_when_back, repo_elsewhere), the window's own (selftest_*, tour_*,
+/// glass_support, set_unsaved_edits, close_answer, dismiss_unexpected_end), finish_onboarding and skip_onboarding."
+fn window_only_by_c1(cmd: &str) -> bool {
+    ["editor_", "hand_", "selftest_", "tour_"].iter().any(|p| cmd.starts_with(p))
+        || ["open_in_app", "start_by_hand", "docs_serve", "hosts", "host_pair", "host_select", "host_check_again", "host_notify_when_back",
+            "repo_elsewhere", "glass_support", "set_unsaved_edits", "close_answer", "dismiss_unexpected_end", "finish_onboarding",
+            "skip_onboarding"].contains(&cmd)
+}
+
+#[test]
+fn local_is_every_host_only_command_c1_lets_the_terminal_call_and_no_other() {
+    let commands = all_commands(&app_sources());
+    let local: BTreeSet<&str> = dispatch::LOCAL.iter().copied().collect();
+    assert_eq!(local.len(), dispatch::LOCAL.len(), "a command twice on LOCAL");
+    // each one is a command of the app's, on HOST_ONLY (so a device never gets it) and not on the allowlist
+    for cmd in dispatch::LOCAL {
+        assert!(commands.contains_key(*cmd), "{cmd} on LOCAL isn't one of the app's commands");
+        assert!(dispatch::HOST_ONLY.contains(cmd), "{cmd} on LOCAL isn't on HOST_ONLY: a device could call it");
+        assert!(!dispatch::ALLOWED.contains(cmd), "{cmd} on both LOCAL and the allowlist");
+    }
+    // C1: every HOST_ONLY command but the Editor and cards by hand, docs_serve, the other computers, the window's own and the
+    // onboarding's end; its key's two commands among them
+    let wrong: Vec<String> = dispatch::HOST_ONLY.iter().filter(|c| local.contains(*c) == window_only_by_c1(c))
+        .map(|c| format!("{c}: {}", if local.contains(c) { "on LOCAL, but C1 keeps it for the window" } else { "not on LOCAL, but C1 lets the terminal call it" }))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    for cmd in ["terminal_open", "terminal_input", "terminal_resize", "terminal_ack", "terminal_attach", "update_agent", "terminal_client_status",
+                "terminal_client_new_key", "exit_app", "onboarding_pending"] {
+        assert!(local.contains(cmd), "{cmd}");
+    }
+    for cmd in ["editor_write", "open_in_app", "start_by_hand", "hand_commit", "docs_serve", "hosts", "host_pair", "repo_elsewhere", "selftest_report",
+                "tour_steps", "glass_support", "set_unsaved_edits", "close_answer", "dismiss_unexpected_end", "finish_onboarding", "skip_onboarding"] {
+        assert!(dispatch::HOST_ONLY.contains(&cmd) && !local.contains(cmd), "{cmd}");
+    }
+    // the key's commands are this computer's own: on HOST_ONLY for a device, on LOCAL for the terminal
+    for cmd in ["terminal_client_status", "terminal_client_new_key"] {
+        assert!(dispatch::HOST_ONLY.contains(&cmd) && local.contains(cmd), "{cmd}");
+    }
+}
+
+#[test]
+fn local_runs_each_command_with_its_own_arguments_and_the_function_generate_handler_registers() {
+    let commands = all_commands(&app_sources());
+    let (listed, own) = local_list();
+    // local_commands! makes LOCAL: the connection's own first, then each entry
+    let names: BTreeSet<&str> = listed.keys().map(String::as_str).chain(own.iter().map(String::as_str)).collect();
+    assert_eq!(names, dispatch::LOCAL.iter().copied().collect::<BTreeSet<_>>(), "local_commands! makes LOCAL");
+    assert_eq!(own, vec!["terminal_attach".to_string()], "only attach is the connection's own (its Channel can't cross the socket)");
+    // the terminal sends the keys the window sends
+    let differ: Vec<String> = listed.iter().filter(|(name, (_, args))| commands.get(*name) != Some(args))
+        .map(|(name, (_, args))| format!("{name}: LOCAL {args:?}, command {:?}", commands.get(name))).collect();
+    assert!(differ.is_empty(), "{differ:#?}");
+    // the same function as the window's (lib.rs's generate_handler!), but for the two that quit, which run on any runtime:
+    // exit_app (the tray's Quit Hersir completely) and restart_to_restore (its `_on` twin, which it calls)
+    let registered = registered_paths();
+    let mut other = vec![];
+    for (name, (path, _)) in &listed {
+        let window = registered.get(name).unwrap_or_else(|| panic!("{name} isn't registered"));
+        match name.as_str() {
+            "exit_app" => assert_eq!(path, "exit_app_from_terminal"),
+            "restart_to_restore" => assert_eq!((path.as_str(), window.as_str()), ("commands::restart_to_restore_on", "commands::restart_to_restore")),
+            _ if path != window => other.push(format!("{name}: LOCAL runs {path}, the window {window}")),
+            _ => {}
+        }
+    }
+    assert!(other.is_empty(), "{other:#?}");
+}
+
+#[test]
+fn a_device_still_gets_host_only_for_every_local_command_before_its_arguments_are_read() {
+    let h = host();
+    assert!(dispatch::LOCAL.len() > 50, "{}", dispatch::LOCAL.len());
+    for cmd in dispatch::LOCAL {
+        for scope in ["full", "board"] {
+            assert_eq!(call(&h, scope, cmd, json!("not arguments")), refused(HOST_ONLY, "host_only"), "{cmd} ({scope})");
+            assert_eq!(call(&h, scope, cmd, json!({})), refused(HOST_ONLY, "host_only"), "{cmd} ({scope})");
+        }
+    }
+    assert!(dispatch::device_log(&h.st, MAC).unwrap().is_empty(), "a refusal isn't a write");
+}
+
+#[test]
+fn the_terminal_may_call_the_allowlist_and_local_and_gets_host_only_for_the_windows_own_and_unknown_for_the_rest() {
+    let window = "This can only be done in Hersir's window.";
+    let unknown = "Update Hersir to do this from the terminal.";
+    assert_eq!((dispatch::WINDOW_ONLY, dispatch::TERMINAL_UNKNOWN), (window, unknown));
+    let terminal = dispatch::terminal_caller();
+    assert_eq!((terminal.name.as_str(), terminal.scope.as_str(), terminal.device_id.as_str()), ("Terminal", "full", dispatch::TERMINAL_ID));
+    for cmd in dispatch::ALLOWED.iter().chain(dispatch::LOCAL) {
+        assert_eq!(dispatch::check_terminal(cmd), Ok(()), "{cmd}");
+    }
+    // Run, Stop, Continue and approvals: the terminal is a "full" caller
+    for cmd in dispatch::BOARD_REFUSED {
+        assert_eq!(dispatch::check_terminal(cmd), Ok(()), "{cmd}");
+    }
+    for cmd in dispatch::HOST_ONLY.iter().filter(|c| !dispatch::LOCAL.contains(c)) {
+        assert_eq!(dispatch::check_terminal(cmd), Err((window.to_string(), "host_only".to_string())), "{cmd}");
+    }
+    for cmd in ["format_disk", "", "brand_new_command"] {
+        assert_eq!(dispatch::check_terminal(cmd), Err((unknown.to_string(), "unknown".to_string())), "{cmd}");
+    }
 }
 
 // ---- a host and its device's calls ----

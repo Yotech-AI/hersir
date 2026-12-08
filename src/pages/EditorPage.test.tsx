@@ -190,7 +190,7 @@ vi.mock("../api", async (orig) => {
     terminalOpen: async (folder: string, cols: number, rows: number, name: string | null): Promise<TerminalSession> => {
       h.calls.push(`terminalOpen ${folder} ${cols} ${rows} ${name}`);
       const n = h.terms.length + 1;
-      return { id: `term-${n}`, name: n === 1 ? "kade-portal" : `kade-portal ${n}`, folder, folderPath: folder, taskId: null, shell: "sh", busy: null, ended: null, cols: 80, rows: 24, openedAt: n };
+      return { id: `term-${n}`, name: n === 1 ? "kade-portal" : `kade-portal ${n}`, folder, folderPath: folder, taskId: null, shell: "sh", busy: null, ended: null, cols: 80, rows: 24, openedAt: n, attachedTo: null };
     },
     terminalClose: async (id: string) => { h.calls.push(`terminalClose ${id}`); h.terms = h.terms.filter((s) => s.id !== id); },
   };
@@ -739,7 +739,7 @@ describe("the terminal panel: the Terminal button, its states and the keys (GA-1
   const termTabs = () => findAll(tree, (f) => f.props.role === "tab" && typeof f.props["data-term"] === "string").map((f) => f.props["data-term"]);
   const opens = () => h.calls.filter((c) => c.startsWith("terminalOpen"));
   const session = (more: Partial<TerminalSession> = {}): TerminalSession => ({
-    id: "term-1", name: "kade-portal", folder: FOLDER, folderPath: FOLDER, taskId: null, shell: "sh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 1, ...more,
+    id: "term-1", name: "kade-portal", folder: FOLDER, folderPath: FOLDER, taskId: null, shell: "sh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 1, attachedTo: null, ...more,
   });
   /** Ctrl+` (Ctrl+Shift+` with shift), from the page or from inside the terminal (its text field is in .term-place). */
   async function backquote(shift = false, inTerminal = false) {
@@ -944,7 +944,7 @@ describe("the Editor in islands (GA-293 QA)", () => {
   const byClass = (c: string) => one((f) => cls(f) === c, c);
   const codeIsland = () => direct(byClass("ed-code-island").props.children as ReactNode).map(cls);
   const session = (more: Partial<TerminalSession> = {}): TerminalSession => ({
-    id: "term-1", name: "kade-portal", folder: FOLDER, folderPath: FOLDER, taskId: null, shell: "sh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 1, ...more,
+    id: "term-1", name: "kade-portal", folder: FOLDER, folderPath: FOLDER, taskId: null, shell: "sh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 1, attachedTo: null, ...more,
   });
   async function backquote() {
     win.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { key: "`", code: "Backquote", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false }));

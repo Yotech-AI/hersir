@@ -510,6 +510,65 @@ fn an_answer_over_1_mib_comes_as_a_blob() {
     assert!(sent.last().unwrap().deleted);
 }
 
+/// GA-420 QA: MacBook (board and chat only) reads a long chat of PC's a page at a time (`chat_messages_page`, a read on the
+/// allowlist). The newest page of a 1,000-message chat whose tool calls have long results stays in the session, and so do
+/// Show earlier messages and a change's `after`, while the whole chat (`chat_messages`, as before) is over 1 MiB and comes
+/// as a blob. A refusal reaches MacBook with its sentence.
+#[test]
+fn a_page_of_a_long_chat_on_pc_stays_in_the_session_where_the_whole_chat_comes_as_a_blob() {
+    use gizai_core::chat::{self, NewMessage};
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f, "board");
+    let team = gizai_core::team::list(&pc.st.db).unwrap()[0].id.clone();
+    let lead = gizai_core::team::add_agent(&pc.st.db, &pc.st.you_id, &team, gizai_core::model::AgentInput {
+        name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
+    let thread = chat::create_thread(&pc.st.db, &pc.st.you_id, &lead, "A long chat").unwrap();
+    let result = "Invoice 2026-118, Kade portal, paid. ".repeat(250);
+    for i in 0..1000 {
+        let m = if i % 2 == 0 {
+            NewMessage { thread_id: thread.clone(), role: "user".into(), author_id: Some(pc.st.you_id.clone()), body_md: Some(format!("Question {i}")), ..Default::default() }
+        } else {
+            NewMessage { thread_id: thread.clone(), role: "tool".into(), author_id: Some(lead.clone()), tool_name: Some("mcp__gizai__get_task".into()),
+                tool: Some(json!({ "id": format!("call-{i}"), "input": { "id": "KADE-1" }, "result": result, "isError": false })), ..Default::default() }
+        };
+        chat::add_message(&pc.st.db, m).unwrap();
+    }
+    let whole = chat::messages(&pc.st.db, &thread).unwrap();
+    assert!(serde_json::to_string(&whole).unwrap().len() > 4 << 20, "the whole chat is several MB");
+    let before = blobs(&f, &pc, &mac).len();
+
+    // the newest page, as the window asks for it
+    let page = call(&mac, &pc, "chat_messages_page", json!({ "threadId": thread, "limit": null, "before": null, "after": null })).unwrap();
+    assert_eq!(blobs(&f, &pc, &mac).len(), before, "the newest page stays in the session");
+    let msgs = page["messages"].as_array().unwrap().clone();
+    assert!(!msgs.is_empty() && msgs.len() <= 100, "{}", msgs.len());
+    assert!(page.to_string().len() <= 1 << 20);
+    assert_eq!((page["hasEarlier"].clone(), page["hasLater"].clone()), (json!(true), json!(false)));
+    let n = msgs.len();
+    assert_eq!(Value::Array(msgs.clone()), serde_json::to_value(&whole[1000 - n..]).unwrap(), "the messages as PC has them");
+    // Show earlier messages, and what changed after a message
+    let first = msgs[0]["id"].as_str().unwrap();
+    let earlier = call(&mac, &pc, "chat_messages_page", json!({ "threadId": thread, "limit": null, "before": first, "after": null })).unwrap();
+    assert_eq!(earlier["messages"].as_array().unwrap().last().unwrap()["id"], whole[1000 - n - 1].id.as_str());
+    let after = call(&mac, &pc, "chat_messages_page", json!({ "threadId": thread, "limit": null, "before": null, "after": whole[990].id })).unwrap();
+    assert_eq!(after["messages"].as_array().unwrap().len(), 9);
+    assert_eq!(after["hasLater"], false);
+    // asked without the optional arguments (as the terminal may)
+    let bare = call(&mac, &pc, "chat_messages_page", json!({ "threadId": thread })).unwrap();
+    assert_eq!(bare["messages"], page["messages"]);
+    assert_eq!(blobs(&f, &pc, &mac).len(), before, "no page went as a blob");
+
+    // the whole chat, as chat_messages gives it: over 1 MiB, so a blob
+    let all = call(&mac, &pc, "chat_messages", json!({ "threadId": thread })).unwrap();
+    assert_eq!(all.as_array().unwrap().len(), 1000);
+    assert_eq!(blobs(&f, &pc, &mac).len(), before + 1);
+
+    let refused = call(&mac, &pc, "chat_messages_page", json!({ "threadId": thread, "limit": null, "before": first, "after": first })).unwrap_err();
+    assert!(refused.contains("not both"), "{refused}");
+    let unknown = call(&mac, &pc, "chat_messages_page", json!({ "threadId": thread, "limit": null, "before": "no-such-message", "after": null })).unwrap_err();
+    assert!(unknown.contains("message no-such-message"), "{unknown}");
+}
+
 // ---- PC's directory ----
 
 fn keys(v: &Value) -> BTreeSet<String> {

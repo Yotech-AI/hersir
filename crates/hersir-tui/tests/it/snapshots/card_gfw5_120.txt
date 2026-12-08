@@ -1,0 +1,30 @@
+ Chief · Claude Code                ◆ 2 │ ◆ GFW-5 · Groene Fiets webshop                                     1–28 of 39
+> Split GA-403's plan into cards        │ Wishlist: save a bike for later
+                                        │
+● I'll make one card per phase, in Backl│ Column        To do
+og.                                     │ Assignee      Frontend Agent
+                                        │ Priority      Medium
+● hersir - create_task (MCP)            │ Labels        frontend
+  ⎿  Made GA-404 in Backlog             │ Testing       On
+● hersir - move_task (MCP)              │ Builds on     None
+  ⎿  Waiting for your OK: move GFW-7 to │ Needed by     None
+In progress                             │ Hold          ◆ Needs your decision
+                                        │               Should a wishlist without an account live in the browser, or
+>                                       │               ask the customer to sign in first?
+                                        │ Pull request  None yet
+                                        │
+                                        │ Description
+                                        │   Context
+                                        │
+                                        │   Customers want to keep a bike for later and find it again on their next
+                                        │   visit, also without an account.
+                                        │
+                                        │   ☐ a heart on each product card
+                                        │   ☐ a Wishlist page in the menu
+                                        │
+                                        │ Acceptance criteria
+                                        │   No acceptance criteria.
+                                        │
+                                        │ Comments 1
+                                        │   Frontend Agent · 40m ago
+ ◆ 8 need you   ● 3 at work                                                                          Demo data   ? keys

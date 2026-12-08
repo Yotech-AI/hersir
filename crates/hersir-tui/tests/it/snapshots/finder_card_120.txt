@@ -1,0 +1,30 @@
+ Chief · Claude Code                ◆ 2 │ My team · All projects                                           ← 1–3 of 7 →
+> Split GA-403's plan into cards        │ Backlog 3                 To do 5                   In progress 3
+                                        │ ───────────────────────── ───────────────────────── ─────────────────────────
+● I'll make one card per phase, in Backl│   KADE-4 Driver app: off…   GFW-3 Postcode and hou…   KADE-1 Export invoices…
+og.                                     │     Low                       Medium                    High
+                                        │ ◆ KADE-5 Driver app: sig… ◆ GFW-5 Wishlist: save a… ● GFW-1 Mollie webhook: …
+● hersir - create_task (MCP)            │     On hold · Frontend A…     On hold · Medium · F…     Urgent · Backend Age…
+  ⎿  Made GA-404 in Backlog             │   GFW-9 Size guide per f… ◆ GFW-6 Checkout: show t… ● KADE-6 Invoice PDF: cl…
+● hersir - move_task (MCP)              │     Low                       On hold · High · Fro…     Medium · Frontend Ag…
+  ⎿  Waiting for your OK: move GFW-7 to │                             GFW-7 Stock sync with …
+In progress                             │                               Medium · Waits for G…
+                                        │                             KADE-8 Urgent: trackin…
+>                                       │                               Urgent
+                                        │
+                                        │
+                                        │
+                                        │
+┌ Card 3 of 20 ────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ GFW-5  Wishlist: save a bike for later · To do · Groene Fiets …│ Wishlist: save a bike for later                     │
+│ GFW-7  Stock sync with the warehouse every 15 minutes, and a w…│                                                     │
+│ GFW-8  Mollie refunds from the order page · Deploy · Groene Fi…│ Column    To do                                     │
+│                                                                │ Assignee  Frontend Agent                            │
+│                                                                │                                                     │
+│                                                                │ Context                                             │
+│                                                                │                                                     │
+│                                                                │ Customers want to keep a bike for later and find it │
+│                                                                │ again on their next visit, also without an account. │
+│                                                                │                                                     │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ >card wish

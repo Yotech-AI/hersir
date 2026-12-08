@@ -525,6 +525,8 @@ export type TerminalSession = {
   cols: number;
   rows: number;
   openedAt: number;
+  /** GA-423: the place its output goes to now, one at a time (the place that attached last); null: nowhere. */
+  attachedTo: "window" | "hersir-tui" | null;
 };
 /** `code` null when a signal ended the shell; `why` says what ended it ("sh ended with exit code 3"). */
 export type TerminalEnd = { code: number | null; at: number; why: string | null };
@@ -757,7 +759,10 @@ export type ChatThread = { id: string; agentId: string; title: string; sessionId
   pendingActions?: number;
   /** GA-261: the first tool from outside Hersir the chat used, like `mcp__otus__search`: from then on what the Chief does in it
    *  waits for your OK (the Chat page says so above the text box, GA-312). Null: the chat isn't marked. */
-  outsideTool?: string | null };
+  outsideTool?: string | null;
+  /** GA-398: the newest of your messages (user) and the Chief's (agent) that has text, and its first 300 characters as
+   *  written (Markdown for the Chief's): the phone's chats list shows it under the title. Null: no message with text yet. */
+  lastRole?: "user" | "agent" | null; lastText?: string | null };
 /** One line of a preview's diff: in both texts (`same`), only in the new one (`add`) or only in the old one (`del`). */
 export type DiffLine = { kind: "same" | "add" | "del"; text: string };
 /** A label and the value a pending call gives; `from`: the value now, for a value that changes. */
@@ -780,6 +785,13 @@ export type ChatMessage = { id: string; threadId: string; role: string; authorId
   meta?: ChatNoteMeta | null;
   /** The files you added to the message. */
   files?: FileRow[] };
+/** GA-420: a page of a chat's messages (chat_messages_page). `messages`: in the order written, as chat_messages gives them.
+ *  `hasEarlier`: the chat has messages before the first of them; `hasLater`: after the last. Without `before` (empty with
+ *  it): `linkedCards`, the cards the Chief's messages link anywhere in the chat (lib/chatOpen's linkedCards, in upper case,
+ *  each once, in order), and `held`, each tool message in the chat whose result put a card on the waiting-for-OK hold, in
+ *  order, as lib/pending's heldCards reads them: its tool holds only the call's `id`, `isError` and a `result` with
+ *  `on_hold` and the card's `id`, `identifier` and `hold_at`. */
+export type ChatPage = { messages: ChatMessage[]; hasEarlier: boolean; hasLater: boolean; linkedCards: string[]; held: ChatMessage[] };
 /** Paths picked or dropped for a chat message: those that can be added, and why each other one can't. */
 export type FileCheck = { ok: string[]; failed: string[] };
 /** A chat the Archive found, with the newest of its messages (yours or the Team Lead's) whose text matches; none when only
@@ -880,6 +892,10 @@ export type CliTools = {
   /** GA-271, for an agent with Chat on (the Chief): After the Chief uses it, Allow (true) or Ask for my OK (false or left out,
    *  as in data saved before) for Web. With Allow, WebSearch and WebFetch don't mark a chat. */
   webTrusted?: boolean;
+  /** GA-418, for an agent with Chat on (the Chief): After the Chief uses a tool from outside Hersir, Auto (true) or Ask for my
+   *  OK (false or left out, as in data saved before), above the choices per source. With Auto nothing waits for your OK
+   *  because of such a tool, in any chat, and every chat's `outsideTool` is null; the choices per source keep their values. */
+  outsideAuto?: boolean;
   /** Take screenshots of what it built (GA-182, contract CP; agent form → Tools, under the browser). An agent's saved
    *  tools carry it (its role's default until set). */
   screenshots: boolean;               // only with the browser on; a new agent's default: true for frontend, design and qa (SB1)
@@ -920,4 +936,11 @@ export interface ClaudeDesktopConnection {
   backupPath: string | null;    // the copy of the old settings file, when Hersir wrote over one
   configError: string | null;   // why Hersir didn't write the file, when it was asked to
   status: ClaudeDesktopStatus;  // after connecting
+}
+/** The terminal app's key (GA-404's terminal_client_status and terminal_client_new_key; Settings → MCP servers → Terminal
+ *  app, GA-417): its fingerprint and times, never the key, which is in the keychain only. */
+export interface TerminalClientStatus {
+  fingerprint: string | null;   // the first 16 hex characters of the key's sha256; null while there is no key
+  madeAt: number | null;        // ms: when it was made
+  lastUsedAt: number | null;    // ms: when a terminal client last used it (its hello, then at most once a minute); null: never
 }
