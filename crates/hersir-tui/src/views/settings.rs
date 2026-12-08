@@ -49,7 +49,8 @@ pub const INFO: ViewInfo = ViewInfo { name: "settings", title: "Settings", keys:
 const KEYS: &[KeyHelp] = &[
     help("↑ ↓  j k", "A section; in a section: a row"),
     help("Enter  → l", "Go into the section; on a row: do it (change, switch, make…)"),
-    help("x", "On a device, a worktree or an MCP server: remove it (asks first)"),
+    help("x", "On a device, a computer, a worktree, a CLI or an MCP server: remove it (asks first)"),
+    help("L", "On an MCP server: list its tools again"),
     help("PgUp PgDn", "A page up or down"),
     help("g G  Home End", "The first, the last"),
     help("Esc  ← h", "Back to the sections, then back"),
@@ -149,7 +150,7 @@ impl Row {
 }
 
 /// The width of a value's name.
-pub const LABEL: usize = 24;
+pub const LABEL: usize = 28;
 
 /// `name  value`, the name in `text-3` in a column of `LABEL` (narrower when `w` is), cut to `w`.
 pub fn field(name: &str, value: Vec<Span<'static>>, w: usize, t: &Theme) -> Line<'static> {
@@ -500,7 +501,11 @@ impl View for Settings {
         let t = ctx.theme;
         let wide = area.width >= SIDE_BY_SIDE;
         let below = Rect { x: area.x, y: area.y + 1, width: area.width, height: area.height - 1 };
-        // the bottom line says what the chosen row's keys do
+        // the section's lines at its width first: the bottom line says what the chosen row's keys do
+        let body_w = if wide { below.width - LIST } else if self.inside { below.width } else { 0 };
+        if body_w > 3 {
+            self.build(body_w.saturating_sub(2) as usize, ctx);
+        }
         let hint = if self.inside { self.parts[self.at].hint(self.id().as_deref()) } else { "Enter go into it · Esc back".into() };
         let foot = !hint.is_empty();
         let rows_h = below.height.saturating_sub(foot as u16);
@@ -518,8 +523,6 @@ impl View for Settings {
         }
         let mut place = String::new();
         if body.width > 3 {
-            let w = body.width.saturating_sub(2) as usize;
-            self.build(w, ctx);
             self.page = body.height.max(1) as usize;
             let selected = if self.inside { self.sel } else { usize::MAX };
             let inner = Ctx { source: ctx.source, data: ctx.data, theme: ctx.theme, focused: ctx.focused && self.inside };

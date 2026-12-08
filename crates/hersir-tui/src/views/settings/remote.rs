@@ -600,6 +600,8 @@ mod qr {
             right -= 2;
         }
 
+        // the window's mask formulas as they are written there (src/lib/qr.ts)
+        #[allow(clippy::manual_is_multiple_of)]
         let masked = |m: u32, x: usize, y: usize| match m {
             0 => (x + y) % 2 == 0,
             1 => y % 2 == 0,

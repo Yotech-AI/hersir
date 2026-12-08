@@ -49,8 +49,11 @@ pub struct Desktop {
     /// Add it to Claude Desktop's settings, as you set it; None: untouched, so on when the settings file was found.
     ticked: Option<bool>,
     /// What Connect answered, while its connection is still the one; shared with the question's answer.
-    result: Rc<RefCell<Option<(Connection, Option<i64>)>>>,
+    result: Shared,
 }
+
+/// What Connect answered and when, shared between the part and its question.
+type Shared = Rc<RefCell<Option<(Connection, Option<i64>)>>>;
 
 fn read<T: serde::de::DeserializeOwned>(v: Result<Value, String>) -> Result<T, String> {
     v.and_then(|v| serde_json::from_value(v).map_err(|e| format!("Hersir's answer didn't fit: {e}")))

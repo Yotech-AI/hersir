@@ -511,12 +511,89 @@ Memory's notes, as the window's Memory page has them (`src/pages/MemoryPage.tsx`
 - **Empty:** "No notes yet" and "Agents keep what they learn here, and the Chief its notes. n makes a note."
 - Esc goes back from a link to the note, from a note to where it was opened, then out of Memory.
 
+### Docs (`views/docs.rs`, GA-415)
+
+A project's docs and its decision records, as the window has them: the docs of the project's Docs tab (`list_docs`,
+`get_doc`) and the decisions of its Docs page (`docs_index`'s `decisions`; the page's web server, `docs_serve`, stays in
+the window). It opens from the sidebar, `>doc`, `>doc [title]` and the search, on the project in view, else the first;
+`p` picks another project with the fuzzy finder.
+
+- **The header:** `Docs · GFW Groene Fiets webshop`; on the right where it is scrolled to.
+- **The list:** `Docs 2`, each doc's title with `v4 · 2h ago`; then `Decisions 3`, the latest first: date, number, title
+  and status (`text-2`). Empty: "No docs yet: n writes one." and "No decisions yet: they come from
+  docs/decisions/NNNN-title.md, the Chief's records and the decision notes in Memory." When Hersir says Docs is off for
+  the project: "Docs is off for this project: turn it on in the project's settings, under Docs."
+- **A doc:** its title (bold), `GFW Groene Fiets webshop · version 4 · saved 2h ago` (`text-3`), then its text as
+  Markdown, without a first heading that only repeats the title.
+- **A decision:** `0003 · title` (bold); then its status, `Decided <date>` and its file; then each part (Context,
+  Decision, Consequences…) with its heading bold, then its related files. Hersir's HTML for it is turned back into
+  Markdown to draw it.
+- **Writing:** `e` opens the doc in your editor; saving there makes a new version (`save_doc` from the version you read),
+  and closing without a change saves nothing. When someone saved meanwhile, Hersir's sentence shows with "Save yours as a
+  new version?": Enter saves yours from the current version, Esc discards yours (the window's conflict bar). `n` and `>doc
+  add` ask for a title (`create_doc`), then show the new doc and open your editor. `r` renames it (`rename_doc`).
+- The bottom line says what the keys do. Esc goes back to the list (on the doc or decision you read), then back.
+
+### Usage (`views/usage.rs`, GA-415)
+
+As the window's Usage page (`src/pages/UsagePage.tsx`: `usage_summary`, `subscription_limits`). It opens from the sidebar
+and `>usage`.
+
+```text
+ Usage · This month · 1 Nov – 6 Nov                                  1–16 of 39
+ p Today · P 30 days · s the subscriptions' limits
+ API cost        $8.95  an estimate at API prices, not a bill
+                 + an unknown cost for 1 run
+ Input tokens    6.71M  cache reads and writes count as input
+ Output tokens   157K
+ Runs            23 runs · 7 chat turns
+
+ API cost per day · $8.95 + unknown in 6 days
+ 1 Nov  █▏                                        $0.07 · 55.3K tokens
+ 2 Nov  █████████████████████▉                    $1.44 · 1.11M tokens
+ 3 Nov  ████████████████████████████████████▍     $2.40 · 1.84M tokens
+```
+
+- **The header:** `Usage · This month · 1 Nov – 6 Nov`, or `Usage · Subscription`. The line under it says what `p`, `P`
+  and `s` do. The periods are the window's: Today, 7 days, 30 days, This month (first, as in the window).
+- **Usage:** API cost (`+ an unknown cost for 1 run` under it when there is one), input tokens, output tokens, and runs
+  and chat turns. Then the cost per day, a bar per UTC day in eighths (`█▉▊▋▌▍▎▏`, in `text-2`) with the cost and tokens
+  beside it; the bars are tokens when no run reported a cost.
+- **Per agent and per project:** two lines each: the name and the cost, then a share bar, the share, runs, input and
+  output. The projects end with "Chat (no project)" and "Cards without a project". The numbers are the window's, so they
+  add up to the same total. The cost note comes last. The window's Total, Agents and Projects tabs are one page here.
+- **Empty:** "No runs this month." and the window's line under it.
+- **Subscription** (`s`): each coding CLI with its kind and account folder; each limit with a bar and its share
+  (`warning` from 80%, `danger` once reached), or "Not reported yet"; under it `Resets in 2h 10m · as of 12m ago · a
+  window of 5 hours`. Then where the numbers come from, the agents on it (`(paused)`), the chats that run on it, and the
+  window's note. Times are relative here, where the window says clock times.
+
 ### Settings (`views/settings.rs`, GA-415)
 
 The window's Settings that work without the window, a section at a time, each with the window's own commands and words.
 Each section is a part of its own (`views/settings/<key>.rs`, the trait `Part`): Runs and limits, Coding CLIs, MCP servers,
 Notifications, Data and backups, Worktrees, Updates, Remote, Claude Desktop, Hersir Cloud, Terminal key; Appearance and
 GitHub and Bitbucket say "Open it in the window: hersir --window."
+
+- **Runs and limits:** the window's Runs fields (runs at once with its warning, memory for agent runs and per run, CPU,
+  spend, minutes and tool calls per run and per chat answer), Pause all agents, Ask the Chief first, and the screenshot
+  limits, each with the window's hint and checks. **Coding CLIs:** Claude Code's program and Detect, the other CLIs
+  (add, change, `x` remove, find the installed ones: `list_clis`, `find_clis`, `save_clis`). **MCP servers:** each
+  server, its tools and their risk, and whether the Chief's use of it is Allow or Ask for my OK (`save_agent_mcp`); sign
+  out, `x` remove. Adding, importing, editing and signing in to a server stay in the window. **Notifications:** the four
+  switches. **Worktrees:** the finished cards' worktrees, `x` removes one (anyway, after a question, with uncommitted
+  changes), Remove all. **Claude Desktop:** connect, connect again, disconnect.
+- **Data and backups:** the data folder; the backup settings (folder, when, also when I quit, keep), the last and next
+  backup, Back up now (`back_up_now`), the backups in the folder; Enter on one restores it after the window's question
+  ("Restore the backup of 3h ago? Hersir restarts to finish."): `start_restore`, then Restart now (`restart_to_restore`).
+  Restoring from another folder or from Hersir Cloud stays in the window. **Updates:** the window's lines, Check now,
+  New releases on or off, Update to <version> and its steps, then Restart Hersir (`restart_gizai`). **Remote:** on or
+  off, keep awake, the paired devices (`x` removes one), and Add a device: its QR code drawn in half blocks (the
+  window's `src/lib/qr.ts`, ported), the code to type and how long it works, then the window's question to add the device
+  that joined (`remote_pair_answer`). **Hersir Cloud:** this computer's name, the account, storage, your computers (`x`),
+  Cloud Backup; signing in and the recovery code stay in the window (Hersir's sign-in waits for the browser longer than a
+  terminal call may). **Terminal key:** its fingerprint, when it was made and last used (`terminal_client_status`); Make a
+  new key asks first ("Make a new terminal key? The old one stops working at once."), then `terminal_client_new_key`.
 
 ```text
  Settings · Runs and limits
@@ -990,13 +1067,40 @@ While the box takes text every character is text (`q`, `?`, `i` and `e` too), as
 | `g` `G`, `Home` `End` | Top, bottom |
 | `Esc` | Back: the link, the note, then out of Memory |
 
+### Docs
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The doc or decision above, below; reading one: scroll a line |
+| `Enter` | Read the selected doc or decision |
+| `e` | Write the doc in your editor: saving it saves a new version |
+| `n` | A new doc: its title, then your editor |
+| `r` | Rename the doc |
+| `p` | Another project's docs |
+| `PgUp` `PgDn`, `Space` | A page up, down |
+| `g` `G`, `Home` `End` | The first, the last; reading: top, bottom |
+| `Esc` | Back to the list, then back |
+
+### Usage
+
+| Keys | Does |
+|---|---|
+| `p` `P` | The next period, the one before (Today, 7 days, 30 days, This month) |
+| `s` | The Subscription tab; `s` again the usage |
+| `u` | The usage: totals, per day, per agent, per project |
+| `↑` `↓` `k` `j` | Scroll a line |
+| `PgUp` `PgDn`, `Space` | Scroll a page |
+| `g` `G`, `Home` `End` | Top, bottom |
+| `Esc` | Back |
+
 ### Settings
 
 | Keys | Does |
 |---|---|
 | `↑` `↓` `j` `k` | A section; in a section: a row |
 | `Enter`, `→` `l` | Go into the section; on a row: do it (change, switch, make…) |
-| `x` | On a device, a worktree or an MCP server: remove it (asks first) |
+| `x` | On a device, a computer, a worktree, a CLI or an MCP server: remove it (asks first) |
+| `L` | On an MCP server: list its tools again |
 | `PgUp` `PgDn` | A page up or down |
 | `g` `G`, `Home` `End` | The first, the last |
 | `Esc`, `←` `h` | Back to the sections, then back |
@@ -1134,7 +1238,8 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 
 The views ask a `Source` (`source.rs`) for the window's own commands by name and arguments (`list_tasks`, `get_task`,
 `get_team`, `get_builds_on`, `list_comments`, `list_runs`, `list_files`, `live_runs`, `run_events`, `list_projects`,
-`list_teams`, `you_id`, `list_chat_threads`, `pending_actions`, `chat_messages`, `chat_live`, `card_changes`,
+`list_teams`, `you_id`, `list_chat_threads`, `pending_actions`, `chat_messages`, `chat_live`, `card_changes`, for
+Memory, Docs, Usage and Settings (GA-415) their own reads and writes, each named in its view's section,
 `run_changes`, `card_file_diff`, `list_screenshots`, and to the terminal `open_file` and `screenshot_bytes` with the file's
 path: `src/api.ts`) and its writes (`approve_pending_action`, `approve_pending_actions`, `discard_pending_action`,
 `send_chat`, `dismiss_chat`, `update_task` with `hold: ""`; for a card's actions `list_users`, `suggest_agent`,
