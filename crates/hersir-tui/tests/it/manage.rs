@@ -333,6 +333,36 @@ fn the_suggested_key_is_the_windows_also_for_accented_names() {
     assert_eq!(suggest_key("Ölmühle"), "OLMU");
 }
 
+/// Harder names give the key the window's `suggestKey` (src/lib/projectKey.ts) gives: each expected key below is what
+/// it returned under node 24. ß becomes SS on upper case, a letter without a canonical decomposition (Ł, Æ, Ø, Ǆ, ﬁ's
+/// upper case aside) splits the word, a combining accent typed apart goes, and only ASCII digits count.
+#[test]
+fn the_suggested_key_matches_the_windows_on_harder_names() {
+    use hersir_tui::manage::suggest_key;
+    let window = [
+        ("Straße Bau", "SB"),
+        ("straße", "STRA"),
+        ("Łódź portal", "OP"),
+        ("İstanbul", "ISTA"),
+        ("ﬁle shop", "FS"),
+        ("Æon", "ON"),
+        ("Ñandú app", "NA"),
+        ("Crème brûlée café", "CBC"),
+        ("über", "UBER"),
+        ("Ångström", "ANGS"),
+        ("naïve 2026", "N2"),
+        ("２０２６ plan", "PLAN"),
+        ("東京 app", "APP"),
+        ("Ǆemal", "EMAL"),
+        ("e\u{301}clair", "ECLA"),
+        ("  _x_y_ ", "XY"),
+        ("Ø", ""),
+    ];
+    for (name, key) in window {
+        assert_eq!(suggest_key(name), key, "the window suggests {key:?} for {name:?}");
+    }
+}
+
 /// `>project edit` on a project in view opens the window's form on its summary; Enter with nothing changed saves
 /// nothing; a changed name saves the project with every other field as it was.
 #[test]
@@ -806,6 +836,29 @@ fn question_mark_lists_each_new_views_keys_from_design_terminal_md() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The keys `?` lists on a project's page do what it says: PgDn a page down, G the end (its Time tracking), PgUp a
+/// page up and g the top (its Goal), at 60 columns where the page doesn't fit.
+#[test]
+fn pgup_pgdn_g_and_g_move_a_projects_page() {
+    let (mut s, _) = screen(60, 24);
+    view(&mut s, Route::item("project", GFW));
+    let top = s.text();
+    s.assert_shows("No goal written yet");
+    s.assert_hides("Time tracking");
+    s.keys("PgDn");
+    assert_ne!(s.text(), top, "PgDn moves the page:\n{}", s.text());
+    s.assert_hides("No goal written yet");
+    s.keys("G");
+    s.assert_shows("Time tracking");
+    s.assert_hides("No goal written yet");
+    let end = s.text();
+    s.keys("PgUp");
+    assert_ne!(s.text(), end, "PgUp moves the page:\n{}", s.text());
+    s.keys("g");
+    s.assert_shows("No goal written yet");
+    s.assert_hides("Time tracking");
 }
 
 /// The Commands table in design/terminal.md lists each new command.
