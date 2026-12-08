@@ -13,7 +13,7 @@ use crate::markdown;
 use crate::source::Commands;
 use crate::text::{self, cut_line, wrap};
 use crate::theme::Theme;
-use crate::views::board::priority_name;
+use crate::model::priority_name;
 use gizai_core::builds_on::{BuildsOn, Linked};
 use gizai_core::model::{Comment, FileRow, Run, Task};
 use ratatui::Frame;

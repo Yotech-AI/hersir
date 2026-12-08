@@ -17,6 +17,17 @@ pub struct Team {
     pub labels: Vec<gizai_core::model::Label>,
 }
 
+/// The window's priority names (src/lib/taskView.ts); None for no priority.
+pub fn priority_name(p: i64) -> Option<&'static str> {
+    match p {
+        1 => Some("Urgent"),
+        2 => Some("High"),
+        3 => Some("Medium"),
+        4 => Some("Low"),
+        _ => None,
+    }
+}
+
 /// What archiving several cards did (`archive_tasks`, the window's `BulkResult`): the cards that went, and those skipped
 /// with why.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -8,7 +8,7 @@ use crate::commands::{Arg, Call, Command};
 use crate::finder::Item;
 use crate::keys::{KeyHelp, Move, help, is, movement};
 use crate::live::Changed;
-use crate::model::Team;
+use crate::model::{Team, priority_name};
 use crate::source::Commands;
 use crate::text::{self, cut_line};
 use crate::theme::Theme;
@@ -286,17 +286,6 @@ fn second_line(task: &Task, t: &Theme) -> Vec<Span<'static>> {
         out.push(p);
     }
     out
-}
-
-/// The window's priority names (src/lib/taskView.ts); None for no priority.
-pub fn priority_name(p: i64) -> Option<&'static str> {
-    match p {
-        1 => Some("Urgent"),
-        2 => Some("High"),
-        3 => Some("Medium"),
-        4 => Some("Low"),
-        _ => None,
-    }
 }
 
 /// The cards from `top` that fit in `room` lines: the end (exclusive). "↑ n more" takes a line when `top` > 0, "↓ n more"
