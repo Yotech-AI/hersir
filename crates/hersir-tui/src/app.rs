@@ -2,13 +2,16 @@
 //!
 //! Keys: while the Chief's pane has the focus with its session open (`View::terminal`), every key is its CLI's (Ctrl+C
 //! too) but Ctrl+], which leaves the pane (in `hersir-tui chief`: closes, the session running on); `>` at a message's
-//! start the pane answers with the command line, where `>` typed first goes back to the CLI as one `>`. Else Ctrl+C
-//! always closes. While `?` shows the keys, Esc or ? hides them. While the command line is open (`>`, `/`,
-//! a pick), every other key is its. While a view takes typed text (a find, an answer), every other key is the view's.
+//! start the pane answers with the command line, where `>` typed first goes back to the CLI as one `>`. A command run
+//! from there that asks questions (`>card add`) or a list to pick from takes the keys and a paste, Ctrl+] too, until it
+//! closes. Ctrl+C in the command line or the questions over the Chief's pane closes them, as Esc; else Ctrl+C always
+//! closes. While `?` shows the keys, Esc or ? hides them. While the questions or the command line are open (`>`, `/`,
+//! a pick), every other key is theirs. While a view takes typed text (a find, an answer), every other key is the view's.
 //! Else q closes, ? shows the keys, i opens the Inbox (in the board's pane), `>` opens the command line, Tab and
 //! Shift+Tab move the focus between the sidebar (while shown) and the panes, and the rest goes to the focused pane's view
 //! (or the sidebar); Esc that the view doesn't use goes back to the view under it, `/` it doesn't use opens the search
-//! over the cards, `z` the Chief's pane full screen (`zoom`) and `a` the Chief's calls that wait for your OK.
+//! over the cards, `z` the Chief's pane full screen (`zoom`) and `y` the Chief's calls that wait for your OK (`a` is a
+//! card's actions on the board, a card and a run's log).
 use crate::cmdline::{self, CmdLine, Out};
 use crate::form::{self, Form};
 use crate::commands::{Call, Command};
@@ -248,9 +251,10 @@ impl App {
         self.panes.iter().position(|p| p.stack.first().is_some_and(|v| v.info().name == name))
     }
 
-    /// The focused pane's top view is a terminal (the Chief's, its session open), and the keys go to it.
+    /// The focused pane's top view is a terminal (the Chief's, its session open), and the keys go to it: not while the
+    /// keys, the command line or the questions (`>card add` typed in the pane) are open over it.
     pub fn in_terminal(&self) -> bool {
-        !self.help && self.cmd.is_none() && !self.side.focused && self.view().terminal()
+        !self.help && self.cmd.is_none() && self.form.is_none() && !self.side.focused && self.view().terminal()
     }
 
     /// The focused pane's top view.
@@ -426,8 +430,10 @@ impl App {
     }
 
     fn key_inner(&mut self, k: KeyEvent) {
-        // Ctrl+] leaves the Chief's pane, whatever it shows (in `hersir-tui chief` it closes hersir-tui)
-        if is_leave(&k) && !self.help && self.cmd.is_none() && !self.side.focused && self.view().info().name == "chief" {
+        // Ctrl+] leaves the Chief's pane, whatever it shows (in `hersir-tui chief` it closes hersir-tui); not while the
+        // keys, the command line or the questions are open over it: they have every key
+        let over = self.help || self.cmd.is_some() || self.form.is_some();
+        if is_leave(&k) && !over && !self.side.focused && self.view().info().name == "chief" {
             self.leave();
             return;
         }
@@ -445,6 +451,11 @@ impl App {
         if is_ctrl_c(&k) && self.cmd.is_some() && self.cmd_term.is_some() {
             self.cmd = None;
             self.cmd_term = None;
+            return;
+        }
+        // so does it close the questions a command typed there asked (`>card add`): nothing is made, the pane has the keys
+        if is_ctrl_c(&k) && self.form.is_some() && !self.help && !self.side.focused && self.view().terminal() {
+            self.form = None;
             return;
         }
         if is_ctrl_c(&k) {
@@ -520,7 +531,7 @@ impl App {
             Reply::Ignored if k.code == KeyCode::Esc => self.back(i),
             Reply::Ignored if is(&k, '/') => self.open_cmd("/", None),
             Reply::Ignored if is(&k, 'z') => self.zoom(),
-            Reply::Ignored if is(&k, 'a') => self.chief_calls(),
+            Reply::Ignored if is(&k, 'y') => self.chief_calls(),
             other => self.reply(i, other),
         }
     }
@@ -551,17 +562,21 @@ impl App {
         }
     }
 
-    /// `a`: the Chief's calls that wait for your OK, in its pane.
+    /// `y`: the Chief's calls that wait for your OK, in its pane.
     fn chief_calls(&mut self) {
         self.act(Act { view: "chief", card: None, command: "approve", arg: None });
     }
 
-    /// A paste (the terminal's bracketed paste): the Chief's CLI takes it whole while you type there; the command line
-    /// or a view that takes text gets its characters (a line break as a space); elsewhere it does nothing.
+    /// A paste (the terminal's bracketed paste): the Chief's CLI takes it whole while you type there; the questions, the
+    /// command line or a view that takes text gets its characters (a line break as a space); elsewhere it does nothing.
     pub fn paste(&mut self, text: &str) {
         self.notice = None;
         let chars = || text.chars().map(|c| if c == '\n' || c == '\r' { ' ' } else { c }).filter(|c| !c.is_control());
         if self.help {
+        } else if self.form.is_some() {
+            for c in chars() {
+                self.form_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+            }
         } else if self.cmd.is_some() {
             for c in chars() {
                 self.cmd_key_inner(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));

@@ -26,7 +26,7 @@ pub const GLOBAL: &[KeyHelp] = &[
     help("/", "Search the cards (in a card: find in it)"),
     help("w", "At work: the runs that work now"),
     help("z", "The Chief's pane full screen (Ctrl+] or >board show: the board again)"),
-    help("a", "The calls in the Chief's session that wait for your OK"),
+    help("y", "The calls in the Chief's session that wait for your OK"),
     help("?", "These keys"),
     help("i", "The Inbox: what needs you"),
     help("q  Ctrl+C", "Close hersir-tui (Hersir keeps running)"),

@@ -47,7 +47,7 @@ again after waiting that long for Hersir's events.
 At 160 columns:
 
 ```text
- Chief · Claude Code  ◆ 2 calls wait for your OK · a │ My team · All projects                                                                      ← 1–4 of 7 →
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ My team · All projects                                                                      ← 1–4 of 7 →
 > Split GA-403's plan into cards                     │ Backlog 3                 To do 5                   In progress 3             Testing 1
                                                      │ ───────────────────────── ───────────────────────── ───────────────────────── ──────────────────────────
 ● I'll make one card per phase, in Backlog.          │   KADE-4 Driver app: off…   GFW-3 Postcode and hou…   KADE-1 Export invoices… ● KADE-2 Rate limit the p…
@@ -138,10 +138,11 @@ chief` the only one.
   the mouse; typing goes back to the bottom.
 - **Resizing** the terminal or zooming (`z`, `>board hide`): the CLI gets the pane's size (`terminal_resize`) and draws
   itself again. The bar is in the header line, so its coming and going doesn't resize the CLI.
-- **The calls that wait for your OK:** `a` (outside the pane), `>approve` or a click on the bar opens card 7's Approve
-  list (`approvals.rs`) in the pane, over the CLI: what Hersir answered last, why they wait, each call as the Inbox shows
-  it, the selected one filled. `a` approves the selected call (it runs, once), `d` discards it, `A` approves every call
-  shown in that order, ↑ ↓ (j k) choose, Esc goes back to the CLI.
+- **The calls that wait for your OK:** `y` (outside the pane; not `a`, which is a card's actions on the board, a card
+  and a run's log), `>approve` or a click on the bar opens card 7's Approve list (`approvals.rs`) in the pane, over the
+  CLI: what Hersir answered last, why they wait, each call as the Inbox shows it, the selected one filled. `a` approves
+  the selected call (it runs, once), `d` discards it, `A` approves every call shown in that order, ↑ ↓ (j k) choose, Esc
+  goes back to the CLI.
 - **The session ends** when the CLI exits (its terminal leaves `terminals-changed`'s list, or is listed as ended) or with
   `>chief stop`: the pane keeps the last screen and says `The Chief's session ended.` with `Enter continues it · n
   starts a new one` (`chief_terminal_open` with `fresh` false, or true).
@@ -602,7 +603,10 @@ commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
   ZZZ-9.`
 - **From the Chief's pane** (`>` at the start of a message, see Commands) the command line opens over the pane: `>`
   typed first closes it and types one `>` into the CLI (`>>` types a `>`), Esc or Ctrl+C closes it and sends nothing, and
-  after a command the focus goes where the command says, else back to the pane.
+  after a command the focus goes where the command says, else back to the pane. A command that asks questions
+  (`>card add`, a confirmation) or gives a list to pick from keeps the keys until it closes: typing, Enter, a paste and
+  Ctrl+] are its, none of it reaches the CLI; Esc or Ctrl+C closes the questions and makes nothing, and the pane has the
+  keys again.
 - **`/`** opens the same prompt with `/` over every open card (`Data.tasks`), matched by id and title, best match first:
   `GFW-5  Wishlist: save a bike for later · To do · Groene Fiets webshop`. Enter opens the card in the board's pane. In a
   card `/` stays find in this card.
@@ -836,7 +840,7 @@ line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 | `/` | Search: every card, by id and title (in a card: find in it) |
 | `w` | At work: the runs that work now |
 | `z` | The Chief's pane full screen, with the focus (Ctrl+] or `>board show`: the board again) |
-| `a` | The calls in the Chief's session that wait for your OK, in its pane |
+| `y` | The calls in the Chief's session that wait for your OK, in its pane |
 | `?` | The keys (↑ ↓ scroll them; `Esc` or `?` closes) |
 | `i` | The Inbox: what needs you (in the board's pane) |
 | `q`, `Ctrl+C` | Close hersir-tui; Hersir keeps running |
@@ -1040,7 +1044,7 @@ commands here and in its view's module.
 | `>chief resume` | The same as >chief |
 | `>chief start` | A new session of the Chief (asks first while one is open) |
 | `>chief stop` | End the Chief's session (asks first) |
-| `>approve` | The Chief's calls that wait for your OK (as a) |
+| `>approve` | The Chief's calls that wait for your OK (as y) |
 | `>runs` | At work: the runs that work now (as w) |
 | `>inbox` | The Inbox: what needs you (as i) |
 | `>sidebar` | Show or hide the sidebar |

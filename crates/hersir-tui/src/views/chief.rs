@@ -59,7 +59,7 @@ const COMMANDS: &[Command] = &[
     Command { words: "chief resume", arg: None, what: "The same as >chief", run: |_, _| act("open") },
     Command { words: "chief start", arg: None, what: "A new session of the Chief (asks first while one is open)", run: |_, _| act("start") },
     Command { words: "chief stop", arg: None, what: "End the Chief's session (asks first)", run: |_, _| act("stop") },
-    Command { words: "approve", arg: None, what: "The Chief's calls that wait for your OK (as a)", run: |_, _| act("approve") },
+    Command { words: "approve", arg: None, what: "The Chief's calls that wait for your OK (as y)", run: |_, _| act("approve") },
 ];
 
 /// A command for the Chief's pane: it shows, with the focus, and does it (`View::command`).
@@ -304,7 +304,7 @@ impl Chief {
         }
         let typing = ctx.focused && self.terminal();
         let n = self.waiting(ctx);
-        let how = if typing { ">approve" } else { "a" };
+        let how = if typing { ">approve" } else { "y" };
         let bars: Vec<Vec<Span<'static>>> = if n == 0 || self.calls.is_some() {
             vec![Vec::new()]
         } else {
