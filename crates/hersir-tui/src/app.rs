@@ -368,6 +368,10 @@ impl App {
     /// What the panes' views have due (`View::tick`), then matches for a moment (`cmdline::WORK`) so drawing and keys
     /// never wait for it; whether what the command line shows changed.
     pub fn tick(&mut self) -> bool {
+        for (i, pane) in self.panes.iter_mut().enumerate() {
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: i == self.focus };
+            pane.top().tick(&ctx);
+        }
         let form = self.form.as_mut().is_some_and(|f| f.work(Some(cmdline::WORK)));
         self.cmd.as_mut().is_some_and(|c| c.work(Some(cmdline::WORK))) || form
     }
