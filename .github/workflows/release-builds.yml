@@ -14,7 +14,9 @@
 # --skip-build (-SkipBuild) into a scratch folder, and the installed hersir --version says the version. On Windows, first
 # dumpbin /dependents must list no VCRUNTIME140.dll for either program, as a fresh Windows has none. The PWA's zip,
 # unpacked, must hold exactly the files its list names, and its page must connect only to Hersir Cloud and Hersir Cloud's
-# own R2 endpoint (the repository's variable HERSIR_WEB_R2, without which a release stops).
+# own R2 endpoint (the repository's variable HERSIR_WEB_R2). Its build must have Hersir Cloud's client id for the PWA
+# and VAPID public key in it (the variables HERSIR_WEB_CLIENT_ID and HERSIR_WEB_VAPID_PUBLIC_KEY, GA-422). A release
+# stops without any of the three.
 # So the release's signature (scripts/sign-release.sh, over SHA256SUMS) covers the PWA too. Deploy app.hersir.dev
 # (deploy-web.yml) deploys it, once the release is signed and Jeffrey approves.
 # - A published release: it builds the release's tag and attaches the five files to the release, with the workflow's
@@ -368,14 +370,74 @@ jobs:
           echo "Hersir Cloud's R2 endpoint: $R2"
           echo "r2=$R2" >> "$GITHUB_OUTPUT"
 
-      # The page must connect only to Hersir Cloud, its Reverb and that one endpoint.
+      # The Client ID of Hersir Cloud's Passport client "Hersir web", which the PWA signs in with (src/web/signin.ts), from
+      # the repository's variable HERSIR_WEB_CLIENT_ID (Hersir Cloud's RUNBOOK, step 8): a UUID in lowercase hex, as
+      # Hersir Cloud's oauth_clients.id. Not a secret: a public client's id is in the page anyway. npm run build:web
+      # builds it in as VITE_HERSIR_WEB_CLIENT_ID; without it the PWA can't sign in. A release without it stops here, as
+      # does one with a value of another form, which this doesn't print: a client secret pasted by mistake stays out of
+      # the log. A pull request without it (one from a fork, or before it is set) builds with a stand-in, for QA only.
+      - name: Hersir Cloud's client id for the PWA (HERSIR_WEB_CLIENT_ID)
+        id: client
+        env:
+          CLIENT_ID: ${{ vars.HERSIR_WEB_CLIENT_ID }}
+        run: |
+          id_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          if [ -z "$CLIENT_ID" ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            CLIENT_ID=00000000-0000-0000-0000-000000000000
+            echo "::warning::The repository has no variable HERSIR_WEB_CLIENT_ID, so this pull request's PWA signs in with a stand-in client id, $CLIENT_ID. A release stops without it."
+          fi
+          if [ -z "$CLIENT_ID" ]; then
+            echo "The repository has no variable HERSIR_WEB_CLIENT_ID, so the PWA isn't built: set it to the Client ID of Hersir Cloud's client Hersir web (its RUNBOOK, step 8), a UUID in lowercase hex like 01234567-89ab-cdef-0123-456789abcdef (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          if ! [[ "$CLIENT_ID" =~ $id_re ]]; then
+            echo "HERSIR_WEB_CLIENT_ID isn't a UUID in lowercase hex like 01234567-89ab-cdef-0123-456789abcdef (it has ${#CLIENT_ID} characters): set it to the Client ID of Hersir Cloud's client Hersir web (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          echo "Hersir Cloud's client id for the PWA: $CLIENT_ID"
+          echo "id=$CLIENT_ID" >> "$GITHUB_OUTPUT"
+
+      # Hersir Cloud's VAPID public key, which Allow notifications and the service worker subscribe with
+      # (src/web/notify.ts, src/web/sw.ts), from the repository's variable HERSIR_WEB_VAPID_PUBLIC_KEY (Hersir Cloud's
+      # RUNBOOK, step 9): 87 base64url characters starting with B, an uncompressed P-256 public key, as php artisan
+      # webpush:vapid --show prints VAPID_PUBLIC_KEY. Not a secret: it is in the page anyway. npm run build:web builds it
+      # in as VITE_VAPID_PUBLIC_KEY; without it notifications can't be turned on. A release without it stops here, as does
+      # one with a value of another form, which this doesn't print: VAPID_PRIVATE_KEY, which that command prints with it,
+      # stays out of the log when it is pasted by mistake. A pull request without it builds with a stand-in, for QA only.
+      - name: Hersir Cloud's VAPID public key (HERSIR_WEB_VAPID_PUBLIC_KEY)
+        id: vapid
+        env:
+          VAPID: ${{ vars.HERSIR_WEB_VAPID_PUBLIC_KEY }}
+        run: |
+          key_re='^B[A-Za-z0-9_-]{86}$'
+          if [ -z "$VAPID" ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            VAPID=BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+            echo "::warning::The repository has no variable HERSIR_WEB_VAPID_PUBLIC_KEY, so this pull request's PWA subscribes to notifications with a stand-in VAPID public key, $VAPID. A release stops without it."
+          fi
+          if [ -z "$VAPID" ]; then
+            echo "The repository has no variable HERSIR_WEB_VAPID_PUBLIC_KEY, so the PWA isn't built: set it to Hersir Cloud's VAPID public key (its RUNBOOK, step 9), the VAPID_PUBLIC_KEY that php artisan webpush:vapid --show prints, 87 base64url characters starting with B (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          if ! [[ "$VAPID" =~ $key_re ]]; then
+            echo "HERSIR_WEB_VAPID_PUBLIC_KEY isn't a VAPID public key, 87 base64url characters starting with B (it has ${#VAPID} characters): set it to the VAPID_PUBLIC_KEY that php artisan webpush:vapid --show prints on Hersir Cloud (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          echo "Hersir Cloud's VAPID public key: $VAPID"
+          echo "key=$VAPID" >> "$GITHUB_OUTPUT"
+
+      # The page must connect only to Hersir Cloud, its Reverb and that one endpoint. And the build must have the client id
+      # and the VAPID key in it: the page's scripts both, its service worker (sw.js) the VAPID key. A build that left them
+      # out would sign in and notify nowhere, and say so only on the phone.
       - name: Build (npm run build:web)
         env:
           HERSIR_WEB_R2: ${{ steps.r2.outputs.r2 }}
+          VITE_HERSIR_WEB_CLIENT_ID: ${{ steps.client.outputs.id }}
+          VITE_VAPID_PUBLIC_KEY: ${{ steps.vapid.outputs.key }}
         run: |
           npm ci
           npm run build:web
           node scripts/web-release.mjs csp dist-web/index.html "$HERSIR_WEB_R2"
+          node scripts/web-release.mjs settings dist-web "$VITE_HERSIR_WEB_CLIENT_ID" "$VITE_VAPID_PUBLIC_KEY"
 
       # The list of every file it serves with its sha256, hersir-web.json, into the build, and the zip of both, with the
       # files at its root and no folder entries. Checked as Deploy app.hersir.dev checks it: unpacked into a fresh folder,
