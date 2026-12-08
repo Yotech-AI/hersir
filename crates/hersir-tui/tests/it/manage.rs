@@ -149,6 +149,47 @@ fn the_sidebar_lists_the_six_sections_and_each_opens_its_view() {
     }
 }
 
+/// At 160, 120, 80 and 60 columns the sidebar shows all 13 sections, each on its own row with nothing cut off, and each
+/// opens its view by the keys (Tab to the sidebar, g, j, Enter) and by a click (GA-414 with GA-415's sections, QA round 3).
+#[test]
+fn at_each_width_every_sidebar_section_shows_and_opens_by_keys_and_by_a_click() {
+    use hersir_tui::sidebar::SECTIONS;
+    assert_eq!(SECTIONS.len(), 13);
+    for &(w, h) in SIZES {
+        for (i, section) in SECTIONS.iter().enumerate() {
+            // the keys
+            let mut s = Screen::new(w, h);
+            run(&mut s, "sidebar");
+            let a = s.app.side.area;
+            assert!(a.height as usize >= SECTIONS.len(), "{w}: room for every section:\n{}", s.text());
+            let row: String = s.row(a.y + i as u16).chars().skip(a.x as usize).take(a.width as usize).collect();
+            assert_eq!(row.split_whitespace().next(), Some(section.name), "{w}: row {i} of the sidebar:\n{}", s.text());
+            let mut tabs = 0;
+            while !s.app.side.focused && tabs < 5 {
+                s.keys("Tab");
+                tabs += 1;
+            }
+            assert!(s.app.side.focused, "{w}: Tab reaches the sidebar:\n{}", s.text());
+            s.keys("g");
+            for _ in 0..i {
+                s.keys("j");
+            }
+            s.keys("Enter");
+            assert_eq!(s.view(), section.route, "{w}: Enter on {} opens {}:\n{}", section.name, section.route, s.text());
+            if w < 80 {
+                assert!(!s.app.side.shown, "{w}: under 80 the sidebar hides after a pick");
+            }
+
+            // a click
+            let mut s = Screen::new(w, h);
+            run(&mut s, "sidebar");
+            let a = s.app.side.area;
+            s.click(a.x + 3, a.y + i as u16);
+            assert_eq!(s.view(), section.route, "{w}: a click on {} opens {}:\n{}", section.name, section.route, s.text());
+        }
+    }
+}
+
 /// `/` finds projects (by key and name) and clients (by name) after the cards; Enter opens the project's or client's page.
 #[test]
 fn the_search_finds_projects_and_clients_after_the_cards() {
