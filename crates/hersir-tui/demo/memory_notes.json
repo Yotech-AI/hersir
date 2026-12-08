@@ -1,1 +1,79 @@
-null
+[
+  {
+    "id": "demo-note-csv",
+    "path": "Lessons/Warehouse CSV",
+    "scope": "shared",
+    "ownerId": null,
+    "bodyMd": "---\ntype: lesson\ntags: [warehouse, stock]\napplies_to: [backend]\nupdated: 2026-11-06\n---\n# Warehouse CSV\n\n## What happened\n\nThe warehouse exports its stock as CSV, one row per SKU, every 15 minutes. GFW-7 read it once a day and showed bikes as in stock that were sold.\n\n## What we learned\n\n- The quantity is in `stock_on_hand`, not `qty`.\n- Two failed reads in a row warn in the admin.\n\n## Next time\n\nRead the export on its schedule, and follow [[Mollie webhooks]] for how retries are kept.\n",
+    "currentVersion": 4,
+    "updatedAt": 1793973834454,
+    "updatedBy": "Backend Agent",
+    "chars": 490
+  },
+  {
+    "id": "demo-note-mollie",
+    "path": "Dependencies/Mollie webhooks",
+    "scope": "shared",
+    "ownerId": null,
+    "bodyMd": "---\ntype: dependency\ntags: [payments]\nproject: Groene Fiets webshop\nupdated: 2026-11-05\n---\n# Mollie webhooks\n\n## What it is\n\nMollie calls `/webhooks/mollie` with only the payment's id; we fetch the payment to learn its status.\n\n## Gotchas\n\n- A webhook can come before the redirect back from the checkout.\n- Mollie retries a failed webhook for up to 26 hours: answer 200 once it is stored.\n- See [[Warehouse CSV]] for the same retry rule on stock, and [[Refund flow]].\n",
+    "currentVersion": 2,
+    "updatedAt": 1793887434454,
+    "updatedBy": "Jeffrey",
+    "chars": 469
+  },
+  {
+    "id": "demo-note-rust",
+    "path": "Standards/Rust style",
+    "scope": "shared",
+    "ownerId": null,
+    "bodyMd": "---\ntype: standard\ntags: [rust]\napplies_to: [all]\nupdated: 2026-10-30\n---\n# Rust style\n\n## The rule\n\n`cargo fmt` and `cargo clippy -- -D warnings` before every commit. Errors say what to do next.\n\n## Why\n\nAgents and people read the same code; one style keeps reviews short.\n",
+    "currentVersion": 3,
+    "updatedAt": 1793462634454,
+    "updatedBy": "Jeffrey",
+    "chars": 274
+  },
+  {
+    "id": "demo-note-deploy",
+    "path": "Deployments/Groene Fiets webshop",
+    "scope": "shared",
+    "ownerId": null,
+    "bodyMd": "---\ntype: deployment\ntags: [deploy]\nproject: Groene Fiets webshop\nupdated: 2026-11-01\n---\n# Groene Fiets webshop\n\n## Where it runs\n\nForge, server `gfw-web-1`, behind Cloudflare.\n\n## How to deploy\n\n1. Merge to `production`.\n2. Forge deploys by itself; watch the deploy log.\n\n## How to roll back\n\nRedeploy the commit before it from Forge's list.\n",
+    "currentVersion": 1,
+    "updatedAt": 1793549034454,
+    "updatedBy": "Chief",
+    "chars": 344
+  },
+  {
+    "id": "demo-note-chief",
+    "path": "Chief/Notes",
+    "scope": "agent",
+    "ownerId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+    "bodyMd": "# Notes\n\n- Jeffrey answers questions in the morning; keep holds short.\n- GFW-5 waits on a decision about wishlists without an account.\n- Check [[Warehouse CSV]] before planning stock cards.\n",
+    "currentVersion": 9,
+    "updatedAt": 1793978634454,
+    "updatedBy": "Chief",
+    "chars": 190
+  },
+  {
+    "id": "demo-note-backend",
+    "path": "Agents/Backend Agent/Notes",
+    "scope": "agent",
+    "ownerId": "01a1b19a-2fdc-720e-b0ee-f42375b36a34",
+    "bodyMd": "# Notes\n\nWhat Backend Agent learned, kept for its next runs.\n\n- GFW: `php artisan test --parallel` needs the `testing` database made first.\n- KADE: the tracking endpoint is public, so rate limit it per IP.\n",
+    "currentVersion": 6,
+    "updatedAt": 1793970234454,
+    "updatedBy": "Backend Agent",
+    "chars": 206
+  },
+  {
+    "id": "demo-note-frontend",
+    "path": "Agents/Frontend Agent/Notes",
+    "scope": "agent",
+    "ownerId": "01a1b19a-2fdb-7054-a275-adacd0076364",
+    "bodyMd": "# Notes\n\n- GFW uses Tailwind 4 and its own colour tokens in `resources/css/app.css`.\n",
+    "currentVersion": 3,
+    "updatedAt": 1793808234454,
+    "updatedBy": "Frontend Agent",
+    "chars": 85
+  }
+]

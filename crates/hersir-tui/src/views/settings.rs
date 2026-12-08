@@ -256,7 +256,7 @@ impl Part for Window {
 }
 
 /// The list's width, with its line.
-const LIST: u16 = 22;
+const LIST: u16 = 24;
 /// From this width the list shows beside the section.
 const SIDE_BY_SIDE: u16 = 70;
 

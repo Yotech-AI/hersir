@@ -484,6 +484,33 @@ A chat of the Chief's that waits for you, to answer it: Enter on it in the Inbox
   empty file sends nothing and says so; an editor that ends with an error sends nothing either).
 - **×** (`x`, outside the box): as in the Inbox.
 
+### Memory (`views/memory.rs`, GA-415)
+
+Memory's notes, as the window's Memory page has them (`src/pages/MemoryPage.tsx`). It opens from the sidebar, `>memory`,
+`>memory [note]` and the search.
+
+- **The notes** (`memory_notes`): a group per folder (bold, with its count), each note's title and when it changed
+  (`text-3`); Enter reads the selected one. The header: `Memory` and how many; `Memory off` in `warning` while it is off.
+- **A note:** the header shows its path. Under it `Updated 2h ago by Backend Agent · version 4` (`text-3`), its
+  properties (the frontmatter) as `name  value`, and its text as Markdown, as a card's description is drawn.
+- **Its links:** `Links` (its `[[…]]`, found as the window finds them: by title, a path picking between notes of one
+  title, its own folder first) and `Linked from` (the notes whose links find it). Enter selects the first link in sight,
+  ↑ ↓ the next, Enter follows it. A link to no note says `No note yet`, and Enter makes that note.
+- **The search** (`/` in Memory; elsewhere `/` searches cards, notes and docs): typed on the bottom line, `memory_search`
+  as you type (words, "phrases", `path:` and `tag:`), each note with the line that matched. Enter keeps the results, Esc
+  stops.
+- **Recently changed** (`r`, `memory_recent`): each note's last version, who wrote it (`You`, or an agent `in a run on
+  GFW-3`), when and its version.
+- **New** (`n`, `>memory add`): its path on the bottom line, then your editor with the window's template; saving it makes
+  the note (`memory_create`) and opens it. A path that exists already or a title with `* " \ < > : | ? # ^ [ ]` is
+  refused in the window's words.
+- **Edit** (`e`): the note in your editor, saved as a new version (`save_doc` with its version). A note someone else saved
+  meanwhile is refused with Hersir's sentence.
+- **Move** (`m`): a new path (`memory_move`).
+- **Memory on or off** (`M`), for every agent (`set_memory_enabled`).
+- **Empty:** "No notes yet" and "Agents keep what they learn here, and the Chief its notes. n makes a note."
+- Esc goes back from a link to the note, from a note to where it was opened, then out of Memory.
+
 ### Settings (`views/settings.rs`, GA-415)
 
 The window's Settings that work without the window, a section at a time, each with the window's own commands and words.
@@ -502,7 +529,7 @@ GitHub and Bitbucket say "Open it in the window: hersir --window."
 
 - **The header:** `Settings` (in the focus colour while the pane has the focus) and the section shown; on the right where
   it is scrolled to.
-- **The sections** on the left, 22 columns and a `│` in `line-2`, from 70 columns (the pane's); narrower the list and a
+- **The sections** on the left, 24 columns and a `│` in `line-2`, from 70 columns (the pane's); narrower the list and a
   section show one at a time. The section shown is in the focus colour; while the keys go to the list it has the
   `selected` fill.
 - **A section:** its values, each name in `text-3` in a column of 24 (narrower in a narrow pane), and the rows you act on;
@@ -946,6 +973,22 @@ line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 | `g` `G`, `Home` `End` | Top, bottom (outside the box) |
 
 While the box takes text every character is text (`q`, `?`, `i` and `e` too), as in a search.
+
+### Memory
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The note above, below; in a note: scroll, or the link above, below |
+| `Enter` | Read the selected note; in a note: select a link (the first in sight), then follow it |
+| `/` | Search the notes: words, "phrases", path: and tag: |
+| `r` | Recently changed: who wrote each note last |
+| `n` | A new note: its path, then your editor |
+| `e` | Edit the note in your editor |
+| `m` | Move the note: a new path |
+| `M` | Memory on or off, for every agent |
+| `PgUp` `PgDn`, `Space` | A page up or down |
+| `g` `G`, `Home` `End` | Top, bottom |
+| `Esc` | Back: the link, the note, then out of Memory |
 
 ### Settings
 

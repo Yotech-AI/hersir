@@ -1,1 +1,149 @@
-null
+[
+  {
+    "note": {
+      "id": "demo-note-chief",
+      "path": "Chief/Notes",
+      "scope": "agent",
+      "ownerId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+      "bodyMd": "",
+      "currentVersion": 9,
+      "updatedAt": 1793978634454,
+      "updatedBy": "Chief",
+      "chars": 190
+    },
+    "version": 9,
+    "at": 1793978634454,
+    "authorId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+    "authorName": "Chief",
+    "authorKind": "agent",
+    "runId": null,
+    "taskId": null,
+    "taskIdentifier": null
+  },
+  {
+    "note": {
+      "id": "demo-note-csv",
+      "path": "Lessons/Warehouse CSV",
+      "scope": "shared",
+      "ownerId": null,
+      "bodyMd": "",
+      "currentVersion": 4,
+      "updatedAt": 1793973834454,
+      "updatedBy": "Backend Agent",
+      "chars": 490
+    },
+    "version": 4,
+    "at": 1793973834454,
+    "authorId": "01a1b19a-2fdc-720e-b0ee-f42375b36a34",
+    "authorName": "Backend Agent",
+    "authorKind": "agent",
+    "runId": "demo-run-gfw7",
+    "taskId": "01a1b19a-2bed-77e0-bd65-5d1f4ca1b657",
+    "taskIdentifier": "GFW-3"
+  },
+  {
+    "note": {
+      "id": "demo-note-backend",
+      "path": "Agents/Backend Agent/Notes",
+      "scope": "agent",
+      "ownerId": "01a1b19a-2fdc-720e-b0ee-f42375b36a34",
+      "bodyMd": "",
+      "currentVersion": 6,
+      "updatedAt": 1793970234454,
+      "updatedBy": "Backend Agent",
+      "chars": 206
+    },
+    "version": 6,
+    "at": 1793970234454,
+    "authorId": "01a1b19a-2fdc-720e-b0ee-f42375b36a34",
+    "authorName": "Backend Agent",
+    "authorKind": "agent",
+    "runId": "demo-run-kade2",
+    "taskId": "01a1b19a-2be8-777e-b55a-c693701536ec",
+    "taskIdentifier": "KADE-2"
+  },
+  {
+    "note": {
+      "id": "demo-note-mollie",
+      "path": "Dependencies/Mollie webhooks",
+      "scope": "shared",
+      "ownerId": null,
+      "bodyMd": "",
+      "currentVersion": 2,
+      "updatedAt": 1793887434454,
+      "updatedBy": "Jeffrey",
+      "chars": 469
+    },
+    "version": 2,
+    "at": 1793887434454,
+    "authorId": "01a1b19a-2be2-73f2-bbd9-10196197322c",
+    "authorName": "Jeffrey",
+    "authorKind": "person",
+    "runId": null,
+    "taskId": null,
+    "taskIdentifier": null
+  },
+  {
+    "note": {
+      "id": "demo-note-frontend",
+      "path": "Agents/Frontend Agent/Notes",
+      "scope": "agent",
+      "ownerId": "01a1b19a-2fdb-7054-a275-adacd0076364",
+      "bodyMd": "",
+      "currentVersion": 3,
+      "updatedAt": 1793808234454,
+      "updatedBy": "Frontend Agent",
+      "chars": 85
+    },
+    "version": 3,
+    "at": 1793808234454,
+    "authorId": "01a1b19a-2fdb-7054-a275-adacd0076364",
+    "authorName": "Frontend Agent",
+    "authorKind": "agent",
+    "runId": "demo-run-gfw5",
+    "taskId": "01a1b19a-30a5-70d2-9b85-a85e16750360",
+    "taskIdentifier": "GFW-5"
+  },
+  {
+    "note": {
+      "id": "demo-note-deploy",
+      "path": "Deployments/Groene Fiets webshop",
+      "scope": "shared",
+      "ownerId": null,
+      "bodyMd": "",
+      "currentVersion": 1,
+      "updatedAt": 1793549034454,
+      "updatedBy": "Chief",
+      "chars": 344
+    },
+    "version": 1,
+    "at": 1793549034454,
+    "authorId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+    "authorName": "Chief",
+    "authorKind": "agent",
+    "runId": null,
+    "taskId": null,
+    "taskIdentifier": null
+  },
+  {
+    "note": {
+      "id": "demo-note-rust",
+      "path": "Standards/Rust style",
+      "scope": "shared",
+      "ownerId": null,
+      "bodyMd": "",
+      "currentVersion": 3,
+      "updatedAt": 1793462634454,
+      "updatedBy": "Jeffrey",
+      "chars": 274
+    },
+    "version": 3,
+    "at": 1793462634454,
+    "authorId": "01a1b19a-2be2-73f2-bbd9-10196197322c",
+    "authorName": "Jeffrey",
+    "authorKind": "person",
+    "runId": null,
+    "taskId": null,
+    "taskIdentifier": null
+  }
+]
