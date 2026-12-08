@@ -219,7 +219,7 @@ fn title_form(task: &Task) -> Form {
 /// A comment in a one-line box, or in your editor (Tab).
 fn comment_form(task: &Task) -> Form {
     let id = task.id.clone();
-    let q = Question::new("comment", "Comment", |_, _| Ask::Text { default: String::new(), need: Some("Write the comment first."), editor: true });
+    let q = Question::new("comment", "Comment", |_, _| Ask::Text { default: String::new(), need: Some("Write the comment first, or Tab for your editor."), editor: true });
     Form::new(format!("Comment on {}", task.identifier), vec![q], "Add", "Enter adds it · Esc adds nothing", Box::new(move |a: &Answers, ctx: &Ctx| {
         ctx.source.add_comment(&id, &a.text("comment")).map(|_| Reply::Wrote(COMMENTS)).map_err(|e| e.0)
     }))
@@ -473,7 +473,7 @@ fn resume(task: &Task, run: Option<String>, note: Option<String>, ctx: &Ctx) -> 
         None => continuable(task, ctx),
     };
     let Some(run) = run else {
-        return Reply::Say(format!("{} has no stopped run to continue: R runs an agent.", task.identifier));
+        return Reply::Say("No stopped run to continue: R runs an agent.".into());
     };
     match note {
         Some(note) => match ctx.source.continue_run(&run.id, Some(&note)) {
@@ -609,7 +609,7 @@ pub fn new_card(about: &About) -> Form {
     let description = Question::new("description", "Description", |_, _| Ask::Long { default: String::new() });
     let acceptance = Question::new("acceptance", "Acceptance", |_, _| Ask::Long { default: String::new() });
     let questions = vec![project, title, column, assignee, labels, priority, testing, description, acceptance];
-    Form::new("New card", questions, "Make the card", "Enter makes the card and opens it · ↓ choose an answer to change · Esc makes nothing",
+    Form::new("New card", questions, "Make the card", "Enter makes the card · Esc makes nothing · ↓ change an answer",
         Box::new(|a: &Answers, ctx: &Ctx| {
             let Some(project) = a.one("project") else { return Err("Pick a project.".into()) };
             let title = a.text("title");

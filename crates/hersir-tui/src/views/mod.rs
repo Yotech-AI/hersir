@@ -118,8 +118,11 @@ pub enum Reply {
 /// A text to write in your editor, and what to do with what it saved.
 pub struct Write {
     pub text: String,
-    pub then: Box<dyn Fn(String, &Ctx) -> Reply>,
+    pub then: Saved,
 }
+
+/// What to do with the text your editor saved.
+pub type Saved = Box<dyn Fn(String, &Ctx) -> Reply>;
 
 /// A command whose argument the command line asks for, and the item to select first (the team or project shown).
 pub struct Ask {

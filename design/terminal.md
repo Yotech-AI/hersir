@@ -670,7 +670,7 @@ A part of its own, not of a view: `>card add` asks with it, and GA-414 reuses it
 │ Description   Context (12 lines)                                             │
 │ Acceptance    None                                                           │
 └──────────────────────────────────────────────────────────────────────────────┘
- Enter makes the card and opens it · ↓ choose an answer to change · Esc makes nothing
+ Enter makes the card · Esc makes nothing · ↓ change an answer
 ```
 
 - **One question at a time** on the bottom line (over the status bar, as the command line), each starting with its

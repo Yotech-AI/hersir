@@ -75,7 +75,7 @@ pub fn edit(text: &str) -> Result<String, String> {
     let _ = std::fs::remove_file(&path);
     match status {
         Err(e) => Err(format!("Couldn't open {program}: {e}. Set $VISUAL or $EDITOR to the editor you use.")),
-        Ok(s) if !s.success() => Err(format!("{program} ended with an error ({s}): nothing was sent.")),
+        Ok(s) if !s.success() => Err(format!("{program} ended with an error ({s}): nothing changed.")),
         Ok(_) => read.map_err(|e| format!("Couldn't read the answer back: {e}")),
     }
 }

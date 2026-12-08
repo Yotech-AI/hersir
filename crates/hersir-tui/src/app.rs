@@ -178,7 +178,7 @@ pub struct App {
     /// Questions (`Reply::Form`: a new card, a title, a comment, a confirmation), while open: every key is theirs.
     pub form: Option<Form>,
     /// What to do with the text your editor saves (`Reply::Write`: a card's description).
-    write_then: Option<Box<dyn Fn(String, &Ctx) -> Reply>>,
+    write_then: Option<views::Saved>,
 }
 
 /// `App::edit`'s pane for the questions' editor (`Form::edited`) and for a `Reply::Write`: no pane's view gets it.

@@ -92,8 +92,11 @@ impl Answers {
 pub struct Question {
     pub key: &'static str,
     pub label: &'static str,
-    pub ask: Box<dyn Fn(&Answers, &Ctx) -> Ask>,
+    pub ask: Asks,
 }
+
+/// What a question asks, given the answers before it.
+pub type Asks = Box<dyn Fn(&Answers, &Ctx) -> Ask>;
 
 impl Question {
     pub fn new(key: &'static str, label: &'static str, ask: impl Fn(&Answers, &Ctx) -> Ask + 'static) -> Question {
@@ -516,25 +519,23 @@ impl Form {
         match &mut self.now {
             Some(Asking::List { line: list, .. }) => list.draw(f, area, data, source, t),
             Some(Asking::Text { text, editor, .. }) => {
-                let keys = if *editor { "Enter adds it · Tab writes it in your editor · Esc adds nothing" } else { "Enter next · Esc makes nothing" };
+                let keys = if *editor { "Enter adds it · Tab: your editor · Esc adds nothing" } else { "Enter next · Esc makes nothing" };
                 let keys = if self.questions.len() == 1 && !*editor { "Enter saves · Esc changes nothing" } else { keys };
                 note_box(f, area, &step, self.error.as_deref(), keys, t);
                 prompt(f, line, label, text, true, t);
             }
             Some(Asking::Long { text }) => {
-                let keys = if text.trim().is_empty() { "Enter skips it · e writes it in your editor · Esc makes nothing" } else { "Enter keeps it · e changes it in your editor · Esc makes nothing" };
+                let keys = if text.trim().is_empty() { "Enter skips it · e: your editor · Esc makes nothing" } else { "Enter keeps it · e: your editor · Esc makes nothing" };
                 note_box(f, area, &step, self.error.as_deref(), keys, t);
                 let shown = if text.trim().is_empty() { "None yet".to_string() } else { long_shown(text) };
                 prompt(f, line, label, &shown, false, t);
             }
             None if self.questions.is_empty() => {
-                // a confirmation: its question, and what Enter and Esc do
+                // a confirmation: what Enter and Esc do above, its question on the bottom line
+                note_box(f, area, "", self.error.as_deref(), &self.keys, t);
                 f.buffer_mut().set_style(line, t.base());
                 f.buffer_mut().set_string(line.x, line.y, " ".repeat(line.width as usize), t.base());
-                let mut spans = vec![Span::raw(" "), Span::styled(self.done.clone(), t.strong()), Span::styled(format!("   {}", self.keys), t.faint())];
-                if let Some(e) = &self.error {
-                    spans = vec![Span::raw(" "), Span::styled(e.clone(), t.danger())];
-                }
+                let spans = vec![Span::raw(" "), Span::styled(self.done.clone(), t.strong())];
                 f.buffer_mut().set_line(line.x, line.y, &cut_line(spans, line.width as usize), line.width);
             }
             None => self.draw_summary(f, area, t),
@@ -549,11 +550,11 @@ impl Form {
         let hint = if self.sel == 0 {
             self.keys.clone()
         } else {
-            format!("Enter changes {} · ↑ ↓ choose · Esc makes nothing", self.questions[self.sel - 1].label.to_lowercase())
+            format!("Enter changes {} · Esc makes nothing · ↑ ↓ choose", self.questions[self.sel - 1].label.to_lowercase())
         };
         let spans = match &self.error {
             Some(e) => vec![Span::raw(" "), Span::styled(e.clone(), t.danger())],
-            None => vec![Span::raw(" "), Span::styled(hint, t.faint())],
+            None => vec![Span::raw(" "), Span::styled(fit(&hint, line.width as usize - 1), t.faint())],
         };
         f.buffer_mut().set_line(line.x, line.y, &cut_line(spans, line.width as usize), line.width);
 
@@ -644,9 +645,18 @@ fn note_box(f: &mut Frame, area: Rect, step: &str, error: Option<&str>, keys: &s
     f.render_widget(block, rect);
     let spans = match error {
         Some(e) => vec![Span::raw(" "), Span::styled(e.to_string(), t.danger())],
-        None => vec![Span::raw(" "), Span::styled(keys.to_string(), t.faint())],
+        None => vec![Span::raw(" "), Span::styled(fit(keys, (inner.width as usize).saturating_sub(1)), t.faint())],
     };
     f.buffer_mut().set_line(inner.x, inner.y, &cut_line(spans, inner.width as usize), inner.width);
+}
+
+/// What the keys do, `·` between them, as many as fit in `w` from the first (the last ones are the least needed).
+fn fit(keys: &str, w: usize) -> String {
+    let mut parts: Vec<&str> = keys.split(" · ").collect();
+    while parts.len() > 1 && text::width(&parts.join(" · ")) > w {
+        parts.pop();
+    }
+    parts.join(" · ")
 }
 
 /// The bottom line: the question's name and its answer (its end when longer than the line), with the cursor when it
