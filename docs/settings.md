@@ -10,11 +10,11 @@ Where each setting lives, what a backup holds and how to restore one, Hersir Clo
 | Appearance | The font, text sizes, theme and density, and the glass behind the panels |
 | Notifications | A switch for each kind of notification |
 | Agents and runs | Coding CLIs; Runs: limits, runs at once, memory for agent runs and per run, CPU for agents (with the command that turns on CPU and disk priority when your systemd lacks them), Pause all agents, memory and Ask the Chief first; and Screenshots: what Hersir keeps of agents' screenshots, and the previews' ports |
-| MCP servers | The outside services agents can use, the built-in browser, and Claude Desktop |
+| MCP servers | The outside services agents can use, the built-in browser, Claude Desktop, and the terminal app's key |
 | GitHub and Bitbucket | gh and how pushes go, Check connection, and your Bitbucket login |
 | Hersir Cloud | Your Hersir Cloud account, its storage and your recovery code, your computers, Cloud Backup with its backups and Restore, Restore from Hersir Cloud, and Use from other devices |
 
-Each feature's doc says which settings it uses: [Updates](install.md#updates), [Backups](#backups), [the Editor's folders](features/editor-and-terminal.md#open-a-folder), [Data](features/board.md#a-worktree-for-every-card), [Notifications](features/inbox.md#notifications), [Coding CLIs](features/cli.md), [Runs](features/board.md#when-agents-start) and [their limits](features/board.md#runs), [Screenshots](features/screenshots.md), [MCP servers](features/tools.md#mcp-servers), [Claude Desktop](features/claude-desktop.md), [GitHub and Bitbucket](features/testing.md#review-on-github) and [Hersir Cloud](#hersir-cloud).
+Each feature's doc says which settings it uses: [Updates](install.md#updates), [Backups](#backups), [the Editor's folders](features/editor-and-terminal.md#open-a-folder), [Data](features/board.md#a-worktree-for-every-card), [Notifications](features/inbox.md#notifications), [Coding CLIs](features/cli.md), [Runs](features/board.md#when-agents-start) and [their limits](features/board.md#runs), [Screenshots](features/screenshots.md), [MCP servers](features/tools.md#mcp-servers), [Claude Desktop](features/claude-desktop.md), [the terminal app](features/terminal-app.md#the-terminal-key), [GitHub and Bitbucket](features/testing.md#review-on-github) and [Hersir Cloud](#hersir-cloud).
 
 ## Backups
 
