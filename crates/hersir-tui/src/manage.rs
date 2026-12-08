@@ -178,7 +178,7 @@ pub fn project_add(about: &About, ctx: &Ctx) -> Form {
                 return Err("The task key is 2 to 6 letters or digits.".into());
             }
             let input = json!({
-                "name": name.trim(), "key": key, "clientId": a.one("client"), "status": a.one("status").unwrap_or_else(|| "active".into()),
+                "name": name.trim(), "key": key, "clientId": a.one("client").filter(|c| !c.is_empty()), "status": a.one("status").unwrap_or_else(|| "active".into()),
                 "goalMd": "", "repoPath": a.text("folder"), "repoUrl": a.text("link"), "defaultBranch": a.text("branch"),
                 "color": a.one("color").unwrap_or_else(|| COLOURS[0].0.into()), "budgetAmountMinor": null, "budgetHours": null,
                 "worktreeCopy": a.many("copy"), "worktreeInstall": true, "teamId": a.one("team"),
@@ -197,7 +197,7 @@ const STATUSES: &[&str] = &["planned", "active", "paused", "done", "archived"];
 /// fields that are kept when left out (null) are left out.
 fn project_input(p: &Project) -> Value {
     json!({
-        "clientId": p.client_id, "name": p.name, "key": p.key, "status": p.status, "goalMd": p.goal_md.clone().unwrap_or_default(),
+        "clientId": p.client_id, "name": p.name, "key": p.key, "status": p.status, "goalMd": p.goal_md.as_deref().unwrap_or_default().trim_end(),
         "repoPath": p.repo_path.clone().unwrap_or_default(), "repoUrl": p.repo_url.clone().unwrap_or_default(),
         "defaultBranch": p.default_branch, "color": p.color.clone().unwrap_or_else(|| COLOURS[0].0.into()),
         "budgetAmountMinor": p.budget_amount_minor, "budgetHours": p.budget_hours,
@@ -249,13 +249,14 @@ pub fn project_edit(project_id: &str, ctx: &Ctx) -> Reply {
         Ok(p) => p,
         Err(e) => return Reply::Say(e.0),
     };
-    let several = ctx.data.teams.len() > 1;
+    // the client and the team start at the project's own
+    let (client, team) = (p.client_id.clone().unwrap_or_default(), p.team_id.clone().unwrap_or_default());
     let mut questions = vec![
         needed("name", "Name", p.name.clone(), "Give the project a name."),
-        Question::new("client", "Client", |_, ctx: &Ctx| Ask::OneOrNew { items: client_items(ctx), default: None, new: "New client: ", make: new_client }),
+        Question::new("client", "Client", move |_, ctx: &Ctx| Ask::OneOrNew { items: client_items(ctx), default: Some(client.clone()), new: "New client: ", make: new_client }),
     ];
-    if several {
-        questions.push(Question::new("team", "Team", |_, ctx: &Ctx| Ask::One { items: team_items(ctx), default: None, preview: Preview::None }));
+    if ctx.data.teams.len() > 1 {
+        questions.push(Question::new("team", "Team", move |_, ctx: &Ctx| Ask::One { items: team_items(ctx), default: Some(team.clone()), preview: Preview::None }));
     }
     questions.extend([
         one("status", "Status", choices(STATUSES), p.status.clone()),
@@ -270,18 +271,12 @@ pub fn project_edit(project_id: &str, ctx: &Ctx) -> Reply {
         text("hours", "Budget (hours)", p.budget_hours.map(|h| h.to_string()).unwrap_or_default()),
         long("goal", "Goal", p.goal_md.clone().unwrap_or_default()),
     ]);
-    // the client and team questions start at the project's own
-    let (client, team) = (p.client_id.clone().unwrap_or_default(), p.team_id.clone().unwrap_or_default());
-    questions[1] = Question::new("client", "Client", move |_, ctx: &Ctx| Ask::OneOrNew { items: client_items(ctx), default: Some(client.clone()), new: "New client: ", make: new_client });
-    if several {
-        questions[2] = Question::new("team", "Team", move |_, ctx: &Ctx| Ask::One { items: team_items(ctx), default: Some(team.clone()), preview: Preview::None });
-    }
     let title = format!("Edit {}", p.name);
     Reply::Form(Box::new(Form::new(title, questions, "Save changes", "Enter saves · Esc changes nothing · ↓ change a field", Box::new(move |a: &Answers, ctx: &Ctx| {
         let mut input = project_input(&p);
         let before = input.clone();
         input["name"] = json!(a.text("name").trim());
-        input["clientId"] = json!(a.one("client"));
+        input["clientId"] = json!(a.one("client").filter(|c| !c.is_empty()));
         input["status"] = json!(a.one("status").unwrap_or_else(|| p.status.clone()));
         input["color"] = json!(a.one("color"));
         input["repoPath"] = json!(a.text("folder"));
@@ -621,7 +616,7 @@ fn tools(text: &str) -> Vec<String> {
 fn agent_input(m: &Member) -> Value {
     json!({
         "name": m.name, "roleKey": m.role_key, "model": m.model.clone().filter(|s| !s.trim().is_empty()),
-        "instructionsMd": m.instructions_md.clone().filter(|s| !s.trim().is_empty()),
+        "instructionsMd": m.instructions_md.as_deref().map(str::trim_end).filter(|s| !s.trim().is_empty()),
         "permissionMode": m.permission_mode.clone().unwrap_or_else(|| "acceptEdits".into()), "allowedTools": m.allowed_tools,
         "budgetUsdMicros": m.budget_usd_micros, "adapter": m.adapter.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| "claude_code".into()),
         "effort": m.effort.clone().filter(|s| !s.is_empty()), "maxRuns": m.max_runs,

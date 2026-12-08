@@ -224,7 +224,7 @@ fn euros(minor: i64) -> String {
     let whole = (minor / 100).to_string();
     let mut out = String::new();
     for (i, ch) in whole.chars().enumerate() {
-        if i > 0 && (whole.len() - i) % 3 == 0 && ch.is_ascii_digit() {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) && ch.is_ascii_digit() {
             out.push(',');
         }
         out.push(ch);
