@@ -308,6 +308,36 @@ exit "${FAKE_TUI_EXIT:-0}"
         assert_eq!(rec[3..], ["argc=2", "arg=--config", "arg=/nowhere/config.toml"]);
     }
 
+    /// With no hersir-tui in its folder, or one that doesn't start, hersir in a terminal says so in one line and goes on
+    /// to the window, as before this card. Here there is no display, so the window can't open: what counts is that
+    /// hersir-tui didn't run and the line says why (QA round 2).
+    #[test]
+    fn without_hersir_tui_in_its_folder_hersir_says_so_and_opens_the_window() {
+        let i = install();
+        let bin = i.hersir.parent().unwrap().to_path_buf();
+        std::fs::remove_file(bin.join("hersir-tui")).unwrap();
+        assert_eq!(gizai_lib::terminal_app::beside(&i.hersir), None);
+        let (_, _, out) = run(&i, &[], 0);
+        assert_eq!(record(&i), None, "{out}");
+        assert!(out.contains(&format!("hersir: there is no hersir-tui in {}, so the window opens (hersir-tui comes with Hersir: install Hersir again to get it).",
+            bin.display())), "{out}");
+        assert!(!out.contains("fake hersir-tui ran"), "{out}");
+
+        // one that isn't a program: not executable, so it isn't the terminal app either
+        std::fs::write(bin.join("hersir-tui"), "#!/bin/sh\necho 'fake hersir-tui ran'\n").unwrap();
+        assert_eq!(gizai_lib::terminal_app::beside(&i.hersir), None);
+        let (_, _, out) = run(&i, &[], 0);
+        assert!(out.contains("hersir: there is no hersir-tui in"), "{out}");
+        assert!(!out.contains("fake hersir-tui ran"), "{out}");
+
+        // one that is executable but doesn't start (its interpreter isn't there; a file without #! glibc's execvp would
+        // hand to /bin/sh): exec fails, and the window opens
+        super::executable(&bin.join("hersir-tui"), "#!/nonexistent/ga417-interpreter\n");
+        let (_, _, out) = run(&i, &[], 0);
+        assert!(out.contains(&format!("hersir: {} doesn't start (", bin.join("hersir-tui").display())), "{out}");
+        assert!(out.contains("), so the window opens."), "{out}");
+    }
+
     #[test]
     fn hersir_tuis_exit_code_is_hersirs() {
         let i = install();
