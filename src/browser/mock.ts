@@ -175,6 +175,14 @@ const WRITES: Record<string, (args: Row) => unknown> = {
     Object.assign(st, { connected: false, connectedAt: null });
     return structuredClone(st);
   },
+  // Settings → MCP servers → Terminal app (GA-417): Make a new key gives a made-up fingerprint, made now and not used yet.
+  terminal_client_new_key: () => {
+    const st = commands.terminal_client_status as Row | undefined;
+    if (!st) return empty("terminal_client_new_key", "terminal_client_new_key");
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    Object.assign(st, { fingerprint: [...bytes].map((b) => b.toString(16).padStart(2, "0")).join(""), madeAt: Date.now(), lastUsedAt: null });
+    return structuredClone(st);
+  },
   open_file: ({ id }) => { console.info(`Hersir in a browser: Open would show file ${id} in the system's image viewer.`); return null; },
   // Settings → General → Backups (GA-217): the backend's refusals, the status with what changed, and backups-changed. There
   // is no folder picker in a browser, so Browse… does nothing; Turn off does.
