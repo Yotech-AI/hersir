@@ -6,8 +6,9 @@
 //! with a key of its own bound to the CLI's process tree (GA-266: `mcp::expect_turn`, `bind_turn`, `Terminals::tree`).
 //! - Only a client on this computer opens it (`chief_terminal_open`, `chief_terminal_thread`: on `LOCAL`, contract C1); a
 //!   Remote device gets `host_only`. From then on it is a terminal like any other: C1's `attach`, `terminal_input`,
-//!   `terminal_resize`, `terminal_ack` and `detach`, by as many clients as attach; `terminal_close` ends its session, and
-//!   so does the CLI exiting (`terminals-changed` either way) and Hersir quitting (`terminal::end_all`).
+//!   `terminal_resize`, `terminal_ack` and `detach`, shown in one place at a time, the window or a client, whichever
+//!   attached last (GA-423, `attachedTo`); `terminal_close` ends its session, and so does the CLI exiting
+//!   (`terminals-changed` either way) and Hersir quitting (`terminal::end_all`).
 //! - One at a time: while it runs, opening it again answers that one (`resumed`); for another CLI or a new session it is
 //!   refused (`already_runs`).
 //! - Its chat (`chat::terminal_thread`): "Chief in the terminal", made once and kept, on the window's Chat page like any
