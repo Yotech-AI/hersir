@@ -763,3 +763,225 @@ fn n_keeps_the_session_when_chief_start_or_stop_asks() {
         assert!(s.app.panes[0].stack.last().unwrap().terminal(), "the session runs on:\n{}", s.text());
     }
 }
+
+// ---- with a card's actions (GA-412) ----
+
+/// A command run from the pane that asks questions (GA-412's `>card add`): the questions take the keys and a paste,
+/// as everywhere else; none of it reaches the CLI. Esc closes them, and the pane takes the keys again.
+#[test]
+fn questions_asked_from_the_pane_take_the_keys_not_the_cli() {
+    let (mut s, rec) = chief(160, 30);
+    focus_pane(&mut s);
+    s.keys(">").typed("card add").keys("Enter");
+    assert!(s.app.form.is_some(), ">card add from the pane opens the questions:\n{}", s.text());
+    s.assert_shows("New card 1 of 9 · Project");
+    s.keys("Enter");
+    s.assert_shows("New card 2 of 9");
+    s.typed("From the Chief's pane");
+    s.app.paste(" and a paste");
+    s.draw();
+    assert!(rec.inputs().is_empty(), "the title went to the CLI, not the questions: {:?}", rec.inputs());
+    s.assert_shows("From the Chief's pane and a paste");
+    s.keys("Esc");
+    assert!(s.app.form.is_none(), "Esc closes the questions:\n{}", s.text());
+    assert!(s.app.view().terminal(), "the pane takes the keys again");
+    s.keys("x");
+    assert_eq!(rec.inputs(), ["x"]);
+}
+
+/// The bar's key outside the pane (`a`) opens the Chief's calls from every view where the bar says `a`: the board with
+/// a card selected, a card and its run's log have `a` for a card's actions too (GA-412), so the bar must not promise a
+/// key that does something else there.
+#[test]
+fn the_bars_key_outside_the_pane_opens_the_chiefs_calls_from_the_board_and_a_card() {
+    let (mut s, _) = chief(160, 30);
+    assert_eq!(s.view(), "board");
+    let bar = s.row(0);
+    assert!(bar.contains("◆ 2 calls wait for your OK"), "{bar}");
+    let key = bar.split("for your OK · ").nth(1).and_then(|r| r.split_whitespace().next()).unwrap_or_default().to_string();
+    assert!(!key.is_empty(), "the bar names its key: {bar}");
+    s.keys(&key);
+    assert!(s.app.form.is_none() && s.app.cmd.is_none(), "{key} on the board opened something else:\n{}", s.text());
+    assert_eq!((s.app.focus, s.view()), (0, "chief"), "{key} on the board opens the Chief's calls:\n{}", s.text());
+    s.assert_shows("a approve · d discard");
+    // from a card
+    let (mut s, _) = chief(160, 30);
+    s.keys("Enter");
+    assert_eq!(s.view(), "card");
+    s.keys(&key);
+    assert!(s.app.form.is_none() && s.app.cmd.is_none(), "{key} on a card opened something else:\n{}", s.text());
+    assert_eq!((s.app.focus, s.view()), (0, "chief"), "{key} on a card opens the Chief's calls:\n{}", s.text());
+}
+
+// ---- the fix round: the question's y and n, the catch-up without a key, Windows' paste ----
+
+/// At `>chief start`'s and `>chief stop`'s question y and n (either case) choose Yes or No and Enter does the chosen
+/// one; Yes is chosen first; other characters neither narrow the list nor answer.
+#[test]
+fn y_and_n_choose_at_the_question_and_enter_does_it() {
+    for (words, question) in [("chief start", "End the Chief's session and start a new one?"), ("chief stop", "End the Chief's session?")] {
+        // other characters: both answers stay, nothing ends; Enter then does Yes, chosen first
+        let (mut s, rec) = chief(160, 30);
+        s.keys(">").typed(words).keys("Enter");
+        s.assert_shows(question);
+        s.typed("xe");
+        s.assert_shows("No: keep it");
+        assert!(s.shows("Yes") || s.shows("End it"), ">{words}: Yes still listed:\n{}", s.text());
+        assert!(rec.of("terminal_close").is_empty(), ">{words}: a character answered");
+        assert!(s.app.cmd.is_some(), ">{words}: the question stays open");
+        s.keys("Enter");
+        assert_eq!(rec.of("terminal_close").len(), 1, ">{words}: Enter does Yes, chosen first");
+        // N then Y then Enter: the last chosen
+        let (mut s, rec) = chief(160, 30);
+        s.keys(">").typed(words).keys("Enter");
+        s.typed("N");
+        s.keys("Enter");
+        assert!(rec.of("terminal_close").is_empty(), ">{words}: N Enter keeps it");
+        s.keys(">").typed(words).keys("Enter");
+        s.typed("nY");
+        s.keys("Enter");
+        assert_eq!(rec.of("terminal_close").len(), 1, ">{words}: n, Y, Enter ends it");
+        // Down chooses No as n does
+        let (mut s, rec) = chief(160, 30);
+        s.keys(">").typed(words).keys("Enter");
+        s.keys("Down Enter");
+        assert!(rec.of("terminal_close").is_empty(), ">{words}: Down Enter keeps it");
+    }
+}
+
+/// A pane whose typing got no output (another client attached) attaches again `STALE` later by itself: the program
+/// comes back then (`App::due`) and `App::tick` attaches, with no other key.
+#[test]
+fn a_pane_whose_typing_got_no_output_attaches_again_without_another_key() {
+    let (mut s, rec) = chief(120, 30);
+    assert_eq!(s.app.due(), None, "nothing due before typing");
+    focus_pane(&mut s);
+    *rec.deaf.lock().unwrap() = true;
+    let typed = Instant::now();
+    s.keys("h");
+    let due = s.app.due().expect("due after typing that got no output");
+    let stale = hersir_tui::views::chief::STALE;
+    assert!(due >= typed + stale && due <= Instant::now() + stale, "due {stale:?} after the key");
+    s.app.tick();
+    assert_eq!(rec.attaches.lock().unwrap().len(), 1, "not before it is due");
+    std::thread::sleep(stale + Duration::from_millis(50));
+    s.app.tick();
+    assert_eq!(rec.attaches.lock().unwrap().len(), 2, "attached again with no other key");
+    assert_eq!(s.app.due(), None, "nothing due after");
+    assert_eq!(rec.inputs(), ["h"], "nothing else sent");
+    s.draw();
+    assert!(pane_text(&s).iter().any(|l| l.ends_with("> h")), "what was typed shows: {:#?}", pane_text(&s));
+    // typing that got its output asks for nothing
+    let (mut s, rec) = chief(120, 30);
+    focus_pane(&mut s);
+    s.keys("h");
+    s.draw();
+    assert_eq!(s.app.due(), None, "the demo echoed it: {:?}", rec.inputs());
+}
+
+mod gather {
+    use hersir_tui::term::{PASTE_GAP, gather};
+    use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent, MouseEventKind};
+    use std::collections::VecDeque;
+    use std::time::Duration;
+
+    fn press(code: KeyCode, mods: KeyModifiers) -> Event {
+        Event::Key(KeyEvent::new(code, mods))
+    }
+
+    fn release(code: KeyCode) -> Event {
+        Event::Key(KeyEvent::new_with_kind(code, KeyModifiers::NONE, KeyEventKind::Release))
+    }
+
+    fn ch(c: char) -> Event {
+        let mods = if c.is_uppercase() { KeyModifiers::SHIFT } else { KeyModifiers::NONE };
+        press(KeyCode::Char(c), mods)
+    }
+
+    /// The keys a paste of `text` comes as on Windows' console: each character, a line break as Enter.
+    fn keys_of(text: &str) -> Vec<Event> {
+        text.chars()
+            .map(|c| match c {
+                '\n' => press(KeyCode::Enter, KeyModifiers::NONE),
+                '\t' => press(KeyCode::Tab, KeyModifiers::NONE),
+                c => ch(c),
+            })
+            .collect()
+    }
+
+    /// `gather` with these events waiting: what it returns, and the waits it asked `next` for.
+    fn run(first: Event, waiting: Vec<Event>) -> (Vec<Event>, Vec<Duration>, usize) {
+        let mut left: VecDeque<Event> = waiting.into();
+        let mut waits = Vec::new();
+        let out = gather(first, |wait| {
+            waits.push(wait);
+            left.pop_front()
+        });
+        (out, waits, left.len())
+    }
+
+    #[test]
+    fn keys_waiting_together_are_one_paste_with_line_breaks_and_tabs() {
+        let mut keys = keys_of("first line\nsecond\tline\nthird");
+        let first = keys.remove(0);
+        let (out, waits, left) = run(first, keys);
+        assert_eq!(out, vec![Event::Paste("first line\nsecond\tline\nthird".into())]);
+        assert_eq!(left, 0);
+        assert_eq!(waits[0], Duration::ZERO, "the first look waits for nothing");
+        assert!(waits[1..].iter().all(|w| *w == PASTE_GAP), "then each part may come {PASTE_GAP:?} apart: {waits:?}");
+    }
+
+    #[test]
+    fn a_single_key_stays_a_key_and_waits_for_nothing() {
+        let (out, waits, _) = run(ch('a'), vec![]);
+        assert_eq!(out, vec![ch('a')]);
+        assert_eq!(waits, vec![Duration::ZERO], "a key typed alone gets no delay");
+        let enter = press(KeyCode::Enter, KeyModifiers::NONE);
+        let (out, _, _) = run(enter.clone(), vec![]);
+        assert_eq!(out, vec![enter], "Enter alone stays Enter");
+    }
+
+    #[test]
+    fn keys_that_type_nothing_are_never_gathered() {
+        for first in [
+            press(KeyCode::Esc, KeyModifiers::NONE),
+            press(KeyCode::Up, KeyModifiers::NONE),
+            press(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            press(KeyCode::Char(']'), KeyModifiers::CONTROL),
+            press(KeyCode::BackTab, KeyModifiers::SHIFT),
+            release(KeyCode::Char('a')),
+        ] {
+            let (out, waits, left) = run(first.clone(), vec![ch('a'), ch('b')]);
+            assert_eq!(out, vec![first.clone()], "{first:?} alone");
+            assert!(waits.is_empty(), "{first:?}: nothing else read");
+            assert_eq!(left, 2);
+        }
+    }
+
+    #[test]
+    fn releases_count_for_nothing_and_the_event_that_ends_it_follows_the_paste() {
+        let esc = press(KeyCode::Esc, KeyModifiers::NONE);
+        let waiting = vec![release(KeyCode::Char('h')), ch('i'), release(KeyCode::Char('i')), ch('!'), esc.clone(), ch('z')];
+        let (out, _, left) = run(ch('h'), waiting);
+        assert_eq!(out, vec![Event::Paste("hi!".into()), esc]);
+        assert_eq!(left, 1, "nothing read after the event that ended it");
+        // a key and its release alone are that key and its release: no paste
+        let (out, _, _) = run(ch('h'), vec![release(KeyCode::Char('h'))]);
+        assert_eq!(out, vec![ch('h'), release(KeyCode::Char('h'))]);
+        // Ctrl+C after typed text ends it and stays Ctrl+C
+        let ctrl_c = press(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        let (out, _, _) = run(ch('a'), vec![ch('b'), ctrl_c.clone()]);
+        assert_eq!(out, vec![Event::Paste("ab".into()), ctrl_c]);
+        // a mouse event ends it too
+        let wheel = Event::Mouse(MouseEvent { kind: MouseEventKind::ScrollUp, column: 1, row: 1, modifiers: KeyModifiers::NONE });
+        let (out, _, _) = run(ch('a'), vec![ch('b'), wheel.clone()]);
+        assert_eq!(out, vec![Event::Paste("ab".into()), wheel]);
+    }
+
+    #[test]
+    fn shift_and_altgr_characters_and_wide_ones_belong_to_the_paste() {
+        let altgr = press(KeyCode::Char('€'), KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let (out, _, _) = run(ch('A'), vec![altgr, ch('日'), ch('本'), ch('🙂')]);
+        assert_eq!(out, vec![Event::Paste("A€日本🙂".into())]);
+    }
+}
