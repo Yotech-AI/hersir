@@ -1,4 +1,4 @@
- Chief · Claude Code  ◆ 2 calls wait for your OK · a │ ◆ GFW-2 · Screenshots · 11 screenshots
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ ◆ GFW-2 · Screenshots · 11 screenshots
 > Split GA-403's plan into cards                     │ QA Agent · QA passed · 2h ago · 1e61cc6
                                                      │   AC 1: the slider filters the list as you drag                                                 1280×800
 ● I'll make one card per phase, in Backlog.          │   AC 3: a range without bikes says what to try                                                  1280×800

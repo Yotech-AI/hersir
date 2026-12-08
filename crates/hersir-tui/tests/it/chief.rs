@@ -509,7 +509,7 @@ fn a_long_streaming_answer_draws_whole_and_every_byte_is_acknowledged() {
 
 // ---- the calls that wait for your OK ----
 
-/// The bar over the pane counts the chat's calls that wait for your OK; `a` (outside the pane) or `>approve` (inside)
+/// The bar over the pane counts the chat's calls that wait for your OK; `y` (outside the pane) or `>approve` (inside)
 /// opens the Approve list in the pane; Approve runs the call once; the bar follows Hersir's chats live.
 #[test]
 fn the_bar_counts_the_calls_that_wait_and_approve_runs_one_once() {
@@ -517,7 +517,7 @@ fn the_bar_counts_the_calls_that_wait_and_approve_runs_one_once() {
     assert!(s.row(0).contains("◆ 2"), "{}", s.row(0));
     let (mut wide, _) = chief(160, 30);
     assert!(wide.row(0).contains("◆ 2 calls wait for your OK"), "{}", wide.row(0));
-    wide.keys("a");
+    wide.keys("y");
     assert_eq!((wide.app.focus, wide.view()), (0, "chief"));
     wide.assert_shows("a approve · d discard");
     // in the pane: >approve
@@ -877,6 +877,161 @@ fn a_pane_whose_typing_got_no_output_attaches_again_without_another_key() {
     s.keys("h");
     s.draw();
     assert_eq!(s.app.due(), None, "the demo echoed it: {:?}", rec.inputs());
+}
+
+// ---- the second fix round: y for the Chief's calls, questions over the pane ----
+
+/// A card the demo has, as Hersir's answer to `create_task`, so the new card can open.
+const GFW_3: &str = "01a1b19a-2bed-77e0-bd65-5d1f4ca1b657";
+
+/// Lets a list's finder (a card's actions menu) finish, drawing as the program does.
+fn settle(s: &mut Screen) {
+    for _ in 0..1000 {
+        if !s.app.busy() {
+            break;
+        }
+        s.app.tick();
+    }
+    s.draw();
+}
+
+/// `y` opens the Chief's calls from the board (a card selected), a card and a run's log: the Approve list in the
+/// Chief's pane, with the focus, nothing typed into the CLI. `a` there is still a card's actions (GA-412), in the
+/// board's pane. The bar says `· y` outside the pane and `· >approve` in it; `?` lists y, and not a, under Every view.
+#[test]
+fn y_opens_the_chiefs_calls_from_the_board_a_card_and_a_runs_log_and_a_stays_a_cards_actions() {
+    for (keys, view) in [("", "board"), ("Enter", "card"), ("w Enter", "run")] {
+        let (mut s, rec) = chief(160, 30);
+        s.keys(keys);
+        assert_eq!(s.view(), view, "{keys:?}");
+        assert!(s.row(0).contains("◆ 2 calls wait for your OK · y │"), "{view}: {}", s.row(0));
+        s.keys("y");
+        assert!(s.app.form.is_none() && s.app.cmd.is_none(), "y on {view} opened something else:\n{}", s.text());
+        assert_eq!((s.app.focus, s.view()), (0, "chief"), "y on {view} opens the Chief's calls:\n{}", s.text());
+        s.assert_shows("a approve · d discard");
+        assert!(rec.inputs().is_empty(), "y on {view} isn't typed into the CLI: {:?}", rec.inputs());
+        assert_eq!(rec.of("pending_actions").last().unwrap()["threadId"], DEMO_THREAD);
+        // a: this card's actions, as GA-412 made it
+        let (mut s, rec) = chief(160, 30);
+        s.keys(keys);
+        s.keys("a");
+        settle(&mut s);
+        assert!(s.app.cmd.is_some(), "a on {view} opens the card's actions:\n{}", s.text());
+        s.assert_shows("m   Move to another column");
+        assert_eq!(s.app.focus, 1, "a on {view} stays in the board's pane");
+        assert!(rec.of("approve_pending_action").is_empty() && rec.inputs().is_empty());
+    }
+    // in the pane the bar doesn't promise y (full screen it says >approve: see the Ctrl+] test); y there is the CLI's
+    let (mut s, rec) = chief(160, 30);
+    focus_pane(&mut s);
+    assert!(s.row(0).contains("◆ 2 calls wait for your OK"), "{}", s.row(0));
+    assert!(!s.row(0).contains("OK · y"), "{}", s.row(0));
+    s.keys("y");
+    assert_eq!(rec.inputs(), ["y"], "y in the pane goes to the CLI");
+    assert!(s.app.view().terminal(), "the CLI keeps the keys");
+    // ? lists y under Every view, and no a
+    let (mut s, _) = chief(160, 40);
+    let every: Vec<(&str, &str)> = s.app.help_keys()[0].1.iter().map(|k| (k.keys, k.what)).collect();
+    assert_eq!(s.app.help_keys()[0].0, "Every view");
+    assert!(every.contains(&("y", "The calls in the Chief's session that wait for your OK")), "{every:?}");
+    assert!(!every.iter().any(|(k, _)| *k == "a"), "a isn't a key of every view: {every:?}");
+    s.keys("?");
+    let row = s.rows().into_iter().find(|r| r.contains("The calls in the Chief's session"));
+    let row = row.unwrap_or_else(|| panic!("? lists the Chief's calls:\n{}", s.text()));
+    let before = row.split("The calls in the Chief's session").next().unwrap();
+    assert_eq!(before.split_whitespace().last(), Some("y"), "with y: {row}");
+}
+
+/// In the Chief's pane: `>approve` opens the Approve list, `d` discards the selected call (and approves nothing), `a`
+/// approves the next one once, Esc goes back to the CLI; a click on the bar opens the list too.
+#[test]
+fn in_the_pane_d_discards_a_approves_once_esc_goes_back_and_a_click_on_the_bar_opens_the_list() {
+    let (mut s, rec) = chief(160, 30);
+    focus_pane(&mut s);
+    s.keys(">").typed("approve").keys("Enter");
+    s.assert_shows("a approve · d discard");
+    s.keys("d");
+    assert_eq!(rec.of("discard_pending_action"), [json!({"id": "demo-call-move"})]);
+    assert!(rec.of("approve_pending_action").is_empty(), "d approves nothing");
+    s.keys("a");
+    let approved = rec.of("approve_pending_action");
+    assert_eq!(approved.len(), 1, "a approves once");
+    assert_eq!(rec.of("discard_pending_action").len(), 1, "a discards nothing more");
+    s.keys("Esc");
+    assert!(s.app.view().terminal(), "Esc: back to the CLI");
+    assert!(rec.inputs().is_empty(), "none of it reached the CLI: {:?}", rec.inputs());
+    // a click on the bar, from the board
+    let (mut s, rec) = chief(160, 30);
+    assert_eq!(s.app.focus, 1);
+    s.click_on("2 calls wait for your OK");
+    assert_eq!((s.app.focus, s.view()), (0, "chief"), "a click on the bar:\n{}", s.text());
+    s.assert_shows("a approve · d discard");
+    assert!(rec.inputs().is_empty());
+}
+
+/// Questions asked from the pane (`>card add`): Enter and a paste of several lines are theirs, Ctrl+] (either way the
+/// terminal sends it) does nothing while they are open, Ctrl+C closes them without closing hersir-tui, and the next key
+/// is the CLI's again. None of it reaches the CLI.
+#[test]
+fn questions_from_the_pane_keep_enter_a_paste_and_ctrl_bracket_and_ctrl_c_closes_only_them() {
+    let (mut s, rec) = chief(160, 30);
+    focus_pane(&mut s);
+    s.keys(">").typed("card add").keys("Enter");
+    s.assert_shows("New card 1 of 9 · Project");
+    s.keys("Enter");
+    s.assert_shows("New card 2 of 9");
+    s.app.paste("Two lines\nfrom a paste\r\n");
+    s.draw();
+    s.assert_shows("Two lines from a paste");
+    for leave in [key(KeyCode::Char(']'), KeyModifiers::CONTROL), key(KeyCode::Char('5'), KeyModifiers::CONTROL)] {
+        s.key(leave);
+        assert!(s.app.form.is_some(), "{leave:?} leaves the questions open:\n{}", s.text());
+        assert_eq!((s.app.focus, s.view()), (0, "chief"), "{leave:?} doesn't leave the pane");
+    }
+    s.keys("Enter");
+    s.assert_shows("New card 3 of 9 · Column");
+    assert!(rec.inputs().is_empty(), "nothing reached the CLI: {:?}", rec.inputs());
+    s.keys("Ctrl+C");
+    assert!(!s.app.quit, "Ctrl+C over the pane closes the questions, not hersir-tui");
+    assert!(s.app.form.is_none(), "Ctrl+C closes the questions:\n{}", s.text());
+    assert!(rec.of("create_task").is_empty(), "nothing is made");
+    assert!(s.app.view().terminal(), "the pane takes the keys again");
+    s.keys("x");
+    assert_eq!(rec.inputs(), ["x"], "the next key is the CLI's");
+    // Ctrl+C in the pane with nothing over it is the CLI's, as before
+    s.keys("Ctrl+C");
+    assert!(!s.app.quit);
+    assert_eq!(rec.inputs(), ["x", "\u{3}"]);
+}
+
+/// Questions asked from the pane, answered to the end: the card is made once and opens, and nothing reached the CLI.
+/// From the board, a paste now fills an answer too (a line break as a space).
+#[test]
+fn questions_from_the_pane_make_the_card_and_a_paste_fills_an_answer_from_the_board_too() {
+    let (mut s, rec) = chief_with(160, 30, no_color(), |rec| rec.set("create_task", Ok(json!(GFW_3))));
+    focus_pane(&mut s);
+    s.keys(">").typed("card add").keys("Enter");
+    s.keys("Enter");
+    // the title's Enter, questions 3 to 9, then Enter on the summary
+    s.typed("Made from the Chief's pane").keys("Enter Enter Enter Enter Enter Enter Enter Enter Enter");
+    let made = rec.of("create_task");
+    assert_eq!(made.len(), 1, "one card is made:\n{}", s.text());
+    assert_eq!(made[0]["input"]["title"], "Made from the Chief's pane");
+    assert!(s.app.form.is_none(), "the questions close");
+    assert_eq!(s.view(), "card", "the new card opens, with the focus:\n{}", s.text());
+    assert!(rec.inputs().is_empty(), "nothing reached the CLI: {:?}", rec.inputs());
+    // from the board: >card add, and a paste in the title
+    let (mut s, rec) = chief_with(160, 30, no_color(), |rec| rec.set("create_task", Ok(json!(GFW_3))));
+    assert_eq!(s.view(), "board");
+    s.keys(">").typed("card add").keys("Enter");
+    s.assert_shows("New card 1 of 9 · Project");
+    s.keys("Enter");
+    s.app.paste("Pasted\ntitle");
+    s.draw();
+    s.assert_shows("Pasted title");
+    s.keys("Enter Enter Enter Enter Enter Enter Enter Enter Enter");
+    assert_eq!(rec.of("create_task")[0]["input"]["title"], "Pasted title");
+    assert!(rec.inputs().is_empty());
 }
 
 mod gather {

@@ -1,4 +1,4 @@
- Chief                ◆ 2 calls wait for your OK · a │ My team · All projects                                                                      ← 1–4 of 7 →
+ Chief                ◆ 2 calls wait for your OK · y │ My team · All projects                                                                      ← 1–4 of 7 →
                                                      │ Backlog 3                 To do 5                   In progress 3             Testing 1
                                                      │ ───────────────────────── ───────────────────────── ───────────────────────── ──────────────────────────
                                                      │   KADE-4 Driver app: off…   GFW-3 Postcode and hou…   KADE-1 Export invoices… ● KADE-2 Rate limit the p…

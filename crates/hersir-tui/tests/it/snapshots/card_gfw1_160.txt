@@ -1,4 +1,4 @@
- Chief · Claude Code  ◆ 2 calls wait for your OK · a │ ● GFW-1 · Groene Fiets webshop                                                                1–28 of 53
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ ● GFW-1 · Groene Fiets webshop                                                                1–28 of 53
 > Split GA-403's plan into cards                     │ Mollie webhook: retry failed payment updates
                                                      │
 ● I'll make one card per phase, in Backlog.          │ Column        In progress  ● Backend Agent works on it
