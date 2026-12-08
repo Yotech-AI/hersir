@@ -132,7 +132,8 @@ chief` the only one.
   the pane (to the board, shown again when hidden), and **`>` at the start of a message** opens Hersir's command line
   (see Commands). A click outside the pane leaves it too.
 - **Paste** reaches the CLI as one paste: between `ESC [200~` and `ESC [201~` when the CLI asked for bracketed paste,
-  line breaks as Enter. On Windows' console a paste comes as typed keys.
+  line breaks as Enter. Windows' console has no bracketed paste, so there a paste comes as keys; keys that come together
+  (faster than anyone types: they wait to be read at once) are one paste again.
 - **The wheel** scrolls the pane's history (2,000 lines), or goes to the CLI as its own mouse report when it asked for
   the mouse; typing goes back to the bottom.
 - **Resizing** the terminal or zooming (`z`, `>board hide`): the CLI gets the pane's size (`terminal_resize`) and draws
@@ -902,10 +903,10 @@ sends one `>` (so `>>` types a `>`); Esc sends nothing. Every other key goes to 
 
 `>chief`, `>chief open` and `>chief resume` show the Chief's pane with the focus (under 120 columns: that pane) and
 continue its last session (`chief_terminal_open` with `fresh` false). `>chief start` and `>chief stop` ask in the command
-line first while a session is open (`End the Chief's session and start a new one?`, `End the Chief's session?`: `y` or
-Enter on `Yes`, `n` or Esc keeps it), then end it (`terminal_close`) and, for start, open a new one (`fresh` true).
-`>board hide` and `>board show` are the pane's zoom too; in `hersir-tui chief` a command that shows a view turns it into
-the full layout.
+line first while a session is open (`End the Chief's session and start a new one?`, `End the Chief's session?`: `y`
+chooses `Yes` (chosen first) and `n` chooses `No`, as ↑ and ↓ do; Enter does the chosen one, Esc keeps the session; other
+characters do nothing), then end it (`terminal_close`) and, for start, open a new one (`fresh` true). `>board hide` and
+`>board show` are the pane's zoom too; in `hersir-tui chief` a command that shows a view turns it into the full layout.
 
 `>changes`, `>screenshots`, `>files`, `>shell` and `>pr` run the card's own code for its key (`c`, `s`, `f`, `!`, `p`), on
 the card given, else the one in view, else they ask which.
