@@ -14,7 +14,7 @@
 //! - **A refused call** gives Hersir's sentence to the status line (`Source::take_notice`); hersir-tui goes on.
 //!
 //! hersir-tui never stops Hersir: `q` only closes hersir-tui.
-use crate::client::{self, CallError, Client, HelloError, Note};
+use crate::client::{CallError, Client, HelloError, Note};
 use crate::key::{self, KeyError};
 use crate::live::{Live, WATCH};
 use crate::source::{Answer, Connection, Source, SourceError};
@@ -80,7 +80,7 @@ pub fn open(options: Options, say: &dyn Fn(&str), tell: impl Fn(Live) + Send + S
     let mut key = read_key(&data_dir)?;
     // until when Hersir may still be starting (`START_WAIT` from now, its key included); None when it runs already
     let mut starting = None;
-    if !client::answers(&gizai_mcp::socket_path(&data_dir)) {
+    if !crate::client::answers(&gizai_mcp::socket_path(&data_dir)) {
         let began = Instant::now();
         reach(&data_dir, options.start, say)?;
         starting = Some(began + START_WAIT);
@@ -192,7 +192,7 @@ fn reach(data_dir: &Path, may_start: bool, say: &dyn Fn(&str)) -> Result<(), Sto
 fn wait_for(data_dir: &Path, within: Duration, mut child: Option<&mut std::process::Child>) -> Result<bool, Stop> {
     let deadline = Instant::now() + within;
     loop {
-        if client::answers(&gizai_mcp::socket_path(data_dir)) {
+        if crate::client::answers(&gizai_mcp::socket_path(data_dir)) {
             return Ok(true);
         }
         if let Some(child) = child.as_deref_mut()
