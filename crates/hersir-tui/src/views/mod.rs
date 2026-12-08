@@ -13,6 +13,7 @@ use crate::theme::Theme;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyEvent, MouseEvent};
 use ratatui::layout::Rect;
+use std::time::Instant;
 
 /// The view list: one name per view, each a module in this folder.
 macro_rules! views {
@@ -23,7 +24,7 @@ macro_rules! views {
     };
 }
 
-views![board, card, chief, work, run, inbox, chat, changes, shots, files];
+views![board, card, chief, work, run, inbox, chat, changes, shots, files, memory, docs, usage, settings];
 
 /// A view's entry in the view list.
 pub struct ViewInfo {
@@ -209,9 +210,24 @@ pub trait View {
     fn paste(&mut self, _text: &str, _ctx: &Ctx) -> Reply {
         Reply::Ignored
     }
+    /// When it wants `tick` though nothing happens (Settings each second while a pairing's code runs out or a sign-in
+    /// waits): the program comes back then, and draws after it.
+    fn due(&self) -> Option<Instant> {
+        None
+    }
+    /// What is due now (`due`); also after every key and paste.
+    fn tick(&mut self, _ctx: &Ctx) {}
 }
 
 /// Opens a route's view, by the name in the view list.
 pub fn open(route: &Route, ctx: &Ctx) -> Option<Box<dyn View>> {
     VIEWS.iter().find(|v| v.name == route.view).map(|v| (v.open)(route, ctx))
+}
+
+/// What the views add to the search (`/`, and words after `>` that are no command), after the cards: Memory's notes
+/// (their id starts with `note:`), then the projects' docs (`doc:`) (GA-415).
+pub fn found(ctx: &Ctx) -> Vec<crate::finder::Item> {
+    let mut items = memory::found(ctx);
+    items.extend(docs::found(ctx));
+    items
 }

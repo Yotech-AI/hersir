@@ -1,0 +1,24 @@
+ Chief  Board
+ Settings · Terminal key
+ hersir-tui uses this key to reach Hersir on this computer.
+ It carries your full rights over this Hersir and stays in
+ the keychain: like a GitHub token, keep it to yourself.
+ Fingerprint                 3f9a2c71d04be586
+ Made                        21d ago
+ Last used                   2m ago
+
+                             Make a new key
+                             hersir-tui and any other
+                             terminal app on this computer
+                             that uses the old key are
+                             disconnected, and reconnect
+                             with the new one from the
+                             keychain. The old key is
+                             refused from then on.
+
+
+
+┌──────────────────────────────────────────────────────────┐
+│ Enter makes a new key · Esc keeps this one               │
+└──────────────────────────────────────────────────────────┘
+ Make a new terminal key? The old one stops working at once.
