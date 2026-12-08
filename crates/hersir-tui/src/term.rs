@@ -6,7 +6,9 @@
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::cursor::Show;
-use ratatui::crossterm::event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture};
+use ratatui::crossterm::event::{
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+};
 use ratatui::crossterm::execute;
 use ratatui::crossterm::style::{Attribute, ResetColor, SetAttribute};
 use ratatui::crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
@@ -70,7 +72,8 @@ pub fn resume(terminal: &mut Terminal<CrosstermBackend<Stdout>>, reader: &Pause)
     Ok(())
 }
 
-/// Bracketed paste on or off. Not every console has it (Windows' old one doesn't): there a paste comes as keys.
+/// Bracketed paste on or off. Not every console has it (Windows' doesn't): there a paste comes as keys, and `gather` makes
+/// them one paste again.
 fn paste(on: bool) {
     let _ = if on { execute!(stdout(), EnableBracketedPaste) } else { execute!(stdout(), DisableBracketedPaste) };
 }
@@ -120,4 +123,66 @@ impl Pause {
         p.asked = false;
         cvar.notify_all();
     }
+}
+
+/// How long a paste that came as keys may pause between its parts (a long one reaches the console in parts) and still
+/// be one paste.
+pub const PASTE_GAP: Duration = Duration::from_millis(10);
+
+/// A paste where the terminal can't say one: Windows' console gives no bracketed paste, so a paste comes as keys, its
+/// line breaks as Enter (crossterm reports `Event::Paste` only on Linux and macOS). The keys are read on a thread of
+/// their own as they come, so keys that are already waiting together never come from typing: a paste (or the
+/// characters a keyboard's input method writes at once). `gather` takes `first`, then the keys `next` has already
+/// (`next(Duration::ZERO)`); when two or more of them type text (characters, Enter, Tab) they are one `Event::Paste`,
+/// with the keys that follow within `PASTE_GAP`. Key releases among them count for nothing. It returns the events to
+/// hand on in their order: `first` alone when it isn't text or nothing waited with it, and the event that ended the
+/// gathering after the paste. `next(wait)`: the next event within `wait`, None when none came.
+pub fn gather(first: Event, mut next: impl FnMut(Duration) -> Option<Event>) -> Vec<Event> {
+    let Some(c) = typed(&first) else { return vec![first] };
+    let mut keys = vec![first];
+    let mut text = String::from(c);
+    let mut after = None;
+    let mut wait = Duration::ZERO;
+    while let Some(e) = next(wait) {
+        match (typed(&e), released(&e)) {
+            (Some(c), _) => {
+                text.push(c);
+                keys.push(e);
+            }
+            (None, true) => keys.push(e),
+            (None, false) => {
+                after = Some(e);
+                break;
+            }
+        }
+        // a paste: what follows within a moment is its next part
+        if text.chars().nth(1).is_some() {
+            wait = PASTE_GAP;
+        }
+    }
+    let mut events = if text.chars().nth(1).is_some() { vec![Event::Paste(text)] } else { keys };
+    events.extend(after);
+    events
+}
+
+/// The character a key event types into a paste: a character (with Shift, or AltGr: Ctrl+Alt), Enter as a line break,
+/// Tab. None for any other event, and for a key's release.
+fn typed(e: &Event) -> Option<char> {
+    let Event::Key(k) = e else { return None };
+    if k.kind == KeyEventKind::Release {
+        return None;
+    }
+    let plain = (k.modifiers - KeyModifiers::SHIFT).is_empty();
+    let alt_gr = k.modifiers.contains(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    match k.code {
+        KeyCode::Char(c) if (plain || alt_gr) && !c.is_control() => Some(c),
+        KeyCode::Enter if plain => Some('\n'),
+        KeyCode::Tab if k.modifiers.is_empty() => Some('\t'),
+        _ => None,
+    }
+}
+
+/// A key's release (Windows reports them; hersir-tui acts on presses only).
+fn released(e: &Event) -> bool {
+    matches!(e, Event::Key(k) if k.kind == KeyEventKind::Release)
 }

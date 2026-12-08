@@ -152,7 +152,8 @@ fn main() -> ExitCode {
 
 /// Reads the terminal's events on a thread of its own, into the loop's channel, until it can't (that ends the loop).
 /// While `pause` says so (an editor or a shell has the terminal, or the terminal is asked whether it draws pictures) it
-/// reads nothing: it waits for a key at most `term::READ_EVERY` at a time, so a pause waits no longer than that.
+/// reads nothing: it waits for a key at most `term::READ_EVERY` at a time, so a pause waits no longer than that. On
+/// Windows, whose console gives no bracketed paste, keys that came together are one paste again (`term::gather`).
 fn read_terminal(tx: Sender<Input>, pause: term::Pause) {
     std::thread::spawn(move || {
         loop {
@@ -162,9 +163,15 @@ fn read_terminal(tx: Sender<Input>, pause: term::Pause) {
                 Ok(true) => event::read(),
                 Err(e) => Err(e),
             };
-            let failed = read.is_err();
-            if tx.send(Input::Term(read)).is_err() || failed {
-                return;
+            let reads = match read {
+                Ok(first) if cfg!(windows) => term::gather(first, |wait| event::poll(wait).ok()?.then(event::read)?.ok()).into_iter().map(Ok).collect(),
+                read => vec![read],
+            };
+            for read in reads {
+                let failed = read.is_err();
+                if tx.send(Input::Term(read)).is_err() || failed {
+                    return;
+                }
             }
         }
     });
