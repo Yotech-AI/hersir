@@ -287,6 +287,8 @@ impl Inner {
                     (self.tell)(Live::Output { id, seq, data });
                 }
             }
+            // GA-423: another place took an attached terminal (the window, another hersir-tui)
+            Note::Taken { id, by } => (self.tell)(Live::Taken { id, by }),
             Note::Closed => {
                 if generation != self.generation.load(Ordering::SeqCst) {
                     return;

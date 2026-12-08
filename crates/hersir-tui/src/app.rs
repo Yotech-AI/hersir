@@ -29,7 +29,6 @@ use gizai_core::team::TeamSummary;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use std::collections::BTreeMap;
-use std::time::Instant;
 
 /// What every view may read: loaded at the start, and again as Hersir says it changed (`App::refresh`).
 #[derive(Debug, Clone, Default)]
@@ -265,9 +264,10 @@ impl App {
     /// What the source said (from its own thread, through the program's loop): an event adds what it changed to
     /// `pending`, which `refresh` loads before the next draw; a lost connection shows in the status bar by itself.
     pub fn live(&mut self, live: Live) {
-        if let Live::Output { id, seq, data } = &live {
-            self.output(id, *seq, data);
-            return;
+        match &live {
+            Live::Output { id, seq, data } => return self.output(id, *seq, data),
+            Live::Taken { id, by } => return self.taken(id, by),
+            _ => {}
         }
         self.pending.add(&live);
         self.take_notice();
@@ -281,6 +281,19 @@ impl App {
             let ctx = Ctx { source: &**source, data, theme, focused: i == focus };
             for view in pane.stack.iter_mut() {
                 view.output(id, seq, bytes, &ctx);
+            }
+        }
+    }
+
+    /// GA-423: another place took a terminal (`terminal-taken`), to every view, at once and in its order with the
+    /// output: the Chief's pane says where its terminal shows now.
+    fn taken(&mut self, id: &str, by: &str) {
+        let focus = self.focus;
+        let App { source, data, theme, panes, .. } = self;
+        for (i, pane) in panes.iter_mut().enumerate() {
+            let ctx = Ctx { source: &**source, data, theme, focused: i == focus };
+            for view in pane.stack.iter_mut() {
+                view.taken(id, by, &ctx);
             }
         }
     }
@@ -341,18 +354,9 @@ impl App {
         self.cmd.as_ref().is_some_and(|c| c.busy()) || self.form.as_ref().is_some_and(|f| f.busy())
     }
 
-    /// When a pane's view wants `tick` though nothing happens (`View::due`): the program comes back then.
-    pub fn due(&self) -> Option<Instant> {
-        self.panes.iter().filter_map(|p| p.stack.last()?.due()).min()
-    }
-
-    /// What the panes' views have due (`View::tick`), then matches for a moment (`cmdline::WORK`) so drawing and keys
-    /// never wait for it; whether what the command line shows changed.
+    /// Matches for a moment (`cmdline::WORK`) so drawing and keys never wait for it; whether what the command line (or
+    /// the questions' finder) shows changed.
     pub fn tick(&mut self) -> bool {
-        for (i, pane) in self.panes.iter_mut().enumerate() {
-            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: i == self.focus };
-            pane.top().tick(&ctx);
-        }
         let form = self.form.as_mut().is_some_and(|f| f.work(Some(cmdline::WORK)));
         self.cmd.as_mut().is_some_and(|c| c.work(Some(cmdline::WORK))) || form
     }
