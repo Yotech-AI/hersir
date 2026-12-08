@@ -110,6 +110,11 @@ pub enum Answer {
 /// Whether a message fits in one session message (`noise::MAX_MESSAGE`, 1 MiB of JSON): a larger one would end the
 /// session, so a host sends a larger answer as a blob (`files::reply`).
 pub(crate) fn fits(message: &Value) -> bool {
+    json_len(message).is_some_and(|n| n <= gizai_cloud_client::noise::MAX_MESSAGE)
+}
+
+/// The length of a message as JSON, without making it; None when it can't be written.
+pub(crate) fn json_len(message: &Value) -> Option<usize> {
     struct Count(usize);
     impl std::io::Write for Count {
         fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
@@ -121,7 +126,7 @@ pub(crate) fn fits(message: &Value) -> bool {
         }
     }
     let mut n = Count(0);
-    serde_json::to_writer(&mut n, message).is_ok() && n.0 <= gizai_cloud_client::noise::MAX_MESSAGE
+    serde_json::to_writer(&mut n, message).ok().map(|()| n.0)
 }
 
 fn host_name(st: &AppState, host_id: &str) -> String {
@@ -663,14 +668,53 @@ pub(crate) fn tick(st: &AppState) {
 /// that is online gets up to 10 seconds to start a session first. An answer the host sent as a blob (over 1 MiB, GA-374)
 /// is downloaded and read; a file (`open_file`, `screenshot_bytes`) needs `call_answer`.
 pub fn call(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit: Duration) -> Result<Value, String> {
-    match call_answer(st, host_id, cmd, args, limit)? {
-        Answer::Value(v) => Ok(v),
-        Answer::Blob(b) if b.is_json() => {
-            let bytes = super::files::fetch(st, &b, gizai_cloud_client::blob::MAX_ANSWER)?;
-            serde_json::from_slice(&bytes).map_err(|_| "The other computer's answer wasn't one Hersir can read.".to_string())
+    call_measured(st, host_id, cmd, args, limit, false).0
+}
+
+/// How a call went (GA-421, the forwarded calls in the log at debug level): the size of its answer, whether it came as a
+/// blob, and how long it took.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Measure {
+    /// The answer's size in bytes: its JSON, or the blob's; 0 for a refusal, and for an answer in the session when the
+    /// call wasn't asked to count it.
+    pub bytes: u64,
+    /// The host sent it as a blob (over 1 MiB, `fits`): an upload and a download over HTTP besides the relay.
+    pub blob: bool,
+    /// From sending the call to its answer in the session (a blob's id and key).
+    pub answered: Duration,
+    /// From sending the call to its answer read, a blob's download included.
+    pub total: Duration,
+}
+
+/// `call`, and how it went (`Measure`); `count`: measure the size of an answer that came in the session too (its JSON
+/// written once more, only to count it).
+pub fn call_measured(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit: Duration, count: bool) -> (Result<Value, String>, Measure) {
+    let started = Instant::now();
+    let answer = call_answer(st, host_id, cmd, args, limit);
+    let mut m = Measure { answered: started.elapsed(), ..Measure::default() };
+    let out = match answer {
+        Err(e) => Err(e),
+        Ok(Answer::Value(v)) => {
+            if count {
+                m.bytes = json_len(&v).unwrap_or_default() as u64;
+            }
+            Ok(v)
         }
-        Answer::Blob(_) => Err(format!("{cmd}'s answer is a file, which Hersir doesn't expect here.")),
-    }
+        Ok(Answer::Blob(b)) if b.is_json() => {
+            m.blob = true;
+            m.bytes = b.bytes;
+            super::files::fetch(st, &b, gizai_cloud_client::blob::MAX_ANSWER).and_then(|bytes| {
+                serde_json::from_slice(&bytes).map_err(|_| "The other computer's answer wasn't one Hersir can read.".to_string())
+            })
+        }
+        Ok(Answer::Blob(b)) => {
+            m.blob = true;
+            m.bytes = b.bytes;
+            Err(format!("{cmd}'s answer is a file, which Hersir doesn't expect here."))
+        }
+    };
+    m.total = started.elapsed();
+    (out, m)
 }
 
 /// A session with the host, started if need be: refused at once, with nothing queued, when the host is offline, removed

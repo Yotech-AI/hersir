@@ -110,6 +110,7 @@ vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
 
 const { createRoot } = await import("react-dom/client");
 const { useData, keep } = await import("./useData");
+const { forgetKept } = await import("./share");
 const api = await import("../api");
 
 /** A write on the backend sent `rows-changed` for `table`. */
@@ -161,6 +162,9 @@ beforeEach(() => {
   h.hold = false;
   doc.hidden = false;
   frames = new Map();
+  // GA-421: lib/share.ts keeps the last answers across mounts, and a mount with a kept answer runs the fetch once more
+  // against them (peekFetch, no backend call): each test starts with nothing kept, as a fresh window does
+  forgetKept();
   tasks = [{ id: "a", title: "A", labels: [{ id: "l1", name: "bug" }] }, { id: "b", title: "B", labels: [] }, { id: "c", title: "C", labels: [] }];
   h.answers = {
     list_tasks: tasksAnswer,
@@ -393,9 +397,14 @@ describe("which writes reload which reads", () => {
     expect(without.fetches).toBe(3);
 
     const withCounts = await mount(() => api.listProjects());
+    // GA-421: list_projects' answer is kept, so this mount also ran the fetch against it (peekFetch, no backend call):
+    // count its reloads from here
+    const mounted = withCounts.fetches;
+    const asked = calls("list_projects");
     await act(async () => { rowsChanged("tasks"); });
     await frame();
-    expect(withCounts.fetches).toBe(2);
+    expect(withCounts.fetches - mounted).toBe(1);
+    expect(calls("list_projects") - asked).toBe(1);
     expect(without.fetches).toBe(3);
   });
 

@@ -19,8 +19,11 @@
 //! uploads; `open_file` downloads the host's file, marked as downloaded, and opens it here, or shows it in its folder when
 //! it is of a type that can run; `screenshot_bytes` gives the window the host's screenshot as it would on the host.
 //!
+//! Each forwarded call is in Hersir's log at debug level (GA-421, `logs::debug`): its command, its answer's size, whether
+//! it came as a blob, and the time from sending it to its answer (`measure_line`).
+//!
 //! `tauri::ipc::Invoke` isn't stable across Tauri's minor versions, so Tauri is pinned to its minor version (Cargo.toml).
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tauri::ipc::{Invoke, InvokeBody, InvokeError};
@@ -161,14 +164,55 @@ pub fn forward(st: &AppState, host: &str, cmd: &str, args: &Value) -> Result<Val
                 // none of the files could go: nothing to ask the host
                 return Ok(files::own_check(&Value::Null, &sent, failed));
             }
-            noise::call(st, host, cmd, &args, FORWARD_LIMIT).map(|answer| files::own_check(&answer, &sent, failed))
+            call_logged(st, host, cmd, &args).map(|answer| files::own_check(&answer, &sent, failed))
         }
         "send_chat" | "add_files" => {
             files::only_uploaded(cmd, args)?;
-            noise::call(st, host, cmd, args, FORWARD_LIMIT)
+            call_logged(st, host, cmd, args)
         }
-        _ => noise::call(st, host, cmd, args, FORWARD_LIMIT),
+        _ => call_logged(st, host, cmd, args),
     }
+}
+
+/// `noise::call` with `FORWARD_LIMIT`, and a line about it in the log at debug level (`measure_line`).
+fn call_logged(st: &AppState, host: &str, cmd: &str, args: &Value) -> Result<Value, String> {
+    let debug = crate::logs::debug_on();
+    let (out, m) = noise::call_measured(st, host, cmd, args, FORWARD_LIMIT, debug);
+    if debug {
+        crate::logs::debug(&measure_line(cmd, &m, out.is_ok()));
+    }
+    out
+}
+
+/// A forwarded call in the log (GA-421): "forwarded list_tasks: 2483117 bytes as a blob in 1840 ms (its blob after 610
+/// ms)", "forwarded get_team: 5310 bytes in 182 ms", "forwarded get_task: refused after 95 ms".
+pub fn measure_line(cmd: &str, m: &noise::Measure, ok: bool) -> String {
+    let ms = |d: Duration| d.as_millis();
+    match (ok, m.blob) {
+        (false, _) => format!("forwarded {cmd}: refused after {} ms", ms(m.total)),
+        (true, true) => format!("forwarded {cmd}: {} bytes as a blob in {} ms (its blob after {} ms)", m.bytes, ms(m.total), ms(m.answered)),
+        (true, false) => format!("forwarded {cmd}: {} bytes in {} ms", m.bytes, ms(m.total)),
+    }
+}
+
+/// `noise::call_answer` for a file (`open_file`, `screenshot_bytes`), then `get` with its blob, with a line about it in
+/// the log at debug level.
+fn file_logged<T>(st: &AppState, host: &str, cmd: &str, args: &Value, get: impl FnOnce(&files::BlobAnswer) -> Result<T, String>) -> Result<T, String> {
+    let started = Instant::now();
+    let answer = noise::call_answer(st, host, cmd, args, FORWARD_LIMIT);
+    let mut m = noise::Measure { answered: started.elapsed(), ..noise::Measure::default() };
+    let out = match answer {
+        Ok(Answer::Blob(b)) if !b.is_json() => {
+            m.blob = true;
+            m.bytes = b.bytes;
+            get(&b)
+        }
+        Ok(_) => Err(not_a_file(st, host)),
+        Err(e) => Err(e),
+    };
+    m.total = started.elapsed();
+    crate::logs::debug(&measure_line(cmd, &m, out.is_ok()));
+    out
 }
 
 /// What `open_here` did with a host's file.
@@ -210,18 +254,12 @@ pub fn open_with(st: &AppState, host: &str, args: &Value, open: &dyn Fn(&std::pa
 
 /// `open_file`'s file from the host the window shows, downloaded into `<data dir>/remote-files`: where it is.
 pub fn fetch_file(st: &AppState, host: &str, args: &Value) -> Result<std::path::PathBuf, String> {
-    match noise::call_answer(st, host, "open_file", args, FORWARD_LIMIT)? {
-        Answer::Blob(b) if !b.is_json() => files::fetch_file(st, &b),
-        _ => Err(not_a_file(st, host)),
-    }
+    file_logged(st, host, "open_file", args, |b| files::fetch_file(st, b))
 }
 
 /// `screenshot_bytes` on another host's workspace: the screenshot's bytes, which the host sends as a blob.
 pub fn screenshot(st: &AppState, host: &str, args: &Value) -> Result<Vec<u8>, String> {
-    match noise::call_answer(st, host, "screenshot_bytes", args, FORWARD_LIMIT)? {
-        Answer::Blob(b) if !b.is_json() => files::fetch(st, &b, gizai_cloud_client::blob::MAX_FILE),
-        _ => Err(not_a_file(st, host)),
-    }
+    file_logged(st, host, "screenshot_bytes", args, |b| files::fetch(st, b, gizai_cloud_client::blob::MAX_FILE))
 }
 
 /// An older host answered without the file.

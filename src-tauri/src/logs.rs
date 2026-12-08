@@ -306,6 +306,28 @@ pub fn line(text: &str) {
     }
 }
 
+/// Whether debug lines (`debug`) are written: in a debug build, and in a release build started with `RUST_LOG` set to
+/// `debug` or `trace` (such as `RUST_LOG=debug hersir`). Read once.
+pub fn debug_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| cfg!(debug_assertions) || std::env::var("RUST_LOG").is_ok_and(|v| debug_level(&v)))
+}
+
+/// Whether a `RUST_LOG` value asks for debug lines: `debug` or `trace`, alone or among its parts (`warn,hersir=debug`).
+pub fn debug_level(rust_log: &str) -> bool {
+    rust_log.split(',').any(|part| {
+        let level = part.rsplit('=').next().unwrap_or_default().trim();
+        level.eq_ignore_ascii_case("debug") || level.eq_ignore_ascii_case("trace")
+    })
+}
+
+/// A line at debug level (`debug_on`): "<time> debug: <text>", in this start's log like `line`.
+pub fn debug(text: &str) {
+    if debug_on() {
+        line(&format!("{} debug: {text}", utc(gizai_core::ids::now_ms())));
+    }
+}
+
 /// Quitting's last step (`RunEvent::Exit`, after the agents and the slice have ended), and a start that fails once the
 /// log runs: the last line, `<time> quit`, and `running.json` goes, so the next start knows this Hersir quit.
 pub fn quit() {
