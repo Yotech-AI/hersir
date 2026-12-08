@@ -27,7 +27,8 @@
 //!     the terminal from the window or another client (`attachedTo` "hersir-tui", this API's `APP`), and the window's
 //!     attach, or another client's, takes it from here. The connection that had it then gets `{"jsonrpc": "2.0",
 //!     "method": "terminal-taken", "params": {"id": <the terminal's id>, "by": "window" | "hersir-tui"}}` and no more
-//!     `terminal-output` for it.
+//!     `terminal-output` for it. A Chief's session `chief_terminal_open` starts is "hersir-tui" from the start, so the
+//!     window doesn't take it before this `attach` comes (`Terminals::open_for`; null when none came within 10 s).
 //!   - **Letting go:** `detach` `{id}` answers `{}`; while this connection still has the terminal it is freed at once
 //!     (`attachedTo` null, `terminals-changed`), also when the terminal prints nothing; so is every terminal a
 //!     connection still has when it ends. A `detach`, or an end, of a connection that no longer has the terminal

@@ -48,6 +48,8 @@ const PAUSE_ABOVE: u64 = 500_000;
 const GO_ON_BELOW: u64 = 200_000;
 /// How often `busy` is looked at.
 const BUSY_EVERY: Duration = Duration::from_secs(1);
+/// GA-423: how long a terminal opened for a place (`open_for`) shows there before that place attaches.
+const HELD_FOR: Duration = Duration::from_secs(10);
 /// Linux and macOS: how long `close` waits after SIGHUP before SIGKILL.
 const KILL_AFTER: Duration = Duration::from_secs(3);
 /// The longest name, in characters.
@@ -214,6 +216,17 @@ impl Terminals {
     /// Starts `start.program` in a new pseudo-terminal in `start.folder` and adds it to the list; `changed` hears of it
     /// and of everything that happens to it later. Nothing starts when the pseudo-terminal or the shell can't.
     pub fn open(&self, start: Start, changed: Changed) -> Result<TerminalSession, String> {
+        self.open_held(start, changed, None)
+    }
+
+    /// GA-423: `open` for `place`, which attaches next (hersir-tui opening the Chief's session): the list says it shows
+    /// there from the start, so the window, which takes what shows nowhere, doesn't take it before that attach comes.
+    /// When `place` hasn't attached within `HELD_FOR`, it shows nowhere.
+    pub fn open_for(&self, start: Start, changed: Changed, place: Place) -> Result<TerminalSession, String> {
+        self.open_held(start, changed, Some(place))
+    }
+
+    fn open_held(&self, start: Start, changed: Changed, held: Option<Place>) -> Result<TerminalSession, String> {
         // GA-322: not in a card worktree whose git folder a run changed, which the shell's git (its prompt's too) follows
         if let Some(why) = crate::worktree::card_problem(std::path::Path::new(&start.folder)) {
             return Err(why);
@@ -273,7 +286,7 @@ impl Terminals {
             opened_at: now_ms(),
             pid,
             state: Mutex::new(State { name: String::new(), busy: None, ended: None, cols, rows, closing: false }),
-            out: Mutex::new(Out::default()),
+            out: Mutex::new(Out { place: held, held_until: held.map(|_| Instant::now() + HELD_FOR), ..Out::default() }),
             out_moved: Condvar::new(),
             pty: Mutex::new(Some(pty.master)),
             todo: Mutex::new(Some(todo)),
@@ -341,6 +354,7 @@ impl Terminals {
             out.pending = kept(&out.kept, out.wrapped);
             out.unacked = out.pending.len() as u64;
             out.paused = out.unacked > PAUSE_ABOVE;
+            out.held_until = None;
             let before = out.place.replace(place);
             let told = std::mem::replace(&mut out.taken, taken);
             s.out_moved.notify_all();
@@ -549,10 +563,13 @@ struct Out {
     attached: bool,
     /// Counts the listeners attached (and let go), so a send to one that was replaced meanwhile doesn't bring it back.
     generation: u64,
-    /// GA-423: where the listener's output goes (`attachedTo`); None while none is attached.
+    /// GA-423: where the listener's output goes (`attachedTo`), or the place it was opened for (`held_until`); None
+    /// while none is attached.
     place: Option<Place>,
     /// GA-423: what the listener's place hears when another place takes the terminal.
     taken: Option<Taken>,
+    /// GA-423: opened for `place` (`open_for`), which hasn't attached yet: until then the list says it shows there.
+    held_until: Option<Instant>,
     /// Sent, or about to be, and not acknowledged.
     unacked: u64,
     paused: bool,
@@ -735,6 +752,19 @@ impl Session {
                 continue;
             }
             let mut until = next_look;
+            // GA-423: opened for a place that didn't attach in time (`open_for`): it shows nowhere, for the window to take
+            if let Some(at) = out.held_until {
+                if at <= now {
+                    out.held_until = None;
+                    if out.place.take().is_some() {
+                        drop(out);
+                        self.tell();
+                        out = lock(&self.out);
+                    }
+                    continue;
+                }
+                until = until.min(at);
+            }
             if !out.pending.is_empty() && out.listener.is_some() {
                 let at = next_send(out.last_sent, now);
                 if at <= now {
