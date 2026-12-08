@@ -390,6 +390,58 @@ describe("Deploy app.hersir.dev: when it runs and what it may do", () => {
   });
 });
 
+// ---------- every workflow: YAML that GitHub reads (GA-426) ----------
+
+// One-line plain values (not quoted, not a | or > block, not { } or [ ]) that hold ": ", or end in ":". YAML reads
+// that as a new key and GitHub refuses the whole file: deploy-web.yml's run: echo "Dry run: ..." did so from GA-401 to
+// GA-426, and the workflow never ran. The lines of | and > blocks are skipped, and so is a comment after a value. The
+// repository has no YAML parser, so this reads the lines.
+function plainValuesWithColon(text) {
+  const found = [];
+  let block = -1; // the column of the key whose | or > block the lines are in, or -1
+  text.split("\n").forEach((line, i) => {
+    const indent = line.search(/\S/);
+    if (block >= 0) {
+      if (indent === -1 || indent > block) return;
+      block = -1;
+    }
+    const m = line.match(/^( *(?:- +)?)[\w.-]+: +(.*)$/);
+    if (!m) return;
+    const value = m[2].split(/\s#/)[0].trim();
+    if (/^[|>][-+0-9]*$/.test(value)) block = m[1].length;
+    else if (!/^["'{[|>]/.test(value) && /:(\s|$)/.test(value)) found.push(`line ${i + 1}: ${line.trim()}`);
+  });
+  return found;
+}
+
+describe("Every workflow: YAML that GitHub reads (GA-426)", () => {
+  const SENTENCE = "Dry run: $TAG is signed and its PWA checks, so it could be deployed. app.hersir.dev wasn't changed.";
+  const dryRun = (run) => ["      - name: Dry run", "        if: ${{ inputs.dry_run }}", "        env:", "          TAG: ${{ steps.tag.outputs.tag }}", ...run, ""].join("\n");
+
+  it("no file in .github/workflows has a one-line plain value with ': ' in it", () => {
+    const dir = join(ROOT, ".github/workflows");
+    const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
+    expect(files).toContain("deploy-web.yml");
+    for (const file of files) expect(plainValuesWithColon(readFileSync(join(dir, file), "utf8")), file).toEqual([]);
+  });
+
+  it("the Dry run step's run: is a | block that echoes the same sentence", () => {
+    expect(workflow).toContain(`        run: |\n          echo "${SENTENCE}"\n\n`);
+    expect(step("Dry run").run).toBe(`echo "${SENTENCE}"\n`);
+  });
+
+  it("the check finds deploy-web.yml's line 165 as it was, and passes it as a block, quoted, or with ': ' only in a comment", () => {
+    expect(plainValuesWithColon(dryRun([`        run: echo "${SENTENCE}"`]))).toEqual([`line 5: run: echo "${SENTENCE}"`]);
+    expect(plainValuesWithColon(dryRun([`        run: |`, `          echo "${SENTENCE}"`]))).toEqual([]);
+    expect(plainValuesWithColon(dryRun([`        run: >-`, `          echo "${SENTENCE}"`, `          key: it: is in the block`]))).toEqual([]);
+    expect(plainValuesWithColon(dryRun([`        run: 'echo "${SENTENCE.replace("'", "''")}"'`]))).toEqual([]);
+    expect(plainValuesWithColon("      - run: echo ready # it says: ready\n          node-version: 22 # Vite 8 needs: 20.19\n")).toEqual([]);
+    expect(plainValuesWithColon("      - run: echo a: b\n      - name: Dry run:\n")).toEqual(["line 1: - run: echo a: b", "line 2: - name: Dry run:"]);
+    // a line after a block, back at the key's column, is read again
+    expect(plainValuesWithColon("        run: |\n          echo a: b\n        env: x: y\n")).toEqual(["line 3: env: x: y"]);
+  });
+});
+
 // ---------- the job, run ----------
 
 describe.runIf(tools)("Deploy app.hersir.dev: deploy-web against a fake signed release", () => {
