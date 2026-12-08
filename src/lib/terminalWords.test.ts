@@ -12,7 +12,7 @@ import { notYoursAsk } from "../components/editor/FolderPicker";
 
 const term = (more: Partial<TerminalSession> = {}): TerminalSession => ({
   id: "t2", name: "gizai 2", folder: "/home/you/Herd/gizai", folderPath: "~/Herd/gizai", taskId: null, shell: "zsh", busy: null, ended: null,
-  cols: 132, rows: 38, openedAt: 1, ...more,
+  cols: 132, rows: 38, openedAt: 1, attachedTo: null, ...more,
 });
 const KADE41 = { folder: "/home/you/.local/share/gizai/worktrees/KADE/KADE-41", folderPath: "~/.local/share/gizai/worktrees/KADE/KADE-41", taskId: "k41" };
 
