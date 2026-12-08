@@ -43,8 +43,6 @@ fn main() {
     // has your PATH already, so the login shell isn't asked for it, and nothing has started yet.
     #[cfg(unix)]
     gizai_lib::terminal_app::open(&args);
-    // macOS: the CLIs your shell finds, also when Gizai starts from the Dock (first, before any thread starts).
-    gizai_lib::shell_path::adopt_login_path();
     let both = gizai_lib::terminal_app::window_and_background(&args);
     // Windows: a console for what these options print (Scoop's hersir.ps1 waits for exactly these), and for why --window
     // and --background together stop.
@@ -73,6 +71,10 @@ fn main() {
         eprintln!("hersir: --window and --background don't go together: --window opens the window, --background starts Hersir without it.");
         std::process::exit(2);
     }
+    // macOS: the CLIs your shell finds, also when Hersir starts from the Dock. Before `run` starts any thread, and only
+    // after --version, --help, --backup and --window --background (GA-427): they answer at once and need no PATH, while
+    // the login shell can take up to 5 seconds, and ending it can add a line on stderr.
+    gizai_lib::shell_path::adopt_login_path();
     // `--window`, or no option without a terminal: the window, as `run` shows it (a Hersir that runs already shows its
     // window: the single-instance callback). `--background`: without it.
     gizai_lib::run(gizai_lib::background_start(&args))
