@@ -2,14 +2,15 @@
 //! drawn through a terminal emulator (`emulator`) as it looks on its own. On the left from 120 columns; `hersir-tui
 //! chief` shows only it (`App::chief_only`).
 //!
-//! - **Opening:** at its first draw, `chief_terminal_open` at the pane's size (`runsOn` null: the Chief's own Runs on),
+//! - **Opening:** at its first draw, `chief_terminal_open` at the pane's size (`runsOn`: `[chief] runs_on` in config.toml,
+//!   null by default: the Chief's own Runs on),
 //!   continuing the Chief's last terminal session or starting one, then `attach`: what the terminal kept, then its output
 //!   as it comes (`View::output`). Each message is acknowledged once it is on the emulator's screen (`terminal_ack`), so
 //!   output never piles up in Hersir. Its size follows the pane (`terminal_resize`); keys, sizes and acknowledgements
 //!   go without waiting for Hersir's answer (`Source::send`).
 //! - **Keys:** with the focus in the pane every key goes to the CLI (`emulator::key_bytes`): Tab, Shift+Tab, Esc,
 //!   Ctrl+C, the arrows, q, ?, `/` and `:` too. The app keeps two: Ctrl+] leaves the pane (`keys::is_leave`), and `>` at
-//!   the start of a message opens Hersir's command line (`Reply::Cmd`). A message starts when the session opens, after
+//!   the start of a message opens Hersir's command line (`Reply::Cmd`); `[keys]` in config.toml can move either. A message starts when the session opens, after
 //!   Enter and after Ctrl+C; anything else sent (a character, a paste, an arrow, Tab) makes `>` a plain character until
 //!   the next. In that command line `>` typed first sends one `>` (`>>`); Esc sends nothing.
 //! - **Paste** goes as one (between `ESC [200~` and `ESC [201~` when the CLI asked for bracketed paste). The wheel
@@ -149,7 +150,7 @@ impl Chief {
     /// Opens the session at the size of `screen` (`fresh`: a new one), and attaches to it.
     fn start(&mut self, fresh: bool, screen: Rect, ctx: &Ctx) {
         let (cols, rows) = (screen.width.max(1), screen.height.max(1));
-        match ctx.source.chief_terminal_open(cols, rows, fresh) {
+        match ctx.source.chief_terminal_open(cols, rows, ctx.data.settings.runs_on.as_deref(), fresh) {
             Ok(opened) => {
                 self.thread = Some(opened.thread_id);
                 self.size = (cols, rows);
@@ -485,8 +486,8 @@ impl View for Chief {
         }
         match &self.session {
             Session::Open { .. } => {
-                // `>` at a message's start: Hersir's command line
-                if self.at_start && is(&k, '>') {
+                // `>` (or where `[keys]` moved it) at a message's start: Hersir's command line
+                if self.at_start && ctx.data.settings.keys.is_command(&k) {
                     return Reply::Cmd;
                 }
                 let Some(bytes) = emulator::key_bytes(&k, self.screen.application_cursor()) else { return Reply::Done };
@@ -558,6 +559,11 @@ impl View for Chief {
             ctx.source.send("terminal_input", json!({ "id": id, "data": text, "binary": binary }));
         }
         ctx.source.send("terminal_ack", json!({ "id": id, "bytes": data.len() }));
+    }
+
+    /// The CLI's own OSC 7501 reports, while its session is open.
+    fn reported(&self) -> Option<crate::outside::Reported> {
+        if matches!(self.session, Session::Open { .. }) { self.screen.reported() } else { None }
     }
 
     /// Typing that got no output: another client attached since, and this pane attaches again `STALE` after it.

@@ -1,18 +1,22 @@
-//! The terminal: hersir-tui draws on the alternate screen in raw mode with the mouse and bracketed paste on (a paste
-//! comes as one, for the Chief's CLI), and gives the terminal back as it was (the screen and its output, the cursor, the colours) after q, Ctrl+C, an error or a panic. For `$EDITOR`, your
+//! The terminal: hersir-tui draws on the alternate screen in raw mode with the mouse (unless `mouse = false`) and
+//! bracketed paste on (a paste comes as one, for the Chief's CLI), and focus events while `bell = true` (the bell rings
+//! only while the terminal isn't focused). It gives the terminal back as it was (the screen and its output, the cursor, the colours, the
+//! title and the status it told the terminal around it: `on_exit`) after q, Ctrl+C, an error or a panic. For `$EDITOR`, your
 //! shell (`handoff`) or the Inbox's editor it gives the terminal to them (`suspend`: the key reader paused, so no key
 //! goes astray) and takes it back after (`resume`: hersir-tui's screen drawn again whole). The same pause keeps the key
-//! reader away while the terminal is asked whether it draws pictures.
+//! reader away while the terminal is asked whether it draws pictures. Before all that, `background` asks the terminal's
+//! background colour for `theme = "auto"`.
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::cursor::Show;
 use ratatui::crossterm::event::{
-    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture, Event, KeyCode,
+    KeyEventKind, KeyModifiers,
 };
 use ratatui::crossterm::execute;
 use ratatui::crossterm::style::{Attribute, ResetColor, SetAttribute};
 use ratatui::crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
-use std::io::{self, Stdout, stdout};
+use std::io::{self, Stdout, Write, stdout};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Once, PoisonError};
 use std::time::Duration;
@@ -20,6 +24,48 @@ use std::time::Duration;
 /// The terminal is ours: `restore` has something to undo.
 static TAKEN: AtomicBool = AtomicBool::new(false);
 static HOOK: Once = Once::new();
+/// `mouse` in config.toml: the mouse is hersir-tui's (on by default).
+static MOUSE: AtomicBool = AtomicBool::new(true);
+/// The terminal says when it gains and loses the focus (`bell = true`).
+static FOCUS: AtomicBool = AtomicBool::new(false);
+/// What undoes what hersir-tui told the terminal around it (the status cleared, the title back): written at the exit,
+/// before the alternate screen is left (`on_exit`).
+static EXIT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+/// Whether hersir-tui takes the mouse, and asks for focus events: before `enter`.
+pub fn configure(mouse: bool, focus: bool) {
+    MOUSE.store(mouse, Ordering::SeqCst);
+    FOCUS.store(focus, Ordering::SeqCst);
+}
+
+/// What to write at the exit (a panic's too) to undo what was told the terminal: replaces what was set before.
+pub fn on_exit(bytes: Vec<u8>) {
+    *EXIT.lock().unwrap_or_else(PoisonError::into_inner) = bytes;
+}
+
+/// Writes bytes to the terminal as they are (the status, the title, the bell), at once.
+pub fn write(bytes: &[u8]) -> io::Result<()> {
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    let mut out = stdout();
+    out.write_all(bytes)?;
+    out.flush()
+}
+
+/// The mouse and focus events on (`true`) or off, as configured.
+fn modes(on: bool) {
+    let mut out = stdout();
+    let _ = match (on, MOUSE.load(Ordering::SeqCst)) {
+        (true, true) => execute!(out, EnableMouseCapture),
+        (true, false) => Ok(()),
+        // off always, even when never on: harmless, and nothing is left on
+        (false, _) => execute!(out, DisableMouseCapture),
+    };
+    if FOCUS.load(Ordering::SeqCst) {
+        let _ = if on { execute!(out, EnableFocusChange) } else { execute!(out, DisableFocusChange) };
+    }
+}
 
 /// Takes the terminal: raw mode, the alternate screen, the mouse. A panic gives it back before its message prints.
 pub fn enter() -> io::Result<Terminal<CrosstermBackend<Stdout>>> {
@@ -32,7 +78,8 @@ pub fn enter() -> io::Result<Terminal<CrosstermBackend<Stdout>>> {
     });
     enable_raw_mode()?;
     TAKEN.store(true, Ordering::SeqCst);
-    execute!(stdout(), EnterAlternateScreen, EnableMouseCapture)?;
+    execute!(stdout(), EnterAlternateScreen)?;
+    modes(true);
     paste(true);
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
     terminal.hide_cursor()?;
@@ -46,8 +93,11 @@ pub fn restore() {
     if !TAKEN.swap(false, Ordering::SeqCst) {
         return;
     }
+    let exit = std::mem::take(&mut *EXIT.lock().unwrap_or_else(PoisonError::into_inner));
+    let _ = write(&exit);
     paste(false);
-    let _ = execute!(stdout(), DisableMouseCapture, SetAttribute(Attribute::Reset), ResetColor, LeaveAlternateScreen, Show);
+    modes(false);
+    let _ = execute!(stdout(), SetAttribute(Attribute::Reset), ResetColor, LeaveAlternateScreen, Show);
     let _ = disable_raw_mode();
 }
 
@@ -56,7 +106,8 @@ pub fn restore() {
 pub fn suspend(reader: &Pause) -> io::Result<()> {
     reader.pause();
     paste(false);
-    execute!(stdout(), DisableMouseCapture, SetAttribute(Attribute::Reset), ResetColor, LeaveAlternateScreen, Show)?;
+    modes(false);
+    execute!(stdout(), SetAttribute(Attribute::Reset), ResetColor, LeaveAlternateScreen, Show)?;
     disable_raw_mode()
 }
 
@@ -64,12 +115,70 @@ pub fn suspend(reader: &Pause) -> io::Result<()> {
 /// again, and the next draw paints the whole screen (`Terminal::clear`), as it was.
 pub fn resume(terminal: &mut Terminal<CrosstermBackend<Stdout>>, reader: &Pause) -> io::Result<()> {
     enable_raw_mode()?;
-    execute!(stdout(), EnterAlternateScreen, EnableMouseCapture)?;
+    execute!(stdout(), EnterAlternateScreen)?;
+    modes(true);
     paste(true);
     terminal.hide_cursor()?;
     terminal.clear()?;
     reader.resume();
     Ok(())
+}
+
+/// The terminal's background colour, for `theme = "auto"`: asks it (OSC 11) and waits for its answer at most `wait`,
+/// before hersir-tui reads keys. The question is followed by DA1 (`ESC [ c`), which every terminal answers, so its
+/// answer coming first means the terminal doesn't say its background, and nothing more is waited for. Inside a
+/// multiplexer the multiplexer answers, when it does. None: not a terminal, no answer, or Windows (whose console gives
+/// answers as keys).
+#[cfg(unix)]
+pub fn background(wait: Duration) -> Option<(u8, u8, u8)> {
+    use std::io::IsTerminal;
+    use std::time::Instant;
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return None;
+    }
+    enable_raw_mode().ok()?;
+    let mut got = Vec::new();
+    if write(b"\x1b]11;?\x1b\\\x1b[c").is_ok() {
+        let until = Instant::now() + wait;
+        let mut buf = [0u8; 256];
+        while !answered_da1(&got) {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            let mut fd = libc::pollfd { fd: libc::STDIN_FILENO, events: libc::POLLIN, revents: 0 };
+            // SAFETY: one pollfd that lives through the call
+            let ready = unsafe { libc::poll(&mut fd, 1, left.as_millis().clamp(1, i32::MAX as u128) as i32) };
+            if ready <= 0 {
+                break;
+            }
+            // read straight from the descriptor: std's stdin would keep what follows in its own buffer
+            // SAFETY: reads at most buf.len() bytes into buf
+            let n = unsafe { libc::read(libc::STDIN_FILENO, buf.as_mut_ptr().cast(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+            got.extend_from_slice(&buf[..n as usize]);
+        }
+    }
+    let _ = disable_raw_mode();
+    crate::theme::parse_background(&got)
+}
+
+#[cfg(not(unix))]
+pub fn background(_wait: Duration) -> Option<(u8, u8, u8)> {
+    None
+}
+
+/// DA1's answer (`ESC [ ? … c`) is in `bytes`.
+#[cfg(unix)]
+fn answered_da1(bytes: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(bytes);
+    text.match_indices("\x1b[?").any(|(i, _)| {
+        let rest = &text[i + 3..];
+        let params = rest.chars().take_while(|c| c.is_ascii_digit() || *c == ';').count();
+        rest[params..].starts_with('c')
+    })
 }
 
 /// Bracketed paste on or off. Not every console has it (Windows' doesn't): there a paste comes as keys, and `gather` makes

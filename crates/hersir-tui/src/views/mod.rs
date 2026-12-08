@@ -197,8 +197,8 @@ pub trait View {
         About::default()
     }
     /// It is a terminal now (the Chief's pane, its session open): while its pane has the focus every key is its, Ctrl+C,
-    /// q, ?, i, Tab, Esc, `/` and `:` too, but the leave key (`keys::is_leave`); `>` at a message's start it answers with
-    /// `Reply::Cmd`.
+    /// q, ?, i, Tab, Esc, `/` and `:` too, but the leave key (`keys::is_leave`); the command key (`>`, or where `[keys]` moved it) at a message's start it
+    /// answers with `Reply::Cmd`.
     fn terminal(&self) -> bool {
         false
     }
@@ -216,6 +216,12 @@ pub trait View {
     }
     /// What is due now (`due`); also after every key and paste.
     fn tick(&mut self, _ctx: &Ctx) {}
+    /// What the program in it says about itself (the Chief's CLI, by its own OSC 7501): it waits for you, works, or
+    /// neither. None: it said nothing, or nothing runs. Hersir's status for the terminal around it counts it
+    /// (`outside::status`).
+    fn reported(&self) -> Option<crate::outside::Reported> {
+        None
+    }
 }
 
 /// Opens a route's view, by the name in the view list.

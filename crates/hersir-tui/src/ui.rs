@@ -16,8 +16,8 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
 /// From this many columns, the panes show side by side.
 pub const WIDE: u16 = 120;
-/// The Chief's pane's least width, side by side.
-pub const CHIEF_MIN: u16 = 40;
+/// The Chief's pane's least width, side by side, by default (`layout.chief_width = "auto"`).
+pub const CHIEF_MIN: u16 = crate::config::CHIEF_MIN;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     // what the source said by itself (the demo's terminal) reaches the views first; a view that opened something as it
@@ -58,14 +58,16 @@ fn draw_once(f: &mut Frame, app: &mut App) {
     if app.only_chief && shown.len() == 1 {
         draw_pane(f, app, shown[0], main);
     } else if area.width >= WIDE {
-        // the first pane (the Chief's) at a third, the others sharing the rest, a line between each; one pane alone takes
-        // all of it
+        // the Chief's pane at its width (`layout.chief_width`: a third, 40 columns at least, by default), on the left or
+        // the right as `layout.chief` puts it; the others sharing the rest, a line between each; one pane alone takes all
         let n = shown.len() as u16;
-        let first = if n > 1 { (main.width / 3).max(CHIEF_MIN) } else { main.width };
-        let rest = main.width.saturating_sub(first + n.saturating_sub(1));
+        let chief = app.pane_of("chief").filter(|c| n > 1 && shown.contains(c));
+        let chief_w = chief.map_or(0, |_| app.data.settings.chief_width.columns(main.width));
+        let others = n - u16::from(chief.is_some());
+        let rest = main.width.saturating_sub(chief_w + n.saturating_sub(1));
         let mut x = main.x;
         for (k, &i) in shown.iter().enumerate() {
-            let w = if k == 0 { first } else if k + 1 == shown.len() { main.x + main.width - x } else { rest / (n - 1) };
+            let w = if Some(i) == chief { chief_w } else if k + 1 == shown.len() { main.x + main.width - x } else { rest / others.max(1) };
             draw_pane(f, app, i, Rect { x, width: w, ..main });
             x += w;
             if k + 1 < shown.len() {
@@ -145,7 +147,9 @@ fn status_bar(f: &mut Frame, app: &App, area: Rect) -> Rect {
     };
     let conn = app.source.connection();
     let conn_span = Span::styled(conn.text, if conn.problem { t.danger() } else { t.dim() });
-    let keys = Span::styled("   ? keys ", t.faint());
+    // `?`, or where `[keys]` moved it
+    let help_key = app.data.settings.keys.now(crate::bindings::Chord::plain('?')).label();
+    let keys = Span::styled(format!("   {help_key} keys "), t.faint());
     let w = area.width as usize;
     let options = [
         (long(false), vec![conn_span.clone(), keys.clone()]),
@@ -205,7 +209,9 @@ fn help(f: &mut Frame, app: &mut App, area: Rect) {
             lines.push(Line::default());
         }
         lines.push(Line::from(Span::styled(format!(" {title}"), t.strong())));
-        lines.extend(keys.iter().flat_map(|k: &KeyHelp| row(k.keys, k.what, 19)));
+        // each key as `[keys]` moved it
+        let moved = &app.data.settings.keys;
+        lines.extend(keys.iter().flat_map(|k: &KeyHelp| row(&moved.shown(k.keys), k.what, 19)));
     }
     // the commands, after the keys: how each is written (its column as wide as the longest, at most half the list)
     let commands = app.help_commands();

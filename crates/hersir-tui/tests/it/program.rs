@@ -50,6 +50,236 @@ fn its_arguments() {
     assert_eq!(code, 2);
 }
 
+/// `--print-config` prints every setting with its default and a comment (config.rs's text), and touches nothing else;
+/// `--help` names it and `--config`; `--config` without a path says it takes one.
+#[test]
+fn print_config_and_config_as_arguments() {
+    let (code, out, err) = run(&["--print-config"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, hersir_tui::config::print());
+    assert!(out.contains("theme = \"auto\"") && out.contains("[layout]") && out.contains("runs_on = \"\""), "{out}");
+    let (code, out, _) = run(&["--demo", "--print-config"]);
+    assert_eq!((code, out), (0, hersir_tui::config::print()), "with --demo too, without a terminal");
+    let (_, help, _) = run(&["--help"]);
+    for option in ["--config <path>", "--print-config", "[--config <path>] [--print-config]"] {
+        assert!(help.contains(option), "{option} in {help}");
+    }
+    let (code, out, err) = run(&["--demo", "--config"]);
+    assert_eq!(code, 2);
+    assert!(out.is_empty());
+    assert!(err.contains("--config takes the path of a settings file"), "{err}");
+}
+
+/// The part of a pseudo-terminal run between its start and its exit.
+fn ran(p: &Pty) -> &str {
+    &p.out[p.out.find("STTY1=").unwrap()..p.out.find("EXIT=").unwrap()]
+}
+
+/// A folder of the test's own, with `config/hersir/config.toml` holding `config` (None: no file) and an empty `state`.
+fn folders(name: &str, config: Option<&str>) -> std::path::PathBuf {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ga416-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("config").join("hersir")).unwrap();
+    std::fs::create_dir_all(dir.join("state")).unwrap();
+    if let Some(text) = config {
+        std::fs::write(dir.join("config").join("hersir").join("config.toml"), text).unwrap();
+    }
+    dir
+}
+
+/// Runs `--demo` with the settings and state folders under `dir`, `cols` wide.
+fn in_folders(script: &str, dir: &std::path::Path, args: &str, cols: u16, env: &[(&str, &str)], keys: &[&[u8]]) -> Pty {
+    let config = dir.join("config").display().to_string();
+    let state = dir.join("state").display().to_string();
+    let mut all: Vec<(&str, &str)> = vec![("XDG_CONFIG_HOME", &config), ("XDG_STATE_HOME", &state)];
+    all.extend_from_slice(env);
+    in_pty_at(script, args, cols, &all, keys)
+}
+
+/// GA-416, by default: the terminal's title pushed, then "Hersir · N need you" (as the status bar counts), and the status
+/// as OSC 7501 (needs you); at the exit, before the alternate screen is left, the status cleared and the terminal's own
+/// title back. No focus events and no bell by default. The terminal is given back as before.
+#[test]
+fn the_title_and_the_status_are_told_and_undone_at_the_exit() {
+    let Some(script) = script() else { return };
+    let p = in_pty(script, &[], &[b"q"]);
+    assert_restored(&p, "0");
+    let run = ran(&p);
+    let plain = strip(run);
+    // the status bar's count: the number before "need you"
+    let before = &plain[..plain.find(" need you").expect("◆ N need you on the screen")];
+    let n: usize = before.rsplit(' ').next().and_then(|n| n.parse().ok()).expect("a number before need you");
+    assert!(plain.contains(&format!("◆ {n} need you")), "{plain}");
+    assert!(n > 1);
+    let push = run.find("\x1b[22;0t").expect("the terminal's title pushed");
+    let title = run.find(&format!("\x1b]2;Hersir · {n} need you\x07")).unwrap_or_else(|| panic!("the title in {run:?}"));
+    assert!(push < title, "pushed before it is set");
+    let msg = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, format!("{n} need you"));
+    let status = run.find(&format!("\x1b]7501;state=blocked:kind=question:app=hersir:msg={msg}\x1b\\")).unwrap_or_else(|| panic!("the status in {run:?}"));
+    let leave = run.rfind("\x1b[?1049l").unwrap();
+    let clear = run.rfind("\x1b]7501;state=clear\x1b\\").expect("the status cleared at the exit");
+    let back = run.rfind("\x1b]2;\x07\x1b[23;0t").expect("an empty title, then the terminal's own popped");
+    assert!(status < clear && title < back, "undone after it was told");
+    assert!(clear < leave && back < leave, "undone before the alternate screen is left");
+    assert_eq!(run.matches("\x1b[22;0t").count(), 1, "pushed once");
+    assert_eq!(run.matches("\x1b[23;0t").count(), 1, "popped once");
+    assert!(!run.contains("\x1b[?1004h"), "no focus events without bell = true");
+    assert_eq!(run.matches('\x07').count(), run.matches("\x1b]2;").count(), "no BEL but each title's end");
+    // the theme is asked of the terminal (OSC 11, then DA1), which here answers nothing: dark
+    assert!(run.contains("\x1b]11;?\x1b\\\x1b[c"), "the background asked");
+}
+
+/// GA-416: Ctrl+C and a panic undo the title and the status too.
+#[test]
+fn ctrl_c_and_a_panic_undo_the_title_and_the_status() {
+    let Some(script) = script() else { return };
+    for (env, keys, exit) in [(vec![], vec![&b"\x03"[..]], "0"), (vec![("HERSIR_TUI_TEST_PANIC", "1")], vec![], "101")] {
+        let p = in_pty(script, &env, &keys);
+        assert_restored(&p, exit);
+        let run = ran(&p);
+        let leave = run.rfind("\x1b[?1049l").unwrap();
+        assert!(run.rfind("\x1b]7501;state=clear\x1b\\").is_some_and(|c| c < leave), "cleared: {env:?} {run:?}");
+        assert!(run.rfind("\x1b]2;\x07\x1b[23;0t").is_some_and(|c| c < leave), "the title back: {env:?}");
+    }
+}
+
+/// GA-416: `mouse = false` doesn't take the mouse; `bell = true` asks for focus events and stops them at the exit;
+/// `title = false` and `status = false` write neither; `layout.chief = "off"` hides the Chief's pane; NO_COLOR still wins
+/// over `color = "truecolor"`; and config.toml is the same file after.
+#[test]
+fn the_settings_in_a_terminal() {
+    let Some(script) = script() else { return };
+    let config = "# mine\nmouse = false\nbell = true\ntitle = false\nstatus = false\ncolor = \"truecolor\"\n[layout]\nchief = \"off\"\n";
+    let dir = folders("settings", Some(config));
+    let file = dir.join("config").join("hersir").join("config.toml");
+    let modified = std::fs::metadata(&file).unwrap().modified().unwrap();
+    let p = in_folders(script, &dir, "--demo", 160, &[("NO_COLOR", "1")], &[b"j", b"q"]);
+    assert_eq!(p.line("EXIT="), "0", "{:?}", p.out);
+    assert_eq!(p.line("STTY1="), p.line("STTY2="));
+    let run = ran(&p);
+    assert!(!run.contains("\x1b[?1000h") && !run.contains("\x1b[?1006h"), "the mouse isn't taken: {run:?}");
+    let leave = run.rfind("\x1b[?1049l").unwrap();
+    let on = run.find("\x1b[?1004h").expect("focus events asked for with bell = true");
+    let off = run.rfind("\x1b[?1004l").expect("and stopped at the exit");
+    assert!(on < off && off < leave);
+    assert!(!run.contains("\x1b]2;"), "no title");
+    assert!(!run.contains("7501;state"), "no status");
+    assert!(!run.contains("\x1b[38;2;") && !run.contains("\x1b[38;5;"), "NO_COLOR wins over color");
+    let plain = strip(run);
+    assert!(!plain.contains("Chief ·"), "the Chief's pane is off: {plain}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), config, "config.toml as it was");
+    assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), modified, "and never written");
+    // color = "256" with COLORTERM=truecolor: 256 colours; theme = "light" is light
+    let dir = folders("color", Some("color = 256\ntheme = \"light\"\n"));
+    let p = in_folders(script, &dir, "--demo", 100, &[("COLORTERM", "truecolor")], &[b"q"]);
+    let run = ran(&p);
+    assert!(run.contains("\x1b[38;5;") && !run.contains("\x1b[38;2;"), "256 colours as set");
+    assert!(!run.contains("\x1b]11;?"), "a fixed theme asks nothing");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// GA-416: inside tmux (`TMUX` set) the status goes through tmux's passthrough, each ESC doubled; the title doesn't.
+#[test]
+fn inside_tmux_the_status_goes_through_its_passthrough() {
+    let Some(script) = script() else { return };
+    let p = in_pty(script, &[("TMUX", "/tmp/tmux-1000/default,4242,0"), ("TERM", "tmux-256color"), ("COLORTERM", "truecolor")], &[b"q"]);
+    assert_restored(&p, "0");
+    let run = ran(&p);
+    assert!(run.contains("\x1bPtmux;\x1b\x1b]7501;state=blocked:kind=question:app=hersir:msg="), "{run:?}");
+    assert!(run.contains("\x1bPtmux;\x1b\x1b]7501;state=clear\x1b\x1b\\\x1b\\"), "cleared through it too");
+    assert_eq!(run.matches("\x1b]7501;").count(), run.matches("\x1b\x1b]7501;").count(), "never bare");
+    assert!(run.contains("\x1b]2;Hersir · "), "the title as it is");
+    assert!(run.contains("\x1b[38;2;"), "24-bit colour from COLORTERM inside tmux");
+}
+
+/// GA-416: what is wrong in the settings shows in the status bar, and the defaults are used: a wrong value, a key clash,
+/// a file that isn't TOML, a `--config` file that isn't there. `--config` reads another file than config.toml.
+#[test]
+fn whats_wrong_in_the_settings_shows_in_the_status_bar() {
+    let Some(script) = script() else { return };
+    let dir = folders("wrong", Some("theme = \"blue\"\n[keys]\n\"q\" = \"j\"\n"));
+    let p = in_folders(script, &dir, "--demo", 200, &[], &[b"q"]);
+    assert_restored(&p, "0");
+    let plain = strip(ran(&p));
+    // each line, joined with ·, in the file's order of settings (as TOML reads them)
+    assert!(
+        plain.contains("config.toml: [keys] j for q is taken: j already does something else; q stays · config.toml: theme is auto, dark or light, not \"blue\"; auto is used"),
+        "{plain}"
+    );
+    // not TOML
+    let dir = folders("nottoml", Some("theme = \"dark\"\nbell = \n"));
+    let p = in_folders(script, &dir, "--demo", 200, &[], &[b"q"]);
+    assert_restored(&p, "0");
+    let plain = strip(ran(&p));
+    assert!(plain.contains("config.toml isn't valid TOML on line 2 ("), "{plain}");
+    assert!(plain.contains("every setting is its default"), "{plain}");
+    // --config: another file, read instead of config.toml (which would hide the Chief's pane)
+    let dir = folders("other", Some("[layout]\nchief = \"off\"\n"));
+    let other = dir.join("other.toml");
+    std::fs::write(&other, "[layout]\nchief = \"right\"\nchief_width = 50\n").unwrap();
+    let p = in_folders(script, &dir, &format!("--demo --config '{}'", other.display()), 160, &[], &[b"q"]);
+    assert_restored(&p, "0");
+    let plain = strip(ran(&p));
+    assert!(plain.contains("Chief · Claude Code"), "the Chief's pane shows, as other.toml says: {plain}");
+    assert!(!plain.contains("isn't there"), "{plain}");
+    // --config=path, missing
+    let missing = dir.join("missing.toml");
+    let p = in_folders(script, &dir, &format!("--demo --config='{}'", missing.display()), 200, &[], &[b"q"]);
+    assert_restored(&p, "0");
+    let plain = strip(ran(&p));
+    assert!(plain.contains("missing.toml isn't there; every setting is its default"), "{plain}");
+    assert!(plain.contains("Chief · Claude Code"), "the defaults, not config.toml's: {plain}");
+    for name in ["wrong", "nottoml", "other"] {
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap().join(format!("ga416-{name}-{}", std::process::id())));
+    }
+}
+
+/// GA-416: closed with the sidebar shown, hersir-tui starts with it shown; closed with it hidden, hidden; a broken
+/// state.toml: hidden. state.toml is in `$XDG_STATE_HOME/hersir/`; config.toml is never written.
+#[test]
+fn the_sidebar_is_kept_between_runs() {
+    let Some(script) = script() else { return };
+    let config = "# my settings, my comments\ntheme = \"dark\"\n";
+    let dir = folders("kept", Some(config));
+    let file = dir.join("config").join("hersir").join("config.toml");
+    let modified = std::fs::metadata(&file).unwrap().modified().unwrap();
+    let state = dir.join("state").join("hersir").join("state.toml");
+    let sidebar_shows = |p: &Pty| {
+        let plain = strip(ran(p));
+        plain.contains("Memory") && plain.contains("Usage") && plain.contains("Settings")
+    };
+    // the first run: hidden; >sidebar shows it, and q
+    let p = in_folders(script, &dir, "--demo", 160, &[], &[b"q"]);
+    assert!(!sidebar_shows(&p), "hidden the first time");
+    assert!(!state.exists(), "nothing written while it didn't change");
+    let p = in_folders(script, &dir, "--demo", 160, &[], &[b">sidebar", b"\r", b"q"]);
+    assert_restored(&p, "0");
+    assert!(std::fs::read_to_string(&state).unwrap().contains("sidebar = true"));
+    // the next run: shown from the start
+    let p = in_folders(script, &dir, "--demo", 160, &[], &[b"q"]);
+    assert!(sidebar_shows(&p), "shown, as at the last close: {}", strip(ran(&p)));
+    // hidden, then q: hidden at the next
+    let p = in_folders(script, &dir, "--demo", 160, &[], &[b">sidebar", b"\r", b"q"]);
+    assert_restored(&p, "0");
+    assert!(std::fs::read_to_string(&state).unwrap().contains("sidebar = false"));
+    let p = in_folders(script, &dir, "--demo", 160, &[], &[b"q"]);
+    assert!(!sidebar_shows(&p));
+    // broken: hidden, without a word, and no crash
+    std::fs::write(&state, "sidebar = tr").unwrap();
+    let p = in_folders(script, &dir, "--demo", 160, &[], &[b"q"]);
+    assert_restored(&p, "0");
+    assert!(!sidebar_shows(&p));
+    assert!(!strip(ran(&p)).contains("state.toml"), "without a word");
+    // hersir-tui chief starts without it
+    hersir_tui::config::State { sidebar: true }.write(&state).unwrap();
+    let p = in_folders(script, &dir, "chief --demo", 160, &[], &[b"\x1d"]);
+    assert_restored(&p, "0");
+    assert!(!sidebar_shows(&p));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), config, "config.toml as it was");
+    assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), modified, "and never written");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// util-linux's `script`, which runs a command in a pseudo-terminal; None where there is none (macOS, Windows).
 fn script() -> Option<&'static str> {
     if !cfg!(target_os = "linux") {
@@ -84,7 +314,23 @@ fn in_pty(script: &str, env: &[(&str, &str)], keys: &[&[u8]]) -> Pty {
 
 /// `in_pty` with other arguments (`chief --demo`).
 fn in_pty_with(script: &str, args: &str, env: &[(&str, &str)], keys: &[&[u8]]) -> Pty {
-    let cmd = format!("stty cols 100 rows 30; echo STTY1=$(stty -g); '{BIN}' {args}; echo EXIT=$?; echo STTY2=$(stty -g)");
+    in_pty_at(script, args, 100, env, keys)
+}
+
+/// A settings folder and a state folder of the tests' own, empty (GA-416): a run never reads your `config.toml` or
+/// writes your `state.toml`. A test that sets `XDG_CONFIG_HOME` or `XDG_STATE_HOME` itself uses its own.
+fn own_folders() -> (String, String) {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ga416-pty-{}", std::process::id()));
+    let (config, state) = (dir.join("config"), dir.join("state"));
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::create_dir_all(&state).unwrap();
+    (config.display().to_string(), state.display().to_string())
+}
+
+/// `in_pty_with` in a pseudo-terminal `cols` wide.
+fn in_pty_at(script: &str, args: &str, cols: u16, env: &[(&str, &str)], keys: &[&[u8]]) -> Pty {
+    let cmd = format!("stty cols {cols} rows 30; echo STTY1=$(stty -g); '{BIN}' {args}; echo EXIT=$?; echo STTY2=$(stty -g)");
+    let (config, state) = own_folders();
     let mut child = Command::new(script)
         .args(["-qefc", &cmd, "/dev/null"])
         .env("SHELL", "/bin/sh")
@@ -92,6 +338,10 @@ fn in_pty_with(script: &str, args: &str, env: &[(&str, &str)], keys: &[&[u8]]) -
         .env_remove("NO_COLOR")
         .env_remove("COLORTERM")
         .env_remove("HERSIR_TUI_TEST_PANIC")
+        .env_remove("TMUX")
+        .env_remove("COLORFGBG")
+        .env("XDG_CONFIG_HOME", &config)
+        .env("XDG_STATE_HOME", &state)
         .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

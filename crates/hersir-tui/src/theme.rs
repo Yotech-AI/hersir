@@ -1,5 +1,6 @@
 //! Colours, from Hersir's own tokens (`design/tokens.json`), dark and light, in truecolor or the nearest of 256 colours;
-//! no colour at all with `NO_COLOR`. `design/terminal.md` → Colours says which token draws what. As in the window, teal
+//! no colour at all with `NO_COLOR`. `config.toml`'s `theme` and `color` choose them, auto by default: light or dark from
+//! the terminal's background (`mode_of`, `mode_from_colorfgbg`), the colours from `COLORTERM` and `TERM` (`colors_from`). `design/terminal.md` → Colours says which token draws what. As in the window, teal
 //! (`live`) means only "an agent works on it now", gold (`needs`) only "needs you", and blue (`focus`, `accent`) is focus
 //! and links.
 use ratatui::style::{Color, Modifier, Style};
@@ -111,16 +112,16 @@ impl Theme {
         Theme { mode, colors }
     }
 
-    /// The colours this terminal takes, from its environment: `NO_COLOR` (set and not empty) turns them off, `COLORTERM`
-    /// `truecolor` or `24bit` gives the tokens' own values, anything else the nearest of 256.
+    /// The colours this terminal takes, from its environment: `NO_COLOR` (set and not empty) turns them off, else as
+    /// `colors_from` says.
     pub fn detect(mode: Mode, env: impl Fn(&str) -> Option<String>) -> Theme {
-        let colors = if env("NO_COLOR").is_some_and(|v| !v.is_empty()) {
-            Colors::Off
-        } else if env("COLORTERM").is_some_and(|v| v == "truecolor" || v == "24bit") {
-            Colors::TrueColor
-        } else {
-            Colors::Ansi256
-        };
+        Theme::chosen(mode, None, env)
+    }
+
+    /// The colours `config.toml`'s `color` chose (None: auto, `colors_from`); `NO_COLOR` (set and not empty) wins over
+    /// either.
+    pub fn chosen(mode: Mode, color: Option<Colors>, env: impl Fn(&str) -> Option<String>) -> Theme {
+        let colors = if env("NO_COLOR").is_some_and(|v| !v.is_empty()) { Colors::Off } else { color.unwrap_or_else(|| colors_from(&env)) };
         Theme { mode, colors }
     }
 
@@ -288,6 +289,65 @@ impl Theme {
     pub fn float(&self) -> Style {
         self.fg(self.palette().text).patch(self.bg(self.palette().float))
     }
+}
+
+/// How many colours the terminal takes, from its environment (`color = "auto"`):
+/// - `COLORTERM` `truecolor` or `24bit` (most terminals set it, and tmux, Zellij and Herdr pass it on): the tokens' values;
+/// - else `TERM` ending in `-direct` or naming a terminal that draws 24-bit colour (`xterm-kitty`, `xterm-ghostty`,
+///   `alacritty`, `wezterm`, `foot`, `contour`), or `TERM_PROGRAM` `iTerm.app`, `WezTerm`, `ghostty` or `vscode`, or
+///   Windows Terminal (`WT_SESSION`): the tokens' values;
+/// - `TERM=dumb`: none;
+/// - anything else (`xterm-256color`, `tmux-256color`, `screen-256color`, Apple's Terminal, the Linux console): the nearest
+///   of 256. Inside tmux `TERM` is tmux's own and tmux sets `COLORTERM=truecolor` (3.8 does), drawing the nearest of 256
+///   itself for a terminal outside it that has no 24-bit colour.
+pub fn colors_from(env: &impl Fn(&str) -> Option<String>) -> Colors {
+    if env("COLORTERM").is_some_and(|v| v == "truecolor" || v == "24bit") {
+        return Colors::TrueColor;
+    }
+    let term = env("TERM").unwrap_or_default();
+    if term == "dumb" {
+        return Colors::Off;
+    }
+    const DIRECT: &[&str] = &["xterm-kitty", "xterm-ghostty", "ghostty", "alacritty", "wezterm", "foot", "foot-extra", "contour"];
+    let program = env("TERM_PROGRAM").unwrap_or_default();
+    if term.ends_with("-direct")
+        || DIRECT.contains(&term.as_str())
+        || ["iTerm.app", "WezTerm", "ghostty", "vscode"].contains(&program.as_str())
+        || env("WT_SESSION").is_some_and(|v| !v.is_empty())
+    {
+        return Colors::TrueColor;
+    }
+    Colors::Ansi256
+}
+
+/// Light or dark from the terminal's background colour, as it answers OSC 11 (`term::background`): light when its
+/// luminance is past the middle.
+pub fn mode_of(bg: (u8, u8, u8)) -> Mode {
+    let (r, g, b) = (f32::from(bg.0), f32::from(bg.1), f32::from(bg.2));
+    if 0.2126 * r + 0.7152 * g + 0.0722 * b > 127.5 { Mode::Light } else { Mode::Dark }
+}
+
+/// Light or dark from `COLORFGBG` (`15;0`, `0;default;15`: the last number is the background, of the 16 colours), which
+/// Konsole, rxvt and some others set. None when unset or unclear.
+pub fn mode_from_colorfgbg(env: &impl Fn(&str) -> Option<String>) -> Option<Mode> {
+    let v = env("COLORFGBG")?;
+    let bg: u8 = v.rsplit(';').next()?.trim().parse().ok()?;
+    Some(if bg == 7 || (9..=15).contains(&bg) { Mode::Light } else { Mode::Dark })
+}
+
+/// An OSC 11 answer's colour: `ESC ] 11 ; rgb:RRRR/GGGG/BBBB` (1 to 4 hex digits each), ended by BEL or `ESC \`, anywhere
+/// in `bytes`.
+pub fn parse_background(bytes: &[u8]) -> Option<(u8, u8, u8)> {
+    let text = String::from_utf8_lossy(bytes);
+    let at = text.find("\x1b]11;rgb:")?;
+    let rest = &text[at + "\x1b]11;rgb:".len()..];
+    let end = rest.find(['\x07', '\x1b'])?;
+    let mut parts = rest[..end].split('/').map(|h| {
+        let n = u32::from_str_radix(h, 16).ok()?;
+        let max = (1u32 << (4 * h.len().clamp(1, 4))) - 1;
+        Some((n * 255 / max) as u8)
+    });
+    Some((parts.next()??, parts.next()??, parts.next()??))
 }
 
 fn split(hex: u32) -> (u8, u8, u8) {
