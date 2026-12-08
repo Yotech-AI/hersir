@@ -19,7 +19,10 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use std::collections::HashMap;
 
-pub const INFO: ViewInfo = ViewInfo { name: "work", title: "At work", keys: KEYS, open };
+pub const INFO: ViewInfo = ViewInfo { name: "work", title: "At work", keys: KEYS, commands: COMMANDS, open };
+
+/// Its command.
+const COMMANDS: &[crate::commands::Command] = &[crate::commands::Command { words: "runs", arg: None, what: "At work: the runs that work now (as w)", run: |_, _| Reply::Go("work") }];
 
 const KEYS: &[KeyHelp] = &[
     help("↑ ↓  j k", "The run above, below"),

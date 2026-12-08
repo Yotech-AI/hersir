@@ -31,7 +31,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::collections::{HashMap, HashSet};
 
-pub const INFO: ViewInfo = ViewInfo { name: "run", title: "Run", keys: KEYS, open };
+pub const INFO: ViewInfo = ViewInfo { name: "run", title: "Run", keys: KEYS, commands: &[], open };
 
 const KEYS: &[KeyHelp] = &[
     help("↑ ↓  j k", "The line above, below (up stops following)"),

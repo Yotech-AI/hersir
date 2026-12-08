@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-pub const INFO: ViewInfo = ViewInfo { name: "chief", title: "Chief", keys: &[], open };
+pub const INFO: ViewInfo = ViewInfo { name: "chief", title: "Chief", keys: &[], commands: &[], open };
 
 fn open(_route: &Route, _ctx: &Ctx) -> Box<dyn View> {
     Box::new(Chief)

@@ -2,7 +2,8 @@
 //! its pull request), its description and acceptance criteria as Markdown, its comments (newest last), its runs and its
 //! files. It scrolls; `/` finds a word in it. Enter selects one of its runs (the first in sight, else the newest), ↑ ↓
 //! move between them, and Enter opens the selected run's log.
-use super::{Ctx, Reply, Route, View, ViewInfo};
+use super::{About, Act, Ask, Ctx, Reply, Route, View, ViewInfo};
+use crate::commands::{CARD, Call, Command};
 use crate::handoff::Handoff;
 use crate::keys::{KeyHelp, Move, Typed, help, is, movement, type_into};
 use crate::live::Changed;
@@ -19,7 +20,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-pub const INFO: ViewInfo = ViewInfo { name: "card", title: "Card", keys: KEYS, open };
+pub const INFO: ViewInfo = ViewInfo { name: "card", title: "Card", keys: KEYS, commands: COMMANDS, open };
 
 const KEYS: &[KeyHelp] = &[
     help("↑ ↓  j k", "Scroll a line"),
@@ -37,6 +38,36 @@ const KEYS: &[KeyHelp] = &[
     help("!", "Your shell in its worktree"),
     help("p", "Its pull request in the browser"),
 ];
+
+/// The card's commands: `>card` opens one; the others do what the card's key does, on the card in view (else they ask
+/// which).
+const COMMANDS: &[Command] = &[
+    Command { words: "card", arg: Some(&CARD), what: "Open a card", run: open_card },
+    Command { words: "changes", arg: Some(&CARD), what: "The card's changes (as c on a card)", run: |c, _| on_card(c, "changes") },
+    Command { words: "screenshots", arg: Some(&CARD), what: "The card's screenshots (as s)", run: |c, _| on_card(c, "screenshots") },
+    Command { words: "files", arg: Some(&CARD), what: "The card's files, its project's and its client's (as f)", run: |c, _| on_card(c, "files") },
+    Command { words: "shell", arg: Some(&CARD), what: "Your shell in the card's worktree (as !)", run: |c, _| on_card(c, "shell") },
+    Command { words: "pr", arg: Some(&CARD), what: "The card's pull request in the browser (as p)", run: |c, _| on_card(c, "pr") },
+];
+
+/// `>card [id]`: opens the card; without one, asks which.
+fn open_card(call: &Call, _ctx: &Ctx) -> Reply {
+    match &call.arg {
+        Some(id) => Reply::Open(Route::item("card", id.clone())),
+        None => Reply::Ask(Ask::new("card")),
+    }
+}
+
+/// A command of the card's keys: on the card given, else the one in view, else it asks which.
+fn on_card(call: &Call, words: &'static str) -> Reply {
+    match call.arg.clone().or_else(|| call.about.card.clone()) {
+        Some(id) => Reply::Act(Act { view: "card", card: Some(id), command: words, arg: None }),
+        None => Reply::Ask(Ask::new(words)),
+    }
+}
+
+/// The card's keys that open something, and the command each is: the key and the command run the same code (`act`).
+const ACTS: &[(char, &str)] = &[('c', "changes"), ('s', "screenshots"), ('f', "files"), ('e', "editor"), ('!', "shell"), ('p', "pr")];
 
 /// Why the editor and the shell don't open now.
 pub const AGENT_WORKS: &str = "An agent is working on it: you can open it when the run ends.";
@@ -178,6 +209,26 @@ impl Card {
     /// The run whose lines hold line `i`.
     fn run_at_line(&self, i: usize) -> Option<&str> {
         self.run_rows.iter().find(|(_, first, n)| i >= *first && i < first + n).map(|(id, _, _)| id.as_str())
+    }
+
+    /// What a key in `ACTS` (or its command) opens: Changes, Screenshots or Files over the card, your editor or shell in its
+    /// worktree, its pull request in the browser.
+    fn act(&mut self, name: &str, ctx: &Ctx) -> Reply {
+        match name {
+            "changes" => Reply::Open(Route::item("changes", self.id.clone())),
+            "screenshots" => Reply::Open(Route::item("shots", self.id.clone())),
+            "files" => Reply::Open(Route::item("files", self.id.clone())),
+            "editor" | "shell" => match self.worktree(ctx) {
+                Ok(dir) if name == "editor" => Reply::Hand(Handoff::Editor { dir }),
+                Ok(dir) => Reply::Hand(Handoff::Shell { dir }),
+                Err(why) => Reply::Say(why.to_string()),
+            },
+            "pr" => match self.task.as_ref().ok().and_then(|t| t.pr_url.clone()) {
+                Some(url) => Reply::Hand(Handoff::Browser { url }),
+                None => Reply::Say(NO_PULL_REQUEST.to_string()),
+            },
+            _ => Reply::Ignored,
+        }
     }
 
     /// Enter: opens the selected run; else selects the first run in sight, or else the newest.
@@ -492,6 +543,14 @@ impl View for Card {
         self.finding
     }
 
+    fn command(&mut self, name: &str, _arg: Option<&str>, ctx: &Ctx) -> Reply {
+        self.act(name, ctx)
+    }
+
+    fn about(&self) -> About {
+        About { card: Some(self.id.clone()), project: self.task.as_ref().ok().and_then(|t| t.project_id.clone()), team: None }
+    }
+
     /// Loads again each part that may have changed, as the window's card page does for the same tables; it is drawn
     /// again (who works on it comes from the shared data), at the same place.
     fn changed(&mut self, changed: &Changed, ctx: &Ctx) {
@@ -588,23 +647,8 @@ impl View for Card {
             self.top = self.top.saturating_add(self.page);
             return Reply::Done;
         }
-        for (c, view) in [('c', "changes"), ('s', "shots"), ('f', "files")] {
-            if is(&k, c) {
-                return Reply::Open(Route::item(view, self.id.clone()));
-            }
-        }
-        if is(&k, 'e') || is(&k, '!') {
-            return match self.worktree(ctx) {
-                Ok(dir) if is(&k, 'e') => Reply::Hand(Handoff::Editor { dir }),
-                Ok(dir) => Reply::Hand(Handoff::Shell { dir }),
-                Err(why) => Reply::Say(why.to_string()),
-            };
-        }
-        if is(&k, 'p') {
-            return match self.task.as_ref().ok().and_then(|t| t.pr_url.clone()) {
-                Some(url) => Reply::Hand(Handoff::Browser { url }),
-                None => Reply::Say(NO_PULL_REQUEST.to_string()),
-            };
+        if let Some((_, name)) = ACTS.iter().find(|(c, _)| is(&k, *c)) {
+            return self.act(name, ctx);
         }
         match movement(&k) {
             Some(Move::Up) => self.top = self.top.saturating_sub(1),

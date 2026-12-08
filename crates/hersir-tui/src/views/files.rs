@@ -16,7 +16,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use std::path::PathBuf;
 
-pub const INFO: ViewInfo = ViewInfo { name: "files", title: "Files", keys: KEYS, open };
+pub const INFO: ViewInfo = ViewInfo { name: "files", title: "Files", keys: KEYS, commands: &[], open };
 
 const KEYS: &[KeyHelp] = &[
     help("↑ ↓  j k", "The file above, below"),

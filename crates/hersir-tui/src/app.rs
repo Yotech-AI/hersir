@@ -1,17 +1,22 @@
 //! The app: the data every view shares, the panes with their views, the focus, and where keys and the mouse go.
 //!
-//! Keys: Ctrl+C always closes. While `?` shows the keys, Esc or ? hides them. While a view takes typed text (a search, an
-//! answer), every other key is the view's. Else q closes, ? shows the keys, i opens the Inbox (in the board's pane), Tab
-//! and Shift+Tab move the focus between panes, and the rest goes to the focused pane's view; Esc that the view doesn't use
-//! goes back to the view under it.
+//! Keys: Ctrl+C always closes. While `?` shows the keys, Esc or ? hides them. While the command line is open (`>`, `/`,
+//! a pick), every other key is its. While a view takes typed text (a find, an answer), every other key is the view's.
+//! Else q closes, ? shows the keys, i opens the Inbox (in the board's pane), `>` opens the command line, Tab and
+//! Shift+Tab move the focus between the sidebar (while shown) and the panes, and the rest goes to the focused pane's view
+//! (or the sidebar); Esc that the view doesn't use goes back to the view under it, and `/` it doesn't use opens the
+//! search over the cards.
+use crate::cmdline::{self, CmdLine, Out};
+use crate::commands::{Call, Command};
 use crate::handoff::Handoff;
 use crate::images::Images;
 use crate::keys::{self, Move, is, is_back_tab, is_ctrl_c, is_tab};
 use crate::live::{Changed, Live};
 use crate::model::{ChatThread, LiveRun};
 use crate::source::{Answer, Commands, Source};
+use crate::sidebar::{SECTIONS, Sidebar};
 use crate::theme::Theme;
-use crate::views::{self, Ctx, Reply, Route, View};
+use crate::views::{self, About, Act, Ctx, Reply, Route, View};
 use gizai_core::model::{Project, Task, TaskFilter};
 use gizai_core::team::TeamSummary;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
@@ -118,9 +123,10 @@ impl Data {
     }
 }
 
-/// A pane: its views, the top one shown.
+/// A pane: its views, the top one shown; hidden (`>board hide`) it takes no room and Tab passes it.
 pub struct Pane {
     pub stack: Vec<Box<dyn View>>,
+    pub hidden: bool,
 }
 
 impl Pane {
@@ -162,6 +168,12 @@ pub struct App {
     /// A view asked for `$EDITOR` (`Reply::Edit`): its pane and the text to start with. The program suspends the screen,
     /// runs the editor and hands the text back (`edited`); a test can do the same.
     pub edit: Option<(usize, String)>,
+    /// The command line (`>`), the search (`/`) or a list to pick from, while open.
+    pub cmd: Option<CmdLine>,
+    /// The commands run this session, oldest first: ↑ on an empty prompt brings them back.
+    pub history: Vec<String>,
+    /// The sidebar (`>sidebar`).
+    pub side: Sidebar,
 }
 
 /// The panes and the view each starts with.
@@ -172,7 +184,7 @@ impl App {
         let data = Data::load(&*source);
         let panes = {
             let ctx = Ctx { source: &*source, data: &data, theme: &theme, focused: false };
-            PANES.iter().filter_map(|name| views::open(&Route::to(name), &ctx)).map(|v| Pane { stack: vec![v] }).collect::<Vec<_>>()
+            PANES.iter().filter_map(|name| views::open(&Route::to(name), &ctx)).map(|v| Pane { stack: vec![v], hidden: false }).collect::<Vec<_>>()
         };
         let focus = panes.len().saturating_sub(1);
         let notice = source.take_notice();
@@ -193,6 +205,9 @@ impl App {
             handoff: None,
             pictures: Vec::new(),
             edit: None,
+            cmd: None,
+            history: Vec::new(),
+            side: Sidebar::default(),
         }
     }
 
@@ -244,6 +259,17 @@ impl App {
         // what the key wrote loads again at once (Hersir's own events say so too, a moment later)
         self.refresh();
         self.take_notice();
+        self.tick();
+    }
+
+    /// The command line's finder still matches, or its items still come in: the program draws again soon (`tick`).
+    pub fn busy(&self) -> bool {
+        self.cmd.as_ref().is_some_and(|c| c.busy())
+    }
+
+    /// Matches for a moment (`cmdline::WORK`) so drawing and keys never wait for it; whether what shows changed.
+    pub fn tick(&mut self) -> bool {
+        self.cmd.as_mut().is_some_and(|c| c.work(Some(cmdline::WORK)))
     }
 
     /// The editor closed (`edit`): the text it saved goes to the view that asked for it, or why it didn't open.
@@ -262,8 +288,8 @@ impl App {
 
     /// `i`: the Inbox, in the board's pane, focused. One open already comes to the top (the views over it close).
     pub fn open_inbox(&mut self) {
-        let pane = self.panes.iter().position(|p| p.stack.first().is_some_and(|v| v.info().name == "board")).unwrap_or(self.focus);
-        self.focus = pane;
+        let pane = self.main_pane();
+        self.show_pane(pane);
         if let Some(at) = self.panes[pane].stack.iter().position(|v| v.info().name == "inbox") {
             self.panes[pane].stack.truncate(at + 1);
             return;
@@ -293,7 +319,11 @@ impl App {
             }
             return;
         }
-        if !self.view().typing() {
+        if self.cmd.is_some() {
+            self.cmd_key(k);
+            return;
+        }
+        if !self.view().typing() || self.side.focused {
             if is(&k, 'q') {
                 self.quit = true;
                 return;
@@ -311,12 +341,20 @@ impl App {
                 self.open_at_work();
                 return;
             }
+            if is(&k, '>') {
+                self.open_cmd(">", None);
+                return;
+            }
             if is_tab(&k) {
-                self.focus = (self.focus + 1) % self.panes.len();
+                self.cycle(true);
                 return;
             }
             if is_back_tab(&k) {
-                self.focus = (self.focus + self.panes.len() - 1) % self.panes.len();
+                self.cycle(false);
+                return;
+            }
+            if self.side.focused {
+                self.side_key(k);
                 return;
             }
         }
@@ -327,7 +365,218 @@ impl App {
         };
         match reply {
             Reply::Ignored if k.code == KeyCode::Esc => self.back(i),
+            Reply::Ignored if is(&k, '/') => self.open_cmd("/", None),
             other => self.reply(i, other),
+        }
+    }
+
+    /// Tab (forward) and Shift+Tab: the sidebar while shown, then each pane not hidden.
+    fn cycle(&mut self, forward: bool) {
+        let mut stops: Vec<Option<usize>> = Vec::new();
+        if self.side.shown {
+            stops.push(None);
+        }
+        stops.extend((0..self.panes.len()).filter(|&i| !self.panes[i].hidden).map(Some));
+        if stops.is_empty() {
+            return;
+        }
+        let now = if self.side.focused { None } else { Some(self.focus) };
+        let at = stops.iter().position(|s| *s == now).unwrap_or(0);
+        let n = stops.len();
+        match stops[if forward { (at + 1) % n } else { (at + n - 1) % n }] {
+            None => self.side.focused = true,
+            Some(i) => {
+                self.side.focused = false;
+                self.focus = i;
+            }
+        }
+    }
+
+    /// A key while the sidebar has the focus: ↑ ↓ (k j), g G choose a section, Enter opens it, Esc gives the focus
+    /// back to the pane, `/` searches.
+    fn side_key(&mut self, k: KeyEvent) {
+        let last = SECTIONS.len() - 1;
+        match keys::movement(&k) {
+            Some(Move::Up) => self.side.at = self.side.at.saturating_sub(1),
+            Some(Move::Down) => self.side.at = (self.side.at + 1).min(last),
+            Some(Move::Top | Move::PageUp) => self.side.at = 0,
+            Some(Move::Bottom | Move::PageDown) => self.side.at = last,
+            _ if k.code == KeyCode::Enter => self.open_section(self.side.at),
+            _ if k.code == KeyCode::Esc => self.side.focused = false,
+            _ if is(&k, '/') => self.open_cmd("/", None),
+            _ => {}
+        }
+    }
+
+    /// Opens a section in the main pane, which gets the focus; a floating sidebar hides.
+    pub fn open_section(&mut self, i: usize) {
+        let Some(s) = SECTIONS.get(i) else { return };
+        self.side.at = i;
+        self.go(s.route);
+        if self.side.floating {
+            self.side.shown = false;
+        }
+    }
+
+    /// The section open in the main pane: the last of its views that opens one (an Inbox over the board: Inbox).
+    pub fn open_section_index(&self) -> Option<usize> {
+        let pane = self.panes.get(self.main_pane())?;
+        pane.stack.iter().rev().find_map(|v| SECTIONS.iter().position(|s| s.route == v.info().name))
+    }
+
+    /// What is in view, for the commands that take the one in view: the focused pane's top view, then the main pane's,
+    /// then its first (the board: its project and team).
+    pub fn about(&self) -> About {
+        let mut about = About::default();
+        let main = self.main_pane();
+        let views = [self.panes[self.focus].stack.last(), self.panes[main].stack.last(), self.panes[main].stack.first()];
+        for v in views.into_iter().flatten() {
+            let a = v.about();
+            about.card = about.card.or(a.card);
+            about.project = about.project.or(a.project);
+            about.team = about.team.or(a.team);
+        }
+        about
+    }
+
+    /// Opens the command line: `>` with `text` after it (`>card ` asks for a card), or `/` the search.
+    pub fn open_cmd(&mut self, how: &str, at: Option<String>) {
+        let about = self.about();
+        let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+        self.cmd = Some(match how.strip_prefix('>') {
+            Some(text) => CmdLine::command(text, at, &ctx, &about),
+            None => CmdLine::search(&ctx, &about),
+        });
+    }
+
+    /// A key for the command line: what it chose runs here.
+    fn cmd_key(&mut self, k: KeyEvent) {
+        let about = self.about();
+        let out = {
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+            match self.cmd.as_mut() {
+                Some(cmd) => cmd.key(k, &ctx, &about, &self.history),
+                None => return,
+            }
+        };
+        self.cmd_out(out, about);
+    }
+
+    fn cmd_out(&mut self, out: Out, about: About) {
+        match out {
+            Out::Stay => {}
+            Out::Close => self.cmd = None,
+            Out::Say(sentence) => {
+                self.cmd = None;
+                self.notice = Some(sentence);
+            }
+            Out::Run(command, arg, line) => {
+                self.cmd = None;
+                self.remember(line);
+                self.run_command(command, arg, about);
+            }
+            Out::Reply(reply, line) => {
+                self.cmd = None;
+                if let Some(line) = line {
+                    self.remember(line);
+                }
+                self.command_reply(reply);
+            }
+        }
+    }
+
+    fn remember(&mut self, line: String) {
+        self.history.retain(|l| *l != line);
+        self.history.push(line);
+    }
+
+    /// Runs a command with its argument (an item's id); what it answers happens in the main pane.
+    pub fn run_command(&mut self, command: &'static Command, arg: Option<String>, about: About) {
+        let reply = {
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+            (command.run)(&Call { arg, about }, &ctx)
+        };
+        self.command_reply(reply);
+    }
+
+    /// What a command or a picked item answered: a view to open goes to the main pane, which gets the focus.
+    fn command_reply(&mut self, reply: Reply) {
+        match reply {
+            Reply::Open(_) | Reply::Back | Reply::Edit(_) => {
+                let pane = self.main_pane();
+                self.show_pane(pane);
+                self.reply(pane, reply);
+            }
+            other => self.reply(self.focus, other),
+        }
+    }
+
+    /// The board's pane: where the Inbox, At work, cards and commands open.
+    pub fn main_pane(&self) -> usize {
+        self.panes.iter().position(|p| p.stack.first().is_some_and(|v| v.info().name == "board")).unwrap_or(self.focus)
+    }
+
+    /// Shows a pane (when hidden) and gives it the focus.
+    fn show_pane(&mut self, i: usize) {
+        self.panes[i].hidden = false;
+        self.focus = i;
+        self.side.focused = false;
+    }
+
+    /// One of Hersir's sections in the main pane: the board (the views over it close), the Inbox, At work.
+    fn go(&mut self, route: &str) {
+        match route {
+            "inbox" => self.open_inbox(),
+            "work" => self.open_at_work(),
+            _ => {
+                let pane = self.main_pane();
+                self.show_pane(pane);
+                self.panes[pane].stack.truncate(1);
+            }
+        }
+    }
+
+    /// A view's command: the view comes to the top of the main pane (opened for its card when it isn't there), focused,
+    /// and does it.
+    fn act(&mut self, act: Act) {
+        let pane = self.main_pane();
+        self.show_pane(pane);
+        let at = self.panes[pane].stack.iter().rposition(|v| v.info().name == act.view && (act.card.is_none() || v.about().card == act.card));
+        match at {
+            Some(i) => self.panes[pane].stack.truncate(i + 1),
+            None => {
+                let route = Route { view: act.view, id: act.card.clone() };
+                let view = {
+                    let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+                    views::open(&route, &ctx)
+                };
+                match view {
+                    Some(v) => self.panes[pane].stack.push(v),
+                    None => return,
+                }
+            }
+        }
+        let reply = {
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+            self.panes[pane].top().command(act.command, act.arg.as_deref(), &ctx)
+        };
+        self.reply(pane, reply);
+    }
+
+    /// Shows (focused) or hides the pane that starts with `view`. A hidden pane's place goes to the others; the focus
+    /// moves to the first one shown.
+    fn set_pane(&mut self, view: &str, shown: bool) {
+        let Some(i) = self.panes.iter().position(|p| p.stack.first().is_some_and(|v| v.info().name == view)) else { return };
+        if shown {
+            self.show_pane(i);
+            return;
+        }
+        if self.panes.iter().enumerate().all(|(j, p)| j == i || p.hidden) {
+            return;
+        }
+        self.panes[i].hidden = true;
+        if self.focus == i {
+            self.focus = (0..self.panes.len()).find(|&j| !self.panes[j].hidden).unwrap_or(0);
         }
     }
 
@@ -335,6 +584,7 @@ impl App {
         self.mouse_inner(m);
         self.refresh();
         self.take_notice();
+        self.tick();
     }
 
     fn mouse_inner(&mut self, m: MouseEvent) {
@@ -349,17 +599,38 @@ impl App {
             }
             return;
         }
+        if self.cmd.is_some() {
+            let about = self.about();
+            let out = {
+                let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+                match self.cmd.as_mut() {
+                    Some(cmd) => cmd.mouse(&m, &ctx),
+                    None => return,
+                }
+            };
+            self.cmd_out(out, about);
+            return;
+        }
+        if self.side.shown && let Some(i) = self.side.section_at(at) {
+            if click {
+                self.side.focused = true;
+                self.open_section(i);
+            }
+            return;
+        }
         if click && self.at_work.contains(at) {
             self.open_at_work();
             return;
         }
         if click && let Some(i) = self.tabs.iter().position(|r| r.contains(at)) {
             self.focus = i;
+            self.side.focused = false;
             return;
         }
         let Some(i) = self.areas.iter().position(|r| r.contains(at)) else { return };
         if click {
             self.focus = i;
+            self.side.focused = false;
         }
         let reply = {
             let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: i == self.focus };
@@ -376,6 +647,24 @@ impl App {
             Reply::Say(sentence) => self.notice = Some(sentence),
             Reply::Wrote(tables) => self.pending.tables.extend(tables.iter().map(|t| t.to_string())),
             Reply::Edit(text) => self.edit = Some((pane, text)),
+            Reply::Ask(ask) => self.open_cmd(&format!(">{} ", ask.command), ask.at),
+            Reply::Pick(pick) => {
+                let about = self.about();
+                let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+                self.cmd = Some(CmdLine::pick(pick, &ctx, &about));
+            }
+            Reply::Act(act) => self.act(act),
+            Reply::Go(route) => self.go(route),
+            Reply::Pane(view, shown) => self.set_pane(view, shown),
+            Reply::Sidebar => {
+                self.side.shown = !self.side.shown;
+                self.side.focused = false;
+            }
+            Reply::Keys => {
+                self.help = true;
+                self.help_top = 0;
+            }
+            Reply::Quit => self.quit = true,
             Reply::Open(route) => {
                 let view = {
                     let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: pane == self.focus };
@@ -391,8 +680,8 @@ impl App {
     /// At work (`w`, or a click on the status bar's count): in the board's pane, which gets the focus; over the view it
     /// shows, unless that is At work already.
     pub fn open_at_work(&mut self) {
-        let pane = self.panes.iter().position(|p| p.stack.first().is_some_and(|v| v.info().name == "board")).unwrap_or(self.focus);
-        self.focus = pane;
+        let pane = self.main_pane();
+        self.show_pane(pane);
         if self.panes[pane].top().info().name != "work" {
             self.reply(pane, Reply::Open(Route::to("work")));
         }
@@ -413,6 +702,11 @@ impl App {
     /// After your editor or shell: everything loads again (a worktree may have changed), on the same views.
     pub fn back_from_handoff(&mut self) {
         self.pending = Changed::everything();
+    }
+
+    /// The commands `?` lists after the keys: how each is written, and what it does.
+    pub fn help_commands(&self) -> Vec<(String, &'static str)> {
+        crate::commands::all().map(|c| (c.usage(), c.what)).collect()
     }
 
     /// The keys `?` shows: every view's, then the focused view's own.

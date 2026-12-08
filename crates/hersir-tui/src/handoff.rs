@@ -17,6 +17,8 @@ use std::process::{Command, Stdio};
 pub enum Handoff {
     /// `$VISUAL` or `$EDITOR` (else nano; notepad on Windows) in this folder: a card's worktree.
     Editor { dir: PathBuf },
+    /// The editor on a file in a folder (`>edit`): started in `dir`, with `file` (relative to it).
+    Edit { dir: PathBuf, file: String },
     /// Your shell in this folder.
     Shell { dir: PathBuf },
     /// A text file Hersir keeps (`path`), read in the editor: a read-only copy named `name`.
@@ -30,7 +32,7 @@ pub enum Handoff {
 impl Handoff {
     /// It takes the terminal: hersir-tui steps aside until it exits.
     pub fn takes_terminal(&self) -> bool {
-        matches!(self, Handoff::Editor { .. } | Handoff::Shell { .. } | Handoff::Read { .. })
+        matches!(self, Handoff::Editor { .. } | Handoff::Edit { .. } | Handoff::Shell { .. } | Handoff::Read { .. })
     }
 
     /// Does it. One that takes the terminal runs until it exits (the caller has given the terminal back first); the
@@ -43,6 +45,11 @@ impl Handoff {
                 if opens_folders(&words[0]) {
                     words.push(".".into());
                 }
+                wait_for(&words, Some(dir), "your editor")
+            }
+            Handoff::Edit { dir, file } => {
+                let mut words = editor(env);
+                words.push(file.clone());
                 wait_for(&words, Some(dir), "your editor")
             }
             Handoff::Shell { dir } => wait_for(&shell(env), Some(dir), "your shell"),

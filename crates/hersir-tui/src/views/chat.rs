@@ -18,7 +18,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, Mou
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
-pub const INFO: ViewInfo = ViewInfo { name: "chat", title: "Chat", keys: KEYS, open };
+pub const INFO: ViewInfo = ViewInfo { name: "chat", title: "Chat", keys: KEYS, commands: &[], open };
 
 const KEYS: &[KeyHelp] = &[
     help("Enter", "In the box: send the answer; else: type in the box"),

@@ -24,7 +24,7 @@ use ratatui_image::StatefulImage;
 use ratatui_image::protocol::StatefulProtocol;
 use std::path::PathBuf;
 
-pub const INFO: ViewInfo = ViewInfo { name: "shots", title: "Screenshots", keys: KEYS, open };
+pub const INFO: ViewInfo = ViewInfo { name: "shots", title: "Screenshots", keys: KEYS, commands: &[], open };
 
 const KEYS: &[KeyHelp] = &[
     help("↑ ↓  j k", "The screenshot above, below"),
