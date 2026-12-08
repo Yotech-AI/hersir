@@ -46,7 +46,6 @@ const ANSWERS: &[(&str, &str)] = &[
     // GA-414
     ("get_project", include_str!("../demo/get_project.json")),
     ("check_repo", include_str!("../demo/check_repo.json")),
-    ("list_docs", include_str!("../demo/list_docs.json")),
     ("project_time", include_str!("../demo/project_time.json")),
     ("list_clients", include_str!("../demo/list_clients.json")),
     ("get_client", include_str!("../demo/get_client.json")),
@@ -54,10 +53,32 @@ const ANSWERS: &[(&str, &str)] = &[
     ("list_labels", include_str!("../demo/list_labels.json")),
     ("get_agent", include_str!("../demo/get_agent.json")),
     ("agent_runs", include_str!("../demo/agent_runs.json")),
-    ("usage_summary", include_str!("../demo/usage_summary.json")),
-    ("list_clis", include_str!("../demo/list_clis.json")),
     ("role_template", include_str!("../demo/role_template.json")),
     ("role_tools", include_str!("../demo/role_tools.json")),
+    // GA-415: Memory, Docs, Usage and Settings, written by hand (make-demo.mjs leaves them)
+    ("memory_notes", include_str!("../demo/memory_notes.json")),
+    ("memory_recent", include_str!("../demo/memory_recent.json")),
+    ("memory_search", include_str!("../demo/memory_search.json")),
+    ("memory_enabled", include_str!("../demo/memory_enabled.json")),
+    ("list_docs", include_str!("../demo/list_docs.json")),
+    ("get_doc", include_str!("../demo/get_doc.json")),
+    ("docs_index", include_str!("../demo/docs_index.json")),
+    ("usage_summary", include_str!("../demo/usage_summary.json")),
+    ("subscription_limits", include_str!("../demo/subscription_limits.json")),
+    ("get_settings", include_str!("../demo/get_settings.json")),
+    ("list_clis", include_str!("../demo/list_clis.json")),
+    ("list_mcp_servers", include_str!("../demo/list_mcp_servers.json")),
+    ("ask_lead_enabled", include_str!("../demo/ask_lead_enabled.json")),
+    ("list_old_worktrees", include_str!("../demo/list_old_worktrees.json")),
+    ("claude_desktop_status", include_str!("../demo/claude_desktop_status.json")),
+    ("backup_status", include_str!("../demo/backup_status.json")),
+    ("list_backups", include_str!("../demo/list_backups.json")),
+    ("restore_status", include_str!("../demo/restore_status.json")),
+    ("update_status", include_str!("../demo/update_status.json")),
+    ("remote_status", include_str!("../demo/remote_status.json")),
+    ("cloud_status", include_str!("../demo/cloud_status.json")),
+    ("terminal_client_status", include_str!("../demo/terminal_client_status.json")),
+    ("cloud_computers", include_str!("../demo/cloud_computers.json")),
 ];
 
 /// Every demo screenshot's picture: a board, as a PNG.
@@ -170,6 +191,20 @@ pub const DEMO_CARDS: &str = "The demo doesn't change cards.";
 /// What the writes of projects, clients, the team's columns, agents, people and labels answer in the demo (GA-414).
 pub const DEMO_SETUP: &str = "The demo doesn't change projects, clients, the team, agents, people or labels.";
 
+/// What the writes of Memory, Docs and Settings answer in the demo (GA-415).
+pub const DEMO_WRITES: &str = "The demo doesn't change this: it has no Hersir.";
+
+/// The writes of Memory, Docs and Settings (GA-415): none changes the demo.
+const GA415_WRITES: &[&str] = &[
+    "memory_create", "memory_move", "set_memory_enabled", "create_doc", "save_doc", "rename_doc", "save_settings", "save_clis",
+    "find_clis", "detect_claude", "save_mcp_server", "remove_mcp_server", "mcp_sign_in", "mcp_sign_out", "set_ask_lead_enabled",
+    "remove_old_worktrees", "remove_old_worktree_anyway", "claude_desktop_connect", "claude_desktop_disconnect", "back_up_now",
+    "save_backup_settings", "start_restore", "cancel_restore", "restart_to_restore", "check_for_updates", "set_update_auto_check",
+    "start_update", "stop_update", "restart_gizai", "remote_set", "remote_pair_start", "remote_pair_answer", "remote_pair_cancel",
+    "remote_remove_device", "remote_disconnect_all", "cloud_sign_in", "cloud_cancel_sign_in", "cloud_sign_out", "cloud_open_account",
+    "cloud_back_up_now", "cloud_save_settings", "terminal_client_new_key",
+];
+
 pub struct DemoSource {
     answers: Mutex<Map<String, Value>>,
     term: Mutex<DemoTerm>,
@@ -221,6 +256,7 @@ impl DemoSource {
                 }
                 if done.is_empty() && !skipped.is_empty() { Err(SourceError(skipped.join(" "))) } else { Ok(Value::Array(done)) }
             }
+            w if GA415_WRITES.contains(&w) => Err(SourceError(DEMO_WRITES.into())),
             "create_task" | "move_task" | "set_task_labels" | "add_builds_on" | "remove_builds_on" | "add_comment" | "archive_task"
             | "archive_tasks" | "restore_task" | "start_run" | "stop_run" | "continue_run" => Err(SourceError(DEMO_CARDS.into())),
             "save_project" | "save_client" | "save_contact" | "remove_contact" | "add_user" | "save_label" | "update_agent" | "add_agent"

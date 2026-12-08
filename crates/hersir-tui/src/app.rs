@@ -353,6 +353,12 @@ impl App {
         self.panes.iter().filter_map(|p| p.stack.last()?.due()).min()
     }
 
+    /// Whether a view comes back by itself (`View::due`): Settings while a pairing or a sign-in waits, the Chief's pane
+    /// while its typing has had no output.
+    pub fn ticking(&self) -> bool {
+        self.due().is_some()
+    }
+
     /// What the panes' views have due (`View::tick`), then matches for a moment (`cmdline::WORK`) so drawing and keys
     /// never wait for it; whether what the command line shows changed.
     pub fn tick(&mut self) -> bool {
@@ -790,9 +796,9 @@ impl App {
         }
     }
 
-    /// One of Hersir's sections in the main pane: the board (the views over it close), the Inbox, At work, or a list
-    /// (Projects, Clients, Team, Agents, People, Labels): one open there already comes to the top, else it opens over
-    /// the board (Esc goes back to the board).
+    /// One of Hersir's sections in the main pane: the board (the views over it close), the Inbox, At work, or another
+    /// section's view (Projects, Clients, Team, Agents, People, Labels, Memory, Docs, Usage, Settings): one open there
+    /// already comes to the top, else it opens over the board (Esc goes back to the board).
     fn go(&mut self, route: &str) {
         match route {
             "inbox" => self.open_inbox(),

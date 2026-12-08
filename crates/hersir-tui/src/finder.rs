@@ -63,8 +63,8 @@ pub struct Finder {
     answers: bool,
     /// The first item (a list's `Done` row) comes after every other match once something is typed.
     first_last_when_typed: bool,
-    /// The items from this index on (the search's projects and clients, after its cards) come after the ones before it
-    /// once something is typed.
+    /// The items from this index on (the search's projects and clients, after its cards, notes and docs) come after the
+    /// ones before it once something is typed.
     later_from: usize,
     buf: Vec<char>,
 }

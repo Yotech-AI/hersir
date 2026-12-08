@@ -1,11 +1,11 @@
 //! The command line: `>` opens a prompt on the bottom line, over the status bar, and a list floats above it that narrows
-//! as you type. The same prompt and list serve the search (`/`: every open card, then the projects and clients) and every list a command or a key asks
-//! you to pick from (`Reply::Ask`: a command's argument; `Reply::Pick`: a project's files). The matching is the fuzzy
-//! finder's (`finder`).
+//! as you type. The same prompt and list serve the search (`/`: every open card, Memory's notes, the projects' docs, then
+//! the projects and the clients) and every list a command or a key asks you to pick from (`Reply::Ask`: a command's
+//! argument; `Reply::Pick`: a project's files). The matching is the fuzzy finder's (`finder`).
 //!
 //! What you type after `>`: the commands that start with your words, each with its description; once a command's words
 //! and a space are typed, the items of its argument (`>card ` lists cards). The longest command whose words match wins,
-//! and what follows is its argument (`>board show GFW`). Words that are no command search the cards, projects and clients. ↑ ↓ choose, Tab
+//! and what follows is its argument (`>board show GFW`). Words that are no command search as `/` does. ↑ ↓ choose, Tab
 //! completes the chosen row, Enter runs it (with nothing typed too), Esc closes and changes nothing, Backspace on an
 //! empty prompt closes it, a click runs a row. ↑ on an empty prompt's first row brings back the commands you ran (this
 //! session only). While it is open every character is text.
@@ -249,13 +249,7 @@ impl CmdLine {
             Some((lists, query)) => {
                 if self.finder.as_ref().is_none_or(|(l, _)| *l != lists) {
                     let finder = match &lists {
-                        Lists::Cards => {
-                            // the cards, then (once something is typed, after every card found) the projects and clients
-                            let mut items = commands::cards(ctx.data);
-                            let cards = items.len();
-                            items.extend(commands::found_elsewhere(ctx.data));
-                            Finder::new(items).later_from(cards)
-                        }
+                        Lists::Cards => commands::search(ctx),
                         Lists::Arg(words) => Finder::new(commands::named(words).and_then(|c| c.arg).map(|a| (a.items)(ctx, about)).unwrap_or_default()),
                         Lists::Pick => Finder::new(Vec::new()),
                     };
@@ -387,7 +381,7 @@ impl CmdLine {
         let item = self.item_at(self.selected).cloned();
         match &self.mode {
             Mode::Search => match item {
-                Some(it) => Out::Reply(Reply::Open(commands::found(&it.id)), None),
+                Some(it) => Out::Reply(Reply::Open(commands::found_route(&it.id)), None),
                 None => Out::Stay,
             },
             Mode::Pick { then, .. } => match item {
@@ -418,7 +412,7 @@ impl CmdLine {
                     };
                 }
                 match item {
-                    Some(it) => Out::Reply(Reply::Open(commands::found(&it.id)), Some(line)),
+                    Some(it) => Out::Reply(Reply::Open(commands::found_route(&it.id)), Some(line)),
                     None if line.is_empty() => Out::Close,
                     None => {
                         let word = line.split_whitespace().next().unwrap_or("");
@@ -575,10 +569,10 @@ impl CmdLine {
     /// The list's title: what it lists.
     fn title(&self) -> String {
         match (&self.mode, &self.chosen, &self.finder) {
-            (Mode::Search, _, _) => SEARCHED.into(),
+            (Mode::Search, _, _) => "Search".into(),
             (Mode::Pick { title, .. } | Mode::Choose { title, .. }, _, _) => title.clone(),
             (Mode::Command, Some((c, _)), Some(_)) => c.arg.map(|a| a.title).unwrap_or("Commands").into(),
-            (Mode::Command, None, Some(_)) => SEARCHED.into(),
+            (Mode::Command, None, Some(_)) => "Search".into(),
             _ => "Commands".into(),
         }
     }
@@ -641,9 +635,6 @@ fn peek(path: &std::path::Path) -> Vec<String> {
     let _ = file.take(16 * 1024).read_to_end(&mut head);
     String::from_utf8_lossy(&head).lines().take(200).map(|l| l.replace('\t', "    ")).collect()
 }
-
-/// What the search lists.
-const SEARCHED: &str = "Cards, projects and clients";
 
 /// What `>` text says: the commands that start with it (the exact one first), and the command chosen (the longest
 /// whose words are typed with a space or more after them) with what follows its words.

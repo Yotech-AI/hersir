@@ -1,0 +1,24 @@
+ Chief  Board
+ Settings · Data and backups                     1–20 of 31
+ Everything Hersir stores lives in this folder on this
+ computer.
+ Data folder                 /home/you/.local/share/gizai-b
+                             rowser
+ Worktrees                   /home/you/.local/share/gizai-b
+                             rowser/worktrees
+ Run logs                    /home/you/.local/share/gizai-b
+                             rowser/runs
+
+ Backups
+ Copies of your data in a folder you choose; keys and
+ passwords are left out.
+ Folder                      /home/you/Dropbox/Hersir
+                             backups
+ When                        Daily
+ Also when I quit            Off
+ Keep                        10 backups
+ Last and next               Last backup: 3h ago (1.1 MB) ·
+                             Next: within the hour
+                             Back up now
+ Enter change the folder (empty: no backups)
+ ◆ 8 need you   ● 3 at work              Demo data   ? keys

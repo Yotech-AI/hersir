@@ -1,25 +1,137 @@
 {
  "$by": "period",
  "$answers": {
-  "month": {
-   "since": 1791389034454,
-   "until": 1793981034454,
+  "today": {
+   "since": 1793923200000,
+   "until": 1794009600000,
    "total": {
-    "runs": 13,
+    "runs": 1,
     "chatTurns": 0,
-    "inputTokens": 27072000,
-    "outputTokens": 333900,
-    "costUsdMicros": 16880000,
+    "inputTokens": 360000,
+    "outputTokens": 8400,
+    "costUsdMicros": 480000,
     "unknownCostRuns": 0
    },
-   "days": [],
-   "projects": [],
+   "days": [
+    {
+     "dayStart": 1793923200000,
+     "totals": {
+      "runs": 1,
+      "chatTurns": 0,
+      "inputTokens": 360000,
+      "outputTokens": 8400,
+      "costUsdMicros": 480000,
+      "unknownCostRuns": 0
+     }
+    }
+   ],
+   "agents": [
+    {
+     "agentId": "01a1b19a-2fdb-7054-a275-adacd0076364",
+     "name": "Frontend Agent",
+     "roleKey": "frontend",
+     "totals": {
+      "runs": 1,
+      "chatTurns": 0,
+      "inputTokens": 151200,
+      "outputTokens": 3528,
+      "costUsdMicros": 201600,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "agentId": "01a1b19a-2fdc-720e-b0ee-f42375b36a34",
+     "name": "Backend Agent",
+     "roleKey": "backend",
+     "totals": {
+      "runs": 0,
+      "chatTurns": 0,
+      "inputTokens": 118800,
+      "outputTokens": 2772,
+      "costUsdMicros": 158400,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "agentId": "01a1b19a-2fde-77bf-b80e-d5dcbcbc10b7",
+     "name": "QA Agent",
+     "roleKey": "qa",
+     "totals": {
+      "runs": 0,
+      "chatTurns": 0,
+      "inputTokens": 54000,
+      "outputTokens": 1260,
+      "costUsdMicros": 72000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "agentId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+     "name": "Chief",
+     "roleKey": "lead",
+     "totals": {
+      "runs": 0,
+      "chatTurns": 0,
+      "inputTokens": 36000,
+      "outputTokens": 840,
+      "costUsdMicros": 48000,
+      "unknownCostRuns": 0
+     }
+    }
+   ],
+   "projects": [
+    {
+     "projectId": "01a1b19a-2be6-769c-9af1-f72fdafe3dae",
+     "number": "2026-002",
+     "key": "GFW",
+     "name": "Groene Fiets webshop",
+     "color": "#4fc1a6",
+     "totals": {
+      "runs": 1,
+      "chatTurns": 0,
+      "inputTokens": 180000,
+      "outputTokens": 4200,
+      "costUsdMicros": 240000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "projectId": "01a1b19a-2be5-77c9-94a7-49c1eb4154a3",
+     "number": "2026-001",
+     "key": "KADE",
+     "name": "Kade portal",
+     "color": "#e8c547",
+     "totals": {
+      "runs": 0,
+      "chatTurns": 0,
+      "inputTokens": 115200,
+      "outputTokens": 2688,
+      "costUsdMicros": 153600,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "projectId": "demo-project-kda",
+     "number": "P-0003",
+     "key": "KDA",
+     "name": "Kade driver app",
+     "color": "#e86f9a",
+     "totals": {
+      "runs": 0,
+      "chatTurns": 0,
+      "inputTokens": 28800,
+      "outputTokens": 672,
+      "costUsdMicros": 38400,
+      "unknownCostRuns": 0
+     }
+    }
+   ],
    "chat": {
     "runs": 0,
     "chatTurns": 0,
-    "inputTokens": 0,
-    "outputTokens": 0,
-    "costUsdMicros": 0,
+    "inputTokens": 36000,
+    "outputTokens": 840,
+    "costUsdMicros": 48000,
     "unknownCostRuns": 0
    },
    "noProject": {
@@ -29,19 +141,110 @@
     "outputTokens": 0,
     "costUsdMicros": 0,
     "unknownCostRuns": 0
+   }
+  },
+  "7d": {
+   "since": 1793404800000,
+   "until": 1794009600000,
+   "total": {
+    "runs": 29,
+    "chatTurns": 7,
+    "inputTokens": 6516000,
+    "outputTokens": 152040,
+    "costUsdMicros": 8688000,
+    "unknownCostRuns": 1
    },
+   "days": [
+    {
+     "dayStart": 1793404800000,
+     "totals": {
+      "runs": 0,
+      "chatTurns": 0,
+      "inputTokens": 54000,
+      "outputTokens": 1260,
+      "costUsdMicros": 72000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793491200000,
+     "totals": {
+      "runs": 1,
+      "chatTurns": 0,
+      "inputTokens": 162000,
+      "outputTokens": 3780,
+      "costUsdMicros": 216000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793577600000,
+     "totals": {
+      "runs": 8,
+      "chatTurns": 2,
+      "inputTokens": 1800000,
+      "outputTokens": 42000,
+      "costUsdMicros": 2400000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793664000000,
+     "totals": {
+      "runs": 3,
+      "chatTurns": 1,
+      "inputTokens": 540000,
+      "outputTokens": 12600,
+      "costUsdMicros": 720000,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "dayStart": 1793750400000,
+     "totals": {
+      "runs": 5,
+      "chatTurns": 1,
+      "inputTokens": 1260000,
+      "outputTokens": 29400,
+      "costUsdMicros": 1680000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793836800000,
+     "totals": {
+      "runs": 9,
+      "chatTurns": 2,
+      "inputTokens": 1980000,
+      "outputTokens": 46200,
+      "costUsdMicros": 2640000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793923200000,
+     "totals": {
+      "runs": 3,
+      "chatTurns": 1,
+      "inputTokens": 720000,
+      "outputTokens": 16800,
+      "costUsdMicros": 960000,
+      "unknownCostRuns": 0
+     }
+    }
+   ],
    "agents": [
     {
      "agentId": "01a1b19a-2fdb-7054-a275-adacd0076364",
      "name": "Frontend Agent",
      "roleKey": "frontend",
      "totals": {
-      "runs": 6,
+      "runs": 9,
       "chatTurns": 0,
-      "inputTokens": 17332000,
-      "outputTokens": 228800,
-      "costUsdMicros": 7580000,
-      "unknownCostRuns": 0
+      "inputTokens": 2736720,
+      "outputTokens": 63857,
+      "costUsdMicros": 3648960,
+      "unknownCostRuns": 1
      }
     },
     {
@@ -49,11 +252,11 @@
      "name": "Backend Agent",
      "roleKey": "backend",
      "totals": {
-      "runs": 3,
+      "runs": 9,
       "chatTurns": 0,
-      "inputTokens": 4710000,
-      "outputTokens": 58200,
-      "costUsdMicros": 6120000,
+      "inputTokens": 2150280,
+      "outputTokens": 50173,
+      "costUsdMicros": 2867040,
       "unknownCostRuns": 0
      }
     },
@@ -64,13 +267,747 @@
      "totals": {
       "runs": 4,
       "chatTurns": 0,
-      "inputTokens": 5030000,
-      "outputTokens": 46900,
-      "costUsdMicros": 3180000,
+      "inputTokens": 977400,
+      "outputTokens": 22806,
+      "costUsdMicros": 1303200,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "agentId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+     "name": "Chief",
+     "roleKey": "lead",
+     "totals": {
+      "runs": 7,
+      "chatTurns": 7,
+      "inputTokens": 651600,
+      "outputTokens": 15204,
+      "costUsdMicros": 868800,
       "unknownCostRuns": 0
      }
     }
-   ]
+   ],
+   "projects": [
+    {
+     "projectId": "01a1b19a-2be6-769c-9af1-f72fdafe3dae",
+     "number": "2026-002",
+     "key": "GFW",
+     "name": "Groene Fiets webshop",
+     "color": "#4fc1a6",
+     "totals": {
+      "runs": 11,
+      "chatTurns": 0,
+      "inputTokens": 3258000,
+      "outputTokens": 76021,
+      "costUsdMicros": 4344000,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "projectId": "01a1b19a-2be5-77c9-94a7-49c1eb4154a3",
+     "number": "2026-001",
+     "key": "KADE",
+     "name": "Kade portal",
+     "color": "#e8c547",
+     "totals": {
+      "runs": 9,
+      "chatTurns": 0,
+      "inputTokens": 2085120,
+      "outputTokens": 48652,
+      "costUsdMicros": 2780160,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "projectId": "demo-project-kda",
+     "number": "P-0003",
+     "key": "KDA",
+     "name": "Kade driver app",
+     "color": "#e86f9a",
+     "totals": {
+      "runs": 2,
+      "chatTurns": 0,
+      "inputTokens": 521280,
+      "outputTokens": 12163,
+      "costUsdMicros": 695040,
+      "unknownCostRuns": 0
+     }
+    }
+   ],
+   "chat": {
+    "runs": 7,
+    "chatTurns": 7,
+    "inputTokens": 651600,
+    "outputTokens": 15204,
+    "costUsdMicros": 868800,
+    "unknownCostRuns": 0
+   },
+   "noProject": {
+    "runs": 0,
+    "chatTurns": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costUsdMicros": 0,
+    "unknownCostRuns": 0
+   }
+  },
+  "30d": {
+   "since": 1791417600000,
+   "until": 1794009600000,
+   "total": {
+    "runs": 121,
+    "chatTurns": 28,
+    "inputTokens": 28026000,
+    "outputTokens": 653940,
+    "costUsdMicros": 37368000,
+    "unknownCostRuns": 6
+   },
+   "days": [
+    {
+     "dayStart": 1791417600000,
+     "totals": {
+      "runs": 1,
+      "chatTurns": 0,
+      "inputTokens": 360000,
+      "outputTokens": 8400,
+      "costUsdMicros": 480000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1791504000000,
+     "totals": {
+      "runs": 5,
+      "chatTurns": 1,
+      "inputTokens": 1080000,
+      "outputTokens": 25200,
+      "costUsdMicros": 1440000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1791590400000,
+     "totals": {
+      "runs": 1,
+      "chatTurns": 0,
+      "inputTokens": 270000,
+      "outputTokens": 6300,
+      "costUsdMicros": 360000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1791676800000,
+     "totals": {
+      "runs": 0,
+      "chatTurns": 0,
+      "inputTokens": 81000,
+      "outputTokens": 1890,
+      "costUsdMicros": 108000,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "dayStart": 1791763200000,
+     "totals": {
+      "runs": 5,
+      "chatTurns": 1,
+      "inputTokens": 1260000,
+      "outputTokens": 29400,
+      "costUsdMicros": 1680000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1791849600000,
+     "totals": {
+      "runs": 9,
+      "chatTurns": 2,
+      "inputTokens": 1980000,
+      "outputTokens": 46200,
+      "costUsdMicros": 2640000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1791936000000,
+     "totals": {
+      "runs": 3,
+      "chatTurns": 1,
+      "inputTokens": 720000,
+      "outputTokens": 16800,
+      "costUsdMicros": 960000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1792022400000,
+     "totals": {
+      "runs": 7,
+      "chatTurns": 2,
+      "inputTokens": 1440000,
+      "outputTokens": 33600,
+      "costUsdMicros": 1920000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1792108800000,
+     "totals": {
+      "runs": 9,
+      "chatTurns": 2,
+      "inputTokens": 2160000,
+      "outputTokens": 50400,
+      "costUsdMicros": 2880000,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "dayStart": 1792195200000,
+     "totals": {
+      "runs": 0,
+      "chatTurns": 0,
+      "inputTokens": 135000,
+      "outputTokens": 3150,
+      "costUsdMicros": 180000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1792281600000,
+     "totals": {
+      "runs": 1,
+      "chatTurns": 0,
+      "inputTokens": 243000,
+      "outputTokens": 5670,
+      "costUsdMicros": 324000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1792368000000,
+     "totals": {
+      "runs": 1,
+      "chatTurns": 0,
+      "inputTokens": 360000,
+      "outputTokens": 8400,
+      "costUsdMicros": 480000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1792454400000,
+     "totals": {
+      "runs": 5,
+      "chatTurns": 1,
+      "inputTokens": 1080000,
+      "outputTokens": 25200,
+      "costUsdMicros": 1440000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1792540800000,
+     "totals": {
+      "runs": 8,
+      "chatTurns": 2,
+      "inputTokens": 1800000,
+      "outputTokens": 42000,
+      "costUsdMicros": 2400000,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "dayStart": 1792627200000,
+     "totals": {
+      "runs": 3,
+      "chatTurns": 1,
+      "inputTokens": 540000,
+      "outputTokens": 12600,
+      "costUsdMicros": 720000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1792713600000,
+     "totals": {
+      "runs": 5,
+      "chatTurns": 1,
+      "inputTokens": 1260000,
+      "outputTokens": 29400,
+      "costUsdMicros": 1680000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1792800000000,
+     "totals": {
+      "runs": 1,
+      "chatTurns": 0,
+      "inputTokens": 297000,
+      "outputTokens": 6930,
+      "costUsdMicros": 396000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1792886400000,
+     "totals": {
+      "runs": 0,
+      "chatTurns": 0,
+      "inputTokens": 108000,
+      "outputTokens": 2520,
+      "costUsdMicros": 144000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1792972800000,
+     "totals": {
+      "runs": 7,
+      "chatTurns": 2,
+      "inputTokens": 1440000,
+      "outputTokens": 33600,
+      "costUsdMicros": 1920000,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "dayStart": 1793059200000,
+     "totals": {
+      "runs": 9,
+      "chatTurns": 2,
+      "inputTokens": 2160000,
+      "outputTokens": 50400,
+      "costUsdMicros": 2880000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793145600000,
+     "totals": {
+      "runs": 4,
+      "chatTurns": 1,
+      "inputTokens": 900000,
+      "outputTokens": 21000,
+      "costUsdMicros": 1200000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793232000000,
+     "totals": {
+      "runs": 7,
+      "chatTurns": 2,
+      "inputTokens": 1620000,
+      "outputTokens": 37800,
+      "costUsdMicros": 2160000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793318400000,
+     "totals": {
+      "runs": 1,
+      "chatTurns": 0,
+      "inputTokens": 360000,
+      "outputTokens": 8400,
+      "costUsdMicros": 480000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793404800000,
+     "totals": {
+      "runs": 1,
+      "chatTurns": 0,
+      "inputTokens": 162000,
+      "outputTokens": 3780,
+      "costUsdMicros": 216000,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "dayStart": 1793491200000,
+     "totals": {
+      "runs": 1,
+      "chatTurns": 0,
+      "inputTokens": 270000,
+      "outputTokens": 6300,
+      "costUsdMicros": 360000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793577600000,
+     "totals": {
+      "runs": 3,
+      "chatTurns": 1,
+      "inputTokens": 540000,
+      "outputTokens": 12600,
+      "costUsdMicros": 720000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793664000000,
+     "totals": {
+      "runs": 5,
+      "chatTurns": 1,
+      "inputTokens": 1260000,
+      "outputTokens": 29400,
+      "costUsdMicros": 1680000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793750400000,
+     "totals": {
+      "runs": 9,
+      "chatTurns": 2,
+      "inputTokens": 1980000,
+      "outputTokens": 46200,
+      "costUsdMicros": 2640000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793836800000,
+     "totals": {
+      "runs": 3,
+      "chatTurns": 1,
+      "inputTokens": 720000,
+      "outputTokens": 16800,
+      "costUsdMicros": 960000,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "dayStart": 1793923200000,
+     "totals": {
+      "runs": 7,
+      "chatTurns": 2,
+      "inputTokens": 1440000,
+      "outputTokens": 33600,
+      "costUsdMicros": 1920000,
+      "unknownCostRuns": 0
+     }
+    }
+   ],
+   "agents": [
+    {
+     "agentId": "01a1b19a-2fdb-7054-a275-adacd0076364",
+     "name": "Frontend Agent",
+     "roleKey": "frontend",
+     "totals": {
+      "runs": 36,
+      "chatTurns": 0,
+      "inputTokens": 11770920,
+      "outputTokens": 274655,
+      "costUsdMicros": 15694560,
+      "unknownCostRuns": 5
+     }
+    },
+    {
+     "agentId": "01a1b19a-2fdc-720e-b0ee-f42375b36a34",
+     "name": "Backend Agent",
+     "roleKey": "backend",
+     "totals": {
+      "runs": 39,
+      "chatTurns": 0,
+      "inputTokens": 9248580,
+      "outputTokens": 215800,
+      "costUsdMicros": 12331440,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "agentId": "01a1b19a-2fde-77bf-b80e-d5dcbcbc10b7",
+     "name": "QA Agent",
+     "roleKey": "qa",
+     "totals": {
+      "runs": 18,
+      "chatTurns": 0,
+      "inputTokens": 4203900,
+      "outputTokens": 98091,
+      "costUsdMicros": 5605200,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "agentId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+     "name": "Chief",
+     "roleKey": "lead",
+     "totals": {
+      "runs": 28,
+      "chatTurns": 28,
+      "inputTokens": 2802600,
+      "outputTokens": 65394,
+      "costUsdMicros": 3736800,
+      "unknownCostRuns": 0
+     }
+    }
+   ],
+   "projects": [
+    {
+     "projectId": "01a1b19a-2be6-769c-9af1-f72fdafe3dae",
+     "number": "2026-002",
+     "key": "GFW",
+     "name": "Groene Fiets webshop",
+     "color": "#4fc1a6",
+     "totals": {
+      "runs": 46,
+      "chatTurns": 0,
+      "inputTokens": 14013000,
+      "outputTokens": 326971,
+      "costUsdMicros": 18684000,
+      "unknownCostRuns": 5
+     }
+    },
+    {
+     "projectId": "01a1b19a-2be5-77c9-94a7-49c1eb4154a3",
+     "number": "2026-001",
+     "key": "KADE",
+     "name": "Kade portal",
+     "color": "#e8c547",
+     "totals": {
+      "runs": 38,
+      "chatTurns": 0,
+      "inputTokens": 8968320,
+      "outputTokens": 209260,
+      "costUsdMicros": 11957760,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "projectId": "demo-project-kda",
+     "number": "P-0003",
+     "key": "KDA",
+     "name": "Kade driver app",
+     "color": "#e86f9a",
+     "totals": {
+      "runs": 9,
+      "chatTurns": 0,
+      "inputTokens": 2242080,
+      "outputTokens": 52315,
+      "costUsdMicros": 2989440,
+      "unknownCostRuns": 0
+     }
+    }
+   ],
+   "chat": {
+    "runs": 28,
+    "chatTurns": 28,
+    "inputTokens": 2802600,
+    "outputTokens": 65394,
+    "costUsdMicros": 3736800,
+    "unknownCostRuns": 0
+   },
+   "noProject": {
+    "runs": 0,
+    "chatTurns": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costUsdMicros": 0,
+    "unknownCostRuns": 0
+   }
+  },
+  "month": {
+   "since": 1793491200000,
+   "until": 1794009600000,
+   "total": {
+    "runs": 30,
+    "chatTurns": 7,
+    "inputTokens": 6714000,
+    "outputTokens": 156660,
+    "costUsdMicros": 8952000,
+    "unknownCostRuns": 1
+   },
+   "days": [
+    {
+     "dayStart": 1793491200000,
+     "totals": {
+      "runs": 0,
+      "chatTurns": 0,
+      "inputTokens": 54000,
+      "outputTokens": 1260,
+      "costUsdMicros": 72000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793577600000,
+     "totals": {
+      "runs": 5,
+      "chatTurns": 1,
+      "inputTokens": 1080000,
+      "outputTokens": 25200,
+      "costUsdMicros": 1440000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793664000000,
+     "totals": {
+      "runs": 8,
+      "chatTurns": 2,
+      "inputTokens": 1800000,
+      "outputTokens": 42000,
+      "costUsdMicros": 2400000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793750400000,
+     "totals": {
+      "runs": 3,
+      "chatTurns": 1,
+      "inputTokens": 540000,
+      "outputTokens": 12600,
+      "costUsdMicros": 720000,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "dayStart": 1793836800000,
+     "totals": {
+      "runs": 5,
+      "chatTurns": 1,
+      "inputTokens": 1260000,
+      "outputTokens": 29400,
+      "costUsdMicros": 1680000,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "dayStart": 1793923200000,
+     "totals": {
+      "runs": 9,
+      "chatTurns": 2,
+      "inputTokens": 1980000,
+      "outputTokens": 46200,
+      "costUsdMicros": 2640000,
+      "unknownCostRuns": 0
+     }
+    }
+   ],
+   "agents": [
+    {
+     "agentId": "01a1b19a-2fdb-7054-a275-adacd0076364",
+     "name": "Frontend Agent",
+     "roleKey": "frontend",
+     "totals": {
+      "runs": 10,
+      "chatTurns": 0,
+      "inputTokens": 2819880,
+      "outputTokens": 65798,
+      "costUsdMicros": 3759840,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "agentId": "01a1b19a-2fdc-720e-b0ee-f42375b36a34",
+     "name": "Backend Agent",
+     "roleKey": "backend",
+     "totals": {
+      "runs": 9,
+      "chatTurns": 0,
+      "inputTokens": 2215620,
+      "outputTokens": 51697,
+      "costUsdMicros": 2954160,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "agentId": "01a1b19a-2fde-77bf-b80e-d5dcbcbc10b7",
+     "name": "QA Agent",
+     "roleKey": "qa",
+     "totals": {
+      "runs": 4,
+      "chatTurns": 0,
+      "inputTokens": 1007100,
+      "outputTokens": 23499,
+      "costUsdMicros": 1342800,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "agentId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
+     "name": "Chief",
+     "roleKey": "lead",
+     "totals": {
+      "runs": 7,
+      "chatTurns": 7,
+      "inputTokens": 671400,
+      "outputTokens": 15666,
+      "costUsdMicros": 895200,
+      "unknownCostRuns": 0
+     }
+    }
+   ],
+   "projects": [
+    {
+     "projectId": "01a1b19a-2be6-769c-9af1-f72fdafe3dae",
+     "number": "2026-002",
+     "key": "GFW",
+     "name": "Groene Fiets webshop",
+     "color": "#4fc1a6",
+     "totals": {
+      "runs": 12,
+      "chatTurns": 0,
+      "inputTokens": 3357000,
+      "outputTokens": 78331,
+      "costUsdMicros": 4476000,
+      "unknownCostRuns": 1
+     }
+    },
+    {
+     "projectId": "01a1b19a-2be5-77c9-94a7-49c1eb4154a3",
+     "number": "2026-001",
+     "key": "KADE",
+     "name": "Kade portal",
+     "color": "#e8c547",
+     "totals": {
+      "runs": 9,
+      "chatTurns": 0,
+      "inputTokens": 2148480,
+      "outputTokens": 50131,
+      "costUsdMicros": 2864640,
+      "unknownCostRuns": 0
+     }
+    },
+    {
+     "projectId": "demo-project-kda",
+     "number": "P-0003",
+     "key": "KDA",
+     "name": "Kade driver app",
+     "color": "#e86f9a",
+     "totals": {
+      "runs": 2,
+      "chatTurns": 0,
+      "inputTokens": 537120,
+      "outputTokens": 12532,
+      "costUsdMicros": 716160,
+      "unknownCostRuns": 0
+     }
+    }
+   ],
+   "chat": {
+    "runs": 7,
+    "chatTurns": 7,
+    "inputTokens": 671400,
+    "outputTokens": 15666,
+    "costUsdMicros": 895200,
+    "unknownCostRuns": 0
+   },
+   "noProject": {
+    "runs": 0,
+    "chatTurns": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costUsdMicros": 0,
+    "unknownCostRuns": 0
+   }
   }
  }
 }

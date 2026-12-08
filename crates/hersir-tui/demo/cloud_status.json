@@ -1,0 +1,29 @@
+{
+  "name": "PC",
+  "signedIn": true,
+  "email": "you@example.com",
+  "signingIn": false,
+  "plan": {
+    "name": "personal",
+    "status": "active",
+    "validUntil": 1822493034454,
+    "readOnlyUntil": null,
+    "quotaBytes": 10000000000,
+    "usedBytes": 1400000000
+  },
+  "key": "here",
+  "recoveryMadeAt": 1792598634454,
+  "backup": {
+    "on": true,
+    "every": "daily",
+    "onQuit": true,
+    "running": null,
+    "last": {
+      "at": 1793963034454,
+      "name": "today",
+      "sentBytes": 39845888
+    },
+    "next": null,
+    "lastError": null
+  }
+}

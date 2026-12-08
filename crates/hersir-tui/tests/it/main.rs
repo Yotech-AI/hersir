@@ -18,6 +18,7 @@ mod live;
 mod manage;
 mod program;
 mod runs;
+mod sections;
 mod started;
 mod support;
 mod views;

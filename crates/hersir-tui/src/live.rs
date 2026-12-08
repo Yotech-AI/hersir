@@ -16,14 +16,26 @@
 //! - `terminals-changed` (the whole list of Hersir's terminals): the Chief's pane sees its session end (GA-413).
 //! - A terminal's output (`Live::Output`, from C1's `attach`): not an event and not a read; it goes straight to the views
 //!   (`View::output`, the Chief's pane), with nothing loaded again.
-//!
-//! The other events of contract C1 (backups, restores, updates) show nothing here yet: the views that show them add them
-//! to `WATCH`.
+//! - `backups-changed`, `restore-changed` and `update-changed` (GA-415): Settings' Data and Updates load again
+//!   (`Changed::event`); a restore or an update ends with Hersir restarting, and hersir-tui reconnects.
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The events hersir-tui watches.
-pub const WATCH: &[&str] = &["rows-changed", "runs-changed", "run-events", "chat-events", "chat-changed", "terminals-changed"];
+pub const WATCH: &[&str] = &[
+    "rows-changed",
+    "runs-changed",
+    "run-events",
+    "chat-events",
+    "chat-changed",
+    "terminals-changed",
+    "backups-changed",
+    "restore-changed",
+    "update-changed",
+];
+
+/// The events that change nothing but what Settings shows of them (`Changed::events`).
+pub const SETTINGS_EVENTS: &[&str] = &["backups-changed", "restore-changed", "update-changed"];
 
 /// What a `Source` connected to Hersir tells the app, from its own thread.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +67,8 @@ pub struct Changed {
     pub chat_live: bool,
     /// Hersir's terminals as `terminals-changed` listed them last (the window's `TerminalSession`s).
     pub terminals: Option<Value>,
+    /// Other events that came (`SETTINGS_EVENTS`: `backups-changed`, …), by name.
+    pub events: BTreeSet<String>,
 }
 
 impl Changed {
@@ -63,13 +77,24 @@ impl Changed {
     }
 
     pub fn is_empty(&self) -> bool {
-        !self.all && !self.runs && self.tables.is_empty() && self.run_events.is_empty() && self.chats.is_empty() && !self.chat_live
+        !self.all
+            && !self.runs
+            && self.tables.is_empty()
+            && self.run_events.is_empty()
+            && self.chats.is_empty()
+            && !self.chat_live
             && self.terminals.is_none()
+            && self.events.is_empty()
     }
 
     /// Only live runs' new events: no read may have changed.
     pub fn only_run_events(&self) -> bool {
-        !self.all && !self.runs && self.tables.is_empty() && self.chats.is_empty() && !self.chat_live
+        !self.all && !self.runs && self.tables.is_empty() && self.chats.is_empty() && !self.chat_live && self.events.is_empty()
+    }
+
+    /// Whether the event `name` came (`backups-changed`), or everything changed.
+    pub fn event(&self, name: &str) -> bool {
+        self.all || self.events.contains(name)
     }
 
     /// Whether the chat `thread_id`'s messages may have changed: a message in it, or everything.
@@ -107,6 +132,9 @@ impl Changed {
                 }
                 "chat-changed" => self.chat_live = true,
                 "terminals-changed" => self.terminals = Some(payload.clone()),
+                other if SETTINGS_EVENTS.contains(&other) => {
+                    self.events.insert(other.to_string());
+                }
                 "chat-events" => {
                     let events = payload.get("events").and_then(Value::as_array);
                     let message = events.is_some_and(|evs| evs.iter().any(|e| e.get("kind").and_then(Value::as_str) == Some("message")));
@@ -147,10 +175,15 @@ pub fn reads(cmd: &str) -> &'static [&'static str] {
         "get_agent" => &["actors", "team", "teams"],
         "agent_runs" => &["runs", "tasks", "actors"],
         "list_users" => &["actors", "tasks"],
-        "list_docs" => &["docs"],
         "list_labels" => &["labels", "tasks"],
-        "usage_summary" => &["runs", "tasks", "actors", "projects", "teams"],
         "project_time" => &["runs", "tasks", "workflow_states"],
+        // GA-415: Memory, Docs, Usage and Settings (src/lib/tables.ts; Settings' own reads answer from the settings rows)
+        "memory_notes" => &["docs", "actors", "runs", "chat_messages"],
+        "memory_recent" => &["docs", "actors", "runs", "tasks"],
+        "memory_search" | "list_docs" | "get_doc" => &["docs"],
+        "usage_summary" => &["runs", "tasks", "actors", "projects", "teams"],
+        "subscription_limits" => &["subscription_limits", "settings", "actors", "team", "teams", "chat_threads"],
+        "get_settings" | "list_clis" | "list_mcp_servers" | "ask_lead_enabled" | "memory_enabled" => &["settings"],
         _ => &[],
     }
 }

@@ -470,13 +470,13 @@ for (const list of Object.values(runs)) {
 // ---- Projects, clients, agents and labels (GA-414) ----
 // The window's own answers where the preview has them; the Kade driver app's page from Kade's (with a folder that has
 // uncommitted changes); each client's contacts; every agent's page (the Mobile Agent's from the Frontend Agent's) and
-// its runs on the demo's cards; this month's spend per agent, from those runs (the Usage page's `month`).
+// its runs on the demo's cards. The docs, this month's spend per agent (the Usage page's `month`) and the coding CLIs
+// are GA-415's files, written by hand (list_docs, usage_summary, list_clis): this leaves them.
 const projectPages = c.get_project.$answers;
 projectPages[kda.id] = { ...structuredClone(projectPages[kade.id]), ...structuredClone(kda), clientName: kade.clientName,
   goalMd: "A driver app for Kade's couriers: their route for the day, scanning parcels without signal, and a sign-off at the door.",
   repoPath: "/home/you/Herd/kade-driver-app", repoUrl: null, defaultBranch: "main" };
 c.check_repo.$answers["/home/you/Herd/kade-driver-app"] = { isGit: true, branch: "offline-scans", dirty: true, github: null, bitbucket: null, suggestCopy: [".env"] };
-c.list_docs.$answers[kda.id] = [];
 c.project_time.$answers[kda.id] = { since: null, until: null, firstRun: null, cards: [], days: [] };
 const clientNamed = (name) => c.list_clients.find((x) => x.name === name);
 const contact = (client, n, name, role, email, phone, isPrimary) => ({ id: `demo-contact-${n}`, clientId: client.id, name, role, email, phone, isPrimary });
@@ -495,13 +495,6 @@ for (const id of Object.keys(agentPages)) {
   const own = [...(c.agent_runs.$answers[id] ?? []), ...allRuns.filter((r) => r.agentId === id)];
   agentRuns[id] = own.filter((r, i) => own.findIndex((x) => x.id === r.id) === i).sort((a, b) => b.createdAt - a.createdAt);
 }
-const zero = { runs: 0, chatTurns: 0, inputTokens: 0, outputTokens: 0, costUsdMicros: 0, unknownCostRuns: 0 };
-const runTotals = (rs) => rs.reduce((t, r) => ({ ...t, runs: t.runs + 1, inputTokens: t.inputTokens + r.inputTokens, outputTokens: t.outputTokens + r.outputTokens,
-  costUsdMicros: t.costUsdMicros + r.costUsdMicros }), { ...zero });
-const thisMonth = allRuns.filter((r) => r.createdAt >= now - 30 * DAY);
-const usage = { since: now - 30 * DAY, until: now, total: runTotals(thisMonth), days: [], projects: [], chat: { ...zero }, noProject: { ...zero },
-  agents: Object.values(agentPages).map((a) => ({ agentId: a.actorId, name: a.name, roleKey: a.roleKey, totals: runTotals(thisMonth.filter((r) => r.agentId === a.actorId)) }))
-    .filter((a) => a.totals.runs > 0) };
 
 const out = {
   you_id: you,
@@ -529,7 +522,6 @@ const out = {
   // GA-414
   get_project: c.get_project,
   check_repo: c.check_repo,
-  list_docs: c.list_docs,
   project_time: c.project_time,
   list_clients: c.list_clients,
   get_client: c.get_client,
@@ -537,8 +529,6 @@ const out = {
   list_labels: c.list_labels,
   get_agent: c.get_agent,
   agent_runs: { $by: "id", $answers: agentRuns },
-  usage_summary: { $by: "period", $answers: { month: usage } },
-  list_clis: c.list_clis,
   role_template: c.role_template,
   role_tools: c.role_tools,
 };

@@ -1,12 +1,34 @@
 [
- {
-  "args": "",
-  "command": "/home/you/.local/bin/claude",
-  "env": [],
-  "id": "claude_code",
-  "kind": "claude_code",
-  "name": "Claude Code",
-  "path": "~/.local/bin/claude",
-  "problem": null
- }
+  {
+    "args": "",
+    "command": "/home/you/.local/bin/claude",
+    "env": [],
+    "id": "claude_code",
+    "kind": "claude_code",
+    "name": "Claude Code",
+    "path": "~/.local/bin/claude",
+    "problem": null
+  },
+  {
+    "args": "",
+    "command": "codex",
+    "env": [],
+    "id": "cli-codex",
+    "kind": "codex",
+    "name": "Codex",
+    "path": "/home/you/.local/bin/codex",
+    "problem": null
+  },
+  {
+    "args": "",
+    "command": "claude",
+    "env": [
+      "CLAUDE_CONFIG_DIR=~/.claude-2"
+    ],
+    "id": "cli-claude-2",
+    "kind": "claude_code",
+    "name": "Claude Code (2nd account)",
+    "path": null,
+    "problem": "claude isn't on your PATH: type its path."
+  }
 ]
