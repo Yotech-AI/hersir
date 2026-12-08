@@ -212,10 +212,10 @@ impl View for ClientPage {
             Ok(c) => table::header(&c.name, &format!("{} · {}", cap(&c.kind), cap(&c.status)), ctx.focused, t),
             Err(_) => table::header("Client", "", ctx.focused, t),
         };
-        f.buffer_mut().set_line(area.x, area.y, &cut_line(head, w), area.width);
         let body = Rect { y: area.y + 1, height: area.height.saturating_sub(1), ..area };
         let lines = self.lines(w, ctx);
         self.rows.draw(f, body, lines, ctx.focused, t);
+        table::head_line(f, Rect { height: 1, ..area }, head, &self.rows.more(), t);
     }
 
     fn about(&self) -> About {

@@ -53,6 +53,9 @@ pub struct Rows {
     page: bool,
     /// Each row's line, at the last draw (a page's keys need them).
     at_line: Vec<(usize, String)>,
+    /// The lines above and below what is in sight, at the last draw.
+    above: usize,
+    below: usize,
 }
 
 impl Rows {
@@ -201,7 +204,7 @@ impl Rows {
     }
 
     /// Draws the lines in `area` from the line in sight at the top, the selected row in sight (after a key moved it) and
-    /// on the `selected` fill. `↓ 3 more` on the last line when lines are left below.
+    /// on the `selected` fill. What is out of sight is `more`, for the header.
     pub fn draw(&mut self, f: &mut Frame, area: Rect, lines: Vec<Shown>, focused: bool, t: &Theme) {
         self.drawn.clear();
         self.set_order(lines.iter().filter_map(|(_, id)| id.clone()).collect());
@@ -230,7 +233,8 @@ impl Rows {
         }
         self.follow = false;
         self.top = self.top.min(lines.len().saturating_sub(h));
-        let below = lines.len().saturating_sub(self.top + h);
+        self.above = self.top;
+        self.below = lines.len().saturating_sub(self.top + h);
         for (i, (line, id)) in lines.into_iter().skip(self.top).take(h).enumerate() {
             let y = area.y + i as u16;
             f.buffer_mut().set_line(area.x, y, &line, area.width);
@@ -242,12 +246,30 @@ impl Rows {
                 self.drawn.push((rect, id));
             }
         }
-        if below > 0 && area.width > 12 {
-            let more = format!(" ↓ {below} more ");
-            let w = text::width(&more) as u16;
-            f.buffer_mut().set_string(area.x + area.width - w, area.y + area.height - 1, &more, t.faint());
+    }
+
+    /// What is out of sight: `↓ 3 more`, `↑ 2 ↓ 3 more`; empty when everything is.
+    pub fn more(&self) -> String {
+        match (self.above, self.below) {
+            (0, 0) => String::new(),
+            (0, b) => format!("↓ {b} more"),
+            (a, 0) => format!("↑ {a} more"),
+            (a, b) => format!("↑ {a} ↓ {b} more"),
         }
     }
+}
+
+/// A view's header line (`line`: its row), with what is out of sight (`Rows::more`) on its right in `text-3` when there
+/// is room, the header cut to leave it.
+pub fn head_line(f: &mut Frame, line: Rect, head: Vec<Span<'static>>, more: &str, t: &Theme) {
+    let w = line.width as usize;
+    let mw = text::width(more);
+    if mw == 0 || mw + 16 > w {
+        f.buffer_mut().set_line(line.x, line.y, &cut_line(head, w), line.width);
+        return;
+    }
+    f.buffer_mut().set_line(line.x, line.y, &cut_line(head, w - mw - 2), line.width);
+    f.buffer_mut().set_string(line.x + (w - mw - 1) as u16, line.y, more, t.faint());
 }
 
 /// A list's column: its title, whether it takes the room left (the name), how much it matters (the lowest goes first
@@ -373,8 +395,8 @@ pub fn draw_list(f: &mut Frame, area: Rect, rows: &mut Rows, head: Vec<Span<'sta
         return;
     }
     let w = area.width as usize;
-    f.buffer_mut().set_line(area.x, area.y, &cut_line(head, w), area.width);
     if items.is_empty() {
+        f.buffer_mut().set_line(area.x, area.y, &cut_line(head, w), area.width);
         rows.set_order(Vec::new());
         if area.height > 1 {
             f.buffer_mut().set_line(area.x, area.y + 1, &cut_line(vec![Span::styled(format!(" {empty}"), t.faint())], w), area.width);
@@ -389,4 +411,5 @@ pub fn draw_list(f: &mut Frame, area: Rect, rows: &mut Rows, head: Vec<Span<'sta
     let body = Rect { y: area.y + 2.min(area.height), height: area.height.saturating_sub(2), ..area };
     let lines: Vec<Shown> = items.into_iter().map(|(id, c)| (row(cols, &widths, c, w), Some(id))).collect();
     rows.draw(f, body, lines, focused, t);
+    head_line(f, Rect { height: 1, ..area }, head, &rows.more(), t);
 }
