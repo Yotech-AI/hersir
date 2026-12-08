@@ -13,9 +13,11 @@
 //! - The connection back after it was lost (`Live::Back`): everything, as nothing was heard meanwhile; a run's log asks
 //!   for its events after the last one it has.
 //!
-//! - `terminals-changed` (the whole list of Hersir's terminals): the Chief's pane sees its session end (GA-413).
+//! - `terminals-changed` (the whole list of Hersir's terminals): the Chief's pane sees its session end (GA-413), and
+//!   where its terminal shows while another place has it (`attachedTo`, GA-423).
 //! - A terminal's output (`Live::Output`, from C1's `attach`): not an event and not a read; it goes straight to the views
-//!   (`View::output`, the Chief's pane), with nothing loaded again.
+//!   (`View::output`, the Chief's pane), with nothing loaded again. So does C1's `terminal-taken` (`Live::Taken`,
+//!   `View::taken`), in its order with the output: another place took the terminal.
 //! - `backups-changed`, `restore-changed` and `update-changed` (GA-415): Settings' Data and Updates load again
 //!   (`Changed::event`); a restore or an update ends with Hersir restarting, and hersir-tui reconnects.
 use serde_json::Value;
@@ -44,6 +46,9 @@ pub enum Live {
     Event { name: String, payload: Value },
     /// An attached terminal's output (`terminal-output`): its id, its number (from 1 after each `attach`) and its bytes.
     Output { id: String, seq: u64, data: Vec<u8> },
+    /// GA-423: another place took an attached terminal (`terminal-taken`): its id and that place ("window",
+    /// "hersir-tui"). Its output comes no more.
+    Taken { id: String, by: String },
     /// The connection is lost: the status bar says "Reconnecting…" (`Source::connection`).
     Lost,
     /// Connected again, watching again: everything loads again.
@@ -144,7 +149,7 @@ impl Changed {
                 }
                 _ => {}
             },
-            Live::Output { .. } | Live::Lost => {}
+            Live::Output { .. } | Live::Taken { .. } | Live::Lost => {}
             Live::Back => self.all = true,
         }
     }

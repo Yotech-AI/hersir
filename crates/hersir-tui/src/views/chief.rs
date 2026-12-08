@@ -21,9 +21,14 @@
 //! - **The end:** when the CLI exits (`terminals-changed` without its terminal, or with it ended) the pane says "The
 //!   Chief's session ended." with Enter to continue it (`chief_terminal_open`) and n to start a new one (`fresh`). A
 //!   refused open shows Hersir's sentence, with Enter to try again.
-//! - **Several at once:** Hersir sends a terminal's output to the client that attached last. A pane whose typing got no
-//!   output for `STALE` attaches again then (`View::due`), without waiting for another key: it shows what the terminal
-//!   kept, then goes on live. After a reconnect it attaches again too.
+//! - **One place at a time** (GA-423): the Chief shows live in the place that attached last, the window or a hersir-tui.
+//!   When another place takes it (C1's `terminal-taken`, `View::taken`), the pane stops drawing it and says where it is
+//!   (`Elsewhere`: "The Chief is shown in the window." or "… in another hersir-tui.", kept right from `terminals-changed`'s
+//!   `attachedTo`, where null says "The Chief isn't shown anywhere."), with "Enter: show it here". Meanwhile no key
+//!   reaches the CLI and nothing is sent to it (no size, no acknowledgement): Enter takes it back (a clean screen, then
+//!   the pane's size, so the CLI draws itself again at it), Ctrl+] leaves the pane, `>` opens the command line, and the
+//!   other keys do nothing. Opening the pane takes it (at start, `>chief`, `>chief open`, `>chief resume`, `hersir-tui
+//!   chief`); after a reconnect a pane that had it attaches again.
 use super::{Act, Ctx, Reply, Route, View, ViewInfo};
 use crate::approvals::{self, Said};
 use crate::cmdline::{Pick, Preview};
@@ -41,7 +46,6 @@ use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
 
 pub const INFO: ViewInfo = ViewInfo { name: "chief", title: "Chief", keys: KEYS, commands: COMMANDS, open };
 
@@ -49,6 +53,7 @@ const KEYS: &[KeyHelp] = &[
     help("Ctrl+]", "Leave the pane (hersir-tui chief: close, the session keeps running)"),
     help(">", "At the start of a message: Hersir's commands (>> types a >)"),
     help("Any other key", "Goes to the Chief's CLI, Tab, Esc and Ctrl+C too"),
+    help("Enter", "While the Chief shows in the window or another hersir-tui: show it here"),
     help("Enter  n", "After the session ended: continue it, start a new one"),
     help("a  d  A", "In the calls that wait: approve, discard, approve all"),
     help("Esc", "In the calls that wait: back to the CLI"),
@@ -68,9 +73,6 @@ pub fn act(command: &'static str) -> Reply {
     Reply::Act(Act { view: "chief", card: None, command, arg: None })
 }
 
-/// A pane whose typing got no output for this long attaches again: another client attached since.
-pub const STALE: Duration = Duration::from_secs(1);
-
 /// What the wheel scrolls, in lines.
 const WHEEL: isize = 3;
 
@@ -89,6 +91,37 @@ enum Session {
     Ended,
     /// Hersir refused to open it: its sentence.
     Refused(String),
+}
+
+/// GA-423: where the Chief shows while its session is open and this pane doesn't have it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Elsewhere {
+    /// In the window.
+    Window,
+    /// In another hersir-tui.
+    Tui,
+    /// Nowhere: the place that had it let go.
+    Nowhere,
+}
+
+impl Elsewhere {
+    /// From the place `terminal-taken`'s `by` or `terminals-changed`'s `attachedTo` names ("window", "hersir-tui"); None
+    /// (null): nowhere.
+    fn of(place: Option<&str>) -> Elsewhere {
+        match place {
+            Some("window") => Elsewhere::Window,
+            Some(_) => Elsewhere::Tui,
+            None => Elsewhere::Nowhere,
+        }
+    }
+
+    fn sentence(self) -> &'static str {
+        match self {
+            Elsewhere::Window => "The Chief is shown in the window.",
+            Elsewhere::Tui => "The Chief is shown in another hersir-tui.",
+            Elsewhere::Nowhere => "The Chief isn't shown anywhere.",
+        }
+    }
 }
 
 /// The Approve list for the chat, while open.
@@ -113,8 +146,8 @@ pub struct Chief {
     at_start: bool,
     /// Just attached: output until the attach's first message (seq 1) is from before it, and is skipped.
     attaching: bool,
-    /// Typing was sent at this time and no output came since.
-    unanswered: Option<Instant>,
+    /// GA-423: another place took the terminal (`View::taken`): where it shows now. None while this pane has it.
+    elsewhere: Option<Elsewhere>,
     calls: Option<Calls>,
     /// Open at the next draw: continuing (false) or a new session (true).
     open_next: Option<bool>,
@@ -132,7 +165,7 @@ impl Chief {
             size: (0, 0),
             at_start: true,
             attaching: false,
-            unanswered: None,
+            elsewhere: None,
             calls: None,
             open_next: None,
             bar_at: Rect::default(),
@@ -158,18 +191,22 @@ impl Chief {
                 self.at_start = true;
                 self.attach(ctx);
             }
-            Err(e) => self.session = Session::Refused(e.0),
+            Err(e) => {
+                self.session = Session::Refused(e.0);
+                self.elsewhere = None;
+            }
         }
     }
 
-    /// Attaches (again): a clean screen, then what the terminal kept and its output from now on; the terminal gets this
-    /// pane's size, which another client may have changed.
+    /// Attaches (again), which takes the terminal from the place that had it (GA-423): a clean screen (a new emulator),
+    /// then what the terminal kept and its output from now on; the terminal gets this pane's size, which the other place
+    /// may have changed, so the CLI draws itself again at it.
     fn attach(&mut self, ctx: &Ctx) {
         let Some(id) = self.id() else { return };
         let (cols, rows) = self.size;
         self.screen = Emulator::new(rows, cols, ctx.theme);
         self.attaching = true;
-        self.unanswered = None;
+        self.elsewhere = None;
         if let Err(e) = ctx.source.attach(&id) {
             // gone meanwhile: it ended
             self.session = if ctx.source.chief_terminal_thread().is_ok_and(|t| t.terminal_id.as_deref() == Some(id.as_str())) {
@@ -182,7 +219,8 @@ impl Chief {
         ctx.source.send("terminal_resize", json!({ "id": id, "cols": cols, "rows": rows }));
     }
 
-    /// The terminal takes the size of `screen` when it changed.
+    /// The terminal takes the size of `screen` when it changed; while the Chief shows elsewhere only the pane does (GA-423:
+    /// the place that has a terminal sends its size), and Enter sends it as it takes the Chief back.
     fn fit(&mut self, screen: Rect, ctx: &Ctx) {
         let size = (screen.width.max(1), screen.height.max(1));
         if size == self.size {
@@ -190,24 +228,39 @@ impl Chief {
         }
         self.size = size;
         self.screen.resize(size.1, size.0);
-        if let Some(id) = self.id() {
+        if self.elsewhere.is_none()
+            && let Some(id) = self.id()
+        {
             ctx.source.send("terminal_resize", json!({ "id": id, "cols": size.0, "rows": size.1 }));
         }
     }
 
-    /// Bytes typed into the CLI. A pane that got no output since its typing a moment ago attaches again first. `shows`:
-    /// what was typed always shows in the CLI (a character, a paste), so no output for it means another client gets it.
-    fn type_bytes(&mut self, bytes: &[u8], shows: bool, ctx: &Ctx) {
-        if self.unanswered.is_some_and(|at| at.elapsed() >= STALE) {
-            self.attach(ctx);
-        }
+    /// GA-423: Enter, or opening the pane, while the Chief shows elsewhere: it shows here again, at a message's start.
+    fn take_back(&mut self, ctx: &Ctx) {
+        self.at_start = true;
+        self.attach(ctx);
+    }
+
+    /// GA-423: while the Chief shows elsewhere, where it shows now, from Hersir's list (after a reconnect, which no
+    /// `terminals-changed` may follow).
+    fn where_now(&mut self, ctx: &Ctx) {
         let Some(id) = self.id() else { return };
+        if let Ok(list) = ctx.source.call("terminal_list", json!({}))
+            && let Some(t) = list.as_array().and_then(|l| l.iter().find(|t| t.get("id").and_then(Value::as_str) == Some(id.as_str())))
+        {
+            self.elsewhere = Some(Elsewhere::of(t.get("attachedTo").and_then(Value::as_str)));
+        }
+    }
+
+    /// Bytes typed into the CLI; none while the Chief shows elsewhere (GA-423).
+    fn type_bytes(&mut self, bytes: &[u8], ctx: &Ctx) {
+        let Some(id) = self.id() else { return };
+        if self.elsewhere.is_some() {
+            return;
+        }
         self.screen.bottom();
         let (data, binary) = emulator::input_text(bytes);
         ctx.source.send("terminal_input", json!({ "id": id, "data": data, "binary": binary }));
-        if shows {
-            self.unanswered.get_or_insert_with(Instant::now);
-        }
     }
 
     /// Ends the session (`terminal_close`).
@@ -217,6 +270,7 @@ impl Chief {
         match ctx.source.terminal_close(&id) {
             Ok(()) => {
                 self.session = Session::Ended;
+                self.elsewhere = None;
                 Reply::Done
             }
             Err(e) => Reply::Say(e.0),
@@ -300,7 +354,7 @@ impl Chief {
             left.push(Span::styled(format!(" · {runs_on}"), t.faint()));
         }
         let back = self.screen.scrolled();
-        if back > 0 && self.calls.is_none() {
+        if back > 0 && self.calls.is_none() && self.elsewhere.is_none() {
             left.push(Span::styled(format!(" · {back} lines up"), t.faint()));
         }
         let typing = ctx.focused && self.terminal();
@@ -403,19 +457,16 @@ impl Chief {
         f.buffer_mut().set_line(area.x, last.y, &cut_line(vec![Span::styled(keys, t.faint())], w), area.width);
     }
 
-    /// The pane after the session ended or wasn't opened: the last screen (when it ended) and, at the bottom, what
+    /// The pane when it doesn't draw the CLI: after the session ended or wasn't opened, and while the Chief shows
+    /// elsewhere (GA-423): the last screen (when it ended; nothing while it shows elsewhere) and, at the bottom, what
     /// happened and its keys.
-    fn draw_ended(&mut self, f: &mut Frame, area: Rect, ctx: &Ctx) {
+    fn draw_said(&mut self, f: &mut Frame, area: Rect, ctx: &Ctx) {
         let t = ctx.theme;
-        let (said, style) = match &self.session {
-            Session::Ended => ("The Chief's session ended.".to_string(), t.strong()),
-            Session::Refused(why) => (why.clone(), t.danger()),
-            _ => ("Opening the Chief's session…".to_string(), t.faint()),
-        };
-        let keys = match &self.session {
-            Session::Ended => "Enter continues it · n starts a new one",
-            Session::Refused(_) => "Enter tries again · n starts a new session",
-            _ => "",
+        let (said, style, keys) = match (&self.session, self.elsewhere) {
+            (Session::Open { .. }, Some(e)) => (e.sentence().to_string(), t.strong(), "Enter: show it here"),
+            (Session::Ended, _) => ("The Chief's session ended.".to_string(), t.strong(), "Enter continues it · n starts a new one"),
+            (Session::Refused(why), _) => (why.clone(), t.danger(), "Enter tries again · n starts a new session"),
+            _ => ("Opening the Chief's session…".to_string(), t.faint(), ""),
         };
         let w = area.width as usize;
         let mut lines = text::wrap(&[Span::styled(said, style)], w, &[Span::raw(" ")], &[Span::raw(" ")]);
@@ -468,8 +519,9 @@ impl View for Chief {
             self.draw_calls(f, body, ctx);
             return;
         }
-        if !matches!(self.session, Session::Open { .. }) {
-            self.draw_ended(f, body, ctx);
+        // GA-423: while the Chief shows elsewhere the pane doesn't draw it, and says where it is
+        if !matches!(self.session, Session::Open { .. }) || self.elsewhere.is_some() {
+            self.draw_said(f, body, ctx);
             return;
         }
         let cursor = self.screen.draw(f.buffer_mut(), body, ctx.theme);
@@ -485,14 +537,24 @@ impl View for Chief {
             return self.calls_key(k, ctx);
         }
         match &self.session {
+            // GA-423: the Chief shows elsewhere: no key reaches the CLI. Enter shows it here, `>` opens the command line
+            // as at a message's start, the rest do nothing (Ctrl+] leaves the pane: the app's)
+            Session::Open { .. } if self.elsewhere.is_some() => {
+                if ctx.data.settings.keys.is_command(&k) {
+                    return Reply::Cmd;
+                }
+                if k.code == KeyCode::Enter {
+                    self.take_back(ctx);
+                }
+                Reply::Done
+            }
             Session::Open { .. } => {
                 // `>` (or where `[keys]` moved it) at a message's start: Hersir's command line
                 if self.at_start && ctx.data.settings.keys.is_command(&k) {
                     return Reply::Cmd;
                 }
                 let Some(bytes) = emulator::key_bytes(&k, self.screen.application_cursor()) else { return Reply::Done };
-                let shows = matches!(k.code, KeyCode::Char(_)) && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
-                self.type_bytes(&bytes, shows, ctx);
+                self.type_bytes(&bytes, ctx);
                 let enter = k.code == KeyCode::Enter && !k.modifiers.intersects(KeyModifiers::ALT | KeyModifiers::SHIFT);
                 self.at_start = enter || is_ctrl_c(&k);
                 Reply::Done
@@ -519,7 +581,8 @@ impl View for Chief {
                     c.top = if up { c.top.saturating_sub(WHEEL as usize) } else { c.top + WHEEL as usize };
                     return Reply::Done;
                 }
-                if !self.screen_at.contains(at) {
+                // GA-423: while the Chief shows elsewhere there is nothing to scroll, and nothing goes to the CLI
+                if !self.screen_at.contains(at) || self.elsewhere.is_some() {
                     return Reply::Done;
                 }
                 let (col, row) = (at.x - self.screen_at.x, at.y - self.screen_at.y);
@@ -542,7 +605,8 @@ impl View for Chief {
 
     fn output(&mut self, terminal_id: &str, seq: u64, data: &[u8], ctx: &Ctx) {
         let Some(id) = self.id() else { return };
-        if id != terminal_id {
+        // GA-423: what comes after another place took it isn't this pane's (it says where the Chief is)
+        if id != terminal_id || self.elsewhere.is_some() {
             return;
         }
         if self.attaching {
@@ -551,7 +615,6 @@ impl View for Chief {
             }
             self.attaching = false;
         }
-        self.unanswered = None;
         self.screen.process(data);
         let answers = self.screen.take_answers();
         if !answers.is_empty() {
@@ -566,24 +629,25 @@ impl View for Chief {
         if matches!(self.session, Session::Open { .. }) { self.screen.reported() } else { None }
     }
 
-    /// Typing that got no output: another client attached since, and this pane attaches again `STALE` after it.
-    fn due(&self) -> Option<Instant> {
-        self.unanswered.map(|at| at + STALE)
-    }
-
-    fn tick(&mut self, ctx: &Ctx) {
-        if self.unanswered.is_some_and(|at| at.elapsed() >= STALE) {
-            self.unanswered = None;
-            self.attach(ctx);
+    /// GA-423: the window or another hersir-tui took the Chief: the pane stops drawing it and says where it is.
+    fn taken(&mut self, terminal_id: &str, by: &str, _ctx: &Ctx) {
+        if self.id().as_deref() != Some(terminal_id) {
+            return;
         }
+        self.elsewhere = Some(Elsewhere::of(Some(by)));
+        self.attaching = false;
     }
 
     fn paste(&mut self, text: &str, ctx: &Ctx) -> Reply {
         if !self.terminal() {
             return Reply::Ignored;
         }
+        // GA-423: nothing reaches the CLI while it shows elsewhere
+        if self.elsewhere.is_some() {
+            return Reply::Done;
+        }
         let bytes = emulator::paste_bytes(text, self.screen.bracketed_paste());
-        self.type_bytes(&bytes, true, ctx);
+        self.type_bytes(&bytes, ctx);
         self.at_start = false;
         Reply::Done
     }
@@ -594,14 +658,30 @@ impl View for Chief {
             let mine = list.as_array().and_then(|l| l.iter().find(|t| t.get("id").and_then(Value::as_str) == Some(id.as_str())));
             if mine.is_none_or(|t| t.get("ended").is_some_and(|e| !e.is_null())) {
                 self.session = Session::Ended;
+                self.elsewhere = None;
+            } else if self.elsewhere.is_some()
+                && let Some(t) = mine
+            {
+                // GA-423: while the Chief shows elsewhere, the pane says where it shows now
+                self.elsewhere = Some(Elsewhere::of(t.get("attachedTo").and_then(Value::as_str)));
             }
         }
-        // connected again (or back from your editor): attach again; a session that ended meanwhile shows as ended
+        // connected again (or back from your editor): attach again, unless another place had the Chief (then where it
+        // shows now); a session that ended meanwhile shows as ended
         if changed.all {
             match &self.session {
                 Session::Open { id, .. } => match ctx.source.chief_terminal_thread() {
-                    Ok(t) if t.terminal_id.as_deref() == Some(id.as_str()) => self.attach(ctx),
-                    Ok(_) => self.session = Session::Ended,
+                    Ok(t) if t.terminal_id.as_deref() == Some(id.as_str()) => {
+                        if self.elsewhere.is_none() {
+                            self.attach(ctx);
+                        } else {
+                            self.where_now(ctx);
+                        }
+                    }
+                    Ok(_) => {
+                        self.session = Session::Ended;
+                        self.elsewhere = None;
+                    }
                     Err(_) => {}
                 },
                 Session::Refused(_) => self.open_next = Some(false),
@@ -620,6 +700,9 @@ impl View for Chief {
                 self.calls = None;
                 if !open {
                     self.open_next = Some(false);
+                } else if self.elsewhere.is_some() {
+                    // GA-423: opening the pane takes the Chief, as at start
+                    self.take_back(ctx);
                 }
                 Reply::Done
             }
@@ -635,9 +718,9 @@ impl View for Chief {
             "stop" => Reply::Say("The Chief's session isn't running.".into()),
             "stop-now" => self.close(ctx),
             "approve" => self.open_calls(ctx),
-            // `>>`: one plain `>` for the CLI
+            // `>>`: one plain `>` for the CLI (none while the Chief shows elsewhere: GA-423)
             "type" if open => {
-                self.type_bytes(arg.unwrap_or_default().as_bytes(), true, ctx);
+                self.type_bytes(arg.unwrap_or_default().as_bytes(), ctx);
                 self.at_start = false;
                 Reply::Done
             }

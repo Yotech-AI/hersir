@@ -18,11 +18,21 @@
 //!   - `watch` `{events}`: answers `{}`; then Hersir's events with the window's payloads, as `{"method": "event",
 //!     "params": {"name", "payload"}}`, through Remote's queues (`events::watch_local`): `run-events` and `chat-events`
 //!     at most once per run or chat every 250 ms, in order, and no change before the runs' and chats' events that came
-//!     first. A new `watch` replaces the list; an empty one stops them.
+//!     first. A new `watch` replaces the list; an empty one stops them. `terminals-changed` lists each terminal's
+//!     `attachedTo`: "window", "hersir-tui" or null (GA-423).
 //!   - `attach` `{id}`: answers `{}`; then the terminal's output as `{"method": "terminal-output", "params": {"id",
-//!     "seq", "data": <base64>}}`, `seq` rising from 1, first what the terminal kept. `detach` `{id}` ends it and answers
-//!     `{}`. One place at a time, as the window's: attaching here takes the terminal from the window, and back. Its
-//!     input, size and flow control are calls (`terminal_input`, `terminal_resize`, `terminal_ack`).
+//!     "seq", "data": <base64>}}`, `seq` rising from 1, first what the terminal kept. Its input, size and flow control
+//!     are calls (`terminal_input`, `terminal_resize`, `terminal_ack`).
+//!   - **One place at a time** (GA-423), the place that attached last, as the window's terminals: attaching here takes
+//!     the terminal from the window or another client (`attachedTo` "hersir-tui", this API's `APP`), and the window's
+//!     attach, or another client's, takes it from here. The connection that had it then gets `{"jsonrpc": "2.0",
+//!     "method": "terminal-taken", "params": {"id": <the terminal's id>, "by": "window" | "hersir-tui"}}` and no more
+//!     `terminal-output` for it. A Chief's session `chief_terminal_open` starts is "hersir-tui" from the start, so the
+//!     window doesn't take it before this `attach` comes (`Terminals::open_for`; null when none came within 10 s).
+//!   - **Letting go:** `detach` `{id}` answers `{}`; while this connection still has the terminal it is freed at once
+//!     (`attachedTo` null, `terminals-changed`), also when the terminal prints nothing; so is every terminal a
+//!     connection still has when it ends. A `detach`, or an end, of a connection that no longer has the terminal
+//!     changes nothing: the place that took it keeps it.
 //! - The key is checked again before each message: once it is replaced (`terminal_client::new_key`, which also ends
 //!   every connection at once, and the one that asked for it right after its answer), a message is refused (`refused`)
 //!   and the connection ends. A client that stops reading doesn't keep its connection open: its end stops the write.
@@ -195,13 +205,37 @@ struct Conn {
     end: Arc<watch::Sender<bool>>,
     /// Told when an event waits for it (`events::watch_local`).
     wake: Arc<Notify>,
-    /// The terminals it follows: each one's id → whether it still does (`detach` turns it off).
-    attached: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// The terminals it attached to: each one's id → its last attach here (`detach`, a new attach, another place's or
+    /// the connection's end turns it off).
+    attached: Mutex<HashMap<String, Arc<Following>>>,
     calls: Arc<Semaphore>,
     /// `terminal_input`, `terminal_resize` and `terminal_ack`, in the order they came (`lane`).
     lane: mpsc::UnboundedSender<(Option<Value>, String, Value)>,
     /// When the key's use was kept last (`touch`).
     touched: Mutex<Option<Instant>>,
+}
+
+/// One attach of a connection to a terminal (`Conn::attach`), while the terminal's output comes here.
+#[derive(Default)]
+struct Following {
+    /// Still this connection's: not detached, replaced by its own next attach, taken by another place, or ended. Held
+    /// while one of its messages is queued, so `terminal-taken` is the last of them.
+    on: Mutex<bool>,
+    /// Hersir's number for this attach (`terminal::attach_to`), to let go of it (`terminal::detach`).
+    attachment: AtomicU64,
+    /// This connection attaches again: when that takes the terminal from this attach, the client hears nothing.
+    replaced: AtomicBool,
+}
+
+impl Following {
+    fn new() -> Following {
+        Following { on: Mutex::new(true), ..Following::default() }
+    }
+
+    /// Turns it off; whether it was on.
+    fn off(&self) -> bool {
+        std::mem::replace(&mut *lock(&self.on), false)
+    }
 }
 
 /// What goes to the client: one line per message, written in order by the connection's own task.
@@ -283,12 +317,16 @@ where
             },
         }
     }
-    // it has ended: its tasks stop, it watches nothing, and the terminals it followed go on without it
+    // it has ended: its tasks stop, it watches nothing, and the terminals it followed go on without it; those it still
+    // has are freed at once (GA-423), those another place took stay with that place
     let _ = end.send(true);
     lock(&st.clients.open).remove(&id);
     events::unwatch_local(&st.remote, id);
-    for (_, on) in lock(&conn.attached).drain() {
-        on.store(false, Ordering::SeqCst);
+    let attached: Vec<(String, Arc<Following>)> = lock(&conn.attached).drain().collect();
+    for (tid, following) in attached {
+        if following.off() {
+            crate::terminal::detach(&st, &tid, following.attachment.load(Ordering::SeqCst));
+        }
     }
     // what is still queued (a refusal's answer, the new key's status) goes out first, for a moment at most
     let last_words = async {
@@ -445,38 +483,62 @@ impl Conn {
     }
 
     /// `attach`: the terminal `tid`'s output to this client from now on, first what it kept, as `terminal-output` with
-    /// `seq` rising from 1. It replaces the terminal's listener (the window's, or this client's own before).
+    /// `seq` rising from 1. It takes the terminal from the place that had it (the window, another client, or this
+    /// client's own attach before), as "hersir-tui" (GA-423); when another place takes it from here, the client gets
+    /// `terminal-taken` and nothing more of it.
     fn attach(&self, tid: &str) -> Result<(), (String, String)> {
-        let on = Arc::new(AtomicBool::new(true));
-        if let Some(before) = lock(&self.attached).insert(tid.to_string(), on.clone()) {
-            before.store(false, Ordering::SeqCst);
-        }
-        let (out, id, following) = (self.out.clone(), tid.to_string(), on.clone());
+        let following = Arc::new(Following::new());
+        let (out, id, mine) = (self.out.clone(), tid.to_string(), following.clone());
         let mut seq: u64 = 0;
         let listener: gizai_agents::terminal::Output = Box::new(move |bytes| {
-            // detached, or the connection ended: the terminal stops sending here
-            if !following.load(Ordering::SeqCst) {
+            let on = lock(&mine.on);
+            // detached, replaced, taken, or the connection ended: the terminal stops sending here
+            if !*on {
                 return false;
             }
             seq += 1;
             let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
             out.send(&json!({"jsonrpc": "2.0", "method": "terminal-output", "params": {"id": id, "seq": seq, "data": data}}))
         });
-        if let Err(e) = crate::terminal::attach(&self.st, tid, listener) {
-            on.store(false, Ordering::SeqCst);
-            let mut attached = lock(&self.attached);
-            if attached.get(tid).is_some_and(|a| Arc::ptr_eq(a, &on)) {
-                attached.remove(tid);
+        let (out, id, mine) = (self.out.clone(), tid.to_string(), following.clone());
+        let taken: gizai_agents::terminal::Taken = Box::new(move |by| {
+            let mut on = lock(&mine.on);
+            // it let go of it here already, or this connection attached again: nothing to say
+            if !std::mem::replace(&mut *on, false) || mine.replaced.load(Ordering::SeqCst) {
+                return;
             }
-            return Err((e, "failed".into()));
+            out.send(&json!({"jsonrpc": "2.0", "method": "terminal-taken", "params": {"id": id, "by": by.name()}}));
+        });
+        // this connection's attach before keeps the terminal until this one takes it (so it is never free meanwhile, for
+        // the window to take back), and then says nothing: the client still has it
+        let before = lock(&self.attached).get(tid).cloned();
+        if let Some(before) = &before {
+            before.replaced.store(true, Ordering::SeqCst);
         }
-        Ok(())
+        match crate::terminal::attach_to(&self.st, tid, gizai_agents::terminal::Place::HersirTui, listener, taken) {
+            Ok(attachment) => {
+                following.attachment.store(attachment, Ordering::SeqCst);
+                lock(&self.attached).insert(tid.to_string(), following);
+                if let Some(before) = before {
+                    before.off();
+                }
+                Ok(())
+            }
+            Err(e) => {
+                if let Some(before) = before {
+                    before.replaced.store(false, Ordering::SeqCst);
+                }
+                Err((e, "failed".into()))
+            }
+        }
     }
 
-    /// `detach`: no more of the terminal `tid`'s output here. The terminal goes on.
+    /// `detach`: no more of the terminal `tid`'s output here. The terminal goes on; while this connection still has it,
+    /// it is freed at once (`attachedTo` null, GA-423). One another place took since stays with that place.
     fn detach(&self, tid: &str) {
-        if let Some(on) = lock(&self.attached).remove(tid) {
-            on.store(false, Ordering::SeqCst);
+        let Some(following) = lock(&self.attached).remove(tid) else { return };
+        if following.off() {
+            crate::terminal::detach(&self.st, tid, following.attachment.load(Ordering::SeqCst));
         }
     }
 }

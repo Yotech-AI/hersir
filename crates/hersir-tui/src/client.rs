@@ -109,6 +109,9 @@ pub enum Note {
     Event { name: String, payload: Value },
     /// An attached terminal's output (`attach`): its id, the output's number (rising from 1) and the bytes in base64.
     Output { id: String, seq: u64, data: String },
+    /// GA-423: another place took an attached terminal (`terminal-taken`): its id, and the place ("window",
+    /// "hersir-tui"). No more of its output comes.
+    Taken { id: String, by: String },
     /// The connection ended (Hersir quit, restarted or ended it, or `close`): every call waiting gets `CallError::Lost`.
     /// It comes once, last.
     Closed,
@@ -194,12 +197,13 @@ impl Client {
     }
 
     /// A terminal's output from now on (`Note::Output`), first what it kept. Its input, size and flow control are the
-    /// calls `terminal_input`, `terminal_resize` and `terminal_ack`.
+    /// calls `terminal_input`, `terminal_resize` and `terminal_ack`. GA-423: it takes the terminal from the place that
+    /// had it (the window, another hersir-tui); when another place takes it from here, `Note::Taken` comes.
     pub fn attach(&self, terminal_id: &str) -> Result<(), CallError> {
         self.request("attach", json!({"id": terminal_id})).map(drop)
     }
 
-    /// No more of a terminal's output.
+    /// No more of a terminal's output; while this connection has it, Hersir frees it at once (GA-423).
     pub fn detach(&self, terminal_id: &str) -> Result<(), CallError> {
         self.request("detach", json!({"id": terminal_id})).map(drop)
     }
@@ -380,6 +384,7 @@ fn note_of(method: &str, params: &Value) -> Option<Note> {
     match method {
         "event" => Some(Note::Event { name: text("name")?, payload: params.get("payload").cloned().unwrap_or(Value::Null) }),
         "terminal-output" => Some(Note::Output { id: text("id")?, seq: params.get("seq").and_then(Value::as_u64)?, data: text("data")? }),
+        "terminal-taken" => Some(Note::Taken { id: text("id")?, by: text("by")? }),
         _ => None,
     }
 }

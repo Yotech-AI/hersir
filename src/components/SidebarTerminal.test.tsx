@@ -212,7 +212,7 @@ const item = (label: string) => menu()!.items.find((x) => "label" in x && x.labe
 const GIZAI = "/home/you/Herd/gizai";
 const KADE41 = "/home/you/.local/share/gizai/worktrees/KADE/KADE-41";
 const term = (id: string, more: Partial<TerminalSession> = {}): TerminalSession => ({
-  id, name: "gizai", folder: GIZAI, folderPath: "~/Herd/gizai", taskId: null, shell: "zsh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 1, ...more,
+  id, name: "gizai", folder: GIZAI, folderPath: "~/Herd/gizai", taskId: null, shell: "zsh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 1, attachedTo: null, ...more,
 });
 const three = () => [
   term("t1"),

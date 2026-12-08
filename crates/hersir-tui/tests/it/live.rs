@@ -517,3 +517,30 @@ fn after_hersir_restarts_during_a_live_run_its_log_goes_on_without_missing_or_do
     assert_eq!(count(&lines, "Read resources/views/admin/orders/index.blade.php"), 1, "the demo's last event once");
     assert_eq!(count(&lines, "I'll pick up where the last run stopped"), 1, "the demo's first text once");
 }
+
+/// GA-423, on the real client: Hersir's `terminal-taken` for the Chief's terminal makes the pane say where the Chief is,
+/// `terminals-changed` keeps that right while it shows elsewhere, and Enter in the pane attaches again.
+#[test]
+fn the_chiefs_pane_hears_terminal_taken_and_terminals_changed_from_hersir_and_enter_attaches_again() {
+    let fake = FakeHersir::start();
+    let (mut s, rx) = screen(&fake, 160, 30);
+    let attaches = || fake.requests().iter().filter(|r| r["method"] == "attach").count();
+    pump_until(&mut s, &rx, SECOND, "the Chief's pane attached", |_| attaches() == 1);
+    let id = hersir_tui::demo::DEMO_TERMINAL;
+    fake.take(id, "window");
+    pump_until(&mut s, &rx, SECOND, "the window's sentence", |s| s.shows("The Chief is shown in the window."));
+    assert!(s.shows("Enter: show it here"), "{}", s.text());
+    fake.emit("terminals-changed", json!([{"id": id, "name": "Chief", "ended": null, "attachedTo": null}]));
+    pump_until(&mut s, &rx, SECOND, "nowhere", |s| s.shows("The Chief isn't shown anywhere."));
+    fake.emit("terminals-changed", json!([{"id": id, "name": "Chief", "ended": null, "attachedTo": "hersir-tui"}]));
+    pump_until(&mut s, &rx, SECOND, "another hersir-tui", |s| s.shows("The Chief is shown in another hersir-tui."));
+    assert_eq!(attaches(), 1, "none of it takes the Chief back");
+    s.keys("Tab");
+    assert_eq!((s.app.focus, s.view()), (0, "chief"));
+    let calls = fake.calls().len();
+    s.keys("Enter");
+    pump_until(&mut s, &rx, SECOND, "attached again", |s| attaches() == 2 && !s.shows("Enter: show it here"));
+    let after: Vec<String> = fake.calls()[calls..].iter().map(|(c, _)| c.clone()).collect();
+    assert!(after.iter().any(|c| c == "terminal_resize"), "the pane's size after it: {after:?}");
+    assert!(!after.iter().any(|c| c == "terminal_input"), "Enter isn't typed into the CLI: {after:?}");
+}

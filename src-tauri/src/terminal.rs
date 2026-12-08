@@ -10,11 +10,15 @@
 //! - GA-407: the Chief's CLI runs in one too, named "Chief" (`chief_terminal`, contract C2): not in an Editor folder but in
 //!   the Chief's own (`<data>/lead`), and opened only by a caller on this computer (`chief_terminal_open`, on `LOCAL`).
 //!   From then on it is a terminal like the others: listed, attached, typed into, resized, closed and ended at a quit.
+//! - GA-423: a terminal shows in one place at a time, the place that attached last: the window (`terminal_attach`) or
+//!   the terminal app (C1's `attach`, `client`). Each lists the place it shows in as `attachedTo` ("window",
+//!   "hersir-tui" or null), and every change of that goes out as `terminals-changed`. The window learns from it that
+//!   another place took a terminal; a client hears it as C1's `terminal-taken`.
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gizai_agents::terminal::{self, Changed, Output, Start, TerminalSession};
+use gizai_agents::terminal::{self, Changed, Output, Place, Start, Taken, TerminalSession};
 use tauri::State;
 
 use crate::AppState;
@@ -44,9 +48,22 @@ pub fn open_with(st: &AppState, folder: &str, cols: u16, rows: u16, name: Option
     st.terminals.open(start, changed(st))
 }
 
-/// Sends the terminal's output to `output`: what it kept first, then what comes.
+/// The window's attach: the terminal's output to `output`, what it kept first, then what comes. It takes the terminal
+/// from the place that had it (`attachedTo` "window").
 pub fn attach(st: &AppState, id: &str, output: Output) -> R<()> {
     st.terminals.attach(id, output)
+}
+
+/// GA-423: `place`'s attach (C1's: `Place::HersirTui`), as the window's. The place that had the terminal hears who took
+/// it through its own `taken`, as this one will. Answers the attach's number, for `detach`.
+pub fn attach_to(st: &AppState, id: &str, place: Place, output: Output, taken: Taken) -> R<u64> {
+    st.terminals.attach_to(id, place, output, Some(taken))
+}
+
+/// GA-423: the place that attached with `attachment` lets the terminal go: freed at once (`attachedTo` null, told),
+/// unless another place took it since.
+pub fn detach(st: &AppState, id: &str, attachment: u64) {
+    st.terminals.detach(id, attachment)
 }
 
 /// Gizai quits: every terminal ends (SIGHUP, the pseudo-terminal closed, SIGKILL after 3 s; on Windows the Job Object),

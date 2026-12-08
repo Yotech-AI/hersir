@@ -196,21 +196,22 @@ pub trait View {
     fn about(&self) -> About {
         About::default()
     }
-    /// It is a terminal now (the Chief's pane, its session open): while its pane has the focus every key is its, Ctrl+C,
-    /// q, ?, i, Tab, Esc, `/` and `:` too, but the leave key (`keys::is_leave`); the command key (`>`, or where `[keys]` moved it) at a message's start it
-    /// answers with `Reply::Cmd`.
+    /// It is a terminal now (the Chief's pane, its session open, also while it shows elsewhere: GA-423): while its pane
+    /// has the focus every key is its, Ctrl+C, q, ?, i, Tab, Esc, `/` and `:` too, but the leave key (`keys::is_leave`);
+    /// the command key (`>`, or where `[keys]` moved it) at a message's start it answers with `Reply::Cmd`.
     fn terminal(&self) -> bool {
         false
     }
     /// An attached terminal's output (`Live::Output`): its id, its number from 1 after each attach, its bytes.
     fn output(&mut self, _terminal_id: &str, _seq: u64, _data: &[u8], _ctx: &Ctx) {}
+    /// GA-423: another place took an attached terminal (`Live::Taken`): its id and that place ("window", "hersir-tui").
+    fn taken(&mut self, _terminal_id: &str, _by: &str, _ctx: &Ctx) {}
     /// A paste while its pane has the focus and it is a terminal: the whole text at once.
     fn paste(&mut self, _text: &str, _ctx: &Ctx) -> Reply {
         Reply::Ignored
     }
-    /// When it wants `tick` though nothing happens (the Chief's pane: when its typing has had no output for
-    /// `chief::STALE`; Settings each second while a pairing's code runs out or a sign-in waits): the program comes back
-    /// then, and draws after it.
+    /// When it wants `tick` though nothing happens (Settings each second while a pairing's code runs out or a sign-in
+    /// waits): the program comes back then, and draws after it.
     fn due(&self) -> Option<Instant> {
         None
     }

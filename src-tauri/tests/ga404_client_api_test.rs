@@ -757,6 +757,216 @@ fn attach_streams_a_terminals_output_with_rising_seq_and_input_resize_ack_and_de
     assert!(terminal_log(&h).is_empty(), "{:?}", terminal_log(&h));
 }
 
+// ---- GA-423: one place at a time ----
+
+/// Where `terminal_list` (through C1) says terminal `id` shows: "window", "hersir-tui" or null.
+#[cfg(unix)]
+async fn attached_to(c: &mut Client, id: &str) -> Value {
+    let list = c.ok("terminal_list", json!({})).await;
+    let t = list.as_array().unwrap().iter().find(|t| t["id"] == id).unwrap_or_else(|| panic!("{id} in {list}")).clone();
+    assert!(t.as_object().unwrap().contains_key("attachedTo"), "every terminal lists attachedTo: {t}");
+    t["attachedTo"].clone()
+}
+
+/// The last `terminals-changed` that came, as `attachedTo` of terminal `id`.
+#[cfg(unix)]
+fn told_attached_to(c: &Client, id: &str) -> Option<Value> {
+    c.events().iter().rev().find(|(name, _)| name == "terminals-changed")
+        .and_then(|(_, list)| list.as_array()?.iter().find(|t| t["id"] == id).map(|t| t["attachedTo"].clone()))
+}
+
+/// The `terminal-taken` messages that came for `id`, and the index of the first.
+#[cfg(unix)]
+fn takens(c: &Client, id: &str) -> (Vec<Value>, Option<usize>) {
+    let list: Vec<(usize, Value)> = c.seen.iter().enumerate()
+        .filter(|(_, (_, v))| v["method"] == "terminal-taken" && v["params"]["id"] == id).map(|(i, (_, v))| (i, v.clone())).collect();
+    (list.iter().map(|(_, v)| v.clone()).collect(), list.first().map(|(i, _)| *i))
+}
+
+/// The window's `terminal_attach`: its listener keeps the bytes; false once `gone` (the window closed or reloaded).
+#[cfg(unix)]
+fn window_attach(h: &Hersir, id: &str) -> std::sync::Arc<std::sync::Mutex<Vec<u8>>> {
+    let got = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mine = got.clone();
+    gizai_lib::terminal::attach(&h.st, id, Box::new(move |b| {
+        mine.lock().unwrap().extend_from_slice(&b);
+        true
+    })).unwrap();
+    got
+}
+
+/// A /bin/sh terminal in KADE's folder, which nothing has attached to yet: its id.
+#[cfg(unix)]
+fn shell_terminal(h: &Hersir) -> String {
+    let folder = match gizai_lib::editor::folders(&h.st).unwrap().into_iter().find(|f| f.kind == gizai_core::editor::Kind::Project) {
+        Some(f) => f.id,
+        None => project(h).1.display().to_string(),
+    };
+    gizai_lib::terminal::open_with(&h.st, &folder, 80, 24, None, Some((PathBuf::from("/bin/sh"), vec![]))).unwrap().id
+}
+
+#[cfg(unix)]
+#[test]
+fn the_windows_attach_takes_a_terminal_from_a_client_which_gets_terminal_taken_by_window_and_no_more_output() {
+    let h = hersir();
+    let id = shell_terminal(&h);
+    h.on(async {
+        let mut c = Client::welcomed(&h).await;
+        assert_eq!(c.request("watch", json!({"events": ["terminals-changed"]})).await["result"], json!({}));
+        assert_eq!(attached_to(&mut c, &id).await, Value::Null, "a new terminal shows nowhere");
+
+        // the client's attach: "hersir-tui", in the list and in terminals-changed
+        assert_eq!(c.request("attach", json!({"id": id})).await["result"], json!({}));
+        assert_eq!(attached_to(&mut c, &id).await, "hersir-tui");
+        let end = Instant::now() + Duration::from_secs(10);
+        while told_attached_to(&c, &id) != Some(json!("hersir-tui")) {
+            assert!(Instant::now() < end, "terminals-changed never said hersir-tui: {:?}", c.events());
+            c.gather(Duration::from_millis(100)).await;
+        }
+        c.ok("terminal_input", json!({"id": id, "data": "echo one-$((0+1))\n", "binary": false})).await;
+        let end = Instant::now() + Duration::from_secs(20);
+        while !output(&c, &id, 0).0.contains("one-1") {
+            assert!(Instant::now() < end, "never showed one-1: {:?}", output(&c, &id, 0).0);
+            c.gather(Duration::from_millis(100)).await;
+        }
+
+        // the window takes it: the client hears it, word for word, once
+        let window = window_attach(&h, &id);
+        c.wait_for("terminal-taken", 10, |seen| seen.iter().any(|(_, v)| v["method"] == "terminal-taken")).await;
+        let (taken, at) = takens(&c, &id);
+        assert_eq!(taken, vec![json!({"jsonrpc": "2.0", "method": "terminal-taken", "params": {"id": id, "by": "window"}})]);
+        assert_eq!(attached_to(&mut c, &id).await, "window");
+        let end = Instant::now() + Duration::from_secs(10);
+        while told_attached_to(&c, &id) != Some(json!("window")) {
+            assert!(Instant::now() < end, "terminals-changed never said window: {:?}", c.events());
+            c.gather(Duration::from_millis(100)).await;
+        }
+
+        // the window gets what it kept and what comes; the client nothing more
+        h.st.terminals.input(&id, "echo two-$((1+1))\n", false).unwrap();
+        until("the window shows two-2", || String::from_utf8_lossy(&window.lock().unwrap()).contains("two-2").then_some(()));
+        assert!(String::from_utf8_lossy(&window.lock().unwrap()).contains("one-1"), "what the terminal kept first");
+        c.gather(Duration::from_millis(500)).await;
+        let (text, seqs) = output(&c, &id, at.unwrap());
+        assert_eq!((text.as_str(), seqs.len()), ("", 0), "no terminal-output after terminal-taken");
+        assert_eq!(takens(&c, &id).0.len(), 1, "told once");
+
+        // the client's detach and its connection's end change nothing now: the window keeps it
+        assert_eq!(c.request("detach", json!({"id": id})).await["result"], json!({}));
+        assert_eq!(attached_to(&mut c, &id).await, "window");
+        drop(c);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(h.st.terminals.list()[0].attached_to, Some(gizai_agents::terminal::Place::Window), "the place that took it keeps it");
+        let had = window.lock().unwrap().len();
+        h.st.terminals.input(&id, "echo three-$((1+2))\n", false).unwrap();
+        until("the window still shows it live", || (window.lock().unwrap().len() > had
+            && String::from_utf8_lossy(&window.lock().unwrap()).contains("three-3")).then_some(()));
+    });
+    h.st.terminals.close(&id).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn of_two_clients_the_one_that_attached_last_has_the_terminal_the_other_hears_terminal_taken_by_hersir_tui_and_its_detach_changes_nothing() {
+    let h = hersir();
+    let id = shell_terminal(&h);
+    h.on(async {
+        let mut one = Client::welcomed(&h).await;
+        let mut two = Client::welcomed(&h).await;
+        assert_eq!(one.request("attach", json!({"id": id})).await["result"], json!({}));
+        assert_eq!(two.request("attach", json!({"id": id})).await["result"], json!({}));
+        one.wait_for("terminal-taken", 10, |seen| seen.iter().any(|(_, v)| v["method"] == "terminal-taken")).await;
+        let (taken, at) = takens(&one, &id);
+        assert_eq!(taken, vec![json!({"jsonrpc": "2.0", "method": "terminal-taken", "params": {"id": id, "by": "hersir-tui"}})]);
+        assert_eq!(attached_to(&mut two, &id).await, "hersir-tui");
+
+        // two attaches again (Enter in its pane, a reconnect): it keeps the terminal and hears nothing
+        assert_eq!(two.request("attach", json!({"id": id})).await["result"], json!({}));
+        two.gather(Duration::from_millis(300)).await;
+        assert!(takens(&two, &id).0.is_empty(), "its own attach again isn't a take: {:?}", takens(&two, &id).0);
+
+        // one's detach: two keeps it, live
+        assert_eq!(one.request("detach", json!({"id": id})).await["result"], json!({}));
+        assert_eq!(attached_to(&mut two, &id).await, "hersir-tui", "a detach of the place that lost it changes nothing");
+        let from = two.seen.len();
+        two.ok("terminal_input", json!({"id": id, "data": "echo live-$((2+2))\n", "binary": false})).await;
+        let end = Instant::now() + Duration::from_secs(20);
+        while !output(&two, &id, from).0.contains("live-4") {
+            assert!(Instant::now() < end, "two never showed live-4: {:?}", output(&two, &id, from).0);
+            two.gather(Duration::from_millis(100)).await;
+        }
+        one.gather(Duration::from_millis(300)).await;
+        assert_eq!(output(&one, &id, at.unwrap()).1.len(), 0, "one gets no output after terminal-taken");
+        // one's connection ends: two keeps it too
+        drop(one);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(attached_to(&mut two, &id).await, "hersir-tui");
+
+        // two's detach frees it at once, with nothing printed
+        let mut watcher = Client::welcomed(&h).await;
+        assert_eq!(watcher.request("watch", json!({"events": ["terminals-changed"]})).await["result"], json!({}));
+        assert_eq!(two.request("detach", json!({"id": id})).await["result"], json!({}));
+        assert_eq!(attached_to(&mut two, &id).await, Value::Null, "null at once, also when the terminal prints nothing");
+        let end = Instant::now() + Duration::from_secs(10);
+        while told_attached_to(&watcher, &id) != Some(Value::Null) {
+            assert!(Instant::now() < end, "terminals-changed never said null: {:?}", watcher.events());
+            watcher.gather(Duration::from_millis(100)).await;
+        }
+        assert!(takens(&two, &id).0.is_empty(), "letting go isn't being taken");
+
+        // a connection that ends while it has the terminal frees it at once too
+        assert_eq!(two.request("attach", json!({"id": id})).await["result"], json!({}));
+        assert_eq!(attached_to(&mut watcher, &id).await, "hersir-tui");
+        let changes = watcher.events().len();
+        drop(two);
+        let end = Instant::now() + Duration::from_secs(10);
+        while watcher.events().len() == changes || told_attached_to(&watcher, &id) != Some(Value::Null) {
+            assert!(Instant::now() < end, "the end never freed it: {:?}", watcher.events());
+            watcher.gather(Duration::from_millis(100)).await;
+        }
+        assert_eq!(attached_to(&mut watcher, &id).await, Value::Null);
+    });
+    h.st.terminals.close(&id).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_client_takes_a_terminal_from_the_window_and_a_window_that_closed_frees_it() {
+    let h = hersir();
+    let id = shell_terminal(&h);
+    // the window has it
+    let window = window_attach(&h, &id);
+    assert_eq!(h.st.terminals.list()[0].attached_to, Some(gizai_agents::terminal::Place::Window));
+    h.on(async {
+        let mut c = Client::welcomed(&h).await;
+        assert_eq!(attached_to(&mut c, &id).await, "window");
+        assert_eq!(c.request("attach", json!({"id": id})).await["result"], json!({}));
+        assert_eq!(attached_to(&mut c, &id).await, "hersir-tui");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let had = window.lock().unwrap().len();
+        c.ok("terminal_input", json!({"id": id, "data": "echo here-$((3+3))\n", "binary": false})).await;
+        let end = Instant::now() + Duration::from_secs(20);
+        while !output(&c, &id, 0).0.contains("here-6") {
+            assert!(Instant::now() < end, "never showed here-6: {:?}", output(&c, &id, 0).0);
+            c.gather(Duration::from_millis(100)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(window.lock().unwrap().len(), had, "the window gets nothing more");
+        assert!(takens(&c, &id).0.is_empty());
+        c.ok("terminal_close", json!({"id": id})).await;
+        c.gather(Duration::from_millis(300)).await;
+        assert!(takens(&c, &id).0.is_empty(), "a close isn't a take");
+    });
+    // a window whose listener fails (it closed or reloaded) frees what it had
+    let id = shell_terminal(&h);
+    gizai_lib::terminal::attach(&h.st, &id, Box::new(|_| false)).unwrap();
+    h.st.terminals.input(&id, "echo bye\n", false).unwrap();
+    until("the window's failing listener frees it", || {
+        (h.st.terminals.list().iter().find(|t| t.id == id)?.attached_to.is_none()).then_some(())
+    });
+    h.st.terminals.close(&id).unwrap();
+}
+
 // ---- files ----
 
 /// Every file under `dir` but the database's own journals.

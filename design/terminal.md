@@ -153,11 +153,33 @@ chief` the only one.
   starts a new one` (`chief_terminal_open` with `fresh` false, or true).
 - **Refused:** a refused `chief_terminal_open` shows Hersir's sentence in `danger` (`The Chief already runs in a terminal
   on Codex: end that session first.`), with `Enter tries again · n starts a new session`.
+- **One place at a time** (GA-423): the Chief shows live in one place, the place that attached last: the window or a
+  hersir-tui, as the window's terminals move between its own places. Opening the pane takes it (at start, `>chief`,
+  `>chief open`, `>chief resume`, `hersir-tui chief`; a session it starts is listed as shown in hersir-tui from the
+  start, so the window doesn't take it first, and shows nowhere when the pane hasn't attached within 10 seconds); the
+  window's Chief terminal then says `Chief is shown in hersir-tui.` with **Show here**. When the window (its Show here)
+  or another hersir-tui takes it, Hersir tells this
+  one (C1's `terminal-taken`), and the pane stops drawing the CLI and says where it is:
+
+  ```text
+   Chief · Claude Code                                                            Ctrl+] leaves
+
+   The Chief is shown in the window.
+   Enter: show it here
+  ```
+
+  At the bottom of the pane, as `The Chief's session ended.` is: `The Chief is shown in the window.`, `The Chief is
+  shown in another hersir-tui.`, or `The Chief isn't shown anywhere.` once the place that had it let go (the window
+  takes it back by itself then, so that one shows a moment only), kept right from `terminals-changed`'s `attachedTo`.
+  Meanwhile no key reaches the CLI and the pane sends it nothing, no size and no acknowledgement: **Enter** shows it
+  here again (a clean screen, then the pane's size, so the CLI draws itself again at it), **Ctrl+]** leaves the pane,
+  **`>`** opens the command line as at a message's start, and other keys, a paste and the wheel do nothing. Typing in
+  a pane never takes the Chief back by itself.
 - **`q` only detaches** (as closing hersir-tui ends its connection): the session keeps running in Hersir, and the next
-  hersir-tui shows it again. Hersir sends a terminal's output to the client that attached last, so of two hersir-tui on
-  one session the one you type in catches up: a pane whose typing got no output for a second attaches again then (no
-  other key needed), shows what the terminal kept and goes on live; the other stands still until you type in it. After
-  a lost connection it attaches again once back.
+  hersir-tui shows it again. A hersir-tui that has the Chief frees it as it closes: the open window shows it live again
+  by itself, and another hersir-tui that showed it elsewhere says `The Chief is shown in the window.` After a lost
+  connection a pane that had the Chief attaches again once back; one that showed it elsewhere asks Hersir where it
+  shows now (`terminal_list`).
 - **`--demo`** has a session of its own on "Claude Code" in the chat "Chief in the terminal" (two calls wait): what you
   type shows, Enter answers that nothing runs, Ctrl+C starts a new line, Ctrl+D on an empty line ends the session as the
   CLI exiting would.
@@ -701,7 +723,7 @@ GitHub and Bitbucket say "Open it in the window: hersir --window."
 - **Live:** a section loads again when Hersir says what it shows changed: the `settings` rows, `backups-changed`,
   `restore-changed`, `update-changed` (`live::SETTINGS_EVENTS`). Remote's pairing and Hersir Cloud's sign-in get no event
   in the terminal: while one waits, its section asks again every 2 seconds and draws each second (`View::due`,
-  `View::tick`, as the Chief's pane), and only then.
+  `View::tick`), and only then.
 - **`--demo`** shows sample settings; its writes say "The demo doesn't change this: it has no Hersir."
 
 ## The command line (GA-419)
@@ -1073,8 +1095,10 @@ With the focus in the pane and its session open, every key goes to the Chief's C
 | `Ctrl+]` | Leave the pane (to the board, shown again when hidden); in `hersir-tui chief`: close, the session keeps running |
 | `>` at the start of a message | Hersir's command line over the pane; `>>` types one `>` |
 
-After the session ended or was refused: `Enter` continues it (tries again), `n` starts a new one. In the calls that wait
-for your OK: `a` approve, `d` discard, `A` approve all, `↑` `↓` (`j` `k`) choose, `Esc` back to the CLI.
+After the session ended or was refused: `Enter` continues it (tries again), `n` starts a new one. While the Chief shows
+in the window or another hersir-tui (GA-423): `Enter` shows it here, `Ctrl+]` leaves the pane, `>` opens the command
+line, and no other key does anything. In the calls that wait for your OK: `a` approve, `d` discard, `A` approve all, `↑`
+`↓` (`j` `k`) choose, `Esc` back to the CLI.
 
 ### At work
 
@@ -1568,15 +1592,17 @@ Hersir on this computer (`hersir.rs`, through `client.rs`); no view knows which 
 ### Live
 
 hersir-tui watches `rows-changed`, `runs-changed`, `run-events`, `chat-events`, `chat-changed` and `terminals-changed`
-(`live::WATCH`; the Chief's pane sees its session end in the last) and loads again what the open views show, as the window does for the same event: `rows-changed`
+(`live::WATCH`; the Chief's pane sees its session end in the last, and while the Chief shows elsewhere, where it shows:
+`attachedTo`) and loads again what the open views show, as the window does for the same event: `rows-changed`
 loads each read whose tables it names (`live::reads`, from `src/lib/tables.ts`; `pending_actions` also after the board or
 memory changed, as a call's preview reads them), `runs-changed` the runs at work, `chat-events` with a message the open
 chat's messages, `chat-changed` whether the Chief answers there. `run-events` (a live run's new events, at most once per
 run every 250 ms) load nothing: the views that show a run take them as they come (`Changed::run_events`). What came
 between two draws loads once (`App::refresh`). An attached terminal's output (`terminal-output`) is no event: it goes to
-the Chief's pane as it comes and loads nothing. It never asks Hersir again by itself: no polling. While an agent works the
-screen is drawn again each second, so how long a run has run counts on; that asks Hersir nothing. The board keeps its
-selection on its card while that card is in the selected column; a card keeps its place.
+the Chief's pane as it comes and loads nothing; so does `terminal-taken` (another place took the terminal, GA-423). It
+never asks Hersir again by itself: no polling. While an agent works the screen is drawn again each second, so how long
+a run has run counts on; that asks Hersir nothing. The board keeps its selection on its card while that card is in the
+selected column; a card keeps its place.
 
 **A lost connection** (Hersir quit, restarted, updated, or replaced the terminal key): the status bar says
 `Reconnecting…`; hersir-tui tries again after 0.25 s, then waiting twice as long each time, at most 5 seconds, with the
