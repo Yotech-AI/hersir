@@ -420,8 +420,9 @@ jobs:
   # version, as scripts/packages.sh fills in a signed release's, in a local tap of this job's own, never
   # Yotech-AI/homebrew-tap. Then:
   # - brew install, brew test (hersir --version) and brew audit --strict pass, and hersir --version says the version;
-  # - the installed Hersir.app passes codesign --verify --deep --strict and holds hersir and hersir-mcp, the hersir
-  #   command starts it from Homebrew's Cellar (so Hersir doesn't update itself), and the caveats show the link line;
+  # - the installed Hersir.app passes codesign --verify --deep --strict and holds hersir, hersir-mcp and hersir-tui
+  #   (GA-417), the hersir command starts it from Homebrew's Cellar (so Hersir doesn't update itself), hersir in a
+  #   terminal (a pseudo-terminal from script) runs the hersir-tui in it, and the caveats show the link line;
   # - nothing the formula installed has the quarantine mark: xattr -p com.apple.quarantine finds none on the app, its
   #   programs or the commands, and xattr finds it on a copy marked here, so the check can see one;
   # - brew uninstall removes it and leaves a data folder as it was.
@@ -534,8 +535,17 @@ jobs:
           test "$(realpath "$brew_prefix/bin/hersir-mcp")" = "$(realpath "$app/Contents/MacOS/hersir-mcp")"
           test -x "$app/Contents/MacOS/hersir" && test -x "$app/Contents/MacOS/hersir-mcp"
           test "$(realpath "$brew_prefix/opt/hersir/Hersir.app")" = "$(realpath "$app")"
+          # hersir-tui (GA-417): the one inside the app, on the PATH too; hersir in a terminal runs it, and with an option
+          # of hersir-tui's own, hersir-tui prints its settings file (perl's alarm ends script, should hersir open the window).
+          test "$(command -v hersir-tui)" = "$brew_prefix/bin/hersir-tui"
+          test "$(realpath "$brew_prefix/bin/hersir-tui")" = "$(realpath "$app/Contents/MacOS/hersir-tui")"
+          test "$(hersir-tui --version)" = "hersir-tui $VERSION"
+          sleep 5 | perl -e 'alarm 60; exec @ARGV' script -q /dev/null "$brew_prefix/bin/hersir" --print-config > "$RUNNER_TEMP/terminal.log" 2>&1 || true
+          cat "$RUNNER_TEMP/terminal.log"
+          grep -q '^\[layout\]' "$RUNNER_TEMP/terminal.log"
           brew info --formula "$TAP/hersir" > "$RUNNER_TEMP/info.txt"
           grep -qF "mkdir -p ~/Applications && ln -sfn $brew_prefix/opt/hersir/Hersir.app ~/Applications/Hersir.app" "$RUNNER_TEMP/info.txt"
+          grep -qF "In a terminal, hersir opens Hersir right there, and hersir --window opens its window." "$RUNNER_TEMP/info.txt"
           grep -qF "brew update && brew upgrade hersir" "$RUNNER_TEMP/info.txt"
 
       - name: codesign --verify passes on the installed Hersir.app
@@ -547,6 +557,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=2 "$app"
           codesign --verify --strict --verbose=2 "$app/Contents/MacOS/hersir-mcp"
+          codesign --verify --strict --verbose=2 "$app/Contents/MacOS/hersir-tui"
 
       - name: No quarantine mark on the app, its programs or the commands
         env:
@@ -555,8 +566,8 @@ jobs:
           set -euxo pipefail
           keg="$(brew --cellar "$TAP/hersir")/$VERSION"
           app="$keg/Hersir.app"
-          for path in "$app" "$app/Contents/MacOS/hersir" "$app/Contents/MacOS/hersir-mcp" "$keg/bin/hersir" \
-            "$(brew --prefix)/bin/hersir" "$(brew --prefix)/bin/hersir-mcp"; do
+          for path in "$app" "$app/Contents/MacOS/hersir" "$app/Contents/MacOS/hersir-mcp" "$app/Contents/MacOS/hersir-tui" "$keg/bin/hersir" \
+            "$(brew --prefix)/bin/hersir" "$(brew --prefix)/bin/hersir-mcp" "$(brew --prefix)/bin/hersir-tui"; do
             if xattr -p com.apple.quarantine "$path"; then echo "$path has the quarantine mark."; exit 1; fi
           done
           if xattr -lr "$keg" | grep com.apple.quarantine; then echo "Something in $keg has the quarantine mark."; exit 1; fi
@@ -581,6 +592,7 @@ jobs:
           keg="$(brew --cellar "$TAP/hersir")/$VERSION"
           brew uninstall --formula "$TAP/hersir"
           test ! -e "$keg" && test ! -e "$(brew --prefix)/bin/hersir" && test ! -e "$(brew --prefix)/bin/hersir-mcp"
+          test ! -e "$(brew --prefix)/bin/hersir-tui" && test ! -L "$(brew --prefix)/bin/hersir-tui"
           test "$(state)" = "$before"
 
   # Whether this pull request (or push to main) changes what the scoop job checks: the Scoop package (packaging/scoop),
@@ -623,9 +635,11 @@ jobs:
   # - Scoop installs it in Windows PowerShell 5.1: hersir --version says the version, in PowerShell and in cmd, through
   #   the hersir command the manifest's pre_install writes (hersir.ps1: Scoop's shim for a window app such as hersir.exe
   #   would print nothing), and hersir without an option starts hersir.exe; hersir-package.txt beside the programs says
-  #   scoop, the Start menu shortcut carries dev.hersir.app and starts hersir.exe in Scoop's current folder, and neither
-  #   program has a Zone.Identifier stream;
-  # - an update to a newer version (the same zip), in PowerShell 7, keeps the shortcut, the mark and the hersir command;
+  #   scoop, the Start menu shortcut carries dev.hersir.app and starts hersir.exe in Scoop's current folder, and no
+  #   program has a Zone.Identifier stream; hersir-tui, Hersir in a terminal (GA-417), is a shim of hersir-tui.exe that
+  #   says the version, in PowerShell and in cmd;
+  # - an update to a newer version (the same zip), in PowerShell 7, keeps the shortcut, the mark, the hersir command and
+  #   hersir-tui;
   # - scoop uninstall hersir, and scoop uninstall hersir --purge, remove the commands and leave the data folders as they
   #   were.
   # It publishes nothing: the bucket gets a release only from scripts/packages.sh, on Jeffrey's computer.
@@ -754,7 +768,7 @@ jobs:
           scoop bucket add hersir $url
           scoop install hersir/hersir
           $prefix = Join-Path $env:USERPROFILE 'scoop\apps\hersir\current'
-          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe')) {
+          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')) {
             if (-not (Test-Path -LiteralPath "$prefix\$exe")) { "::error::Scoop didn't install $exe in $prefix"; exit 1 }
           }
           exit 0
@@ -762,16 +776,18 @@ jobs:
       # The hersir command, through Scoop's shims: shims\hersir.ps1 in PowerShell and shims\hersir.cmd in cmd, which run
       # the hersir.ps1 that pre_install wrote beside the programs, never a shim of the window app hersir.exe itself.
       # Without --version, --help or --backup, hersir starts Hersir and returns: here a stand-in for Start-Process only
-      # notes what it would start. Then the mark beside the programs; the Start menu shortcut, read back as Install reads
-      # install.ps1's; no Zone.Identifier stream, which SmartScreen would stop the programs for.
-      - name: hersir --version, hersir-package.txt, the shortcut and no Zone.Identifier
+      # notes what it would start. hersir-tui (GA-417) is Scoop's shim of the console program hersir-tui.exe, which
+      # says the version itself, and hersir --help tells you to type it. Then the mark beside the programs; the Start
+      # menu shortcut, read back as Install reads install.ps1's; no Zone.Identifier stream, which SmartScreen would stop
+      # the programs for.
+      - name: hersir --version, hersir-tui, hersir-package.txt, the shortcut and no Zone.Identifier
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
           $prefix = Join-Path $env:USERPROFILE 'scoop\apps\hersir\current'
           $shims = Join-Path $env:USERPROFILE 'scoop\shims'
           "hersir is $((Get-Command hersir).Source)"
-          foreach ($shim in @('hersir.ps1', 'hersir.cmd')) {
+          foreach ($shim in @('hersir.ps1', 'hersir.cmd', 'hersir-tui.exe', 'hersir-tui.shim')) {
             if (-not (Test-Path -LiteralPath "$shims\$shim")) { "::error::Scoop made no $shim in $shims"; exit 1 }
           }
           if (Test-Path -LiteralPath "$shims\hersir.exe") { "::error::Scoop made $shims\hersir.exe, a window app's shim, which prints nothing"; exit 1 }
@@ -784,7 +800,16 @@ jobs:
           "hersir --version in cmd: $got"
           if ("$got" -ne "hersir $env:VERSION") { "::error::hersir --version in cmd says $got, not hersir $env:VERSION."; exit 1 }
           $help = (hersir --help) -join "`n"
-          if ($help -notmatch 'Usage: hersir \[--version') { "::error::hersir --help says: $help"; exit 1 }
+          if ($help -notmatch 'Usage: hersir \[--window' -or $help -notmatch 'type hersir-tui for Hersir right there') { "::error::hersir --help says: $help"; exit 1 }
+          "hersir-tui is $((Get-Command hersir-tui).Source)"
+          $got = hersir-tui --version
+          $code = $LASTEXITCODE
+          "hersir-tui --version: $got"
+          if ("$got" -ne "hersir-tui $env:VERSION") { "::error::hersir-tui --version says $got, not hersir-tui $env:VERSION."; exit 1 }
+          if ($code -ne 0) { "::error::hersir-tui --version exited with $code"; exit 1 }
+          $got = cmd /d /c 'hersir-tui --version'
+          "hersir-tui --version in cmd: $got"
+          if ("$got" -ne "hersir-tui $env:VERSION") { "::error::hersir-tui --version in cmd says $got, not hersir-tui $env:VERSION."; exit 1 }
           $global:started = @()
           function global:Start-Process { param([string]$FilePath, [string]$ArgumentList, [string]$WorkingDirectory) $global:started += "$FilePath|$ArgumentList" }
           hersir
@@ -806,7 +831,7 @@ jobs:
           if (-not ($target -like '*\apps\hersir\current\hersir.exe' -and (Test-Path -LiteralPath $target))) {
             "::error::the Start menu shortcut Hersir.lnk should start hersir.exe in Scoop's current folder, $prefix"; exit 1
           }
-          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe')) {
+          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')) {
             if (Get-Item -LiteralPath "$prefix\$exe" -Stream 'Zone.Identifier' -ErrorAction SilentlyContinue) { "::error::$exe has a Zone.Identifier stream."; exit 1 }
           }
           exit 0
@@ -859,6 +884,13 @@ jobs:
           if ("$got" -ne "hersir $env:VERSION") {
             $failed += "after the update, hersir --version in PowerShell 7 says '$got' (exit code $code), not hersir $env:VERSION; hersir is $((Get-Command hersir -ErrorAction SilentlyContinue).Source)"
           }
+          # hersir-tui's shim runs the new version's hersir-tui.exe (GA-417).
+          $got = hersir-tui --version
+          $code = $LASTEXITCODE
+          "hersir-tui --version: $got"
+          if ("$got" -ne "hersir-tui $env:VERSION") {
+            $failed += "after the update, hersir-tui --version says '$got' (exit code $code), not hersir-tui $env:VERSION; hersir-tui is $((Get-Command hersir-tui -ErrorAction SilentlyContinue).Source)"
+          }
           foreach ($f in $failed) { "::error::$f" }
           if ($failed) { exit 1 }
           exit 0
@@ -896,7 +928,7 @@ jobs:
             }
             $shims = Join-Path $env:USERPROFILE 'scoop\shims'
             foreach ($gone in @((Join-Path $env:USERPROFILE 'scoop\apps\hersir'), "$shims\hersir.ps1", "$shims\hersir.cmd", "$shims\hersir",
-                "$shims\hersir-mcp.exe", "$shims\hersir-mcp.shim", (Join-Path $menu 'Hersir.lnk'))) {
+                "$shims\hersir-mcp.exe", "$shims\hersir-mcp.shim", "$shims\hersir-tui.exe", "$shims\hersir-tui.shim", (Join-Path $menu 'Hersir.lnk'))) {
               if (Test-Path -LiteralPath $gone) { "::error::After scoop uninstall (purge: $purge), $gone is still there."; exit 1 }
             }
             $after = (Get-DataState) -join "`n"

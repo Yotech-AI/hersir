@@ -15,9 +15,12 @@
 #   4. over it, what Hersir's own update does: build only, then install. On macOS and Windows that update goes over an
 #      install with the app as it was named before it was called Hersir (GA-233), Gizai.app and Gizai.lnk, which it must
 #      remove. A new install has the hersir names alone (GA-248). Then the checks, and the one line's uninstall.
+#   Each install has hersir-tui, Hersir in a terminal (GA-417): it says the version, the update replaces an older one,
+#   hersir in a terminal (a pseudo-terminal from script) runs it, on Windows the install's folder is on your own PATH,
+#   and the uninstall removes it.
 # - update from 0.16.0: Hersir 0.16.0, installed with its own installer, then updated with this commit's source the
 #   way 0.16.0's own update does it, which can't change any more (GA-248). It must pass 0.16.0's check and restart into
-#   the new Hersir, in 0.16.0's folders.
+#   the new Hersir, in 0.16.0's folders, with hersir-tui beside it, which 0.16.0 didn't have.
 # On Linux the system packages come from the lines install.sh --check --skip-build (to run a ready-made build) and
 # install.sh --check (to build) print for that system, so each distribution's lines are tried too.
 # A release build takes a while, so it runs only on pull requests that change an installer, and by hand. A pull request
@@ -466,7 +469,8 @@ jobs:
       # 1. The one line with the release's ready-made build, on a system with git, ssh-keygen and (on Linux) WebKitGTK 4.1,
       # before Rust and Node.js are set up. Its check names only what Hersir needs to run. Then it checks the signature,
       # installs the build without building, in about a minute (the log says how long), and the installed hersir says
-      # the release's version. On macOS nothing in Hersir.app has a quarantine mark.
+      # the release's version, and so does hersir-tui, which came with it (GA-417). On macOS nothing in Hersir.app has a
+      # quarantine mark.
       - name: The one line with the ready-made build (get.sh)
         if: needs.version.outputs.only != 'true' && runner.os != 'Windows'
         shell: bash
@@ -486,6 +490,10 @@ jobs:
           got="$("$HERSIR_PREFIX/bin/hersir" --version | tail -n 1)" || fail "$HERSIR_PREFIX/bin/hersir --version failed: $got"
           echo "hersir --version: $got"
           [ "$got" = "hersir $VERSION" ] || fail "hersir --version says $got, not hersir $VERSION."
+          tui="$HERSIR_PREFIX/lib/hersir/hersir-tui"
+          got="$("$tui" --version)" || fail "$tui --version failed: $got"
+          echo "hersir-tui --version: $got"
+          [ "$got" = "hersir-tui $VERSION" ] || fail "hersir-tui --version says $got, not hersir-tui $VERSION."
           if [ "$RUNNER_OS" = macOS ]; then
             app="$HERSIR_PREFIX/lib/hersir/Hersir.app"
             if xattr -p com.apple.quarantine "$app" 2>/dev/null; then fail "$app has a quarantine mark."; fi
@@ -515,9 +523,14 @@ jobs:
           $marker = Get-Content -LiteralPath "$env:HERSIR_PREFIX\hersir-installed.txt"
           "installed: $marker"
           if ("$marker" -ne "hersir $env:VERSION") { "hersir-installed.txt says $marker, not hersir $env:VERSION."; exit 1 }
-          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe')) {
+          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')) {
+            if (-not (Test-Path -LiteralPath "$env:HERSIR_PREFIX\$exe")) { "get.ps1 installed no $exe."; exit 1 }
             if (Get-Item -LiteralPath "$env:HERSIR_PREFIX\$exe" -Stream 'Zone.Identifier' -ErrorAction SilentlyContinue) { "$exe has a Zone.Identifier stream."; exit 1 }
           }
+          # hersir-tui, Hersir in a terminal (GA-417), is a console program: it says the release's version itself.
+          $said = "$(& "$env:HERSIR_PREFIX\hersir-tui.exe" --version)".Trim()
+          "hersir-tui --version: $said"
+          if ($said -ne "hersir-tui $env:VERSION") { "hersir-tui.exe --version says $said, not hersir-tui $env:VERSION."; exit 1 }
           exit 0
 
       # 2. Releases that don't check: without hersir-X.Y.Z.sig, signed by another key, with SHA256SUMS changed after it
@@ -640,7 +653,8 @@ jobs:
 
       # 4. An install from before GA-233 has Gizai.app where Hersir.app is now: the links, hersir-launch and the link in
       # ~/Applications go into it (an install into ~/.local makes that link; one into another prefix, as here, doesn't).
-      # The update over it must replace them all and remove Gizai.app.
+      # Nor has it the link lib/hersir/hersir-tui, which came with GA-417. The update over it must replace them all,
+      # remove Gizai.app and put hersir-tui in place.
       - name: Make it an install from before GA-233 (macOS)
         if: needs.version.outputs.only != 'true' && runner.os == 'macOS'
         shell: bash
@@ -650,10 +664,23 @@ jobs:
           mv "$lib/Hersir.app" "$lib/Gizai.app"
           ln -sfn Gizai.app/Contents/MacOS/hersir "$lib/hersir"
           ln -sfn Gizai.app/Contents/MacOS/hersir-mcp "$lib/hersir-mcp"
+          rm -f "$lib/hersir-tui"
           sed -i '' 's#/Hersir\.app/#/Gizai.app/#' "$lib/hersir-launch"
           mkdir -p "$HOME/Applications"
           ln -sfn "$lib/Gizai.app" "$HOME/Applications/Gizai.app"
           "$HERSIR_PREFIX/bin/hersir" --version
+
+      # An older Hersir's hersir-tui, here a stand-in that says an old version: the update over it must replace it with
+      # the one it built (GA-417).
+      - name: A hersir-tui from an older Hersir (Linux)
+        if: needs.version.outputs.only != 'true' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          tui="$HERSIR_PREFIX/lib/hersir/hersir-tui"
+          rm -f "$tui"
+          printf '#!/bin/sh\necho "hersir-tui 0.0.1"\n' > "$tui"
+          chmod 755 "$tui"
+          "$tui" --version
 
       # Over that install, what Hersir's own update does, in the source folder the one line made: build only, then
       # install what was built. macOS's own bash 3.2, as on a Mac.
@@ -665,7 +692,10 @@ jobs:
           /bin/bash ./install.sh --build-only
           /bin/bash ./install.sh --skip-build
 
-      # A new install has the hersir names alone: no lib/gizai, no gizai command, no gizai desktop entry or icons.
+      # A new install has the hersir names alone: no lib/gizai, no gizai command, no gizai desktop entry or icons. The
+      # desktop entry opens the window (hersir-launch --window), and the update replaced the older hersir-tui (GA-417).
+      # hersir in a terminal runs it: in a pseudo-terminal (script), hersir with an option of hersir-tui's own hands it
+      # on, and hersir-tui prints its settings file. Without a terminal, hersir would open the window instead.
       - name: What it installed (Linux)
         if: needs.version.outputs.only != 'true' && runner.os == 'Linux'
         shell: bash
@@ -674,14 +704,25 @@ jobs:
           lib="$HERSIR_PREFIX/lib/hersir"
           icons="$XDG_DATA_HOME/icons/hicolor"
           entry="$XDG_DATA_HOME/applications/hersir.desktop"
-          for program in hersir hersir-mcp hersir-launch; do
+          for program in hersir hersir-mcp hersir-tui hersir-launch; do
             test -x "$lib/$program" || fail "$lib/$program is missing, or can't run."
           done
           link="$(readlink "$HERSIR_PREFIX/bin/hersir")" || fail "$HERSIR_PREFIX/bin/hersir is missing, or isn't a link."
           [ "$link" = "$lib/hersir-launch" ] || fail "$HERSIR_PREFIX/bin/hersir links to $link, not to $lib/hersir-launch."
-          for line in "Exec=$lib/hersir-launch" "Name=Hersir" "Icon=hersir" "StartupWMClass=hersir"; do
+          for line in "Exec=$lib/hersir-launch --window" "Name=Hersir" "Icon=hersir" "StartupWMClass=hersir"; do
             grep -qFx "$line" "$entry" || fail "$entry has no line $line."
           done
+          version="$(node -p 'require(process.argv[1]).version' "$GITHUB_WORKSPACE/src-tauri/tauri.conf.json")"
+          got="$("$lib/hersir-tui" --version)" || fail "$lib/hersir-tui --version failed: $got"
+          echo "hersir-tui --version: $got"
+          [ "$got" = "hersir-tui $version" ] || fail "hersir-tui --version says $got, not hersir-tui $version: the update didn't replace it."
+          if command -v script >/dev/null 2>&1; then
+            sleep 5 | script -qec "'$HERSIR_PREFIX/bin/hersir' --print-config" /dev/null > "$RUNNER_TEMP/terminal.log" 2>&1 || true
+            cat "$RUNNER_TEMP/terminal.log"
+            grep -q '^\[layout\]' "$RUNNER_TEMP/terminal.log" || fail "hersir in a terminal didn't run hersir-tui."
+          else
+            echo "This system has no script to make a terminal with, so hersir in a terminal isn't tried here."
+          fi
           for size in 32 64 128 256 512; do
             test -s "$icons/${size}x${size}/apps/hersir.png" || fail "$icons/${size}x${size}/apps/hersir.png is missing."
           done
@@ -690,11 +731,13 @@ jobs:
             "$icons/scalable/apps/gizai.svg" "$icons"/{32x32,64x64,128x128,256x256,512x512}/apps/gizai.png; do
             if [ -e "$path" ] || [ -L "$path" ]; then fail "A new install has $path, a name from before 0.17.0."; fi
           done
-          want="hersir $(node -p 'require(process.argv[1]).version' "$GITHUB_WORKSPACE/src-tauri/tauri.conf.json")"
+          want="hersir $version"
           got="$("$HERSIR_PREFIX/bin/hersir" --version)" || fail "$HERSIR_PREFIX/bin/hersir --version failed: $got"
           echo "hersir --version: $got"
           [ "$got" = "$want" ] || fail "hersir --version says $got, and src-tauri/tauri.conf.json $want."
 
+      # Hersir.app holds hersir-tui too (GA-417), under the app's ad hoc signature, and lib/hersir/hersir-tui links to it.
+      # hersir in a terminal runs it, as on Linux; perl's alarm ends script after a minute, should hersir open the window.
       - name: What it installed (macOS)
         if: needs.version.outputs.only != 'true' && runner.os == 'macOS'
         shell: bash
@@ -705,19 +748,27 @@ jobs:
           app="$lib/Hersir.app"
           test -x "$app/Contents/MacOS/hersir"
           test -x "$app/Contents/MacOS/hersir-mcp"
+          test -x "$app/Contents/MacOS/hersir-tui"
           codesign --verify --deep --strict "$app"
-          want="hersir $(node -p 'require(process.argv[1]).version' "$GITHUB_WORKSPACE/src-tauri/tauri.conf.json")"
+          codesign --verify --strict "$app/Contents/MacOS/hersir-tui"
+          version="$(node -p 'require(process.argv[1]).version' "$GITHUB_WORKSPACE/src-tauri/tauri.conf.json")"
+          want="hersir $version"
           got="$("$HERSIR_PREFIX/bin/hersir" --version)"
           [ "$got" = "$want" ] || fail "hersir --version says $got, and src-tauri/tauri.conf.json $want."
           "$lib/hersir" --version | grep -E '^hersir [0-9]+\.[0-9]+\.[0-9]+'
+          got="$("$lib/hersir-tui" --version)"
+          [ "$got" = "hersir-tui $version" ] || fail "hersir-tui --version says $got, not hersir-tui $version."
           name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$app/Contents/Info.plist")"
           [ "$name" = Hersir ] || fail "Hersir.app calls itself $name, not Hersir."
           id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")"
           [ "$id" = dev.hersir.app ] || fail "Hersir.app's id is $id, not dev.hersir.app."
-          for program in hersir hersir-mcp; do
+          for program in hersir hersir-mcp hersir-tui; do
             link="$(readlink "$lib/$program")" || fail "$lib/$program isn't a link."
             [ "$link" = "Hersir.app/Contents/MacOS/$program" ] || fail "$lib/$program links to $link, not into Hersir.app."
           done
+          sleep 5 | perl -e 'alarm 60; exec @ARGV' script -q /dev/null "$HERSIR_PREFIX/bin/hersir" --print-config > "$RUNNER_TEMP/terminal.log" 2>&1 || true
+          cat "$RUNNER_TEMP/terminal.log"
+          grep -q '^\[layout\]' "$RUNNER_TEMP/terminal.log" || fail "hersir in a terminal didn't run hersir-tui."
           grep -qF "exec \"$app/Contents/MacOS/hersir\"" "$lib/hersir-launch" || fail "$lib/hersir-launch doesn't start Hersir.app."
           if [ -e "$lib/Gizai.app" ] || [ -L "$lib/Gizai.app" ]; then fail "The update left $lib/Gizai.app."; fi
           if [ -L "$HOME/Applications/Gizai.app" ]; then fail "The update left the link $HOME/Applications/Gizai.app."; fi
@@ -750,13 +801,23 @@ jobs:
           done
           test -f "$GIZAI_DATA_DIR/keep.txt" || fail "The uninstall removed $GIZAI_DATA_DIR/keep.txt from the data folder."
 
-      # An install from before GA-233 has its Start menu shortcut as Gizai.lnk: the update over it must remove it.
+      # An install from before GA-233 has its Start menu shortcut as Gizai.lnk: the update over it must remove it. An
+      # older Hersir's hersir-tui.exe (GA-417), here a stand-in, must be replaced, and the install's folder, not on your
+      # own PATH here, must be put there.
       - name: Make it an install from before GA-233 (Windows)
         if: needs.version.outputs.only != 'true' && runner.os == 'Windows'
         shell: powershell
         run: |
           $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
           Move-Item -LiteralPath (Join-Path $menu 'Hersir.lnk') -Destination (Join-Path $menu 'Gizai.lnk') -Force
+          Set-Content -LiteralPath "$env:HERSIR_PREFIX\hersir-tui.exe" -Value 'An older hersir-tui.'
+          $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+          try {
+            $path = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $kept = @($path -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ine $env:HERSIR_PREFIX.TrimEnd('\') }) -join ';'
+            $key.SetValue('Path', $kept, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+          } finally { $key.Close() }
+          "your own PATH: $kept"
 
       # Over that install, what Hersir's own update does, in the source folder the one line made, with Windows
       # PowerShell 5.1: build only, then install what was built.
@@ -771,7 +832,9 @@ jobs:
           }
 
       # The Start menu shortcut, Hersir.lnk, must carry Hersir's AppUserModelID, without which Windows shows none of its
-      # notifications. The update removed Gizai.lnk. A new install has the hersir names alone.
+      # notifications. The update removed Gizai.lnk. A new install has the hersir names alone. hersir-tui.exe (GA-417)
+      # is the one the update built, and the install's folder is on your own PATH once: a terminal opened now (Windows'
+      # PATH, then your own) finds hersir-tui by its name.
       - name: What it installed (Windows)
         if: needs.version.outputs.only != 'true' && runner.os == 'Windows'
         shell: powershell
@@ -788,10 +851,26 @@ jobs:
           "shortcut app id: $id"
           if ($id -ne 'dev.hersir.app') { 'the Start menu shortcut Hersir.lnk should carry dev.hersir.app'; exit 1 }
           if (Test-Path -LiteralPath (Join-Path $menu 'Gizai.lnk')) { 'the update should have removed Gizai.lnk'; exit 1 }
+          $tui = "$env:HERSIR_PREFIX\hersir-tui.exe"
+          $want = "$marker" -replace '^hersir ', 'hersir-tui '
+          $said = "$(& $tui --version)".Trim()
+          "hersir-tui --version: $said"
+          if ($said -ne $want) { "hersir-tui.exe --version says $said, not ${want}: the update didn't replace it"; exit 1 }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          "your own PATH: $userPath"
+          $entries = @("$userPath" -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ieq $env:HERSIR_PREFIX.TrimEnd('\') })
+          if ($entries.Count -ne 1) { "$env:HERSIR_PREFIX should be on your own PATH once, not $($entries.Count) times"; exit 1 }
+          $env:Path = "$([Environment]::GetEnvironmentVariable('Path', 'Machine'));$userPath"
+          $found = @(Get-Command hersir-tui -CommandType Application -ErrorAction SilentlyContinue)[0].Source
+          if ($found -ne $tui) { "a new terminal finds hersir-tui at '$found', not at $tui"; exit 1 }
+          $said = "$(hersir-tui --version)".Trim()
+          if ($said -ne $want) { "hersir-tui in a new terminal says $said, not $want"; exit 1 }
+          exit 0
 
       # The one line's uninstall, with the signed release and its option as people give it one:
-      # & ([scriptblock]::Create(...)) -Uninstall. It removes Hersir.lnk and, from before GA-233, Gizai.lnk, and keeps
-      # the data folder: a file put there first must still be there.
+      # & ([scriptblock]::Create(...)) -Uninstall. It removes the programs, hersir-tui.exe too, takes the install's
+      # folder off your own PATH, removes Hersir.lnk and, from before GA-233, Gizai.lnk, and keeps the data folder: a
+      # file put there first must still be there.
       - name: Uninstall with the one line (get.ps1 -Uninstall)
         if: needs.version.outputs.only != 'true' && runner.os == 'Windows'
         shell: powershell
@@ -803,8 +882,12 @@ jobs:
           $out = @(& "$env:RUNNER_TEMP\line.ps1" -Case 'signed' -Options '-Uninstall')
           $out | ForEach-Object { Write-Host $_ }
           if ($out[-1] -ne 'returned 0') { "get.ps1 -Uninstall failed: it $($out[-1])"; exit 1 }
-          foreach ($file in @('hersir.exe', 'hersir-mcp.exe', 'hersir-installed.txt')) {
+          foreach ($file in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe', 'hersir-installed.txt')) {
             if (Test-Path -LiteralPath "$env:HERSIR_PREFIX\$file") { "$file should be gone"; exit 1 }
+          }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (@("$userPath" -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ieq $env:HERSIR_PREFIX.TrimEnd('\') }).Count) {
+            "$env:HERSIR_PREFIX is still on your own PATH after the uninstall: $userPath"; exit 1
           }
           foreach ($link in @('Hersir.lnk', 'Gizai.lnk')) {
             if (Test-Path -LiteralPath (Join-Path $menu $link)) { "the Start menu shortcut $link should be gone"; exit 1 }
@@ -1008,7 +1091,10 @@ jobs:
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\install.ps1 -SkipBuild
           if ($LASTEXITCODE -ne 0) { 'install.ps1 -SkipBuild failed'; exit 1 }
 
-      # Steps 4 and 5, then both commands, the app launcher's entry, the data folder and the uninstall.
+      # Steps 4 and 5, then both commands, the app launcher's entry, the data folder and the uninstall. 0.16.0 had no
+      # hersir-tui (GA-417): the update put it beside hersir in lib/gizai, and both commands run it in a terminal (a
+      # pseudo-terminal from script, as in the install job; perl's alarm ends script after a minute on macOS, should
+      # hersir open the window).
       - name: What the update left (Linux, macOS)
         if: needs.version.outputs.only != 'true' && runner.os != 'Windows'
         shell: bash
@@ -1023,11 +1109,25 @@ jobs:
             echo "$program --version: $got"
             [ "$got" = "$want" ] || fail "$program says $got, not $want: it doesn't start the new Hersir."
           done
-          for program in hersir-mcp gizai-mcp; do test -x "$lib/$program" || fail "$lib/$program is missing, or can't run."; done
+          for program in hersir-mcp gizai-mcp hersir-tui; do test -x "$lib/$program" || fail "$lib/$program is missing, or can't run."; done
+          got="$("$lib/hersir-tui" --version)" || fail "$lib/hersir-tui --version failed: $got"
+          [ "$got" = "hersir-tui $VERSION" ] || fail "$lib/hersir-tui says $got, not hersir-tui $VERSION."
+          for cmd in "$OLD_PREFIX/bin/gizai" "$OLD_PREFIX/bin/hersir"; do
+            if [ "$RUNNER_OS" = macOS ]; then
+              sleep 5 | perl -e 'alarm 60; exec @ARGV' script -q /dev/null "$cmd" --print-config > "$RUNNER_TEMP/terminal.log" 2>&1 || true
+            elif command -v script >/dev/null 2>&1; then
+              sleep 5 | script -qec "'$cmd' --print-config" /dev/null > "$RUNNER_TEMP/terminal.log" 2>&1 || true
+            else
+              echo "This system has no script to make a terminal with, so $cmd in a terminal isn't tried here."
+              continue
+            fi
+            cat "$RUNNER_TEMP/terminal.log"
+            grep -q '^\[layout\]' "$RUNNER_TEMP/terminal.log" || fail "$cmd in a terminal didn't run hersir-tui."
+          done
           if [ -e "$OLD_PREFIX/lib/hersir" ]; then fail "The update made $OLD_PREFIX/lib/hersir: 0.16.0's install is to stay in $lib."; fi
           if [ "$RUNNER_OS" = Linux ]; then
             apps="$XDG_DATA_HOME/applications" icons="$XDG_DATA_HOME/icons/hicolor"
-            grep -qFx "Exec=$lib/hersir-launch" "$apps/hersir.desktop" || fail "$apps/hersir.desktop doesn't start $lib/hersir-launch."
+            grep -qFx "Exec=$lib/hersir-launch --window" "$apps/hersir.desktop" || fail "$apps/hersir.desktop doesn't start $lib/hersir-launch --window."
             test -s "$icons/scalable/apps/hersir.svg" || fail "$icons/scalable/apps/hersir.svg is missing."
             for path in "$apps/gizai.desktop" "$icons/scalable/apps/gizai.svg" "$icons"/{32x32,64x64,128x128,256x256,512x512}/apps/gizai.png; do
               if [ -e "$path" ]; then fail "The update left $path: the app launcher would show two Hersirs."; fi
@@ -1038,6 +1138,9 @@ jobs:
             id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")"
             [ "$id" = dev.hersir.app ] || fail "Hersir.app's id is $id, not dev.hersir.app."
             test -x "$app/Contents/MacOS/hersir" || fail "Hersir.app has no Contents/MacOS/hersir."
+            test -x "$app/Contents/MacOS/hersir-tui" || fail "Hersir.app has no Contents/MacOS/hersir-tui."
+            link="$(readlink "$lib/hersir-tui")" || fail "$lib/hersir-tui isn't a link."
+            [ "$link" = Hersir.app/Contents/MacOS/hersir-tui ] || fail "$lib/hersir-tui links to $link, not into Hersir.app."
             codesign --verify --deep --strict "$app"
             if [ -e "$lib/Gizai.app" ]; then fail "The update left $lib/Gizai.app."; fi
           fi
@@ -1072,6 +1175,18 @@ jobs:
           if ($id -ne 'dev.hersir.app') { 'the Start menu shortcut Hersir.lnk should carry dev.hersir.app'; exit 1 }
           if ($target -ne "$env:OLD_PREFIX\hersir.exe") { "the Start menu shortcut Hersir.lnk should start $env:OLD_PREFIX\hersir.exe"; exit 1 }
           if (Test-Path -LiteralPath (Join-Path $menu 'Gizai.lnk')) { 'the Start menu has a Gizai.lnk too'; exit 1 }
+          # 0.16.0 had no hersir-tui (GA-417): the update put hersir-tui.exe beside hersir.exe, and that folder on your
+          # own PATH, so a terminal opened now (Windows' PATH, then your own) finds hersir-tui by its name.
+          $tui = "$env:OLD_PREFIX\hersir-tui.exe"
+          $said = "$(& $tui --version)".Trim()
+          "hersir-tui --version: $said"
+          if ($said -ne "hersir-tui $env:VERSION") { "hersir-tui.exe --version says $said, not hersir-tui $env:VERSION"; exit 1 }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          "your own PATH: $userPath"
+          $env:Path = "$([Environment]::GetEnvironmentVariable('Path', 'Machine'));$userPath"
+          $found = @(Get-Command hersir-tui -CommandType Application -ErrorAction SilentlyContinue)[0].Source
+          if ($found -ne $tui) { "a new terminal finds hersir-tui at '$found', not at $tui"; exit 1 }
+          exit 0
 
       - name: The data folder is as it was (Windows)
         if: needs.version.outputs.only != 'true' && runner.os == 'Windows'
@@ -1099,8 +1214,12 @@ jobs:
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\install.ps1" -Uninstall
           if ($LASTEXITCODE -ne 0) { 'install.ps1 -Uninstall failed'; exit 1 }
-          foreach ($file in @('hersir.exe', 'hersir-mcp.exe', 'hersir-installed.txt', 'gizai.exe', 'gizai-mcp.exe', 'gizai-installed.txt')) {
+          foreach ($file in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe', 'hersir-installed.txt', 'gizai.exe', 'gizai-mcp.exe', 'gizai-installed.txt')) {
             if (Test-Path -LiteralPath "$env:OLD_PREFIX\$file") { "$file should be gone"; exit 1 }
+          }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (@("$userPath" -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ieq $env:OLD_PREFIX.TrimEnd('\') }).Count) {
+            "$env:OLD_PREFIX is still on your own PATH after the uninstall: $userPath"; exit 1
           }
           $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
           if (Test-Path -LiteralPath (Join-Path $menu 'Hersir.lnk')) { 'the Start menu shortcut Hersir.lnk should be gone'; exit 1 }
