@@ -1,32 +1,53 @@
 // Prevents an extra console window on Windows in release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-/// The help, with where your data lives on this system: Hersir's folder, and the one of an install from before 0.17.0.
+/// The help: what `hersir` does on this system (in a terminal on Linux and macOS, the terminal app; on Windows the
+/// window, and `hersir-tui` in a terminal), and where your data lives on it: Hersir's folder, and the one of an install
+/// from before 0.17.0.
 macro_rules! help {
-    ($data:literal, $old:literal) => {
+    ($usage:literal, $start:literal, $data:literal, $old:literal) => {
         concat!("Hersir: clients, projects and tasks, worked on by local AI agents.
 
-Usage: hersir [--version | --help | --background | --backup [name]]
+Usage: ", $usage, "
 
-Without options it opens the app (one at a time: starting it again brings the open window forward).
+", $start, "
+--window  opens the window: it starts Hersir, or shows the window of the Hersir that runs (one at a time: starting it again brings the open window forward).
 --background  starts Hersir without showing its window, as after closing it: agents, board checks, chat, Remote and the tray run, and opening Hersir later shows its window. When Hersir runs already, it changes nothing.
 --backup  saves a snapshot of your data in <data folder>/backups (gizai-<name>-<time>.db, name \"manual\" by default) and prints where. Your data lives in ", $data, ", or in ", $old, " for an install from before 0.17.0 that keeps it there (HERSIR_DATA_DIR or GIZAI_DATA_DIR overrides it).")
     };
 }
 
+/// Linux and macOS: `hersir` in a terminal is the terminal app (GA-417).
+macro_rules! unix_help {
+    ($data:literal, $old:literal) => {
+        help!("hersir [chief] | hersir [--window | --background | --backup [name] | --version | --help]",
+"In a terminal, hersir opens Hersir right there (hersir-tui, which comes with it): the board, cards, runs and the Inbox, with the Chief beside them. It is a client of the Hersir running on this computer: one database, live, and the window and the terminal can be open at once. When Hersir doesn't run, it starts in the background (no window), and opening the app later shows the window of that same Hersir. q closes hersir-tui; Hersir keeps running. hersir-tui's own options pass on to it (hersir-tui --help lists them).
+Without a terminal (the app menu, the Dock, the desktop entry), or without hersir-tui beside it, hersir opens the window.
+chief  opens only the Chief's session, full screen in the terminal (hersir-tui chief); Ctrl+] closes it and the session keeps running.",
+            $data, $old)
+    };
+}
+
 #[cfg(not(any(target_os = "macos", windows)))]
-const HELP: &str = help!("~/.local/share/hersir", "~/.local/share/gizai");
+const HELP: &str = unix_help!("~/.local/share/hersir", "~/.local/share/gizai");
 #[cfg(target_os = "macos")]
-const HELP: &str = help!("~/Library/Application Support/Hersir", "~/Library/Application Support/Gizai");
+const HELP: &str = unix_help!("~/Library/Application Support/Hersir", "~/Library/Application Support/Gizai");
 #[cfg(windows)]
-const HELP: &str = help!(r"%APPDATA%\Hersir", r"%APPDATA%\Gizai");
+const HELP: &str = help!("hersir [--window | --background | --backup [name] | --version | --help]",
+"Without options it opens the window. In a terminal, type hersir-tui for Hersir right there: the board, cards, runs and the Inbox, with the Chief beside them (hersir-tui chief: only the Chief's session, full screen). hersir-tui is a client of the Hersir running on this computer: one database, live, and the window and the terminal can be open at once. When Hersir doesn't run, hersir-tui starts it in the background (no window).",
+    r"%APPDATA%\Hersir", r"%APPDATA%\Gizai");
 
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // GA-417: in a terminal, `hersir` is the terminal app: hersir-tui takes this process's place. First of all: a terminal
+    // has your PATH already, so the login shell isn't asked for it, and nothing has started yet.
+    #[cfg(unix)]
+    gizai_lib::terminal_app::open(&args);
     // macOS: the CLIs your shell finds, also when Gizai starts from the Dock (first, before any thread starts).
     gizai_lib::shell_path::adopt_login_path();
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let both = gizai_lib::terminal_app::window_and_background(&args);
     #[cfg(windows)]
-    if args.iter().any(|a| ["--version", "-V", "--help", "-h", "--backup"].contains(&a.as_str())) {
+    if both || args.iter().any(|a| ["--version", "-V", "--help", "-h", "--backup"].contains(&a.as_str())) {
         attach_console();
     }
     if args.iter().any(|a| a == "--version" || a == "-V") {
@@ -46,6 +67,12 @@ fn main() {
         }
         return;
     }
+    if both {
+        eprintln!("hersir: --window and --background don't go together: --window opens the window, --background starts Hersir without it.");
+        std::process::exit(2);
+    }
+    // `--window`, or no option without a terminal: the window, as `run` shows it (a Hersir that runs already shows its
+    // window: the single-instance callback). `--background`: without it.
     gizai_lib::run(gizai_lib::background_start(&args))
 }
 

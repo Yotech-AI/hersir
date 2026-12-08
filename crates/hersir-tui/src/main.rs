@@ -1,5 +1,6 @@
-//! The `hersir-tui` program. Card 14 makes `hersir` start it, and `hersir chief` start `hersir-tui chief`: only the
-//! Chief's pane, full screen (`App::chief_only`). The Chief's pane is drawn through hersir-tui's own terminal emulator
+//! The `hersir-tui` program. On Linux and macOS `hersir` in a terminal runs it in its own place, and `hersir chief` runs
+//! `hersir-tui chief`: only the Chief's pane, full screen (`App::chief_only`; GA-417, `gizai_lib::terminal_app`). On
+//! Windows it is the terminal's command itself. The Chief's pane is drawn through hersir-tui's own terminal emulator
 //! rather than relayed to the terminal as it comes, so the bar of calls that wait for your OK, `>` and its command line,
 //! and `>board show` turning it into the full layout work the same in both.
 //!
