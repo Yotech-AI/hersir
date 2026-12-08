@@ -230,6 +230,91 @@ fn with_nothing_typed_and_no_history_up_chooses_the_row_above() {
     assert_eq!(typed(&s), "board ", "↓ ↓ ↑ is the second row (>board)");
 }
 
+/// With commands run, ↑ on an empty prompt chooses the row above until the first row; only there does it bring back the
+/// newest command, and ↓ then goes forward to the empty prompt again. With text typed ↑ always chooses the row above.
+#[test]
+fn with_commands_run_up_chooses_the_row_above_until_the_first_row_then_brings_them_back() {
+    let mut s = Screen::new(120, 30);
+    run(&mut s, "sidebar");
+    run(&mut s, "board show GFW");
+    s.keys("> Down Down Up");
+    assert_eq!(typed(&s), "", "↑ from the third row chooses the row above, the prompt stays empty");
+    s.keys("Tab");
+    assert_eq!(typed(&s), "board ", "↓ ↓ ↑ is the second row (>board)");
+    s.keys("Esc");
+
+    s.keys("> Down Up");
+    assert_eq!(typed(&s), "", "↑ from the second row chooses the first");
+    s.keys("Up");
+    assert_eq!(typed(&s), "board show GFW", "↑ on the first row brings back the newest command");
+    s.keys("Up");
+    assert_eq!(typed(&s), "sidebar", "and then the one before");
+    s.keys("Down Down");
+    assert_eq!(typed(&s), "", "↓ goes forward to the empty prompt");
+    s.keys("Down Down Up Tab");
+    assert_eq!(typed(&s), "board ", "back on the empty prompt ↓ and ↑ choose rows again");
+    s.keys("Esc");
+
+    // with text typed ↑ chooses the row above, also with commands run
+    s.keys(">").typed("bo").keys("Down Down Up Tab");
+    assert_eq!(typed(&s), "board ", ">bo ↓ ↓ ↑ is >board");
+    s.keys("Esc");
+
+    // a command brought back runs with Enter
+    assert!(s.app.side.shown);
+    s.keys("> Up Up");
+    assert_eq!(typed(&s), "sidebar");
+    s.keys("Enter");
+    assert!(s.app.cmd.is_none());
+    assert!(!s.app.side.shown, "the >sidebar brought back ran");
+}
+
+/// `>` then Enter right away runs the first row, `>board show`: the board gets the focus (and comes back when hidden).
+/// `>` then Esc, or Backspace, closes it and changes nothing.
+#[test]
+fn gt_then_enter_runs_the_first_row_board_show() {
+    let mut s = Screen::new(120, 30);
+    s.keys(">");
+    assert!(list_rows(&s)[0].starts_with(">board show [project]"), "the first row is >board show:\n{}", s.text());
+    s.keys("Esc Tab");
+    assert_eq!(s.app.focus, 0, "the Chief's pane has the focus");
+    let before = s.text();
+    s.keys("> Esc");
+    assert_eq!(s.text(), before, "> Esc changes nothing");
+    s.keys("> Backspace");
+    assert_eq!(s.text(), before, "> Backspace changes nothing");
+    assert_eq!(s.app.focus, 0);
+    s.keys("> Enter");
+    assert!(s.app.cmd.is_none());
+    assert_eq!(s.app.focus, 1, "> Enter ran >board show: the board has the focus");
+    assert_eq!(s.view(), "board");
+
+    // with the board hidden, > Enter brings it back
+    run(&mut s, "board hide");
+    assert!(s.app.panes[1].hidden);
+    s.keys("> Enter");
+    assert!(!s.app.panes[1].hidden, "> Enter ran >board show");
+    assert_eq!(s.app.focus, 1);
+    s.assert_shows("Backlog");
+
+    // under 120 columns, from the Chief's pane, > Enter shows the board's pane
+    let mut s = Screen::new(80, 24);
+    run(&mut s, "board hide");
+    s.assert_shows("The Chief opens here.");
+    s.keys("> Enter");
+    assert_eq!(s.view(), "board");
+    s.assert_shows("Backlog");
+
+    // a click on the first row with nothing typed runs it too
+    let mut s = Screen::new(120, 30);
+    s.keys("Tab");
+    assert_eq!(s.app.focus, 0);
+    s.keys(">");
+    s.click_on(">board show [project]");
+    assert!(s.app.cmd.is_none());
+    assert_eq!(s.app.focus, 1, "a click on >board show ran it");
+}
+
 /// The longest command whose words match wins: `>board hide` is the command, not `>board` with `hide`.
 #[test]
 fn the_longest_command_that_matches_wins() {
