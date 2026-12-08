@@ -525,6 +525,15 @@ The terminal app (`hersir-tui`) uses the Hersir that runs on the same computer t
   the list. `attach {id}` answers `{}`; then `terminal-output {id, seq, data}` (base64, `seq` from 1), and `detach {id}`
   stops it. Input, size and flow control are the calls `terminal_input`, `terminal_resize` and `terminal_ack`, run in
   the order they came. `open_file` and `screenshot_bytes` answer `{"path", "mime"}`: the file Hersir keeps, not a copy.
+- **One place at a time (GA-423).** A terminal shows in the place that attached last: the window or a client.
+  `terminals-changed` and `terminal_list` give each terminal's `attachedTo`: `"window"`, `"hersir-tui"` or null. A
+  client's `attach` takes the terminal from the window or another client, and the window's attach takes it back; the
+  client that loses it gets `{"method": "terminal-taken", "params": {"id", "by": "window" | "hersir-tui"}}` and no more
+  `terminal-output` for it. `detach`, and the connection's end, free what the client still has at once (`attachedTo`
+  null), also when the terminal prints nothing; the window then takes it back by itself. A client's `detach` or end
+  changes nothing for a terminal another place took since. A Chief's session that `chief_terminal_open` starts is
+  listed with `attachedTo` `"hersir-tui"` from the start, so the window doesn't take it before the client's `attach`
+  comes; when no `attach` comes within 10 seconds, it shows nowhere (null).
 - **What it may call.** The allowlist as a full device, and `LOCAL` (`dispatch.rs`): every command of `HOST_ONLY` but
   the window's own. None of a device's argument checks apply: it runs on this computer, as you. A device still gets
   `host_only` for every command of `LOCAL`.

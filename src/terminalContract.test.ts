@@ -42,7 +42,7 @@ export const onTerminalsChanged = (cb: (list: T.TerminalSession[]) => void): Pro
   listen<T.TerminalSession[]>("terminals-changed", (m) => cb(m.payload));
 `;
 
-/** Contract CT's `src/types.ts`, as the card has it. */
+/** Contract CT's `src/types.ts`, as the card has it; GA-423 adds attachedTo, word for word as its card says. */
 const CT_TYPES = `
 export type TerminalSession = {
   id: string;
@@ -56,6 +56,7 @@ export type TerminalSession = {
   cols: number;
   rows: number;
   openedAt: number;
+  attachedTo: "window" | "hersir-tui" | null;
 };
 export type TerminalEnd = { code: number | null; at: number; why: string | null };
 `;
@@ -134,9 +135,11 @@ describe("contract CT in src/api.ts and src/types.ts (GA-133)", () => {
     const ended: TerminalEnd = { code: 3, at: 1760000001000, why: "zsh ended with exit code 3" };
     const list: TerminalSession[] = [
       { id: "t1", name: "gizai", folder: "/home/you/Herd/gizai", folderPath: "~/Herd/gizai", taskId: null, shell: "zsh", busy: "npm", ended: null,
-        cols: 120, rows: 32, openedAt: 1760000000000 },
+        cols: 120, rows: 32, openedAt: 1760000000000, attachedTo: "window" },
       { id: "t2", name: "GA-123", folder: "/w/GA-123", folderPath: "~/.local/share/gizai/worktrees/GA/GA-123", taskId: "c1", shell: "zsh",
-        busy: null, ended, cols: 80, rows: 24, openedAt: 1760000000500 },
+        busy: null, ended, cols: 80, rows: 24, openedAt: 1760000000500, attachedTo: null },
+      { id: "t3", name: "Chief", folder: "/home/you/.local/share/gizai/lead", folderPath: "~/.local/share/gizai/lead", taskId: null,
+        shell: "claude", busy: null, ended: null, cols: 120, rows: 40, openedAt: 1760000000900, attachedTo: "hersir-tui" },
     ];
     listening[0][1]({ payload: list });
     expect(got).toEqual([list]);

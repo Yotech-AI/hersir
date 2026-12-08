@@ -347,9 +347,10 @@ impl App {
     /// What the source said (from its own thread, through the program's loop): an event adds what it changed to
     /// `pending`, which `refresh` loads before the next draw; a lost connection shows in the status bar by itself.
     pub fn live(&mut self, live: Live) {
-        if let Live::Output { id, seq, data } = &live {
-            self.output(id, *seq, data);
-            return;
+        match &live {
+            Live::Output { id, seq, data } => return self.output(id, *seq, data),
+            Live::Taken { id, by } => return self.taken(id, by),
+            _ => {}
         }
         self.pending.add(&live);
         self.take_notice();
@@ -363,6 +364,19 @@ impl App {
             let ctx = Ctx { source: &**source, data, theme, focused: i == focus };
             for view in pane.stack.iter_mut() {
                 view.output(id, seq, bytes, &ctx);
+            }
+        }
+    }
+
+    /// GA-423: another place took a terminal (`terminal-taken`), to every view, at once and in its order with the
+    /// output: the Chief's pane says where its terminal shows now.
+    fn taken(&mut self, id: &str, by: &str) {
+        let focus = self.focus;
+        let App { source, data, theme, panes, .. } = self;
+        for (i, pane) in panes.iter_mut().enumerate() {
+            let ctx = Ctx { source: &**source, data, theme, focused: i == focus };
+            for view in pane.stack.iter_mut() {
+                view.taken(id, by, &ctx);
             }
         }
     }
@@ -429,8 +443,7 @@ impl App {
         self.panes.iter().filter_map(|p| p.stack.last()?.due()).min()
     }
 
-    /// Whether a view comes back by itself (`View::due`): Settings while a pairing or a sign-in waits, the Chief's pane
-    /// while its typing has had no output.
+    /// Whether a view comes back by itself (`View::due`): Settings while a pairing or a sign-in waits.
     pub fn ticking(&self) -> bool {
         self.due().is_some()
     }

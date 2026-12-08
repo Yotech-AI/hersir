@@ -285,8 +285,7 @@ fn run(terminal: &mut Term, app: &mut App, outside: &mut Outside, rx: Receiver<I
         // wait for something, then take whatever else came meanwhile, and draw once for all of it
         let stopped = || io::Error::other("the terminal's events stopped");
         let mut wait = if app.busy() { Some(WORK_EVERY) } else if app.data.live.is_empty() { None } else { Some(CLOCK) };
-        // a view wants to look again by then (the Chief's pane, when its typing got no output; Settings while a pairing
-        // or a sign-in waits)
+        // a view wants to look again by then (Settings while a pairing or a sign-in waits)
         if let Some(due) = app.due() {
             let left = due.saturating_duration_since(Instant::now());
             wait = Some(wait.map_or(left, |w| w.min(left)));

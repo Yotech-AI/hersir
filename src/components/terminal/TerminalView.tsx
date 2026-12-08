@@ -2,12 +2,14 @@
 // the side island beside the chat (GA-296; GA-278's terminal panel before it). When this place shows the terminal, the terminal's one view moves in, fits it and sends the size; when another
 // place asked for it later, this place says where it is, with Show here. Find (Ctrl+Shift+F, Cmd+F on macOS) floats at
 // the top right, so the terminal keeps its size; the Terminal page's ⋯ → Find opens it too (findAsk, GA-136).
+// GA-423: while another place than this window has the terminal (hersir-tui shows the Chief), every place of the window
+// says so ("Chief is shown in hersir-tui."), with Show here, which takes it back and shows it in this place.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, CaseSensitive, Maximize2, Regex, WholeWord, X } from "lucide-react";
 import type { TerminalSession } from "../../types";
 import {
   attachView, detachView, endFind, findIn, fitView, focusTerminal, folderNameOf, leaveIn, onFindResults, placeKey, platformOf,
-  samePlace, showIn, termKey, useShownIn, useTerminals, useViewMade, type FindOptions, type TerminalPlace,
+  samePlace, showHere, showIn, termKey, useElsewhere, useShownIn, useTerminals, useViewMade, type FindOptions, type TerminalPlace,
 } from "../../lib/terminals";
 
 /** Where the terminal shows instead of here (design §8): "gizai 2 is on its own page." */
@@ -18,6 +20,9 @@ export function awayText(s: TerminalSession, shown: TerminalPlace | null): strin
   return `${s.name} isn't shown anywhere.`;
 }
 
+/** GA-423: the terminal shows in another place than this window: "Chief is shown in hersir-tui." */
+export const elsewhereText = (s: Pick<TerminalSession, "name">, place: string) => `${s.name} is shown in ${place}.`;
+
 export function TerminalView({ id, place, autoFocus = false, findAsk = 0 }: {
   id: string; place: TerminalPlace; autoFocus?: boolean;
   /** Counts up each time the place's own Find is chosen (the page's ⋯ menu): find opens. */
@@ -26,7 +31,9 @@ export function TerminalView({ id, place, autoFocus = false, findAsk = 0 }: {
   const s = useTerminals().find((x) => x.id === id);
   const shown = useShownIn(id);
   const made = useViewMade(id);
-  const here = samePlace(shown, place);
+  const elsewhere = useElsewhere(id);
+  // this place shows the view: it asked last, and the window has the terminal (GA-423)
+  const here = samePlace(shown, place) && !elsewhere;
   const slot = useRef<HTMLDivElement>(null);
   const [finding, setFinding] = useState(false);
   const findBox = useRef<HTMLInputElement>(null);
@@ -67,8 +74,8 @@ export function TerminalView({ id, place, autoFocus = false, findAsk = 0 }: {
       <div className="term-place">
         <div className="term-away">
           <Maximize2 className="icon" />
-          <span>{awayText(s, shown)}</span>
-          <button className="btn sm" onClick={() => showIn(id, place)}>Show here</button>
+          <span>{elsewhere ? elsewhereText(s, elsewhere) : awayText(s, shown)}</span>
+          <button className="btn sm" onClick={() => (elsewhere ? showHere(id, place) : showIn(id, place))}>Show here</button>
         </div>
       </div>
     );
