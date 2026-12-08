@@ -285,6 +285,7 @@ Your code still goes where you send it: your agents' coding CLIs work with their
 
 - [Bring your own CLI](features/cli.md#on-your-own-machine): your own machine, your logins and accounts, and your keys.
 - [Claude Desktop](features/claude-desktop.md): your board in the Claude Desktop app.
+- [Hersir in the terminal](features/terminal-app.md): `hersir` in any terminal (`hersir-tui` on Windows), its settings file and the terminal key.
 - [Settings](settings.md): where each setting lives.
 - [docs/PLATFORMS.md](PLATFORMS.md): what differs on Linux, macOS and Windows.
 - [docs/RELEASING.md](RELEASING.md): how a release is made, how Hersir updates itself, and what its release check reads.
