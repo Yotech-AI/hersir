@@ -1,1 +1,105 @@
-null
+[
+  {
+    "id": "mcp-figma",
+    "name": "figma",
+    "transport": "http",
+    "command": "",
+    "args": [],
+    "envNames": [],
+    "url": "https://mcp.figma.com/mcp",
+    "headerNames": [],
+    "clientId": "",
+    "signInBy": "",
+    "source": "",
+    "signIn": "signed_in",
+    "problem": null,
+    "missing": [],
+    "listed": {
+      "serverName": "Figma",
+      "serverVersion": "1.4.0",
+      "listedAt": 1793721834454,
+      "tools": [
+        {
+          "name": "get_design_context",
+          "title": null,
+          "description": "",
+          "params": [],
+          "hints": {
+            "readOnly": true,
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true
+          },
+          "hintsSent": [],
+          "risk": "low",
+          "summary": "Reads a frame's layout and styles.",
+          "notes": [],
+          "leftOut": null
+        },
+        {
+          "name": "get_screenshot",
+          "title": null,
+          "description": "",
+          "params": [],
+          "hints": {
+            "readOnly": true,
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true
+          },
+          "hintsSent": [],
+          "risk": "low",
+          "summary": "Reads a picture of a frame.",
+          "notes": [],
+          "leftOut": null
+        },
+        {
+          "name": "use_figma",
+          "title": null,
+          "description": "",
+          "params": [],
+          "hints": {
+            "readOnly": false,
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true
+          },
+          "hintsSent": [],
+          "risk": "medium",
+          "summary": "Changes a file: adds or edits frames.",
+          "notes": [],
+          "leftOut": null
+        }
+      ]
+    },
+    "usedBy": [
+      "Frontend Agent",
+      "Design Agent"
+    ]
+  },
+  {
+    "id": "mcp-sentry",
+    "name": "sentry",
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+      "-y",
+      "@sentry/mcp-server"
+    ],
+    "envNames": [
+      "SENTRY_TOKEN"
+    ],
+    "url": "",
+    "headerNames": [],
+    "clientId": "",
+    "signInBy": "",
+    "source": "Claude Code (~/.claude.json)",
+    "signIn": "",
+    "problem": null,
+    "missing": [
+      "SENTRY_TOKEN"
+    ],
+    "listed": null,
+    "usedBy": []
+  }
+]
