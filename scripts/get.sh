@@ -207,7 +207,7 @@ ready_made() {
     return 1
   fi
   # Only the files install.sh --skip-build installs, in place of those an earlier build or download left.
-  members="target/release/hersir target/release/hersir-mcp"
+  members="target/release/hersir target/release/hersir-mcp target/release/hersir-tui"
   if [ "$os" = Darwin ]; then members="$members target/release/bundle/macos/Hersir.app"; fi
   # shellcheck disable=SC2086 # one path each
   (cd "$dir" && rm -rf $members) || { say "Could not make room for the ready-made build in $dir/target, so $tag is built from source."; return 1; }

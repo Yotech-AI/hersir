@@ -198,7 +198,7 @@ hersir-release namespaces="hersir-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI
       Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
       $zip = [System.IO.Compression.ZipFile]::OpenRead($file)
       try {
-        foreach ($name in @('hersir.exe', 'hersir-mcp.exe')) {
+        foreach ($name in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')) {
           $entry = $zip.GetEntry("target/release/$name")
           if (-not $entry) { throw "it has no target/release/$name" }
           $to = Join-Path $dir "target\release\$name"

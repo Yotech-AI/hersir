@@ -1,5 +1,6 @@
 # Hersir installer for Windows. Builds Hersir from source and installs it for you alone (no administrator rights):
-#   %LOCALAPPDATA%\Programs\Hersir\  hersir.exe, hersir-mcp.exe (the helper chat uses) and hersir-installed.txt
+#   %LOCALAPPDATA%\Programs\Hersir\  hersir.exe, hersir-mcp.exe (the helper chat uses), hersir-tui.exe (Hersir in a
+#                                    terminal) and hersir-installed.txt; on your PATH, so a terminal finds hersir-tui
 #   Start menu\Programs\Hersir.lnk    the shortcut that starts Hersir and lets Windows show its notifications
 # An install from before 0.17.0, %LOCALAPPDATA%\Programs\Gizai with gizai.exe, is updated where it is: it gets the
 # hersir names beside its gizai ones, which keep working.
@@ -151,8 +152,8 @@ $OldMarker = Join-Path $Prefix 'gizai-installed.txt'
 # What the build makes, and the names it goes in under (name = what the build made). An install from before 0.17.0 gets
 # gizai.exe and gizai-mcp.exe too, as copies (a link may need rights you don't have): the gizai command and 0.16.0's own
 # update start the new Hersir.
-$BuiltNames = @('hersir.exe', 'hersir-mcp.exe')
-$Programs = [ordered]@{ 'hersir.exe' = 'hersir.exe'; 'hersir-mcp.exe' = 'hersir-mcp.exe' }
+$BuiltNames = @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')
+$Programs = [ordered]@{ 'hersir.exe' = 'hersir.exe'; 'hersir-mcp.exe' = 'hersir-mcp.exe'; 'hersir-tui.exe' = 'hersir-tui.exe' }
 if ($OldLayout) { $Programs['gizai.exe'] = 'hersir.exe'; $Programs['gizai-mcp.exe'] = 'hersir-mcp.exe' }
 
 # Removes the Start menu shortcut $Link when it starts the Hersir installed in one of $Dirs: hersir.exe, or gizai.exe
@@ -165,13 +166,54 @@ function Remove-OwnShortcut([string]$Link, [string[]]$Dirs) {
   }
 }
 
+# Your own PATH (HKCU\Environment), as Windows keeps it: an entry like %USERPROFILE%\bin stays as it is written.
+function Get-UserPath {
+  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+  if (-not $key) { return '' }
+  try { [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } finally { $key.Close() }
+}
+
+# Writes your own PATH as Windows keeps it (an expandable string), then tells the programs that run (Explorer, so the
+# terminals it opens from now on) that it changed: .NET does that when it sets a user variable, here one that isn't
+# there and stays away.
+function Set-UserPath([string]$Value) {
+  $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+  try { $key.SetValue('Path', $Value, [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Close() }
+  [Environment]::SetEnvironmentVariable('HERSIR_PATH_CHANGED', $null, 'User')
+}
+
+# Whether the entry $Entry of a PATH is one of the folders $Dirs (written as it is, or with its %variables% expanded).
+function Test-PathEntry([string]$Entry, [string[]]$Dirs) {
+  $e = [Environment]::ExpandEnvironmentVariables($Entry).Trim().TrimEnd('\')
+  foreach ($d in $Dirs) { if ($e -and $e -ieq $d.TrimEnd('\')) { return $true } }
+  return $false
+}
+
+# hersir-tui, Hersir in a terminal: the install's folder $Dir goes at the end of your own PATH, once. Whether it was
+# added now (a terminal that is open already doesn't see it; one opened from now on does).
+function Add-UserPath([string]$Dir) {
+  $path = Get-UserPath
+  foreach ($entry in ($path -split ';')) { if (Test-PathEntry $entry @($Dir)) { return $false } }
+  $rest = $path.TrimEnd(';')
+  Set-UserPath $(if ($rest) { "$rest;$Dir" } else { $Dir })
+  return $true
+}
+
+# The folders $Dirs leave your own PATH (an uninstall); the other entries stay as they are.
+function Remove-UserPath([string[]]$Dirs) {
+  $path = Get-UserPath
+  $kept = @($path -split ';' | Where-Object { -not (Test-PathEntry $_ $Dirs) })
+  $value = $kept -join ';'
+  if ($value -ne $path) { Set-UserPath $value }
+}
+
 # ---------- uninstall ----------
 if ($Uninstall) {
   Step 'Removing Hersir'
   # Both layouts: Hersir's names, and the gizai ones of an install from before 0.17.0. Without a prefix given, in both
   # usual folders.
   $dirs = if ($GivenPrefix) { @($Prefix) } else { @($NewPrefix, $OldPrefix) }
-  $files = @('hersir.exe', 'hersir-mcp.exe', 'hersir-installed.txt', 'gizai.exe', 'gizai-mcp.exe', 'gizai-installed.txt')
+  $files = @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe', 'hersir-installed.txt', 'gizai.exe', 'gizai-mcp.exe', 'gizai-installed.txt')
   try {
     foreach ($dir in $dirs) {
       foreach ($f in $files) {
@@ -189,6 +231,8 @@ if ($Uninstall) {
   # The Start menu shortcuts go only when they start this install's Hersir: Hersir.lnk, and Gizai.lnk from before GA-233.
   Remove-OwnShortcut $Shortcut $dirs
   Remove-OwnShortcut $OldShortcut $dirs
+  # The install's folder leaves your PATH (hersir-tui put it there).
+  try { Remove-UserPath $dirs } catch { Say "Note: could not take $($dirs -join ' and ') off your PATH ($($_.Exception.Message)). Remove it yourself." }
   foreach ($dir in $dirs) {
     if (-not (Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
       Remove-Item -LiteralPath $dir -Force -ErrorAction SilentlyContinue
@@ -314,6 +358,9 @@ if (-not $SkipBuild) {
     # without VCRUNTIME140.dll, which a fresh Windows doesn't have (hersir.exe gets the runtime from tauri-build). The
     # flag goes to the program alone: Rust picks the C runtime when it links, and none of its crates has C code.
     Invoke-Step 'cargo' @('rustc', '--release', '-p', 'gizai-mcp', '--bin', 'hersir-mcp', '--', '-C', 'target-feature=+crt-static')
+    # hersir-tui.exe, Hersir in a terminal, the same way: gizai-core, whose types it uses, brings SQLite's and zstd's C
+    # code, but hersir-tui never calls it, so none of it is linked in.
+    Invoke-Step 'cargo' @('rustc', '--release', '-p', 'hersir-tui', '--bin', 'hersir-tui', '--', '-C', 'target-feature=+crt-static')
   } finally {
     Pop-Location
     foreach ($name in @($before.Keys)) { [Environment]::SetEnvironmentVariable($name, $before[$name]) }
@@ -395,6 +442,14 @@ $installed = Invoke-Hersir $Exe @('--version')
 $version = if ($installed.Ok -and $installed.Text) { $installed.Text } else { 'hersir' }
 Set-Content -LiteralPath $Marker -Value $version -Encoding Ascii
 if ($OldLayout) { Set-Content -LiteralPath $OldMarker -Value $version -Encoding Ascii }
+
+# hersir-tui, Hersir in a terminal: the install's folder goes on your PATH (hersir.exe there opens the window).
+$pathNote = ''
+try {
+  if (Add-UserPath $Prefix) { $pathNote = " ($Prefix is on your PATH now: open a new terminal first)" }
+} catch {
+  $pathNote = " (could not put $Prefix on your PATH: $($_.Exception.Message); run $(Join-Path $Prefix 'hersir-tui.exe'))"
+}
 
 # The Start menu shortcut carries Hersir's AppUserModelID, dev.hersir.app (ai.gizai.app before 0.17.0): Windows shows a
 # desktop app's notifications only for an ID that a Start menu shortcut has. WScript.Shell can't set one, so this C#
@@ -519,6 +574,7 @@ if (-not $fromOldClone -and (Test-Path -LiteralPath $OldSrcClone)) {
 
 Step "Done: $version"
 Say "Start Hersir from the Start menu, or run: & '$Exe'"
+Say "In a terminal, type hersir-tui for Hersir right there, and hersir-tui chief for the Chief$pathNote."
 if ($OldLayout) { Say "Your install from before 0.17.0 stays in $Prefix, and gizai.exe there still works." }
 Say "Your data: $Data"
 Say 'Update: Hersir offers new releases above Company in its sidebar (or run this installer again). Remove: run it with -Uninstall.'

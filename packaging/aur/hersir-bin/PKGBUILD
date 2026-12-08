@@ -18,7 +18,7 @@ pkgdesc='Talk to one Chief that runs a team of AI coding agents through your boa
 arch=('x86_64')
 url='https://hersir.dev'
 license=('Apache-2.0')
-# What Hersir needs to run: the libraries its two programs link; libayatana-appindicator for the tray icon, which
+# What Hersir needs to run: the libraries its three programs link; libayatana-appindicator for the tray icon, which
 # Hersir loads when it starts; the icon theme's folders; and what Hersir and its launcher run: git for its worktrees,
 # curl for its release check, and bash for your login shell's PATH, so its agents find your coding CLIs. Claude Code,
 # Codex and Gemini stay your own installs.
@@ -74,9 +74,11 @@ _install_sh() {
 
 package() {
   local lib=/usr/lib/hersir pair size file
-  # The release's two programs; Hersir looks for hersir-mcp beside itself.
+  # The release's three programs: Hersir looks for hersir-mcp beside itself, and hersir in a terminal runs the
+  # hersir-tui beside it.
   install -Dm755 target/release/hersir "$pkgdir$lib/hersir"
   install -Dm755 target/release/hersir-mcp "$pkgdir$lib/hersir-mcp"
+  install -Dm755 target/release/hersir-tui "$pkgdir$lib/hersir-tui"
   # Hersir's mark for a package's install (GA-199): it doesn't update itself, and Settings > Updates names yay.
   printf 'aur\n' > hersir-package.txt
   install -Dm644 hersir-package.txt "$pkgdir$lib/hersir-package.txt"
