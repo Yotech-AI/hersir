@@ -2519,6 +2519,8 @@ dependencies = [
  "base64 0.22.1",
  "gizai-core",
  "gizai-mcp",
+ "icu_normalizer",
+ "icu_properties",
  "image",
  "keyring",
  "libc",

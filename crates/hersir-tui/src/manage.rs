@@ -65,12 +65,18 @@ fn choices(values: &[&str]) -> Vec<Item> {
 }
 
 /// The window's `suggestKey`: "Kade Logistics portal" → "KLP"; one word → its first 4 letters. Keys start with a letter.
+/// As the window, the name loses its accents first (NFD without its marks: "Café Örebro shop" → "COS"), then is upper
+/// case and split on everything but A–Z and 0–9.
 pub fn suggest_key(name: &str) -> String {
-    let words: Vec<String> = name
-        .split(|c: char| !c.is_alphanumeric())
-        .map(|w| w.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase())
-        .filter(|w| !w.is_empty())
+    use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
+    let category = icu_properties::CodePointMapData::<GeneralCategory>::new();
+    let bare: String = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd()
+        .normalize(name)
+        .chars()
+        .filter(|c| !GeneralCategoryGroup::Mark.contains(category.get(*c)))
         .collect();
+    let upper = bare.to_uppercase();
+    let words: Vec<&str> = upper.split(|c: char| !c.is_ascii_uppercase() && !c.is_ascii_digit()).filter(|w| !w.is_empty()).collect();
     let k: String = match words.as_slice() {
         [] => return String::new(),
         [one] => one.chars().take(4).collect(),

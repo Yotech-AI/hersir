@@ -43,6 +43,10 @@ nucleo-matcher = "0.3"
 vt100 = "0.18"
 # A terminal's output comes in base64 (C1's `terminal-output`); the version src-tauri uses.
 base64 = "0.22"
+# The suggested task key (manage.rs suggest_key) as the window's: the name in NFD without its marks (\p{M}), so
+# "Café Örebro shop" is COS. The versions url's idna already brings into the workspace.
+icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
+icu_properties = { version = "2.3", default-features = false, features = ["compiled_data"] }
 
 # setsid: Hersir started by hersir-tui gets a session of its own, so closing the terminal doesn't stop it (start.rs).
 [target.'cfg(unix)'.dependencies]
