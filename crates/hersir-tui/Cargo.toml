@@ -35,6 +35,8 @@ keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "ap
 ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }
 # The screenshots' formats: PNG, JPEG and WebP (gizai-agents' screenshots::collect keeps only those).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+# The fuzzy finder's matching (finder.rs): fzf's algorithm, as the Helix editor uses it. MPL-2.0, as cssparser and
+# selectors Hersir already ships.
 nucleo-matcher = "0.3"
 
 # setsid: Hersir started by hersir-tui gets a session of its own, so closing the terminal doesn't stop it (start.rs).
