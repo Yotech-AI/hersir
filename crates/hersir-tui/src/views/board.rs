@@ -317,7 +317,7 @@ impl View for Board {
     }
 
     fn about(&self) -> About {
-        About { card: None, project: self.project.clone(), team: self.team.as_ref().ok().map(|t| t.id.clone()).or_else(|| self.team_id.clone()) }
+        About { card: None, project: self.project.clone(), team: self.team.as_ref().ok().map(|t| t.id.clone()).or_else(|| self.team_id.clone()), ..About::default() }
     }
 
     /// The team's board again when its columns or members may have changed (the cards are the shared data's); the

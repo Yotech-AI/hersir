@@ -168,6 +168,26 @@ impl CmdLine {
         }
     }
 
+    /// A list to choose from gets new items, matched against what is typed (`New client: <what you typed>` after the
+    /// clients, GA-414); the first row is chosen.
+    pub fn refill(&mut self, finder: Finder) {
+        self.finder = Some((Lists::Pick, finder));
+        if let Some((_, f)) = &mut self.finder {
+            f.set_query(&self.text);
+        }
+        self.selected = 0;
+        self.top = 0;
+        self.moved = false;
+        self.work(Some(WORK));
+    }
+
+    /// A new title for a list to choose from (what Hersir said when making an item failed).
+    pub fn retitle(&mut self, new: String) {
+        if let Mode::Pick { title, .. } | Mode::Choose { title, .. } = &mut self.mode {
+            *title = new;
+        }
+    }
+
     /// It still matches, or items still come in.
     pub fn busy(&self) -> bool {
         self.finder.as_ref().is_some_and(|(_, f)| f.busy())

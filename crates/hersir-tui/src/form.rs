@@ -14,7 +14,7 @@
 use crate::app::Data;
 use crate::cmdline::{CmdLine, Out as LineOut, Preview};
 use crate::finder::{Finder, Item};
-use crate::source::Source;
+use crate::source::{Commands, Source};
 use crate::text::{self, cut_line};
 use crate::theme::Theme;
 use crate::views::{About, Ctx, Reply};
@@ -39,7 +39,19 @@ pub enum Ask {
     Many { items: Vec<Item>, default: Vec<String> },
     /// Markdown written in your editor: Enter keeps it (skips it while empty), `e` writes it.
     Long { default: String },
+    /// One of these items, or a new one made from what you type (`New client: Acme`): the last row once something is
+    /// typed; Enter on it makes it at once (`make` gives its id) and picks it (GA-414).
+    OneOrNew { items: Vec<Item>, default: Option<String>, new: &'static str, make: Make },
+    /// A folder on this computer: Tab completes it, and the note says whether it is a git repository, its branch and
+    /// uncommitted changes (`check_repo`, as the window's project form). Empty: none (GA-414).
+    Folder { default: String },
 }
+
+/// Makes the item typed (a new client): its id, or Hersir's sentence.
+pub type Make = fn(&str, &Ctx) -> Result<String, String>;
+
+/// The id of the row that makes a new item.
+const NEW: &str = "\u{1}new";
 
 /// An answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +105,8 @@ pub struct Question {
     pub key: &'static str,
     pub label: &'static str,
     pub ask: Asks,
+    /// Shown only in the summary, with its default: choosing it there asks it (a new project's status, GA-414).
+    pub later: bool,
 }
 
 /// What a question asks, given the answers before it.
@@ -100,7 +114,13 @@ pub type Asks = Box<dyn Fn(&Answers, &Ctx) -> Ask>;
 
 impl Question {
     pub fn new(key: &'static str, label: &'static str, ask: impl Fn(&Answers, &Ctx) -> Ask + 'static) -> Question {
-        Question { key, label, ask: Box::new(ask) }
+        Question { key, label, ask: Box::new(ask), later: false }
+    }
+
+    /// Not asked in turn: the summary shows its default, and choosing it there asks it.
+    pub fn later(mut self) -> Question {
+        self.later = true;
+        self
     }
 }
 
@@ -124,6 +144,17 @@ enum Asking {
     /// A list: one item, or several (`many`: the items without their marks, and those taken).
     List { line: Box<CmdLine>, many: Option<(Vec<Item>, Vec<String>)> },
     Long { text: String },
+    /// A folder: what is typed, and what `check_repo` said of it (when asked, and after Tab).
+    Folder { text: String, note: Option<String> },
+}
+
+/// A list that can make a new item: its items, the new row's words before what you type, how to make it, and what was
+/// typed when the rows were made.
+struct Offer {
+    items: Vec<Item>,
+    new: &'static str,
+    make: Make,
+    typed: String,
 }
 
 pub struct Form {
@@ -147,6 +178,12 @@ pub struct Form {
     rows_at: Rect,
     /// Why the last Enter did nothing: an answer it needs, or Hersir's sentence.
     error: Option<String>,
+    /// It opens on its summary (an edit: every field with its value now).
+    starts_at_summary: bool,
+    /// Items made on the way (a new client), by their question's key: its list keeps them.
+    made: Vec<(&'static str, Item)>,
+    /// The list that can make a new item, while it is asked.
+    offer: Option<Offer>,
 }
 
 impl Form {
@@ -167,7 +204,16 @@ impl Form {
             top: 0,
             rows_at: Rect::default(),
             error: None,
+            starts_at_summary: false,
+            made: Vec::new(),
+            offer: None,
         }
+    }
+
+    /// It opens on the summary, every answer its default (an edit: the values now); Enter does it.
+    pub fn at_summary(mut self) -> Form {
+        self.starts_at_summary = true;
+        self
     }
 
     /// A question to confirm (`Archive the 4 cards in Done?`): Enter does `then`, Esc doesn't.
@@ -177,6 +223,10 @@ impl Form {
 
     /// Asks the first question (the program calls it when the form opens).
     pub fn begin(&mut self, ctx: &Ctx) {
+        if self.starts_at_summary && !self.questions.is_empty() {
+            self.summary(ctx);
+            return;
+        }
         if let Some(i) = self.at {
             self.ask(i, ctx);
         }
@@ -198,10 +248,11 @@ impl Form {
     fn ask(&mut self, i: usize, ctx: &Ctx) {
         self.at = Some(i);
         self.error = None;
+        self.offer = None;
         let q = &self.questions[i];
         let ask = (q.ask)(&self.answers, ctx);
         let had = self.answers.get(q.key).cloned();
-        let label = q.label;
+        let (key, label) = (q.key, q.label);
         // the list's title: which question of how many, and its name
         let title = match self.step(i) {
             s if s.is_empty() => label.to_string(),
@@ -216,12 +267,30 @@ impl Form {
                 Asking::Text { text, need, editor }
             }
             Ask::Long { default } => Asking::Long { text: match had { Some(Value::Text(s)) => s, _ => default } },
+            Ask::Folder { default } => {
+                let text = match had {
+                    Some(Value::Text(s)) => s,
+                    _ => default,
+                };
+                let note = folder_note(&text, ctx);
+                Asking::Folder { text, note }
+            }
             Ask::One { items, default, preview } => {
                 let at = match had {
                     Some(Value::One(id)) => Some(id.unwrap_or_default()),
                     _ => default.or(Some(String::new())),
                 };
                 let line = CmdLine::choose(title, format!("{label} "), Finder::new(items), preview, at, ctx, &About::default());
+                Asking::List { line: Box::new(line), many: None }
+            }
+            Ask::OneOrNew { mut items, default, new, make } => {
+                items.extend(self.made.iter().filter(|(k, _)| *k == key).map(|(_, it)| it.clone()));
+                let at = match had {
+                    Some(Value::One(id)) => Some(id.unwrap_or_default()),
+                    _ => default.or(Some(String::new())),
+                };
+                let line = CmdLine::choose(title, format!("{label} "), Finder::new(items.clone()), Preview::None, at, ctx, &About::default());
+                self.offer = Some(Offer { items, new, make, typed: String::new() });
                 Asking::List { line: Box::new(line), many: None }
             }
             Ask::Many { items, default } => {
@@ -235,10 +304,17 @@ impl Form {
         });
     }
 
-    /// Which question of how many: `New card 2 of 9` (the form's title alone with one question).
+    /// The questions asked in turn (not those shown only in the summary), by their place.
+    fn asked(&self) -> Vec<usize> {
+        (0..self.questions.len()).filter(|&j| !self.questions[j].later).collect()
+    }
+
+    /// Which question of how many: `New card 2 of 9` (the form's title alone with one question, or for one asked from
+    /// the summary only).
     fn step(&self, i: usize) -> String {
-        match self.questions.len() {
-            n if n > 1 => format!("{} {} of {n}", self.title, i + 1),
+        let asked = self.asked();
+        match asked.iter().position(|&j| j == i) {
+            Some(p) if asked.len() > 1 => format!("{} {} of {}", self.title, p + 1, asked.len()),
             _ => self.title.clone(),
         }
     }
@@ -250,8 +326,8 @@ impl Form {
         if self.questions.len() == 1 {
             return self.finish(ctx);
         }
-        if !self.back && i + 1 < self.questions.len() {
-            self.ask(i + 1, ctx);
+        if !self.back && let Some(j) = self.asked().into_iter().find(|&j| j > i) {
+            self.ask(j, ctx);
             return Out::Stay;
         }
         self.summary(ctx);
@@ -261,8 +337,12 @@ impl Form {
     /// The question before (Backspace on an empty answer); the first stays.
     fn previous(&mut self, ctx: &Ctx) {
         match self.at {
-            Some(i) if i > 0 && !self.back => self.ask(i - 1, ctx),
             Some(_) if self.back => self.summary(ctx),
+            Some(i) => {
+                if let Some(j) = self.asked().into_iter().rev().find(|&j| j < i) {
+                    self.ask(j, ctx);
+                }
+            }
             _ => {}
         }
     }
@@ -280,7 +360,7 @@ impl Form {
             let ask = (q.ask)(&self.answers, ctx);
             let had = self.answers.get(q.key).cloned();
             let (value, shown) = match ask {
-                Ask::Text { default, .. } => {
+                Ask::Text { default, .. } | Ask::Folder { default } => {
                     let s = match had {
                         Some(Value::Text(s)) => s,
                         _ => default,
@@ -294,7 +374,9 @@ impl Form {
                     };
                     (Value::Text(s.clone()), long_shown(&s))
                 }
-                Ask::One { items, default, .. } => {
+                Ask::One { items, default, .. } | Ask::OneOrNew { items, default, .. } => {
+                    let mut items = items;
+                    items.extend(self.made.iter().filter(|(k, _)| *k == q.key).map(|(_, it)| it.clone()));
                     let id = match had {
                         Some(Value::One(id)) if items.iter().any(|it| it.id == id.clone().unwrap_or_default()) => id,
                         _ => default.filter(|d| !d.is_empty()),
@@ -381,6 +463,34 @@ impl Form {
                 }
                 _ => Out::Stay,
             },
+            Asking::Folder { text, note } => match k.code {
+                KeyCode::Enter => {
+                    let typed = crate::folder::expand(text.trim());
+                    self.answer(Value::Text(typed.clone()), typed);
+                    self.next(ctx)
+                }
+                KeyCode::Tab => {
+                    *text = crate::folder::complete(text);
+                    *note = folder_note(text, ctx);
+                    Out::Stay
+                }
+                KeyCode::Backspace if text.is_empty() => {
+                    self.previous(ctx);
+                    Out::Stay
+                }
+                KeyCode::Backspace => {
+                    text.pop();
+                    *note = None;
+                    Out::Stay
+                }
+                KeyCode::Char(c) => {
+                    text.push(c);
+                    *note = None;
+                    self.error = None;
+                    Out::Stay
+                }
+                _ => Out::Stay,
+            },
             Asking::List { line, .. } => {
                 let empty = line.text.is_empty();
                 if k.code == KeyCode::Backspace && empty {
@@ -388,16 +498,44 @@ impl Form {
                     return Out::Stay;
                 }
                 let out = line.key(k, ctx, &About::default(), &[]);
+                // a list that can make a new item: its rows again when what is typed changed
+                if let Some(offer) = &mut self.offer
+                    && offer.typed != line.text
+                {
+                    offer.typed = line.text.clone();
+                    line.refill(offer_finder(offer));
+                }
                 self.list_out(out, ctx)
             }
         }
     }
 
-    /// What the list said: an item chosen is the answer (or, of several, taken or left).
+    /// What the list said: an item chosen is the answer (or, of several, taken or left); the new row makes its item
+    /// first (a refusal shows in the list's title, and the question stays).
     fn list_out(&mut self, out: LineOut, ctx: &Ctx) -> Out {
         let LineOut::Chosen(item) = out else { return Out::Stay };
         let label = self.at.map(|i| self.questions[i].label).unwrap_or("");
         let title = self.at.map(|i| format!("{} · {label}", self.step(i))).unwrap_or_default();
+        if item.id == NEW
+            && let Some(offer) = &self.offer
+        {
+            let name = offer.typed.trim().to_string();
+            return match (offer.make)(&name, ctx) {
+                Ok(id) => {
+                    let key = self.at.map(|i| self.questions[i].key).unwrap_or("");
+                    self.made.push((key, Item::new(id.clone(), name.clone(), name.clone(), "")));
+                    self.answer(Value::One(Some(id)), name);
+                    self.next(ctx)
+                }
+                Err(why) => {
+                    if let Some(Asking::List { line, .. }) = &mut self.now {
+                        line.retitle(format!("{title} · {why}"));
+                    }
+                    self.error = Some(why);
+                    Out::Stay
+                }
+            };
+        }
         let Some(Asking::List { many, .. }) = &mut self.now else { return Out::Stay };
         match many {
             None => {
@@ -529,6 +667,15 @@ impl Form {
                 note_box(f, area, &step, self.error.as_deref(), keys, t);
                 let shown = if text.trim().is_empty() { "None yet".to_string() } else { long_shown(text) };
                 prompt(f, line, label, &shown, false, t);
+            }
+            Some(Asking::Folder { text, note }) => {
+                // what check_repo said, then the keys (the last ones go first when it doesn't fit)
+                let keys = match note {
+                    Some(n) => format!("{n} · Tab completes · Enter next · Esc makes nothing"),
+                    None => "Tab completes a folder · Enter next (empty: none) · Esc makes nothing".to_string(),
+                };
+                note_box(f, area, &step, self.error.as_deref(), &keys, t);
+                prompt(f, line, label, text, true, t);
             }
             None if self.questions.is_empty() => {
                 // a confirmation: what Enter and Esc do above, its question on the bottom line
@@ -682,4 +829,28 @@ fn prompt(f: &mut Frame, line: Rect, label: &str, value: &str, cursor: bool, t: 
     if cursor && x < line.x + line.width {
         f.set_cursor_position((x, line.y));
     }
+}
+
+/// What the window's project form says under a folder (`check_repo`): None for an empty one, or when Hersir can't say.
+fn folder_note(path: &str, ctx: &Ctx) -> Option<String> {
+    let path = crate::folder::expand(path.trim());
+    if path.is_empty() {
+        return None;
+    }
+    if !std::path::Path::new(&path).is_dir() {
+        return Some("There is no such folder".into());
+    }
+    ctx.source.check_repo(&path).ok().map(|r| r.note())
+}
+
+/// The rows of a list that can make a new item: its items, and once something is typed that is no item's name, the new
+/// row (`New client: Acme`), after every match.
+fn offer_finder(offer: &Offer) -> Finder {
+    let typed = offer.typed.trim();
+    if typed.is_empty() || offer.items.iter().any(|it| it.text.eq_ignore_ascii_case(typed)) {
+        return Finder::new(offer.items.clone());
+    }
+    let mut rows = vec![Item::new(NEW, "", format!("{}{typed}", offer.new), "")];
+    rows.extend(offer.items.iter().cloned());
+    Finder::new(rows).first_last_when_typed()
 }

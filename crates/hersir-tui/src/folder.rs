@@ -123,3 +123,49 @@ fn walk(dir: &Path, out: &mut Batches) {
 fn slashed(p: &Path) -> String {
     p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
 }
+
+/// A folder as typed with `~` for the home folder: the whole path (GA-414's project folder question).
+pub fn expand(typed: &str) -> String {
+    let home = || std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    if typed == "~" {
+        return home().map(|h| h.to_string_lossy().into_owned()).unwrap_or_else(|| typed.to_string());
+    }
+    if let Some(rest) = typed.strip_prefix("~/").or_else(|| typed.strip_prefix("~\\"))
+        && let Some(h) = home()
+    {
+        return h.join(rest).to_string_lossy().into_owned();
+    }
+    typed.to_string()
+}
+
+/// Tab on a folder: the folders in the typed folder whose names start with what follows its last `/`; one completes
+/// with a `/` after it, several to what they share. Hidden folders only when what is typed starts with a dot. Nothing
+/// matching: as typed.
+pub fn complete(typed: &str) -> String {
+    let sep = |c: char| c == '/' || (cfg!(windows) && c == '\\');
+    let (dir, start) = match typed.rfind(sep) {
+        Some(i) => (&typed[..=i], &typed[i + 1..]),
+        None => ("", typed),
+    };
+    let look = if dir.is_empty() { ".".to_string() } else { expand(dir) };
+    let Ok(entries) = std::fs::read_dir(&look) else { return typed.to_string() };
+    let mut names: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(start) && (start.starts_with('.') || !n.starts_with('.')))
+        .collect();
+    names.sort();
+    match names.as_slice() {
+        [] => typed.to_string(),
+        [one] => format!("{dir}{one}/"),
+        many => {
+            let first = &many[0];
+            let mut shared = first.len();
+            for n in &many[1..] {
+                shared = shared.min(first.chars().zip(n.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum());
+            }
+            format!("{dir}{}", &first[..shared])
+        }
+    }
+}

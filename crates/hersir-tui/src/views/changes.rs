@@ -621,7 +621,7 @@ impl View for Changes {
     }
 
     fn about(&self) -> About {
-        About { card: Some(self.id.clone()), project: self.task.as_ref().and_then(|t| t.project_id.clone()), team: None }
+        About { card: Some(self.id.clone()), project: self.task.as_ref().and_then(|t| t.project_id.clone()), team: None, ..About::default() }
     }
 
     fn key(&mut self, k: KeyEvent, ctx: &Ctx) -> Reply {

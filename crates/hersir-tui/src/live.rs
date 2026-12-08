@@ -130,6 +130,17 @@ pub fn reads(cmd: &str) -> &'static [&'static str] {
         "pending_actions" => &["pending_actions", "chat_threads", "tasks", "docs", "actors", "team", "projects"],
         "list_runs" => &["runs", "tasks", "actors"],
         "list_files" => &["files"],
+        // GA-414: the projects', clients', agents', people's and labels' pages, with their counts
+        "get_project" => &["projects", "clients", "tasks", "runs"],
+        "list_clients" | "get_client" => &["clients", "contacts", "tasks", "projects"],
+        "list_contacts" => &["contacts"],
+        "get_agent" => &["actors", "team", "teams"],
+        "agent_runs" => &["runs", "tasks", "actors"],
+        "list_users" => &["actors", "tasks"],
+        "list_docs" => &["docs"],
+        "list_labels" => &["labels", "tasks"],
+        "usage_summary" => &["runs", "tasks", "actors", "projects", "teams"],
+        "project_time" => &["runs", "tasks", "workflow_states"],
         _ => &[],
     }
 }

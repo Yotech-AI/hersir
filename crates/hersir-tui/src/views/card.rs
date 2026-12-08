@@ -643,7 +643,7 @@ impl View for Card {
     }
 
     fn about(&self) -> About {
-        About { card: Some(self.id.clone()), project: self.task.as_ref().ok().and_then(|t| t.project_id.clone()), team: None }
+        About { card: Some(self.id.clone()), project: self.task.as_ref().ok().and_then(|t| t.project_id.clone()), team: None, ..About::default() }
     }
 
     /// Loads again each part that may have changed, as the window's card page does for the same tables; it is drawn

@@ -1,9 +1,13 @@
 //! Where the views' data comes from: a `Source` answers the window's own commands (`src/api.ts`), by name and with the
 //! window's arguments. `--demo` has the demo data (`demo.rs`); without it, the Hersir on this computer (`hersir.rs`). No
 //! view knows which it has.
-use crate::model::{BulkResult, CardChanges, ChatMessage, ChatStatus, ChatThread, FileDiff, FileHere, LiveRun, PendingCall, SeqEvent, Team};
+use crate::model::{
+    BulkResult, CardChanges, ChatMessage, ChatStatus, ChatThread, Cli, DocRow, FileDiff, FileHere, LiveRun, Member, PendingCall, RepoCheck, SeqEvent, Team,
+};
 use gizai_core::builds_on::BuildsOn;
-use gizai_core::model::{Comment, FileRow, Person, Project, Run, Task, TaskFilter};
+use gizai_core::labels::LabelInfo;
+use gizai_core::model::{Client, ClientInput, Comment, Contact, FileRow, Person, Project, Run, Task, TaskFilter};
+use gizai_core::usage::{ProjectTime, Usage};
 use gizai_core::screenshots::ScreenshotSet;
 use gizai_core::team::TeamSummary;
 use serde::de::DeserializeOwned;
@@ -215,6 +219,109 @@ pub trait Commands: Source {
     fn continue_run(&self, run_id: &str, note: Option<&str>) -> Answer<String> {
         let note = note.map(str::trim).filter(|n| !n.is_empty());
         ask(self, "continue_run", json!({ "runId": run_id, "note": note }))
+    }
+
+    // Projects, clients, teams, agents, people and labels (GA-414), each the window's own command.
+
+    fn list_clients(&self) -> Answer<Vec<Client>> {
+        ask(self, "list_clients", json!({}))
+    }
+    fn get_client(&self, id: &str) -> Answer<Client> {
+        ask(self, "get_client", json!({ "id": id }))
+    }
+    /// A new client (`id` None) or changes to one, with every field of the window's form: its id.
+    fn save_client(&self, id: Option<&str>, input: &ClientInput) -> Answer<String> {
+        ask(self, "save_client", json!({ "id": id, "input": input }))
+    }
+    fn list_contacts(&self, client_id: &str) -> Answer<Vec<Contact>> {
+        ask(self, "list_contacts", json!({ "clientId": client_id }))
+    }
+    /// A new contact (an empty id) or changes to one.
+    fn save_contact(&self, contact: &Contact) -> Answer<String> {
+        ask(self, "save_contact", json!({ "contact": contact }))
+    }
+    fn remove_contact(&self, id: &str) -> Answer<()> {
+        ask::<Value, _>(self, "remove_contact", json!({ "id": id })).map(|_| ())
+    }
+    /// Add person: their name becomes their @handle.
+    fn add_user(&self, name: &str, email: Option<&str>) -> Answer<String> {
+        ask(self, "add_user", json!({ "name": name, "email": email }))
+    }
+    fn get_project(&self, id: &str) -> Answer<Project> {
+        ask(self, "get_project", json!({ "id": id }))
+    }
+    /// A new project (`id` None) or changes to one, as the window's form saves it (`input` in camelCase; a field left
+    /// out, null, is kept as it is where the window's `ProjectInput` says so).
+    fn save_project(&self, id: Option<&str>, input: Value) -> Answer<String> {
+        ask(self, "save_project", json!({ "id": id, "input": input }))
+    }
+    /// What the window's project form says about a folder.
+    fn check_repo(&self, path: &str) -> Answer<RepoCheck> {
+        ask(self, "check_repo", json!({ "path": path }))
+    }
+    fn list_docs(&self, project_id: &str) -> Answer<Vec<DocRow>> {
+        ask(self, "list_docs", json!({ "projectId": project_id }))
+    }
+    /// A project's Time tracking: per card its runs, agent time and tokens, for all its runs.
+    fn project_time(&self, id: &str) -> Answer<ProjectTime> {
+        ask(self, "project_time", json!({ "id": id, "since": null, "until": null }))
+    }
+    /// Every label with its number of cards.
+    fn list_labels(&self) -> Answer<Vec<LabelInfo>> {
+        ask(self, "list_labels", json!({}))
+    }
+    /// A new label (`id` None), or a new name or colour for one: its id. Refused for a name in use.
+    fn save_label(&self, id: Option<&str>, name: &str, color: Option<&str>) -> Answer<String> {
+        ask(self, "save_label", json!({ "id": id, "name": name, "color": color }))
+    }
+    /// An agent with its settings.
+    fn get_agent(&self, id: &str) -> Answer<Member> {
+        ask(self, "get_agent", json!({ "id": id }))
+    }
+    /// An agent's latest runs, newest first.
+    fn agent_runs(&self, id: &str, limit: i64) -> Answer<Vec<Run>> {
+        ask(self, "agent_runs", json!({ "id": id, "limit": limit }))
+    }
+    /// Pause (`paused`) or Resume (`active`).
+    fn set_agent_status(&self, actor_id: &str, status: &str) -> Answer<()> {
+        ask::<Value, _>(self, "set_agent_status", json!({ "actorId": actor_id, "status": status })).map(|_| ())
+    }
+    /// Changes an agent (only a person at this computer may: contract C1 lets the terminal), with the window's
+    /// `AgentInput` in camelCase.
+    fn update_agent(&self, actor_id: &str, input: Value) -> Answer<()> {
+        ask::<Value, _>(self, "update_agent", json!({ "actorId": actor_id, "input": input })).map(|_| ())
+    }
+    /// A new agent on a team: its id.
+    fn add_agent(&self, team_id: &str, input: Value) -> Answer<String> {
+        ask(self, "add_agent", json!({ "teamId": team_id, "input": input }))
+    }
+    /// A role's standard instructions, and the allowed commands an agent with it starts with.
+    fn role_template(&self, role: &str) -> Answer<String> {
+        ask(self, "role_template", json!({ "role": role }))
+    }
+    fn role_tools(&self, role: &str) -> Answer<Vec<String>> {
+        ask(self, "role_tools", json!({ "role": role }))
+    }
+    /// The coding CLIs agents run on (Settings → Coding CLIs).
+    fn list_clis(&self) -> Answer<Vec<Cli>> {
+        ask(self, "list_clis", json!({}))
+    }
+    /// The Usage page for a period (`month`: this calendar month, UTC): per agent what its runs cost.
+    fn usage_summary(&self, period: &str) -> Answer<Usage> {
+        ask(self, "usage_summary", json!({ "period": period }))
+    }
+    /// A column's setup: only what `input` gives changes (`agentIds`, `auto`, `nextStateId`: "" clears it).
+    fn set_column(&self, state_id: &str, input: Value) -> Answer<()> {
+        ask::<Value, _>(self, "set_column", json!({ "stateId": state_id, "input": input })).map(|_| ())
+    }
+    fn add_column_agent(&self, state_id: &str, agent_id: &str) -> Answer<()> {
+        ask::<Value, _>(self, "add_column_agent", json!({ "stateId": state_id, "agentId": agent_id })).map(|_| ())
+    }
+    fn remove_column_agent(&self, state_id: &str, agent_id: &str) -> Answer<()> {
+        ask::<Value, _>(self, "remove_column_agent", json!({ "stateId": state_id, "agentId": agent_id })).map(|_| ())
+    }
+    fn rename_state(&self, state_id: &str, name: &str) -> Answer<()> {
+        ask::<Value, _>(self, "rename_state", json!({ "stateId": state_id, "name": name })).map(|_| ())
     }
 }
 

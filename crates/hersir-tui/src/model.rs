@@ -70,6 +70,85 @@ pub struct Member {
     pub is_lead: bool,
     /// active | paused | archived
     pub status: String,
+    // An agent's settings (GA-414: the agents' list and page, and what `update_agent` sends back); `get_team` and
+    // `get_agent` send them, a person has none.
+    /// The coding CLI it runs on (Settings → Coding CLIs); None: Claude Code.
+    #[serde(default)]
+    pub adapter: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+    #[serde(default)]
+    pub permission_mode: Option<String>,
+    #[serde(default)]
+    pub allowed_tools: Vec<String>,
+    #[serde(default)]
+    pub instructions_md: Option<String>,
+    #[serde(default)]
+    pub budget_usd_micros: Option<i64>,
+    /// Cards it works on at once.
+    #[serde(default = "one")]
+    pub max_runs: i64,
+    /// It answers on the Chat page (the Chief).
+    #[serde(default)]
+    pub chat_enabled: bool,
+}
+
+fn one() -> i64 {
+    1
+}
+
+/// What `check_repo` says about a folder (src-tauri's `git::RepoCheck`): a git repository or not, its branch, uncommitted
+/// changes, its GitHub or Bitbucket remote as a link, and the paths a new worktree could copy from it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RepoCheck {
+    pub is_git: bool,
+    pub branch: Option<String>,
+    pub dirty: bool,
+    pub github: Option<String>,
+    pub bitbucket: Option<String>,
+    pub suggest_copy: Vec<String>,
+}
+
+impl RepoCheck {
+    /// The folder's remote as a link: GitHub's, else Bitbucket's.
+    pub fn remote(&self) -> Option<String> {
+        self.github.clone().or_else(|| self.bitbucket.clone()).filter(|s| !s.trim().is_empty())
+    }
+
+    /// The window's note under the folder: whether it is a git repository, its branch and uncommitted changes.
+    pub fn note(&self) -> String {
+        let branch = self.branch.as_deref().unwrap_or("?");
+        if !self.is_git {
+            "This folder isn't a git repository".into()
+        } else if self.dirty {
+            format!("On branch {branch}, with uncommitted changes")
+        } else {
+            format!("Git repository · on branch {branch}")
+        }
+    }
+}
+
+/// A project's doc: `list_docs`' answer, what the project's page lists of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DocRow {
+    pub id: String,
+    pub title: String,
+    pub current_version: i64,
+    pub updated_at: i64,
+}
+
+/// A coding CLI agents run on (Settings → Coding CLIs): `list_clis`' answer, what the agent form's Runs on lists.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Cli {
+    pub id: String,
+    pub name: String,
+    /// claude_code | codex | gemini | other
+    pub kind: String,
 }
 
 /// A chat: `list_chat_threads`' answer (gizai-core's `chat::ChatThread`), with what the Inbox shows of it.

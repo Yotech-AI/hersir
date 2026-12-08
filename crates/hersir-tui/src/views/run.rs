@@ -526,7 +526,7 @@ impl View for RunLog {
 
     /// Its card, for the commands that act on the card in view.
     fn about(&self) -> About {
-        About { card: Some(self.task_id.clone()), project: self.task.as_ref().and_then(|t| t.project_id.clone()), team: None }
+        About { card: Some(self.task_id.clone()), project: self.task.as_ref().and_then(|t| t.project_id.clone()), team: None, ..About::default() }
     }
 
     /// Its new events from `run-events`, merged; the run again when runs changed; and after a reconnect, a gap or the

@@ -145,12 +145,15 @@ pub struct Act {
     pub arg: Option<String>,
 }
 
-/// What a view shows, for the commands that act on the one in view: its card, its project, its team.
+/// What a view shows, for the commands that act on the one in view: its card, its project, its team, its client, its
+/// agent (a list's selected row counts as in view).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct About {
     pub card: Option<String>,
     pub project: Option<String>,
     pub team: Option<String>,
+    pub client: Option<String>,
+    pub agent: Option<String>,
 }
 
 pub trait View {

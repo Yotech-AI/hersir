@@ -18,7 +18,7 @@ use crate::source::{Answer, Commands, Source};
 use crate::sidebar::{SECTIONS, Sidebar};
 use crate::theme::Theme;
 use crate::views::{self, About, Act, Ctx, Reply, Route, View, Write};
-use gizai_core::model::{Project, Task, TaskFilter};
+use gizai_core::model::{Client, Project, Task, TaskFilter};
 use gizai_core::team::TeamSummary;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
@@ -36,6 +36,8 @@ pub struct Data {
     pub live: Vec<LiveRun>,
     /// Every chat: the Inbox counts those that wait for you.
     pub chats: Vec<ChatThread>,
+    /// Every client: the search finds them, and the project questions pick from them.
+    pub clients: Vec<Client>,
     /// What couldn't be loaded, as sentences.
     pub problems: Vec<String>,
     /// What couldn't be loaded, by its command: `problems` comes from it.
@@ -91,6 +93,11 @@ impl Data {
         // as the window's Inbox: chats that can't be loaded count as none, and say nothing
         if changed.read("list_chat_threads") {
             self.chats = source.list_chat_threads().unwrap_or_default();
+        }
+        // the search's clients: as the chats, what can't be loaded says nothing (the board doesn't need them); their
+        // counts aren't shown, so a card's write doesn't load them again
+        if changed.any(&["clients", "contacts"]) && let Ok(clients) = source.list_clients() {
+            self.clients = clients;
         }
         self.problems = LOADS.iter().filter_map(|cmd| self.failed.get(cmd).cloned()).collect();
         self.now = crate::demo::now_ms();
@@ -498,6 +505,8 @@ impl App {
             about.card = about.card.or(a.card);
             about.project = about.project.or(a.project);
             about.team = about.team.or(a.team);
+            about.client = about.client.or(a.client);
+            about.agent = about.agent.or(a.agent);
         }
         about
     }
@@ -591,15 +600,28 @@ impl App {
         self.side.focused = false;
     }
 
-    /// One of Hersir's sections in the main pane: the board (the views over it close), the Inbox, At work.
+    /// One of Hersir's sections in the main pane: the board (the views over it close), the Inbox, At work, or a list
+    /// (Projects, Clients, Team, Agents, People, Labels): one open there already comes to the top, else it opens over
+    /// the board (Esc goes back to the board).
     fn go(&mut self, route: &str) {
         match route {
             "inbox" => self.open_inbox(),
             "work" => self.open_at_work(),
-            _ => {
+            "board" => {
                 let pane = self.main_pane();
                 self.show_pane(pane);
                 self.panes[pane].stack.truncate(1);
+            }
+            other => {
+                let pane = self.main_pane();
+                self.show_pane(pane);
+                if let Some(at) = self.panes[pane].stack.iter().rposition(|v| v.info().name == other) {
+                    self.panes[pane].stack.truncate(at + 1);
+                    return;
+                }
+                let Some(info) = views::VIEWS.iter().find(|v| v.name == other) else { return };
+                self.panes[pane].stack.truncate(1);
+                self.reply(pane, Reply::Open(Route::to(info.name)));
             }
         }
     }
