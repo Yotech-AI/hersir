@@ -49,6 +49,8 @@ const h = vi.hoisted(() => {
     selection = "";
     disposed = false;
     opens: unknown[] = [];
+    /** GA-423: each reset, as how many attaches there were then (so a reset before an attach shows). */
+    resets: number[] = [];
     constructor(opts: Record<string, unknown>) { this.options = { ...opts }; s.terms.push(this); }
     loadAddon(a: unknown) { this.addons.push(a); }
     attachCustomKeyEventHandler(f: (e: unknown) => boolean) { this.keys = f; }
@@ -64,6 +66,7 @@ const h = vi.hoisted(() => {
     refresh() {}
     focus() {}
     dispose() { this.disposed = true; }
+    reset() { this.resets.push(s.attached.length); }
   }
   class FakeWebgl {
     lost: (() => void) | null = null;
@@ -160,11 +163,11 @@ vi.stubGlobal("navigator", {
 });
 
 const T = await import("./terminals");
-const { awayText } = await import("../components/terminal/TerminalView");
+const { awayText, elsewhereText } = await import("../components/terminal/TerminalView");
 
 const session = (id: string, more: Partial<TerminalSession> = {}): TerminalSession => ({
   id, name: "gizai 2", folder: "/home/you/Herd/gizai", folderPath: "~/Herd/gizai", taskId: null, shell: "sh", busy: null,
-  ended: null, cols: 80, rows: 24, openedAt: 1, ...more,
+  ended: null, cols: 80, rows: 24, openedAt: 1, attachedTo: null, ...more,
 });
 const key = (k: string, code: string, mods: { ctrl?: boolean; shift?: boolean; alt?: boolean; meta?: boolean } = {}) =>
   ({ key: k, code, ctrlKey: !!mods.ctrl, shiftKey: !!mods.shift, altKey: !!mods.alt, metaKey: !!mods.meta });
@@ -662,5 +665,133 @@ describe("the list for a store outside React", () => {
     await flush();
     expect(calls, "stopped").toBe(before);
     expect(T.terminalsNow().map((x) => x.id)).toEqual(["t1"]);
+  });
+});
+
+// GA-423: a terminal shows in one place at a time, the place that attached last: this window or hersir-tui (attachedTo).
+// Last, as it changes the list.
+describe("one place at a time (GA-423)", () => {
+  const T1 = session("t1", { busy: "npm" });
+  const chief = (attachedTo: TerminalSession["attachedTo"]) => session("c1", { name: "Chief", folderPath: "~/.local/share/gizai/lead", attachedTo });
+  const attachesOf = (id: string) => s.attached.filter(([x]) => x === id);
+  const inputsOf = (id: string) => s.inputs.filter(([x]) => x === id).map(([, d]) => d);
+  const acksOf = (id: string) => s.acks.filter(([x]) => x === id).map(([, n]) => n);
+  const resizesOf = (id: string) => s.resizes.filter(([x]) => x === id).map(([, c, r]) => [c, r]);
+  let view: InstanceType<typeof h.FakeTerminal>;
+  let where: El;
+
+  it("elsewhereOf: another place than this window, else null; the sentence names the terminal and the place", () => {
+    expect(T.elsewhereOf(chief("hersir-tui"))).toBe("hersir-tui");
+    expect(T.elsewhereOf(chief("window"))).toBeNull();
+    expect(T.elsewhereOf(chief(null))).toBeNull();
+    expect(T.elsewhereOf(undefined)).toBeNull();
+    expect(elsewhereText(chief("hersir-tui"), "hersir-tui")).toBe("Chief is shown in hersir-tui.");
+  });
+
+  it("opening the window while hersir-tui has a terminal doesn't take it: no attach, its places say where it is", async () => {
+    s.fitTo = { cols: 132, rows: 40 };
+    s.changed!([T1, chief("hersir-tui")]);
+    await vi.waitFor(() => expect(T.useViewMade("c1")).toBe(true));
+    view = s.terms.at(-1)!;
+    expect(attachesOf("c1")).toEqual([]);
+    expect(T.useElsewhere("c1")).toBe("hersir-tui");
+    expect(T.useElsewhere("t1"), "the window's own terminals as before").toBeNull();
+    // the list again, unchanged: still not taken
+    s.changed!([T1, chief("hersir-tui")]);
+    await flush();
+    expect(attachesOf("c1")).toEqual([]);
+  });
+
+  it("while another place has it the window sends no typing and no size", async () => {
+    view.data!("typed in the window");
+    expect(inputsOf("c1")).toEqual([]);
+    T.showIn("c1", PAGE);
+    where = el();
+    expect(await T.attachView("c1", where as unknown as HTMLElement)).toBe(true);
+    T.fitView("c1");
+    expect(resizesOf("c1")).toEqual([]);
+    expect(attachesOf("c1")).toEqual([]);
+    // the window's other terminals are typed into as before
+    s.terms[0]!.data!("ls\r");
+    expect(s.inputs.at(-1)).toEqual(["t1", "ls\r", undefined]);
+  });
+
+  it("Show here takes it back: it attaches, this place shows it and sends its size at once", async () => {
+    const sized = resizesOf("c1").length;
+    T.showHere("c1", PAGE);
+    expect(attachesOf("c1").length).toBe(1);
+    expect(T.useElsewhere("c1")).toBeNull();
+    expect(T.useShownIn("c1")).toEqual(PAGE);
+    await flush();
+    expect(resizesOf("c1").slice(sized).at(-1), "the place's size, though it didn't change here").toEqual([132, 40]);
+    // Hersir's list says so a moment later: nothing more happens
+    s.changed!([T1, chief("window")]);
+    await flush();
+    expect(attachesOf("c1").length).toBe(1);
+    // live: typing goes, output is written (in sight) and acknowledged
+    view.data!("hi");
+    expect(inputsOf("c1")).toEqual(["hi"]);
+    const [, onBytes] = attachesOf("c1")[0]!;
+    onBytes(bytes(100_000, 1));
+    expect(acksOf("c1")).toEqual([100_000]);
+  });
+
+  it("hersir-tui takes it: the window lets go; no typing, sizes or acknowledgements, and its places say where it is", async () => {
+    const [, onBytes] = attachesOf("c1")[0]!;
+    s.changed!([T1, chief("hersir-tui")]);
+    await flush();
+    expect(T.useElsewhere("c1")).toBe("hersir-tui");
+    view.data!("not sent");
+    expect(inputsOf("c1")).toEqual(["hi"]);
+    s.fitTo = { cols: 100, rows: 30 };
+    T.fitView("c1");
+    expect(resizesOf("c1").at(-1)).toEqual([132, 40]);
+    // output Hersir sent before the take: written, but acknowledged to nobody
+    onBytes(bytes(100_000, 2));
+    expect(acksOf("c1")).toEqual([100_000]);
+    expect(attachesOf("c1").length, "it doesn't take it back by itself").toBe(1);
+  });
+
+  it("when hersir-tui lets go (attachedTo null) the window takes it back by itself, cleared first, at its place's size", async () => {
+    const [, old] = attachesOf("c1")[0]!;
+    const written = view.written;
+    s.changed!([T1, chief(null)]);
+    expect(attachesOf("c1").length).toBe(2);
+    expect(view.resets, "reset once, before the new attach").toEqual([s.attached.length - 1]);
+    expect(T.useElsewhere("c1")).toBeNull();
+    // the attach before is done: what still comes through it is dropped
+    old(bytes(50, 3));
+    expect(view.written).toBe(written);
+    // what the new attach sends (what Hersir kept, first) is written once
+    const [, now] = attachesOf("c1")[1]!;
+    now(bytes(70, 4));
+    expect(view.written).toBe(written + 70);
+    await flush();
+    expect(resizesOf("c1").at(-1), "its place sends its own size at once").toEqual([100, 30]);
+    view.data!("back");
+    expect(inputsOf("c1")).toEqual(["hi", "back"]);
+    // the new attach counts its own acknowledgements
+    now(bytes(99_930, 5));
+    expect(acksOf("c1")).toEqual([100_000, 100_000]);
+  });
+
+  it("a list from before the window's attach doesn't stop it for good: acknowledgements owed meanwhile go once the list says window", async () => {
+    s.changed!([T1, chief("hersir-tui")]);
+    s.changed!([T1, chief(null)]);
+    expect(attachesOf("c1").length).toBe(3);
+    // Show here, then a list from before it says hersir-tui still, then the one after it says window
+    s.changed!([T1, chief("hersir-tui")]);
+    T.showHere("c1", PAGE);
+    expect(attachesOf("c1").length).toBe(4);
+    s.changed!([T1, chief("hersir-tui")]);
+    expect(T.useElsewhere("c1")).toBe("hersir-tui");
+    const [, now] = attachesOf("c1")[3]!;
+    const acked = acksOf("c1").length;
+    now(bytes(100_000, 6));
+    expect(acksOf("c1").length).toBe(acked);
+    s.changed!([T1, chief("window")]);
+    expect(T.useElsewhere("c1")).toBeNull();
+    expect(acksOf("c1").slice(acked)).toEqual([100_000]);
+    expect(attachesOf("c1").length).toBe(4);
   });
 });
