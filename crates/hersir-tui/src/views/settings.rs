@@ -338,10 +338,6 @@ impl Settings {
         self.sel = self.sel.min(self.ids.len().saturating_sub(1));
     }
 
-    fn wide(&self) -> bool {
-        self.body.x > self.list.x || self.list.width == 0
-    }
-
     fn section_key(&mut self, k: KeyEvent, ctx: &Ctx) -> Reply {
         let n = self.ids.len();
         let last = n.saturating_sub(1);
@@ -462,7 +458,7 @@ impl View for Settings {
             MouseEventKind::ScrollDown if self.inside => self.sel = (self.sel + 1).min(self.ids.len().saturating_sub(1)),
             MouseEventKind::Down(MouseButton::Left) => {
                 let at = ratatui::layout::Position { x: m.column, y: m.row };
-                if self.list.contains(at) && !self.inside || (self.wide() && self.list.contains(at)) {
+                if self.list.contains(at) {
                     let i = (m.row - self.list.y) as usize;
                     if i < self.parts.len() {
                         self.show(i, ctx);

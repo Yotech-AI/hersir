@@ -484,6 +484,41 @@ A chat of the Chief's that waits for you, to answer it: Enter on it in the Inbox
   empty file sends nothing and says so; an editor that ends with an error sends nothing either).
 - **×** (`x`, outside the box): as in the Inbox.
 
+### Settings (`views/settings.rs`, GA-415)
+
+The window's Settings that work without the window, a section at a time, each with the window's own commands and words.
+Each section is a part of its own (`views/settings/<key>.rs`, the trait `Part`): Runs and limits, Coding CLIs, MCP servers,
+Notifications, Data and backups, Worktrees, Updates, Remote, Claude Desktop, Hersir Cloud, Terminal key; Appearance and
+GitHub and Bitbucket say "Open it in the window: hersir --window."
+
+```text
+ Settings · Runs and limits
+ Runs and limits       │ Runs at once            3
+ Coding CLIs           │ Memory for agent runs   16 GB
+ MCP servers           │ Memory per run          8 GB
+ Notifications         │ …
+ Enter change
+```
+
+- **The header:** `Settings` (in the focus colour while the pane has the focus) and the section shown; on the right where
+  it is scrolled to.
+- **The sections** on the left, 22 columns and a `│` in `line-2`, from 70 columns (the pane's); narrower the list and a
+  section show one at a time. The section shown is in the focus colour; while the keys go to the list it has the
+  `selected` fill.
+- **A section:** its values, each name in `text-3` in a column of 24 (narrower in a narrow pane), and the rows you act on;
+  the chosen one has the `selected` fill. The bottom line says what its keys do (`Enter change`, `Enter switch`, `x
+  remove`).
+- **Changing a value** asks on the bottom line (a question of `form.rs`, starting with the value now): Enter saves it as
+  the window's Save settings does (`get_settings`, the field changed, `save_settings`); a value the window refuses is
+  refused with the window's sentence. A switch saves at once.
+- **Restore and Make a new key can't be undone:** they ask first on the bottom line (Enter does it, Esc doesn't). After a
+  restore or an update Hersir restarts, the status bar says `Reconnecting…` and hersir-tui connects again by itself (see
+  Connecting); after a new terminal key it reconnects with the new key from the keychain, and the old one is refused.
+- **Live:** a section loads again when Hersir says what it shows changed: the `settings` rows, `backups-changed`,
+  `restore-changed`, `update-changed` (`live::SETTINGS_EVENTS`). Remote's pairing and Hersir Cloud's sign-in get no event
+  in the terminal: while one waits, its section asks again every 2 seconds (`View::ticking`, `View::tick`), and only then.
+- **`--demo`** shows sample settings; its writes say "The demo doesn't change this: it has no Hersir."
+
 ## The command line (GA-419)
 
 Hersir's commands start with `>` (Jefsev, 7 Dec 2026): `/` stays Claude Code's and Codex's, `:` vim's, so Hersir's
@@ -524,12 +559,14 @@ commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
   outside the list closes it. While it is open every character is text (q, ?, j, k, g and G too). ↑ on an empty
   prompt's first row brings back the commands you ran, newest first (this session only; ↓ goes forward again); on any
   other row, or before you ran one, ↑ chooses the row above.
-- **Words that are no command search the cards** (`>wishlist` finds GFW-5, Enter opens it). Words that are neither:
+- **Words that are no command search** as `/` does (`>wishlist` finds GFW-5, Enter opens it). Words that are neither:
   `No command >xyz. Type > to see them.` in the status line, in `danger`; an argument that matches nothing: `No card
   ZZZ-9.`
 - **`/`** opens the same prompt with `/` over every open card (`Data.tasks`), matched by id and title, best match first:
-  `GFW-5  Wishlist: save a bike for later · To do · Groene Fiets webshop`. Enter opens the card in the board's pane. In a
-  card `/` stays find in this card.
+  `GFW-5  Wishlist: save a bike for later · To do · Groene Fiets webshop`; after the cards Memory's notes (by path and
+  title, `memory_notes`) and every project's docs (by title and project, `list_docs`), GA-415 (`commands::found`).
+  Its title is `Search`. Enter opens the card, the note in Memory or the doc in Docs, in the board's pane. In a card `/`
+  stays find in this card.
 
 ### The fuzzy finder
 
@@ -584,12 +621,17 @@ gone, `GFW's folder isn't there: <path>`.
  Board            │ Chief                                  │ My team · All projects                        ← 1–2 of 7 →
  Inbox          8 │                                        │ Backlog 3                    To do 5
  Runs           3 │                                        │ ──────────────────────────── ─────────────────────────────
+ Memory           │                                        │   KADE-4 Driver app: offlin…   GFW-3 Postcode and house n…
+ Docs             │                                        │     Low                          Medium
+ Usage            │                                        │ ◆ KADE-5 Driver app: sign-o… ◆ GFW-5 Wishlist: save a bik…
+ Settings         │                                        │     On hold · Frontend Agent     On hold · Medium · Front…
 ```
 
 - **Its sections** (`SECTIONS` in `sidebar.rs`, each with the route it opens; a later card adds its line there): Board,
-  Inbox with the needs-you count (gold, as the status bar's), Runs with the at-work count (teal); a count of 0 shows
-  nothing. The section open in the board's pane (the board, the Inbox, At work, or the one under a card opened from it)
-  is in the focus colour.
+  Inbox with the needs-you count (gold, as the status bar's), Runs with the at-work count (teal), then Memory, Docs, Usage
+  and Settings (GA-415); a count of 0 shows nothing. The section open in the board's pane (the board, the Inbox, At work,
+  Memory, Docs, Usage, Settings, or the one under a card opened from it) is in the focus colour. Memory, Docs, Usage and
+  Settings open over the board (one open already comes to the top); Esc goes back to the board.
 - **18 columns and a `│`** in `line-2`. From 120 columns: sidebar, Chief, board. From 80: the sidebar beside the one pane
   shown. Under 80: it floats over the pane (on `float`) and hides after a pick.
 - **Keys:** while shown it comes first for Tab and Shift+Tab; with the focus ↑ ↓ (k j), g G choose a section (the
@@ -905,6 +947,17 @@ line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 
 While the box takes text every character is text (`q`, `?`, `i` and `e` too), as in a search.
 
+### Settings
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `j` `k` | A section; in a section: a row |
+| `Enter`, `→` `l` | Go into the section; on a row: do it (change, switch, make…) |
+| `x` | On a device, a worktree or an MCP server: remove it (asks first) |
+| `PgUp` `PgDn` | A page up or down |
+| `g` `G`, `Home` `End` | The first, the last |
+| `Esc`, `←` `h` | Back to the sections, then back |
+
 ### Commands
 
 `?` lists them after the keys, from each view's `INFO.commands` and `commands::OWN`, in this order. A later card adds its
@@ -946,6 +999,12 @@ commands here and in its view's module.
 | `>pr [id]` | The card's pull request in the browser (as p) |
 | `>runs` | At work: the runs that work now (as w) |
 | `>inbox` | The Inbox: what needs you (as i) |
+| `>memory [note]` | Memory: its notes; with a note, read it (e edits it) |
+| `>memory add` | A new note: its path, then your editor |
+| `>doc [title]` | Docs: the project's docs; with a doc, read it |
+| `>doc add` | A new doc in the project in view: its title, then your editor |
+| `>usage` | Usage: tokens and cost, and the subscriptions' limits |
+| `>settings [section]` | Settings; with a section, that one |
 | `>sidebar` | Show or hide the sidebar |
 | `>edit [project]` | Open a file of the project's folder in your editor |
 | `>keys` | The keys and the commands (as ?) |
