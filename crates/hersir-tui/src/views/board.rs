@@ -39,10 +39,10 @@ const COMMANDS: &[Command] = &[
 ];
 
 /// A project to show the board's cards of: `All projects`, then the projects on the board's team.
-const BOARD_PROJECT: Arg = Arg { name: "project", title: "Project", items: board_projects, preview: crate::cmdline::Preview::None };
+const BOARD_PROJECT: Arg = Arg { name: "project", title: "Project", items: board_projects, preview: crate::cmdline::Preview::None, free: false };
 
 /// A team.
-const TEAM: Arg = Arg { name: "name", title: "Team", items: |ctx, _| ctx.data.teams.iter().map(|t| Item::new(t.id.clone(), t.name.clone(), t.name.clone(), "")).collect(), preview: crate::cmdline::Preview::None };
+const TEAM: Arg = Arg { name: "name", title: "Team", items: |ctx, _| ctx.data.teams.iter().map(|t| Item::new(t.id.clone(), t.name.clone(), t.name.clone(), "")).collect(), preview: crate::cmdline::Preview::None, free: false };
 
 /// `All projects` (its id empty), then the projects whose cards are on the board's team (every project when the team
 /// isn't known).
