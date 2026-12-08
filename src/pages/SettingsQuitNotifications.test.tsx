@@ -52,6 +52,8 @@ vi.mock("../components/BitbucketSettings", () => ({ BitbucketSettings: () => nul
 vi.mock("../components/McpSettings", () => ({ McpSettings: () => null }));
 // GA-340: Claude Desktop keeps its own state (ClaudeDesktopSettings.test.tsx)
 vi.mock("../components/ClaudeDesktopSettings", () => ({ ClaudeDesktopSettings: () => null }));
+// GA-417: so does the Terminal app (TerminalAppSettings.test.tsx)
+vi.mock("../components/TerminalAppSettings", () => ({ TerminalAppSettings: () => null }));
 vi.mock("../components/OldWorktrees", () => ({ OldWorktrees: () => null }));
 // GA-360: Settings → Hersir Cloud keeps its own state (CloudSettings.test.tsx)
 vi.mock("../components/CloudSettings", () => ({ CloudSettings: () => null }));

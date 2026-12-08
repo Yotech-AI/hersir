@@ -282,8 +282,10 @@ describe("install.yml: the ready-made builds, packed as Release builds packs the
 
   it("packs exactly the files --skip-build installs, and signs only with a throwaway key made in the job", () => {
     const text = read(".github/workflows/install.yml");
-    expect(text).toContain("target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app");
-    expect(text).toContain("foreach ($p in @('hersir.exe', 'hersir-mcp.exe'))");
+    // GA-417: with hersir-tui, as Release builds packs it
+    expect(text).toContain("target/release/hersir target/release/hersir-mcp target/release/hersir-tui target/release/bundle/macos/Hersir.app");
+    expect(text).toContain('-czf "$out" target/release/hersir target/release/hersir-mcp target/release/hersir-tui\n');
+    expect(text).toContain("foreach ($p in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe'))");
     expect(text).toContain("ssh-keygen -q -t ed25519 -N '' -C 'Install test release key' -f \"$keys/test\"");
     expect(text).toContain('rm -rf "$keys"');
     // nothing reads a secret, and the release keys never come into it
