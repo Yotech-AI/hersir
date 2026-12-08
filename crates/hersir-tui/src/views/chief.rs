@@ -628,12 +628,13 @@ impl View for Chief {
     }
 }
 
-/// Asks in the command line before ending the session: y (or Enter on the first row) does `then`, n or Esc nothing.
+/// Asks in the command line before ending the session: Enter on Yes (chosen first, or with y) does `then`; Enter on No
+/// (n chooses it) or Esc nothing.
 fn confirm(question: &str, yes: &'static str, then: &'static str) -> Reply {
     Reply::Pick(Box::new(Pick {
         title: question.to_string(),
         prompt: format!("{question} "),
-        finder: Finder::new(vec![Item::new("yes", "y", yes, ""), Item::new("no", "n", "No: keep it", "")]),
+        finder: Finder::answers(vec![Item::new("yes", "y", yes, ""), Item::new("no", "n", "No: keep it", "")]),
         then: Box::new(move |item: &Item| if item.id == "yes" { act(then) } else { Reply::Done }),
         preview: Preview::None,
         at: None,
