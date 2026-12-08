@@ -6,10 +6,12 @@ use crate::model::{
     BulkResult, CardChanges, ChatMessage, ChatStatus, ChatThread, ChiefTerminal, ChiefThread, Cli, DocRow, FileDiff, FileHere, LiveRun, Member, PendingCall,
     RepoCheck, SeqEvent, Team,
 };
+use core_labels::LabelInfo;
+use core_usage::{ProjectTime, Usage};
 use gizai_core::builds_on::BuildsOn;
-use gizai_core::labels::LabelInfo;
+// gizai-core's labels and usage, by names that aren't the Labels and Usage views' (nothing outside src/views names a view)
+use gizai_core::{labels as core_labels, usage as core_usage};
 use gizai_core::model::{Client, ClientInput, Comment, Contact, FileRow, Person, Project, Run, Task, TaskFilter};
-use gizai_core::usage::{ProjectTime, Usage};
 use gizai_core::screenshots::ScreenshotSet;
 use gizai_core::team::TeamSummary;
 use serde::de::DeserializeOwned;
