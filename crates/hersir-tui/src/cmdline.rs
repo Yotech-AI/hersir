@@ -105,8 +105,9 @@ pub struct CmdLine {
     at: Option<String>,
     /// The history entry shown (↑ on an empty prompt), counted from the newest.
     recall: Option<usize>,
-    /// Where the rows were drawn, for the mouse.
+    /// Where the rows were drawn, and the whole box with its prompt line, for the mouse.
     rows_at: Rect,
+    box_at: Rect,
     /// The selected file's first lines (it is read once).
     peeked: Option<(String, Vec<String>)>,
     /// The selected card's description, when the list's copy has none (read once per card).
@@ -150,6 +151,7 @@ impl CmdLine {
             at,
             recall: None,
             rows_at: Rect::default(),
+            box_at: Rect::default(),
             peeked: None,
             described: None,
         }
@@ -374,8 +376,8 @@ impl CmdLine {
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 if !self.rows_at.contains(at) {
-                    // the prompt's own line keeps it open
-                    return if m.row == self.rows_at.y + self.rows_at.height + 1 { Out::Stay } else { Out::Close };
+                    // the box (its border, the preview) and the prompt's line keep it open
+                    return if self.box_at.contains(at) { Out::Stay } else { Out::Close };
                 }
                 let row = self.top + (m.row - self.rows_at.y) as usize;
                 if row >= rows {
@@ -405,6 +407,7 @@ impl CmdLine {
         }
         let y = area.y + area.height - 1;
         self.draw_prompt(f, Rect { y, height: 1, ..area }, t);
+        self.box_at = Rect { y, height: 1, ..area };
 
         // a preview beside the list from 120 columns, when the list has one and an item is selected
         let preview = self.preview().filter(|p| *p != Preview::None && area.width >= PREVIEW_FROM)
@@ -420,6 +423,7 @@ impl CmdLine {
             return;
         }
         let rect = Rect { x: area.x, y: y - h, width: area.width, height: h };
+        self.box_at = Rect { height: h + 1, ..rect };
         f.render_widget(Clear, rect);
         let mut title = vec![Span::styled(format!(" {} ", self.title()), t.strong())];
         if let Some((_, finder)) = &self.finder {
