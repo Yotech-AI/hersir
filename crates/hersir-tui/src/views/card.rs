@@ -3,7 +3,9 @@
 //! files. It scrolls; `/` finds a word in it. Enter selects one of its runs (the first in sight, else the newest), ↑ ↓
 //! move between them, and Enter opens the selected run's log.
 use super::{About, Act, Ask, Ctx, Reply, Route, View, ViewInfo};
-use crate::commands::{CARD, Call, Command};
+use crate::actions::{self, Do};
+use crate::cmdline::Preview;
+use crate::commands::{Arg, CARD, Call, Command};
 use crate::handoff::Handoff;
 use crate::keys::{KeyHelp, Move, Typed, help, is, movement, type_into};
 use crate::live::Changed;
@@ -15,7 +17,7 @@ use crate::views::board::priority_name;
 use gizai_core::builds_on::{BuildsOn, Linked};
 use gizai_core::model::{Comment, FileRow, Run, Task};
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -37,18 +39,106 @@ const KEYS: &[KeyHelp] = &[
     help("e", "Your editor in its worktree"),
     help("!", "Your shell in its worktree"),
     help("p", "Its pull request in the browser"),
+    help("a", "Its actions: every one, with its key"),
+    help("r", "Rename: edit the title"),
+    help("d", "Edit the description in your editor"),
+    help("A", "Edit the acceptance criteria in your editor"),
+    help("m", "Move to another column"),
+    help("K J", "Move up, down in its column"),
+    help("@", "Assignee: a person or an agent"),
+    help("#", "Labels"),
+    help("P", "Priority"),
+    help("b", "Builds on: the cards it waits for"),
+    help("t", "Testing on or off"),
+    help("C", "Add a comment (Tab: in your editor)"),
+    help("R", "Run: start an agent on it"),
+    help("S", "Stop the agent that works on it (on a run: that run)"),
+    help("U", "Continue its stopped run, with a note (on a run: that run)"),
+    help("H", "Clear hold"),
+    help("o", "OK: take off the hold that waits for your OK"),
+    help("x", "Archive a card in Done; restore an archived one"),
 ];
 
 /// The card's commands: `>card` opens one; the others do what the card's key does, on the card in view (else they ask
 /// which).
 const COMMANDS: &[Command] = &[
     Command { words: "card", arg: Some(&CARD), what: "Open a card", run: open_card },
+    Command { words: "card add", arg: None, what: "A new card: asks for each field, then makes it", run: |c, _| Reply::Form(Box::new(actions::new_card(&c.about))) },
+    Command { words: "card edit", arg: Some(&CARD), what: "The card's actions, each with its key (as a)", run: edit },
+    Command { words: "card title", arg: None, what: "Edit the title (as r)", run: |c, ctx| on(c, ctx, "title", None) },
+    Command { words: "card description", arg: None, what: "Edit the description in your editor (as d)", run: |c, ctx| on(c, ctx, "description", None) },
+    Command { words: "card criteria", arg: None, what: "Edit the acceptance criteria in your editor (as A)", run: |c, ctx| on(c, ctx, "criteria", None) },
+    Command { words: "card move", arg: Some(&COLUMN), what: "Move to another column (as m)", run: |c, ctx| on(c, ctx, "move", c.arg.clone()) },
+    Command { words: "card up", arg: None, what: "Move up in its column (as K)", run: |c, ctx| on(c, ctx, "up", None) },
+    Command { words: "card down", arg: None, what: "Move down in its column (as J)", run: |c, ctx| on(c, ctx, "down", None) },
+    Command { words: "card assign", arg: Some(&WHO), what: "The assignee: a person or an agent (as @)", run: |c, ctx| on(c, ctx, "assign", c.arg.clone()) },
+    Command { words: "card label", arg: None, what: "Take or leave labels (as #)", run: |c, ctx| on(c, ctx, "label", None) },
+    Command { words: "card priority", arg: None, what: "The priority (as P)", run: |c, ctx| on(c, ctx, "priority", None) },
+    Command { words: "card builds-on", arg: None, what: "The cards it builds on (as b)", run: |c, ctx| on(c, ctx, "builds-on", None) },
+    Command { words: "card testing", arg: None, what: "Testing on or off (as t)", run: |c, ctx| on(c, ctx, "testing", None) },
+    Command { words: "card comment", arg: None, what: "Add a comment (as C)", run: |c, ctx| on(c, ctx, "comment", None) },
+    Command { words: "card run", arg: Some(&AGENT), what: "Run: start an agent on it (as R)", run: |c, ctx| on(c, ctx, "run", c.arg.clone()) },
+    Command { words: "card stop", arg: None, what: "Stop the agent that works on it (as S)", run: |c, ctx| on(c, ctx, "stop", None) },
+    Command { words: "card continue", arg: Some(&NOTE), what: "Continue its stopped run, with a note (as U)", run: |c, ctx| on(c, ctx, "continue", Some(c.arg.clone().unwrap_or_default())) },
+    Command { words: "card archive", arg: None, what: "Archive a card in Done (as x)", run: |c, ctx| on(c, ctx, "archive", None) },
+    Command { words: "card archive-done", arg: None, what: "Archive every card in Done (asks first, with how many)", run: |c, ctx| actions::archive_done(ctx, &c.about) },
+    Command { words: "card restore", arg: None, what: "Restore an archived card (as x on one; else the archived cards)", run: restore },
+    Command { words: "card clear-hold", arg: None, what: "Clear hold (as H)", run: |c, ctx| on(c, ctx, "clear-hold", None) },
+    Command { words: "card ok", arg: None, what: "OK: take off the hold that waits for your OK (as o)", run: |c, ctx| on(c, ctx, "ok", None) },
     Command { words: "changes", arg: Some(&CARD), what: "The card's changes (as c on a card)", run: |c, _| on_card(c, "changes") },
     Command { words: "screenshots", arg: Some(&CARD), what: "The card's screenshots (as s)", run: |c, _| on_card(c, "screenshots") },
     Command { words: "files", arg: Some(&CARD), what: "The card's files, its project's and its client's (as f)", run: |c, _| on_card(c, "files") },
     Command { words: "shell", arg: Some(&CARD), what: "Your shell in the card's worktree (as !)", run: |c, _| on_card(c, "shell") },
     Command { words: "pr", arg: Some(&CARD), what: "The card's pull request in the browser (as p)", run: |c, _| on_card(c, "pr") },
 ];
+
+/// A column of the card's team (the board's when no card is in view).
+const COLUMN: Arg = Arg { name: "column", title: "Column", items: |ctx, about| team_in_view(ctx, about).map(|t| actions::columns(&t)).unwrap_or_default(), preview: Preview::None, free: false };
+/// Nobody, a person or an agent.
+const WHO: Arg = Arg { name: "who", title: "Assignee", items: |ctx, about| actions::who(project_in_view(ctx, about).as_deref(), ctx), preview: Preview::None, free: false };
+/// An active agent of the card's team, the suggested one first.
+const AGENT: Arg = Arg { name: "agent", title: "Agent", items: |ctx, about| actions::run_agents(about.card.as_deref(), project_in_view(ctx, about).as_deref(), ctx), preview: Preview::None, free: false };
+/// A note for Continue: free text.
+const NOTE: Arg = Arg { name: "note", title: "Note", items: |_, _| Vec::new(), preview: Preview::None, free: true };
+
+/// The project in view: the card's, else the board's.
+fn project_in_view(ctx: &Ctx, about: &About) -> Option<String> {
+    let card = about.card.as_deref().and_then(|id| ctx.data.tasks.iter().find(|t| t.id == id));
+    card.and_then(|t| t.project_id.clone()).or_else(|| about.project.clone())
+}
+
+/// The team in view: the card's project's, else the board's.
+fn team_in_view(ctx: &Ctx, about: &About) -> Option<crate::model::Team> {
+    match project_in_view(ctx, about) {
+        Some(p) => actions::team_of(Some(&p), ctx),
+        None => ctx.source.get_team(about.team.as_deref()).ok(),
+    }
+}
+
+/// A card action's command: on the card in view, else on the card picked with the finder.
+fn on(call: &Call, ctx: &Ctx, action: &'static str, arg: Option<String>) -> Reply {
+    match &call.about.card {
+        Some(id) => Reply::Do(Do::new(id.clone(), action).arg(arg)),
+        None => actions::pick_card(action, arg, ctx),
+    }
+}
+
+/// `>card edit [id]`: the card's actions menu; the card given, else the one in view, else it asks which.
+fn edit(call: &Call, _ctx: &Ctx) -> Reply {
+    match call.arg.clone().or_else(|| call.about.card.clone()) {
+        Some(id) => Reply::Do(Do::new(id, "menu")),
+        None => Reply::Ask(Ask::new("card edit")),
+    }
+}
+
+/// `>card restore`: the archived card in view, else the archived cards to pick from.
+fn restore(call: &Call, ctx: &Ctx) -> Reply {
+    let archived = call.about.card.as_deref().and_then(|id| ctx.source.get_task(id).ok()).filter(|t| t.archived_at.is_some());
+    match archived {
+        Some(t) => Reply::Do(Do::new(t.id, "restore")),
+        None => actions::pick_archived(ctx),
+    }
+}
 
 /// `>card [id]`: opens the card; without one, asks which.
 fn open_card(call: &Call, _ctx: &Ctx) -> Reply {
@@ -287,6 +377,7 @@ impl Card {
             vec![Span::styled(task.labels.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(" · "), t.text())]
         };
         prop(out, w, "Labels", labels, t);
+        prop(out, w, "Testing", vec![Span::styled(if task.testing { "On" } else { "Off" }, t.text())], t);
 
         match &self.builds_on {
             Ok(b) => {
@@ -329,6 +420,10 @@ impl Card {
         }
         if let Some(branch) = &task.branch {
             prop(out, w, "Branch", vec![Span::styled(branch.clone(), t.dim())], t);
+        }
+        if let Some(at) = task.archived_at {
+            let by = task.archived_by.as_ref().map(|b| format!(" by {b}")).unwrap_or_default();
+            prop(out, w, "Archived", vec![Span::styled(format!("{}{by} · x restores it", text::ago(at, ctx.data.now)), t.text())], t);
         }
     }
 
@@ -585,6 +680,8 @@ impl View for Card {
     }
 
     fn key(&mut self, k: KeyEvent, ctx: &Ctx) -> Reply {
+        // the run selected now, for Stop and Continue on it
+        let on_run = self.run_sel.clone();
         if self.finding {
             match type_into(&mut self.find, &k) {
                 Typed::Done => {
@@ -649,6 +746,17 @@ impl View for Card {
         }
         if let Some((_, name)) = ACTS.iter().find(|(c, _)| is(&k, *c)) {
             return self.act(name, ctx);
+        }
+        // its actions (GA-412): `a` the menu, and each action's key
+        if is(&k, 'a') {
+            return Reply::Do(Do::new(self.id.clone(), "menu"));
+        }
+        if let (KeyCode::Char(c), Ok(task)) = (k.code, &self.task)
+            && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            && let Some(a) = actions::by_key(c, task, ctx)
+        {
+            let run = if matches!(a.name, "stop" | "continue") { on_run } else { None };
+            return Reply::Do(Do::new(self.id.clone(), a.name).run(run));
         }
         match movement(&k) {
             Some(Move::Up) => self.top = self.top.saturating_sub(1),

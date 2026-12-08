@@ -28,6 +28,11 @@ const KEYS: &[KeyHelp] = &[
     help("t", "Switch team (when there are more)"),
     help("p", "Show one project's cards"),
     help("Esc", "Show every project's cards again"),
+    help("a", "The selected card's actions, each with its key"),
+    help("m", "Move the selected card to another column"),
+    help("K J", "Move the selected card up, down in its column"),
+    help("n", "A new card (>card add)"),
+    help("X", "Archive every card in Done (asks first)"),
 ];
 
 /// The board's commands.
@@ -372,6 +377,18 @@ impl View for Board {
                 return Reply::Done;
             }
             return Reply::Ask(Ask { command: "board show", at: Some(self.project.clone().unwrap_or_default()) });
+        }
+        // a card's actions on the selected card, a new card, and archiving Done (GA-412)
+        if is(&k, 'n') {
+            return Reply::Form(Box::new(crate::actions::new_card(&self.about())));
+        }
+        if is(&k, 'X') {
+            return crate::actions::archive_done(ctx, &self.about());
+        }
+        for (c, action) in [('a', "menu"), ('m', "move"), ('K', "up"), ('J', "down")] {
+            if is(&k, c) {
+                return self.selected(ctx.data).map(|id| Reply::Do(crate::actions::Do::new(id, action))).unwrap_or(Reply::Done);
+            }
         }
         match movement(&k) {
             Some(m) => {

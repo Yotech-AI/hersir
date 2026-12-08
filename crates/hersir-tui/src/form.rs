@@ -199,6 +199,11 @@ impl Form {
         let ask = (q.ask)(&self.answers, ctx);
         let had = self.answers.get(q.key).cloned();
         let label = q.label;
+        // the list's title: which question of how many, and its name
+        let title = match self.step(i) {
+            s if s.is_empty() => label.to_string(),
+            s => format!("{s} · {label}"),
+        };
         self.now = Some(match ask {
             Ask::Text { default, need, editor } => {
                 let text = match had {
@@ -213,7 +218,7 @@ impl Form {
                     Some(Value::One(id)) => Some(id.unwrap_or_default()),
                     _ => default.or(Some(String::new())),
                 };
-                let line = CmdLine::choose(label.to_string(), format!("{label} "), items, preview, at, ctx, &About::default());
+                let line = CmdLine::choose(title, format!("{label} "), items, preview, at, ctx, &About::default());
                 Asking::List { line: Box::new(line), many: None }
             }
             Ask::Many { items, default } => {
@@ -221,10 +226,18 @@ impl Form {
                     Some(Value::Many(ids)) => ids,
                     _ => default,
                 };
-                let line = many_line(label, &items, &taken, Some(String::new()), ctx);
+                let line = many_line(&title, label, &items, &taken, Some(String::new()), ctx);
                 Asking::List { line: Box::new(line), many: Some((items, taken)) }
             }
         });
+    }
+
+    /// Which question of how many: `New card 2 of 9` (the form's title alone with one question).
+    fn step(&self, i: usize) -> String {
+        match self.questions.len() {
+            n if n > 1 => format!("{} {} of {n}", self.title, i + 1),
+            _ => self.title.clone(),
+        }
     }
 
     /// The answer is in: the next question, or the summary (also after a question chosen there); a form of one
@@ -380,6 +393,8 @@ impl Form {
     /// What the list said: an item chosen is the answer (or, of several, taken or left).
     fn list_out(&mut self, out: LineOut, ctx: &Ctx) -> Out {
         let LineOut::Chosen(item) = out else { return Out::Stay };
+        let label = self.at.map(|i| self.questions[i].label).unwrap_or("");
+        let title = self.at.map(|i| format!("{} · {label}", self.step(i))).unwrap_or_default();
         let Some(Asking::List { many, .. }) = &mut self.now else { return Out::Stay };
         match many {
             None => {
@@ -399,9 +414,8 @@ impl Form {
                     }
                     None => taken.push(item.id.clone()),
                 }
-                let label = self.at.map(|i| self.questions[i].label).unwrap_or("");
                 let (items, taken) = (items.clone(), taken.clone());
-                let line = many_line(label, &items, &taken, Some(item.id.clone()), ctx);
+                let line = many_line(&title, label, &items, &taken, Some(item.id.clone()), ctx);
                 self.now = Some(Asking::List { line: Box::new(line), many: Some((items, taken)) });
                 Out::Stay
             }
@@ -497,10 +511,7 @@ impl Form {
         }
         let y = area.y + area.height - 1;
         let line = Rect { y, height: 1, ..area };
-        let step = match (self.at, self.questions.len()) {
-            (Some(i), n) if n > 1 => format!("{} {} of {n}", self.title, i + 1),
-            _ => self.title.clone(),
-        };
+        let step = self.at.map(|i| self.step(i)).unwrap_or_else(|| self.title.clone());
         let label = self.at.map(|i| self.questions[i].label).unwrap_or("");
         match &mut self.now {
             Some(Asking::List { line: list, .. }) => list.draw(f, area, data, source, t),
@@ -590,14 +601,14 @@ impl Form {
 
 /// The list of a question of several: its first row moves on (`Done: frontend · backend`), then each item, a `✓` before
 /// those taken.
-fn many_line(label: &str, items: &[Item], taken: &[String], at: Option<String>, ctx: &Ctx) -> CmdLine {
+fn many_line(title: &str, label: &str, items: &[Item], taken: &[String], at: Option<String>, ctx: &Ctx) -> CmdLine {
     let done = if taken.is_empty() { "Done: none".to_string() } else { format!("Done: {}", many_shown(items, taken)) };
     let mut rows = vec![Item::new("", "", done, "")];
     rows.extend(items.iter().map(|it| {
         let mark = if taken.contains(&it.id) { "✓ " } else { "  " };
         Item::new(it.id.clone(), it.key.clone(), format!("{mark}{}", it.text), it.extra.clone())
     }));
-    CmdLine::choose(label.to_string(), format!("{label} "), rows, Preview::None, at, ctx, &About::default())
+    CmdLine::choose(title.to_string(), format!("{label} "), rows, Preview::None, at, ctx, &About::default())
 }
 
 /// The items taken, by name: `frontend · backend`, or `None`.

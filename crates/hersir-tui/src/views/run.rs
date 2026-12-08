@@ -39,6 +39,9 @@ const KEYS: &[KeyHelp] = &[
     help("g  Home", "The first line"),
     help("G  End  f", "The end, and follow it while the run works"),
     help("Enter", "Unfold or fold a tool call's result"),
+    help("S", "Stop this run while it works"),
+    help("U", "Continue this run when it stopped part-way, with a note"),
+    help("a", "The card's actions"),
     help("Esc", "Back"),
 ];
 
@@ -569,6 +572,13 @@ impl View for RunLog {
         if is(&k, 'f') {
             self.follow = true;
             return Reply::Done;
+        }
+        // Stop and Continue this run, and the card's actions (GA-412)
+        for (c, action) in [('S', "stop"), ('U', "continue"), ('a', "menu")] {
+            if is(&k, c) {
+                let run = (action != "menu").then(|| self.run_id.clone());
+                return Reply::Do(crate::actions::Do::new(self.task_id.clone(), action).run(run));
+            }
         }
         if is(&k, ' ') {
             self.go(self.cursor.saturating_add(self.page));
