@@ -299,3 +299,29 @@ pub fn field(name: &str, value: Option<String>, w: usize, t: &Theme) -> Line<'st
     };
     cut_line(vec![Span::raw("   "), Span::styled(text::pad(name, 16), t.faint()), Span::styled(v, style)], w)
 }
+
+/// A list's whole pane: its header, the columns' titles under it, then a row per item (its id and its cells), the
+/// selected one filled; `empty` in `text-3` when there are none.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_list(f: &mut Frame, area: Rect, rows: &mut Rows, head: Vec<Span<'static>>, cols: &[Col], items: Vec<(String, Vec<(String, Style)>)>, empty: &str, focused: bool, t: &Theme) {
+    if area.width < 4 || area.height == 0 {
+        return;
+    }
+    let w = area.width as usize;
+    f.buffer_mut().set_line(area.x, area.y, &cut_line(head, w), area.width);
+    if items.is_empty() {
+        rows.set_order(Vec::new());
+        if area.height > 1 {
+            f.buffer_mut().set_line(area.x, area.y + 1, &cut_line(vec![Span::styled(format!(" {empty}"), t.faint())], w), area.width);
+        }
+        return;
+    }
+    let cells: Vec<Vec<(String, Style)>> = items.iter().map(|(_, c)| c.clone()).collect();
+    let widths = fit(cols, &cells, w);
+    if area.height > 1 {
+        f.buffer_mut().set_line(area.x, area.y + 1, &titles(cols, &widths, w, t), area.width);
+    }
+    let body = Rect { y: area.y + 2.min(area.height), height: area.height.saturating_sub(2), ..area };
+    let lines: Vec<Shown> = items.into_iter().map(|(id, c)| (row(cols, &widths, c, w), Some(id))).collect();
+    rows.draw(f, body, lines, focused, t);
+}

@@ -23,7 +23,7 @@ macro_rules! views {
     };
 }
 
-views![board, card, chief, work, run, inbox, chat, changes, shots, files];
+views![board, card, chief, work, run, inbox, chat, changes, shots, files, projects, project, clients, client, teams, agents, agent, people, labels];
 
 /// A view's entry in the view list.
 pub struct ViewInfo {

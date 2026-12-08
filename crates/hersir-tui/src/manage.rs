@@ -520,8 +520,8 @@ pub fn contact_form(client_id: &str, contact: Option<Contact>, first: bool) -> F
 }
 
 /// Removes a contact after you say yes (the window's Remove contact); `next` becomes the primary one when it was.
-pub fn remove_contact(contact: &Contact, client: &str, next: Option<String>) -> Reply {
-    let mut question = format!("Remove {} from {client}?", contact.name);
+pub fn remove_contact(contact: &Contact, next: Option<String>) -> Reply {
+    let mut question = format!("Remove {} from this client?", contact.name);
     if contact.is_primary && let Some(n) = next {
         question.push_str(&format!(" {n} becomes the primary contact."));
     }
@@ -572,6 +572,11 @@ fn modes(kind: &str) -> &'static [(&'static str, &'static str)] {
     }
 }
 
+/// What a permission mode lets an agent on a kind of CLI do (the window's texts).
+pub fn mode_what(kind: &str, mode: &str) -> Option<&'static str> {
+    modes(kind).iter().find(|(k, _)| *k == mode).map(|(_, what)| *what)
+}
+
 /// The modes that run anything without asking (the window's `RISKY`).
 const RISKY: &[&str] = &["bypassPermissions", "danger-full-access", "yolo"];
 
@@ -585,7 +590,7 @@ fn efforts(kind: &str) -> &'static [&'static str] {
 }
 
 /// The kind of the CLI `id` (claude_code when it isn't listed).
-fn kind_of(id: &str, clis: &[crate::model::Cli]) -> String {
+pub fn kind_of(id: &str, clis: &[crate::model::Cli]) -> String {
     clis.iter().find(|c| c.id == id).map(|c| c.kind.clone()).unwrap_or_else(|| "claude_code".into())
 }
 
@@ -598,7 +603,7 @@ fn budget_micros(s: &str) -> Result<Option<i64>, String> {
     s.parse::<f64>().ok().filter(|v| *v >= 0.0).map(|v| Some((v * 1_000_000.0).round() as i64)).ok_or_else(|| format!("{s} isn't an amount in dollars."))
 }
 
-fn dollars(micros: Option<i64>) -> String {
+pub fn dollars(micros: Option<i64>) -> String {
     match micros {
         Some(m) if m % 1_000_000 == 0 => format!("{}", m / 1_000_000),
         Some(m) => format!("{:.2}", m as f64 / 1_000_000.0),

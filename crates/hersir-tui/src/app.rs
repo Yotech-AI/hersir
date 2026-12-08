@@ -620,8 +620,10 @@ impl App {
                     return;
                 }
                 let Some(info) = views::VIEWS.iter().find(|v| v.name == other) else { return };
+                // Team shows the board's team
+                let route = if info.name == "teams" { Route { view: info.name, id: self.about().team } } else { Route::to(info.name) };
                 self.panes[pane].stack.truncate(1);
-                self.reply(pane, Reply::Open(Route::to(info.name)));
+                self.reply(pane, Reply::Open(route));
             }
         }
     }

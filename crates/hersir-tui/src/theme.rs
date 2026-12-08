@@ -152,6 +152,14 @@ impl Theme {
         if self.has_color() { Style::new().bg(self.color(hex)) } else { Style::new() }
     }
 
+    /// A project's or a label's own colour (`#6f97ff`), for its dot; `text-3` when it has none or isn't one.
+    pub fn swatch(&self, hex: Option<&str>) -> Style {
+        match hex.and_then(|h| u32::from_str_radix(h.trim().trim_start_matches('#'), 16).ok().filter(|_| h.trim().trim_start_matches('#').len() == 6)) {
+            Some(v) => self.fg(v),
+            None => self.faint(),
+        }
+    }
+
     /// The screen: `text` on `bg`.
     pub fn base(&self) -> Style {
         let p = self.palette();
