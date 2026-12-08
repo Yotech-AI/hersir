@@ -116,7 +116,21 @@ fn the_real_board_shows_within_a_second_with_the_same_cards_as_the_window() {
     assert_eq!(fake.hellos()[0]["token"], KEY);
     // (a live run's new events too, for At work and a run's log: GA-409; the chats' events for the Inbox: GA-410)
     assert_eq!(fake.watches(), vec![hersir_tui::live::WATCH.iter().map(|e| e.to_string()).collect::<Vec<_>>()]);
-    assert_eq!(hersir_tui::live::WATCH, ["rows-changed", "runs-changed", "run-events", "chat-events", "chat-changed", "terminals-changed"]);
+    // (the Chief's terminals: GA-413; and Settings' backups, restores and updates: GA-415)
+    assert_eq!(
+        hersir_tui::live::WATCH,
+        [
+            "rows-changed",
+            "runs-changed",
+            "run-events",
+            "chat-events",
+            "chat-changed",
+            "terminals-changed",
+            "backups-changed",
+            "restore-changed",
+            "update-changed"
+        ]
+    );
     // with the window's commands and arguments
     let calls = fake.calls();
     for (cmd, args) in [
