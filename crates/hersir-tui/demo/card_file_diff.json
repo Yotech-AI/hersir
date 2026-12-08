@@ -1,0 +1,191 @@
+{
+ "$by": "path",
+ "$answers": {
+  "resources/js/components/PriceSlider.tsx": {
+   "binary": false,
+   "crlf": false,
+   "hunks": [
+    {
+     "newLines": 21,
+     "newStart": 1,
+     "oldLines": 0,
+     "oldStart": 0
+    }
+   ],
+   "newSize": 978,
+   "newText": "import { useId } from \"react\";\n\ntype Props = { min: number; max: number; value: [number, number]; onChange: (range: [number, number]) => void };\n\nconst euro = (n: number) => `€ ${n.toLocaleString(\"nl-NL\")}`;\n\n/** Two thumbs on one track, in steps of € 10. Prices with 21% BTW, as the shop shows them. */\nexport function PriceSlider({ min, max, value, onChange }: Props) {\n  const id = useId();\n  const [from, to] = value;\n  return (\n    <fieldset className=\"price-slider\" aria-describedby={`${id}-range`}>\n      <legend>Price</legend>\n      <input type=\"range\" aria-label=\"Lowest price\" min={min} max={max} step={10} value={from}\n        onChange={(e) => onChange([Math.min(Number(e.target.value), to), to])} />\n      <input type=\"range\" aria-label=\"Highest price\" min={min} max={max} step={10} value={to}\n        onChange={(e) => onChange([from, Math.max(Number(e.target.value), from)])} />\n      <p id={`${id}-range`}>{euro(from)} to {euro(to)}</p>\n    </fieldset>\n  );\n}\n",
+   "oldSize": 0,
+   "oldText": null,
+   "patch": null,
+   "path": "resources/js/components/PriceSlider.tsx",
+   "tooLarge": false
+  },
+  "resources/js/pages/Products.tsx": {
+   "binary": false,
+   "crlf": false,
+   "hunks": [
+    {
+     "newLines": 1,
+     "newStart": 1,
+     "oldLines": 0,
+     "oldStart": 0
+    },
+    {
+     "newLines": 1,
+     "newStart": 3,
+     "oldLines": 0,
+     "oldStart": 1
+    },
+    {
+     "newLines": 1,
+     "newStart": 7,
+     "oldLines": 1,
+     "oldStart": 5
+    },
+    {
+     "newLines": 3,
+     "newStart": 9,
+     "oldLines": 1,
+     "oldStart": 7
+    },
+    {
+     "newLines": 2,
+     "newStart": 16,
+     "oldLines": 0,
+     "oldStart": 11
+    },
+    {
+     "newLines": 1,
+     "newStart": 19,
+     "oldLines": 1,
+     "oldStart": 13
+    }
+   ],
+   "newSize": 982,
+   "newText": "import { useState } from \"react\";\nimport { Head } from \"@inertiajs/react\";\nimport { PriceSlider } from \"../components/PriceSlider\";\nimport { ProductCard } from \"../components/ProductCard\";\nimport type { Product } from \"../types\";\n\ntype Props = { products: Product[]; prices: { min: number; max: number } };\n\nexport default function Products({ products, prices }: Props) {\n  const [range, setRange] = useState<[number, number]>([prices.min, prices.max]);\n  const shown = products.filter((p) => p.priceWithVat >= range[0] && p.priceWithVat <= range[1]);\n  return (\n    <>\n      <Head title=\"Bikes\" />\n      <h1>Bikes</h1>\n      <PriceSlider min={prices.min} max={prices.max} value={range} onChange={setRange} />\n      {shown.length === 0 && <p className=\"empty\">No bikes in this range: widen it, or try another price.</p>}\n      <ul className=\"product-grid\">\n        {shown.map((p) => (\n          <li key={p.id}><ProductCard product={p} /></li>\n        ))}\n      </ul>\n    </>\n  );\n}\n",
+   "oldSize": 467,
+   "oldText": "import { Head } from \"@inertiajs/react\";\nimport { ProductCard } from \"../components/ProductCard\";\nimport type { Product } from \"../types\";\n\ntype Props = { products: Product[] };\n\nexport default function Products({ products }: Props) {\n  return (\n    <>\n      <Head title=\"Bikes\" />\n      <h1>Bikes</h1>\n      <ul className=\"product-grid\">\n        {products.map((p) => (\n          <li key={p.id}><ProductCard product={p} /></li>\n        ))}\n      </ul>\n    </>\n  );\n}\n",
+   "patch": null,
+   "path": "resources/js/pages/Products.tsx",
+   "tooLarge": false
+  },
+  "app/Http/Controllers/MollieWebhookController.php": {
+   "path": "app/Http/Controllers/MollieWebhookController.php",
+   "oldText": "<?php\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Order;\nuse Illuminate\\Http\\Request;\nuse Mollie\\Laravel\\Facades\\Mollie;\n\nclass MollieWebhookController extends Controller\n{\n    public function __invoke(Request $request)\n    {\n        $payment = Mollie::api()->payments->get($request->input('id'));\n        $order = Order::where('payment_id', $payment->id)->firstOrFail();\n\n        if ($payment->isPaid()) {\n            $order->markPaid();\n        }\n\n        return response()->noContent();\n    }\n}\n",
+   "newText": "<?php\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Jobs\\HandlePaymentEvent;\nuse App\\Models\\PaymentEvent;\nuse Illuminate\\Http\\Request;\n\nclass MollieWebhookController extends Controller\n{\n    public function __invoke(Request $request)\n    {\n        // keep the call first: when handling it fails (a deploy, a database that restarts), RetryPaymentEvents tries it again after 1, 5 and 30 minutes\n        $event = PaymentEvent::create(['payment_id' => $request->input('id'), 'received_at' => now()]);\n\n        HandlePaymentEvent::dispatch($event);\n\n        return response()->noContent();\n    }\n}\n",
+   "hunks": [
+    {
+     "oldStart": 5,
+     "oldLines": 1,
+     "newStart": 5,
+     "newLines": 2
+    },
+    {
+     "oldStart": 7,
+     "oldLines": 1,
+     "newStart": 7,
+     "newLines": 0
+    },
+    {
+     "oldStart": 13,
+     "oldLines": 2,
+     "newStart": 13,
+     "newLines": 2
+    },
+    {
+     "oldStart": 16,
+     "oldLines": 3,
+     "newStart": 16,
+     "newLines": 1
+    }
+   ],
+   "patch": null,
+   "binary": false,
+   "tooLarge": false,
+   "oldSize": 503,
+   "newSize": 589,
+   "crlf": false
+  },
+  "app/Jobs/RetryPaymentEvents.php": {
+   "path": "app/Jobs/RetryPaymentEvents.php",
+   "oldText": null,
+   "newText": "<?php\n\nnamespace App\\Jobs;\n\nuse App\\Models\\PaymentEvent;\n\nclass RetryPaymentEvents\n{\n    /** Minutes after the first failure. */\n    public const AFTER = [1, 5, 30];\n\n    public function handle(): void\n    {\n        PaymentEvent::failed()->get()->each(function (PaymentEvent $event) {\n            if ($event->attempts > count(self::AFTER)) {\n                $event->order->needsAttention('Mollie's webhook failed three times');\n                return;\n            }\n            HandlePaymentEvent::dispatch($event);\n        });\n    }\n}\n",
+   "hunks": [
+    {
+     "oldStart": 0,
+     "oldLines": 0,
+     "newStart": 1,
+     "newLines": 22
+    }
+   ],
+   "patch": null,
+   "binary": false,
+   "tooLarge": false,
+   "oldSize": 0,
+   "newSize": 536,
+   "crlf": false
+  },
+  "resources/views/components/orders/needs-attention/list-of-orders-that-need-attention.blade.php": {
+   "path": "resources/views/components/orders/needs-attention/list-of-orders-that-need-attention.blade.php",
+   "oldText": null,
+   "newText": "<ul class=\"needs-attention\">\n  @foreach ($orders as $order)\n    <li>{{ $order->number }}: {{ $order->attention_reason }}</li>\n  @endforeach\n</ul>\n",
+   "hunks": [
+    {
+     "oldStart": 0,
+     "oldLines": 0,
+     "newStart": 1,
+     "newLines": 5
+    }
+   ],
+   "patch": null,
+   "binary": false,
+   "tooLarge": false,
+   "oldSize": 0,
+   "newSize": 146,
+   "crlf": false
+  },
+  "docs/payments/webhooks.md": {
+   "path": "docs/payments/webhooks.md",
+   "oldText": "# Payments\n\nMollie calls the webhook when a payment changes.\n",
+   "newText": "# Payments\n\nMollie calls the webhook when a payment changes.\n",
+   "hunks": [],
+   "patch": null,
+   "binary": false,
+   "tooLarge": false,
+   "oldSize": 61,
+   "newSize": 61,
+   "crlf": false
+  },
+  "public/img/needs-attention.png": {
+   "path": "public/img/needs-attention.png",
+   "oldText": null,
+   "newText": null,
+   "hunks": [],
+   "patch": null,
+   "binary": true,
+   "tooLarge": false,
+   "oldSize": 0,
+   "newSize": 14822,
+   "crlf": false
+  },
+  "app/Actions/RefundOrder.php": {
+   "path": "app/Actions/RefundOrder.php",
+   "oldText": null,
+   "newText": "<?php\n\nnamespace App\\Actions;\n\nclass RefundOrder\n{\n    public function __invoke(Order $order): void\n    {\n        $order->refund();\n    }\n}\n",
+   "hunks": [
+    {
+     "oldStart": 0,
+     "oldLines": 0,
+     "newStart": 1,
+     "newLines": 11
+    }
+   ],
+   "patch": null,
+   "binary": false,
+   "tooLarge": false,
+   "oldSize": 0,
+   "newSize": 140,
+   "crlf": false
+  }
+ }
+}

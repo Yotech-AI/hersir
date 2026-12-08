@@ -63,7 +63,7 @@ impl GizaiTools {
 
     /// GA-345: what the view's tools (`apps::reply`) get for Claude Desktop's token: you, in no chat or board check.
     fn desktop_cx(&self) -> Cx<'_> {
-        Cx { st: &self.st, actor: &self.actor, thread: None, check: None, from: None, approved: false, desktop: Desktop::Itself }
+        Cx { st: &self.st, actor: &self.actor, thread: None, check: None, from: None, approved: false, desktop: Desktop::Itself, hooked: false }
     }
 }
 
@@ -438,7 +438,7 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     if name == "archive_tasks" {
         write::archive_scope(&a)?;
     }
-    let cx = Cx { st, actor, thread, check, from, approved, desktop };
+    let mut cx = Cx { st, actor, thread, check, from, approved, desktop, hooked: false };
     // GA-351: from the Chief's turn that answers Claude Desktop, attach_file of a file outside the Chief's copies of the code
     // is refused at once, as Claude Desktop's own is, also in a chat where the call would wait for your Approve.
     if desktop == Desktop::Answering && name == "attach_file" {
@@ -447,9 +447,16 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     // GA-407: a chat where each call that acts waits for your Approve from the first (`chat::approve_each`): the Chief there
     // has its CLI's full tools, which Hersir doesn't see. The tools that read run at once, and a call you approved runs,
     // with every other rule in force. GA-418: with the Chief's tools from outside Hersir on Auto nothing waits there for
-    // that, as in any chat.
-    if !approved && from.is_some() && acts(name) && let Some(t) = thread && let Some(why) = crate::chat::approve_each(st, t) {
-        return Err(cx.keep_each(name, &a, why));
+    // that, as in any chat. GA-408: where the CLI's hook tells Hersir each tool before it runs, the session's rule: it runs at
+    // once (`Cx::hooked`) while the session used no tool from outside Hersir, or when you said yes to it in the CLI's own
+    // prompt after one; any other waits for your Approve.
+    if !approved && from.is_some() && acts(name) && let Some(t) = thread {
+        match crate::chat::approve_each(st, t, name, &a.0) {
+            crate::chat::Each::Chat => {}
+            crate::chat::Each::Waits(why) => return Err(cx.keep_each(name, &a, why)),
+            crate::chat::Each::Outside(tool) => return Err(cx.keep(name, &a, &tool)),
+            crate::chat::Each::Run => cx.hooked = true,
+        }
     }
     // A call you approved (GA-102) was kept because of that rule, so it doesn't apply to it; every other rule does.
     if NOT_AFTER_OUTSIDE.contains(&name) && let Some(tool) = cx.outside(name, &a).await? {
@@ -533,6 +540,11 @@ pub(crate) struct Cx<'a> {
     /// Chief's turn that answers a message from Claude Desktop (`Desktop::Answering`), in its chat. Either way Claude
     /// Desktop's limits hold (`Desktop::limits`).
     pub desktop: Desktop,
+    /// GA-408: Hersir already applied the rules about tools from outside Hersir to this call, through the CLI's hook
+    /// (`chat::Each::Run`): its session used none, or you said yes to the call in the CLI's own prompt after one. So
+    /// `outside` and `marked` find none; every other rule holds (an agent change that needs your OK, a hold only you take
+    /// off).
+    pub hooked: bool,
 }
 
 impl Cx<'_> {
@@ -544,7 +556,7 @@ impl Cx<'_> {
     /// (`chat::outside_auto`): nothing waits for the user's OK because of such a tool, so the calls of `NOT_AFTER_OUTSIDE`
     /// and `KEPT_SOMETIMES` run at once, no card goes on the hold that waits for the user's OK, and every other rule holds.
     pub async fn outside(&self, name: &str, a: &Args) -> Result<Option<String>, String> {
-        let Some(t) = self.thread.filter(|_| !self.approved) else { return Ok(None) };
+        let Some(t) = self.thread.filter(|_| !self.approved && !self.hooked) else { return Ok(None) };
         if crate::chat::outside_auto(self.st) {
             return Ok(None);
         }
@@ -556,7 +568,7 @@ impl Cx<'_> {
     /// on, a chat the Chief writes in from here (`write::start_chat`) is still marked with it, without a note, so it waits
     /// again once that is back on Ask for my OK. None outside a chat and for a call the user approved.
     pub fn marked(&self) -> Option<String> {
-        self.thread.filter(|_| !self.approved).and_then(|t| crate::chat::used_outside(self.st, t))
+        self.thread.filter(|_| !self.approved && !self.hooked).and_then(|t| crate::chat::used_outside(self.st, t))
     }
 
     /// Keeps the call `name` under the answer for the user to approve with one click or discard (GA-102, `pending::keep`),
@@ -702,8 +714,8 @@ fn schema(props: &[(&str, &str, &str)], required: &[&str]) -> Value {
 }
 
 fn tool(name: &str, description: &str, props: &[(&str, &str, &str)], required: &[&str]) -> ToolDef {
-    let read_only = name.starts_with("get_") || name.starts_with("list_") || name.starts_with("read_") || name == "check_board"
-        || matches!(name, "memory_list" | "memory_search" | "memory_read");
+    // GA-408: by its name, as the CLI's hook tells them apart when Hersir doesn't answer (`gizai_mcp::hook::reads_only`)
+    let read_only = gizai_mcp::hook::reads_only(name);
     ToolDef { name: name.into(), description: description.into(), input_schema: schema(props, required), read_only, meta: None }
 }
 

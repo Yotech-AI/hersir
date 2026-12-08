@@ -5,10 +5,15 @@
 //!
 //! Full tools, no bypass (Jefsev, 7 Dec 2026): your own settings of the CLI, its MCP servers, skills, slash commands and
 //! hooks apply, with the CLI's own permission prompts. So the command has none of `--strict-mcp-config`,
-//! `--allowedTools`, `--setting-sources`, `--settings`, `--restricted`, `--tools`, `--disable-slash-commands` and
+//! `--allowedTools`, `--setting-sources`, `--restricted`, `--tools`, `--disable-slash-commands` and
 //! `--permission-mode` (Claude Code), nor Codex's approval and sandbox settings; and never a flag that skips the prompts
 //! (`BYPASS`). Only the folders it may read are kept read only, on Claude Code (`--disallowedTools` with
 //! `cli::claude_read_only`'s rules).
+//!
+//! GA-408: Claude Code gets one `--settings` of Hersir's (`claude_settings`), which adds only its `PreToolUse` hook
+//! (`hersir-mcp --hook`) and its status line (`hersir-mcp --status-line`), beside your own settings and hooks: no
+//! permission, no allow rule, no other setting. Codex gets no hook: its `PreToolUse` hook can't ask (only deny), and its
+//! web search runs at OpenAI, where no hook sees it.
 use std::ffi::OsString;
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
@@ -49,6 +54,8 @@ pub struct ChiefCli {
     pub system_prompt: String,
     /// Claude Code: the MCP config file with Hersir's server (`SERVER`), user-only. Your own MCP servers load beside it.
     pub mcp_config: Option<PathBuf>,
+    /// GA-408, Claude Code: Hersir's `--settings` (`claude_settings`): its hook and its status line.
+    pub settings: Option<String>,
     /// Codex: Hersir's MCP shim, which gets the socket and the key from Codex's environment (`SHIM_VARS`).
     pub shim: Option<PathBuf>,
     /// The folders it may read: the Chief's copies of the code (read only) and its own folders (agent form → Folders). Claude
@@ -72,8 +79,9 @@ impl ChiefCli {
         }
     }
 
-    /// `claude [--session-id <id> | --resume <id>] [--mcp-config <file>] [--model …] [--effort …] --append-system-prompt …
-    /// [--add-dir <folders…>] [--disallowedTools=Edit(//<folder>/**),Write(//<folder>/**),…]`.
+    /// `claude [--session-id <id> | --resume <id>] [--mcp-config <file>] [--settings <Hersir's hook and status line>]
+    /// [--model …] [--effort …] --append-system-prompt … [--add-dir <folders…>]
+    /// [--disallowedTools=Edit(//<folder>/**),Write(//<folder>/**),…]`.
     fn claude_args(&self) -> Vec<String> {
         let mut a: Vec<String> = vec![];
         match &self.session {
@@ -83,6 +91,9 @@ impl ChiefCli {
         }
         if let Some(p) = &self.mcp_config {
             a.extend(["--mcp-config".into(), p.display().to_string()]);
+        }
+        if let Some(s) = &self.settings {
+            a.extend(["--settings".into(), s.clone()]);
         }
         if let Some(m) = &self.model {
             a.extend(["--model".into(), m.clone()]);
@@ -126,6 +137,51 @@ impl ChiefCli {
     }
 }
 
+/// GA-408: the PreToolUse hook's mode of Hersir's shim.
+pub const HOOK_FLAG: &str = "--hook";
+/// GA-408: the status line's mode of Hersir's shim.
+pub const STATUS_LINE_FLAG: &str = "--status-line";
+/// GA-408: how long Claude Code lets the hook run at most (seconds), should it ever hang: the hook itself answers within 2.
+pub const HOOK_TIMEOUT_S: u64 = 5;
+
+/// GA-408: Hersir's settings for the Chief's Claude Code in a terminal (`--settings`, as JSON): a `PreToolUse` hook for every
+/// tool, `<shim> --hook <config>`, and the status line, `<shim> --status-line <config>`, each told the session's MCP config
+/// `config` (where it finds the socket and the key, as the shim does). Nothing else: no permission and no allow rule, so
+/// your own settings and hooks apply as they are, beside these. Each command is run by Claude Code's shell, so both paths
+/// are quoted for it (`shell_quote`). On Windows, where that shell is Git Bash or else PowerShell, the hook names the
+/// program and its arguments apart (`command` and `args`, which Claude Code runs without a shell), and both use the paths
+/// with forward slashes, which either shell takes.
+pub fn claude_settings(shim: &Path, config: &Path) -> String {
+    settings_json(shim, config).to_string()
+}
+
+#[cfg(not(windows))]
+fn settings_json(shim: &Path, config: &Path) -> serde_json::Value {
+    let run = |flag: &str| format!("{} {flag} {}", shell_quote(&shim.display().to_string()), shell_quote(&config.display().to_string()));
+    serde_json::json!({
+        "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": run(HOOK_FLAG), "timeout": HOOK_TIMEOUT_S}]}]},
+        "statusLine": {"type": "command", "command": run(STATUS_LINE_FLAG)},
+    })
+}
+
+#[cfg(windows)]
+fn settings_json(shim: &Path, config: &Path) -> serde_json::Value {
+    let (shim, config) = (shim.display().to_string().replace('\\', "/"), config.display().to_string().replace('\\', "/"));
+    let quoted = |p: &str| if p.contains(' ') { format!("\"{p}\"") } else { p.to_string() };
+    let status_line = format!("{} {STATUS_LINE_FLAG} {}", quoted(&shim), quoted(&config));
+    serde_json::json!({
+        "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": shim, "args": [HOOK_FLAG, config],
+                                                             "timeout": HOOK_TIMEOUT_S}]}]},
+        "statusLine": {"type": "command", "command": status_line},
+    })
+}
+
+/// `s` for a POSIX shell, as Claude Code runs a hook's command (sh, or Git Bash on Windows): in single quotes, each `'`
+/// written as `'\''`.
+pub fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
 /// `s` as a TOML basic string, for `codex -c key=value`: in double quotes, with `\`, `"` and every control character
 /// escaped (a basic string can't hold a line break as it is). JSON's string escapes are TOML's, but for DEL.
 pub fn toml_string(s: &str) -> String {
@@ -156,6 +212,107 @@ pub fn claude_session_saved(config_dir: &Path, id: &str) -> bool {
     }
     let name = format!("{id}.jsonl");
     std::fs::read_dir(config_dir.join("projects")).into_iter().flatten().flatten().any(|e| e.path().join(&name).is_file())
+}
+
+/// GA-408: Claude Code's transcript of the session `id` in the account folder `config_dir`: `projects/<folder>/<id>.jsonl`
+/// (`claude_session_saved`). Only reads.
+pub fn claude_session_file(config_dir: &Path, id: &str) -> Option<PathBuf> {
+    if !plain_id(id) {
+        return None;
+    }
+    let name = format!("{id}.jsonl");
+    std::fs::read_dir(config_dir.join("projects")).into_iter().flatten().flatten().map(|e| e.path().join(&name)).find(|p| p.is_file())
+}
+
+/// GA-408: the tokens a Claude Code session used, read from its transcript as it grows: each answer's `message.usage`
+/// once per message (Claude Code writes a line per block of an answer, each with the answer's usage), input with the
+/// cache's (as a chat turn counts them) and output. `offset` is how far it has read: only whole lines count.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TranscriptTokens {
+    pub offset: u64,
+    counted: (i64, i64),
+    last: Option<(String, i64, i64)>,
+}
+
+impl TranscriptTokens {
+    /// From `offset` on: what the transcript had then isn't counted (a session that is continued).
+    pub fn from(offset: u64) -> TranscriptTokens {
+        TranscriptTokens { offset, ..TranscriptTokens::default() }
+    }
+
+    /// Reads what the transcript `path` has after `offset` (at most 64 MB at a time). Only reads.
+    pub fn read(&mut self, path: &Path) {
+        use std::io::{Read, Seek, SeekFrom};
+        let Ok(mut f) = std::fs::File::open(path) else { return };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        if len < self.offset {
+            // started anew: count it from its start
+            *self = TranscriptTokens::default();
+        }
+        if f.seek(SeekFrom::Start(self.offset)).is_err() {
+            return;
+        }
+        let mut text = Vec::new();
+        if f.take(64 * 1024 * 1024).read_to_end(&mut text).is_err() {
+            return;
+        }
+        let Some(end) = text.iter().rposition(|b| *b == b'\n') else { return };
+        for line in text[..end].split(|b| *b == b'\n') {
+            self.line(line);
+        }
+        self.offset += end as u64 + 1;
+    }
+
+    fn line(&mut self, line: &[u8]) {
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(line) else { return };
+        if v.get("type").and_then(|t| t.as_str()) != Some("assistant") {
+            return;
+        }
+        let Some(msg) = v.get("message") else { return };
+        let Some(usage) = msg.get("usage").filter(|u| u.is_object()) else { return };
+        let n = |k: &str| usage.get(k).and_then(|x| x.as_i64()).unwrap_or(0).max(0);
+        let (input, output) = (n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens"), n("output_tokens"));
+        let id = msg.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
+        match &mut self.last {
+            Some((last, i, o)) if !id.is_empty() && *last == id => {
+                *i = (*i).max(input);
+                *o = (*o).max(output);
+            }
+            _ => {
+                if let Some((_, i, o)) = self.last.take() {
+                    self.counted = (self.counted.0 + i, self.counted.1 + o);
+                }
+                self.last = Some((id, input, output));
+            }
+        }
+    }
+
+    /// The input and output tokens counted so far.
+    pub fn totals(&self) -> (i64, i64) {
+        let (i, o) = self.last.as_ref().map(|(_, i, o)| (*i, *o)).unwrap_or((0, 0));
+        (self.counted.0 + i, self.counted.1 + o)
+    }
+}
+
+/// How much of the end of a Codex session log `codex_tokens` reads: its newest `token_count` event is there.
+const CODEX_TOKENS_TAIL: u64 = 4 * 1024 * 1024;
+
+/// GA-408: the tokens a Codex session used so far, from its session log: its newest `token_count` event's
+/// `info.total_token_usage` (`input_tokens`, which holds the cached ones, and `output_tokens`). None when it has none
+/// yet. Only reads.
+pub fn codex_tokens(log: &Path) -> Option<(i64, i64)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(log).ok()?;
+    let len = f.metadata().ok()?.len();
+    f.seek(SeekFrom::Start(len.saturating_sub(CODEX_TOKENS_TAIL))).ok()?;
+    let mut text = Vec::new();
+    f.read_to_end(&mut text).ok()?;
+    String::from_utf8_lossy(&text).lines().rev().filter(|l| l.contains("\"token_count\"")).find_map(|l| {
+        let v: serde_json::Value = serde_json::from_str(l).ok()?;
+        let total = v.pointer("/payload/info/total_token_usage").or_else(|| v.pointer("/info/total_token_usage"))?;
+        let n = |k: &str| total.get(k).and_then(|x| x.as_i64()).unwrap_or(0).max(0);
+        Some((n("input_tokens"), n("output_tokens")))
+    })
 }
 
 /// How many of the newest date folders of Codex's session logs `codex_session_since` looks in.

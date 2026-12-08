@@ -3,6 +3,7 @@
 //! files. It scrolls; `/` finds a word in it. Enter selects one of its runs (the first in sight, else the newest), ↑ ↓
 //! move between them, and Enter opens the selected run's log.
 use super::{Ctx, Reply, Route, View, ViewInfo};
+use crate::handoff::Handoff;
 use crate::keys::{KeyHelp, Move, Typed, help, is, movement, type_into};
 use crate::live::Changed;
 use crate::markdown;
@@ -29,7 +30,19 @@ const KEYS: &[KeyHelp] = &[
     help("Enter", "Select a run (the first in sight, else the newest); on a run: open its log"),
     help("↑ ↓  j k on a run", "The run above, below"),
     help("Esc", "Back to the board, on this card (on a run: scroll again)"),
+    help("c", "Its changes"),
+    help("s", "Its screenshots"),
+    help("f", "Its files, its project's and its client's"),
+    help("e", "Your editor in its worktree"),
+    help("!", "Your shell in its worktree"),
+    help("p", "Its pull request in the browser"),
 ];
+
+/// Why the editor and the shell don't open now.
+pub const AGENT_WORKS: &str = "An agent is working on it: you can open it when the run ends.";
+pub const NO_WORKTREE: &str = "This card has no worktree yet.";
+pub const WORKTREE_GONE: &str = "This card's worktree was removed.";
+pub const NO_PULL_REQUEST: &str = "This card has no pull request yet.";
 
 /// The width of a property's name: "Pull request" and a space.
 const LABEL: usize = 14;
@@ -87,6 +100,18 @@ pub struct Card {
 }
 
 impl Card {
+    /// The card's worktree: its latest run's (`worktreePath`); why not when an agent works on the card now (a live
+    /// run), when no run made one, or when it was removed.
+    fn worktree(&self, ctx: &Ctx) -> Result<std::path::PathBuf, &'static str> {
+        if ctx.data.working(&self.id) {
+            return Err(AGENT_WORKS);
+        }
+        let runs = self.runs.as_ref().map(|r| r.as_slice()).unwrap_or(&[]);
+        let latest = runs.iter().filter_map(|r| r.worktree_path.as_deref()).find(|p| !p.trim().is_empty()).ok_or(NO_WORKTREE)?;
+        let dir = std::path::PathBuf::from(latest);
+        if dir.is_dir() { Ok(dir) } else { Err(WORKTREE_GONE) }
+    }
+
     /// The first line from `from` with `find` in it (any case), from the top again after the last.
     fn next_found(&self, from: usize) -> Option<usize> {
         let q = self.find.to_lowercase();
@@ -500,7 +525,7 @@ impl View for Card {
         self.lines.clear();
     }
 
-    fn key(&mut self, k: KeyEvent, _ctx: &Ctx) -> Reply {
+    fn key(&mut self, k: KeyEvent, ctx: &Ctx) -> Reply {
         if self.finding {
             match type_into(&mut self.find, &k) {
                 Typed::Done => {
@@ -562,6 +587,24 @@ impl View for Card {
         if is(&k, ' ') {
             self.top = self.top.saturating_add(self.page);
             return Reply::Done;
+        }
+        for (c, view) in [('c', "changes"), ('s', "shots"), ('f', "files")] {
+            if is(&k, c) {
+                return Reply::Open(Route::item(view, self.id.clone()));
+            }
+        }
+        if is(&k, 'e') || is(&k, '!') {
+            return match self.worktree(ctx) {
+                Ok(dir) if is(&k, 'e') => Reply::Hand(Handoff::Editor { dir }),
+                Ok(dir) => Reply::Hand(Handoff::Shell { dir }),
+                Err(why) => Reply::Say(why.to_string()),
+            };
+        }
+        if is(&k, 'p') {
+            return match self.task.as_ref().ok().and_then(|t| t.pr_url.clone()) {
+                Some(url) => Reply::Hand(Handoff::Browser { url }),
+                None => Reply::Say(NO_PULL_REQUEST.to_string()),
+            };
         }
         match movement(&k) {
             Some(Move::Up) => self.top = self.top.saturating_sub(1),

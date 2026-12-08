@@ -386,6 +386,7 @@ remote_commands! {
     write rename_chat = commands::rename_chat [app st] (thread_id: String, title: String) @ Chat(thread_id);
     read search_chat_threads = commands::search_chat_threads [st] (query: String);
     read chat_messages = commands::chat_messages [st] (thread_id: String);
+    read chat_messages_page = commands::chat_messages_page [st] (thread_id: String, limit: Option<usize>, before: Option<String>, after: Option<String>);
     read chat_queue = commands::chat_queue [st] (thread_id: String);
     write edit_queued_chat = commands::edit_queued_chat [st] (id: String, text: String) @ Queued(id);
     write remove_queued_chat = commands::remove_queued_chat [st] (id: String) @ Queued(id);

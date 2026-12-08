@@ -1,9 +1,10 @@
 //! Where the views' data comes from: a `Source` answers the window's own commands (`src/api.ts`), by name and with the
 //! window's arguments. `--demo` has the demo data (`demo.rs`); without it, the Hersir on this computer (`hersir.rs`). No
 //! view knows which it has.
-use crate::model::{ChatThread, LiveRun, SeqEvent, Team};
+use crate::model::{CardChanges, ChatMessage, ChatStatus, ChatThread, FileDiff, FileHere, LiveRun, PendingCall, SeqEvent, Team};
 use gizai_core::builds_on::BuildsOn;
 use gizai_core::model::{Comment, FileRow, Project, Run, Task, TaskFilter};
+use gizai_core::screenshots::ScreenshotSet;
 use gizai_core::team::TeamSummary;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -73,7 +74,7 @@ pub trait Commands: Source {
     fn list_runs(&self, task_id: &str) -> Answer<Vec<Run>> {
         ask(self, "list_runs", json!({ "taskId": task_id }))
     }
-    /// A card's files (`ownerType` "task").
+    /// The files on a card, a project or a client (`ownerType` "task", "project" or "client").
     fn list_files(&self, owner_type: &str, owner_id: &str) -> Answer<Vec<FileRow>> {
         ask(self, "list_files", json!({ "ownerType": owner_type, "ownerId": owner_id }))
     }
@@ -88,6 +89,68 @@ pub trait Commands: Source {
     /// Every chat, newest activity first (the Inbox counts those that wait for you).
     fn list_chat_threads(&self) -> Answer<Vec<ChatThread>> {
         ask(self, "list_chat_threads", json!({ "limit": null }))
+    }
+    /// A card's changed files with their counts: its worktree, else its branch, the range saved at its merge, its merge
+    /// commit or its pull request (`note` says which when not the worktree).
+    fn card_changes(&self, task_id: &str) -> Answer<CardChanges> {
+        ask(self, "card_changes", json!({ "taskId": task_id }))
+    }
+    /// What one run committed: from the commit it started at to the one it ended at.
+    fn run_changes(&self, run_id: &str) -> Answer<CardChanges> {
+        ask(self, "run_changes", json!({ "runId": run_id }))
+    }
+    /// One changed file's texts at `from` and `to` (None: the worktree on disk) and git's hunks between them.
+    fn card_file_diff(&self, task_id: &str, path: &str, old_path: Option<&str>, from: &str, to: Option<&str>) -> Answer<FileDiff> {
+        ask(self, "card_file_diff", json!({ "taskId": task_id, "path": path, "oldPath": old_path, "from": from, "to": to }))
+    }
+    /// A card's screenshot sets, newest run first.
+    fn list_screenshots(&self, task_id: &str) -> Answer<Vec<ScreenshotSet>> {
+        ask(self, "list_screenshots", json!({ "taskId": task_id }))
+    }
+    /// Where a run's screenshot is on this computer (the terminal gets the path, not the bytes).
+    fn screenshot_bytes(&self, file_id: &str) -> Answer<FileHere> {
+        ask(self, "screenshot_bytes", json!({ "fileId": file_id }))
+    }
+    /// Where a file on a card, a project or a client is on this computer.
+    fn open_file(&self, id: &str) -> Answer<FileHere> {
+        ask(self, "open_file", json!({ "id": id }))
+    }
+    /// A chat's calls of the Chief's that wait for your Approve, each with what it would do now.
+    fn pending_actions(&self, thread_id: &str) -> Answer<Vec<PendingCall>> {
+        ask(self, "pending_actions", json!({ "threadId": thread_id }))
+    }
+    /// Approve: runs exactly that call, once; its answer says what happened (`resultMd`). Refused, with Hersir's
+    /// sentence, for a call that no longer waits.
+    fn approve_pending_action(&self, id: &str) -> Answer<PendingCall> {
+        ask(self, "approve_pending_action", json!({ "id": id }))
+    }
+    /// Approve all: the calls `ids`, one after the other in that order; those that no longer wait are skipped.
+    fn approve_pending_actions(&self, ids: &[String]) -> Answer<Vec<PendingCall>> {
+        ask(self, "approve_pending_actions", json!({ "ids": ids }))
+    }
+    /// Discard: nothing runs.
+    fn discard_pending_action(&self, id: &str) -> Answer<PendingCall> {
+        ask(self, "discard_pending_action", json!({ "id": id }))
+    }
+    /// A chat's messages, oldest first.
+    fn chat_messages(&self, thread_id: &str) -> Answer<Vec<ChatMessage>> {
+        ask(self, "chat_messages", json!({ "threadId": thread_id }))
+    }
+    /// The chat answers being written now.
+    fn chat_live(&self) -> Answer<Vec<ChatStatus>> {
+        ask(self, "chat_live", json!({}))
+    }
+    /// Sends your message in the chat (queued while the Chief answers there) and starts its answer.
+    fn send_chat(&self, thread_id: &str, text: &str) -> Answer<String> {
+        ask(self, "send_chat", json!({ "threadId": thread_id, "text": text, "cli": null, "files": [] }))
+    }
+    /// × on a Chief chat in the Inbox: it no longer waits for you.
+    fn dismiss_chat(&self, thread_id: &str) -> Answer<()> {
+        ask::<Value, _>(self, "dismiss_chat", json!({ "threadId": thread_id })).map(|_| ())
+    }
+    /// Clear hold, and OK on a card that waits for your OK: the window's `updateTask(id, { hold: "" })`.
+    fn clear_hold(&self, id: &str) -> Answer<()> {
+        ask::<Value, _>(self, "update_task", json!({ "id": id, "patch": { "hold": "" } })).map(|_| ())
     }
 }
 

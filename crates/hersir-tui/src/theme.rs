@@ -38,6 +38,14 @@ struct Palette {
     success: u32,
     warning: u32,
     danger: u32,
+    /// diff-add, diff-del: an added and a removed line's number and mark, and the counts.
+    diff_add: u32,
+    diff_del: u32,
+    /// diff-add-soft, diff-del-soft: behind an added and a removed line (their rgba over `bg`).
+    diff_add_soft: u32,
+    diff_del_soft: u32,
+    /// diff-fold: the bar of folded unchanged lines.
+    diff_fold: u32,
 }
 
 /// design/tokens.json, dark: `bg` is `island`.
@@ -58,6 +66,12 @@ const DARK: Palette = Palette {
     success: 0x4cc38a,
     warning: 0xdcd839,
     danger: 0xf2706b,
+    diff_add: 0x4cc38a,
+    diff_del: 0xf2706b,
+    // rgba(76, 195, 138, 0.10) and rgba(242, 112, 107, 0.10) over #181a1c
+    diff_add_soft: 0x1d2b27,
+    diff_del_soft: 0x2e2324,
+    diff_fold: 0x202228,
 };
 
 /// design/tokens.json, light. `raised` is white there, like the island; a card on the board shows on `side` instead.
@@ -78,6 +92,12 @@ const LIGHT: Palette = Palette {
     success: 0x1a7f4e,
     warning: 0x756a18,
     danger: 0xc93530,
+    diff_add: 0x167347,
+    diff_del: 0xb42d29,
+    // rgba(40, 180, 90, 0.10) and rgba(230, 60, 50, 0.08) over white
+    diff_add_soft: 0xeaf8ef,
+    diff_del_soft: 0xfdefef,
+    diff_fold: 0xf1f3f8,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -212,6 +232,31 @@ impl Theme {
     /// Code in a line of text: on `raised`.
     pub fn code_inline(&self) -> Style {
         self.text().patch(self.bg(self.palette().raised))
+    }
+
+    /// An added line's number and mark, and + counts: `diff-add`.
+    pub fn added(&self) -> Style {
+        self.fg(self.palette().diff_add)
+    }
+
+    /// A removed line's number and mark, and − counts: `diff-del`.
+    pub fn removed(&self) -> Style {
+        self.fg(self.palette().diff_del)
+    }
+
+    /// Behind an added line: `diff-add-soft` (nothing without colour: its + says it).
+    pub fn added_line(&self) -> Style {
+        self.bg(self.palette().diff_add_soft)
+    }
+
+    /// Behind a removed line: `diff-del-soft`.
+    pub fn removed_line(&self) -> Style {
+        self.bg(self.palette().diff_del_soft)
+    }
+
+    /// Folded unchanged lines: `text-2` on `diff-fold`.
+    pub fn fold(&self) -> Style {
+        self.dim().patch(self.bg(self.palette().diff_fold))
     }
 
     /// What floats (the keys, a picker): `text` on `float`.

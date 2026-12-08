@@ -1,0 +1,289 @@
+{
+ "$by": "runId",
+ "$answers": {
+  "01a1b19a-3084-7214-8d17-c77c3bc7fe51": {
+   "source": "run",
+   "from": "72d243bb88528975da724c5a4948e2e100523572",
+   "to": "59fc5571a7540fd8d6383408d1fd3e4c3993cd43",
+   "baseLabel": "origin/main",
+   "additions": 0,
+   "deletions": 0,
+   "files": [],
+   "note": "This run made no commits."
+  },
+  "demo-run-kade-2-2": {
+   "source": "run",
+   "from": "72d243bb88528975da724c5a4948e2e100523572",
+   "to": null,
+   "baseLabel": "origin/main",
+   "additions": 0,
+   "deletions": 0,
+   "files": [],
+   "note": "This run made no commits."
+  },
+  "demo-run-gfw-1-1": {
+   "source": "run",
+   "from": "72d243bb88528975da724c5a4948e2e100523572",
+   "to": null,
+   "baseLabel": "origin/main",
+   "additions": 27,
+   "deletions": 7,
+   "files": [
+    {
+     "path": "app/Http/Controllers/MollieWebhookController.php",
+     "oldPath": null,
+     "status": "modified",
+     "additions": 5,
+     "deletions": 7,
+     "binary": false,
+     "uncommitted": false
+    },
+    {
+     "path": "app/Jobs/RetryPaymentEvents.php",
+     "oldPath": null,
+     "status": "added",
+     "additions": 22,
+     "deletions": 0,
+     "binary": false,
+     "uncommitted": false
+    },
+    {
+     "path": "docs/payments/webhooks.md",
+     "oldPath": "docs/payments.md",
+     "status": "renamed",
+     "additions": 0,
+     "deletions": 0,
+     "binary": false,
+     "uncommitted": false
+    }
+   ],
+   "note": null
+  },
+  "demo-run-gfw-1-2": {
+   "source": "run",
+   "from": "72d243bb88528975da724c5a4948e2e100523572",
+   "to": null,
+   "baseLabel": "origin/main",
+   "additions": 27,
+   "deletions": 7,
+   "files": [
+    {
+     "path": "app/Http/Controllers/MollieWebhookController.php",
+     "oldPath": null,
+     "status": "modified",
+     "additions": 5,
+     "deletions": 7,
+     "binary": false,
+     "uncommitted": false
+    },
+    {
+     "path": "app/Jobs/RetryPaymentEvents.php",
+     "oldPath": null,
+     "status": "added",
+     "additions": 22,
+     "deletions": 0,
+     "binary": false,
+     "uncommitted": false
+    },
+    {
+     "path": "docs/payments/webhooks.md",
+     "oldPath": "docs/payments.md",
+     "status": "renamed",
+     "additions": 0,
+     "deletions": 0,
+     "binary": false,
+     "uncommitted": false
+    }
+   ],
+   "note": null
+  },
+  "01a1b19a-3061-72da-975f-ff0f052814a4": {
+   "source": "run",
+   "from": "1e61cc6cec9c837273e862b59872200e5ab1283d",
+   "to": "1e61cc6cec9c837273e862b59872200e5ab1283d",
+   "baseLabel": "origin/main",
+   "additions": 30,
+   "deletions": 3,
+   "files": [
+    {
+     "additions": 21,
+     "binary": false,
+     "deletions": 0,
+     "oldPath": null,
+     "path": "resources/js/components/PriceSlider.tsx",
+     "status": "added",
+     "uncommitted": false
+    },
+    {
+     "additions": 9,
+     "binary": false,
+     "deletions": 3,
+     "oldPath": null,
+     "path": "resources/js/pages/Products.tsx",
+     "status": "modified",
+     "uncommitted": false
+    }
+   ],
+   "note": null
+  },
+  "01a1b19a-3038-7601-8272-22aeedf64889": {
+   "source": "run",
+   "from": "408ad6a51929c411aebbd3d4701e1aad92637998",
+   "to": "1e61cc6cec9c837273e862b59872200e5ab1283d",
+   "baseLabel": "origin/main",
+   "additions": 30,
+   "deletions": 3,
+   "files": [
+    {
+     "additions": 21,
+     "binary": false,
+     "deletions": 0,
+     "oldPath": null,
+     "path": "resources/js/components/PriceSlider.tsx",
+     "status": "added",
+     "uncommitted": false
+    },
+    {
+     "additions": 9,
+     "binary": false,
+     "deletions": 3,
+     "oldPath": null,
+     "path": "resources/js/pages/Products.tsx",
+     "status": "modified",
+     "uncommitted": false
+    }
+   ],
+   "note": null
+  },
+  "01a1b19a-302a-7115-ac48-7be1d94978b9": {
+   "source": "run",
+   "from": "408ad6a51929c411aebbd3d4701e1aad92637998",
+   "to": "408ad6a51929c411aebbd3d4701e1aad92637998",
+   "baseLabel": "origin/main",
+   "additions": 21,
+   "deletions": 0,
+   "files": [
+    {
+     "additions": 21,
+     "binary": false,
+     "deletions": 0,
+     "oldPath": null,
+     "path": "resources/js/components/PriceSlider.tsx",
+     "status": "added",
+     "uncommitted": false
+    }
+   ],
+   "note": null
+  },
+  "01a1b19a-3005-7126-90eb-020782e30182": {
+   "source": "run",
+   "from": "f3acf735f14e28407b95f41f7f72afaf40b4046f",
+   "to": "408ad6a51929c411aebbd3d4701e1aad92637998",
+   "baseLabel": "origin/main",
+   "additions": 21,
+   "deletions": 0,
+   "files": [
+    {
+     "additions": 21,
+     "binary": false,
+     "deletions": 0,
+     "oldPath": null,
+     "path": "resources/js/components/PriceSlider.tsx",
+     "status": "added",
+     "uncommitted": false
+    }
+   ],
+   "note": null
+  },
+  "01a1b19a-2ffe-77a3-9b29-42243d51f757": {
+   "source": "run",
+   "from": "57160fb0cd06b89b241ca50651a8930cae93cacd",
+   "to": "f3acf735f14e28407b95f41f7f72afaf40b4046f",
+   "baseLabel": "origin/main",
+   "additions": 21,
+   "deletions": 0,
+   "files": [
+    {
+     "additions": 21,
+     "binary": false,
+     "deletions": 0,
+     "oldPath": null,
+     "path": "resources/js/components/PriceSlider.tsx",
+     "status": "added",
+     "uncommitted": false
+    }
+   ],
+   "note": null
+  },
+  "01a1b19a-2ff0-7396-98d5-4f47fff3d23f": {
+   "source": "run",
+   "from": "ba0c5a2ff43cc21b6e56207a1afedadd1e871779",
+   "to": "57160fb0cd06b89b241ca50651a8930cae93cacd",
+   "baseLabel": "origin/main",
+   "additions": 21,
+   "deletions": 0,
+   "files": [
+    {
+     "additions": 21,
+     "binary": false,
+     "deletions": 0,
+     "oldPath": null,
+     "path": "resources/js/components/PriceSlider.tsx",
+     "status": "added",
+     "uncommitted": false
+    }
+   ],
+   "note": null
+  },
+  "demo-run-kade-6-1": {
+   "source": "run",
+   "from": "72d243bb88528975da724c5a4948e2e100523572",
+   "to": null,
+   "baseLabel": "origin/main",
+   "additions": 0,
+   "deletions": 0,
+   "files": [],
+   "note": "This run made no commits."
+  },
+  "demo-run-gfw-8-1": {
+   "source": "run",
+   "from": "72d243bb88528975da724c5a4948e2e100523572",
+   "to": null,
+   "baseLabel": "origin/main",
+   "additions": 11,
+   "deletions": 0,
+   "files": [
+    {
+     "path": "app/Actions/RefundOrder.php",
+     "oldPath": null,
+     "status": "added",
+     "additions": 11,
+     "deletions": 0,
+     "binary": false,
+     "uncommitted": false
+    }
+   ],
+   "note": null
+  },
+  "demo-run-gfw-8-2": {
+   "source": "run",
+   "from": "72d243bb88528975da724c5a4948e2e100523572",
+   "to": null,
+   "baseLabel": "origin/main",
+   "additions": 11,
+   "deletions": 0,
+   "files": [
+    {
+     "path": "app/Actions/RefundOrder.php",
+     "oldPath": null,
+     "status": "added",
+     "additions": 11,
+     "deletions": 0,
+     "binary": false,
+     "uncommitted": false
+    }
+   ],
+   "note": null
+  }
+ }
+}

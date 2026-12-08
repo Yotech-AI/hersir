@@ -1,7 +1,7 @@
 # Hersir in the terminal: views, keys and colours
 
-`hersir-tui` (`crates/hersir-tui`) is Hersir in a terminal: the board, a card, who works now and a run's log, and, from
-card 9, the Chief, in any terminal
+`hersir-tui` (`crates/hersir-tui`) is Hersir in a terminal: the board, a card, who works now and a run's log, the Inbox
+and, from card 9, the Chief, in any terminal
 and inside tmux, Zellij or Herdr. It is a client of the Hersir running on the same computer, live, and starts that
 Hersir in the background when it doesn't run (see Connecting); `hersir-tui --demo` shows its views with sample data and
 needs no Hersir. Card 14 makes `hersir` start it. The research is `docs/research/terminal-app.md` (GA-403); this file is
@@ -23,11 +23,12 @@ again after waiting that long for Hersir's events.
 - **The status bar:** on the left `◆ 4 need you` (gold; `Nothing needs you` in `text-3` at 0) and `● 3 at work` (teal; `No
   agent at work` at 0); on the right the connection (`Hersir on <computer>` in `text-2`, `Reconnecting…` in `danger`
   while the connection is lost, `Demo data` with `--demo`) and `? keys`. When it doesn't fit, `? keys` goes first, then
-  the counts shorten to `◆ 4` and `● 3`. "Need you" counts as the window's Inbox does (`src/lib/inbox.ts`): the cards
-  that need you and the chats that wait for you; "at work" is the runs that work now (`live_runs`). `w`, or a click on
-  the "at work" count, opens At work.
+  the counts shorten to `◆ 4` and `● 3`. "Need you" counts as the window's Inbox does (`src/lib/inbox.ts`, ported in
+  `inbox.rs`): the cards that need you and the chats that wait for you, as many as the Inbox (`i`) lists; "at work" is the
+  runs that work now (`live_runs`). `w`, or a click on the "at work" count, opens At work.
 - **A message** (Hersir's sentence for a call it refused, or why reconnecting doesn't work) takes the counts' place in
   `danger` until the next key, cut to fit beside the connection.
+- **`i` opens the Inbox** from every view, in the board's pane (focused); an Inbox open there already comes to the top.
 
 At 160 columns:
 
@@ -37,15 +38,15 @@ At 160 columns:
                                                      │ ───────────────────────── ───────────────────────── ───────────────────────── ──────────────────────────
                                                      │   KADE-4 Driver app: off…   GFW-3 Postcode and hou…   KADE-1 Export invoices… ● KADE-2 Rate limit the p…
                                                      │     Low                       Medium                    High                      Medium
-                                                     │   KADE-5 Driver app: sig… ◆ GFW-5 Wishlist: save a… ● GFW-1 Mollie webhook: …
-                                                     │   GFW-9 Size guide per f…     On hold · Medium · F…     Urgent · Backend Age…
-                                                     │     Low                     GFW-6 Checkout: show t… ● KADE-6 Invoice PDF: cl…
-                The Chief opens here.                │                               High · Frontend Agent     Medium · Frontend Ag…
+                                                     │ ◆ KADE-5 Driver app: sig… ◆ GFW-5 Wishlist: save a… ● GFW-1 Mollie webhook: …
+                The Chief opens here.                │     On hold · Frontend A…     On hold · Medium · F…     Urgent · Backend Age…
+                                                     │   GFW-9 Size guide per f… ◆ GFW-6 Checkout: show t… ● KADE-6 Invoice PDF: cl…
+                                                     │     Low                       On hold · High · Fro…     Medium · Frontend Ag…
                                                      │                             GFW-7 Stock sync with …
                                                      │                               Medium · Waits for G…
                                                      │                             KADE-8 Urgent: trackin…
                                                      │                               Urgent
- ◆ 4 need you   ● 3 at work                                                                                                                  Demo data   ? keys
+ ◆ 8 need you   ● 3 at work                                                                                                                  Demo data   ? keys
 ```
 
 At 60 columns:
@@ -57,13 +58,14 @@ At 60 columns:
  ──────────────────────────── ─────────────────────────────
    KADE-4 Driver app: offlin…   GFW-3 Postcode and house n…
      Low                          Medium
-   KADE-5 Driver app: sign-o… ◆ GFW-5 Wishlist: save a bik…
-   GFW-9 Size guide per fram…     On hold · Medium · Front…
-     Low                        GFW-6 Checkout: show the d…
-                                  High · Frontend Agent
+ ◆ KADE-5 Driver app: sign-o… ◆ GFW-5 Wishlist: save a bik…
+     On hold · Frontend Agent     On hold · Medium · Front…
+   GFW-9 Size guide per fram… ◆ GFW-6 Checkout: show the d…
+     Low                          On hold · High · Fronten…
                                 GFW-7 Stock sync with the …
                                   Medium · Waits for GFW-1
- ◆ 4 need you   ● 3 at work              Demo data   ? keys
+                              ↓ 1 more
+ ◆ 8 need you   ● 3 at work              Demo data   ? keys
 ```
 
 ## The views
@@ -143,6 +145,11 @@ session here.
 - **Find** (`/`): the bottom line shows `/` and what you type; Enter goes to the first line that holds it from where you
   are, `n` to the next (from the top again after the last), Esc stops. The line found has the `selected` fill.
 - Esc goes back to the board, on the same card.
+- **What a card opens** (GA-411): `c` its Changes, `s` its Screenshots, `f` its Files (each a view over the card, Esc
+  comes back), `e` your editor and `!` your shell in its worktree, `p` its pull request in the browser (see Hand-offs).
+  `e` and `!` are refused in the status line with "An agent is working on it: you can open it when the run ends." while
+  a run of the card works (`live_runs`), "This card has no worktree yet." when no run made one, and "This card's worktree
+  was removed." when its folder is gone; `p` says "This card has no pull request yet." without one.
 
 ### At work (`views/work.rs`)
 
@@ -245,6 +252,264 @@ work and from a card's runs.
   its fold and kept; only the lines in sight are drawn.
 - Esc goes back to the view it came from.
 
+### Changes (`views/changes.rs`)
+
+```text
+ ● GFW-1 · Changes
+ Since origin/main
+ +32 −7 · 5 files · * 2 files not committed yet
+
+ M app/Http/Controllers/MollieWebhookController.php                       +5 −7
+ A app/Jobs/RetryPaymentEvents.php                                       +22 −0
+ R docs/payments.md → docs/payments/webhooks.md                         Renamed
+ A public/img/needs-attention.png                                      Binary *
+ A …rders/needs-attention/list-of-orders-that-need-attention.blade.php  +5 −0 *
+```
+
+- **The card's changes** (`card_changes`): the same files and counts as the window's Changes tab. Under the header, where
+  they come from, in the window's words (`sourceLine`, `src/lib/changes.ts`): `Since origin/main` for the worktree,
+  `From branch … (its worktree was removed)`, else Hersir's `note` (the range saved at the merge, the merge commit, the
+  pull request's diff); then the totals (`+` in `diff-add`, `−` in `diff-del`), the files and, when some aren't
+  committed yet, how many (`*`).
+- **A file per line:** its status letter (`A` in `diff-add`, `D` in `diff-del`, `M` `R` `C` `T` in `text-2`), its path
+  (the folder in `text-3`, `old → new` for a rename, cut from the left so the name stays), and on the right its counts,
+  `Binary`, `Renamed` or `Copied`, and `*` when not committed yet. The selected one has the `selected` fill.
+- **No changes:** "No changes yet" and "The first run makes this card's branch." without a branch; "No changes" and the
+  note (or "This card's branch has no changes against origin/main.") with an empty one; the window's "Hersir can't find
+  what this card changed" and why, when Hersir can't.
+- **One run's changes** (`r`, `run_changes`): a list of "All changes" and each run (`Run by Backend Agent · QA passed · 2h
+  ago`); a run shows `One run` in the header, `Run by …` as where its changes come from, and what it committed.
+- **A file's diff** (`Enter`, `card_file_diff` with the changes' `from` and `to`): the file's line over it, then every
+  line with its numbers. An added line has `+`, its new number in `diff-add` and `diff-add-soft` behind it; a removed one
+  `−`, its old number in `diff-del` and `diff-del-soft`; an unchanged one both numbers in `text-3`. Git's hunks decide
+  which lines changed, as in the window. Long lines wrap under themselves; a tab is four spaces. **Under 160 columns**
+  (the terminal's) one column: old number, new number, mark, text. **From 160** side by side: the old text on the left,
+  the new one on the right, ` │ ` between, each removed line beside the added line at its place in the change.
+- Unchanged stretches fold, keeping three lines next to a change (`⋯ 37 unchanged lines` on `diff-fold`); `z` shows them
+  all, and folds them again. A pull request's diff (no texts) folds what it leaves out: `⋯ 12 unchanged lines aren't in
+  the pull request's diff`. A binary file says its sizes (`Binary file added: 14 KB.`), one over 1 MB "Too big to show
+  here", a rename without changes "Renamed, no changes.".
+- It loads again when a run starts or ends (as the window's tab) and after your editor or shell, on the same file.
+
+One column (80 columns):
+
+```text
+ ● GFW-1 · Changes · 1 of 5                                          1–12 of 32
+ M app/Http/Controllers/MollieWebhookController.php                       +5 −7
+  1  1   <?php
+  2  2
+  3  3   namespace App\Http\Controllers;
+  4  4
+  5    − use App\Models\Order;
+     5 + use App\Jobs\HandlePaymentEvent;
+     6 + use App\Models\PaymentEvent;
+  6  7   use Illuminate\Http\Request;
+  7    − use Mollie\Laravel\Facades\Mollie;
+```
+
+Side by side (the card's pane at 160 columns):
+
+```text
+ ● GFW-1 · Changes · 1 of 5                                                                     1–9 of 30
+ M app/Http/Controllers/MollieWebhookController.php                                                 +5 −7
+  4                                                 │  4
+  5 − use App\Models\Order;                         │  5 + use App\Jobs\HandlePaymentEvent;
+                                                    │  6 + use App\Models\PaymentEvent;
+  6   use Illuminate\Http\Request;                  │  7   use Illuminate\Http\Request;
+  7 − use Mollie\Laravel\Facades\Mollie;            │
+```
+
+### Screenshots (`views/shots.rs`)
+
+```text
+ ◆ GFW-2 · Screenshots · 11 screenshots                               1–9 of 27
+ QA Agent · QA passed · 2h ago · 1e61cc6
+   AC 1: the slider filters the list as you drag                       1280×800
+   AC 3: a range without bikes says what to try                        1280×800
+
+ Frontend Agent · Ready for testing · 3h ago · 1e61cc6
+   Product list with the price slider below the menu                   1280×800
+```
+
+- **The sets** (`list_screenshots`), newest run first: who ran it (bold), its answer in the window's words and colours
+  (`answerOf`, `src/lib/screenshots.ts`), when, its commit (7 characters); then each screenshot's caption and size, and the
+  window's sentences for a set without pictures, a preview that didn't start (`danger`) and what was left out (`warning`).
+  None at all: "No screenshots yet." and the window's line under it.
+- **Enter shows the selected one in the terminal** when it draws pictures (see Pictures): it fills the pane under its
+  caption and size, scaled to fit; `←` `→` the previous and next; Esc back to the list. Where the terminal draws none,
+  Enter opens it in the system viewer instead, and `o` always does (from the list and from a picture).
+
+### Files (`views/files.rs`)
+
+- **The files** (`list_files`) on the card (`Card GFW-1 2`), on its project (`Project Groene Fiets webshop 1`) and on its
+  project's client (`Client De Groene Fiets 2`): each part's name bold and its count, then each file's name and size; "No
+  files." under an empty part.
+- **Enter** opens the selected file in the app the system opens it with; **`e`** reads a text file in your editor ("… isn't
+  text: Enter opens it in its app." for another). Both get a read-only copy (see Hand-offs): nothing changes Hersir's file.
+
+### Inbox (`views/inbox.rs`)
+
+What needs you, as the window's Inbox lists it (`TasksPage` with `inboxFor`; the rules are `src/lib/inbox.ts`, ported in
+`inbox.rs` with the same names): the same items, in the same order, and the same count as the status bar's `◆ 8 need
+you` and the window's badge. It updates live: a new hold, a card reaching Review or Deploy on you, a chat that waits or a
+kept call shows at the next event, without a key.
+
+```text
+ Chief                                  │ Inbox 8                                                            1–31 of 46
+                                        │ From the Chief 2
+                                        │ ◆ Approval  Chief in the terminal, 7 Dec 14:02 · 2 to approve · 12m ago
+                                        │     This chat used fetching a web page, a tool from outside Hersir, so Hersir
+                                        │     didn't run these.
+                                        │     Move GFW-7 to In progress
+                                        │       move_task
+                                        │       Card    GFW-7 Stock sync with the warehouse every 15 minutes, and a
+                                        │               war…
+                                        │       Column  To do → In progress
+                                        │     Save a new version of the note Lessons/Warehouse CSV
+                                        │       memory_write
+                                        │       Note  Lessons/Warehouse CSV
+                                        │         # Warehouse CSV
+                                        │
+                                        │         The warehouse exports its stock as CSV, one row per SKU.
+          The Chief opens here.         │       − It comes once a day.
+                                        │       + It comes every 15 minutes, in `stock_on_hand`.
+                                        │       + Two failed reads in a row warn in the admin.
+                                        │ ◆ Question  GFW-5: a wishlist in the browser, or after signi… GFW-5 · 25m ago
+                                        │
+                                        │ Run this for me 1
+                                        │ ◆ KADE-5 Driver app: sign-off photo on delivery
+                                        │     Blocked · Frontend Agent · Kade portal
+                                        │     The Frontend Agent needs adb to put the driver app on the test phone.
+                                        │     Frontend Agent asks you to run:
+                                        │       sudo pacman -S android-tools
+                                        │
+                                        │ To do · My team 2
+                                        │ ◆ GFW-6 Checkout: show the delivery date before payment
+                                        │     Waits for your OK · High · Frontend Agent · Groene Fiets webshop
+                                        │     Waiting for your OK: the Chief put this card here after using WebFetch, a
+                                        │ Enter answer · A approve all 2
+ ◆ 8 need you   ● 3 at work                                                                          Demo data   ? keys
+```
+
+- **The header:** `Inbox` (in the focus colour while the pane has the focus) and its count (`text-3`); on the right
+  `1–31 of 46` when it scrolls. Under it, what Hersir answered to the last Approve, Discard, Approve all, Clear hold, OK
+  or ×: the call's own sentence (`Approved: move GFW-7 to In progress. …`, `Discarded: …`) in `success`, or Hersir's
+  sentence when it refused (`It was approved already, so it doesn't run again.`) in `danger`. It stays until the next of
+  those keys or Esc.
+- **From the Chief** (newest first, `waitingChats`): `◆`, the label (`Question`, `Approval`: `chatLabel`) in gold, the
+  title, `· 2 to approve` while calls wait, the cards it is about (`text-2`), when (`relTime`). Under a chat with calls
+  that wait for your Approve (`pending_actions`; the thread "Chief in the terminal" of card 9 like any chat): why they wait
+  (the window's sentence) and each call as the window's `PendingActions` shows it: its line (bold), its tool (`text-3`),
+  what it is about and what changes (`label  from → value`), why approving fails now (`warning`), and its text (on
+  `side`) or diff (`+` in `success`, `−` in `danger`, long unchanged runs folded to a count), at most 12 lines.
+- **Run this for me** (last updated first, `asksToRun`): the card, its hold, who asks, and the commands on `side`. Done,
+  continue stays the window's for now.
+- **The other cards that need you**, a group per column in board order (with more than one team `To do · My team`), last
+  updated first: `◆` (`●` in teal while an agent works on it), the id, the title; then the hold's name in gold (`Waits for
+  your OK` for one the Chief's change put on after a tool from outside Hersir; `Waits for your review` or `Waits for your
+  deploy` on a card in Review or Deploy on you), the priority, who has it, the project; then why it is on hold, on at most
+  two lines.
+- **The selected item** has the `selected` fill, as on the board; it stays on its item as the list changes (on the next
+  one when it left). The bottom line says what its keys do: `a approve · d discard · A approve all 2 · Enter the chat`,
+  `Enter answer · x dismiss`, `Enter open · c clear hold`, `Enter open · o OK: only you take this hold off`.
+- **Approve** (`a`) runs that call, once (`approve_pending_action`); **Discard** (`d`) runs nothing
+  (`discard_pending_action`); **Approve all** (`A`) runs exactly the calls on screen, in their order
+  (`approve_pending_actions` with their ids): a call that arrived after the last draw isn't in it.
+- **Clear hold** (`c`) and **OK** (`o`, on a card that waits for your OK) take the hold off as the window's Clear hold and
+  OK do (`update_task` with `hold: ""`). `c` on a card in Review or Deploy says it isn't on hold; `o` on another hold says
+  `c` clears it; a hold Hersir refuses to take off shows Hersir's sentence, never a failure without one.
+- **×** (`x`) on a question or approval of the Chief's that waits: `dismiss_chat`, and it leaves the Inbox as in the
+  window. A chat with calls that wait has no ×: it says it stays until you approve or discard each.
+- **Enter** opens the card (the card's view; Esc comes back here), or a chat's answer view (also from one of its calls).
+- **Empty:** "Nothing needs you." and the window's line under it.
+
+**The Approve list** (`approvals.rs`) is a part, not a view: the calls of a chat (`load`), a call's lines at a width
+(`call_lines`), why they wait (`why`), and Approve, Discard and Approve all with what Hersir answered (`Said`). The Inbox
+shows it under each chat; the Chief's pane (card 9) shows it for its own thread.
+
+### Chat (`views/chat.rs`)
+
+A chat of the Chief's that waits for you, to answer it: Enter on it in the Inbox opens it, with the box taking text.
+
+```text
+ Chief  Board
+ ◆ Question  GFW-5: a wishlist in the browser, or after sig…
+ Chief · 25m ago
+   GFW-5 waits for a decision, and I'd rather ask you than
+   guess.
+
+   Should a wishlist without an account live in the
+   browser, or should the shop ask the customer to sign in
+   first?
+
+   • In the browser: it works at once, but it is gone on
+     another device.
+   • Sign in first: one list everywhere, one step more.
+
+
+
+────────────────────────────────────────────────────────────
+ ›
+ Enter send · Esc leave the box
+ ◆ 8 need you   ● 3 at work              Demo data   ? keys
+```
+
+- **The header:** `◆` and the label in gold while it waits (the label alone in `text-2` after), the title (in the focus
+  colour while the pane has the focus); on the right where it is scrolled to.
+- **The messages,** oldest first and scrolled to the newest: yours and the Chief's, each its author (bold) and when, then
+  the message as Markdown as a card's description is drawn; Hersir's notes (what you decided on a call) in `text-3`. Tool
+  calls and the rest of the Chat page (the queue, files, Runs on) aren't here.
+- **While the Chief answers** (`chat_live`, again at each `chat-changed`): `● The Chief is answering…` in teal. Its reply
+  comes in live (`chat-events` with a message) and shows when it is a message, not word by word.
+- **The box:** a rule (`line-2`), `›` and what you type (its end when it is longer than the line), the cursor while it
+  takes text; under it its keys. Enter sends (`send_chat` with this thread); Esc leaves the box (the text stays); `e`
+  outside it opens your editor for a longer answer. `Sent. The Chief's reply shows here when it is done.` in `success`, or
+  why it couldn't go in `danger`.
+- **`$EDITOR`:** `$VISUAL`, else `$EDITOR` (split as a shell splits it: `code --wait` works), else `nano` (on Windows
+  `notepad`), on a file of its own in the temporary folder that starts with what the box holds. Meanwhile hersir-tui gives
+  the terminal back (no mouse, no alternate screen, raw mode off) and its key reader reads nothing, so every key is the
+  editor's. When the editor closes, the screen is hersir-tui's again, drawn whole, as it was; what was saved is sent (an
+  empty file sends nothing and says so; an editor that ends with an error sends nothing either).
+- **×** (`x`, outside the box): as in the Inbox.
+
+## Hand-offs (GA-411)
+
+What hersir-tui leaves to other programs (`handoff.rs`). A view asks with `Reply::Hand`; the program does it
+(`main.rs`), so a test never starts one.
+
+- **Your editor** (`e` on a card): the same editor as the Chat's `e` (`editor::command`): `$VISUAL`, else `$EDITOR` (split
+  as a shell splits it: `code --wait`), else `nano` (`notepad` on Windows), in the card's worktree: its latest run's
+  `worktreePath`. An editor that opens folders (Vim, Neovim, Helix, Emacs, VS Code and most) gets `.`; nano, micro and the
+  like start in the folder without a file.
+- **Your shell** (`!` on a card): `$SHELL`, else `/bin/sh` (`%COMSPEC%`, else `cmd.exe`, on Windows), in the worktree.
+- **The editor and the shell take the terminal** as the Chat's editor does (`term::suspend` and `term::resume`, with the
+  same pause of the key reader): hersir-tui stops reading keys, gives the terminal back as it was (the main screen, no raw
+  mode, no mouse, the cursor), waits for them to exit, then takes it again, clears it, draws everything anew and loads
+  everything again (the worktree may have changed). Ctrl+C and Ctrl+\\ are theirs meanwhile: hersir-tui ignores them on
+  Linux and macOS until they exit.
+- **A file's app and the system viewer** (Files `Enter`, Screenshots `o`): `xdg-open` on Linux and the BSDs, `open` on
+  macOS, `start` on Windows, beside hersir-tui (a session of its own, so it stays when the terminal closes). **A text file
+  to read** (Files `e`): the editor, waiting as above.
+- **Copies:** Hersir answers the terminal with the path of the file it keeps (`open_file`, `screenshot_bytes`: contract
+  C1). hersir-tui never opens that file itself: it copies it under its own name to `hersir-tui/<stored name>/` in the
+  temporary folder, read only, and opens the copy (a copy there of the same size is used again).
+- **The pull request** (`p`): its address in the browser (`xdg-open`, `open`, Windows' `url.dll`).
+- What couldn't start says why in the status line ("hersir-tui couldn't find your editor, hx. Set $EDITOR to the editor
+  you use.").
+
+## Pictures (GA-411)
+
+- **Which terminals:** ratatui-image (`images.rs`) asks the terminal which of kitty's graphics protocol, iTerm2's inline
+  images and sixel it draws, and the size of its cells: kitty, Ghostty, WezTerm (iTerm2's protocol), iTerm2, foot and
+  other sixel terminals answer. It asks once, when Screenshots first opens, with hersir-tui's own reading of keys paused
+  (the answer comes as input); a terminal that doesn't answer costs at most 2 seconds, once. A terminal with none of the
+  three gets no pictures in the terminal: its screenshots open in the system viewer (half blocks show no text).
+- **Inside tmux:** pictures go through tmux's passthrough only when it is on already (`allow-passthrough` `on` or `all`
+  for the pane: `tmux display -p "#{allow-passthrough}"`); hersir-tui never turns it on. Off (tmux's default) means the
+  system viewer.
+- **Never a broken screen:** when a picture goes or changes, hersir-tui clears the screen and draws again, so no part of
+  it stays; a resize and the way back from your editor or shell redraw everything.
+
 ## Keys
 
 One table for every view. A later card adds its view's keys here and in its view's `INFO.keys`; `?` lists the keys of
@@ -266,6 +531,7 @@ and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothi
 | `/` | Search (the board: titles; a card: its text) |
 | `w` | At work: the runs that work now |
 | `?` | The keys (↑ ↓ scroll them; `Esc` or `?` closes) |
+| `i` | The Inbox: what needs you (in the board's pane) |
 | `q`, `Ctrl+C` | Close hersir-tui; Hersir keeps running |
 
 ### Board
@@ -294,6 +560,12 @@ and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothi
 | `Enter` | Select a run (the first in sight, else the newest); on a run: open its log |
 | `↑` `↓` `k` `j` on a run | The run above, below |
 | `Esc` | Back to the board, on this card (on a run: scroll again) |
+| `c` | Its changes |
+| `s` | Its screenshots |
+| `f` | Its files, its project's and its client's |
+| `e` | Your editor in its worktree (refused while an agent works on it) |
+| `!` | Your shell in its worktree (refused while an agent works on it) |
+| `p` | Its pull request in the browser |
 
 ### At work
 
@@ -315,12 +587,77 @@ and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothi
 | `Enter` | Unfold or fold a tool call's result |
 | `Esc` | Back |
 
+### Changes
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The file above, below; in a diff: scroll a line |
+| `Enter` | The selected file's diff |
+| `PgUp` `PgDn`, `Space` | A page up or down (`Space` in a diff) |
+| `g` `G`, `Home` `End` | Top, bottom |
+| `n` `p` | In a diff: the next, the previous file |
+| `]` `[` | In a diff: the next, the previous change |
+| `z` | In a diff: show or fold the unchanged lines |
+| `r` | One run's changes, or all of them again |
+| `Esc` | Back to the files, then to the card |
+
+### Screenshots
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The screenshot above, below |
+| `Enter` | Show it in the terminal (in the system viewer when the terminal draws no pictures) |
+| `o` | Open it in the system viewer |
+| `←` `→` `h` `l` | Showing one: the previous, the next |
+| `g` `G`, `Home` `End` | The first, the last |
+| `Esc` | Back to the list, then to the card |
+
+### Files
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The file above, below |
+| `Enter` | Open it in its app (a copy) |
+| `e` | Read a text file in your editor (a read-only copy) |
+| `g` `G`, `Home` `End` | The first, the last |
+| `Esc` | Back to the card |
+
+### Inbox
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The item above, below (a chat, a call, a card) |
+| `PgUp` `PgDn` | A page up or down |
+| `g` `G`, `Home` `End` | The first or last item |
+| `Enter` | Open the card, or the chat's answer view (also from one of its calls) |
+| `a` | Approve the selected call: it runs, once |
+| `d` | Discard the selected call: nothing runs |
+| `A` | Approve all: every call on screen, in this order |
+| `c` | Clear hold on the selected card |
+| `o` | OK on a card that waits for your OK after a tool from outside Hersir |
+| `x` | Dismiss the selected chat (a question or approval of the Chief's) |
+| `Esc` | Clear what Hersir answered, then back |
+
+### Chat
+
+| Keys | Does |
+|---|---|
+| `Enter` | In the box: send the answer; outside it: type in the box |
+| `Esc` | Leave the box (the text stays); outside it: back to the Inbox |
+| `e` | Write the answer in `$VISUAL` or `$EDITOR`; saving it sends it |
+| `x` | Dismiss the chat (a question or approval of the Chief's) |
+| `↑` `↓` `k` `j` | Scroll a line (outside the box) |
+| `PgUp` `PgDn` | Scroll a page (also in the box) |
+| `g` `G`, `Home` `End` | Top, bottom (outside the box) |
+
+While the box takes text every character is text (`q`, `?`, `i` and `e` too), as in a search.
+
 ### Mouse
 
 | | Does |
 |---|---|
-| Click | Focuses the pane and selects: a card, a column, a pane's name (under 120 columns), an item in a picker, a run (on a card, in At work), a line of a run's log. A click on the selected card or run opens it; on the selected line of a log, it unfolds or folds its result. A click on the status bar's "at work" count opens At work. A click on the header's `←` or `→` scrolls the columns. A click closes the keys; a click outside a picker closes it. |
-| Wheel | Scrolls what is under the pointer: a board column, a card, a run's log, a picker, the keys; in At work it moves the selection. With Shift (or a sideways wheel) the board's columns. |
+| Click | Focuses the pane and selects: a card, a column, a pane's name (under 120 columns), an item in a picker, a run (on a card, in At work), a line of a run's log, an item in the Inbox. A click on the selected card, run or Inbox item opens it; on the selected line of a log, it unfolds or folds its result. A click on the status bar's "at work" count opens At work. A click on the header's `←` or `→` scrolls the columns. A click closes the keys; a click outside a picker closes it. |
+| Wheel | Scrolls what is under the pointer: a board column, a card, a run's log, the Inbox, a chat, a picker, the keys; in At work it moves the selection. With Shift (or a sideways wheel) the board's columns. |
 
 Selecting text stays the terminal's: Shift+drag in most terminals.
 
@@ -345,7 +682,12 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 | `needs` | `#f2a53a` | `#9a5800` | **Needs you**: `◆`, `◆ 4 need you`, `On hold`, the hold, Needs your decision, QA failed |
 | `danger` | `#f2706b` | `#c93530` | `Urgent` (`pr-urgent`), Failed, what couldn't load, a tool call's error, a refused call, a run's cap |
 | `success` | `#4cc38a` | `#1a7f4e` | A run that ended well, `☑`, `Done` and `Hersir pushed …` in a run's log |
-| `warning` | `#dcd839` | `#756a18` | Hit a limit, Hersir's notes in a run's log |
+| `warning` | `#dcd839` | `#756a18` | Hit a limit, Hersir's notes in a run's log, what a screenshot set left out |
+| `diff-add` | `#4cc38a` | `#167347` | An added line's number and `+`, `+` counts, `A` |
+| `diff-del` | `#f2706b` | `#b42d29` | A removed line's number and `−`, `−` counts, `D` |
+| `diff-add-soft` | `#1d2b27` | `#eaf8ef` | Behind an added line (the token's rgba over `island`) |
+| `diff-del-soft` | `#2e2324` | `#fdefef` | Behind a removed line |
+| `diff-fold` | `#202228` | `#f1f3f8` | Folded unchanged lines, with `text-2` |
 
 - **Teal only for an agent at work, gold only for needs you, blue for focus and links.** Every other state is a word, not a
   colour.
@@ -372,15 +714,26 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 
 The views ask a `Source` (`source.rs`) for the window's own commands by name and arguments (`list_tasks`, `get_task`,
 `get_team`, `get_builds_on`, `list_comments`, `list_runs`, `list_files`, `live_runs`, `run_events`, `list_projects`,
-`list_teams`, `you_id`: `src/api.ts`), through the typed `Commands`, into gizai-core's model types (`Task`, `Project`,
-`Comment`, `Run`, `FileRow`, `BuildsOn`, `WorkflowState`, `TeamSummary`) or the crate's own small ones (`model.rs`:
-`Team`, `Member`, `LiveRun`, and `SeqEvent` with `RunEvent`, gizai-agents' run events without what the log doesn't
-show). `--demo`'s source answers from `crates/hersir-tui/demo/`, made by `node crates/hersir-tui/demo/make-demo.mjs`
-from the window's browser preview (`src/browser/fixtures.json`) plus a second team, agents at work, a hold, a card in
-Deploy on you and one with every kind of Markdown, and each run's log (`run_events`): GFW-1's live run has text, tool
-calls with results that went well and one that failed, JSON, a refused call and notes; its earlier run hit its limit
-after 2,400 events, of which it gives the last 500, as Hersir does. Without `--demo` the source is the Hersir on this
-computer (`hersir.rs`, through `client.rs`); no view knows which it has.
+`list_teams`, `you_id`, `list_chat_threads`, `pending_actions`, `chat_messages`, `chat_live`, `card_changes`,
+`run_changes`, `card_file_diff`, `list_screenshots`, and to the terminal `open_file` and `screenshot_bytes` with the file's
+path: `src/api.ts`) and its writes (`approve_pending_action`, `approve_pending_actions`, `discard_pending_action`,
+`send_chat`, `dismiss_chat`, `update_task` with `hold: ""`), through the typed `Commands`, into gizai-core's model types
+(`Task`, `Project`, `Comment`, `Run`, `FileRow`, `BuildsOn`, `WorkflowState`, `TeamSummary`, `ScreenshotSet`) or the
+crate's own small ones (`model.rs`: `Team`, `Member`, `LiveRun`, `SeqEvent` with `RunEvent`, gizai-agents' run events
+without what the log doesn't show, `ChatThread`, `PendingCall`, `ChatMessage`, `ChatStatus`, `CardChanges`, `FileDiff`,
+`FileHere`). A view that wrote answers `Reply::Wrote` with the tables it changed, which load again at once (Hersir's own
+events say so too, a moment later). `--demo`'s source answers from
+`crates/hersir-tui/demo/`, made by `node crates/hersir-tui/demo/make-demo.mjs` from the window's browser preview
+(`src/browser/fixtures.json`) plus a second team, agents at work, a hold, a card in Deploy on you and one with every kind
+of Markdown, and each run's log (`run_events`): GFW-1's live run has text, tool calls with results that went well and one
+that failed, JSON, a refused call and notes; its earlier run hit its limit after 2,400 events, of which it gives the last
+500, as Hersir does. For the Inbox it adds the Chief's chats (a question that waits, the thread "Chief in the terminal"
+with two calls that wait for your Approve), a card whose agent asks you to run a command and a card that waits for your
+OK. With `--demo` the Inbox's writes change the demo data in memory (nothing runs, and the Chief doesn't reply); other
+writes say the demo doesn't do them. For GA-411: a worktree's changes on GFW-1 (added, changed, renamed, binary, not
+committed yet), each run's changes, the project's and the client's files, and one picture (`demo/shot.png`) that
+`--demo` writes to `hersir-tui-demo` in the temporary folder for every screenshot. Without `--demo` the source is the
+Hersir on this computer (`hersir.rs`, through `client.rs`); no view knows which it has.
 
 ## Connecting (GA-406)
 
@@ -414,14 +767,15 @@ computer (`hersir.rs`, through `client.rs`); no view knows which it has.
 
 ### Live
 
-hersir-tui watches `rows-changed`, `runs-changed` and `run-events` (`live::WATCH`; the Inbox and the Chief add theirs)
-and loads again what the open views show, as the window does for the same event: `rows-changed` loads each read whose
-tables it names (`live::reads`, from `src/lib/tables.ts`), `runs-changed` the runs at work. `run-events` (a live run's
-new events, at most once per run every 250 ms) load nothing: the views that show a run take them as they come
-(`Changed::run_events`). What came between two draws loads once (`App::refresh`). It never asks Hersir again by itself:
-no polling. While an agent works the screen is drawn again each second, so how long a run has run counts on; that asks
-Hersir nothing. The board keeps its selection on its card while that card is in the selected column; a card keeps its
-place.
+hersir-tui watches `rows-changed`, `runs-changed`, `run-events`, `chat-events` and `chat-changed` (`live::WATCH`; the
+Chief adds its own) and loads again what the open views show, as the window does for the same event: `rows-changed`
+loads each read whose tables it names (`live::reads`, from `src/lib/tables.ts`; `pending_actions` also after the board or
+memory changed, as a call's preview reads them), `runs-changed` the runs at work, `chat-events` with a message the open
+chat's messages, `chat-changed` whether the Chief answers there. `run-events` (a live run's new events, at most once per
+run every 250 ms) load nothing: the views that show a run take them as they come (`Changed::run_events`). What came
+between two draws loads once (`App::refresh`). It never asks Hersir again by itself: no polling. While an agent works the
+screen is drawn again each second, so how long a run has run counts on; that asks Hersir nothing. The board keeps its
+selection on its card while that card is in the selected column; a card keeps its place.
 
 **A lost connection** (Hersir quit, restarted, updated, or replaced the terminal key): the status bar says
 `Reconnecting…`; hersir-tui tries again after 0.25 s, then waiting twice as long each time, at most 5 seconds, with the

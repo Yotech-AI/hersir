@@ -1,8 +1,11 @@
 // Makes hersir-tui's demo data (`hersir-tui --demo`) from the window's browser preview, src/browser/fixtures.json, plus what
 // the terminal's board needs to show that the preview has none of: a second team, agents at work (live_runs), a hold, a
-// card in Deploy on you, a card that builds on another, a long title and a card with every kind of Markdown; and each
-// run's log (run_events, which the preview has none of): text, tool calls and their results, a refused call, notes, and
-// a run whose log is longer than the 500 events Hersir gives.
+// card in Deploy on you, a card that builds on another, a long title and a card with every kind of Markdown; each run's
+// log (run_events, which the preview has none of): text, tool calls and their results, a refused call, notes, and a run
+// whose log is longer than the 500 events Hersir gives; and for the Inbox (GA-410): the Chief's chats (a question that
+// waits for you, the thread "Chief in the terminal" with two calls that wait for your Approve, chats that don't wait),
+// their messages, a card whose agent asks you to run a command and a card that waits for your OK after a tool from
+// outside Hersir.
 //
 //   node crates/hersir-tui/demo/make-demo.mjs
 //
@@ -10,6 +13,7 @@
 // "$answers": {<that argument's value>: <answer>}}. writtenAt.json holds when the times were written: --demo moves every
 // time (a field named `at` or ending in `At`) by now − writtenAt, as the browser preview does, so "2 h ago" stays so.
 import { readFileSync, writeFileSync } from "node:fs";
+import { deflateSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -190,13 +194,195 @@ m2("KDA-4", "Sign in with the driver's code", 5, { priority: 0 });
 c.list_teams = [team1, team2];
 c.get_team.$answers[team2.id] = board2;
 
+// ---- Changes, screenshots and files (GA-411) ----
+// GFW-2 (Review, pull request #41) has the preview's changes from its branch, its six screenshot sets and its diffs;
+// GFW-1 (an agent works on it) has its worktree's changes: added, changed, renamed, binary and not committed yet, a
+// long line and a long path; GFW-8 (merged) the range saved at its merge. Every run has its own changes.
+const changes = structuredClone(c.card_changes.$answers);
+const diffs = structuredClone(c.card_file_diff.$answers);
+const shots = structuredClone(c.list_screenshots.$answers);
+
+/** git diff -U0's hunks between two texts, from their longest common lines. */
+function hunks(a, b) {
+  const A = a ? a.replace(/\n$/, "").split("\n") : [], B = b ? b.replace(/\n$/, "").split("\n") : [];
+  const L = Array.from({ length: A.length + 1 }, () => new Array(B.length + 1).fill(0));
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0, h = null;
+  const close = () => { if (h) { out.push(h); h = null; } };
+  while (i < A.length || j < B.length) {
+    if (i < A.length && j < B.length && A[i] === B[j]) { close(); i++; j++; continue; }
+    if (!h) h = { oldStart: i, oldLines: 0, newStart: j, newLines: 0 };
+    if (j < B.length && (i >= A.length || L[i][j + 1] >= L[i + 1][j])) { h.newLines++; j++; } else { h.oldLines++; i++; }
+  }
+  close();
+  // a side with lines starts at its first line; a side without at the line before
+  for (const x of out) { if (x.oldLines) x.oldStart++; if (x.newLines) x.newStart++; }
+  const count = (x, k) => x.reduce((n, y) => n + y[k], 0);
+  return { hunks: out, additions: count(out, "newLines"), deletions: count(out, "oldLines") };
+}
+function textDiff(path, oldText, newText) {
+  const { hunks: hs } = hunks(oldText, newText);
+  return { path, oldText, newText, hunks: hs, patch: null, binary: false, tooLarge: false, oldSize: oldText ? Buffer.byteLength(oldText) : 0,
+    newSize: newText ? Buffer.byteLength(newText) : 0, crlf: false };
+}
+function fileOf(path, oldText, newText, patch = {}) {
+  const h = hunks(oldText, newText);
+  diffs[path] = textDiff(path, oldText, newText);
+  return { path, oldPath: null, status: oldText == null ? "added" : newText == null ? "deleted" : "modified", additions: h.additions, deletions: h.deletions,
+    binary: false, uncommitted: false, ...patch };
+}
+const controllerOld = [
+  "<?php", "", "namespace App\\Http\\Controllers;", "", "use App\\Models\\Order;", "use Illuminate\\Http\\Request;", "use Mollie\\Laravel\\Facades\\Mollie;", "",
+  "class MollieWebhookController extends Controller", "{", "    public function __invoke(Request $request)", "    {",
+  "        $payment = Mollie::api()->payments->get($request->input('id'));", "        $order = Order::where('payment_id', $payment->id)->firstOrFail();", "",
+  "        if ($payment->isPaid()) {", "            $order->markPaid();", "        }", "", "        return response()->noContent();", "    }", "}", "",
+].join("\n");
+const controllerNew = [
+  "<?php", "", "namespace App\\Http\\Controllers;", "", "use App\\Jobs\\HandlePaymentEvent;", "use App\\Models\\PaymentEvent;", "use Illuminate\\Http\\Request;", "",
+  "class MollieWebhookController extends Controller", "{", "    public function __invoke(Request $request)", "    {",
+  "        // keep the call first: when handling it fails (a deploy, a database that restarts), RetryPaymentEvents tries it again after 1, 5 and 30 minutes",
+  "        $event = PaymentEvent::create(['payment_id' => $request->input('id'), 'received_at' => now()]);", "",
+  "        HandlePaymentEvent::dispatch($event);", "", "        return response()->noContent();", "    }", "}", "",
+].join("\n");
+const jobNew = [
+  "<?php", "", "namespace App\\Jobs;", "", "use App\\Models\\PaymentEvent;", "", "class RetryPaymentEvents", "{",
+  "    /** Minutes after the first failure. */", "    public const AFTER = [1, 5, 30];", "", "    public function handle(): void", "    {",
+  "        PaymentEvent::failed()->get()->each(function (PaymentEvent $event) {", "            if ($event->attempts > count(self::AFTER)) {",
+  "                $event->order->needsAttention('Mollie's webhook failed three times');", "                return;", "            }",
+  "            HandlePaymentEvent::dispatch($event);", "        });", "    }", "}", "",
+].join("\n");
+const docs = "# Payments\n\nMollie calls the webhook when a payment changes.\n";
+const gfw1Files = [
+  fileOf("app/Http/Controllers/MollieWebhookController.php", controllerOld, controllerNew),
+  fileOf("app/Jobs/RetryPaymentEvents.php", null, jobNew),
+  { path: "docs/payments/webhooks.md", oldPath: "docs/payments.md", status: "renamed", additions: 0, deletions: 0, binary: false, uncommitted: false },
+  { path: "public/img/needs-attention.png", oldPath: null, status: "added", additions: null, deletions: null, binary: true, uncommitted: true },
+  fileOf("resources/views/components/orders/needs-attention/list-of-orders-that-need-attention.blade.php", null,
+    "<ul class=\"needs-attention\">\n  @foreach ($orders as $order)\n    <li>{{ $order->number }}: {{ $order->attention_reason }}</li>\n  @endforeach\n</ul>\n", { uncommitted: true }),
+];
+diffs["docs/payments/webhooks.md"] = { ...textDiff("docs/payments/webhooks.md", docs, docs), hunks: [] };
+diffs["public/img/needs-attention.png"] = { path: "public/img/needs-attention.png", oldText: null, newText: null, hunks: [], patch: null, binary: true, tooLarge: false, oldSize: 0, newSize: 14_822, crlf: false };
+const sum = (files, k) => files.reduce((n, f) => n + (f[k] ?? 0), 0);
+const cardChanges = (source, files, patch = {}) => ({ source, from: "3f1c0de9a1b2c3d4e5f60718293a4b5c6d7e8f90", to: null, baseLabel: "origin/main",
+  additions: sum(files, "additions"), deletions: sum(files, "deletions"), files, note: null, ...patch });
+changes[gfw1.id] = cardChanges("worktree", gfw1Files);
+const gfw8Refund = fileOf("app/Actions/RefundOrder.php", null, "<?php\n\nnamespace App\\Actions;\n\nclass RefundOrder\n{\n    public function __invoke(Order $order): void\n    {\n        $order->refund();\n    }\n}\n");
+changes[gfw8.id] = cardChanges("merge", [gfw8Refund], { to: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", note: "From the range saved at its merge." });
+const none = { source: "none", from: null, to: null, baseLabel: "origin/main", additions: 0, deletions: 0, files: [], note: "No changes yet: the first run makes this card's branch." };
+
+// one run's changes: the newest run that ended with commits has the card's, the older ones its first file
+const runChanges = {};
+for (const [taskId, list] of Object.entries(runs)) {
+  const card = changes[taskId];
+  list.forEach((r, i) => {
+    const files = card && card.files.length ? (i === 0 || i === 1 ? card.files.filter((f) => !f.uncommitted) : card.files.slice(0, 1)) : [];
+    runChanges[r.id] = { ...cardChanges("run", files, { from: r.baseSha ?? null, to: r.headSha ?? null }),
+      note: files.length ? null : "This run made no commits." };
+  });
+}
+
+// the client's and the project's files, and what opening each gives
+c.list_files.$answers[gfw.id] = [
+  { id: "demo-file-3", name: "api-notes.md", mime: "text/markdown", sizeBytes: 2_310, sha256: "3".repeat(64), createdAt: now - 9 * DAY },
+];
+c.list_files.$answers[gfw.clientId] = [
+  { id: "demo-file-4", name: "brand-guide.pdf", mime: "application/pdf", sizeBytes: 2_480_112, sha256: "4".repeat(64), createdAt: now - 30 * DAY },
+  { id: "demo-file-5", name: "colours.txt", mime: "text/plain", sizeBytes: 96, sha256: "5".repeat(64), createdAt: now - 30 * DAY },
+];
+const opened = {
+  "demo-file-1": { name: "mollie-webhook-sample.json", mime: "application/json", text: "{\n  \"id\": \"tr_WDqYK6vllg\",\n  \"status\": \"paid\"\n}\n" },
+  "demo-file-2": { name: "order-history.png", mime: "image/png", picture: true },
+  "demo-file-3": { name: "api-notes.md", mime: "text/markdown", text: "# API notes\n\nMollie retries a failed webhook call itself; ours only cover our own downtime.\n" },
+  "demo-file-4": { name: "brand-guide.pdf", mime: "application/pdf", text: "%PDF-1.4\n" },
+  "demo-file-5": { name: "colours.txt", mime: "text/plain", text: "Green: #2f8f4e\nCream: #f6f1e7\nInk: #1d2420\n" },
+};
+for (const [t, list] of Object.entries(c.list_files.$answers)) for (const f of list) opened[f.id] ??= { name: f.name, mime: f.mime ?? null, text: "" };
+
+// ---- The Inbox (GA-410) ----
+// Run this for me: an agent asks you to run a command it may not run
+Object.assign(kade5, assign(kade5, "Frontend Agent"), { hold: "blocked", holdAt: now - 50 * MIN, holdReason: "The Frontend Agent needs adb to put the driver app on the test phone.",
+  runForMe: ["sudo pacman -S android-tools"], updatedAt: now - 50 * MIN });
+pages[kade5.id] = structuredClone(kade5);
+// Waits for your OK: the Chief moved it after reading a web page
+const okHold = { hold: "needs_decision", holdKind: "waiting_for_ok", holdAt: now - 12 * MIN, updatedAt: now - 12 * MIN,
+  holdReason: "Waiting for your OK: the Chief put this card here after using WebFetch, a tool from outside Hersir. Check it, then take it off hold." };
+Object.assign(gfw6, okHold);
+Object.assign(pages[gfw6.id], okHold);
+
+const chief = member("Chief") ?? board1.members.find((m) => m.isLead) ?? board1.members.find((m) => m.kind === "agent");
+const thread = (id, title, patch) => ({ id, agentId: chief.actorId, title, sessionId: null, createdAt: now - DAY, updatedAt: now - DAY,
+  costUsdMicros: 0, inputTokens: 0, outputTokens: 0, createdBy: null, kind: null, taskIds: [], tasks: [], answeredAt: null, dismissedAt: null,
+  waiting: false, cli: null, sessionCli: null, pendingActions: 0, outsideTool: null, lastRole: null, lastText: null, ...patch });
+const msg = (threadId, n, role, minsAgo, bodyMd) => ({ id: `demo-msg-${threadId}-${n}`, threadId, role, authorId: role === "user" ? you : chief.actorId,
+  authorName: role === "user" ? "Jeffrey" : role === "agent" ? chief.name : null, bodyMd, runId: null, toolName: null, tool: null, createdAt: now - minsAgo * MIN,
+  meta: null, files: [] });
+const threads = [
+  thread("demo-chat-question", "GFW-5: a wishlist in the browser, or after signing in?", { kind: "question", waiting: true, createdBy: chief.actorId,
+    taskIds: [gfw5.id], tasks: ["GFW-5"], createdAt: now - 30 * MIN, updatedAt: now - 25 * MIN }),
+  thread("demo-chat-terminal", "Chief in the terminal, 7 Dec 14:02", { pendingActions: 2, outsideTool: "WebFetch", createdAt: now - 40 * MIN, updatedAt: now - 12 * MIN }),
+  thread("demo-chat-mine", "Plan the release notes", { createdAt: now - 3 * HOUR, updatedAt: now - 3 * HOUR }),
+  thread("demo-chat-answered", "Move KADE-1 to Review?", { kind: "approval", waiting: false, createdBy: chief.actorId, answeredAt: now - 5 * HOUR,
+    taskIds: [byIdent("KADE-1").id], tasks: ["KADE-1"], createdAt: now - 6 * HOUR, updatedAt: now - 5 * HOUR }),
+];
+const messages = {
+  "demo-chat-question": [
+    msg("demo-chat-question", 1, "agent", 25, [
+      "GFW-5 waits for a decision, and I'd rather ask you than guess.",
+      "",
+      "Should a wishlist without an account live in the **browser**, or should the shop ask the customer to **sign in** first?",
+      "",
+      "- In the browser: it works at once, but it is gone on another device.",
+      "- Sign in first: one list everywhere, one step more.",
+    ].join("\n")),
+  ],
+  "demo-chat-terminal": [
+    msg("demo-chat-terminal", 1, "user", 40, "Read the warehouse's CSV spec at https://warehouse.example/spec and get GFW-7 going."),
+    msg("demo-chat-terminal", 2, "agent", 12, "I read the spec: the export has a `stock_on_hand` column per SKU, every 15 minutes. GFW-7 can start, and I noted the format in Memory. Both wait for your OK, as this chat read a web page."),
+  ],
+  "demo-chat-mine": [
+    msg("demo-chat-mine", 1, "user", 185, "What went to Deploy this week?"),
+    msg("demo-chat-mine", 2, "agent", 180, "GFW-8, Mollie refunds from the order page. It waits for you in Deploy."),
+  ],
+  "demo-chat-answered": [
+    msg("demo-chat-answered", 1, "agent", 360, "KADE-1's tests pass. Shall I move it to Review?"),
+    msg("demo-chat-answered", 2, "user", 300, "Yes, go ahead."),
+  ],
+};
+const call = (id, threadId, tool, minsAgo, preview) => ({ id, threadId, runId: null, actorId: chief.actorId, tool, args: {}, outsideTool: "WebFetch",
+  status: "pending", createdAt: now - minsAgo * MIN, decidedAt: null, resultMd: null, preview });
+const gfw7Title = "Stock sync with the warehouse every 15 minutes, and a warning when it fails twice in a row";
+const pending = {
+  "demo-chat-question": [],
+  "demo-chat-mine": [],
+  "demo-chat-answered": [],
+  "demo-chat-terminal": [
+    call("demo-call-move", "demo-chat-terminal", "move_task", 12, { line: "Move GFW-7 to In progress", fields: [
+      { label: "Card", value: `GFW-7 ${gfw7Title.slice(0, 57)}…`, from: null }, { label: "Column", value: "In progress", from: "To do" }],
+      text: null, diff: null, warning: null }),
+    call("demo-call-note", "demo-chat-terminal", "memory_write", 12, { line: "Save a new version of the note Lessons/Warehouse CSV",
+      fields: [{ label: "Note", value: "Lessons/Warehouse CSV", from: null }], text: null, warning: null, diff: [
+        { kind: "same", text: "# Warehouse CSV" }, { kind: "same", text: "" },
+        { kind: "same", text: "The warehouse exports its stock as CSV, one row per SKU." },
+        { kind: "del", text: "It comes once a day." },
+        { kind: "add", text: "It comes every 15 minutes, in `stock_on_hand`." },
+        { kind: "add", text: "Two failed reads in a row warn in the admin." },
+      ] }),
+  ],
+};
+
 // Every card has an answer for each of its commands; its runs newest first, as Hersir lists them
 for (const t of tasks) {
   comments[t.id] ??= [];
   runs[t.id] = (runs[t.id] ?? []).sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
   c.list_files.$answers[t.id] ??= [];
   buildsOn[t.id] ??= { buildsOn: [], neededBy: [] };
+  changes[t.id] ??= none;
+  shots[t.id] ??= [];
 }
+c.list_files.$answers[kade.clientId] ??= [];
+c.list_files.$answers[kade.id] ??= [];
+c.list_files.$answers[kda.id] ??= [];
 
 // ---- Runs' logs (run_events): by run id, as Hersir numbers them (seq), at most the last 500 ----
 const ev = (kind, fields = {}) => ({ kind, ...fields });
@@ -294,7 +480,53 @@ const out = {
   list_files: c.list_files,
   live_runs: c.live_runs,
   run_events: { $by: "runId", $answers: logs },
+  card_changes: { $by: "taskId", $answers: changes },
+  run_changes: { $by: "runId", $answers: runChanges },
+  card_file_diff: { $by: "path", $answers: diffs },
+  list_screenshots: { $by: "taskId", $answers: shots },
+  // not the window's answers: what --demo writes to a file to give its path (`demo.rs`), by file id
+  open_file: { $by: "id", $answers: opened },
+  list_chat_threads: threads,
+  chat_messages: { $by: "threadId", $answers: messages },
+  pending_actions: { $by: "threadId", $answers: pending },
+  chat_live: [],
 };
 for (const [cmd, answer] of Object.entries(out)) writeFileSync(join(here, `${cmd}.json`), JSON.stringify(answer, null, 1) + "\n");
 writeFileSync(join(here, "writtenAt.json"), JSON.stringify(now) + "\n");
+writeFileSync(join(here, "shot.png"), boardPicture());
+
+/** Every demo screenshot's picture (and the PNG file on GFW-1): a board in Hersir's dark colours, as a PNG. */
+function boardPicture() {
+  const W = 480, H = 300;
+  const hex = (h) => [h >> 16, (h >> 8) & 255, h & 255];
+  const rects = [[0, 0, W, H, 0x181a1c], [0, 0, W, 28, 0x22242a], [12, 9, 90, 10, 0xa5a8b1]];
+  for (let col = 0; col < 4; col++) {
+    const x = 12 + col * 117;
+    rects.push([x, 40, 70, 8, 0xededf0], [x, 54, 105, 1, 0x3f434a]);
+    for (let n = 0; n < 4 - (col % 3); n++) {
+      const y = 64 + n * 52;
+      rects.push([x, y, 105, 44, n === 0 && col === 1 ? 0x2e3138 : 0x1f2125], [x + 8, y + 10, 60, 6, 0xededf0], [x + 8, y + 24, 40, 5, 0x8a8e98]);
+      if (col === 2 && n < 2) rects.push([x + 90, y + 8, 6, 6, 0x2fd3c6]);
+      if (col === 1 && n === 1) rects.push([x + 90, y + 8, 6, 6, 0xf2a53a]);
+    }
+  }
+  const raw = Buffer.alloc((W * 3 + 1) * H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let c = 0;
+      for (const [rx, ry, rw, rh, rc] of rects) if (x >= rx && x < rx + rw && y >= ry && y < ry + rh) c = rc;
+      raw.set(hex(c), y * (W * 3 + 1) + 1 + x * 3);
+    }
+  }
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const sum = Buffer.alloc(4); sum.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, sum]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
 console.log(`Wrote ${Object.keys(out).length} answers to ${here}`);

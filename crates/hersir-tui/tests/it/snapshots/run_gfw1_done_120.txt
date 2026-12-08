@@ -27,4 +27,4 @@
                                         │
                                         │ Failed
                                         │ The run hit its limit of 600 tool calls
- ◆ 4 need you   ● 3 at work                                                                          Demo data   ? keys
+ ◆ 8 need you   ● 3 at work                                                                          Demo data   ? keys

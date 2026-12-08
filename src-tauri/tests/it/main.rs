@@ -49,6 +49,7 @@ mod ga380_host_files_test;
 mod ga386_device_names_test;
 mod ga407_chief_terminal_test;
 mod ga421_forward_measure_test;
+mod ga408_chief_terminal_hook_test;
 mod ga399_push_test;
 mod ga401_web_check_test;
 mod ga31_flow_test;

@@ -4,10 +4,18 @@
 //! doesn't run; what it waits for and why it can't go on print in the terminal as it is, before the screen is
 //! hersir-tui's. Then one loop takes the terminal's keys, the mouse and resizes (read on a thread of their own) and what
 //! Hersir says changed, from one channel: it waits for either, never asks Hersir again by itself, and draws once per
-//! batch. While an agent works it draws again each second as well, so how long a run has run keeps counting. `q` closes
-//! hersir-tui only: Hersir keeps running.
+//! batch. While an agent works it draws again each second as well, so how long a run has run keeps counting. When a
+//! view asks for `$EDITOR`, the loop gives it the terminal (the reading thread paused) and takes it back after, the
+//! screen drawn again as it was. `q` closes hersir-tui only: Hersir keeps running.
+//!
+//! What a view hands off (`App::handoff`) happens here: your editor or shell with the terminal given to it (keys not read
+//! meanwhile) and everything drawn and loaded anew after; a file's app or the browser beside it. Whether the terminal
+//! draws pictures is asked here too, once, when a view first wants them, with the keys' reading paused. One pause
+//! (`term::Pause`) and one `term::suspend` and `term::resume` serve all three.
 use hersir_tui::app::App;
 use hersir_tui::demo::DemoSource;
+use hersir_tui::editor;
+use hersir_tui::images;
 use hersir_tui::hersir::{self, Options, Stop};
 use hersir_tui::live::Live;
 use hersir_tui::source::Source;
@@ -111,8 +119,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    read_terminal(tx);
-    let result = run(&mut terminal, &mut app, rx);
+    let reader = term::Pause::default();
+    read_terminal(tx, reader.clone());
+    let result = run(&mut terminal, &mut app, rx, &reader);
     term::restore();
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -124,10 +133,17 @@ fn main() -> ExitCode {
 }
 
 /// Reads the terminal's events on a thread of its own, into the loop's channel, until it can't (that ends the loop).
-fn read_terminal(tx: Sender<Input>) {
+/// While `pause` says so (an editor or a shell has the terminal, or the terminal is asked whether it draws pictures) it
+/// reads nothing: it waits for a key at most `term::READ_EVERY` at a time, so a pause waits no longer than that.
+fn read_terminal(tx: Sender<Input>, pause: term::Pause) {
     std::thread::spawn(move || {
         loop {
-            let read = event::read();
+            pause.wait_while_paused();
+            let read = match event::poll(term::READ_EVERY) {
+                Ok(false) => continue,
+                Ok(true) => event::read(),
+                Err(e) => Err(e),
+            };
             let failed = read.is_err();
             if tx.send(Input::Term(read)).is_err() || failed {
                 return;
@@ -136,10 +152,44 @@ fn read_terminal(tx: Sender<Input>) {
     });
 }
 
-fn run(terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<io::Stdout>>, app: &mut App, rx: Receiver<Input>) -> io::Result<()> {
+type Term = ratatui::Terminal<ratatui::backend::CrosstermBackend<io::Stdout>>;
+
+/// Does what a view handed off. Your editor and shell get the terminal: hersir-tui stops reading keys, gives the
+/// terminal back (`term::suspend`), waits for them to exit, then takes it again and clears it (`term::resume`) and loads
+/// everything again (a worktree may have changed). Why it couldn't shows in the status line.
+fn hand_off(terminal: &mut Term, app: &mut App, reader: &term::Pause) -> io::Result<()> {
+    let Some(handoff) = app.handoff.take() else { return Ok(()) };
+    if !handoff.takes_terminal() {
+        if let Err(why) = handoff.run() {
+            app.notice = Some(why);
+        }
+        return Ok(());
+    }
+    term::suspend(reader)?;
+    let result = handoff.run();
+    term::resume(terminal, reader)?;
+    if let Err(why) = result {
+        app.notice = Some(why);
+    }
+    app.back_from_handoff();
+    Ok(())
+}
+
+/// Asks the terminal once whether it draws pictures, when a view first wants them; its answer is input, so the keys'
+/// reading pauses meanwhile.
+fn ask_images(app: &mut App, reader: &term::Pause) {
+    if !app.wants_images() {
+        return;
+    }
+    reader.pause();
+    app.data.images = images::detect(|k| std::env::var(k).ok());
+    reader.resume();
+}
+
+fn run(terminal: &mut Term, app: &mut App, rx: Receiver<Input>, reader: &term::Pause) -> io::Result<()> {
     // To check that a panic gives the terminal back: it panics after the first draw.
     let panic_now = std::env::var_os("HERSIR_TUI_TEST_PANIC").is_some();
-    terminal.draw(|f| ui::draw(f, app))?;
+    draw(terminal, app)?;
     if panic_now {
         panic!("HERSIR_TUI_TEST_PANIC is set, so hersir-tui panics after drawing once");
     }
@@ -153,7 +203,7 @@ fn run(terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<io::S
                 Ok(input) => input,
                 Err(RecvTimeoutError::Timeout) => {
                     app.data.now = hersir_tui::demo::now_ms();
-                    terminal.draw(|f| ui::draw(f, app))?;
+                    draw(terminal, app)?;
                     continue;
                 }
                 Err(RecvTimeoutError::Disconnected) => return Err(stopped()),
@@ -168,13 +218,48 @@ fn run(terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<io::S
         if app.quit {
             return Ok(());
         }
+        // what a view handed off, then pictures when a view wants them
+        if app.handoff.is_some() {
+            hand_off(terminal, app, reader)?;
+            redraw = true;
+        }
+        // a view asked for $EDITOR: the editor gets the terminal, then the screen is back as it was
+        if let Some((pane, text)) = app.edit.take() {
+            let edited = edit_in_terminal(terminal, reader, &text);
+            app.edited(pane, edited);
+            redraw = true;
+        }
+        ask_images(app, reader);
         // what Hersir said changed loads again once, before the draw
         redraw |= !app.pending.is_empty();
         app.refresh();
         if redraw {
-            terminal.draw(|f| ui::draw(f, app))?;
+            draw(terminal, app)?;
         }
     }
+}
+
+/// Draws; when a picture that showed has gone or changed, clears the screen and draws again, so no part of it stays
+/// (sixel and iTerm2 pictures stay until each of their cells is written again).
+fn draw(terminal: &mut Term, app: &mut App) -> io::Result<()> {
+    let before = std::mem::take(&mut app.pictures);
+    terminal.draw(|f| ui::draw(f, app))?;
+    if !before.is_empty() && before != app.pictures {
+        terminal.clear()?;
+        terminal.draw(|f| ui::draw(f, app))?;
+    }
+    Ok(())
+}
+
+/// Runs the editor on `text` with the terminal given to it, and takes the terminal back: what it saved, or why not.
+fn edit_in_terminal(terminal: &mut Term, reader: &term::Pause, text: &str) -> Result<String, String> {
+    if let Err(e) = term::suspend(reader) {
+        let _ = term::resume(terminal, reader);
+        return Err(format!("Couldn't give the terminal to the editor: {e}"));
+    }
+    let edited = editor::edit(text);
+    term::resume(terminal, reader).map_err(|e| format!("Couldn't take the terminal back from the editor: {e}"))?;
+    edited
 }
 
 /// Hands one input to the app; whether the screen should be drawn again for it.

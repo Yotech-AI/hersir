@@ -1,0 +1,30 @@
+ Chief                                               │ ● GFW-1 · Changes · 1 of 5                                                                    1–27 of 30
+                                                     │ M app/Http/Controllers/MollieWebhookController.php                                                 +5 −7
+                                                     │  1   <?php                                         │  1   <?php
+                                                     │  2                                                 │  2
+                                                     │  3   namespace App\Http\Controllers;               │  3   namespace App\Http\Controllers;
+                                                     │  4                                                 │  4
+                                                     │  5 − use App\Models\Order;                         │  5 + use App\Jobs\HandlePaymentEvent;
+                                                     │                                                    │  6 + use App\Models\PaymentEvent;
+                                                     │  6   use Illuminate\Http\Request;                  │  7   use Illuminate\Http\Request;
+                                                     │  7 − use Mollie\Laravel\Facades\Mollie;            │
+                                                     │  8                                                 │  8
+                                                     │  9   class MollieWebhookController extends Control │  9   class MollieWebhookController extends Controll
+                                                     │      ler                                           │      er
+                                                     │ 10   {                                             │ 10   {
+                The Chief opens here.                │ 11       public function __invoke(Request $request │ 11       public function __invoke(Request $request)
+                                                     │      )                                             │
+                                                     │ 12       {                                         │ 12       {
+                                                     │ 13 −         $payment = Mollie::api()->payments->g │ 13 +         // keep the call first: when handling
+                                                     │      et($request->input('id'));                    │      it fails (a deploy, a database that restarts),
+                                                     │                                                    │       RetryPaymentEvents tries it again after 1, 5
+                                                     │                                                    │      and 30 minutes
+                                                     │ 14 −         $order = Order::where('payment_id', $ │ 14 +         $event = PaymentEvent::create(['paymen
+                                                     │      payment->id)->firstOrFail();                  │      t_id' => $request->input('id'), 'received_at'
+                                                     │                                                    │      => now()]);
+                                                     │ 15                                                 │ 15
+                                                     │ 16 −         if ($payment->isPaid()) {             │ 16 +         HandlePaymentEvent::dispatch($event);
+                                                     │ 17 −             $order->markPaid();               │
+                                                     │ 18 −         }                                     │
+                                                     │ 19                                                 │ 17
+ ◆ 8 need you   ● 3 at work                                                                                                                  Demo data   ? keys

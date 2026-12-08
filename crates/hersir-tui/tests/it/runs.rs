@@ -377,8 +377,8 @@ fn w_opens_at_work_from_every_view_but_not_while_typing_and_esc_goes_back() {
 fn a_click_on_the_status_bars_at_work_count_opens_at_work() {
     for (w, h, label) in [(160, 30, "● 3 at work"), (120, 30, "● 3 at work"), (80, 24, "● 3 at work"), (60, 24, "● 3 at work"), (40, 12, "● 3")] {
         let mut s = Screen::new(w, h);
-        // what needs you isn't it
-        let (x, y) = s.find("◆ 4").unwrap();
+        // what needs you isn't it (8 in the demo since the Inbox's data, GA-410)
+        let (x, y) = s.find("◆ 8").unwrap();
         s.click(x, y);
         assert_eq!(s.view(), "board", "a click on what needs you at {w}");
         let (x, y) = s.find(label).unwrap_or_else(|| panic!("{label} at {w}:\n{}", s.text()));
