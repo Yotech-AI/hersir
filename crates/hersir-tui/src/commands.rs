@@ -93,19 +93,43 @@ pub fn cards(data: &Data) -> Vec<Item> {
 }
 
 /// What the search finds (`/`, and words after `>` that are no command): every open card, then Memory's notes and the
-/// projects' docs (GA-415), each matched by its own words. A note's id starts with `note:`, a doc's with `doc:`.
+/// projects' docs (GA-415), then every project (by key and name) and every client (by name) (GA-414), each matched by
+/// its own words. A note's id starts with `note:`, a doc's with `doc:`, a project's with `project:`, a client's with
+/// `client:`.
 pub fn found(ctx: &Ctx) -> Vec<Item> {
     let mut items = cards(ctx.data);
     items.extend(views::found(ctx));
+    items.extend(projects_and_clients(ctx.data));
     items
 }
 
-/// What a found item opens: a note in Memory, a doc in Docs, else the card.
+/// The search's finder over what it finds: once something is typed, the projects and clients come after every card,
+/// note and doc that matches (GA-414); the cards, notes and docs rank among themselves by how well they match (GA-415).
+pub fn search(ctx: &Ctx) -> Finder {
+    let items = found(ctx);
+    let later = items.len() - ctx.data.projects.len() - ctx.data.clients.len();
+    Finder::new(items).later_from(later)
+}
+
+/// The search's projects (by key and name, in the list's order) and clients (by name, A to Z).
+fn projects_and_clients(data: &Data) -> Vec<Item> {
+    let mut items: Vec<Item> = data.projects.iter().map(|p| Item::new(format!("project:{}", p.id), p.key.clone(), format!("{}  {}", p.key, p.name), " · Project")).collect();
+    let mut clients: Vec<_> = data.clients.iter().collect();
+    clients.sort_by_key(|c| c.name.to_lowercase());
+    items.extend(clients.into_iter().map(|c| Item::new(format!("client:{}", c.id), c.name.clone(), c.name.clone(), " · Client")));
+    items
+}
+
+/// What a found item opens: a note in Memory, a doc in Docs, a project's or a client's page, else the card.
 pub fn found_route(id: &str) -> Route {
     if id.starts_with("note:") {
         Route::item("memory", id)
     } else if id.starts_with("doc:") {
         Route::item("docs", id)
+    } else if let Some(project) = id.strip_prefix("project:") {
+        Route::item("project", project)
+    } else if let Some(client) = id.strip_prefix("client:") {
+        Route::item("client", client)
     } else {
         Route::item("card", id)
     }

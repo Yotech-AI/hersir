@@ -45,21 +45,21 @@
   ],
   "agents": [
    {
-    "agentId": "01a1b19a-2be3-7a00-0001-agentfront",
+    "agentId": "01a1b19a-2fdb-7054-a275-adacd0076364",
     "name": "Frontend Agent",
     "roleKey": "frontend",
     "status": "active",
     "isLead": false
    },
    {
-    "agentId": "01a1b19a-2be3-7a00-0002-agentback",
+    "agentId": "01a1b19a-2fdc-720e-b0ee-f42375b36a34",
     "name": "Backend Agent",
     "roleKey": "backend",
     "status": "active",
     "isLead": false
    },
    {
-    "agentId": "01a1b19a-2be3-7a00-0004-agentlead",
+    "agentId": "01a1b19a-2fda-749f-abb5-da4dc775f938",
     "name": "Chief",
     "roleKey": "lead",
     "status": "active",
@@ -100,7 +100,7 @@
   ],
   "agents": [
    {
-    "agentId": "01a1b19a-2be3-7a00-0003-agentqa",
+    "agentId": "01a1b19a-2fde-77bf-b80e-d5dcbcbc10b7",
     "name": "QA Agent",
     "roleKey": "qa",
     "status": "paused",

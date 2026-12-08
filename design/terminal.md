@@ -726,6 +726,166 @@ GitHub and Bitbucket say "Open it in the window: hersir --window."
   `View::tick`), and only then.
 - **`--demo`** shows sample settings; its writes say "The demo doesn't change this: it has no Hersir."
 
+## Projects, clients, the team, agents, people and labels (GA-414)
+
+The window's pages for what Hersir works for and with, as views in the board's pane, each a line in the sidebar
+(Projects, Clients, Team, Agents, People, Labels) and opened by its commands. A list is a header (its name bold, then its
+count and what it shows in `text-3`), its columns' titles in `text-3`, then a row each, the selected one on `selected`.
+Its columns fit the width: the name takes what the others leave, and when they don't fit the ones that matter least go
+first (`table.rs`). What is out of sight shows on the header's right (`↓ 3 more`). A page (a project, a client, an agent)
+is its header, then headings in bold with their fields (`text-3` names in a column of 16, `—` for an empty one) and its
+rows; it opens at its top with nothing selected: ↓ selects the first row in sight, PgUp PgDn scroll a page, and its text
+reads between its rows.
+
+Every change goes through Hersir with the window's own command, and Hersir checks its rules: a refusal shows Hersir's
+sentence (in the questions, which stay open; else in the status line) and changes nothing. What a change wrote loads
+again at once here, and the window gets Hersir's `rows-changed` as for its own changes, so each shows the other's within
+a second. The counts too, as on the window's pages: the Projects list, a project's page and a client's page load the
+projects again when a project, client, card or run is written, the Clients list its clients when a client, contact,
+project or card is, People when a person or card is. The board, the sidebar and the pickers don't show those counts, and
+a card's write doesn't load their projects or clients again (the window's `COUNTS`). A change opens the window's form as questions on their summary (`Form::at_summary`): every field with its value
+now; choosing one asks it, Enter saves them all as the window's Save does, and nothing changed saves nothing. Long texts
+(a project's goal, a client's notes, an agent's instructions and allowed commands) are written in your editor; closing
+it without a change saves nothing. The forms and writes are in `manage.rs`.
+
+### Projects (`views/projects.rs`) and a project (`views/project.rs`)
+
+```text
+ Projects 3 · Active · f shows another
+ Key   Project               Client               Status  Team     Open
+ GFW   Groene Fiets webshop  De Groene Fiets      Active  My team     4
+ KADE  Kade portal           Kade Logistics B.V.  Active  My team     4
+ KDA   Kade driver app       Kade Logistics B.V.  Active  Mobile      3
+```
+
+- **The list** (`Data::projects`): key (in the project's own colour), name, client (`Internal` in `text-3` without one),
+  status, team (with more than one team) and open cards. `f` shows another status, Active first, as the window's chips
+  (Active, Paused, Done, All, Planned). From 60 columns the team and the client go first.
+- **A project's page:** `● Groene Fiets webshop GFW · 2026-002 · De Groene Fiets · Active · My team` (the dot in its
+  colour), then **Goal** (Markdown; `No goal written yet. Agents read it with every card: d writes it.`, and where that
+  doesn't fit on one line `d writes it.` starts the next), **Cards** (its open and done counts, then its cards per
+  column in the board's order, each `● at work` in teal, `needs you` in gold, or
+  who has it), **Repository** (folder, link, main branch, merging, and what `check_repo` says of the folder: `On main ·
+  clean`, `uncommitted changes` in `warning`, `Not a git repository` in `danger`), **Budget**, **Docs** (title, version,
+  when), **Files** (name, size, when) and **Time tracking** (`project_time`: its agent time, tokens and runs, then per
+  card with runs its agent time and tokens, teal while one runs). Enter opens the selected card, or a file in its app.
+
+**`>project add`** asks one question at a time, with the window's rules:
+
+1. **Name** (needed).
+2. **Task key**: the window's `suggestKey` of the name (`Kade Logistics portal` → `KLP`, one word → its first 4
+   letters, always starting with a letter; accents go first, as the window's NFD: `Café Örebro shop` → `COS`); 2 to
+   6 letters or digits, else `The task key is 2 to 6 letters or digits.`
+3. **Client**: `Internal (no client)` first, then every client. Typed text that is no client's name offers `New client:
+   <name>` first: Enter makes that client at once (`save_client`, with only its name) and picks it; Hersir's refusal
+   shows in the list's title and the list stays.
+4. **Folder**: the folder hersir-tui started in when it is a git repository, else none. Tab completes a folder (`~` is
+   your home; hidden folders only after a `.`); the box says what `check_repo` finds (`Git repository · on branch main`,
+   `This folder isn't a git repository`, `There is no such folder`).
+5. **Repository** link: the folder's GitHub or Bitbucket remote, as `check_repo` finds it.
+6. **Main branch**: `main`.
+7. **Team**: only with more than one team; the board's team first.
+
+The summary adds what it didn't ask, each changeable: status Active, the first colour (Blue), and the folder's
+suggested copies (`suggestCopy`: `.env`, `vendor/`). Enter creates the project (`save_project`), opens its page and asks
+`Write its goal now? Agents read it with every card.`: Enter opens your editor, Esc leaves it for later. Esc creates
+nothing; a client made on the way stays.
+
+**`>project edit [project]`** (and `e` on the list or the page) is the window's project form on its summary: name, client
+(a new one as above), team (with more than one), status, colour, folder, repository, main branch, merging (You merge,
+Chief may merge), setup command, test runs at once, budget in euros and hours, and the goal. Another team asks first,
+with the window's sentence (`Move GFW to Mobile? Its 9 cards go to the columns of the same kind, and My team's agents
+are taken off them.`). `d` on the page writes the goal in your editor; `s` sets its status from a list.
+
+### Clients (`views/clients.rs`) and a client (`views/client.rs`)
+
+```text
+ Clients 3 · All · f shows another
+ Client               Main contact    City       KvK       BTW-nummer      Projects  Open  Status
+ Atelier Mees         —               Haarlem                                     0     0  Lead
+ De Groene Fiets      —               Utrecht    68873310  NL857712093B01         1     4  Active
+ Kade Logistics B.V.  Marloes Visser  Amsterdam                                   1     4  Active
+```
+
+- **The list** (`Data::clients`): the window's columns; `f` shows one status (All first, then Active, Lead, Inactive).
+- **A client's page:** its name with its kind and status; **Details** (legal name, KvK-nummer, BTW-nummer, IBAN, email,
+  phone, website, address, country, payment terms); **Notes** (Markdown); **Contacts** (name, role, email, phone,
+  `Primary`); **Projects** (key in its colour, name, status, open cards). Enter on a contact changes it (the window's
+  contact form: name, role, email, phone, primary); on a project opens it. `c` adds a contact (the first is the primary
+  one), `x` asks `Remove Sanne Visser from this client? Daan Bakker becomes the primary contact.` first, `d` writes the
+  notes in your editor.
+
+**`>client add`** asks the name, then each of the window's client fields in its form's order (legal name, type, status,
+KvK-nummer, BTW-nummer, IBAN, payment terms, email, phone, website, street, postal code, city, country, notes), each
+starting with the window's default (Company, Active, 30 days, NL) so Enter skips it; then the summary; Enter creates the
+client and opens it. **`>client edit [client]`** is the same form on its summary.
+
+### Team (`views/teams.rs`)
+
+```text
+ Team My team · 7 columns · t switches team
+ Column       Mode    Next            Agents
+ Backlog      —       —               —
+ To do        Auto    In progress     Frontend Agent, Backend Agent
+ In progress  Auto    Testing         Frontend Agent, Backend Agent
+ Testing      Auto    Review          QA Agent
+ Review       —       Merged: Deploy  —
+ Deploy       Manual  Done            None
+ Done         —       —               —
+```
+
+- The board's team's columns in the board's order (`t` switches team, with more than one): Auto or Manual, the next
+  column (Review's: where merged cards go) and the agents on it. Backlog, Review, Done and Cancelled take no agents and
+  are never Auto (`—`), as in the window.
+- On the selected column: **Enter** or **`a`** lists the team's agents with `✓` before those on it; Enter takes or
+  leaves one (`add_column_agent`, `remove_column_agent`) and the list stays, its first row `Done` closes it. **`m`**
+  switches Auto and Manual (`set_column`; Hersir refuses Auto without a next column, with its sentence), **`n`** picks
+  the next column (`None` clears it), **`r`** renames the column (`rename_state`).
+
+### Agents (`views/agents.rs`) and an agent (`views/agent.rs`)
+
+```text
+ Agents 5 · 3 at work
+ Agent           Role      Status  Team     Columns             Model    Working on  This month  Budget
+ Backend Agent   Backend   Active  My team  To do, In progress  Default  ● GFW-1          $6.12       —
+ Chief           Chief     Active  My team  None                Default  —                $0.00       —
+```
+
+- **The list:** every agent on every team (`get_team`), by name: role (Chief, QA, DevOps as the window names them),
+  status, team (with more than one), the columns it is on, its model, the card it works on now (teal), what its runs cost
+  this month (`usage_summary` for `month`) and its monthly budget. `p` pauses or resumes the selected agent
+  (`set_agent_status`).
+- **An agent's page:** its name, role, status and team, `● at work on GFW-1` in teal while it works; **Settings** (Runs
+  on, model, effort, cards at once, budget, this month's spend, permission mode with the window's sentence for it, the
+  columns it is on, its allowed commands); **Instructions** (Markdown); **Recent runs** (`agent_runs`: the card, how it
+  ended, its title, when, how long, what it cost; teal while it runs). Enter opens the selected run in the run view; a
+  run on no card (a board check, a chat) has no log to open there.
+
+**`>agent edit [agent]`** (and `e`) is the window's agent form on its summary: name, model, effort (the CLI's levels;
+Default), cards at once (1 to 10), budget in dollars a month (empty: none), Runs on (the coding CLIs), permission mode
+(the CLI's modes, each with the window's sentence), allowed commands (one per line, in your editor) and instructions (in
+your editor). What it leaves out (chat, board checks, folders, memory) stays as it is. **A change that widens what the
+agent may run asks first** with what it allows: `Let Backend Agent run anything without asking (bypassPermissions), and
+run Bash(cargo test:*)?`: a mode that runs anything (bypassPermissions, danger-full-access, yolo), new allowed commands.
+The window shows a warning under such a mode; the terminal asks, as a confirmation is its warning. `d` on the page
+writes the instructions in your editor.
+
+**`>agent add`** makes an agent from a role: the team (with more than one; the board's first), the role (Chief,
+Frontend, Backend, Design, QA, DevOps), the name (`Frontend Agent`, `Chief`), Runs on; the summary adds the permission
+mode (the CLI's recommended one), cards at once (1) and the budget (none). Enter adds it with the role's instructions and
+allowed commands (`role_template`, `role_tools`), as the window starts a new agent, and opens its page; a mode that runs
+anything asks first.
+
+**`>agent pause [agent]`**, **`>agent resume [agent]`**: the one named, else the one in view, else they ask.
+
+### People (`views/people.rs`) and Labels (`views/labels.rs`)
+
+- **People** (`list_users`): name, @handle, email, open cards. `n` (`>person add`) asks the name (it becomes their
+  @handle) and the email, then adds them (`add_user`).
+- **Labels** (`list_labels`): name, colour (`●` in it, with its name: Blue, Teal, …), cards. `n` (`>label add`) asks the
+  name; the summary adds its colour, the first of the palette no label has yet, as the window. Enter or `e` changes the
+  selected label's name or colour (`save_label`; a name in use is refused with Hersir's sentence).
+
 ## The command line (GA-419)
 
 Hersir's commands start with `>` (Jefsev, 7 Dec 2026): `/` stays Claude Code's and Codex's, `:` vim's, so Hersir's
@@ -777,9 +937,12 @@ commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
   keys again.
 - **`/`** opens the same prompt with `/` over every open card (`Data.tasks`), matched by id and title, best match first:
   `GFW-5  Wishlist: save a bike for later · To do · Groene Fiets webshop`; after the cards Memory's notes (by path and
-  title, `memory_notes`) and every project's docs (by title and project, `list_docs`), GA-415 (`commands::found`).
-  Its title is `Search`. Enter opens the card, the note in Memory or the doc in Docs, in the board's pane. In a card `/`
-  stays find in this card.
+  title, `memory_notes`) and every project's docs (by title and project, `list_docs`), GA-415, then the projects, by key
+  and name (`GFW  Groene Fiets webshop · Project`), and the clients, by name (`De Groene Fiets · Client`), GA-414
+  (`commands::found`). Once something is typed the cards, notes and docs rank by how well they match, and the projects
+  and clients come after every one of them that matches (`commands::search`). Its title is `Search`. Enter opens the
+  card, the note in Memory, the doc in Docs, or the project's or client's page, in the board's pane. In a card `/` stays
+  find in this card.
 
 ### The fuzzy finder
 
@@ -832,20 +995,27 @@ with it as it was when it last closed, kept in `state.toml` (see Settings); hidd
 chief`.
 
 ```text
- Board            │ Chief                                  │ My team · All projects                        ← 1–2 of 7 →
- Inbox          8 │                                        │ Backlog 3                    To do 5
- Runs           3 │                                        │ ──────────────────────────── ─────────────────────────────
- Memory           │                                        │   KADE-4 Driver app: offlin…   GFW-3 Postcode and house n…
- Docs             │                                        │     Low                          Medium
- Usage            │                                        │ ◆ KADE-5 Driver app: sign-o… ◆ GFW-5 Wishlist: save a bik…
- Settings         │                                        │     On hold · Frontend Agent     On hold · Medium · Front…
+ Board            │ Chief · Claude Code      ◆ 2 wait for your OK │ My team · All projects                                                         ← 1–3 of 7 →
+ Inbox          8 │> Split GA-403's plan into cards               │ Backlog 3                     To do 5                       In progress 3
+ Runs           3 │                                               │ ───────────────────────────── ───────────────────────────── ───────────────────────────────
+ Projects         │● I'll make one card per phase, in Backlog.    │   KADE-4 Driver app: offline…   GFW-3 Postcode and house n…   KADE-1 Export invoices as CS…
+ Clients          │                                               │     Low                           Medium                        High
+ Team             │● hersir - create_task (MCP)                   │ ◆ KADE-5 Driver app: sign-of… ◆ GFW-5 Wishlist: save a bik… ● GFW-1 Mollie webhook: retry …
+ Agents           │  ⎿  Made GA-404 in Backlog                    │     On hold · Frontend Agent      On hold · Medium · Front…     Urgent · Backend Agent
+ People           │● hersir - move_task (MCP)                     │   GFW-9 Size guide per frame… ◆ GFW-6 Checkout: show the d… ● KADE-6 Invoice PDF: client l…
+ Labels           │  ⎿  Waiting for your OK: move GFW-7 to In prog│     Low                           On hold · High · Fronten…     Medium · Frontend Agent
+ Memory           │                                               │                                 GFW-7 Stock sync with the …
+ Docs             │>                                              │                                   Medium · Waits for GFW-1
+ Usage            │                                               │                                 KADE-8 Urgent: tracking pa…
+ Settings         │                                               │                                   Urgent
 ```
 
 - **Its sections** (`SECTIONS` in `sidebar.rs`, each with the route it opens; a later card adds its line there): Board,
-  Inbox with the needs-you count (gold, as the status bar's), Runs with the at-work count (teal), then Memory, Docs, Usage
-  and Settings (GA-415); a count of 0 shows nothing. The section open in the board's pane (the board, the Inbox, At work,
-  Memory, Docs, Usage, Settings, or the one under a card opened from it) is in the focus colour. Memory, Docs, Usage and
-  Settings open over the board (one open already comes to the top); Esc goes back to the board.
+  Inbox with the needs-you count (gold, as the status bar's), Runs with the at-work count (teal), then Projects,
+  Clients, Team (the board's team), Agents, People and Labels (GA-414), then Memory, Docs, Usage and Settings (GA-415); a
+  count of 0 shows nothing. The board's team switcher (`t`, `>team`) stays. The section open in the board's pane (the
+  board, the Inbox, At work, one of the others, or the one under a card opened from it) is in the focus colour. The
+  others open over the board (one open already comes to the top); Esc goes back to the board.
 - **18 columns and a `│`** in `line-2`. From 120 columns: sidebar, Chief, board. From 80: the sidebar beside the one pane
   shown. Under 80: it floats over the pane (on `float`) and hides after a pick.
 - **Keys:** while shown it comes first for Tab and Shift+Tab; with the focus ↑ ↓ (k j), g G choose a section (the
@@ -936,13 +1106,18 @@ A part of its own, not of a view: `>card add` asks with it, and GA-414 reuses it
   nothing (`Give the card a title.`, Hersir's sentence) in `danger`.
 - **Kinds:** a line of text (`Ask::Text`); one of a list (`Ask::One`: the fuzzy finder, as the command line's, the
   default selected); several of a list (`Ask::Many`: `✓` before those taken, Enter takes or leaves one, the first row
-  `Done: …` moves on, and once something is typed it comes after every match, as in the labels' list); Markdown (`Ask::Long`: Enter skips it, or keeps what was written; `e` writes it in your editor).
+  `Done: …` moves on, and once something is typed it comes after every match, as in the labels' list); Markdown (`Ask::Long`: Enter skips it, or keeps what was written; `e` writes it in your editor);
+  one of a list or a new one (`Ask::OneOrNew`, GA-414: typed text that is no item's offers `New client: <text>` first,
+  made at once); a folder (`Ask::Folder`, GA-414: Tab completes it, the box says what Hersir finds there).
   Each question is asked with the answers before it, so a column comes from the project's team.
 - **The summary:** every answer, its name in `text-3` in a column of 14; the first row (`Make the card`) is selected:
   Enter does it. ↑ ↓ (k j) choose an answer and Enter (or a click) goes back to its question, then to the summary
   again. An answer that no longer fits (a column of another team after the project changed) takes its question's
   default.
 - **Esc** makes nothing, from any question or the summary; **Backspace** on an empty answer goes to the question before.
+- **A question asked only from the summary** (`Question::later`, GA-414: a new project's status and colour) has its
+  default there and isn't counted in `2 of 7`. **A form that starts on its summary** (`Form::at_summary`, GA-414: every
+  edit) shows every field with its value now.
 - A form of **one question** (the title, a comment, Continue's note) has no summary: Enter does it. A form of **no
   question** is a confirmation (`Form::confirm`): Enter does it, Esc doesn't.
 
@@ -1023,7 +1198,7 @@ key isn't one of these, when the new key already does something else (unless tha
 | `Esc` | Back (to the view under this one; on the board: show every project's cards again) |
 | `Tab`, `Shift+Tab` | The next pane, the previous one (under 120 columns: show it); the sidebar first while shown |
 | `>` | Commands: type to narrow them, Enter runs one (see Commands) |
-| `/` | Search: every card, by id and title (in a card: find in it) |
+| `/` | Search: every card, by id and title, then the projects and clients (in a card: find in it) |
 | `w` | At work: the runs that work now |
 | `z` | The Chief's pane full screen, with the focus (Ctrl+] or `>board show`: the board again) |
 | `y` | The calls in the Chief's session that wait for your OK, in its pane |
@@ -1188,6 +1363,103 @@ line, and no other key does anything. In the calls that wait for your OK: `a` ap
 
 While the box takes text every character is text (`q`, `?`, `i` and `e` too), as in a search.
 
+### Projects
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The project above, below |
+| `Enter` | Open the selected project |
+| `n` | New project (`>project add`) |
+| `e` | Change the selected project (`>project edit`) |
+| `f` | Show another status: Active, Paused, Done, All, Planned |
+| `Esc` | Back |
+
+### Project
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The card or file above, below (above the first: scroll up) |
+| `PgUp` `PgDn`, `g` `G` | A page up or down; the top, the end |
+| `Enter` | Open the selected card, or the file in its app |
+| `e` | Change the project (`>project edit`) |
+| `d` | Write its goal in your editor |
+| `s` | Set its status |
+| `Esc` | Back |
+
+### Clients
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The client above, below |
+| `Enter` | Open the selected client |
+| `n` | New client (`>client add`) |
+| `e` | Change the selected client (`>client edit`) |
+| `f` | Show one status: All, Active, Lead, Inactive |
+| `Esc` | Back |
+
+### Client
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The contact or project above, below |
+| `Enter` | Change the selected contact, or open the project |
+| `c` | Add a contact |
+| `x` | Remove the selected contact (asks first) |
+| `e` | Change the client (`>client edit`) |
+| `d` | Write its notes in your editor |
+| `Esc` | Back |
+
+### Team
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The column above, below |
+| `Enter`, `a` | The column's agents: Enter takes one on or off |
+| `m` | Auto or Manual |
+| `n` | Its next column |
+| `r` | Rename the column |
+| `t` | Switch team (when there are more) |
+| `Esc` | Back |
+
+### Agents
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The agent above, below |
+| `Enter` | Open the selected agent: settings, instructions, runs |
+| `n` | New agent from a role (`>agent add`) |
+| `e` | Change the selected agent (`>agent edit`) |
+| `p` | Pause or resume the selected agent |
+| `Esc` | Back |
+
+### Agent
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The run above, below |
+| `Enter` | Open the selected run's log |
+| `e` | Change its settings (`>agent edit`) |
+| `d` | Write its instructions in your editor |
+| `p` | Pause or resume it |
+| `Esc` | Back |
+
+### People
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The person above, below |
+| `n` | Add a person (`>person add`) |
+| `Esc` | Back |
+
+### Labels
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The label above, below |
+| `Enter`, `e` | Rename or recolour the selected label |
+| `n` | New label (`>label add`) |
+| `Esc` | Back |
+
 ### Memory
 
 | Keys | Does |
@@ -1289,6 +1561,20 @@ commands here and in its view's module.
 | `>approve` | The Chief's calls that wait for your OK (as y) |
 | `>runs` | At work: the runs that work now (as w) |
 | `>inbox` | The Inbox: what needs you (as i) |
+| `>project [project]` | A project's page (without one: the Projects list) |
+| `>project add` | A new project, one question at a time, then a summary |
+| `>project edit [project]` | Change a project: the one in view, else pick one |
+| `>client [client]` | A client's page (without one: the Clients list) |
+| `>client add` | A new client: its name, then each field (Enter skips one) |
+| `>client edit [client]` | Change a client: the one in view, else pick one |
+| `>team columns` | The team's columns: their agents, Auto or Manual, next column |
+| `>agent [agent]` | An agent's page (without one: the Agents list) |
+| `>agent add` | A new agent from a role, with the role's instructions |
+| `>agent edit [agent]` | Change an agent's settings: the one in view, else pick one |
+| `>agent pause [agent]` | Pause an agent: it starts no new run |
+| `>agent resume [agent]` | Resume a paused agent |
+| `>person add` | Add a person: their name (their @handle) and email |
+| `>label add` | A new label: its name, and its colour |
 | `>memory [note]` | Memory: its notes; with a note, read it (e edits it) |
 | `>memory add` | A new note: its path, then your editor |
 | `>doc [title]` | Docs: the project's docs; with a doc, read it |
@@ -1320,8 +1606,8 @@ the card given, else the one in view, else they ask which.
 
 | | Does |
 |---|---|
-| Click | Focuses the pane and selects: a card, a column, a pane's name (under 120 columns), a row of the command line's list (it runs), a section of the sidebar (it opens), a run (on a card, in At work), a line of a run's log, an item in the Inbox, the Chief's pane (it gets the focus; a click outside it leaves it). A click on the Chief's bar opens
-the calls that wait for your OK. A click on the selected card, run or Inbox item opens it; on the selected line of a log, it unfolds or folds its result. A click on the status bar's "at work" count opens At work. A click on the header's `←` or `→` scrolls the columns. A click closes the keys; a click outside the command line's list closes it. |
+| Click | Focuses the pane and selects: a card, a column, a pane's name (under 120 columns), a row of the command line's list (it runs), a section of the sidebar (it opens), a run (on a card, in At work), a line of a run's log, an item in the Inbox, a row of a list or a page (GA-414), the Chief's pane (it gets the focus; a click outside it leaves it). A click on the Chief's bar opens
+the calls that wait for your OK. A click on the selected card, run, Inbox item or row opens it; on the selected line of a log, it unfolds or folds its result. A click on the status bar's "at work" count opens At work. A click on the header's `←` or `→` scrolls the columns. A click closes the keys; a click outside the command line's list closes it. |
 | Wheel | Scrolls what is under the pointer: a board column, a card, a run's log, the Inbox, a chat, the command line's list, the keys, the Chief's history (or the CLI's own, when it asked for the mouse); in At work it moves the selection. With Shift (or a sideways wheel) the board's columns. |
 
 Selecting text stays the terminal's: Shift+drag in most terminals.
@@ -1355,7 +1641,7 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 | `diff-fold` | `#202228` | `#f1f3f8` | Folded unchanged lines, with `text-2` |
 
 - **Teal only for an agent at work, gold only for needs you, blue for focus and links.** Every other state is a word, not a
-  colour.
+  colour. A project's and a label's own colour (`Theme::swatch`) marks only them: a project's key or dot, a label's dot.
 - **Dark or light** as the terminal's background is (`theme = "auto"`, the default): hersir-tui asks the terminal its
   background colour (OSC 11, followed by DA1 so a terminal that doesn't answer costs nothing; at most 0.5 s for one that
   answers neither) and takes light when it is light; without an answer `COLORFGBG` (Konsole, rxvt) decides, else dark.
@@ -1556,8 +1842,18 @@ with two calls that wait for your Approve), a card whose agent asks you to run a
 OK. With `--demo` the Inbox's writes change the demo data in memory (nothing runs, and the Chief doesn't reply); other
 writes say the demo doesn't do them. For GA-411: a worktree's changes on GFW-1 (added, changed, renamed, binary, not
 committed yet), each run's changes, the project's and the client's files, and one picture (`demo/shot.png`) that
-`--demo` writes to `hersir-tui-demo` in the temporary folder for every screenshot. Without `--demo` the source is the
+`--demo` writes to `hersir-tui-demo` in the temporary folder for every screenshot. For GA-414: every project's page (the
+Kade driver app's folder has uncommitted changes), each client's contacts, every agent's page and its runs on the demo's
+cards, and this month's spend per agent; their writes say the demo doesn't do them. Without `--demo` the source is the
 Hersir on this computer (`hersir.rs`, through `client.rs`); no view knows which it has.
+
+GA-414 adds the reads `get_project`, `check_repo`, `list_docs`, `project_time`, `list_clients`, `get_client`,
+`list_contacts`, `list_labels`, `get_agent`, `agent_runs`, `usage_summary`, `list_clis`, `role_template`, `role_tools`
+and `project_team_move` (what moving a project would do), and the writes `save_project`, `save_client`, `save_contact`,
+`remove_contact`, `add_user`, `save_label`, `update_agent`, `add_agent`, `set_agent_status`, `set_column`,
+`add_column_agent`, `remove_column_agent` and `rename_state`, into gizai-core's `Client`, `ClientInput`, `Contact`,
+`Person`, `LabelInfo`, `ProjectTime` and `Usage`, and the crate's `RepoCheck`, `DocRow`, `Cli` and `Member` with an
+agent's settings. `Data::clients` holds every client, for the search and the project questions.
 
 ## Connecting (GA-406)
 
@@ -1595,7 +1891,8 @@ hersir-tui watches `rows-changed`, `runs-changed`, `run-events`, `chat-events`, 
 (`live::WATCH`; the Chief's pane sees its session end in the last, and while the Chief shows elsewhere, where it shows:
 `attachedTo`) and loads again what the open views show, as the window does for the same event: `rows-changed`
 loads each read whose tables it names (`live::reads`, from `src/lib/tables.ts`; `pending_actions` also after the board or
-memory changed, as a call's preview reads them), `runs-changed` the runs at work, `chat-events` with a message the open
+memory changed, as a call's preview reads them; what doesn't show a read's counts leaves out the tables that only feed
+them, `live::counts` from its `COUNTS`, as the window's `counts: false`), `runs-changed` the runs at work, `chat-events` with a message the open
 chat's messages, `chat-changed` whether the Chief answers there. `run-events` (a live run's new events, at most once per
 run every 250 ms) load nothing: the views that show a run take them as they come (`Changed::run_events`). What came
 between two draws loads once (`App::refresh`). An attached terminal's output (`terminal-output`) is no event: it goes to

@@ -7,18 +7,18 @@
  ◆ KADE-5 Driver app: sig… ◆ GFW-5 Wishlist: save a… ● GFW-1 Mollie webhook: r…
      On hold · Frontend A…     On hold · Medium · F…     Urgent · Backend Agent
 ┌ Commands ────────────────────────────────────────────────────────────────────┐
-│ >board show [project]   Show the board, with focus; with a project only its …│
-│ >board [project]        The same as >board show                              │
-│ >board hide             Hide the board: the Chief's pane takes its width     │
-│ >team [name]            Switch the board's team (as t)                       │
-│ >card [id]              Open a card                                          │
-│ >card add               A new card: asks for each field, then makes it       │
-│ >card edit [id]         The card's actions, each with its key (as a)         │
-│ >card title             Edit the title (as r)                                │
-│ >card description       Edit the description in your editor (as d)           │
-│ >card criteria          Edit the acceptance criteria in your editor (as A)   │
-│ >card move [column]     Move to another column (as m)                        │
-│ >card up                Move up in its column (as K)                         │
-│ >card down              Move down in its column (as J)                       │
+│ >board show [project]     Show the board, with focus; with a project only it…│
+│ >board [project]          The same as >board show                            │
+│ >board hide               Hide the board: the Chief's pane takes its width   │
+│ >team [name]              Switch the board's team (as t)                     │
+│ >card [id]                Open a card                                        │
+│ >card add                 A new card: asks for each field, then makes it     │
+│ >card edit [id]           The card's actions, each with its key (as a)       │
+│ >card title               Edit the title (as r)                              │
+│ >card description         Edit the description in your editor (as d)         │
+│ >card criteria            Edit the acceptance criteria in your editor (as A) │
+│ >card move [column]       Move to another column (as m)                      │
+│ >card up                  Move up in its column (as K)                       │
+│ >card down                Move down in its column (as J)                     │
 └──────────────────────────────────────────────────────────────────────────────┘
  >

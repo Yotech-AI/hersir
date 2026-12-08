@@ -1,0 +1,30 @@
+ Chief   ◆ 2 calls wait for your OK · y │ Team My team · 7 columns · t switches team
+                                        │ Column       Mode    Next            Agents
+                                        │ Backlog      —       —               —
+                                        │ To do        Auto    In progress     Frontend Agent, Backend Agent
+                                        │ In progress  Auto    Testing         Frontend Agent, Backend Agent
+                                        │ Testing      Auto    Review          QA Agent
+                                        │ Review       —       Merged: Deploy  —
+                                        │ Deploy       Manual  Done            None
+                                        │ Done         —       —               —
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+ This source has no terminals.          │
+ Enter tries again · n starts a new ses…│
+ ◆ 8 need you   ● 3 at work                                                                          Test data   ? keys

@@ -393,8 +393,8 @@ fn slash_searches_every_card_and_words_after_gt_find_the_same() {
     let mut s = Screen::new(160, 30);
     s.keys("/");
     assert_eq!(bottom(&s), " /");
-    // every open card, then Memory's notes and the docs (GA-415): 20 + 7 + 4
-    assert!(list_title(&s).contains(" Search 31 of 31 "), "{}", list_title(&s));
+    // every open card, then Memory's notes and the docs (GA-415), then the projects and clients (GA-414): 20 + 7 + 4 + 3 + 3
+    assert!(list_title(&s).contains(" Search 37 of 37 "), "{}", list_title(&s));
     // in the order of their ids with nothing typed
     assert!(list_rows(&s)[0].starts_with("GFW-1  Mollie webhook: retry failed payment updates · In progress"), "{:?}", list_rows(&s));
     s.typed("wishlst");
@@ -403,7 +403,7 @@ fn slash_searches_every_card_and_words_after_gt_find_the_same() {
         "{:?}",
         list_rows(&s)
     );
-    assert!(list_title(&s).contains(" of 31 "));
+    assert!(list_title(&s).contains(" of 37 "));
     // the preview from 120 columns: its column and assignee
     s.assert_shows("Column    To do");
     s.keys("Enter");
@@ -551,7 +551,8 @@ fn the_team_and_project_pickers_narrow_with_bold_letters_and_a_count() {
     s.keys("t");
     assert_eq!(typed(&s), "team ");
     assert!(list_title(&s).contains(" Team 2 of 2 "), "{}", list_title(&s));
-    assert_eq!(list_rows(&s), ["My team", "Mobile"]);
+    // the command that starts with its words first (GA-414: >team columns), then the teams
+    assert_eq!(list_rows(&s), [">team columns   The team's columns: their agents, Auto or Manual, next column", "My team", "Mobile"]);
     s.typed("m");
     // the second row is not selected: only its matched letter is bold
     let rows = s.rows();

@@ -110,26 +110,31 @@ fn screen(w: u16, h: u16) -> (Screen, Recorded) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The sidebar, the commands and the search
 
-/// The sidebar lists Memory, Docs, Usage and Settings after Runs; Enter or a click opens each in the board's pane, in the
-/// focus colour there, and Esc goes back to the board.
+/// The sidebar lists Memory, Docs, Usage and Settings after GA-414's Projects, Clients, Team, Agents, People and Labels;
+/// Enter or a click opens each in the board's pane, in the focus colour there, and Esc goes back to the board.
 #[test]
 fn the_sidebar_lists_memory_docs_usage_and_settings_and_each_opens_over_the_board() {
     let mut s = Screen::new(120, 30);
     run(&mut s, "sidebar");
-    let names: Vec<String> = (0..8).map(|y| s.row(y).chars().take(17).collect::<String>().split_whitespace().next().unwrap_or("").to_string()).collect();
-    assert_eq!(names, ["Board", "Inbox", "Runs", "Memory", "Docs", "Usage", "Settings", ""], "\n{}", s.text());
+    let names: Vec<String> = (0..14).map(|y| s.row(y).chars().take(17).collect::<String>().split_whitespace().next().unwrap_or("").to_string()).collect();
+    assert_eq!(
+        names,
+        ["Board", "Inbox", "Runs", "Projects", "Clients", "Team", "Agents", "People", "Labels", "Memory", "Docs", "Usage", "Settings", ""],
+        "\n{}",
+        s.text()
+    );
     for (i, (name, view, header)) in [("Memory", "memory", "Memory 7"), ("Docs", "docs", "Docs · GFW Groene Fiets webshop"), ("Usage", "usage", "Usage · This month"), ("Settings", "settings", "Settings")]
         .into_iter()
         .enumerate()
     {
-        let y = 3 + i as u16;
+        let y = 9 + i as u16;
         // with the keys: Tab to the sidebar, the section, Enter
         s.keys("Tab");
         while !s.app.side.focused {
             s.keys("Tab");
         }
         s.keys("g");
-        for _ in 0..3 + i {
+        for _ in 0..9 + i {
             s.keys("j");
         }
         s.keys("Enter");
@@ -149,10 +154,10 @@ fn the_sidebar_lists_memory_docs_usage_and_settings_and_each_opens_over_the_boar
         assert_eq!(s.view(), "board");
     }
     // one open already comes to the top: Memory, then Usage over it, then Memory again closes Usage
-    s.click(3, 3);
-    s.click(3, 5);
+    s.click(3, 9);
+    s.click(3, 11);
     assert_eq!(s.view(), "usage");
-    s.click(3, 3);
+    s.click(3, 9);
     assert_eq!(s.view(), "memory");
     assert_eq!(s.app.panes[s.app.focus].stack.len(), 2, "Memory over the board, once");
 }
@@ -218,7 +223,7 @@ fn the_commands_open_their_views() {
     }
 }
 
-/// The search lists every open card, then Memory's notes, then the projects' docs; it finds a note or a doc by its words,
+/// The search lists every open card, then Memory's notes, then the projects' docs, then GA-414's projects and clients; it finds a note or a doc by its words,
 /// and Enter opens it in Memory or Docs. Words after `>` that are no command search the same.
 #[test]
 fn the_search_finds_notes_and_docs_after_the_cards_and_opens_them() {
@@ -229,7 +234,13 @@ fn the_search_finds_notes_and_docs_after_the_cards_and_opens_them() {
     let ctx = Ctx { source: &source, data: &data, theme: &theme, focused: true };
     let found = hersir_tui::commands::found(&ctx);
     let cards = hersir_tui::commands::cards(&data).len();
-    let kinds: Vec<&str> = found.iter().map(|i| if i.id.starts_with("note:") { "note" } else if i.id.starts_with("doc:") { "doc" } else { "card" }).collect();
+    let kinds: Vec<&str> = found
+        .iter()
+        .map(|i| match i.id.split(':').next() {
+            Some(kind @ ("note" | "doc" | "project" | "client")) if i.id.contains(':') => kind,
+            _ => "card",
+        })
+        .collect();
     let notes = demo_json("memory_notes").as_array().unwrap().len();
     assert_eq!(kinds.iter().filter(|k| **k == "card").count(), cards);
     assert_eq!(kinds.iter().filter(|k| **k == "note").count(), notes);
@@ -237,7 +248,11 @@ fn the_search_finds_notes_and_docs_after_the_cards_and_opens_them() {
     let first_other = kinds.iter().position(|k| *k != "card").unwrap();
     assert!(kinds[..first_other].iter().all(|k| *k == "card") && first_other == cards, "the cards first: {kinds:?}");
     let first_doc = kinds.iter().position(|k| *k == "doc").unwrap();
-    assert!(kinds[first_other..first_doc].iter().all(|k| *k == "note") && kinds[first_doc..].iter().all(|k| *k == "doc"), "then the notes, then the docs: {kinds:?}");
+    let first_project = kinds.iter().position(|k| *k == "project").unwrap();
+    assert!(kinds[first_other..first_doc].iter().all(|k| *k == "note") && kinds[first_doc..first_project].iter().all(|k| *k == "doc"), "then the notes, then the docs: {kinds:?}");
+    let projects = kinds.iter().filter(|k| **k == "project").count();
+    assert_eq!(projects, data.projects.len());
+    assert!(kinds[first_project..first_project + projects].iter().all(|k| *k == "project") && kinds[first_project + projects..].iter().all(|k| *k == "client"), "then the projects, then the clients (GA-414): {kinds:?}");
 
     let mut s = Screen::new(160, 30);
     s.keys("/");

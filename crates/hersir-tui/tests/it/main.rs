@@ -16,6 +16,7 @@ mod inbox;
 mod keys;
 mod layout;
 mod live;
+mod manage;
 mod outside;
 mod program;
 mod runs;

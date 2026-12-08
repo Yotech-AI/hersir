@@ -129,14 +129,14 @@ impl View for Files {
 
     /// Its card, for the commands that act on the card in view.
     fn about(&self) -> About {
-        About { card: Some(self.id.clone()), project: self.task.as_ref().and_then(|t| t.project_id.clone()), team: None }
+        About { card: Some(self.id.clone()), project: self.task.as_ref().and_then(|t| t.project_id.clone()), team: None, ..About::default() }
     }
 
     fn changed(&mut self, changed: &Changed, ctx: &Ctx) {
         if changed.read("get_task") {
             self.task = parts::task(&self.id, ctx).or(self.task.take());
         }
-        if changed.read("list_files") || changed.read("list_projects") {
+        if changed.read("list_files") || changed.read_without_counts("list_projects") {
             self.load(ctx);
         }
     }

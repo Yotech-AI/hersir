@@ -7,7 +7,8 @@
 //! Discard and Approve all take a call off its chat (nothing runs), Clear hold and OK take a card's hold off, × and an
 //! answer stop a chat waiting (the Chief doesn't reply in the demo). A card's other writes (GA-412: a new card, a field,
 //! a move, a comment, archive, Run, Stop, Continue) say the demo doesn't do them; their lists (people, the suggested agent,
-//! the archived cards) answer from the demo's own data.
+//! the archived cards) answer from the demo's own data. The writes of projects, clients, the team's columns, agents,
+//! people and labels (GA-414) say the demo doesn't do them.
 //!
 //! The Chief in the terminal (`DemoTerm`): `chief_terminal_open` starts a session on "Claude Code" with a screen to begin
 //! with, in the chat "Chief in the terminal" (two calls wait there); what you type shows, Enter answers that nothing runs,
@@ -42,6 +43,18 @@ const ANSWERS: &[(&str, &str)] = &[
     ("card_file_diff", include_str!("../demo/card_file_diff.json")),
     ("list_screenshots", include_str!("../demo/list_screenshots.json")),
     ("open_file", include_str!("../demo/open_file.json")),
+    // GA-414
+    ("get_project", include_str!("../demo/get_project.json")),
+    ("check_repo", include_str!("../demo/check_repo.json")),
+    ("project_time", include_str!("../demo/project_time.json")),
+    ("list_clients", include_str!("../demo/list_clients.json")),
+    ("get_client", include_str!("../demo/get_client.json")),
+    ("list_contacts", include_str!("../demo/list_contacts.json")),
+    ("list_labels", include_str!("../demo/list_labels.json")),
+    ("get_agent", include_str!("../demo/get_agent.json")),
+    ("agent_runs", include_str!("../demo/agent_runs.json")),
+    ("role_template", include_str!("../demo/role_template.json")),
+    ("role_tools", include_str!("../demo/role_tools.json")),
     // GA-415: Memory, Docs, Usage and Settings, written by hand (make-demo.mjs leaves them)
     ("memory_notes", include_str!("../demo/memory_notes.json")),
     ("memory_recent", include_str!("../demo/memory_recent.json")),
@@ -177,6 +190,9 @@ impl DemoTerm {
 /// What a card's writes answer in the demo.
 pub const DEMO_CARDS: &str = "The demo doesn't change cards.";
 
+/// What the writes of projects, clients, the team's columns, agents, people and labels answer in the demo (GA-414).
+pub const DEMO_SETUP: &str = "The demo doesn't change projects, clients, the team, agents, people or labels.";
+
 /// What the writes of Memory, Docs and Settings answer in the demo (GA-415).
 pub const DEMO_WRITES: &str = "The demo doesn't change this: it has no Hersir.";
 
@@ -245,6 +261,19 @@ impl DemoSource {
             w if GA415_WRITES.contains(&w) => Err(SourceError(DEMO_WRITES.into())),
             "create_task" | "move_task" | "set_task_labels" | "add_builds_on" | "remove_builds_on" | "add_comment" | "archive_task"
             | "archive_tasks" | "restore_task" | "start_run" | "stop_run" | "continue_run" => Err(SourceError(DEMO_CARDS.into())),
+            "save_project" | "save_client" | "save_contact" | "remove_contact" | "add_user" | "save_label" | "update_agent" | "add_agent"
+            | "set_agent_status" | "set_column" | "add_column_agent" | "remove_column_agent" | "rename_state" => Err(SourceError(DEMO_SETUP.into())),
+            // what moving a project to another team would do: its cards, by the demo's own data
+            "project_team_move" => {
+                let answers = lock(&self.answers);
+                let id = text("id");
+                let name_of = |list: &str, key: &str, id: &str| answers.get(list).and_then(Value::as_array).and_then(|a| a.iter().find(|x| x["id"] == id)).and_then(|x| x[key].as_str()).unwrap_or("").to_string();
+                let project = name_of("list_projects", "name", &id);
+                let from = answers.get("list_projects").and_then(Value::as_array).and_then(|a| a.iter().find(|x| x["id"] == id.as_str())).and_then(|x| x["teamName"].as_str()).unwrap_or("").to_string();
+                let to = name_of("list_teams", "name", &text("teamId"));
+                let cards = answers.get("list_tasks").and_then(Value::as_array).map(|a| a.iter().filter(|t| t["projectId"] == id.as_str()).count()).unwrap_or(0);
+                Ok(json!({ "project": project, "from": from, "to": to, "cards": cards }))
+            }
             // you, as the only person
             "list_users" => {
                 let you = lock(&self.answers).get("you_id").cloned().unwrap_or(Value::Null);

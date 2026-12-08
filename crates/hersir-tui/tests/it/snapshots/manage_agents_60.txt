@@ -1,0 +1,24 @@
+ Chief  Board
+ Agents 5 · 3 at work
+ Agent           Role      Status  Working on  This month
+ Backend Agent   Backend   Active  ● GFW-1          $2.95
+ Chief           Chief     Active  —                $0.90
+ Frontend Agent  Frontend  Active  ● KADE-6         $3.76
+ Mobile Agent    Mobile    Active  —                $0.00
+ QA Agent        QA        Active  ● KADE-2         $1.34
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ◆ 8 need you   ● 3 at work              Test data   ? keys

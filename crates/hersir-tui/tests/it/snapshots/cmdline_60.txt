@@ -7,18 +7,18 @@
  ◆ KADE-5 Driver app: sign-o… ◆ GFW-5 Wishlist: save a bik…
      On hold · Frontend Agent     On hold · Medium · Front…
 ┌ Commands ────────────────────────────────────────────────┐
-│ >board show [project]   Show the board, with focus; with…│
-│ >board [project]        The same as >board show          │
-│ >board hide             Hide the board: the Chief's pane…│
-│ >team [name]            Switch the board's team (as t)   │
-│ >card [id]              Open a card                      │
-│ >card add               A new card: asks for each field,…│
-│ >card edit [id]         The card's actions, each with it…│
-│ >card title             Edit the title (as r)            │
-│ >card description       Edit the description in your edi…│
-│ >card criteria          Edit the acceptance criteria in …│
-│ >card move [column]     Move to another column (as m)    │
-│ >card up                Move up in its column (as K)     │
-│ >card down              Move down in its column (as J)   │
+│ >board show [project]     Show the board, with focus; wi…│
+│ >board [project]          The same as >board show        │
+│ >board hide               Hide the board: the Chief's pa…│
+│ >team [name]              Switch the board's team (as t) │
+│ >card [id]                Open a card                    │
+│ >card add                 A new card: asks for each fiel…│
+│ >card edit [id]           The card's actions, each with …│
+│ >card title               Edit the title (as r)          │
+│ >card description         Edit the description in your e…│
+│ >card criteria            Edit the acceptance criteria i…│
+│ >card move [column]       Move to another column (as m)  │
+│ >card up                  Move up in its column (as K)   │
+│ >card down                Move down in its column (as J) │
 └──────────────────────────────────────────────────────────┘
  >

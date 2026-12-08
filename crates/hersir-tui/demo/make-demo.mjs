@@ -467,6 +467,35 @@ for (const list of Object.values(runs)) {
   }
 }
 
+// ---- Projects, clients, agents and labels (GA-414) ----
+// The window's own answers where the preview has them; the Kade driver app's page from Kade's (with a folder that has
+// uncommitted changes); each client's contacts; every agent's page (the Mobile Agent's from the Frontend Agent's) and
+// its runs on the demo's cards. The docs, this month's spend per agent (the Usage page's `month`) and the coding CLIs
+// are GA-415's files, written by hand (list_docs, usage_summary, list_clis): this leaves them.
+const projectPages = c.get_project.$answers;
+projectPages[kda.id] = { ...structuredClone(projectPages[kade.id]), ...structuredClone(kda), clientName: kade.clientName,
+  goalMd: "A driver app for Kade's couriers: their route for the day, scanning parcels without signal, and a sign-off at the door.",
+  repoPath: "/home/you/Herd/kade-driver-app", repoUrl: null, defaultBranch: "main" };
+c.check_repo.$answers["/home/you/Herd/kade-driver-app"] = { isGit: true, branch: "offline-scans", dirty: true, github: null, bitbucket: null, suggestCopy: [".env"] };
+c.project_time.$answers[kda.id] = { since: null, until: null, firstRun: null, cards: [], days: [] };
+const clientNamed = (name) => c.list_clients.find((x) => x.name === name);
+const contact = (client, n, name, role, email, phone, isPrimary) => ({ id: `demo-contact-${n}`, clientId: client.id, name, role, email, phone, isPrimary });
+const contacts = Object.fromEntries(c.list_clients.map((x) => [x.id, []]));
+contacts[clientNamed("De Groene Fiets").id] = [
+  contact(clientNamed("De Groene Fiets"), 1, "Sanne Visser", "Owner", "sanne@groenefiets.example", "+31 6 1234 5678", true),
+  contact(clientNamed("De Groene Fiets"), 2, "Daan Bakker", "Web shop manager", "daan@groenefiets.example", null, false),
+];
+contacts[clientNamed("Kade Logistics B.V.").id] = [contact(clientNamed("Kade Logistics B.V."), 3, "Marloes Visser", "IT lead", "marloes@kade.example", "+31 20 123 4567", true)];
+const agentPages = c.get_agent.$answers;
+const like_agent = agentPages[member("Frontend Agent").actorId] ?? Object.values(agentPages)[0];
+for (const b of [board1, board2]) for (const m of b.members) if (m.kind === "agent") agentPages[m.actorId] ??= { ...structuredClone(like_agent), ...structuredClone(m) };
+const allRuns = Object.values(runs).flat();
+const agentRuns = {};
+for (const id of Object.keys(agentPages)) {
+  const own = [...(c.agent_runs.$answers[id] ?? []), ...allRuns.filter((r) => r.agentId === id)];
+  agentRuns[id] = own.filter((r, i) => own.findIndex((x) => x.id === r.id) === i).sort((a, b) => b.createdAt - a.createdAt);
+}
+
 const out = {
   you_id: you,
   list_teams: c.list_teams,
@@ -490,6 +519,18 @@ const out = {
   chat_messages: { $by: "threadId", $answers: messages },
   pending_actions: { $by: "threadId", $answers: pending },
   chat_live: [],
+  // GA-414
+  get_project: c.get_project,
+  check_repo: c.check_repo,
+  project_time: c.project_time,
+  list_clients: c.list_clients,
+  get_client: c.get_client,
+  list_contacts: { $by: "clientId", $answers: contacts },
+  list_labels: c.list_labels,
+  get_agent: c.get_agent,
+  agent_runs: { $by: "id", $answers: agentRuns },
+  role_template: c.role_template,
+  role_tools: c.role_tools,
 };
 for (const [cmd, answer] of Object.entries(out)) writeFileSync(join(here, `${cmd}.json`), JSON.stringify(answer, null, 1) + "\n");
 writeFileSync(join(here, "writtenAt.json"), JSON.stringify(now) + "\n");

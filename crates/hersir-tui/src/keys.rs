@@ -24,7 +24,7 @@ pub const GLOBAL: &[KeyHelp] = &[
     help("Esc", "Back"),
     help("Tab  Shift+Tab", "Next pane, previous pane"),
     help(">", "Commands: type to narrow them, Enter runs one (? lists them)"),
-    help("/", "Search the cards (in a card: find in it)"),
+    help("/", "Search the cards, projects and clients (in a card: find in it)"),
     help("w", "At work: the runs that work now"),
     help("z", "The Chief's pane full screen (Ctrl+] or >board show: the board again)"),
     help("y", "The calls in the Chief's session that wait for your OK"),

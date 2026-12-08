@@ -1,0 +1,24 @@
+ Chief  Board
+ Kade Logistics B.V. Company · Active
+ Details
+   Legal name      —
+   KvK-nummer      34098812
+   BTW-nummer      NL004512378B01
+   IBAN            —
+   Email           —
+   Phone           —
+   Website         —
+   Address         Amsterdam
+   Country         NL
+   Payment terms   30 days
+
+ Notes
+   No notes: d writes them.
+
+ Contacts  1
+   Marloes Visser · IT lead · marloes@kade.example · +31 20…
+
+ Projects  2
+   ● KADE  Kade portal · Active · 4 open
+   ● KDA  Kade driver app · Active · 3 open
+ ◆ 8 need you   ● 3 at work              Test data   ? keys

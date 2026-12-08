@@ -63,6 +63,9 @@ pub struct Finder {
     answers: bool,
     /// The first item (a list's `Done` row) comes after every other match once something is typed.
     first_last_when_typed: bool,
+    /// The items from this index on (the search's projects and clients, after its cards, notes and docs) come after the
+    /// ones before it once something is typed.
+    later_from: usize,
     buf: Vec<char>,
 }
 
@@ -115,6 +118,7 @@ impl Finder {
             shorter_first: false,
             answers: false,
             first_last_when_typed: false,
+            later_from: usize::MAX,
             buf: Vec::new(),
         };
         f.restart(false);
@@ -125,6 +129,12 @@ impl Finder {
     /// after every other match: a typed name picks its item, not that row.
     pub fn first_last_when_typed(mut self) -> Finder {
         self.first_last_when_typed = true;
+        self
+    }
+
+    /// Once something is typed, the items from index `at` on come after every match before it.
+    pub fn later_from(mut self, at: usize) -> Finder {
+        self.later_from = at;
         self
     }
 
@@ -259,8 +269,9 @@ impl Finder {
             let (items, shorter, first_last) = (&self.items, self.shorter_first, self.first_last_when_typed);
             let len = |i: u32| if shorter { items[i as usize].text.len() } else { 0 };
             let last = |i: u32| first_last && i == 0;
+            let later = |i: u32| i as usize >= self.later_from;
             self.hits.sort_unstable_by(|a, b| {
-                last(a.1).cmp(&last(b.1)).then(b.0.cmp(&a.0)).then_with(|| len(a.1).cmp(&len(b.1))).then(a.1.cmp(&b.1))
+                last(a.1).cmp(&last(b.1)).then(later(a.1).cmp(&later(b.1))).then(b.0.cmp(&a.0)).then_with(|| len(a.1).cmp(&len(b.1))).then(a.1.cmp(&b.1))
             });
         }
         self.sorted = true;

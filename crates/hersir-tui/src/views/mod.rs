@@ -24,7 +24,7 @@ macro_rules! views {
     };
 }
 
-views![board, card, chief, work, run, inbox, chat, changes, shots, files, memory, docs, usage, settings];
+views![board, card, chief, work, run, inbox, chat, changes, shots, files, projects, project, clients, client, teams, agents, agent, people, labels, memory, docs, usage, settings];
 
 /// A view's entry in the view list.
 pub struct ViewInfo {
@@ -150,12 +150,15 @@ pub struct Act {
     pub arg: Option<String>,
 }
 
-/// What a view shows, for the commands that act on the one in view: its card, its project, its team.
+/// What a view shows, for the commands that act on the one in view: its card, its project, its team, its client, its
+/// agent (a list's selected row counts as in view).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct About {
     pub card: Option<String>,
     pub project: Option<String>,
     pub team: Option<String>,
+    pub client: Option<String>,
+    pub agent: Option<String>,
 }
 
 pub trait View {

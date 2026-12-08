@@ -81,7 +81,8 @@ fn the_keys_scroll_when_the_terminal_is_short() {
     // the commands come last, after the mouse (GA-419)
     assert!(help_text(&s).contains(">quit Close hersir-tui"), "the last lines: {}", help_text(&s));
     let mut ups = 0;
-    while !help_text(&s).contains("Scrolls (with Shift") && ups < 100 {
+    // GA-414 and GA-415 made the commands a long list at 60 columns: more than 100 lines
+    while !help_text(&s).contains("Scrolls (with Shift") && ups < 400 {
         s.keys("k");
         ups += 1;
     }

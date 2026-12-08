@@ -1,0 +1,24 @@
+ Chief  Board
+ Projects 3 · Active · f shows another
+ Key   Project               Client               Status  Team     Open
+ GFW   Groene Fiets webshop  De Groene Fiets      Active  My team     4
+ KADE  Kade portal           Kade Logistics B.V.  Active  My team     4
+ KDA   Kade driver app       Kade Logistics B.V.  Active  Mobile      3
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ◆ 8 need you   ● 3 at work                                  Test data   ? keys

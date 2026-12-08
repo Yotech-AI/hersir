@@ -43,6 +43,13 @@ pub const SECTIONS: &[Section] = &[
     Section { name: "Board", route: "board", count: None },
     Section { name: "Inbox", route: "inbox", count: Some((Data::needs_count, Tone::Needs)) },
     Section { name: "Runs", route: "work", count: Some((Data::at_work, Tone::Live)) },
+    // GA-414
+    Section { name: "Projects", route: "projects", count: None },
+    Section { name: "Clients", route: "clients", count: None },
+    Section { name: "Team", route: "teams", count: None },
+    Section { name: "Agents", route: "agents", count: None },
+    Section { name: "People", route: "people", count: None },
+    Section { name: "Labels", route: "labels", count: None },
     // GA-415
     Section { name: "Memory", route: "memory", count: None },
     Section { name: "Docs", route: "docs", count: None },

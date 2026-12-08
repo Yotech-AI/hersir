@@ -1,11 +1,11 @@
 //! The command line: `>` opens a prompt on the bottom line, over the status bar, and a list floats above it that narrows
-//! as you type. The same prompt and list serve the search (`/`: every open card) and every list a command or a key asks
-//! you to pick from (`Reply::Ask`: a command's argument; `Reply::Pick`: a project's files). The matching is the fuzzy
-//! finder's (`finder`).
+//! as you type. The same prompt and list serve the search (`/`: every open card, Memory's notes, the projects' docs, then
+//! the projects and the clients) and every list a command or a key asks you to pick from (`Reply::Ask`: a command's
+//! argument; `Reply::Pick`: a project's files). The matching is the fuzzy finder's (`finder`).
 //!
 //! What you type after `>`: the commands that start with your words, each with its description; once a command's words
 //! and a space are typed, the items of its argument (`>card ` lists cards). The longest command whose words match wins,
-//! and what follows is its argument (`>board show GFW`). Words that are no command search the cards. ↑ ↓ choose, Tab
+//! and what follows is its argument (`>board show GFW`). Words that are no command search as `/` does. ↑ ↓ choose, Tab
 //! completes the chosen row, Enter runs it (with nothing typed too), Esc closes and changes nothing, Backspace on an
 //! empty prompt closes it, a click runs a row. ↑ on an empty prompt's first row brings back the commands you ran (this
 //! session only). While it is open every character is text.
@@ -168,6 +168,26 @@ impl CmdLine {
         }
     }
 
+    /// A list to choose from gets new items, matched against what is typed (`New client: <what you typed>` after the
+    /// clients, GA-414); the first row is chosen.
+    pub fn refill(&mut self, finder: Finder) {
+        self.finder = Some((Lists::Pick, finder));
+        if let Some((_, f)) = &mut self.finder {
+            f.set_query(&self.text);
+        }
+        self.selected = 0;
+        self.top = 0;
+        self.moved = false;
+        self.work(Some(WORK));
+    }
+
+    /// A new title for a list to choose from (what Hersir said when making an item failed).
+    pub fn retitle(&mut self, new: String) {
+        if let Mode::Pick { title, .. } | Mode::Choose { title, .. } = &mut self.mode {
+            *title = new;
+        }
+    }
+
     /// It still matches, or items still come in.
     pub fn busy(&self) -> bool {
         self.finder.as_ref().is_some_and(|(_, f)| f.busy())
@@ -228,12 +248,12 @@ impl CmdLine {
             None => self.finder = None,
             Some((lists, query)) => {
                 if self.finder.as_ref().is_none_or(|(l, _)| *l != lists) {
-                    let items = match &lists {
-                        Lists::Cards => commands::found(ctx),
-                        Lists::Arg(words) => commands::named(words).and_then(|c| c.arg).map(|a| (a.items)(ctx, about)).unwrap_or_default(),
-                        Lists::Pick => Vec::new(),
+                    let finder = match &lists {
+                        Lists::Cards => commands::search(ctx),
+                        Lists::Arg(words) => Finder::new(commands::named(words).and_then(|c| c.arg).map(|a| (a.items)(ctx, about)).unwrap_or_default()),
+                        Lists::Pick => Finder::new(Vec::new()),
                     };
-                    self.finder = Some((lists, Finder::new(items)));
+                    self.finder = Some((lists, finder));
                 }
                 if let Some((_, f)) = &mut self.finder {
                     f.set_query(&query);
