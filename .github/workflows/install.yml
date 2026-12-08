@@ -152,9 +152,9 @@ jobs:
           out="$RUNNER_TEMP/builds/$ARCHIVE"
           if [ "$RUNNER_OS" = macOS ]; then
             COPYFILE_DISABLE=1 /usr/bin/tar --no-xattrs -czf "$out" \
-              target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app
+              target/release/hersir target/release/hersir-mcp target/release/hersir-tui target/release/bundle/macos/Hersir.app
           else
-            tar --owner=0 --group=0 --numeric-owner -czf "$out" target/release/hersir target/release/hersir-mcp
+            tar --owner=0 --group=0 --numeric-owner -czf "$out" target/release/hersir target/release/hersir-mcp target/release/hersir-tui
           fi
           tar -tzvf "$out"
 
@@ -170,7 +170,7 @@ jobs:
           $out = Join-Path $builds $env:ARCHIVE
           $zip = [System.IO.Compression.ZipFile]::Open($out, 'Create')
           try {
-            foreach ($p in @('hersir.exe', 'hersir-mcp.exe')) {
+            foreach ($p in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')) {
               $file = Join-Path $env:GITHUB_WORKSPACE "target\release\$p"
               [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, "target/release/$p", 'Optimal') | Out-Null
             }

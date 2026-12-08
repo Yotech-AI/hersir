@@ -3,9 +3,9 @@
 # step). When one changes the AUR package (packaging/), install.sh or this workflow, Arch Linux builds, checks and
 # installs the AUR package too (the arch job). When one changes the Homebrew formula (packaging/homebrew), install.sh
 # or this workflow, macOS installs the formula from a local tap with a test build (the homebrew job). When one changes
-# the Scoop package (packaging/scoop), install.ps1, gizai-mcp's Cargo.toml or this workflow, Windows builds Hersir as
-# Release builds does and installs it with Scoop from a local bucket (the scoop job). It signs, releases, publishes and
-# uploads nothing.
+# the Scoop package (packaging/scoop), install.ps1, gizai-mcp's or hersir-tui's Cargo.toml or this workflow, Windows
+# builds Hersir as Release builds does and installs it with Scoop from a local bucket (the scoop job). It signs,
+# releases, publishes and uploads nothing.
 name: CI
 
 on:
@@ -364,6 +364,10 @@ jobs:
             _install_sh DESKTOP > "$work/hersir.desktop"
           )
           cp "$BUILD/src/target/release/hersir" "$BUILD/src/target/release/hersir-mcp" target/release/
+          # The release the PKGBUILD pins has no hersir-tui (GA-417), which this commit's install.sh installs too: a
+          # stand-in, as this step compares only the launcher and the desktop entry.
+          printf '#!/bin/sh\nexit 0\n' > target/release/hersir-tui
+          chmod 755 target/release/hersir-tui
           HOME="$scratch/home" XDG_DATA_HOME="$scratch/share" HERSIR_PREFIX="$scratch/prefix" bash ./install.sh --skip-build
           lib="$scratch/prefix/lib/hersir"
           diff -u <(sed "s#$lib#/usr/lib/hersir#g" "$lib/hersir-launch") "$work/hersir-launch"
@@ -462,7 +466,7 @@ jobs:
           archive="$RUNNER_TEMP/builds/hersir-$version-macos-arm64.tar.gz"
           mkdir -p "$RUNNER_TEMP/builds"
           COPYFILE_DISABLE=1 /usr/bin/tar --no-xattrs -czf "$archive" \
-            target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app
+            target/release/hersir target/release/hersir-mcp target/release/hersir-tui target/release/bundle/macos/Hersir.app
           tar -tzvf "$archive"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
@@ -580,10 +584,10 @@ jobs:
           test "$(state)" = "$before"
 
   # Whether this pull request (or push to main) changes what the scoop job checks: the Scoop package (packaging/scoop),
-  # install.ps1, which builds the programs the package installs, gizai-mcp's Cargo.toml, as hersir-mcp.exe's static C
-  # runtime holds only while its crates have no C code, and this workflow. A version bump changes none of them. HEAD is
-  # the pull request's merge commit, and HEAD^1 is main; for a push, the commit main was at before. When the fetch or
-  # the check fails, the scoop job runs.
+  # install.ps1, which builds the programs the package installs, gizai-mcp's and hersir-tui's Cargo.toml, as
+  # hersir-mcp.exe's and hersir-tui.exe's static C runtime holds only while what they link has no C code, and this
+  # workflow. A version bump changes none of them. HEAD is the pull request's merge commit, and HEAD^1 is main; for a
+  # push, the commit main was at before. When the fetch or the check fails, the scoop job runs.
   scoop-changes:
     name: Scoop package changed?
     runs-on: ubuntu-24.04
@@ -603,7 +607,7 @@ jobs:
           else
             git fetch --quiet --no-tags --depth=1 origin "$BEFORE" && base="$BEFORE" || base=""
           fi
-          if [ -n "$base" ] && git diff --quiet "$base" HEAD -- packaging/scoop install.ps1 crates/gizai-mcp/Cargo.toml .github/workflows/ci.yml; then
+          if [ -n "$base" ] && git diff --quiet "$base" HEAD -- packaging/scoop install.ps1 crates/gizai-mcp/Cargo.toml crates/hersir-tui/Cargo.toml .github/workflows/ci.yml; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -612,8 +616,8 @@ jobs:
   # hersir in the Scoop bucket (packaging/scoop), installed on Windows as its users install it, from a local bucket
   # with a test build of this commit:
   # - install.ps1 -BuildOnly builds Hersir as Release builds does, and dumpbin /dependents lists no VCRUNTIME140.dll
-  #   (nor another Visual C++ runtime DLL) for hersir.exe and hersir-mcp.exe: a fresh Windows has none;
-  # - the two programs, packed as Release builds packs hersir-X.Y.Z-windows-x86_64.zip, go into a local bucket laid out
+  #   (nor another Visual C++ runtime DLL) for hersir.exe, hersir-mcp.exe and hersir-tui.exe: a fresh Windows has none;
+  # - the three programs, packed as Release builds packs hersir-X.Y.Z-windows-x86_64.zip, go into a local bucket laid out
   #   as scripts/packages.sh lays out Yotech-AI/scoop-bucket, with the manifest's version, address (the zip, as a
   #   file:// address) and sha256 filled in for that zip;
   # - Scoop installs it in Windows PowerShell 5.1: hersir --version says the version, in PowerShell and in cmd, through
@@ -677,13 +681,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { '::error::install.ps1 -BuildOnly failed'; exit 1 }
 
       # What each program needs to start, from dumpbin of the Visual Studio the build used.
-      - name: hersir.exe and hersir-mcp.exe need no VCRUNTIME140.dll
+      - name: hersir.exe, hersir-mcp.exe and hersir-tui.exe need no VCRUNTIME140.dll
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $dumpbin = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
           if (-not $dumpbin) { "::error::vswhere found no dumpbin.exe"; exit 1 }
-          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe')) {
+          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')) {
             $deps = @(& $dumpbin /nologo /dependents "target\release\$exe")
             if ($LASTEXITCODE -ne 0) { "::error::dumpbin /dependents $exe failed"; exit 1 }
             $deps | ForEach-Object { Write-Host $_ }
@@ -717,7 +721,7 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
           $zip = [System.IO.Compression.ZipFile]::Open($zipPath, 'Create')
           try {
-            foreach ($p in @('hersir.exe', 'hersir-mcp.exe')) {
+            foreach ($p in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')) {
               $file = Join-Path $env:GITHUB_WORKSPACE "target\release\$p"
               [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, "target/release/$p", 'Optimal') | Out-Null
             }
