@@ -266,9 +266,9 @@ pub fn project_edit(project_id: &str, ctx: &Ctx) -> Reply {
         needed("branch", "Main branch", p.default_branch.clone(), "Give the main branch."),
         one("merge", "Merging", vec![Item::new("you", "you", "You merge", ""), Item::new("chief", "chief", "Chief may merge", " · on GitHub, once QA passed and every check succeeded")], if p.lead_may_merge { "chief" } else { "you" }),
         text("setup", "Setup command", p.worktree_setup.clone().unwrap_or_default()),
-        text("runs", "Test runs at once", p.test_runs_at_once.map(|n| n.to_string()).unwrap_or_default()),
+        text("runs", "Test runs", p.test_runs_at_once.map(|n| n.to_string()).unwrap_or_default()),
         text("euros", "Budget (€)", p.budget_amount_minor.map(|m| format!("{}", m as f64 / 100.0)).unwrap_or_default()),
-        text("hours", "Budget (hours)", p.budget_hours.map(|h| h.to_string()).unwrap_or_default()),
+        text("hours", "Budget hours", p.budget_hours.map(|h| h.to_string()).unwrap_or_default()),
         long("goal", "Goal", p.goal_md.clone().unwrap_or_default()),
     ]);
     let title = format!("Edit {}", p.name);
@@ -673,8 +673,8 @@ pub fn agent_edit(agent_id: &str, ctx: &Ctx) -> Reply {
         text("runs", "Cards at once", m.max_runs.to_string()),
         text("budget", "Budget ($)", dollars(m.budget_usd_micros)),
         one("cli", "Runs on", cli_items, cli),
-        one("mode", "Permission mode", mode_items, mode),
-        long("tools", "Allowed commands", m.allowed_tools.join("\n")),
+        one("mode", "Permissions", mode_items, mode),
+        long("tools", "Commands", m.allowed_tools.join("\n")),
         long("instructions", "Instructions", m.instructions_md.clone().unwrap_or_default()),
     ];
     let title = format!("{} settings", m.name);
@@ -764,7 +764,7 @@ pub fn agent_add(about: &About, ctx: &Ctx) -> Form {
         cli_items.push(Item::new("claude_code", "claude_code", "Claude Code", ""));
     }
     questions.push(one("cli", "Runs on", cli_items, "claude_code"));
-    questions.push(Question::new("mode", "Permission mode", move |a: &Answers, _: &Ctx| {
+    questions.push(Question::new("mode", "Permissions", move |a: &Answers, _: &Ctx| {
         let kind = kind_of(&a.one("cli").unwrap_or_default(), &clis);
         let items: Vec<Item> = modes(&kind).iter().map(|(k, what)| Item::new(*k, *k, *k, format!(" · {what}"))).collect();
         Ask::One { default: items.first().map(|it| it.id.clone()), items, preview: Preview::None }
