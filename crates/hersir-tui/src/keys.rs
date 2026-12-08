@@ -1,5 +1,5 @@
 //! The keys: the ones every view has (`GLOBAL`), and how a view reads a key. Each view lists its own keys in its `INFO`;
-//! `?` shows `GLOBAL` and the focused view's, and `design/terminal.md` has the same table. Only plain keys and Ctrl+C:
+//! `?` shows `GLOBAL` and the focused view's, then the commands (`>`), and `design/terminal.md` has the same tables. Only plain keys and Ctrl+C:
 //! no Ctrl or Alt chord, so tmux's prefix (Ctrl+B), Zellij's modes (Ctrl+G, P, T, N, H, S, O, Q, Alt+…) and Herdr's
 //! keys reach the multiplexer, never hersir-tui.
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -21,7 +21,8 @@ pub const GLOBAL: &[KeyHelp] = &[
     help("Enter", "Open"),
     help("Esc", "Back"),
     help("Tab  Shift+Tab", "Next pane, previous pane"),
-    help("/", "Search"),
+    help(">", "Commands: type to narrow them, Enter runs one (? lists them)"),
+    help("/", "Search the cards (in a card: find in it)"),
     help("w", "At work: the runs that work now"),
     help("?", "These keys"),
     help("i", "The Inbox: what needs you"),

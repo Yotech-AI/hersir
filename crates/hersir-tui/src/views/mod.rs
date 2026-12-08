@@ -1,7 +1,10 @@
-//! The views. Each is a module here with an `INFO` (its name, its keys and how it opens) and a type that implements
-//! `View`; `views!` below declares the modules and lists them in `VIEWS`. Adding a view: write its module, then add its
-//! name to `views!`. A view opens another by name with `Reply::Open(Route)`, so it never needs the other's module.
+//! The views. Each is a module here with an `INFO` (its name, its keys, its commands and how it opens) and a type that
+//! implements `View`; `views!` below declares the modules and lists them in `VIEWS`. Adding a view: write its module,
+//! then add its name to `views!`. A view opens another by name with `Reply::Open(Route)`, so it never needs the other's
+//! module. Adding a command: a line in its view's `INFO.commands` (`crate::commands` has those of no view).
 use crate::app::Data;
+use crate::cmdline::Pick;
+use crate::commands::Command;
 use crate::handoff::Handoff;
 use crate::keys::KeyHelp;
 use crate::live::Changed;
@@ -30,6 +33,8 @@ pub struct ViewInfo {
     pub title: &'static str,
     /// Its own keys, on top of `keys::GLOBAL`.
     pub keys: &'static [KeyHelp],
+    /// Its commands (`>board show`, `>card`): `crate::commands` says how they run.
+    pub commands: &'static [Command],
     /// Makes the view for a route (loading what it shows from the source).
     pub open: fn(&Route, &Ctx) -> Box<dyn View>,
 }
@@ -80,6 +85,54 @@ pub enum Reply {
     /// Suspends hersir-tui and opens `$VISUAL` or `$EDITOR` (`editor`) on this text; when it closes, the screen is back
     /// and the view gets what was saved (`View::edited`).
     Edit(String),
+    /// Asks for a command's argument with the fuzzy finder: the command line opens with `>words ` and lists what it
+    /// takes (`t` is `>team `, `>card` alone asks which card).
+    Ask(Ask),
+    /// A list to pick from in the command line (a project's files for `>edit`), and what picking one does.
+    Pick(Box<Pick>),
+    /// A view does a command (`>board show GFW`, `>changes`): that view comes to the top of the board's pane (opened
+    /// for its card when it isn't there), with the focus, and gets `View::command`, through the same code as its key.
+    Act(Act),
+    /// One of Hersir's sections (the sidebar's `SECTIONS`, `>inbox`, `>runs`) in the board's pane, focused: `board`,
+    /// `inbox` or `work`.
+    Go(&'static str),
+    /// Shows (focused) or hides the pane that starts with this view: `>board hide`.
+    Pane(&'static str, bool),
+    /// Shows or hides the sidebar (`>sidebar`).
+    Sidebar,
+    /// The keys and the commands (`?`, `>keys`).
+    Keys,
+    /// Closes hersir-tui (`q`, `>quit`).
+    Quit,
+}
+
+/// A command whose argument the command line asks for, and the item to select first (the team or project shown).
+pub struct Ask {
+    pub command: &'static str,
+    pub at: Option<String>,
+}
+
+impl Ask {
+    pub fn new(command: &'static str) -> Ask {
+        Ask { command, at: None }
+    }
+}
+
+/// A command for a view: the view by its name (for this card, when it shows one), the command and its argument.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Act {
+    pub view: &'static str,
+    pub card: Option<String>,
+    pub command: &'static str,
+    pub arg: Option<String>,
+}
+
+/// What a view shows, for the commands that act on the one in view: its card, its project, its team.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct About {
+    pub card: Option<String>,
+    pub project: Option<String>,
+    pub team: Option<String>,
 }
 
 pub trait View {
@@ -111,6 +164,14 @@ pub trait View {
     /// no part of a picture stays.
     fn picture(&self) -> Option<String> {
         None
+    }
+    /// One of its commands, named by `Act::command` (`show`, `changes`): what its key does. Ignored: not one of its.
+    fn command(&mut self, _name: &str, _arg: Option<&str>, _ctx: &Ctx) -> Reply {
+        Reply::Ignored
+    }
+    /// The card, project and team it shows, for the commands that take the one in view.
+    fn about(&self) -> About {
+        About::default()
     }
 }
 

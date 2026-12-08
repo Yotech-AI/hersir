@@ -6,7 +6,9 @@
 //! Hersir says changed, from one channel: it waits for either, never asks Hersir again by itself, and draws once per
 //! batch. While an agent works it draws again each second as well, so how long a run has run keeps counting. When a
 //! view asks for `$EDITOR`, the loop gives it the terminal (the reading thread paused) and takes it back after, the
-//! screen drawn again as it was. `q` closes hersir-tui only: Hersir keeps running.
+//! screen drawn again as it was. `q` closes hersir-tui only: Hersir keeps running. While the fuzzy finder still matches
+//! (or a folder's files still come in), the loop comes back every `WORK_EVERY` to match a little more and draw, so a
+//! long list never holds up a key or a draw.
 //!
 //! What a view hands off (`App::handoff`) happens here: your editor or shell with the terminal given to it (keys not read
 //! meanwhile) and everything drawn and loaded anew after; a file's app or the browser beside it. Whether the terminal
@@ -30,6 +32,8 @@ use std::time::Duration;
 
 /// How often the clock moves while an agent works: how long its run has run.
 const CLOCK: Duration = Duration::from_secs(1);
+/// How often the loop comes back while the fuzzy finder has work (`App::busy`).
+const WORK_EVERY: Duration = Duration::from_millis(15);
 
 const USAGE: &str = "hersir-tui: Hersir in the terminal
 
@@ -196,18 +200,19 @@ fn run(terminal: &mut Term, app: &mut App, rx: Receiver<Input>, reader: &term::P
     loop {
         // wait for something, then take whatever else came meanwhile, and draw once for all of it
         let stopped = || io::Error::other("the terminal's events stopped");
-        let first = if app.data.live.is_empty() {
-            rx.recv().map_err(|_| stopped())?
-        } else {
-            match rx.recv_timeout(CLOCK) {
+        let wait = if app.busy() { Some(WORK_EVERY) } else if app.data.live.is_empty() { None } else { Some(CLOCK) };
+        let first = match wait {
+            None => rx.recv().map_err(|_| stopped())?,
+            Some(wait) => match rx.recv_timeout(wait) {
                 Ok(input) => input,
                 Err(RecvTimeoutError::Timeout) => {
                     app.data.now = hersir_tui::demo::now_ms();
+                    app.tick();
                     draw(terminal, app)?;
                     continue;
                 }
                 Err(RecvTimeoutError::Disconnected) => return Err(stopped()),
-            }
+            },
         };
         let mut redraw = take(app, first)?;
         while !app.quit

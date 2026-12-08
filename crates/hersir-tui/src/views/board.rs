@@ -1,13 +1,14 @@
 //! The board: the team's columns side by side in board order, as many as fit (24 terminal columns each at least), the
 //! rest a step sideways. Each card on one or two lines: a mark (● an agent works on it, ◆ it needs you), its id and
-//! title, then whether it is on hold, its priority, who has it and what it waits for. `/` searches the titles, `t`
-//! switches the team, `p` shows one project's cards.
-use super::{Ctx, Reply, Route, View, ViewInfo};
+//! title, then whether it is on hold, its priority, who has it and what it waits for. `t` switches the team (`>team`),
+//! `p` shows one project's cards (`>board show`); `/` is the search over every card (the command line's).
+use super::{About, Act, Ask, Ctx, Reply, Route, View, ViewInfo};
 use crate::app::Data;
-use crate::keys::{KeyHelp, Move, Typed, help, is, movement, type_into};
+use crate::commands::{Arg, Call, Command};
+use crate::finder::Item;
+use crate::keys::{KeyHelp, Move, help, is, movement};
 use crate::live::Changed;
 use crate::model::Team;
-use crate::picker::{Picked, Picker};
 use crate::source::Commands;
 use crate::text::{self, cut_line};
 use crate::theme::Theme;
@@ -18,29 +19,61 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, Mo
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 
-pub const INFO: ViewInfo = ViewInfo { name: "board", title: "Board", keys: KEYS, open };
+pub const INFO: ViewInfo = ViewInfo { name: "board", title: "Board", keys: KEYS, commands: COMMANDS, open };
 
 const KEYS: &[KeyHelp] = &[
     help("Enter", "Open the selected card"),
     help("PgUp PgDn", "A page up or down the column"),
     help("g G  Home End", "The column's first or last card"),
-    help("/", "Search the titles; Enter keeps the search, Esc clears it"),
     help("t", "Switch team (when there are more)"),
     help("p", "Show one project's cards"),
-    help("Esc", "Clear the search, then the project"),
+    help("Esc", "Show every project's cards again"),
 ];
+
+/// The board's commands.
+const COMMANDS: &[Command] = &[
+    Command { words: "board show", arg: Some(&BOARD_PROJECT), what: "Show the board, with focus; with a project only its cards (as p)", run: show },
+    Command { words: "board", arg: Some(&BOARD_PROJECT), what: "The same as >board show", run: show },
+    Command { words: "board hide", arg: None, what: "Hide the board: the Chief's pane takes its width", run: |_, _| Reply::Pane("board", false) },
+    Command { words: "team", arg: Some(&TEAM), what: "Switch the board's team (as t)", run: team },
+];
+
+/// A project to show the board's cards of: `All projects`, then the projects on the board's team.
+const BOARD_PROJECT: Arg = Arg { name: "project", title: "Project", items: board_projects, preview: crate::cmdline::Preview::None };
+
+/// A team.
+const TEAM: Arg = Arg { name: "name", title: "Team", items: |ctx, _| ctx.data.teams.iter().map(|t| Item::new(t.id.clone(), t.name.clone(), t.name.clone(), "")).collect(), preview: crate::cmdline::Preview::None };
+
+/// `All projects` (its id empty), then the projects whose cards are on the board's team (every project when the team
+/// isn't known).
+fn board_projects(ctx: &Ctx, about: &About) -> Vec<Item> {
+    let mut items = vec![Item::new("", "all", "All projects", "")];
+    for p in &ctx.data.projects {
+        if about.team.is_none() || p.team_id.is_none() || p.team_id == about.team {
+            items.push(Item::new(p.id.clone(), p.key.clone(), format!("{} {}", p.key, p.name), ""));
+        }
+    }
+    items
+}
+
+/// `>board show [project]`: the board, focused, with the project's cards only when one is given.
+fn show(call: &Call, _ctx: &Ctx) -> Reply {
+    Reply::Act(Act { view: "board", card: None, command: "show", arg: call.arg.clone() })
+}
+
+/// `>team [name]`: the board shows that team; without one, asks which (the team shown selected).
+fn team(call: &Call, _ctx: &Ctx) -> Reply {
+    match &call.arg {
+        Some(id) => Reply::Act(Act { view: "board", card: None, command: "team", arg: Some(id.clone()) }),
+        None => Reply::Ask(Ask { command: "team", at: call.about.team.clone() }),
+    }
+}
 
 /// The least width of a column, in terminal columns.
 pub const COLUMN_MIN: u16 = 24;
 
 fn open(_route: &Route, ctx: &Ctx) -> Box<dyn View> {
     Box::new(Board::new(ctx, None))
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Pick {
-    Team,
-    Project,
 }
 
 pub struct Board {
@@ -51,8 +84,6 @@ pub struct Board {
     chosen: Option<String>,
     /// Only this project's cards (its id).
     project: Option<String>,
-    search: String,
-    typing: bool,
     /// The selected column (in board order), and the selected card in each column.
     col: usize,
     rows: Vec<usize>,
@@ -61,7 +92,6 @@ pub struct Board {
     first: usize,
     /// The next draw scrolls to the selected card (after a key; not after the wheel).
     follow: bool,
-    picker: Option<(Pick, Picker)>,
     /// From the last draw, for the mouse: each card's place, each column's, the arrows that scroll sideways.
     cards_at: Vec<(Rect, usize, usize)>,
     cols_at: Vec<(Rect, usize)>,
@@ -71,17 +101,13 @@ pub struct Board {
     page: usize,
 }
 
-/// A column and its cards (after the project and the search), in board order.
+/// A column and its cards (after the project), in board order.
 type Column<'a> = (&'a WorkflowState, Vec<&'a Task>);
 
-fn columns<'a>(team: &'a Team, data: &'a Data, project: Option<&str>, search: &str) -> Vec<Column<'a>> {
-    let q = search.to_lowercase();
+fn columns<'a>(team: &'a Team, data: &'a Data, project: Option<&str>) -> Vec<Column<'a>> {
     let mut cols: Vec<Column> = team.columns().into_iter().map(|s| (s, Vec::new())).collect();
     for t in data.tasks.iter().filter(|t| t.archived_at.is_none()) {
         if project.is_some_and(|p| t.project_id.as_deref() != Some(p)) {
-            continue;
-        }
-        if !q.is_empty() && !t.title.to_lowercase().contains(&q) && !t.identifier.to_lowercase().contains(&q) {
             continue;
         }
         if let Some(c) = cols.iter_mut().find(|(s, _)| s.id == t.state_id) {
@@ -101,14 +127,11 @@ impl Board {
             team: ctx.source.get_team(team_id).map_err(|e| e.0),
             chosen: None,
             project: None,
-            search: String::new(),
-            typing: false,
             col: 0,
             rows: Vec::new(),
             tops: Vec::new(),
             first: 0,
             follow: true,
-            picker: None,
             cards_at: Vec::new(),
             cols_at: Vec::new(),
             left_at: Rect::default(),
@@ -120,7 +143,7 @@ impl Board {
     /// Each column's number of cards, now.
     fn counts(&self, data: &Data) -> Vec<usize> {
         match &self.team {
-            Ok(team) => columns(team, data, self.project.as_deref(), &self.search).iter().map(|(_, c)| c.len()).collect(),
+            Ok(team) => columns(team, data, self.project.as_deref()).iter().map(|(_, c)| c.len()).collect(),
             Err(_) => Vec::new(),
         }
     }
@@ -128,7 +151,7 @@ impl Board {
     /// The selected card's id.
     fn selected(&self, data: &Data) -> Option<String> {
         let team = self.team.as_ref().ok()?;
-        let cols = columns(team, data, self.project.as_deref(), &self.search);
+        let cols = columns(team, data, self.project.as_deref());
         let (_, cards) = cols.get(self.col)?;
         cards.get(*self.rows.get(self.col)?).map(|t| t.id.clone())
     }
@@ -166,47 +189,25 @@ impl Board {
         self.follow = true;
     }
 
-    fn open_picker(&mut self, pick: Pick, data: &Data) {
-        let Ok(team) = &self.team else { return };
-        let picker = match pick {
-            Pick::Team => {
-                if data.teams.len() < 2 {
-                    return;
+    /// The board's own commands (`Act`): `show` a project's cards (all of them for an empty id), `team` switch team.
+    fn act(&mut self, name: &str, arg: Option<&str>, ctx: &Ctx) -> Reply {
+        match name {
+            "show" => {
+                if let Some(id) = arg {
+                    self.project = (!id.is_empty()).then(|| id.to_string());
+                    self.clamp(ctx.data);
                 }
-                let items: Vec<_> = data.teams.iter().map(|t| (Some(t.id.clone()), t.name.clone())).collect();
-                let at = data.teams.iter().position(|t| t.id == team.id).unwrap_or(0);
-                Picker::new("Team", items, at)
+                Reply::Done
             }
-            Pick::Project => {
-                let mut items = vec![(None, "All projects".to_string())];
-                let ids: Vec<&str> = team.states.iter().map(|s| s.id.as_str()).collect();
-                for p in &data.projects {
-                    let on_board = p.team_id.as_deref() == Some(team.id.as_str())
-                        || data.tasks.iter().any(|t| t.project_id.as_deref() == Some(p.id.as_str()) && ids.contains(&t.state_id.as_str()));
-                    if on_board {
-                        items.push((Some(p.id.clone()), format!("{} {}", p.key, p.name)));
-                    }
-                }
-                let at = items.iter().position(|(id, _)| *id == self.project).unwrap_or(0);
-                Picker::new("Project", items, at)
-            }
-        };
-        self.picker = Some((pick, picker));
-    }
-
-    fn picked(&mut self, pick: Pick, id: Option<String>, ctx: &Ctx) {
-        match pick {
-            Pick::Team => {
-                if let Some(id) = id
+            "team" => {
+                if let Some(id) = arg
                     && self.team.as_ref().map(|t| t.id != id).unwrap_or(true)
                 {
-                    *self = Board::new(ctx, Some(&id));
+                    *self = Board::new(ctx, Some(id));
                 }
+                Reply::Done
             }
-            Pick::Project => {
-                self.project = id;
-                self.clamp(ctx.data);
-            }
+            _ => Reply::Ignored,
         }
     }
 
@@ -217,11 +218,6 @@ impl Board {
         let project = self.project.as_deref().and_then(|id| ctx.data.project(id)).map(|p| p.name.clone());
         left.push(Span::styled(" · ", t.faint()));
         left.push(Span::styled(project.unwrap_or_else(|| "All projects".into()), t.dim()));
-        if self.typing || !self.search.is_empty() {
-            left.push(Span::styled(" · ", t.faint()));
-            left.push(Span::styled("/", t.faint()));
-            left.push(Span::styled(self.search.clone(), t.text()));
-        }
         // the columns shown, when not all fit: ← 2–4 of 7 →
         let mut right = Vec::new();
         self.left_at = Rect::default();
@@ -236,13 +232,8 @@ impl Board {
         }
         let rw = text::spans_width(&right) as u16;
         let lw = area.width.saturating_sub(rw + 1) as usize;
-        let left_w = text::spans_width(&left);
         let line = cut_line(left, lw);
         f.buffer_mut().set_line(area.x, area.y, &line, lw as u16);
-        if self.typing {
-            let x = area.x + (left_w.min(lw) as u16).min(area.width.saturating_sub(1));
-            f.set_cursor_position((x, area.y));
-        }
         if rw > 0 && rw < area.width {
             let x = area.x + area.width - rw;
             f.buffer_mut().set_line(x, area.y, &Line::from(right), rw);
@@ -327,8 +318,12 @@ impl View for Board {
         &INFO
     }
 
-    fn typing(&self) -> bool {
-        self.typing || self.picker.is_some()
+    fn command(&mut self, name: &str, arg: Option<&str>, ctx: &Ctx) -> Reply {
+        self.act(name, arg, ctx)
+    }
+
+    fn about(&self) -> About {
+        About { card: None, project: self.project.clone(), team: self.team.as_ref().ok().map(|t| t.id.clone()).or_else(|| self.team_id.clone()) }
     }
 
     /// The team's board again when its columns or members may have changed (the cards are the shared data's); the
@@ -341,7 +336,7 @@ impl View for Board {
         // scrolled with the wheel: it stays scrolled, unless the selected card moved
         let mut follow = self.follow;
         if let (Some(id), Ok(team)) = (&self.chosen, &self.team) {
-            let cols = columns(team, ctx.data, self.project.as_deref(), &self.search);
+            let cols = columns(team, ctx.data, self.project.as_deref());
             if let Some(row) = cols.get(self.col).and_then(|(_, cards)| cards.iter().position(|t| &t.id == id)) {
                 self.rows.resize(cols.len(), 0);
                 follow |= self.rows[self.col] != row;
@@ -353,57 +348,30 @@ impl View for Board {
     }
 
     fn key(&mut self, k: KeyEvent, ctx: &Ctx) -> Reply {
-        if let Some((pick, picker)) = &mut self.picker {
-            match picker.key(&k) {
-                Picked::Open => {}
-                Picked::Closed => self.picker = None,
-                Picked::Chosen(i) => {
-                    let (pick, id) = (*pick, picker.items[i].0.clone());
-                    self.picker = None;
-                    self.picked(pick, id, ctx);
-                }
-            }
-            return Reply::Done;
-        }
-        if self.typing {
-            match type_into(&mut self.search, &k) {
-                Typed::Changed => self.clamp(ctx.data),
-                Typed::Done => self.typing = false,
-                Typed::Cancel => {
-                    self.typing = false;
-                    self.search.clear();
-                    self.clamp(ctx.data);
-                }
-                Typed::Ignored => {}
-            }
-            return Reply::Done;
-        }
         match k.code {
             KeyCode::Enter => return self.selected(ctx.data).map(|id| Reply::Open(Route::item("card", id))).unwrap_or(Reply::Done),
             KeyCode::Esc => {
-                if !self.search.is_empty() {
-                    self.search.clear();
-                } else if self.project.is_some() {
-                    self.project = None;
-                } else {
+                if self.project.is_none() {
                     return Reply::Ignored;
                 }
+                self.project = None;
                 self.clamp(ctx.data);
                 return Reply::Done;
             }
             _ => {}
         }
-        if is(&k, '/') {
-            self.typing = true;
-            return Reply::Done;
-        }
+        // t: >team (with more than one team), p: >board show, each with the one shown selected
         if is(&k, 't') {
-            self.open_picker(Pick::Team, ctx.data);
-            return Reply::Done;
+            if ctx.data.teams.len() < 2 || self.team.is_err() {
+                return Reply::Done;
+            }
+            return Reply::Ask(Ask { command: "team", at: self.about().team });
         }
         if is(&k, 'p') {
-            self.open_picker(Pick::Project, ctx.data);
-            return Reply::Done;
+            if self.team.is_err() {
+                return Reply::Done;
+            }
+            return Reply::Ask(Ask { command: "board show", at: Some(self.project.clone().unwrap_or_default()) });
         }
         match movement(&k) {
             Some(m) => {
@@ -415,18 +383,6 @@ impl View for Board {
     }
 
     fn mouse(&mut self, m: MouseEvent, ctx: &Ctx) -> Reply {
-        if let Some((pick, picker)) = &mut self.picker {
-            match picker.mouse(&m) {
-                Picked::Open => {}
-                Picked::Closed => self.picker = None,
-                Picked::Chosen(i) => {
-                    let (pick, id) = (*pick, picker.items[i].0.clone());
-                    self.picker = None;
-                    self.picked(pick, id, ctx);
-                }
-            }
-            return Reply::Done;
-        }
         let at = Position { x: m.column, y: m.row };
         let sideways = m.modifiers.contains(KeyModifiers::SHIFT);
         let col_at = self.cols_at.iter().find(|(r, _)| r.contains(at)).map(|(_, c)| *c);
@@ -494,7 +450,7 @@ impl View for Board {
                 return;
             }
         };
-        let cols = columns(team, ctx.data, self.project.as_deref(), &self.search);
+        let cols = columns(team, ctx.data, self.project.as_deref());
         let n = cols.len();
         self.rows.resize(n, 0);
         self.tops.resize(n, 0);
@@ -550,9 +506,6 @@ impl View for Board {
         self.follow = false;
         self.chosen = cols.get(self.col).and_then(|(_, cards)| cards.get(self.rows[self.col])).map(|t| t.id.clone());
         self.header(f, Rect { height: 1, ..area }, n, shown, ctx);
-        if let Some((_, picker)) = &mut self.picker {
-            picker.draw(f, area, t);
-        }
     }
 }
 

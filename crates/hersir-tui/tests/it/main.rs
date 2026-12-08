@@ -6,6 +6,7 @@ mod card;
 mod changes;
 mod client;
 mod colours;
+mod commands;
 mod fake;
 mod handoff;
 mod inbox;

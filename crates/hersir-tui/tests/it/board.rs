@@ -236,47 +236,37 @@ fn moving_in_a_column_and_scrolling_it() {
     assert_eq!(selected(&s), "GFW-5");
 }
 
-/// `/` narrows the board to the cards whose title (or id) holds the words, as you type; Enter keeps it, Esc clears it.
-/// While it takes text, q and ? are letters.
+/// `/` on the board is the search over every card (GA-419), no longer a filter of the board: the board stays as it was
+/// while the finder narrows, Esc closes it without a change, and Enter opens the card found. While it takes text, q and
+/// ? are letters.
 #[test]
-fn search_narrows_the_board() {
+fn slash_on_the_board_searches_the_cards_and_leaves_the_board_as_it_is() {
     let mut s = Screen::new(1200, 30);
+    let board = s.text();
     s.keys("/").typed("mollie");
-    s.assert_shows("· /mollie");
-    for (name, n) in [("Backlog", 0), ("To do", 0), ("In progress", 1), ("Deploy", 1), ("Review", 0)] {
+    assert!(s.app.cmd.is_some(), "the command line's search");
+    assert!(!s.app.view().typing(), "not the board's own");
+    s.assert_hides("· /mollie");
+    for (name, n) in [("Backlog", 3), ("To do", 5), ("In progress", 3)] {
         s.assert_shows(&format!("{name} {n}"));
     }
-    assert!(card_at(&s, "GFW-1").is_some() && card_at(&s, "GFW-8").is_some());
-    assert!(card_at(&s, "GFW-3").is_none());
-    // the cursor is in the header while typing
-    assert!(s.app.view().typing());
-    s.keys("Enter");
-    assert!(!s.app.view().typing());
-    s.assert_shows("· /mollie");
-    s.assert_shows("To do 0");
-    // Esc on the board clears it
     s.keys("Esc");
-    s.assert_hides("/mollie");
-    s.assert_shows("To do 5");
+    assert_eq!(s.text(), board, "Esc changes nothing");
 
-    // by id, any case; Backspace; Esc while typing clears
-    s.keys("/").typed("kade-2");
-    assert!(card_at(&s, "KADE-2").is_some());
-    s.assert_shows("Testing 1");
-    s.assert_shows("Backlog 0");
-    s.keys("Backspace");
-    s.assert_shows("· /kade-");
+    // by id, any case; Enter opens the card in the board's pane
+    s.keys("/").typed("kade-2").keys("Enter");
+    assert_eq!(s.view(), "card");
+    s.assert_shows("KADE-2 · ");
     s.keys("Esc");
-    s.assert_shows("Backlog 3");
-    assert!(!s.app.view().typing());
+    assert_eq!(s.view(), "board");
 
     // q and ? are letters while it takes text
     s.keys("/").typed("q?");
     assert!(!s.app.quit);
     assert!(!s.app.help);
-    s.assert_shows("· /q?");
-    s.assert_shows("No cards");
+    s.assert_shows("Nothing matches.");
     s.keys("Esc");
+    assert_eq!(s.text(), board);
 }
 
 /// `t` switches the team (with more than one): the board shows that team's columns and cards.
@@ -287,7 +277,8 @@ fn the_team_switcher_narrows_the_board() {
     s.assert_shows(" Team ");
     s.assert_shows("My team");
     s.assert_shows("Mobile");
-    s.keys("j Enter");
+    // the fuzzy finder (GA-419): j is a letter there, ↓ chooses
+    s.keys("Down Enter");
     s.assert_shows("Mobile · All projects");
     s.assert_hides(" Team ");
     s.assert_shows("of 6");
@@ -317,7 +308,7 @@ fn the_team_switcher_narrows_the_board() {
     assert_eq!(s.text(), before);
 }
 
-/// `p` shows one project's cards; Esc clears the search, then the project.
+/// `p` shows one project's cards; Esc shows every project's cards again.
 #[test]
 fn the_project_filter_narrows_the_board() {
     let mut s = Screen::new(1200, 30);
@@ -334,19 +325,14 @@ fn the_project_filter_narrows_the_board() {
         s.assert_shows(&format!("{col} {n}"));
     }
     assert!(card_at(&s, "KADE-1").is_none());
-    // a search on top of it, then Esc twice: the search goes first, then the project
-    s.keys("/").typed("checkout").keys("Enter");
-    s.assert_shows("To do 2");
-    s.keys("Esc");
-    s.assert_shows(&format!("My team · {name}"));
-    s.assert_shows("To do 4");
+    // Esc: every project's cards again (the board has no search of its own since GA-419)
     s.keys("Esc");
     s.assert_shows("My team · All projects");
     s.assert_shows("To do 5");
-    // the picker by keys
-    s.keys("p j Enter");
+    // the picker by keys (the fuzzy finder: ↓ and Home choose, j and g are letters)
+    s.keys("p Down Enter");
     s.assert_hides("My team · All projects");
-    s.keys("p g Enter");
+    s.keys("p Home Enter");
     s.assert_shows("My team · All projects");
 }
 

@@ -264,8 +264,8 @@ fn r_shows_one_runs_changes_as_the_window_does_and_all_of_them_again() {
     for r in runs.as_array().unwrap() {
         s.assert_shows(&format!("Run by {}", r["agentName"].as_str().unwrap()));
     }
-    // the second item: the newest run
-    s.keys("j Enter");
+    // the second item: the newest run (the fuzzy finder since GA-419: ↑ ↓ choose, j and k are letters)
+    s.keys("Down Enter");
     let run = runs[0]["id"].as_str().unwrap().to_string();
     assert!(calls.lock().unwrap().iter().any(|(c, a)| c == "run_changes" && a["runId"] == run.as_str()), "run_changes for {run}");
     s.assert_shows(&format!("Run by {}", runs[0]["agentName"].as_str().unwrap()));
@@ -278,7 +278,7 @@ fn r_shows_one_runs_changes_as_the_window_does_and_all_of_them_again() {
     }
     s.assert_shows(&format!("+{} −{} · ", rc["additions"], rc["deletions"]));
     // all changes again
-    s.keys("r k Enter");
+    s.keys("r Up Enter");
     s.assert_hides("One run");
     s.assert_shows("From the range saved at its merge");
 
@@ -287,7 +287,7 @@ fn r_shows_one_runs_changes_as_the_window_does_and_all_of_them_again() {
         json!({ "source": "run", "from": "a", "to": "a", "baseLabel": "origin/main", "additions": 0, "deletions": 0, "files": [], "note": "This run made no commits." })
     } else { a })), no_color(), 160, 40);
     card_then(&mut s, GFW_8, "c");
-    s.keys("r j Enter");
+    s.keys("r Down Enter");
     s.assert_shows("This run made no commits.");
     s.assert_shows("No changes");
 }

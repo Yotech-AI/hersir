@@ -22,7 +22,10 @@ use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use std::collections::BTreeMap;
 
-pub const INFO: ViewInfo = ViewInfo { name: "inbox", title: "Inbox", keys: KEYS, open };
+pub const INFO: ViewInfo = ViewInfo { name: "inbox", title: "Inbox", keys: KEYS, commands: COMMANDS, open };
+
+/// Its command.
+const COMMANDS: &[crate::commands::Command] = &[crate::commands::Command { words: "inbox", arg: None, what: "The Inbox: what needs you (as i)", run: |_, _| Reply::Go("inbox") }];
 
 const KEYS: &[KeyHelp] = &[
     help("↑ ↓  j k", "The item above, below"),

@@ -3,12 +3,13 @@
 //! (`card_file_diff`): added and removed lines in colour with their numbers, side by side from 160 columns, one column
 //! below; unchanged stretches fold (`z` shows them). Esc goes back to the list, then to the card.
 use crate::parts::{self, cut_left, follow, place};
-use super::{Ctx, Reply, Route, View, ViewInfo};
+use super::{About, Act, Ctx, Reply, Route, View, ViewInfo};
 use crate::diff::{self, Body, Item, Kind, Pair, Row};
 use crate::keys::{KeyHelp, Move, help, is, movement};
 use crate::live::Changed;
 use crate::model::{CardChanges, FileChange, FileDiff};
-use crate::picker::{Picked, Picker};
+use crate::cmdline::{Pick, Preview};
+use crate::finder::{Finder, Item as Choice};
 use crate::source::{Commands, SourceError};
 use crate::text::{self, cut_line, pad};
 use crate::theme::Theme;
@@ -20,7 +21,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-pub const INFO: ViewInfo = ViewInfo { name: "changes", title: "Changes", keys: KEYS, open };
+pub const INFO: ViewInfo = ViewInfo { name: "changes", title: "Changes", keys: KEYS, commands: &[], open };
 
 const KEYS: &[KeyHelp] = &[
     help("↑ ↓  j k", "The file above, below; in a diff: scroll"),
@@ -50,7 +51,6 @@ fn open(route: &Route, ctx: &Ctx) -> Box<dyn View> {
         page: 1,
         list: Rect::default(),
         file: None,
-        picker: None,
     })
 }
 
@@ -73,8 +73,6 @@ pub struct Changes {
     list: Rect,
     /// The file whose diff shows.
     file: Option<Shown>,
-    /// `r`: All changes, or one run's.
-    picker: Option<Picker>,
 }
 
 /// A file's diff, as shown.
@@ -115,20 +113,37 @@ impl Changes {
         self.file = Some(Shown { index, diff, unfolded, top: 0, lines: Vec::new(), starts: Vec::new(), built_for: None });
     }
 
-    fn pick_run(&mut self, now: i64) {
-        let mut items = vec![(None, "All changes".to_string())];
-        let mut at = 0;
+    /// `r`: "All changes" and each run, in the fuzzy finder (the one shown selected); picking one shows its changes
+    /// (`command("run")`).
+    fn pick_run(&mut self, now: i64) -> Reply {
+        let mut items = vec![Choice::new("", "all", "All changes", "")];
         if let Ok(runs) = &self.runs {
             for r in runs {
-                if self.run.as_deref() == Some(r.id.as_str()) {
-                    at = items.len();
-                }
                 let (state, _) = run_state(r, &Theme::new(crate::theme::Mode::Dark, crate::theme::Colors::Off));
                 let when = r.started_at.unwrap_or(r.created_at);
-                items.push((Some(r.id.clone()), format!("Run by {} · {state} · {}", r.agent_name, text::ago(when, now))));
+                items.push(Choice::new(r.id.clone(), r.id.clone(), format!("Run by {} · {state} · {}", r.agent_name, text::ago(when, now)), ""));
             }
         }
-        self.picker = Some(Picker::new("Changes", items, at));
+        let card = self.id.clone();
+        Reply::Pick(Box::new(Pick {
+            title: "Changes".into(),
+            prompt: "Changes of ".into(),
+            finder: Finder::new(items),
+            then: Box::new(move |item: &Choice| Reply::Act(Act { view: "changes", card: Some(card.clone()), command: "run", arg: Some(item.id.clone()) })),
+            preview: Preview::None,
+            at: Some(self.run.clone().unwrap_or_default()),
+        }))
+    }
+
+    /// Shows one run's changes (an empty id: all of them).
+    fn pick(&mut self, run: Option<String>, ctx: &Ctx) {
+        if run != self.run {
+            self.run = run;
+            self.file = None;
+            self.selected = 0;
+            self.top = 0;
+            self.load(ctx);
+        }
     }
 
     fn list_key(&mut self, k: KeyEvent, ctx: &Ctx) -> Reply {
@@ -140,8 +155,7 @@ impl Changes {
             return Reply::Done;
         }
         if is(&k, 'r') {
-            self.pick_run(ctx.data.now);
-            return Reply::Done;
+            return self.pick_run(ctx.data.now);
         }
         if k.code == KeyCode::Esc {
             return Reply::Back;
@@ -596,46 +610,25 @@ impl View for Changes {
         }
     }
 
-    fn key(&mut self, k: KeyEvent, ctx: &Ctx) -> Reply {
-        if let Some(p) = self.picker.as_mut() {
-            match p.key(&k) {
-                Picked::Open => {}
-                Picked::Closed => self.picker = None,
-                Picked::Chosen(i) => {
-                    let run = p.items.get(i).and_then(|(id, _)| id.clone());
-                    self.picker = None;
-                    if run != self.run {
-                        self.run = run;
-                        self.file = None;
-                        self.selected = 0;
-                        self.top = 0;
-                        self.load(ctx);
-                    }
-                }
+    fn command(&mut self, name: &str, arg: Option<&str>, ctx: &Ctx) -> Reply {
+        match name {
+            "run" => {
+                self.pick(arg.filter(|id| !id.is_empty()).map(str::to_string), ctx);
+                Reply::Done
             }
-            return Reply::Done;
+            _ => Reply::Ignored,
         }
+    }
+
+    fn about(&self) -> About {
+        About { card: Some(self.id.clone()), project: self.task.as_ref().and_then(|t| t.project_id.clone()), team: None }
+    }
+
+    fn key(&mut self, k: KeyEvent, ctx: &Ctx) -> Reply {
         if self.file.is_some() { self.diff_key(k, ctx) } else { self.list_key(k, ctx) }
     }
 
     fn mouse(&mut self, m: MouseEvent, ctx: &Ctx) -> Reply {
-        if let Some(p) = self.picker.as_mut() {
-            match p.mouse(&m) {
-                Picked::Open => {}
-                Picked::Closed => self.picker = None,
-                Picked::Chosen(i) => {
-                    let run = p.items.get(i).and_then(|(id, _)| id.clone());
-                    self.picker = None;
-                    if run != self.run {
-                        self.run = run;
-                        self.file = None;
-                        self.selected = 0;
-                        self.load(ctx);
-                    }
-                }
-            }
-            return Reply::Done;
-        }
         if let Some(s) = self.file.as_mut() {
             match m.kind {
                 MouseEventKind::ScrollUp => s.top = s.top.saturating_sub(3),
@@ -678,8 +671,5 @@ impl View for Changes {
         // where the diff is scrolled to, once its lines are made
         let place = self.file.as_ref().map(|s| place(s.top, area.height.saturating_sub(2) as usize, s.lines.len())).unwrap_or_default();
         parts::header(f, area, ctx, self.task.as_ref(), "Changes", what.as_deref(), &place);
-        if let Some(p) = self.picker.as_mut() {
-            p.draw(f, area, ctx.theme);
-        }
     }
 }

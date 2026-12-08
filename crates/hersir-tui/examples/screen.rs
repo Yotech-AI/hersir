@@ -9,10 +9,20 @@
 //! `--pictures` draws screenshots as a terminal with pictures would (in half blocks: text can't show the real ones), so
 //! Enter on a screenshot shows it in the pane instead of handing it to the system viewer.
 //!
+//! `--folder <dir>` gives the demo's projects this folder, to try `>edit` on a real one (`>edit GFW`).
+//!
+//! `--finder <n>` opens the fuzzy finder over n made-up file paths first (as `>edit` on a big repository), then types
+//! the keys, and says how long the longest key and its draw took and when the matching was done: in a release build
+//! (`cargo run --release -p hersir-tui --example screen -- 120x40 --finder 50000 s r c m a i n`) a key never waits for
+//! the matching.
+//!
 //! `--hersir` shows the Hersir running on this computer instead (its data folder as hersir-tui finds it: set
 //! HERSIR_DATA_DIR to a scratch Hersir's), without starting it. `--after <ms>` then waits that long after the keys for
 //! what Hersir says changed, and prints the screen again: to see a change made meanwhile show up.
 use hersir_tui::app::App;
+use hersir_tui::cmdline::{CmdLine, Pick, Preview};
+use hersir_tui::finder::{Finder, Item};
+use hersir_tui::views::{Ctx, Reply};
 use hersir_tui::demo::DemoSource;
 use hersir_tui::hersir::{self, Options, Stop};
 use hersir_tui::images::Images;
@@ -35,6 +45,8 @@ fn main() {
     let mut real = false;
     let mut after = None;
     let mut pictures = false;
+    let mut folder = None;
+    let mut finder = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--light" => mode = Mode::Light,
@@ -42,6 +54,8 @@ fn main() {
             "--hersir" => real = true,
             "--pictures" => pictures = true,
             "--after" => after = args.next().and_then(|ms| ms.parse().ok()).map(Duration::from_millis),
+            "--folder" => folder = args.next(),
+            "--finder" => finder = args.next().and_then(|n| n.parse::<usize>().ok()),
             k => keys.push(key(k)),
         }
     }
@@ -68,15 +82,39 @@ fn main() {
     if pictures {
         app.data.images = Images::Draw(ratatui_image::picker::Picker::halfblocks());
     }
+    if let Some(dir) = folder {
+        for p in &mut app.data.projects {
+            p.repo_path = Some(dir.clone());
+        }
+    }
     let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("a test terminal");
+    let started = Instant::now();
+    if let Some(n) = finder {
+        app.cmd = Some(made_up(&app, n));
+    }
     terminal.draw(|f| ui::draw(f, &mut app)).expect("draws");
+    let mut longest = Duration::ZERO;
     for k in keys {
+        let at = Instant::now();
         app.key(k);
         // what a key handed off (an editor, the system viewer) isn't done here: said instead
         if let Some(h) = app.handoff.take() {
             eprintln!("Hands off: {h:?}");
         }
         terminal.draw(|f| ui::draw(f, &mut app)).expect("draws");
+        longest = longest.max(at.elapsed());
+    }
+    // what the finder still matches (or a folder still lists), as the program does between draws, for at most 10 s
+    let until = Instant::now() + Duration::from_secs(10);
+    while app.busy() && Instant::now() < until {
+        let at = Instant::now();
+        app.tick();
+        terminal.draw(|f| ui::draw(f, &mut app)).expect("draws");
+        longest = longest.max(at.elapsed());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    if finder.is_some() {
+        eprintln!("The longest key or draw took {} ms; the matching was done after {} ms.", longest.as_millis(), started.elapsed().as_millis());
     }
     print(&terminal);
     if let Some(after) = after {
@@ -92,6 +130,20 @@ fn main() {
         println!("--- after {} ms ---", after.as_millis());
         print(&terminal);
     }
+}
+
+/// The finder over `n` made-up paths (`src/part_12/module_345/file_6789.rs` and the like), as a pick.
+fn made_up(app: &App, n: usize) -> CmdLine {
+    let words = ["app", "src", "lib", "views", "http", "models", "tests", "resources", "jobs", "mail", "admin", "orders"];
+    let ends = ["rs", "php", "ts", "tsx", "blade.php", "md", "json"];
+    let items = (0..n).map(|i| {
+        let path = format!("{}/{}_{}/{}_{}.{}", words[i % words.len()], words[(i / 7) % words.len()], i / 100, words[(i / 3) % words.len()], i, ends[i % ends.len()]);
+        Item::new(path.clone(), path.clone(), path, "")
+    }).collect();
+    let pick = Pick { title: "Files".into(), prompt: ">edit ".into(), finder: Finder::new(items), then: Box::new(|_| Reply::Done), preview: Preview::None, at: None };
+    let about = app.about();
+    let ctx = Ctx { source: &*app.source, data: &app.data, theme: &app.theme, focused: true };
+    CmdLine::pick(pick, &ctx, &about)
 }
 
 fn print(terminal: &Terminal<TestBackend>) {
@@ -120,6 +172,7 @@ fn key(name: &str) -> KeyEvent {
         "Home" => KeyCode::Home,
         "End" => KeyCode::End,
         "Space" => KeyCode::Char(' '),
+        "Backspace" => KeyCode::Backspace,
         s => KeyCode::Char(s.chars().next().unwrap_or(' ')),
     };
     KeyEvent::new(code, KeyModifiers::NONE)

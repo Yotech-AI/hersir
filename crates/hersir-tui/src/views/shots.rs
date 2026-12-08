@@ -5,7 +5,7 @@
 //! inline images or sixel: `images`), filling the pane, ← → the previous and next; elsewhere Enter opens it in the system
 //! viewer, and `o` always does. Esc goes back to the list, then to the card.
 use crate::parts::{self, Listed, row};
-use super::{Ctx, Reply, Route, View, ViewInfo};
+use super::{About, Ctx, Reply, Route, View, ViewInfo};
 use crate::handoff::Handoff;
 use crate::images;
 use crate::keys::{KeyHelp, Move, help, is, movement};
@@ -24,7 +24,7 @@ use ratatui_image::StatefulImage;
 use ratatui_image::protocol::StatefulProtocol;
 use std::path::PathBuf;
 
-pub const INFO: ViewInfo = ViewInfo { name: "shots", title: "Screenshots", keys: KEYS, open };
+pub const INFO: ViewInfo = ViewInfo { name: "shots", title: "Screenshots", keys: KEYS, commands: &[], open };
 
 const KEYS: &[KeyHelp] = &[
     help("↑ ↓  j k", "The screenshot above, below"),
@@ -237,6 +237,11 @@ fn left_out_line(line: &str) -> String {
 impl View for Shots {
     fn info(&self) -> &'static ViewInfo {
         &INFO
+    }
+
+    /// Its card, for the commands that act on the card in view.
+    fn about(&self) -> About {
+        About { card: Some(self.id.clone()), project: self.task.as_ref().and_then(|t| t.project_id.clone()), team: None }
     }
 
     fn wants_images(&self) -> bool {
