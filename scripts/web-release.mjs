@@ -9,6 +9,15 @@
 //   node scripts/web-release.mjs list <folder> <version> <commit>   writes the list, <folder>/hersir-web.json
 //   node scripts/web-release.mjs check <folder> <version> <commit>  the folder holds exactly the files its list names
 //   node scripts/web-release.mjs csp <index.html> <R2 endpoint>     the page connects only to Hersir Cloud and that R2
+//   node scripts/web-release.mjs settings <folder> <client id> <VAPID public key>
+//                                                                   the build has Hersir Cloud's settings built in
+//
+// settings (GA-422): npm run build:web builds in Hersir Cloud's client id for the PWA (VITE_HERSIR_WEB_CLIENT_ID, which
+// src/web/signin.ts signs in with) and its VAPID public key (VITE_VAPID_PUBLIC_KEY, which src/web/notify.ts and the
+// service worker subscribe with). A build without them can't sign in or turn notifications on, and says so only on the
+// phone. So the page's scripts (every .js file in the folder but the service worker) must hold both, and the service
+// worker, sw.js, the VAPID key. The client id is a UUID in lowercase hex; the VAPID key 87 base64url characters starting
+// with B (an uncompressed P-256 public key), as Hersir Cloud's php artisan webpush:vapid --show prints it.
 //
 // The list, hersir-web.json at the folder's root, is JSON, written as JSON.stringify(list, null, 2) and a newline:
 //   { "app": "hersir-web", "version": "X.Y.Z", "commit": "<the 40-character id of the release's commit>",
@@ -33,6 +42,12 @@ const PART = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+/** Hersir Cloud's client id for the PWA: a Passport 13 client's id, a UUID in lowercase hex. */
+export const CLIENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** Hersir Cloud's VAPID public key: an uncompressed P-256 public key (65 bytes, the first 0x04) in base64url. */
+export const VAPID_KEY = /^B[A-Za-z0-9_-]{86}$/;
+/** The PWA's service worker, at the build's root (vite.config.ts). */
+export const WORKER = "sw.js";
 
 class Answer extends Error {
   constructor(code, message) {
@@ -143,9 +158,30 @@ export function checkCsp(html, r2) {
   }
 }
 
+/** Checks that the build in `dir` has Hersir Cloud's client id and VAPID public key built in: the page's scripts (every
+ *  .js file but the service worker) hold both, and the service worker, sw.js, holds the VAPID key. */
+export function checkSettings(dir, clientId, vapid) {
+  if (!CLIENT_ID.test(clientId)) fail(`The client id is ${JSON.stringify(clientId)}, not a UUID in lowercase hex.`);
+  if (!VAPID_KEY.test(vapid)) fail(`The VAPID public key is ${JSON.stringify(vapid)}, not 87 base64url characters starting with B.`);
+  const paths = files(dir);
+  if (!paths.includes(WORKER)) fail(`${dir} has no ${WORKER}, the PWA's service worker: run npm run build:web first.`);
+  const text = (path) => readFileSync(join(dir, ...path.split("/")), "utf8");
+  const page = paths.filter((p) => p.endsWith(".js") && p !== WORKER).map(text);
+  if (!page.some((code) => code.includes(clientId))) {
+    fail(`No script of ${dir}'s page holds the client id ${clientId}: the build didn't take VITE_HERSIR_WEB_CLIENT_ID, so the PWA can't sign in.`);
+  }
+  if (!page.some((code) => code.includes(vapid))) {
+    fail(`No script of ${dir}'s page holds the VAPID public key ${vapid}: the build didn't take VITE_VAPID_PUBLIC_KEY, so Allow notifications can't turn them on.`);
+  }
+  if (!text(WORKER).includes(vapid)) {
+    fail(`${dir}'s service worker, ${WORKER}, doesn't hold the VAPID public key ${vapid}: the build didn't take VITE_VAPID_PUBLIC_KEY.`);
+  }
+}
+
 function main(argv) {
   const [what, ...args] = argv;
-  const usage = "Usage: node scripts/web-release.mjs list|check <folder> <version> <commit>, or csp <index.html> <R2 endpoint>";
+  const usage =
+    "Usage: node scripts/web-release.mjs list|check <folder> <version> <commit>, csp <index.html> <R2 endpoint>, or settings <folder> <client id> <VAPID public key>";
   if ((what === "list" || what === "check") && args.length === 3) {
     const [dir, version, commit] = args;
     if (!VERSION.test(version)) throw new Answer(2, `${version} isn't a version like 1.2.3.`);
@@ -162,6 +198,14 @@ function main(argv) {
     const [page, r2] = args;
     checkCsp(readFileSync(page, "utf8"), r2);
     return `${page} connects only to https://cloud.hersir.dev, wss://cloud.hersir.dev and ${r2}.`;
+  }
+  if (what === "settings" && args.length === 3) {
+    const [dir, clientId, vapid] = args;
+    // an empty value would be in every file: what to look for must be a client id and a VAPID key
+    if (!CLIENT_ID.test(clientId)) throw new Answer(2, `The client id is ${JSON.stringify(clientId)}, not a UUID in lowercase hex.`);
+    if (!VAPID_KEY.test(vapid)) throw new Answer(2, `The VAPID public key is ${JSON.stringify(vapid)}, not 87 base64url characters starting with B.`);
+    checkSettings(dir, clientId, vapid);
+    return `${dir}'s page holds Hersir Cloud's client id ${clientId} and VAPID public key ${vapid}, and its service worker the VAPID public key.`;
   }
   throw new Answer(2, usage);
 }
