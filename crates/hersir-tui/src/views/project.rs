@@ -25,6 +25,7 @@ pub const INFO: ViewInfo = ViewInfo { name: "project", title: "Project", keys: K
 
 const KEYS: &[KeyHelp] = &[
     help("↑ ↓  j k", "The card or file above, below"),
+    help("PgUp PgDn  g G", "A page up or down; the top, the end"),
     help("Enter", "Open the selected card, or file in its app"),
     help("e", "Change the project (>project edit)"),
     help("d", "Write its goal in your editor"),
@@ -112,7 +113,15 @@ impl ProjectPage {
         heading(&mut lines, "Goal", t);
         match p.goal_md.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
             Some(goal) => lines.extend(crate::markdown::render(goal, w.saturating_sub(4), 3, t).into_iter().map(|l| (l, None))),
-            None => lines.push((Line::from(Span::styled("   No goal written yet. Agents read it with every card: d writes it.", t.faint())), None)),
+            None => {
+                // where it doesn't fit on one line, the key and what it does start a line of their own
+                let hint = "No goal written yet. Agents read it with every card: d writes it.";
+                let parts: &[&'static str] = if 3 + text::width(hint) <= w { &[hint] } else { &["No goal written yet. Agents read it with every card:", "d writes it."] };
+                let indent = [Span::raw("   ")];
+                for part in parts {
+                    lines.extend(text::wrap(&[Span::styled(*part, t.faint())], w, &indent, &indent).into_iter().map(|l| (l, None)));
+                }
+            }
         }
 
         let cards = self.cards(ctx);

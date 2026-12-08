@@ -591,8 +591,9 @@ it without a change saves nothing. The forms and writes are in `manage.rs`.
   status, team (with more than one team) and open cards. `f` shows another status, Active first, as the window's chips
   (Active, Paused, Done, All, Planned). From 60 columns the team and the client go first.
 - **A project's page:** `● Groene Fiets webshop GFW · 2026-002 · De Groene Fiets · Active · My team` (the dot in its
-  colour), then **Goal** (Markdown; `No goal written yet. Agents read it with every card: d writes it.`), **Cards** (its
-  open and done counts, then its cards per column in the board's order, each `● at work` in teal, `needs you` in gold, or
+  colour), then **Goal** (Markdown; `No goal written yet. Agents read it with every card: d writes it.`, and where that
+  doesn't fit on one line `d writes it.` starts the next), **Cards** (its open and done counts, then its cards per
+  column in the board's order, each `● at work` in teal, `needs you` in gold, or
   who has it), **Repository** (folder, link, main branch, merging, and what `check_repo` says of the folder: `On main ·
   clean`, `uncommitted changes` in `warning`, `Not a git repository` in `danger`), **Budget**, **Docs** (title, version,
   when), **Files** (name, size, when) and **Time tracking** (`project_time`: its agent time, tokens and runs, then per
@@ -602,7 +603,8 @@ it without a change saves nothing. The forms and writes are in `manage.rs`.
 
 1. **Name** (needed).
 2. **Task key**: the window's `suggestKey` of the name (`Kade Logistics portal` → `KLP`, one word → its first 4
-   letters, always starting with a letter); 2 to 6 letters or digits, else `The task key is 2 to 6 letters or digits.`
+   letters, always starting with a letter; accents go first, as the window's NFD: `Café Örebro shop` → `COS`); 2 to
+   6 letters or digits, else `The task key is 2 to 6 letters or digits.`
 3. **Client**: `Internal (no client)` first, then every client. Typed text that is no client's name offers `New client:
    <name>` first: Enter makes that client at once (`save_client`, with only its name) and picks it; Hersir's refusal
    shows in the list's title and the list stays.
