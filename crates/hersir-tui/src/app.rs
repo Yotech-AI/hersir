@@ -25,6 +25,7 @@ use gizai_core::team::TeamSummary;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use std::collections::BTreeMap;
+use std::time::Instant;
 
 /// What every view may read: loaded at the start, and again as Hersir says it changed (`App::refresh`).
 #[derive(Debug, Clone, Default)]
@@ -325,8 +326,18 @@ impl App {
         self.cmd.as_ref().is_some_and(|c| c.busy())
     }
 
-    /// Matches for a moment (`cmdline::WORK`) so drawing and keys never wait for it; whether what shows changed.
+    /// When a pane's view wants `tick` though nothing happens (`View::due`): the program comes back then.
+    pub fn due(&self) -> Option<Instant> {
+        self.panes.iter().filter_map(|p| p.stack.last()?.due()).min()
+    }
+
+    /// What the panes' views have due (`View::tick`), then matches for a moment (`cmdline::WORK`) so drawing and keys
+    /// never wait for it; whether what the command line shows changed.
     pub fn tick(&mut self) -> bool {
+        for (i, pane) in self.panes.iter_mut().enumerate() {
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: i == self.focus };
+            pane.top().tick(&ctx);
+        }
         self.cmd.as_mut().is_some_and(|c| c.work(Some(cmdline::WORK)))
     }
 

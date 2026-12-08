@@ -31,7 +31,7 @@ use ratatui::crossterm::event::{self, Event, MouseEventKind};
 use std::io;
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often the clock moves while an agent works: how long its run has run.
 const CLOCK: Duration = Duration::from_secs(1);
@@ -221,7 +221,12 @@ fn run(terminal: &mut Term, app: &mut App, rx: Receiver<Input>, reader: &term::P
     loop {
         // wait for something, then take whatever else came meanwhile, and draw once for all of it
         let stopped = || io::Error::other("the terminal's events stopped");
-        let wait = if app.busy() { Some(WORK_EVERY) } else if app.data.live.is_empty() { None } else { Some(CLOCK) };
+        let mut wait = if app.busy() { Some(WORK_EVERY) } else if app.data.live.is_empty() { None } else { Some(CLOCK) };
+        // a view wants to look again by then (the Chief's pane, when its typing got no output)
+        if let Some(due) = app.due() {
+            let left = due.saturating_duration_since(Instant::now());
+            wait = Some(wait.map_or(left, |w| w.min(left)));
+        }
         let first = match wait {
             None => rx.recv().map_err(|_| stopped())?,
             Some(wait) => match rx.recv_timeout(wait) {

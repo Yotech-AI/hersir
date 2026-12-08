@@ -13,6 +13,7 @@ use crate::theme::Theme;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyEvent, MouseEvent};
 use ratatui::layout::Rect;
+use std::time::Instant;
 
 /// The view list: one name per view, each a module in this folder.
 macro_rules! views {
@@ -189,6 +190,13 @@ pub trait View {
     fn paste(&mut self, _text: &str, _ctx: &Ctx) -> Reply {
         Reply::Ignored
     }
+    /// When it wants `tick` though nothing happens (the Chief's pane: when its typing has had no output for
+    /// `chief::STALE`): the program comes back then.
+    fn due(&self) -> Option<Instant> {
+        None
+    }
+    /// What is due now (`due`); also after every key and paste.
+    fn tick(&mut self, _ctx: &Ctx) {}
 }
 
 /// Opens a route's view, by the name in the view list.

@@ -149,8 +149,9 @@ chief` the only one.
   on Codex: end that session first.`), with `Enter tries again · n starts a new session`.
 - **`q` only detaches** (as closing hersir-tui ends its connection): the session keeps running in Hersir, and the next
   hersir-tui shows it again. Hersir sends a terminal's output to the client that attached last, so of two hersir-tui on
-  one session the one you type in catches up: a pane whose typing got no output for a second attaches again, shows what
-  the terminal kept and goes on live. After a lost connection it attaches again once back.
+  one session the one you type in catches up: a pane whose typing got no output for a second attaches again then (no
+  other key needed), shows what the terminal kept and goes on live; the other stands still until you type in it. After
+  a lost connection it attaches again once back.
 - **`--demo`** has a session of its own on "Claude Code" in the chat "Chief in the terminal" (two calls wait): what you
   type shows, Enter answers that nothing runs, Ctrl+C starts a new line, Ctrl+D on an empty line ends the session as the
   CLI exiting would.

@@ -21,8 +21,8 @@
 //!   Chief's session ended." with Enter to continue it (`chief_terminal_open`) and n to start a new one (`fresh`). A
 //!   refused open shows Hersir's sentence, with Enter to try again.
 //! - **Several at once:** Hersir sends a terminal's output to the client that attached last. A pane whose typing got no
-//!   output for `STALE` attaches again first: it shows what the terminal kept, then goes on live. After a reconnect it
-//!   attaches again too.
+//!   output for `STALE` attaches again then (`View::due`), without waiting for another key: it shows what the terminal
+//!   kept, then goes on live. After a reconnect it attaches again too.
 use super::{Act, Ctx, Reply, Route, View, ViewInfo};
 use crate::approvals::{self, Said};
 use crate::cmdline::{Pick, Preview};
@@ -558,6 +558,18 @@ impl View for Chief {
             ctx.source.send("terminal_input", json!({ "id": id, "data": text, "binary": binary }));
         }
         ctx.source.send("terminal_ack", json!({ "id": id, "bytes": data.len() }));
+    }
+
+    /// Typing that got no output: another client attached since, and this pane attaches again `STALE` after it.
+    fn due(&self) -> Option<Instant> {
+        self.unanswered.map(|at| at + STALE)
+    }
+
+    fn tick(&mut self, ctx: &Ctx) {
+        if self.unanswered.is_some_and(|at| at.elapsed() >= STALE) {
+            self.unanswered = None;
+            self.attach(ctx);
+        }
     }
 
     fn paste(&mut self, text: &str, ctx: &Ctx) -> Reply {
