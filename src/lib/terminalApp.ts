@@ -13,8 +13,8 @@ export function onWindows(): boolean {
 
 export const TA_TITLE = "Terminal app";
 
-/** The section's text: "Type hersir in a terminal." (on Windows hersir-tui). */
-export const terminalText = (windows = onWindows()) => `Type ${windows ? "hersir-tui" : "hersir"} in a terminal.`;
+/** The section's text, a whole sentence for each system: on Windows the terminal's command is hersir-tui. */
+export const terminalText = (windows = onWindows()) => (windows ? "Type hersir-tui in a terminal." : "Type hersir in a terminal.");
 
 export const TA_WHAT = "The board, cards, runs and the Inbox, with the Chief beside them, live on this Hersir: the window and the terminal can be open at once.";
 export const TA_KEY = "The terminal app signs in with this key, which has your rights over this Hersir. It is in your keychain only; Hersir keeps its fingerprint.";

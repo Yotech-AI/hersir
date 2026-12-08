@@ -13,11 +13,11 @@
 #                                      zip last
 # Each archive is checked before it counts: unpacked into a fresh checkout of the same commit, it installs with
 # --skip-build (-SkipBuild) into a scratch folder, and the installed hersir --version says the version. On Windows, first
-# dumpbin /dependents must list no VCRUNTIME140.dll for any of the three programs, as a fresh Windows has none. The
-# PWA's zip, unpacked, must hold exactly the files its list names, and its page must connect only to Hersir Cloud and
-# Hersir Cloud's own R2 endpoint (the repository's variable HERSIR_WEB_R2). Its build must have Hersir Cloud's client id
-# for the PWA and VAPID public key in it (the variables HERSIR_WEB_CLIENT_ID and HERSIR_WEB_VAPID_PUBLIC_KEY, GA-422). A
-# release stops without any of the three.
+# dumpbin /dependents must list no VCRUNTIME140.dll for any program, as a fresh Windows has none. The PWA's zip,
+# unpacked, must hold exactly the files its list names, and its page must connect only to Hersir Cloud and Hersir Cloud's
+# own R2 endpoint (the repository's variable HERSIR_WEB_R2). Its build must have Hersir Cloud's client id for the PWA
+# and VAPID public key in it (the variables HERSIR_WEB_CLIENT_ID and HERSIR_WEB_VAPID_PUBLIC_KEY, GA-422). A release
+# stops without any of the three.
 # So the release's signature (scripts/sign-release.sh, over SHA256SUMS) covers the PWA too. Deploy app.hersir.dev
 # (deploy-web.yml) deploys it, once the release is signed and Jeffrey approves.
 # - A published release: it builds the release's tag and attaches the five files to the release, with the workflow's

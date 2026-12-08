@@ -46,8 +46,10 @@ fn main() {
     // macOS: the CLIs your shell finds, also when Gizai starts from the Dock (first, before any thread starts).
     gizai_lib::shell_path::adopt_login_path();
     let both = gizai_lib::terminal_app::window_and_background(&args);
+    // Windows: a console for what these options print (Scoop's hersir.ps1 waits for exactly these), and for why --window
+    // and --background together stop.
     #[cfg(windows)]
-    if both || args.iter().any(|a| ["--version", "-V", "--help", "-h", "--backup"].contains(&a.as_str())) {
+    if args.iter().any(|a| ["--version", "-V", "--help", "-h", "--backup"].contains(&a.as_str())) || both {
         attach_console();
     }
     if args.iter().any(|a| a == "--version" || a == "-V") {

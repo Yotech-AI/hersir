@@ -18,13 +18,13 @@ On Linux and macOS:
 | You type | What happens |
 |---|---|
 | `hersir` | In a terminal: Hersir right there (the program `hersir-tui`, which comes with Hersir). Without a terminal (the app menu, the Dock, the desktop entry, an autostart): the window, as before. |
-| `hersir chief` | Only the Chief's session, full screen in the terminal (`hersir-tui chief`). Ctrl+] closes hersir-tui, and the session keeps running. |
+| `hersir chief` | Only the Chief's session, full screen in the terminal. Ctrl+] closes hersir-tui, and the session keeps running. |
 | `hersir --window` | The window: it starts Hersir, or shows the window of the Hersir that runs. |
 | `hersir --background` | Hersir without its window, as after closing it: agents, board checks, chat, Remote and the tray run. When Hersir runs already, it changes nothing. |
 | `hersir --version`, `--help`, `--backup [name]` | As before: the version, the help, and a backup of your data. |
 
 - **The terminal is hersir-tui's:** `hersir` runs hersir-tui in its own place, so it gets the whole terminal, and when you press `q` the terminal is as it was before. Closing hersir-tui never stops Hersir.
-- **hersir-tui's own options** pass on to it: `hersir --theme light`, `hersir chief --theme dark`, `hersir --config <file>`. `hersir-tui --help` lists them, and `hersir-tui --demo` shows the board with sample data, without Hersir.
+- **hersir-tui's own options** pass on to it, also after `hersir chief`: `hersir --theme light`, `hersir --config <file>`. `hersir-tui --help` lists them, and `hersir-tui --demo` shows the board with sample data, without Hersir.
 - **Without hersir-tui beside it** (a build of your own, a broken install), `hersir` in a terminal says so and opens the window.
 - **Starting Hersir:** when Hersir doesn't run, hersir-tui prints "Starting Hersir…" and starts it with `hersir --background`, in a session of its own, so closing the terminal doesn't stop it. Once Hersir runs, hersir-tui never starts it again by itself: when you quit Hersir, hersir-tui says "Reconnecting…" until Hersir is back.
 
@@ -38,7 +38,7 @@ The window and the terminal app are the same Hersir, so they share everything: y
 
 ## The Chief in the terminal
 
-The Chief's pane is its coding CLI, Claude Code or Codex, in a terminal of Hersir's named Chief: the Chief's Runs on, or the CLI `[chief] runs_on` names in the settings file. There it has the CLI's full tools and prompts: your own settings, MCP servers, skills, slash commands and hooks, each with the CLI's own permission prompts. Hersir never starts it with a flag that skips them. Every key in the pane goes to the CLI; Ctrl+] leaves it, and `>` at the start of a message opens Hersir's commands.
+The Chief's pane is its coding CLI, Claude Code or Codex, in a terminal of Hersir's named Chief: the Chief's Runs on, or the CLI the settings file names ([The settings file](#the-settings-file)). There it has the CLI's full tools and prompts: your own settings, MCP servers, skills, slash commands and hooks, each with the CLI's own permission prompts. Hersir never starts it with a flag that skips them. Every key in the pane goes to the CLI; Ctrl+] leaves it, and `>` at the start of a message opens Hersir's commands.
 
 Because Hersir can't see what the CLI's own tools do, Hersir's OK rule holds there:
 
@@ -73,7 +73,7 @@ hersir-tui reads its settings from `~/.config/hersir/config.toml` (`$XDG_CONFIG_
 
 - `theme`: `auto` (light or dark from the terminal's background), `dark` or `light`; `color`: how many colours.
 - `mouse`, `bell`, `title` and `status`: clicks and the wheel, the bell when something new needs you while the terminal isn't focused, the terminal's title (like "Hersir · 2 need you"), and Hersir's state for the terminal around it.
-- `[layout]`: where the Chief's pane is (`chief = "left"`, `"right"` or `"off"`), its width, and the view hersir-tui opens on (`start = "board"`, `"inbox"` or `"chief"`).
+- `[layout]`: where the Chief's pane is (left, right or off), its width, and the view hersir-tui opens on (the board, the Inbox or the Chief's session).
 - `[keys]`: your own keys, like `">" = "\\"`.
 - `[chief] runs_on`: the coding CLI the Chief in the terminal runs on, by its name in Settings → Coding CLIs, like `"Codex"`.
 
