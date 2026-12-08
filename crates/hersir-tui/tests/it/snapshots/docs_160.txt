@@ -1,0 +1,30 @@
+ Chief · Claude Code  ◆ 2 calls wait for your OK · y │ Docs · GFW Groene Fiets webshop
+> Split GA-403's plan into cards                     │ Docs 2
+                                                     │   Payments with Mollie                                                                       v4 · 2h ago
+● I'll make one card per phase, in Backlog.          │   Launch checklist                                                                           v1 · 3d ago
+                                                     │
+● hersir - create_task (MCP)                         │ Decisions 3
+  ⎿  Made GA-404 in Backlog                          │   2026-11-03  0003 Retry failed Mollie webhooks three times                                     accepted
+● hersir - move_task (MCP)                           │   2026-10-28  0002 Wishlists live in the browser until you sign in                              proposed
+  ⎿  Waiting for your OK: move GFW-7 to In progress  │   2026-10-12  Prices include VAT everywhere in the shop                                         accepted
+                                                     │
+>                                                    │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │ Enter read · e edit · r rename · n new doc · p project
+ ◆ 8 need you   ● 3 at work                                                                                                                  Demo data   ? keys

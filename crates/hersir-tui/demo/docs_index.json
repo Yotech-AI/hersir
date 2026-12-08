@@ -1,0 +1,71 @@
+{
+ "$by": "projectId",
+ "$answers": {
+  "01a1b19a-2be6-769c-9af1-f72fdafe3dae": {
+   "decisions": [
+    {
+     "id": "d-0003",
+     "number": "0003",
+     "title": "Retry failed Mollie webhooks three times",
+     "date": "2026-11-03",
+     "status": "accepted",
+     "relatedFiles": [
+      "app/Jobs/RetryPaymentEvents.php"
+     ],
+     "file": "docs/decisions/0003-retry-mollie-webhooks.md",
+     "html": "",
+     "headings": [],
+     "sections": [
+      {
+       "heading": "Context",
+       "html": "<p>Mollie sometimes can&#39;t reach the shop, and a missed webhook left orders on <code>open</code>.</p>"
+      },
+      {
+       "heading": "Decision",
+       "html": "<p>The shop reads the payment again and retries <strong>three times</strong>, after 1, 5 and 30 minutes.</p><ul><li>After three failures the order needs attention.</li><li>The admin lists those orders.</li></ul>"
+      },
+      {
+       "heading": "Consequences",
+       "html": "<p>An order is never left on <em>open</em> without someone seeing it. See <a href=\"https://docs.mollie.com/overview/webhooks\">Mollie&#39;s webhooks</a>.</p>"
+      }
+     ]
+    },
+    {
+     "id": "d-0002",
+     "number": "0002",
+     "title": "Wishlists live in the browser until you sign in",
+     "date": "2026-10-28",
+     "status": "proposed",
+     "relatedFiles": [],
+     "file": "by the Chief",
+     "html": "",
+     "headings": [],
+     "sections": [
+      {
+       "heading": "Decision",
+       "html": "<p>A wishlist without an account lives in the browser; signing in moves it to the account.</p>"
+      }
+     ]
+    },
+    {
+     "id": "d-mem-1",
+     "number": "",
+     "title": "Prices include VAT everywhere in the shop",
+     "date": "2026-10-12",
+     "status": "accepted",
+     "relatedFiles": [],
+     "file": "Memory: Decisions/Groene Fiets",
+     "html": "<p>Prices include VAT everywhere in the shop (GFW-3).</p>",
+     "headings": [],
+     "sections": []
+    }
+   ]
+  },
+  "01a1b19a-2be5-77c9-94a7-49c1eb4154a3": {
+   "decisions": []
+  },
+  "demo-project-kda": {
+   "decisions": []
+  }
+ }
+}

@@ -1,0 +1,30 @@
+ Chief · Claude Code                ◆ 2 │ Docs · GFW Groene Fiets webshop
+> Split GA-403's plan into cards        │ 0003 · Retry failed Mollie webhooks three times
+                                        │ accepted · Decided 2026-11-03 · docs/decisions/0003-retry-mollie-webhooks.md
+● I'll make one card per phase, in Backl│
+og.                                     │ Context
+                                        │ Mollie sometimes can't reach the shop, and a missed webhook left orders on
+● hersir - create_task (MCP)            │ `open`.
+  ⎿  Made GA-404 in Backlog             │
+● hersir - move_task (MCP)              │ Decision
+  ⎿  Waiting for your OK: move GFW-7 to │ The shop reads the payment again and retries three times, after 1, 5 and 30
+In progress                             │ minutes.
+                                        │
+>                                       │ • After three failures the order needs attention.
+                                        │ • The admin lists those orders.
+                                        │
+                                        │ Consequences
+                                        │ An order is never left on open without someone seeing it. See Mollie's
+                                        │ webhooks (https://docs.mollie.com/overview/webhooks).
+                                        │
+                                        │ Related files
+                                        │   app/Jobs/RetryPaymentEvents.php
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │ Esc back
+ ◆ 8 need you   ● 3 at work                                                                          Demo data   ? keys

@@ -563,6 +563,147 @@ A chat of the Chief's that waits for you, to answer it: Enter on it in the Inbox
   empty file sends nothing and says so; an editor that ends with an error sends nothing either).
 - **×** (`x`, outside the box): as in the Inbox.
 
+### Memory (`views/memory.rs`, GA-415)
+
+Memory's notes, as the window's Memory page has them (`src/pages/MemoryPage.tsx`). It opens from the sidebar, `>memory`,
+`>memory [note]` and the search.
+
+- **The notes** (`memory_notes`): a group per folder (bold, with its count), each note's title and when it changed
+  (`text-3`); Enter reads the selected one. The header: `Memory` and how many; `Memory off` in `warning` while it is off.
+- **A note:** the header shows its path. Under it `Updated 2h ago by Backend Agent · version 4` (`text-3`), its
+  properties (the frontmatter) as `name  value`, and its text as Markdown, as a card's description is drawn.
+- **Its links:** `Links` (its `[[…]]`, found as the window finds them: by title, a path picking between notes of one
+  title, its own folder first) and `Linked from` (the notes whose links find it). Enter selects the first link in sight,
+  ↑ ↓ the next, Enter follows it. A link to no note says `No note yet`, and Enter makes that note.
+- **The search** (`/` in Memory; elsewhere `/` searches cards, notes and docs): typed on the bottom line, `memory_search`
+  as you type (words, "phrases", `path:` and `tag:`), each note with the line that matched. Enter keeps the results, Esc
+  stops.
+- **Recently changed** (`r`, `memory_recent`): each note's last version, who wrote it (`You`, or an agent `in a run on
+  GFW-3`), when and its version.
+- **New** (`n`, `>memory add`): its path on the bottom line, then your editor with the window's template; saving it makes
+  the note (`memory_create`) and opens it. A path that exists already or a title with `* " \ < > : | ? # ^ [ ]` is
+  refused in the window's words.
+- **Edit** (`e`): the note in your editor, saved as a new version (`save_doc` with its version). A note someone else saved
+  meanwhile is refused with Hersir's sentence.
+- **Move** (`m`): a new path (`memory_move`).
+- **Memory on or off** (`M`), for every agent (`set_memory_enabled`).
+- **Empty:** "No notes yet" and "Agents keep what they learn here, and the Chief its notes. n makes a note."
+- Esc goes back from a link to the note, from a note to where it was opened (to the notes when Memory opened on it, by
+  the search or `>memory <note>`, as Docs goes to the project's list), then out of Memory.
+
+### Docs (`views/docs.rs`, GA-415)
+
+A project's docs and its decision records, as the window has them: the docs of the project's Docs tab (`list_docs`,
+`get_doc`) and the decisions of its Docs page (`docs_index`'s `decisions`; the page's web server, `docs_serve`, stays in
+the window). It opens from the sidebar, `>doc`, `>doc [title]` and the search, on the project in view, else the first;
+`p` picks another project with the fuzzy finder.
+
+- **The header:** `Docs · GFW Groene Fiets webshop`; on the right where it is scrolled to.
+- **The list:** `Docs 2`, each doc's title with `v4 · 2h ago`; then `Decisions 3`, the latest first: date, number, title
+  and status (`text-2`). Empty: "No docs yet: n writes one." and "No decisions yet: they come from
+  docs/decisions/NNNN-title.md, the Chief's records and the decision notes in Memory." When Hersir says Docs is off for
+  the project: "Docs is off for this project: turn it on in the project's settings, under Docs."
+- **A doc:** its title (bold), `GFW Groene Fiets webshop · version 4 · saved 2h ago` (`text-3`), then its text as
+  Markdown, without a first heading that only repeats the title.
+- **A decision:** `0003 · title` (bold); then its status, `Decided <date>` and its file; then each part (Context,
+  Decision, Consequences…) with its heading bold, then its related files. Hersir's HTML for it is turned back into
+  Markdown to draw it.
+- **Writing:** `e` opens the doc in your editor; saving there makes a new version (`save_doc` from the version you read),
+  and closing without a change saves nothing. When someone saved meanwhile, Hersir's sentence shows with "Save yours as a
+  new version?": Enter saves yours from the current version, Esc discards yours (the window's conflict bar). `n` and `>doc
+  add` ask for a title (`create_doc`), then show the new doc and open your editor. `r` renames it (`rename_doc`).
+- The bottom line says what the keys do. Esc goes back to the list (on the doc or decision you read), then back.
+
+### Usage (`views/usage.rs`, GA-415)
+
+As the window's Usage page (`src/pages/UsagePage.tsx`: `usage_summary`, `subscription_limits`). It opens from the sidebar
+and `>usage`.
+
+```text
+ Usage · This month · 1 Nov – 6 Nov                                  1–16 of 39
+ p Today · P 30 days · s the subscriptions' limits
+ API cost        $8.95  an estimate at API prices, not a bill
+                 + an unknown cost for 1 run
+ Input tokens    6.71M  cache reads and writes count as input
+ Output tokens   157K
+ Runs            23 runs · 7 chat turns
+
+ API cost per day · $8.95 + unknown in 6 days
+ 1 Nov  █▏                                        $0.07 · 55.3K tokens
+ 2 Nov  █████████████████████▉                    $1.44 · 1.11M tokens
+ 3 Nov  ████████████████████████████████████▍     $2.40 · 1.84M tokens
+```
+
+- **The header:** `Usage · This month · 1 Nov – 6 Nov`, or `Usage · Subscription`. The line under it says what `p`, `P`
+  and `s` do. The periods are the window's: Today, 7 days, 30 days, This month (first, as in the window).
+- **Usage:** API cost (`+ an unknown cost for 1 run` under it when there is one), input tokens, output tokens, and runs
+  and chat turns. Then the cost per day, a bar per UTC day in eighths (`█▉▊▋▌▍▎▏`, in `text-2`) with the cost and tokens
+  beside it; the bars are tokens when no run reported a cost.
+- **Per agent and per project:** two lines each: the name and the cost, then a share bar, the share, runs, input and
+  output. The projects end with "Chat (no project)" and "Cards without a project". The numbers are the window's, so they
+  add up to the same total. The cost note comes last. The window's Total, Agents and Projects tabs are one page here.
+- **Empty:** "No runs this month." and the window's line under it.
+- **Subscription** (`s`): each coding CLI with its kind and account folder; each limit with a bar and its share
+  (`warning` from 80%, `danger` once reached), or "Not reported yet"; under it `Resets in 2h 10m · as of 12m ago · a
+  window of 5 hours`. Then where the numbers come from, the agents on it (`(paused)`), the chats that run on it, and the
+  window's note. Times are relative here, where the window says clock times.
+
+### Settings (`views/settings.rs`, GA-415)
+
+The window's Settings that work without the window, a section at a time, each with the window's own commands and words.
+Each section is a part of its own (`views/settings/<key>.rs`, the trait `Part`): Runs and limits, Coding CLIs, MCP servers,
+Notifications, Data and backups, Worktrees, Updates, Remote, Claude Desktop, Hersir Cloud, Terminal key; Appearance and
+GitHub and Bitbucket say "Open it in the window: hersir --window."
+
+- **Runs and limits:** the window's Runs fields (runs at once with its warning, memory for agent runs and per run, CPU,
+  spend, minutes and tool calls per run and per chat answer), Pause all agents, Ask the Chief first, and the screenshot
+  limits, each with the window's hint and checks. **Coding CLIs:** Claude Code's program and Detect, the other CLIs
+  (add, change, `x` remove, find the installed ones: `list_clis`, `find_clis`, `save_clis`). **MCP servers:** each
+  server, its tools and their risk, and whether the Chief's use of it is Allow or Ask for my OK (`save_agent_mcp`); sign
+  out, `x` remove. Adding, importing, editing and signing in to a server stay in the window. **Notifications:** the four
+  switches. **Worktrees:** the finished cards' worktrees, `x` removes one (anyway, after a question, with uncommitted
+  changes), Remove all. **Claude Desktop:** connect, connect again, disconnect.
+- **Data and backups:** the data folder; the backup settings (folder, when, also when I quit, keep), the last and next
+  backup, Back up now (`back_up_now`), the backups in the folder; Enter on one restores it after the window's question
+  ("Restore the backup of 3h ago? Hersir restarts to finish."): `start_restore`, then Restart now (`restart_to_restore`).
+  Restoring from another folder or from Hersir Cloud stays in the window. **Updates:** the window's lines, Check now,
+  New releases on or off, Update to <version> and its steps, then Restart Hersir (`restart_gizai`). **Remote:** on or
+  off, keep awake, the paired devices (`x` removes one), and Add a device: its QR code drawn in half blocks (the
+  window's `src/lib/qr.ts`, ported), the code to type and how long it works, then the window's question to add the device
+  that joined (`remote_pair_answer`). **Hersir Cloud:** this computer's name, the account, storage, your computers (`x`),
+  Cloud Backup; signing in and the recovery code stay in the window (Hersir's sign-in waits for the browser longer than a
+  terminal call may). **Terminal key:** its fingerprint, when it was made and last used (`terminal_client_status`); Make a
+  new key asks first ("Make a new terminal key? The old one stops working at once."), then `terminal_client_new_key`.
+
+```text
+ Settings · Runs and limits
+ Runs and limits       │ Runs at once            3
+ Coding CLIs           │ Memory for agent runs   16 GB
+ MCP servers           │ Memory per run          8 GB
+ Notifications         │ …
+ Enter change
+```
+
+- **The header:** `Settings` (in the focus colour while the pane has the focus) and the section shown; on the right where
+  it is scrolled to.
+- **The sections** on the left, 24 columns and a `│` in `line-2`, from 70 columns (the pane's); narrower the list and a
+  section show one at a time. The section shown is in the focus colour; while the keys go to the list it has the
+  `selected` fill.
+- **A section:** its values, each name in `text-3` in a column of 24 (narrower in a narrow pane), and the rows you act on;
+  the chosen one has the `selected` fill. The bottom line says what its keys do (`Enter change`, `Enter switch`, `x
+  remove`).
+- **Changing a value** asks on the bottom line (a question of `form.rs`, starting with the value now): Enter saves it as
+  the window's Save settings does (`get_settings`, the field changed, `save_settings`); a value the window refuses is
+  refused with the window's sentence. A switch saves at once.
+- **Restore and Make a new key can't be undone:** they ask first on the bottom line (Enter does it, Esc doesn't). After a
+  restore or an update Hersir restarts, the status bar says `Reconnecting…` and hersir-tui connects again by itself (see
+  Connecting); after a new terminal key it reconnects with the new key from the keychain, and the old one is refused.
+- **Live:** a section loads again when Hersir says what it shows changed: the `settings` rows, `backups-changed`,
+  `restore-changed`, `update-changed` (`live::SETTINGS_EVENTS`). Remote's pairing and Hersir Cloud's sign-in get no event
+  in the terminal: while one waits, its section asks again every 2 seconds and draws each second (`View::due`,
+  `View::tick`, as the Chief's pane), and only then.
+- **`--demo`** shows sample settings; its writes say "The demo doesn't change this: it has no Hersir."
+
 ## The command line (GA-419)
 
 Hersir's commands start with `>` (Jefsev, 7 Dec 2026): `/` stays Claude Code's and Codex's, `:` vim's, so Hersir's
@@ -603,7 +744,7 @@ commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
   outside the list closes it. While it is open every character is text (q, ?, j, k, g and G too). ↑ on an empty
   prompt's first row brings back the commands you ran, newest first (this session only; ↓ goes forward again); on any
   other row, or before you ran one, ↑ chooses the row above.
-- **Words that are no command search the cards** (`>wishlist` finds GFW-5, Enter opens it). Words that are neither:
+- **Words that are no command search** as `/` does (`>wishlist` finds GFW-5, Enter opens it). Words that are neither:
   `No command >xyz. Type > to see them.` in the status line, in `danger`; an argument that matches nothing: `No card
   ZZZ-9.`
 - **From the Chief's pane** (`>` at the start of a message, see Commands) the command line opens over the pane: `>`
@@ -613,8 +754,10 @@ commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
   Ctrl+] are its, none of it reaches the CLI; Esc or Ctrl+C closes the questions and makes nothing, and the pane has the
   keys again.
 - **`/`** opens the same prompt with `/` over every open card (`Data.tasks`), matched by id and title, best match first:
-  `GFW-5  Wishlist: save a bike for later · To do · Groene Fiets webshop`. Enter opens the card in the board's pane. In a
-  card `/` stays find in this card.
+  `GFW-5  Wishlist: save a bike for later · To do · Groene Fiets webshop`; after the cards Memory's notes (by path and
+  title, `memory_notes`) and every project's docs (by title and project, `list_docs`), GA-415 (`commands::found`).
+  Its title is `Search`. Enter opens the card, the note in Memory or the doc in Docs, in the board's pane. In a card `/`
+  stays find in this card.
 
 ### The fuzzy finder
 
@@ -670,12 +813,17 @@ chief`.
  Board            │ Chief                                  │ My team · All projects                        ← 1–2 of 7 →
  Inbox          8 │                                        │ Backlog 3                    To do 5
  Runs           3 │                                        │ ──────────────────────────── ─────────────────────────────
+ Memory           │                                        │   KADE-4 Driver app: offlin…   GFW-3 Postcode and house n…
+ Docs             │                                        │     Low                          Medium
+ Usage            │                                        │ ◆ KADE-5 Driver app: sign-o… ◆ GFW-5 Wishlist: save a bik…
+ Settings         │                                        │     On hold · Frontend Agent     On hold · Medium · Front…
 ```
 
 - **Its sections** (`SECTIONS` in `sidebar.rs`, each with the route it opens; a later card adds its line there): Board,
-  Inbox with the needs-you count (gold, as the status bar's), Runs with the at-work count (teal); a count of 0 shows
-  nothing. The section open in the board's pane (the board, the Inbox, At work, or the one under a card opened from it)
-  is in the focus colour.
+  Inbox with the needs-you count (gold, as the status bar's), Runs with the at-work count (teal), then Memory, Docs, Usage
+  and Settings (GA-415); a count of 0 shows nothing. The section open in the board's pane (the board, the Inbox, At work,
+  Memory, Docs, Usage, Settings, or the one under a card opened from it) is in the focus colour. Memory, Docs, Usage and
+  Settings open over the board (one open already comes to the top); Esc goes back to the board.
 - **18 columns and a `│`** in `line-2`. From 120 columns: sidebar, Chief, board. From 80: the sidebar beside the one pane
   shown. Under 80: it floats over the pane (on `float`) and hides after a pick.
 - **Keys:** while shown it comes first for Tab and Shift+Tab; with the focus ↑ ↓ (k j), g G choose a section (the
@@ -1016,6 +1164,60 @@ for your OK: `a` approve, `d` discard, `A` approve all, `↑` `↓` (`j` `k`) ch
 
 While the box takes text every character is text (`q`, `?`, `i` and `e` too), as in a search.
 
+### Memory
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The note above, below; in a note: scroll, or the link above, below |
+| `Enter` | Read the selected note; in a note: select a link (the first in sight), then follow it |
+| `/` | Search the notes: words, "phrases", path: and tag: |
+| `r` | Recently changed: who wrote each note last |
+| `n` | A new note: its path, then your editor |
+| `e` | Edit the note in your editor |
+| `m` | Move the note: a new path |
+| `M` | Memory on or off, for every agent |
+| `PgUp` `PgDn`, `Space` | A page up or down |
+| `g` `G`, `Home` `End` | Top, bottom |
+| `Esc` | Back: the link, the note, then out of Memory |
+
+### Docs
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `k` `j` | The doc or decision above, below; reading one: scroll a line |
+| `Enter` | Read the selected doc or decision |
+| `e` | Write the doc in your editor: saving it saves a new version |
+| `n` | A new doc: its title, then your editor |
+| `r` | Rename the doc |
+| `p` | Another project's docs |
+| `PgUp` `PgDn`, `Space` | A page up, down |
+| `g` `G`, `Home` `End` | The first, the last; reading: top, bottom |
+| `Esc` | Back to the list, then back |
+
+### Usage
+
+| Keys | Does |
+|---|---|
+| `p` `P` | The next period, the one before (Today, 7 days, 30 days, This month) |
+| `s` | The Subscription tab; `s` again the usage |
+| `u` | The usage: totals, per day, per agent, per project |
+| `↑` `↓` `k` `j` | Scroll a line |
+| `PgUp` `PgDn`, `Space` | Scroll a page |
+| `g` `G`, `Home` `End` | Top, bottom |
+| `Esc` | Back |
+
+### Settings
+
+| Keys | Does |
+|---|---|
+| `↑` `↓` `j` `k` | A section; in a section: a row |
+| `Enter`, `→` `l` | Go into the section; on a row: do it (change, switch, make…) |
+| `x` | On a device, a computer, a worktree, a CLI or an MCP server: remove it (asks first) |
+| `L` | On an MCP server: list its tools again |
+| `PgUp` `PgDn` | A page up or down |
+| `g` `G`, `Home` `End` | The first, the last |
+| `Esc`, `←` `h` | Back to the sections, then back |
+
 ### Commands
 
 `?` lists them after the keys, from each view's `INFO.commands` and `commands::OWN`, in this order. A later card adds its
@@ -1063,6 +1265,12 @@ commands here and in its view's module.
 | `>approve` | The Chief's calls that wait for your OK (as y) |
 | `>runs` | At work: the runs that work now (as w) |
 | `>inbox` | The Inbox: what needs you (as i) |
+| `>memory [note]` | Memory: its notes; with a note, read it (e edits it) |
+| `>memory add` | A new note: its path, then your editor |
+| `>doc [title]` | Docs: the project's docs; with a doc, read it |
+| `>doc add` | A new doc in the project in view: its title, then your editor |
+| `>usage` | Usage: tokens and cost, and the subscriptions' limits |
+| `>settings [section]` | Settings; with a section, that one |
 | `>sidebar` | Show or hide the sidebar |
 | `>edit [project]` | Open a file of the project's folder in your editor |
 | `>keys` | The keys and the commands (as ?) |
@@ -1300,7 +1508,8 @@ example's `--config`, and the program's own escape sequences in a pseudo-termina
 
 The views ask a `Source` (`source.rs`) for the window's own commands by name and arguments (`list_tasks`, `get_task`,
 `get_team`, `get_builds_on`, `list_comments`, `list_runs`, `list_files`, `live_runs`, `run_events`, `list_projects`,
-`list_teams`, `you_id`, `list_chat_threads`, `pending_actions`, `chat_messages`, `chat_live`, `card_changes`,
+`list_teams`, `you_id`, `list_chat_threads`, `pending_actions`, `chat_messages`, `chat_live`, `card_changes`, for
+Memory, Docs, Usage and Settings (GA-415) their own reads and writes, each named in its view's section,
 `run_changes`, `card_file_diff`, `list_screenshots`, and to the terminal `open_file` and `screenshot_bytes` with the file's
 path: `src/api.ts`) and its writes (`approve_pending_action`, `approve_pending_actions`, `discard_pending_action`,
 `send_chat`, `dismiss_chat`, `update_task` with `hold: ""`; for a card's actions `list_users`, `suggest_agent`,

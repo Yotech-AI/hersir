@@ -24,7 +24,7 @@ macro_rules! views {
     };
 }
 
-views![board, card, chief, work, run, inbox, chat, changes, shots, files];
+views![board, card, chief, work, run, inbox, chat, changes, shots, files, memory, docs, usage, settings];
 
 /// A view's entry in the view list.
 pub struct ViewInfo {
@@ -209,7 +209,8 @@ pub trait View {
         Reply::Ignored
     }
     /// When it wants `tick` though nothing happens (the Chief's pane: when its typing has had no output for
-    /// `chief::STALE`): the program comes back then.
+    /// `chief::STALE`; Settings each second while a pairing's code runs out or a sign-in waits): the program comes back
+    /// then, and draws after it.
     fn due(&self) -> Option<Instant> {
         None
     }
@@ -226,4 +227,12 @@ pub trait View {
 /// Opens a route's view, by the name in the view list.
 pub fn open(route: &Route, ctx: &Ctx) -> Option<Box<dyn View>> {
     VIEWS.iter().find(|v| v.name == route.view).map(|v| (v.open)(route, ctx))
+}
+
+/// What the views add to the search (`/`, and words after `>` that are no command), after the cards: Memory's notes
+/// (their id starts with `note:`), then the projects' docs (`doc:`) (GA-415).
+pub fn found(ctx: &Ctx) -> Vec<crate::finder::Item> {
+    let mut items = memory::found(ctx);
+    items.extend(docs::found(ctx));
+    items
 }

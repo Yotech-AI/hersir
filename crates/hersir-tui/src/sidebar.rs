@@ -43,6 +43,11 @@ pub const SECTIONS: &[Section] = &[
     Section { name: "Board", route: "board", count: None },
     Section { name: "Inbox", route: "inbox", count: Some((Data::needs_count, Tone::Needs)) },
     Section { name: "Runs", route: "work", count: Some((Data::at_work, Tone::Live)) },
+    // GA-415
+    Section { name: "Memory", route: "memory", count: None },
+    Section { name: "Docs", route: "docs", count: None },
+    Section { name: "Usage", route: "usage", count: None },
+    Section { name: "Settings", route: "settings", count: None },
 ];
 
 /// Whether it shows, has the focus, which section is selected, and where it was drawn.
