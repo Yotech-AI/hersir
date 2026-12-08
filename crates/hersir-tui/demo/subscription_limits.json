@@ -1,1 +1,113 @@
-null
+[
+ {
+  "cliId": "claude_code",
+  "name": "Claude Code",
+  "kind": "claude_code",
+  "readable": true,
+  "accountDir": "~/.claude",
+  "limits": [
+   {
+    "key": "five_hour",
+    "name": "Session",
+    "windowMinutes": 300,
+    "reading": {
+     "key": "five_hour",
+     "usedPercent": 42,
+     "status": "allowed",
+     "resetsAt": 1793988834454,
+     "resetsText": null,
+     "windowMinutes": 300,
+     "observedAt": 1793980314454,
+     "runId": null
+    }
+   },
+   {
+    "key": "seven_day",
+    "name": "Weekly",
+    "windowMinutes": 10080,
+    "reading": {
+     "key": "seven_day",
+     "usedPercent": 83,
+     "status": "allowed_warning",
+     "resetsAt": 1794254634454,
+     "resetsText": null,
+     "windowMinutes": 10080,
+     "observedAt": 1793980314454,
+     "runId": null
+    }
+   },
+   {
+    "key": "seven_day_overage_included",
+    "name": "Fable",
+    "windowMinutes": 10080,
+    "reading": null
+   }
+  ],
+  "agents": [
+   {
+    "agentId": "01a1b19a-2be3-7a00-0001-agentfront",
+    "name": "Frontend Agent",
+    "roleKey": "frontend",
+    "status": "active",
+    "isLead": false
+   },
+   {
+    "agentId": "01a1b19a-2be3-7a00-0002-agentback",
+    "name": "Backend Agent",
+    "roleKey": "backend",
+    "status": "active",
+    "isLead": false
+   },
+   {
+    "agentId": "01a1b19a-2be3-7a00-0004-agentlead",
+    "name": "Chief",
+    "roleKey": "lead",
+    "status": "active",
+    "isLead": true
+   }
+  ],
+  "leadChat": true,
+  "chats": 0
+ },
+ {
+  "cliId": "codex",
+  "name": "Codex",
+  "kind": "codex",
+  "readable": true,
+  "accountDir": "~/.codex",
+  "limits": [
+   {
+    "key": "primary",
+    "name": "5-hour window",
+    "windowMinutes": 300,
+    "reading": null
+   },
+   {
+    "key": "secondary",
+    "name": "Weekly window",
+    "windowMinutes": 10080,
+    "reading": {
+     "key": "secondary",
+     "usedPercent": 12,
+     "status": null,
+     "resetsAt": 1794413034454,
+     "resetsText": null,
+     "windowMinutes": 10080,
+     "observedAt": 1793891034454,
+     "runId": null
+    }
+   }
+  ],
+  "agents": [
+   {
+    "agentId": "01a1b19a-2be3-7a00-0003-agentqa",
+    "name": "QA Agent",
+    "roleKey": "qa",
+    "status": "paused",
+    "isLead": false
+   }
+  ],
+  "leadChat": false,
+  "chats": 1
+ }
+]
