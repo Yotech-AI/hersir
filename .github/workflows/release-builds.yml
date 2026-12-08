@@ -259,7 +259,7 @@ jobs:
         run: git worktree add --detach "$RUNNER_TEMP/fresh" HEAD
 
       # ... with the archive unpacked into it, installs with its own install.sh --skip-build into a scratch folder, and
-      # the installed hersir says the version.
+      # the installed hersir says the version, and so does hersir-tui, Hersir in a terminal (GA-417).
       - name: Check the archive (Linux, macOS)
         if: runner.os != 'Windows'
         shell: bash
@@ -276,9 +276,14 @@ jobs:
           got="$("$HERSIR_PREFIX/bin/hersir" --version)" || { echo "$HERSIR_PREFIX/bin/hersir --version failed: $got"; exit 1; }
           echo "hersir --version: $got"
           if [ "$got" != "hersir $VERSION" ]; then echo "The installed hersir says $got, not hersir $VERSION."; exit 1; fi
+          tui="$HERSIR_PREFIX/lib/hersir/hersir-tui"
+          got="$("$tui" --version)" || { echo "$tui --version failed: $got"; exit 1; }
+          echo "hersir-tui --version: $got"
+          if [ "$got" != "hersir-tui $VERSION" ]; then echo "The installed hersir-tui says $got, not hersir-tui $VERSION."; exit 1; fi
 
       # The same with install.ps1 -SkipBuild, in Windows PowerShell 5.1, which unpacks the zip with Expand-Archive.
-      # install.ps1 writes what the installed hersir.exe --version says into hersir-installed.txt.
+      # install.ps1 writes what the installed hersir.exe --version says into hersir-installed.txt; hersir-tui.exe, a
+      # console program, says it itself.
       - name: Check the archive (Windows)
         if: runner.os == 'Windows'
         shell: powershell
@@ -296,6 +301,9 @@ jobs:
           $got = Get-Content -LiteralPath (Join-Path $env:HERSIR_PREFIX 'hersir-installed.txt')
           "hersir --version: $got"
           if ("$got" -ne "hersir $env:VERSION") { "The installed hersir.exe says $got, not hersir $env:VERSION."; exit 1 }
+          $got = "$(& (Join-Path $env:HERSIR_PREFIX 'hersir-tui.exe') --version)".Trim()
+          "hersir-tui --version: $got"
+          if ($got -ne "hersir-tui $env:VERSION") { "The installed hersir-tui.exe says $got, not hersir-tui $env:VERSION."; exit 1 }
 
       # The archive as the run's artifact, by its own name: for SHA256SUMS and the release, or for QA on a pull request.
       # Stored as it is: it is compressed already. A run that is run again replaces it.
