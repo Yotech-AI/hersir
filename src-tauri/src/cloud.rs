@@ -136,7 +136,7 @@ impl Config {
         if let Some(key) = set("HERSIR_CLOUD_ENTITLEMENT_KEY") {
             match entitlement::public_key(&key) {
                 Ok(k) => c.entitlement_key = Some(k),
-                Err(e) => eprintln!("gizai: HERSIR_CLOUD_ENTITLEMENT_KEY isn't used: {e}"),
+                Err(e) => eprintln!("hersir: HERSIR_CLOUD_ENTITLEMENT_KEY isn't used: {e}"),
             }
         }
         c
@@ -338,7 +338,7 @@ fn device_sent(st: &AppState) -> Option<DeviceSent> {
 
 fn set_device_sent(st: &AppState, sent: &DeviceSent) {
     if let Err(e) = settings::set(&st.db, DEVICE_SENT_KEY, &Some(sent)) {
-        eprintln!("gizai: keeping what Hersir Cloud took of this computer failed: {e}");
+        eprintln!("hersir: keeping what Hersir Cloud took of this computer failed: {e}");
     }
 }
 
@@ -375,7 +375,7 @@ fn last_error(st: &AppState) -> Option<LastError> {
 fn set_last_error(st: &AppState, message: Option<&str>) {
     let e = message.map(|m| LastError { at: ids::now_ms(), message: m.to_string() });
     if let Err(err) = settings::set(&st.db, LAST_ERROR_KEY, &e) {
-        eprintln!("gizai: keeping Cloud Backup's last error failed: {err}");
+        eprintln!("hersir: keeping Cloud Backup's last error failed: {err}");
     }
 }
 
@@ -511,13 +511,13 @@ fn forget(st: &AppState, account: &AccountSetting, all: bool) {
     }
     for what in whats {
         if let Err(e) = st.keychain.delete(&keychain_key(&account.id, what)) {
-            eprintln!("gizai: removing Hersir Cloud's {what} from the keychain failed: {e}");
+            eprintln!("hersir: removing Hersir Cloud's {what} from the keychain failed: {e}");
         }
     }
     if account_setting(st).is_some_and(|a| a.id == account.id)
         && let Err(e) = write_account(st, None)
     {
-        eprintln!("gizai: forgetting the Hersir Cloud account failed: {e}");
+        eprintln!("hersir: forgetting the Hersir Cloud account failed: {e}");
     }
     let _ = settings::set(&st.db, LAST_BACKUP_KEY, &None::<LastBackupSetting>);
     *lock(&st.cloud.seen) = Seen::default();
@@ -564,7 +564,7 @@ fn session(st: &AppState) -> Result<Session, String> {
             Err(failed(st, &s, e))
         }
         Err(e) => {
-            eprintln!("gizai: renewing this computer's Hersir Cloud token failed, so it goes on with the one it has: {e}");
+            eprintln!("hersir: renewing this computer's Hersir Cloud token failed, so it goes on with the one it has: {e}");
             Ok(Session { cfg, account, api })
         }
     }
@@ -589,11 +589,11 @@ fn failed(st: &AppState, s: &Session, e: CloudError) -> String {
             message
         }
         CloudError::Network(why) | CloudError::Storage(why) => {
-            eprintln!("gizai: Hersir Cloud: {why}");
+            eprintln!("hersir: Hersir Cloud: {why}");
             UNREACHABLE.into()
         }
         CloudError::Server { status, message, .. } if status >= 500 => {
-            eprintln!("gizai: Hersir Cloud answered {status}: {message}");
+            eprintln!("hersir: Hersir Cloud answered {status}: {message}");
             UNREACHABLE.into()
         }
         CloudError::ReadOnly(m) => {
@@ -655,7 +655,7 @@ fn refresh_plan(st: &AppState, s: &Session) -> Result<(), String> {
     checked.map(drop).map_err(|e| {
         // without the key every refresh would say so
         if s.cfg.entitlement_key.is_some() {
-            eprintln!("gizai: Hersir Cloud's plan isn't shown: {e}");
+            eprintln!("hersir: Hersir Cloud's plan isn't shown: {e}");
         }
         e.to_string()
     })
@@ -839,7 +839,7 @@ fn register(st: &AppState, cfg: &Config, browser_token: &str) -> Result<(), Stri
     };
     let r = Api::register(&cfg.server, browser_token, &device).map_err(|e| match e {
         CloudError::Network(why) | CloudError::Storage(why) => {
-            eprintln!("gizai: Hersir Cloud: {why}");
+            eprintln!("hersir: Hersir Cloud: {why}");
             UNREACHABLE.to_string()
         }
         e => e.to_string(),
@@ -891,7 +891,7 @@ pub fn set_name(st: &AppState, name: &str) -> Result<CloudStatus, String> {
                 }
                 Err(e) => {
                     let why = failed(st, &s, e);
-                    eprintln!("gizai: telling Hersir Cloud this computer's new name failed, it is told later: {why}");
+                    eprintln!("hersir: telling Hersir Cloud this computer's new name failed, it is told later: {why}");
                 }
             }
         }
@@ -930,7 +930,7 @@ pub(crate) fn tell_device(st: &AppState, api: &Api, account: &str, devices: Opti
         Err(e @ (CloudError::SignedOut(_) | CloudError::Removed(_))) => {
             refused(st, e);
         }
-        Err(e) => eprintln!("gizai: telling Hersir Cloud this computer's name and version failed, it is told later: {e}"),
+        Err(e) => eprintln!("hersir: telling Hersir Cloud this computer's name and version failed, it is told later: {e}"),
     }
 }
 
@@ -963,7 +963,7 @@ pub fn sign_out(st: &AppState) -> Result<CloudStatus, String> {
             && let Ok(api) = Api::new(&cfg.server, &t.token)
             && let Err(e) = api.remove_device("me", false)
         {
-            eprintln!("gizai: signing out on Hersir Cloud failed, so only this computer forgets the sign-in: {e}");
+            eprintln!("hersir: signing out on Hersir Cloud failed, so only this computer forgets the sign-in: {e}");
         }
         forget(st, &a, true);
     }
@@ -1279,7 +1279,7 @@ fn run(slot: Slot, reason: Reason, stop: &dyn Fn() -> bool) -> Result<CloudLast,
         }
         Err(message) if message == STOPPED => {}
         Err(message) => {
-            eprintln!("gizai: the {} backup to Hersir Cloud failed: {message}", reason.as_str());
+            eprintln!("hersir: the {} backup to Hersir Cloud failed: {message}", reason.as_str());
             if account(st, &st.cloud.config()).is_some() {
                 set_last_error(st, Some(message));
             }

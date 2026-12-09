@@ -3,7 +3,7 @@
 //! each process it ends another way (a cgroup's `cgroup.kill`, a Windows job, a program of its own it gives up on),
 //! writes one line to Hersir's log (stderr, which a release build points at its log file, `src-tauri/src/logs.rs`):
 //!
-//! `2026-11-26T10:59:12Z gizai: SIGTERM to pid 12345 (chromium) in /user.slice/…/gizai-runs-1a2b3c4d.slice/gizai-0123456789abcdef.scope: a run left it running in its scope`
+//! `2026-11-26T10:59:12Z hersir: SIGTERM to pid 12345 (chromium) in /user.slice/…/gizai-runs-1a2b3c4d.slice/gizai-0123456789abcdef.scope: a run left it running in its scope`
 //!
 //! The time (UTC), the signal, the pid or process group, the process's name (of a group: its leader's), where it ran
 //! (Linux: its cgroup, which names the scope or the app it belongs to) and why. Only what reached a process is logged:
@@ -41,7 +41,7 @@ impl Sent {
     pub fn line(&self) -> String {
         let target = if self.group { "process group" } else { "pid" };
         let place = self.cgroup.as_deref().map(|c| format!(" in {c}")).unwrap_or_default();
-        format!("{} gizai: {} to {target} {} ({}){place}: {}", utc(self.at_ms), self.signal, self.pid, self.name, self.why)
+        format!("{} hersir: {} to {target} {} ({}){place}: {}", utc(self.at_ms), self.signal, self.pid, self.name, self.why)
     }
 }
 

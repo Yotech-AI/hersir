@@ -19,7 +19,7 @@ pub const SKIP_ENV: &str = "HERSIR_SKIP_ONBOARDING";
 /// the seed made a working app already.
 pub fn pending(st: &AppState) -> bool {
     core_onboarding::pending(&st.db).unwrap_or_else(|e| {
-        eprintln!("gizai: reading whether the first start's onboarding waits failed: {e}");
+        eprintln!("hersir: reading whether the first start's onboarding waits failed: {e}");
         false
     })
 }
@@ -38,7 +38,7 @@ pub(crate) fn skip_at_start(db: &gizai_core::db::Db) {
     if gizai_agents::env::var(SKIP_ENV).is_some_and(|v| v.trim() == "1")
         && let Err(e) = core_onboarding::skip(db)
     {
-        eprintln!("gizai: skipping the first start's onboarding ({SKIP_ENV}=1) failed: {e}");
+        eprintln!("hersir: skipping the first start's onboarding ({SKIP_ENV}=1) failed: {e}");
     }
 }
 
@@ -63,7 +63,7 @@ pub async fn finish(st: &AppState, input: OnboardingInput) -> Result<Option<(Str
     match crate::chat::send(st, None, first, None).await {
         Ok(started) => Ok(Some(started)),
         Err(e) => {
-            eprintln!("gizai: the welcome chat with the Chief could not start: {e}");
+            eprintln!("hersir: the welcome chat with the Chief could not start: {e}");
             Ok(None)
         }
     }

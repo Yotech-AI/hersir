@@ -108,7 +108,7 @@ pub fn take_over(st: &AppState, project: &Project, task: &Task, repo: &Path, bas
             Ok(wt) => {
                 // GA-210: the finished card's runs' temp folder is named after its old place; the new card gets its own
                 if let Err(e) = worktree::remove_run_temp(&st.temp_base, &from) {
-                    eprintln!("gizai: couldn't remove the temp folder of {}'s worktree: {e}", card.identifier);
+                    eprintln!("hersir: couldn't remove the temp folder of {}'s worktree: {e}", card.identifier);
                 }
                 if let Some(bytes) = plan.emptied {
                     let said = format!("took over {}'s worktree and emptied its build folder (target/, {}): it was over {}",
@@ -118,7 +118,7 @@ pub fn take_over(st: &AppState, project: &Project, task: &Task, repo: &Path, bas
                 }
                 return Some(wt);
             }
-            Err(e) => eprintln!("gizai: {} couldn't take over the worktree {}: {e}", task.identifier, from.display()),
+            Err(e) => eprintln!("hersir: {} couldn't take over the worktree {}: {e}", task.identifier, from.display()),
         }
     }
     None

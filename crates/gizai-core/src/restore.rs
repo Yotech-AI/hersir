@@ -467,7 +467,7 @@ pub fn open(data_dir: &Path) -> Result<(Db, Option<RestoreResult>)> {
     let before = match swap(data_dir, &staged, now) {
         Ok(before) => before,
         Err(why) => {
-            eprintln!("gizai: restoring {} failed: {why}", m.name);
+            eprintln!("hersir: restoring {} failed: {why}", m.name);
             let aside = set_aside(&rdir, &rdir.join(STAGED_DB), &m.name);
             let _ = cancel(data_dir);
             let kept = aside.map(|p| format!(" The snapshot's database is in {}.", p.display())).unwrap_or_default();
@@ -476,7 +476,7 @@ pub fn open(data_dir: &Path) -> Result<(Db, Option<RestoreResult>)> {
     };
     // swapped: from now on nothing is staged, so a restore is applied once, whatever happens next
     if let Err(e) = remove_file_if_there(&rdir.join(STAGED)) {
-        eprintln!("gizai: removing {} failed: {e}", rdir.join(STAGED).display());
+        eprintln!("hersir: removing {} failed: {e}", rdir.join(STAGED).display());
     }
     match Db::open(&path) {
         Ok(db) => {
@@ -493,7 +493,7 @@ pub fn open(data_dir: &Path) -> Result<(Db, Option<RestoreResult>)> {
             Ok((db, Some(result)))
         }
         Err(e) => {
-            eprintln!("gizai: the restored data of {} couldn't be opened: {e}", m.name);
+            eprintln!("hersir: the restored data of {} couldn't be opened: {e}", m.name);
             // the restored database (and what its open left beside it) goes aside, then today's comes back
             let aside = set_aside(&rdir, &path, &m.name);
             for end in ["-wal", "-shm", "-journal"] {
@@ -531,7 +531,7 @@ fn opened_with(path: &Path, result: RestoreResult) -> Result<(Db, Option<Restore
 
 fn keep_result(db: &Db, result: &RestoreResult) {
     if let Err(e) = settings::set(db, scope::RESTORE_RESULT, &Some(result)) {
-        eprintln!("gizai: keeping the restore's result failed: {e}");
+        eprintln!("hersir: keeping the restore's result failed: {e}");
     }
 }
 
@@ -569,7 +569,7 @@ fn set_aside(rdir: &Path, db_file: &Path, snapshot: &str) -> Option<PathBuf> {
     match moved {
         Ok(()) => Some(dest),
         Err(e) => {
-            eprintln!("gizai: moving the restored database {} to {} failed: {e}", db_file.display(), failed.display());
+            eprintln!("hersir: moving the restored database {} to {} failed: {e}", db_file.display(), failed.display());
             let _ = fs::remove_file(db_file);
             None
         }
@@ -778,7 +778,7 @@ fn move_blobs(rdir: &Path, data_dir: &Path) {
                         let _ = fs::set_permissions(&dest, perm);
                     }
                 }
-                Err(e) => eprintln!("gizai: moving the restored file {} into {} failed: {e}", path.display(), dest.display()),
+                Err(e) => eprintln!("hersir: moving the restored file {} into {} failed: {e}", path.display(), dest.display()),
             }
         }
     }

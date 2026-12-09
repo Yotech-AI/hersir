@@ -511,7 +511,7 @@ pub fn apply_awake(st: &AppState) {
                         .create();
                     match made {
                         Ok(k) => held = Some(k),
-                        Err(e) => eprintln!("gizai: keeping this computer awake for Use from other devices failed: {e}"),
+                        Err(e) => eprintln!("hersir: keeping this computer awake for Use from other devices failed: {e}"),
                     }
                 } else if !want {
                     held = None;
@@ -609,7 +609,7 @@ pub(crate) fn sweep_now_and_then(st: &AppState) {
     }
     let n = files::sweep_uploads(&st.data_dir, now());
     if n > 0 {
-        eprintln!("gizai: {n} files from other devices were removed after 24 hours");
+        eprintln!("hersir: {n} files from other devices were removed after 24 hours");
     }
 }
 
@@ -756,7 +756,7 @@ pub fn set(st: &AppState, change: RemoteChange) -> Result<RemoteStatus, String> 
             if let Ok(s) = crate::cloud::signed(st)
                 && let Err(e) = s.api.update_device(&gizai_cloud_client::api::DeviceChanges { remote_on: Some(false), ..Default::default() })
             {
-                eprintln!("gizai: telling Hersir Cloud that Use from other devices is off failed: {e}");
+                eprintln!("hersir: telling Hersir Cloud that Use from other devices is off failed: {e}");
             }
         }
         doorbell::switched(st);
@@ -794,7 +794,7 @@ pub fn tray_clicked(st: &AppState) {
     let _ = std::thread::Builder::new().name("gizai-remote-switch".into()).spawn(move || {
         let on = !is_on(&st);
         if let Err(e) = set(&st, RemoteChange { on: Some(on), keep_awake: None }) {
-            eprintln!("gizai: Use from other devices: {e}");
+            eprintln!("hersir: Use from other devices: {e}");
             changed(&st);
         }
     });

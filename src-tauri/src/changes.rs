@@ -247,7 +247,7 @@ pub(crate) fn save_at_merge(st: &AppState, card: &PrCard, pr: &PullRequest, tip:
         }
         Err(e) => {
             // git's words, without a login in a remote's address (GA-281)
-            eprintln!("gizai: saving {}'s changes at its merge with main as last fetched: {}", card.identifier,
+            eprintln!("hersir: saving {}'s changes at its merge with main as last fetched: {}", card.identifier,
                       gizai_agents::redact::hidden(&e.to_string()));
             None
         }
@@ -256,7 +256,7 @@ pub(crate) fn save_at_merge(st: &AppState, card: &PrCard, pr: &PullRequest, tip:
     let head = Some(pr.head_ref_oid.as_str()).filter(|h| git_changes::is_commit_id(h)).and_then(|h| git_changes::commit_of(repo, h))
         .or_else(|| tip.and_then(|t| git_changes::commit_of(repo, t)));
     let Some(head) = head else {
-        eprintln!("gizai: {}'s changes weren't saved at its merge: this repository doesn't have its pull request's latest commit", card.identifier);
+        eprintln!("hersir: {}'s changes weren't saved at its merge: this repository doesn't have its pull request's latest commit", card.identifier);
         return;
     };
     let merge = pr.merge_commit.as_ref().map(|c| c.oid.as_str());
@@ -264,7 +264,7 @@ pub(crate) fn save_at_merge(st: &AppState, card: &PrCard, pr: &PullRequest, tip:
     if let Some((base, head)) = git_changes::range_at_merge(repo, &head, merge, &mains)
         && let Err(e) = git_changes::save_range(repo, &card.identifier, &base, &head)
     {
-        eprintln!("gizai: saving {}'s changes at its merge failed: {}", card.identifier, crate::pulls::plain(e));
+        eprintln!("hersir: saving {}'s changes at its merge failed: {}", card.identifier, crate::pulls::plain(e));
     }
 }
 

@@ -534,7 +534,7 @@ fn in_agents_job(process: windows_sys::Win32::Foundation::HANDLE) {
     if agents.job.is_none() {
         agents.job = Some(Job::new().ok());
         if let Err(e) = agents.apply() {
-            eprintln!("gizai: agents' work starts without a CPU cap: Windows refused it: {e}");
+            eprintln!("hersir: agents' work starts without a CPU cap: Windows refused it: {e}");
         }
     }
     let added = match &agents.job {
@@ -545,7 +545,7 @@ fn in_agents_job(process: windows_sys::Win32::Foundation::HANDLE) {
     if let Err(e) = added
         && !SAID.swap(true, std::sync::atomic::Ordering::SeqCst)
     {
-        eprintln!("gizai: agents' work starts outside the agents' job, without its CPU cap: {e}");
+        eprintln!("hersir: agents' work starts outside the agents' job, without its CPU cap: {e}");
     }
 }
 

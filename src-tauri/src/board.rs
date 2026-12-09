@@ -136,7 +136,7 @@ fn tick_now(st: &AppState, now: i64) -> Option<tokio::task::JoinHandle<CheckSumm
         return None;
     }
     let _ = core_board::touch(&st.db, &agent.actor_id, now);
-    let all = findings(st, now).map_err(|e| eprintln!("gizai: the board check failed: {e}")).ok()?;
+    let all = findings(st, now).map_err(|e| eprintln!("hersir: the board check failed: {e}")).ok()?;
     let new = core_board::new_findings(&st.db, &agent.actor_id, &all).ok()?;
     if new.is_empty() {
         return None;
@@ -144,6 +144,6 @@ fn tick_now(st: &AppState, now: i64) -> Option<tokio::task::JoinHandle<CheckSumm
     let prompt = check_prompt(st, &all, &new);
     match chat::start_check(st, agent, prompt, core_board::seen_of(&all)) {
         Ok(done) => Some(done),
-        Err(e) => { eprintln!("gizai: the Chief's board check couldn't start: {e}"); None }
+        Err(e) => { eprintln!("hersir: the Chief's board check couldn't start: {e}"); None }
     }
 }

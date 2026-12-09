@@ -129,7 +129,7 @@ pub fn send(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str) -
             if let Err(why) = send_one(&st, &signed, d, &message) {
                 give_back(d);
                 if let Some(why) = why {
-                    eprintln!("gizai: a push to {} wasn't sent: {why}", d.name);
+                    eprintln!("hersir: a push to {} wasn't sent: {why}", d.name);
                 }
             }
         }

@@ -265,7 +265,7 @@ pub(crate) fn flush(st: &AppState) {
             }
             let m = json!({ "t": "event", "name": name, "payload": payload });
             if !noise::fits(&m) {
-                eprintln!("gizai: a {name} event is too large to send to a device; its screens read again on the next one");
+                eprintln!("hersir: a {name} event is too large to send to a device; its screens read again on the next one");
                 continue;
             }
             noise::send_hosted(st, &device, &m);

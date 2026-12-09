@@ -261,7 +261,7 @@ pub fn look(st: &AppState) -> Vec<Notice> {
     let now = match inbox(&st.db, &st.you_id) {
         Ok(items) => items,
         Err(e) => {
-            eprintln!("gizai: notifications couldn't read the Inbox: {e}");
+            eprintln!("hersir: notifications couldn't read the Inbox: {e}");
             return vec![];
         }
     };
@@ -437,7 +437,7 @@ pub fn lead_merged(st: &AppState, task: &gizai_core::model::Task, number: u64) -
 pub fn real(app: &AppHandle, test_run: bool) -> Desktop {
     let (a, b) = (app.clone(), app.clone());
     let show: Arc<dyn Fn(Notice) + Send + Sync> = if test_run {
-        Arc::new(|n: Notice| eprintln!("gizai: notification (not shown in a test run): {} ({})", n.title, n.route))
+        Arc::new(|n: Notice| eprintln!("hersir: notification (not shown in a test run): {} ({})", n.title, n.route))
     } else {
         Arc::new(move |n: Notice| {
             let app = a.clone();
@@ -485,7 +485,7 @@ fn show_now(app: &AppHandle, n: Notice) {
     let handle = match note.show() {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("gizai: a desktop notification couldn't be shown: {e}");
+            eprintln!("hersir: a desktop notification couldn't be shown: {e}");
             return;
         }
     };
@@ -512,7 +512,7 @@ fn show_now(app: &AppHandle, n: Notice) {
     let handle = match note.show() {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("gizai: a desktop notification couldn't be shown: {e}");
+            eprintln!("hersir: a desktop notification couldn't be shown: {e}");
             return;
         }
     };
@@ -539,7 +539,7 @@ fn show_now(_app: &AppHandle, n: Notice) {
     let mut note = notify_rust::Notification::new();
     note.appname("Hersir").summary(&n.title).body(&n.body);
     if let Err(e) = note.show() {
-        eprintln!("gizai: a desktop notification couldn't be shown: {e}");
+        eprintln!("hersir: a desktop notification couldn't be shown: {e}");
     }
 }
 

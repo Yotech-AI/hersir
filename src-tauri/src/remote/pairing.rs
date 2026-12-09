@@ -88,7 +88,7 @@ pub const ASK_EVERY: Duration = Duration::from_secs(3);
 pub const EVENT_GRACE: Duration = Duration::from_secs(5);
 /// The log's line when the asking found a pairing's device first and its `pairing.joined` didn't come (GA-383): whether
 /// Reverb's events get lost. Word for word.
-pub const FOUND_BY_ASKING: &str = "gizai: a pairing's device was found by asking Hersir Cloud; its pairing.joined event didn't come.";
+pub const FOUND_BY_ASKING: &str = "hersir: a pairing's device was found by asking Hersir Cloud; its pairing.joined event didn't come.";
 /// How many pairings' `pairing.joined` are kept as heard (`Live::heard_joined`).
 pub const HEARD_KEPT: usize = 16;
 
@@ -259,7 +259,7 @@ pub(crate) fn take_names(st: &AppState, devices: &[gizai_cloud_client::api::Devi
     match saved {
         Ok(()) => true,
         Err(e) => {
-            eprintln!("gizai: keeping the paired computers' new names failed: {e}");
+            eprintln!("hersir: keeping the paired computers' new names failed: {e}");
             false
         }
     }
@@ -356,7 +356,7 @@ pub(crate) fn joined(st: &AppState, pairing_id: &str) {
     }
     let Ok(signed) = crate::cloud::signed(st) else { return };
     match read_join(st, &signed, pairing_id, By::Event) {
-        Read::Nobody(e) | Read::Failed(e) => eprintln!("gizai: reading the device that joined a pairing failed: {e}"),
+        Read::Nobody(e) | Read::Failed(e) => eprintln!("hersir: reading the device that joined a pairing failed: {e}"),
         Read::Found | Read::Skipped => {}
     }
 }
@@ -432,7 +432,7 @@ fn asking(st: &AppState, pairing_id: &str) {
     let (st, id) = (st.clone(), pairing_id.to_string());
     let started = std::thread::Builder::new().name("gizai-remote-pairing".into()).spawn(move || ask_while_waiting(&st, &id));
     if let Err(e) = started {
-        eprintln!("gizai: asking Hersir Cloud about a pairing can't start, so only its pairing.joined event shows a device: {e}");
+        eprintln!("hersir: asking Hersir Cloud about a pairing can't start, so only its pairing.joined event shows a device: {e}");
     }
 }
 
@@ -490,7 +490,7 @@ fn ask_while_waiting(st: &AppState, pairing_id: &str) {
                     _ => {}
                 }
                 if !told {
-                    eprintln!("gizai: asking Hersir Cloud whether a device joined a pairing failed, it asks again: {e}");
+                    eprintln!("hersir: asking Hersir Cloud whether a device joined a pairing failed, it asks again: {e}");
                     told = true;
                 }
             }
@@ -610,7 +610,7 @@ pub(crate) fn cancel_quietly(st: &AppState, pairing_id: &str) {
         && let Err(e) = s.api.cancel_pairing(pairing_id)
         && !matches!(e, CloudError::NotFound { .. })
     {
-        eprintln!("gizai: cancelling a pairing on Hersir Cloud failed: {e}");
+        eprintln!("hersir: cancelling a pairing on Hersir Cloud failed: {e}");
     }
 }
 
@@ -635,7 +635,7 @@ fn change_unpair_pending(st: &AppState, change: impl FnOnce(&mut Vec<String>)) {
     if ids != before
         && let Err(e) = gizai_core::settings::set(&st.db, UNPAIR_KEY, &ids)
     {
-        eprintln!("gizai: keeping the devices Hersir Cloud still has to hear about failed: {e}");
+        eprintln!("hersir: keeping the devices Hersir Cloud still has to hear about failed: {e}");
     }
 }
 
@@ -684,7 +684,7 @@ pub fn remove_device(st: &AppState, id: &str) -> Result<RemoteStatus, String> {
     match unpair(st, &id) {
         Ok(()) => Ok(super::status(st)),
         Err(e) if try_later(&e) => {
-            eprintln!("gizai: removing a device's pair on Hersir Cloud failed, it is told later: {e}");
+            eprintln!("hersir: removing a device's pair on Hersir Cloud failed, it is told later: {e}");
             change_unpair_pending(st, |ids| {
                 if !ids.contains(&id) {
                     ids.push(id.clone());
@@ -714,7 +714,7 @@ pub(crate) fn tell_unpaired(st: &AppState) {
             Ok(()) => done.push(id),
             Err(e) if try_later(&e) => {}
             Err(e) => {
-                eprintln!("gizai: Hersir Cloud refused to remove a device's pair: {e}");
+                eprintln!("hersir: Hersir Cloud refused to remove a device's pair: {e}");
                 done.push(id);
             }
         }

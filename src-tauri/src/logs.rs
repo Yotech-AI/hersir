@@ -154,7 +154,7 @@ pub fn previous_end(data_dir: &Path) -> Option<(UnexpectedEnd, String)> {
     let previous: Running = match serde_json::from_str(&text) {
         Ok(r) => r,
         Err(e) => {
-            line(&format!("gizai: a previous Hersir left {} behind, which can't be read: {e}", dir.join(RUNNING).display()));
+            line(&format!("hersir: a previous Hersir left {} behind, which can't be read: {e}", dir.join(RUNNING).display()));
             return None;
         }
     };
@@ -162,7 +162,7 @@ pub fn previous_end(data_dir: &Path) -> Option<(UnexpectedEnd, String)> {
     let last_written_at = fs::metadata(&file).and_then(|m| m.modified()).ok().map(|t| utc(ms_of(t))).unwrap_or_else(|| previous.started_at.clone());
     let end = UnexpectedEnd { file: file.display().to_string(), started_at: previous.started_at, last_written_at };
     if let Err(e) = write_json(&dir.join(UNEXPECTED_END), &end) {
-        line(&format!("gizai: can't keep the previous Hersir's unexpected end in {}: {e}", dir.join(UNEXPECTED_END).display()));
+        line(&format!("hersir: can't keep the previous Hersir's unexpected end in {}: {e}", dir.join(UNEXPECTED_END).display()));
     }
     let said = format!("The previous Hersir (pid {}, started {}) ended unexpectedly; its log is {}, last written {}",
                        previous.pid, end.started_at, end.file, end.last_written_at);
@@ -266,7 +266,7 @@ pub fn start(data_dir: &Path, redirect: bool) -> Result<PathBuf, String> {
     let redirected = redirect && match point_std_to(&out) {
         Ok(()) => true,
         Err(e) => {
-            eprintln!("gizai: Hersir prints here, not in its log: {e}");
+            eprintln!("hersir: Hersir prints here, not in its log: {e}");
             false
         }
     };
@@ -279,7 +279,7 @@ pub fn start(data_dir: &Path, redirect: bool) -> Result<PathBuf, String> {
         line(said);
     }
     if let Err(e) = mark_running(data_dir, &Running { pid, started_at: utc(now), file: file.display().to_string() }) {
-        line(&format!("gizai: can't write {}, so an unexpected end of this Hersir won't show at the next start: {e}", dir.join(RUNNING).display()));
+        line(&format!("hersir: can't write {}, so an unexpected end of this Hersir won't show at the next start: {e}", dir.join(RUNNING).display()));
     }
     // this start's log stays, and so do the previous one's and that of the unexpected end kept until it is dismissed,
     // which the page points to
@@ -288,7 +288,7 @@ pub fn start(data_dir: &Path, redirect: bool) -> Result<PathBuf, String> {
     let keep: Vec<&Path> = [Some(file.as_path()), previous_file.as_deref(), kept_end.as_deref()].into_iter().flatten().collect();
     let removed = remove_old(&dir, &keep);
     if removed > 0 {
-        line(&format!("gizai: removed {removed} old logs (the {KEEP} newest stay)"));
+        line(&format!("hersir: removed {removed} old logs (the {KEEP} newest stay)"));
     }
     Ok(file)
 }
@@ -355,7 +355,7 @@ pub fn watch(st: AppState) {
         line(&said);
     });
     if let Err(e) = watching {
-        line(&format!("gizai: the log's line every minute can't start: {e}"));
+        line(&format!("hersir: the log's line every minute can't start: {e}"));
     }
 }
 

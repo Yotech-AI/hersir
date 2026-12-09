@@ -130,7 +130,7 @@ fn run(st: &AppState, stop: &AtomicBool) {
                 let first = !lock(&st.remote.live).unreachable;
                 lock(&st.remote.live).unreachable = true;
                 if first {
-                    eprintln!("gizai: Hersir Cloud's Reverb can't be reached: {e}");
+                    eprintln!("hersir: Hersir Cloud's Reverb can't be reached: {e}");
                     changed(st);
                 }
                 sleep(stop, pause);
@@ -146,7 +146,7 @@ fn run(st: &AppState, stop: &AtomicBool) {
         changed(st);
         let began = Instant::now();
         if let Err(e) = connected(st, &signed.account, &mut sock, stop) {
-            eprintln!("gizai: Hersir Cloud's Reverb: {e}");
+            eprintln!("hersir: Hersir Cloud's Reverb: {e}");
         }
         if began.elapsed() > Duration::from_secs(60) {
             pause = Duration::from_secs(2);
@@ -193,7 +193,7 @@ fn connected(st: &AppState, account: &str, sock: &mut Socket, stop: &AtomicBool)
         && let Ok(s) = crate::cloud::signed(st)
         && let Err(e) = s.api.update_device(&gizai_cloud_client::api::DeviceChanges { remote_on: Some(true), ..Default::default() })
     {
-        eprintln!("gizai: telling Hersir Cloud that Use from other devices is on failed: {e}");
+        eprintln!("hersir: telling Hersir Cloud that Use from other devices is on failed: {e}");
     }
     let presence = format!("presence-account.{account}");
     join(st, sock, &format!("private-account.{account}")).map_err(|e| e.to_string())?;
@@ -344,7 +344,7 @@ fn event(st: &AppState, me: &str, account: &str, sock: &mut Socket, e: Event, jo
                 noise::device_frame(st, host, &frame);
             }
         }
-        "pusher:error" => eprintln!("gizai: Hersir Cloud's Reverb said: {}", e.data),
+        "pusher:error" => eprintln!("hersir: Hersir Cloud's Reverb said: {}", e.data),
         _ => {}
     }
     let _ = (account, sock);
@@ -379,7 +379,7 @@ pub(crate) fn reconcile_with(st: &AppState, devices: Option<Vec<gizai_cloud_clie
             return;
         }
         Err(e) => {
-            eprintln!("gizai: reading Remote's pairs failed: {e}");
+            eprintln!("hersir: reading Remote's pairs failed: {e}");
             return;
         }
     };
@@ -417,7 +417,7 @@ pub(crate) fn reconcile_with(st: &AppState, devices: Option<Vec<gizai_cloud_clie
                 None
             }
             Err(e) => {
-                eprintln!("gizai: reading the account's computers for their names failed: {e}");
+                eprintln!("hersir: reading the account's computers for their names failed: {e}");
                 None
             }
         },

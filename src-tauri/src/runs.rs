@@ -208,7 +208,7 @@ fn pause_pull_logged(st: &AppState, agent_id: &str, why: &str, logged: &str) -> 
     drop(paused);
     // Hersir's log gets the first line, without what looks like a secret (GA-281): further lines can be a failed
     // command's output, which stays on the card.
-    eprintln!("gizai: agent {agent_id} stops taking cards until you start or edit it: {}", redact::hidden(redact::first_line(logged)));
+    eprintln!("hersir: agent {agent_id} stops taking cards until you start or edit it: {}", redact::hidden(redact::first_line(logged)));
     true
 }
 
@@ -222,7 +222,7 @@ fn test_runs_full(st: &AppState, task_id: &str) -> Option<String> {
     match workflow::test_runs_full(&st.db, task_id, &under_way) {
         Ok(full) => full.map(|f| f.message()),
         Err(e) => {
-            eprintln!("gizai: checking Test runs at once for card {task_id} failed: {e}");
+            eprintln!("hersir: checking Test runs at once for card {task_id} failed: {e}");
             None
         }
     }
@@ -242,7 +242,7 @@ pub(crate) fn pause_at_start(db: &gizai_core::db::Db) {
     if gizai_agents::env::var(PAUSE_ENV).is_some_and(|v| v.trim() == "1")
         && let Err(e) = settings::set(db, "agents_paused", &true)
     {
-        eprintln!("gizai: pausing the agents ({PAUSE_ENV}=1) failed: {e}");
+        eprintln!("hersir: pausing the agents ({PAUSE_ENV}=1) failed: {e}");
     }
 }
 
@@ -1004,7 +1004,7 @@ async fn start_background(st: &AppState, task_id: &str, agent_id: &str, trigger:
         Err(StartError::Unprepared { reason, logged, held: true }) => { pause_pull_logged(st, agent_id, &reason, &logged); None }
         Err(StartError::Wait(_)) => None,
         Err(StartError::Busy(why)) => { crate::run_cpu::note_waiting(st, task_id, &why); None }
-        Err(StartError::Other(reason)) => { eprintln!("gizai: {trigger} start of an agent failed: {}", redact::hidden(&reason)); None }
+        Err(StartError::Other(reason)) => { eprintln!("hersir: {trigger} start of an agent failed: {}", redact::hidden(&reason)); None }
     };
     drop(checked);
     out
@@ -1017,7 +1017,7 @@ fn cant_start(st: &AppState, agent_id: &str, task_id: &str, trigger: &str, reaso
     if pause_pull_logged(st, agent_id, reason, logged) {
         hold_card(st, agent_id, task_id, reason);
     } else {
-        eprintln!("gizai: {trigger} start of an agent failed while its pull was paused, the card waits: {}",
+        eprintln!("hersir: {trigger} start of an agent failed while its pull was paused, the card waits: {}",
                   redact::hidden(redact::first_line(logged)));
     }
 }
@@ -1099,7 +1099,7 @@ async fn prepare_worktree(st: &AppState, holder: Option<&str>, task: &Task, proj
             worktree::mark_prepared(&wt.path).map_err(|e| StartError::Card(e.to_string()))?;
             let what = did.summary();
             if !what.is_empty() {
-                eprintln!("gizai: prepared {}'s worktree: {what}", task.identifier);
+                eprintln!("hersir: prepared {}'s worktree: {what}", task.identifier);
             }
             Ok(())
         }
@@ -1332,7 +1332,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     if let Some(n) = resume.as_ref().and_then(|r| r.note.as_ref()) {
         match comments::add(&st.db, &n.by, task_id, &n.text, None) {
             Ok(_) => (st.notify)(Note::RowsChanged("comments")),
-            Err(e) => eprintln!("gizai: saving the note for run {run_id} as a comment failed: {e}"),
+            Err(e) => eprintln!("hersir: saving the note for run {run_id} as a comment failed: {e}"),
         }
     }
     // GA-70: the card's last question went to you from the Chief, and you answered on the card: the Chief keeps
@@ -1382,7 +1382,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         }
     };
     if let (Ok(_), Err(e)) = (&run_temp, &own_temp) {
-        eprintln!("gizai: couldn't make {} for run {run_id}: {e}", wt.path.join(worktree::TEMP_DIR).display());
+        eprintln!("hersir: couldn't make {} for run {run_id}: {e}", wt.path.join(worktree::TEMP_DIR).display());
     }
     let run_temp_used = run_temp.is_ok();
     // GA-92: the agent's own `git push` to the project's repository goes the way Gizai's push after the run goes, through
@@ -1398,7 +1398,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
             vec![]
         }
         Err(e) => {
-            eprintln!("gizai: setting up the own git push of run {run_id} failed: {e}");
+            eprintln!("hersir: setting up the own git push of run {run_id} failed: {e}");
             vec![]
         }
     };
@@ -1482,7 +1482,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     // lists them. A continued run has them in its session already.
     let memory = if resume.is_none() { crate::memory::run_block(st, &agent, &role, &project) } else { Default::default() };
     if !memory.given.is_empty() && let Err(e) = gizai_core::memory::record_given(&st.db, &run_id, &memory.given) {
-        eprintln!("gizai: saving which notes run {run_id} was given failed: {e}");
+        eprintln!("hersir: saving which notes run {run_id} was given failed: {e}");
     }
     // Screenshots (GA-182): a run whose agent has the browser and takes screenshots, on a card (or project) with them on,
     // in a project with a Preview command, gets the Screenshots section, and its preview is served first. Any other run
@@ -1593,7 +1593,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     // progress), as the agent. No dispatch.
     let moved_from = match workflow::move_on_start(&st.db, &agent_id, task_id) {
         Ok(from) => from,
-        Err(e) => { eprintln!("gizai: moving {} to In progress failed: {e}", task.identifier); None }
+        Err(e) => { eprintln!("hersir: moving {} to In progress failed: {e}", task.identifier); None }
     };
     if moved_from.is_some() {
         (st.notify)(Note::RowsChanged("tasks"));
@@ -1716,10 +1716,10 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
             note_run(&st2, &rid, &text);
         }
         if let Err(e) = worktree::empty_temp(&dir) {
-            eprintln!("gizai: couldn't empty the .gizai-tmp folder of run {rid}: {e}");
+            eprintln!("hersir: couldn't empty the .gizai-tmp folder of run {rid}: {e}");
         }
         if run_temp_used && let Err(e) = worktree::empty_run_temp(&st2.temp_base, &dir) {
-            eprintln!("gizai: couldn't empty the temp folder of run {rid}: {e}");
+            eprintln!("hersir: couldn't empty the temp folder of run {rid}: {e}");
         }
         // The account's limits as the run left them: Codex's from its session log, or the limit a Claude Code run that
         // failed says it hit (its result, else its stderr). Never from a successful run's text: an agent may quote one.
@@ -1922,7 +1922,7 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
     // A Stop pressed while Gizai pushed came after the run had ended: it changes nothing.
     st.runs.stopped.lock().unwrap().remove(run_id);
     if !refused.is_empty() && let Err(e) = core_runs::set_refused(&st.db, run_id, &refused) {
-        eprintln!("gizai: saving what run {run_id} was refused failed: {e}");
+        eprintln!("hersir: saving what run {run_id} was refused failed: {e}");
     }
     let _ = core_runs::finish(&st.db, run_id, status, verdict.as_ref(), cost, input, output, error.as_deref());
     if verdict.is_some() && !learned.is_empty() {
@@ -1949,7 +1949,7 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
         if cancelled {
             hold_card(st, &agent, task_id, reason);
         } else if let Err(e) = workflow::hold_unpushed_with(&st.db, run_id, gated, asks, reason) {
-            eprintln!("gizai: holding the card of run {run_id} failed: {e}");
+            eprintln!("hersir: holding the card of run {run_id} failed: {e}");
         }
         if status == "failed" && !quit {
             pause_pull(st, &agent, error.as_deref().unwrap_or("its last run failed"));
@@ -1962,7 +1962,7 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
         let first = pause_pull(st, &agent, &reason);
         let done = if first || !queued { workflow::hold_unstarted(&st.db, run_id, &reason) } else { workflow::release_unstarted(&st.db, run_id) };
         if let Err(e) = done {
-            eprintln!("gizai: holding the card of run {run_id} failed: {e}");
+            eprintln!("hersir: holding the card of run {run_id} failed: {e}");
         }
         if let Some(from) = &moved_from {
             let _ = workflow::put_back(&st.db, &agent, task_id, from);
@@ -1976,7 +1976,7 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
                     crate::ask_lead::start(st, run_id, lead);
                 }
             }
-            Err(e) => eprintln!("gizai: applying the outcome of run {run_id} failed: {e}"),
+            Err(e) => eprintln!("hersir: applying the outcome of run {run_id} failed: {e}"),
         }
         // It ended normally without its result line: Gizai continues it once (never after Stop, a limit or a failure).
         if status == "succeeded" && verdict.is_none() {
@@ -2063,12 +2063,12 @@ async fn push_after_run(st: &AppState, run_id: &str, dir: &Path) -> Option<After
         Ok(a) => {
             if let Err(why) = &a.push {
                 // git's words, without a login in a remote's address (GA-281)
-                eprintln!("gizai: after run {run_id}: {}", redact::hidden(why));
+                eprintln!("hersir: after run {run_id}: {}", redact::hidden(why));
             }
             Some(a)
         }
         Err(e) => {
-            eprintln!("gizai: pushing after run {run_id} failed: {e}");
+            eprintln!("hersir: pushing after run {run_id} failed: {e}");
             None
         }
     }
@@ -2147,7 +2147,7 @@ fn note_run(st: &AppState, run_id: &str, text: &str) {
         let added = std::fs::OpenOptions::new().create(true).append(true).open(&run.log_path)
             .and_then(|mut log| writeln!(log, "{}", agent_cli::note_line(text)));
         if let Err(e) = added {
-            eprintln!("gizai: couldn't add a note to the log of run {run_id}: {e}");
+            eprintln!("hersir: couldn't add a note to the log of run {run_id}: {e}");
         }
     }
     push_event(st, run_id, RunEvent::Note { text: text.to_string() });
@@ -2209,7 +2209,7 @@ fn start_nudge<'a>(st: &'a AppState, task_id: &'a str, agent_id: &'a str, resume
         // The start checks the rest: active, budget, Runs at once (a wait, so nothing changes). Its own trigger
         // (`result_nudge`), so the Runs list tells it from a Continue.
         if start_background(st, task_id, agent_id, core_runs::RESULT_NUDGE, Some(resume), None, None).await.is_some() {
-            eprintln!("gizai: a run on card {task_id} ended without a result: continued it once");
+            eprintln!("hersir: a run on card {task_id} ended without a result: continued it once");
         }
     })
 }

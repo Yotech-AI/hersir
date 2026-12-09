@@ -190,7 +190,7 @@ impl Slice {
             slice.set_properties(max)?;
             // GA-369: the weights that hold the agents below your desktop's programs; the memory limit holds without them
             if let Err(e) = slice.set_parent_weights() {
-                eprintln!("gizai: agent runs keep the CPU weight of your desktop's programs: {e}");
+                eprintln!("hersir: agent runs keep the CPU weight of your desktop's programs: {e}");
             }
             // systemd older than 254 refuses --expand-environment as an unknown option (and expands nothing in a scope);
             // only then is it left out, so a systemd that expands always gets it
@@ -895,11 +895,11 @@ impl RunsMemory {
             let set_up = Slice::set_up(&name, limit);
             match &set_up {
                 Ok(slice) => {
-                    eprintln!("gizai: agent runs start in {} ({}), with a memory limit of {:.1} GB together",
+                    eprintln!("hersir: agent runs start in {} ({}), with a memory limit of {:.1} GB together",
                               slice.name(), slice.dir().display(), limit as f64 / GB as f64);
                     self.cap_cpu_of(slice);
                 }
-                Err(why) => eprintln!("gizai: agent runs start without a memory limit: {why}. Hersir only waits for free memory \
+                Err(why) => eprintln!("hersir: agent runs start without a memory limit: {why}. Hersir only waits for free memory \
                                        before it starts a run (Settings → Runs → Memory for agent runs)."),
             }
             self.enforced.store(set_up.is_ok(), Ordering::SeqCst);
@@ -919,10 +919,10 @@ impl RunsMemory {
             },
             Err(e) => format!("no CPU cap ({e})"),
         };
-        eprintln!("gizai: agent runs get CPU weight {WEIGHT} and nice {}, with {held}", os::LOW_NICE);
+        eprintln!("hersir: agent runs get CPU weight {WEIGHT} and nice {}, with {held}", os::LOW_NICE);
         let missing = slice.missing_controllers();
         if !missing.is_empty() {
-            eprintln!("gizai: your user's systemd doesn't hand {} the {} controller, so agent runs get no {}. \
+            eprintln!("hersir: your user's systemd doesn't hand {} the {} controller, so agent runs get no {}. \
                        Settings → Runs → CPU for agents has the command that turns it on.",
                       slice.name(), missing.join(" and "),
                       missing.iter().map(|c| if *c == "io" { "disk priority" } else { "CPU weight and cap" }).collect::<Vec<_>>().join(" and "));

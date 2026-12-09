@@ -246,13 +246,13 @@ impl Db {
         // The query planner's statistics for every table that needs them, as SQLite advises for a connection that has just
         // opened; the daily housekeeping keeps them fresh (`optimize`). A failure only costs plans: Gizai opens anyway.
         if let Err(e) = lock(&db.conn).execute_batch("PRAGMA optimize=0x10002") {
-            eprintln!("gizai: PRAGMA optimize at open failed: {e}");
+            eprintln!("hersir: PRAGMA optimize at open failed: {e}");
         }
         // After the migrations and the statistics: the readers see the schema as it is now.
         db.readers = match Readers::open(path) {
             Ok(r) => Some(r),
             Err(e) => {
-                eprintln!("gizai: the database's read connections couldn't open, so reads wait for writes: {e}");
+                eprintln!("hersir: the database's read connections couldn't open, so reads wait for writes: {e}");
                 None
             }
         };

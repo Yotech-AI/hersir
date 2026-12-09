@@ -154,7 +154,7 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
     let starts = frame.n == 0 && frame.p == 0 && frame.of == 1;
     // the first frame of the session that runs, again: a replay, which ends it
     if starts && lock(&st.remote.live).host_sessions.get(device_id).is_some_and(|h| h.session.id() == frame.s) {
-        eprintln!("gizai: {}'s session ended: its first frame came again (a replay)", dev.name);
+        eprintln!("hersir: {}'s session ended: its first frame came again (a replay)", dev.name);
         end_hosted(st, device_id, Some("quit"));
         changed(st);
         return;
@@ -165,12 +165,12 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
         let (hs, payload) = match HostHandshake::read(&secret, &dbox, &me, device_id, frame) {
             Ok(x) => x,
             Err(e) => {
-                eprintln!("gizai: a session from {} didn't start: {e}", dev.name);
+                eprintln!("hersir: a session from {} didn't start: {e}", dev.name);
                 return;
             }
         };
         if payload.get("v").and_then(Value::as_u64) != Some(gizai_cloud_client::noise::VERSION) {
-            eprintln!("gizai: {} asked for a session version this Hersir doesn't know", dev.name);
+            eprintln!("hersir: {} asked for a session version this Hersir doesn't know", dev.name);
         }
         let answer = json!({
             "v": gizai_cloud_client::noise::VERSION, "app": app_string(st), "name": crate::cloud::computer_name(st),
@@ -179,7 +179,7 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
         let (session, reply) = match hs.answer(&answer) {
             Ok(x) => x,
             Err(e) => {
-                eprintln!("gizai: answering {}'s session failed: {e}", dev.name);
+                eprintln!("hersir: answering {}'s session failed: {e}", dev.name);
                 return;
             }
         };
@@ -187,7 +187,7 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
         // "Update Hersir on …" itself, and this host keeps no session for it (so it never shows as connected here)
         let device_app = payload.get("app").and_then(Value::as_str).unwrap_or_default();
         if version(app_version(device_app)) < version(MIN_VERSION) {
-            eprintln!("gizai: {} runs an older Hersir ({device_app}): this one talks to {MIN_VERSION} or later, so its session isn't kept",
+            eprintln!("hersir: {} runs an older Hersir ({device_app}): this one talks to {MIN_VERSION} or later, so its session isn't kept",
                       dev.name);
             {
                 let mut live = lock(&st.remote.live);
@@ -220,7 +220,7 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
         match hs.session.receive(frame) {
             Ok(m) => m,
             Err(e) => {
-                eprintln!("gizai: {}'s session ended: {e}", dev.name);
+                eprintln!("hersir: {}'s session ended: {e}", dev.name);
                 // its sending side still works: the device hears the session is over, and starts a new one when it needs one
                 let bye = hs.session.seal(&json!({ "t": "bye", "why": "quit" })).ok();
                 live.host_sessions.remove(device_id);
@@ -288,7 +288,7 @@ pub(crate) fn send_hosted(st: &AppState, device_id: &str, message: &Value) -> bo
             true
         }
         Err(e) => {
-            eprintln!("gizai: a device's session ended: {e}");
+            eprintln!("hersir: a device's session ended: {e}");
             live.host_sessions.remove(device_id);
             false
         }
@@ -363,7 +363,7 @@ pub(crate) fn connect(st: &AppState, host_id: &str, force: bool) {
     let (hs, first) = match DeviceHandshake::start(&secret, &hbox, host_id, &me, &payload) {
         Ok(x) => x,
         Err(e) => {
-            eprintln!("gizai: a session with {} couldn't start: {e}", h.name);
+            eprintln!("hersir: a session with {} couldn't start: {e}", h.name);
             return;
         }
     };
@@ -456,7 +456,7 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
                     }
                 }
                 Err(e) => {
-                    eprintln!("gizai: the session with {name} didn't start: {e}");
+                    eprintln!("hersir: the session with {name} didn't start: {e}");
                     ds.failures += 1;
                     ds.retry_at = Some(Instant::now() + backoff(ds.failures));
                 }
@@ -521,7 +521,7 @@ pub(crate) fn device_frame(st: &AppState, host_id: &str, frame: &Frame) {
                     _ => {}
                 },
                 Err(e) => {
-                    eprintln!("gizai: the session with {name} ended: {e}");
+                    eprintln!("hersir: the session with {name} ended: {e}");
                     ds.end(&e.to_string());
                     ds.failures += 1;
                     ds.retry_at = Some(Instant::now() + backoff(ds.failures));
@@ -554,7 +554,7 @@ pub(crate) fn refused(st: &AppState, channel: &str, e: &CloudError) {
     let me = st.db.device_id().to_string();
     let Some((host, device)) = channel.strip_prefix("private-remote.").and_then(|r| r.split_once('.')) else { return };
     if device != me {
-        eprintln!("gizai: Reverb refused a device's channel: {e}");
+        eprintln!("hersir: Reverb refused a device's channel: {e}");
         return;
     }
     let message = e.to_string();
@@ -646,7 +646,7 @@ pub(crate) fn tick(st: &AppState) {
     for id in &left {
         // with a `bye`, should the device be there after all: it starts a new session when it needs one
         let name = pairing::device(st, id).map(|d| d.name).unwrap_or_else(|| "A device".into());
-        eprintln!("gizai: {name}'s session ended: it left {} seconds ago and isn't back", AWAY_GRACE.as_secs());
+        eprintln!("hersir: {name}'s session ended: it left {} seconds ago and isn't back", AWAY_GRACE.as_secs());
         end_hosted(st, id, Some("quit"));
         moved = true;
     }

@@ -62,7 +62,7 @@ pub(crate) fn refresh(st: &AppState, host_id: &str) {
                 }
             }
             // an older host doesn't know it: its projects stay as they were
-            Err(e) => eprintln!("gizai: reading another computer's projects failed: {e}"),
+            Err(e) => eprintln!("hersir: reading another computer's projects failed: {e}"),
         }
     });
 }

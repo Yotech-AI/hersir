@@ -371,7 +371,7 @@ pub fn used_outside(st: &AppState, thread_id: &str) -> Option<String> {
         return Some(tool.clone());
     }
     let tool = chat::outside_tool(&st.db, thread_id).unwrap_or_else(|e| {
-        eprintln!("gizai: reading whether chat {thread_id} used a tool from outside Hersir failed: {e}");
+        eprintln!("hersir: reading whether chat {thread_id} used a tool from outside Hersir failed: {e}");
         None
     })?;
     Some(st.chat.outside.lock().unwrap().entry(thread_id.to_string()).or_insert(tool).clone())
@@ -435,7 +435,7 @@ pub(crate) fn hook_answer(st: &AppState, run: Option<&str>, hello: &serde_json::
 /// can't be read.
 pub fn outside_auto(st: &AppState) -> bool {
     team::outside_auto(&st.db).unwrap_or_else(|e| {
-        eprintln!("gizai: reading whether the Chief's tools from outside Hersir are on Auto failed: {e}");
+        eprintln!("hersir: reading whether the Chief's tools from outside Hersir are on Auto failed: {e}");
         false
     })
 }
@@ -450,7 +450,7 @@ pub fn mark_outside(st: &AppState, thread_id: &str, tool: &str) {
     match chat::mark_outside(&st.db, thread_id, tool) {
         Ok(true) if !outside_auto(st) => note(st, thread_id, &outside_note(tool), json!({"kind": OUTSIDE_NOTE, "tool": tool})),
         Ok(_) => {}
-        Err(e) => eprintln!("gizai: marking chat {thread_id} as having used {tool}, a tool from outside Hersir, failed: {e}"),
+        Err(e) => eprintln!("hersir: marking chat {thread_id} as having used {tool}, a tool from outside Hersir, failed: {e}"),
     }
     // The chat's first such tool, as it keeps it (this one, unless it had one already).
     let first = chat::outside_tool(&st.db, thread_id).ok().flatten().unwrap_or_else(|| tool.to_string());
@@ -590,7 +590,7 @@ fn save(st: &AppState, m: NewMessage) -> Option<ChatMessage> {
             st.chat.changed.notify_waiters();
             Some(msg)
         }
-        Err(e) => { eprintln!("gizai: saving a chat message failed: {e}"); None }
+        Err(e) => { eprintln!("hersir: saving a chat message failed: {e}"); None }
     }
 }
 
@@ -1170,7 +1170,7 @@ fn next_turn(st: &AppState, thread_id: &str, summary: &TurnSummary, bin_override
                     return Some((plan, sent(st, thread_id, msgs)));
                 }
                 Ok(_) => {}
-                Err(e) => eprintln!("gizai: sending the queued chat messages failed: {e}"),
+                Err(e) => eprintln!("hersir: sending the queued chat messages failed: {e}"),
             }
         } else if done && !ready && chat::queue_ready(&st.db, thread_id).unwrap_or(false) {
             // A message was queued just after the look above: go round once more.
@@ -1895,7 +1895,7 @@ async fn check_once(st: &AppState, agent: &Member, prompt: &str, saw: &[gizai_co
     // From here on every way out records the run's end: a failed check counts toward the pause.
     let end = |status: &str, totals: Totals, error: Option<String>, summary: Option<String>| {
         let paused = gizai_core::board::finish_run(&st.db, &run_id, status, totals.cost_usd_micros, totals.input_tokens, totals.output_tokens,
-                                                   error.as_deref(), summary.as_deref()).unwrap_or_else(|e| { eprintln!("gizai: recording a board check failed: {e}"); None });
+                                                   error.as_deref(), summary.as_deref()).unwrap_or_else(|e| { eprintln!("hersir: recording a board check failed: {e}"); None });
         CheckSummary { run_id: run_id.clone(), status: status.into(), error, summary, paused }
     };
     let token = match tokens::mint(&st.db, &agent.actor_id, json!({"check": run_id, "run": run_id}), token_ttl_ms(caps)) {
@@ -2098,7 +2098,7 @@ pub async fn question_once(st: &AppState, agent: &Member, asked_run_id: &str, pr
     let summary = text.trim().lines().filter(|l| !l.trim_start().starts_with("GIZAI_RESULT:")).collect::<Vec<_>>().join("\n");
     if let Err(e) = gizai_core::questions::finish_run(&st.db, &run_id, &status, totals.cost_usd_micros, totals.input_tokens, totals.output_tokens,
                                                       error.as_deref(), Some(summary.trim()).filter(|s| !s.is_empty())) {
-        eprintln!("gizai: recording the Chief's run {run_id} on a question failed: {e}");
+        eprintln!("hersir: recording the Chief's run {run_id} on a question failed: {e}");
     }
     (st.notify)(Note::RowsChanged("runs"));
     QuestionRun { run_id, status, error, text }

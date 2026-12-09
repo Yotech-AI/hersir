@@ -317,7 +317,7 @@ fn run(slot: Slot, chosen: &Path, reason: Reason) -> Result<Made, String> {
         }
         Err(e) => {
             let message = e.to_string();
-            eprintln!("gizai: the {} backup in {} failed: {message}", reason.as_str(), chosen.display());
+            eprintln!("hersir: the {} backup in {} failed: {message}", reason.as_str(), chosen.display());
             let _ = core::set_last_error(&st.db, Some(&LastError { at: ids::now_ms(), message: message.clone() }));
             Err(message)
         }
