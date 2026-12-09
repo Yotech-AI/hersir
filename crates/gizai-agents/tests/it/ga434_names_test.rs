@@ -87,6 +87,7 @@ fn real_tempdir() -> tempfile::TempDir {
     tempfile::tempdir_in(base).unwrap()
 }
 
+#[cfg(unix)]
 fn card_folder(data: &Path, card: &str) -> PathBuf {
     let wt = data.join("worktrees").join(card.split('-').next().unwrap()).join(card);
     std::fs::create_dir_all(&wt).unwrap();
