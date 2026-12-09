@@ -339,7 +339,7 @@ fn the_team_lead_answered_notifies_only_while_the_window_is_out_of_sight() {
     chat::add_message(&t.st.db, NewMessage { thread_id: thread.clone(), role: "agent".into(), author_id: Some(lead.clone()),
         body_md: Some(format!("Here is the plan: {}", "step ".repeat(60))), ..Default::default() }).unwrap();
     chat::add_message(&t.st.db, NewMessage { thread_id: thread.clone(), role: "tool".into(), author_id: Some(lead.clone()),
-        tool_name: Some("mcp__gizai__get_overview".into()), ..Default::default() }).unwrap();
+        tool_name: Some("mcp__hersir__get_overview".into()), ..Default::default() }).unwrap();
 
     // focused: nothing
     t.away.store(false, Ordering::SeqCst);

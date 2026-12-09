@@ -1,4 +1,4 @@
- Chief   ◆ 2 calls wait for your OK · y │ Clients 3 · All · f shows another
+ 1 Chief  +  ◆ 2 calls wait for your OK │ Clients 3 · All · f shows another
                                         │ Client             Main contact    City       KvK       Projects  Open  Status
                                         │ Atelier Mees       —               Haarlem                     0     0  Lead
                                         │ De Groene Fiets    —               Utrecht    68873310         1     4  Active

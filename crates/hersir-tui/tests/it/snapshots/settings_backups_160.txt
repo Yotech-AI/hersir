@@ -1,4 +1,4 @@
- Chief · Claude Code  ◆ 2 calls wait for your OK · y │ Settings · Data and backups
+ 1 Chief  +   Claude Code       ◆ 2 wait for your OK │ Settings · Data and backups
 > Split GA-403's plan into cards                     │ Runs and limits       │ Everything Hersir stores lives in this folder on this computer.
                                                      │ Coding CLIs           │ Data folder                 /home/you/.local/share/gizai-browser
 ● I'll make one card per phase, in Backlog.          │ MCP servers           │ Worktrees                   /home/you/.local/share/gizai-browser/worktrees

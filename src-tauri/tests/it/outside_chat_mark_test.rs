@@ -301,7 +301,7 @@ async fn in_the_next_messages_of_a_chat_that_used_an_outside_tool_the_acting_cal
                          (r#"Pause it. CALL set_agent_status {"agent": "Backend Agent", "status": "paused"}"#, "set_agent_status")] {
         let (_, s) = turn(Some(thread.clone()), call).await;
         let last = last_tool(&thread);
-        assert_eq!(last, (format!("mcp__gizai__{name}"), true, kept_text(name)), "{call}");
+        assert_eq!(last, (format!("mcp__hersir__{name}"), true, kept_text(name)), "{call}");
         runs.push((name.to_string(), Some(s.run_id)));
     }
     let kept: Vec<(String, Option<String>)> = pending::list(&st, &thread).unwrap().into_iter().map(|p| (p.action.tool, p.action.run_id)).collect();

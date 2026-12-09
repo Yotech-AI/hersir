@@ -1,4 +1,4 @@
- Chief · Claude Code                ◆ 2 │ Docs · GFW Groene Fiets webshop
+ 1 Chief  +   Claude Code           ◆ 2 │ Docs · GFW Groene Fiets webshop
 > Split GA-403's plan into cards        │ 0003 · Retry failed Mollie webhooks three times
                                         │ accepted · Decided 2026-11-03 · docs/decisions/0003-retry-mollie-webhooks.md
 ● I'll make one card per phase, in Backl│

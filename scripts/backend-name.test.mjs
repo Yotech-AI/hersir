@@ -96,9 +96,10 @@ describe("the name in the backend's texts (GA-232)", () => {
     expect(read("crates/gizai-agents/src/update.rs")).toContain("Hersir asks GitHub for new releases with it.");
   });
 
-  it("the code names stay: GIZAI_RESULT, the MCP server gizai, .gizai-tmp and the backup format; GA-249's are hersir with the gizai one still read", () => {
+  it("the code names stay: GIZAI_RESULT, .gizai-tmp and the backup format; GA-249's are hersir with the gizai one still read; GA-433's MCP server is hersir, with gizai still taken", () => {
     expect(read("crates/gizai-agents/src/outcome.rs")).toContain('.find(|l| l.starts_with("GIZAI_RESULT:"))');
-    expect(read("crates/gizai-core/src/mcp_servers.rs")).toContain('pub const TAKEN: [&str; 2] = ["gizai", "chrome-devtools"];');
+    expect(read("crates/gizai-core/src/mcp_servers.rs")).toContain('pub const TAKEN: [&str; 3] = ["hersir", "gizai", "chrome-devtools"];');
+    expect(read("crates/gizai-agents/src/mcp_run.rs")).toContain('pub const HERSIR: &str = "hersir";');
     expect(read("crates/gizai-agents/src/worktree.rs")).toContain('pub const TEMP_DIR: &str = ".gizai-tmp";');
     expect(read("crates/gizai-core/src/backups.rs")).toContain('pub const MARKER: &str = "gizai-backups.json";');
     expect(read("crates/gizai-core/src/backups.rs")).toContain('pub const FOLDER_NAME: &str = "Hersir backups";');

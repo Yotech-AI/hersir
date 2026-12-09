@@ -6,7 +6,8 @@ use serde_json::Value;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChatEvent {
-    /// `mcp_status`: the status Claude Code reports for the `gizai` MCP server ("connected", "failed", …).
+    /// `mcp_status`: the status Claude Code reports for Hersir's own MCP server, `hersir` (`gizai` in a line from before
+    /// GA-433, `mcp_run::is_hersir`): "connected", "failed", ….
     Init { session_id: String, model: String, mcp_status: Option<String> },
     /// A new text block starts: the text written so far belongs to a finished block.
     BlockStart,
@@ -47,7 +48,7 @@ pub fn parse_line(line: &str) -> Vec<ChatEvent> {
     match ty {
         "system" if v.get("subtype").and_then(Value::as_str) == Some("init") => {
             let mcp_status = v.get("mcp_servers").and_then(Value::as_array)
-                .and_then(|list| list.iter().find(|m| m.get("name").and_then(Value::as_str) == Some("gizai")))
+                .and_then(|list| list.iter().find(|m| m.get("name").and_then(Value::as_str).is_some_and(crate::mcp_run::is_hersir)))
                 .and_then(|m| m.get("status").and_then(Value::as_str)).map(str::to_string);
             vec![ChatEvent::Init { session_id: s(&v["session_id"]), model: s(&v["model"]), mcp_status }]
         }

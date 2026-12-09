@@ -48,6 +48,10 @@ const GA417_NAMES = /^`(hersir-tui chief|\[chief\] runs_on)`$/;
 // GA-431: a named session of the Chief in the terminal, `hersir chief <name>` and its example `hersir chief DSO`, as the
 // card's bullets in docs/features/chief.md have them word for word.
 const GA431_NAMES = /^`hersir chief (<name>|DSO)`$/;
+// GA-432: hersir-tui's commands for the Chief's sessions as docs/features/terminal-app.md names them, as you type them
+// (`>chief`, `>chief new`, `>chief DSO`, `>chief start`, `>chief stop`), the default session's tab `Chief`, and the
+// sample of the pane's top line with its tabs (`1 Chief  2 DSO ◆3  3 YO  +`), as the card has them.
+const GA432_NAMES = /^`(>chief( new| DSO| start| stop)?|Chief)`$|^ ◆ \d+ need you .* 1 Chief {2}2 DSO/;
 
 // The code in a Markdown file: each line of its code blocks, and its `code` spans. A ```markdown block is a sample
 // for people (RELEASING.md's release notes), so it is prose, not code.
@@ -110,7 +114,7 @@ describe("the docs say Chief", () => {
 
   it("Chief has a capital C wherever it names the agent: only the headline and link targets have chief in lower case", () => {
     const left = DOCS.flatMap((doc) => lines(doc, (l) => l !== HEADLINE && /\bchief\b/.test(l.replace(/\]\([^)]*\)/g, "](link)")
-      .replaceAll(GA407_SENTENCE, "").replace(/`[^`]*`/g, (c) => (GA258_NAMES.test(c) || GA407_NAMES.test(c) || GA417_NAMES.test(c) || GA431_NAMES.test(c) ? "`code`" : c)))));
+      .replaceAll(GA407_SENTENCE, "").replace(/`[^`]*`/g, (c) => (GA258_NAMES.test(c) || GA407_NAMES.test(c) || GA417_NAMES.test(c) || GA431_NAMES.test(c) || GA432_NAMES.test(c) ? "`code`" : c)))));
     expect(left).toEqual([]);
   });
 
@@ -147,7 +151,7 @@ describe("what stays", () => {
   it("no code name in the docs became Chief: their code spans and code blocks don't say it", () => {
     // but the Memory folder's paths (`Chief/Notes`, `[[Chief/Notes]]`, `path:"Chief"`) and GA-258's own names
     const memoryPath = (c) => /^`(\[\[)?Chief\/|^`path:"Chief"`$/.test(c) || GA258_NAMES.test(c) || GA341_NAMES.test(c) || GA342_NAMES.test(c)
-      || GA407_NAMES.test(c) || GA408_NAMES.test(c) || GA417_NAMES.test(c) || GA431_NAMES.test(c);
+      || GA407_NAMES.test(c) || GA408_NAMES.test(c) || GA417_NAMES.test(c) || GA431_NAMES.test(c) || GA432_NAMES.test(c);
     const left = DOCS.filter((doc) => doc.endsWith(".md")).flatMap((doc) => codeParts(read(doc)).filter((c) => /chief/i.test(c) && !memoryPath(c)).map((c) => `${doc}: ${c}`));
     expect(left).toEqual([]);
   });

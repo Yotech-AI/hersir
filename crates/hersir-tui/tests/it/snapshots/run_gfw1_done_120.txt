@@ -1,4 +1,4 @@
- Chief · Claude Code                ◆ 2 │ GFW-1 · Backend Agent · Failed                                 587–611 of 611
+ 1 Chief  +   Claude Code           ◆ 2 │ GFW-1 · Backend Agent · Failed                                 587–611 of 611
 > Split GA-403's plan into cards        │ Mollie webhook: retry failed payment updates
                                         │ Started 3h ago · 47 min · 2.4M in · 31k out · $3.10
 ● I'll make one card per phase, in Backl│───────────────────────────────────────────────────────────────────────────────

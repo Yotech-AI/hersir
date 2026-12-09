@@ -189,7 +189,7 @@ async fn attach_this_to_a_task_works_for_an_added_file_but_only_in_its_own_chat(
     let (thread, s) = t.send(None, &format!("FAKE_ATTACH_TO {ident} Attach this to {ident}"), vec![t.file("contract.pdf", "%PDF")]).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let tool = chat::messages(&t.st.db, &thread).unwrap().into_iter().find(|m| m.role == "tool").expect("a tool call");
-    assert_eq!(tool.tool_name.as_deref(), Some("mcp__gizai__attach_file"));
+    assert_eq!(tool.tool_name.as_deref(), Some("mcp__hersir__attach_file"));
     let call = tool.tool.unwrap();
     assert_eq!(call["isError"], false, "{call}");
     let on_task = files::list(&t.st.db, "task", &t.task).unwrap();
@@ -237,7 +237,7 @@ async fn the_team_lead_reads_a_projects_files_at_the_paths_get_project_gives_and
     let (thread, s) = t.send(None, "FAKE_GET_PROJECT KADE FAKE_READ_FILES What does the Adviesplan say?", vec![]).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let tool = chat::messages(&t.st.db, &thread).unwrap().into_iter().find(|m| m.role == "tool").expect("a tool call");
-    assert_eq!(tool.tool_name.as_deref(), Some("mcp__gizai__get_project"));
+    assert_eq!(tool.tool_name.as_deref(), Some("mcp__hersir__get_project"));
     let copy = app_chat::lead_file_path(&t.st, &plan);
     assert!(copy.starts_with(t.st.data_dir.join("lead")) && copy.is_file(), "{}", copy.display());
     assert_eq!(t.last_answer(&thread), "Read: # Adviesplan\n\nhet datamodel");
@@ -416,7 +416,7 @@ async fn attach_file_still_attaches_a_docx_by_its_own_copys_path() {
     let (thread, s) = t.send(None, &format!("FAKE_ATTACH_TO {ident} Attach this to {ident}"), vec![t.file_bytes("contract.docx", &body)]).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let tool = chat::messages(&t.st.db, &thread).unwrap().into_iter().find(|m| m.role == "tool").expect("a tool call");
-    assert_eq!(tool.tool_name.as_deref(), Some("mcp__gizai__attach_file"));
+    assert_eq!(tool.tool_name.as_deref(), Some("mcp__hersir__attach_file"));
     let call = tool.tool.unwrap();
     assert_eq!(call["isError"], false, "{call}");
     let on_task = files::list(&t.st.db, "task", &t.task).unwrap();

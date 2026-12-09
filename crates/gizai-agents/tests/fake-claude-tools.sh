@@ -20,7 +20,7 @@ if [ "$mode" = "hang" ]; then
   echo "$child" > "$HOME/seen/child.pid"
 fi
 if [ "$mode" != "none" ]; then
-  echo '{"type":"system","subtype":"init","cwd":"/x","session_id":"S","model":"claude-opus-5-5","tools":["Task","Bash","Read","WebSearch","WebFetch","FancyNewTool","mcp__gizai__get_overview"],"mcp_servers":[]}'
+  echo '{"type":"system","subtype":"init","cwd":"/x","session_id":"S","model":"claude-opus-5-5","tools":["Task","Bash","Read","WebSearch","WebFetch","FancyNewTool","mcp__hersir__get_overview"],"mcp_servers":[]}'
 fi
 if [ "$mode" = "hang" ]; then
   wait "$child"

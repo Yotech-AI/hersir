@@ -110,14 +110,14 @@ The tables `chat_threads`, `chat_messages`, `api_tokens` and `runs.chat_thread_i
 
    It then creates the thread if needed, saves the user message, creates the run row and returns the thread id at once.
 2. **Token:** 256 random bits from `/dev/urandom`, stored as its sha256 in `api_tokens`, scoped to `{"chat": thread, "run": run}`. It expires after 30 minutes and is revoked when the turn ends.
-3. **MCP config:** `data_dir/chat/<run>.mcp.json`, mode 0600, deleted after the turn. Contents: `{"mcpServers":{"gizai":{"type":"stdio","command":"<gizai-mcp>","args":[],"env":{"GIZAI_SOCKET":…,"GIZAI_TOKEN":…}}}}`.
+3. **MCP config:** `data_dir/chat/<run>.mcp.json`, mode 0600, deleted after the turn. Contents: `{"mcpServers":{"hersir":{"type":"stdio","command":"<gizai-mcp>","args":[],"env":{"GIZAI_SOCKET":…,"GIZAI_TOKEN":…}}}}`.
 4. **argv** (prompt on stdin, as for task runs):
 
    ```
    -p --output-format stream-json --verbose --include-partial-messages
    --session-id <new uuid> | --resume <thread session>
    --restricted --tools Read,Glob,Grep --permission-mode manual --permission-prompts none
-   --mcp-config <file> --strict-mcp-config --allowedTools mcp__gizai
+   --mcp-config <file> --strict-mcp-config --allowedTools mcp__hersir
    --append-system-prompt <Hersir chat prompt + the agent's instructions>
    [--model m] [--max-budget-usd n] [--add-dir <data dir>/code/<KEY> for each copy (§5a)]
    ```
@@ -126,7 +126,7 @@ The tables `chat_threads`, `chat_messages`, `api_tokens` and `runs.chat_thread_i
    - **`--restricted`** (Claude Code 2.1.289) ignores user, project and local settings files. Jeffrey's plugins and hooks (superpowers, a SessionStart hook) therefore don't load in the chat. It also removes command-running tools and confines file tools to the working directories.
    - **`--tools`** leaves only read tools.
    - **`--permission-prompts none`** refuses anything that would ask.
-   - **`--allowedTools mcp__gizai`** lets every Hersir tool run without asking.
+   - **`--allowedTools mcp__hersir`** lets every Hersir tool run without asking.
    - **Working directory:** `data_dir/lead/` (its own folder; created on first use).
 5. **Streaming:**
    - text deltas go to the UI as `chat-event {threadId, kind: "delta", text}` (not saved);
@@ -163,7 +163,7 @@ The linked folders (`repo_path`) are Jeffrey's own checkouts. They are often on 
 
 ## 6. The Team Lead's tools
 
-All names are served as `mcp__gizai__<name>`. References accept an id or a human name: a task by `KADE-12`, a project by key or name, a client or agent by name. A name that matches nothing, or matches more than one item, returns an error listing the candidates. Every write returns `{ok, …, link: {page, id, label}}`, so the chat can show a card that opens the item.
+All names are served as `mcp__hersir__<name>`. References accept an id or a human name: a task by `KADE-12`, a project by key or name, a client or agent by name. A name that matches nothing, or matches more than one item, returns an error listing the candidates. Every write returns `{ok, …, link: {page, id, label}}`, so the chat can show a card that opens the item.
 
 | Area | Read | Write |
 |---|---|---|

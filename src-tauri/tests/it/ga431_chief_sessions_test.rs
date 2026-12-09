@@ -69,7 +69,7 @@ fn starts(t: &T) -> usize {
 fn claude_key(start: &Value) -> (PathBuf, String) {
     let config = PathBuf::from(after(&start["argv"], "--mcp-config").expect("--mcp-config"));
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
-    (config, v["mcpServers"]["gizai"]["env"]["HERSIR_TOKEN"].as_str().unwrap().to_string())
+    (config, v["mcpServers"]["hersir"]["env"]["HERSIR_TOKEN"].as_str().unwrap().to_string())
 }
 
 fn prompt(start: &Value) -> String {
@@ -362,10 +362,10 @@ async fn the_ga408_hook_marks_and_asks_only_in_the_session_it_was_asked_from() {
     assert_eq!(t.outside_notes(&dso.thread_id), [note("fetching a web page")]);
     assert!(t.outside_notes(&def.thread_id).is_empty(), "{:?}", t.outside_notes(&def.thread_id));
     // DSO's next acting call asks; the default's runs at once
-    let u = t.using(&dso.id, false, "mcp__gizai__create_task", create("Asked in DSO")).await;
+    let u = t.using(&dso.id, false, "mcp__hersir__create_task", create("Asked in DSO")).await;
     assert_eq!((u.decision.as_deref(), u.reason), (Some("ask"), Some(reason("fetching a web page"))));
     assert_eq!(t.titled("Asked in DSO"), 0);
-    let u = t.using(&def.id, true, "mcp__gizai__create_task", create("At once in the default")).await;
+    let u = t.using(&def.id, true, "mcp__hersir__create_task", create("At once in the default")).await;
     assert_eq!(u.decision, None, "the default's session isn't marked");
     assert!(ran(&u.answer), "{}", u.answer);
     // the call DSO's hook asked about doesn't run from the default's session: it waits in the default's chat
@@ -379,8 +379,8 @@ async fn the_ga408_hook_marks_and_asks_only_in_the_session_it_was_asked_from() {
     t.using(&def.id, true, "Bash", json!({"command": "ls"})).await;
     assert_eq!(t.outside_notes(&def.thread_id), [note("Bash")]);
     assert_eq!(t.outside_notes(&dso.thread_id), [note("fetching a web page")]);
-    assert_eq!(t.using(&def.id, false, "mcp__gizai__create_task", create("x")).await.reason, Some(reason("Bash")));
-    assert_eq!(t.using(&dso.id, false, "mcp__gizai__create_task", create("y")).await.reason, Some(reason("fetching a web page")));
+    assert_eq!(t.using(&def.id, false, "mcp__hersir__create_task", create("x")).await.reason, Some(reason("Bash")));
+    assert_eq!(t.using(&dso.id, false, "mcp__hersir__create_task", create("y")).await.reason, Some(reason("fetching a web page")));
 }
 
 #[tokio::test(flavor = "multi_thread")]

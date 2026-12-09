@@ -660,14 +660,15 @@ impl Claude {
     }
 }
 
-/// An init line's MCP servers besides Gizai's own: their states, and a note for each that didn't connect (for one in
-/// `claude_code`, Claude Code signs in to it).
+/// An init line's MCP servers besides Hersir's own (`hersir`, or `gizai` from before, `mcp_run::is_hersir`): their states,
+/// and a note for each that didn't connect (for one in `claude_code`, Claude Code signs in to it).
 fn mcp_states(line: &str, claude_code: &HashSet<String>) -> Vec<RunEvent> {
     let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { return vec![] };
     if v.get("type").and_then(Value::as_str) != Some("system") || v.get("subtype").and_then(Value::as_str) != Some("init") {
         return vec![];
     }
-    let states: Vec<(String, String)> = crate::mcp_run::init_states(&v).unwrap_or_default().into_iter().filter(|(n, _)| n != "gizai").collect();
+    let states: Vec<(String, String)> = crate::mcp_run::init_states(&v).unwrap_or_default().into_iter()
+        .filter(|(n, _)| !crate::mcp_run::is_hersir(n)).collect();
     if states.is_empty() {
         return vec![];
     }

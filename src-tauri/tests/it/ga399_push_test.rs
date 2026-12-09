@@ -346,7 +346,7 @@ fn an_approval_chat_sends_leadasks_and_two_calls_and_a_card_on_hold_for_your_ok_
     let hold_at = tasks::get(&pc.st.db, &held).unwrap().hold_at;
     let result = json!({ "task": { "id": held, "hold_at": hold_at }, "on_hold": HOLD_WAITING_FOR_OK }).to_string();
     chat::add_message(&pc.st.db, NewMessage { thread_id: thread.clone(), role: "tool".into(), author_id: Some(pc.lead.clone()),
-        tool_name: Some("mcp__gizai__update_task".into()), tool: Some(json!({ "result": result })), ..Default::default() }).unwrap();
+        tool_name: Some("mcp__hersir__update_task".into()), tool: Some(json!({ "result": result })), ..Default::default() }).unwrap();
     assert_eq!(notifications::answered(&pc.st, &thread, &summary("succeeded")), None, "the window is in sight: no desktop notification");
     let got = pushes_to(&f, &pc, &phone, 2);
     assert!(!got.iter().any(|p| p.kind == "leadAnswered"), "leadAnswered only while the window is out of sight: {got:#?}");

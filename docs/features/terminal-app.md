@@ -18,7 +18,8 @@ On Linux and macOS:
 | You type | What happens |
 |---|---|
 | `hersir` | In a terminal: Hersir right there (the program `hersir-tui`, which comes with Hersir). Without a terminal (the app menu, the Dock, the desktop entry, an autostart): the window, as before. |
-| `hersir chief` | Only the Chief's session, full screen in the terminal. Ctrl+] closes hersir-tui, and the session keeps running. |
+| `hersir chief` | Only the Chief's sessions, full screen in the terminal, on the default one. Ctrl+] closes hersir-tui, and the sessions keep running. |
+| `hersir chief <name>` | The same, on the Chief's session `<name>`, like `hersir chief DSO`: it opens when it doesn't run, continuing its chat's last session. Each session has its own terminal and its own chat, so you can talk to the Chief about several things at once. |
 | `hersir --window` | The window: it starts Hersir, or shows the window of the Hersir that runs. |
 | `hersir --background` | Hersir without its window, as after closing it: agents, board checks, chat, Remote and the tray run. When Hersir runs already, it changes nothing. |
 | `hersir --version`, `--help`, `--backup [name]` | As before: the version, the help, and a backup of your data. |
@@ -46,7 +47,22 @@ Because Hersir can't see what the CLI's own tools do, Hersir's OK rule holds the
 - **On Codex** each call of Hersir's tools that changes something waits for your Approve in the chat and the Inbox: Codex's own hooks can't ask you.
 - **On Auto** (the Chief's tools from outside Hersir, in Settings) nothing waits for that, as in any chat.
 
-The details, with its one chat "Chief in the terminal", its usage and its status line, are in [The Chief → In a terminal](chief.md#in-a-terminal).
+The details, with its chat "Chief in the terminal", its usage and its status line, are in [The Chief → In a terminal](chief.md#in-a-terminal).
+
+### Several sessions, as tabs
+
+The Chief can run several sessions at once, each by its name: `hersir chief DSO` opens the session DSO, `hersir chief` the default one. The top line of the Chief's pane has a tab for each session that runs, then `+`:
+
+```text
+ ◆ 5 need you   No agent at work   1 Chief  2 DSO ◆3  3 YO  +   Claude Code            Ctrl+] leaves
+```
+
+- **The tabs** are numbered in the order the sessions opened, the default (`Chief`) first. The one shown is bold. A tab whose chat has calls that wait for your OK shows how many (`◆3`); the shown one's count is on the right, as before.
+- **Switching:** click a tab, press `Alt+1` … `Alt+9` for the tab with that number, or `Ctrl+PgDn` and `Ctrl+PgUp` for the next and the previous one (around at the ends). These keys work anywhere in hersir-tui, show the Chief's pane with the focus, and never reach the CLI. Each tab keeps its own screen and history, so a switch shows at once.
+- **A new session:** click `+`, or type `>chief new`, then its name (1 to 24 letters, digits, `-`, `_` or `.`), and Enter. Esc opens nothing. `>chief DSO` shows the session DSO, opening it when it doesn't run; `>chief` shows the default one. When Hersir refuses (a name it doesn't take, a tenth session, a second session on Codex) the tab says why, with Enter to try again.
+- **One session at a time** for the rest: `>chief start`, `>chief stop`, `>approve` and the count of calls that wait act on the tab shown. A tab whose session ended stays while you look at it, and goes when you show another.
+- **In `hersir chief`** what needs you and the agents at work show at the start of that top line, and there is no status line at the bottom: the CLI gets that row. A click on the agents at work opens At work. The connection shows on the right only while it is lost (`Reconnecting…`). In `hersir` (the board beside it) the status line stays at the bottom.
+- **Elsewhere:** a session shows live in one place at a time. When the window or another hersir-tui shows it, its tab says where, with Enter to show it here.
 
 ## Keys
 
@@ -63,9 +79,11 @@ The details, with its one chat "Chief in the terminal", its usage and its status
 | `w` | At work: the runs that work now |
 | `z` | The Chief's pane full screen; Ctrl+] or `>board show` brings the board back |
 | `y` | The calls in the Chief's session that wait for your OK |
+| `Alt+1` … `Alt+9` | The Chief's session with that number (its tabs) |
+| `Ctrl+PgDn`, `Ctrl+PgUp` | The Chief's next session, the previous one |
 | `q`, `Ctrl+C` | Close hersir-tui; Hersir keeps running |
 
-The keys are plain keys, with Ctrl+C and Ctrl+], so tmux's, Zellij's and Herdr's own keys stay theirs. You can move any of them to another key with `[keys]` in the settings file. The full lists are in [design/terminal.md](../../design/terminal.md#keys).
+The keys are plain keys, with Ctrl+C, Ctrl+] and the Chief's tabs' keys, so tmux's, Zellij's and Herdr's own keys stay theirs. You can move any of them to another key with `[keys]` in the settings file. The full lists are in [design/terminal.md](../../design/terminal.md#keys).
 
 ## The settings file
 

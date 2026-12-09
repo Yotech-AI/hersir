@@ -169,7 +169,7 @@ fn the_tools_claude_code_reported_are_kept_per_agent_and_per_cli_without_mcp_too
     assert_eq!((seen[&id].cli_id.as_str(), seen[&id].tools.clone()), ("claude-code-2", strs(&["Read"])));
     assert_eq!(seen[&other].tools, ["Bash"]);
     // asked per CLI, apart from the runs
-    m::set_asked_tools(&db, "claude-code", &strs(&["Task", "mcp__gizai__get_overview", "WebFetch"])).unwrap();
+    m::set_asked_tools(&db, "claude-code", &strs(&["Task", "mcp__hersir__get_overview", "WebFetch"])).unwrap();
     assert_eq!(m::asked_tools(&db).unwrap()["claude-code"].tools, ["Task", "WebFetch"]);
     assert_eq!(m::seen_tools(&db).unwrap().len(), 2);
 }

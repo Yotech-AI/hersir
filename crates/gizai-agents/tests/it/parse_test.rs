@@ -76,7 +76,7 @@ fn argv_for_a_task_run_is_unchanged() {
 fn argv_for_a_chat_turn() {
     let a = ClaudeArgs {
         bin: "/x/claude".into(), prompt: "hi".into(), session_id: "S".into(), permission_mode: "manual".into(),
-        allowed_tools: vec!["mcp__gizai".into()], resume: true, mcp_config: Some("/d/chat/r.mcp.json".into()), partial_messages: true,
+        allowed_tools: vec!["mcp__hersir".into()], resume: true, mcp_config: Some("/d/chat/r.mcp.json".into()), partial_messages: true,
         restricted: true, tools: Some(vec!["Read".into(), "Glob".into(), "Grep".into()]), permission_prompts_none: true,
         add_dirs: vec!["/a".into(), "/b".into()], no_session_persistence: true, ..Default::default()
     }.argv();
@@ -95,7 +95,7 @@ fn argv_for_a_chat_turn() {
     assert_eq!(&a[dirs + 1..dirs + 3], ["/a", "/b"]);
     assert!(a.contains(&"--no-session-persistence".to_string()));
     // variadic options must not swallow each other: the allow-list comes last, as one argument (GA-318)
-    assert_eq!(&a[a.len() - 2..], ["/b", "--allowedTools=mcp__gizai"]);
+    assert_eq!(&a[a.len() - 2..], ["/b", "--allowedTools=mcp__hersir"]);
 }
 
 /// GA-318 (GA-270 #3, CWE-88): allowed and disallowed tools reach Claude Code only as the values of `--allowedTools=` and

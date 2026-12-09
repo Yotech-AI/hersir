@@ -12,7 +12,9 @@
 //! (or the sidebar); Esc that the view doesn't use goes back to the view under it, `/` it doesn't use opens the search
 //! over the cards, `z` the Chief's pane full screen (`zoom`) and `y` the Chief's calls that wait for your OK (`a` is a
 //! card's actions on the board, a card and a run's log). Each of these keys is where `[keys]` in config.toml put it
-//! (`Bindings::read`; the command key and Ctrl+] in the Chief's pane too).
+//! (`Bindings::read`; the command key and Ctrl+] in the Chief's pane too). GA-432: Alt+1…9, Ctrl+PgDn and Ctrl+PgUp show
+//! one of the Chief's sessions (its pane's tabs), from anywhere but the keys, the command line and the questions, the
+//! Chief's pane included; they never reach its CLI.
 use crate::cmdline::{self, CmdLine, Out};
 use crate::config::{ChiefSide, Settings, Start, State};
 use crate::form::{self, Form};
@@ -61,6 +63,13 @@ pub struct Data {
     /// hersir-tui's settings (`config.toml`): not Hersir's data either; the views read your keys (`keys`) and the CLI
     /// the Chief in the terminal runs on (`runs_on`) here. The defaults until `App::configure`.
     pub settings: Settings,
+    /// GA-432: `hersir-tui chief` (`App::only_chief`, its one pane shown): the Chief's pane draws what needs you and the
+    /// agents at work in its header line, as the status bar does, and there is no status bar. Set before each draw
+    /// (`ui::draw`).
+    pub chief_alone: bool,
+    /// The status line's message (`App::notice`) as it was at the draw: in `hersir-tui chief` the Chief's header shows it
+    /// in place of the counts.
+    pub notice: Option<String>,
 }
 
 /// The commands `Data` loads whose failure it shows, in the order `problems` lists them.
@@ -262,14 +271,26 @@ impl App {
         }
     }
 
-    /// `hersir-tui chief`: only the Chief's pane, full screen, with the focus.
+    /// `hersir-tui chief`: only the Chief's pane, full screen, with the focus, on the default session.
     pub fn chief_only(&mut self) {
+        self.chief_only_on(None);
+    }
+
+    /// GA-432: `hersir-tui chief [<name>]`: only the Chief's pane, full screen, with the focus, on the session `name` (`DSO`)
+    /// or the default (None). It opens at the pane's first draw.
+    pub fn chief_only_on(&mut self, name: Option<&str>) {
         let Some(chief) = self.pane_of("chief") else { return };
         for (i, pane) in self.panes.iter_mut().enumerate() {
             pane.hidden = i != chief;
         }
         self.focus = chief;
         self.only_chief = true;
+        if let Some(name) = name.map(str::trim).filter(|n| !n.is_empty()) {
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+            if let Some(view) = self.panes[chief].stack.first_mut() {
+                view.command("own", Some(name), &ctx);
+            }
+        }
     }
 
     /// `config.toml`'s settings: the views read them from `data.settings` (your keys, the Chief's CLI); the layout is set
@@ -537,6 +558,12 @@ impl App {
         let over = self.help || self.cmd.is_some() || self.form.is_some();
         if self.data.settings.keys.is_leave(&k) && !over && !self.side.focused && self.view().info().name == "chief" {
             self.leave();
+            return;
+        }
+        // GA-432: the Chief's tabs' keys (Alt+1…9, Ctrl+PgDn, Ctrl+PgUp) show one of its sessions, from anywhere, the
+        // Chief's pane with the focus; they never reach its CLI
+        if !over && let Some(tab) = self.data.settings.keys.tab(&k) {
+            self.act(Act { view: "chief", card: None, command: "tab", arg: Some(tab.arg()) });
             return;
         }
         // the Chief's CLI gets every other key, Ctrl+C too

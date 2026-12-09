@@ -464,13 +464,13 @@ const QUOTES = ["Open Hersir", "Quit Hersir completely", "From Hersir's catalog"
 // HERSIR_PREFIX, HERSIR_REPO, HERSIR_BRANCH, HERSIR_RELEASES_URL, HERSIR_REF, HERSIR_MCP_BIN); GA-249 gave the data
 // folders, the variables Hersir reads and sets, the keychain's service and the team template file their hersir names. An
 // install from before 0.17.0 keeps its gizai names, which the docs still give, and the gizai ones still work. The rest
-// stays gizai: GIZAI_RESULT, the MCP server gizai, gizai: links, .gizai-tmp, the files in the data folder and the backup
-// format.
+// stays gizai: GIZAI_RESULT, gizai: links, .gizai-tmp, the files in the data folder and the backup format. GA-433 named the
+// Chief's MCP server hersir, so the docs say mcp__hersir__ and never mcp__gizai__ any more.
 const CODE_NAMES = ["hersir --version", "hersir-mcp", "hersir-launch", "dev.hersir.app", "HERSIR_PREFIX", "hersir-installed.txt",
-  "gizai --version", "gizai-mcp", "gizai-launch", "~/.local/share/gizai", "~/.local/share/hersir", "GIZAI_DATA_DIR", "HERSIR_DATA_DIR", "GIZAI_PREFIX", "GIZAI_RESULT", "ai.gizai.app", "mcp__gizai", ".gizai-tmp", "gizai-installed.txt", ".gizai-team.json", ".hersir-team.json", "gizai-backups.json"];
+  "gizai --version", "gizai-mcp", "gizai-launch", "~/.local/share/gizai", "~/.local/share/hersir", "GIZAI_DATA_DIR", "HERSIR_DATA_DIR", "GIZAI_PREFIX", "GIZAI_RESULT", "ai.gizai.app", "mcp__hersir", ".gizai-tmp", "gizai-installed.txt", ".gizai-team.json", ".hersir-team.json", "gizai-backups.json"];
 // A renamed item link is hersir: with one of the kinds a gizai: link has (ITEM_LINK_SOURCE in src/lib/itemLinks.ts), so
 // another hersir: stays as written, such as the Hersir Cloud server's own `php artisan hersir:comp` (GA-333).
-const RENAMED = /\bhersir(-backups|\.db|\.lock)\b|\bHERSIR_RESULT\b|ai\.hersir|mcp__hersir|\.hersir-tmp|\bhersir:(task|project|client|agent|person|doc)\//;
+const RENAMED = /\bhersir(-backups|\.db|\.lock)\b|\bHERSIR_RESULT\b|ai\.hersir|\.hersir-tmp|\bhersir:(task|project|client|agent|person|doc)\//;
 
 describe("one name: Hersir in the docs, and Gizai only in the names the code keeps (GA-234)", () => {
   it("the docs it covers include the README, NOTICE, the community files, every doc in docs/ and design's READMEs, but not the records of their day", () => {

@@ -1,4 +1,4 @@
- Chief   ◆ 2 calls wait for your OK · y │ Settings · Terminal key
+ 1 Chief  +  ◆ 2 calls wait for your OK │ Settings · Terminal key
                                         │ Runs and limits       │ hersir-tui uses this key to reach Hersir on this
                                         │ Coding CLIs           │ computer. It carries your full rights over this
                                         │ MCP servers           │ Hersir and stays in the keychain: like a GitHub

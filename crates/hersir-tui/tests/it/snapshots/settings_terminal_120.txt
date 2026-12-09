@@ -1,4 +1,4 @@
- Chief · Claude Code                ◆ 2 │ Settings · Terminal key
+ 1 Chief  +   Claude Code           ◆ 2 │ Settings · Terminal key
 > Split GA-403's plan into cards        │ Runs and limits       │ hersir-tui uses this key to reach Hersir on this
                                         │ Coding CLIs           │ computer. It carries your full rights over this
 ● I'll make one card per phase, in Backl│ MCP servers           │ Hersir and stays in the keychain: like a GitHub

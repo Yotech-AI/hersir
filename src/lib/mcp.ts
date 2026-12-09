@@ -148,8 +148,9 @@ export function actsAsYou(s: Pick<McpServerView, "signIn" | "name">): string | n
   return null;
 }
 
-/** Names Gizai keeps for itself (`TAKEN` in crates/gizai-core/src/mcp_servers.rs). */
-export const TAKEN_NAMES = ["gizai", "chrome-devtools"];
+/** Names Hersir keeps for itself (`TAKEN` in crates/gizai-core/src/mcp_servers.rs): its own server, `hersir` (GA-433), and
+ *  `gizai`, its name before, and the browser. */
+export const TAKEN_NAMES = ["hersir", "gizai", "chrome-devtools"];
 
 /** Why `name` can't be a new server's name (taken by Gizai, by a server in the list, or by another pick), in plain words;
  * null when it can. The same rules as `name_problem` in crates/gizai-core/src/mcp_servers.rs. */

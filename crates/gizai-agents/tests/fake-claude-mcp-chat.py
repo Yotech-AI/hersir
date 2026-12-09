@@ -4,7 +4,7 @@ no MCP server: it keeps what the turn gave it and answers in one short message.
 
 Each run appends {argv, prompt, path, mode, config} to fake-mcp-calls.jsonl next to its --mcp-config file: `config` is
 that file's contents and `mode` its permission bits (like stat -c %a), both taken while the turn lives.
-Its init line names every server in the config: `gizai` connected, another one connected unless the prompt holds
+Its init line names every server in the config: `hersir` (Hersir's own, GA-433) connected, another one connected unless the prompt holds
 `mcp-status:<name>=<status>` for it (like mcp-status:docs=failed)."""
 import json, os, re, stat, sys
 
@@ -39,7 +39,7 @@ if config:
         f.write(json.dumps({"argv": argv, "prompt": prompt, "path": config, "mode": mode, "config": servers}) + "\n")
 
 wanted = dict(re.findall(r"mcp-status:([A-Za-z0-9_-]+)=([a-z-]+)", prompt))
-states = [{"name": n, "status": "connected" if n == "gizai" else wanted.get(n, "connected")} for n in servers]
+states = [{"name": n, "status": "connected" if n == "hersir" else wanted.get(n, "connected")} for n in servers]
 out({"type": "system", "subtype": "init", "session_id": sid, "model": "fake-model", "tools": ["Read", "Glob", "Grep"], "mcp_servers": states})
 out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]}, "session_id": sid})
 out({"type": "result", "subtype": "success", "is_error": False, "result": "Noted.", "total_cost_usd": 0.01, "num_turns": 1, "session_id": sid,

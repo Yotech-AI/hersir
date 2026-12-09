@@ -263,7 +263,7 @@ When a task agent ends its run with `needs_decision`, the Chief looks at the que
    Chief.
 3. **The Chief's run on the question** (trigger `question`, role lead, no card of its own, so the card's latest run
    stays the agent's): a fresh session with the question, the card, its description, acceptance criteria and last
-   comments, and its Memory block. It only reads: memory, the card and the project's docs through the `gizai` tools (the
+   comments, and its Memory block. It only reads: memory, the card and the project's docs through Hersir's tools (the
    tools that change things are refused), and its copies of the code with Read, Glob and Grep. Its rules: always leave
    money, scope, deadlines, messages to clients, security, deleting and anything it can't find in memory or on the card to
    you. It ends with a result line:

@@ -1,4 +1,4 @@
- Chief · Claude Code                ◆ 2 │ ● GFW-1 · Groene Fiets webshop                                     1–28 of 55
+ 1 Chief  +   Claude Code           ◆ 2 │ ● GFW-1 · Groene Fiets webshop                                     1–28 of 55
 > Split GA-403's plan into cards        │ Mollie webhook: retry failed payment updates
                                         │
 ● I'll make one card per phase, in Backl│ Column        In progress  ● Backend Agent works on it

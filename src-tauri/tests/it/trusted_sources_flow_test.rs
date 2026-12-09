@@ -152,7 +152,7 @@ fn a_trusted_servers_tools_and_the_browsers_dont_mark_the_chat_every_other_outsi
                   "mcp__otusx__search", "mcp__ot__search", "mcp__OTUS__search", "mcp__chrome-devtoolsx__click", "mcp__chrome__click"] {
         assert!(marks_chat(marks, &t), "{marks} marks the chat");
     }
-    for inside in ["Read", "Glob", "Grep", "mcp__gizai__get_overview"] {
+    for inside in ["Read", "Glob", "Grep", "mcp__hersir__get_overview"] {
         assert!(!marks_chat(inside, &t) && !marks_chat(inside, &Trusted::default()), "{inside} is Hersir's own");
     }
     // nothing on Allow: every outside tool marks the chat, as GA-261 made it
@@ -213,7 +213,7 @@ async fn with_a_server_on_allow_start_agent_run_after_its_tool_starts_at_once_an
     let start = r#"OUTSIDE Read the release notes in Otus, then start it. CALL start_agent_run {"task": "KADE-1", "agent": "Backend Agent"}"#;
     let thread = t.turn(None, start).await;
     let msgs = t.tool_msgs(&thread);
-    assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["mcp__otus__search", "mcp__gizai__start_agent_run"], "{msgs:?}");
+    assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["mcp__otus__search", "mcp__hersir__start_agent_run"], "{msgs:?}");
     let last = t.last_tool(&thread);
     assert!(!last.1 && !last.2.contains("wasn't run"), "it ran: {last:?}");
     assert_eq!(t.runs().len(), 1, "the run started at once");
@@ -226,7 +226,7 @@ async fn with_a_server_on_allow_start_agent_run_after_its_tool_starts_at_once_an
     // the same answer with Otus on Ask: kept for Approve, as GA-261 made it, and the chat is marked
     t.servers(vec![on(&t.otus, false)]);
     let asked = t.turn(None, start).await;
-    assert_eq!(t.last_tool(&asked), ("mcp__gizai__start_agent_run".into(), true, kept_text("start_agent_run", "mcp__otus__search")));
+    assert_eq!(t.last_tool(&asked), ("mcp__hersir__start_agent_run".into(), true, kept_text("start_agent_run", "mcp__otus__search")));
     assert_eq!(t.runs().len(), 1, "no second run");
     assert_eq!(app_chat::used_outside(&t.st, &asked).as_deref(), Some("mcp__otus__search"));
     assert_eq!(t.outside_lines(&asked).len(), 1, "{:?}", t.outside_lines(&asked));
@@ -251,7 +251,7 @@ async fn with_web_on_allow_websearch_and_webfetch_dont_mark_the_chat_with_ask_th
     t.web(false);
     for tool in ["WebSearch", "WebFetch"] {
         let thread = t.turn(None, &format!(r#"OUTSIDE OUTSIDE_TOOL={tool} Look it up. CALL comment_on_task {{"task": "KADE-1", "body_md": "Asked {tool}."}}"#)).await;
-        assert_eq!(t.last_tool(&thread), ("mcp__gizai__comment_on_task".into(), true, kept_text("comment_on_task", tool)));
+        assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", tool)));
         assert_eq!(app_chat::used_outside(&t.st, &thread).as_deref(), Some(tool));
         assert_eq!(t.outside_lines(&thread).len(), 1, "{tool}");
     }
@@ -267,8 +267,8 @@ async fn an_untrusted_tool_after_a_trusted_one_in_the_same_answer_still_marks_th
     for too in ["mcp__linear__list_issues", "WebSearch"] {
         let thread = t.turn(None, &format!(r#"OUTSIDE OUTSIDE_TOO={too} Read both. CALL comment_on_task {{"task": "KADE-1", "body_md": "Both say so."}}"#)).await;
         let names: Vec<String> = t.tool_msgs(&thread).into_iter().map(|m| m.0).collect();
-        assert_eq!(names, ["mcp__otus__search", too, "mcp__gizai__comment_on_task"]);
-        assert_eq!(t.last_tool(&thread), ("mcp__gizai__comment_on_task".into(), true, kept_text("comment_on_task", too)));
+        assert_eq!(names, ["mcp__otus__search", too, "mcp__hersir__comment_on_task"]);
+        assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", too)));
         assert_eq!(app_chat::used_outside(&t.st, &thread).as_deref(), Some(too), "marked by the untrusted tool, not by Otus");
         assert_eq!(t.outside_lines(&thread).len(), 1);
     }
@@ -277,7 +277,7 @@ async fn an_untrusted_tool_after_a_trusted_one_in_the_same_answer_still_marks_th
     // and the mark lasts: the next message in that chat, which uses only Otus, is kept too
     let thread = t.turn(None, r#"OUTSIDE OUTSIDE_TOO=mcp__linear__list_issues Read both."#).await;
     t.turn(Some(thread.clone()), r#"OUTSIDE Again. CALL comment_on_task {"task": "KADE-1", "body_md": "Otus only."}"#).await;
-    assert_eq!(t.last_tool(&thread), ("mcp__gizai__comment_on_task".into(), true, kept_text("comment_on_task", "mcp__linear__list_issues")));
+    assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", "mcp__linear__list_issues")));
     assert!(t.comments().is_empty());
 }
 

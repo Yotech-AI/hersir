@@ -2,7 +2,13 @@
 import { href, type Page } from "../router";
 import type { ChatMessage, ChatNoteMeta } from "../types";
 
-const PREFIX = "mcp__gizai__";
+/** GA-433: how a chat names Hersir's own tools: `mcp__hersir__<tool>`, and `mcp__gizai__<tool>` in messages from before,
+ *  when Hersir's server in the Chief's MCP config was called gizai (`OWN_TOOL_PREFIXES` in crates/gizai-core/src/chat.rs). */
+const PREFIXES = ["mcp__hersir__", "mcp__gizai__"];
+const prefixOf = (raw: string) => PREFIXES.find((p) => raw.startsWith(p));
+
+/** Whether `raw` names one of Hersir's own tools: "mcp__hersir__create_task", or "mcp__gizai__create_task" from before. */
+export const isHersirTool = (raw: string): boolean => prefixOf(raw) !== undefined;
 
 /** GA-351: the small line over a message of yours that came from Claude Desktop (its ask_chief), sent or queued. */
 export const FROM_CLAUDE_DESKTOP = "From Claude Desktop";
@@ -10,9 +16,10 @@ export const FROM_CLAUDE_DESKTOP = "From Claude Desktop";
 /** GA-351: whether a message's meta says it came from Claude Desktop: `{from: "claude-desktop"}` (`gizai_core::chat::desktop_meta`). */
 export const fromClaudeDesktop = (meta?: ChatNoteMeta | null): boolean => meta?.from === "claude-desktop";
 
-/** "mcp__gizai__create_task" → "create_task"; other tools keep their name. */
+/** "mcp__hersir__create_task" (or "mcp__gizai__create_task" from before) → "create_task"; other tools keep their name. */
 export function toolName(raw: string): string {
-  return raw.startsWith(PREFIX) ? raw.slice(PREFIX.length) : raw;
+  const prefix = prefixOf(raw);
+  return prefix ? raw.slice(prefix.length) : raw;
 }
 
 /** Each Hersir tool's line: what it did ("Changed task") and its base form ("change task"), for a call that was refused
@@ -76,13 +83,13 @@ function target(input: unknown, whole = false): string | undefined {
  *  GA-102 said until 9 Nov. One it couldn't keep is refused. */
 const KEPT = /wasn't run: this (?:chat|answer) used .*?Hersir keeps the call for the user to approve/s;
 
-/** "mcp__gizai__memory_append" → "memory append": a Hersir tool without a line of its own still reads as words. */
+/** "mcp__hersir__memory_append" → "memory append": a Hersir tool without a line of its own still reads as words. */
 const words = (name: string) => name.replace(/_/g, " ");
 
 export function toolCard(m: ChatMessage): ToolCard {
   const raw = m.toolName ?? "";
   const name = toolName(raw);
-  const own = raw.startsWith(PREFIX);
+  const own = isHersirTool(raw);
   // Another server's tool keeps its name: it has no base form to say what failed.
   const [done, base] = (own ? VERBS[name] : BUILTIN[raw]) ?? (own ? [words(name).replace(/^./, (c) => c.toUpperCase()), words(name)] : [raw, null]);
   const t = (m.tool ?? {}) as Record<string, unknown>;

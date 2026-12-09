@@ -1,4 +1,4 @@
- Chief                ◆ 2 calls wait for your OK · y │ People 1
+ 1 Chief  +           ◆ 2 calls wait for your OK · y │ People 1
                                                      │ Name        Handle  Email  Open
                                                      │ You         @you    —         0
                                                      │

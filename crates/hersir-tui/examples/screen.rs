@@ -4,9 +4,10 @@
 //!   cargo run -p hersir-tui --example screen -- 120x40 l l Enter
 //!
 //! Keys: a character, or Enter, Esc, Tab, BackTab, Up, Down, Left, Right, PgUp, PgDn, Home, End, Space, Backspace,
-//! Ctrl+<c> (`Ctrl+]` leaves the Chief's pane, `Ctrl+d` ends the demo's Chief session). `--chief` shows only the
-//! Chief's pane, as `hersir-tui chief`. `--light` and
-//! `--color` (truecolor) set the colours; they don't show in text, but the screen is drawn with them.
+//! Ctrl+<c> (`Ctrl+]` leaves the Chief's pane, `Ctrl+d` ends the demo's Chief session), Alt+<c>, Ctrl+PgDn and Ctrl+PgUp
+//! (the Chief's tabs). `--chief` shows only the Chief's pane, as `hersir-tui chief`; `--session <name>` with it opens it on
+//! that session (`hersir-tui chief DSO`). `--light` and `--color` (truecolor) set the colours; they don't show in text,
+//! but the screen is drawn with them.
 //!
 //! `--pictures` draws screenshots as a terminal with pictures would (in half blocks: text can't show the real ones), so
 //! Enter on a screenshot shows it in the pane instead of handing it to the system viewer.
@@ -53,6 +54,7 @@ fn main() {
     let mut folder = None;
     let mut finder = None;
     let mut chief = false;
+    let mut session: Option<String> = None;
     let mut config_at = None;
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -61,6 +63,7 @@ fn main() {
             "--hersir" => real = true,
             "--pictures" => pictures = true,
             "--chief" => chief = true,
+            "--session" => session = args.next(),
             "--after" => after = args.next().and_then(|ms| ms.parse().ok()).map(Duration::from_millis),
             "--folder" => folder = args.next(),
             "--config" => config_at = args.next(),
@@ -96,7 +99,7 @@ fn main() {
         app.configure(loaded.settings);
     }
     if chief {
-        app.chief_only();
+        app.chief_only_on(session.as_deref());
     }
     if pictures {
         app.data.images = Images::Draw(ratatui_image::picker::Picker::halfblocks());
@@ -192,6 +195,9 @@ fn key(name: &str) -> KeyEvent {
         "End" => KeyCode::End,
         "Space" => KeyCode::Char(' '),
         "Backspace" => KeyCode::Backspace,
+        "Ctrl+PgDn" => return KeyEvent::new(KeyCode::PageDown, KeyModifiers::CONTROL),
+        "Ctrl+PgUp" => return KeyEvent::new(KeyCode::PageUp, KeyModifiers::CONTROL),
+        s if s.starts_with("Alt+") && s.len() > 4 => return KeyEvent::new(KeyCode::Char(s[4..].chars().next().unwrap_or(' ')), KeyModifiers::ALT),
         s => match s.strip_prefix("Ctrl+").and_then(|c| c.chars().next()) {
             Some(c) => return KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL),
             None => KeyCode::Char(s.chars().next().unwrap_or(' ')),

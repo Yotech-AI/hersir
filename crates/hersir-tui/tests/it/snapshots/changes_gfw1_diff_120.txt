@@ -1,4 +1,4 @@
- Chief · Claude Code                ◆ 2 │ ● GFW-1 · Changes · 1 of 5                                         1–27 of 32
+ 1 Chief  +   Claude Code           ◆ 2 │ ● GFW-1 · Changes · 1 of 5                                         1–27 of 32
 > Split GA-403's plan into cards        │ M app/Http/Controllers/MollieWebhookController.php                      +5 −7
                                         │  1  1   <?php
 ● I'll make one card per phase, in Backl│  2  2

@@ -25,11 +25,12 @@ use std::path::{Path, PathBuf};
 
 use crate::cli::{Kind, RunFolder, claude_read_only};
 
-/// The name Hersir's MCP server has in the Chief's CLI, as in a chat turn's MCP config: its tools are `mcp__gizai__…`.
-pub const SERVER: &str = "gizai";
+/// The name Hersir's MCP server has in the Chief's CLI, as in a chat turn's MCP config (`mcp_run::HERSIR`): its tools are
+/// `mcp__hersir__…` (GA-433; `gizai` before).
+pub const SERVER: &str = crate::mcp_run::HERSIR;
 
 /// The variables Hersir's MCP shim reads (`hersir-mcp`): the socket and the key. Codex passes them on to the shim from its
-/// own environment (`mcp_servers.gizai.env_vars`), so the key is never in its command line.
+/// own environment (`mcp_servers.hersir.env_vars`), so the key is never in its command line.
 pub const SHIM_VARS: [&str; 2] = ["HERSIR_SOCKET", "HERSIR_TOKEN"];
 
 /// The flags and settings that would let the CLI skip its own permission prompts: never in the Chief's command line.
@@ -140,8 +141,8 @@ impl ChiefCli {
         a
     }
 
-    /// `codex [resume <id>] [-m …] [-c model_reasoning_effort=…] -c mcp_servers.gizai.command=<shim>
-    /// -c mcp_servers.gizai.env_vars=["HERSIR_SOCKET","HERSIR_TOKEN"] -c developer_instructions=<the system prompt>`.
+    /// `codex [resume <id>] [-m …] [-c model_reasoning_effort=…] -c mcp_servers.hersir.command=<shim>
+    /// -c mcp_servers.hersir.env_vars=["HERSIR_SOCKET","HERSIR_TOKEN"] -c developer_instructions=<the system prompt>`.
     fn codex_args(&self) -> Vec<String> {
         let mut a: Vec<String> = vec![];
         if let Session::Resume(id) = &self.session {

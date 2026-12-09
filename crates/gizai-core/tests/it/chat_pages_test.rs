@@ -196,7 +196,7 @@ fn its_messages_are_those_chat_messages_gives_with_their_files_tool_calls_and_no
             0 => c.add(NewMessage { role: "user".into(), author_id: Some(c.you.clone()), body_md: Some(format!("see {i}")),
                 files: vec![blob(&format!("a{i}.txt"), "a"), blob(&format!("b{i}.txt"), "bb")], ..Default::default() }),
             1 => c.chief(&format!("answer {i}")),
-            2 => c.tool("mcp__gizai__get_task", json!({ "id": format!("call-{i}"), "input": { "id": "GA-1" } })),
+            2 => c.tool("mcp__hersir__get_task", json!({ "id": format!("call-{i}"), "input": { "id": "GA-1" } })),
             3 => c.add(NewMessage { role: "system".into(), body_md: Some(format!("note {i}")),
                 meta: Some(json!({ "kind": "limit", "cli": "claude", "cliName": "Claude Code", "limit": "five_hour", "messageIds": [format!("m{i}")] })),
                 ..Default::default() }),
@@ -267,7 +267,7 @@ fn linked_cards_are_those_the_chiefs_messages_link_anywhere_in_the_chat_in_upper
     c.user("start");
     c.chief("Made [GA-7](gizai:task/GA-7) and [the export](gizai:task/ga-8), see [Kade](gizai:project/KADE).");
     c.user("And [GA-9](gizai:task/GA-9)?");
-    c.tool("mcp__gizai__get_task", json!({ "id": "c1", "input": {} }));
+    c.tool("mcp__hersir__get_task", json!({ "id": "c1", "input": {} }));
     c.add(NewMessage { role: "tool".into(), body_md: Some("[GA-10](gizai:task/GA-10)".into()), tool_name: Some("x".into()), ..Default::default() });
     c.add(NewMessage { role: "system".into(), body_md: Some("[GA-11](gizai:task/GA-11)".into()), ..Default::default() });
     let deleted = c.chief("[GA-13](gizai:task/GA-13)");
@@ -298,23 +298,23 @@ fn held_is_every_call_in_the_chat_that_put_a_card_on_hold_with_only_what_held_ca
     let c = chat();
     c.user("make it");
     let long_input = json!({ "title": "Export", "description_md": "y".repeat(20_000) });
-    let made = c.tool("mcp__gizai__create_task", json!({ "id": "call-1", "input": long_input, "result": held_result("t1", "GA-1"), "isError": false }));
+    let made = c.tool("mcp__hersir__create_task", json!({ "id": "call-1", "input": long_input, "result": held_result("t1", "GA-1"), "isError": false }));
     // failed, not one of the holding tools, and one without on_hold: not holds
-    c.tool("mcp__gizai__move_task", json!({ "id": "call-2", "input": {}, "result": held_result("t2", "GA-2"), "isError": true }));
-    c.tool("mcp__gizai__comment_task", json!({ "id": "call-3", "input": {}, "result": held_result("t3", "GA-3") }));
-    c.tool("mcp__gizai__update_task", json!({ "id": "call-4", "input": {}, "result": "{\"task\":{\"id\":\"t4\"}}" }));
-    c.tool("mcp__gizai__update_task", json!({ "id": "call-5", "input": {}, "result": "not json on_hold" }));
+    c.tool("mcp__hersir__move_task", json!({ "id": "call-2", "input": {}, "result": held_result("t2", "GA-2"), "isError": true }));
+    c.tool("mcp__hersir__comment_task", json!({ "id": "call-3", "input": {}, "result": held_result("t3", "GA-3") }));
+    c.tool("mcp__hersir__update_task", json!({ "id": "call-4", "input": {}, "result": "{\"task\":{\"id\":\"t4\"}}" }));
+    c.tool("mcp__hersir__update_task", json!({ "id": "call-5", "input": {}, "result": "not json on_hold" }));
     // a call whose result (a hold) is written into it later
-    let moved = c.tool("mcp__gizai__move_task", json!({ "id": "call-6", "input": { "id": "GA-6" } }));
+    let moved = c.tool("mcp__hersir__move_task", json!({ "id": "call-6", "input": { "id": "GA-6" } }));
     chat::set_tool_result(&c.db, &moved.id, &held_result("t6", "GA-6"), false).unwrap();
     c.fill(200);
-    let updated = c.tool("mcp__gizai__update_task", json!({ "id": "call-7", "input": {}, "result": held_result("t7", "GA-7") }));
+    let updated = c.tool("mcp__hersir__update_task", json!({ "id": "call-7", "input": {}, "result": held_result("t7", "GA-7") }));
     let p = c.page(None, None, None);
     assert!(!p.messages.iter().any(|m| m.id == made.id), "the hold is before the newest 100");
     assert_eq!(ids(&p.held), [made.id.clone(), moved.id.clone(), updated.id.clone()]);
     let h = &p.held[0];
     assert_eq!((h.role.as_str(), h.tool_name.as_deref(), h.run_id.as_deref(), h.created_at, h.thread_id.as_str()),
-               ("tool", Some("mcp__gizai__create_task"), Some(c.run.as_str()), made.created_at, c.thread.as_str()));
+               ("tool", Some("mcp__hersir__create_task"), Some(c.run.as_str()), made.created_at, c.thread.as_str()));
     // its tool: the call's id, isError false and a result with on_hold and the card's id, identifier and hold_at; no input
     let tool = h.tool.as_ref().unwrap();
     let mut keys: Vec<&String> = tool.as_object().unwrap().keys().collect();
@@ -367,7 +367,7 @@ fn a_page_of_tool_calls_with_a_long_input_stays_under_page_bytes_and_holds_at_le
     let c = chat();
     let input = json!({ "description_md": "z".repeat(20_000) });
     for i in 0..1000 {
-        if i % 2 == 0 { c.user(&format!("message {i}")) } else { c.tool("mcp__gizai__update_task", json!({ "id": format!("c{i}"), "input": input, "result": "ok" })) };
+        if i % 2 == 0 { c.user(&format!("message {i}")) } else { c.tool("mcp__hersir__update_task", json!({ "id": format!("c{i}"), "input": input, "result": "ok" })) };
     }
     let whole = c.whole();
     assert!(js(&whole).to_string().len() > 8 << 20, "the whole chat is several MB");

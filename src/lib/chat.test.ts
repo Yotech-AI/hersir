@@ -7,33 +7,33 @@ const base: ChatMessage = { id: "m", threadId: "t", role: "tool", authorId: "a",
 const tool = (name: string, tool: Record<string, unknown>): ChatMessage => ({ ...base, toolName: name, tool });
 
 describe("toolName", () => {
-  it("drops the Gizai server prefix", () => {
-    expect(toolName("mcp__gizai__create_task")).toBe("create_task");
+  it("drops the hersir server prefix (GA-433)", () => {
+    expect(toolName("mcp__hersir__create_task")).toBe("create_task");
     expect(toolName("Read")).toBe("Read");
   });
 });
 
 describe("toolCard", () => {
   it("links a write to what it made", () => {
-    const c = toolCard(tool("mcp__gizai__create_task", { id: "t1", input: { title: "Export" },
+    const c = toolCard(tool("mcp__hersir__create_task", { id: "t1", input: { title: "Export" },
       result: JSON.stringify({ ok: true, link: { page: "task", id: "abc", label: "KADE-14 Export" } }), isError: false }));
     expect(c).toMatchObject({ verb: "Created task", label: "KADE-14 Export", href: "#/task/abc", state: "ok" });
   });
   it("is running until the result arrives, and names its target from the input", () => {
-    const c = toolCard(tool("mcp__gizai__get_task", { id: "t1", input: { task: "KADE-3" } }));
+    const c = toolCard(tool("mcp__hersir__get_task", { id: "t1", input: { task: "KADE-3" } }));
     expect(c).toMatchObject({ verb: "Opened task", label: "KADE-3", state: "running" });
     expect(c.href).toBeUndefined();
   });
   it("shows a failure with its reason", () => {
     // GA-312: a refused call says it couldn't, in the tool's base form
-    const c = toolCard(tool("mcp__gizai__move_task", { id: "t1", input: { task: "KADE-3", column: "Nope" }, result: "No column called \"Nope\".", isError: true }));
+    const c = toolCard(tool("mcp__hersir__move_task", { id: "t1", input: { task: "KADE-3", column: "Nope" }, result: "No column called \"Nope\".", isError: true }));
     expect(c).toMatchObject({ verb: "Couldn't move task", label: "KADE-3", state: "error", detail: "No column called \"Nope\"." });
   });
   it("counts what a read found", () => {
-    expect(toolCard(tool("mcp__gizai__read_inbox", { input: {}, result: JSON.stringify({ count: 3, items: [] }), isError: false })))
+    expect(toolCard(tool("mcp__hersir__read_inbox", { input: {}, result: JSON.stringify({ count: 3, items: [] }), isError: false })))
       .toMatchObject({ verb: "Read the inbox", label: "3 items", state: "ok" });
-    expect(toolCard(tool("mcp__gizai__list_tasks", { input: {}, result: JSON.stringify({ count: 1, tasks: [] }), isError: false })).label).toBe("1 item");
-    expect(toolCard(tool("mcp__gizai__get_overview", { input: {}, result: "{}", isError: false })).verb).toBe("Looked at the overview");
+    expect(toolCard(tool("mcp__hersir__list_tasks", { input: {}, result: JSON.stringify({ count: 1, tasks: [] }), isError: false })).label).toBe("1 item");
+    expect(toolCard(tool("mcp__hersir__get_overview", { input: {}, result: "{}", isError: false })).verb).toBe("Looked at the overview");
   });
   it("words Claude Code's own tools and passes unknown ones through", () => {
     expect(toolCard(tool("Read", { input: { file_path: "/srv/kade/README.md" }, result: "x", isError: false }))).toMatchObject({ verb: "Read a file", label: "README.md" });

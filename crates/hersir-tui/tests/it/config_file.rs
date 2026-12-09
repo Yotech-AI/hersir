@@ -537,15 +537,15 @@ fn the_chiefs_pane_left_right_or_off() {
     assert!(s.app.areas[chief].x > s.app.areas[board].x, "{:?}", s.app.areas);
     assert_eq!(s.app.areas[chief].x + s.app.areas[chief].width, 160);
     assert_eq!(s.app.areas[chief].width, 53);
-    assert!(s.row(0).trim_end().ends_with("Chief · Claude Code") || s.row(0).contains("Chief · Claude Code"), "{}", s.row(0));
-    assert!(s.row(0).find("Chief ·").unwrap() > 80, "the Chief's header on the right: {}", s.row(0));
+    assert!(s.row(0).trim_end().ends_with("1 Chief  +   Claude Code") || s.row(0).contains("1 Chief  +   Claude Code"), "{}", s.row(0));
+    assert!(s.row(0).find("1 Chief  +").unwrap() > 80, "the Chief's header on the right: {}", s.row(0));
     assert_eq!(s.view(), "board", "the board has the focus");
     assert_eq!(rec.of("chief_terminal_open").len(), 1, "the session opens beside the board");
     s.keys("Tab");
     assert_eq!(s.view(), "chief");
     // off: hidden, its session not opened, until >chief
     let (mut s, rec) = configured(settings("[layout]\nchief = \"off\""), 160, 40);
-    assert!(!s.shows("Chief ·"), "{}", s.text());
+    assert!(!s.shows("1 Chief  +"), "{}", s.text());
     assert!(rec.of("chief_terminal_open").is_empty(), "nothing opens while it's off");
     assert_eq!(s.app.areas[s.app.pane_of("board").unwrap()].width, 160);
     s.keys("Tab");
@@ -553,7 +553,7 @@ fn the_chiefs_pane_left_right_or_off() {
     s.keys(">");
     s.typed("chief");
     s.keys("Enter");
-    assert!(s.shows("Chief · Claude Code"), ">chief shows it:\n{}", s.text());
+    assert!(s.shows("1 Chief  +   Claude Code"), ">chief shows it:\n{}", s.text());
     assert_eq!(rec.of("chief_terminal_open").len(), 1);
 }
 
@@ -602,7 +602,7 @@ fn the_view_it_opens_on() {
     // off, but started on: it shows
     let (s, _) = configured(settings("[layout]\nchief = \"off\"\nstart = \"chief\""), 160, 40);
     assert_eq!(s.view(), "chief");
-    assert!(s.shows("Chief · Claude Code"), "{}", s.text());
+    assert!(s.shows("1 Chief  +   Claude Code"), "{}", s.text());
 }
 
 // ---- [chief] runs_on ----
@@ -616,13 +616,13 @@ fn runs_on_is_sent_as_runs_on_and_hersirs_runs_on_stays() {
     assert_eq!(opens.len(), 1);
     assert_eq!(opens[0]["runsOn"], json!("Codex"));
     assert_eq!(opens[0]["fresh"], json!(false));
-    assert!(s.row(0).contains("Chief · Codex"), "{}", s.row(0));
+    assert!(s.row(0).contains("1 Chief  +   Codex"), "{}", s.row(0));
     let writes: Vec<String> = rec.names().into_iter().filter(|n| n.contains("setting") || n.starts_with("set_") || n.starts_with("save")).collect();
     assert!(writes.is_empty(), "no write of Hersir's settings: {writes:?}");
     for text in ["", "[chief]\nruns_on = \"\""] {
         let (s, rec) = configured(settings(text), 160, 40);
         assert_eq!(rec.of("chief_terminal_open")[0]["runsOn"], Value::Null, "{text:?}");
-        assert!(s.row(0).contains("Chief · Claude Code"), "{}", s.row(0));
+        assert!(s.row(0).contains("1 Chief  +   Claude Code"), "{}", s.row(0));
     }
     // >chief start (a new session) sends it too
     let (mut s, rec) = configured(settings("[chief]\nruns_on = \"Codex\""), 160, 40);

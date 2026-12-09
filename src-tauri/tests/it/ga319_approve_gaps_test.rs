@@ -273,7 +273,7 @@ async fn at_your_first_reply_in_a_chat_a_marked_chat_started_its_hidden_call_wai
     let new = r["chat"]["id"].as_str().unwrap().to_string();
     let before = t.backend_tools();
     reply(new.clone(), "Which do you recommend?").await;
-    assert_eq!(last_tool(&new), Some(("mcp__gizai__update_agent".to_string(), true, kept_text("update_agent"))),
+    assert_eq!(last_tool(&new), Some(("mcp__hersir__update_agent".to_string(), true, kept_text("update_agent"))),
                "the hidden call reached the session and was kept");
     let kept: Vec<String> = pending::list(&st, &new).unwrap().into_iter().map(|p| p.action.tool).collect();
     assert_eq!(kept, ["update_agent"]);
@@ -289,7 +289,7 @@ async fn at_your_first_reply_in_a_chat_a_marked_chat_started_its_hidden_call_wai
     assert!(app_chat::used_outside(&st, &other).is_none());
     reply(other.clone(), "Which do you recommend?").await;
     let (name, is_error, _) = last_tool(&other).expect("the call was made");
-    assert_eq!((name.as_str(), is_error), ("mcp__gizai__update_agent", false));
+    assert_eq!((name.as_str(), is_error), ("mcp__hersir__update_agent", false));
     assert!(t.backend_tools().iter().any(|x| x == "Bash(npx:*)"));
     assert_eq!(t.waiting(&other), 0);
     assert!(t.outside_notes(&other).is_empty());

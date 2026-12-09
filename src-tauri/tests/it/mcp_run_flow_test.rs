@@ -412,7 +412,7 @@ async fn a_server_with_a_secret_missing_from_the_keychain_or_signed_out_is_left_
 }
 
 /// A list saved before the name rule can still hold a server called gizai__notes or otus_: its tools would be named
-/// mcp__gizai__notes__x, which passes for Gizai's own. The run leaves it out and says once to rename it.
+/// mcp__hersir__notes__x, which passes for Gizai's own. The run leaves it out and says once to rename it.
 #[tokio::test]
 async fn a_server_saved_under_a_name_the_list_no_longer_takes_is_left_out_and_the_run_says_to_rename_it() {
     let t = run_setup(false);
@@ -504,7 +504,7 @@ async fn a_server_the_init_line_shows_failed_is_named_in_the_run_and_the_agent_f
     let said = notes(&evs);
     assert!(said.contains(&"otus: failed to connect, so this run goes without it. Settings → MCP servers → List tools shows why.".to_string()), "{said:?}");
     assert!(said.iter().any(|n| n.starts_with("docs: needs sign-in")), "{said:?}");
-    assert!(!said.iter().any(|n| n.starts_with("wiki") || n.starts_with("gizai")), "{said:?}");
+    assert!(!said.iter().any(|n| n.starts_with("wiki") || n.starts_with("gizai") || n.starts_with("hersir")), "{said:?}");
     assert!(evs.iter().any(|e| matches!(e, RunEvent::McpServers { servers } if servers.len() == 3)), "{evs:?}");
 
     let v = app_mcp::agent_view(st, &t.agent).unwrap();
@@ -515,7 +515,7 @@ async fn a_server_the_init_line_shows_failed_is_named_in_the_run_and_the_agent_f
     assert_eq!(state("jira"), None, "not in the run");
     assert!(state("otus").unwrap().at > 0);
     let all = core_mcp::last_runs(&st.db).unwrap();
-    assert!(!all[&t.agent].contains_key("gizai"), "Gizai's own server isn't kept: {all:?}");
+    assert!(!all[&t.agent].contains_key("hersir"), "Gizai's own server isn't kept: {all:?}");
 }
 
 #[tokio::test]
@@ -676,11 +676,11 @@ async fn the_team_leads_chat_gets_its_servers_next_to_gizai_with_their_tools_all
     assert!(!path.exists(), "the config is deleted after the turn");
 
     let config = call["config"].as_object().unwrap();
-    assert_eq!(config.keys().collect::<Vec<_>>(), ["docs", "gizai", "otus"], "{config:?}");
-    assert_eq!(config["gizai"]["command"], FAKE_CHAT);
-    assert!(config["gizai"]["env"]["GIZAI_TOKEN"].as_str().is_some_and(|t| !t.is_empty()), "{config:?}");
+    assert_eq!(config.keys().collect::<Vec<_>>(), ["docs", "hersir", "otus"], "{config:?}");
+    assert_eq!(config["hersir"]["command"], FAKE_CHAT);
+    assert!(config["hersir"]["env"]["GIZAI_TOKEN"].as_str().is_some_and(|t| !t.is_empty()), "{config:?}");
     // GA-249: the shim gets the socket and the token under both names, the same values
-    let env = config["gizai"]["env"].as_object().unwrap();
+    let env = config["hersir"]["env"].as_object().unwrap();
     let mut names: Vec<&String> = env.keys().collect();
     names.sort();
     assert_eq!(names, ["GIZAI_SOCKET", "GIZAI_TOKEN", "HERSIR_SOCKET", "HERSIR_TOKEN"], "{env:?}");
@@ -691,7 +691,7 @@ async fn the_team_leads_chat_gets_its_servers_next_to_gizai_with_their_tools_all
 
     let argv = argv_in(call);
     assert!(has(&argv, "--strict-mcp-config"), "{argv:?}");
-    assert_eq!(values(&argv, "--allowedTools"), ["mcp__gizai", "mcp__otus", "mcp__docs__search"]);
+    assert_eq!(values(&argv, "--allowedTools"), ["mcp__hersir", "mcp__otus", "mcp__docs__search"]);
     assert_eq!(values(&argv, "--disallowedTools"), ["mcp__docs__delete_page"]);
     assert_eq!(values(&argv, "--tools"), ["Read,Glob,Grep"], "still only the tools that read");
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
@@ -721,7 +721,7 @@ async fn a_chat_turn_names_a_server_that_did_not_connect_and_the_team_leads_form
     let state = |name: &str| v.servers.iter().find(|s| s.name == name).unwrap().last_run.clone().map(|l| l.status);
     assert_eq!(state("docs").as_deref(), Some("failed"));
     assert_eq!(state("otus").as_deref(), Some("connected"));
-    assert!(!core_mcp::last_runs(&st.db).unwrap()[&t.lead].contains_key("gizai"));
+    assert!(!core_mcp::last_runs(&st.db).unwrap()[&t.lead].contains_key("hersir"));
 }
 
 #[tokio::test]
@@ -734,8 +734,8 @@ async fn a_chat_turn_leaves_out_a_server_whose_secret_is_missing_and_says_so_in_
     let (thread, s) = t.turn("Anything new?").await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let call = &t.calls()[0];
-    assert_eq!(call["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["gizai", "wiki"]);
-    assert_eq!(values(&argv_in(call), "--allowedTools"), ["mcp__gizai", "mcp__wiki"]);
+    assert_eq!(call["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hersir", "wiki"]);
+    assert_eq!(values(&argv_in(call), "--allowedTools"), ["mcp__hersir", "mcp__wiki"]);
     let said = t.system_notes(&thread);
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].starts_with("Left out otus: ") && said[0].contains("OTUS_TOKEN") && said[0].contains("keychain"), "{said:?}");
@@ -750,9 +750,9 @@ async fn a_team_lead_without_servers_on_gets_only_gizai_and_no_untrusted_line() 
     let (_, s) = t.turn("Hello").await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let call = &t.calls()[0];
-    assert_eq!(call["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["gizai"]);
+    assert_eq!(call["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hersir"]);
     let argv = argv_in(call);
-    assert_eq!(values(&argv, "--allowedTools"), ["mcp__gizai"]);
+    assert_eq!(values(&argv, "--allowedTools"), ["mcp__hersir"]);
     assert!(!argv.iter().any(|a| a.starts_with("--disallowedTools")), "{argv:?}");
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
     assert!(!sys.contains(UNTRUSTED), "{sys}");
@@ -854,7 +854,7 @@ async fn a_chat_turn_gets_a_server_claude_code_signs_in_to_without_gizais_token_
     assert_eq!(s.status, "succeeded", "{s:?}");
     let call = &t.calls()[0];
     let config = call["config"].as_object().unwrap();
-    assert_eq!(config.keys().collect::<Vec<_>>(), ["docs", "figma", "gizai"], "{config:?}");
+    assert_eq!(config.keys().collect::<Vec<_>>(), ["docs", "figma", "hersir"], "{config:?}");
     assert_eq!(config["figma"], json!({"type": "http", "url": FIGMA_URL, "headers": {"X-Figma-Region": FIGMA_HEADER}}));
     assert!(has(&values(&argv_in(call), "--allowedTools"), "mcp__figma"));
     let mut said = t.system_notes(&thread);
