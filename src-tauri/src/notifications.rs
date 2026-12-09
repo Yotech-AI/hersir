@@ -400,8 +400,9 @@ fn held_cards(messages: &[chat::ChatMessage]) -> Vec<(String, Option<i64>)> {
     use serde_json::Value;
     let mut held: Vec<(String, Option<i64>)> = vec![];
     for m in messages {
-        let Some(name) = m.tool_name.as_deref().filter(|n| m.role == "tool" && n.starts_with("mcp__gizai__")) else { continue };
-        if !HOLDING.contains(&name.rsplit("__").next().unwrap_or_default()) {
+        // GA-433: Hersir's own tool by either name, `mcp__hersir__<tool>` or `mcp__gizai__<tool>` in a chat from before
+        let Some(name) = m.tool_name.as_deref().filter(|_| m.role == "tool").and_then(chat::own_tool) else { continue };
+        if !HOLDING.contains(&name) {
             continue;
         }
         let Some(tool) = m.tool.as_ref().filter(|t| !t.get("isError").and_then(Value::as_bool).unwrap_or(false)) else { continue };

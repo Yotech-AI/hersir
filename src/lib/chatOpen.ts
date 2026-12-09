@@ -12,6 +12,7 @@
 // The chat's project: the project of the cards the chat is about (ChatThread.tasks; the first one's), else of the cards its
 // answers link, else none (the team's board). A card's project is the one whose key its id starts with (GA-259: GA).
 import type { EditorFolder, Project } from "../types";
+import { isHersirTool, toolName } from "./chat";
 import { ITEM_LINK_SOURCE, parseItemUrl } from "./itemLinks";
 import { normalPath } from "./runCommands";
 
@@ -35,13 +36,13 @@ export function linkedCards(md: string): string[] {
   return out;
 }
 
-const PREFIX = "mcp__gizai__";
 const CARD_TOOLS = new Set(["create_task", "move_task"]);
-/** Whether an answer's tool calls made or moved cards: one of Hersir's create_task or move_task that ended without an error. */
+/** Whether an answer's tool calls made or moved cards: one of Hersir's create_task or move_task (`mcp__hersir__…`, or
+ *  `mcp__gizai__…` from before GA-433) that ended without an error. */
 export function madeOrMoved(tools: readonly { toolName?: string | null; tool?: unknown }[]): boolean {
   return tools.some((m) => {
     const raw = m.toolName ?? "";
-    if (!raw.startsWith(PREFIX) || !CARD_TOOLS.has(raw.slice(PREFIX.length))) return false;
+    if (!isHersirTool(raw) || !CARD_TOOLS.has(toolName(raw))) return false;
     const t = (m.tool ?? {}) as { result?: unknown; isError?: boolean };
     return t.result !== undefined && !t.isError;
   });
