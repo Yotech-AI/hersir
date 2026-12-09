@@ -16,12 +16,20 @@
 //! GA-408: the shim's two other modes for the Chief's Claude Code that Hersir starts itself: `--hook`, a `PreToolUse` hook
 //! that asks Hersir before each tool (`hook`), and `--status-line`, which reports the session's cost (`status`).
 //!
+//! GA-435: the server's own items as resources ([`Item`]), on a connection the server lists them on
+//! ([`Tools::lists_items`]: Hersir's for the Chief's CLI in the terminal, whose Claude Code lists them after `@` next to
+//! files). Such a connection gets `resources` with `listChanged` at `initialize`, the items in `resources/list` (one page),
+//! each read as JSON ([`ITEM_MIME`]), and `notifications/resources/list_changed` when they changed, at most once every
+//! [`ITEMS_GAP`] (`serve_while`). Every other connection gets exactly what it got before.
+//!
 //! No Tauri, no database.
 use std::borrow::Cow;
 use std::future::Future;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, Lines};
 
 pub mod desktop;
 pub mod hook;
@@ -105,6 +113,46 @@ pub struct AppView {
     pub ui: Value,
 }
 
+/// GA-435: the MIME type of an item's resource ([`Item`]): its JSON, as the server's read tool answers it.
+pub const ITEM_MIME: &str = "application/json";
+
+/// GA-435: what a connection that lists the server's items ([`Tools::lists_items`]) is told when they changed, so its
+/// client fetches `resources/list` again.
+pub const LIST_CHANGED_METHOD: &str = "notifications/resources/list_changed";
+
+/// GA-435: how often a connection that lists the server's items looks whether they may have changed
+/// ([`Tools::items_seq`]); only then does it read them again, to compare.
+pub const ITEMS_POLL: Duration = Duration::from_secs(1);
+
+/// GA-435: at most one [`LIST_CHANGED_METHOD`] per this on a connection, so a busy board doesn't make the client fetch the
+/// list again and again. The first change after a quiet while is told within [`ITEMS_POLL`]; the changes after it, together,
+/// once this much has passed since.
+pub const ITEMS_GAP: Duration = Duration::from_secs(5);
+
+/// GA-435: one of the server's own items as a resource, on a connection that lists them ([`Tools::lists_items`]). Hersir's
+/// cards, projects, clients, agents, people and docs, which the Chief's Claude Code in the terminal lists after `@`, as
+/// `hersir:task://GA-12` with the name and description beside it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Item {
+    /// Of a scheme per kind: `task://GA-12`, `project://GA`, `client://<id>`.
+    pub uri: String,
+    /// What the client shows and matches first: `GA-12 - Fix the login`.
+    pub name: String,
+    /// The line beside it (`Giz AI · In progress`); None for none.
+    pub description: Option<String>,
+}
+
+impl Item {
+    /// The item as `resources/list` gives it: its JSON read as [`ITEM_MIME`]; no `description` for none.
+    pub fn to_json(&self) -> Value {
+        let mut v = json!({"uri": self.uri, "name": self.name, "mimeType": ITEM_MIME});
+        if let Some(d) = &self.description {
+            v["description"] = json!(d);
+        }
+        v
+    }
+}
+
 /// GA-343: what a connection's client declared at `initialize` (or, through Claude Desktop's shim, in [`CLIENT_NOTE`]).
 /// A new connection starts with nothing declared.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -171,6 +219,29 @@ pub trait Tools: Send + Sync {
     fn apps(&self) -> Vec<AppView> {
         Vec::new()
     }
+    /// GA-435: whether this connection gets the server's own items as resources ([`Item`]): `resources` with `listChanged`
+    /// at `initialize`, the items in `resources/list` (after the views, for a client that declared MCP Apps), each read
+    /// with `read_item`, and [`LIST_CHANGED_METHOD`] when they changed (`serve_while`). No by default: a connection without
+    /// MCP Apps then gets "method not found" for every `resources/…`, as before. Asked when a connection starts and for each
+    /// `initialize` and `resources/…`, so it is cheap and the same for the whole connection.
+    fn lists_items(&self) -> bool {
+        false
+    }
+    /// GA-435: the items, in the order `resources/list` gives them, all at once (no `nextCursor`).
+    fn items(&self) -> impl Future<Output = Result<Vec<Item>, String>> + Send {
+        async { Ok(Vec::new()) }
+    }
+    /// GA-435: one item's JSON by its URI, as the server's read tool answers it; None for no such item, which `resources/read`
+    /// answers with "resource not found".
+    fn read_item(&self, uri: &str) -> impl Future<Output = Result<Option<Value>, String>> + Send {
+        let _ = uri;
+        async { Ok(None) }
+    }
+    /// GA-435: a counter that moves whenever the items may have changed (Hersir's change counter). A connection that lists
+    /// them looks at it every [`ITEMS_POLL`], and reads them again (`items`) only after it moved. 0 by default.
+    fn items_seq(&self) -> i64 {
+        0
+    }
 }
 
 fn error(id: Value, code: i64, message: &str) -> Value {
@@ -190,7 +261,10 @@ fn text_of(v: &Value) -> String {
 }
 
 /// The JSON-RPC error code for a resource the server doesn't have, as MCP gives it.
-const RESOURCE_NOT_FOUND: i64 = -32002;
+pub const RESOURCE_NOT_FOUND: i64 = -32002;
+
+/// GA-435: the JSON-RPC error code for a request the server couldn't answer (its items couldn't be read).
+const INTERNAL_ERROR: i64 = -32603;
 
 /// Answers one JSON-RPC message as the first of its connection, whose client declared nothing yet. Notifications (no
 /// `id`) get no answer.
@@ -217,9 +291,14 @@ pub async fn handle_in<T: Tools>(tools: &T, session: &mut Session, msg: &Value) 
         "initialize" => {
             *session = Session::from_initialize(&params);
             let version = params.get("protocolVersion").and_then(Value::as_str).unwrap_or(DEFAULT_PROTOCOL);
+            let mut capabilities = capabilities(session, false);
+            // GA-435: the server's items, whose list changes while connected (`serve_while` tells the client)
+            if tools.lists_items() {
+                capabilities["resources"] = json!({"listChanged": true});
+            }
             ok(id, json!({
                 "protocolVersion": version,
-                "capabilities": capabilities(session, false),
+                "capabilities": capabilities,
                 // GA-338: the name Claude Desktop shows. Claude Code names the Chief's tools by the key in its MCP config
                 // (`hersir` since GA-433, so mcp__hersir__…), not by this.
                 "serverInfo": {"name": "hersir", "version": env!("CARGO_PKG_VERSION")},
@@ -263,35 +342,68 @@ pub async fn handle_in<T: Tools>(tools: &T, session: &mut Session, msg: &Value) 
             }
             ok(id, result)
         }
-        // GA-343: the views of MCP Apps, only for a client that declared the extension; any other client gets "method not
-        // found", as before.
-        "resources/list" if session.apps => {
-            let list: Vec<Value> = tools.apps().into_iter().map(|v| {
-                let mut r = json!({"uri": v.uri, "name": v.name, "description": v.description, "mimeType": APP_MIME});
-                if !v.ui.is_null() {
-                    r["_meta"] = json!({"ui": v.ui});
-                }
-                r
-            }).collect();
-            ok(id, json!({"resources": list}))
-        }
-        "resources/templates/list" if session.apps => ok(id, json!({"resourceTemplates": []})),
-        "resources/read" if session.apps => {
-            let Some(uri) = params.get("uri").and_then(Value::as_str) else {
-                return Some(error(id, -32602, "resources/read needs a uri"));
-            };
-            match tools.apps().into_iter().find(|v| v.uri == uri) {
-                Some(v) => {
-                    let mut content = json!({"uri": v.uri, "mimeType": APP_MIME, "text": v.html});
+        // GA-343: the views of MCP Apps, only for a client that declared the extension; GA-435: the server's items, only on a
+        // connection it lists them on. Any other client gets "method not found", as before.
+        "resources/list" | "resources/templates/list" | "resources/read" => match resources(tools, session, method, &params).await {
+            Some(Ok(result)) => ok(id, result),
+            Some(Err((code, message))) => error(id, code, &message),
+            None => error(id, -32601, &format!("method not found: {method}")),
+        },
+        _ => error(id, -32601, &format!("method not found: {method}")),
+    })
+}
+
+/// The answer to `resources/list`, `resources/templates/list` or `resources/read` (`method`): its result, or a JSON-RPC
+/// error's code and message; None for a connection that has no resources (no MCP Apps declared, and no items of the
+/// server's, [`Tools::lists_items`]).
+async fn resources<T: Tools>(tools: &T, session: &Session, method: &str, params: &Value) -> Option<Result<Value, (i64, String)>> {
+    let items = tools.lists_items();
+    if !session.apps && !items {
+        return None;
+    }
+    Some(match method {
+        // GA-343: the views first; GA-435: then the items, all of them in one page
+        "resources/list" => {
+            let mut list: Vec<Value> = if !session.apps { vec![] } else {
+                tools.apps().into_iter().map(|v| {
+                    let mut r = json!({"uri": v.uri, "name": v.name, "description": v.description, "mimeType": APP_MIME});
                     if !v.ui.is_null() {
-                        content["_meta"] = json!({"ui": v.ui});
+                        r["_meta"] = json!({"ui": v.ui});
                     }
-                    ok(id, json!({"contents": [content]}))
+                    r
+                }).collect()
+            };
+            if items {
+                match tools.items().await {
+                    Ok(all) => list.extend(all.iter().map(Item::to_json)),
+                    Err(e) => return Some(Err((INTERNAL_ERROR, e))),
                 }
-                None => error(id, RESOURCE_NOT_FOUND, &format!("resource not found: {uri}")),
+            }
+            Ok(json!({"resources": list}))
+        }
+        "resources/templates/list" => Ok(json!({"resourceTemplates": []})),
+        _ => {
+            let Some(uri) = params.get("uri").and_then(Value::as_str) else {
+                return Some(Err((-32602, "resources/read needs a uri".into())));
+            };
+            let not_found = || Err((RESOURCE_NOT_FOUND, format!("resource not found: {uri}")));
+            if session.apps && let Some(v) = tools.apps().into_iter().find(|v| v.uri == uri) {
+                let mut content = json!({"uri": v.uri, "mimeType": APP_MIME, "text": v.html});
+                if !v.ui.is_null() {
+                    content["_meta"] = json!({"ui": v.ui});
+                }
+                return Some(Ok(json!({"contents": [content]})));
+            }
+            if !items {
+                return Some(not_found());
+            }
+            // GA-435: the item as JSON text, as the server's read tool answers it
+            match tools.read_item(uri).await {
+                Ok(Some(v)) => Ok(json!({"contents": [{"uri": uri, "mimeType": ITEM_MIME, "text": text_of(&v)}]})),
+                Ok(None) => not_found(),
+                Err(e) => Err((INTERNAL_ERROR, e)),
             }
         }
-        _ => error(id, -32601, &format!("method not found: {method}")),
     })
 }
 
@@ -308,12 +420,19 @@ where
 /// `serve`, asking `refused` before each message whether the connection may go on. When it gives a reason, the message
 /// isn't answered: the reason goes to the client as a refused hello's does (`{"error": why}`), and the connection ends.
 /// GA-338: Claude Desktop's lasting token, revoked while its connection is open.
+///
+/// GA-435: on a connection that lists the server's items ([`Tools::lists_items`]) a watch runs beside the answers: from the
+/// client's `initialize` on, it tells the client when the items changed ([`LIST_CHANGED_METHOD`]), at most once every
+/// [`ITEMS_GAP`] (`ItemsWatch`).
 pub async fn serve_while<R, W, T>(reader: R, mut writer: W, tools: &T, refused: impl Fn() -> Option<String>) -> std::io::Result<()>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
     T: Tools,
 {
+    if tools.lists_items() {
+        return serve_items(reader, writer, tools, refused).await;
+    }
     let mut lines = reader.lines();
     // GA-343: what this connection's client declared, from its `initialize` on.
     let mut session = Session::default();
@@ -336,6 +455,140 @@ where
         }
     }
     Ok(())
+}
+
+/// GA-435: what a connection that lists the server's items knows of them: the list as its client knows it, by a fingerprint
+/// (`fingerprint`), and the change counter ([`Tools::items_seq`]) it was read at. None until the client's `initialize`.
+#[derive(Debug, Default)]
+struct ItemsWatch {
+    known: Option<(u64, i64)>,
+}
+
+/// GA-435: the fingerprint of a list of items as `resources/list` gives them ([`Item::to_json`]), whatever their order: a
+/// card moved up or down in its column changes nothing the client shows.
+fn fingerprint<'a>(items: impl Iterator<Item = &'a Value>) -> u64 {
+    let mut lines: Vec<String> = items.map(Value::to_string).collect();
+    lines.sort_unstable();
+    let mut h = DefaultHasher::new();
+    lines.hash(&mut h);
+    h.finish()
+}
+
+/// GA-435: the counter, then the items' fingerprint at it; None when they couldn't be read.
+async fn items_now<T: Tools>(tools: &T) -> Option<(u64, i64)> {
+    let seq = tools.items_seq();
+    let items = tools.items().await.ok()?;
+    Some((fingerprint(items.iter().map(Item::to_json).collect::<Vec<_>>().iter()), seq))
+}
+
+/// One line to the client, flushed at once. The answers and the watch take turns.
+async fn write_line<W: AsyncWrite + Unpin>(writer: &tokio::sync::Mutex<W>, line: &str) -> std::io::Result<()> {
+    let mut w = writer.lock().await;
+    w.write_all(format!("{line}\n").as_bytes()).await?;
+    w.flush().await
+}
+
+/// GA-435: `serve_while` on a connection that lists the server's items: the answers as on any other connection, and the
+/// watch beside them (`watch_items`), which ends with the connection.
+async fn serve_items<R, W, T>(reader: R, writer: W, tools: &T, refused: impl Fn() -> Option<String>) -> std::io::Result<()>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+    T: Tools,
+{
+    let writer = tokio::sync::Mutex::new(writer);
+    let watch = std::sync::Mutex::new(ItemsWatch::default());
+    tokio::select! {
+        done = answer_items(reader.lines(), &writer, tools, refused, &watch) => done,
+        failed = watch_items(&writer, tools, &watch) => failed,
+    }
+}
+
+/// GA-435: the answers on a connection that lists the server's items, as `serve_while` gives them. The client's `initialize`
+/// starts the watch with the items as they are then, before it is answered; each `resources/list` answered tells the
+/// watch the list the client got.
+async fn answer_items<R, W, T>(mut lines: Lines<R>, writer: &tokio::sync::Mutex<W>, tools: &T, refused: impl Fn() -> Option<String>,
+                               watch: &std::sync::Mutex<ItemsWatch>) -> std::io::Result<()>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+    T: Tools,
+{
+    let mut session = Session::default();
+    while let Some(line) = lines.next_line().await? {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Some(why) = refused() {
+            write_line(writer, &json!({"error": why}).to_string()).await?;
+            return writer.lock().await.shutdown().await;
+        }
+        let answer = match serde_json::from_str::<Value>(&line) {
+            Ok(msg) => {
+                let method = msg.get("method").and_then(Value::as_str);
+                let request = msg.get("id").is_some();
+                let seq = tools.items_seq();
+                let answer = handle_in(tools, &mut session, &msg).await;
+                if request && method == Some("initialize") {
+                    let now = items_now(tools).await;
+                    watch.lock().unwrap_or_else(|e| e.into_inner()).known = now;
+                }
+                if request && method == Some("resources/list")
+                    && let Some(list) = answer.as_ref().and_then(|a| a.pointer("/result/resources")).and_then(Value::as_array)
+                {
+                    let served = fingerprint(list.iter().filter(|r| r["mimeType"] == ITEM_MIME));
+                    watch.lock().unwrap_or_else(|e| e.into_inner()).known = Some((served, seq));
+                }
+                answer
+            }
+            Err(_) => Some(error(Value::Null, -32700, "parse error")),
+        };
+        if let Some(a) = answer {
+            write_line(writer, &a.to_string()).await?;
+        }
+    }
+    Ok(())
+}
+
+/// GA-435: the watch on a connection that lists the server's items. Every [`ITEMS_POLL`], once the client's `initialize`
+/// started it, it looks whether the change counter moved ([`Tools::items_seq`]); then it reads the items, and when their
+/// list isn't the one the client knows it tells the client ([`LIST_CHANGED_METHOD`]): at once after a quiet while, else
+/// once [`ITEMS_GAP`] has passed since the last time, with the list as it is then (and not at all when it changed back).
+/// Ends only when a line can't be written.
+async fn watch_items<W: AsyncWrite + Unpin, T: Tools>(writer: &tokio::sync::Mutex<W>, tools: &T, watch: &std::sync::Mutex<ItemsWatch>)
+    -> std::io::Result<()> {
+    let known = || watch.lock().unwrap_or_else(|e| e.into_inner()).known;
+    let mut told: Option<tokio::time::Instant> = None;
+    loop {
+        tokio::time::sleep(ITEMS_POLL).await;
+        let Some((before, seq)) = known() else { continue };
+        if tools.items_seq() == seq {
+            continue;
+        }
+        let Some((now, at)) = items_now(tools).await else { continue };
+        if now == before {
+            // nothing the list shows changed: look again from here
+            let mut w = watch.lock().unwrap_or_else(|e| e.into_inner());
+            if w.known.is_some_and(|(fp, _)| fp == now) {
+                w.known = Some((now, at));
+            }
+            continue;
+        }
+        if let Some(last) = told {
+            tokio::time::sleep_until(last + ITEMS_GAP).await;
+        }
+        let Some((now, at)) = items_now(tools).await else { continue };
+        {
+            let mut w = watch.lock().unwrap_or_else(|e| e.into_inner());
+            let same = w.known.is_some_and(|(fp, _)| fp == now);
+            w.known = Some((now, at));
+            if same {
+                continue;
+            }
+        }
+        write_line(writer, &json!({"jsonrpc": "2.0", "method": LIST_CHANGED_METHOD}).to_string()).await?;
+        told = Some(tokio::time::Instant::now());
+    }
 }
 
 /// The shim's first line on the socket: the turn's token.

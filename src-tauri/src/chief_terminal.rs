@@ -32,6 +32,9 @@
 //!   the Chat page shows no line above its text box (`outsideTool` null). Back on Ask for my OK its calls wait again.
 //! - Claude Code's MCP config (user only, in `<data>/chat/`, with the key) stays while the terminal runs and goes when it
 //!   ends; one a crash left goes at the next start (`chat::remove_stray_configs`), and its key works for no process then.
+//! - GA-435: its key's MCP connection, of any session, lists Hersir's cards, projects, clients, agents, people and docs as
+//!   resources (`tools::items`), which Claude Code's `@` lists next to files and attaches to a message; on Claude Code its
+//!   prompt says so (`AT_ITEMS`).
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -122,6 +125,12 @@ pub const TERMINAL_TOOLS: &str = "the Chief's CLI in the terminal";
 
 /// The chat's one note about it, word for word as the card has it.
 pub const NOTE: &str = "The Chief in the terminal has its CLI's full tools: what it does in Hersir waits for your Approve.";
+
+/// GA-435: the line of the prompt in the terminal on Claude Code (`system_prompt`), whose `@` lists Hersir's items (MCP
+/// resources, `tools::items`) and attaches the one picked to the message. Word for word as the card has it. Not on Codex,
+/// whose composer lists no MCP resources.
+pub const AT_ITEMS: &str = "A message may mention Hersir items with Claude Code's @, as @hersir:task://GA-12 or @hersir:project://GA: the \
+item's details come attached; look up the rest with Hersir's tools.";
 
 /// Why the Chief's terminal isn't opened again for another CLI or a new session while it runs on `cli`. Word for word as C2
 /// has it.
@@ -466,7 +475,7 @@ pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fre
     let settings = config.as_deref().map(|c| command::claude_settings(&shim, c));
     let chief_cli = ChiefCli {
         kind: spec.kind, session: session.clone(), model: chief.model.clone().filter(|_| same_kind), effort: chief.effort.clone().filter(|_| same_kind),
-        system_prompt: system_prompt(st, &chief, &cli.name, name.as_deref()), mcp_config: config.clone(), settings,
+        system_prompt: system_prompt(st, &chief, &cli.name, spec.kind, name.as_deref()), mcp_config: config.clone(), settings,
         shim: (spec.kind == Kind::Codex).then(|| shim.clone()), folders: folders(st, &chief),
     };
     // GA-408: the hook's state: a session it continues is marked when it was (its context still has what it read); a new
@@ -551,8 +560,8 @@ fn cli_named(st: &AppState, name: &str) -> R<Cli> {
 /// user's OK) says so in its result. A switch while the terminal runs counts from the next call, and the call's result
 /// says when it was kept. GA-431: a named session's (`name`) ends with its name, and, when the name is a project's key in
 /// any case, with that project (`named_lines`); its kept calls wait in its own chat. The default session's (None) is as it
-/// was.
-fn system_prompt(st: &AppState, chief: &Member, cli: &str, name: Option<&str>) -> String {
+/// was. GA-435: on Claude Code (`kind`) a line says that a message may mention Hersir's items with its `@` (`AT_ITEMS`).
+fn system_prompt(st: &AppState, chief: &Member, cli: &str, kind: Kind, name: Option<&str>) -> String {
     let you = gizai_core::users::list(&st.db).ok().and_then(|l| l.into_iter().find(|p| p.id == st.you_id)).map(|p| p.name)
         .unwrap_or_else(|| "the user".into());
     let kept = if chief.cli_tools.outside_auto { String::new() } else {
@@ -560,11 +569,13 @@ fn system_prompt(st: &AppState, chief: &Member, cli: &str, name: Option<&str>) -
                  discard, in the chat \"{title}\" (on Hersir's Chat page). Say in a sentence what each such call does, and don't make it again. \
                  Calls that only read (gets, lists, reads and searches) run at once.\n", title = chat::terminal_title(name))
     };
+    let at_items = if kind == Kind::ClaudeCode { format!("- {AT_ITEMS}\n") } else { String::new() };
     let named = name.map(|n| named_lines(st, &you, n)).unwrap_or_default();
     format!("{}\n\n{}\n\n## In the terminal\n\n\
              {you} talks with you in a terminal (hersir chief), not on Hersir's Chat page. You run in {cli} with its full tools (the MCP servers, \
              shell, web, slash commands and skills of {you}'s own settings), each with {cli}'s own permission prompts.\n\
              {kept}\
+             {at_items}\
              - What the lines above say about Hersir's Chat page (Open in terminal under your answer, files added to a message, a line from \
              Hersir in square brackets) doesn't apply here.{named}",
             crate::chat::system_prompt(st, chief, &crate::chat::Trusted::default()), gizai_agents::mcp_run::UNTRUSTED)
@@ -797,13 +808,15 @@ fn mark_thread(st: &AppState, thread: &str, tool: &str, auto: bool) {
 /// - a call of Hersir's tools that acts, in a marked session: `ask` with `ask_reason`, and Hersir notes the call (tool and
 ///   input) as asked, so it runs once if you say yes (`each`);
 /// - one in a session that isn't marked: no decision, and Hersir notes it as seen, so it runs at once (`each`);
-/// - anything else (Read, Glob and Grep, a source on Allow, Hersir's tools that read): no decision.
+/// - anything else (Read, Glob and Grep, a source on Allow, Hersir's tools that read): no decision. GA-435: Claude Code's
+///   own tools that list or read MCP resources, on Hersir's server (`hook::reads_hersir_resources`), are Hersir's reads
+///   too: its items, which its `@` lists.
 ///
 /// Never allow, never deny. GA-418: with the Chief's tools from outside Hersir on Auto it never asks, and a tool from outside
 /// Hersir still marks the session, without a note, so it counts once that is back on Ask for my OK. The first question
 /// tells Hersir the hook runs (`Hooked::heard`).
 pub fn hook(st: &AppState, run: &str, q: &gizai_mcp::hook::Question) -> gizai_mcp::hook::Decision {
-    use gizai_mcp::hook::{Decision, hersir_tool, reads_only};
+    use gizai_mcp::hook::{Decision, hersir_tool, reads_hersir_resources, reads_only};
     let auto = crate::chat::outside_auto(st);
     let trusted = gizai_core::team::chat_agent(&st.db).ok().flatten()
         .map(|chief| crate::chat::Trusted { servers: crate::mcp_servers::trusted_all(st, &chief), web: chief.cli_tools.web_trusted })
@@ -828,7 +841,7 @@ pub fn hook(st: &AppState, run: &str, q: &gizai_mcp::hook::Question) -> gizai_mc
                 None => h.marked = marked_before(st, &q.session),
             }
         }
-        if crate::chat::marks_chat(&q.tool, &trusted) {
+        if crate::chat::marks_chat(&q.tool, &trusted) && !reads_hersir_resources(&q.tool, &q.input) {
             if h.marked.is_none() {
                 h.marked = Some(q.tool.clone());
                 keep = Some((h.sessions.clone(), q.tool.clone()));

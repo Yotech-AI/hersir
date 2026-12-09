@@ -405,8 +405,11 @@ fn list_tasks_reads_the_times_of_the_whole_list_with_one_card_times_call() {
     let call = body.find("card_times(").unwrap();
     let per_line = body.find("task_line(t)").expect("each line from task_line");
     assert!(call < per_line, "card_times is called once for the list, before the lines: {body}");
-    // get_task and get_project count by the same rules: card_times, and time_tracking over the tab's rows
-    assert_eq!(read_rs_fn("get_task").matches("usage::card_times(").count(), 1);
+    // get_task and get_project count by the same rules: card_times, and time_tracking over the tab's rows. GA-435: get_task's
+    // `task` comes from task_fields (the card's resource reads it too), which makes the one card_times call.
+    assert!(read_rs_fn("get_task").contains("task_fields(cx, &t, max_run, now)"));
+    assert!(!read_rs_fn("get_task").contains("card_times("));
+    assert_eq!(read_rs_fn("task_fields").matches("usage::card_times(").count(), 1);
     assert!(read_rs_fn("get_project").contains("usage::time_tracking("));
 }
 

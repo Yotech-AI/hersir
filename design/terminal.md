@@ -107,6 +107,10 @@ background with the theme on auto, on `island` with a fixed theme. A CLI that as
 it, or with a fixed theme. Under 120 columns it is one of the panes (`Chief  Board`); in `hersir-tui
 chief` the only one.
 
+In Claude Code, `@` also lists Hersir's cards, projects, clients, agents, people and docs. The one you pick is attached to your message. Codex has no such menu.
+(GA-435: Hersir's MCP server lists them as resources on the connection of the Chief's CLI in the terminal only, as
+`hersir:task://GA-12`; hersir-tui draws nothing of its own for it.)
+
 ```text
  Chief  Board
  1 Chief  2 DSO  +   Claude Code               ◆ 2 calls wait for your OK · >approve  Ctrl+] leaves
