@@ -430,6 +430,59 @@ async fn ten_card_changes_within_a_second_send_one_or_two_notifications() {
     assert_eq!(list.iter().filter(|r| r["name"].as_str().unwrap().contains(" - Busy ")).count(), 10);
 }
 
+/// The shim binary, target/debug/hersir-mcp, built from this tree once per test program, as GA-408's tests build it.
+fn shim() -> std::path::PathBuf {
+    static BUILT: std::sync::Once = std::sync::Once::new();
+    let path = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../target/debug/hersir-mcp"));
+    BUILT.call_once(|| {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let ok = std::process::Command::new(cargo).args(["build", "-q", "-p", "gizai-mcp", "--bin", "hersir-mcp"])
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).status().map(|s| s.success()).unwrap_or(false);
+        assert!(ok && path.is_file(), "could not build hersir-mcp (the crate gizai-mcp)");
+    });
+    path
+}
+
+/// Claude Code talks to Hersir through the shim on stdio: the notification reaches its stdin between answers, and the
+/// list and a read work as on the socket.
+#[tokio::test(flavor = "multi_thread")]
+async fn through_the_hersir_mcp_shim_claude_code_gets_the_notification_and_the_items() {
+    let s = setup();
+    let shim = tokio::task::spawn_blocking(shim).await.unwrap();
+    let mut child = tokio::process::Command::new(shim).env("HERSIR_SOCKET", &s.st.mcp_socket).env("HERSIR_TOKEN", s.terminal_token(None))
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut next = async || -> Value {
+        let line = tokio::time::timeout(WAIT, out.next_line()).await.expect("a line from the shim").unwrap().expect("the shim ended");
+        serde_json::from_str(&line).unwrap()
+    };
+    let mut send = async |v: Value| stdin.write_all(format!("{v}\n").as_bytes()).await.unwrap();
+    send(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "claude-code", "version": "2.1.337"}}})).await;
+    let init = next().await;
+    assert_eq!(init["result"]["capabilities"]["resources"], json!({"listChanged": true}), "{init}");
+    send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).await;
+    let id = tasks::create(&s.st.db, &s.st.you_id, TaskInput { project_id: s.ga.clone(), title: "Through the shim".into(), ..Default::default() }).unwrap();
+    let ident = tasks::get(&s.st.db, &id).unwrap().identifier;
+    let at = std::time::Instant::now();
+    let note = next().await;
+    assert_eq!(note, json!({"jsonrpc": "2.0", "method": "notifications/resources/list_changed"}));
+    assert!(at.elapsed() <= Duration::from_secs(5), "{:?}", at.elapsed());
+    send(json!({"jsonrpc": "2.0", "id": 2, "method": "resources/list", "params": {}})).await;
+    let list = next().await;
+    assert_eq!(list["id"], 2, "{list}");
+    assert!(find(list["result"]["resources"].as_array().unwrap(), &format!("task://{ident}")).is_some(), "{list}");
+    send(json!({"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": format!("task://{ident}")}})).await;
+    let read = next().await;
+    let item: Value = serde_json::from_str(read["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(item["task"]["title"], "Through the shim", "{read}");
+    drop(send);
+    drop(stdin);
+    let status = tokio::time::timeout(WAIT, child.wait()).await.expect("the shim exits when Claude Code closes stdin").unwrap();
+    assert!(status.success(), "{status}");
+}
+
 // ---- every other connection ----
 
 #[tokio::test(flavor = "multi_thread")]
