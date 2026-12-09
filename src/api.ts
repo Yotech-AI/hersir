@@ -566,7 +566,7 @@ export const checkFiles = (paths: string[]) => invoke<T.FileCheck>("check_files"
 /** The clipboard's image (GA-304), read by Hersir itself and saved as a PNG under `<data dir>/pasted/`: its path, or null
  *  when the clipboard holds no image. Fails with one sentence starting "The clipboard's image couldn't be pasted: ". */
 export const pasteClipboardImage = () => invoke<string | null>("paste_clipboard_image");
-/** The id of the page a gizai: link opens: a task by identifier (GA-12), a project by key (GA); others name their id already. */
+/** The id of the page a link to a Hersir item (hersir:, or gizai: before GA-434) opens: a task by identifier (GA-12), a project by key (GA); others name their id already. */
 export const itemId = (kind: string, key: string) => invoke<string>("item_id", { kind, key });
 export const chatQueue = (threadId: string) => invoke<T.QueuedMessage[]>("chat_queue", { threadId });
 export const editQueuedChat = (id: string, text: string) => invoke<T.QueuedMessage>("edit_queued_chat", { id, text });

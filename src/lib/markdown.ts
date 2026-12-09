@@ -6,7 +6,8 @@ export function safeUrl(url: string): string {
   return /^(https?:\/\/|mailto:)/i.test(u) ? u : "";
 }
 
-/** What shown Markdown keeps of a link: `safeUrl`'s, and links to Gizai items (gizai:task/GA-12), which open inside Gizai. */
+/** What shown Markdown keeps of a link: `safeUrl`'s, and links to Hersir items (hersir:task/GA-12, or gizai: before GA-434),
+ *  which open inside Hersir. */
 export function viewUrl(url: string): string {
   return parseItemUrl(url) ? url.trim() : safeUrl(url);
 }

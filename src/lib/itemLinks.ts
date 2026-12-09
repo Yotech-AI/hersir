@@ -1,5 +1,6 @@
-// The @ picker: the Gizai items it lists, how typing after @ filters them, and the gizai: links it writes
-// ([GA-12 - Fix the login](gizai:task/GA-12)). Pure, so it is tested.
+// The @ picker: the Hersir items it lists, how typing after @ filters them, and the hersir: links it writes
+// ([GA-12 - Fix the login](hersir:task/GA-12)); before GA-434 they were gizai: links, which every reader here still takes.
+// Pure, so it is tested.
 import { fold } from "./palette";
 import type { Client, Doc, Member, Person, Project, Task } from "../types";
 
@@ -143,31 +144,33 @@ export function unescapeLinkText(text: string): string {
 }
 
 /** The Markdown link the picker puts in the text: the row's text (a project's name), and a target that names the kind
- *  and the item: `[GA-12 - Fix the login](gizai:task/GA-12)`, `[Giz AI](gizai:project/GA)`, `[Kade](gizai:client/<id>)`. */
+ *  and the item: `[GA-12 - Fix the login](hersir:task/GA-12)`, `[Hersir](hersir:project/GA)`, `[Kade](hersir:client/<id>)`. */
 export function itemLink(item: PickItem): string {
-  return `[${escapeLinkText(item.text)}](gizai:${item.kind}/${encodeURIComponent(item.key)})`;
+  return `[${escapeLinkText(item.text)}](hersir:${item.kind}/${encodeURIComponent(item.key)})`;
 }
 
-/** The kind and item a gizai: link names; null for any other link. */
+/** The kind and item a link to a Hersir item names (hersir:task/GA-12, or gizai:task/GA-12 as written before GA-434);
+ *  null for any other link. */
 export function parseItemUrl(url: string | null | undefined): { kind: ItemKind; key: string } | null {
-  const m = /^gizai:([a-z]+)\/([^/?#\s]+)$/.exec((url ?? "").trim());
+  const m = /^(?:hersir|gizai):([a-z]+)\/([^/?#\s]+)$/.exec((url ?? "").trim());
   if (!m || !(ITEM_KINDS as readonly string[]).includes(m[1] ?? "")) return null;
   let key = m[2] ?? "";
   try { key = decodeURIComponent(key); } catch { /* keep it as written */ }
   return key ? { kind: m[1] as ItemKind, key } : null;
 }
 
-/** A gizai: link anywhere in Markdown text: its text (escaped), kind and target. */
-export const ITEM_LINK_SOURCE = String.raw`\[((?:\\.|[^\\\]\n])+)\]\(gizai:(task|project|client|agent|person|doc)\/([^()\s]+)\)`;
+/** A link to a Hersir item anywhere in Markdown text, hersir: or gizai: (`parseItemUrl`): its text (escaped), kind and
+ *  target. */
+export const ITEM_LINK_SOURCE = String.raw`\[((?:\\.|[^\\\]\n])+)\]\((?:hersir|gizai):(task|project|client|agent|person|doc)\/([^()\s]+)\)`;
 
-/** Plain text cut into its gizai: links and the text between them (a sent chat message, which isn't Markdown). */
+/** Plain text cut into its links to Hersir items and the text between them (a sent chat message, which isn't Markdown). */
 export type TextPart = { text: string } | { link: { kind: ItemKind; key: string; label: string } };
 export function splitItemLinks(text: string): TextPart[] {
   const out: TextPart[] = [];
   const re = new RegExp(ITEM_LINK_SOURCE, "g");
   let last = 0;
   for (let m = re.exec(text); m; m = re.exec(text)) {
-    const target = parseItemUrl(`gizai:${m[2]}/${m[3]}`);
+    const target = parseItemUrl(`hersir:${m[2]}/${m[3]}`);
     if (!target) continue;
     if (m.index > last) out.push({ text: text.slice(last, m.index) });
     out.push({ link: { ...target, label: unescapeLinkText(m[1] ?? "") } });

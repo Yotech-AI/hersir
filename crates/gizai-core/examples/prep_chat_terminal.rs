@@ -49,6 +49,6 @@ fn main() {
                                               tool_name: Some("mcp__gizai__move_task".into()),
                                               tool: Some(json!({"id": "toolu_2", "input": {"identifier": "KADE-1", "state": "Testing"}, "result": "{}", "isError": false})),
                                               ..Default::default() }).unwrap();
-    say("agent", "I moved [KADE-1 - Export invoices](gizai:task/KADE-1) to Testing; [KADE-2](gizai:task/KADE-2), [KADE-3](gizai:task/KADE-3) and [GFW-1](gizai:task/GFW-1) are next. The page is `page.html:30`. In `~/Herd/doq-studio`: run `npm test`.");
+    say("agent", "I moved [KADE-1 - Export invoices](hersir:task/KADE-1) to Testing; [KADE-2](hersir:task/KADE-2), [KADE-3](hersir:task/KADE-3) and [GFW-1](hersir:task/GFW-1) are next. The page is `page.html:30`. In `~/Herd/doq-studio`: run `npm test`.");
     println!("{th}");
 }
