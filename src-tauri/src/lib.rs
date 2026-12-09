@@ -78,8 +78,8 @@ pub struct AppState {
     /// Off until `run_memory::start`, which Gizai's start calls: a test's Gizai keeps its processes outside systemd, and
     /// its runs don't wait for memory unless the test fakes a reading (`RunsMemory::fake_reading`).
     pub run_memory: Arc<gizai_agents::run_memory::RunsMemory>,
-    /// Where the runs' temp folders go (GA-210, `worktree::temp_base`): `/var/tmp/gizai-<uid>` on Linux and macOS. A
-    /// test's Gizai keeps them in its own folder (`test_state`).
+    /// Where the runs' temp folders go (GA-210, `worktree::temp_base`): `/var/tmp/hersir-<uid>` on Linux and macOS (GA-434;
+    /// `gizai-<uid>` before, `worktree::older_temp_base`). A test's Hersir keeps them in its own folder (`test_state`).
     pub temp_base: PathBuf,
     /// Where the MCP server for chat turns listens (see `mcp::socket_path`).
     pub mcp_socket: PathBuf,
@@ -259,8 +259,8 @@ fn lock_data_dir(dir: &std::path::Path) -> Result<std::fs::File, String> {
     Ok(f)
 }
 
-/// A snapshot of the data in `dir` (its database, consistent even while Gizai runs) in `dir/backups`, named
-/// `gizai-<label>-<time>.db`.
+/// A snapshot of the data in `dir` (its database, consistent even while Hersir runs) in `dir/backups`, named
+/// `hersir-<label>-<time>.db` (GA-434; `gizai-` before, `db::SNAPSHOT_PREFIXES`).
 pub fn backup_data_dir(dir: &std::path::Path, label: &str) -> Result<PathBuf, String> {
     if label.is_empty() || !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err(format!("a backup name is letters, digits and dashes, not {label:?}"));

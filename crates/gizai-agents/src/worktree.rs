@@ -661,24 +661,36 @@ pub fn temp_env(dir: &Path) -> Vec<(String, String)> {
 /// number of 7 digits (`EUQRST-1234567`), so the folder's path stays at most 50 characters.
 const RUN_TEMP_NAME: usize = 14;
 
-/// Where the runs' temp folders go: `/var/tmp/gizai-<uid>` on Linux and macOS, on disk (`/tmp` is in memory on many
-/// systems, and files there count toward the runs' memory limit, GA-202), outside Gizai's data folder and any git
-/// repository; on Windows `gizai` in your own temp folder.
+/// Where the runs' temp folders go: `/var/tmp/hersir-<uid>` on Linux and macOS, on disk (`/tmp` is in memory on many
+/// systems, and files there count toward the runs' memory limit, GA-202), outside Hersir's data folder and any git
+/// repository; on Windows `hersir` in your own temp folder. Before GA-434 it was `gizai` in their place
+/// (`older_temp_base`).
 pub fn temp_base() -> PathBuf {
     #[cfg(unix)]
     {
         // SAFETY: getuid has no preconditions.
-        PathBuf::from(format!("/var/tmp/gizai-{}", unsafe { libc::getuid() }))
+        PathBuf::from(format!("/var/tmp/hersir-{}", unsafe { libc::getuid() }))
     }
     #[cfg(not(unix))]
     {
-        std::env::temp_dir().join("gizai")
+        std::env::temp_dir().join("hersir")
     }
 }
 
+/// GA-434: where a Hersir from before GA-434 kept the runs' temp folders that now go in `base`: `base` with `gizai` for
+/// the `hersir` its name starts with (`/var/tmp/hersir-1000` → `/var/tmp/gizai-1000`, `%TEMP%\hersir` → `%TEMP%\gizai`).
+/// None for a `base` of another name, like a test's own folder. What a worktree has left there is treated as its folder
+/// in `base` is: emptied once a run of it ends (`empty_run_temp`), and removed when the worktree goes or moves to another
+/// card (`remove_run_temp`, `remove_card_worktree_with`). New runs never use it.
+pub fn older_temp_base(base: &Path) -> Option<PathBuf> {
+    let name = base.file_name()?.to_str()?;
+    let rest = name.strip_prefix("hersir")?;
+    (rest.is_empty() || rest.starts_with('-')).then(|| base.with_file_name(format!("gizai{rest}")))
+}
+
 /// The run's temp folder of the worktree at `wt`, in `base` (`temp_base`): the worktree's folder name and the first 8
-/// hex digits of the SHA-256 of its path as it is on disk, like `/var/tmp/gizai-1000/DSO-30-1a2b3c4d`. The hash keeps
-/// worktrees of the same name apart: Gizai's tests use the same card names in many data folders at once.
+/// hex digits of the SHA-256 of its path as it is on disk, like `/var/tmp/hersir-1000/DSO-30-1a2b3c4d`. The hash keeps
+/// worktrees of the same name apart: Hersir's tests use the same card names in many data folders at once.
 pub fn run_temp_in(base: &Path, wt: &Path) -> PathBuf {
     use sha2::{Digest, Sha256};
     let name: String = wt.file_name().unwrap_or_default().to_string_lossy().chars()
@@ -715,8 +727,16 @@ pub fn prepare_run_temp(base: &Path, wt: &Path) -> Result<PathBuf, String> {
 /// Empties the run's temp folder of the worktree at `wt` in `base` once its run has ended, however it ended (finished,
 /// Stop, a limit), the way `empty_temp` empties `.gizai-tmp`: links in it are removed, never followed, and the folder
 /// stays until the worktree goes. Only in a `base` that is still a real folder of yours, closed to others: else the
-/// error says why, and nothing is touched. Nothing there is fine.
+/// error says why, and nothing is touched. Nothing there is fine. The worktree's folder in `older_temp_base` is emptied
+/// the same way, with the same checks; it holds only throwaway files, so its errors don't count.
 pub fn empty_run_temp(base: &Path, wt: &Path) -> Result<(), AgentError> {
+    if let Some(older) = older_temp_base(base) {
+        let _ = empty_in_base(&older, wt);
+    }
+    empty_in_base(base, wt)
+}
+
+fn empty_in_base(base: &Path, wt: &Path) -> Result<(), AgentError> {
     if !base_there(base)? {
         return Ok(());
     }
@@ -726,8 +746,12 @@ pub fn empty_run_temp(base: &Path, wt: &Path) -> Result<(), AgentError> {
 /// Removes the run's temp folder of the worktree at `wt` from `base`, with everything in it, when the worktree goes
 /// (`remove_card_worktree_with`) or moves to another card (`reuse`). Links in it are removed, never followed. Only in a
 /// `base` that is still a real folder of yours, closed to others: else the error says why, and nothing is touched.
-/// Nothing there is fine.
+/// Nothing there is fine. Its folder in `older_temp_base` goes the same way, with the same checks; its errors don't
+/// count.
 pub fn remove_run_temp(base: &Path, wt: &Path) -> Result<(), AgentError> {
+    if let Some(older) = older_temp_base(base) {
+        let _ = remove_from_base(&older, &run_temp_in(&older, wt));
+    }
     remove_from_base(base, &run_temp_in(base, wt))
 }
 
@@ -1257,7 +1281,7 @@ pub fn can_push(repo: &Path, to: &str, over: &PushOver, limit: Duration) -> Resu
     if let Some(why) = option_refusal(to) {
         return Err(Problem::new(format!("Hersir doesn't push to it: {why}"), "Change the project's repository link on its page (Edit)."));
     }
-    let args = ["push", "--dry-run", "--quiet", "--no-verify", "--end-of-options", to, "HEAD:refs/heads/gizai-connection-check"];
+    let args = ["push", "--dry-run", "--quiet", "--no-verify", "--end-of-options", to, "HEAD:refs/heads/hersir-connection-check"];
     quiet(repo, &push_config(repo, to, over), &args, limit).map(|_| ()).map_err(|e| e.problem(over))
 }
 
@@ -1417,12 +1441,17 @@ pub fn remove_card_worktree_with(repo: &Path, worktrees_dir: &Path, temp_base: &
                 true
             }
             None => {
-                // named from the worktree's path as it is on disk, so before the worktree goes
+                // named from the worktree's path as it is on disk, so before the worktree goes; also what a Hersir from
+                // before GA-434 left in its temp folder (`older_temp_base`)
                 let temp = run_temp_in(temp_base, &wt);
+                let older = older_temp_base(temp_base).map(|base| (run_temp_in(&base, &wt), base));
                 match remove_worktree(repo, &wt) {
                     Ok(()) => {
                         // only throwaway files: one that can't go doesn't undo the worktree's removal
                         let _ = remove_from_base(temp_base, &temp);
+                        if let Some((temp, base)) = &older {
+                            let _ = remove_from_base(base, temp);
+                        }
                         out.removed = Some(wt);
                         false
                     }

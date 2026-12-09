@@ -587,7 +587,7 @@ struct Today {
 
 /// Puts the staged database in today's place (step 3 of the card, in an order that leaves today's data whole whatever
 /// fails): this computer's device and settings are read from today's database, whose WAL is folded back into it; the
-/// staged database gets them; today's moves to `backups/gizai-before-restore-<stamp>.db`; the staged one takes its place;
+/// staged database gets them; today's moves to `backups/hersir-before-restore-<stamp>.db`; the staged one takes its place;
 /// the staged blobs go into `files/` (a blob that is there already stays). Returns where today's database went. On an
 /// error today's database is in place, as it was.
 ///
@@ -637,13 +637,13 @@ fn swap(data_dir: &Path, staged: &Staged, now: i64) -> std::result::Result<PathB
     Ok(before)
 }
 
-/// `backups/gizai-before-restore-<stamp>.db`, a name no file has.
+/// `backups/hersir-before-restore-<stamp>.db` (GA-434; `gizai-` before), a name no file has.
 fn free_before_name(backups_dir: &Path, now: i64) -> PathBuf {
     let stamp = db::stamp(now);
-    let mut p = backups_dir.join(format!("gizai-before-restore-{stamp}.db"));
+    let mut p = backups_dir.join(format!("hersir-before-restore-{stamp}.db"));
     let mut n = 2;
     while p.exists() {
-        p = backups_dir.join(format!("gizai-before-restore-{stamp}-{n}.db"));
+        p = backups_dir.join(format!("hersir-before-restore-{stamp}-{n}.db"));
         n += 1;
     }
     p

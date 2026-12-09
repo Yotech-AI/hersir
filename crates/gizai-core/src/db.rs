@@ -201,14 +201,24 @@ fn local_offset_secs(ms: i64) -> i64 {
     }
 }
 
-/// A complete, consistent copy of the database at `src` (`VACUUM INTO`, safe while Gizai has it open) as
-/// `dest_dir/gizai-<label>-<time>.db`. Keeps the newest 20 snapshots in that folder. Never migrates `src`.
+/// GA-434: what a snapshot's file name in a `backups/` folder starts with: `hersir-` for the ones Hersir makes now,
+/// `gizai-` for those an older Hersir made. Both are listed, count toward the newest `KEEP_SNAPSHOTS` and restore alike.
+pub const SNAPSHOT_PREFIXES: [&str; 2] = ["hersir-", "gizai-"];
+
+/// Whether `name` is a snapshot's file name, `hersir-<label>-<time>.db` or `gizai-<label>-<time>.db` (`SNAPSHOT_PREFIXES`).
+pub fn is_snapshot_name(name: &str) -> bool {
+    name.ends_with(".db") && SNAPSHOT_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+}
+
+/// A complete, consistent copy of the database at `src` (`VACUUM INTO`, safe while Hersir has it open) as
+/// `dest_dir/hersir-<label>-<time>.db`. Keeps the newest 20 snapshots in that folder, older ones named `gizai-` included
+/// (`is_snapshot_name`). Never migrates `src`.
 pub fn snapshot(src: &Path, dest_dir: &Path, label: &str) -> Result<std::path::PathBuf> {
     std::fs::create_dir_all(dest_dir)?;
-    let mut dest = dest_dir.join(format!("gizai-{label}-{}.db", stamp(ids::now_ms())));
+    let mut dest = dest_dir.join(format!("hersir-{label}-{}.db", stamp(ids::now_ms())));
     let mut n = 2;
     while dest.exists() {
-        dest = dest_dir.join(format!("gizai-{label}-{}-{n}.db", stamp(ids::now_ms())));
+        dest = dest_dir.join(format!("hersir-{label}-{}-{n}.db", stamp(ids::now_ms())));
         n += 1;
     }
     let conn = Connection::open(src)?;
@@ -217,7 +227,7 @@ pub fn snapshot(src: &Path, dest_dir: &Path, label: &str) -> Result<std::path::P
     drop(conn);
     let mut snaps: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(dest_dir)?
         .filter_map(|e| e.ok())
-        .filter(|e| { let n = e.file_name().to_string_lossy().into_owned(); n.starts_with("gizai-") && n.ends_with(".db") })
+        .filter(|e| is_snapshot_name(&e.file_name().to_string_lossy()))
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     snaps.sort();
