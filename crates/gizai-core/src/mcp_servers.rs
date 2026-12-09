@@ -17,8 +17,11 @@ const LAST_RUN_KEY: &str = "mcp_last_run";
 const BROWSER_KEY: &str = "mcp_browser";
 const SEEN_KEY: &str = "cli_tools_seen";
 const ASKED_KEY: &str = "cli_tools_asked";
-/// Names Gizai keeps for itself: its own server in chat, and the browser (Chrome DevTools MCP, built in).
-pub const TAKEN: [&str; 2] = ["gizai", "chrome-devtools"];
+/// Names Hersir keeps for itself (`TAKEN_NAMES` in src/lib/mcp.ts): its own server in the Chief's MCP configs (`hersir`,
+/// and `gizai`, its name before GA-433: `OWN`), and the browser (Chrome DevTools MCP, built in).
+pub const TAKEN: [&str; 3] = ["hersir", "gizai", "chrome-devtools"];
+/// GA-433: Hersir's own server's names in a CLI's init line: `hersir`, and `gizai` from before GA-433.
+pub const OWN: [&str; 2] = ["hersir", "gizai"];
 /// The built-in browser's id and name: an agent's switch for it is `AgentServer { server_id: BROWSER, … }`, and its tools
 /// are `mcp__chrome-devtools__<tool>`.
 pub const BROWSER: &str = "chrome-devtools";
@@ -280,7 +283,7 @@ pub fn valid_name(n: &str) -> bool {
 }
 
 /// Whether Claude Code can tell where the name ends in its tool names, `mcp__<name>__<tool>`: it splits them at each `__`,
-/// so "gizai__notes" or "gizai_" would pass for the gizai server, and their tools for Gizai's own.
+/// so "hersir__notes" or "hersir_" would pass for the hersir server, and their tools for Hersir's own.
 pub fn clear_in_tool_names(n: &str) -> bool {
     !n.contains("__") && !n.ends_with('_')
 }
@@ -635,14 +638,14 @@ pub fn last_runs(db: &Db) -> Result<BTreeMap<String, BTreeMap<String, LastRun>>>
     Ok(settings::get(db, LAST_RUN_KEY)?.unwrap_or_default())
 }
 
-/// Keeps what the init line of the agent's run said about its MCP servers (`gizai` itself left out).
+/// Keeps what the init line of the agent's run said about its MCP servers (Hersir's own, `OWN`, left out).
 pub fn set_last_run(db: &Db, agent_id: &str, states: &[(String, String)]) -> Result<()> {
     let now = ids::now_ms();
     db.write(None, |w| {
         let c = w.conn();
         let raw: Option<String> = c.query_row("SELECT value_json FROM settings WHERE key=?1 AND org_id=''", [LAST_RUN_KEY], |r| r.get(0)).optional()?;
         let mut all: BTreeMap<String, BTreeMap<String, LastRun>> = raw.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
-        let mine: BTreeMap<String, LastRun> = states.iter().filter(|(n, _)| n != "gizai")
+        let mine: BTreeMap<String, LastRun> = states.iter().filter(|(n, _)| !OWN.contains(&n.as_str()))
             .map(|(n, s)| (n.clone(), LastRun { status: s.clone(), at: now })).collect();
         all.insert(agent_id.to_string(), mine);
         c.execute("INSERT INTO settings(key, org_id, value_json, updated_at) VALUES (?1, '', ?2, ?3)
