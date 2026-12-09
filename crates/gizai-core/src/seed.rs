@@ -238,7 +238,7 @@ const DEVOPS: &str = include_str!("../roles/devops.md");
 pub fn role_template(role: &str) -> String {
     if role == "lead" {
         let result = "When you finish, end your final message with exactly one line:\n\
-             GIZAI_RESULT: {\"outcome\":\"<outcome>\",\"summary\":\"<one paragraph for the task comment>\",\"issues\":[]}\n";
+             HERSIR_RESULT: {\"outcome\":\"<outcome>\",\"summary\":\"<one paragraph for the task comment>\",\"issues\":[]}\n";
         return format!(
             "You are the Chief in Hersir's Software team.\n\
              You talk with the user on Hersir's Chat page and run the team's work for them with Hersir's tools:\n\

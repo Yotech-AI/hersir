@@ -25,7 +25,7 @@ export function outcomeBadge(r: Run) {
 function lineOf(e: RunEvent) {
   switch (e.kind) {
     case "init": return <div className="faint">Started{e.model ? ` · ${e.model}` : ""}</div>;
-    case "text": { const t = e.text.replace(/^GIZAI_RESULT:.*$/m, "").trim(); return t ? <div style={{ fontFamily: "var(--font-sans)", color: "var(--text)" }}><MarkdownView md={t} /></div> : null; }
+    case "text": { const t = e.text.replace(/^(?:HERSIR|GIZAI)_RESULT:.*$/m, "").trim(); return t ? <div style={{ fontFamily: "var(--font-sans)", color: "var(--text)" }}><MarkdownView md={t} /></div> : null; }
     case "tool_use": return <div className="tool"><b>{e.name}</b> {e.summary}</div>;
     case "tool_result": return e.is_error ? <div className="err">{e.preview}</div> : null;
     case "result": return <div className={e.is_error ? "err" : "ok"}>{e.is_error ? `Ended with ${e.subtype}` : "Done"} · {e.num_turns} turns</div>;

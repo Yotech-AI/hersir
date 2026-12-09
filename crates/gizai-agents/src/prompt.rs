@@ -174,7 +174,7 @@ pub struct PreviewDown {
 /// The Docs section of a builder's run in a project whose Docs page keeps a changelog: the line to add to its result.
 pub const CHANGELOG_SECTION: &str = "## Docs\n\n\
 This project keeps a changelog on its Docs page in Hersir. When the card's work is done, add a `changelog` to your \
-GIZAI_RESULT line: one line for the people who use the project, in plain words (what changed for them, not how), and its \
+HERSIR_RESULT line: one line for the people who use the project, in plain words (what changed for them, not how), and its \
 kind as Keep a Changelog names it: Added, Changed, Deprecated, Removed, Fixed or Security. For example:\n\n\
 `\"changelog\": {\"type\": \"Added\", \"text\": \"Invoices export as CSV from the invoice list.\"}`\n\n\
 It shows on the Docs page once the card is merged.\n";
@@ -265,7 +265,7 @@ says with take_snapshot.".to_string(),
 fn limits_section(l: RunLimits) -> String {
     format!("\n\n## Limits of this run\n\nHersir stops this run after {} tool calls or {} minutes, whichever comes first. \
 Commit your work on this branch as you go. If the task won't fit, stop before the limit: commit what you have and end with \
-your GIZAI_RESULT line, saying in the summary what is done and what is left.\n", l.tool_calls, l.minutes)
+your HERSIR_RESULT line, saying in the summary what is done and what is left.\n", l.tool_calls, l.minutes)
 }
 
 /// A note for a continued run (GA-31): what a person wrote next to Continue, or the Chief's `note` on
@@ -301,7 +301,7 @@ pub fn answered_prompt(answer: &str, limits: Option<RunLimits>) -> String {
 pub fn answered_prompt_with(answer: &str, note: Option<&Note>, limits: Option<RunLimits>) -> String {
     let since = if answer.trim().is_empty() { String::new() } else { format!("It was answered on the card since:\n\n{}\n\n", quote(answer)) };
     let mut p = format!("Your last run on this task ended asking for a decision. {since}{}Continue where you left off, with this answer. First \
-check `git status` and `git diff`. Then finish the task, commit, and end with your GIZAI_RESULT line.", note_part(note));
+check `git status` and `git diff`. Then finish the task, commit, and end with your HERSIR_RESULT line.", note_part(note));
     if let Some(l) = limits {
         p.push_str(&limits_section(l));
     }
@@ -316,7 +316,7 @@ pub fn continue_prompt(reason: &str, limits: Option<RunLimits>) -> String {
 /// last run stopped.
 pub fn continue_prompt_with(reason: &str, note: Option<&Note>, limits: Option<RunLimits>) -> String {
     let mut p = format!("Your last run on this task was stopped: {}.\n\n{}Continue where you left off. First check `git status` and \
-`git diff`: edits that were cut off may not have been saved. Then finish the task, commit, and end with your GIZAI_RESULT line.",
+`git diff`: edits that were cut off may not have been saved. Then finish the task, commit, and end with your HERSIR_RESULT line.",
         reason.trim().trim_end_matches('.'), note_part(note));
     if let Some(l) = limits {
         p.push_str(&limits_section(l));
@@ -325,10 +325,10 @@ pub fn continue_prompt_with(reason: &str, note: Option<&Note>, limits: Option<Ru
 }
 
 /// Gizai's nudge (GA-54): the message that continues, once and by itself, a run that ended normally without its
-/// GIZAI_RESULT line, in the same session. Often the agent ended its message to wait for something outside the run.
+/// HERSIR_RESULT line, in the same session. Often the agent ended its message to wait for something outside the run.
 pub fn nudge_prompt(limits: Option<RunLimits>) -> String {
-    let mut p = String::from("Your run ended without your GIZAI_RESULT line, and nothing wakes you up later. If you were waiting for \
-something, check it in the foreground now and finish the task. End with your GIZAI_RESULT line.");
+    let mut p = String::from("Your run ended without your HERSIR_RESULT line, and nothing wakes you up later. If you were waiting for \
+something, check it in the foreground now and finish the task. End with your HERSIR_RESULT line.");
     if let Some(l) = limits {
         p.push_str(&limits_section(l));
     }
@@ -439,7 +439,7 @@ fn may_sleep(r: &RunRules) -> bool {
 /// - A Monitor is the exception: `claude -p` stays alive while one watches, wakes the agent at each event and when its
 ///   command ends (each wake-up is a turn with its own result line; Gizai reads the last), and a Monitor expires after
 ///   5 minutes. The rule doesn't offer it: one foreground check after another keeps the run one turn, with the
-///   GIZAI_RESULT line in its last message.
+///   result line in its last message.
 /// - Loops are a gamble: `until git status --short; do sleep 2; done` and `until test -f ci-done.txt; do sleep 30; done`
 ///   ran in the foreground, but `for i in {1..20}; …` ("A brace pattern in this command can't be checked before it
 ///   runs"), `while true; do test -f ci-done.txt && break; sleep 30; done` ("requires approval: break") and an `until`
@@ -447,7 +447,7 @@ fn may_sleep(r: &RunRules) -> bool {
 /// - A Haiku run told to wait for a file a fake CI wrote after 100 s, with an earlier wording of this rule (without "no
 ///   loop"), tried the two refused loops, then waited with the `until` loop. With this wording it tried a subshell
 ///   (`… || ( sleep 30 && … )`, refused: "shell operators that require approval"), then waited with one check per
-///   command (`test -f ci-done.txt && cat ci-done.txt || sleep 30`, four times). Both ended with their GIZAI_RESULT line.
+///   command (`test -f ci-done.txt && cat ci-done.txt || sleep 30`, four times). Both ended with their result line.
 ///
 /// Codex, Gemini and Other CLIs were not checked; they hear the same rule without Claude Code's limits, and `sleep` only
 /// when they may run it (`may_sleep`).
@@ -558,7 +558,7 @@ command, like `<check>; sleep 45`, and again until it is done.")
 or than the timeout you give it (at most 10 minutes), is moved to the background.",
                            if sleep { "A command that starts with a sleep longer than 20 seconds is blocked. " } else { "" }));
     }
-    lines.push("If it won't be done before the limit, don't wait for it: end with your GIZAI_RESULT line, and say in your summary what to \
+    lines.push("If it won't be done before the limit, don't wait for it: end with your HERSIR_RESULT line, and say in your summary what to \
 check and what is left.".into());
     lines
 }

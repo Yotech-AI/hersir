@@ -47,13 +47,13 @@ pub enum Verdict {
     Escalated { reason: String, options: Vec<String>, advice: String },
 }
 
-/// The last `GIZAI_RESULT:` line of the Chief's message: `answered` with a non-empty `answer` (and an optional
-/// `memory` object with `path` and `text`), or `escalated` (`reason`, `options`, `advice`; a `needs_decision` line counts
-/// as escalated, its summary as the reason). None: no such line, a line that isn't JSON, another outcome, or an answer
-/// without text.
+/// The last result line of the Chief's message (`HERSIR_RESULT:`, or `GIZAI_RESULT:` before GA-434): `answered` with a
+/// non-empty `answer` (and an optional `memory` object with `path` and `text`), or `escalated` (`reason`, `options`,
+/// `advice`; a `needs_decision` line counts as escalated, its summary as the reason). None: no such line, a line that
+/// isn't JSON, another outcome, or an answer without text.
 pub fn verdict(text: &str) -> Option<Verdict> {
-    let line = text.lines().rev().map(str::trim_start).find(|l| l.starts_with("GIZAI_RESULT:"))?;
-    let v: serde_json::Value = serde_json::from_str(line["GIZAI_RESULT:".len()..].trim()).ok()?;
+    let json = text.lines().rev().find_map(gizai_agents::outcome::result_json)?;
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let text_of = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
     match v.get("outcome")?.as_str()?.trim() {
         "answered" => {
@@ -117,7 +117,7 @@ pub fn prompt(st: &AppState, q: &Question) -> String {
         p.push_str(&format!("The card's last comments, oldest first:\n\n{}\n\n", said[said.len().saturating_sub(COMMENTS)..].join("\n")));
     }
     p.push_str(&format!("Look in memory first. Answer it when memory, the card, the project's docs or the code settle it; otherwise leave it to {you}. \
-                         End with your GIZAI_RESULT line."));
+                         End with your HERSIR_RESULT line."));
     p
 }
 

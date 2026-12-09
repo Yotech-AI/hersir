@@ -863,7 +863,7 @@ impl Gemini {
     }
 }
 
-/// How much of a plain-text CLI's output its result keeps: the end, where the GIZAI_RESULT line is.
+/// How much of a plain-text CLI's output its result keeps: the end, where the HERSIR_RESULT line is.
 const TEXT_KEEP: usize = 32 * 1024;
 
 /// Removes terminal colours and cursor moves, and keeps what a progress line (`\r`) ended with.

@@ -298,8 +298,9 @@ fn item_link(s: &str) -> Result<(String, usize), usize> {
             Some((_, c)) => label.push(c),
         }
     };
-    let scheme = |after: &str| ITEM_LINK_SCHEMES.into_iter().find_map(|scheme| after.strip_prefix(scheme));
-    let link = s[close..].strip_prefix("](").and_then(scheme).filter(|_| !label.is_empty()).and_then(|target| {
+    // hersir: or gizai: (`ITEM_LINK_SCHEMES`)
+    let target = s[close..].strip_prefix("](").and_then(|a| ITEM_LINK_SCHEMES.into_iter().find_map(|scheme| a.strip_prefix(scheme)));
+    let link = target.filter(|_| !label.is_empty()).and_then(|target| {
         let end = target.find(|c: char| c == ')' || c == '(' || c.is_whitespace())?;
         target[end..].starts_with(')').then(|| s.len() - target.len() + end + 1)
     });

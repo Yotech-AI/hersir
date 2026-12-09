@@ -1628,7 +1628,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         // GA-211: the processes Gizai ended at the run's end that it left running in its scope
         let mut left: Vec<gizai_agents::run_memory::Leftover> = vec![];
         // GA-221: whether Gizai ended the CLI because it stayed quiet once the agent was done, and the agent's last text
-        // that said so (with its GIZAI_RESULT line), its result when the CLI gave none
+        // that said so (with its HERSIR_RESULT line), its result when the CLI gave none
         let (mut after_result, mut done_text) = (false, None);
         while let Some(ev) = handle.events.recv().await {
             // What Claude Code heard of the account's limits: kept for this run's CLI (the Usage page's Subscription tab),
@@ -1834,7 +1834,7 @@ async fn check_model(st: &AppState, cli: &gizai_core::clis::Cli, spec: &agent_cl
 /// calls it made. `moved_from`: the column the card was in before the start moved it on (To do → its next column).
 /// `queued`: the queue started it, not a person. `refused`: the tool calls its CLI refused (Refused in this run).
 /// `after_result`: Gizai ended its CLI because it stayed quiet once the agent was done (GA-221,
-/// `process::ENDED_AFTER_RESULT`); `done_text`: then, without a result line, the agent's last text with its GIZAI_RESULT
+/// `process::ENDED_AFTER_RESULT`); `done_text`: then, without a result line, the agent's last text with its HERSIR_RESULT
 /// line, which stands for the result.
 struct Ran {
     result: Option<RunEvent>,
@@ -2167,7 +2167,7 @@ fn push_event(st: &AppState, run_id: &str, event: RunEvent) {
     crate::stream::run_event(st, run_id, SeqEvent { seq, event });
 }
 
-/// Gizai's nudge (GA-54): a run that ended normally without its GIZAI_RESULT line (succeeded, `no_result`) is continued
+/// Gizai's nudge (GA-54): a run that ended normally without its HERSIR_RESULT line (succeeded, `no_result`) is continued
 /// once, by itself, in the same session, like Continue. Often the agent ended its message to wait for something outside
 /// the run (CI, a release, a deploy), and nothing would ever wake it up. What to resume, or None: the run was Gizai's
 /// nudge itself (its card is held stalled instead, `workflow::apply_outcome`), the card is on hold (the third run
