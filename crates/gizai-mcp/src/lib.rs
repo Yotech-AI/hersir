@@ -464,12 +464,13 @@ struct ItemsWatch {
     known: Option<(u64, i64)>,
 }
 
-/// GA-435: the fingerprint of a list of items as `resources/list` gives them ([`Item::to_json`]).
+/// GA-435: the fingerprint of a list of items as `resources/list` gives them ([`Item::to_json`]), whatever their order: a
+/// card moved up or down in its column changes nothing the client shows.
 fn fingerprint<'a>(items: impl Iterator<Item = &'a Value>) -> u64 {
+    let mut lines: Vec<String> = items.map(Value::to_string).collect();
+    lines.sort_unstable();
     let mut h = DefaultHasher::new();
-    for item in items {
-        item.to_string().hash(&mut h);
-    }
+    lines.hash(&mut h);
     h.finish()
 }
 
