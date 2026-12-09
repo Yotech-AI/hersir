@@ -10,11 +10,17 @@
 //!   attached last (GA-423, `attachedTo`; a session it opens shows in hersir-tui from the start, `Terminals::open_for`, so
 //!   the window doesn't take it before the client attaches); `terminal_close` ends its session, and so does the CLI exiting
 //!   (`terminals-changed` either way) and Hersir quitting (`terminal::end_all`).
-//! - One at a time: while it runs, opening it again answers that one (`resumed`); for another CLI or a new session it is
-//!   refused (`already_runs`).
-//! - Its chat (`chat::terminal_thread`): "Chief in the terminal", made once and kept, on the window's Chat page like any
-//!   chat. It keeps the session the terminal continues next time: Claude Code's, whose id Hersir picks, from the start;
-//!   Codex's, read from its session log when the terminal ends. Nobody sends in it (`not_its_chat`).
+//! - GA-431: several sessions at once, each by its name (`hersir chief DSO`; `hersir chief` is the default session, with
+//!   none): up to `SESSIONS_MAX`, each with its own terminal ("Chief · DSO", `terminal_name`), chat, session, key, MCP
+//!   config, watcher, usage and last terminal (`ChiefTerminal`). Two names that match regardless of case are the same
+//!   session (`key_of`), spelled as it was first. A name is checked (`session_name`). On Codex one session runs at a time
+//!   (`codex_runs`), so the session log Hersir reads for it (`codex_session_since`, in `<data>/lead`) is its own.
+//! - Per session, one at a time: while it runs, opening it again answers that one (`resumed`); for another CLI or a new
+//!   session it is refused (`already_runs`). `chief_terminal_list` lists the sessions that run.
+//! - Its chat (`chat::terminal_thread_for`): "Chief in the terminal" (the default's) or "Chief in the terminal · DSO", made
+//!   once and kept, on the window's Chat page like any chat. It keeps the session the terminal continues next time: Claude
+//!   Code's, whose id Hersir picks, from the start; Codex's, read from its session log when the terminal ends. Nobody sends
+//!   in it (`not_its_chat`, `answer_there`).
 //! - Calls that wait for OK, for now: the CLI has tools Hersir doesn't see, so the chat counts as having used a tool from
 //!   outside Hersir from the start (`TERMINAL_TOOLS`, with one note, `NOTE`), and each call of Hersir's tools that acts
 //!   waits there for your Approve (`pending_actions`; `chat::approve_each`, `tools::Cx::keep_each`); tools that read run
@@ -25,6 +31,7 @@
 //!   the Chat page shows no line above its text box (`outsideTool` null). Back on Ask for my OK its calls wait again.
 //! - Claude Code's MCP config (user only, in `<data>/chat/`, with the key) stays while the terminal runs and goes when it
 //!   ends; one a crash left goes at the next start (`chat::remove_stray_configs`), and its key works for no process then.
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -46,12 +53,66 @@ use crate::runs::Note;
 
 type R<T> = Result<T, String>;
 
-/// The terminal's name in `terminal_list` (C2).
+/// The terminal's name in `terminal_list` (C2): the default session's. GA-431: a named one's is "Chief · DSO"
+/// (`terminal_name`).
 pub const NAME: &str = "Chief";
 
 /// Why a chat can't be sent in (send_chat, send_chat_queue, answer_chat_on): it is the Chief in the terminal's. Word for word
-/// as C2 has it.
+/// as C2 has it. GA-431: the default session's; a named one's says its name (`answer_there`).
 pub const ANSWER_THERE: &str = "This chat is the Chief in the terminal: answer there (hersir chief).";
+
+/// GA-431: why the chat of the session named `name` (None: the default) can't be sent in, word for word as C2 has it:
+/// "This chat is the Chief in the terminal: answer there (hersir chief DSO)."
+pub fn answer_there(name: Option<&str>) -> String {
+    match name {
+        Some(n) => format!("This chat is the Chief in the terminal: answer there (hersir chief {n})."),
+        None => ANSWER_THERE.into(),
+    }
+}
+
+/// GA-431: the terminal's name in `terminal_list` for the session named `name`: "Chief · DSO"; `NAME` for the default.
+pub fn terminal_name(name: Option<&str>) -> String {
+    match name {
+        Some(n) => format!("{NAME} · {n}"),
+        None => NAME.into(),
+    }
+}
+
+/// GA-431: the longest name a session can have, in characters (C2).
+pub const NAME_MAX: usize = 24;
+
+/// GA-431: the words no session can be named, in any case (C2): the terminal app's own after `hersir chief`.
+pub const NOT_NAMES: [&str; 5] = ["open", "resume", "start", "stop", "new"];
+
+/// GA-431: why a name can't be a session's, word for word as C2 has it.
+pub const BAD_NAME: &str = "A session's name is 1 to 24 letters, digits, -, _ or ., and not open, resume, start, stop or new.";
+
+/// GA-431: how many sessions of the Chief run at once at most (C2).
+pub const SESSIONS_MAX: usize = 9;
+
+/// GA-431: why a tenth session doesn't open, word for word as C2 has it.
+pub const NINE_RUN: &str = "Nine sessions of the Chief run already: end one first.";
+
+/// GA-431: why a second session on Codex doesn't open while the session `name` runs on Codex (`NAME` for the default),
+/// word for word as C2 has it. Hersir finds which session Codex wrote by its folder and its start (`codex_session_since`),
+/// which tells two Codex sessions in the Chief's folder apart only when one runs at a time.
+pub fn codex_runs(name: &str) -> String {
+    format!("The Chief already runs on Codex in the session {name}: on Codex one session runs at a time, so end that one first.")
+}
+
+/// GA-431: the session `name` names (C2): null, missing or "" is the default (None); else a name of 1 to `NAME_MAX`
+/// letters (a to z, in any case), digits, `-`, `_` or `.`, which isn't one of `NOT_NAMES` in any case. Else `BAD_NAME`.
+pub fn session_name(name: Option<&str>) -> R<Option<&str>> {
+    let Some(n) = name.filter(|n| !n.is_empty()) else { return Ok(None) };
+    let fits = n.chars().count() <= NAME_MAX && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if fits && !NOT_NAMES.iter().any(|w| w.eq_ignore_ascii_case(n)) { Ok(Some(n)) } else { Err(BAD_NAME.into()) }
+}
+
+/// GA-431: the session named `name` as Hersir keeps it: its name in lower case, as the chat's setting has it
+/// (`chat::TERMINAL_CHATS`), so two names that match regardless of case are the same session; "" for the default.
+fn key_of(name: Option<&str>) -> String {
+    name.map(str::to_lowercase).unwrap_or_default()
+}
 
 /// The tool from outside Hersir the chat of the Chief in the terminal counts as having used from the start (its
 /// `outside_tool`, and its calls' that wait for Approve): the Chat page says "This chat used the Chief's CLI in the terminal,
@@ -85,9 +146,11 @@ pub struct Opened {
     pub runs_on: String,
     /// The Chief's terminal was open already: this is that one, and nothing started.
     pub resumed: bool,
+    /// GA-431: the session's name, spelled as it was first (C2); None (null) for the default session.
+    pub name: Option<String>,
 }
 
-/// What `chief_terminal_thread` answers (C2).
+/// What `chief_terminal_thread` answers (C2), and each session `chief_terminal_list` lists (GA-431).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChiefThread {
@@ -96,31 +159,36 @@ pub struct ChiefThread {
     pub terminal_id: Option<String>,
     /// The CLI it runs on, while one runs.
     pub runs_on: Option<String>,
+    /// GA-431: the session's name, spelled as it was first; None (null) for the default session.
+    pub name: Option<String>,
 }
 
-/// The Chief's terminal while it runs (in `AppState::chief`).
+/// The Chief's terminals while they run (in `AppState::chief`). GA-431: each session by its name (the default has none).
 #[derive(Default)]
 pub struct ChiefTerminal {
-    open: Mutex<Option<Open>>,
-    /// The last one's terminal: a new one closes it when it is still listed, ended.
-    last: Mutex<Option<String>>,
-    /// Held while one opens: two opens at once start one terminal.
+    /// GA-431: the sessions that run, in the order they were opened.
+    open: Mutex<Vec<Open>>,
+    /// Each session's last terminal, by the session (`key_of`): its next one closes it when it is still listed, ended.
+    last: Mutex<HashMap<String, String>>,
+    /// Held while one opens: two opens at once start one terminal. GA-431: one open at a time, of any session.
     opening: Mutex<()>,
-    /// Counts the terminal's changes, and wakes the watcher (`watch`).
+    /// Counts the terminals' changes, and wakes the watchers (`watch`).
     ticks: Mutex<u64>,
     changed: Condvar,
 }
 
 impl ChiefTerminal {
-    /// The terminal changed (opened, renamed, ended, closed): the watcher looks.
+    /// A terminal changed (opened, renamed, ended, closed): the watchers look.
     fn poke(&self) {
         *self.ticks.lock().unwrap_or_else(|e| e.into_inner()) += 1;
         self.changed.notify_all();
     }
 }
 
-/// The Chief's terminal that runs: what it runs on, and what Hersir gave it.
+/// A session of the Chief's terminal that runs: what it runs on, and what Hersir gave it.
 struct Open {
+    /// GA-431: its name, spelled as it was first; None for the default session.
+    name: Option<String>,
     terminal: String,
     thread: String,
     /// GA-408: the Chief (its actor id), whose chat run counts what the CLI used.
@@ -200,12 +268,22 @@ struct Used {
     counted: chat::Totals,
 }
 
-/// GA-407: refuses to send in the chat of the Chief in the terminal: it is answered there (C2, `ANSWER_THERE`).
+/// GA-407: refuses to send in the chat of the Chief in the terminal: it is answered there (C2, `ANSWER_THERE`). GA-431: a
+/// named session's chat too, with its name (`answer_there`). Sends when Hersir can't read which chat that is, as
+/// `is_its_chat` says no then.
 pub fn not_its_chat(st: &AppState, thread_id: &str) -> Result<(), String> {
-    if is_its_chat(st, thread_id) { Err(ANSWER_THERE.into()) } else { Ok(()) }
+    match chat::terminal_session_of(&st.db, thread_id) {
+        Ok(Some(name)) => Err(answer_there(name.as_deref())),
+        Ok(None) => Ok(()),
+        Err(e) => {
+            eprintln!("gizai: reading which chat is the Chief in the terminal's failed: {e}");
+            Ok(())
+        }
+    }
 }
 
-/// Whether `thread_id` is the chat of the Chief in the terminal: `unsure` when Hersir can't read which chat that is.
+/// Whether `thread_id` is the chat of the Chief in the terminal (GA-431: of any of its sessions): `unsure` when Hersir
+/// can't read which chat that is.
 fn is_chat(st: &AppState, thread_id: &str, unsure: bool) -> bool {
     chat::is_terminal_thread(&st.db, thread_id).unwrap_or_else(|e| {
         eprintln!("gizai: reading which chat is the Chief in the terminal's failed: {e}");
@@ -227,9 +305,9 @@ pub fn approves_each(st: &AppState, thread_id: &str) -> bool {
 /// The chat of the Chief in the terminal, made now (with its note) when there is none. GA-418: with the Chief's tools from
 /// outside Hersir on Auto (`chat::outside_auto`) nothing waits there, so a chat made then gets no note, as a chat marked
 /// then gets none (`chat::mark_outside`); back on Ask for my OK its calls wait, and the Chat page shows its line above the
-/// text box.
-fn chat_of(st: &AppState, chief: &Member) -> R<String> {
-    let (id, new) = chat::terminal_thread(&st.db, &st.you_id, &chief.actor_id, TERMINAL_TOOLS).map_err(|e| e.to_string())?;
+/// text box. GA-431: the chat of the session named `name` (None: the default's), made, marked and noted as the default's.
+fn chat_of(st: &AppState, chief: &Member, name: Option<&str>) -> R<String> {
+    let (id, new) = chat::terminal_thread_for(&st.db, &st.you_id, &chief.actor_id, TERMINAL_TOOLS, name).map_err(|e| e.to_string())?;
     if new {
         if !crate::chat::outside_auto(st) {
             crate::chat::note(st, &id, NOTE, json!({"kind": crate::chat::OUTSIDE_NOTE, "tool": TERMINAL_TOOLS}));
@@ -241,60 +319,115 @@ fn chat_of(st: &AppState, chief: &Member) -> R<String> {
 }
 
 /// `chief_terminal_thread`: the chat of the Chief in the terminal (made now when there is none, which needs the Chief),
-/// and its terminal and CLI while one runs.
+/// and its terminal and CLI while one runs. The default session's: `thread_named`.
 pub fn thread(st: &AppState) -> R<ChiefThread> {
+    thread_named(st, None)
+}
+
+/// GA-431: `chief_terminal_thread` for the session named `name` (C2; None or "": the default, `session_name`): its chat,
+/// made now when there is none, and its terminal and CLI while it runs, with its name spelled as it was first.
+pub fn thread_named(st: &AppState, name: Option<&str>) -> R<ChiefThread> {
+    let name = session_name(name)?;
     tidy(st);
-    let thread_id = match chat::terminal_thread_id(&st.db).map_err(|e| e.to_string())? {
+    let thread_id = match chat::terminal_thread_id_for(&st.db, name).map_err(|e| e.to_string())? {
         Some(id) => id,
         None => {
             let chief = gizai_core::team::chat_agent(&st.db).map_err(|e| e.to_string())?
                 .ok_or("Set up the Chief first: an agent with Chat turned on (Team page → Add agent).")?;
-            chat_of(st, &chief)?
+            chat_of(st, &chief, name)?
         }
     };
-    let open = st.chief.open.lock().unwrap();
-    Ok(ChiefThread { thread_id, terminal_id: open.as_ref().map(|o| o.terminal.clone()), runs_on: open.as_ref().map(|o| o.cli_name.clone()) })
+    let key = key_of(name);
+    let running = st.chief.open.lock().unwrap().iter().find(|o| key_of(o.name.as_deref()) == key)
+        .map(|o| (o.terminal.clone(), o.cli_name.clone(), o.name.clone()));
+    let name = match &running {
+        Some((_, _, kept)) => kept.clone(),
+        None => name.map(|n| spelled(st, &thread_id, n)),
+    };
+    let (terminal_id, runs_on) = running.map(|(t, c, _)| (Some(t), Some(c))).unwrap_or_default();
+    Ok(ChiefThread { thread_id, terminal_id, runs_on, name })
+}
+
+/// GA-431: the named session `name` as its chat `thread_id` spells it (`chat::terminal_name`): its title keeps the spelling
+/// used first. `name` as given when the chat can't be read.
+fn spelled(st: &AppState, thread_id: &str, name: &str) -> String {
+    chat::get_thread(&st.db, thread_id).map(|t| chat::terminal_name(&t.title, name)).unwrap_or_else(|_| name.to_string())
+}
+
+/// GA-431: `chief_terminal_list`: every session of the Chief's that runs now, the default first, then in the order they
+/// were opened: its name (None for the default), chat, terminal and CLI.
+pub fn list(st: &AppState) -> Vec<ChiefThread> {
+    tidy(st);
+    let mut all: Vec<ChiefThread> = st.chief.open.lock().unwrap().iter().map(|o| ChiefThread {
+        thread_id: o.thread.clone(), terminal_id: Some(o.terminal.clone()), runs_on: Some(o.cli_name.clone()), name: o.name.clone(),
+    }).collect();
+    // a stable sort: the named ones keep the order they were opened in
+    all.sort_by_key(|s| s.name.is_some());
+    all
 }
 
 /// `chief_terminal_open` (C2): starts the Chief's CLI in a terminal of `cols` × `rows`, on `runs_on` (a coding CLI by its
 /// name as `chat_clis` lists it; None: the chat's Runs on, which is the Chief's own unless you changed it), continuing its
 /// last session there unless `fresh`. While it runs: that one again (`resumed`), whatever CLI it runs on when `runs_on` is
-/// None; another CLI or `fresh` is refused (`already_runs`).
+/// None; another CLI or `fresh` is refused (`already_runs`). The default session's: `open_named`.
 pub fn open(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fresh: bool) -> R<Opened> {
-    open_with(st, cols, rows, runs_on, fresh, None)
+    open_named(st, cols, rows, runs_on, fresh, None)
 }
 
-/// `open` with the CLI's program replaced (`bin_override`, as `clis::spec` takes it): tests start a fake CLI.
-pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fresh: bool, bin_override: Option<String>) -> R<Opened> {
+/// GA-431: `open` for the session named `name` (C2; None or "": the default, `session_name`). Each session is on its own:
+/// while it runs, opening it again answers that one, and another CLI or `fresh` for it is refused, whatever the others do.
+/// A new one isn't opened while `SESSIONS_MAX` run (`NINE_RUN`), nor on Codex while another runs on Codex (`codex_runs`).
+pub fn open_named(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fresh: bool, name: Option<&str>) -> R<Opened> {
+    open_with(st, cols, rows, runs_on, fresh, name, None)
+}
+
+/// `open_named` with the CLI's program replaced (`bin_override`, as `clis::spec` takes it): tests start a fake CLI.
+pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fresh: bool, name: Option<&str>, bin_override: Option<String>)
+    -> R<Opened> {
     if crate::runs::is_closing(st) {
         return Err("Hersir is quitting".into());
     }
+    let name = session_name(name)?;
+    let key = key_of(name);
     let _one = st.chief.opening.lock().unwrap_or_else(|e| e.into_inner());
     tidy(st);
     let chief = crate::chat::ready_chief(st)?;
     let asked = runs_on.map(str::trim).filter(|r| !r.is_empty()).map(|r| cli_named(st, r)).transpose()?;
-    if let Some(o) = st.chief.open.lock().unwrap().as_ref() {
-        if fresh || asked.as_ref().is_some_and(|c| c.id != o.cli_id) {
-            return Err(already_runs(&o.cli_name));
+    {
+        let open = st.chief.open.lock().unwrap();
+        if let Some(o) = open.iter().find(|o| key_of(o.name.as_deref()) == key) {
+            if fresh || asked.as_ref().is_some_and(|c| c.id != o.cli_id) {
+                return Err(already_runs(&o.cli_name));
+            }
+            return Ok(Opened { id: o.terminal.clone(), thread_id: o.thread.clone(), runs_on: o.cli_name.clone(), resumed: true, name: o.name.clone() });
         }
-        return Ok(Opened { id: o.terminal.clone(), thread_id: o.thread.clone(), runs_on: o.cli_name.clone(), resumed: true });
+        if open.len() >= SESSIONS_MAX {
+            return Err(NINE_RUN.into());
+        }
     }
-    let thread_id = chat_of(st, &chief)?;
+    let thread_id = chat_of(st, &chief, name)?;
     let thread = chat::get_thread(&st.db, &thread_id).map_err(|e| e.to_string())?;
+    // A named session as it was spelled first: its chat's title keeps that (`dso` opens the session `DSO` made).
+    let name = name.map(|n| chat::terminal_name(&thread.title, n));
     let cli = match asked {
         Some(c) => c,
         None => chat::runs_on(&st.db, &thread, chief.adapter.as_deref()).map_err(|e| e.to_string())?,
     };
-    if !Kind::parse(&cli.kind).is_some_and(command::can_run) {
+    let Some(kind) = Kind::parse(&cli.kind).filter(|k| command::can_run(*k)) else {
         return Err(format!("The Chief runs in a terminal on Claude Code or Codex, and {} is neither: pick one of those", cli.name));
+    };
+    // GA-431: on Codex one session at a time, so the session log Hersir reads for it is its own (`codex_session_since`)
+    if kind == Kind::Codex && let Some(o) = st.chief.open.lock().unwrap().iter().find(|o| o.kind == Kind::Codex) {
+        return Err(codex_runs(o.name.as_deref().unwrap_or(NAME)));
     }
     let spec = crate::clis::spec(st, &cli, bin_override)?;
     let shim = st.mcp_shim.clone().filter(|p| p.is_file()).ok_or("The hersir-mcp helper is missing next to Hersir: rebuild with scripts/run.sh")?;
     let lead = st.data_dir.join("lead");
     let chat_dir = st.data_dir.join("chat");
     std::fs::create_dir_all(&lead).and_then(|_| std::fs::create_dir_all(&chat_dir)).map_err(|e| e.to_string())?;
-    // Close the last one when it is still listed, ended: the new one is "Chief" now.
-    if let Some(last) = st.chief.last.lock().unwrap().take() && st.terminals.list().iter().any(|t| t.id == last && t.ended.is_some()) {
+    // Close this session's last terminal when it is still listed, ended: the new one has its name now.
+    let last = st.chief.last.lock().unwrap().remove(&key);
+    if let Some(last) = last && st.terminals.list().iter().any(|t| t.id == last && t.ended.is_some()) {
         let _ = st.terminals.close(&last);
     }
 
@@ -331,7 +464,7 @@ pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fre
     let settings = config.as_deref().map(|c| command::claude_settings(&shim, c));
     let chief_cli = ChiefCli {
         kind: spec.kind, session: session.clone(), model: chief.model.clone().filter(|_| same_kind), effort: chief.effort.clone().filter(|_| same_kind),
-        system_prompt: system_prompt(st, &chief, &cli.name), mcp_config: config.clone(), settings,
+        system_prompt: system_prompt(st, &chief, &cli.name, name.as_deref()), mcp_config: config.clone(), settings,
         shim: (spec.kind == Kind::Codex).then(|| shim.clone()), folders: folders(st, &chief),
     };
     // GA-408: the hook's state: a session it continues is marked when it was (its context still has what it read); a new
@@ -356,9 +489,11 @@ pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fre
     };
     let (program, mut args) = command::program(&spec.bin);
     args.extend(chief_cli.args().into_iter().map(OsString::from));
+    // "Chief", or "Chief · DSO" for a named session: also the name a rename to nothing gives back
+    let shown_as = terminal_name(name.as_deref());
     let start = Start {
-        folder: lead.display().to_string(), folder_path: shown(&lead), folder_name: NAME.into(), task_id: None, program, args,
-        env: environment(st, &spec.env, spec.kind, &token), cols, rows, name: Some(NAME.into()),
+        folder: lead.display().to_string(), folder_path: shown(&lead), folder_name: shown_as.clone(), task_id: None, program, args,
+        env: environment(st, &spec.env, spec.kind, &token), cols, rows, name: Some(shown_as),
     };
     let started = ids::now_ms();
     // GA-423: only hersir-tui opens it, and attaches next: it shows there from the start
@@ -371,13 +506,13 @@ pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fre
     };
     let id = session_view.id.clone();
     let tree = st.terminals.tree(&id);
-    *st.chief.open.lock().unwrap() = Some(Open {
-        terminal: id.clone(), thread: thread_id.clone(), chief: chief.actor_id.clone(), cli_id: cli.id.clone(), cli_name: cli.name.clone(), kind: spec.kind, run: run.clone(),
-        token, config, started, account,
+    st.chief.open.lock().unwrap().push(Open {
+        name: name.clone(), terminal: id.clone(), thread: thread_id.clone(), chief: chief.actor_id.clone(), cli_id: cli.id.clone(), cli_name: cli.name.clone(),
+        kind: spec.kind, run: run.clone(), token, config, started, account,
         resumed: match &session { Session::Resume(s) => Some(s.clone()), Session::New(_) => None },
         hook, usage,
     });
-    *st.chief.last.lock().unwrap() = Some(id.clone());
+    st.chief.last.lock().unwrap().insert(key, id.clone());
     // GA-266: the key works for the CLI's own processes from now on. One that ended at once has no tree: the watcher ends it.
     if let Ok(tree) = tree {
         crate::mcp::bind_turn(st, &run, tree);
@@ -396,7 +531,7 @@ pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fre
     if let Err(e) = std::thread::Builder::new().name("chief-terminal".into()).spawn(move || watch(st2, id2)) {
         eprintln!("gizai: watching the Chief's terminal failed: {e}");
     }
-    Ok(Opened { id, thread_id, runs_on: cli.name, resumed: false })
+    Ok(Opened { id, thread_id, runs_on: cli.name, resumed: false, name })
 }
 
 /// A coding CLI by its name as `chat_clis` lists it (else by its id, else its name in any case).
@@ -412,22 +547,37 @@ fn cli_named(st: &AppState, name: &str) -> R<Cli> {
 /// from outside Hersir on Auto (`CliTools::outside_auto`, as the chat's prompt reads it) its line on calls kept for the
 /// user's Approve is left out, as nothing waits for that; a call that waits all the same (an agent change that needs the
 /// user's OK) says so in its result. A switch while the terminal runs counts from the next call, and the call's result
-/// says when it was kept.
-fn system_prompt(st: &AppState, chief: &Member, cli: &str) -> String {
+/// says when it was kept. GA-431: a named session's (`name`) ends with its name, and, when the name is a project's key in
+/// any case, with that project (`named_lines`); its kept calls wait in its own chat. The default session's (None) is as it
+/// was.
+fn system_prompt(st: &AppState, chief: &Member, cli: &str, name: Option<&str>) -> String {
     let you = gizai_core::users::list(&st.db).ok().and_then(|l| l.into_iter().find(|p| p.id == st.you_id)).map(|p| p.name)
         .unwrap_or_else(|| "the user".into());
     let kept = if chief.cli_tools.outside_auto { String::new() } else {
         format!("- Each call of Hersir's tools (the gizai tools) that acts isn't run: Hersir keeps it for {you} to approve with one click or \
                  discard, in the chat \"{title}\" (on Hersir's Chat page). Say in a sentence what each such call does, and don't make it again. \
-                 Calls that only read (gets, lists, reads and searches) run at once.\n", title = chat::IN_THE_TERMINAL)
+                 Calls that only read (gets, lists, reads and searches) run at once.\n", title = chat::terminal_title(name))
     };
+    let named = name.map(|n| named_lines(st, &you, n)).unwrap_or_default();
     format!("{}\n\n{}\n\n## In the terminal\n\n\
              {you} talks with you in a terminal (hersir chief), not on Hersir's Chat page. You run in {cli} with its full tools (the MCP servers, \
              shell, web, slash commands and skills of {you}'s own settings), each with {cli}'s own permission prompts.\n\
              {kept}\
              - What the lines above say about Hersir's Chat page (Open in terminal under your answer, files added to a message, a line from \
-             Hersir in square brackets) doesn't apply here.",
+             Hersir in square brackets) doesn't apply here.{named}",
             crate::chat::system_prompt(st, chief, &crate::chat::Trusted::default()), gizai_agents::mcp_run::UNTRUSTED)
+}
+
+/// GA-431: the lines a session named `name` adds at the end of its prompt's "## In the terminal", each on a line of its
+/// own: its name and how `you` opened it, then, when `name` is a project's key in any case, that project (its key as the
+/// project has it).
+fn named_lines(st: &AppState, you: &str, name: &str) -> String {
+    let project = gizai_core::projects::list(&st.db).unwrap_or_else(|e| {
+        eprintln!("gizai: reading the projects for the Chief's session {name} failed: {e}");
+        vec![]
+    }).into_iter().find(|p| p.key.eq_ignore_ascii_case(name));
+    let about = project.map(|p| format!("\n- {} is the key of the project {}: this session is about it.", p.key, p.name)).unwrap_or_default();
+    format!("\n- This session is named {name}: {you} opened it with hersir chief {name}.{about}")
 }
 
 /// The folders the Chief may read in the terminal (`command::folders`): its copies of the code as one folder, `<data
@@ -492,11 +642,12 @@ fn running(st: &AppState, id: &str) -> bool {
 }
 
 /// Watches the Chief's terminal `id` until it ends (its CLI exited, it was closed, Hersir quits), then ends its session in
-/// Hersir (`finish`). Woken by the terminal's changes, and looks every `WATCH_EVERY` besides.
+/// Hersir (`finish`). Woken by the terminals' changes, and looks every `WATCH_EVERY` besides. GA-431: one watcher for each
+/// session, which looks at its own terminal only.
 fn watch(st: AppState, id: String) {
     loop {
         let seen = *st.chief.ticks.lock().unwrap_or_else(|e| e.into_inner());
-        let ours = st.chief.open.lock().unwrap().as_ref().is_some_and(|o| o.terminal == id);
+        let ours = st.chief.open.lock().unwrap().iter().any(|o| o.terminal == id);
         if !ours {
             return;
         }
@@ -505,7 +656,7 @@ fn watch(st: AppState, id: String) {
             return;
         }
         // GA-408: what Codex used so far, from its session log (Claude Code's status line reports its own)
-        if let Some(o) = st.chief.open.lock().unwrap().as_mut().filter(|o| o.terminal == id && o.kind == Kind::Codex) {
+        if let Some(o) = st.chief.open.lock().unwrap().iter_mut().find(|o| o.terminal == id && o.kind == Kind::Codex) {
             count_usage(&st, o, false);
         }
         let ticks = st.chief.ticks.lock().unwrap_or_else(|e| e.into_inner());
@@ -515,25 +666,30 @@ fn watch(st: AppState, id: String) {
     }
 }
 
-/// Ends the session of the Chief's terminal when it no longer runs (also when the watcher hasn't seen it yet).
+/// Ends the session of each of the Chief's terminals that no longer runs (also when its watcher hasn't seen it yet).
 fn tidy(st: &AppState) {
-    let open = st.chief.open.lock().unwrap().as_ref().map(|o| o.terminal.clone());
-    if let Some(id) = open && !running(st, &id) {
-        finish(st, &id);
+    let open: Vec<String> = st.chief.open.lock().unwrap().iter().map(|o| o.terminal.clone()).collect();
+    for id in open.iter().filter(|id| !running(st, id)) {
+        finish(st, id);
     }
 }
 
-/// Hersir quits (`terminal::end_all`, after every terminal ended): the Chief's terminal's session ends too.
+/// Hersir quits (`terminal::end_all`, after every terminal ended): every session of the Chief's terminals ends too, and
+/// with it each one's key (GA-431).
 pub fn ended(st: &AppState) {
-    tidy(st);
+    let open: Vec<String> = st.chief.open.lock().unwrap().iter().map(|o| o.terminal.clone()).collect();
+    for id in &open {
+        finish(st, id);
+    }
 }
 
 /// The Chief's terminal `id` ended: its key works for no one any more (revoked, and its tree forgotten), its MCP config is
-/// gone, and for Codex the chat keeps the session it wrote (else the one it continued).
+/// gone, and for Codex the chat keeps the session it wrote (else the one it continued). GA-431: that session's own only;
+/// the others run on.
 fn finish(st: &AppState, id: &str) {
     let Some(mut o) = ({
         let mut open = st.chief.open.lock().unwrap();
-        if open.as_ref().is_some_and(|o| o.terminal == id) { open.take() } else { None }
+        open.iter().position(|o| o.terminal == id).map(|at| open.remove(at))
     }) else { return };
     give_back(st, &o.run, &o.token, o.config.as_deref());
     // GA-408: what it used, counted once more as it ends
@@ -655,8 +811,9 @@ pub fn hook(st: &AppState, run: &str, q: &gizai_mcp::hook::Question) -> gizai_mc
     let mut keep: Option<(Vec<String>, String)> = None;
     let mut newly: Option<String> = None;
     let decision = {
+        // GA-431: the session whose key asks, and only that one
         let mut open = st.chief.open.lock().unwrap();
-        let Some(o) = open.as_mut().filter(|o| o.run == run) else { return Decision::None };
+        let Some(o) = open.iter_mut().find(|o| o.run == run) else { return Decision::None };
         let thread = o.thread.clone();
         let Some(h) = o.hook.as_mut() else { return Decision::None };
         h.heard = true;
@@ -724,8 +881,9 @@ pub(crate) fn each(st: &AppState, thread_id: &str, name: &str, args: &serde_json
         return Each::Chat;
     }
     let now = ids::now_ms();
+    // GA-431: the session whose chat this is, and only its hook's state
     let mut open = st.chief.open.lock().unwrap();
-    let Some(h) = open.as_mut().filter(|o| o.thread == thread_id).and_then(|o| o.hook.as_mut()).filter(|h| h.heard) else {
+    let Some(h) = open.iter_mut().find(|o| o.thread == thread_id).and_then(|o| o.hook.as_mut()).filter(|h| h.heard) else {
         return Each::Waits(TERMINAL_TOOLS);
     };
     let Some(tool) = h.marked.clone() else {
@@ -750,8 +908,9 @@ pub(crate) fn each(st: &AppState, thread_id: &str, name: &str, args: &serde_json
 /// GA-408: the status line's report for the terminal's run `run` (`chat::hook_answer`): the session's cost so far, counted
 /// (`count_usage`) at most every `COUNT_EVERY_MS`.
 pub fn usage(st: &AppState, run: &str, u: &gizai_mcp::status::Usage) {
+    // GA-431: the session whose key reports, and only that one
     let mut open = st.chief.open.lock().unwrap();
-    let Some(o) = open.as_mut().filter(|o| o.run == run && o.kind == Kind::ClaudeCode) else { return };
+    let Some(o) = open.iter_mut().find(|o| o.run == run && o.kind == Kind::ClaudeCode) else { return };
     if let Some(c) = u.cost_usd {
         o.usage.now.cost_usd_micros = (c * 1_000_000.0).round() as i64;
     }
@@ -850,16 +1009,26 @@ fn count_usage(st: &AppState, o: &mut Open, last: bool) {
 
 // ---- the commands, word for word as contract C2 names them: on `LOCAL` only (`remote::dispatch`) ----
 
-/// Starts the CLI and its terminal (finding the CLI can start your login shell): off the main thread.
+/// Starts the CLI and its terminal (finding the CLI can start your login shell): off the main thread. GA-431: the session
+/// `name` (null, missing or "": the default).
 #[tauri::command]
-pub async fn chief_terminal_open(st: State<'_, AppState>, cols: u16, rows: u16, runs_on: Option<String>, fresh: Option<bool>) -> R<Opened> {
+pub async fn chief_terminal_open(st: State<'_, AppState>, cols: u16, rows: u16, runs_on: Option<String>, fresh: Option<bool>,
+                                 name: Option<String>) -> R<Opened> {
     let st = st.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || open(&st, cols, rows, runs_on.as_deref(), fresh.unwrap_or(false))).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || open_named(&st, cols, rows, runs_on.as_deref(), fresh.unwrap_or(false), name.as_deref()))
+        .await.map_err(|e| e.to_string())?
 }
 
-/// Off the main thread: it may make the chat.
+/// Off the main thread: it may make the chat. GA-431: the session `name`'s (null, missing or "": the default).
 #[tauri::command]
-pub async fn chief_terminal_thread(st: State<'_, AppState>) -> R<ChiefThread> {
+pub async fn chief_terminal_thread(st: State<'_, AppState>, name: Option<String>) -> R<ChiefThread> {
     let st = st.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || thread(&st)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || thread_named(&st, name.as_deref())).await.map_err(|e| e.to_string())?
+}
+
+/// GA-431: the sessions that run (`list`). Off the main thread: a session found ended is ended in Hersir first (`tidy`).
+#[tauri::command]
+pub async fn chief_terminal_list(st: State<'_, AppState>) -> R<Vec<ChiefThread>> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || list(&st)).await.map_err(|e| e.to_string())
 }
