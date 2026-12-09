@@ -26,10 +26,10 @@ Dragging a held card back to To do or In progress takes the hold off.
 An agent that needs a command it may not run (sudo, an install, a command its list refuses) asks you for it. It ends with `needs_decision` and names the commands in `run_for_me` on its result line:
 
 ```
-GIZAI_RESULT: {"outcome":"needs_decision","summary":"…","issues":[],"run_for_me":["sudo pacman -S libayatana-appindicator"]}
+HERSIR_RESULT: {"outcome":"needs_decision","summary":"…","issues":[],"run_for_me":["sudo pacman -S libayatana-appindicator"]}
 ```
 
-Older result lines still work. "How this run works" and the role instructions tell agents how to ask.
+Older result lines still work, also ones that start with `GIZAI_RESULT:`, the line's name before. "How this run works" and the role instructions tell agents how to ask.
 
 An agent starts a command that needs a folder with a `cd` to its full path, and sends output it must read afterwards to a file in its worktree outside `.gizai-tmp`, because Hersir empties that folder when a run starts and when it ends.
 

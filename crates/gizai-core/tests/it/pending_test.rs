@@ -349,7 +349,7 @@ fn v16_db(dir: &std::path::Path) -> std::path::PathBuf {
         include_str!("../../migrations/0014_memory.sql"), include_str!("../../migrations/0015_lead_merges.sql"),
         include_str!("../../migrations/0016_memory_groups.sql"),
     ];
-    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 10, "ten schema steps back (0017, and GA-180's 0018, GA-182's 0019, GA-212's 0020, GA-228's 0021, GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 after it)");
+    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 11, "eleven schema steps back (0017, and GA-180's 0018, GA-182's 0019, GA-212's 0020, GA-228's 0021, GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it)");
     Migrations::new(all.iter().map(|sql| M::up(sql)).collect()).to_latest(&mut c).unwrap();
     c.pragma_update(None, "foreign_keys", "ON").unwrap();
     c.execute_batch("
@@ -372,13 +372,13 @@ fn migration_0017_on_a_v16_database_adds_pending_actions_after_a_backup_and_ever
     let path = v16_db(dir.path());
     let db = Db::open(&path).unwrap();
     // 0017, and GA-180's 0018 (indexes), GA-182's 0019 (screenshots), GA-212's 0020 (Test runs at once) and GA-228's 0021
-    // (Builds on) and GA-261's 0022 (outside-tool marks) and GA-351's 0023 (queued meta), and Docs' 0024 and 0025, and GA-325's 0026 after it in the same step
-    assert_eq!(db::SCHEMA_VERSION, 26);
+    // (Builds on) and GA-261's 0022 (outside-tool marks) and GA-351's 0023 (queued meta), and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it in the same step
+    assert_eq!(db::SCHEMA_VERSION, 27);
     let (v, broken): (i64, i64) = db.read(|c| Ok((c.query_row("PRAGMA user_version", [], |r| r.get(0))?,
         c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?))).unwrap();
-    assert_eq!((v, broken), (26, 0), "schema 26, foreign keys intact");
+    assert_eq!((v, broken), (27, 0), "schema 27, foreign keys intact");
     let snaps: Vec<String> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    assert!(snaps.len() == 1 && snaps[0].starts_with("gizai-before-v26-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].starts_with("hersir-before-v27-"), "{snaps:?}");
     let old = Connection::open(dir.path().join("backups").join(&snaps[0])).unwrap();
     assert_eq!(old.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 16, "the backup is the schema 16 database");
     // the table, empty, with its index
@@ -546,7 +546,7 @@ fn a_v080_database_full_of_work_migrates_to_20_and_keeps_every_row_of_every_tabl
     let (v, broken, ok): (i64, i64, String) = db.read(|c| Ok((c.query_row("PRAGMA user_version", [], |r| r.get(0))?,
         c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?,
         c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?))).unwrap();
-    assert_eq!((v, broken, ok.as_str()), (26, 0, "ok"), "schema 26, foreign keys and the file intact");
+    assert_eq!((v, broken, ok.as_str()), (27, 0, "ok"), "schema 27, foreign keys and the file intact");
     let mut after = db.read(|c| Ok(rows_without_0019_0020(c))).unwrap();
     assert_eq!(after.remove("pending_actions"), Some(vec![]), "pending_actions is new and empty");
     assert_eq!(after.remove("task_builds_on"), Some(vec![]), "task_builds_on (GA-228) is new and empty");
@@ -563,7 +563,7 @@ fn a_v080_database_full_of_work_migrates_to_20_and_keeps_every_row_of_every_tabl
     }
     // the backup made before the upgrade is that schema 16 database, with the same rows
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("gizai-before-v26-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v27-"), "{snaps:?}");
     let old = Connection::open(&snaps[0]).unwrap();
     assert_eq!(old.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 16);
     assert!(all_rows(&old) == before, "the backup holds every row");

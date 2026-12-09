@@ -42,7 +42,7 @@ function memoryLinks(cards: ReadonlySet<string>) {
     for (const m of text.matchAll(TASK_REF)) {
       const [start, end] = [m.index, m.index + m[0].length];
       if (!cards.has(m[0]) || found.some((f) => start < f.end && end > f.start)) continue;
-      found.push({ start, end, node: { type: "link", url: `gizai:task/${m[0]}`, children: [{ type: "text", value: m[0] }] } });
+      found.push({ start, end, node: { type: "link", url: `hersir:task/${m[0]}`, children: [{ type: "text", value: m[0] }] } });
     }
     if (!found.length) return [{ type: "text", value: text }];
     found.sort((a, b) => a.start - b.start);

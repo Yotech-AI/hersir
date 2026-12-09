@@ -162,7 +162,7 @@ pub trait StreamEvent: Clone + Send + 'static {
     /// An assistant message that calls a tool (counted against the turn cap).
     fn is_tool_call(&self) -> bool;
     /// The agent is done (GA-221): a `Result` (Claude Code's result line, or what `cli::Parser` makes of another CLI's
-    /// end), or a text whose GIZAI_RESULT line `outcome::parse` accepts, as Claude Code may hold its result line back
+    /// end), or a text whose HERSIR_RESULT line `outcome::parse` accepts, as Claude Code may hold its result line back
     /// while something the run started still runs in the background. From then on `Caps::after_result` counts; a tool
     /// call after it means the agent went on.
     fn is_result(&self) -> bool;

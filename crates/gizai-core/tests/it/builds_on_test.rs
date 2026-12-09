@@ -88,7 +88,7 @@ fn v20_db(path: &Path) -> Connection {
         include_str!("../../migrations/0018_indexes.sql"), include_str!("../../migrations/0019_screenshots.sql"),
         include_str!("../../migrations/0020_test_runs_at_once.sql"),
     ];
-    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 6, "six schema steps back (0021, and GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 after it)");
+    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 7, "seven schema steps back (0021, and GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it)");
     let mut c = Connection::open(path).unwrap();
     c.pragma_update(None, "foreign_keys", "OFF").unwrap();
     Migrations::new(all.iter().map(|sql| M::up(sql)).collect()).to_latest(&mut c).unwrap();
@@ -109,7 +109,7 @@ fn version(c: &Connection) -> i64 {
 
 #[test]
 fn a_schema_20_database_gets_the_builds_on_table_and_nothing_else_after_a_backup() {
-    assert_eq!(db::SCHEMA_VERSION, 26, "0021, and GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 after it");
+    assert_eq!(db::SCHEMA_VERSION, 27, "0021, and GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let ga = {
@@ -132,7 +132,7 @@ fn a_schema_20_database_gets_the_builds_on_table_and_nothing_else_after_a_backup
 
     let db = Db::open(&path).unwrap();
     db.read(|c| {
-        assert_eq!(version(c), 26, "0021 ran (and GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 after it)");
+        assert_eq!(version(c), 27, "0021 ran (and GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it)");
         let cols: Vec<(String, String, i64, i64)> = c.prepare("SELECT name, type, \"notnull\", pk FROM pragma_table_info('task_builds_on') ORDER BY cid")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
         assert_eq!(cols, vec![("task_id".to_string(), "TEXT".to_string(), 1, 1), ("builds_on_id".to_string(), "TEXT".to_string(), 1, 2),
@@ -156,13 +156,13 @@ fn a_schema_20_database_gets_the_builds_on_table_and_nothing_else_after_a_backup
     assert_eq!(list.len(), 2);
     assert!(list.iter().all(|t| t.waits_for.is_empty()));
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("gizai-before-v26-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v27-"), "{snaps:?}");
     let old = Connection::open(&snaps[0]).unwrap();
     assert_eq!(version(&old), 20, "the backup is the schema 20 database");
     assert_eq!(schema(&old), schema(&genuine));
     drop(db);
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.read(|c| Ok(version(c))).unwrap(), 26);
+    assert_eq!(db.read(|c| Ok(version(c))).unwrap(), 27);
     assert_eq!(std::fs::read_dir(dir.path().join("backups")).unwrap().count(), 1, "no new backup");
 }
 

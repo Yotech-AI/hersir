@@ -60,7 +60,7 @@ export function dayRate(d: DayStat): number | null {
 export function runReason(r: Run): string | null {
   if (r.error) return r.error;
   if (r.status === "cancelled") return "Stopped before it finished.";
-  if (r.outcome === "no_result") return "It ended without reporting a result (no GIZAI_RESULT line), so the card went back for another try or on hold.";
+  if (r.outcome === "no_result") return "It ended without reporting a result (no HERSIR_RESULT line), so the card went back for another try or on hold.";
   if (r.status === "failed" || r.status === "timed_out" || r.outcome === "error") return "It failed with no error message. Its output below shows how far it got.";
   return null;
 }
@@ -71,12 +71,12 @@ export function noteIsGood(text: string): boolean {
   return /^(Hersir|Gizai) pushed /.test(text);
 }
 
-/** The agent's last words in a run, without the GIZAI_RESULT line. */
+/** The agent's last words in a run, without the result line (HERSIR_RESULT, or GIZAI_RESULT before GA-434). */
 export function lastAgentText(events: SeqEvent[]): string | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i].event;
     if (e.kind !== "text") continue;
-    const t = e.text.replace(/^GIZAI_RESULT:.*$/m, "").trim();
+    const t = e.text.replace(/^(?:HERSIR|GIZAI)_RESULT:.*$/m, "").trim();
     if (t) return t;
   }
   return null;

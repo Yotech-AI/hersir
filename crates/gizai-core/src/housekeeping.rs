@@ -33,7 +33,7 @@ pub fn run(db: &Db, data_dir: &Path, now_ms: i64) -> Result<Pruned> {
     let logs = LOG_DIRS.iter().map(|d| prune_logs(&data_dir.join(d), now_ms)).sum();
     // only the plans would suffer: what was removed stays removed
     if let Err(e) = db.optimize() {
-        eprintln!("gizai: PRAGMA optimize in the housekeeping failed: {e}");
+        eprintln!("hersir: PRAGMA optimize in the housekeeping failed: {e}");
     }
     Ok(Pruned { tokens, logs })
 }

@@ -35,7 +35,7 @@ const ONLY_THE_USER: &str = "Only the user takes this hold off, on the card: it 
 
 fn brief_line(you: &str) -> String {
     format!("You are working as Hersir's Chief for {you}, from Claude Desktop. Hersir's tools act at once, like the Chief's do in Hersir's \
-             chat. Leave out what only fits a run on a card, like the GIZAI_RESULT line. Look things up in Hersir's memory (memory_search) \
+             chat. Leave out what only fits a run on a card, like the HERSIR_RESULT line. Look things up in Hersir's memory (memory_search) \
              before you ask the user.")
 }
 

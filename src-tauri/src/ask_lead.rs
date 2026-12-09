@@ -47,13 +47,13 @@ pub enum Verdict {
     Escalated { reason: String, options: Vec<String>, advice: String },
 }
 
-/// The last `GIZAI_RESULT:` line of the Chief's message: `answered` with a non-empty `answer` (and an optional
-/// `memory` object with `path` and `text`), or `escalated` (`reason`, `options`, `advice`; a `needs_decision` line counts
-/// as escalated, its summary as the reason). None: no such line, a line that isn't JSON, another outcome, or an answer
-/// without text.
+/// The last result line of the Chief's message (`HERSIR_RESULT:`, or `GIZAI_RESULT:` before GA-434): `answered` with a
+/// non-empty `answer` (and an optional `memory` object with `path` and `text`), or `escalated` (`reason`, `options`,
+/// `advice`; a `needs_decision` line counts as escalated, its summary as the reason). None: no such line, a line that
+/// isn't JSON, another outcome, or an answer without text.
 pub fn verdict(text: &str) -> Option<Verdict> {
-    let line = text.lines().rev().map(str::trim_start).find(|l| l.starts_with("GIZAI_RESULT:"))?;
-    let v: serde_json::Value = serde_json::from_str(line["GIZAI_RESULT:".len()..].trim()).ok()?;
+    let json = text.lines().rev().find_map(gizai_agents::outcome::result_json)?;
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let text_of = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
     match v.get("outcome")?.as_str()?.trim() {
         "answered" => {
@@ -117,7 +117,7 @@ pub fn prompt(st: &AppState, q: &Question) -> String {
         p.push_str(&format!("The card's last comments, oldest first:\n\n{}\n\n", said[said.len().saturating_sub(COMMENTS)..].join("\n")));
     }
     p.push_str(&format!("Look in memory first. Answer it when memory, the card, the project's docs or the code settle it; otherwise leave it to {you}. \
-                         End with your GIZAI_RESULT line."));
+                         End with your HERSIR_RESULT line."));
     p
 }
 
@@ -164,7 +164,7 @@ async fn settle(st: &AppState, asked: &str, lead_id: &str) -> Settled {
     let escalated = |run_id: Option<String>, reason: String, comment: String| {
         let done = questions::escalate(&st.db, asked, run_id.as_deref(), &reason, &comment);
         if let Err(e) = &done {
-            eprintln!("gizai: sending the question of run {asked} to the Inbox failed: {e}");
+            eprintln!("hersir: sending the question of run {asked} to the Inbox failed: {e}");
         }
         let state = if done.unwrap_or(false) { "escalated" } else { "dropped" };
         Settled { state: state.into(), run_id, reason: Some(reason), continued: None }
@@ -179,9 +179,9 @@ async fn settle(st: &AppState, asked: &str, lead_id: &str) -> Settled {
     };
     // It can't run here at all (no MCP helper, not on a Claude Code it finds): the question goes to you as before.
     if let Err(why) = crate::chat::question_ready(st, &lead) {
-        eprintln!("gizai: the Chief can't look at the question of run {asked}, so it goes to the Inbox: {why}");
+        eprintln!("hersir: the Chief can't look at the question of run {asked}, so it goes to the Inbox: {why}");
         if let Err(e) = questions::skip(&st.db, asked, &why) {
-            eprintln!("gizai: sending the question of run {asked} to the Inbox failed: {e}");
+            eprintln!("hersir: sending the question of run {asked} to the Inbox failed: {e}");
         }
         return Settled { state: "skipped".into(), run_id: None, reason: Some(why), continued: None };
     }
@@ -220,14 +220,14 @@ async fn settle(st: &AppState, asked: &str, lead_id: &str) -> Settled {
                     let _ = questions::noted(&st.db, asked, &saved.path);
                     (st.notify)(Note::RowsChanged("docs"));
                 }
-                Err(e) => eprintln!("gizai: keeping the Chief's answer to run {asked} in memory failed: {e}"),
+                Err(e) => eprintln!("hersir: keeping the Chief's answer to run {asked} in memory failed: {e}"),
             }
             let mut tries = 0;
             loop {
                 match crate::runs::continue_for_question(st, asked, lead_id, &answer).await {
                     Ok((id, done)) => {
                         if let Err(e) = questions::answered(&st.db, asked) {
-                            eprintln!("gizai: recording the Chief's answer to run {asked} failed: {e}");
+                            eprintln!("hersir: recording the Chief's answer to run {asked} failed: {e}");
                         }
                         return Settled { state: "answered".into(), run_id, reason: None, continued: Some((id, done)) };
                     }
@@ -258,6 +258,6 @@ pub fn learn(st: &AppState, task_id: &str, new_run_id: &str) {
     match questions::learn_from_person(&st.db, task_id, new_run_id, &crate::tools::ymd(ids::now_ms())) {
         Ok(Some(_)) => (st.notify)(Note::RowsChanged("docs")),
         Ok(None) => {}
-        Err(e) => eprintln!("gizai: keeping your answer on card {task_id} in memory failed: {e}"),
+        Err(e) => eprintln!("hersir: keeping your answer on card {task_id} in memory failed: {e}"),
     }
 }

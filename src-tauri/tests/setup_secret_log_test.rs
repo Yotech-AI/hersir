@@ -151,7 +151,7 @@ fn a_failed_setup_commands_secrets_stay_out_of_hersirs_log_and_its_text_stays_on
     assert!(paused.contains("the setup command") && paused.contains("failed (exit code 3)"),
             "the pause line names the setup command and why it failed: {paused}");
     if read("slice.txt") == "yes" {
-        let ended = log.lines().find(|l| l.starts_with("gizai: ended")).unwrap_or_else(|| panic!("no leftovers line:\n{log}"));
+        let ended = log.lines().find(|l| l.starts_with("hersir: ended")).unwrap_or_else(|| panic!("no leftovers line:\n{log}"));
         assert!(ended.contains("the setup command"), "the leftovers line names the setup command: {ended}");
     } else {
         eprintln!("the leftovers line isn't checked: no slice for agent runs on this Linux");

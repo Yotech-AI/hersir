@@ -1,6 +1,7 @@
 //! Markdown (a card's description and acceptance criteria, comments) as terminal lines: bold headings, emphasis, `code`,
 //! lists and checkboxes (☐ ☑), numbered lists, quotes, code blocks on a recess, tables as rows, links underlined with
-//! their address after them, images as their alt text.
+//! their address after them (a Hersir item's as `hersir:task/GA-12`, whichever name it was written with), images as their
+//! alt text.
 use crate::text::{self, wrap};
 use crate::theme::Theme;
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
@@ -32,6 +33,18 @@ pub fn checkboxes(md: &str) -> (usize, usize) {
         }
     }
     (done, all)
+}
+
+/// A link's address as it shows after the link: a link to a Hersir item as `hersir:task/GA-12`, also one an older Hersir
+/// wrote as `gizai:task/GA-12` (`ITEM_LINK_SCHEMES`), and any other address as it is.
+fn item_address(url: String) -> String {
+    let [own, older] = gizai_core::chat::ITEM_LINK_SCHEMES;
+    match url.strip_prefix(older) {
+        Some(rest) if gizai_core::chat::ITEM_KINDS.iter().any(|k| rest.strip_prefix(k).is_some_and(|r| r.starts_with('/'))) => {
+            format!("{own}{rest}")
+        }
+        _ => url,
+    }
 }
 
 struct Item {
@@ -259,7 +272,7 @@ impl Renderer<'_> {
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Image => self.pop_style(),
             TagEnd::Link => {
                 self.pop_style();
-                let url = self.links.pop().unwrap_or_default();
+                let url = item_address(self.links.pop().unwrap_or_default());
                 let shown: String = self.inline.iter().rev().take(1).map(|s| s.content.to_string()).collect();
                 if !url.is_empty() && shown != url && !url.starts_with('#') {
                     let faint = self.theme.faint();

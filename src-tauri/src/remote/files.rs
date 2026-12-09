@@ -211,7 +211,7 @@ fn sweep(dir: &Path, now_ms: i64) -> usize {
             let done = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
             match done {
                 Ok(()) => gone += 1,
-                Err(err) => eprintln!("gizai: removing {} failed: {err}", p.display()),
+                Err(err) => eprintln!("hersir: removing {} failed: {err}", p.display()),
             }
         }
     }
@@ -484,7 +484,7 @@ pub fn mark_downloaded(path: &Path) -> std::io::Result<()> {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     }
     if let Err(e) = system_mark(path) {
-        eprintln!("gizai: marking {} as downloaded failed: {e}", path.display());
+        eprintln!("hersir: marking {} as downloaded failed: {e}", path.display());
     }
     Ok(())
 }

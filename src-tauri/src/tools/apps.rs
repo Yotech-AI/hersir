@@ -342,7 +342,7 @@ pub fn lines_of(e: &RunEvent) -> Vec<String> {
         RunEvent::Init { model, .. } if model.is_empty() => vec!["Started".into()],
         RunEvent::Init { model, .. } => vec![format!("Started · {model}")],
         // the result line is Hersir's, not the agent's words
-        RunEvent::Text { text: t } => text(&t.lines().filter(|l| !l.starts_with("GIZAI_RESULT:")).collect::<Vec<_>>().join("\n")),
+        RunEvent::Text { text: t } => text(&t.lines().filter(|l| !gizai_agents::outcome::is_result_line(l)).collect::<Vec<_>>().join("\n")),
         RunEvent::ToolUse { name, summary } => vec![format!("{name} {summary}").trim_end().to_string()],
         RunEvent::ToolResult { is_error: true, preview } => text(preview),
         RunEvent::Result { is_error: true, subtype, num_turns, .. } => vec![format!("Ended with {subtype} · {num_turns} turns")],

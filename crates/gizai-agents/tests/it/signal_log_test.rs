@@ -20,10 +20,10 @@ fn a_line_says_when_what_to_which_process_where_and_why() {
         cgroup: Some("/user.slice/user-1000.slice/user@1000.service/gizai.slice/gizai-runs.slice/gizai-runs-1a2b3c4d.slice/gizai-0123456789abcdef.scope".into()),
         signal: "SIGTERM".into(), why: "its run had ended, and it still ran in the run's scope".into(),
     };
-    assert_eq!(sent.line(), "2026-11-26T10:59:12Z gizai: SIGTERM to pid 12345 (chromium) in /user.slice/user-1000.slice/user@1000.service/gizai.slice/gizai-runs.slice/gizai-runs-1a2b3c4d.slice/gizai-0123456789abcdef.scope: its run had ended, and it still ran in the run's scope");
+    assert_eq!(sent.line(), "2026-11-26T10:59:12Z hersir: SIGTERM to pid 12345 (chromium) in /user.slice/user-1000.slice/user@1000.service/gizai.slice/gizai-runs.slice/gizai-runs-1a2b3c4d.slice/gizai-0123456789abcdef.scope: its run had ended, and it still ran in the run's scope");
     // a process group, named after its leader; no cgroup where the system has none
     let group = Sent { group: true, cgroup: None, name: "claude".into(), signal: "SIGINT".into(), why: "its run was stopped (Stop, or Hersir quitting)".into(), ..sent };
-    assert_eq!(group.line(), "2026-11-26T10:59:12Z gizai: SIGINT to process group 12345 (claude): its run was stopped (Stop, or Hersir quitting)");
+    assert_eq!(group.line(), "2026-11-26T10:59:12Z hersir: SIGINT to process group 12345 (claude): its run was stopped (Stop, or Hersir quitting)");
 }
 
 #[test]
@@ -34,7 +34,7 @@ fn record_keeps_the_line_for_recent() {
     let mine: Vec<Sent> = signal_log::recent().into_iter().filter(|s| s.pid == about.pid).collect();
     assert_eq!(mine.len(), 1);
     assert_eq!((mine[0].signal.as_str(), mine[0].why.as_str(), mine[0].group), ("SIGKILL", "a test's own line", false));
-    assert!(mine[0].line().ends_with(&format!("gizai: SIGKILL to pid {} (unnamed): a test's own line", about.pid)), "{}", mine[0].line());
+    assert!(mine[0].line().ends_with(&format!("hersir: SIGKILL to pid {} (unnamed): a test's own line", about.pid)), "{}", mine[0].line());
 }
 
 #[cfg(unix)]
@@ -82,7 +82,7 @@ mod unix {
         assert_eq!(l.cgroup, cgroup, "where it ran, read just before");
         #[cfg(target_os = "macos")]
         assert_eq!(l.cgroup, None);
-        assert!(l.line().contains(&format!(" gizai: SIGTERM to process group {pid} (sleep)")), "{}", l.line());
+        assert!(l.line().contains(&format!(" hersir: SIGTERM to process group {pid} (sleep)")), "{}", l.line());
         // the group has ended: a second signal reaches nothing and writes nothing
         tree.end_for(End::Kill, "again");
         assert_eq!(lines_for(pid).len(), 1);

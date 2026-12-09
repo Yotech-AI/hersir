@@ -286,7 +286,7 @@ pub fn not_its_chat(st: &AppState, thread_id: &str) -> Result<(), String> {
         Ok(Some(name)) => Err(answer_there(name.as_deref())),
         Ok(None) => Ok(()),
         Err(e) => {
-            eprintln!("gizai: reading which chat is the Chief in the terminal's failed: {e}");
+            eprintln!("hersir: reading which chat is the Chief in the terminal's failed: {e}");
             Ok(())
         }
     }
@@ -296,7 +296,7 @@ pub fn not_its_chat(st: &AppState, thread_id: &str) -> Result<(), String> {
 /// can't read which chat that is.
 fn is_chat(st: &AppState, thread_id: &str, unsure: bool) -> bool {
     chat::is_terminal_thread(&st.db, thread_id).unwrap_or_else(|e| {
-        eprintln!("gizai: reading which chat is the Chief in the terminal's failed: {e}");
+        eprintln!("hersir: reading which chat is the Chief in the terminal's failed: {e}");
         unsure
     })
 }
@@ -535,12 +535,12 @@ pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fre
         Session::New(None) => chat::reset_session(&st.db, &thread_id),
     };
     if let Err(e) = kept_session {
-        eprintln!("gizai: keeping the session of the Chief in the terminal failed: {e}");
+        eprintln!("hersir: keeping the session of the Chief in the terminal failed: {e}");
     }
     (st.notify)(Note::RowsChanged("chat_threads"));
     let (st2, id2) = (st.clone(), id.clone());
     if let Err(e) = std::thread::Builder::new().name("chief-terminal".into()).spawn(move || watch(st2, id2)) {
-        eprintln!("gizai: watching the Chief's terminal failed: {e}");
+        eprintln!("hersir: watching the Chief's terminal failed: {e}");
     }
     Ok(Opened { id, thread_id, runs_on: cli.name, resumed: false, name })
 }
@@ -586,7 +586,7 @@ fn system_prompt(st: &AppState, chief: &Member, cli: &str, kind: Kind, name: Opt
 /// project has it).
 fn named_lines(st: &AppState, you: &str, name: &str) -> String {
     let project = gizai_core::projects::list(&st.db).unwrap_or_else(|e| {
-        eprintln!("gizai: reading the projects for the Chief's session {name} failed: {e}");
+        eprintln!("hersir: reading the projects for the Chief's session {name} failed: {e}");
         vec![]
     }).into_iter().find(|p| p.key.eq_ignore_ascii_case(name));
     let about = project.map(|p| format!("\n- {} is the key of the project {}: this session is about it.", p.key, p.name)).unwrap_or_default();
@@ -714,7 +714,7 @@ fn finish(st: &AppState, id: &str) {
         if let Some(session) = wrote.or(o.resumed.clone()) {
             let totals = chat::get_thread(&st.db, &o.thread).map(|t| t.totals()).unwrap_or_default();
             if let Err(e) = chat::record_session_on(&st.db, &o.thread, &session, &o.cli_id, totals) {
-                eprintln!("gizai: keeping the session of the Chief in the terminal failed: {e}");
+                eprintln!("hersir: keeping the session of the Chief in the terminal failed: {e}");
             }
         }
     }
@@ -781,7 +781,7 @@ fn keep_marks(st: &AppState, ids: &[String], tool: &str) {
     let over = all.len().saturating_sub(MARKS_KEPT);
     all.drain(..over);
     if let Err(e) = gizai_core::settings::set(&st.db, MARKS, &all) {
-        eprintln!("gizai: keeping that the Chief's terminal session used a tool from outside Hersir failed: {e}");
+        eprintln!("hersir: keeping that the Chief's terminal session used a tool from outside Hersir failed: {e}");
     }
 }
 
@@ -790,7 +790,7 @@ fn keep_marks(st: &AppState, ids: &[String], tool: &str) {
 /// the Chief's tools from outside Hersir on Auto (GA-418) it is marked without a note. With chat-changed, as C2 has it.
 fn mark_thread(st: &AppState, thread: &str, tool: &str, auto: bool) {
     if let Err(e) = chat::mark_outside(&st.db, thread, tool) {
-        eprintln!("gizai: marking the chat of the Chief in the terminal as having used {tool} failed: {e}");
+        eprintln!("hersir: marking the chat of the Chief in the terminal as having used {tool} failed: {e}");
     }
     let _ = crate::chat::used_outside(st, thread);
     if !auto {
@@ -1001,12 +1001,12 @@ fn count_usage(st: &AppState, o: &mut Open, last: bool) {
             .and_then(|r| core_runs::finish_chat(&st.db, &r, "succeeded", 0, 0, 0, None).map(|_| r));
         match made {
             Ok(r) => u.run = Some(r),
-            Err(e) => eprintln!("gizai: counting what the Chief's terminal used failed: {e}"),
+            Err(e) => eprintln!("hersir: counting what the Chief's terminal used failed: {e}"),
         }
     }
     let Some(r) = u.run.clone() else { return };
     if let Err(e) = core_runs::set_chat_usage(&st.db, &r, own.cost_usd_micros, own.input_tokens, own.output_tokens) {
-        eprintln!("gizai: counting what the Chief's terminal used failed: {e}");
+        eprintln!("hersir: counting what the Chief's terminal used failed: {e}");
         return;
     }
     u.counted = own;
@@ -1017,7 +1017,7 @@ fn count_usage(st: &AppState, o: &mut Open, last: bool) {
     if let Some(s) = session.as_deref()
         && let Err(e) = chat::record_session_on(&st.db, &o.thread, s, &o.cli_id, kept)
     {
-        eprintln!("gizai: keeping the session of the Chief in the terminal failed: {e}");
+        eprintln!("hersir: keeping the session of the Chief in the terminal failed: {e}");
     }
     (st.notify)(Note::RowsChanged("runs"));
 }

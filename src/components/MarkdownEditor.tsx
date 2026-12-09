@@ -1,6 +1,6 @@
 // CodeMirror 6 Markdown editor with a live preview: headings sized, bold/italic styled, syntax marks
 // (# ** ` > and link URLs) dimmed except on the line you're editing, task-list boxes clickable,
-// task refs (KADE-12) and @mentions shown as chips, and links to Gizai items (gizai:) as one chip each. `marks` (GA-118)
+// task refs (KADE-12) and @mentions shown as chips, and links to Hersir items (hersir:, or gizai:) as one chip each. `marks` (GA-118)
 // changes how the marks show, without a remount: "dim" is that live preview (every editor but the doc page's), "hide"
 // formats the text and hides the marks except on the lines you're editing (the doc page's Editor), and "show" shows the
 // text exactly as stored, in the mono font (the doc page's Markdown). A toolbar formats
@@ -131,12 +131,12 @@ const linkText = Decoration.mark({ class: "cm-md-link" });
 
 type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
 
-/** For a link `[text](url)` on one line that is not to a Gizai item (that one is a chip), its `]` mark: "hide" shows only
+/** For a link `[text](url)` on one line that is not to a Hersir item (that one is a chip), its `]` mark: "hide" shows only
  *  the text. Null for any other node, and for `[text]` alone (no URL). */
 function plainLinkClose(state: EditorState, link: SyntaxNode | null): SyntaxNode | null {
   if (link?.name !== "Link") return null;
   const url = link.getChild("URL");
-  if (!url || state.sliceDoc(url.from, url.to).startsWith("gizai:")) return null;
+  if (!url || /^(?:hersir|gizai):/.test(state.sliceDoc(url.from, url.to))) return null;
   if (state.doc.lineAt(link.from).number !== state.doc.lineAt(link.to).number) return null;
   const close = link.getChildren("LinkMark")[1];
   return close && state.sliceDoc(close.from, close.to) === "]" ? close : null;
@@ -240,13 +240,13 @@ class ItemChip extends WidgetType {
 
 const refMark = Decoration.mark({ class: "cm-chip cm-chip-ref" });
 const mentionMark = Decoration.mark({ class: "cm-chip cm-chip-mention" });
-// A gizai: link is matched first and whole, so the task ref inside it (GA-12) gets no chip of its own.
+// A link to a Hersir item is matched first and whole, so the task ref inside it (GA-12) gets no chip of its own.
 const CHIPS = `${ITEM_LINK_SOURCE}|\\b[A-Z][A-Z0-9]{1,5}-\\d+\\b|(?<=^|\\s)@[a-zA-Z0-9_-]{2,32}`;
 const chipMatcher = new MatchDecorator({
   regexp: new RegExp(CHIPS, "g"),
   decorate: (add, from, to, m) => {
     if (m[2]) {
-      const target = parseItemUrl(`gizai:${m[2]}/${m[3]}`);
+      const target = parseItemUrl(`hersir:${m[2]}/${m[3]}`);
       if (target) add(from, to, Decoration.replace({ widget: new ItemChip(unescapeLinkText(m[1] ?? ""), target.kind, target.key) }));
       return;
     }

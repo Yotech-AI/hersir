@@ -225,7 +225,7 @@ fn window_line(e: &Value) -> Option<String> {
         "init" => format!("Started · {}", s("model")),
         "text" => {
             let text = s("text");
-            let t: Vec<&str> = text.lines().filter(|l| !l.starts_with("GIZAI_RESULT:")).collect::<Vec<_>>();
+            let t: Vec<&str> = text.lines().filter(|l| !l.starts_with("HERSIR_RESULT:") && !l.starts_with("GIZAI_RESULT:")).collect::<Vec<_>>();
             let t = t.join("\n").trim().replace('`', "").replace("**", "");
             if t.is_empty() {
                 return None;
@@ -512,7 +512,8 @@ fn a_finished_runs_log_shows_what_the_windows_run_panel_shows() {
         ev(12, json!({"kind": "other", "raw_type": "system"})),
         ev(13, json!({"kind": "other", "raw_type": "cap_exceeded:time"})),
         ev(14, json!({"kind": "text", "text": "QA passed.\nGIZAI_RESULT: {\"outcome\":\"qa_pass\",\"summary\":\"QA passed\"}"})),
-        ev(15, json!({"kind": "text", "text": "GIZAI_RESULT: {\"outcome\":\"qa_pass\"}"})),
+        // GA-434: the result line agents end with now, and (above) the one an older run ended with
+        ev(15, json!({"kind": "text", "text": "HERSIR_RESULT: {\"outcome\":\"qa_pass\"}"})),
         ev(16, json!({"kind": "result", "is_error": false, "subtype": "success", "text": "", "cost_usd": 1.3, "input_tokens": 1, "output_tokens": 1, "num_turns": 1})),
         ev(17, json!({"kind": "result", "is_error": true, "subtype": "error_max_turns", "text": "", "cost_usd": 1.3, "input_tokens": 1, "output_tokens": 1, "num_turns": 600})),
         ev(18, json!({"kind": "note", "text": "Hersir pushed gizai/gfw-8 (3 commits)."})),
@@ -526,8 +527,9 @@ fn a_finished_runs_log_shows_what_the_windows_run_panel_shows() {
     assert_eq!(wanted.len(), 14, "{wanted:#?}");
     wanted.extend(["QA passed".to_string(), "QA passed: a refund shows in Mollie and in the order's history.".to_string()]);
     in_order(&text, &wanted);
-    // what the window doesn't show: the GIZAI_RESULT line, the limits, a kind it doesn't know, a line of the CLI's
-    for hidden in ["GIZAI_RESULT", "five_hour", "something_new", "system"] {
+    // what the window doesn't show: the result line (HERSIR_RESULT, or GIZAI_RESULT before GA-434), the limits, a kind it
+    // doesn't know, a line of the CLI's
+    for hidden in ["HERSIR_RESULT", "GIZAI_RESULT", "five_hour", "something_new", "system"] {
         assert!(!text.contains(hidden), "{hidden} shows:\n{}", log.join("\n"));
     }
     // a result that went well, folded under its call

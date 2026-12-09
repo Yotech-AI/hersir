@@ -58,9 +58,9 @@ pub fn carry_at_start(data: &Path) {
     // A Hersir from before the update that still runs on this data keeps its storage where it is.
     let Ok(lock) = crate::lock_data_dir(data) else { return };
     match carry(&from, &to) {
-        Ok(true) => eprintln!("gizai: moved the window's storage (your settings in it) from {} to {}", from.display(), to.display()),
+        Ok(true) => eprintln!("hersir: moved the window's storage (your settings in it) from {} to {}", from.display(), to.display()),
         Ok(false) => {}
-        Err(e) => eprintln!("gizai: can't move the window's storage from {} to {}: {e}", from.display(), to.display()),
+        Err(e) => eprintln!("hersir: can't move the window's storage from {} to {}: {e}", from.display(), to.display()),
     }
     drop(lock);
 }

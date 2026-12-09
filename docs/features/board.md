@@ -114,7 +114,7 @@ The Chief's `continue_agent_run` takes a `note` the same way. On a run that aske
 
 ### One nudge
 
-A run that ends normally without its `GIZAI_RESULT` line is continued once by itself, in the same session, like Continue. Hersir tells the agent that nothing wakes it up later, to check in the foreground now if it was waiting, and to end with its result line. The Runs list shows it as Nudge (trigger `result_nudge`), apart from a Continue.
+A run that ends normally without its `HERSIR_RESULT` line is continued once by itself, in the same session, like Continue. Hersir tells the agent that nothing wakes it up later, to check in the foreground now if it was waiting, and to end with its result line. The Runs list shows it as Nudge (trigger `result_nudge`), apart from a Continue.
 
 - It never happens after Stop, a time or tool-call limit, a failed run or Hersir quitting.
 - It happens only when a start is allowed now: agents not paused, the agent active, within its budget and cards at once, and room in Runs at once. Otherwise nothing changes.

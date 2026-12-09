@@ -339,9 +339,9 @@ fn shows(e: &RunEvent) -> bool {
     }
 }
 
-/// The agent's text without its GIZAI_RESULT line.
+/// The agent's text without its result line (`HERSIR_RESULT:`, or `GIZAI_RESULT:` before GA-434).
 pub fn agent_text(text: &str) -> String {
-    match text.lines().position(|l| l.starts_with("GIZAI_RESULT:")) {
+    match text.lines().position(|l| l.starts_with("HERSIR_RESULT:") || l.starts_with("GIZAI_RESULT:")) {
         Some(at) => text.lines().enumerate().filter(|(i, _)| *i != at).map(|(_, l)| l).collect::<Vec<_>>().join("\n").trim().to_string(),
         None => text.trim().to_string(),
     }
@@ -459,7 +459,7 @@ fn reason(r: &Run) -> Option<String> {
         if r.status == "cancelled" {
             "Stopped before it finished."
         } else if outcome == Some("no_result") {
-            "It ended without reporting a result (no GIZAI_RESULT line), so the card went back for another try or on hold."
+            "It ended without reporting a result (no HERSIR_RESULT line), so the card went back for another try or on hold."
         } else if r.status == "failed" || r.status == "timed_out" || outcome == Some("error") {
             "It failed with no error message. Its output above shows how far it got."
         } else {

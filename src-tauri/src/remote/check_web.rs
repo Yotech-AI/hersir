@@ -111,7 +111,7 @@ pub fn check(st: &AppState) -> WebCheck {
         Outcome::Matches { version } => WebCheck { at, result: "matches".into(), version: Some(version), why: None, mismatch: None },
         Outcome::Mismatch { version, why } => {
             let named = version.clone().unwrap_or_else(|| known_version(st));
-            eprintln!("gizai: app.hersir.dev serves files that aren't in Hersir {named}'s signed release: {why}");
+            eprintln!("hersir: app.hersir.dev serves files that aren't in Hersir {named}'s signed release: {why}");
             WebCheck { at, result: "mismatch".into(), version, why: Some(why), mismatch: Some(named) }
         }
         Outcome::Unreachable(why) => {
@@ -120,7 +120,7 @@ pub fn check(st: &AppState) -> WebCheck {
         }
     };
     if let Err(e) = settings::set(&st.db, LAST_KEY, &found) {
-        eprintln!("gizai: keeping the check of app.hersir.dev failed: {e}");
+        eprintln!("hersir: keeping the check of app.hersir.dev failed: {e}");
     }
     if before.and_then(|b| b.mismatch) != found.mismatch {
         super::changed(st);

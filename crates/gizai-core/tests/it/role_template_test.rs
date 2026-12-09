@@ -1,6 +1,6 @@
 use gizai_core::seed::{role_template, role_tools};
 
-const RESULT_LINE: &str = r#"GIZAI_RESULT: {"outcome":"<outcome>","summary":"<one paragraph for the task comment>","issues":[]}"#;
+const RESULT_LINE: &str = r#"HERSIR_RESULT: {"outcome":"<outcome>","summary":"<one paragraph for the task comment>","issues":[]}"#;
 
 /// Everything after a text's first line.
 fn rest(t: &str) -> &str {
@@ -196,7 +196,7 @@ fn every_working_role_hears_how_to_ask_the_user_to_run_a_command_next_to_the_pus
         // its example, added to the result line the template asks for, is a valid result line
         let start = t.find("\"run_for_me\":[").unwrap();
         let example = &t[start..start + t[start..].find(']').unwrap() + 1];
-        let line: serde_json::Value = serde_json::from_str(&RESULT_LINE["GIZAI_RESULT: ".len()..]
+        let line: serde_json::Value = serde_json::from_str(&RESULT_LINE["HERSIR_RESULT: ".len()..]
             .replace("\"issues\":[]", &format!("\"issues\":[],{example}"))).unwrap_or_else(|e| panic!("{role}: {e}: {example}"));
         assert_eq!(line["run_for_me"], serde_json::json!(["sudo pacman -S libayatana-appindicator"]), "{role}");
         // the push line is kept, before it
@@ -208,8 +208,8 @@ fn every_working_role_hears_how_to_ask_the_user_to_run_a_command_next_to_the_pus
 }
 
 #[test]
-fn every_template_says_hersir_never_gizai_and_keeps_the_gizai_result_line() {
-    // GA-232: the product is Hersir; GIZAI_RESULT is a code name every agent's saved instructions use, so it stays.
+fn every_template_says_hersir_never_gizai_and_asks_for_the_hersir_result_line() {
+    // GA-232: the product is Hersir. GA-434: the result line is HERSIR_RESULT too (a GIZAI_RESULT line still counts).
     for role in ["lead", "backend", "frontend", "design", "qa", "devops", "docs", "mobile-app"] {
         let t = role_template(role);
         assert!(t.starts_with("You are the ") && t.lines().next().unwrap().contains(" in Hersir's Software team."), "{role}: {t}");
@@ -217,13 +217,14 @@ fn every_template_says_hersir_never_gizai_and_keeps_the_gizai_result_line() {
             assert!(!t.contains(old), "{role} says {old}: {t}");
         }
         assert!(t.contains(RESULT_LINE), "{role}: {t}");
+        assert!(!t.contains("GIZAI_RESULT"), "{role} asks for the older line: {t}");
     }
 }
 
 #[test]
 fn an_agents_saved_instructions_stay_as_they_are_and_only_a_new_agent_gets_the_hersir_template() {
     // GA-232: saved instructions are data. An agent made before the rename keeps its text at the next start (the seed runs
-    // again on the same data folder), with its GIZAI_RESULT line; a new agent gets the new template.
+    // again on the same data folder), with its result line; a new agent gets the new template.
     use gizai_core::{db::Db, model::AgentInput, seed::ensure_seed_with_agents, team};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");

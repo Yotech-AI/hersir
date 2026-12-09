@@ -933,7 +933,7 @@ pub(crate) fn log_write(st: &AppState, device_id: &str, cmd: &str, target: Optio
         Ok(())
     });
     if let Err(e) = done {
-        eprintln!("gizai: keeping a device's write in remote_log failed: {e}");
+        eprintln!("hersir: keeping a device's write in remote_log failed: {e}");
     }
 }
 

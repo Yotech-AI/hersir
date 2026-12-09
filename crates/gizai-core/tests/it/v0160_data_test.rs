@@ -156,7 +156,7 @@ fn a_data_folder_made_by_0_16_0_opens_migrates_to_this_schema_and_keeps_its_data
     // Db::open's copy before the upgrade, as 0.16.0 had it
     let copies: Vec<String> = fs::read_dir(dir.join("backups")).unwrap().flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with(&format!("gizai-before-v{}-", db::SCHEMA_VERSION))).collect();
+        .filter(|n| n.starts_with(&format!("hersir-before-v{}-", db::SCHEMA_VERSION))).collect();
     assert_eq!(copies.len(), 1, "{copies:?}");
     let copy = Connection::open(dir.join("backups").join(&copies[0])).unwrap();
     assert_eq!(copy.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 21);

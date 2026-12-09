@@ -342,7 +342,7 @@ async fn tidy(st: &AppState, keep: &[Project]) {
             match copies::remove(&dir, &root2) {
                 Ok(()) => true,
                 Err(e) => {
-                    eprintln!("gizai: couldn't remove the Chief's copy {}: {e}", dir.display());
+                    eprintln!("hersir: couldn't remove the Chief's copy {}: {e}", dir.display());
                     false
                 }
             }

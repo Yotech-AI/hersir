@@ -208,7 +208,7 @@ fn log_once(st: &AppState, key: &str, msg: &str) {
     errors.insert(key.to_string(), msg.to_string());
     // the line is made after the lock is let go, so nothing in it can poison the lock
     drop(errors);
-    eprintln!("gizai: {}", gizai_agents::redact::hidden(msg));
+    eprintln!("hersir: {}", gizai_agents::redact::hidden(msg));
 }
 
 fn forget_error(st: &AppState, key: &str) {
@@ -444,7 +444,7 @@ pub async fn open_after_qa(st: &AppState, task_id: &str, summary: &str) -> Optio
         if let Ok((info, opened)) = &done
             && let Err(e) = pulls::record(&st.db, None, task_id, &info.url, &info.state, *opened == Opened::New)
         {
-            eprintln!("gizai: recording the pull request of {} failed: {e}", task.identifier);
+            eprintln!("hersir: recording the pull request of {} failed: {e}", task.identifier);
         }
         done
     };
@@ -465,7 +465,7 @@ pub async fn open_after_qa(st: &AppState, task_id: &str, summary: &str) -> Optio
             if let Some(said) = said
                 && let Err(e) = pulls::note_cleanup(&st.db, task_id, &said)
             {
-                eprintln!("gizai: noting on {} what Hersir did with its pull request failed: {e}", card.identifier);
+                eprintln!("hersir: noting on {} what Hersir did with its pull request failed: {e}", card.identifier);
             }
             (st.notify)(Note::RowsChanged("tasks"));
             Some(info)
@@ -486,7 +486,7 @@ fn not_opened(st: &AppState, card: &PrCard, why: &str) {
     let stop = if why.ends_with('.') { "" } else { "." };
     let said = format!("couldn't open its pull request after QA passed: {why}{stop} Open pull request tries again.");
     if let Err(e) = pulls::note_cleanup(&st.db, &card.task_id, &said) {
-        eprintln!("gizai: noting on {} why Hersir couldn't open its pull request failed: {e}", card.identifier);
+        eprintln!("hersir: noting on {} why Hersir couldn't open its pull request failed: {e}", card.identifier);
     }
     log_once(st, &card.task_id, &format!("opening the pull request of {} after QA passed failed: {why}", card.identifier));
     (st.notify)(Note::RowsChanged("tasks"));

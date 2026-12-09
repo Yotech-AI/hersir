@@ -44,7 +44,7 @@ fn tells_the_agent_its_limits_and_to_save_work_early() {
 fn a_continued_run_hears_why_it_stopped_and_what_to_check_first() {
     let p = continue_prompt("stopped at the limit of 200 tool calls per run", Some(RunLimits { minutes: 90, tool_calls: 200 }));
     assert!(p.contains("stopped at the limit of 200 tool calls"), "{p}");
-    assert!(p.contains("git status") && p.contains("GIZAI_RESULT") && p.contains("90 minutes"), "{p}");
+    assert!(p.contains("git status") && p.contains("HERSIR_RESULT") && p.contains("90 minutes"), "{p}");
 }
 
 #[test]
@@ -161,7 +161,7 @@ use gizai_agents::prompt::nudge_prompt;
 
 const ENDS: &str = "Ending your message ends the run: nothing wakes you up later";
 const WAIT: &str = "To wait for something outside this run (a CI run, a release or deploy workflow, a pull request's checks)";
-const LIMIT: &str = "If it won't be done before the limit, don't wait for it: end with your GIZAI_RESULT line, and say in your summary what to \
+const LIMIT: &str = "If it won't be done before the limit, don't wait for it: end with your HERSIR_RESULT line, and say in your summary what to \
 check and what is left.";
 
 fn with_tools(kind: Kind, mode: &str, tools: &[&str]) -> RunRules {
@@ -252,8 +252,8 @@ fn claude_code_also_hears_what_was_checked_against_it_and_other_clis_do_not() {
 #[test]
 fn the_nudge_says_the_run_ended_without_its_result_and_to_check_in_the_foreground_now() {
     let p = nudge_prompt(Some(RunLimits { minutes: 90, tool_calls: 200 }));
-    for want in ["Your run ended without your GIZAI_RESULT line", "nothing wakes you up later", "If you were waiting for something",
-                 "check it in the foreground now", "End with your GIZAI_RESULT line.", "## Limits of this run", "200 tool calls", "90 minutes"] {
+    for want in ["Your run ended without your HERSIR_RESULT line", "nothing wakes you up later", "If you were waiting for something",
+                 "check it in the foreground now", "End with your HERSIR_RESULT line.", "## Limits of this run", "200 tool calls", "90 minutes"] {
         assert!(p.contains(want), "{want} missing in {p}");
     }
     assert!(p.starts_with("Your run ended") && p.ends_with('\n') && !p.ends_with("\n\n"), "{p:?}");
@@ -397,7 +397,7 @@ its worktree outside `.gizai-tmp`, because Hersir empties that folder when a run
 
 // GA-210: the run's temp folder is short and outside the worktree. "How this run works" names it for every CLI, and
 // Claude Code in acceptEdits hears that its commands and file tools reach it.
-const SHORT_TEMP: &str = "/var/tmp/gizai-1000/KADE-1-1a2b3c4d";
+const SHORT_TEMP: &str = "/var/tmp/hersir-1000/KADE-1-1a2b3c4d";
 
 #[test]
 fn how_this_run_works_names_the_short_temp_folder_for_every_cli() {

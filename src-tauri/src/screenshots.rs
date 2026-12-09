@@ -83,7 +83,7 @@ fn lower_first(s: &str) -> String {
 pub(crate) async fn start(st: &AppState, run_id: &str, role: &str, project: &Project, wt: &Path) -> RunShots {
     let limits = core_shots::limits(&st.db);
     if let Err(e) = core_shots::begin(&st.db, run_id) {
-        eprintln!("gizai: marking run {run_id} as one that takes screenshots failed: {e}");
+        eprintln!("hersir: marking run {run_id} as one that takes screenshots failed: {e}");
     }
     let s = &project.screenshots;
     let rules = Rules { per_run: limits.per_run as usize, max_bytes: limits.max_bytes(), sizes: s.sizes.iter().map(|z| z.name.clone()).collect() };
@@ -121,7 +121,7 @@ pub(crate) async fn start(st: &AppState, run_id: &str, role: &str, project: &Pro
         entry.1 = Some(p.tree());
     }
     if let Err(e) = core_shots::set_preview_pid(&st.db, run_id, Some(p.pid())) {
-        eprintln!("gizai: saving run {run_id}'s preview failed: {e}");
+        eprintln!("hersir: saving run {run_id}'s preview failed: {e}");
     }
     let limit = Duration::from_secs(u64::from(project.preview_start_secs));
     match p.wait_ready(limit, || crate::runs::is_closing(st)).await {
@@ -143,7 +143,7 @@ pub(crate) async fn start(st: &AppState, run_id: &str, role: &str, project: &Pro
 /// run's output say it and that the agent takes no screenshots.
 fn failed(st: &AppState, run_id: &str, mut run: RunShots, why: String, tail: String) -> RunShots {
     if let Err(e) = core_shots::set_preview_why(&st.db, run_id, &why) {
-        eprintln!("gizai: saving why run {run_id}'s preview didn't start failed: {e}");
+        eprintln!("hersir: saving why run {run_id}'s preview didn't start failed: {e}");
     }
     let mut note = format!("The project's preview didn't start, so the agent takes no screenshots in this run: {}.", lower_first(why.trim_end_matches('.')));
     if !tail.trim().is_empty() {
@@ -196,12 +196,12 @@ pub(crate) async fn finish(st: &AppState, run_id: &str, task_id: &str, agent_id:
     let collected = match tokio::task::spawn_blocking(move || keep(&st2, &rid, &tid, &aid, &dir, &rules)).await {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("gizai: collecting the screenshots of run {run_id} failed: {e}");
+            eprintln!("hersir: collecting the screenshots of run {run_id} failed: {e}");
             return (None, left);
         }
     };
     if let Err(e) = core_shots::set_left_out(&st.db, run_id, &collected.left_out) {
-        eprintln!("gizai: saving what run {run_id} left out of its screenshots failed: {e}");
+        eprintln!("hersir: saving what run {run_id} left out of its screenshots failed: {e}");
     }
     if collected.kept > 0 {
         (st.notify)(crate::runs::Note::RowsChanged("files"));

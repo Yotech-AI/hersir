@@ -1,6 +1,6 @@
 // What a Chief answer opens beside the chat (GA-298; design/islands-chat → What opens, and when), and the chat's project.
 // Pure, so it can be tested in Node. The buttons only read what an answer already holds:
-// - Open GA-12: each card the answer links (its gizai:task chips), in order, each once; the first CARDS_SHOWN as buttons,
+// - Open GA-12: each card the answer links (its task chips), in order, each once; the first CARDS_SHOWN as buttons,
 //   then "and 2 more" with the rest in a menu.
 // - Open board: when its tool calls made or moved cards (a create_task or move_task of Hersir's that ended without an
 //   error).
@@ -24,13 +24,14 @@ export const andMore = (n: number) => `and ${n} more`;
 
 // ---------- the cards ----------
 
-/** The cards a text (Markdown) links with gizai:task chips, in order, each once, in upper case. */
+/** The cards a text (Markdown) links with task chips (hersir:task/GA-12, or gizai: before GA-434), in order, each once, in
+ *  upper case. */
 export function linkedCards(md: string): string[] {
   const out: string[] = [];
-  if (!md.includes("gizai:task/")) return out;
+  if (!md.includes("hersir:task/") && !md.includes("gizai:task/")) return out;
   for (const m of md.matchAll(new RegExp(ITEM_LINK_SOURCE, "g"))) {
     if (m[2] !== "task") continue;
-    const id = parseItemUrl(`gizai:task/${m[3]}`)?.key.trim().toUpperCase();
+    const id = parseItemUrl(`hersir:task/${m[3]}`)?.key.trim().toUpperCase();
     if (id && !out.includes(id)) out.push(id);
   }
   return out;

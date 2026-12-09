@@ -388,7 +388,7 @@ work and from a card's runs.
   in · 5k out · $0.62` in `text-3` (wrapped between its parts, never inside one), then a rule in `line-2`.
 - **The log**, a line per event, oldest first:
   - `Started · <model>` and `MCP servers: …` in `text-3`;
-  - the agent's text as Markdown (as a card's description; its `GIZAI_RESULT` line left out), with an empty line around
+  - the agent's text as Markdown (as a card's description; its `HERSIR_RESULT` line left out), with an empty line around
     it; code blocks and JSON in it keep their indent;
   - a tool call: its name (bold) and its input in short (`text-2`), wrapped under itself;
   - its result, folded on one line under it: `▸` and its first line (`text-3`; `▸ Error: …` in `danger` when the call

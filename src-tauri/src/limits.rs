@@ -25,7 +25,7 @@ fn keep(st: &AppState, run_id: &str, readings: &[Reading]) {
     match core_limits::record_for_run(&st.db, run_id, readings) {
         Ok(true) => (st.notify)(Note::RowsChanged("subscription_limits")),
         Ok(false) => {}
-        Err(e) => eprintln!("gizai: keeping the limits run {run_id} reported failed: {e}"),
+        Err(e) => eprintln!("hersir: keeping the limits run {run_id} reported failed: {e}"),
     }
 }
 

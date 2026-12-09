@@ -13,7 +13,7 @@ Usage: ", $usage, "
 ", $start, "
 --window  opens the window: it starts Hersir, or shows the window of the Hersir that runs (one at a time: starting it again brings the open window forward).
 --background  starts Hersir without showing its window, as after closing it: agents, board checks, chat, Remote and the tray run, and opening Hersir later shows its window. When Hersir runs already, it changes nothing.
---backup  saves a snapshot of your data in <data folder>/backups (gizai-<name>-<time>.db, name \"manual\" by default) and prints where. Your data lives in ", $data, ", or in ", $old, " for an install from before 0.17.0 that keeps it there (HERSIR_DATA_DIR or GIZAI_DATA_DIR overrides it).")
+--backup  saves a snapshot of your data in <data folder>/backups (hersir-<name>-<time>.db, name \"manual\" by default) and prints where. Your data lives in ", $data, ", or in ", $old, " for an install from before 0.17.0 that keeps it there (HERSIR_DATA_DIR or GIZAI_DATA_DIR overrides it).")
     };
 }
 

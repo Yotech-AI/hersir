@@ -853,7 +853,7 @@ fn with_files(c: &rusqlite::Connection, msgs: &mut [ChatMessage]) -> Result<()> 
 /// (src/lib/chatOpen.ts) finds them in those messages' text.
 fn chat_linked_cards(c: &rusqlite::Connection, thread_id: &str) -> Result<Vec<String>> {
     let mut st = c.prepare("SELECT body_md FROM chat_messages WHERE thread_id=?1 AND deleted_at IS NULL AND role NOT IN ('user', 'tool', 'system')
-                              AND instr(body_md, 'gizai:task/') > 0 ORDER BY rowid")?;
+                              AND (instr(body_md, 'hersir:task/') > 0 OR instr(body_md, 'gizai:task/') > 0) ORDER BY rowid")?;
     let mut out = vec![];
     for body in st.query_map([thread_id], |r| r.get::<_, String>(0))? {
         linked_cards_in(&body?, &mut out);
@@ -861,14 +861,14 @@ fn chat_linked_cards(c: &rusqlite::Connection, thread_id: &str) -> Result<Vec<St
     Ok(out)
 }
 
-/// GA-420: the cards a text (Markdown) links with gizai:task chips, added to `out` in order, each once, in upper case:
-/// as `linkedCards()` in src/lib/chatOpen.ts finds them, with `ITEM_LINK_SOURCE` and `parseItemUrl` of
-/// src/lib/itemLinks.ts. A link is `[text](gizai:task/GA-12)`: its text one character or more, where a backslash takes the
-/// character after it along (not a line's end) and there is no other `]` or line break; its target has no parentheses
-/// or spaces, and for a card no `/`, `?` or `#` either. The card is the target decoded (as it is when that fails), without
-/// spaces around it, in upper case.
+/// GA-420: the cards a text (Markdown) links with task chips, added to `out` in order, each once, in upper case: as
+/// `linkedCards()` in src/lib/chatOpen.ts finds them, with `ITEM_LINK_SOURCE` and `parseItemUrl` of src/lib/itemLinks.ts.
+/// A link is `[text](hersir:task/GA-12)`, or `gizai:` before GA-434 (`ITEM_LINK_SCHEMES`): its text one character or
+/// more, where a backslash takes the character after it along (not a line's end) and there is no other `]` or line
+/// break; its target has no parentheses or spaces, and for a card no `/`, `?` or `#` either. The card is the target
+/// decoded (as it is when that fails), without spaces around it, in upper case.
 pub fn linked_cards_in(md: &str, out: &mut Vec<String>) {
-    if !md.contains("gizai:task/") {
+    if !md.contains("hersir:task/") && !md.contains("gizai:task/") {
         return;
     }
     let mut i = 0;
@@ -889,8 +889,13 @@ pub fn linked_cards_in(md: &str, out: &mut Vec<String>) {
     }
 }
 
-/// The kinds a gizai: link names (`ITEM_KINDS` in src/lib/itemLinks.ts).
-const ITEM_KINDS: [&str; 6] = ["task", "project", "client", "agent", "person", "doc"];
+/// The kinds a link to a Hersir item names (`ITEM_KINDS` in src/lib/itemLinks.ts).
+pub const ITEM_KINDS: [&str; 6] = ["task", "project", "client", "agent", "person", "doc"];
+
+/// What a link to a Hersir item starts with (`[GA-12 - Fix the login](hersir:task/GA-12)`): `hersir:`, which the Chief
+/// and the @ picker write since GA-434, and `gizai:`, which they wrote before, so older messages keep their links. Every
+/// reader takes both (`ITEM_LINK_SOURCE` and `parseItemUrl` in src/lib/itemLinks.ts too).
+pub const ITEM_LINK_SCHEMES: [&str; 2] = ["hersir:", "gizai:"];
 
 /// JavaScript's white space (its `\s` and what `trim()` takes off), which the Chat page's patterns use.
 fn js_space(c: char) -> bool {
@@ -898,7 +903,8 @@ fn js_space(c: char) -> bool {
         | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
 }
 
-/// A gizai: link that starts at `start` (a `[`): where it ends, its kind and its target. None when no link starts there.
+/// A link to a Hersir item (`ITEM_LINK_SCHEMES`) that starts at `start` (a `[`): where it ends, its kind and its target.
+/// None when no link starts there.
 fn item_link_at(md: &str, start: usize) -> Option<(usize, &'static str, &str)> {
     let text = &md[start + 1..];
     let mut chars = text.char_indices();
@@ -919,7 +925,8 @@ fn item_link_at(md: &str, start: usize) -> Option<(usize, &'static str, &str)> {
     if written == 0 {
         return None;
     }
-    let rest = md[close + 1..].strip_prefix("(gizai:")?;
+    let after = md[close + 1..].strip_prefix('(')?;
+    let rest = ITEM_LINK_SCHEMES.into_iter().find_map(|scheme| after.strip_prefix(scheme))?;
     let kind = ITEM_KINDS.into_iter().find(|k| rest.strip_prefix(k).is_some_and(|r| r.starts_with('/')))?;
     let target_at = md.len() - rest.len() + kind.len() + 1;
     let target = &md[target_at..];
@@ -930,7 +937,7 @@ fn item_link_at(md: &str, start: usize) -> Option<(usize, &'static str, &str)> {
     Some((target_at + len + 1, kind, &target[..len]))
 }
 
-/// The card a gizai:task link's target names (`parseItemUrl`, then trimmed and in upper case), or None.
+/// The card a task link's target names (`parseItemUrl`, then trimmed and in upper case), or None.
 fn task_key(target: &str) -> Option<String> {
     if target.is_empty() || target.contains(|ch: char| ch == '/' || ch == '?' || ch == '#' || js_space(ch)) {
         return None;

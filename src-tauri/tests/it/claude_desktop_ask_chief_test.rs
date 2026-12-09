@@ -727,6 +727,12 @@ fn plain_and_cut_follow_the_card() {
         ("[a \\] b](gizai:task/X)", "a ] b"),
         ("[C:\\path](gizai:doc/X)", "C:\\path"),
         ("[[KADE-1](gizai:task/KADE-1)]", "[KADE-1]"),
+        // GA-434: the links the Chief writes now, and both names in one message
+        ("[KADE-1](hersir:task/KADE-1)", "KADE-1"),
+        ("a [x](hersir:agent/abc) b [y](gizai:person/def) c [Kade](hersir:project/KADE)", "a x b y c Kade"),
+        ("[x](hersir:task/a b)", "[x](hersir:task/a b)"),
+        ("[](hersir:task/X)", "[](hersir:task/X)"),
+        ("[x](hersirs:task/X)", "[x](hersirs:task/X)"),
         // not a gizai: link, or not a link: as it is
         ("[x](https://example.com)", "[x](https://example.com)"),
         ("[](gizai:task/X)", "[](gizai:task/X)"),

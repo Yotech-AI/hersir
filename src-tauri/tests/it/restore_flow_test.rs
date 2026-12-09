@@ -74,7 +74,7 @@ fn listen(st: &mut AppState) -> Arc<Heard> {
                 }
             }
             h.got.lock().unwrap().push(s);
-            if std::thread::current().name() == Some("gizai-restore") {
+            if std::thread::current().name() == Some("hersir-restore") {
                 h.restore_gate.pass();
             }
         }
@@ -229,7 +229,7 @@ fn a_restore_checks_saves_todays_data_in_the_settings_folder_stages_and_the_next
     assert_eq!(files_rows(&st), vec![a.clone()]);
     assert!(gizai_core::files::blob_path(&st.data_dir, &a).is_file());
     let before: Vec<String> = fs::read_dir(st.data_dir.join("backups")).unwrap().flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("gizai-before-restore-")).collect();
+        .map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("hersir-before-restore-")).collect();
     assert_eq!(before.len(), 1, "{before:?}");
     let after = restore::status(&st);
     assert_eq!(after.state, "none");

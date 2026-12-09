@@ -1,5 +1,5 @@
 // GA-41: the @ picker. When `@…` before the cursor opens it, which rows it lists for what was typed after the @, and the
-// gizai: links it writes (and reads back for chips).
+// hersir: links it writes (and reads back for chips, as it does the gizai: ones written before GA-434).
 import { describe, expect, it } from "vitest";
 import {
   agentItem, clientItem, docItem, escapeLinkText, findTrigger, IN_KIND, ITEM_KINDS, itemLink, parseItemUrl, parseQuery, PER_KIND, personItem,
@@ -138,20 +138,20 @@ describe("the items' rows and link texts", () => {
 
 describe("itemLink", () => {
   it("writes a Markdown link whose target names the kind and the item", () => {
-    expect(itemLink(taskItem(task("GA-12", "Task title")))).toBe("[GA-12 - Task title](gizai:task/GA-12)");
-    expect(itemLink(projectItem(project("GA", "Giz AI")))).toBe("[Giz AI](gizai:project/GA)");
-    expect(itemLink(clientItem(client("01J9ZC", "Spoorwegmuseum")))).toBe("[Spoorwegmuseum](gizai:client/01J9ZC)");
-    expect(itemLink(agentItem(agent("a1", "Backend Agent")))).toBe("[Backend Agent](gizai:agent/a1)");
-    expect(itemLink(personItem(person("u1", "Sanne")))).toBe("[Sanne](gizai:person/u1)");
-    expect(itemLink(docItem(doc("d1", "Login flow")))).toBe("[Login flow](gizai:doc/d1)");
+    expect(itemLink(taskItem(task("GA-12", "Task title")))).toBe("[GA-12 - Task title](hersir:task/GA-12)");
+    expect(itemLink(projectItem(project("GA", "Giz AI")))).toBe("[Giz AI](hersir:project/GA)");
+    expect(itemLink(clientItem(client("01J9ZC", "Spoorwegmuseum")))).toBe("[Spoorwegmuseum](hersir:client/01J9ZC)");
+    expect(itemLink(agentItem(agent("a1", "Backend Agent")))).toBe("[Backend Agent](hersir:agent/a1)");
+    expect(itemLink(personItem(person("u1", "Sanne")))).toBe("[Sanne](hersir:person/u1)");
+    expect(itemLink(docItem(doc("d1", "Login flow")))).toBe("[Login flow](hersir:doc/d1)");
   });
   it("escapes brackets and backslashes in the text and keeps it on one line", () => {
-    expect(itemLink(taskItem(task("GA-5", "Fix [urgent] a\\b")))).toBe("[GA-5 - Fix \\[urgent\\] a\\\\b](gizai:task/GA-5)");
+    expect(itemLink(taskItem(task("GA-5", "Fix [urgent] a\\b")))).toBe("[GA-5 - Fix \\[urgent\\] a\\\\b](hersir:task/GA-5)");
     expect(escapeLinkText("two\n  lines")).toBe("two lines");
     expect(unescapeLinkText("Fix \\[urgent\\] a\\\\b")).toBe("Fix [urgent] a\\b");
   });
   it("encodes a key that isn't safe in a URL", () => {
-    expect(itemLink({ kind: "doc", key: "a b/c", label: "X", text: "X" })).toBe("[X](gizai:doc/a%20b%2Fc)");
+    expect(itemLink({ kind: "doc", key: "a b/c", label: "X", text: "X" })).toBe("[X](hersir:doc/a%20b%2Fc)");
   });
 });
 

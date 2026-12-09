@@ -26,7 +26,7 @@ fn v21_db(path: &Path) -> Connection {
         include_str!("../../migrations/0018_indexes.sql"), include_str!("../../migrations/0019_screenshots.sql"),
         include_str!("../../migrations/0020_test_runs_at_once.sql"), include_str!("../../migrations/0021_builds_on.sql"),
     ];
-    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 5, "five schema steps back (0022, and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 after it)");
+    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 6, "six schema steps back (0022, and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it)");
     let mut c = Connection::open(path).unwrap();
     c.pragma_update(None, "foreign_keys", "OFF").unwrap();
     Migrations::new(all.iter().map(|sql| M::up(sql)).collect()).to_latest(&mut c).unwrap();
@@ -71,7 +71,7 @@ const HOLDS: [(Option<&str>, &str, bool); 6] = [
 
 #[test]
 fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_holds_after_a_backup_and_nothing_else() {
-    assert_eq!(db::SCHEMA_VERSION, 26, "0022, and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 after it");
+    assert_eq!(db::SCHEMA_VERSION, 27, "0022, and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let (threads, cards, messages, you) = {
@@ -113,7 +113,7 @@ fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_hol
 
     let db = Db::open(&path).unwrap();
     db.read(|c| {
-        assert_eq!(version(c), 26, "0022 ran (and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 after it)");
+        assert_eq!(version(c), 27, "0022 ran (and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it)");
         for (table, column) in [("chat_threads", "outside_tool"), ("tasks", "hold_kind")] {
             let col: (String, i64, Option<String>) = c.query_row(
                 &format!("SELECT type, \"notnull\", dflt_value FROM pragma_table_info('{table}') WHERE name = '{column}'"), [],
@@ -122,7 +122,7 @@ fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_hol
         }
         let mut rest = schema(c);
         rest.retain(|(kind, name, _)| !(kind == "table" && (name == "chat_threads" || name == "tasks")));
-        // GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 after it only adds its column
+        // GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it only adds its column
         let with_0023 = v21_db(&other.path().join("with-0023.db"));
         with_0023.execute_batch(include_str!("../../migrations/0023_queued_meta.sql")).unwrap();
         with_0023.execute_batch(include_str!("../../migrations/0024_dev_docs.sql")).unwrap();
@@ -147,7 +147,7 @@ fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_hol
     }
     // the backup is the schema 21 database
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("gizai-before-v26-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v27-"), "{snaps:?}");
     let old = Connection::open(&snaps[0]).unwrap();
     assert_eq!((version(&old), schema(&old)), (21, schema(&genuine)), "the backup is the schema 21 database");
     drop(old);
@@ -159,7 +159,7 @@ fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_hol
     assert_eq!((t.hold, t.hold_kind), (None, None));
     drop(db);
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.read(|c| Ok(version(c))).unwrap(), 26);
+    assert_eq!(db.read(|c| Ok(version(c))).unwrap(), 27);
     assert_eq!(chat::outside_tool(&db, &threads[0]).unwrap().as_deref(), Some("mcp__otus__search"));
     assert_eq!(chat::outside_tool(&db, &threads[1]).unwrap().as_deref(), Some("WebSearch"));
     assert_eq!(std::fs::read_dir(dir.path().join("backups")).unwrap().count(), 1, "no new backup");

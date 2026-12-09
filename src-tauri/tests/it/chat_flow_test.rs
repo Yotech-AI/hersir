@@ -126,7 +126,7 @@ async fn a_chat_turn_runs_tools_and_saves_the_conversation() {
     }
     assert_eq!(argv.last().map(String::as_str), Some("--allowedTools=mcp__hersir"), "GA-318: one argument, last: {argv:?}");
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
-    assert!(sys.contains("Team Lead") && sys.contains("GIZAI_RESULT"), "{sys}");
+    assert!(sys.contains("Team Lead") && sys.contains("HERSIR_RESULT"), "{sys}");
     // the UI heard about it as it happened (GA-191: the turn's last batch goes within 50 ms of its end)
     for _ in 0..40 {
         if t.notes.lock().unwrap().iter().any(|n| n == "chat:message") { break; }

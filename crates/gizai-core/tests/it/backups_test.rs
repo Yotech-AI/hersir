@@ -1074,7 +1074,7 @@ fn db_snapshot_still_names_its_copy_by_label_and_time_in_the_data_folders_backup
     d.make(&usb, Reason::Manual, 10);
     let snap = db::snapshot(&d.dir.join("gizai.db"), &d.dir.join("backups"), "manual").unwrap();
     let name = snap.file_name().unwrap().to_string_lossy().into_owned();
-    assert!(name.starts_with("gizai-manual-") && name.ends_with(".db"), "{name}");
+    assert!(name.starts_with("hersir-manual-") && name.ends_with(".db"), "{name}");
     assert_eq!(snap.parent().unwrap(), d.dir.join("backups"));
     let left = tree(&d.dir.join("backups"));
     assert_eq!(left, [name], "a backups-folder snapshot leaves nothing in the data folder's backups/");
