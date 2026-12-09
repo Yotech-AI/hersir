@@ -10,6 +10,11 @@
 //! (`BYPASS`). Only the folders it may read are kept read only, on Claude Code (`--disallowedTools` with
 //! `cli::claude_read_only`'s rules).
 //!
+//! GA-428: those folders (`ChiefCli::folders`) are the Chief's copies of the code as one folder, `<data dir>/code`, not
+//! one per copy, and its own folders beside it. Claude Code asks about each added folder it doesn't trust yet, so all
+//! the copies, today's and later ones, make one prompt. Hersir never answers that prompt and never marks a folder as
+//! trusted. The window's chat, whose turns show no prompts, keeps one `--add-dir` per copy.
+//!
 //! GA-408: Claude Code gets one `--settings` of Hersir's (`claude_settings`), which adds only its `PreToolUse` hook
 //! (`hersir-mcp --hook`) and its status line (`hersir-mcp --status-line`), beside your own settings and hooks: no
 //! permission, no allow rule, no other setting. Codex gets no hook: its `PreToolUse` hook can't ask (only deny), and its
@@ -58,9 +63,10 @@ pub struct ChiefCli {
     pub settings: Option<String>,
     /// Codex: Hersir's MCP shim, which gets the socket and the key from Codex's environment (`SHIM_VARS`).
     pub shim: Option<PathBuf>,
-    /// The folders it may read: the Chief's copies of the code (read only) and its own folders (agent form → Folders). Claude
-    /// Code gets each with `--add-dir`, and Edit and Write refused in the read ones (`claude_read_only`); Codex none, as
-    /// it reads outside its writable roots anyway.
+    /// The folders it may read: first the folder that holds the Chief's copies of the code, `<data dir>/code` (read only;
+    /// only when there is a copy), then its own folders (agent form → Folders), each as it is set there, none of them that
+    /// folder or inside it (GA-428). Claude Code gets each with `--add-dir`, and Edit and Write refused in the read ones
+    /// (`claude_read_only`); Codex none, as it reads outside its writable roots anyway.
     pub folders: Vec<RunFolder>,
 }
 

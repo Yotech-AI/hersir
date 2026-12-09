@@ -430,12 +430,23 @@ fn system_prompt(st: &AppState, chief: &Member, cli: &str) -> String {
             crate::chat::system_prompt(st, chief, &crate::chat::Trusted::default()), gizai_agents::mcp_run::UNTRUSTED)
 }
 
-/// The folders the Chief may read (`chat::lead_dirs`): its copies of the code, read only, then its own folders (agent form →
-/// Folders), each as it is set there.
+/// The folders the Chief may read in the terminal: its copies of the code as one folder, `<data dir>/code` (`code::root`),
+/// read only, first and only when there is a copy; then its own folders (agent form → Folders), each as it is set there.
+/// GA-428: Claude Code asks about each added folder it doesn't trust yet, so one folder for every copy (today's and later
+/// ones) makes one prompt, not one per copy; the window's chat, whose turns show no prompts, keeps one `--add-dir` per
+/// copy (`chat::lead_dirs`). An own folder that is the code root or lies inside it gets no entry of its own, so the
+/// copies stay read only: compared as paths, folder by folder (`Path::starts_with`), also with the code root as it is
+/// on disk, as the own folders are (links followed, `folders::for_run`).
 fn folders(st: &AppState, chief: &Member) -> Vec<RunFolder> {
-    let mut list: Vec<RunFolder> = crate::code::dirs(st).into_iter().map(|d| RunFolder { path: d.display().to_string(), change: false }).collect();
+    let root = crate::code::root(st);
+    let real = gizai_core::folders::on_disk(&root);
+    let in_root = |p: &Path| p.starts_with(&root) || real.as_deref().is_some_and(|r| p.starts_with(r));
+    let mut list: Vec<RunFolder> = vec![];
+    if !crate::code::dirs(st).is_empty() {
+        list.push(RunFolder { path: root.display().to_string(), change: false });
+    }
     for f in crate::folders::lead_folders(st, chief) {
-        if !list.iter().any(|d| d.path == f.path) {
+        if !in_root(Path::new(&f.path)) && !list.iter().any(|d| Path::new(&d.path) == Path::new(&f.path)) {
             list.push(RunFolder { change: f.change(), path: f.path });
         }
     }
