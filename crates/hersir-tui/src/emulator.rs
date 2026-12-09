@@ -4,7 +4,8 @@
 //! terminal sends (`key_bytes`, as xterm), wraps a paste the way the CLI asked (`paste_bytes`), turns the wheel into
 //! the CLI's own mouse reports when it asked for them (`wheel_bytes`), and answers what a program asks its terminal:
 //! where the cursor is, what terminal it is, its size, its modes and its colours (`Answers`), as xterm.js does in the
-//! window's Terminal page. Default colours are Hersir's own (`text` on `island`), so the pane matches the rest.
+//! window's Terminal page. Default colours are the screen's (`text` on `island`, or on the terminal's own background when
+//! hersir-tui draws on it: `Theme::screen_color`), so the pane matches the rest.
 use crate::outside::{self, Reported};
 use crate::theme::Theme;
 use ratatui::buffer::Buffer;
@@ -144,7 +145,7 @@ impl Emulator {
     }
 }
 
-/// A cell's colours and attributes, with the default colours Hersir's.
+/// A cell's colours and attributes, with the default colours the screen's.
 fn style(cell: &vt100::Cell, t: &Theme) -> Style {
     let mut m = Modifier::empty();
     if cell.bold() {
