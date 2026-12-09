@@ -333,6 +333,12 @@ fn own_folders() -> (String, String) {
 
 /// `in_pty_with` in a pseudo-terminal `cols` wide.
 fn in_pty_at(script: &str, args: &str, cols: u16, env: &[(&str, &str)], keys: &[&[u8]]) -> Pty {
+    in_pty_answering(script, args, cols, env, keys, None)
+}
+
+/// `in_pty_at` in a terminal that answers OSC 11 (its background) with `background` (`rgb:rrrr/gggg/bbbb`), then DA1,
+/// as a terminal does when it's asked (GA-430); None: it answers neither, as before.
+fn in_pty_answering(script: &str, args: &str, cols: u16, env: &[(&str, &str)], keys: &[&[u8]], background: Option<&str>) -> Pty {
     let cmd = format!("stty cols {cols} rows 30; echo STTY1=$(stty -g); '{BIN}' {args}; echo EXIT=$?; echo STTY2=$(stty -g)");
     let (config, state) = own_folders();
     let mut child = Command::new(script)
@@ -370,6 +376,7 @@ fn in_pty_at(script: &str, args: &str, cols: u16, env: &[(&str, &str)], keys: &[
     let mut stdin = child.stdin.take().unwrap();
     // a terminal answers where its cursor is (ESC [ 6 n, which ratatui asks when it clears the screen): so does this one
     let mut answered = 0;
+    let mut told_background = false;
     let mut wait = |what: &str, done: &dyn Fn() -> bool, stdin: &mut std::process::ChildStdin| {
         let start = Instant::now();
         loop {
@@ -378,6 +385,11 @@ fn in_pty_at(script: &str, args: &str, cols: u16, env: &[(&str, &str)], keys: &[
                 stdin.write_all(b"\x1b[1;1R").unwrap();
                 stdin.flush().unwrap();
                 answered += 1;
+            }
+            if let Some(rgb) = background.filter(|_| !told_background && has("\x1b]11;?")) {
+                stdin.write_all(format!("\x1b]11;{rgb}\x1b\\\x1b[?62;22c").as_bytes()).unwrap();
+                stdin.flush().unwrap();
+                told_background = true;
             }
             if done() {
                 break;
@@ -520,6 +532,53 @@ fn no_color_sends_no_colour() {
         }
     }
     assert_restored(&p, "0");
+}
+
+/// GA-430, the program in a real terminal (truecolor, 120 columns): on the theme auto with the terminal's background known
+/// (it answers OSC 11, or only COLORFGBG says it) the board paints no `island`; a fixed theme (`--theme`, config.toml's
+/// `theme`) and a terminal that says nothing paint it as before. The selected card keeps its fill throughout.
+#[test]
+fn the_terminals_own_background_on_auto_and_island_when_fixed_or_unknown() {
+    let Some(script) = script() else { return };
+    const DARK_ISLAND: &str = "48;2;24;26;28m";
+    const LIGHT_ISLAND: &str = "48;2;255;255;255m";
+    const DARK_SELECTED: &str = "48;2;46;49;56m";
+    const LIGHT_SELECTED: &str = "48;2;230;233;240m";
+    let truecolor = ("COLORTERM", "truecolor");
+    let colorfgbg = ("COLORFGBG", "15;0");
+    let check = |what: &str, p: &Pty, paints: Option<&str>, not: &str, selected: &str, asked: bool| {
+        assert_eq!(p.line("EXIT="), "0", "{what}: {:?}", p.out);
+        let run = ran(p);
+        assert!(run.contains(selected), "{what}: the selected card keeps its fill: {run:?}");
+        assert!(!run.contains(not), "{what}: no {not:?} in {run:?}");
+        if let Some(island) = paints {
+            assert!(run.contains(island), "{what}: island {island:?} painted: {run:?}");
+        }
+        assert_eq!(run.contains("\x1b]11;?"), asked, "{what}: the terminal asked its background");
+    };
+    // auto, the terminal answers OSC 11 dark (#1a1b26) or light (#fdf6e3): drawn on it
+    let p = in_pty_answering(script, "--demo", 120, &[truecolor], &[b"q"], Some("rgb:1a1a/1b1b/2626"));
+    check("OSC 11 dark", &p, None, DARK_ISLAND, DARK_SELECTED, true);
+    let p = in_pty_answering(script, "--demo", 120, &[truecolor], &[b"q"], Some("rgb:fdfd/f6f6/e3e3"));
+    check("OSC 11 light", &p, None, LIGHT_ISLAND, LIGHT_SELECTED, true);
+    // auto, no answer but COLORFGBG: drawn on the terminal's own
+    let p = in_pty_answering(script, "--demo", 120, &[truecolor, colorfgbg], &[b"q"], None);
+    check("only COLORFGBG", &p, None, DARK_ISLAND, DARK_SELECTED, true);
+    // auto, nothing said: island (dark), as before
+    let p = in_pty_answering(script, "--demo", 120, &[truecolor], &[b"q"], None);
+    check("nothing said", &p, Some(DARK_ISLAND), LIGHT_ISLAND, DARK_SELECTED, true);
+    // --theme: island, the terminal not asked, whatever it would say
+    let p = in_pty_answering(script, "--demo --theme dark", 120, &[truecolor, colorfgbg], &[b"q"], Some("rgb:1a1a/1b1b/2626"));
+    check("--theme dark", &p, Some(DARK_ISLAND), LIGHT_ISLAND, DARK_SELECTED, false);
+    let p = in_pty_answering(script, "--demo --theme light", 120, &[truecolor, colorfgbg], &[b"q"], Some("rgb:1a1a/1b1b/2626"));
+    check("--theme light", &p, Some(LIGHT_ISLAND), DARK_ISLAND, LIGHT_SELECTED, false);
+    // config.toml's theme: island too
+    for (theme, island, not, selected) in [("dark", DARK_ISLAND, LIGHT_ISLAND, DARK_SELECTED), ("light", LIGHT_ISLAND, DARK_ISLAND, LIGHT_SELECTED)] {
+        let dir = folders(&format!("ga430-{theme}"), Some(&format!("theme = \"{theme}\"\n")));
+        let p = in_folders(script, &dir, "--demo", 120, &[truecolor, colorfgbg], &[b"q"]);
+        check(&format!("theme = {theme:?}"), &p, Some(island), not, selected, false);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// `e` in a chat's answer view (GA-410): the editor ($VISUAL before $EDITOR) gets the terminal as it was before

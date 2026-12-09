@@ -165,17 +165,14 @@ fn main() -> ExitCode {
             }
         }
     };
-    // dark or light: --theme, else config.toml's theme, else the terminal's background (asked, then COLORFGBG), else dark
+    // dark or light: --theme, else config.toml's theme, else the terminal's background (asked, then COLORFGBG), else
+    // dark; on auto with the background known, drawn on the terminal's own background, else on Hersir's `island`
     let fixed = match settings.theme {
         ThemeSetting::Fixed(m) => Some(m),
         ThemeSetting::Auto => None,
     };
-    let mode = mode
-        .or(fixed)
-        .or_else(|| term::background(BACKGROUND_WAIT).map(theme::mode_of))
-        .or_else(|| theme::mode_from_colorfgbg(&env))
-        .unwrap_or(Mode::Dark);
-    let theme = Theme::chosen(mode, settings.color, env);
+    let (mode, ground) = theme::pick(mode.or(fixed), || term::background(BACKGROUND_WAIT), &env);
+    let theme = Theme::chosen(mode, settings.color, env).on(ground);
     let mut outside = Outside::new(&settings, env);
     term::configure(settings.mouse, settings.bell);
     let mut app = App::new(source, theme);

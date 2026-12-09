@@ -2,7 +2,7 @@
 //! "working", "needs you" and focus each have their own colour.
 use crate::support::{NOW, Screen};
 use hersir_tui::demo::DemoSource;
-use hersir_tui::theme::{Colors, Mode, Theme, nearest_256};
+use hersir_tui::theme::{self, Colors, Ground, Mode, Theme, nearest_256};
 use ratatui::style::{Color, Modifier};
 
 fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
@@ -137,14 +137,274 @@ fn dark_and_light_are_readable() {
     }
 }
 
-/// Light paints its own background (so it reads the same in a dark terminal), and dark its own.
+/// GA-430: a fixed theme (`--theme`, config.toml's `theme`) paints Hersir's own `island`, light too (so it reads the same
+/// in a dark terminal), and so does auto when nothing said the terminal's background; auto with the background known
+/// (OSC 11 or COLORFGBG) paints none: the terminal's own (Reset) shows.
 #[test]
 fn each_theme_paints_its_background() {
-    for (mode, bg) in [(Mode::Dark, Color::Rgb(0x18, 0x1a, 0x1c)), (Mode::Light, Color::Rgb(0xff, 0xff, 0xff))] {
-        let s = Screen::with(Box::new(DemoSource::at(NOW)), Theme::new(mode, Colors::TrueColor), 120, 30);
+    let never = || -> Option<(u8, u8, u8)> { panic!("a fixed theme asks the terminal nothing") };
+    let colorfgbg = env(&[("COLORFGBG", "15;0")]);
+    let island_cases = [
+        ("--theme dark", theme::pick(Some(Mode::Dark), never, &colorfgbg), Color::Rgb(0x18, 0x1a, 0x1c)),
+        ("--theme light", theme::pick(Some(Mode::Light), never, &colorfgbg), Color::Rgb(0xff, 0xff, 0xff)),
+        ("no OSC 11 answer, no COLORFGBG", theme::pick(None, || None, &env(&[])), Color::Rgb(0x18, 0x1a, 0x1c)),
+    ];
+    for (why, (mode, ground), bg) in island_cases {
+        assert_eq!(ground, Ground::Island, "{why}");
+        let s = Screen::with(Box::new(DemoSource::at(NOW)), Theme::new(mode, Colors::TrueColor).on(ground), 120, 30);
         // an empty spot in the Chief's pane
-        assert_eq!(s.cell(2, 5).bg, bg, "{mode:?}");
+        assert_eq!(s.cell(2, 5).bg, bg, "{why}");
         assert_eq!(s.cell(2, 5).symbol(), " ");
+        // Theme::new is on island too, as before
+        let plain = Screen::with(Box::new(DemoSource::at(NOW)), Theme::new(mode, Colors::TrueColor), 120, 30);
+        assert_eq!(plain.cell(2, 5).bg, bg, "{why}: Theme::new");
+    }
+    let known = [
+        ("OSC 11 dark", theme::pick(None, || theme::parse_background(DARK_OSC11), &env(&[]))),
+        ("OSC 11 light", theme::pick(None, || theme::parse_background(LIGHT_OSC11), &env(&[]))),
+        ("COLORFGBG 15;0", theme::pick(None, || None, &colorfgbg)),
+        ("COLORFGBG 0;15", theme::pick(None, || None, &env(&[("COLORFGBG", "0;15")]))),
+    ];
+    for (why, (mode, ground)) in known {
+        assert!(matches!(ground, Ground::Terminal(_)), "{why}: {ground:?}");
+        for colors in [Colors::TrueColor, Colors::Ansi256] {
+            let t = Theme::new(mode, colors).on(ground);
+            assert_eq!(t.base().bg, Some(Color::Reset), "{why} {colors:?}");
+            assert_eq!(t.screen_color(), Color::Reset, "{why} {colors:?}");
+            let s = Screen::with(Box::new(DemoSource::at(NOW)), t, 120, 30);
+            assert_eq!(s.cell(2, 5).bg, Color::Reset, "{why} {colors:?}");
+            assert_eq!(s.cell(2, 5).symbol(), " ");
+        }
+    }
+}
+
+// ---- GA-430: on the theme auto with the terminal's background known, hersir-tui draws on it ----
+
+/// The card's example answers to OSC 11: a dark background (#1a1b26) and a light one (#fdf6e3).
+const DARK_OSC11: &[u8] = b"\x1b]11;rgb:1a1a/1b1b/2626\x1b\\";
+const LIGHT_OSC11: &[u8] = b"\x1b]11;rgb:fdfd/f6f6/e3e3\x07";
+
+/// Lets a list's finder finish, drawing as the program does.
+fn settle(s: &mut Screen) {
+    for _ in 0..1000 {
+        if !s.app.busy() {
+            break;
+        }
+        s.app.tick();
+    }
+    s.draw();
+}
+
+/// A `>` command, as typed.
+fn command(s: &mut Screen, line: &str) {
+    s.keys(">").typed(line);
+    settle(s);
+    s.keys("Enter");
+    settle(s);
+}
+
+/// The backgrounds on the screen, with how many cells have each.
+fn backgrounds(s: &Screen) -> std::collections::BTreeMap<String, usize> {
+    let mut seen = std::collections::BTreeMap::new();
+    for y in 0..s.height() {
+        for x in 0..s.width() {
+            *seen.entry(format!("{:?}", s.cell(x, y).bg)).or_insert(0) += 1;
+        }
+    }
+    seen
+}
+
+fn hex(v: u32) -> Color {
+    Color::Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+/// What `pick` chooses: a fixed theme first (the terminal isn't asked), then the terminal's OSC 11 answer, then
+/// COLORFGBG, else dark on island.
+#[test]
+fn pick_chooses_dark_or_light_and_what_the_screen_is_drawn_on() {
+    let none = env(&[]);
+    assert_eq!(theme::pick(None, || theme::parse_background(DARK_OSC11), &none), (Mode::Dark, Ground::Terminal(Some((0x1a, 0x1b, 0x26)))));
+    assert_eq!(theme::pick(None, || theme::parse_background(LIGHT_OSC11), &none), (Mode::Light, Ground::Terminal(Some((0xfd, 0xf6, 0xe3)))));
+    // OSC 11 wins over COLORFGBG
+    assert_eq!(
+        theme::pick(None, || theme::parse_background(LIGHT_OSC11), &env(&[("COLORFGBG", "15;0")])),
+        (Mode::Light, Ground::Terminal(Some((0xfd, 0xf6, 0xe3))))
+    );
+    // only COLORFGBG: dark or light from it, on the terminal's own background whose colour isn't known
+    assert_eq!(theme::pick(None, || None, &env(&[("COLORFGBG", "15;0")])), (Mode::Dark, Ground::Terminal(None)));
+    assert_eq!(theme::pick(None, || None, &env(&[("COLORFGBG", "0;15")])), (Mode::Light, Ground::Terminal(None)));
+    // nothing said it: dark on island
+    assert_eq!(theme::pick(None, || None, &none), (Mode::Dark, Ground::Island));
+    assert_eq!(theme::pick(None, || None, &env(&[("COLORFGBG", "nonsense")])), (Mode::Dark, Ground::Island));
+    // a fixed theme never asks and paints island, whatever COLORFGBG says
+    let mut asked = false;
+    assert_eq!(theme::pick(Some(Mode::Light), || { asked = true; theme::parse_background(DARK_OSC11) }, &env(&[("COLORFGBG", "15;0")])), (Mode::Light, Ground::Island));
+    assert!(!asked, "a fixed theme asks the terminal nothing");
+    assert_eq!(theme::pick(Some(Mode::Dark), || None, &env(&[("COLORFGBG", "0;15")])), (Mode::Dark, Ground::Island));
+    // what a CLI asking OSC 11 gets: the terminal's own when it answered, else island
+    let t = |ground| Theme::new(Mode::Dark, Colors::TrueColor).on(ground);
+    assert_eq!(t(Ground::Terminal(Some((0x1a, 0x1b, 0x26)))).screen_rgb(), (0x1a, 0x1b, 0x26));
+    assert_eq!(t(Ground::Terminal(None)).screen_rgb(), (0x18, 0x1a, 0x1c));
+    assert_eq!(t(Ground::Island).screen_rgb(), (0x18, 0x1a, 0x1c));
+    assert_eq!(Theme::new(Mode::Light, Colors::TrueColor).on(Ground::Terminal(None)).screen_rgb(), (0xff, 0xff, 0xff));
+}
+
+/// The card's views on a known dark (#1a1b26) and light (#fdf6e3) background, in truecolor and 256 colours: the board,
+/// the Inbox, a card (KADE-? and GFW-1), the sidebar at 120×40 and the status bar paint no `island` anywhere, the
+/// screen's empty cells and the status bar's are the terminal's own (Reset), and the only fills are the kept ones.
+#[test]
+fn on_a_known_background_the_views_paint_no_island() {
+    for (osc, island, kept) in [
+        // dark: selected, side, raised, float, diff-add-soft, diff-del-soft, diff-fold
+        (DARK_OSC11, 0x181a1c_u32, [0x2e3138_u32, 0x141519, 0x1f2125, 0x22242a, 0x1d2b27, 0x2e2324, 0x202228]),
+        // light (float is #ffffff, island's colour, so nothing floats in these views)
+        (LIGHT_OSC11, 0xffffff, [0xe6e9f0, 0xf3f4f7, 0xf0f2f5, 0xffffff, 0xeaf8ef, 0xfdefef, 0xf1f3f8]),
+    ] {
+        let (mode, ground) = theme::pick(None, || theme::parse_background(osc), &env(&[]));
+        assert!(matches!(ground, Ground::Terminal(Some(_))));
+        for colors in [Colors::TrueColor, Colors::Ansi256] {
+            let t = Theme::new(mode, colors).on(ground);
+            let as_drawn = |v: u32| t.rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+            let kept: Vec<Color> = kept.iter().map(|&v| as_drawn(v)).collect();
+            for (what, keys, sidebar) in [
+                ("the board", "", false),
+                ("the Inbox", "i", false),
+                ("a card", "l j Enter", false),
+                ("GFW-1", "l l j Enter", false),
+                ("the sidebar", "", true),
+            ] {
+                let mut s = Screen::with(Box::new(DemoSource::at(NOW)), t, 120, 40);
+                s.keys(keys);
+                if sidebar {
+                    command(&mut s, "sidebar");
+                    assert!(s.app.side.area.width > 0, "the sidebar shows:\n{}", s.text());
+                    let a = s.app.side.area;
+                    assert_eq!(s.cell(a.x + a.width - 2, a.y + a.height - 1).bg, Color::Reset, "the sidebar's own cells: {mode:?} {colors:?}");
+                }
+                if keys == "i" {
+                    assert_eq!(s.view(), "inbox", "{}", s.text());
+                }
+                let seen = backgrounds(&s);
+                for y in 0..40 {
+                    for x in 0..120 {
+                        let bg = s.cell(x, y).bg;
+                        // in 256 colours island's nearest can be a kept fill's too: there only Reset and the kept count
+                        if colors == Colors::TrueColor {
+                            assert_ne!(bg, hex(island), "island at {x},{y} on {what} in {mode:?}: {seen:?}\n{}", s.text());
+                        }
+                        assert!(bg == Color::Reset || kept.contains(&bg), "{bg:?} at {x},{y} on {what} in {mode:?} {colors:?} isn't a kept fill: {seen:?}");
+                    }
+                }
+                // the status bar (the last row): its empty cells are the terminal's own
+                let last = s.height() - 1;
+                let blank = (0..120).rev().find(|&x| s.cell(x, last).symbol() == " ").expect("a blank cell in the status bar");
+                assert_eq!(s.cell(blank, last).bg, Color::Reset, "the status bar on {what} in {mode:?} {colors:?}");
+                // most of the screen is the terminal's own
+                assert!(seen.get("Reset").copied().unwrap_or(0) > 120 * 40 / 2, "{what} in {mode:?} {colors:?}: {seen:?}");
+            }
+        }
+    }
+}
+
+/// On a known background these keep their own fill, as before: the selected card, the keys (`?`), the command line's
+/// list, a form, the sidebar under 80 columns (float), code blocks (side), `code` in text (raised), and the diff's added,
+/// removed and folded lines.
+#[test]
+fn on_a_known_background_the_kept_fills_stay() {
+    let (mode, ground) = theme::pick(None, || theme::parse_background(DARK_OSC11), &env(&[]));
+    let t = Theme::new(mode, Colors::TrueColor).on(ground);
+    let has = |s: &Screen, v: u32| backgrounds(s).contains_key(&format!("{:?}", hex(v)));
+    let (selected, side, raised, float) = (0x2e3138, 0x141519, 0x1f2125, 0x22242a);
+    // the selected card
+    let s = Screen::with(Box::new(DemoSource::at(NOW)), t, 160, 40);
+    let (x, y) = s.find("KADE-4").expect("the selected card");
+    assert_eq!(s.cell(x, y).bg, hex(selected), "the selected card keeps selected");
+    // the keys
+    let mut s = Screen::with(Box::new(DemoSource::at(NOW)), t, 120, 40);
+    s.keys("?");
+    assert!(has(&s, float), "the keys float: {:?}", backgrounds(&s));
+    // the command line's list
+    let mut s = Screen::with(Box::new(DemoSource::at(NOW)), t, 120, 40);
+    s.keys(">").typed("s");
+    settle(&mut s);
+    assert!(has(&s, float), "the command line's list floats: {:?}\n{}", backgrounds(&s), s.text());
+    // a form
+    let mut s = Screen::with(Box::new(DemoSource::at(NOW)), t, 120, 30);
+    command(&mut s, "project add");
+    assert!(s.app.form.is_some(), "a form opens:\n{}", s.text());
+    assert!(has(&s, float), "a form floats: {:?}", backgrounds(&s));
+    // the sidebar under 80 columns floats
+    let mut s = Screen::with(Box::new(DemoSource::at(NOW)), t, 70, 30);
+    command(&mut s, "sidebar");
+    let a = s.app.side.area;
+    assert!(a.width > 0, "the sidebar shows:\n{}", s.text());
+    assert_eq!(s.cell(a.x + 1, a.y + a.height - 1).bg, hex(float), "the sidebar under 80 floats: {:?}", backgrounds(&s));
+    // GFW-1's Markdown: a code block on side, code in text on raised
+    let mut s = Screen::with(Box::new(DemoSource::at(NOW)), t, 160, 80);
+    s.keys("l l j Enter");
+    assert!(has(&s, side), "a code block keeps side: {:?}\n{}", backgrounds(&s), s.text());
+    assert!(has(&s, raised), "code in text keeps raised: {:?}", backgrounds(&s));
+    // GFW-1's changes: added and removed lines
+    s.keys("c Enter");
+    s.assert_shows("MollieWebhookController.php");
+    let b = backgrounds(&s);
+    for (what, v) in [("diff-add-soft", 0x1d2b27), ("diff-del-soft", 0x2e2324)] {
+        assert!(has(&s, v), "{what} stays: {b:?}\n{}", s.text());
+    }
+    assert!(!has(&s, 0x181a1c), "and no island: {b:?}");
+    // folded lines: a file of 200 lines with one change, so the unchanged ones fold
+    let old: Vec<String> = (1..=200).map(|i| format!("line {i}")).collect();
+    let mut new = old.clone();
+    new[99] = "changed 100".into();
+    let diff = serde_json::json!({ "path": "big.txt", "oldText": old.join("\n") + "\n", "newText": new.join("\n") + "\n",
+        "hunks": [{"oldStart": 100, "oldLines": 1, "newStart": 100, "newLines": 1}], "patch": null, "binary": false,
+        "tooLarge": false, "oldSize": 2000, "newSize": 2000, "crlf": false });
+    let changes = serde_json::json!({ "source": "worktree", "from": "abc", "to": null, "baseLabel": "origin/main", "additions": 1,
+        "deletions": 1, "files": [{ "path": "big.txt", "status": "modified", "additions": 1, "deletions": 1 }], "note": null });
+    let source = BigDiff { demo: DemoSource::at(NOW), changes, diff };
+    let mut s = Screen::with(Box::new(source), t, 160, 40);
+    s.keys("l l j Enter c Enter");
+    s.assert_shows("unchanged lines");
+    let (x, y) = s.find("unchanged lines").unwrap();
+    assert_eq!(s.cell(x, y).bg, hex(0x202228), "a fold keeps diff-fold:\n{}", s.text());
+    assert!(!has(&s, 0x181a1c), "and no island: {:?}", backgrounds(&s));
+}
+
+/// The demo data, with a card's changes and its file's diff answered by the test.
+struct BigDiff {
+    demo: DemoSource,
+    changes: serde_json::Value,
+    diff: serde_json::Value,
+}
+
+impl hersir_tui::source::Source for BigDiff {
+    fn call(&self, cmd: &str, args: serde_json::Value) -> hersir_tui::source::Answer<serde_json::Value> {
+        match cmd {
+            "card_changes" => Ok(self.changes.clone()),
+            "card_file_diff" => Ok(self.diff.clone()),
+            _ => self.demo.call(cmd, args),
+        }
+    }
+
+    fn connection(&self) -> hersir_tui::source::Connection {
+        self.demo.connection()
+    }
+}
+
+/// NO_COLOR on a known background: no colour at all, as before.
+#[test]
+fn no_color_on_a_known_background_draws_without_colour() {
+    let (mode, ground) = theme::pick(None, || theme::parse_background(DARK_OSC11), &env(&[]));
+    let t = Theme::chosen(mode, Some(Colors::TrueColor), env(&[("NO_COLOR", "1"), ("COLORTERM", "truecolor")])).on(ground);
+    assert_eq!(t.colors, Colors::Off);
+    assert_eq!(t.base().bg, None, "the screen sets no background");
+    for (keys, s) in screens(t, 120, 40) {
+        for y in 0..40 {
+            for x in 0..120 {
+                let c = s.cell(x, y);
+                assert!(c.fg == Color::Reset && c.bg == Color::Reset, "a colour at {x},{y} after {keys:?}: {c:?}");
+            }
+        }
     }
 }
 

@@ -97,8 +97,10 @@ The Chief's Claude Code or Codex session (GA-413), running in a Hersir terminal 
 drawn through hersir-tui's own terminal emulator (`emulator.rs`, on the `vt100` crate), so it looks as it does on its
 own: its colours (the 16 the terminal's own, 256 and truecolor; truecolor turned to the nearest of 256 where the terminal
 has no truecolor), bold, dim, italic, underline and inverse, wide characters (emoji, CJK), the cursor where the CLI puts
-it, and its menus and permission prompts. Its default colours are Hersir's (`text` on `island`), and a CLI that asks its
-terminal's colours (OSC 10 and 11) gets those. Under 120 columns it is one of the panes (`Chief  Board`); in `hersir-tui
+it, and its menus and permission prompts. Its default colours are the screen's (Colours): `text` on your terminal's own
+background with the theme on auto, on `island` with a fixed theme. A CLI that asks its terminal's colours (OSC 10 and
+11) gets `text` and the terminal's own background as hersir-tui read it at start; `island` when only `COLORFGBG` said
+it, or with a fixed theme. Under 120 columns it is one of the panes (`Chief  Board`); in `hersir-tui
 chief` the only one.
 
 ```text
@@ -1618,7 +1620,7 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 
 | Token | Dark | Light | Draws |
 |---|---|---|---|
-| `island` (`bg`) | `#181a1c` | `#ffffff` | The screen |
+| `island` (`bg`) | `#181a1c` | `#ffffff` | The screen, with a fixed theme or when the terminal didn't say its background; on auto hersir-tui draws on your terminal's own background |
 | `text` | `#ededf0` | `#14161b` | Titles, values, Markdown |
 | `text-2` | `#a5a8b1` | `#4b4f59` | Ids, who has a card, the project |
 | `text-3` | `#8a8e98` | `#636772` | Property names, counts, `No cards`, times, `? keys` |
@@ -1645,8 +1647,15 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 - **Dark or light** as the terminal's background is (`theme = "auto"`, the default): hersir-tui asks the terminal its
   background colour (OSC 11, followed by DA1 so a terminal that doesn't answer costs nothing; at most 0.5 s for one that
   answers neither) and takes light when it is light; without an answer `COLORFGBG` (Konsole, rxvt) decides, else dark.
-  Not asked on Windows. `theme = "dark"` or `"light"` in config.toml, or `--theme dark` or `light`, fixes it. Both paint
-  their own `island` background, so light reads the same in a dark terminal.
+  Not asked on Windows. `theme = "dark"` or `"light"` in config.toml, or `--theme dark` or `light`, fixes it.
+- **The background.** With the theme on auto, hersir-tui draws on your terminal's own background (GA-430): once the
+  terminal said it (its OSC 11 answer, or `COLORFGBG`), the screen, every pane, the sidebar, the status bar and the
+  Chief's pane (the CLI's default background, and the area past its screen) paint none of their own (Reset). What has a
+  fill keeps it: the selected card or line (`selected`), what floats (`float`), code blocks (`side`), `code` in text
+  (`raised`) and the diff lines (`diff-*`); the text colours are the same. A fixed theme paints Hersir's own `island`,
+  so light reads the same in a dark terminal. So does auto when the terminal said nothing (no OSC 11 answer and no
+  `COLORFGBG`, as on Windows, where it isn't asked and its terminals set no `COLORFGBG`), so the text stays readable:
+  dark on `island`.
 - **Truecolor** (`color = "auto"`, the default: `COLORTERM=truecolor` or `24bit`; else `TERM` ending in `-direct` or
   naming a terminal with 24-bit colour, `xterm-kitty`, `xterm-ghostty`, `alacritty`, `wezterm`, `foot`, `contour`; or
   `TERM_PROGRAM` `iTerm.app`, `WezTerm`, `ghostty` or `vscode`; or Windows Terminal's `WT_SESSION`): the tokens' values.
@@ -1672,7 +1681,8 @@ every setting is its default. `crates/hersir-tui/src/config.rs` reads it.
 # file. Each setting below has its default; keep only the ones you change. hersir-tui never writes this file. A wrong
 # value is named in the status bar, and its default is used.
 
-# The colours: auto (light or dark from the terminal's background), dark or light. --theme overrides it.
+# The colours: auto (light or dark from the terminal's background, and drawn on it), dark or light (on Hersir's own
+# background). --theme overrides it.
 theme = "auto"
 # How many colours: auto (from COLORTERM and TERM), truecolor, 256 or none. NO_COLOR=1 always means none.
 color = "auto"

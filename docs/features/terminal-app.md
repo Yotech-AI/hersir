@@ -71,7 +71,7 @@ The keys are plain keys, with Ctrl+C and Ctrl+], so tmux's, Zellij's and Herdr's
 
 hersir-tui reads its settings from `~/.config/hersir/config.toml` (`$XDG_CONFIG_HOME/hersir/config.toml` when that is set) on Linux and macOS, and `%APPDATA%\Hersir\config.toml` on Windows; `--config <file>` reads another one. It only reads the file, never writes it, so your comments stay. Without it every setting is its default. `hersir-tui --print-config` prints every setting with its default and what it does, as a file to start from.
 
-- `theme`: `auto` (light or dark from the terminal's background), `dark` or `light`; `color`: how many colours.
+- `theme`: `auto` (light or dark from the terminal's background, and hersir-tui draws on your terminal's own background), `dark` or `light` (Hersir's own background, the same in any terminal); `color`: how many colours.
 - `mouse`, `bell`, `title` and `status`: clicks and the wheel, the bell when something new needs you while the terminal isn't focused, the terminal's title (like "Hersir · 2 need you"), and Hersir's state for the terminal around it.
 - `[layout]`: where the Chief's pane is (left, right or off), its width, and the view hersir-tui opens on (the board, the Inbox or the Chief's session).
 - `[keys]`: your own keys, like `">" = "\\"`.
