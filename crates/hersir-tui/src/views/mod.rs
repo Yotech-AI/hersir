@@ -105,7 +105,7 @@ pub enum Reply {
     Keys,
     /// Closes hersir-tui (`q`, `>quit`).
     Quit,
-    /// Opens Hersir's command line over this view (`>` at the start of a message in the Chief's pane). A `>` typed
+    /// Opens Hersir's command line over this view (`>` in the Chief's pane, at any time). A `>` typed
     /// first in it closes it and goes back to this view as one plain `>` (`View::command("type", ">")`), so `>>` types
     /// a `>`.
     Cmd,
@@ -201,7 +201,7 @@ pub trait View {
     }
     /// It is a terminal now (the Chief's pane, its session open, also while it shows elsewhere: GA-423): while its pane
     /// has the focus every key is its, Ctrl+C, q, ?, i, Tab, Esc, `/` and `:` too, but the leave key (`keys::is_leave`);
-    /// the command key (`>`, or where `[keys]` moved it) at a message's start it answers with `Reply::Cmd`.
+    /// the command key (`>`, or where `[keys]` moved it) it answers with `Reply::Cmd`, at any time.
     fn terminal(&self) -> bool {
         false
     }

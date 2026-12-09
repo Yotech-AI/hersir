@@ -199,7 +199,7 @@ pub struct App {
     pub history: Vec<String>,
     /// The sidebar (`>sidebar`).
     pub side: Sidebar,
-    /// The command line was opened from this pane's terminal (`>` at a message's start): `>` typed first goes back to it.
+    /// The command line was opened from this pane's terminal (`>`, at any time): `>` typed first goes back to it.
     pub cmd_term: Option<usize>,
     /// `hersir-tui chief`: only the Chief's pane, full screen; Ctrl+] closes hersir-tui (the session keeps running in
     /// Hersir). A command that shows another pane (`>board show`, `>card GA-12`) turns it into the full layout.

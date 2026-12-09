@@ -2,8 +2,8 @@
 //! moves the key: the new key does what the old one did, in every view, and the old one does nothing (in the Chief's
 //! pane it goes to the CLI). Only where hersir-tui reads keys as keys: while something takes text (the command line, a
 //! find, the questions, the Chief's CLI) every key is the text it types. Two keys are hersir-tui's own in the Chief's
-//! pane too: the command key (`>` at a message's start, `is_command`) and Ctrl+] (`is_leave`), so their bindings count
-//! there as well.
+//! pane too: the command key (`>` at any time, `is_command`) and Ctrl+] (`is_leave`), so their bindings count there as
+//! well.
 //!
 //! A binding is refused, with a line that says why, when its key isn't one of hersir-tui's, when the new key already does
 //! something else (and isn't moved itself), when two bindings take the same new key, or for Ctrl+C, which always closes.
@@ -245,7 +245,7 @@ impl Bindings {
         self.moved.iter().find(|(old, _)| old.same(&key)).map_or(key, |(_, new)| *new)
     }
 
-    /// The command key (`>`, or where `[keys]` moved it): in the Chief's pane at a message's start too.
+    /// The command key (`>`, or where `[keys]` moved it): in the Chief's pane too, at any time.
     pub fn is_command(&self, k: &KeyEvent) -> bool {
         self.now(COMMAND).matches(k)
     }
