@@ -106,7 +106,7 @@ async fn a_chat_turn_runs_tools_and_saves_the_conversation() {
     assert_eq!(msgs.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(), ["user", "agent", "tool", "agent"]);
     assert_eq!(msgs[0].body_md.as_deref(), Some("create task Chat probe task in KADE"));
     assert_eq!(msgs[1].body_md.as_deref(), Some("Sure, on it."));
-    assert_eq!(msgs[2].tool_name.as_deref(), Some("mcp__gizai__create_task"));
+    assert_eq!(msgs[2].tool_name.as_deref(), Some("mcp__hersir__create_task"));
     let tool = msgs[2].tool.as_ref().unwrap();
     assert_eq!(tool["isError"], false);
     let result: Value = serde_json::from_str(tool["result"].as_str().unwrap()).unwrap();
@@ -124,7 +124,7 @@ async fn a_chat_turn_runs_tools_and_saves_the_conversation() {
     for f in ["--restricted", "--include-partial-messages", "--strict-mcp-config", "--session-id"] {
         assert!(argv.contains(&f.to_string()), "missing {f}: {argv:?}");
     }
-    assert_eq!(argv.last().map(String::as_str), Some("--allowedTools=mcp__gizai"), "GA-318: one argument, last: {argv:?}");
+    assert_eq!(argv.last().map(String::as_str), Some("--allowedTools=mcp__hersir"), "GA-318: one argument, last: {argv:?}");
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
     assert!(sys.contains("Team Lead") && sys.contains("GIZAI_RESULT"), "{sys}");
     // the UI heard about it as it happened (GA-191: the turn's last batch goes within 50 ms of its end)

@@ -36,13 +36,13 @@ describe("the cards an answer links (Open GA-12)", () => {
 describe("Open board: the answer made or moved cards", () => {
   const tool = (name: string, tool: Record<string, unknown> | null) => ({ toolName: name, tool });
   it("after Hersir's create_task or move_task that ended without an error", () => {
-    expect(madeOrMoved([tool("mcp__gizai__create_task", { result: "{}", isError: false })])).toBe(true);
-    expect(madeOrMoved([tool("mcp__gizai__list_tasks", { result: "[]" }), tool("mcp__gizai__move_task", { result: "{}" })])).toBe(true);
+    expect(madeOrMoved([tool("mcp__hersir__create_task", { result: "{}", isError: false })])).toBe(true);
+    expect(madeOrMoved([tool("mcp__hersir__list_tasks", { result: "[]" }), tool("mcp__hersir__move_task", { result: "{}" })])).toBe(true);
   });
   it("not after one that failed or hasn't ended, another tool, or another server's tool of that name", () => {
-    expect(madeOrMoved([tool("mcp__gizai__move_task", { result: "no such column", isError: true })])).toBe(false);
-    expect(madeOrMoved([tool("mcp__gizai__create_task", { input: {} })]), "still running: no result yet").toBe(false);
-    expect(madeOrMoved([tool("mcp__gizai__update_task", { result: "{}" }), tool("mcp__gizai__comment_task", { result: "{}" })])).toBe(false);
+    expect(madeOrMoved([tool("mcp__hersir__move_task", { result: "no such column", isError: true })])).toBe(false);
+    expect(madeOrMoved([tool("mcp__hersir__create_task", { input: {} })]), "still running: no result yet").toBe(false);
+    expect(madeOrMoved([tool("mcp__hersir__update_task", { result: "{}" }), tool("mcp__hersir__comment_task", { result: "{}" })])).toBe(false);
     expect(madeOrMoved([tool("move_task", { result: "{}" }), tool("mcp__other__create_task", { result: "{}" })])).toBe(false);
     expect(madeOrMoved([])).toBe(false);
   });

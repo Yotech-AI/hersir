@@ -223,12 +223,14 @@ describe("nameProblem", () => {
   });
 
   it("keeps Hersir's own names, in any case, as in TAKEN in crates/gizai-core", () => {
-    expect(TAKEN_NAMES).toEqual(["gizai", "chrome-devtools"]);
-    expect(rust("crates/gizai-core/src/mcp_servers.rs")).toContain('pub const TAKEN: [&str; 2] = ["gizai", "chrome-devtools"];');
+    expect(TAKEN_NAMES).toEqual(["hersir", "gizai", "chrome-devtools"]);
+    expect(rust("crates/gizai-core/src/mcp_servers.rs")).toContain('pub const TAKEN: [&str; 3] = ["hersir", "gizai", "chrome-devtools"];');
     expect(nameProblem("Gizai", [])).toBe("Gizai is Hersir's own: give the server another name");
     expect(nameProblem("chrome-devtools", [])).toBe("chrome-devtools is Hersir's own: give the server another name");
-    // GA-231: the server name stays gizai, so a server named hersir is no one's own
-    expect(nameProblem("hersir", [])).toBeNull();
+    // GA-433: the Chief's server is called hersir now, and gizai, its name before, stays taken
+    expect(nameProblem("hersir", [])).toBe("hersir is Hersir's own: give the server another name");
+    expect(nameProblem("HERSIR", [])).toBe("HERSIR is Hersir's own: give the server another name");
+    expect(nameProblem("gizai", [])).toBe("gizai is Hersir's own: give the server another name");
     // GA-232: the backend's refusal in the same words, with Hersir
     expect(rust("crates/gizai-core/src/mcp_servers.rs")).toContain('"{name} is Hersir\'s own: give the server another name"');
   });

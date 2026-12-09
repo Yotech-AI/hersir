@@ -102,7 +102,7 @@ async fn team_lead_notes_exist_after_the_first_answer_and_a_fact_saved_in_one_th
     let (second, _) = t.turn(None, "Please remember this.\nFAKE_REMEMBER Jeffrey wants invoices in euros").await;
     assert_ne!(first, second);
     let msgs = chat::messages(&t.st.db, &second).unwrap();
-    let tool = msgs.iter().find(|m| m.tool_name.as_deref() == Some("mcp__gizai__memory_append")).expect("the tool ran");
+    let tool = msgs.iter().find(|m| m.tool_name.as_deref() == Some("mcp__hersir__memory_append")).expect("the tool ran");
     assert_eq!(tool.tool.as_ref().unwrap()["isError"], false, "{:?}", tool.tool);
     let n = t.notes();
     assert_eq!(n.current_version, 2);

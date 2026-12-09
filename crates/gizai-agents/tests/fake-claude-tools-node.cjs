@@ -22,7 +22,7 @@ try {
 } catch {}
 const init = {
   type: "system", subtype: "init", cwd: home, session_id: "S", model: "claude-opus-5-5",
-  tools: ["Task", "Bash", "Read", "WebSearch", "WebFetch", "mcp__gizai__get_overview"], mcp_servers: [],
+  tools: ["Task", "Bash", "Read", "WebSearch", "WebFetch", "mcp__hersir__get_overview"], mcp_servers: [],
 };
 const said = {
   stderr: "Claude Code warming up\r\nError: GA80 the last thing Claude Code said\r\n\r\n   \n",

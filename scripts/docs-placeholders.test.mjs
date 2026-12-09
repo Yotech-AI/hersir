@@ -77,7 +77,8 @@ describe("the lines that had one show their word, in code", () => {
 describe("docs/memory.md's kept names and lists, and docs/settings.md's table", () => {
   const memory = parse(read("docs/memory.md")).html;
   const LINES = [
-    "through the <code>gizai</code> tools",
+    // GA-433: "the `gizai` tools" became "Hersir's tools"
+    "the project's docs through Hersir's tools",
     "(no <code>gizai-mcp</code> helper, its CLI not found)",
     '"Needs <code>&lt;you&gt;</code>: why"',
     '" (<code>&lt;agent name&gt;</code>)" added',

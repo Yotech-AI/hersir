@@ -961,8 +961,20 @@ fn decode_uri_component(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// The tools whose result says that they put a card on the waiting-for-OK hold (`HOLDING` in src/lib/pending.ts).
-const HOLDING: [&str; 3] = ["mcp__gizai__create_task", "mcp__gizai__move_task", "mcp__gizai__update_task"];
+/// GA-433: how a chat's tool messages name Hersir's own tools: `mcp__hersir__<tool>`, and `mcp__gizai__<tool>` in messages
+/// from before GA-433, when Hersir's server in the Chief's MCP config was called gizai (`PREFIXES` in src/lib/chat.ts).
+pub const OWN_TOOL_PREFIXES: [&str; 2] = ["mcp__hersir__", "mcp__gizai__"];
+
+/// GA-433: the tool of Hersir's own that a chat's tool message names (`OWN_TOOL_PREFIXES`), without its prefix:
+/// `mcp__hersir__create_task` and `mcp__gizai__create_task` both give `create_task`. None for any other tool.
+pub fn own_tool(name: &str) -> Option<&str> {
+    OWN_TOOL_PREFIXES.iter().find_map(|p| name.strip_prefix(p))
+}
+
+/// The tools whose result says that they put a card on the waiting-for-OK hold (`HOLDING` in src/lib/pending.ts), by
+/// both their names (`OWN_TOOL_PREFIXES`).
+const HOLDING: [&str; 6] = ["mcp__hersir__create_task", "mcp__hersir__move_task", "mcp__hersir__update_task",
+                            "mcp__gizai__create_task", "mcp__gizai__move_task", "mcp__gizai__update_task"];
 
 /// GA-420: each tool message in a chat whose result put a card on the waiting-for-OK hold, in the order written
 /// (`MessagesPage::held`, `hold_of`).
@@ -1166,7 +1178,7 @@ fn handover_entry(m: &ChatMessage) -> Option<String> {
         "system" if is_decision_note(m) => Some(format!("(Hersir: {})", body())),
         "tool" => {
             let name = m.tool_name.clone().unwrap_or_default();
-            let name = name.trim_start_matches("mcp__gizai__");
+            let name = own_tool(&name).unwrap_or(&name);
             let tool = m.tool.clone().unwrap_or(Value::Null);
             let target = tool_target(tool.get("input").unwrap_or(&Value::Null));
             let on = if target.is_empty() { String::new() } else { format!(" ({target})") };

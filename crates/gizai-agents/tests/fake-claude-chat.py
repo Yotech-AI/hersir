@@ -90,7 +90,8 @@ if resume and ("FAKE_LOST_SESSION" in prompt or sessions().get(resume, account) 
     print(f"No conversation found with session ID: {resume}", file=sys.stderr)
     sys.exit(1)
 
-server = json.load(open(config))["mcpServers"]["gizai"]
+# GA-433: Hersir names its own server hersir; like Claude Code, the tools take the config's key (mcp__hersir__<tool>)
+server = json.load(open(config))["mcpServers"]["hersir"]
 env = dict(os.environ)
 env.update(server.get("env", {}))
 mcp = subprocess.Popen([server["command"], *server.get("args", [])], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, bufsize=1)
@@ -113,7 +114,7 @@ else:
     names = []
 remember(sid)
 out({"type": "system", "subtype": "init", "session_id": sid, "model": "fake-model",
-     "tools": ["Read"] + ["mcp__gizai__" + n for n in names], "mcp_servers": [{"name": "gizai", "status": status}]})
+     "tools": ["Read"] + ["mcp__hersir__" + n for n in names], "mcp_servers": [{"name": "hersir", "status": status}]})
 
 def end_mcp():
     try:
@@ -219,7 +220,7 @@ else:
     column = re.search(r"^FAKE_COLUMN (.+)$", prompt, re.M)
     if m and column:
         args["column"] = column.group(1).strip()
-out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "mcp__gizai__" + name, "input": args}]}, "session_id": sid})
+out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "mcp__hersir__" + name, "input": args}]}, "session_id": sid})
 res = rpc(3, "tools/call", {"name": name, "arguments": args}).get("result", {"content": [{"type": "text", "text": "no answer"}], "isError": True})
 text = res["content"][0]["text"]
 out({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": [{"type": "text", "text": text}], "is_error": res.get("isError", False)}]}, "session_id": sid})

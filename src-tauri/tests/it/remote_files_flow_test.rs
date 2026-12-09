@@ -528,7 +528,7 @@ fn a_page_of_a_long_chat_on_pc_stays_in_the_session_where_the_whole_chat_comes_a
         let m = if i % 2 == 0 {
             NewMessage { thread_id: thread.clone(), role: "user".into(), author_id: Some(pc.st.you_id.clone()), body_md: Some(format!("Question {i}")), ..Default::default() }
         } else {
-            NewMessage { thread_id: thread.clone(), role: "tool".into(), author_id: Some(lead.clone()), tool_name: Some("mcp__gizai__get_task".into()),
+            NewMessage { thread_id: thread.clone(), role: "tool".into(), author_id: Some(lead.clone()), tool_name: Some("mcp__hersir__get_task".into()),
                 tool: Some(json!({ "id": format!("call-{i}"), "input": { "id": "KADE-1" }, "result": result, "isError": false })), ..Default::default() }
         };
         chat::add_message(&pc.st.db, m).unwrap();

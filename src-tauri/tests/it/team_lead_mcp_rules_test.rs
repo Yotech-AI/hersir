@@ -125,24 +125,26 @@ fn kept_after_outside(name: &str) -> String {
 // ---- what counts as outside ----
 
 #[test]
-fn outside_tools_are_all_but_read_glob_grep_and_gizais_own() {
-    for inside in ["Read", "Glob", "Grep", "mcp__gizai__get_overview", "mcp__gizai__set_agent_status", "mcp__gizai__x"] {
+fn outside_tools_are_all_but_read_glob_grep_and_hersirs_own() {
+    for inside in ["Read", "Glob", "Grep", "mcp__hersir__get_overview", "mcp__hersir__set_agent_status", "mcp__hersir__x"] {
         assert!(!app_chat::is_outside_tool(inside), "{inside} is not outside");
     }
     for outside in ["mcp__otus__list", "mcp__otus__search", "WebSearch", "WebFetch", "mcp__chrome-devtools__navigate_page", "mcp__chrome-devtools__x",
-                    "Bash", "Edit", "Write", "Task", "mcp__gizai", "mcp__gizaiX__get_overview", "mcp__linear__create_issue", "read", "mcp__Gizai__get_overview"] {
+                    "Bash", "Edit", "Write", "Task", "mcp__hersir", "mcp__gizaiX__get_overview", "mcp__linear__create_issue", "read", "mcp__Gizai__get_overview",
+                    // GA-433: a live call by the old name is another server's (one of your own called gizai, in the terminal)
+                    "mcp__hersirX__get_overview", "mcp__Hersir__get_overview", "mcp__gizai__get_overview", "mcp__gizai__set_agent_status"] {
         assert!(app_chat::is_outside_tool(outside), "{outside} is outside");
     }
 }
 
-/// Claude Code names a server's tools mcp__<server>__<tool>. A server called "gizai_" or "gizai__notes" would have tools
-/// named mcp__gizai___x or mcp__gizai__notes__x, which pass for Gizai's own: either such a name can't be saved, or its
-/// tools count as outside.
+/// Claude Code names a server's tools mcp__<server>__<tool>. A server called "hersir_" or "hersir__notes" (GA-433; gizai_
+/// and gizai__notes before) would have tools named mcp__hersir___x or mcp__hersir__notes__x, which pass for Hersir's own:
+/// either such a name can't be saved, or its tools count as outside.
 #[test]
 fn a_server_whose_tools_would_pass_for_gizais_own_is_refused_or_counts_as_outside() {
     let t = setup();
     let mut passing = vec![];
-    for name in ["gizai_", "gizai__notes", "gizai___x"] {
+    for name in ["hersir_", "hersir__notes", "hersir___x", "gizai_", "gizai__notes", "gizai___x"] {
         let saved = core_mcp::save(&t.st.db, McpServer { name: name.into(), transport: "stdio".into(), command: "/opt/x".into(), ..Default::default() });
         let tool = format!("mcp__{name}__search");
         if saved.is_ok() && !app_chat::is_outside_tool(&tool) {
@@ -157,7 +159,7 @@ fn a_server_whose_tools_would_pass_for_gizais_own_is_refused_or_counts_as_outsid
 #[test]
 fn server_names_with_two_underscores_or_a_trailing_one_are_refused_and_their_tools_count_as_outside() {
     let t = setup();
-    for name in ["gizai_", "gizai__notes", "gizai___x", "otus__x", "otus_", "a__b", "__otus", "Otus__Notes"] {
+    for name in ["hersir_", "hersir__notes", "hersir___x", "gizai_", "gizai__notes", "gizai___x", "otus__x", "otus_", "a__b", "__otus", "Otus__Notes"] {
         let e = core_mcp::save(&t.st.db, McpServer { name: name.into(), transport: "stdio".into(), command: "/opt/x".into(), ..Default::default() })
             .expect_err(name).to_string();
         // GA-318: "__otus" doesn't start with a letter, and hears that first
@@ -165,7 +167,7 @@ fn server_names_with_two_underscores_or_a_trailing_one_are_refused_and_their_too
         assert!(e.contains(why) && e.contains(&format!("\"{name}\"")), "{name}: {e}");
         assert!(!core_mcp::clear_in_tool_names(name), "{name}");
     }
-    for name in ["notes", "my_server", "otus-os", "a_b_c", "x-_y", "gizai-notes", "otus2"] {
+    for name in ["notes", "my_server", "otus-os", "a_b_c", "x-_y", "gizai-notes", "hersir-notes", "otus2"] {
         core_mcp::save(&t.st.db, McpServer { name: name.into(), transport: "stdio".into(), command: "/opt/x".into(), ..Default::default() })
             .unwrap_or_else(|e| panic!("{name}: {e}"));
     }
@@ -175,10 +177,10 @@ fn server_names_with_two_underscores_or_a_trailing_one_are_refused_and_their_too
     let mut otus = core_mcp::list(&t.st.db).unwrap().into_iter().find(|s| s.id == t.otus).unwrap();
     otus.name = "otus__x".into();
     assert!(core_mcp::save(&t.st.db, otus).is_err());
-    for outside in ["mcp__gizai__", "mcp__gizai___x", "mcp__gizai____x", "mcp__gizai__notes__search", "mcp__gizai__notes__", "mcp__gizai_x__y"] {
+    for outside in ["mcp__hersir__", "mcp__hersir___x", "mcp__hersir____x", "mcp__hersir__notes__search", "mcp__hersir__notes__", "mcp__gizai_x__y"] {
         assert!(app_chat::is_outside_tool(outside), "{outside} is outside");
     }
-    for inside in ["mcp__gizai__create_task", "mcp__gizai__start_agent_run", "mcp__gizai__get_overview"] {
+    for inside in ["mcp__hersir__create_task", "mcp__hersir__start_agent_run", "mcp__hersir__get_overview"] {
         assert!(!app_chat::is_outside_tool(inside), "{inside} is Gizai's own");
     }
 }
@@ -447,7 +449,7 @@ async fn after_an_answer_used_an_outside_tool_set_agent_status_is_kept_also_in_t
     let (thread, s) = turn(&st, None, &format!("OUTSIDE Look up the release notes in Otus, then {pause}")).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let msgs = tool_messages(&st, &thread);
-    assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["mcp__otus__search", "mcp__gizai__set_agent_status"], "{msgs:?}");
+    assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["mcp__otus__search", "mcp__hersir__set_agent_status"], "{msgs:?}");
     let (_, is_error, text) = &msgs[1];
     assert!(*is_error && refused_after_outside(text, "set_agent_status"), "the tool result is the refusal: {msgs:?}");
     assert_eq!(team::agent(&st.db, &t.backend).unwrap().status, "active", "nothing paused");
@@ -457,7 +459,7 @@ async fn after_an_answer_used_an_outside_tool_set_agent_status_is_kept_also_in_t
     assert_eq!(s.status, "succeeded", "{s:?}");
     let msgs = tool_messages(&st, &thread);
     let last = msgs.last().unwrap();
-    assert!(last.0 == "mcp__gizai__set_agent_status" && last.1 && refused_after_outside(&last.2, "set_agent_status"), "{msgs:?}");
+    assert!(last.0 == "mcp__hersir__set_agent_status" && last.1 && refused_after_outside(&last.2, "set_agent_status"), "{msgs:?}");
     assert_eq!(team::agent(&st.db, &t.backend).unwrap().status, "active", "nothing paused");
     assert_eq!(app_chat::used_outside(&st, &thread).as_deref(), Some("mcp__otus__search"), "the chat keeps its mark");
     // and a third message that uses an outside tool again is kept too
@@ -476,7 +478,7 @@ async fn a_gizai_call_that_comes_in_just_before_the_stream_shows_the_outside_too
     let (thread, s) = turn(&st, None, r#"OUTSIDE_LATE CALL set_agent_status {"agent": "Backend Agent", "status": "paused"}"#).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let msgs = tool_messages(&st, &thread);
-    let gizai = msgs.iter().find(|m| m.0 == "mcp__gizai__set_agent_status").unwrap_or_else(|| panic!("{msgs:?}"));
+    let gizai = msgs.iter().find(|m| m.0 == "mcp__hersir__set_agent_status").unwrap_or_else(|| panic!("{msgs:?}"));
     assert!(gizai.1 && refused_after_outside(&gizai.2, "set_agent_status"), "{msgs:?}");
     assert_eq!(team::agent(&st.db, &t.backend).unwrap().status, "active");
 }
@@ -532,7 +534,7 @@ async fn a_gizai_call_the_stream_shows_a_second_late_next_to_an_outside_tool_is_
         assert_eq!(s.status, "succeeded", "{words} {call}: {s:?}");
         let name = call.split_whitespace().nth(1).unwrap();
         let msgs = tool_messages(&st, &thread);
-        let gizai = msgs.iter().find(|m| m.0 == format!("mcp__gizai__{name}")).unwrap_or_else(|| panic!("{words} {call}: {msgs:?}"));
+        let gizai = msgs.iter().find(|m| m.0 == format!("mcp__hersir__{name}")).unwrap_or_else(|| panic!("{words} {call}: {msgs:?}"));
         assert!(gizai.1 && refused_after_outside(&gizai.2, name), "{words} {call}: {msgs:?}");
         let took = call_took(&st, &thread);
         assert!(took >= Duration::from_millis(900), "{words} {call}: answered after {took:?}, before the stream showed the call");
@@ -563,7 +565,7 @@ async fn a_call_the_stream_doesnt_show_in_time_is_refused_with_a_reason_and_chan
     let (thread, s) = turn(&st, None, &format!("GIZAI_LATE META META_ID=toolu_other {PAUSE}")).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let msgs = tool_messages(&st, &thread);
-    let gizai = msgs.iter().find(|m| m.0 == "mcp__gizai__set_agent_status").unwrap_or_else(|| panic!("{msgs:?}"));
+    let gizai = msgs.iter().find(|m| m.0 == "mcp__hersir__set_agent_status").unwrap_or_else(|| panic!("{msgs:?}"));
     assert!(gizai.1 && refused_unseen(&gizai.2, "set_agent_status"), "{msgs:?}");
     assert!(call_took(&st, &thread) >= tools::SHOWN_WAIT - Duration::from_millis(50), "{:?}", call_took(&st, &thread));
     assert_eq!(team::agent(&st.db, &t.backend).unwrap().status, "active", "nothing paused");
@@ -593,7 +595,7 @@ async fn a_call_the_stream_shows_without_an_outside_tool_acts_without_a_wait_any
         let (thread, s) = turn(&st, None, &format!("{words} {PAUSE}")).await;
         assert_eq!(s.status, "succeeded", "{words}: {s:?}");
         let msgs = tool_messages(&st, &thread);
-        assert_eq!(msgs.last().map(|m| (m.0.as_str(), m.1)), Some(("mcp__gizai__set_agent_status", false)), "{words}: {msgs:?}");
+        assert_eq!(msgs.last().map(|m| (m.0.as_str(), m.1)), Some(("mcp__hersir__set_agent_status", false)), "{words}: {msgs:?}");
         assert_eq!(team::agent(&st.db, &t.backend).unwrap().status, "paused", "{words}");
         let took = call_took(&st, &thread);
         assert!(took < Duration::from_millis(1500), "{words}: the call took {took:?}");
@@ -716,7 +718,7 @@ async fn memory_writes_in_a_chat_that_used_an_outside_tool_are_refused_also_in_t
     let (thread, s) = turn(&st, None, &format!("OUTSIDE Read the release notes in Otus and remember when they go out. {append}")).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let msgs = tool_messages(&st, &thread);
-    assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["mcp__otus__search", "mcp__gizai__memory_append"], "{msgs:?}");
+    assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["mcp__otus__search", "mcp__hersir__memory_append"], "{msgs:?}");
     assert!(msgs[1].1 && refused_after_outside(&msgs[1].2, "memory_append"), "the tool result is the refusal: {msgs:?}");
     // the answer made Chief/Notes from its template, and nothing more
     let notes = memory::get(&st.db, &lead, "Chief/Notes").unwrap();
@@ -727,7 +729,7 @@ async fn memory_writes_in_a_chat_that_used_an_outside_tool_are_refused_also_in_t
     let (_, s) = turn(&st, Some(thread.clone()), &format!("Yes, save that. {append}")).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let last = tool_messages(&st, &thread).pop().unwrap();
-    assert!(last.0 == "mcp__gizai__memory_append" && last.1 && refused_after_outside(&last.2, "memory_append"), "{last:?}");
+    assert!(last.0 == "mcp__hersir__memory_append" && last.1 && refused_after_outside(&last.2, "memory_append"), "{last:?}");
     assert_eq!(memory::get(&st.db, &lead, "Chief/Notes").unwrap().current_version, 1, "nothing appended");
     let (other, s) = turn(&st, None, &format!("Remember: {append}")).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
@@ -742,13 +744,13 @@ async fn memory_writes_in_a_chat_that_used_an_outside_tool_are_refused_also_in_t
         let (_, s) = turn(&st, Some(thread.clone()), &format!("{words} {write}")).await;
         assert_eq!(s.status, "succeeded", "{s:?}");
         let last = tool_messages(&st, &thread).pop().unwrap();
-        assert!(last.0 == "mcp__gizai__memory_write" && last.1 && refused_after_outside(&last.2, "memory_write"), "{words}: {last:?}");
+        assert!(last.0 == "mcp__hersir__memory_write" && last.1 && refused_after_outside(&last.2, "memory_write"), "{words}: {last:?}");
         assert!(memory::find(&st.db, "Lessons/Release notes").unwrap().is_none(), "{words}: no note made");
     }
     let (_, s) = turn(&st, Some(other.clone()), &format!("Confirmed. {write}")).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let last = tool_messages(&st, &other).pop().unwrap();
-    assert_eq!((last.0.as_str(), last.1), ("mcp__gizai__memory_write", false), "{last:?}");
+    assert_eq!((last.0.as_str(), last.1), ("mcp__hersir__memory_write", false), "{last:?}");
     let lesson = memory::get(&st.db, &lead, "Lessons/Release notes").unwrap();
     assert_eq!((lesson.current_version, lesson.body_md.as_str()), (1, "Release notes go out on Fridays."));
 
@@ -756,7 +758,7 @@ async fn memory_writes_in_a_chat_that_used_an_outside_tool_are_refused_also_in_t
     let (_, s) = turn(&st, Some(thread.clone()), r#"OUTSIDE_LATE CALL memory_move {"note": "Lessons/Release notes", "to": "Decisions/"}"#).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let msgs = tool_messages(&st, &thread);
-    let moved = msgs.iter().rfind(|m| m.0 == "mcp__gizai__memory_move").unwrap_or_else(|| panic!("{msgs:?}"));
+    let moved = msgs.iter().rfind(|m| m.0 == "mcp__hersir__memory_move").unwrap_or_else(|| panic!("{msgs:?}"));
     assert!(moved.1 && refused_after_outside(&moved.2, "memory_move"), "{msgs:?}");
     assert!(memory::find(&st.db, "Lessons/Release notes").unwrap().is_some() && memory::find(&st.db, "Decisions/Release notes").unwrap().is_none());
 
@@ -826,11 +828,11 @@ async fn a_board_check_gets_no_tool_from_outside_gizai_even_with_the_team_leads_
     let check = last_call();
     let check_argv = argv(&check);
     assert!(check["prompt"].as_str().unwrap().contains("Export invoices"), "this is the board check's call: {check}");
-    assert_eq!(check["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["gizai"], "only Gizai's server: {check}");
+    assert_eq!(check["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hersir"], "only Hersir's server, hersir (GA-433): {check}");
     assert!(check_argv.contains(&"--strict-mcp-config".to_string()), "{check_argv:?}");
     assert_eq!(check_argv.iter().filter(|a| *a == "--mcp-config").count(), 1, "{check_argv:?}");
     assert_eq!(values(&check_argv, "--tools"), ["Read,Glob,Grep"], "{check_argv:?}");
-    assert_eq!(values(&check_argv, "--allowedTools"), ["mcp__gizai"], "{check_argv:?}");
+    assert_eq!(values(&check_argv, "--allowedTools"), ["mcp__hersir"], "{check_argv:?}");
     // nothing else names an outside tool or server (the system prompt's text aside)
     let sys = check_argv.iter().position(|a| a == "--append-system-prompt").map(|i| i + 1);
     for (i, a) in check_argv.iter().enumerate().filter(|(i, _)| Some(*i) != sys) {
@@ -1123,7 +1125,7 @@ async fn in_a_chat_after_an_outside_tool_cards_wait_on_hold_also_in_the_next_mes
     let (thread, s) = turn(&st, None, &format!("OUTSIDE Read the release notes in Otus, then {move_it}")).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let msgs = tool_messages(&st, &thread);
-    assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["mcp__otus__search", "mcp__gizai__move_task"], "{msgs:?}");
+    assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["mcp__otus__search", "mcp__hersir__move_task"], "{msgs:?}");
     assert!(!msgs[1].1 && says_waiting(&msgs[1].2, "KADE-1"), "the move works and its result says the card waits: {msgs:?}");
     let (id1, col, hold, reason) = card(&t, "KADE-1").await;
     assert_eq!((col.as_str(), hold.as_deref(), reason.as_deref()), ("To do", Some("needs_decision"), Some(WAITING)));
@@ -1134,7 +1136,7 @@ async fn in_a_chat_after_an_outside_tool_cards_wait_on_hold_also_in_the_next_mes
     let (_, s) = turn(&st, Some(thread.clone()), r#"OUTSIDE CALL update_task {"task": "KADE-1", "clear_hold": true}"#).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let last = tool_messages(&st, &thread).pop().unwrap();
-    assert!(last.0 == "mcp__gizai__update_task" && last.1 && last.2 == only_the_user, "{last:?}");
+    assert!(last.0 == "mcp__hersir__update_task" && last.1 && last.2 == only_the_user, "{last:?}");
     assert_eq!(card(&t, "KADE-1").await.2.as_deref(), Some("needs_decision"));
 
     // a create_task that comes in before the stream shows the outside tool next to it waits for it, and holds (in a new
@@ -1142,7 +1144,7 @@ async fn in_a_chat_after_an_outside_tool_cards_wait_on_hold_also_in_the_next_mes
     let (late, s) = turn(&st, None, r#"OUTSIDE_LATE LATE_MS=1000 CALL create_task {"project": "KADE", "title": "From Otus", "column": "To do"}"#).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let msgs = tool_messages(&st, &late);
-    let created = msgs.iter().rfind(|m| m.0 == "mcp__gizai__create_task").unwrap_or_else(|| panic!("{msgs:?}"));
+    let created = msgs.iter().rfind(|m| m.0 == "mcp__hersir__create_task").unwrap_or_else(|| panic!("{msgs:?}"));
     assert!(!created.1 && says_waiting(&created.2, "KADE-2"), "{msgs:?}");
     assert!(call_took(&st, &late) >= Duration::from_millis(900), "answered before the stream showed the call: {:?}", call_took(&st, &late));
     let (_, _, hold, reason) = card(&t, "KADE-2").await;

@@ -3,7 +3,7 @@
 //! GA-407 QA: the Chief in a terminal end to end (contract C2). A fake CLI (a Python script, `FAKE_CLI`) stands in for
 //! Claude Code and for Codex, each added in Settings → Coding CLIs with an account folder of the test's own; Hersir starts
 //! it in a real Hersir terminal, and it starts the real `hersir-mcp` shim as the CLI would (from `--mcp-config`, or from
-//! Codex's `-c mcp_servers.gizai…` settings), which calls Hersir's tools over the test's own socket.
+//! Codex's `-c mcp_servers.hersir…` settings), which calls Hersir's tools over the test's own socket.
 //!
 //! - `chief_terminal_thread` and `chief_terminal_open` through `LOCAL`, as the terminal app calls them, answer C2's JSON;
 //!   the terminal is "Chief" in `terminal_list`, runs in `<data>/lead` with the PATH runs get and TERM=xterm-256color,
@@ -44,7 +44,7 @@ const CODEX: &str = "Codex (test)";
 /// Stands in for `claude` and `codex` (FAKE_KIND says which) in the Chief's terminal. Writes what it started with to
 /// FAKE_OUT (one JSON line), says it is ready on its screen, then reads the lines typed in the terminal:
 ///   call <tool> <json>  starts Hersir's MCP server as the CLI does (Claude Code: from --mcp-config; Codex: from its -c
-///                       mcp_servers.gizai settings, passing on only env_vars from its own environment), calls the tool,
+///                       mcp_servers.hersir settings, passing on only env_vars from its own environment), calls the tool,
 ///                       and writes {"call", "answer"} to FAKE_OUT
 ///   save                saves its session as the CLI does once something was said (Claude Code: a file in its
 ///                       projects folder; Codex: an interactive session log in the Chief's folder, then a codex exec
@@ -83,13 +83,13 @@ print("FAKE CHIEF READY " + kind, flush=True)
 
 def server():
     if kind == "claude":
-        s = json.load(open(flag("--mcp-config")))["mcpServers"]["gizai"]
+        s = json.load(open(flag("--mcp-config")))["mcpServers"]["hersir"]
         env = dict(os.environ)
         env.update(s.get("env", {}))
         return [s["command"], *s.get("args", [])], env
-    command = json.loads(setting("mcp_servers.gizai.command"))
+    command = json.loads(setting("mcp_servers.hersir.command"))
     env = {k: os.environ[k] for k in ("PATH", "HOME") if k in os.environ}
-    for name in json.loads(setting("mcp_servers.gizai.env_vars")):
+    for name in json.loads(setting("mcp_servers.hersir.env_vars")):
         if name in os.environ:
             env[name] = os.environ[name]
     return [command], env
@@ -423,7 +423,7 @@ fn not_its_turn(v: &Value) -> bool {
 fn claude_key(start: &Value) -> (PathBuf, String) {
     let config = PathBuf::from(after(&start["argv"], "--mcp-config").expect("--mcp-config"));
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
-    let key = v["mcpServers"]["gizai"]["env"]["HERSIR_TOKEN"].as_str().unwrap().to_string();
+    let key = v["mcpServers"]["hersir"]["env"]["HERSIR_TOKEN"].as_str().unwrap().to_string();
     (config, key)
 }
 
@@ -780,8 +780,8 @@ async fn codex_opens_with_its_shim_its_key_from_its_environment_and_continues_it
     let args = argv(&s1);
     assert_no_bypass(&args);
     assert_ne!(args.first().map(String::as_str), Some("resume"), "{args:?}");
-    assert!(args.contains(&format!("mcp_servers.gizai.command={}", gizai_agents::chief_terminal::toml_string(&shim().display().to_string()))), "{args:?}");
-    assert!(args.contains(&"mcp_servers.gizai.env_vars=[\"HERSIR_SOCKET\",\"HERSIR_TOKEN\"]".to_string()), "{args:?}");
+    assert!(args.contains(&format!("mcp_servers.hersir.command={}", gizai_agents::chief_terminal::toml_string(&shim().display().to_string()))), "{args:?}");
+    assert!(args.contains(&"mcp_servers.hersir.env_vars=[\"HERSIR_SOCKET\",\"HERSIR_TOKEN\"]".to_string()), "{args:?}");
     let system = args.iter().find_map(|a| a.strip_prefix("developer_instructions=")).expect("developer_instructions");
     let system: String = serde_json::from_str(system).unwrap();
     assert!(system.contains("## In the terminal") && system.contains("Team Lead"), "{system}");

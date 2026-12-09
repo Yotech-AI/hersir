@@ -13,7 +13,7 @@ Settings → MCP servers holds one list for all agents. A server is either:
 - **a command** (stdio): a program with its arguments and environment lines, like `npx -y @acme/mcp-server` with `ACME_TOKEN=…`;
 - **an address** (Streamable HTTP, or the older SSE): like `https://os.oranjeuil.nl/api/mcp`, with header lines.
 
-Its name takes letters, digits, `-` and `_`, and starts with a letter (GA-318: one that starts with `-` could pass for one of Claude Code's own options; a server saved with one before is left out of runs, with a note to rename it); its tools are called `mcp__<name>__<tool>`. `gizai` and `chrome-devtools` (the built-in browser, below) are taken. A name can't have two `_` in a row or end with `_`: Claude Code reads `__` as where the name ends, so `gizai__notes` would pass for Hersir's own server.
+Its name takes letters, digits, `-` and `_`, and starts with a letter (GA-318: one that starts with `-` could pass for one of Claude Code's own options; a server saved with one before is left out of runs, with a note to rename it); its tools are called `mcp__<name>__<tool>`. `hersir` and `gizai` (Hersir's own server, by its name now and its name before) and `chrome-devtools` (the built-in browser, below) are taken: a server saved as `hersir` before is left out of runs, with a note to rename it. A name can't have two `_` in a row or end with `_`: Claude Code reads `__` as where the name ends, so `hersir__notes` would pass for Hersir's own server.
 
 Hersir builds no tools and installs no servers: a server's command is what you enter or import. Hersir only hands the servers an agent has on to its run.
 

@@ -107,7 +107,7 @@ async fn a_fake_stream_run_goes_through_gizais_run_and_stop_ends_it_part_way() {
 /// tools/call with an error, which the fake takes as "no answer").
 fn run_chat_fake(dir: &Path, prompt: &str) -> (Vec<(Duration, String)>, i32) {
     let config = dir.join("mcp.json");
-    let server = serde_json::json!({ "mcpServers": { "gizai": { "command": "python3", "args": [format!("{TESTS}/fake-mcp-server.py"), "hints"] } } });
+    let server = serde_json::json!({ "mcpServers": { "hersir": { "command": "python3", "args": [format!("{TESTS}/fake-mcp-server.py"), "hints"] } } });
     std::fs::write(&config, server.to_string()).unwrap();
     let script = format!("{TESTS}/fake-claude-chat.py");
     run_fake("python3", &[&script, "--session-id", "C1", "--mcp-config", config.to_str().unwrap()], prompt)

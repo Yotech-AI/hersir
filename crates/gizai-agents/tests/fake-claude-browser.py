@@ -31,7 +31,7 @@ config = argv[argv.index("--mcp-config") + 1] if "--mcp-config" in argv else Non
 servers = json.load(open(config)).get("mcpServers", {}) if config else {}
 children = []
 for name, s in servers.items():
-    if s.get("type", "stdio") != "stdio" or name == "gizai":
+    if s.get("type", "stdio") != "stdio" or name in ("hersir", "gizai"):
         continue
     env = dict(os.environ)
     env.update(s.get("env") or {})

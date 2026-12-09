@@ -908,7 +908,7 @@ async fn a_chat_answer_without_an_outside_tool_works_as_before_and_keeps_nothing
     let (thread, s) = turn(&st, None, r#"CALL set_agent_status {"agent": "Backend Agent", "status": "paused"}"#).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let tool = chat::messages(&st.db, &thread).unwrap().into_iter().filter(|m| m.role == "tool").last().unwrap();
-    assert_eq!((tool.tool_name.as_deref(), tool.tool.as_ref().unwrap()["isError"].as_bool()), (Some("mcp__gizai__set_agent_status"), Some(false)));
+    assert_eq!((tool.tool_name.as_deref(), tool.tool.as_ref().unwrap()["isError"].as_bool()), (Some("mcp__hersir__set_agent_status"), Some(false)));
     assert_eq!(team::agent(&st.db, &t.backend).unwrap().status, "paused");
     let other = t.thread("Remember Fridays");
     t.ok(Some(&other), "memory_write", json!({"path": "Lessons/Fridays", "body_md": "Fridays."})).await;

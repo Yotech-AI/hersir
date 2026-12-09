@@ -221,7 +221,7 @@ pub async fn handle_in<T: Tools>(tools: &T, session: &mut Session, msg: &Value) 
                 "protocolVersion": version,
                 "capabilities": capabilities(session, false),
                 // GA-338: the name Claude Desktop shows. Claude Code names the Chief's tools by the key in its MCP config
-                // (`gizai`, so mcp__gizai__…), not by this.
+                // (`hersir` since GA-433, so mcp__hersir__…), not by this.
                 "serverInfo": {"name": "hersir", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": INSTRUCTIONS,
             }))
