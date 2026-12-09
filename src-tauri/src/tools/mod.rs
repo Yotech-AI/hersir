@@ -3,6 +3,7 @@
 //! (so activity shows who did it) and tells open screens what changed, exactly like the UI's commands.
 pub mod apps;
 pub mod desktop;
+pub mod items;
 mod memory;
 mod merge;
 pub(crate) mod preview;
@@ -64,6 +65,21 @@ impl GizaiTools {
     /// GA-345: what the view's tools (`apps::reply`) get for Claude Desktop's token: you, in no chat or board check.
     fn desktop_cx(&self) -> Cx<'_> {
         Cx { st: &self.st, actor: &self.actor, thread: None, check: None, from: None, approved: false, desktop: Desktop::Itself, hooked: false }
+    }
+
+    /// GA-435: the token of the Chief's CLI in the terminal (`chief_terminal`, any session): its chat is one of the terminal's
+    /// (`chat::is_terminal_thread`), and it is for no board check, question or app outside Hersir. No when Hersir can't read
+    /// which chats those are.
+    fn in_terminal(&self) -> bool {
+        self.check.is_none() && self.question.is_none() && self.client.is_none()
+            && self.thread.as_deref().is_some_and(|t| crate::chief_terminal::is_its_chat(&self.st, t))
+    }
+
+    /// GA-435: what a read of one of Hersir's items as a resource (`items::read`) gets: the token's actor (the Chief) in its
+    /// chat, as a call of a tool that reads.
+    fn items_cx(&self) -> Cx<'_> {
+        Cx { st: &self.st, actor: &self.actor, thread: self.thread.as_deref(), check: None, from: None, approved: false, desktop: Desktop::No,
+             hooked: false }
     }
 }
 
@@ -144,6 +160,22 @@ impl gizai_mcp::Tools for GizaiTools {
     /// GA-343: the board view, for any client that declared MCP Apps (its HTML holds no data: the tools bring that).
     fn apps(&self) -> Vec<gizai_mcp::AppView> {
         vec![apps::view()]
+    }
+    /// GA-435: Hersir's items as resources (`items`) only for the Chief's CLI in the terminal, whose Claude Code lists them
+    /// after `@`. Every other token (agents' runs, chats in the window, board checks, questions, Claude Desktop) gets what it
+    /// got before.
+    fn lists_items(&self) -> bool {
+        self.in_terminal()
+    }
+    async fn items(&self) -> Result<Vec<gizai_mcp::Item>, String> {
+        items::list(&self.st)
+    }
+    async fn read_item(&self, uri: &str) -> Result<Option<Value>, String> {
+        items::read(&self.items_cx(), uri).await
+    }
+    /// GA-435: Hersir's change counter (`Db::change_seq`), which every write that changes a row moves on.
+    fn items_seq(&self) -> i64 {
+        self.st.db.change_seq()
     }
 }
 

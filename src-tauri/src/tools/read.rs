@@ -300,9 +300,20 @@ pub(crate) async fn get_task(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
             "refused": r.refused, "minutes": minutes, "tokens": tokens,
         })
     }).collect();
-    // GA-332: over all its runs, not only the 5 above
-    let time = usage::card_times(cx.db(), std::slice::from_ref(&t.id), max_run).map_err(err)?.remove(&t.id);
     let files = file_lines(cx, files::list(cx.db(), "task", &t.id).map_err(err)?).await;
+    Ok(json!({"task": task_fields(cx, &t, max_run, now)?, "comments": comments, "runs": runs, "files": files}))
+}
+
+/// GA-435: get_task's answer without its comments, runs and files, for the card's resource (`items::read`): only `task`.
+pub(crate) fn task_only(cx: &Cx, t: &Task) -> Result<Value, String> {
+    Ok(json!({"task": task_fields(cx, t, max_run_ms(cx), ids::now_ms())?}))
+}
+
+/// get_task's `task`: the card's own fields, what it builds on and what builds on it, and its agents' time at `now` (runs
+/// cut off at `max_run`).
+fn task_fields(cx: &Cx, t: &Task, max_run: i64, now: i64) -> Result<Value, String> {
+    // GA-332: over all its runs, not only the 5 get_task lists
+    let time = usage::card_times(cx.db(), std::slice::from_ref(&t.id), max_run).map_err(err)?.remove(&t.id);
     // GA-228: the cards it builds on (merged: in Deploy or Done, so their code is on main) and those that build on it.
     let links = gizai_core::builds_on::of(cx.db(), &t.id).map_err(err)?;
     let builds_on: Vec<Value> = links.builds_on.iter().map(|l| {
@@ -313,7 +324,7 @@ pub(crate) async fn get_task(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
         v
     }).collect();
     let needed_by: Vec<Value> = links.needed_by.iter().map(|l| json!({"task": l.identifier, "title": l.title, "column": l.column})).collect();
-    Ok(json!({"task": {
+    Ok(json!({
         "id": t.id, "task": t.identifier, "title": t.title, "project": t.project_name, "column": t.state_name, "priority": t.priority,
         "assignee": t.assignee_name, "labels": t.labels.iter().map(|l| l.name.clone()).collect::<Vec<_>>(), "hold": t.hold,
         "hold_reason": t.hold_reason, "testing": t.testing, "description_md": t.description_md, "acceptance_md": t.acceptance_md, "branch": t.branch,
@@ -327,7 +338,7 @@ pub(crate) async fn get_task(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
         "archived": t.archived_at.is_some(), "archived_on": t.archived_at.map(ymd), "archived_by": t.archived_by,
         "builds_on": builds_on, "needed_by": needed_by,
         "agent_time": agent_time(time.as_ref(), now),
-    }, "comments": comments, "runs": runs, "files": files}))
+    }))
 }
 
 fn agent_json(cx: &Cx, m: &team::Member, live: &[crate::runs::LiveRun]) -> Value {
