@@ -41,6 +41,8 @@ The window and the terminal app are the same Hersir, so they share everything: y
 
 The Chief's pane is its coding CLI, Claude Code or Codex, in a terminal of Hersir's named Chief: the Chief's Runs on, or the CLI the settings file names ([The settings file](#the-settings-file)). There it has the CLI's full tools and prompts: your own settings, MCP servers, skills, slash commands and hooks, each with the CLI's own permission prompts. Hersir never starts it with a flag that skips them. Every key in the pane goes to the CLI; Ctrl+] leaves it, and `>` opens Hersir's commands at any time (`>>` types a `>`).
 
+In Claude Code, `@` also lists Hersir's cards, projects, clients, agents, people and docs. The one you pick is attached to your message. Codex has no such menu.
+
 Because Hersir can't see what the CLI's own tools do, Hersir's OK rule holds there:
 
 - **On Claude Code** Hersir asks with Claude Code's own prompt. While the session used no tool from outside Hersir, Hersir's calls that change something run at once. Once it used one (a web page, a shell command, an MCP server that isn't on Allow), each call of Hersir's tools that changes something asks you in Claude Code's prompt, with the reason; a call that didn't come through that prompt waits for your Approve in the chat and the Inbox.
