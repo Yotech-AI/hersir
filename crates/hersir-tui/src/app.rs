@@ -1,8 +1,8 @@
 //! The app: the data every view shares, the panes with their views, the focus, and where keys and the mouse go.
 //!
 //! Keys: while the Chief's pane has the focus with its session open (`View::terminal`), every key is its CLI's (Ctrl+C
-//! too) but Ctrl+], which leaves the pane (in `hersir-tui chief`: closes, the session running on); `>` at a message's
-//! start the pane answers with the command line, where `>` typed first goes back to the CLI as one `>`. A command run
+//! too) but Ctrl+], which leaves the pane (in `hersir-tui chief`: closes, the session running on); `>`, at any time,
+//! the pane answers with the command line, where `>` typed first goes back to the CLI as one `>`. A command run
 //! from there that asks questions (`>card add`) or a list to pick from takes the keys and a paste, Ctrl+] too, until it
 //! closes. Ctrl+C in the command line or the questions over the Chief's pane closes them, as Esc; else Ctrl+C always
 //! closes. While `?` shows the keys, Esc or ? hides them. While the questions or the command line are open (`>`, `/`,
