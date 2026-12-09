@@ -1,4 +1,4 @@
- Chief · Claude Code                ◆ 2 │ Settings · Runs and limits                                         1–27 of 43
+ 1 Chief  +   Claude Code           ◆ 2 │ Settings · Runs and limits                                         1–27 of 43
 > Split GA-403's plan into cards        │ Runs and limits       │ Runs
                                         │ Coding CLIs           │ A run stops at the first of these limits; its agent
 ● I'll make one card per phase, in Backl│ MCP servers           │ knows them in advance.

@@ -1,4 +1,4 @@
- Chief   ◆ 2 calls wait for your OK · y │ Projects 3 · Active · f shows another
+ 1 Chief  +  ◆ 2 calls wait for your OK │ Projects 3 · Active · f shows another
                                         │ Key   Project               Client               Status  Team     Open
                                         │ GFW   Groene Fiets webshop  De Groene Fiets      Active  My team     4
                                         │ KADE  Kade portal           Kade Logistics B.V.  Active  My team     4

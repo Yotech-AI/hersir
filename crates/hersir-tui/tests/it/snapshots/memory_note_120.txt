@@ -1,4 +1,4 @@
- Chief · Claude Code                ◆ 2 │ Memory · Dependencies/Mollie webhooks                             1–27 of 28
+ 1 Chief  +   Claude Code           ◆ 2 │ Memory · Dependencies/Mollie webhooks                             1–27 of 28
 > Split GA-403's plan into cards        │ Updated yesterday by Jeffrey · version 2
                                         │
 ● I'll make one card per phase, in Backl│ type          dependency

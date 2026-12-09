@@ -1,4 +1,4 @@
- Chief   ◆ 2 calls wait for your OK · y │ Team My team · 7 columns · t switches team
+ 1 Chief  +  ◆ 2 calls wait for your OK │ Team My team · 7 columns · t switches team
                                         │ Column       Mode    Next            Agents
                                         │ Backlog      —       —               —
                                         │ To do        Auto    In progress     Frontend Agent, Backend Agent

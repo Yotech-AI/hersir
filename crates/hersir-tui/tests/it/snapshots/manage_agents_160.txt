@@ -1,4 +1,4 @@
- Chief                ◆ 2 calls wait for your OK · y │ Agents 5 · 3 at work
+ 1 Chief  +           ◆ 2 calls wait for your OK · y │ Agents 5 · 3 at work
                                                      │ Agent           Role      Status  Team     Columns             Model    Working on  This month  Budget
                                                      │ Backend Agent   Backend   Active  My team  To do, In progress  Default  ● GFW-1          $2.95       —
                                                      │ Chief           Chief     Active  My team  None                Default  —                $0.90       —

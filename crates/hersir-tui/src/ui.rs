@@ -2,12 +2,14 @@
 //! right, the status bar at the bottom. Under 120 columns: one pane at a time, its name among the panes' on the top line
 //! (Tab shows the next). The sidebar (`>sidebar`), when shown, comes first: beside the panes, and under 80 columns over
 //! the pane. A hidden pane (`>board hide`, `z`) takes no room. `hersir-tui chief` shows only the Chief's pane, without
-//! the panes' names. The command line covers the status bar, its list above it; `?` shows the keys and the commands over
-//! everything.
-use crate::app::App;
+//! the panes' names and without the status bar (GA-432): the pane's header line shows what needs you and the agents at
+//! work, and the CLI gets the bottom row. The command line covers the bottom line (the status bar, or the pane's last
+//! row), its list above it; `?` shows the keys and the commands over everything.
+use crate::app::{App, Data};
 use crate::keys::KeyHelp;
 use crate::sidebar::{self, FLOATS_UNDER};
 use crate::text::{self, cut_line};
+use crate::theme::Theme;
 use crate::views::Ctx;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -43,7 +45,13 @@ fn draw_once(f: &mut Frame, app: &mut App) {
         f.buffer_mut().set_string(area.x, area.y, msg, t.faint());
         return;
     }
-    let mut main = Rect { height: area.height - 1, ..area };
+    let shown: Vec<usize> = (0..app.panes.len()).filter(|&i| !app.panes[i].hidden).collect();
+    // GA-432: `hersir-tui chief` has no status bar: the Chief's header line shows what needs you and the agents at work,
+    // and the CLI gets the bottom row
+    let alone = app.only_chief && shown.len() == 1;
+    app.data.chief_alone = alone;
+    app.data.notice = app.notice.clone();
+    let mut main = Rect { height: area.height - u16::from(!alone), ..area };
     let status = Rect { y: area.y + area.height - 1, height: 1, ..area };
     app.side.area = Rect::default();
     // the sidebar beside the panes from 80 columns (with its line on the right); under 80 it floats over the pane
@@ -54,8 +62,7 @@ fn draw_once(f: &mut Frame, app: &mut App) {
         app.side.draw(f, Rect { width: side_w, ..main }, open, &app.data, &t, false);
         main = Rect { x: main.x + side_w, width: main.width - side_w, ..main };
     }
-    let shown: Vec<usize> = (0..app.panes.len()).filter(|&i| !app.panes[i].hidden).collect();
-    if app.only_chief && shown.len() == 1 {
+    if alone {
         draw_pane(f, app, shown[0], main);
     } else if area.width >= WIDE {
         // the Chief's pane at its width (`layout.chief_width`: a third, 40 columns at least, by default), on the left or
@@ -99,7 +106,9 @@ fn draw_once(f: &mut Frame, app: &mut App) {
             app.side.draw(f, Rect { width: side_w, ..body }, open, &app.data, &t, true);
         }
     }
-    app.at_work = status_bar(f, app, status);
+    if !alone {
+        app.at_work = status_bar(f, app, status);
+    }
     if let Some(cmd) = app.cmd.as_mut() {
         cmd.draw(f, area, &app.data, &*app.source, &t);
     }
@@ -125,26 +134,7 @@ fn draw_pane(f: &mut Frame, app: &mut App, i: usize, area: Rect) {
 /// Where the "at work" count is (a click on it opens At work), when it shows.
 fn status_bar(f: &mut Frame, app: &App, area: Rect) -> Rect {
     let t = &app.theme;
-    let needs = app.data.needs_count();
-    let work = app.data.at_work();
-    let long = |short: bool| -> Vec<Span<'static>> {
-        let mut s = vec![Span::raw(" ")];
-        s.push(match (needs, short) {
-            (0, false) => Span::styled("Nothing needs you", t.faint()),
-            (0, true) => Span::styled("◆ 0", t.faint()),
-            (1, false) => Span::styled("◆ 1 needs you", t.needs()),
-            (n, false) => Span::styled(format!("◆ {n} need you"), t.needs()),
-            (n, true) => Span::styled(format!("◆ {n}"), t.needs()),
-        });
-        s.push(Span::raw("   "));
-        s.push(match (work, short) {
-            (0, false) => Span::styled("No agent at work", t.faint()),
-            (0, true) => Span::styled("● 0", t.faint()),
-            (n, false) => Span::styled(format!("● {n} at work"), t.live()),
-            (n, true) => Span::styled(format!("● {n}"), t.live()),
-        });
-        s
-    };
+    let long = |short: bool| counts(&app.data, t, short);
     let conn = app.source.connection();
     let conn_span = Span::styled(conn.text, if conn.problem { t.danger() } else { t.dim() });
     // `?`, or where `[keys]` moved it
@@ -185,6 +175,29 @@ fn status_bar(f: &mut Frame, app: &App, area: Rect) -> Rect {
         f.buffer_mut().set_line(area.x + area.width - rw, area.y, &Line::from(right), rw);
     }
     work_at
+}
+
+/// The status bar's left part: a space, what needs you, three spaces, and the agents at work (its last span: a click on
+/// it opens At work); `short`: `◆ 4` and `● 3`. GA-432: the Chief's header line in `hersir-tui chief` starts with it.
+pub fn counts(data: &Data, t: &Theme, short: bool) -> Vec<Span<'static>> {
+    let needs = data.needs_count();
+    let work = data.at_work();
+    let mut s = vec![Span::raw(" ")];
+    s.push(match (needs, short) {
+        (0, false) => Span::styled("Nothing needs you", t.faint()),
+        (0, true) => Span::styled("◆ 0", t.faint()),
+        (1, false) => Span::styled("◆ 1 needs you", t.needs()),
+        (n, false) => Span::styled(format!("◆ {n} need you"), t.needs()),
+        (n, true) => Span::styled(format!("◆ {n}"), t.needs()),
+    });
+    s.push(Span::raw("   "));
+    s.push(match (work, short) {
+        (0, false) => Span::styled("No agent at work", t.faint()),
+        (0, true) => Span::styled("● 0", t.faint()),
+        (n, false) => Span::styled(format!("● {n} at work"), t.live()),
+        (n, true) => Span::styled(format!("● {n}"), t.live()),
+    });
+    s
 }
 
 /// The keys: every view's, then the focused view's own, then the mouse, then the commands. It scrolls when the terminal

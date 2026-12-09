@@ -1,4 +1,4 @@
- Chief · Claude Code  ◆ 2 calls wait for your OK · y │ ● GFW-1 · Changes
+ 1 Chief  +   Claude Code       ◆ 2 wait for your OK │ ● GFW-1 · Changes
 > Split GA-403's plan into cards                     │ Since origin/main
                                                      │ +32 −7 · 5 files · * 2 files not committed yet
 ● I'll make one card per phase, in Backlog.          │

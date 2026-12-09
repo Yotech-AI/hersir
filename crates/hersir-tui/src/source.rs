@@ -179,13 +179,21 @@ pub trait Commands: Source {
     /// The Chief in a terminal (contract C2): continues its last session (`fresh` false) or starts a new one, at this
     /// size, on `runs_on` (a coding CLI by its name in Settings → Coding CLIs: `[chief] runs_on` in config.toml) or, when
     /// None, the Chief's own Runs on. While it runs, the same one (`resumed`); refused with Hersir's sentence for a new
-    /// one meanwhile, or for another CLI than the one it runs on.
-    fn chief_terminal_open(&self, cols: u16, rows: u16, runs_on: Option<&str>, fresh: bool) -> Answer<ChiefTerminal> {
-        ask(self, "chief_terminal_open", json!({ "cols": cols, "rows": rows, "runsOn": runs_on, "fresh": fresh }))
+    /// one meanwhile, or for another CLI than the one it runs on. GA-431: the session `name` (`hersir chief DSO`), or the
+    /// default with None (sent as null); refused with Hersir's sentence for a name that isn't one, a tenth session, or a
+    /// second on Codex.
+    fn chief_terminal_open(&self, cols: u16, rows: u16, runs_on: Option<&str>, fresh: bool, name: Option<&str>) -> Answer<ChiefTerminal> {
+        ask(self, "chief_terminal_open", json!({ "cols": cols, "rows": rows, "runsOn": runs_on, "fresh": fresh, "name": name }))
     }
-    /// The chat of the Chief in the terminal, and its terminal while one runs.
-    fn chief_terminal_thread(&self) -> Answer<ChiefThread> {
-        ask(self, "chief_terminal_thread", json!({}))
+    /// The chat of the Chief in the terminal, and its terminal while one runs: of the session `name` (GA-431; None: the
+    /// default, sent as null).
+    fn chief_terminal_thread(&self, name: Option<&str>) -> Answer<ChiefThread> {
+        ask(self, "chief_terminal_thread", json!({ "name": name }))
+    }
+    /// GA-431: every session of the Chief's that runs now, the default first (its name None), then in the order they were
+    /// opened. An older Hersir doesn't know it: refused.
+    fn chief_terminal_list(&self) -> Answer<Vec<ChiefThread>> {
+        ask(self, "chief_terminal_list", json!({}))
     }
     /// Ends a terminal's session (the Chief's: `>chief stop`).
     fn terminal_close(&self, id: &str) -> Answer<()> {

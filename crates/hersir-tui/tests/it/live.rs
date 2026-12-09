@@ -101,7 +101,7 @@ fn the_real_board_shows_within_a_second_with_the_same_cards_as_the_window() {
     // the Chief's pane opened its session (C2) on the Chief's own Runs on, attached (C1), and its output shows and is
     // acknowledged, without waiting for an answer
     let b = s.app.areas[0];
-    assert!(fake.calls().contains(&("chief_terminal_open".to_string(), json!({"cols": b.width, "rows": b.height - 1, "runsOn": null, "fresh": false}))),
+    assert!(fake.calls().contains(&("chief_terminal_open".to_string(), json!({"cols": b.width, "rows": b.height - 1, "runsOn": null, "fresh": false, "name": null}))),
         "{:?}", fake.calls());
     assert!(fake.requests().iter().any(|r| r["method"] == "attach" && r["params"]["id"] == "demo-chief-terminal"), "{:?}", fake.requests());
     pump_until(&mut s, &rx, SECOND, "the Chief's output", |s| s.row(1).starts_with("hello"));

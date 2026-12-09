@@ -1,4 +1,4 @@
- Chief                ◆ 2 calls wait for your OK · y │ Labels 4
+ 1 Chief  +           ◆ 2 calls wait for your OK · y │ Labels 4
                                                      │ Label       Colour     Cards
                                                      │ backend     ● Orange       4
                                                      │ bug         ● Red          1

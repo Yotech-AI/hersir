@@ -1,4 +1,4 @@
- Chief · Claude Code  ◆ 2 calls wait for your OK · y │ Docs · GFW Groene Fiets webshop
+ 1 Chief  +   Claude Code       ◆ 2 wait for your OK │ Docs · GFW Groene Fiets webshop
 > Split GA-403's plan into cards                     │ Payments with Mollie
                                                      │ GFW Groene Fiets webshop · version 4 · saved 2h ago
 ● I'll make one card per phase, in Backlog.          │
