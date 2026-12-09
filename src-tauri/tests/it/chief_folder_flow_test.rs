@@ -25,7 +25,7 @@ fn row(db: &Db, id: &str) -> (String, String, i64, i64) {
 
 fn backups(data: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(data.join("backups")).map(|d| d.filter_map(|e| e.ok()).map(|e| e.path())
-        .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("gizai-before-chief-folder-")).collect()).unwrap_or_default();
+        .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("hersir-before-chief-folder-")).collect()).unwrap_or_default();
     v.sort();
     v
 }

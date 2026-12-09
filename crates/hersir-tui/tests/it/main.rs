@@ -11,6 +11,7 @@ mod colours;
 mod commands;
 mod config_file;
 mod fake;
+mod ga434_names;
 mod handoff;
 mod inbox;
 mod keys;

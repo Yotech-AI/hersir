@@ -111,9 +111,12 @@ async fn a_new_chat_carries_the_files_and_the_team_lead_reads_its_copies_in_its_
     assert!(!prompt.contains(&spec), "{prompt}");
     // and it read them there
     assert_eq!(t.last_answer(&thread), "Read: the spec | some notes");
-    // the system prompt says what gizai: links and added files are
+    // the system prompt says what hersir: links and added files are
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
-    assert!(sys.contains("[GA-12 - Fix the login](gizai:task/GA-12)") && sys.contains("attach_file takes those paths"), "{sys}");
+    assert!(sys.contains("[GA-12 - Fix the login](hersir:task/GA-12)") && sys.contains("attach_file takes those paths"), "{sys}");
+    // GA-434: hersir: for a project, a client and the rest too, and never a gizai: link
+    assert!(sys.contains("(hersir:project/GA)") && sys.contains("(hersir:client/<id>)") && sys.contains("the same for agent, person and doc"), "{sys}");
+    assert!(!sys.contains("gizai:"), "{sys}");
 }
 
 #[tokio::test]
