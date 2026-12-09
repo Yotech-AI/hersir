@@ -1203,7 +1203,7 @@ pub fn back_up_now(st: &AppState) -> Result<CloudStatus, String> {
     let slot = claim(st, "copying", None)?;
     let out = status(st);
     std::thread::Builder::new()
-        .name("gizai-cloud-backup".into())
+        .name("hersir-cloud-backup".into())
         .spawn(move || {
             let _ = run(slot, Reason::Manual, &|| false);
         })

@@ -112,7 +112,7 @@ pub fn send(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str) -
     let ids: Vec<String> = devices.iter().map(|d| d.device_id.clone()).collect();
     let message = message(st, kind, title, body, url);
     let st = st.clone();
-    let _ = std::thread::Builder::new().name("gizai-push".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("hersir-push".into()).spawn(move || {
         // not sent: the device's 30 seconds for this kind are given back
         let give_back = |d: &pairing::DeviceRow| {
             let mut pushed = lock(&st.remote.pushed);

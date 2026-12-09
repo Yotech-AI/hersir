@@ -51,7 +51,7 @@ pub fn start(st: &AppState) {
     let stop = Arc::new(AtomicBool::new(false));
     let (st2, stop2) = (st.clone(), stop.clone());
     let (ended, done) = std::sync::mpsc::channel::<()>();
-    let thread = std::thread::Builder::new().name("gizai-remote-doorbell".into()).spawn(move || {
+    let thread = std::thread::Builder::new().name("hersir-remote-doorbell".into()).spawn(move || {
         run(&st2, &stop2);
         drop(ended);
     }).ok();

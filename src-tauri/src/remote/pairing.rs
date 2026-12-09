@@ -430,7 +430,7 @@ fn read_join(st: &AppState, signed: &crate::cloud::Signed, pairing_id: &str, by:
 /// Starts the asking for the pairing the host just offered (`ask_while_waiting`), on a thread of its own.
 fn asking(st: &AppState, pairing_id: &str) {
     let (st, id) = (st.clone(), pairing_id.to_string());
-    let started = std::thread::Builder::new().name("gizai-remote-pairing".into()).spawn(move || ask_while_waiting(&st, &id));
+    let started = std::thread::Builder::new().name("hersir-remote-pairing".into()).spawn(move || ask_while_waiting(&st, &id));
     if let Err(e) = started {
         eprintln!("hersir: asking Hersir Cloud about a pairing can't start, so only its pairing.joined event shows a device: {e}");
     }

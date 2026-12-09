@@ -442,7 +442,7 @@ pub fn real(app: &AppHandle, test_run: bool) -> Desktop {
         Arc::new(move |n: Notice| {
             let app = a.clone();
             // Talking to the notification server blocks, and so does waiting for a click: on a thread of its own.
-            let _ = std::thread::Builder::new().name("gizai-notification".into()).spawn(move || show_now(&app, n));
+            let _ = std::thread::Builder::new().name("hersir-notification".into()).spawn(move || show_now(&app, n));
         })
     };
     Desktop { show, away: Arc::new(move || window_away(&b)) }

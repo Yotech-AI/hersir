@@ -497,7 +497,7 @@ pub fn apply_awake(st: &AppState) {
     }
     if a.thread.is_none() {
         let (tx, rx) = std::sync::mpsc::channel::<bool>();
-        let spawned = std::thread::Builder::new().name("gizai-keep-awake".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("hersir-keep-awake".into()).spawn(move || {
             let mut held: Option<keepawake::KeepAwake> = None;
             while let Ok(want) = rx.recv() {
                 if want && held.is_none() {
@@ -791,7 +791,7 @@ pub fn tray_item(app: &tauri::App, st: &AppState) -> tauri::Result<tauri::menu::
 /// The tray's item clicked: the switch the other way, off the main thread.
 pub fn tray_clicked(st: &AppState) {
     let st = st.clone();
-    let _ = std::thread::Builder::new().name("gizai-remote-switch".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("hersir-remote-switch".into()).spawn(move || {
         let on = !is_on(&st);
         if let Err(e) = set(&st, RemoteChange { on: Some(on), keep_awake: None }) {
             eprintln!("hersir: Use from other devices: {e}");

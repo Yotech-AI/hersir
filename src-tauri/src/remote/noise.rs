@@ -249,7 +249,7 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
             let st2 = st.clone();
             let device = device_id.to_string();
             // a command may take a while: never on the doorbell's thread
-            let _ = std::thread::Builder::new().name("gizai-remote-call".into()).spawn(move || {
+            let _ = std::thread::Builder::new().name("hersir-remote-call".into()).spawn(move || {
                 let me = crate::cloud::computer_name(&st2);
                 let out = match st2.remote.handler() {
                     Some(h) => h(&st2, &caller, &cmd, &args),

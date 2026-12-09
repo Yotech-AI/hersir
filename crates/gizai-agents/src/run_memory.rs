@@ -721,7 +721,7 @@ impl OomWatch {
         #[cfg(target_os = "linux")]
         let thread = {
             let (slice, stopped) = (slice.clone(), stop.clone());
-            std::thread::Builder::new().name("gizai-oom-watch".into()).spawn(move || watch(&slice, pid, &stopped, on_kill)).ok()
+            std::thread::Builder::new().name("hersir-oom-watch".into()).spawn(move || watch(&slice, pid, &stopped, on_kill)).ok()
         };
         #[cfg(not(target_os = "linux"))]
         let thread = {

@@ -164,7 +164,7 @@ fn begin(st: &AppState, from: Origin, name: &str) -> Result<RestoreStatus, Strin
     (st.notify)(Note::RestoreChanged(out.clone()));
     let st2 = st.clone();
     let name = name.to_string();
-    let spawned = std::thread::Builder::new().name("gizai-restore".into()).spawn(move || run(st2, from, &name));
+    let spawned = std::thread::Builder::new().name("hersir-restore".into()).spawn(move || run(st2, from, &name));
     if let Err(e) = spawned {
         let why = format!("Couldn't start the restore: {e}");
         (st.notify)(Note::RestoreChanged(end(&st.restores, &st.data_dir, Err(why.clone()), core::result(&st.db))));

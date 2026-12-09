@@ -141,7 +141,7 @@ pub fn back_up_now(st: &AppState) -> Result<BackupStatus, String> {
     // before it starts: a small database's snapshot may be made before the status would be read after
     let out = status(st);
     std::thread::Builder::new()
-        .name("gizai-backup".into())
+        .name("hersir-backup".into())
         .spawn(move || {
             let _ = run(slot, &chosen, Reason::Manual);
         })
@@ -203,7 +203,7 @@ pub fn on_exit_request(st: &AppState, exit: impl FnOnce() + Send + 'static) -> b
         Err(_) => return false,
     }
     let st2 = st.clone();
-    let spawned = std::thread::Builder::new().name("gizai-quit-backup".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("hersir-quit-backup".into()).spawn(move || {
         quit_backup(&st2);
         st2.backups.quit.store(QUIT_NOW, Ordering::SeqCst);
         exit();
@@ -231,7 +231,7 @@ fn quit_backup(st: &AppState) {
     let until = Instant::now() + QUIT_WAIT;
     let (done, ended) = std::sync::mpsc::channel();
     let st = st.clone();
-    let spawned = std::thread::Builder::new().name("gizai-backup".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("hersir-backup".into()).spawn(move || {
         let s = core::settings(&st.db);
         if let Some(chosen) = s.folder.filter(|_| s.on_quit).map(PathBuf::from)
             && core::folder_problem(&chosen).is_none()
