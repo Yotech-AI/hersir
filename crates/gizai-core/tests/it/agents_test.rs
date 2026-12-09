@@ -8,7 +8,7 @@ fn add_agent_with_heartbeat_and_role_template() {
     let t = team::get(&db, &s.team_id).unwrap();
     let m = t.members.iter().find(|m| m.actor_id == id).unwrap();
     assert_eq!((m.kind.as_str(), m.role_key.as_str(), m.adapter.as_deref()), ("agent", "frontend", Some("claude_code")));
-    assert!(m.instructions_md.as_deref().unwrap().contains("GIZAI_RESULT"), "prefilled from the role template");
+    assert!(m.instructions_md.as_deref().unwrap().contains("HERSIR_RESULT"), "prefilled from the role template");
     assert!(team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { name: " ".into(), role_key: "qa".into(), ..Default::default() }).is_err());
     assert!(team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { name: "Beat".into(), role_key: "qa".into(), wakeup: "heartbeat".into(), heartbeat_minutes: Some(0), ..Default::default() }).is_err(), "heartbeat needs >= 1 minute");
 }

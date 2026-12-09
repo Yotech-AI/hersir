@@ -421,10 +421,10 @@ fn a_snapshot_of_this_computer_restores_its_rows_and_blobs_and_todays_database_g
     assert_eq!(d.get("qa_shared"), Some(json!("snapshot")));
     // this computer's own snapshot leaves devices as it was
     assert_eq!(d.devices(), devices);
-    // today's database is backups/gizai-before-restore-<stamp>.db, with today's rows
-    let before = backups_named(&d, "gizai-before-restore-");
+    // today's database is backups/hersir-before-restore-<stamp>.db, with today's rows
+    let before = backups_named(&d, "hersir-before-restore-");
     assert_eq!(before.len(), 1, "{before:?}");
-    assert!(is_stamped(&before[0], "gizai-before-restore-"), "{before:?}");
+    assert!(is_stamped(&before[0], "hersir-before-restore-"), "{before:?}");
     let old = Connection::open(d.dir.join("backups").join(&before[0])).unwrap();
     let n: i64 = old.query_row("SELECT count(*) FROM files WHERE sha256 = ?1", [&today], |r| r.get(0)).unwrap();
     assert_eq!(n, 1, "today's rows are in the copy");
@@ -451,7 +451,7 @@ fn a_restore_is_applied_once_and_a_start_with_nothing_staged_is_a_normal_one() {
     let (d, result) = d.restart();
     assert_eq!(result, None, "the next start is a normal one");
     assert_eq!(d.files_rows(), vec![later]);
-    assert_eq!(backups_named(&d, "gizai-before-restore-").len(), 1);
+    assert_eq!(backups_named(&d, "hersir-before-restore-").len(), 1);
     // an earlier failure's restore/failed/ alone doesn't make a start restore anything
     fs::create_dir_all(restore::dir(&d.dir).join(restore::FAILED)).unwrap();
     let (d, result) = d.restart();
@@ -554,7 +554,7 @@ fn this_computers_settings_keep_todays_values_and_shared_ones_come_from_the_snap
     let typed = restore::last_restore(&d.db).unwrap();
     assert_eq!((typed.snapshot.as_str(), typed.made_by.as_str()), (m.name.as_str(), o.device().as_str()));
     // the copy of today's database holds today's values
-    let before = backups_named(&d, "gizai-before-restore-");
+    let before = backups_named(&d, "hersir-before-restore-");
     let old = Connection::open(d.dir.join("backups").join(&before[0])).unwrap();
     let v: String = old.query_row("SELECT value_json FROM settings WHERE key = 'qa_shared' AND org_id = ''", [], |r| r.get(0)).unwrap();
     assert_eq!(v, "\"today\"");
@@ -605,13 +605,13 @@ fn a_snapshot_with_an_older_schema_is_upgraded_at_the_start_with_the_upgrades_co
     let usb = chosen(&d, "usb");
     let dir = b::backups_dir(&usb);
     let m = d.snapshot(&usb, Reason::Manual);
-    // the database as the Gizai before migration 26 made it
+    // the database as the Gizai before migration 26 made it (schema 25: GA-434's 0027 changes no table, so 0026 runs too)
     repack(&dir, &m.name, |c| {
         c.execute_batch(&format!("DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; PRAGMA user_version = {};",
-                                 db::SCHEMA_VERSION - 1)).unwrap();
+                                 db::SCHEMA_VERSION - 2)).unwrap();
     });
     let older = b::read_manifest(&dir, &m.name).unwrap();
-    assert_eq!(older.schema_version, db::SCHEMA_VERSION - 1);
+    assert_eq!(older.schema_version, db::SCHEMA_VERSION - 2);
     stage(&d, &usb, &m.name, &usb);
     let (d, result) = d.restart();
     assert!(result.unwrap().ok);
@@ -621,11 +621,11 @@ fn a_snapshot_with_an_older_schema_is_upgraded_at_the_start_with_the_upgrades_co
             c.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'remote_devices'", [], |r| r.get(0))?))
     }).unwrap();
     assert_eq!((version, table), (db::SCHEMA_VERSION, 1), "upgraded");
-    let copies = backups_named(&d, &format!("gizai-before-v{}-", db::SCHEMA_VERSION));
+    let copies = backups_named(&d, &format!("hersir-before-v{}-", db::SCHEMA_VERSION));
     assert_eq!(copies.len(), 1, "Db::open's copy before the upgrade: {:?}", tree(&d.dir.join("backups")));
     let copy = Connection::open(d.dir.join("backups").join(&copies[0])).unwrap();
-    assert_eq!(copy.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), db::SCHEMA_VERSION - 1);
-    assert_eq!(backups_named(&d, "gizai-before-restore-").len(), 1);
+    assert_eq!(copy.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), db::SCHEMA_VERSION - 2);
+    assert_eq!(backups_named(&d, "hersir-before-restore-").len(), 1);
 }
 
 #[test]
@@ -635,8 +635,8 @@ fn a_restored_database_that_cant_be_opened_goes_to_restore_failed_and_gizai_star
     let usb = chosen(&d, "usb");
     let dir = b::backups_dir(&usb);
     let m = d.snapshot(&usb, Reason::Manual);
-    // it says the version before 23 but has 23's column: the upgrade fails
-    repack(&dir, &m.name, |c| c.execute_batch(&format!("PRAGMA user_version = {};", db::SCHEMA_VERSION - 1)).unwrap());
+    // it says schema 25 but has 0026's tables: the upgrade fails (two steps back, as GA-434's 0027 changes no table)
+    repack(&dir, &m.name, |c| c.execute_batch(&format!("PRAGMA user_version = {};", db::SCHEMA_VERSION - 2)).unwrap());
     d.attach("b.txt", b"only today");
     d.set("agents_paused", json!(false));
     let rows = d.files_rows();
@@ -657,7 +657,7 @@ fn a_restored_database_that_cant_be_opened_goes_to_restore_failed_and_gizai_star
     assert!(failed.is_file(), "{:?}", tree(&restore::dir(&d.dir)));
     assert_eq!(tree(&restore::dir(&d.dir)), vec![format!("failed/{}.db", m.name)]);
     assert!(result.message.contains(&failed.display().to_string()), "{}", result.message);
-    assert!(backups_named(&d, "gizai-before-restore-").is_empty(), "today's database came back from backups/");
+    assert!(backups_named(&d, "hersir-before-restore-").is_empty(), "today's database came back from backups/");
     assert_eq!(restore::result(&d.db), Some(result));
     // the next start is a normal one
     let (d, again) = d.restart();
@@ -681,7 +681,7 @@ fn a_restored_database_that_cant_take_this_computers_settings_leaves_todays_data
     assert_eq!(d.files_rows(), vec![today]);
     assert!(restore::dir(&d.dir).join(restore::FAILED).join(format!("{}.db", m.name)).is_file());
     assert!(restore::staged(&d.dir).is_none());
-    assert!(backups_named(&d, "gizai-before-restore-").is_empty());
+    assert!(backups_named(&d, "hersir-before-restore-").is_empty());
 }
 
 #[test]
@@ -709,7 +709,7 @@ fn a_restore_json_that_doesnt_say_ready_or_cant_be_read_starts_with_todays_data_
     assert!(result.message.ends_with("), so it started with today's data."), "{}", result.message);
     assert_eq!(d.files_rows(), vec![today]);
     assert_nothing_staged(&d);
-    assert!(backups_named(&d, "gizai-before-restore-").is_empty(), "today's database stayed where it was");
+    assert!(backups_named(&d, "hersir-before-restore-").is_empty(), "today's database stayed where it was");
 }
 
 #[test]
@@ -758,7 +758,7 @@ fn after_cancel_nothing_is_staged_the_before_restore_snapshot_stays_and_the_next
     let (d, result) = d.restart();
     assert_eq!(result, None);
     assert_eq!(d.files_rows(), vec![today]);
-    assert!(backups_named(&d, "gizai-before-restore-").is_empty());
+    assert!(backups_named(&d, "hersir-before-restore-").is_empty());
 }
 
 // ---- GA-325 QA: Hersir on your other computers' tables are this computer's ----
@@ -794,7 +794,7 @@ fn remote_tables(d: &Data) -> (Vec<(String, String, Vec<u8>, String, i64, Option
 
 #[test]
 fn schema_26_has_remotes_tables_and_a_restore_keeps_todays_rows_of_them() {
-    assert_eq!(db::SCHEMA_VERSION, 26);
+    assert_eq!(db::SCHEMA_VERSION, 27);
     assert_eq!(scope::THIS_COMPUTER_TABLES, ["remote_devices", "remote_log", "remote_hosts"]);
     for key in ["remote_on", "remote_keep_awake", "remote_last_host"] {
         assert!(scope::this_computer(key), "{key} is this computer's");

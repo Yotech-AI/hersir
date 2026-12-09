@@ -19,7 +19,7 @@ fn previous_version(path: &std::path::Path) {
         include_str!("../../migrations/0020_test_runs_at_once.sql"), include_str!("../../migrations/0021_builds_on.sql"),
         include_str!("../../migrations/0022_outside_marks.sql"), include_str!("../../migrations/0023_queued_meta.sql"),
     ];
-    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 3, "three schema steps back (0023, and 0024, 0025 and GA-325's 0026 after it)");
+    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 4, "four schema steps back (0023, and 0024, 0025 and GA-325's 0026 and GA-434's 0027 after it)");
     let mut c = rusqlite::Connection::open(path).unwrap();
     Migrations::new(all.iter().map(|sql| M::up(sql)).collect()).to_latest(&mut c).unwrap();
     c.execute_batch("INSERT INTO orgs (id, created_at, updated_at, name, key) VALUES ('org', 1, 1, 'Yotech', 'YT');
@@ -40,7 +40,7 @@ fn a_snapshot_is_a_complete_copy_taken_while_the_database_is_open() {
     let s = seed::ensure_seed(&live, "Jeffrey").unwrap();
     users::create(&live, &s.you_id, "Sanne Bakker", None).unwrap();
     let snap = db::snapshot(&path, &dir.path().join("backups"), "manual").unwrap();
-    assert!(snap.file_name().unwrap().to_string_lossy().starts_with("gizai-manual-"), "{snap:?}");
+    assert!(snap.file_name().unwrap().to_string_lossy().starts_with("hersir-manual-"), "{snap:?}");
     assert_eq!(people(&snap), ["Jeffrey", "Sanne Bakker"]);
     drop(live);
 }
@@ -67,7 +67,7 @@ fn opening_an_older_database_snapshots_it_before_upgrading() {
     let snaps: Vec<String> = std::fs::read_dir(dir.path().join("backups")).unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(snaps.len(), 1, "{snaps:?}");
-    assert!(snaps[0].starts_with(&format!("gizai-before-v{}-", db::SCHEMA_VERSION)), "{snaps:?}");
+    assert!(snaps[0].starts_with(&format!("hersir-before-v{}-", db::SCHEMA_VERSION)), "{snaps:?}");
     assert_eq!(people(&dir.path().join("backups").join(&snaps[0])), ["Jeffrey"], "the snapshot holds the old data");
     assert_eq!(people(&path), ["Jeffrey"], "and the upgrade kept it");
     // and a database that is already current gets no snapshot

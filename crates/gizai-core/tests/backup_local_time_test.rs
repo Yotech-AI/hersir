@@ -32,7 +32,7 @@ fn backup_names_use_local_time_summer_time_included() {
     let snap = db::snapshot(&path, &dir.path().join("backups"), "manual").unwrap();
     let after = ids::now_ms();
     let name = snap.file_name().unwrap().to_string_lossy().into_owned();
-    let when = name.strip_prefix("gizai-manual-").and_then(|n| n.strip_suffix(".db")).unwrap_or_else(|| panic!("{name}")).to_string();
+    let when = name.strip_prefix("hersir-manual-").and_then(|n| n.strip_suffix(".db")).unwrap_or_else(|| panic!("{name}")).to_string();
     // UTC moved on by 14 hours, worked out without the C library's time zones
     tz("UTC0");
     let (from, to) = (db::stamp(before + 14 * 3_600_000), db::stamp(after + 14 * 3_600_000));
