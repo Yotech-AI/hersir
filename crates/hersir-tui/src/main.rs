@@ -64,7 +64,7 @@ window) when it doesn't run.
 
 HERSIR_DATA_DIR picks Hersir's data folder, as it does for Hersir. NO_COLOR=1 draws without colour.
 In hersir-tui, ? shows the keys and q closes it; Hersir keeps running. In the Chief's pane every key goes to the
-Chief's CLI: Ctrl+] leaves it, and > at the start of a message opens Hersir's commands.";
+Chief's CLI: Ctrl+] leaves it, and > opens Hersir's commands (>> types a >).";
 
 /// What the loop waits for.
 enum Input {
