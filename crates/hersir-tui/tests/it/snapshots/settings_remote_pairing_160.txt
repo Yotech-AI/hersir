@@ -1,4 +1,4 @@
- Chief                ◆ 2 calls wait for your OK · y │ Settings · Remote
+ 1 Chief  +           ◆ 2 calls wait for your OK · y │ Settings · Remote
                                                      │ Runs and limits       │ Work on this computer's projects from your other computers and your phone.
                                                      │ Coding CLIs           │ Use from other devices      On
                                                      │ MCP servers           │                             Through Hersir Cloud, end to end encrypted. This

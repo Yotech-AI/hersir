@@ -1,4 +1,4 @@
- Chief · Claude Code  ◆ 2 calls wait for your OK · y │ Settings · Runs and limits                                                                    1–27 of 33
+ 1 Chief  +   Claude Code       ◆ 2 wait for your OK │ Settings · Runs and limits                                                                    1–27 of 33
 > Split GA-403's plan into cards                     │ Runs and limits       │ Runs
                                                      │ Coding CLIs           │ A run stops at the first of these limits; its agent knows them in advance.
 ● I'll make one card per phase, in Backlog.          │ MCP servers           │ Runs at once                3

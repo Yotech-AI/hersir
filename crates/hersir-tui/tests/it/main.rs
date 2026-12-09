@@ -23,4 +23,5 @@ mod runs;
 mod sections;
 mod started;
 mod support;
+mod tabs;
 mod views;

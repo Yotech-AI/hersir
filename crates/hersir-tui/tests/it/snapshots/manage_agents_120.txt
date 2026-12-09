@@ -1,4 +1,4 @@
- Chief   ◆ 2 calls wait for your OK · y │ Agents 5 · 3 at work
+ 1 Chief  +  ◆ 2 calls wait for your OK │ Agents 5 · 3 at work
                                         │ Agent           Role      Status  Working on  This month  Budget
                                         │ Backend Agent   Backend   Active  ● GFW-1          $2.95       —
                                         │ Chief           Chief     Active  —                $0.90       —

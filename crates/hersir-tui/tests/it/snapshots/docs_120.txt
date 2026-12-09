@@ -1,4 +1,4 @@
- Chief · Claude Code                ◆ 2 │ Docs · GFW Groene Fiets webshop
+ 1 Chief  +   Claude Code           ◆ 2 │ Docs · GFW Groene Fiets webshop
 > Split GA-403's plan into cards        │ Docs 2
                                         │   Payments with Mollie                                            v4 · 2h ago
 ● I'll make one card per phase, in Backl│   Launch checklist                                                v1 · 3d ago

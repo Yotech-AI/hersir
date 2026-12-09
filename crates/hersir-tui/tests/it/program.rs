@@ -24,7 +24,13 @@ fn its_arguments() {
     for help in ["--help", "-h"] {
         let (code, out, _) = run(&[help]);
         assert_eq!(code, 0);
-        assert!(out.contains("Usage: hersir-tui [chief] [--demo] [--theme dark|light]"), "{out}");
+        // GA-432: `chief [<name>]`, the two lines word for word
+        let lines: Vec<&str> = out.lines().collect();
+        assert!(lines.contains(&"Usage: hersir-tui [chief [<name>]] [--demo] [--theme dark|light] [--config <path>] [--print-config]"), "{out}");
+        assert!(
+            lines.contains(&"  chief [<name>]    Only the Chief's sessions, full screen, on <name> (like DSO) or the default; Ctrl+] closes hersir-tui and the sessions keep running"),
+            "{out}"
+        );
         for option in ["chief", "Ctrl+]", "--demo", "--theme <theme>", "-h, --help", "-V, --version", "HERSIR_DATA_DIR", "NO_COLOR=1"] {
             assert!(out.contains(option), "{option} in {out}");
         }
@@ -52,6 +58,17 @@ fn its_arguments() {
     assert!(err.contains("dark or light"), "{err}");
     let (code, _, _) = run(&["--demo", "--theme"]);
     assert_eq!(code, 2);
+    // GA-432: `chief` takes one name at most; a second is refused, before anything is drawn or started
+    for args in [&["chief", "DSO", "YO"][..], &["chief", "DSO", "YO", "--demo"], &["--demo", "chief", "DSO", "YO"]] {
+        let (code, out, err) = run(args);
+        assert_eq!(code, 2, "{args:?}");
+        assert!(out.is_empty(), "{args:?}: {out}");
+        assert!(err.starts_with("hersir-tui doesn't know YO.\n"), "{args:?}: {err}");
+    }
+    // a name without `chief` isn't one
+    let (code, _, err) = run(&["--demo", "DSO"]);
+    assert_eq!(code, 2);
+    assert!(err.starts_with("hersir-tui doesn't know DSO.\n"), "{err}");
 }
 
 /// `--print-config` prints every setting with its default and a comment (config.rs's text), and touches nothing else;
@@ -224,7 +241,7 @@ fn whats_wrong_in_the_settings_shows_in_the_status_bar() {
     let p = in_folders(script, &dir, &format!("--demo --config '{}'", other.display()), 160, &[], &[b"q"]);
     assert_restored(&p, "0");
     let plain = strip(ran(&p));
-    assert!(plain.contains("Chief · Claude Code"), "the Chief's pane shows, as other.toml says: {plain}");
+    assert!(plain.contains("1 Chief 2 DSO + Claude Code"), "the Chief's pane shows, as other.toml says: {plain}");
     assert!(!plain.contains("isn't there"), "{plain}");
     // --config=path, missing
     let missing = dir.join("missing.toml");
@@ -232,7 +249,7 @@ fn whats_wrong_in_the_settings_shows_in_the_status_bar() {
     assert_restored(&p, "0");
     let plain = strip(ran(&p));
     assert!(plain.contains("missing.toml isn't there; every setting is its default"), "{plain}");
-    assert!(plain.contains("Chief · Claude Code"), "the defaults, not config.toml's: {plain}");
+    assert!(plain.contains("1 Chief 2 DSO + Claude Code"), "the defaults, not config.toml's: {plain}");
     for name in ["wrong", "nottoml", "other"] {
         let _ = std::fs::remove_dir_all(dir.parent().unwrap().join(format!("ga416-{name}-{}", std::process::id())));
     }
@@ -399,8 +416,8 @@ fn in_pty_answering(script: &str, args: &str, cols: u16, env: &[(&str, &str)], k
         }
     };
     if !keys.is_empty() {
-        // the board is drawn
-        wait("the board", &|| has("Demo") && has("Backlog"), &mut stdin);
+        // the board is drawn ("Demo data" in the status bar); `hersir-tui chief` has none (GA-432): the Chief's tabs
+        wait("the board", &|| (has("Demo") || has("1 Chief")) && has("Backlog"), &mut stdin);
         for k in keys {
             std::thread::sleep(Duration::from_millis(200));
             stdin.write_all(k).unwrap();
@@ -498,10 +515,13 @@ fn hersir_tui_chief_in_a_terminal_and_ctrl_bracket_gives_it_back() {
     let run = &p.out[p.out.find("STTY1=").unwrap()..p.out.find("EXIT=").unwrap()];
     let plain = strip(run);
     // the demo's CLI never asked for bracketed paste: the paste's line break reaches it as Enter
-    for text in ["Chief · Claude Code", "Split GA-403's plan into cards", "hi pasted one", "nothing runs. > pasted two", "Demo data"] {
+    // GA-432: the header starts with what needs you and the agents at work, then the tabs (`--demo` runs DSO too); no
+    // status bar, and the connection only while it has a problem
+    for text in ["◆ 8 need you ● 3 at work 1 Chief 2 DSO + Claude Code", "Split GA-403's plan into cards", "hi pasted one", "nothing runs. > pasted two"] {
         assert!(plain.contains(text), "{text:?} in hersir-tui chief: {plain:?}");
     }
     assert!(!plain.contains("Backlog 3"), "only the Chief: {plain:?}");
+    assert!(!plain.contains("Demo data") && !plain.contains("? keys"), "no status bar: {plain:?}");
     assert!(run.contains("\x1b[?2004h"), "bracketed paste on");
     let leave = run.rfind("\x1b[?1049l").unwrap();
     assert!(run[..leave].rfind("\x1b[?2004l") > run.rfind("\x1b[?2004h"), "bracketed paste off before leaving");

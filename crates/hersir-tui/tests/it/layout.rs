@@ -50,7 +50,8 @@ fn wide_shows_the_chief_beside_the_board_and_narrow_one_pane() {
     for &(w, h) in SIZES {
         let s = Screen::new(w, h);
         if w >= 120 {
-            assert!(s.row(0).starts_with(" Chief · Claude Code"), "{}", s.row(0));
+            // GA-432: the session's tab, `+`, then its CLI
+            assert!(s.row(0).starts_with(" 1 Chief  +   Claude Code"), "{}", s.row(0));
             s.assert_shows("Split GA-403's plan into cards");
             let chief = s.app.areas[0];
             let board = s.app.areas[1];

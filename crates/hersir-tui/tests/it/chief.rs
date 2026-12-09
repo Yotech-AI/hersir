@@ -150,10 +150,11 @@ fn the_pane_opens_the_session_at_its_size_attaches_and_acknowledges_what_it_drew
         let (s, rec) = chief(w, h);
         let b = body(&s);
         let opens = rec.of("chief_terminal_open");
-        assert_eq!(opens, [json!({"cols": b.width, "rows": b.height, "runsOn": null, "fresh": false})], "at {w}");
+        assert_eq!(opens, [json!({"cols": b.width, "rows": b.height, "runsOn": null, "fresh": false, "name": null})], "at {w}");
         assert_eq!(*rec.attaches.lock().unwrap(), [DEMO_TERMINAL]);
         assert_eq!(rec.sizes(), [(u64::from(b.width), u64::from(b.height))]);
-        assert!(s.row(0).starts_with(&format!(" Chief · {DEMO_CLI}")), "{}", s.row(0));
+        // GA-432: the session's tab, `+`, then its CLI
+        assert!(s.row(0).starts_with(&format!(" 1 Chief  +   {DEMO_CLI}")), "{}", s.row(0));
         let text = pane_text(&s);
         assert_eq!(text[0], "> Split GA-403's plan into cards");
         assert!(text.iter().any(|l| l.contains("hersir - create_task (MCP)")), "{text:#?}");
@@ -175,7 +176,7 @@ fn narrow_the_session_opens_when_the_pane_shows() {
     assert!(rec.of("chief_terminal_open").is_empty());
     s.keys("Tab");
     assert_eq!(s.view(), "chief");
-    assert_eq!(rec.of("chief_terminal_open"), [json!({"cols": 80, "rows": body(&s).height, "runsOn": null, "fresh": false})]);
+    assert_eq!(rec.of("chief_terminal_open"), [json!({"cols": 80, "rows": body(&s).height, "runsOn": null, "fresh": false, "name": null})]);
     assert!(pane_text(&s)[0].contains("Split GA-403's plan into cards"), "{}", s.text());
 }
 
@@ -639,7 +640,9 @@ fn a_long_streaming_answer_draws_whole_and_every_byte_is_acknowledged() {
 fn the_bar_counts_the_calls_that_wait_and_approve_runs_one_once() {
     let (mut s, rec) = chief(120, 30);
     assert!(s.row(0).contains("◆ 2"), "{}", s.row(0));
-    let (mut wide, _) = chief(160, 30);
+    // GA-432: the tabs and `+` take room: at 160 (a 53-column pane) the bar shortens, at 200 it has its whole sentence
+    assert!(chief(160, 30).0.row(0).contains("◆ 2 wait for your OK"));
+    let (mut wide, _) = chief(200, 30);
     assert!(wide.row(0).contains("◆ 2 calls wait for your OK"), "{}", wide.row(0));
     wide.keys("y");
     assert_eq!((wide.app.focus, wide.view()), (0, "chief"));
@@ -737,7 +740,7 @@ fn the_chief_commands() {
         s.keys(">").typed(words).keys("Enter");
         assert_eq!((s.app.focus, s.view()), (0, "chief"), ">{words}");
         assert!(s.app.view().terminal());
-        assert_eq!(rec.of("chief_terminal_open"), [json!({"cols": 80, "rows": body(&s).height, "runsOn": null, "fresh": false})]);
+        assert_eq!(rec.of("chief_terminal_open"), [json!({"cols": 80, "rows": body(&s).height, "runsOn": null, "fresh": false, "name": null})]);
         // after the session ended, it continues it
         s.keys("Ctrl+D");
         s.app.refresh();
@@ -815,9 +818,11 @@ fn hersir_tui_chief_shows_only_the_chief_and_ctrl_bracket_closes_it() {
         let term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
         let mut s = Screen { app, term };
         s.draw();
-        assert_eq!(s.app.areas[0], Rect { x: 0, y: 0, width: w, height: h - 1 }, "full screen at {w}");
+        // GA-432: no status bar: the pane has every row, its header starts with what needs you and the agents at work
+        assert_eq!(s.app.areas[0], Rect { x: 0, y: 0, width: w, height: h }, "full screen at {w}");
         assert!(s.app.view().terminal());
-        assert!(s.row(0).starts_with(" Chief · Claude Code"), "{}", s.row(0));
+        assert!(s.row(0).starts_with(" ◆ 8"), "{}", s.row(0));
+        assert!(s.row(0).contains("1 Chief"), "{}", s.row(0));
         assert!(s.row(0).contains("◆ 2"), "the bar: {}", s.row(0));
         s.assert_hides("Backlog 3");
         assert_eq!(rec.of("chief_terminal_open")[0]["cols"], w);
@@ -896,7 +901,8 @@ fn questions_asked_from_the_pane_take_the_keys_not_the_cli() {
 /// key that does something else there.
 #[test]
 fn the_bars_key_outside_the_pane_opens_the_chiefs_calls_from_the_board_and_a_card() {
-    let (mut s, _) = chief(160, 30);
+    // GA-432: wide enough for the tabs and the bar's whole sentence with its key
+    let (mut s, _) = chief(200, 30);
     assert_eq!(s.view(), "board");
     let bar = s.row(0);
     assert!(bar.contains("◆ 2 calls wait for your OK"), "{bar}");
@@ -973,7 +979,7 @@ fn settle(s: &mut Screen) {
 #[test]
 fn y_opens_the_chiefs_calls_from_the_board_a_card_and_a_runs_log_and_a_stays_a_cards_actions() {
     for (keys, view) in [("", "board"), ("Enter", "card"), ("w Enter", "run")] {
-        let (mut s, rec) = chief(160, 30);
+        let (mut s, rec) = chief(200, 30);
         s.keys(keys);
         assert_eq!(s.view(), view, "{keys:?}");
         assert!(s.row(0).contains("◆ 2 calls wait for your OK · y │"), "{view}: {}", s.row(0));
@@ -994,7 +1000,7 @@ fn y_opens_the_chiefs_calls_from_the_board_a_card_and_a_runs_log_and_a_stays_a_c
         assert!(rec.of("approve_pending_action").is_empty() && rec.inputs().is_empty());
     }
     // in the pane the bar doesn't promise y (full screen it says >approve: see the Ctrl+] test); y there is the CLI's
-    let (mut s, rec) = chief(160, 30);
+    let (mut s, rec) = chief(200, 30);
     focus_pane(&mut s);
     assert!(s.row(0).contains("◆ 2 calls wait for your OK"), "{}", s.row(0));
     assert!(!s.row(0).contains("OK · y"), "{}", s.row(0));
@@ -1033,7 +1039,7 @@ fn in_the_pane_d_discards_a_approves_once_esc_goes_back_and_a_click_on_the_bar_o
     assert!(s.app.view().terminal(), "Esc: back to the CLI");
     assert!(rec.inputs().is_empty(), "none of it reached the CLI: {:?}", rec.inputs());
     // a click on the bar, from the board
-    let (mut s, rec) = chief(160, 30);
+    let (mut s, rec) = chief(200, 30);
     assert_eq!(s.app.focus, 1);
     s.click_on("2 calls wait for your OK");
     assert_eq!((s.app.focus, s.view()), (0, "chief"), "a click on the bar:\n{}", s.text());
@@ -1392,7 +1398,8 @@ fn hersir_tui_chief_says_where_the_chief_is_and_enter_takes_it_back() {
     assert!(rec.inputs().is_empty());
     s.keys("Enter");
     assert_eq!(rec.attaches.lock().unwrap().len(), 2);
-    assert_eq!(rec.sizes().last(), Some(&(100, 28)), "the pane's size: full screen but its header and the bar");
+    // GA-432: no status bar in hersir-tui chief, so the CLI has every row but the header's
+    assert_eq!(rec.sizes().last(), Some(&(100, 29)), "the pane's size: full screen but its header");
     s.keys("h i");
     assert_eq!(rec.inputs(), ["h", "i"]);
     taken(&mut s, &rec, "window");
