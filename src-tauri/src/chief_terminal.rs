@@ -4,9 +4,10 @@
 //! servers, skills, slash commands and hooks, and the CLI's own permission prompts (`gizai_agents::chief_terminal` builds
 //! its command line, with no flag that skips them). Hersir's tools come through the `hersir-mcp` shim as in a chat turn,
 //! with a key of its own bound to the CLI's process tree (GA-266: `mcp::expect_turn`, `bind_turn`, `Terminals::tree`).
-//! - Only a client on this computer opens it (`chief_terminal_open`, `chief_terminal_thread`: on `LOCAL`, contract C1); a
-//!   Remote device gets `host_only`. From then on it is a terminal like any other: C1's `attach`, `terminal_input`,
-//!   `terminal_resize`, `terminal_ack` and `detach`, shown in one place at a time, the window or a client, whichever
+//! - Only a client on this computer opens it (`chief_terminal_open`, `chief_terminal_thread`, GA-431's
+//!   `chief_terminal_list`: on `LOCAL`, contract C1); a Remote device gets `host_only`. From then on it is a terminal like
+//!   any other: C1's `attach`, `terminal_input`, `terminal_resize`, `terminal_ack` and `detach`, shown in one place at a
+//!   time, the window or a client, whichever
 //!   attached last (GA-423, `attachedTo`; a session it opens shows in hersir-tui from the start, `Terminals::open_for`, so
 //!   the window doesn't take it before the client attaches); `terminal_close` ends its session, and so does the CLI exiting
 //!   (`terminals-changed` either way) and Hersir quitting (`terminal::end_all`).
