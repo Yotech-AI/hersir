@@ -429,6 +429,8 @@ pub struct Chief {
     bar_at: Rect,
     screen_at: Rect,
     hits: Vec<(Rect, Hit)>,
+    /// A tab key's tab, asked for before the pane first drew: shown once the sessions are listed.
+    want: Option<String>,
 }
 
 impl Chief {
@@ -442,6 +444,7 @@ impl Chief {
             bar_at: Rect::default(),
             screen_at: Rect::default(),
             hits: Vec::new(),
+            want: None,
         }
     }
 
@@ -698,7 +701,8 @@ impl Chief {
         let tabs: Vec<(Vec<Span<'static>>, Hit)> = self.tabs.iter().enumerate().map(|(i, tb)| {
             let style = if i != self.current { t.dim() } else if ctx.focused { t.focus() } else { t.strong() };
             let mut s = vec![Span::styled(format!("{} {}", i + 1, tb.label()), style)];
-            let n = tb.waiting(ctx);
+            // how many calls wait in each other tab's chat (the shown one's: the bar)
+            let n = if i == self.current { 0 } else { tb.waiting(ctx) };
             if n > 0 {
                 s.push(Span::styled(format!(" ◆{n}"), t.needs()));
             }
@@ -764,7 +768,7 @@ impl Chief {
         }
         step(&|f| f.cli = false);
         step(&|f| f.plus = false);
-        for keep in (1..tabs.len()).rev() {
+        for keep in (0..tabs.len()).rev() {
             step(&move |f| f.keep = keep);
         }
         if notice.is_some() {
@@ -969,6 +973,10 @@ impl View for Chief {
             self.open_due(body, ctx);
             if first {
                 self.sync(None, ctx);
+                // a tab key pressed before the pane first drew (under 120 columns, or with the pane off)
+                if let Some(want) = self.want.take() {
+                    self.command("tab", Some(&want), ctx);
+                }
             }
         }
         // every session that runs takes the pane's size, shown or not
@@ -1163,6 +1171,11 @@ impl View for Chief {
             }
             // Alt+1…9, Ctrl+PgDn, Ctrl+PgUp: a tab by its number, the next or the previous (around at the ends)
             "tab" => {
+                // before the pane's first draw its sessions aren't listed yet: shown once they are
+                if self.drawn.is_none() {
+                    self.want = arg.map(str::to_string);
+                    return Reply::Done;
+                }
                 let n = self.tabs.len();
                 let to = match arg.unwrap_or_default() {
                     "next" => Some((self.current + 1) % n),
