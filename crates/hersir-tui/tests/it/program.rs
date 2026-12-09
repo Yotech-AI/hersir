@@ -28,6 +28,10 @@ fn its_arguments() {
         for option in ["chief", "Ctrl+]", "--demo", "--theme <theme>", "-h, --help", "-V, --version", "HERSIR_DATA_DIR", "NO_COLOR=1"] {
             assert!(out.contains(option), "{option} in {out}");
         }
+        // GA-429: > in the Chief's pane works at any time, and the help ends with it, word for word
+        let last = out.trim_end().lines().last().unwrap_or_default();
+        assert_eq!(last, "Chief's CLI: Ctrl+] leaves it, and > opens Hersir's commands (>> types a >).", "{out}");
+        assert!(!out.contains("start of a message") && !out.contains("message's start"), "{out}");
     }
     for version in ["--version", "-V"] {
         let (code, out, _) = run(&[version]);

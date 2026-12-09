@@ -134,8 +134,8 @@ chief` the only one.
 - **Focus:** a click in the pane, Tab from the other pane, `z` or `>chief` gives it the focus; the cursor shows only then.
   With the focus every key goes to the CLI as a terminal sends it (xterm's sequences; the arrows as the CLI asked, with
   Shift, Alt and Ctrl), Tab, Shift+Tab, Esc, Ctrl+C, the arrows, q, ?, i, w, `/` and `:` too, but two: **Ctrl+]** leaves
-  the pane (to the board, shown again when hidden), and **`>` at the start of a message** opens Hersir's command line
-  (see Commands). A click outside the pane leaves it too.
+  the pane (to the board, shown again when hidden), and **`>`** opens Hersir's command line at any time, also in the
+  middle of a message (see Commands). A click outside the pane leaves it too.
 - **Paste** reaches the CLI as one paste: between `ESC [200~` and `ESC [201~` when the CLI asked for bracketed paste,
   line breaks as Enter. Windows' console has no bracketed paste, so there a paste comes as keys; keys that come together
   (faster than anyone types: they wait to be read at once) are one paste again.
@@ -173,8 +173,8 @@ chief` the only one.
   takes it back by itself then, so that one shows a moment only), kept right from `terminals-changed`'s `attachedTo`.
   Meanwhile no key reaches the CLI and the pane sends it nothing, no size and no acknowledgement: **Enter** shows it
   here again (a clean screen, then the pane's size, so the CLI draws itself again at it), **Ctrl+]** leaves the pane,
-  **`>`** opens the command line as at a message's start, and other keys, a paste and the wheel do nothing. Typing in
-  a pane never takes the Chief back by itself.
+  **`>`** opens the command line, as it does while the Chief shows here, and other keys, a paste and the wheel do
+  nothing. Typing in a pane never takes the Chief back by itself.
 - **`q` only detaches** (as closing hersir-tui ends its connection): the session keeps running in Hersir, and the next
   hersir-tui shows it again. A hersir-tui that has the Chief frees it as it closes: the open window shows it live again
   by itself, and another hersir-tui that showed it elsewhere says `The Chief is shown in the window.` After a lost
@@ -889,7 +889,7 @@ anything asks first.
 ## The command line (GA-419)
 
 Hersir's commands start with `>` (Jefsev, 7 Dec 2026): `/` stays Claude Code's and Codex's, `:` vim's, so Hersir's
-commands work next to them (card 9 opens this command line from the Chief's pane with `>` at the start of a message).
+commands work next to them (card 9 opens this command line from the Chief's pane with `>`, at any time: GA-429).
 The code: `cmdline.rs` (the prompt and its list), `finder.rs` (the fuzzy finder), `commands.rs` (the registry and the
 commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
 
@@ -929,7 +929,7 @@ commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
 - **Words that are no command search** as `/` does (`>wishlist` finds GFW-5, Enter opens it). Words that are neither:
   `No command >xyz. Type > to see them.` in the status line, in `danger`; an argument that matches nothing: `No card
   ZZZ-9.`
-- **From the Chief's pane** (`>` at the start of a message, see Commands) the command line opens over the pane: `>`
+- **From the Chief's pane** (`>`, at any time, see Commands) the command line opens over the pane: `>`
   typed first closes it and types one `>` into the CLI (`>>` types a `>`), Esc or Ctrl+C closes it and sends nothing, and
   after a command the focus goes where the command says, else back to the pane. A command that asks questions
   (`>card add`, a confirmation) or gives a list to pick from keeps the keys until it closes: typing, Enter, a paste and
@@ -1183,7 +1183,7 @@ line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 `">" = "\\"` for example. The new key then does what the old one did in every view, and the old one does nothing (in
 the Chief's pane it goes to the CLI). It counts only where hersir-tui reads keys as keys: while something takes text
 (the command line, a find, the questions, the Chief's CLI) every key is the text it types. In the Chief's pane the
-command key moves too (`\` at a message's start opens the command line, `\\` types a `\`, `>` goes to the CLI), and so
+command key moves too (`\` opens the command line at any time, `\\` types a `\`, `>` goes to the CLI), and so
 does Ctrl+]. `?` and the status bar's `? keys` show the moved keys; the hints inside the views (the Chief's bar's `· y`,
 a view's bottom line) still name the defaults. A move is refused, with a line in the status bar that says why, when its
 key isn't one of these, when the new key already does something else (unless that key moves too: `"q" = "x"` with
@@ -1268,7 +1268,7 @@ With the focus in the pane and its session open, every key goes to the Chief's C
 | Keys | Does |
 |---|---|
 | `Ctrl+]` | Leave the pane (to the board, shown again when hidden); in `hersir-tui chief`: close, the session keeps running |
-| `>` at the start of a message | Hersir's command line over the pane; `>>` types one `>` |
+| `>` | Hersir's command line over the pane, at any time; `>>` types one `>` |
 
 After the session ended or was refused: `Enter` continues it (tries again), `n` starts a new one. While the Chief shows
 in the window or another hersir-tui (GA-423): `Enter` shows it here, `Ctrl+]` leaves the pane, `>` opens the command
@@ -1586,11 +1586,11 @@ commands here and in its view's module.
 | `>keys` | The keys and the commands (as ?) |
 | `>quit` | Close hersir-tui (as q); Hersir keeps running |
 
-**`>` in the Chief's pane:** with the focus there, `>` typed as the first character of a message opens this command line
-over the pane instead of going to the CLI. A message starts when the session opens or continues, after Enter and after
-Ctrl+C; hersir-tui keeps track of whether anything went to the CLI since (a character, a paste, ↑ or ↓, Tab, any key),
-and after anything `>` is a plain character for the CLI. In the command line `>` as its first character closes it and
-sends one `>` (so `>>` types a `>`); Esc sends nothing. Every other key goes to the CLI, `/` and `:` included.
+**`>` in the Chief's pane:** with the focus there, `>` opens this command line over the pane at any time instead of
+going to the CLI: at a message's start and in the middle of one, after Backspace, Esc, an arrow, Tab, a paste or a
+permission prompt's answer (GA-429: hersir-tui can't see whether the CLI's input is empty). In the command line `>` as
+its first character closes it and sends one `>` (so `>>` types a `>`); Esc and Ctrl+C send nothing. Every other key
+goes to the CLI, `/` and `:` included, and a paste goes as one, with any `>` in it.
 
 `>chief`, `>chief open` and `>chief resume` show the Chief's pane with the focus (under 120 columns: that pane) and
 continue its last session (`chief_terminal_open` with `fresh` false). `>chief start` and `>chief stop` ask in the command

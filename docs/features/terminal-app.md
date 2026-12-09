@@ -38,7 +38,7 @@ The window and the terminal app are the same Hersir, so they share everything: y
 
 ## The Chief in the terminal
 
-The Chief's pane is its coding CLI, Claude Code or Codex, in a terminal of Hersir's named Chief: the Chief's Runs on, or the CLI the settings file names ([The settings file](#the-settings-file)). There it has the CLI's full tools and prompts: your own settings, MCP servers, skills, slash commands and hooks, each with the CLI's own permission prompts. Hersir never starts it with a flag that skips them. Every key in the pane goes to the CLI; Ctrl+] leaves it, and `>` at the start of a message opens Hersir's commands.
+The Chief's pane is its coding CLI, Claude Code or Codex, in a terminal of Hersir's named Chief: the Chief's Runs on, or the CLI the settings file names ([The settings file](#the-settings-file)). There it has the CLI's full tools and prompts: your own settings, MCP servers, skills, slash commands and hooks, each with the CLI's own permission prompts. Hersir never starts it with a flag that skips them. Every key in the pane goes to the CLI; Ctrl+] leaves it, and `>` opens Hersir's commands at any time (`>>` types a `>`).
 
 Because Hersir can't see what the CLI's own tools do, Hersir's OK rule holds there:
 
@@ -57,7 +57,7 @@ The details, with its one chat "Chief in the terminal", its usage and its status
 | Arrows, or `h` `j` `k` `l` | Move |
 | `Enter`, `Esc` | Open, back |
 | `Tab` | The next pane |
-| `>` | Hersir's commands: type to narrow them, Enter runs one |
+| `>` | Hersir's commands: type to narrow them, Enter runs one. In the Chief's pane too, at any time; `>>` types a `>` there |
 | `/` | Search the cards, projects and clients |
 | `i` | The Inbox: what needs you |
 | `w` | At work: the runs that work now |

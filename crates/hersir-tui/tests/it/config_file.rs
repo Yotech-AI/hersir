@@ -463,30 +463,50 @@ fn moved_keys_work_in_every_view() {
     assert_eq!(plain.text(), swapped.text(), "k with j and k swapped moves as j");
 }
 
-/// In the Chief's pane every key is the CLI's but the command key at a message's start and the leave key: moved, they
+/// In the Chief's pane every key is the CLI's but the command key, at any time (GA-429), and the leave key: moved, they
 /// count where they were moved to, and the old ones go to the CLI.
 #[test]
 fn the_command_key_and_the_leave_key_moved_in_the_chiefs_pane() {
     let (mut s, rec) = configured(settings("[keys]\n\">\" = \"\\\\\"\n\"Ctrl+]\" = \"F2\"\n"), 160, 40);
     s.keys("Tab");
     assert_eq!((s.app.focus, s.view()), (0, "chief"));
-    // > at a message's start goes to the CLI
+    // > goes to the CLI, at a message's start and in the middle of one
     s.keys(">");
     assert!(s.app.cmd.is_none(), "> is the CLI's now");
     assert_eq!(rec.inputs().last().map(String::as_str), Some(">"));
+    s.keys("x >");
+    assert!(s.app.cmd.is_none(), "> is the CLI's in the middle of a message too");
+    assert_eq!(rec.inputs()[rec.inputs().len() - 2..], ["x", ">"]);
     s.keys("Enter");
-    // \ at a message's start opens Hersir's command line
+    // \ opens Hersir's command line, sending nothing
+    let before = rec.inputs().len();
     s.keys("\\");
     assert!(s.app.cmd.is_some(), "\\ opens the command line from the pane:\n{}", s.text());
+    assert_eq!(rec.inputs().len(), before);
     // \ again types one \ in the CLI (as >> types >)
-    let before = rec.inputs().len();
     s.keys("\\");
     assert!(s.app.cmd.is_none());
     assert_eq!(rec.inputs()[before..], ["\\".to_string()]);
-    // after a character, \ is a character
-    s.keys("x \\");
-    assert!(s.app.cmd.is_none());
-    assert_eq!(rec.inputs().last().map(String::as_str), Some("\\"));
+    // \ opens it at any time: after \\, a character, Backspace, Esc, an arrow, Tab, a permission prompt's answer, Ctrl+C
+    for after in ["\\", "x", "Backspace", "Esc", "Up", "Down", "Tab", "1", "Ctrl+C"] {
+        if after != "\\" {
+            s.keys(after);
+        }
+        let sent = rec.inputs().len();
+        s.keys("\\");
+        assert!(s.app.cmd.is_some(), "\\ after {after} opens the command line:\n{}", s.text());
+        assert_eq!(rec.inputs().len(), sent, "\\ after {after} sends nothing");
+        s.keys("Esc");
+        assert!(s.app.cmd.is_none());
+        assert_eq!(rec.inputs().len(), sent, "Esc in it sends nothing");
+    }
+    // after a paste too
+    s.app.paste("pasted");
+    s.draw();
+    assert_eq!(rec.inputs().last().map(String::as_str), Some("pasted"));
+    s.keys("\\");
+    assert!(s.app.cmd.is_some(), "\\ after a paste opens the command line");
+    s.keys("Esc");
     // Ctrl+] goes to the CLI (byte 0x1d), F2 leaves the pane
     let before = rec.inputs().len();
     s.keys("Ctrl+]");

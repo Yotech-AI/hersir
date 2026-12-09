@@ -9,10 +9,10 @@
 //!   output never piles up in Hersir. Its size follows the pane (`terminal_resize`); keys, sizes and acknowledgements
 //!   go without waiting for Hersir's answer (`Source::send`).
 //! - **Keys:** with the focus in the pane every key goes to the CLI (`emulator::key_bytes`): Tab, Shift+Tab, Esc,
-//!   Ctrl+C, the arrows, q, ?, `/` and `:` too. The app keeps two: Ctrl+] leaves the pane (`keys::is_leave`), and `>` at
-//!   the start of a message opens Hersir's command line (`Reply::Cmd`); `[keys]` in config.toml can move either. A message starts when the session opens, after
-//!   Enter and after Ctrl+C; anything else sent (a character, a paste, an arrow, Tab) makes `>` a plain character until
-//!   the next. In that command line `>` typed first sends one `>` (`>>`); Esc sends nothing.
+//!   Ctrl+C, the arrows, q, ?, `/` and `:` too. The app keeps two: Ctrl+] leaves the pane (`keys::is_leave`), and `>`
+//!   opens Hersir's command line at any time (`Reply::Cmd`), also in the middle of a message: Hersir can't see whether
+//!   the CLI's input is empty (GA-429). `[keys]` in config.toml can move either. In that command line `>` typed first
+//!   sends one `>` (`>>`); Esc and Ctrl+C send nothing.
 //! - **Paste** goes as one (between `ESC [200~` and `ESC [201~` when the CLI asked for bracketed paste). The wheel
 //!   scrolls the history (or goes to the CLI when it asked for the mouse); typing goes back to the bottom.
 //! - **The bar:** the header line says how many of the chat's calls wait for your OK (`ChatThread::pending_actions`,
@@ -35,13 +35,13 @@ use crate::cmdline::{Pick, Preview};
 use crate::commands::Command;
 use crate::emulator::{self, Emulator};
 use crate::finder::{Finder, Item};
-use crate::keys::{KeyHelp, Move, help, is, is_ctrl_c, movement};
+use crate::keys::{KeyHelp, Move, help, is, movement};
 use crate::live::Changed;
 use crate::model::PendingCall;
 use crate::source::Commands;
 use crate::text::{self, cut_line};
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
@@ -51,7 +51,7 @@ pub const INFO: ViewInfo = ViewInfo { name: "chief", title: "Chief", keys: KEYS,
 
 const KEYS: &[KeyHelp] = &[
     help("Ctrl+]", "Leave the pane (hersir-tui chief: close, the session keeps running)"),
-    help(">", "At the start of a message: Hersir's commands (>> types a >)"),
+    help(">", "Hersir's commands, at any time (>> types a >)"),
     help("Any other key", "Goes to the Chief's CLI, Tab, Esc and Ctrl+C too"),
     help("Enter", "While the Chief shows in the window or another hersir-tui: show it here"),
     help("Enter  n", "After the session ended: continue it, start a new one"),
@@ -142,8 +142,6 @@ pub struct Chief {
     screen: Emulator,
     /// The terminal's size as last sent: (cols, rows).
     size: (u16, u16),
-    /// At the start of a message: `>` opens Hersir's command line.
-    at_start: bool,
     /// Just attached: output until the attach's first message (seq 1) is from before it, and is skipped.
     attaching: bool,
     /// GA-423: another place took the terminal (`View::taken`): where it shows now. None while this pane has it.
@@ -163,7 +161,6 @@ impl Chief {
             thread: None,
             screen: Emulator::new(24, 80, ctx.theme),
             size: (0, 0),
-            at_start: true,
             attaching: false,
             elsewhere: None,
             calls: None,
@@ -188,7 +185,6 @@ impl Chief {
                 self.thread = Some(opened.thread_id);
                 self.size = (cols, rows);
                 self.session = Session::Open { id: opened.id, runs_on: opened.runs_on };
-                self.at_start = true;
                 self.attach(ctx);
             }
             Err(e) => {
@@ -233,12 +229,6 @@ impl Chief {
         {
             ctx.source.send("terminal_resize", json!({ "id": id, "cols": size.0, "rows": size.1 }));
         }
-    }
-
-    /// GA-423: Enter, or opening the pane, while the Chief shows elsewhere: it shows here again, at a message's start.
-    fn take_back(&mut self, ctx: &Ctx) {
-        self.at_start = true;
-        self.attach(ctx);
     }
 
     /// GA-423: while the Chief shows elsewhere, where it shows now, from Hersir's list (after a reconnect, which no
@@ -538,25 +528,23 @@ impl View for Chief {
         }
         match &self.session {
             // GA-423: the Chief shows elsewhere: no key reaches the CLI. Enter shows it here, `>` opens the command line
-            // as at a message's start, the rest do nothing (Ctrl+] leaves the pane: the app's)
+            // as it does while the Chief shows here, the rest do nothing (Ctrl+] leaves the pane: the app's)
             Session::Open { .. } if self.elsewhere.is_some() => {
                 if ctx.data.settings.keys.is_command(&k) {
                     return Reply::Cmd;
                 }
                 if k.code == KeyCode::Enter {
-                    self.take_back(ctx);
+                    self.attach(ctx);
                 }
                 Reply::Done
             }
             Session::Open { .. } => {
-                // `>` (or where `[keys]` moved it) at a message's start: Hersir's command line
-                if self.at_start && ctx.data.settings.keys.is_command(&k) {
+                // `>` (or where `[keys]` moved it), at any time (GA-429): Hersir's command line
+                if ctx.data.settings.keys.is_command(&k) {
                     return Reply::Cmd;
                 }
                 let Some(bytes) = emulator::key_bytes(&k, self.screen.application_cursor()) else { return Reply::Done };
                 self.type_bytes(&bytes, ctx);
-                let enter = k.code == KeyCode::Enter && !k.modifiers.intersects(KeyModifiers::ALT | KeyModifiers::SHIFT);
-                self.at_start = enter || is_ctrl_c(&k);
                 Reply::Done
             }
             _ if k.code == KeyCode::Enter => {
@@ -648,7 +636,6 @@ impl View for Chief {
         }
         let bytes = emulator::paste_bytes(text, self.screen.bracketed_paste());
         self.type_bytes(&bytes, ctx);
-        self.at_start = false;
         Reply::Done
     }
 
@@ -702,7 +689,7 @@ impl View for Chief {
                     self.open_next = Some(false);
                 } else if self.elsewhere.is_some() {
                     // GA-423: opening the pane takes the Chief, as at start
-                    self.take_back(ctx);
+                    self.attach(ctx);
                 }
                 Reply::Done
             }
@@ -721,7 +708,6 @@ impl View for Chief {
             // `>>`: one plain `>` for the CLI (none while the Chief shows elsewhere: GA-423)
             "type" if open => {
                 self.type_bytes(arg.unwrap_or_default().as_bytes(), ctx);
-                self.at_start = false;
                 Reply::Done
             }
             _ => Reply::Ignored,
