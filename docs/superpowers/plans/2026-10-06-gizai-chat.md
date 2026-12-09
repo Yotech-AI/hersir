@@ -18,7 +18,7 @@
 - Never kill by name; only PIDs/process groups we started. Never run the app on Jeffrey's screen.
 - Local git only; branch `v0.3-chat`; commits end with the two attribution lines.
 - Design system: dark first, one blue accent; teal `--live` only for "an agent is working now"; magenta `--needs` only for "needs you"; drawers ≥ 1024px.
-- Chat turns: `--restricted --tools Read,Glob,Grep --permission-mode manual --permission-prompts none --strict-mcp-config --mcp-config <0600 file> --allowedTools mcp__gizai`; caps 15 min / 60 tool calls.
+- Chat turns: `--restricted --tools Read,Glob,Grep --permission-mode manual --permission-prompts none --strict-mcp-config --mcp-config <0600 file> --allowedTools mcp__hersir`; caps 15 min / 60 tool calls.
 - Socket: `$XDG_RUNTIME_DIR/gizai/<first 12 hex of sha256(data dir)>.sock` (dir 0700, socket 0600), fallback `data_dir/mcp.sock`.
 - At most one agent has `chat_enabled`; turning it on elsewhere turns it off here.
 - Copy is plain, sentence case, no exclamation marks.
@@ -84,14 +84,14 @@
   - `pub fn process::spawn<E: StreamEvent>(args, cwd, log_path, caps) -> Result<RunHandle<E>, AgentError>`; `RunHandle<E = RunEvent>`
 
 - [ ] **Step 1: Failing tests.** In `parse_test.rs`:
-  - `argv_for_a_chat_turn` → contains, in order of appearance, `--include-partial-messages`, `--resume <id>` (and no `--session-id`), `--restricted` (and no `--setting-sources`), `--mcp-config <path>`, `--tools Read,Glob,Grep`, `--permission-prompts none`, `--add-dir /a /b`, `--no-session-persistence`, `--allowedTools mcp__gizai` last.
+  - `argv_for_a_chat_turn` → contains, in order of appearance, `--include-partial-messages`, `--resume <id>` (and no `--session-id`), `--restricted` (and no `--setting-sources`), `--mcp-config <path>`, `--tools Read,Glob,Grep`, `--permission-prompts none`, `--add-dir /a /b`, `--no-session-persistence`, `--allowedTools mcp__hersir` last.
   - `argv_for_a_task_run_is_unchanged` → the old flags (`--session-id`, `--setting-sources user`), none of the new ones.
 
   In `chat_stream_test.rs`, over the fixture:
-  - init (session id, `mcp_status == Some("connected")` for server `gizai`);
+  - init (session id, `mcp_status == Some("connected")` for server `hersir`);
   - BlockStart then two Deltas;
   - Text;
-  - ToolUse (id `toolu_1`, name `mcp__gizai__create_task`, input object);
+  - ToolUse (id `toolu_1`, name `mcp__hersir__create_task`, input object);
   - ToolResult (tool_use_id, text from the content array);
   - Result (cost 0.0123, tokens summed with cache).
 
@@ -141,7 +141,7 @@
 - [ ] **Step 4: Run** `cargo test -p gizai-core` → PASS.
 - [ ] **Step 5: Commit** `feat(core): chat threads and messages, turn tokens, inbox, one chat agent, design and devops roles`.
 
-### Task 4: Gizai tools (`src-tauri/src/tools/`)
+### Task 4: Hersir's tools (`src-tauri/src/tools/`)
 
 **Files:**
 - Create: `src-tauri/src/tools/mod.rs` (catalog, dispatch, `Notify` effects), `tools/schema.rs`, `tools/resolve.rs`, `tools/read.rs`, `tools/write.rs`, `src-tauri/tests/tools_test.rs`
@@ -181,7 +181,7 @@
   - **Effects:** each write calls `(st.notify)(Note::RowsChanged(table))` and, for task writes, `runs::dispatch` in a spawned task.
   - **Merges:** updates of clients and projects merge onto the current row.
 - [ ] **Step 4: Run** → PASS.
-- [ ] **Step 5: Commit** `feat(tools): the Team Lead's Gizai tools (clients, projects, tasks, agents, docs, files, inbox)`.
+- [ ] **Step 5: Commit** `feat(tools): Hersir's tools for the Team Lead (clients, projects, tasks, agents, docs, files, inbox)`.
 
 ### Task 5: MCP socket server (`src-tauri/src/mcp.rs`)
 
@@ -260,7 +260,7 @@
   - Route `chat` with optional id
 
 - [ ] **Step 1: Failing vitest:**
-  - `toolCard` maps `mcp__gizai__create_task` with a result link → verb "Created task", label "KADE-14 Export", href `#/task/<id>`, state ok;
+  - `toolCard` maps `mcp__hersir__create_task` with a result link → verb "Created task", label "KADE-14 Export", href `#/task/<id>`, state ok;
   - a running tool (no result) → state running;
   - an error → state error, detail = text;
   - read tools → "Read the inbox", "Looked at the overview";
@@ -357,7 +357,7 @@
 - Create: `src-tauri/examples/chat_probe.rs` (scratch data dir, real `claude`, model haiku, `GIZAI_CHAT_NO_PERSIST=1`, sends "Use get_overview and tell me how many clients there are", prints the messages and the run row)
 
 - [ ] **Step 1:** Run it once. Expected:
-  - init shows `gizai` connected;
+  - init shows `hersir` connected;
   - one `get_overview` tool card;
   - an agent answer;
   - the run is `succeeded`.
