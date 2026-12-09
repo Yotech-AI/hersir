@@ -430,16 +430,17 @@ fn system_prompt(st: &AppState, chief: &Member, cli: &str) -> String {
             crate::chat::system_prompt(st, chief, &crate::chat::Trusted::default()), gizai_agents::mcp_run::UNTRUSTED)
 }
 
-/// The folders the Chief may read (`chat::lead_dirs`): its copies of the code, read only, then its own folders (agent form →
-/// Folders), each as it is set there.
+/// The folders the Chief may read in the terminal (`command::folders`): its copies of the code as one folder, `<data
+/// dir>/code` (`code::root`), read only, first and only when there is a copy; then its own folders (agent form →
+/// Folders), each as it is set there, but none that is the code root or lies inside it, so the copies stay read only.
+/// GA-428: Claude Code asks about each added folder it doesn't trust yet, so the copies, today's and later ones, make one
+/// prompt, not one per copy; the window's chat, whose turns show no prompts, keeps one `--add-dir` per copy
+/// (`chat::lead_dirs`). The own folders come as they are on disk (links followed, `folders::for_run`), so the code root is
+/// compared as it is on disk too.
 fn folders(st: &AppState, chief: &Member) -> Vec<RunFolder> {
-    let mut list: Vec<RunFolder> = crate::code::dirs(st).into_iter().map(|d| RunFolder { path: d.display().to_string(), change: false }).collect();
-    for f in crate::folders::lead_folders(st, chief) {
-        if !list.iter().any(|d| d.path == f.path) {
-            list.push(RunFolder { change: f.change(), path: f.path });
-        }
-    }
-    list
+    let root = crate::code::root(st);
+    let own = crate::folders::lead_folders(st, chief).into_iter().map(|f| RunFolder { change: f.change(), path: f.path }).collect();
+    command::folders(&root, gizai_core::folders::on_disk(&root).as_deref(), !crate::code::dirs(st).is_empty(), own)
 }
 
 /// The CLI's environment: a terminal's (`terminal::environment`: Hersir's own without its HERSIR_ and GIZAI_ variables, the
