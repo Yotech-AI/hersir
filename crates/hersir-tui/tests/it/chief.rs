@@ -516,8 +516,12 @@ fn the_wheel_scrolls_the_history_and_typing_goes_back_to_the_bottom() {
         s.mouse(MouseEventKind::ScrollUp, b.x + 3, b.y + 3, KeyModifiers::NONE);
     }
     assert!(pane_text(&s).iter().any(|l| l == "line 000"), "{:#?}", pane_text(&s));
+    // GA-432: far up, how far still shows (it goes only once the other tabs went); the paste is checked on a new draw
+    assert!(s.row(0).contains("lines up"), "{}", s.row(0));
     s.app.paste("p");
-    assert!(!s.row(0).contains("lines up"), "a paste goes back to the bottom too");
+    s.draw();
+    assert!(!s.row(0).contains("lines up"), "a paste goes back to the bottom too: {}", s.row(0));
+    assert!(pane_text(&s).last().unwrap().starts_with("line 199"), "the bottom again (with what the CLI echoed): {:#?}", pane_text(&s));
     // the CLI asked for the mouse (SGR): the wheel is its, at the pane's cell, 1-based
     output(&mut s, &rec, b"\x1b[?1000h\x1b[?1006h");
     s.mouse(MouseEventKind::ScrollUp, b.x + 4, b.y + 2, KeyModifiers::NONE);

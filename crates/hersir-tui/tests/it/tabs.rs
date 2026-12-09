@@ -16,7 +16,7 @@ use hersir_tui::source::{Answer, Connection, Source, SourceError};
 use hersir_tui::theme::{Colors, Mode, Theme};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use serde_json::{Value, json};
@@ -384,7 +384,7 @@ fn a_resize_resizes_every_sessions_terminal() {
     let a = s.app.areas[0];
     let want = json!({"cols": a.width, "rows": a.height - 1});
     for id in [DEMO_TERMINAL.to_string(), dso_terminal(), demo_terminal(Some("YO"))] {
-        let last = rec.of("terminal_resize").into_iter().filter(|r| r["id"] == id.as_str()).last();
+        let last = rec.of("terminal_resize").into_iter().rfind(|r| r["id"] == id.as_str());
         let last = last.unwrap_or_else(|| panic!("no size sent to {id}"));
         assert_eq!(json!({"cols": last["cols"], "rows": last["rows"]}), want, "{id}");
     }
@@ -739,4 +739,107 @@ fn without_chief_terminal_list_only_the_panes_own_session_shows() {
     let (s, _) = alone(160, 30, None, &[DSO], |rec, _| rec.set("chief_terminal_list", Err("unknown command".into())));
     assert!(s.row(0).contains("1 Chief"), "{}", s.row(0));
     assert!(!s.row(0).contains("DSO"), "{}", s.row(0));
+}
+
+// ---- what doesn't fit on the header ----
+
+/// The header with the history of the tab `tab` (1, 2 or 3) scrolled up two notches (6 lines), in `hersir-tui chief`
+/// at `w` columns, with Chief, DSO and YO running, 5 needing you and no agent at work.
+fn scrolled_up_alone(w: u16, tab: char) -> String {
+    let (mut s, rec) = alone(w, 30, None, &[DSO, "YO"], |_, app| {
+        needing(app, 5);
+        app.data.live.clear();
+    });
+    if tab != '1' {
+        s.key(alt(tab));
+    }
+    let id = match tab {
+        '1' => DEMO_TERMINAL.to_string(),
+        '2' => dso_terminal(),
+        _ => demo_terminal(Some("YO")),
+    };
+    let lines: String = (0..200).map(|i| format!("\r\nline {i:03}")).collect();
+    output(&mut s, &rec, &id, lines.as_bytes());
+    s.mouse(MouseEventKind::ScrollUp, 3, 5, KeyModifiers::NONE);
+    s.mouse(MouseEventKind::ScrollUp, 3, 5, KeyModifiers::NONE);
+    s.row(0)
+}
+
+/// For each text, the widest width at which the header has left it out; every text shows at the widest width, and once
+/// left out it stays out at every narrower width.
+fn left_out_below(headers: &[(u16, String)], texts: &[&str]) -> Vec<u16> {
+    let widest = &headers[0];
+    texts.iter().map(|text| {
+        assert!(widest.1.contains(text), "{text:?} at {}: {}", widest.0, widest.1);
+        let gone = headers.iter().find(|(_, h)| !h.contains(text)).map_or(0, |(w, _)| *w);
+        for (w, h) in headers.iter().filter(|(w, _)| *w < gone) {
+            assert!(!h.contains(text), "{text:?} came back at {w} after it went at {gone}: {h}");
+        }
+        gone
+    }).collect()
+}
+
+/// With room, the shown tab's CLI and how far up its history is follow the tabs (`Claude Code · 6 lines up`). What doesn't
+/// fit goes in this order: `Ctrl+] leaves`, then the bar shortens, the counts shorten, the CLI's name, `+`, the other
+/// tabs from the end, and how far up the history is last (then the bar, then the counts); the shown tab never goes. In
+/// the full layout at 120 columns (a 40-column pane) the CLI's name goes and `6 lines up` stays.
+#[test]
+fn the_header_leaves_out_what_doesnt_fit_in_order_and_how_far_up_last() {
+    // hersir-tui draws from 20 columns (below: Make the terminal larger)
+    let widths: Vec<u16> = (20..=200).rev().collect();
+    // on Chief, the first tab
+    let headers: Vec<(u16, String)> = widths.iter().map(|w| (*w, scrolled_up_alone(*w, '1'))).collect();
+    let all = &headers[0].1;
+    assert!(all.contains("1 Chief  2 DSO  3 YO  +   Claude Code · 6 lines up"), "{all}");
+    assert!(all.trim_end().ends_with("◆ 2 calls wait for your OK · >approve  Ctrl+] leaves"), "{all}");
+    let order = [
+        "Ctrl+] leaves",
+        "· >approve",
+        "calls wait for your OK",
+        "for your OK",
+        "need you",
+        "Claude Code",
+        "  +",
+        "3 YO",
+        "2 DSO",
+        "6 lines up",
+        "◆ 2",
+        "◆ 5",
+    ];
+    let gone = left_out_below(&headers, &order);
+    for i in 1..order.len() {
+        assert!(gone[i - 1] > gone[i], "{:?} (at {}) goes before {:?} (at {}): {gone:?}", order[i - 1], gone[i - 1], order[i], gone[i]);
+    }
+    for (w, h) in &headers {
+        assert!(h.contains("1 Chief"), "the shown tab never goes, at {w}: {h}");
+    }
+    // where only the CLI's name went, how far up still shows after the tabs
+    let (_, h) = headers.iter().find(|(w, _)| *w == gone[5]).unwrap();
+    assert!(h.contains("1 Chief  2 DSO  3 YO  +   6 lines up"), "{h}");
+
+    // on YO, the last tab: the tabs before it go from the end (DSO, then Chief), YO never
+    let headers: Vec<(u16, String)> = widths.iter().map(|w| (*w, scrolled_up_alone(*w, '3'))).collect();
+    assert!(headers[0].1.contains("1 Chief ◆2  2 DSO  3 YO  +   Claude Code · 6 lines up"), "{}", headers[0].1);
+    let order = ["Claude Code", "  +", "2 DSO", "1 Chief", "6 lines up"];
+    let gone = left_out_below(&headers, &order);
+    for i in 1..order.len() {
+        assert!(gone[i - 1] > gone[i], "{:?} (at {}) goes before {:?} (at {}): {gone:?}", order[i - 1], gone[i - 1], order[i], gone[i]);
+    }
+    for (w, h) in &headers {
+        assert!(h.contains("3 YO"), "the shown tab never goes, at {w}: {h}");
+    }
+
+    // the full layout at 120 columns, the pane focused: the 40-column pane keeps `6 lines up` and the bar's `◆ 2`
+    let (mut s, rec) = wide(120, 30, &[], |_| {});
+    focus_pane(&mut s);
+    let lines: String = (0..200).map(|i| format!("\r\nline {i:03}")).collect();
+    output(&mut s, &rec, DEMO_TERMINAL, lines.as_bytes());
+    let a = s.app.areas[s.app.pane_of("chief").unwrap()];
+    assert_eq!(a.width, 40, "{a:?}");
+    s.mouse(MouseEventKind::ScrollUp, a.x + 3, a.y + 3, KeyModifiers::NONE);
+    s.mouse(MouseEventKind::ScrollUp, a.x + 3, a.y + 3, KeyModifiers::NONE);
+    let h = header(&s);
+    assert!(h.starts_with(" 1 Chief  +   6 lines up"), "{h}");
+    assert!(h.trim_end().ends_with("◆ 2"), "{h}");
+    assert!(!h.contains("Claude Code"), "{h}");
 }
