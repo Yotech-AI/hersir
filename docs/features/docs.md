@@ -102,7 +102,7 @@ The project's own changelog, then its merged cards, newest first, with a filter 
 - A card counts as merged once it is in a Deploy or Done column. Archived cards stay in the changelog.
 - Its month is when it reached Done. A card in a Deploy column counts from when it last changed.
 - It keeps itself up to date. A builder's run in a project with Docs on (and its Changelog on) is asked for the card's
-  line: one plain line for the people who use the project, and its kind, as a `changelog` field on its GIZAI_RESULT
+  line: one plain line for the people who use the project, and its kind, as a `changelog` field on its HERSIR_RESULT
   line. Hersir keeps the newest line per card, and the card shows with it once it reaches main. QA, the Chief and DevOps
   aren't asked.
 

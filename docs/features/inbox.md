@@ -26,7 +26,7 @@ Dragging a held card back to To do or In progress takes the hold off.
 An agent that needs a command it may not run (sudo, an install, a command its list refuses) asks you for it. It ends with `needs_decision` and names the commands in `run_for_me` on its result line:
 
 ```
-GIZAI_RESULT: {"outcome":"needs_decision","summary":"…","issues":[],"run_for_me":["sudo pacman -S libayatana-appindicator"]}
+HERSIR_RESULT: {"outcome":"needs_decision","summary":"…","issues":[],"run_for_me":["sudo pacman -S libayatana-appindicator"]}
 ```
 
 Older result lines still work. "How this run works" and the role instructions tell agents how to ask.

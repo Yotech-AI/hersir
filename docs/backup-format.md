@@ -163,9 +163,9 @@ Before the database opens, when `restore/restore.json` says ready, in this order
 
 1. This computer's device (its `devices` row with `is_self = 1`: `id`, `name`, `created_at`) and today's values of this computer's settings are read from today's `gizai.db`, and its WAL is folded back into it (`PRAGMA wal_checkpoint(TRUNCATE)`).
 2. The staged database gets them, on a plain connection in one transaction (see the device rule and this computer's settings below), with `agents_paused` set to true and `last_restore`.
-3. `restore.json` notes the name today's database gets, then today's database moves to `backups/gizai-before-restore-<stamp>.db`, and the staged one takes its place as `gizai.db`. A start after a swap that was interrupted there carries on from where it was.
+3. `restore.json` notes the name today's database gets, then today's database moves to `backups/hersir-before-restore-<stamp>.db`, and the staged one takes its place as `gizai.db`. A start after a swap that was interrupted there carries on from where it was.
 4. The staged blobs move into `files/`; a blob that is there already stays. `restore.json` goes: a restore is applied once.
-5. The database opens as usual: an older schema is upgraded, with its copy in `backups/gizai-before-v<N>-<stamp>.db`.
+5. The database opens as usual: an older schema is upgraded, with its copy in `backups/hersir-before-v<N>-<stamp>.db`.
 6. When the restored database can't be opened (or step 2 fails), it moves to `restore/failed/<snapshot>.db`, today's database comes back, and Hersir starts with it.
 7. `restore/` goes, apart from `restore/failed/`. The result (`{ ok, at, snapshot, fromComputer, message }`) is kept as this computer's setting `restore_result`, for the window (`restore_status().result`), until `dismiss_restore_result`.
 

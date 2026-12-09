@@ -71,7 +71,7 @@ Hersir desktop (Apache-2.0)                 Hersir Cloud (hosted, EU)
 │   encrypt, upload, restore,                ├─ backups: encrypted blobs → object storage (EU)
 │   push/pull changes                        ├─ sync: encrypted change log, ordered per workspace
 ├─ Settings → Hersir Cloud                   ├─ teams: members, roles, invitations, audit
-└─ (later) gizai serve: headless core        ├─ billing webhooks from the merchant of record
+└─ (later) hersir serve: headless core       ├─ billing webhooks from the merchant of record
                                              └─ relay: websocket to your own runners
 ```
 
@@ -152,7 +152,7 @@ A new device's first sync starts from a snapshot in the format of [docs/backup-f
 
 Some teams want agents running on a server, not a laptop. Hersir Cloud must never run Claude on its own account, so:
 
-- **`gizai serve`:** a headless core, without the UI, on the customer's own server, logged in to their own `claude`.
+- **`hersir serve`:** a headless core, without the UI, on the customer's own server, logged in to their own `claude`.
 - **The relay:** it connects out to Hersir Cloud over a websocket. Cards routed to its agents start there; events and logs come back to everyone's app.
 - **Vendor terms:** unchanged, because it is the customer's machine and the customer's login.
 - **Hosted sandboxes:** only if customers ask, metered, and only with the customer's own Anthropic API key passed to an unmodified `claude`. That needs Anthropic's Commercial Terms and security work. It is not planned.

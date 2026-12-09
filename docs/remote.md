@@ -121,7 +121,7 @@ again.". *Files* below says how a blob is sealed.
   for the host's answer (`GET /pairings/{id}/confirmation`): `pairing.joined` and `pairing.confirmed` are hints, and one
   sent while the connection to Reverb was away is lost (GA-383). Whichever finds the device first, the event or the
   asking, reads it and checks its MAC; the other then does nothing, so the host asks *Add MacBook to PC?* once. When the
-  asking found it and the event didn't come within 5 seconds after, Hersir's log says `gizai: a pairing's device was
+  asking found it and the event didn't come within 5 seconds after, Hersir's log says `hersir: a pairing's device was
   found by asking Hersir Cloud; its pairing.joined event didn't come.` The asking stops when the pairing ends: a device
   found, *Add* or *Cancel*, a new code, its 5 minutes over, the switch turned off, or Hersir quitting.
 - **A device** starts a session when a paired host is online with its switch on (presence), after pairing, on *Check
