@@ -32,6 +32,9 @@
 //!   the Chat page shows no line above its text box (`outsideTool` null). Back on Ask for my OK its calls wait again.
 //! - Claude Code's MCP config (user only, in `<data>/chat/`, with the key) stays while the terminal runs and goes when it
 //!   ends; one a crash left goes at the next start (`chat::remove_stray_configs`), and its key works for no process then.
+//! - GA-435: its key's MCP connection, of any session, lists Hersir's cards, projects, clients, agents, people and docs as
+//!   resources (`tools::items`), which Claude Code's `@` lists next to files and attaches to a message; on Claude Code its
+//!   prompt says so (`AT_ITEMS`).
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
