@@ -1032,7 +1032,7 @@ pub fn run(background: bool) {
             terminal::terminal_list, terminal::terminal_open, terminal::terminal_attach, terminal::terminal_input,
             terminal::terminal_resize, terminal::terminal_ack, terminal::terminal_rename, terminal::terminal_close,
             terminal_client::terminal_client_status, terminal_client::terminal_client_new_key,
-            chief_terminal::chief_terminal_open, chief_terminal::chief_terminal_thread,
+            chief_terminal::chief_terminal_open, chief_terminal::chief_terminal_thread, chief_terminal::chief_terminal_list,
         ]))
         .build(context)
         .expect("error while building Hersir")

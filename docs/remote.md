@@ -537,17 +537,29 @@ The terminal app (`hersir-tui`) uses the Hersir that runs on the same computer t
 - **What it may call.** The allowlist as a full device, and `LOCAL` (`dispatch.rs`): every command of `HOST_ONLY` but
   the window's own. None of a device's argument checks apply: it runs on this computer, as you. A device still gets
   `host_only` for every command of `LOCAL`.
-- **The Chief in a terminal (GA-407, contract C2).** `chief_terminal_open {cols, rows, runsOn, fresh}` starts the
+- **The Chief in a terminal (GA-407, contract C2).** `chief_terminal_open {cols, rows, runsOn, fresh, name}` starts the
   Chief's CLI (Claude Code or Codex: the chat's Runs on, or `runsOn` by its name in Settings → Coding CLIs) in a terminal
-  named "Chief", in `<data>/lead` (`chief_terminal.rs`), and answers `{"id", "threadId", "runsOn", "resumed": false}`;
-  `attach` and the terminal calls work on it as on any terminal. It continues the chat's last session unless `fresh`.
-  While it runs it answers that one with `resumed: true`; another CLI or `fresh: true` fails with "The Chief already runs
-  in a terminal on `<CLI>`: end that session first.", with the CLI's name, like Claude Code. `chief_terminal_thread`
-  answers `{"threadId", "terminalId", "runsOn"}`, the last two null when none runs. Its chat refuses `send_chat`,
-  `send_chat_queue` and `answer_chat_on`. Its calls that wait for Approve are that chat's `pending_actions`, approved or
-  discarded as any chat's; each one kept, approved or discarded comes with `chat-changed`. With the Chief's tools from
-  outside Hersir on Auto (GA-418) its calls don't wait for that, as in any chat
-  ([Auto](features/chief.md#auto)): only an agent change that needs your OK does.
+  named "Chief", in `<data>/lead` (`chief_terminal.rs`), and answers `{"id", "threadId", "runsOn", "resumed": false,
+  "name": null}`; `attach` and the terminal calls work on it as on any terminal. It continues the chat's last session
+  unless `fresh`. While it runs it answers that one with `resumed: true`; another CLI or `fresh: true` fails with "The
+  Chief already runs in a terminal on `<CLI>`: end that session first.", with the CLI's name, like Claude Code.
+  `chief_terminal_thread {name}` answers `{"threadId", "terminalId", "runsOn", "name"}`, `terminalId` and `runsOn` null
+  when that session doesn't run. Its chat refuses `send_chat`, `send_chat_queue` and `answer_chat_on`. Its calls that
+  wait for Approve are that chat's `pending_actions`, approved or discarded as any chat's; each one kept, approved or
+  discarded comes with `chat-changed`. With the Chief's tools from outside Hersir on Auto (GA-418) its calls don't wait
+  for that, as in any chat ([Auto](features/chief.md#auto)): only an agent change that needs your OK does.
+- **Its sessions (GA-431).** `name` picks the session: null, missing or `""` is the default one above (`"name": null` in
+  the answers); a name like `DSO` (`hersir chief DSO`) is a session of its own, beside the others, with its own terminal
+  (`Chief · <name>` in `terminal_list`), its own chat (`Chief in the terminal · <name>`, which refuses a message with
+  "This chat is the Chief in the terminal: answer there (`hersir chief <name>`).") and its own session, key, MCP config
+  and usage; everything above holds for each session on its own, and the answers name it as it was spelled first. A
+  name is 1 to 24 letters, digits, `-`, `_` or `.`; two names that differ only in case are the same session; `open`,
+  `resume`, `start`, `stop` and `new` aren't names, in any case. Else it fails with "A session's name is 1 to 24
+  letters, digits, -, _ or ., and not open, resume, start, stop or new." A tenth session fails with "Nine sessions of
+  the Chief run already: end one first.", and a second one on Codex with "The Chief already runs on Codex in the
+  session `<name>`: on Codex one session runs at a time, so end that one first." (`Chief` for the default).
+  `chief_terminal_list {}` answers `[{"name", "threadId", "terminalId", "runsOn"}]`: the sessions that run now, the
+  default first, then in the order they were opened. A device gets `host_only` for all three commands.
 
 | Kind | When | Sentence |
 |---|---|---|
