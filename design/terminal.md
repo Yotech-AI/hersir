@@ -160,7 +160,8 @@ chief` the only one.
   again at `rows-changed` and `chat-changed`, so a new one shows within a second), then how to open them (`· y` outside
   the pane, `· >approve` in it); while you type in the pane, `Ctrl+] leaves`. When the line doesn't fit: `Ctrl+] leaves`
   goes first, then the bar shortens to `◆ 2 calls wait for your OK`, `◆ 2 wait for your OK` and `◆ 2`, then the counts
-  shorten (in `hersir-tui chief`), the CLI's name goes, then `+` and the tabs from the end, never the shown one.
+  shorten (in `hersir-tui chief`), the CLI's name goes (`12 lines up` stays), then `+` and the tabs from the end, never
+  the shown one, and only then `12 lines up`.
 - **In `hersir-tui chief`** the status bar moves into the header line: its left part leads it, before the tabs, as the
   status bar draws it (`◆ 5 need you   No agent at work`, `● 2 at work`; `◆ 5   ● 2` when narrow), and a click on the
   at-work count opens At work (in the full layout). Hersir's sentence for a refused call takes their place in `danger`

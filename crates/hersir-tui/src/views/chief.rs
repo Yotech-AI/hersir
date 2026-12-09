@@ -708,18 +708,14 @@ impl Chief {
             }
             (s, Hit::Tab(i))
         }).collect();
-        // the shown session's CLI, and how far back its history is scrolled
-        let mut cli: Vec<Span<'static>> = Vec::new();
-        if let Session::Open { runs_on, .. } = &tab.session
-            && !runs_on.is_empty()
-        {
-            cli.push(Span::styled(runs_on.clone(), t.faint()));
-        }
-        let back = tab.screen.scrolled();
-        if back > 0 && self.calls.is_none() && tab.elsewhere.is_none() {
-            let dot = if cli.is_empty() { "" } else { " · " };
-            cli.push(Span::styled(format!("{dot}{back} lines up"), t.faint()));
-        }
+        // the shown session's CLI, and how far back its history is scrolled (each left out on its own)
+        let cli: Option<Span<'static>> = match &tab.session {
+            Session::Open { runs_on, .. } if !runs_on.is_empty() => Some(Span::styled(runs_on.clone(), t.faint())),
+            _ => None,
+        };
+        let scrolled = tab.screen.scrolled();
+        let back: Option<Span<'static>> =
+            (scrolled > 0 && self.calls.is_none() && tab.elsewhere.is_none()).then(|| Span::styled(format!("{scrolled} lines up"), t.faint()));
         // the bar, longest first
         let typing = ctx.focused && self.terminal();
         let n = tab.waiting(ctx);
@@ -747,11 +743,12 @@ impl Chief {
             bar: usize,
             short: bool,
             cli: bool,
+            back: bool,
             plus: bool,
             keep: usize,
             lead: bool,
         }
-        let all = Fit { leave: typing, bar: 0, short: false, cli: !cli.is_empty(), plus: self.listing, keep: tabs.len(), lead: alone };
+        let all = Fit { leave: typing, bar: 0, short: false, cli: cli.is_some(), back: back.is_some(), plus: self.listing, keep: tabs.len(), lead: alone };
         let mut steps = vec![all];
         let mut step = |change: &dyn Fn(&mut Fit)| {
             let mut next = *steps.last().expect("a first step");
@@ -771,6 +768,8 @@ impl Chief {
         for keep in (0..tabs.len()).rev() {
             step(&move |f| f.keep = keep);
         }
+        // how far up the history is goes only once the other tabs went
+        step(&|f| f.back = false);
         if notice.is_some() {
             step(&|f| f.short = true);
         }
@@ -809,9 +808,23 @@ impl Chief {
                 parts.push((vec![Span::raw("  ")], Hit::None));
                 parts.push((vec![Span::styled("+", t.dim())], Hit::Plus));
             }
-            if fit.cli {
+            let mut after: Vec<Span<'static>> = Vec::new();
+            if fit.cli
+                && let Some(name) = &cli
+            {
+                after.push(name.clone());
+            }
+            if fit.back
+                && let Some(up) = &back
+            {
+                if !after.is_empty() {
+                    after.push(Span::styled(" · ", t.faint()));
+                }
+                after.push(up.clone());
+            }
+            if !after.is_empty() {
                 parts.push((vec![Span::raw("   ")], Hit::None));
-                parts.push((cli.clone(), Hit::None));
+                parts.push((after, Hit::None));
             }
             parts
         };
