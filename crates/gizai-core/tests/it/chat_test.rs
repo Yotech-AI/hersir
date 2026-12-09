@@ -152,7 +152,7 @@ fn messages_keep_insert_order_and_tool_results_merge_into_tool_json() {
     let m = |role: &str, body: Option<&str>| NewMessage { thread_id: th.clone(), role: role.into(), author_id: Some(lead.clone()), body_md: body.map(str::to_string), ..Default::default() };
     chat::add_message(&db, NewMessage { author_id: Some(s.you_id.clone()), ..m("user", Some("Add a task")) }).unwrap();
     chat::add_message(&db, m("agent", Some("Sure."))).unwrap();
-    let tool = chat::add_message(&db, NewMessage { tool_name: Some("mcp__gizai__create_task".into()), tool: Some(json!({"id": "toolu_1", "input": {"title": "X"}})), ..m("tool", None) }).unwrap();
+    let tool = chat::add_message(&db, NewMessage { tool_name: Some("mcp__hersir__create_task".into()), tool: Some(json!({"id": "toolu_1", "input": {"title": "X"}})), ..m("tool", None) }).unwrap();
     chat::add_message(&db, m("agent", Some("Done."))).unwrap();
     let updated = chat::set_tool_result(&db, &tool.id, "{\"ok\":true}", false).unwrap();
     assert_eq!(updated.tool.as_ref().unwrap()["result"], "{\"ok\":true}");

@@ -21,6 +21,7 @@ mod copies_test;
 mod docs_log_test;
 mod editor_test;
 mod fake_stream_test;
+mod ga433_hersir_server_test;
 mod git_folder_test;
 mod folders_cli_test;
 mod folders_cli_windows_test;

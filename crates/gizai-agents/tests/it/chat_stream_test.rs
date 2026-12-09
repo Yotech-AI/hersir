@@ -27,7 +27,7 @@ fn thinking_deltas_are_not_text() {
 #[test]
 fn tool_calls_keep_their_id_name_and_input() {
     let evs = events();
-    assert!(evs.contains(&ChatEvent::ToolUse { id: "toolu_1".into(), name: "mcp__gizai__create_task".into(),
+    assert!(evs.contains(&ChatEvent::ToolUse { id: "toolu_1".into(), name: "mcp__hersir__create_task".into(),
         input: json!({"project": "KADE", "title": "Export invoices"}) }));
     assert!(evs.contains(&ChatEvent::ToolResult { tool_use_id: "toolu_1".into(), is_error: false, text: "{\"ok\":true,\"identifier\":\"KADE-4\"}".into() }));
 }

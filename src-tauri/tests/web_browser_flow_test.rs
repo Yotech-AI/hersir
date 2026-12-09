@@ -555,7 +555,7 @@ async fn the_team_leads_chat_gets_the_browser_next_to_gizai_when_it_is_on() {
     // the fake keeps the config's mcpServers
     let config = json!({"mcpServers": call["config"].clone()});
     let servers = config["mcpServers"].as_object().unwrap_or_else(|| panic!("{call}"));
-    assert!(servers.contains_key("gizai") && servers.contains_key("chrome-devtools"), "{config}");
+    assert!(servers.contains_key("hersir") && servers.contains_key("chrome-devtools"), "{config}");
     let args: Vec<&str> = servers["chrome-devtools"]["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
     assert!(args.contains(&"--headless") && args.contains(&"--isolated"), "{args:?}");
     assert!(values(&argv, "--allowedTools").contains(&"mcp__chrome-devtools".to_string()), "{argv:?}");
@@ -618,7 +618,7 @@ async fn after_a_chat_answer_used_a_web_tool_or_the_browser_the_acting_tools_are
             let x = m.tool.unwrap_or_default();
             (m.tool_name.unwrap_or_default(), x["isError"].as_bool().unwrap_or(false), x["result"].as_str().unwrap_or_default().to_string())
         }).collect();
-        assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), [tool, "mcp__gizai__set_agent_status"], "{msgs:?}");
+        assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), [tool, "mcp__hersir__set_agent_status"], "{msgs:?}");
         let (_, is_error, text) = &msgs[1];
         // GA-102: not run, but kept for the user to approve with one click
         assert!(*is_error && text == &format!("set_agent_status wasn't run: this chat used {tool}, a tool from outside Hersir. Hersir keeps \

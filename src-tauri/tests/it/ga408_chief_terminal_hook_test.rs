@@ -41,7 +41,7 @@ pub(super) const CODEX: &str = "Codex (test)";
 /// lines typed in the terminal, each `<id> <command> …`, and writes one record `{"id": <id>, …}` for each:
 ///   use <yes|no> <tool> <json>  Claude Code using a tool: first Hersir's PreToolUse hooks from --settings (the hook's
 ///                               output, exit code and time in `hook`); an `ask` is Claude Code's prompt, answered yes or
-///                               no; then, unless no, a tool of Hersir's (mcp__gizai__<tool>) is called through the shim
+///                               no; then, unless no, a tool of Hersir's (mcp__hersir__<tool>) is called through the shim
 ///   direct <tool> <json>        a call of Hersir's tool through the shim, without the hook
 ///   status <json>               Claude Code drawing its status line: the statusLine command from --settings, the json
 ///                               (with the session's id) on stdin; its output in `out`
@@ -83,13 +83,13 @@ print("FAKE CHIEF READY " + kind, flush=True)
 
 def server():
     if kind == "claude":
-        s = json.load(open(flag("--mcp-config")))["mcpServers"]["gizai"]
+        s = json.load(open(flag("--mcp-config")))["mcpServers"]["hersir"]
         env = dict(os.environ)
         env.update(s.get("env", {}))
         return [s["command"], *s.get("args", [])], env
-    command = json.loads(setting("mcp_servers.gizai.command"))
+    command = json.loads(setting("mcp_servers.hersir.command"))
     env = {k: os.environ[k] for k in ("PATH", "HOME") if k in os.environ}
-    for name in json.loads(setting("mcp_servers.gizai.env_vars")):
+    for name in json.loads(setting("mcp_servers.hersir.env_vars")):
         if name in os.environ:
             env[name] = os.environ[name]
     return [command], env
@@ -158,8 +158,8 @@ def handle(cmd, rest):
             r["ran"] = False
             return r
         r["ran"] = True
-        if tool.startswith("mcp__gizai__"):
-            r["answer"] = mcp(tool[len("mcp__gizai__"):], args)
+        if tool.startswith("mcp__hersir__"):
+            r["answer"] = mcp(tool[len("mcp__hersir__"):], args)
         return r
     if cmd == "direct":
         tool, args = rest.split(" ", 1)
@@ -468,11 +468,11 @@ async fn a_new_session_runs_acting_calls_at_once_and_read_glob_grep_hersirs_read
     pending::discard(&t.st, &w[0].action.id).unwrap();
 
     // create_task and move_task run at once: no prompt, no Approve
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("At once")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("At once")).await;
     assert_eq!((u.decision.as_deref(), u.ran), (None, true));
     assert!(ran(&u.answer), "{}", u.answer);
     let made = t.tasks().into_iter().find(|x| x.title == "At once").expect("made at once");
-    let u = t.using(&o.id, true, "mcp__gizai__move_task", json!({"task": made.identifier, "column": "In progress"})).await;
+    let u = t.using(&o.id, true, "mcp__hersir__move_task", json!({"task": made.identifier, "column": "In progress"})).await;
     assert_eq!(u.decision, None);
     assert!(ran(&u.answer), "{}", u.answer);
     assert_ne!(t.tasks().into_iter().find(|x| x.title == "At once").unwrap().state_id, made.state_id, "moved at once");
@@ -480,12 +480,12 @@ async fn a_new_session_runs_acting_calls_at_once_and_read_glob_grep_hersirs_read
 
     // Read, Glob and Grep, Hersir's tools that read, and a tool of a server on Allow (otus): no decision, no mark
     for (tool, args) in [("Read", json!({"file_path": "/etc/hosts"})), ("Glob", json!({"pattern": "*"})), ("Grep", json!({"pattern": "x"})),
-                         ("mcp__gizai__list_tasks", json!({})), ("mcp__otus__search", json!({"q": "kade"}))] {
+                         ("mcp__hersir__list_tasks", json!({})), ("mcp__otus__search", json!({"q": "kade"}))] {
         let u = t.using(&o.id, true, tool, args).await;
         assert_eq!(u.decision, None, "{tool}");
     }
     assert!(t.outside_notes(&thread).is_empty(), "nothing marked the session: {:?}", t.outside_notes(&thread));
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("Still at once")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("Still at once")).await;
     assert_eq!(u.decision, None);
     assert!(ran(&u.answer), "{}", u.answer);
     assert_eq!(t.titled("Still at once"), 1);
@@ -496,7 +496,7 @@ async fn a_new_session_runs_acting_calls_at_once_and_read_glob_grep_hersirs_read
     assert_eq!(t.waiting(&thread), [("create_task".to_string(), chief_terminal::TERMINAL_TOOLS.to_string())]);
     assert_eq!(t.titled("Straight to Hersir"), 0);
     // one the hook told Hersir about runs once: a second call of it straight to Hersir waits
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("Once")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("Once")).await;
     assert!(ran(&u.answer));
     let a = t.direct(&o.id, "create_task", create("Once")).await;
     assert!(kept(&a, "create_task"), "{a}");
@@ -509,7 +509,7 @@ async fn after_webfetch_the_thread_gets_its_note_and_each_acting_call_asks_yes_r
     let o = t.open(None, false).await;
     t.started(1).await;
     let thread = o.thread_id.clone();
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("Before")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("Before")).await;
     assert!(ran(&u.answer));
 
     // WebFetch (Web on Ask): no decision from the hook, so the CLI's own rules apply; the thread gets its note
@@ -520,7 +520,7 @@ async fn after_webfetch_the_thread_gets_its_note_and_each_acting_call_asks_yes_r
     assert!(t.notes.lock().unwrap().iter().any(|n| n == "chat-changed"), "with chat-changed (C2)");
 
     // the next acting call: Claude Code's own prompt with the card's reason; no runs nothing
-    let u = t.using(&o.id, false, "mcp__gizai__create_task", create("Said no")).await;
+    let u = t.using(&o.id, false, "mcp__hersir__create_task", create("Said no")).await;
     assert_eq!(u.decision.as_deref(), Some("ask"));
     assert_eq!(u.reason, Some(reason("fetching a web page")));
     assert!(!u.ran);
@@ -528,7 +528,7 @@ async fn after_webfetch_the_thread_gets_its_note_and_each_acting_call_asks_yes_r
     assert!(t.waiting(&thread).is_empty(), "nothing waits: you said no in Claude Code");
 
     // yes runs it, once
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("Said yes")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("Said yes")).await;
     assert_eq!((u.decision.as_deref(), u.reason.clone()), (Some("ask"), Some(reason("fetching a web page"))));
     assert!(ran(&u.answer), "{}", u.answer);
     assert_eq!(t.titled("Said yes"), 1);
@@ -545,13 +545,13 @@ async fn after_webfetch_the_thread_gets_its_note_and_each_acting_call_asks_yes_r
 
     // move_task asks too; one sent straight to the socket waits
     let made = t.tasks().into_iter().find(|x| x.title == "Before").unwrap();
-    let u = t.using(&o.id, true, "mcp__gizai__move_task", json!({"task": made.identifier, "column": "In progress"})).await;
+    let u = t.using(&o.id, true, "mcp__hersir__move_task", json!({"task": made.identifier, "column": "In progress"})).await;
     assert_eq!(u.decision.as_deref(), Some("ask"));
     assert!(ran(&u.answer), "{}", u.answer);
     let a = t.direct(&o.id, "move_task", json!({"task": made.identifier, "column": "Done"})).await;
     assert!(kept(&a, "move_task"), "{a}");
     // a call asked with other input doesn't let a different one run
-    let u = t.using(&o.id, false, "mcp__gizai__create_task", create("Asked A")).await;
+    let u = t.using(&o.id, false, "mcp__hersir__create_task", create("Asked A")).await;
     assert_eq!(u.decision.as_deref(), Some("ask"));
     let a = t.direct(&o.id, "create_task", create("Sent B")).await;
     assert!(kept(&a, "create_task"), "{a}");
@@ -559,12 +559,12 @@ async fn after_webfetch_the_thread_gets_its_note_and_each_acting_call_asks_yes_r
 
     // reading calls still run at once and get no prompt; another outside tool adds no second note, and the reason keeps
     // the first tool
-    let u = t.using(&o.id, true, "mcp__gizai__list_tasks", json!({})).await;
+    let u = t.using(&o.id, true, "mcp__hersir__list_tasks", json!({})).await;
     assert_eq!(u.decision, None);
     assert!(ran(&u.answer));
     t.using(&o.id, true, "Bash", json!({"command": "ls"})).await;
     assert_eq!(t.outside_notes(&thread).len(), 1);
-    let u = t.using(&o.id, false, "mcp__gizai__create_task", create("x")).await;
+    let u = t.using(&o.id, false, "mcp__hersir__create_task", create("x")).await;
     assert_eq!(u.reason, Some(reason("fetching a web page")));
 }
 
@@ -577,7 +577,7 @@ async fn bash_and_a_server_not_on_allow_mark_the_session_and_fresh_starts_unmark
     let u = t.using(&o.id, true, "Bash", json!({"command": "curl example.com"})).await;
     assert_eq!(u.decision, None);
     assert_eq!(t.outside_notes(&thread), [note("Bash")]);
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("After Bash")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("After Bash")).await;
     assert_eq!((u.decision.as_deref(), u.reason), (Some("ask"), Some(reason("Bash"))));
     assert!(ran(&u.answer));
     t.exit(&o.id).await;
@@ -585,14 +585,14 @@ async fn bash_and_a_server_not_on_allow_mark_the_session_and_fresh_starts_unmark
     // fresh: a new session, unmarked
     let o = t.open(None, true).await;
     t.started(2).await;
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("Fresh")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("Fresh")).await;
     assert_eq!(u.decision, None, "fresh starts unmarked");
     assert!(ran(&u.answer));
     // a tool of a server that isn't on Allow (jira) marks it: the thread gets the note for this session
     let u = t.using(&o.id, true, "mcp__jira__create_issue", json!({"title": "x"})).await;
     assert_eq!(u.decision, None);
     assert_eq!(t.outside_notes(&thread), [note("Bash"), note("create issue on the jira server")]);
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("After jira")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("After jira")).await;
     assert_eq!((u.decision.as_deref(), u.reason), (Some("ask"), Some(reason("create issue on the jira server"))));
     assert!(ran(&u.answer));
     // a tool of a server whose name only looks like otus's (on Allow) marks nothing new, and isn't trusted
@@ -610,13 +610,13 @@ async fn web_on_allow_marks_nothing_but_bash_still_does() {
     for tool in ["WebFetch", "WebSearch"] {
         assert_eq!(t.using(&o.id, true, tool, json!({"url": "https://example.com", "query": "q"})).await.decision, None);
     }
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("Web on Allow")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("Web on Allow")).await;
     assert_eq!(u.decision, None);
     assert!(ran(&u.answer));
     assert!(t.outside_notes(&o.thread_id).is_empty());
     t.using(&o.id, true, "Bash", json!({"command": "ls"})).await;
     assert_eq!(t.outside_notes(&o.thread_id), [note("Bash")]);
-    assert_eq!(t.using(&o.id, false, "mcp__gizai__create_task", create("x")).await.decision.as_deref(), Some("ask"));
+    assert_eq!(t.using(&o.id, false, "mcp__hersir__create_task", create("x")).await.decision.as_deref(), Some("ask"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -632,14 +632,14 @@ async fn a_continued_session_stays_marked_also_after_clear_and_fresh_starts_unma
     let o = t.open(None, false).await;
     let s = t.started(2).await;
     assert_eq!(after(&s["argv"], "--resume"), Some(first.clone()));
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("Continued")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("Continued")).await;
     assert_eq!((u.decision.as_deref(), u.reason), (Some("ask"), Some(reason("fetching a web page"))));
     assert!(ran(&u.answer));
     assert_eq!(t.outside_notes(&o.thread_id).len(), 1);
     // /clear starts a new session in the same CLI: still marked
     let cleared = t.send(&o.id, "clear").await["session"].as_str().unwrap().to_string();
     assert_ne!(cleared, first);
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("After clear")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("After clear")).await;
     assert_eq!(u.decision.as_deref(), Some("ask"));
     t.exit(&o.id).await;
 
@@ -647,7 +647,7 @@ async fn a_continued_session_stays_marked_also_after_clear_and_fresh_starts_unma
     let o = t.open(None, true).await;
     let s = t.started(3).await;
     assert!(after(&s["argv"], "--resume").is_none());
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("Fresh")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("Fresh")).await;
     assert_eq!(u.decision, None);
     assert!(ran(&u.answer));
 }
@@ -662,11 +662,11 @@ async fn with_auto_the_hook_never_asks_no_note_and_acting_calls_run_back_on_ask_
     let u = t.using(&o.id, true, "WebFetch", json!({"url": "https://example.com"})).await;
     assert_eq!(u.decision, None);
     assert!(t.outside_notes(&thread).is_empty(), "no note on Auto");
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("Auto 1")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("Auto 1")).await;
     assert_eq!(u.decision, None, "the hook never asks on Auto");
     assert!(ran(&u.answer), "{}", u.answer);
     let made = t.tasks().into_iter().find(|x| x.title == "Auto 1").unwrap();
-    let u = t.using(&o.id, true, "mcp__gizai__move_task", json!({"task": made.identifier, "column": "In progress"})).await;
+    let u = t.using(&o.id, true, "mcp__hersir__move_task", json!({"task": made.identifier, "column": "In progress"})).await;
     assert_eq!(u.decision, None);
     assert!(ran(&u.answer), "{}", u.answer);
     // also straight to the socket: the chat's own rules, nothing waits on Auto
@@ -676,7 +676,7 @@ async fn with_auto_the_hook_never_asks_no_note_and_acting_calls_run_back_on_ask_
 
     // back on Ask, while it runs: the session used WebFetch, so the next acting call asks again
     t.auto(false);
-    let u = t.using(&o.id, true, "mcp__gizai__create_task", create("Ask again")).await;
+    let u = t.using(&o.id, true, "mcp__hersir__create_task", create("Ask again")).await;
     assert_eq!((u.decision.as_deref(), u.reason), (Some("ask"), Some(reason("fetching a web page"))));
     assert!(ran(&u.answer));
     let a = t.direct(&o.id, "create_task", create("Not asked")).await;

@@ -349,7 +349,7 @@ async fn a_chiefs_turn_that_calls_ask_chief_or_chief_reply_is_refused_and_starts
         .map(|m| (m.tool_name.clone(), m.tool.clone().unwrap())).collect();
     assert_eq!(results.len(), 2, "{results:?}");
     for ((name, tool), want) in results.iter().zip(["ask_chief", "chief_reply"]) {
-        assert_eq!(name.as_deref(), Some(format!("mcp__gizai__{want}").as_str()));
+        assert_eq!(name.as_deref(), Some(format!("mcp__hersir__{want}").as_str()));
         assert_eq!(tool["isError"], true, "{tool}");
         assert_eq!(tool["result"], format!("unknown tool {want}"), "{tool}");
     }
@@ -614,7 +614,7 @@ async fn chief_reply_shows_the_messages_after_after_at_most_the_last_20_from_you
             _ => ("system", None),
         };
         let m = chat::add_message(&s.st.db, chat::NewMessage { thread_id: thread.clone(), role: role.into(), author_id: author,
-            body_md: Some(format!("message {i}")), tool_name: (role == "tool").then(|| "mcp__gizai__get_overview".to_string()),
+            body_md: Some(format!("message {i}")), tool_name: (role == "tool").then(|| "mcp__hersir__get_overview".to_string()),
             ..Default::default() }).unwrap();
         ids.push(m.id);
     }

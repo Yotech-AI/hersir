@@ -1,7 +1,7 @@
 // GA-312 QA: a tool line says what happened. Each Hersir tool has a done verb and a base form: a call that worked reads as
 // before ("Changed task DU-37"), a refused one reads "Couldn't change task DU-37" with the reason under it, and one Hersir
 // kept for your OK reads "Waiting for your OK: add to note Chief/Notes", without a reason. No Hersir tool shows its raw
-// name (mcp__gizai__…). The tools are read from the app's tool list (src-tauri/src/tools/mod.rs), so a new one is covered.
+// name (mcp__hersir__…). The tools are read from the app's tool list (src-tauri/src/tools/mod.rs), so a new one is covered.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { toolCard } from "./chat";
@@ -12,7 +12,7 @@ const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
 const read = (path: string): string => fs.readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
 const base: ChatMessage = { id: "m", threadId: "t", role: "tool", authorId: "a", authorName: "Chief", bodyMd: null, runId: "r", toolName: null, tool: null, createdAt: 1_000_000 };
-const call = (name: string, tool: Record<string, unknown>): ChatMessage => ({ ...base, toolName: `mcp__gizai__${name}`, tool });
+const call = (name: string, tool: Record<string, unknown>): ChatMessage => ({ ...base, toolName: `mcp__hersir__${name}`, tool });
 
 /** The app's texts, word for word (src-tauri/src/tools/mod.rs: not_run, refused_after and ONLY_THE_USER). */
 const kept = (name: string, tool = "mcp__chrome-devtools__new_page") =>
@@ -109,7 +109,7 @@ describe("which refusals are kept calls", () => {
   });
 });
 
-describe("every Hersir tool shows a plain verb, never mcp__gizai__…", () => {
+describe("every Hersir tool shows a plain verb, never mcp__hersir__…", () => {
   it("finds the app's tools, the ones the card names among them", () => {
     expect(TOOLS.length).toBeGreaterThanOrEqual(46);
     for (const t of ["memory_append", "check_board", "merge_pull_request", "start_chat", "continue_agent_run", "update_checkout", "save_label",

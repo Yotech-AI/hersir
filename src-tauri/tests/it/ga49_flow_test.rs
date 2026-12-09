@@ -533,8 +533,8 @@ def flag(n):
 sid = flag("--resume") or flag("--session-id") or "none"
 sys.stdin.read()
 def out(o): print(json.dumps(o), flush=True)
-out({{"type": "system", "subtype": "init", "session_id": sid, "model": "fake-model", "tools": ["mcp__gizai__list_tasks"], "mcp_servers": [{{"name": "gizai", "status": "connected"}}]}})
-out({{"type": "assistant", "message": {{"role": "assistant", "content": [{{"type": "tool_use", "id": "toolu_1", "name": "mcp__gizai__list_tasks", "input": {{}}}}]}}, "session_id": sid}})
+out({{"type": "system", "subtype": "init", "session_id": sid, "model": "fake-model", "tools": ["mcp__hersir__list_tasks"], "mcp_servers": [{{"name": "hersir", "status": "connected"}}]}})
+out({{"type": "assistant", "message": {{"role": "assistant", "content": [{{"type": "tool_use", "id": "toolu_1", "name": "mcp__hersir__list_tasks", "input": {{}}}}]}}, "session_id": sid}})
 big = json.dumps({{"count": 300, "tasks": [{{"identifier": "KADE-%d" % i, "title": "Export every invoice as one CSV file " * 3, "column": "To do"}} for i in range(300)]}})
 out({{"type": "user", "message": {{"role": "user", "content": [{{"type": "tool_result", "tool_use_id": "toolu_1", "content": [{{"type": "text", "text": big}}], "is_error": False}}]}}, "session_id": sid}})
 out({{"type": "assistant", "message": {{"role": "assistant", "content": [{{"type": "text", "text": "Here they are."}}]}}, "session_id": sid}})

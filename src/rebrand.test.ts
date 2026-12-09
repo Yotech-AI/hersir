@@ -2,7 +2,7 @@
 // toasts, dialogs, aria-labels and titles) says Gizai or GizAi any more: what is left is in comments, the readers that take
 // the backend's texts with either name (until GA-232, and older runs and chats), the in-app self-test and the browser
 // mode's fixtures (the backend's texts, GA-232's). The code's names stay: storage keys and events (settings, drafts and
-// open tabs survive an update), the MCP server name gizai, gizai: links, GIZAI_RESULT and the logo's file. GA-249 gave the
+// open tabs survive an update), gizai: links, GIZAI_RESULT and the logo's file (GA-433 named the MCP server hersir). GA-249 gave the
 // template file (<team>.hersir-team.json) and the GIZAI_* variables their hersir names; the GIZAI_* ones are set too.
 // Files are read from disk; node:fs comes in through a computed specifier, as in band.test.ts.
 import { describe, expect, it } from "vitest";
@@ -122,8 +122,9 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
     expect(files.filter((f) => /["'`]hersir[.-]/i.test(own(f)))).toEqual([]);
   });
 
-  it("the MCP server name gizai is Hersir's own and gizai: links stay; Export offers <team>.hersir-team.json (GA-249)", () => {
-    expect(TAKEN_NAMES).toEqual(["gizai", "chrome-devtools"]);
+  it("the MCP server names hersir (GA-433) and gizai are Hersir's own and gizai: links stay; Export offers <team>.hersir-team.json (GA-249)", () => {
+    expect(TAKEN_NAMES).toEqual(["hersir", "gizai", "chrome-devtools"]);
+    expect(nameProblem("hersir", [])).toBe("hersir is Hersir's own: give the server another name");
     expect(nameProblem("gizai", [])).toBe("gizai is Hersir's own: give the server another name");
     expect(itemLink({ kind: "task", key: "GA-12", text: "GA-12 - Fix the login" } as Parameters<typeof itemLink>[0])).toBe("[GA-12 - Fix the login](gizai:task/GA-12)");
     expect(templateFileName("Software team")).toBe("Software team.hersir-team.json");

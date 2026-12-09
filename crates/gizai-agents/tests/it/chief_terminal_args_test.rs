@@ -149,13 +149,13 @@ fn codex_starts_interactive_with_the_shim_its_env_vars_and_the_chiefs_instructio
     assert_ne!(args.first().map(String::as_str), Some("resume"), "{args:?}");
     let settings = codex_settings(&args);
     let keys: Vec<&str> = settings.iter().map(|(k, _)| k.as_str()).collect();
-    assert_eq!(keys, ["model_reasoning_effort", "mcp_servers.gizai.command", "mcp_servers.gizai.env_vars", "developer_instructions"], "{args:?}");
+    assert_eq!(keys, ["model_reasoning_effort", "mcp_servers.hersir.command", "mcp_servers.hersir.env_vars", "developer_instructions"], "{args:?}");
     for (k, _) in &settings {
         assert!(!["approval_policy", "sandbox_mode", "sandbox_workspace_write.writable_roots"].contains(&k.as_str()), "{k}: Codex's own settings apply");
     }
     let value = |key: &str| settings.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap();
-    assert_eq!(value("mcp_servers.gizai.command"), "\"/opt/hersir/hersir-mcp\"");
-    assert_eq!(value("mcp_servers.gizai.env_vars"), "[\"HERSIR_SOCKET\",\"HERSIR_TOKEN\"]", "the key comes from Codex's environment");
+    assert_eq!(value("mcp_servers.hersir.command"), "\"/opt/hersir/hersir-mcp\"");
+    assert_eq!(value("mcp_servers.hersir.env_vars"), "[\"HERSIR_SOCKET\",\"HERSIR_TOKEN\"]", "the key comes from Codex's environment");
     // the prompt as a TOML basic string: one line, and it reads back as it was
     let sys = value("developer_instructions");
     assert!(!sys.contains('\n'), "{sys}");
@@ -184,7 +184,7 @@ fn only_claude_code_and_codex_can_run_the_chief_in_a_terminal() {
     assert!(!ct::can_run(Kind::Gemini) && !ct::can_run(Kind::Other));
     let gemini = ChiefCli { kind: Kind::Gemini, ..claude(Session::New(None), vec![]) };
     assert_eq!(gemini.args(), Vec::<String>::new());
-    assert_eq!(ct::SERVER, "gizai");
+    assert_eq!(ct::SERVER, "hersir");
     assert_eq!(ct::SHIM_VARS, ["HERSIR_SOCKET", "HERSIR_TOKEN"]);
 }
 

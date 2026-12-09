@@ -113,7 +113,7 @@ mod program {
 
     fn config(dir: &Path, sock: &Path, token: &str) -> PathBuf {
         let p = dir.join("run-1.mcp.json");
-        std::fs::write(&p, json!({"mcpServers": {"gizai": {"command": SHIM, "env": {"HERSIR_SOCKET": sock, "HERSIR_TOKEN": token}}}}).to_string()).unwrap();
+        std::fs::write(&p, json!({"mcpServers": {"hersir": {"command": SHIM, "env": {"HERSIR_SOCKET": sock, "HERSIR_TOKEN": token}}}}).to_string()).unwrap();
         p
     }
 
