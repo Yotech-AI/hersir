@@ -227,7 +227,7 @@ struct Hooked {
     /// starts one). A mark counts for all of them.
     sessions: Vec<String>,
     /// The calls of Hersir's tools that act that the hook had Claude Code ask you about, in a marked session: the tool
-    /// (without `mcp__gizai__`), its input, and when (ms). One runs once, within `ASKED_FOR_MS` (`each`).
+    /// (without `mcp__hersir__`), its input, and when (ms). One runs once, within `ASKED_FOR_MS` (`each`).
     asked: Vec<(String, serde_json::Value, i64)>,
     /// The calls of Hersir's tools that act that the hook told Hersir about without asking you (the session wasn't marked,
     /// or on Auto): the tool and when (ms). One runs at once while the session isn't marked, once, within `ASKED_FOR_MS`
@@ -451,8 +451,9 @@ pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fre
     crate::mcp::expect_turn(st, &run);
     let config = (spec.kind == Kind::ClaudeCode).then(|| chat_dir.join(format!("{run}.mcp.json")));
     if let Some(p) = &config {
-        let gizai = json!({"type": "stdio", "command": shim.display().to_string(), "args": [], "env": crate::chat::shim_env(st, &token)});
-        let text = gizai_agents::mcp_run::config(vec![(command::SERVER.into(), gizai)], &[]).to_string();
+        // GA-433: Hersir's server is `hersir` (`command::SERVER`), so Claude Code names its tools mcp__hersir__…
+        let hersir = json!({"type": "stdio", "command": shim.display().to_string(), "args": [], "env": crate::chat::shim_env(st, &token)});
+        let text = gizai_agents::mcp_run::config(vec![(command::SERVER.into(), hersir)], &[]).to_string();
         if let Err(e) = crate::chat::write_private(p, &text) {
             give_back(st, &run, &token, config.as_deref());
             return Err(e.to_string());
@@ -555,7 +556,7 @@ fn system_prompt(st: &AppState, chief: &Member, cli: &str, name: Option<&str>) -
     let you = gizai_core::users::list(&st.db).ok().and_then(|l| l.into_iter().find(|p| p.id == st.you_id)).map(|p| p.name)
         .unwrap_or_else(|| "the user".into());
     let kept = if chief.cli_tools.outside_auto { String::new() } else {
-        format!("- Each call of Hersir's tools (the gizai tools) that acts isn't run: Hersir keeps it for {you} to approve with one click or \
+        format!("- Each call of Hersir's tools (mcp__hersir__…) that acts isn't run: Hersir keeps it for {you} to approve with one click or \
                  discard, in the chat \"{title}\" (on Hersir's Chat page). Say in a sentence what each such call does, and don't make it again. \
                  Calls that only read (gets, lists, reads and searches) run at once.\n", title = chat::terminal_title(name))
     };

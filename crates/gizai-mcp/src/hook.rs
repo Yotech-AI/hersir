@@ -37,9 +37,15 @@ const INPUT_WITHIN: Duration = Duration::from_millis(1000);
 /// acts.
 pub const NO_ANSWER: &str = "Hersir didn't answer in time, so it can't tell whether this session used a tool from outside Hersir: OK this call yourself.";
 
-/// What Claude Code names the tools of Hersir's MCP server in the Chief's CLI by: `mcp__gizai__<tool>` (its MCP config's
-/// key, `gizai`).
-pub const PREFIX: &str = "mcp__gizai__";
+/// What Claude Code names the tools of Hersir's MCP server in the Chief's CLI by: `mcp__hersir__<tool>` (its MCP config's
+/// key, `hersir`, since GA-433).
+pub const PREFIX: &str = "mcp__hersir__";
+
+/// GA-433: the server's key in the session's MCP config, as Hersir writes it ([`PREFIX`]'s server).
+pub const SERVER: &str = "hersir";
+
+/// GA-433: its key in an MCP config Hersir wrote before GA-433, which [`key_in`] still reads.
+pub const SERVER_BEFORE: &str = "gizai";
 
 /// Whether Hersir's tool `name` only reads, by its name, as Hersir's catalog marks them (`readOnlyHint`): the gets, lists
 /// and reads, check_board and the memory reads. Every other tool of Hersir's acts.
@@ -48,8 +54,11 @@ pub fn reads_only(name: &str) -> bool {
         || matches!(name, "memory_list" | "memory_search" | "memory_read")
 }
 
-/// Hersir's tool that `tool_name` names (`mcp__gizai__<tool>`), without the prefix: none for any other name, nor for one
-/// that only looks like it (`mcp__gizai___x`, `mcp__gizai__a__x`), as Hersir's chat counts it.
+/// Hersir's tool that `tool_name` names (`mcp__hersir__<tool>`), without the prefix: none for any other name, nor for one
+/// that only looks like it (`mcp__hersir___x`, `mcp__hersir__a__x`), as Hersir's chat counts it.
+///
+/// GA-433: it goes by the name Claude Code gives the tool now, so `mcp__gizai__<tool>` (the name until GA-433) isn't one:
+/// in the terminal your own MCP servers load beside Hersir's, and a server of yours called gizai is from outside Hersir.
 pub fn hersir_tool(tool_name: &str) -> Option<&str> {
     tool_name.strip_prefix(PREFIX).filter(|t| !t.is_empty() && !t.starts_with('_') && !t.contains("__"))
 }
@@ -62,7 +71,7 @@ pub fn acts(tool_name: &str) -> bool {
 /// What the hook asks Hersir about: the tool Claude Code is about to use, its input, and the CLI's session.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Question {
-    /// As Claude Code names it: `WebFetch`, `Bash`, `mcp__otus__search`, `mcp__gizai__create_task`.
+    /// As Claude Code names it: `WebFetch`, `Bash`, `mcp__otus__search`, `mcp__hersir__create_task`.
     pub tool: String,
     /// The tool's input, as Claude Code gives it (`tool_input`); Null when it gave none.
     pub input: Value,
@@ -138,11 +147,13 @@ pub fn without_hersir(tool: &str) -> Decision {
     if acts(tool) { Decision::Ask(NO_ANSWER.to_string()) } else { Decision::None }
 }
 
-/// The socket and the key in the session's MCP config, as Hersir wrote it for its shim: `mcpServers.gizai.env`'s
-/// `HERSIR_SOCKET` and `HERSIR_TOKEN` (or their `GIZAI_` names).
+/// The socket and the key in the session's MCP config, as Hersir wrote it for its shim: `mcpServers.hersir.env`'s
+/// `HERSIR_SOCKET` and `HERSIR_TOKEN` (or their `GIZAI_` names). GA-433: a config without a `hersir` server, written before
+/// GA-433, gives its `mcpServers.gizai.env`'s.
 pub fn key_in(config: &Path) -> Option<(OsString, String)> {
     let v: Value = serde_json::from_str(&std::fs::read_to_string(config).ok()?).ok()?;
-    let env = v.pointer("/mcpServers/gizai/env")?;
+    let servers = v.get("mcpServers")?;
+    let env = servers.get(SERVER).or_else(|| servers.get(SERVER_BEFORE))?.get("env")?;
     let var = |name: &str| ["HERSIR_", "GIZAI_"].iter().find_map(|p| env.get(format!("{p}{name}"))?.as_str().filter(|s| !s.is_empty()).map(str::to_string));
     Some((OsString::from(var("SOCKET")?), var("TOKEN")?))
 }
