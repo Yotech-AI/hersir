@@ -34,8 +34,8 @@ use gizai_lib::runs::Note;
 use gizai_lib::{AppState, chat as app_chat, mcp, pending};
 use serde_json::{Value, json};
 
-const CLAUDE: &str = "Claude Code (test)";
-const CODEX: &str = "Codex (test)";
+pub(super) const CLAUDE: &str = "Claude Code (test)";
+pub(super) const CODEX: &str = "Codex (test)";
 
 /// Stands in for `claude` and `codex` (FAKE_KIND). Writes its start to FAKE_OUT, says it is ready on its screen, then reads
 /// lines typed in the terminal, each `<id> <command> …`, and writes one record `{"id": <id>, …}` for each:
@@ -252,12 +252,12 @@ fn fake_cli(dir: &Path) -> PathBuf {
     p
 }
 
-struct T {
-    st: AppState,
-    dir: tempfile::TempDir,
+pub(super) struct T {
+    pub(super) st: AppState,
+    pub(super) dir: tempfile::TempDir,
     out: PathBuf,
-    lead: String,
-    notes: Arc<Mutex<Vec<String>>>,
+    pub(super) lead: String,
+    pub(super) notes: Arc<Mutex<Vec<String>>>,
     ids: AtomicUsize,
     _server: tokio::task::JoinHandle<()>,
 }
@@ -270,7 +270,7 @@ impl Drop for T {
 
 /// A Hersir with project KADE and the Chief (Team Lead, Chat on) on the test's Claude Code, Codex beside it. In Settings →
 /// MCP servers: otus, on and on Allow for the Chief, and jira, on and on Ask. Web is on and on Ask.
-async fn setup() -> T {
+pub(super) async fn setup() -> T {
     let dir = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let mut st = gizai_lib::test_state(dir.path());
     let notes: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -314,7 +314,7 @@ async fn setup() -> T {
 }
 
 /// Waits up to 30 s for `ok`.
-async fn until<X>(what: &str, mut ok: impl FnMut() -> Option<X>) -> X {
+pub(super) async fn until<X>(what: &str, mut ok: impl FnMut() -> Option<X>) -> X {
     let end = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(x) = ok() {
@@ -326,11 +326,11 @@ async fn until<X>(what: &str, mut ok: impl FnMut() -> Option<X>) -> X {
 }
 
 /// What the CLI did with a tool (`use`): the hook's decision and reason, whether the tool ran, Hersir's answer.
-struct Used {
-    decision: Option<String>,
-    reason: Option<String>,
-    ran: bool,
-    answer: Value,
+pub(super) struct Used {
+    pub(super) decision: Option<String>,
+    pub(super) reason: Option<String>,
+    pub(super) ran: bool,
+    pub(super) answer: Value,
 }
 
 impl T {
@@ -339,24 +339,24 @@ impl T {
         tokio::task::spawn_blocking(move || chief_terminal::open(&st, 120, 40, r.as_deref(), fresh)).await.unwrap().unwrap()
     }
 
-    fn records(&self) -> Vec<Value> {
+    pub(super) fn records(&self) -> Vec<Value> {
         std::fs::read_to_string(&self.out).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
 
     /// Waits for the `n`th start of the fake CLI (1 is the first).
-    async fn started(&self, n: usize) -> Value {
+    pub(super) async fn started(&self, n: usize) -> Value {
         until(&format!("start {n}"), || self.records().into_iter().filter(|r| r["start"] == true).nth(n - 1)).await
     }
 
     /// Types `<id> <line>` in the terminal and waits for its record.
-    async fn send(&self, terminal: &str, line: &str) -> Value {
+    pub(super) async fn send(&self, terminal: &str, line: &str) -> Value {
         let id = format!("c{}", self.ids.fetch_add(1, Ordering::SeqCst));
         self.st.terminals.input(terminal, &format!("{id} {line}\r"), false).unwrap();
         until(&format!("the fake CLI's answer to {line}"), || self.records().into_iter().find(|r| r["id"] == id.as_str())).await
     }
 
     /// The CLI uses `tool` with `args`; `yes`: the answer to Claude Code's prompt, when there is one.
-    async fn using(&self, terminal: &str, yes: bool, tool: &str, args: Value) -> Used {
+    pub(super) async fn using(&self, terminal: &str, yes: bool, tool: &str, args: Value) -> Used {
         let r = self.send(terminal, &format!("use {} {tool} {args}", if yes { "yes" } else { "no" })).await;
         let hooks = r["hooks"].as_array().cloned().unwrap_or_default();
         assert_eq!(hooks.len(), 1, "Hersir's one hook ran for {tool}: {r}");
@@ -370,7 +370,7 @@ impl T {
                answer: r["answer"].clone() }
     }
 
-    async fn direct(&self, terminal: &str, tool: &str, args: Value) -> Value {
+    pub(super) async fn direct(&self, terminal: &str, tool: &str, args: Value) -> Value {
         self.send(terminal, &format!("direct {tool} {args}")).await["answer"].clone()
     }
 
@@ -379,21 +379,21 @@ impl T {
         until("the session ended", || chief_terminal::thread(&self.st).unwrap().terminal_id.is_none().then_some(())).await;
     }
 
-    fn tasks(&self) -> Vec<gizai_core::model::Task> {
+    pub(super) fn tasks(&self) -> Vec<gizai_core::model::Task> {
         tasks::list(&self.st.db, &TaskFilter::default()).unwrap()
     }
 
-    fn titled(&self, title: &str) -> usize {
+    pub(super) fn titled(&self, title: &str) -> usize {
         self.tasks().iter().filter(|t| t.title == title).count()
     }
 
     /// The thread's notes about a tool from outside Hersir that a session used (`chat::outside_note`).
-    fn outside_notes(&self, thread: &str) -> Vec<String> {
+    pub(super) fn outside_notes(&self, thread: &str) -> Vec<String> {
         chat::messages(&self.st.db, thread).unwrap().into_iter().filter_map(|m| m.body_md)
             .filter(|b| b.starts_with("This chat used ")).collect()
     }
 
-    fn waiting(&self, thread: &str) -> Vec<(String, String)> {
+    pub(super) fn waiting(&self, thread: &str) -> Vec<(String, String)> {
         pending::list(&self.st, thread).unwrap().into_iter().map(|p| (p.action.tool, p.action.outside_tool)).collect()
     }
 
@@ -417,7 +417,7 @@ fn assert_never_allow_or_deny(out: &str) {
 }
 
 /// A tool call's answer: whether it is an error, and its text.
-fn answer_text(a: &Value) -> (bool, String) {
+pub(super) fn answer_text(a: &Value) -> (bool, String) {
     if let Some(r) = a.get("result") {
         let text = r["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n");
         return (r["isError"] == true, text);
@@ -425,30 +425,30 @@ fn answer_text(a: &Value) -> (bool, String) {
     (true, a["error"].as_str().map(String::from).unwrap_or_else(|| a["error"].to_string()))
 }
 
-fn ran(a: &Value) -> bool {
+pub(super) fn ran(a: &Value) -> bool {
     let (err, text) = answer_text(a);
     !err && !text.contains("wasn't run")
 }
 
-fn kept(a: &Value, tool: &str) -> bool {
+pub(super) fn kept(a: &Value, tool: &str) -> bool {
     let (err, text) = answer_text(a);
     err && text.contains(&format!("{tool} wasn't run"))
 }
 
-fn after(argv: &Value, flag: &str) -> Option<String> {
+pub(super) fn after(argv: &Value, flag: &str) -> Option<String> {
     let a: Vec<String> = serde_json::from_value(argv.clone()).unwrap();
     a.iter().position(|x| x == flag).and_then(|i| a.get(i + 1)).cloned()
 }
 
-fn reason(tool_in_words: &str) -> String {
+pub(super) fn reason(tool_in_words: &str) -> String {
     format!("This session used {tool_in_words}, a tool from outside Hersir: OK this call yourself.")
 }
 
-fn note(tool_in_words: &str) -> String {
+pub(super) fn note(tool_in_words: &str) -> String {
     format!("This chat used {tool_in_words}, a tool from outside Hersir: from now on, what the Chief does here waits for your Approve.")
 }
 
-fn create(title: &str) -> Value {
+pub(super) fn create(title: &str) -> Value {
     json!({"project": "KADE", "title": title})
 }
 
@@ -711,7 +711,7 @@ fn chief_usage(t: &T) -> gizai_core::usage::UsageTotals {
     u.agents.into_iter().find(|a| a.name == "Team Lead").map(|a| a.totals).unwrap_or_default()
 }
 
-fn status_input(cost: f64) -> Value {
+pub(super) fn status_input(cost: f64) -> Value {
     json!({"model": {"id": "claude-opus-4-5", "display_name": "Opus 4.5"}, "cost": {"total_cost_usd": cost},
            "context_window": {"total_input_tokens": 20000, "context_window_size": 200000}, "workspace": {"project_dir": "/nowhere"}})
 }

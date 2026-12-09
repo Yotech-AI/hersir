@@ -455,7 +455,7 @@ async fn the_terminal_app_opens_the_chief_on_its_runs_on_in_its_folder_named_chi
     // chief_terminal_thread before anything ran: the chat is made, no terminal
     let before = local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap();
     let thread_id = before["threadId"].as_str().unwrap().to_string();
-    assert_eq!(before, json!({"threadId": thread_id, "terminalId": null, "runsOn": null}));
+    assert_eq!(before, json!({"threadId": thread_id, "terminalId": null, "runsOn": null, "name": null}));
     let th = chat::get_thread(&t.st.db, &thread_id).unwrap();
     assert_eq!(th.title, "Chief in the terminal");
     assert!(chat::list_threads(&t.st.db).unwrap().iter().any(|c| c.id == thread_id), "on the Chat page like any chat");
@@ -463,13 +463,13 @@ async fn the_terminal_app_opens_the_chief_on_its_runs_on_in_its_folder_named_chi
     // chief_terminal_open with C2's arguments: the Chief's own Runs on
     let opened = local(&m, &t.st, "chief_terminal_open", json!({"cols": 120, "rows": 40, "runsOn": null, "fresh": false})).unwrap();
     let id = opened["id"].as_str().unwrap().to_string();
-    assert_eq!(opened, json!({"id": id, "threadId": thread_id, "runsOn": CLAUDE, "resumed": false}));
+    assert_eq!(opened, json!({"id": id, "threadId": thread_id, "runsOn": CLAUDE, "resumed": false, "name": null}));
     let list = local(&m, &t.st, "terminal_list", json!({})).unwrap();
     let listed = list.as_array().unwrap().iter().find(|x| x["id"] == id.as_str()).expect("in terminal_list");
     assert_eq!(listed["name"], "Chief");
     // GA-423: the terminal app attaches next; until then it shows there already, so the window doesn't take it first
     assert_eq!(listed["attachedTo"], "hersir-tui", "{listed}");
-    assert_eq!(local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap(), json!({"threadId": thread_id, "terminalId": id, "runsOn": CLAUDE}));
+    assert_eq!(local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap(), json!({"threadId": thread_id, "terminalId": id, "runsOn": CLAUDE, "name": null}));
 
     // its screen streams to attach, and terminal_input reaches it
     let screen: Arc<Mutex<Vec<u8>>> = Arc::default();
@@ -533,7 +533,7 @@ async fn the_terminal_app_opens_the_chief_on_its_runs_on_in_its_folder_named_chi
     until("the session ended", || t.thread().terminal_id.is_none().then_some(())).await;
     assert!(!config.exists(), "its MCP config is removed when it ends");
     assert!(tokens::verify(&t.st.db, &key).unwrap().is_none(), "its key is revoked");
-    assert_eq!(local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap(), json!({"threadId": thread_id, "terminalId": null, "runsOn": null}));
+    assert_eq!(local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap(), json!({"threadId": thread_id, "terminalId": null, "runsOn": null, "name": null}));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -975,7 +975,7 @@ async fn with_auto_before_the_chat_exists_it_is_made_without_its_note_and_its_pr
     auto(&t.st, true);
     let th = local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap();
     let thread = th["threadId"].as_str().unwrap().to_string();
-    assert_eq!(th, json!({"threadId": thread, "terminalId": null, "runsOn": null}));
+    assert_eq!(th, json!({"threadId": thread, "terminalId": null, "runsOn": null, "name": null}));
     assert_eq!(notes_in(&t, &thread), 0, "a chat made on Auto gets no note");
     assert_eq!(listed(&t, &thread), (None, 0));
 
