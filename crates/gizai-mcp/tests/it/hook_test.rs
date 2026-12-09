@@ -399,3 +399,21 @@ mod program {
         }
     }
 }
+
+/// GA-435: Claude Code's own tools that list or read MCP resources count as Hersir's reads only for Hersir's own server, by
+/// its exact name; another server's, every server's (no `server`), the old name `gizai` and look-alikes are from outside.
+#[test]
+fn reading_hersirs_resources_is_hersirs_only_for_its_own_server() {
+    assert_eq!(hook::RESOURCE_TOOLS, ["ListMcpResourcesTool", "ReadMcpResourceTool", "ReadMcpResourceDirTool"]);
+    for tool in hook::RESOURCE_TOOLS {
+        assert!(hook::reads_hersir_resources(tool, &json!({"server": "hersir", "uri": "task://GA-12"})), "{tool}");
+        assert!(hook::reads_hersir_resources(tool, &json!({"server": "hersir"})), "{tool}");
+        for input in [json!({}), json!({"server": "otus"}), json!({"server": "gizai"}), json!({"server": "Hersir"}),
+                      json!({"server": "hersir "}), json!({"server": "hersirx"}), json!({"server": null}), json!({"server": ["hersir"]})] {
+            assert!(!hook::reads_hersir_resources(tool, &input), "{tool} {input}");
+        }
+    }
+    for tool in ["mcp__hersir__get_task", "Read", "WebFetch", "ListMcpResources", "readmcpresourcetool", "mcp__hersir__ReadMcpResourceTool"] {
+        assert!(!hook::reads_hersir_resources(tool, &json!({"server": "hersir"})), "{tool}");
+    }
+}
