@@ -1000,3 +1000,181 @@ async fn with_auto_before_the_chat_exists_it_is_made_without_its_note_and_its_pr
     assert!(!t.tasks().iter().any(|x| x.title == "On Ask"));
     assert_eq!(notes_in(&t, &thread), 0, "no note added later");
 }
+
+// ---- GA-428 QA: Claude Code gets the copies' folder once ----
+
+/// A git repository with one tracked file, in the test's folder.
+fn git_repo(t: &T, name: &str) -> PathBuf {
+    let repo = t.dir.path().join(name);
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").args(args).current_dir(&repo).status().unwrap().success(), "git {args:?}");
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("README.md"), format!("# {name}\n")).unwrap();
+    git(&["add", "."]);
+    git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"]);
+    repo
+}
+
+/// KADE and a second project, ROTA, each with a git repository, and their copies made as at Hersir's start-up.
+async fn with_two_copies(t: &T) {
+    let kade = git_repo(t, "kade-repo");
+    let p = projects::list(&t.st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap();
+    projects::update(&t.st.db, &t.st.you_id, &p.id, ProjectInput { name: p.name, key: p.key, repo_path: Some(kade.display().to_string()),
+                                                                     ..Default::default() }).unwrap();
+    let rota = git_repo(t, "rota-repo");
+    projects::create(&t.st.db, &t.st.you_id, ProjectInput { name: "Rota".into(), key: "ROTA".into(), repo_path: Some(rota.display().to_string()),
+                                                            ..Default::default() }).unwrap();
+    gizai_lib::code::startup(&t.st).await;
+    for key in ["KADE", "ROTA"] {
+        assert!(t.code().join(key).join(".git").exists(), "the copy of {key}");
+    }
+    assert_eq!(gizai_lib::code::dirs(&t.st).len(), 2);
+}
+
+/// Sets the Chief's own folders (agent form → Folders): (path, "read" | "change").
+fn own_folders(t: &T, list: &[(&Path, &str)]) {
+    let m = team::chat_agent(&t.st.db).unwrap().unwrap();
+    let folders = list.iter().map(|(p, a)| gizai_core::folders::Folder { path: p.display().to_string(), access: a.to_string() }).collect();
+    team::update_agent(&t.st.db, &t.st.you_id, &m.actor_id, AgentInput { name: m.name.clone(), role_key: m.role_key.clone(),
+        chat_enabled: Some(true), adapter: m.adapter.clone().unwrap(), folders: Some(folders), ..Default::default() }).unwrap();
+}
+
+/// A folder in the test's own folder, made, as it is on disk.
+fn own_dir(t: &T, name: &str) -> PathBuf {
+    let p = t.dir.path().join(name);
+    std::fs::create_dir_all(&p).unwrap();
+    p.canonicalize().unwrap()
+}
+
+/// The values after `--add-dir`, up to the next flag; None without `--add-dir`.
+fn added_dirs(args: &[String]) -> Option<Vec<String>> {
+    assert!(args.iter().filter(|a| *a == "--add-dir").count() <= 1, "{args:?}");
+    let at = args.iter().position(|a| a == "--add-dir")?;
+    Some(args[at + 1..].iter().take_while(|a| !a.starts_with("--")).cloned().collect())
+}
+
+/// The rules of the one `--disallowedTools=…`; empty without it.
+fn disallowed(args: &[String]) -> Vec<String> {
+    let all: Vec<&String> = args.iter().filter(|a| a.starts_with("--disallowedTools")).collect();
+    assert!(all.len() <= 1, "{args:?}");
+    all.first().map(|a| a.trim_start_matches("--disallowedTools=").split(',').map(String::from).collect()).unwrap_or_default()
+}
+
+fn rules(p: &Path) -> [String; 2] {
+    ["Edit", "Write"].map(|t| format!("{t}(/{}/**)", p.display()))
+}
+
+impl T {
+    fn code(&self) -> PathBuf {
+        gizai_lib::code::root(&self.st)
+    }
+
+    /// Opens the Chief on `runs_on` and returns its start's arguments.
+    async fn start_args(&self, runs_on: &str) -> Vec<String> {
+        self.open(Some(runs_on), false).await.unwrap();
+        argv(&self.started(1).await)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ga428_with_two_copies_claude_code_gets_the_code_root_once_then_the_own_folder_read_only_and_no_rule_for_a_single_copy() {
+    let t = setup().await;
+    with_two_copies(&t).await;
+    let shared = own_dir(&t, "shared");
+    own_folders(&t, &[(&shared, "read")]);
+    let args = t.start_args(CLAUDE).await;
+    assert_no_bypass(&args);
+    let code = t.code();
+    assert_eq!(added_dirs(&args).unwrap(), [code.display().to_string(), shared.display().to_string()], "{args:?}");
+    for key in ["KADE", "ROTA"] {
+        let copy = code.join(key).display().to_string();
+        assert!(!args.iter().any(|a| a == &copy), "no {copy} after --add-dir: {args:?}");
+        assert!(!disallowed(&args).iter().any(|r| r.contains(&copy)), "no rule for a single copy: {args:?}");
+    }
+    let want: Vec<String> = rules(&code).into_iter().chain(rules(&shared)).collect();
+    assert_eq!(disallowed(&args), want, "the copies stay read only, and the folder set to read");
+    assert_eq!(disallowed(&args)[..2], [format!("Edit(/{}/**)", code.display()), format!("Write(/{}/**)", code.display())]);
+    // the system prompt still names each copy
+    let system = after(&json!(args), "--append-system-prompt").unwrap();
+    for key in ["KADE", "ROTA"] {
+        assert!(system.contains(&format!("- {key}: {}", code.join(key).display())), "{key} not in the system prompt: {system}");
+    }
+    // Hersir writes no Claude Code settings of its own: nothing in the account's folder (where its .claude.json would be)
+    let account = t.dir.path().join("claude-account");
+    assert!(!account.join(".claude.json").exists() && !account.join("settings.json").exists() && !account.join("settings.local.json").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ga428_an_own_folder_set_to_read_and_change_comes_after_the_code_root_with_no_rules_of_its_own() {
+    let t = setup().await;
+    with_two_copies(&t).await;
+    let (out, shared) = (own_dir(&t, "out"), own_dir(&t, "shared"));
+    own_folders(&t, &[(&out, "change"), (&shared, "read")]);
+    let args = t.start_args(CLAUDE).await;
+    assert_no_bypass(&args);
+    let code = t.code();
+    assert_eq!(added_dirs(&args).unwrap(), [code.display().to_string(), out.display().to_string(), shared.display().to_string()]);
+    let want: Vec<String> = rules(&code).into_iter().chain(rules(&shared)).collect();
+    assert_eq!(disallowed(&args), want, "the folder set to read and change gets none: {args:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ga428_an_own_folder_that_is_the_code_root_or_inside_it_adds_no_entry_of_its_own_and_the_copies_stay_read_only() {
+    let t = setup().await;
+    with_two_copies(&t).await;
+    let out = own_dir(&t, "out");
+    // the agent form refuses Hersir's data folder, so these come in as saved before: straight into the database
+    let code = t.code();
+    let saved = json!([{"path": code.display().to_string(), "access": "change"},
+                       {"path": code.join("KADE").display().to_string(), "access": "change"},
+                       {"path": out.display().to_string(), "access": "change"}]).to_string();
+    let lead = team::chat_agent(&t.st.db).unwrap().unwrap().actor_id;
+    t.st.db.write(None, |w| { w.conn().execute("UPDATE agent_configs SET folders_json=?2 WHERE actor_id=?1", [&lead, &saved])?; Ok(()) }).unwrap();
+    let args = t.start_args(CLAUDE).await;
+    assert_no_bypass(&args);
+    assert_eq!(added_dirs(&args).unwrap(), [code.display().to_string(), out.display().to_string()], "{args:?}");
+    assert_eq!(disallowed(&args), rules(&code).to_vec(), "the code root stays read only: {args:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ga428_with_no_copies_there_is_no_code_root_and_with_no_own_folders_no_add_dir_at_all() {
+    // no copies, one own folder: only that one
+    let t = setup().await;
+    let shared = own_dir(&t, "shared");
+    own_folders(&t, &[(&shared, "read")]);
+    let args = t.start_args(CLAUDE).await;
+    assert_no_bypass(&args);
+    assert_eq!(added_dirs(&args).unwrap(), [shared.display().to_string()], "{args:?}");
+    assert!(!args.iter().any(|a| a.contains(&t.code().display().to_string())), "{args:?}");
+    assert_eq!(disallowed(&args), rules(&shared).to_vec());
+    drop(t);
+
+    // a project with a repository but its copy not made yet (code root there, empty), and no own folders: no --add-dir
+    let t = setup().await;
+    let kade = git_repo(&t, "kade-repo");
+    let p = projects::list(&t.st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap();
+    projects::update(&t.st.db, &t.st.you_id, &p.id, ProjectInput { name: p.name, key: p.key, repo_path: Some(kade.display().to_string()),
+                                                                     ..Default::default() }).unwrap();
+    std::fs::create_dir_all(t.code()).unwrap();
+    assert!(gizai_lib::code::dirs(&t.st).is_empty());
+    let args = t.start_args(CLAUDE).await;
+    assert_no_bypass(&args);
+    assert_eq!(added_dirs(&args), None, "{args:?}");
+    assert!(disallowed(&args).is_empty(), "{args:?}");
+    assert!(!args.iter().any(|a| a == &t.code().display().to_string()), "{args:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ga428_on_codex_the_terminal_chief_still_gets_no_folders() {
+    let t = setup().await;
+    with_two_copies(&t).await;
+    let shared = own_dir(&t, "shared");
+    own_folders(&t, &[(&shared, "read")]);
+    let args = t.start_args(CODEX).await;
+    assert_no_bypass(&args);
+    assert!(!args.iter().any(|a| a == "--add-dir" || a.starts_with("--disallowedTools")), "{args:?}");
+    let code = t.code().display().to_string();
+    let shared = shared.display().to_string();
+    // its folders appear only in its instructions (the system prompt's list of copies and folders), never as arguments
+    assert!(!args.iter().filter(|a| !a.starts_with("developer_instructions=")).any(|a| a.contains(&code) || a.contains(&shared)), "{args:?}");
+}

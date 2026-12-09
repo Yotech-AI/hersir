@@ -444,3 +444,81 @@ fn codex_tokens_are_its_newest_token_counts_totals() {
     append(&p, "{\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":null}}\n");
     assert_eq!(ct::codex_tokens(&p), Some((2500, 120)));
 }
+
+// ---- GA-428 QA: the copies' folder once (`chief_terminal::folders`) ----
+
+/// `chief_terminal::folders` with the code root `/data/code`, written as it is on disk.
+fn chief_folders(copies: bool, own: Vec<RunFolder>) -> Vec<RunFolder> {
+    ct::folders(Path::new("/data/code"), Some(Path::new("/data/code")), copies, own)
+}
+
+#[test]
+fn ga428_with_copies_the_code_root_comes_first_once_read_only_then_the_own_folders_each_as_set() {
+    let list = chief_folders(true, vec![read_only("/home/j/shared"), changes("/home/j/notes")]);
+    assert_eq!(list, [read_only("/data/code"), read_only("/home/j/shared"), changes("/home/j/notes")]);
+    // only the root: no copy of its own, however many copies there are
+    assert_eq!(chief_folders(true, vec![]), [read_only("/data/code")]);
+}
+
+#[test]
+fn ga428_without_copies_there_is_no_code_root_and_without_own_folders_nothing() {
+    assert_eq!(chief_folders(false, vec![changes("/home/j/notes"), read_only("/home/j/shared")]),
+               [changes("/home/j/notes"), read_only("/home/j/shared")], "the own folders in their order, as set");
+    assert_eq!(chief_folders(false, vec![]), Vec::<RunFolder>::new());
+}
+
+#[test]
+fn ga428_an_own_folder_that_is_the_code_root_or_inside_it_gets_no_entry_of_its_own_so_the_copies_stay_read_only() {
+    let own = vec![changes("/data/code"), changes("/data/code/"), changes("/data/code/KADE"), read_only("/data/code/ROTA/src"),
+                   changes("/home/j/notes")];
+    assert_eq!(chief_folders(true, own.clone()), [read_only("/data/code"), changes("/home/j/notes")]);
+    // with no copies the code root isn't added, and none of them comes in on its own either
+    assert_eq!(chief_folders(false, own), [changes("/home/j/notes")]);
+}
+
+#[test]
+fn ga428_folders_are_compared_as_paths_folder_by_folder_not_as_strings() {
+    // /data/codex and /data/code-old start with the string "/data/code" but aren't inside it
+    let list = chief_folders(true, vec![changes("/data/codex"), read_only("/data/code-old"), changes("/data")]);
+    assert_eq!(list, [read_only("/data/code"), changes("/data/codex"), read_only("/data/code-old"), changes("/data")]);
+}
+
+#[test]
+fn ga428_the_code_root_is_compared_as_written_and_as_it_is_on_disk() {
+    // the data folder through a link: the own folders come as they are on disk, so one inside the real code root is left out
+    let own = vec![changes("/real/data/code/KADE"), changes("/link/data/code/ROTA"), changes("/real/data/codex"), read_only("/home/j/shared")];
+    let list = ct::folders(Path::new("/link/data/code"), Some(Path::new("/real/data/code")), true, own.clone());
+    assert_eq!(list, [read_only("/link/data/code"), changes("/real/data/codex"), read_only("/home/j/shared")]);
+    // the code root not on disk (None): only as written
+    let list = ct::folders(Path::new("/link/data/code"), None, false, own);
+    assert_eq!(list, [changes("/real/data/code/KADE"), changes("/real/data/codex"), read_only("/home/j/shared")]);
+}
+
+#[test]
+fn ga428_an_own_folder_already_in_the_list_is_not_added_again() {
+    let list = chief_folders(true, vec![read_only("/home/j/shared"), changes("/home/j/shared"), read_only("/home/j/shared/")]);
+    assert_eq!(list, [read_only("/data/code"), read_only("/home/j/shared")], "the first one, as it is set");
+}
+
+#[test]
+fn ga428_claude_code_gets_the_code_root_once_with_its_edit_and_write_rules_and_no_rule_for_a_single_copy() {
+    let folders = chief_folders(true, vec![read_only("/home/j/shared"), changes("/home/j/notes")]);
+    let args = claude(Session::New(Some("0198-new".into())), folders).args();
+    assert_full_tools_no_bypass(&args);
+    let at = args.iter().position(|a| a == "--add-dir").expect("--add-dir");
+    assert_eq!(args.iter().filter(|a| *a == "--add-dir").count(), 1, "{args:?}");
+    assert_eq!(&args[at + 1..at + 4], ["/data/code", "/home/j/shared", "/home/j/notes"]);
+    assert_eq!(args[at + 4..], ["--disallowedTools=Edit(//data/code/**),Write(//data/code/**),Edit(//home/j/shared/**),Write(//home/j/shared/**)"]);
+    let copies: Vec<&String> = args.iter().filter(|a| a.contains("/data/code/") && !a.starts_with("--disallowedTools=")).collect();
+    assert!(copies.is_empty(), "no copy of its own: {copies:?}");
+    // an own folder set to read and change only: the code root's rules alone
+    let args = claude(Session::New(None), chief_folders(true, vec![changes("/home/j/notes")])).args();
+    assert_eq!(args.last().unwrap(), "--disallowedTools=Edit(//data/code/**),Write(//data/code/**)");
+}
+
+#[test]
+fn ga428_codex_still_gets_no_folders() {
+    let args = codex(Session::New(None), chief_folders(true, vec![read_only("/home/j/shared"), changes("/home/j/notes")])).args();
+    assert_full_tools_no_bypass(&args);
+    assert!(!args.iter().any(|a| a == "--add-dir" || a.contains("/data/code") || a.contains("/home/j/")), "{args:?}");
+}
