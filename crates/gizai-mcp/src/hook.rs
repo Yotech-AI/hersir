@@ -68,6 +68,16 @@ pub fn acts(tool_name: &str) -> bool {
     hersir_tool(tool_name).is_some_and(|t| !reads_only(t))
 }
 
+/// GA-435: Claude Code's own tools that list or read an MCP server's resources, the server named in their input's `server`.
+pub const RESOURCE_TOOLS: [&str; 3] = ["ListMcpResourcesTool", "ReadMcpResourceTool", "ReadMcpResourceDirTool"];
+
+/// GA-435: whether Claude Code's tool `tool_name` with `input` only lists or reads the resources of Hersir's own server
+/// ([`SERVER`], by its exact name as [`hersir_tool`] takes it): Hersir's items, which it reads as its tools that read
+/// do. Another server's, or every server's (no `server`), is from outside Hersir.
+pub fn reads_hersir_resources(tool_name: &str, input: &Value) -> bool {
+    RESOURCE_TOOLS.contains(&tool_name) && input.get("server").and_then(Value::as_str) == Some(SERVER)
+}
+
 /// What the hook asks Hersir about: the tool Claude Code is about to use, its input, and the CLI's session.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Question {
