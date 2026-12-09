@@ -1,9 +1,10 @@
 //! The keys: the ones every view has (`GLOBAL`), and how a view reads a key. Each view lists its own keys in its `INFO`;
 //! `?` shows `GLOBAL` and the focused view's, then the commands (`>`), and `design/terminal.md` has the same tables. Only plain keys and Ctrl+C:
 //! no Ctrl or Alt chord, so tmux's prefix (Ctrl+B), Zellij's modes (Ctrl+G, P, T, N, H, S, O, Q, Alt+…) and Herdr's
-//! keys reach the multiplexer, never hersir-tui. One exception: Ctrl+] leaves the Chief's pane (`is_leave`), where every
-//! other key is the CLI's; neither Claude Code, Codex nor those multiplexers use it. `[keys]` in config.toml moves any
-//! of these keys to another (`bindings`).
+//! keys reach the multiplexer, never hersir-tui. The exceptions: Ctrl+] leaves the Chief's pane (`is_leave`), where every
+//! other key is the CLI's; neither Claude Code, Codex nor those multiplexers use it. And the keys of the Chief's tabs
+//! (GA-432: Alt+1 to Alt+9, Ctrl+PgDn and Ctrl+PgUp, `Bindings::tab`), which work anywhere and never reach the CLI.
+//! `[keys]` in config.toml moves any of these keys to another (`bindings`).
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// A line of the key table: the keys, and what they do.
@@ -28,6 +29,8 @@ pub const GLOBAL: &[KeyHelp] = &[
     help("w", "At work: the runs that work now"),
     help("z", "The Chief's pane full screen (Ctrl+] or >board show: the board again)"),
     help("y", "The calls in the Chief's session that wait for your OK"),
+    help("Alt+1…9", "The Chief's session with that number, in its pane, with the focus"),
+    help("Ctrl+PgDn Ctrl+PgUp", "The Chief's next session, the previous one (around at the ends)"),
     help("?", "These keys"),
     help("i", "The Inbox: what needs you"),
     help("q  Ctrl+C", "Close hersir-tui (Hersir keeps running)"),

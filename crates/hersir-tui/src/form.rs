@@ -184,6 +184,8 @@ pub struct Form {
     made: Vec<(&'static str, Item)>,
     /// The list that can make a new item, while it is asked.
     offer: Option<Offer>,
+    /// A form of one line of text says its own `keys` under the question (`Form::own_keys`).
+    own_keys: bool,
 }
 
 impl Form {
@@ -207,7 +209,15 @@ impl Form {
             starts_at_summary: false,
             made: Vec::new(),
             offer: None,
+            own_keys: false,
         }
+    }
+
+    /// A form of one line of text says its `keys` under the question ("Enter opens it · Esc opens nothing": the Chief's
+    /// new session, GA-432) rather than "Enter saves · Esc changes nothing".
+    pub fn own_keys(mut self) -> Form {
+        self.own_keys = true;
+        self
     }
 
     /// It opens on the summary, every answer its default (an edit: the values now); Enter does it.
@@ -658,7 +668,11 @@ impl Form {
             Some(Asking::List { line: list, .. }) => list.draw(f, area, data, source, t),
             Some(Asking::Text { text, editor, .. }) => {
                 let keys = if *editor { "Enter adds it · Tab: your editor · Esc adds nothing" } else { "Enter next · Esc makes nothing" };
-                let keys = if self.questions.len() == 1 && !*editor { "Enter saves · Esc changes nothing" } else { keys };
+                let keys = match (self.questions.len() == 1 && !*editor, self.own_keys) {
+                    (true, true) => self.keys.as_str(),
+                    (true, false) => "Enter saves · Esc changes nothing",
+                    _ => keys,
+                };
                 note_box(f, area, &step, self.error.as_deref(), keys, t);
                 prompt(f, line, label, text, true, t);
             }

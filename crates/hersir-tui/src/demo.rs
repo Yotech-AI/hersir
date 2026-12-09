@@ -13,6 +13,9 @@
 //! The Chief in the terminal (`DemoTerm`): `chief_terminal_open` starts a session on "Claude Code" with a screen to begin
 //! with, in the chat "Chief in the terminal" (two calls wait there); what you type shows, Enter answers that nothing runs,
 //! Ctrl+C starts a new line, Ctrl+D on an empty line ends the session (as the CLI exiting), `terminal_close` ends it.
+//! GA-432: several sessions, each by its name (`DemoTerms`, as GA-431's Hersir: `chief_terminal_list`, a name checked,
+//! nine at most), each with its own terminal (`demo_terminal`) and chat (`demo_thread`, where no call waits);
+//! `hersir-tui --demo` (`DemoSource::new`) has `DSO` running beside the default from the start, `DemoSource::at` none.
 use crate::live::Live;
 use crate::source::{Answer, Connection, Source, SourceError};
 use serde_json::{Map, Value, json};
@@ -105,48 +108,78 @@ const DEMO_SCREEN: &str = "\x1b[2m>\x1b[0m Split GA-403's plan into cards\r\n\r\
 const DEMO_PROMPT: &str = "\x1b[1m>\x1b[0m ";
 const DEMO_REPLY: &str = "\x1b[2mThe demo's Chief doesn't answer: nothing runs.\x1b[0m\r\n\r\n";
 
-/// The demo's Chief in the terminal: open or not, what it wrote (for an attach), what it says by itself.
+/// GA-432: the session `--demo` runs beside the default one from the start (`DemoSource::new`).
+pub const DEMO_SESSION: &str = "DSO";
+
+/// GA-431's sentences for an open Hersir refuses, word for word as contract C2 has them.
+const BAD_NAME: &str = "A session's name is 1 to 24 letters, digits, -, _ or ., and not open, resume, start, stop or new.";
+const NINE_RUN: &str = "Nine sessions of the Chief run already: end one first.";
+
+/// GA-432: the terminal of the demo's Chief session `name` (None: the default's, `DEMO_TERMINAL`).
+pub fn demo_terminal(name: Option<&str>) -> String {
+    match name {
+        Some(n) => format!("{DEMO_TERMINAL}-{}", n.to_lowercase()),
+        None => DEMO_TERMINAL.into(),
+    }
+}
+
+/// GA-432: the chat of the demo's Chief session `name` (None: the default's, `DEMO_THREAD`).
+pub fn demo_thread(name: Option<&str>) -> String {
+    match name {
+        Some(n) => format!("{DEMO_THREAD}-{}", n.to_lowercase()),
+        None => DEMO_THREAD.into(),
+    }
+}
+
+/// A named session's screen as it starts: a request and the Chief's answer, then the prompt.
+fn named_screen(name: &str) -> String {
+    format!("\x1b[2m>\x1b[0m What waits in {name}?\r\n\r\n\x1b[1m●\x1b[0m Three cards wait in To do, none on hold.\r\n\r\n")
+}
+
+/// One of the demo's Chief sessions in the terminal: its name, open or not, what it wrote (for an attach).
 #[derive(Default)]
 struct DemoTerm {
+    /// GA-432: its name, spelled as it was first; None: the default session.
+    name: Option<String>,
     open: bool,
     attached: bool,
     kept: Vec<u8>,
     seq: u64,
     /// The line typed since the last Enter, Ctrl+C or Ctrl+D.
     line: String,
-    live: Vec<Live>,
     /// The CLI it runs on, when `runsOn` named one (`[chief] runs_on`); else `DEMO_CLI`.
     cli: Option<String>,
 }
 
 impl DemoTerm {
+    fn id(&self) -> String {
+        demo_terminal(self.name.as_deref())
+    }
+
+    fn runs_on(&self) -> &str {
+        self.cli.as_deref().unwrap_or(DEMO_CLI)
+    }
+
     /// Writes to its screen: kept, and sent while attached.
-    fn write(&mut self, text: &str) {
+    fn write(&mut self, text: &str, live: &mut Vec<Live>) {
         self.kept.extend_from_slice(text.as_bytes());
         if self.attached && !text.is_empty() {
             self.seq += 1;
-            self.live.push(Live::Output { id: DEMO_TERMINAL.into(), seq: self.seq, data: text.as_bytes().to_vec() });
+            live.push(Live::Output { id: self.id(), seq: self.seq, data: text.as_bytes().to_vec() });
         }
     }
 
-    /// The session ends (the CLI exited, or `terminal_close`): Hersir's terminals change.
-    fn end(&mut self) {
-        self.open = false;
-        self.attached = false;
-        self.live.push(Live::Event { name: "terminals-changed".into(), payload: json!([]) });
-    }
-
-    /// What you type: shown as a terminal echoes it.
-    fn input(&mut self, data: &str) {
+    /// What you type: shown as a terminal echoes it. Whether it ended (Ctrl+D on an empty line).
+    fn input(&mut self, data: &str, live: &mut Vec<Live>) -> bool {
         // a paste: its text, line breaks shown as new lines
         if let Some(text) = data.strip_prefix("\x1b[200~").and_then(|d| d.strip_suffix("\x1b[201~")) {
             self.line.push_str(text);
-            self.write(&text.replace('\r', "\r\n"));
-            return;
+            self.write(&text.replace('\r', "\r\n"), live);
+            return false;
         }
         // other escape sequences (the arrows, Esc): nothing shows
         if data.starts_with('\x1b') {
-            return;
+            return false;
         }
         let mut out = String::new();
         for c in data.chars() {
@@ -171,10 +204,9 @@ impl DemoTerm {
                     self.line.clear();
                 }
                 '\x04' if self.line.is_empty() => {
-                    self.write(&out);
-                    self.write("\r\n");
-                    self.end();
-                    return;
+                    self.write(&out, live);
+                    self.write("\r\n", live);
+                    return true;
                 }
                 c if !c.is_control() => {
                     self.line.push(c);
@@ -183,7 +215,89 @@ impl DemoTerm {
                 _ => {}
             }
         }
-        self.write(&out);
+        self.write(&out, live);
+        false
+    }
+}
+
+/// The demo's Chief sessions (GA-432: the default and named ones, the default first, then in the order they opened) and
+/// what they say by themselves.
+#[derive(Default)]
+struct DemoTerms {
+    sessions: Vec<DemoTerm>,
+    live: Vec<Live>,
+}
+
+impl DemoTerms {
+    /// The session `name` (regardless of case), open or not.
+    fn named(&mut self, name: Option<&str>) -> Option<&mut DemoTerm> {
+        self.sessions.iter_mut().find(|s| match (&s.name, name) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+            _ => false,
+        })
+    }
+
+    /// The open session whose terminal is `id`.
+    fn by_id(&mut self, id: &str) -> Option<&mut DemoTerm> {
+        self.sessions.iter_mut().find(|s| s.open && s.id() == id)
+    }
+
+    /// Opens the session `name` (continuing; `fresh` is a new one) on `asked` (None: its CLI, else the demo's), as
+    /// Hersir does: refused for a name that isn't one, another CLI or `fresh` while it runs, and a tenth session.
+    fn open(&mut self, name: Option<&str>, asked: Option<String>, fresh: bool) -> Answer<Value> {
+        let name = name.map(str::trim).filter(|n| !n.is_empty());
+        if let Some(n) = name {
+            let fits = n.chars().count() <= 24 && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+            if !fits || ["open", "resume", "start", "stop", "new"].iter().any(|w| w.eq_ignore_ascii_case(n)) {
+                return Err(SourceError(BAD_NAME.into()));
+            }
+        }
+        if let Some(s) = self.named(name).filter(|s| s.open) {
+            let runs_on = s.runs_on().to_string();
+            if fresh || asked.as_ref().is_some_and(|a| *a != runs_on) {
+                return Err(SourceError(format!("The Chief already runs in a terminal on {runs_on}: end that session first.")));
+            }
+            return Ok(json!({ "id": s.id(), "threadId": demo_thread(s.name.as_deref()), "runsOn": runs_on, "resumed": true, "name": s.name }));
+        }
+        if self.sessions.iter().filter(|s| s.open).count() >= 9 {
+            return Err(SourceError(NINE_RUN.into()));
+        }
+        // spelled as it was first
+        let spelled = self.named(name).map(|s| s.name.clone()).unwrap_or_else(|| name.map(str::to_string));
+        self.sessions.retain(|s| s.open);
+        let mut s = DemoTerm { name: spelled, open: true, cli: asked, ..DemoTerm::default() };
+        match &s.name {
+            None => s.write(DEMO_SCREEN, &mut self.live),
+            Some(n) => s.write(&named_screen(n), &mut self.live),
+        }
+        s.write(DEMO_PROMPT, &mut self.live);
+        let answer = json!({ "id": s.id(), "threadId": demo_thread(s.name.as_deref()), "runsOn": s.runs_on(), "resumed": false, "name": s.name });
+        // the default first, then the others in the order they opened
+        if s.name.is_none() {
+            self.sessions.insert(0, s);
+        } else {
+            self.sessions.push(s);
+        }
+        Ok(answer)
+    }
+
+    /// Hersir's terminals as `terminals-changed` lists them: each open session's, where it shows.
+    fn terminals(&self) -> Value {
+        Value::Array(self.sessions.iter().filter(|s| s.open).map(|s| {
+            let name = s.name.as_ref().map_or_else(|| "Chief".to_string(), |n| format!("Chief · {n}"));
+            json!({ "id": s.id(), "name": name, "ended": null, "attachedTo": if s.attached { json!("hersir-tui") } else { Value::Null } })
+        }).collect())
+    }
+
+    /// The session with the terminal `id` ends (the CLI exited, or `terminal_close`): Hersir's terminals change.
+    fn end(&mut self, id: &str) {
+        if let Some(s) = self.by_id(id) {
+            s.open = false;
+            s.attached = false;
+            let payload = self.terminals();
+            self.live.push(Live::Event { name: "terminals-changed".into(), payload });
+        }
     }
 }
 
@@ -209,7 +323,7 @@ const GA415_WRITES: &[&str] = &[
 
 pub struct DemoSource {
     answers: Mutex<Map<String, Value>>,
-    term: Mutex<DemoTerm>,
+    term: Mutex<DemoTerms>,
     /// The calls decided here, by id, and how: a second Approve or Discard is refused as Hersir refuses it.
     decided: Mutex<BTreeMap<String, String>>,
     /// The demo's now, and when that was: new messages and dismissals get their times from them.
@@ -218,9 +332,17 @@ pub struct DemoSource {
 }
 
 impl DemoSource {
-    /// The demo data with its times moved to now: what was 2 hours before it was written is 2 hours ago.
+    /// The demo data with its times moved to now: what was 2 hours before it was written is 2 hours ago. GA-432: as
+    /// `hersir-tui --demo` shows it, the Chief's session `DSO` (`DEMO_SESSION`) runs beside the default one.
     pub fn new() -> DemoSource {
-        DemoSource::at(now_ms())
+        DemoSource::at(now_ms()).with_session(DEMO_SESSION)
+    }
+
+    /// GA-432: the Chief's session `name` runs from the start (as if opened in another place before), on the demo's CLI,
+    /// with a screen of its own; nothing is attached to it. `at` alone has none: the default opens with the pane.
+    pub fn with_session(self, name: &str) -> DemoSource {
+        let _ = lock(&self.term).open(Some(name), None, false);
+        self
     }
 
     /// The demo data with its times moved so that it was written at `now` (ms).
@@ -232,7 +354,7 @@ impl DemoSource {
             shift_times(&mut value, now - written);
             answers.insert((*cmd).to_string(), value);
         }
-        DemoSource { answers: Mutex::new(answers), term: Mutex::new(DemoTerm::default()), decided: Mutex::new(BTreeMap::new()), now, started: now_ms() }
+        DemoSource { answers: Mutex::new(answers), term: Mutex::new(DemoTerms::default()), decided: Mutex::new(BTreeMap::new()), now, started: now_ms() }
     }
 
     /// Now, in the demo's time.
@@ -334,38 +456,44 @@ impl DemoSource {
     /// The Chief in the terminal's commands (see the module's comment); None: not one of them.
     fn terminal(&self, cmd: &str, args: &Value) -> Option<Answer<Value>> {
         let mut t = lock(&self.term);
-        let ours = args.get("id").and_then(Value::as_str) == Some(DEMO_TERMINAL);
+        let t = &mut *t;
+        let id = args.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        // GA-431: the session by its name; null, missing or "" is the default
+        let name = args.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
         Some(match cmd {
             "chief_terminal_open" => {
                 let fresh = args.get("fresh").and_then(Value::as_bool).unwrap_or(false);
                 let asked = args.get("runsOn").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty()).map(str::to_string);
-                let runs_on = t.cli.clone().unwrap_or_else(|| DEMO_CLI.to_string());
-                if t.open && (fresh || asked.as_ref().is_some_and(|a| *a != runs_on)) {
-                    return Some(Err(SourceError(format!("The Chief already runs in a terminal on {runs_on}: end that session first."))));
-                }
-                let resumed = t.open;
-                if !t.open {
-                    *t = DemoTerm { open: true, live: std::mem::take(&mut t.live), cli: asked, ..DemoTerm::default() };
-                    t.write(DEMO_SCREEN);
-                    t.write(DEMO_PROMPT);
-                }
-                Ok(json!({ "id": DEMO_TERMINAL, "threadId": DEMO_THREAD, "runsOn": t.cli.as_deref().unwrap_or(DEMO_CLI), "resumed": resumed }))
+                t.open(name.as_deref(), asked, fresh)
             }
-            "chief_terminal_thread" => Ok(json!({ "threadId": DEMO_THREAD, "terminalId": t.open.then_some(DEMO_TERMINAL),
-                                                  "runsOn": t.open.then(|| t.cli.as_deref().unwrap_or(DEMO_CLI)) })),
+            "chief_terminal_thread" => {
+                let s = t.named(name.as_deref()).filter(|s| s.open);
+                let spelled = s.as_ref().map_or(name.clone(), |s| s.name.clone());
+                Ok(json!({ "threadId": demo_thread(spelled.as_deref()), "terminalId": s.as_ref().map(|s| s.id()),
+                           "runsOn": s.as_ref().map(|s| s.runs_on().to_string()), "name": spelled }))
+            }
+            "chief_terminal_list" => Ok(Value::Array(t.sessions.iter().filter(|s| s.open).map(|s| {
+                json!({ "name": s.name, "threadId": demo_thread(s.name.as_deref()), "terminalId": s.id(), "runsOn": s.runs_on() })
+            }).collect())),
             "terminal_close" => {
-                if ours && t.open {
-                    t.end();
-                }
+                t.end(&id);
                 Ok(Value::Null)
             }
             "terminal_input" => {
-                if ours && t.open {
-                    t.input(args.get("data").and_then(Value::as_str).unwrap_or(""));
+                let data = args.get("data").and_then(Value::as_str).unwrap_or("");
+                let DemoTerms { sessions, live } = t;
+                if let Some(s) = sessions.iter_mut().find(|s| s.open && s.id() == id)
+                    && s.input(data, live)
+                {
+                    t.end(&id);
                 }
                 Ok(Value::Null)
             }
             "terminal_resize" | "terminal_ack" => Ok(Value::Null),
+            // a named session's chat has no call that waits (`--demo`'s DSO)
+            "pending_actions" if args.get("threadId").and_then(Value::as_str).is_some_and(|th| th.starts_with(&format!("{DEMO_THREAD}-"))) => {
+                Ok(json!([]))
+            }
             _ => return None,
         })
     }
@@ -462,22 +590,25 @@ impl Source for DemoSource {
         Connection { text: "Demo data".into(), problem: false }
     }
 
-    /// The demo's Chief terminal only: what it wrote, from its start, then what you type.
+    /// The demo's Chief terminals only (each session's): what it wrote, from its start, then what you type.
     fn attach(&self, terminal_id: &str) -> Answer<()> {
         let mut t = lock(&self.term);
-        if terminal_id != DEMO_TERMINAL || !t.open {
+        let DemoTerms { sessions, live } = &mut *t;
+        let Some(s) = sessions.iter_mut().find(|s| s.open && s.id() == terminal_id) else {
             return Err(SourceError("The terminal has ended.".into()));
-        }
-        t.attached = true;
-        t.seq = 0;
-        let kept = String::from_utf8_lossy(&t.kept).into_owned();
-        t.kept.clear();
-        t.write(&kept);
+        };
+        s.attached = true;
+        s.seq = 0;
+        let kept = String::from_utf8_lossy(&s.kept).into_owned();
+        s.kept.clear();
+        s.write(&kept, live);
         Ok(())
     }
 
-    fn detach(&self, _terminal_id: &str) -> Answer<()> {
-        lock(&self.term).attached = false;
+    fn detach(&self, terminal_id: &str) -> Answer<()> {
+        if let Some(s) = lock(&self.term).by_id(terminal_id) {
+            s.attached = false;
+        }
         Ok(())
     }
 

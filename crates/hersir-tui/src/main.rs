@@ -1,5 +1,6 @@
 //! The `hersir-tui` program. On Linux and macOS `hersir` in a terminal runs it in its own place, and `hersir chief` runs
-//! `hersir-tui chief`: only the Chief's pane, full screen (`App::chief_only`; GA-417, `gizai_lib::terminal_app`). On
+//! `hersir-tui chief`: only the Chief's pane, full screen (`App::chief_only`; GA-417, `gizai_lib::terminal_app`); GA-432:
+//! `hersir chief DSO` on the Chief's session DSO (`App::chief_only_on`), its other sessions as tabs. On
 //! Windows it is the terminal's command itself. The Chief's pane is drawn through hersir-tui's own terminal emulator
 //! rather than relayed to the terminal as it comes, so the bar of calls that wait for your OK, `>` and its command line,
 //! and `>board show` turning it into the full layout work the same in both.
@@ -47,12 +48,12 @@ const BACKGROUND_WAIT: Duration = Duration::from_millis(500);
 
 const USAGE: &str = "hersir-tui: Hersir in the terminal
 
-Usage: hersir-tui [chief] [--demo] [--theme dark|light] [--config <path>] [--print-config]
+Usage: hersir-tui [chief [<name>]] [--demo] [--theme dark|light] [--config <path>] [--print-config]
 
 Without --demo it shows the Hersir running on this computer, live, and starts Hersir in the background (without its
 window) when it doesn't run.
 
-  chief             Only the Chief's session, full screen; Ctrl+] closes hersir-tui and the session keeps running
+  chief [<name>]    Only the Chief's sessions, full screen, on <name> (like DSO) or the default; Ctrl+] closes hersir-tui and the sessions keep running
 
   --demo            Show the board with sample data; no Hersir needed
   --theme <theme>   dark or light (else config.toml's theme; by default the terminal's background decides)
@@ -77,6 +78,8 @@ enum Input {
 fn main() -> ExitCode {
     let mut demo = false;
     let mut chief = false;
+    // GA-432: `chief <name>`: the Chief's session it opens on (one name at most)
+    let mut session: Option<String> = None;
     let mut mode = None;
     let mut config_at: Option<PathBuf> = None;
     let mut args = std::env::args().skip(1);
@@ -86,8 +89,13 @@ fn main() -> ExitCode {
                 demo = true;
                 continue;
             }
-            "chief" => {
+            "chief" if !chief => {
                 chief = true;
+                continue;
+            }
+            // the session's name, after `chief`: Hersir checks it (the pane shows why it refused one)
+            name if chief && session.is_none() && !name.starts_with('-') => {
+                session = Some(name.to_string());
                 continue;
             }
             "-h" | "--help" => {
@@ -181,7 +189,7 @@ fn main() -> ExitCode {
     let mut app = App::new(source, theme);
     app.configure(settings);
     if chief {
-        app.chief_only();
+        app.chief_only_on(session.as_deref());
     }
     if let Some(path) = config::state_path(env) {
         app.keep_state_in(path, !chief);

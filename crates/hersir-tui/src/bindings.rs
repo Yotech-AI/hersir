@@ -1,9 +1,9 @@
 //! Your own keys: `[keys]` in `config.toml` binds a key of `design/terminal.md` to another (`">" = "\\"`). A binding
 //! moves the key: the new key does what the old one did, in every view, and the old one does nothing (in the Chief's
 //! pane it goes to the CLI). Only where hersir-tui reads keys as keys: while something takes text (the command line, a
-//! find, the questions, the Chief's CLI) every key is the text it types. Two keys are hersir-tui's own in the Chief's
-//! pane too: the command key (`>` at any time, `is_command`) and Ctrl+] (`is_leave`), so their bindings count there as
-//! well.
+//! find, the questions, the Chief's CLI) every key is the text it types. Some keys are hersir-tui's own in the Chief's
+//! pane too: the command key (`>` at any time, `is_command`), Ctrl+] (`is_leave`) and the keys of the Chief's tabs
+//! (GA-432: Alt+1 to Alt+9, Ctrl+PgDn and Ctrl+PgUp, `tab`), so their bindings count there as well.
 //!
 //! A binding is refused, with a line that says why, when its key isn't one of hersir-tui's, when the new key already does
 //! something else (and isn't moved itself), when two bindings take the same new key, or for Ctrl+C, which always closes.
@@ -168,6 +168,42 @@ pub const COMMAND: Chord = Chord::plain('>');
 /// The key that leaves the Chief's pane, by default: Ctrl+].
 pub const LEAVE: Chord = Chord { code: KeyCode::Char(']'), mods: KeyModifiers::CONTROL };
 
+/// GA-432: the keys of the Chief's sessions' tabs, by default: Alt+1 to Alt+9 for the tab with that number.
+pub const TABS: [Chord; 9] = {
+    let mut keys = [Chord { code: KeyCode::Char('1'), mods: KeyModifiers::ALT }; 9];
+    let mut i = 0;
+    while i < 9 {
+        keys[i].code = KeyCode::Char((b'1' + i as u8) as char);
+        i += 1;
+    }
+    keys
+};
+/// The next tab (wrapping around), by default Ctrl+PgDn; the previous one, Ctrl+PgUp.
+pub const NEXT_TAB: Chord = Chord { code: KeyCode::PageDown, mods: KeyModifiers::CONTROL };
+pub const PREV_TAB: Chord = Chord { code: KeyCode::PageUp, mods: KeyModifiers::CONTROL };
+/// How the key tables write the nine tab keys, as one: `?` writes each that `[keys]` moved.
+pub const TABS_LABEL: &str = "Alt+1…9";
+
+/// GA-432: which of the Chief's tabs a tab key shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabKey {
+    /// The tab with this number, from 1.
+    Number(usize),
+    Next,
+    Previous,
+}
+
+impl TabKey {
+    /// As the Chief's pane's `tab` command takes it: `2`, `next`, `previous`.
+    pub fn arg(self) -> String {
+        match self {
+            TabKey::Number(n) => n.to_string(),
+            TabKey::Next => "next".into(),
+            TabKey::Previous => "previous".into(),
+        }
+    }
+}
+
 /// The keys `[keys]` moved: each old key and its new one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Bindings {
@@ -256,10 +292,27 @@ impl Bindings {
         if now == LEAVE { crate::keys::is_leave(k) } else { now.matches(k) }
     }
 
+    /// GA-432: a key of the Chief's tabs (Alt+1 to Alt+9, Ctrl+PgDn, Ctrl+PgUp, or where `[keys]` moved them): which tab it
+    /// shows. They work anywhere, the Chief's pane too, and never reach its CLI.
+    pub fn tab(&self, k: &KeyEvent) -> Option<TabKey> {
+        if let Some(i) = TABS.iter().position(|t| self.now(*t).matches(k)) {
+            return Some(TabKey::Number(i + 1));
+        }
+        if self.now(NEXT_TAB).matches(k) {
+            return Some(TabKey::Next);
+        }
+        self.now(PREV_TAB).matches(k).then_some(TabKey::Previous)
+    }
+
     /// A line of the key tables (`q  Ctrl+C`) with each moved key written as its new one.
     pub fn shown(&self, keys: &str) -> String {
         if self.moved.is_empty() {
             return keys.to_string();
+        }
+        // the nine tab keys are written as one (`Alt+1…9`): once one moved, each as it is now
+        if keys.split_whitespace().any(|w| w == TABS_LABEL) && TABS.iter().any(|t| self.now(*t) != *t) {
+            let now = TABS.iter().map(|t| self.now(*t).label()).collect::<Vec<_>>().join(" ");
+            return self.shown(&keys.replace(TABS_LABEL, "\u{1}")).replace('\u{1}', &now);
         }
         let mut out = String::new();
         let mut word = String::new();
@@ -300,10 +353,11 @@ impl Chord {
 }
 
 /// Every key hersir-tui's views use, from the key tables (`keys::GLOBAL` and each view's `INFO.keys`): each word of a
-/// line that reads as a key.
+/// line that reads as a key; and the Chief's tabs' keys (GA-432), which the tables write as one (`Alt+1…9`).
 pub fn used_keys() -> Vec<Chord> {
     let tables: Vec<&[KeyHelp]> = std::iter::once(GLOBAL).chain(crate::views::VIEWS.iter().map(|v| v.keys)).collect();
-    let mut out: Vec<Chord> = vec![LEAVE, COMMAND];
+    let mut out: Vec<Chord> = vec![LEAVE, COMMAND, NEXT_TAB, PREV_TAB];
+    out.extend(TABS);
     for line in tables.iter().flat_map(|t| t.iter()) {
         for word in line.keys.split_whitespace() {
             if let Some(c) = Chord::parse(word)
