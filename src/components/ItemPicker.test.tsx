@@ -106,7 +106,7 @@ describe("ItemPicker: @task. by column", () => {
     expect(p.onPick).toHaveBeenCalledWith(2);
     const picked = rows[2] as Extract<PickRow, { type: "item" }>;
     expect(picked.item.key).toBe("GA-4");
-    expect(itemLink(picked.item)).toBe("[GA-4 - Login page](gizai:task/GA-4)");
+    expect(itemLink(picked.item)).toBe("[GA-4 - Login page](hersir:task/GA-4)");
     (options[3].props.onMouseMove as () => void)();
     expect(p.onSelect).toHaveBeenCalledWith(3);
   });
@@ -173,7 +173,7 @@ describe("ItemPicker: an exact card ID is the selected row (GA-206)", () => {
     const { rows, list } = render("task.SDH-4");
     expect(list.slice(0, 5)).toEqual(["# Review", "> SDH-4 - Fix the header", "# Backlog", "SDH-40 - Item 40", "SDH-41 - Item 41"]);
     expect(list).toHaveLength(13);
-    expect(itemLink((rows[0] as Extract<PickRow, { type: "item" }>).item)).toBe("[SDH-4 - Fix the header](gizai:task/SDH-4)");
+    expect(itemLink((rows[0] as Extract<PickRow, { type: "item" }>).item)).toBe("[SDH-4 - Fix the header](hersir:task/SDH-4)");
     expect(render("task.SDH-4", 1).list.slice(0, 4)).toEqual(["# Review", "SDH-4 - Fix the header", "# Backlog", "> SDH-40 - Item 40"]);
   });
   it("selects a Done card for its exact ID, under the Done heading with @task.", () => {

@@ -104,7 +104,7 @@ describe("cards an answer put on hold, in Waiting for your OK", () => {
     const t = text(html);
     for (const [id, title, column] of [["DU-37", "Docx import", "To do"], ["DU-38", "Docx export", "To do"], ["DU-39", "Mail merge", "In progress"]]) {
       expect(t).toMatch(new RegExp(`<div class="pa-card pa-held" role="group" aria-label="${id} waits on hold"><div class="pa-line">`
-        + `<span class="pa-card-name"><a class="item-chip kind-task" href="gizai:task/${id}"[^>]*>${id} ${title}</a></span>`
+        + `<span class="pa-card-name"><a class="item-chip kind-task" href="hersir:task/${id}"[^>]*>${id} ${title}</a></span>`
         + `<span class="pa-column" title="Its column">${column}</span>`));
     }
     expect(count(html, ">OK</button>")).toBe(3);

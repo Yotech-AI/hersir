@@ -45,7 +45,7 @@ describe("taskItem: a task's column", () => {
     const t = task("GA-5", "Fix [urgent] bug", "Testing");
     const withColumn = taskItem(t, BOARD);
     expect(withColumn).toMatchObject({ kind: "task", key: "GA-5", label: "GA-5 - Fix [urgent] bug", text: "GA-5 - Fix [urgent] bug", hint: "Giz AI" });
-    expect(itemLink(withColumn)).toBe("[GA-5 - Fix \\[urgent\\] bug](gizai:task/GA-5)");
+    expect(itemLink(withColumn)).toBe("[GA-5 - Fix \\[urgent\\] bug](hersir:task/GA-5)");
     expect(itemLink(withColumn)).toBe(itemLink(taskItem(t)));
   });
 });

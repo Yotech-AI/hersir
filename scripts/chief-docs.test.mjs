@@ -29,8 +29,9 @@ const HISTORICAL = ["docs/HANDOFF-2026-10-07.md", "docs/MORNING-2026-10-07.md", 
 // The one "Team Lead" the docs keep (GA-258): in docs/memory.md, the Memory folder's old path (`Team Lead/`,
 // `[[Team Lead/Notes]]`) and the name a moved note gets when its path was taken (`Chief/Notes (Team Lead)`).
 const OLD_FOLDER = /Team Lead\/|\(Team Lead( \d+)?\)/g;
-// GA-258's own code names, which say chief: the backup made before the move and the setting that marks it done.
-const GA258_NAMES = /gizai-before-chief-folder|lead_folder_chief/;
+// GA-258's own code names, which say chief: the backup made before the move (hersir-… since GA-434, gizai-… before) and
+// the setting that marks it done.
+const GA258_NAMES = /(hersir|gizai)-before-chief-folder|lead_folder_chief/;
 // GA-341: Claude Desktop's tool get_chief_brief is a code name that says chief, by the card's own choice.
 const GA341_NAMES = /^`get_chief_brief`$/;
 // GA-342: so are Claude Desktop's ask_chief and chief_reply, by that card's own choice.
@@ -141,7 +142,7 @@ describe("what stays", () => {
   it("the Memory folder is Chief/ (GA-258), and only docs/memory.md names Team Lead/, where it says how it became Chief/", () => {
     const memory = read("docs/memory.md");
     for (const path of ["`Chief/`", "`Chief/Notes`", "`Chief/Imported/`", '`path:"Chief"`', "`Chief/Imported/<project folder>/<file name>`",
-      "**`Team Lead/` became `Chief/` (GA-258).**", "`backups/gizai-before-chief-folder-<time>.db`", "`Chief/Notes (Team Lead)`"]) {
+      "**`Team Lead/` became `Chief/` (GA-258).**", "`backups/hersir-before-chief-folder-<time>.db`", "`Chief/Notes (Team Lead)`"]) {
       expect(memory, path).toContain(path);
     }
     expect(read("docs/team-template-format.md")).toContain("(it keeps its notes in Chief/)");

@@ -571,7 +571,7 @@ describe("a streamed answer in a chat of 200 messages (GA-176)", () => {
 
     const chip = byClass(answer("See "), "item-chip")[0];
     expect(chip.textContent).toBe("GA-12 - Fix the login");
-    expect(chip.getAttribute("href")).toBe("gizai:task/GA-12");
+    expect(chip.getAttribute("href")).toBe("hersir:task/GA-12");
     await click(chip);
     // openItem looks the card up by its identifier before it opens its page.
     expect(h.calls.filter(([k]) => k === "itemId")).toEqual([["itemId", ["task", "GA-12"]]]);

@@ -220,7 +220,7 @@ describe("the chip", () => {
   it("has no title, so the browser's 'Open task' no longer shows, and no card until the pointer rests on it", () => {
     for (const kind of ["task", "project", "client", "agent", "person", "doc"] as const) {
       const html = renderToStaticMarkup(<ItemChip kind={kind} itemKey="K-1">The item</ItemChip>);
-      expect(html).toBe(`<a class="item-chip kind-${kind}" href="gizai:${kind}/K-1">The item</a>`);
+      expect(html).toBe(`<a class="item-chip kind-${kind}" href="hersir:${kind}/K-1">The item</a>`);
     }
   });
 

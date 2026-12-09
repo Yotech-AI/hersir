@@ -79,7 +79,8 @@ describe("docs/memory.md's kept names and lists, and docs/settings.md's table", 
   const LINES = [
     // GA-433: "the `gizai` tools" became "Hersir's tools"
     "the project's docs through Hersir's tools",
-    "(no <code>gizai-mcp</code> helper, its CLI not found)",
+    // GA-434: the helper is named as its program is, hersir-mcp
+    "(no <code>hersir-mcp</code> helper, its CLI not found)",
     '"Needs <code>&lt;you&gt;</code>: why"',
     '" (<code>&lt;agent name&gt;</code>)" added',
   ];
