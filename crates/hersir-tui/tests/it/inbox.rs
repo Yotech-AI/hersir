@@ -526,7 +526,7 @@ fn i_opens_the_inbox_from_every_view_in_the_boards_pane() {
     s.keys("Esc");
     assert_eq!(s.view(), "card");
     s.keys("Esc");
-    // from the focused Chief pane, its session open, i is its CLI's (GA-413); >inbox at a message's start opens the
+    // from the focused Chief pane, its session open, i is its CLI's (GA-413); >inbox opens the
     // Inbox in the board's pane, focused
     s.keys("Tab");
     assert_eq!(s.app.focus, 0);
