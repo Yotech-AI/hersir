@@ -1420,3 +1420,85 @@ fn after_a_reconnect_a_pane_that_showed_elsewhere_says_where_and_one_that_had_it
     s.draw();
     assert_eq!(rec.attaches.lock().unwrap().len(), 2, "a pane that had it attaches again");
 }
+
+// ---- GA-430: on the theme auto with the terminal's background known, the pane draws on it ----
+
+/// The theme hersir-tui picks when the terminal answers OSC 11 with the card's dark example (#1a1b26).
+fn on_the_terminals_own() -> Theme {
+    let (mode, ground) = hersir_tui::theme::pick(None, || hersir_tui::theme::parse_background(b"\x1b]11;rgb:1a1a/1b1b/2626\x1b\\"), &|_: &str| None);
+    Theme::new(mode, Colors::TrueColor).on(ground)
+}
+
+/// Cells the CLI draws with its default background are the terminal's own (Reset), and so is the rest of its screen;
+/// a background the CLI sets itself (one of the 16, of 256, or truecolor) shows as before; text keeps its colour.
+#[test]
+fn on_a_known_background_the_clis_default_background_is_the_terminals_own() {
+    let theme = on_the_terminals_own();
+    let (mut s, rec) = chief_with(120, 30, theme, |_| {});
+    let text = "\x1b[2J\x1b[Hplain \x1b[41mR\x1b[0m \x1b[48;5;208mO\x1b[0m \x1b[48;2;10;20;30mG\x1b[0m \x1b[7mV\x1b[0m end";
+    output(&mut s, &rec, text.as_bytes());
+    let b = body(&s);
+    let cell = |x: u16, y: u16| s.cell(b.x + x, b.y + y);
+    assert_eq!((cell(0, 0).symbol(), cell(0, 0).bg), ("p", Color::Reset), "default background: the terminal's own");
+    assert_eq!(cell(0, 0).fg, theme.text_color(), "text keeps its colour");
+    assert!(matches!(cell(0, 0).fg, Color::Rgb(..)));
+    assert_eq!((cell(6, 0).symbol(), cell(6, 0).bg), ("R", Color::Indexed(1)), "one of the 16");
+    assert_eq!((cell(8, 0).symbol(), cell(8, 0).bg), ("O", Color::Indexed(208)), "256");
+    assert_eq!((cell(10, 0).symbol(), cell(10, 0).bg), ("G", Color::Rgb(10, 20, 30)), "truecolor");
+    assert_eq!(cell(5, 0).bg, Color::Reset, "between them");
+    // the rest of the CLI's screen, below and to the right of what it wrote
+    for (x, y) in [(30, 0), (b.width - 1, 0), (0, 5), (b.width - 1, b.height - 1)] {
+        assert_eq!(cell(x, y).bg, Color::Reset, "{x},{y} in the pane");
+    }
+    assert!((b.y..b.y + b.height).all(|y| (b.x..b.x + b.width).all(|x| s.cell(x, y).bg != Color::Rgb(0x18, 0x1a, 0x1c))), "no island in the pane");
+    // the pane's header row too
+    let a = s.app.areas[0];
+    assert_eq!(s.cell(a.x + a.width - 3, a.y).bg, Color::Reset, "the pane's header: {:?}", s.cell(a.x + a.width - 3, a.y));
+}
+
+/// The area past the CLI's screen (a screen smaller than where it's drawn) is the terminal's own on a known background,
+/// and island on island.
+#[test]
+fn past_the_clis_screen_is_the_terminals_own_on_a_known_background() {
+    use hersir_tui::emulator::Emulator;
+    use ratatui::buffer::Buffer;
+    for (theme, ground) in [(on_the_terminals_own(), Color::Reset), (Theme::new(Mode::Dark, Colors::TrueColor), Color::Rgb(0x18, 0x1a, 0x1c))] {
+        let mut e = Emulator::new(2, 5, &theme);
+        e.process(b"\x1b[41mX\x1b[0mY");
+        let area = Rect::new(0, 0, 12, 5);
+        let mut buf = Buffer::empty(area);
+        e.draw(&mut buf, area, &theme);
+        assert_eq!((buf[(0, 0)].symbol(), buf[(0, 0)].bg), ("X", Color::Indexed(1)), "{ground:?}: the CLI's own");
+        assert_eq!((buf[(1, 0)].symbol(), buf[(1, 0)].bg), ("Y", ground), "{ground:?}: its default background");
+        for (x, y) in [(4, 1), (5, 0), (11, 0), (0, 2), (11, 4)] {
+            assert_eq!(buf[(x, y)].bg, ground, "{ground:?}: {x},{y} past the CLI's screen of 5×2");
+        }
+    }
+}
+
+/// A CLI that asks its terminal's background (OSC 11) gets the terminal's own as hersir-tui read it at start; with only
+/// COLORFGBG (no colour known) and on island it gets island. Its foreground (OSC 10) stays `text`.
+#[test]
+fn a_cli_asking_osc_11_gets_the_terminals_own_background() {
+    let (mode, colorfgbg) = hersir_tui::theme::pick(None, || None, &|k: &str| (k == "COLORFGBG").then(|| "15;0".to_string()));
+    for (what, theme, answer) in [
+        ("OSC 11 answered", on_the_terminals_own(), "\x1b]11;rgb:1a1a/1b1b/2626\x1b\\"),
+        ("only COLORFGBG", Theme::new(mode, Colors::TrueColor).on(colorfgbg), "\x1b]11;rgb:1818/1a1a/1c1c\x1b\\"),
+        ("island", Theme::new(Mode::Dark, Colors::TrueColor), "\x1b]11;rgb:1818/1a1a/1c1c\x1b\\"),
+    ] {
+        let (mut s, rec) = chief_with(120, 30, theme, |_| {});
+        output(&mut s, &rec, b"\x1b]11;?\x07");
+        let sent = rec.inputs().join("");
+        assert!(sent.contains(answer), "{what}: {answer:?} in {sent:?}");
+        output(&mut s, &rec, b"\x1b]10;?\x1b\\");
+        let sent = rec.inputs().join("");
+        assert!(sent.contains("\x1b]10;rgb:"), "{what}: OSC 10 answered: {sent:?}");
+        let (r, g, b) = theme.text_rgb();
+        assert!(sent.contains(&format!("\x1b]10;rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}")), "{what}: text for OSC 10: {sent:?}");
+    }
+    // with only COLORFGBG the screen still paints nothing
+    assert_eq!(colorfgbg, hersir_tui::theme::Ground::Terminal(None));
+    let (s, _) = chief_with(120, 30, Theme::new(mode, Colors::TrueColor).on(colorfgbg), |_| {});
+    let b = body(&s);
+    assert_eq!(s.cell(b.x + b.width - 1, b.y + b.height - 1).bg, Color::Reset);
+}
