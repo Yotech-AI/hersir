@@ -430,27 +430,17 @@ fn system_prompt(st: &AppState, chief: &Member, cli: &str) -> String {
             crate::chat::system_prompt(st, chief, &crate::chat::Trusted::default()), gizai_agents::mcp_run::UNTRUSTED)
 }
 
-/// The folders the Chief may read in the terminal: its copies of the code as one folder, `<data dir>/code` (`code::root`),
-/// read only, first and only when there is a copy; then its own folders (agent form → Folders), each as it is set there.
-/// GA-428: Claude Code asks about each added folder it doesn't trust yet, so one folder for every copy (today's and later
-/// ones) makes one prompt, not one per copy; the window's chat, whose turns show no prompts, keeps one `--add-dir` per
-/// copy (`chat::lead_dirs`). An own folder that is the code root or lies inside it gets no entry of its own, so the
-/// copies stay read only: compared as paths, folder by folder (`Path::starts_with`), also with the code root as it is
-/// on disk, as the own folders are (links followed, `folders::for_run`).
+/// The folders the Chief may read in the terminal (`command::folders`): its copies of the code as one folder, `<data
+/// dir>/code` (`code::root`), read only, first and only when there is a copy; then its own folders (agent form →
+/// Folders), each as it is set there, but none that is the code root or lies inside it, so the copies stay read only.
+/// GA-428: Claude Code asks about each added folder it doesn't trust yet, so the copies, today's and later ones, make one
+/// prompt, not one per copy; the window's chat, whose turns show no prompts, keeps one `--add-dir` per copy
+/// (`chat::lead_dirs`). The own folders come as they are on disk (links followed, `folders::for_run`), so the code root is
+/// compared as it is on disk too.
 fn folders(st: &AppState, chief: &Member) -> Vec<RunFolder> {
     let root = crate::code::root(st);
-    let real = gizai_core::folders::on_disk(&root);
-    let in_root = |p: &Path| p.starts_with(&root) || real.as_deref().is_some_and(|r| p.starts_with(r));
-    let mut list: Vec<RunFolder> = vec![];
-    if !crate::code::dirs(st).is_empty() {
-        list.push(RunFolder { path: root.display().to_string(), change: false });
-    }
-    for f in crate::folders::lead_folders(st, chief) {
-        if !in_root(Path::new(&f.path)) && !list.iter().any(|d| Path::new(&d.path) == Path::new(&f.path)) {
-            list.push(RunFolder { change: f.change(), path: f.path });
-        }
-    }
-    list
+    let own = crate::folders::lead_folders(st, chief).into_iter().map(|f| RunFolder { change: f.change(), path: f.path }).collect();
+    command::folders(&root, gizai_core::folders::on_disk(&root).as_deref(), !crate::code::dirs(st).is_empty(), own)
 }
 
 /// The CLI's environment: a terminal's (`terminal::environment`: Hersir's own without its HERSIR_ and GIZAI_ variables, the
