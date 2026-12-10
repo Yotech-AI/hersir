@@ -1,8 +1,10 @@
-//! The window's WebKit: its version in Hersir's log, and its page process at Hersir's end. WebKitGTK's page process (WebKitWebProcess) can crash in its own teardown once
-//! Hersir's window goes away: its main thread, in exit(), frees Mesa's GBM device while a compositor thread still releases
-//! its EGL state, and the heap breaks (a WebKitGTK/Mesa bug, seen as WebKitWebProcess core dumps). So Hersir ends that
-//! process itself just before Hersir exits, with WebKit's own call: an instant kill, which runs no teardown and leaves no
-//! core dump. Closing the window only hides it, page and all. Signals quit the usual way, so they take that path too.
+//! The window's WebKit: its version in Hersir's log, and its page process at Hersir's end.
+//!
+//! WebKitGTK's page process (WebKitWebProcess) can crash in its own teardown once Hersir's window goes away: its main
+//! thread, in exit(), frees Mesa's GBM device while a compositor thread still releases its EGL state, and the heap breaks
+//! (a WebKitGTK/Mesa bug, seen as WebKitWebProcess core dumps). So Hersir ends that process itself just before Hersir
+//! exits, with WebKit's own call: an instant kill, which runs no teardown and leaves no core dump. Closing the window only
+//! hides it, page and all. Signals quit the usual way, so they take that path too.
 use tauri::AppHandle;
 #[cfg(target_os = "linux")]
 use tauri::Manager;

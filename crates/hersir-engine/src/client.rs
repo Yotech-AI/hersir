@@ -107,8 +107,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The client API's connections, and what runs their calls (`AppState::clients`).
 #[derive(Default)]
 pub struct Clients {
-    /// What runs a call (`dispatch::terminal_handler`, set by the app before the engine starts; a test sets its own). None: every
-    /// call is refused as unknown.
+    /// What runs a call (`dispatch::terminal_handler`, set by the app before the engine starts; a test sets its own).
+    /// None: every call is refused as unknown.
     handler: Mutex<Option<TerminalHandler>>,
     /// The next connection's number.
     next: AtomicU64,

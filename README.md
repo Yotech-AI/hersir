@@ -168,7 +168,7 @@ On every pull request and every push to `main`, CI (`.github/workflows/ci.yml`) 
 - `src-tauri/`: the app around the engine, built with Tauri: the window, the tray, the menu, and the commands the UI calls.
 - `src/`: the UI, in React and TypeScript. It calls the app only through `src/api.ts`.
 - `scripts/`: the one-line installers, the headless UI tests, the benchmark, and what a release needs. `packaging/` has the AUR, Homebrew and Scoop packages.
-- `docs/`, and `design/` with the design tokens and the logo.
+- `docs/`, `design/` (the design tokens and the logo), `e2e/` (the PWA's tests in real browsers) and `third_party/` (a crate Hersir needs one changed line in).
 
 The engine has to run on a computer without a window, so it never uses Tauri, GTK or WebKit, also not through another crate. What it needs from the app, like showing a notification, goes through its `App` trait. `node scripts/engine-deps.mjs` checks its crates for Linux, macOS and Windows, and CI runs it on every pull request, with the engine's tests (`cargo test -p hersir-engine`) on a Linux without GTK and WebKitGTK.
 
