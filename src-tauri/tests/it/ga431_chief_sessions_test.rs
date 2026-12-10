@@ -15,6 +15,8 @@
 //!   run); the GA-408 hook marks and asks only in the session it was asked from.
 //! - Ending one revokes only its key and removes only its MCP config; Hersir quitting ends every one.
 //! - Names: `DSO`, `yo-2`, `a.b_c` and 24 characters are names; 25 characters, `DSO login`, `start`, `Stop` … are not.
+//! - GA-439: the default and a named session, new and continued, each get Hersir's one `--settings` with `disableAgentView`,
+//!   and nothing is written in Claude Code's own settings files.
 //! - Nine at most; on Codex one at a time; the named session's system prompt; the named chat refuses a message with its
 //!   name; a Remote device gets `host_only` for `chief_terminal_list`.
 use std::collections::BTreeMap;
@@ -28,6 +30,7 @@ use gizai_lib::remote::{Caller, dispatch};
 use gizai_lib::{AppState, chat as app_chat, pending, terminal};
 use serde_json::{Value, json};
 
+use super::ga407_chief_terminal_test::assert_hersirs_settings_only;
 use super::ga408_chief_terminal_hook_test::{CLAUDE, CODEX, T, after, create, kept, note, ran, reason, setup, status_input, until};
 
 const BAD_NAME: &str = "A session's name is 1 to 24 letters, digits, -, _ or ., and not open, resume, start, stop or new.";
@@ -308,6 +311,39 @@ async fn after_dso_ends_opening_it_again_continues_its_own_session_not_the_defau
     open(&t, None, None, false).await.unwrap();
     let s4 = t.started(4).await;
     assert_eq!(after(&s4["argv"], "--resume").as_deref(), Some(a.as_str()));
+}
+
+/// GA-439: `←` on an empty prompt and `/bg` would move a session to Claude Code's background service, away from Hersir's tools:
+/// every session of the Chief on Claude Code has its agent view off, through `--settings` only.
+#[tokio::test(flavor = "multi_thread")]
+async fn ga439_the_default_and_a_named_session_new_and_continued_have_claude_codes_agent_view_off() {
+    let t = setup().await;
+    let mut n = 0;
+    for name in [None, Some("DSO")] {
+        let mut session = String::new();
+        for continued in [false, true] {
+            let o = open(&t, name, None, false).await.unwrap();
+            n += 1;
+            let s = t.started(n).await;
+            let what = format!("{name:?}, continued: {continued}");
+            let args: Vec<String> = serde_json::from_value(s["argv"].clone()).unwrap();
+            assert_eq!(args.iter().any(|a| a == "--resume"), continued, "{what}: {args:?}");
+            assert_eq!(args.iter().filter(|a| a.starts_with("--settings")).count(), 1, "{what}: {args:?}");
+            assert_hersirs_settings_only(&after(&s["argv"], "--settings").expect("--settings"));
+            if continued {
+                assert_eq!(after(&s["argv"], "--resume").as_deref(), Some(session.as_str()), "{what}");
+            } else {
+                session = s["session"].as_str().unwrap().to_string();
+                assert_eq!(t.send(&o.id, "save").await["saved"], session.as_str(), "{what}");
+            }
+            exit(&t, &o.id, name).await;
+        }
+    }
+    // Claude Code's own settings files stay as they were: in the account's folder, and in the folder the Chief runs in
+    let (account, lead) = (t.dir.path().join("claude-account"), t.st.data_dir.join("lead"));
+    for p in [account.join(".claude.json"), account.join("settings.json"), account.join("settings.local.json"), lead.join(".claude")] {
+        assert!(!p.exists(), "{}", p.display());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

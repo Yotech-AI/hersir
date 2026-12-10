@@ -86,12 +86,13 @@ async fn a_claude_code_run_gets_its_folders_and_skips_a_missing_one_with_a_note_
     let evs = events(&st, &s.run_id);
     assert_eq!(evs[0], json!({"kind": "note", "text": note}), "the Run panel shows the note, read back from the log");
     assert_eq!(evs.len(), 8, "the note and the fake's 7 events");
-    // the command line: --add-dir for the two that are there, deny rules for the read one
+    // the command line: --add-dir for the two that are there, a deny rule for the read one (GA-439: Edit, and no Write)
     let argv = argv_line(&stderr_of(&run));
     let (shared, out) = (real(&d.shared), real(&d.out));
     assert!(argv.contains(&format!("--add-dir {shared} {out}")), "{argv}");
-    // GA-318: the rules as one argument
-    assert!(argv.ends_with(&format!("--disallowedTools=Edit(/{shared}/**),Write(/{shared}/**)")), "{argv}");
+    assert!(argv.ends_with(&format!(" --disallowedTools=Edit(/{shared}/**)")), "{argv}");
+    assert!(!argv.contains("Write("), "{argv}");
+    assert!(!argv.contains("disableAgentView"), "GA-439: only the Chief's terminal sessions get it: {argv}");
     assert!(!argv.contains(&d.gone.display().to_string()), "the missing folder isn't passed: {argv}");
 }
 

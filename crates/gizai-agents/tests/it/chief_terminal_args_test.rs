@@ -7,8 +7,10 @@
 //! and no permission mode from Hersir; `--disallowedTools` only for the read-only folders. Codex: none of its approval and
 //! sandbox settings, and the folders aren't writable roots.
 //!
-//! GA-408: Claude Code also gets one `--settings` of Hersir's, with only its `PreToolUse` hook (`hersir-mcp --hook`) and its
-//! status line (`hersir-mcp --status-line`): no permission, no allow rule, nothing that turns hooks off. Codex gets none.
+//! GA-408: Claude Code also gets one `--settings` of Hersir's, with only its `PreToolUse` hook (`hersir-mcp --hook`), its
+//! status line (`hersir-mcp --status-line`) and `disableAgentView` (GA-439: the session can't move out of Hersir's terminal):
+//! no permission, no allow rule, nothing that turns hooks off. Codex gets none. GA-439: one deny rule per read-only folder,
+//! `Edit(//<folder>/**)`, and no `Write(…)`.
 //! And what Hersir reads of what the CLI used: Claude Code's transcript (`TranscriptTokens`), Codex's session log
 //! (`codex_tokens`).
 //!
@@ -49,18 +51,19 @@ fn codex(session: Session, folders: Vec<RunFolder>) -> ChiefCli {
 }
 
 /// Every flag or setting that would narrow the CLI's own tools or settings, or set its permissions from Hersir. Matched
-/// against each argument and each `-c key=value`'s key. GA-408: `--settings` is checked apart (`assert_only_hook_and_status_line`).
+/// against each argument and each `-c key=value`'s key. GA-408: `--settings` is checked apart (`assert_hersirs_settings_only`).
 const NARROWING: [&str; 14] = ["--strict-mcp-config", "--allowedTools", "--allowed-tools", "--setting-sources", "--restricted",
     "--tools", "--disable-slash-commands", "--permission-mode", "disableAllHooks", "--print", "--output-format", "--input-format",
     "--include-partial-messages", "--json"];
 
-/// GA-408: Hersir's `--settings` holds only its `PreToolUse` hook for every tool and its status line, both Hersir's shim:
-/// no `permissions`, no allow rule, no `disableAllHooks`, no other key.
-fn assert_only_hook_and_status_line(json: &str) {
+/// GA-408: Hersir's `--settings` holds only its `PreToolUse` hook for every tool and its status line, both Hersir's shim, and
+/// `disableAgentView` (GA-439): no `permissions`, no allow rule, no `disableAllHooks`, no other key.
+fn assert_hersirs_settings_only(json: &str) {
     let v: serde_json::Value = serde_json::from_str(json).unwrap_or_else(|e| panic!("--settings isn't JSON ({e}): {json}"));
     let mut keys: Vec<&String> = v.as_object().expect("an object").keys().collect();
     keys.sort();
-    assert_eq!(keys, ["hooks", "statusLine"], "{json}");
+    assert_eq!(keys, ["disableAgentView", "hooks", "statusLine"], "{json}");
+    assert_eq!(v["disableAgentView"], serde_json::json!(true), "GA-439: {json}");
     assert_eq!(v["hooks"].as_object().unwrap().keys().collect::<Vec<_>>(), ["PreToolUse"], "{json}");
     let pre = v["hooks"]["PreToolUse"].as_array().unwrap();
     assert_eq!(pre.len(), 1, "{json}");
@@ -81,7 +84,7 @@ fn assert_only_hook_and_status_line(json: &str) {
 /// What a test asserts for every command line: no bypass anywhere (also inside a value), nothing that narrows the tools.
 fn assert_full_tools_no_bypass(args: &[String]) {
     if let Some(s) = after(args, "--settings") {
-        assert_only_hook_and_status_line(s);
+        assert_hersirs_settings_only(s);
     }
     assert!(args.iter().filter(|a| *a == "--settings" || a.starts_with("--settings=")).count() <= 1, "{args:?}");
     for a in args {
@@ -118,8 +121,8 @@ fn claude_code_starts_a_new_session_with_hersirs_mcp_config_the_chiefs_prompt_an
     assert_eq!(args, [
         "--session-id", "0198-new", "--mcp-config", "/data/chat/run-1.mcp.json", "--settings", settings.as_str(), "--model", "opus", "--effort", "high",
         "--append-system-prompt", SYSTEM, "--add-dir", "/data/code/kade", "/home/j/notes",
-        "--disallowedTools=Edit(//data/code/kade/**),Write(//data/code/kade/**)",
-    ].map(String::from), "only the read-only copy gets deny rules; the folder it may change none");
+        "--disallowedTools=Edit(//data/code/kade/**)",
+    ].map(String::from), "only the read-only copy gets a deny rule; the folder it may change none");
     assert!(!args.iter().any(|a| a == "--resume"), "{args:?}");
 }
 
@@ -309,19 +312,37 @@ fn claude_code_resumed_keeps_hersirs_settings() {
 
 #[cfg(unix)]
 #[test]
-fn hersirs_settings_hold_only_its_hook_for_every_tool_and_its_status_line_each_told_the_sessions_config() {
+fn hersirs_settings_hold_only_its_hook_for_every_tool_its_status_line_each_told_the_sessions_config_and_no_agent_view() {
     let json = settings();
-    assert_only_hook_and_status_line(&json);
+    assert_hersirs_settings_only(&json);
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(v, serde_json::json!({
         "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command",
             "command": "'/opt/hersir/hersir-mcp' --hook '/data/chat/run-1.mcp.json'", "timeout": ct::HOOK_TIMEOUT_S}]}]},
         "statusLine": {"type": "command", "command": "'/opt/hersir/hersir-mcp' --status-line '/data/chat/run-1.mcp.json'"},
+        "disableAgentView": true,
     }));
     assert_eq!((ct::HOOK_FLAG, ct::STATUS_LINE_FLAG), ("--hook", "--status-line"));
     // Claude Code stops a hook that hangs after its timeout; the hook answers within 2 seconds by itself
     assert!(ct::HOOK_TIMEOUT_S >= 2 && ct::HOOK_TIMEOUT_S <= 10, "{}", ct::HOOK_TIMEOUT_S);
     assert!(!json.contains('\n'), "one argument: {json}");
+}
+
+/// Windows' version of the settings: the hook's program and arguments apart, the paths with forward slashes, the status line's
+/// in double quotes when they have a space, and (GA-439) `disableAgentView` too.
+#[cfg(windows)]
+#[test]
+fn hersirs_settings_on_windows_hold_only_its_hook_its_status_line_and_no_agent_view() {
+    let json = ct::claude_settings(Path::new(r"C:\Program Files\Hersir\hersir-mcp.exe"), Path::new(r"C:\Users\me\hersir\chat\run-1.mcp.json"));
+    assert_hersirs_settings_only(&json);
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(v, serde_json::json!({
+        "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "C:/Program Files/Hersir/hersir-mcp.exe",
+            "args": ["--hook", "C:/Users/me/hersir/chat/run-1.mcp.json"], "timeout": ct::HOOK_TIMEOUT_S}]}]},
+        "statusLine": {"type": "command",
+                       "command": "\"C:/Program Files/Hersir/hersir-mcp.exe\" --status-line C:/Users/me/hersir/chat/run-1.mcp.json"},
+        "disableAgentView": true,
+    }));
 }
 
 /// Claude Code runs the hook's command with sh: paths with spaces, quotes and `$` reach the shim as they are.
@@ -501,19 +522,19 @@ fn ga428_an_own_folder_already_in_the_list_is_not_added_again() {
 }
 
 #[test]
-fn ga428_claude_code_gets_the_code_root_once_with_its_edit_and_write_rules_and_no_rule_for_a_single_copy() {
+fn ga428_claude_code_gets_the_code_root_once_with_its_edit_rule_and_no_rule_for_a_single_copy() {
     let folders = chief_folders(true, vec![read_only("/home/j/shared"), changes("/home/j/notes")]);
     let args = claude(Session::New(Some("0198-new".into())), folders).args();
     assert_full_tools_no_bypass(&args);
     let at = args.iter().position(|a| a == "--add-dir").expect("--add-dir");
     assert_eq!(args.iter().filter(|a| *a == "--add-dir").count(), 1, "{args:?}");
     assert_eq!(&args[at + 1..at + 4], ["/data/code", "/home/j/shared", "/home/j/notes"]);
-    assert_eq!(args[at + 4..], ["--disallowedTools=Edit(//data/code/**),Write(//data/code/**),Edit(//home/j/shared/**),Write(//home/j/shared/**)"]);
+    assert_eq!(args[at + 4..], ["--disallowedTools=Edit(//data/code/**),Edit(//home/j/shared/**)"]);
     let copies: Vec<&String> = args.iter().filter(|a| a.contains("/data/code/") && !a.starts_with("--disallowedTools=")).collect();
     assert!(copies.is_empty(), "no copy of its own: {copies:?}");
-    // an own folder set to read and change only: the code root's rules alone
+    // an own folder set to read and change only: the code root's rule alone
     let args = claude(Session::New(None), chief_folders(true, vec![changes("/home/j/notes")])).args();
-    assert_eq!(args.last().unwrap(), "--disallowedTools=Edit(//data/code/**),Write(//data/code/**)");
+    assert_eq!(args.last().unwrap(), "--disallowedTools=Edit(//data/code/**)");
 }
 
 #[test]

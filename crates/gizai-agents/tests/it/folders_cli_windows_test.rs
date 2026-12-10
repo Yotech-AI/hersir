@@ -1,5 +1,5 @@
 //! GA-51, Windows: Claude Code's deny rules for an agent's read folders in the POSIX form Claude Code matches paths in
-//! on Windows (folders_cli_test.rs has Linux's).
+//! on Windows (folders_cli_test.rs has Linux's). GA-439: one `Edit(…)` rule per folder, no `Write(…)`.
 #![cfg(windows)]
 use gizai_agents::cli::{self, RunFolder};
 
@@ -12,8 +12,8 @@ fn read_folders_become_deny_rules_with_the_drive_as_a_lower_case_first_folder() 
         RunFolder { path: r"C:\Users\me\out".into(), change: true },
     ];
     assert_eq!(cli::claude_read_only(&folders), [
-        "Edit(//c/Users/me/shared/**)", "Write(//c/Users/me/shared/**)",
-        "Edit(//d/data/docs/**)", "Write(//d/data/docs/**)",
-        "Edit(//c/Users/me/My work/**)", "Write(//c/Users/me/My work/**)",
+        "Edit(//c/Users/me/shared/**)",
+        "Edit(//d/data/docs/**)",
+        "Edit(//c/Users/me/My work/**)",
     ]);
 }

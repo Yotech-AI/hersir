@@ -9,8 +9,9 @@
 //!   the terminal is "Chief" in `terminal_list`, runs in `<data>/lead` with the PATH runs get and TERM=xterm-256color,
 //!   streams its screen to `attach` and gets `terminal_input`; `terminal_close` ends its session.
 //! - The CLI's arguments: no bypass, no `--strict-mcp-config`, no `--allowedTools`, no permission mode; the Chief's
-//!   system prompt with the terminal's lines. GA-408: Claude Code's one `--settings` holds only Hersir's hook and status
-//!   line. This fake never runs the hook (as a Claude Code whose hooks are off): each acting call still waits for Approve.
+//!   system prompt with the terminal's lines. GA-408: Claude Code's one `--settings` holds only Hersir's hook, its
+//!   status line and `disableAgentView` (GA-439). This fake never runs the hook (as a Claude Code whose hooks are off):
+//!   each acting call still waits for Approve.
 //! - Its key works only from the CLI's process tree; another process with it is refused, and it ends with the terminal
 //!   (closed, or Hersir quitting).
 //! - A reading call runs at once; an acting one (`create_task`, `move_task`) waits in the thread's `pending_actions`:
@@ -338,7 +339,7 @@ fn argv(start: &Value) -> Vec<String> {
 
 /// Nothing that skips the CLI's permission prompts, narrows its tools or sets a permission mode (card item 3). The Chief's
 /// system prompt is text, not a flag (its rules name bypassPermissions as what it may not give an agent): left out.
-/// GA-408: Claude Code's one `--settings` is Hersir's, with only its PreToolUse hook and its status line (checked apart).
+/// GA-408: Claude Code's one `--settings` is Hersir's, checked apart (`assert_hersirs_settings_only`).
 fn assert_no_bypass(argv: &[String]) {
     let prompt_at = argv.iter().position(|a| a == "--append-system-prompt").map(|i| i + 1);
     let settings_at = argv.iter().position(|a| a == "--settings").map(|i| i + 1);
@@ -361,14 +362,18 @@ fn assert_no_bypass(argv: &[String]) {
     }
 }
 
-/// GA-408: Hersir's `--settings` for Claude Code: only `hooks.PreToolUse` (one hook for every tool, the shim's `--hook`) and
-/// `statusLine` (the shim's `--status-line`); no permission, allow rule or anything that turns hooks off.
-fn assert_hersirs_settings_only(json: &str) {
+/// GA-408: Hersir's `--settings` for Claude Code: only `hooks.PreToolUse` (one hook for every tool, the shim's `--hook`),
+/// `statusLine` (the shim's `--status-line`) and `disableAgentView` (GA-439: `←` and `/bg` can't move the session out of
+/// Hersir's terminal); no permission, allow rule or anything that turns hooks off.
+pub(super) fn assert_hersirs_settings_only(json: &str) {
     let v: Value = serde_json::from_str(json).unwrap_or_else(|e| panic!("--settings isn't JSON ({e}): {json}"));
     let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
     keys.sort();
-    assert_eq!(keys, ["hooks", "statusLine"], "{json}");
+    assert_eq!(keys, ["disableAgentView", "hooks", "statusLine"], "{json}");
+    assert_eq!(v["disableAgentView"], json!(true), "{json}");
     assert_eq!(v["hooks"].as_object().unwrap().keys().collect::<Vec<_>>(), ["PreToolUse"], "{json}");
+    assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 1, "{json}");
+    assert_eq!(v["hooks"]["PreToolUse"][0]["hooks"].as_array().unwrap().len(), 1, "{json}");
     assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "*", "{json}");
     assert!(v["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap().contains("--hook"), "{json}");
     assert!(v["statusLine"]["command"].as_str().unwrap().contains("--status-line"), "{json}");
@@ -1060,8 +1065,9 @@ fn disallowed(args: &[String]) -> Vec<String> {
     all.first().map(|a| a.trim_start_matches("--disallowedTools=").split(',').map(String::from).collect()).unwrap_or_default()
 }
 
-fn rules(p: &Path) -> [String; 2] {
-    ["Edit", "Write"].map(|t| format!("{t}(/{}/**)", p.display()))
+/// The deny rule of a read-only folder. GA-439: one, `Edit(//<folder>/**)`, and no `Write(…)`, which Claude Code never matches.
+fn rule(p: &Path) -> String {
+    format!("Edit(/{}/**)", p.display())
 }
 
 impl T {
@@ -1091,9 +1097,8 @@ async fn ga428_with_two_copies_claude_code_gets_the_code_root_once_then_the_own_
         assert!(!args.iter().any(|a| a == &copy), "no {copy} after --add-dir: {args:?}");
         assert!(!disallowed(&args).iter().any(|r| r.contains(&copy)), "no rule for a single copy: {args:?}");
     }
-    let want: Vec<String> = rules(&code).into_iter().chain(rules(&shared)).collect();
-    assert_eq!(disallowed(&args), want, "the copies stay read only, and the folder set to read");
-    assert_eq!(disallowed(&args)[..2], [format!("Edit(/{}/**)", code.display()), format!("Write(/{}/**)", code.display())]);
+    assert_eq!(disallowed(&args), [rule(&code), rule(&shared)], "the copies stay read only, and the folder set to read");
+    assert!(!args.iter().any(|a| a.starts_with("--disallowedTools") && a.contains("Write(")), "{args:?}");
     // the system prompt still names each copy
     let system = after(&json!(args), "--append-system-prompt").unwrap();
     for key in ["KADE", "ROTA"] {
@@ -1114,8 +1119,7 @@ async fn ga428_an_own_folder_set_to_read_and_change_comes_after_the_code_root_wi
     assert_no_bypass(&args);
     let code = t.code();
     assert_eq!(added_dirs(&args).unwrap(), [code.display().to_string(), out.display().to_string(), shared.display().to_string()]);
-    let want: Vec<String> = rules(&code).into_iter().chain(rules(&shared)).collect();
-    assert_eq!(disallowed(&args), want, "the folder set to read and change gets none: {args:?}");
+    assert_eq!(disallowed(&args), [rule(&code), rule(&shared)], "the folder set to read and change gets none: {args:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1133,7 +1137,7 @@ async fn ga428_an_own_folder_that_is_the_code_root_or_inside_it_adds_no_entry_of
     let args = t.start_args(CLAUDE).await;
     assert_no_bypass(&args);
     assert_eq!(added_dirs(&args).unwrap(), [code.display().to_string(), out.display().to_string()], "{args:?}");
-    assert_eq!(disallowed(&args), rules(&code).to_vec(), "the code root stays read only: {args:?}");
+    assert_eq!(disallowed(&args), [rule(&code)], "the code root stays read only: {args:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1146,7 +1150,7 @@ async fn ga428_with_no_copies_there_is_no_code_root_and_with_no_own_folders_no_a
     assert_no_bypass(&args);
     assert_eq!(added_dirs(&args).unwrap(), [shared.display().to_string()], "{args:?}");
     assert!(!args.iter().any(|a| a.contains(&t.code().display().to_string())), "{args:?}");
-    assert_eq!(disallowed(&args), rules(&shared).to_vec());
+    assert_eq!(disallowed(&args), [rule(&shared)]);
     drop(t);
 
     // a project with a repository but its copy not made yet (code root there, empty), and no own folders: no --add-dir

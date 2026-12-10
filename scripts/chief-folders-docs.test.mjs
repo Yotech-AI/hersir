@@ -4,6 +4,9 @@
 // that section with `<data dir>/code` and `claude` in code (read with what the app renders Markdown with, react-markdown and
 // remark-gfm, as scripts/docs-placeholders.test.mjs does). The bullet says Hersir never marks a folder as trusted: no source
 // of Hersir sets Claude Code's hasTrustDialogAccepted.
+// GA-439 QA: the bullets on Claude Code's own overview of sessions (agent view), off in the Chief's sessions, read word for
+// word as the card says, in chief.md's "In a terminal" and at the end of terminal-app.md's "Several sessions, as tabs", and
+// chief.md no longer says Hersir's --settings hold nothing but the hook and the status line.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -87,12 +90,13 @@ describe("chief.md, In a terminal: the Its folders bullet (GA-436)", () => {
     expect(doc.split(NEW_SENTENCE)).toHaveLength(2);
   });
 
-  it("stays one list item of the section's list, between One place at a time and Your Approve", () => {
+  it("stays one list item of the section's list, between One place at a time and Your Approve (GA-439's after Several at once)", () => {
     const { tree } = parse(terminal);
     const list = tree.children.find((n) => n.type === "list");
-    expect(list.children.map(lead)).toEqual(["Its chats:", "Several at once:", "One place at a time:", "Its folders:",
-      "Your Approve:", "Its key", "On Claude Code, its own prompt instead:", "On Codex", "Usage:", "The status line:"]);
-    const item = list.children[3];
+    expect(list.children.map(lead)).toEqual(["Its chats:", "Several at once:", "It stays in Hersir:", "One place at a time:",
+      "Its folders:", "Your Approve:", "Its key", "On Claude Code, its own prompt instead:", "On Codex", "Usage:", "The status line:"]);
+    const item = list.children[4];
+    expect(lead(item)).toBe("Its folders:");
     expect(nodes(item, "paragraph")).toHaveLength(1);
     expect(nodes(item, "list")).toHaveLength(0);
   });
@@ -106,6 +110,34 @@ describe("chief.md, In a terminal: the Its folders bullet (GA-436)", () => {
       + "about each folder it doesn't trust yet. To stop that for good, start <code>claude</code> once in each of those folders "
       + "and trust it there: Claude Code keeps that answer, for everything below the folder. Hersir never answers that prompt "
       + "for you and never marks a folder as trusted.</li>\n</ul>");
+  });
+});
+
+describe("Claude Code's own overview of sessions is off in the Chief's sessions (GA-439)", () => {
+  // The card's bullets, word for word.
+  const STAYS = "- **It stays in Hersir:** Claude Code's own overview of sessions (agent view: `←` on an empty prompt, or `/bg`) is "
+    + "off in the Chief's sessions. A session that moves there leaves Hersir's terminal, and loses Hersir's tools and its chat. For "
+    + "several sessions at once, use Hersir's tabs. Claude Code in your own terminals keeps its overview.";
+  const OFF_HERE = "- **Claude Code's own overview is off here:** in the Chief's sessions `←` on an empty prompt doesn't open it, and "
+    + "there is no `/bg`, because a session that moves there loses Hersir's tools. Hersir's tabs are the overview.";
+
+  it("chief.md says so right after Several at once, word for word", () => {
+    const lines = terminal.split("\n");
+    expect(lines.filter((l) => l === STAYS)).toHaveLength(1);
+    expect(lines[lines.indexOf(STAYS) - 1]).toMatch(/^- \*\*Several at once:\*\*/);
+  });
+
+  it("terminal-app.md says so as the last bullet of Several sessions, as tabs, word for word", () => {
+    const tabs = section(read("docs/features/terminal-app.md"), "Several sessions, as tabs", 3);
+    expect(tabs).not.toBeNull();
+    const bullets = tabs.split("\n").filter((l) => /^\s*- /.test(l));
+    expect(bullets.at(-1)).toBe(OFF_HERE);
+    expect(bullets.filter((l) => l === OFF_HERE)).toHaveLength(1);
+  });
+
+  it("chief.md no longer says Hersir's settings have nothing else in them", () => {
+    expect(doc).not.toContain("with nothing else in it");
+    expect(terminal).toContain("a hook and a status line of its own (in `--settings`, beside your own settings and hooks). Before each tool");
   });
 });
 

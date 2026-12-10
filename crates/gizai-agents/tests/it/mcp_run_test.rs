@@ -278,8 +278,8 @@ fn a_claude_code_task_run_gets_strict_mcp_config_its_config_and_the_tools_off_re
     assert!(argv.contains(&"--strict-mcp-config".to_string()), "{argv:?}");
     assert_eq!(values(&argv, "--mcp-config"), ["/data/runs/r1.mcp.json"], "{argv:?}");
     assert_eq!(values(&argv, "--allowedTools"), ["Bash(git status:*)", "mcp__otus", "mcp__docs__search"]);
-    assert_eq!(values(&argv, "--disallowedTools"), ["Edit(//home/me/shared/**)", "Write(//home/me/shared/**)", "mcp__docs__delete_page"],
-               "the read folder's deny rules, then the MCP tools switched off");
+    assert_eq!(values(&argv, "--disallowedTools"), ["Edit(//home/me/shared/**)", "mcp__docs__delete_page"],
+               "the read folder's deny rule, then the MCP tools switched off");
     assert!(!argv.iter().any(|a| a.contains("Do the card")), "the prompt goes on stdin");
 }
 

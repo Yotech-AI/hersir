@@ -174,6 +174,7 @@ async fn switched_on_a_claude_code_agents_new_nudged_and_continued_runs_get_slas
         assert!(allowed.iter().any(|x| x.starts_with("Bash(git")), "{what}: the agent's commands stay: {allowed:?}");
         // hooks stay off and settings come only from the user's
         assert_eq!(values(&a, "--settings"), [r#"{"disableAllHooks":true}"#], "{what}: {a:?}");
+        assert!(!a.iter().any(|x| x.contains("disableAgentView")), "GA-439: {what}: {a:?}");
         assert_eq!(values(&a, "--setting-sources"), ["user"], "{what}: {a:?}");
         assert_eq!(a.iter().any(|x| x == "--resume"), what != "new", "{what}: {a:?}");
         assert!(!notes(&t.st, &run.id).iter().any(|n| n.contains("without slash commands")), "{what}");
@@ -188,6 +189,7 @@ async fn switched_off_runs_keep_disable_slash_commands_and_slash_tools_typed_int
         assert_eq!(a.iter().filter(|x| *x == "--disable-slash-commands").count(), 1, "{what}: {a:?}");
         assert!(!a.iter().any(|x| x.starts_with("SlashCommand") || x.starts_with("Skill")), "{what}: {a:?}");
         assert_eq!(values(&a, "--settings"), [r#"{"disableAllHooks":true}"#], "{what}: {a:?}");
+        assert!(!a.iter().any(|x| x.contains("disableAgentView")), "GA-439: {what}: {a:?}");
         assert_eq!(values(&a, "--setting-sources"), ["user"], "{what}: {a:?}");
         let n = notes(&t.st, &run.id);
         let note = n.iter().find(|x| x.starts_with("Left out of")).unwrap_or_else(|| panic!("{what}: no note: {n:?}"));
@@ -335,4 +337,5 @@ async fn the_team_leads_chat_still_gets_disable_slash_commands_with_the_switch_o
     assert_eq!(values(&argv, "--tools"), ["Read,Glob,Grep"], "{argv:?}");
     assert!(!argv.iter().any(|a| a.contains("SlashCommand") || a.contains("Skill")), "{argv:?}");
     assert_eq!(values(&argv, "--settings"), [r#"{"disableAllHooks":true}"#], "{argv:?}");
+    assert!(!argv.iter().any(|x| x.contains("disableAgentView")), "GA-439: only the Chief's terminal sessions get it: {argv:?}");
 }

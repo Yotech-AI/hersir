@@ -41,11 +41,11 @@ fn values(args: &[String], flag: &str) -> Vec<String> {
 }
 
 #[test]
-fn claude_code_gets_add_dir_for_each_folder_and_deny_rules_for_edit_and_write_in_each_read_folder() {
+fn claude_code_gets_add_dir_for_each_folder_and_one_edit_deny_rule_for_each_read_folder() {
     let e = cli::task_exec(&spec(Kind::ClaudeCode), &run());
     assert_eq!(values(&e.args, "--add-dir"), ["/srv/shared", "/srv/out", "/home/u/My docs"]);
     assert_eq!(values(&e.args, "--disallowedTools"),
-               ["Edit(//srv/shared/**)", "Write(//srv/shared/**)", "Edit(//home/u/My docs/**)", "Write(//home/u/My docs/**)"],
+               ["Edit(//srv/shared/**)", "Edit(//home/u/My docs/**)"],
                "// starts an absolute path in a Claude Code rule; the read and change folder gets none");
     assert_eq!(values(&e.args, "--allowedTools"), ["Bash(npm test:*)"], "the allowed commands stay as they were");
     assert_eq!(e.args.iter().filter(|a| *a == "--add-dir").count(), 1);
@@ -54,8 +54,23 @@ fn claude_code_gets_add_dir_for_each_folder_and_deny_rules_for_edit_and_write_in
 
 #[test]
 fn claude_codes_deny_rules_take_no_slash_at_the_end_twice() {
-    assert_eq!(cli::claude_read_only(&[folder("/srv/a/", false), folder("/srv/b", true)]), ["Edit(//srv/a/**)", "Write(//srv/a/**)"]);
+    assert_eq!(cli::claude_read_only(&[folder("/srv/a/", false), folder("/srv/b", true)]), ["Edit(//srv/a/**)"]);
     assert!(cli::claude_read_only(&[folder("/srv/b", true)]).is_empty());
+}
+
+/// GA-439: a `Write(<path>)` rule does nothing, and Claude Code warns about it at each start ("Deny rule Write(…) never
+/// matches"). One `Edit(<path>)` rule per read folder, in the folders' order, then the MCP tools that are switched off.
+#[test]
+fn ga439_two_read_folders_give_two_edit_rules_in_order_then_the_mcp_tools_off_in_one_argument_and_no_write_rule() {
+    let folders = vec![folder("/srv/b", false), folder("/srv/out", true), folder("/srv/a/", false)];
+    let e = cli::task_exec(&spec(Kind::ClaudeCode), &TaskRun { folders, disallowed_tools: vec!["mcp__docs__delete_page".into()], ..run() });
+    let refused: Vec<&String> = e.args.iter().filter(|a| a.starts_with("--disallowedTools")).collect();
+    assert_eq!(refused, ["--disallowedTools=Edit(//srv/b/**),Edit(//srv/a/**),mcp__docs__delete_page"], "{:?}", e.args);
+    assert!(!e.args.iter().any(|a| a.contains("Write(")), "{:?}", e.args);
+    // the MCP tools alone, without a read folder
+    let e = cli::task_exec(&spec(Kind::ClaudeCode), &TaskRun { folders: vec![folder("/srv/out", true)],
+                                                               disallowed_tools: vec!["mcp__docs__delete_page".into()], ..run() });
+    assert_eq!(values(&e.args, "--disallowedTools"), ["mcp__docs__delete_page"]);
 }
 
 #[test]
