@@ -3,6 +3,8 @@
 // team, what the agents may do, and a summary. Start makes the clients and projects, imports the team template and the
 // MCP servers you switched on, and opens the Chief's chat (finish_onboarding); App then opens that chat, or the board
 // with why there is none. Skip setup opens the app as the seed made it.
+// The same setup can be done in a terminal (hersir-tui, crates/hersir-tui/src/setup.rs; its Start does what `finish` does
+// here, in the same order): finished or skipped there, this one closes as Skip setup does.
 // Restore from Hersir Cloud (GA-360): a strip at the island's foot on the first step opens its three steps (sign in,
 // the recovery code, pick a backup) in place of the step, then GA-218's restore and Restart now; after the restart the
 // restored data is there, so the rest of the onboarding is skipped. Back returns to the first step.
@@ -11,7 +13,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArchiveRestore, ArrowLeft, Check, ChevronDown, ExternalLink, FolderOpen, RefreshCw, Sparkles, TriangleAlert } from "lucide-react";
 import { appInfo, checkAgentFolders, findClis, finishOnboarding, getTeam, githubStatus, importMcpServers, importTeamTemplate, listClients, listClis,
-  listMcpServers, listProjects, listUsers, previewTeamTemplate, projectsFolderGuess, saveClient, saveClis, saveProject, scanClaudeCodeMcp,
+  listMcpServers, listProjects, listUsers, onboardingPending, onRowsChanged, previewTeamTemplate, projectsFolderGuess, saveClient, saveClis, saveProject, scanClaudeCodeMcp,
   scanProjectsFolder, skipOnboarding, teamTemplates } from "../api";
 import { CloudRestore } from "../components/CloudRestore";
 import { importPicks, importProblem, tickedServers, type ImportPicks } from "../components/McpImport";
@@ -21,6 +23,7 @@ import { ACCESS, accessLine, accessThatHolds, agentsCli, CLAUDE_CODE_DOCS, claud
   noChatNote, picksLine, projectsToMake, repoLine, SEED_TEMPLATE, STEPS, WELCOME, type Access, type ChiefFolder, type CliRow, type NewProject,
   type RepoGroup } from "../lib/onboarding";
 import { useCloud } from "../lib/useCloud";
+import { onWindowFocus } from "../lib/windowFocus";
 import type { Route } from "../router";
 import type { Cli, CliStatus, McpScan, Project, ProjectScan, TemplatePlan } from "../types";
 import logo from "../assets/gizai-logo.svg?raw";
@@ -35,6 +38,9 @@ const LEADS = [
   "Hersir adds your projects. The Chief helps with the rest.",
 ];
 const LAST = STEPS.length - 1;
+
+/** The tables finishing (`actors`, `teams`) and skipping (`settings`) write: after a write to one, the setup may no longer wait. */
+const SETUP_TABLES = ["actors", "teams", "settings"];
 
 type Template = { key: string; name: string; description: string; plan: TemplatePlan | null };
 
@@ -130,6 +136,25 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
       .catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Finished or skipped in a terminal, this setup no longer waits: it closes as Skip setup does. Not while this window
+  // finishes or skips itself (`own`): then it opens what that gives.
+  const own = useRef(false);
+  const done = useRef(onDone);
+  done.current = onDone;
+  const look = useRef(async () => {
+    if (own.current) return;
+    const waits = await onboardingPending().catch(() => true);
+    if (!waits && !own.current) { own.current = true; done.current(null); }
+  });
+  useEffect(() => {
+    const again = () => void look.current();
+    let on = true;
+    let un: (() => void) | undefined;
+    onRowsChanged((table) => { if (on && SETUP_TABLES.includes(table)) again(); }).then((f) => { if (on) un = f; else f(); }).catch(() => {});
+    const unfocus = onWindowFocus(again);
+    return () => { on = false; un?.(); unfocus(); };
+  }, []);
+
   useEffect(() => { heading.current?.focus(); }, [step, cloud]);
 
   // the folder the projects come from: one where repositories were found
@@ -202,6 +227,7 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
   // Start can fail halfway, and then be pressed again: each part first looks at what is there by now.
   const finish = async () => {
     setBusy("finish");
+    own.current = true;
     const now: NewProject[] = [];
     try {
       // The Software team is the first team already; another template becomes a team of its own, which gets the projects.
@@ -236,13 +262,17 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
       await listProjects().then(setExisting).catch(() => {});
       setErr(e instanceof Error ? e.message : String(e));
       setBusy(null);
+      own.current = false;
+      // it may have failed because a terminal finished it first
+      void look.current();
     }
   };
 
   const skip = async () => {
     setBusy("skip");
     setErr(null);
-    try { await skipOnboarding(); onDone(null); } catch (e) { setErr(String(e)); setBusy(null); }
+    own.current = true;
+    try { await skipOnboarding(); onDone(null); } catch (e) { setErr(String(e)); setBusy(null); own.current = false; }
   };
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
