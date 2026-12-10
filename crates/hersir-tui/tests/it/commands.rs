@@ -1039,6 +1039,7 @@ fn script() -> Option<&'static str> {
 fn edit_starts_the_editor_in_the_projects_folder_and_hersir_tui_comes_back_drawn() {
     use crate::fake::{self, FakeHersir, KEY};
     use std::io::{Read, Write};
+    use std::num::NonZero;
     use std::process::{Command, Stdio};
     use std::sync::{Arc, Mutex};
     let Some(script) = script() else {
@@ -1085,7 +1086,10 @@ fn edit_starts_the_editor_in_the_projects_folder_and_hersir_tui_comes_back_drawn
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let out = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let size = |n: u16| NonZero::new(n).unwrap();
+    // all it wrote, and the screen that makes: hersir-tui sends only the cells that changed, so the words on the screen
+    // needn't be in one piece in what it wrote
+    let out = Arc::new(Mutex::new((Vec::<u8>::new(), vt100::Parser::new(size(30), size(120), 0))));
     let mut stdout = child.stdout.take().unwrap();
     let reader = {
         let out = out.clone();
@@ -1095,27 +1099,33 @@ fn edit_starts_the_editor_in_the_projects_folder_and_hersir_tui_comes_back_drawn
                 if n == 0 {
                     break;
                 }
-                out.lock().unwrap().extend_from_slice(&buf[..n]);
+                let mut out = out.lock().unwrap();
+                out.0.extend_from_slice(&buf[..n]);
+                out.1.process(&buf[..n]);
             }
         })
     };
     let mut stdin = child.stdin.take().unwrap();
-    let text = || String::from_utf8_lossy(&out.lock().unwrap()).into_owned();
+    let seen = || {
+        let out = out.lock().unwrap();
+        (String::from_utf8_lossy(&out.0).into_owned(), out.1.screen().contents())
+    };
+    // until `done` with all it wrote and the screen now; how much it had written then
     let mut answered = 0;
-    let mut wait = |what: &str, from: usize, done: &dyn Fn(&str) -> bool, stdin: &mut std::process::ChildStdin| -> usize {
+    let mut wait = |what: &str, done: &dyn Fn(&str, &str) -> bool, stdin: &mut std::process::ChildStdin| -> usize {
         let start = Instant::now();
         loop {
-            let all = text();
+            let (all, screen) = seen();
             let asked = all.matches("\x1b[6n").count();
             while answered < asked {
                 stdin.write_all(b"\x1b[1;1R").unwrap();
                 stdin.flush().unwrap();
                 answered += 1;
             }
-            if done(&all[from.min(all.len())..]) {
+            if done(&all, &screen) {
                 return all.len();
             }
-            assert!(start.elapsed() < Duration::from_secs(20), "waited 20 s for {what}: {all:?}");
+            assert!(start.elapsed() < Duration::from_secs(20), "waited 20 s for {what}; the screen:\n{screen}\nall it wrote: {all:?}");
             std::thread::sleep(Duration::from_millis(50));
         }
     };
@@ -1124,19 +1134,21 @@ fn edit_starts_the_editor_in_the_projects_folder_and_hersir_tui_comes_back_drawn
         stdin.write_all(k).unwrap();
         stdin.flush().unwrap();
     };
-    let at = wait("the board", 0, &|s| s.contains("Backlog") && s.contains("fake-pc"), &mut stdin);
+    // what hersir-tui draws: on the screen
+    wait("the board", &|_, screen| screen.contains("Backlog") && screen.contains("fake-pc"), &mut stdin);
     press(&mut stdin, b">edit GFW");
-    let at = wait("the prompt", at, &|s| s.contains("edit GFW"), &mut stdin);
+    wait("the prompt", &|_, screen| screen.contains("edit GFW"), &mut stdin);
     press(&mut stdin, b"\r");
-    let at = wait("the files", at, &|s| s.contains("GFW files") && s.contains("4 of 4"), &mut stdin);
+    wait("the files", &|_, screen| screen.contains("GFW files") && screen.contains("4 of 4"), &mut stdin);
     press(&mut stdin, b"main");
-    // the terminal gets only what changed: src/main.rs's preview shows once it is the match
-    let at = wait("the match", at, &|s| s.contains("println!"), &mut stdin);
+    // src/main.rs's preview shows once it is the match
+    wait("the match", &|_, screen| screen.contains("println!"), &mut stdin);
     press(&mut stdin, b"\r");
-    let ran = wait("the editor", at, &|s| s.contains("editor.sh-RAN"), &mut stdin);
-    let back = wait("the board again", ran, &|s| s.contains("Backlog") && s.contains("Chief"), &mut stdin);
+    // what the editor and the shell print: in all it wrote, as hersir-tui takes the screen back right after the editor
+    let ran = wait("the editor", &|all, _| all.contains("editor.sh-RAN"), &mut stdin);
+    let back = wait("the board again", &|_, screen| screen.contains("Backlog") && screen.contains("Chief"), &mut stdin);
     press(&mut stdin, b"q");
-    wait("the exit", 0, &|s| s.contains("STTY2="), &mut stdin);
+    wait("the exit", &|all, _| ["STTY1=", "EXIT=", "STTY2="].iter().all(|l| all.contains(l)), &mut stdin);
     let start = Instant::now();
     while child.try_wait().unwrap().is_none() {
         assert!(start.elapsed() < Duration::from_secs(20), "script didn't end");
@@ -1144,7 +1156,7 @@ fn edit_starts_the_editor_in_the_projects_folder_and_hersir_tui_comes_back_drawn
     }
     drop(stdin);
     reader.join().unwrap();
-    let all = text();
+    let (all, _) = seen();
     let line = |marker: &str| all[all.find(marker).unwrap() + marker.len()..].lines().next().unwrap_or_default().trim().to_string();
     assert_eq!(line("EXIT="), "0", "{all:?}");
     let cooked = line("STTY1=");
