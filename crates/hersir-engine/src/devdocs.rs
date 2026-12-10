@@ -18,7 +18,6 @@ use gizai_docs::index::{self, Change, CommitPatches, Decision, DocChanges, Index
 use gizai_docs::{content, markdown, Kept, Reference};
 
 use crate::AppState;
-pub use crate::commands::devdocs::*;
 
 /// How many of main's commits the page lists.
 const HISTORY: usize = 50;

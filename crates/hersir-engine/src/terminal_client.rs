@@ -23,7 +23,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::AppState;
-pub use crate::commands::terminal_client::*;
 
 type R<T> = Result<T, String>;
 

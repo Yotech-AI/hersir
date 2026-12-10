@@ -6,6 +6,9 @@ dist/
 dist-web/
 .devdata/
 src-tauri/gen/
+# where npm run build put the two pages the engine embeds before GA-440 (now crates/hersir-engine/mcp-app and docs-web)
+src-tauri/mcp-app/
+src-tauri/docs-web/
 .superpowers/
 *.log
 *.tsbuildinfo

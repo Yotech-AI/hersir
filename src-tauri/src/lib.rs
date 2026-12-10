@@ -1,155 +1,95 @@
-// What the engine needs from the program it runs in: the window, notifications, the exit (GA-440).
-pub mod app;
-pub mod ask_lead;
-pub mod backups;
-pub mod bitbucket;
-pub mod board;
-pub mod changes;
-pub mod chat;
-pub mod chief_terminal;
-// Claude Desktop's chat reads your Hersir board: its lasting token and the entry for its settings (GA-338).
-pub mod claude_desktop;
-// Hersir's client API on its socket, beside MCP: the terminal app uses the Hersir that runs here (GA-404, contract C1).
-pub mod client;
-pub mod clis;
-// Hersir Cloud: signing in, the keys, Cloud Backup and Restore from Hersir Cloud (GA-359).
-pub mod cloud;
-pub mod code;
-pub mod devdocs;
-pub mod docs_server;
+//! Hersir's app: its window, tray and menu, the Tauri commands, and what only a window needs, around the engine
+//! (`hersir-engine`, GA-440), which holds the data, agents' runs, the Chief's chat and everything else that works in the
+//! background, and knows no Tauri.
+//!
+//! The engine's modules have their names here too, so the commands, `remote::dispatch`, the tests and the examples find
+//! everything in `gizai_lib`.
 mod commands;
 mod desktop;
-pub mod editor;
-pub mod folders;
-pub mod git;
-pub mod github;
 pub mod glass;
-pub mod hand;
-pub mod limits;
-// Hersir's own log: one file per start in <data>/logs (GA-281).
-pub mod logs;
-pub mod mcp;
-pub mod mcp_servers;
-pub mod memory;
 pub mod navigation;
-pub mod notifications;
-pub mod onboarding;
 // Keeps WebKitGTK 2.54.1 from crashing Gizai on a paste with an empty clipboard (GA-222).
 #[cfg(target_os = "linux")]
 pub mod paste_guard;
-// An image pasted into the Chief Chat's text box, read from the clipboard and saved as a PNG (GA-304).
-pub mod pasted;
-pub mod pending;
-pub mod pulls;
-pub mod quit;
-// The Chief's readable copy of a file: its text as Markdown (GA-310), or a PDF LibreOffice makes (GA-311).
-pub mod readable;
-pub mod remote;
-pub mod restore;
-pub mod run_cpu;
-pub mod run_memory;
-pub mod runs;
-// The tokio runtime the engine's own work runs on (GA-440).
-pub mod runtime;
-pub mod screenshots;
-pub mod shell_path;
-pub mod stream;
-pub mod terminal;
-// `hersir` in a terminal opens the terminal app, hersir-tui, and `hersir --window` the window (GA-417).
-pub mod terminal_app;
-// The terminal key, which the terminal app sends to use Hersir's client API (GA-404).
-pub mod terminal_client;
-pub mod tools;
 mod tour;
 mod unsaved;
-pub mod update;
 mod web_content;
 pub mod webview_storage;
-pub mod worktrees;
 
 use gizai_agents::env;
-use gizai_core::db::Db;
 use serde::Serialize;
-use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-pub use app::App;
+pub use hersir_engine::{
+    App, AppState, BACKGROUND, app, ask_lead, background_start, backup_data_dir, backups, bitbucket, board, chat, claude_desktop, client, clis, code,
+    data_label, folders, git, github, hand, housekeeping, limits, lock_data_dir, mcp, mcp_servers, memory, notifications, onboarding, open,
+    open_state, pending, pulls, quit, readable, restore, run_cpu, run_memory, runs, runtime, shell_path, stream, take_data_dir, terminal_app, tools,
+    update, worktrees,
+};
+#[doc(hidden)]
+pub use hersir_engine::{test_state, test_task};
 
-#[derive(Clone)]
-pub struct AppState {
-    pub db: Arc<Db>,
-    pub you_id: String,
-    pub data_dir: PathBuf,
-    pub runs: Arc<runs::RunManager>,
-    /// Memory for agent runs (GA-202, see `run_memory`): the limit and, on Linux, the slice agent processes start in.
-    /// Off until `run_memory::start`, which Gizai's start calls: a test's Gizai keeps its processes outside systemd, and
-    /// its runs don't wait for memory unless the test fakes a reading (`RunsMemory::fake_reading`).
-    pub run_memory: Arc<gizai_agents::run_memory::RunsMemory>,
-    /// Where the runs' temp folders go (GA-210, `worktree::temp_base`): `/var/tmp/hersir-<uid>` on Linux and macOS (GA-434;
-    /// `gizai-<uid>` before, `worktree::older_temp_base`). A test's Hersir keeps them in its own folder (`test_state`).
-    pub temp_base: PathBuf,
-    /// Where the MCP server for chat turns listens (see `mcp::socket_path`).
-    pub mcp_socket: PathBuf,
-    /// The `hersir-mcp` shim Claude Code starts in a chat turn (None: not found next to Gizai).
-    pub mcp_shim: Option<PathBuf>,
-    /// GA-338: where Claude Desktop keeps its settings on this computer (`gizai_agents::claude_desktop::folder`; it may not
-    /// be there). A test's Gizai points it into its own folder (`test_state`), never at the real one.
-    pub claude_desktop_dir: Option<PathBuf>,
-    pub chat: Arc<chat::ChatManager>,
-    /// The Chief's read-only copies of the projects' code (see `code`).
-    pub code: Arc<code::Copies>,
-    /// Pull requests being opened or checked on GitHub (see `pulls`).
-    pub pulls: Arc<pulls::PullChecks>,
-    /// The pull request diffs a card's Changes fetched lately (see `changes`).
-    pub changes: Arc<changes::PullDiffs>,
-    /// The Editor's fetches of main, by repository (see `editor`).
-    pub editor: Arc<editor::Fetches>,
-    /// Log in with GitHub, while gh waits for its code (see `github`).
-    pub github: Arc<github::Logins>,
-    /// The release check and the update (see `update`).
-    pub updates: Arc<update::Updates>,
-    /// Held while this Gizai runs: one Gizai per data folder (see `lock_data_dir`).
-    pub _lock: Arc<std::fs::File>,
-    /// Where MCP servers' secrets live: the OS keychain, or a file standing in for it (HERSIR_FAKE_KEYCHAIN, a debug build
-    /// only) in tests.
-    pub keychain: Arc<dyn gizai_agents::secrets::Keychain>,
-    /// MCP servers' sign-ins in that keychain, refreshed one at a time per server.
-    pub tokens: Arc<gizai_agents::oauth::TokenStore>,
-    /// Tells the UI what changed (rows, runs, live run events), and the devices that watch this computer's events (GA-373,
-    /// `remote::events::tap`, which `open_data` puts around it). A no-op in tests but for those devices; a test that sets its
-    /// own wraps it in `remote::events::tap` to keep them.
-    pub notify: Arc<dyn Fn(runs::Note) + Send + Sync>,
-    /// Run and chat events waiting for their batch to the window (see `stream`).
-    pub streams: Arc<stream::Streams>,
-    /// Shows desktop notifications and says whether the window is out of sight (see `notifications`): the app's, for data
-    /// opened with `open`. Shows nothing for `open_state`; tests set their own.
-    pub desktop: notifications::Desktop,
-    /// The Inbox as the notifications last saw it (see `notifications::watch`).
-    pub inbox: Arc<notifications::Watch>,
-    /// The open terminals, in memory only (see `terminal`).
-    pub terminals: Arc<gizai_agents::terminal::Terminals>,
-    /// The snapshot that runs now, and the quit's (see `backups`).
-    pub backups: Arc<backups::Backups>,
-    /// The restore that runs now, or the last one since Gizai started (see `restore`).
-    pub restores: Arc<restore::Restores>,
-    /// Hersir Cloud: the sign-in that waits, the cloud backup or download that runs, and the plan and key as seen last
-    /// (see `cloud`).
-    pub cloud: Arc<cloud::Cloud>,
-    /// Hersir on your other computers (GA-325): Reverb's connection, presence, pairings and sessions, keep-awake (see
-    /// `remote`).
-    pub remote: Arc<remote::Remote>,
-    /// LibreOffice, which makes the PDF copies of Pages, Keynote, Numbers, .doc and .ppt files for the Chief (GA-311, see
-    /// `readable`): its profile folder of Hersir's own, `<data>/libreoffice`, and its limit. Tests may set a fake program.
-    pub libreoffice: Arc<gizai_agents::libreoffice::LibreOffice>,
-    /// GA-404: where the terminal key is (`terminal_client`): the OS keychain under the service `Hersir`
-    /// (`gizai_mcp::paths::TERMINAL_KEY_SERVICE`), or the file standing in for the keychain (HERSIR_FAKE_KEYCHAIN, a
-    /// debug build only), the same one as `keychain`. Tests keep it in memory (`test_state`).
-    pub terminal_keychain: Arc<dyn gizai_agents::secrets::Keychain>,
-    /// GA-404: the client API's connections on Hersir's socket, and what runs their calls (see `client`).
-    pub clients: Arc<client::Clients>,
-    /// GA-407: the Chief in a terminal while it runs (see `chief_terminal`).
-    pub chief: Arc<chief_terminal::ChiefTerminal>,
+/// The engine's modules that have Tauri commands, with them beside (`commands/<module>.rs`). Whole modules, so the macros
+/// Tauri makes for each command come along: `generate_handler!` needs them at the command's path.
+macro_rules! with_commands {
+    ($($module:ident),* $(,)?) => {
+        $(pub mod $module {
+            pub use crate::commands::$module::*;
+            pub use hersir_engine::$module::*;
+        })*
+    };
+}
+with_commands!(changes, chief_terminal, cloud, devdocs, docs_server, editor, pasted, terminal, terminal_client);
+pub use commands::screenshots;
+
+/// Hersir's own log (GA-281): the engine's, with its commands. Its first line names the window's WebKitGTK too, which only
+/// the app can ask, so `start` and `system` tell the engine's log first.
+pub mod logs {
+    use std::path::{Path, PathBuf};
+
+    use hersir_engine::logs as engine;
+
+    pub use crate::commands::logs::*;
+    pub use hersir_engine::logs::*;
+
+    pub fn start(data_dir: &Path, redirect: bool) -> Result<PathBuf, String> {
+        name_web_view();
+        engine::start(data_dir, redirect)
+    }
+
+    pub fn system() -> String {
+        name_web_view();
+        engine::system()
+    }
+
+    fn name_web_view() {
+        if let Some(version) = crate::web_content::version() {
+            engine::web_view(version);
+        }
+    }
+}
+
+/// Hersir on your other computers (GA-325): the engine's `remote` with its commands, and the two parts that know the
+/// window's commands: what a host runs for its devices and for the terminal app (`dispatch`), and the window's
+/// `invoke_handler` (`invoke`).
+pub mod remote {
+    pub mod dispatch;
+    pub mod invoke;
+
+    pub use crate::commands::remote::*;
+    pub use hersir_engine::remote::*;
+
+    pub mod directory {
+        pub use crate::commands::remote::directory::*;
+        pub use hersir_engine::remote::directory::*;
+    }
+
+    pub mod forward {
+        pub use super::invoke::{handler, open_here};
+        pub use crate::commands::remote::forward::*;
+        pub use hersir_engine::remote::forward::*;
+    }
 }
 
 #[derive(Serialize)]
@@ -225,277 +165,6 @@ pub use gizai_mcp::{data_dir, data_dir_key, data_dir_names, default_data_dir};
 /// next to the one you use.
 pub fn instance_id(dir: &std::path::Path) -> String {
     format!("{APP_ID}.d{}", data_dir_key(dir))
-}
-
-/// A short name shown in the window title and sidebar when Gizai runs on data other than the usual folder.
-pub fn data_label(dir: &std::path::Path) -> Option<String> {
-    if dir == default_data_dir() {
-        return None;
-    }
-    Some(dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| dir.display().to_string()))
-}
-
-/// Your login name with a capital (USER; USERNAME on Windows), else "You".
-fn display_name() -> String {
-    #[cfg(not(windows))]
-    const USER: &str = "USER";
-    #[cfg(windows)]
-    const USER: &str = "USERNAME";
-    let user = std::env::var(USER).unwrap_or_else(|_| "You".into());
-    let mut c = user.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-        None => "You".into(),
-    }
-}
-
-/// The data folder `dir`, made when it is missing, and its lock (`lock_data_dir`).
-fn take_data_dir(dir: &std::path::Path) -> Result<std::fs::File, String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
-    lock_data_dir(dir)
-}
-
-/// One Gizai per data folder: a second one would treat the first one's running agents as left behind and stop
-/// them, and take over its chat socket. An exclusive lock on `<dir>/gizai.lock`, released when Gizai exits.
-fn lock_data_dir(dir: &std::path::Path) -> Result<std::fs::File, String> {
-    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("gizai.lock"))
-        .map_err(|e| format!("can't open the lock in {}: {e}", dir.display()))?;
-    // flock(LOCK_EX | LOCK_NB) on Linux and macOS, LockFileEx on Windows; any failure counts as taken, as before
-    if f.try_lock().is_err() {
-        return Err(format!("Hersir is already running with the data in {}", dir.display()));
-    }
-    Ok(f)
-}
-
-/// A snapshot of the data in `dir` (its database, consistent even while Hersir runs) in `dir/backups`, named
-/// `hersir-<label>-<time>.db` (GA-434; `gizai-` before, `db::SNAPSHOT_PREFIXES`).
-pub fn backup_data_dir(dir: &std::path::Path, label: &str) -> Result<PathBuf, String> {
-    if label.is_empty() || !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return Err(format!("a backup name is letters, digits and dashes, not {label:?}"));
-    }
-    let db = dir.join("gizai.db");
-    if !db.exists() {
-        return Err(format!("no Hersir data in {}", dir.display()));
-    }
-    gizai_core::db::snapshot(&db, &dir.join("backups"), label).map_err(|e| e.to_string())
-}
-
-/// GA-322: each project's card worktrees (`<data dir>/worktrees/<KEY>`) belong to its linked repository, so Hersir's git
-/// in them gets its git folders from that repository (`worktree::card_folder`); a card's start says so again
-/// (`worktree::ensure_on`), for a project linked or relinked since.
-fn card_folders(db: &Db, dir: &std::path::Path) {
-    for p in gizai_core::projects::list(db).unwrap_or_default() {
-        if let Some(repo) = p.repo_path.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
-            gizai_agents::worktree::card_folder(&dir.join("worktrees").join(&p.key), std::path::Path::new(repo));
-        }
-    }
-}
-
-/// Housekeeping (README → Your data): the chat tools' dead tokens, and the run and chat logs in `dir` older than 30 days,
-/// go; then old screenshots, as Settings → Agents and runs → Screenshots says, and the blobs no row uses any more
-/// (GA-182); and files from other devices after 24 hours (GA-374, also every hour: `remote::sweep_now_and_then`). When
-/// Gizai starts (`open_state`) and once a day while it runs.
-pub fn housekeeping(db: &Db, dir: &std::path::Path) {
-    let now = gizai_core::ids::now_ms();
-    match gizai_core::housekeeping::run(db, dir, now) {
-        Ok(p) if p.logs + p.tokens > 0 => eprintln!("hersir: housekeeping removed {} old logs and {} old tokens", p.logs, p.tokens),
-        Ok(_) => {}
-        Err(e) => eprintln!("hersir: housekeeping failed: {e}"),
-    }
-    match gizai_core::housekeeping::clear_screenshots(db, dir, now) {
-        Ok(c) if c.sets + c.blobs > 0 => {
-            eprintln!("hersir: housekeeping removed {} old screenshot sets ({} screenshots) and {} unused files", c.sets, c.screenshots, c.blobs)
-        }
-        Ok(_) => {}
-        Err(e) => eprintln!("hersir: clearing old screenshots failed: {e}"),
-    }
-    // files from other devices, and other computers' files opened here, after 24 hours (GA-374)
-    let n = remote::files::sweep_uploads(dir, now);
-    if n > 0 {
-        eprintln!("hersir: housekeeping removed {n} files from other devices after 24 hours");
-    }
-}
-
-/// Opens (and on first start seeds) the database in `dir`. Runs a previous Gizai left behind are marked interrupted.
-/// A first start is a new install: it gets the five default agents, on Codex when only Codex is installed
-/// (`gizai_core::seed::ensure_seed_with_agents`), and the onboarding waits (`onboarding`), unless
-/// HERSIR_SKIP_ONBOARDING=1.
-pub fn open_state(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>) -> Result<AppState, String> {
-    open_data(dir, notify, true, None)
-}
-
-/// `open_state` for the program `app`, which holds the data folder's lock already (`take_data_dir`): what changes goes to its
-/// window (`app::ui_notifier`), and its notifications show on the desktop.
-pub fn open(dir: PathBuf, app: Arc<dyn App>, lock: std::fs::File) -> Result<AppState, String> {
-    let opened = Arc::new(OnceLock::new());
-    let mut st = open_data(dir, app::ui_notifier(app.clone(), opened.clone()), true, Some(lock))?;
-    let _ = opened.set(app::Opened { inbox: st.inbox.clone(), remote: st.remote.clone(), db: st.db.clone() });
-    st.desktop = app::desktop(&app);
-    Ok(st)
-}
-
-/// `open_state`, with or without the default agents on a first start, with the data folder's lock when the caller holds
-/// it already (`run`'s setup, which starts Hersir's log once it holds the lock: GA-281), else taking it. The log says
-/// once how long each part took (GA-191), so a slow start says where its time went.
-fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, default_agents: bool, lock: Option<std::fs::File>)
-    -> Result<AppState, String> {
-    let mut timed = Timed::start();
-    let lock = match lock {
-        Some(lock) => lock,
-        None => take_data_dir(&dir)?,
-    };
-    timed.part("the lock");
-    // GA-218: a restore that is ready (`restore`) is swapped in first, keeping this computer's device and settings; with
-    // none staged this is `Db::open`. Its result waits for the window as `restore_result`.
-    let (db, restored) = gizai_core::restore::open(&dir).map_err(|e| e.to_string())?;
-    if let Some(r) = &restored {
-        eprintln!("hersir: {}", r.message);
-        // GA-359: restored from the first screen (Restore from Hersir Cloud), the data has its own team, so the first
-        // start's onboarding, which this computer's settings kept waiting, no longer waits.
-        if r.ok
-            && let Err(e) = gizai_core::onboarding::skip(&db)
-        {
-            eprintln!("hersir: skipping the onboarding after the restore failed: {e}");
-        }
-    }
-    timed.part("the database");
-    let seed = if default_agents {
-        gizai_core::seed::ensure_seed_with_agents(&db, &display_name(), clis::codex_at_first_start)
-    } else {
-        gizai_core::seed::ensure_seed(&db, &display_name())
-    }.map_err(|e| e.to_string())?;
-    // A script on a new, empty data folder (HERSIR_SKIP_ONBOARDING=1) starts as if the onboarding was skipped.
-    onboarding::skip_at_start(&db);
-    // A test Hersir on real repositories (HERSIR_PAUSE_AGENTS=1, scripts/try-setup.sh) starts with its agents paused.
-    runs::pause_at_start(&db);
-    // GA-255, once: a lead agent still named as a new install named it before is named Chief now.
-    match gizai_core::seed::old_lead_to_chief(&db, &seed.you_id) {
-        Ok(0) => {}
-        Ok(n) => eprintln!("hersir: named {n} lead agents Chief (they had the old default name)"),
-        Err(e) => eprintln!("hersir: naming the lead agent Chief failed: {e}"),
-    }
-    // Memory (GA-258), once: the Chief's notes move from Team Lead/ to Chief/ and the links to them follow, after a backup
-    // of the database (backups/gizai-before-chief-folder-<time>.db). When it fails, nothing moves: the next start tries again.
-    match gizai_core::memory::lead_folder_to_chief(&db, &seed.you_id, || backup_data_dir(&dir, "before-chief-folder").map(|_| ())) {
-        Ok(Some(m)) if m.moved + m.relinked + m.instructions > 0 => {
-            eprintln!("hersir: moved {} of the Chief's notes from Team Lead/ to Chief/ ({} with a new name, as Chief/ had their name already); \
-                       rewrote the links in {} notes and docs, and Team Lead/ in {} agents' instructions", m.moved, m.renamed.len(), m.relinked, m.instructions);
-        }
-        Ok(_) => {}
-        Err(e) => eprintln!("hersir: moving the Chief's notes from Team Lead/ to Chief/ failed, so they stay where they are: {e}"),
-    }
-    // Memory (GA-96): a group of agents sharing one folder whose owner was removed goes on with its next agent.
-    if let Err(e) = gizai_core::memory::ensure_groups(&db, &seed.you_id) {
-        eprintln!("hersir: handing shared memory folders on failed: {e}");
-    }
-    // Memory (GA-172): once, the learned lines in the agents' Notes move to their notes per project, Agents/<name>/<KEY>.
-    match gizai_core::memory::learned_to_projects(&db, &seed.you_id) {
-        Ok(0) => {}
-        Ok(n) => eprintln!("hersir: moved {n} learned lines from the agents' Notes to their notes per project"),
-        Err(e) => eprintln!("hersir: moving the agents' learned lines to their notes per project failed: {e}"),
-    }
-    // Memory (GA-19): agents made before it get their own folder, Agents/<name>/, with a Notes note.
-    if let Err(e) = gizai_core::memory::ensure_agent_folders(&db) {
-        eprintln!("hersir: making the agents' memory folders failed: {e}");
-    }
-    timed.part("the seed");
-    // GA-211: first, whatever a previous Gizai (one that crashed, or was killed) left running in this data folder's slice
-    // for agent runs ends: its runs' CLIs and what they started, a browser started detached too. Linux with the slice; a
-    // Gizai with another data folder has another slice, which this never touches.
-    run_memory::end_leftovers_at_start(&dir);
-    // Runs a previous Gizai left running: end their claude process groups (only when /proc proves they are
-    // ours), save where a card's run ended (a chat answer has no worktree of its own), then mark them interrupted
-    // and release their cards. GA-322: first, Hersir's git in each project's card worktrees gets its git folders from
-    // the project's repository, never from files in the worktree (`worktree::card_folder`).
-    card_folders(&db, &dir);
-    for r in gizai_core::runs::active(&db).unwrap_or_default() {
-        if let (Some(pid), Some(wt)) = (r.pid, r.worktree_path.as_deref()) {
-            gizai_agents::process::end_orphan_group(pid as u32, std::path::Path::new(wt));
-        }
-        // and its preview (GA-182), which works in the same worktree, or a folder inside it (`cd web && …`), in a
-        // process group of its own
-        if let (Some(wt), Ok(Some(note))) = (r.worktree_path.as_deref(), gizai_core::screenshots::run_note(&db, &r.id))
-            && let Some(pid) = note.preview_pid
-        {
-            gizai_agents::process::end_orphan_group_within(pid, std::path::Path::new(wt));
-        }
-        if let (Some(_), Some(wt)) = (&r.task_id, r.worktree_path.as_deref()) {
-            runs::record_head(&db, &r.id, std::path::Path::new(wt));
-        }
-    }
-    let _ = gizai_core::runs::recover_interrupted(&db);
-    // Questions that waited for the Chief (GA-70): its run on them is gone, so they go to you.
-    if let Err(e) = gizai_core::questions::recover(&db) {
-        eprintln!("hersir: sending the questions that waited for the Chief to the Inbox failed: {e}");
-    }
-    // Messages queued in a chat wait for Send now: the answer they waited for is gone.
-    let _ = gizai_core::chat::hold_all_queues(&db);
-    chat::remove_stray_configs(&dir);
-    // Images pasted into a chat a day ago or more (GA-304): sending copied them into the file store, and a message not
-    // sent then is gone with the Hersir that wrote it.
-    let pasted = pasted::clear_old(&dir, gizai_core::ids::now_ms());
-    if pasted > 0 {
-        eprintln!("hersir: removed {pasted} images pasted into a chat a day ago or more");
-    }
-    timed.part("the recovery");
-    housekeeping(&db, &dir);
-    timed.part("the housekeeping");
-    let mcp_socket = mcp::socket_path(&dir);
-    let keychain = gizai_agents::secrets::from_env();
-    // GA-404: the terminal key, under its own service (Hersir), or in the same file as every secret in a test run
-    let terminal_keychain: Arc<dyn gizai_agents::secrets::Keychain> = match gizai_agents::secrets::fake_file() {
-        Some(_) => keychain.clone(),
-        None => Arc::new(gizai_agents::secrets::OsKeychain::new(gizai_mcp::paths::TERMINAL_KEY_SERVICE)),
-    };
-    let tokens = Arc::new(gizai_agents::oauth::TokenStore::new(keychain.clone()));
-    let libreoffice = Arc::new(gizai_agents::libreoffice::LibreOffice::new(dir.join("libreoffice")));
-    // GA-373: what this computer tells its window also goes to the devices that watch it, as they asked (`remote::events`)
-    let remote = Arc::new(remote::Remote::default());
-    let notify = remote::events::tap(remote.clone(), notify);
-    let st = AppState { keychain, tokens, db: Arc::new(db), you_id: seed.you_id, data_dir: dir, runs: Arc::new(runs::RunManager::default()),
-                  run_memory: Arc::new(Default::default()), temp_base: gizai_agents::worktree::temp_base(), mcp_socket,
-                  mcp_shim: mcp::shim_bin(), claude_desktop_dir: gizai_agents::claude_desktop::folder(), chat: Arc::new(chat::ChatManager::default()), code: Arc::new(code::Copies::default()), pulls: Arc::new(pulls::PullChecks::default()),
-                  changes: Arc::new(changes::PullDiffs::default()), editor: Arc::new(editor::Fetches::default()),
-                  github: Arc::new(github::Logins::default()), updates: Arc::new(update::Updates::default()), _lock: Arc::new(lock), notify,
-                  desktop: notifications::Desktop::silent(), inbox: Arc::new(notifications::Watch::default()),
-                  terminals: Arc::new(gizai_agents::terminal::Terminals::default()), streams: Arc::new(stream::Streams::default()),
-                  backups: Arc::new(backups::Backups::default()), restores: Arc::new(restore::Restores::default()),
-                  cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice, terminal_keychain,
-                  clients: Arc::new(client::Clients::default()), chief: Arc::new(chief_terminal::ChiefTerminal::default()) };
-    // GA-102: the Chief's calls that wait for your approval stay waiting; one approved while Gizai closed counts as
-    // failed, so it never runs twice, and its chat says so.
-    pending::at_start(&st);
-    timed.part("the calls that wait for approval");
-    eprintln!("hersir: {}", timed.said());
-    Ok(st)
-}
-
-/// The parts of the start and how long each took (GA-191, `open_data`).
-struct Timed {
-    at: std::time::Instant,
-    began: std::time::Instant,
-    parts: Vec<(&'static str, std::time::Duration)>,
-}
-
-impl Timed {
-    fn start() -> Timed {
-        let now = std::time::Instant::now();
-        Timed { at: now, began: now, parts: vec![] }
-    }
-
-    /// The part `what` ended now.
-    fn part(&mut self, what: &'static str) {
-        let now = std::time::Instant::now();
-        self.parts.push((what, now - self.at));
-        self.at = now;
-    }
-
-    /// "the start took 182 ms: the lock 0 ms, the database 41 ms, …".
-    fn said(&self) -> String {
-        let ms = |d: std::time::Duration| d.as_millis();
-        let parts: Vec<String> = self.parts.iter().map(|(what, d)| format!("{what} {} ms", ms(*d))).collect();
-        format!("the start took {} ms: {}", ms(self.at - self.began), parts.join(", "))
-    }
 }
 
 /// Hersir's app as the engine sees it (`App`): its window, its desktop notifications and its exit.
@@ -645,87 +314,6 @@ fn appindicator_found() -> bool {
         // SAFETY: dlopen with a NUL-terminated name; the handle is kept, never closed.
         !unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) }.is_null()
     })
-}
-
-/// Gizai for a test, on the data in `dir/data`. Its first start adds no agents: a new install's five would take the
-/// test's cards, and would start the real Claude Code when the test hasn't set a fake one. Tests add the agents they
-/// need; `open_state` starts like a new install.
-#[doc(hidden)]
-pub fn test_state(dir: &std::path::Path) -> AppState {
-    let mut st = open_data(dir.join("data"), Arc::new(|_| {}), false, None).expect("test state");
-    // Tests keep their runs' temp folders in their own folder too, never in /var/tmp.
-    st.temp_base = dir.join("run-temp");
-    // Tests keep their socket in their own folder, never in the real runtime dir.
-    #[cfg(unix)]
-    {
-        st.mcp_socket = st.data_dir.join("mcp.sock");
-    }
-    // Windows: a named pipe, not a file; its name is per data folder already, so a test's is its own.
-    #[cfg(windows)]
-    {
-        st.mcp_socket = mcp::socket_path(&st.data_dir);
-    }
-    // GA-338: never the real Claude Desktop's settings in tests: a folder of the test's own, not made yet (as if Claude
-    // Desktop isn't installed); a test that wants it installed makes the folder.
-    st.claude_desktop_dir = Some(dir.join("claude-desktop"));
-    // Never the real keychain in tests: one in memory, unless the test names a file for it (a debug build only: a test
-    // built with --release gets the one in memory, as `secrets::from_env` would give it the system's).
-    if gizai_agents::secrets::fake_file().is_none() {
-        st.keychain = Arc::new(gizai_agents::secrets::MemoryKeychain::default());
-        st.tokens = Arc::new(gizai_agents::oauth::TokenStore::new(st.keychain.clone()));
-        // GA-404: the terminal key too (`open_data` gave it the system's keychain, under the service Hersir)
-        st.terminal_keychain = st.keychain.clone();
-    }
-    // Never the real Hersir Cloud in tests (GA-359): an address on this computer where nothing answers, until a test points
-    // it at the fake one (`cloud::Cloud::set_config`).
-    st.cloud.set_config(cloud::Config { server: "http://127.0.0.1:9".into(), client_id: cloud::CLIENT_ID.into(), entitlement_key: None });
-    // Never the system's keep-awake in tests (GA-325): it is only remembered (`remote::Remote::awake_held`). The doorbell
-    // starts only when a test starts it (`remote::start`).
-    st.remote.hold_for_tests();
-    // No LibreOffice in tests, wherever it is installed (GA-311): a test that wants it sets `program` (Find for the real
-    // one, At for a fake), and may set a shorter `limit`.
-    st.libreoffice = Arc::new(gizai_agents::libreoffice::LibreOffice {
-        program: gizai_agents::libreoffice::Program::Missing, ..(*st.libreoffice).clone()
-    });
-    st
-}
-
-/// A task in To do, labelled `label` and assigned to a "<Label> Agent" (role `label`; a new agent lands on its role's
-/// usual columns), in project KADE (repo `repo`). Labels don't route: the assignment makes that agent start it. Reuses
-/// the project and the agent on later calls.
-#[doc(hidden)]
-pub fn test_task(st: &AppState, repo: &str, label: &str) -> String {
-    use gizai_core::model::*;
-    let db = &st.db;
-    let project = match gizai_core::projects::list(db).unwrap().into_iter().find(|p| p.key == "KADE") {
-        Some(p) => p.id,
-        None => gizai_core::projects::create(db, &st.you_id, ProjectInput { name: "Kade".into(), key: "KADE".into(),
-            repo_path: Some(repo.to_string()).filter(|r| !r.is_empty()), ..Default::default() }).unwrap(),
-    };
-    let team_id = gizai_core::team::list(db).unwrap()[0].id.clone();
-    let team = gizai_core::team::get(db, &team_id).unwrap();
-    let agent = match team.members.iter().find(|m| m.kind == "agent" && m.role_key == label) {
-        Some(m) => m.actor_id.clone(),
-        None => {
-            let name = format!("{}{} Agent", label[..1].to_uppercase(), &label[1..]);
-            gizai_core::team::add_agent(db, &st.you_id, &team_id, AgentInput { name, role_key: label.into(), ..Default::default() }).unwrap()
-        }
-    };
-    let todo = team.states.iter().find(|s| s.category == "ready").unwrap().id.clone();
-    let lbl = team.labels.iter().find(|l| l.name == label).unwrap().id.clone();
-    let t = gizai_core::tasks::create(db, &st.you_id, TaskInput { project_id: project, title: "Export invoices as CSV".into(), state_id: Some(todo),
-        label_ids: vec![lbl], assignee_id: Some(agent), ..Default::default() }).unwrap();
-    t
-}
-
-/// GA-404: `hersir --background` starts Hersir with its window hidden, as after closing it: its agents, board checks, chat,
-/// Remote, the tray and the socket run, and opening Hersir later shows its window. When Hersir runs already it changes
-/// nothing (`started_again`). The terminal app starts Hersir so when it isn't running.
-pub const BACKGROUND: &str = "--background";
-
-/// Whether a start's arguments ask for `--background`.
-pub fn background_start<S: AsRef<str>>(args: &[S]) -> bool {
-    args.iter().any(|a| a.as_ref() == BACKGROUND)
 }
 
 /// Hersir was started again on the same data (the launcher, the hersir command): its window comes forward, also when it

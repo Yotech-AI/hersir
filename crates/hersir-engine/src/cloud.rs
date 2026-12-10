@@ -41,7 +41,6 @@ use gizai_core::{files, ids, settings};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
-pub use crate::commands::cloud::*;
 use crate::runs::Note;
 
 /// Hersir Cloud itself.
@@ -858,7 +857,7 @@ fn register(st: &AppState, cfg: &Config, browser_token: &str) -> Result<(), Stri
 }
 
 /// This computer's name as Hersir knows it (its `devices` row), 1 to 255 characters: "Hersir on Linux" when it has none.
-pub(crate) fn computer_name(st: &AppState) -> String {
+pub fn computer_name(st: &AppState) -> String {
     let name = gizai_core::devices::this_name(&st.db).unwrap_or_default();
     let name: String = name.trim().chars().take(255).collect();
     if name.is_empty() { gizai_core::devices::fallback_name() } else { name }

@@ -30,8 +30,6 @@ use serde_json::Value;
 use super::noise::Answer;
 use super::{Remote, events, files, lock, noise, pairing};
 use crate::AppState;
-pub use crate::commands::remote::forward::*;
-pub use super::invoke::{handler, open_here};
 use crate::runs::Note;
 
 /// How long the window waits for a host's answer to a forwarded command: a host that goes meanwhile fails it sooner

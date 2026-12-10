@@ -2173,15 +2173,14 @@ name = "gizai"
 version = "0.24.0"
 dependencies = [
  "base64 0.22.1",
- "getrandom 0.4.3",
  "gizai-agents",
  "gizai-cloud-client",
  "gizai-core",
  "gizai-docs",
  "gizai-mcp",
  "gtk",
+ "hersir-engine",
  "image",
- "keepawake",
  "libc",
  "notify-rust",
  "rusqlite",
@@ -2199,7 +2198,6 @@ dependencies = [
  "webkit2gtk",
  "windows-sys 0.61.2",
  "windows-version",
- "zeroize",
 ]
 
 [[package]]
@@ -2511,6 +2509,30 @@ name = "hermit-abi"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
+
+[[package]]
+name = "hersir-engine"
+version = "0.24.0"
+dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.4.3",
+ "gizai-agents",
+ "gizai-cloud-client",
+ "gizai-core",
+ "gizai-docs",
+ "gizai-mcp",
+ "image",
+ "keepawake",
+ "libc",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
 
 [[package]]
 name = "hersir-tui"

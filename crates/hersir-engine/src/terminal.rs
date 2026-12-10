@@ -21,7 +21,6 @@ use std::sync::Arc;
 use gizai_agents::terminal::{self, Changed, Output, Place, Start, Taken, TerminalSession};
 
 use crate::AppState;
-pub use crate::commands::terminal::*;
 use crate::runs::Note;
 
 type R<T> = Result<T, String>;

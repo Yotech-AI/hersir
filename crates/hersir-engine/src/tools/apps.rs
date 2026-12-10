@@ -2,7 +2,7 @@
 //! Claude Desktop's chat.
 //!
 //! - One view, [`APP_URI`]: the single HTML file `npm run build` makes from src/widget (`vite build --mode mcp-app`, into
-//!   src-tauri/mcp-app), embedded by build.rs. Without that build (cargo alone) it is a page that says so.
+//!   crates/hersir-engine/mcp-app), embedded by build.rs. Without that build (cargo alone) it is a page that says so.
 //! - Three tools for Claude Desktop's token (`GizaiTools::desktop`), offered only when it declared the extension
 //!   ([`tools`]): [`SHOW`] for the model, whose result shows the view, and for the view alone (`visibility: ["app"]`)
 //!   [`VIEW_READ`], what the view shows as it is now, and board_changes (GA-344, `super::BOARD_CHANGES`), what changed

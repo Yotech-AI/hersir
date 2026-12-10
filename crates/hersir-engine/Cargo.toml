@@ -1,0 +1,42 @@
+[package]
+name = "hersir-engine"
+description = "Hersir's engine: its data, start-up and background work (agents' runs, the Chief, Remote, the socket, backups), without a window"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+# Never tauri, a Tauri plugin, gtk or webkit2gtk, also not through another crate (GA-440): Hersir without its window builds
+# and runs on a system that has none of them.
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+gizai-core = { path = "../gizai-core" }
+gizai-agents = { path = "../gizai-agents" }
+sha2 = { workspace = true }
+# The docs server's key, new each time Hersir starts (src/docs_server.rs, GA-362).
+getrandom = { workspace = true }
+gizai-docs = { path = "../gizai-docs" }
+gizai-mcp = { path = "../gizai-mcp" }
+# Hersir Cloud's client (GA-358): Cloud Backup's keys, chunks, entitlement, backup and restore (see src/cloud.rs).
+gizai-cloud-client = { path = "../gizai-cloud-client" }
+# Hersir on your other computers (GA-325, src/remote/): keeping this computer awake while Use from other devices is on
+# (systemd-inhibit and the screensaver over D-Bus, IOKit on macOS, SetThreadExecutionState on Windows); the remote tables;
+# base64 for the pairing's keys and MACs; the session keys wiped after use.
+keepawake = "0.6"
+rusqlite = { workspace = true }
+base64 = "0.22"
+zeroize = "1"
+tokio = { workspace = true, features = ["signal"] }
+libc = { workspace = true }
+# An image pasted into the Chief Chat, saved as a PNG (src/pasted.rs): the version and the one format the app's clipboard
+# plugin already uses, so no new crate.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# The chat tools' named pipe (src/mcp.rs), logging off (src/quit.rs) and Hersir's log (src/logs.rs: stdout and stderr into
+# the file, Hersir's own memory) on Windows.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_Console", "Win32_System_ProcessStatus", "Win32_System_Power", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true }

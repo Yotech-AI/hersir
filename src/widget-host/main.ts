@@ -1,7 +1,7 @@
 // GA-343, GA-345, GA-349: the stand-in host (mcp-host.html, `npm run mcp-host`), for development and QA only: never in
 // the app's build nor in the view's file. It plays Claude Desktop's side of MCP Apps' bridge, so the view can be seen to
 // draw, poll, write and follow the theme without Claude Desktop:
-// - it loads the view as built (src-tauri/mcp-app/mcp-app.html, at /built/mcp-app.html) into an iframe with
+// - it loads the view as built (crates/hersir-engine/mcp-app/mcp-app.html, at /built/mcp-app.html) into an iframe with
 //   sandbox="allow-scripts" and srcdoc, so the view has an opaque origin and no server, as in Claude;
 // - it answers ui/initialize with a host context (theme, display modes), then sends show's input and result: the board
 //   ({"view": "board", "id": "GA"}, or no id for every project), a card or the Chief's thread, as "Show" picks;

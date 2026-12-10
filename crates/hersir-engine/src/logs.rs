@@ -30,7 +30,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
-pub use crate::commands::logs::*;
 
 /// The logs folder in the data folder.
 pub const FOLDER: &str = "logs";
@@ -412,9 +411,17 @@ fn point_std_to(_log: &File) -> std::io::Result<()> {
     Err(std::io::Error::other("not on this system"))
 }
 
+/// The window's web view, as the first line names it on Linux: "WebKitGTK 2.50.1". None in a Hersir without a window.
+static WEB_VIEW: OnceLock<String> = OnceLock::new();
+
+/// Names the window's web view in the first line. For the app, before `start`: the engine has none and can't tell.
+pub fn web_view(name: String) {
+    let _ = WEB_VIEW.set(name);
+}
+
 /// This system as the first line names it. Linux: uname's name, release and machine, with the distribution, the
-/// session (Wayland or X11, the desktop) and WebKitGTK's version. macOS: its version, Darwin's and the machine. Windows:
-/// its name and the machine. What the system doesn't say is left out.
+/// session (Wayland or X11, the desktop) and WebKitGTK's version (`web_view`). macOS: its version, Darwin's and the
+/// machine. Windows: its name and the machine. What the system doesn't say is left out.
 pub fn system() -> String {
     #[cfg(target_os = "linux")]
     {
@@ -427,14 +434,9 @@ pub fn system() -> String {
         if !session.is_empty() {
             said.push(session.join(", "));
         }
-        // SAFETY: plain calls without arguments into WebKitGTK, which Hersir links.
-        let (major, minor, micro) = unsafe {
-            use webkit2gtk::ffi::{webkit_get_major_version, webkit_get_micro_version, webkit_get_minor_version};
-            (webkit_get_major_version(), webkit_get_minor_version(), webkit_get_micro_version())
-        };
-        said.push(format!("WebKitGTK {major}.{minor}.{micro}"));
+        said.extend(WEB_VIEW.get().cloned());
         let base = uname().unwrap_or_else(|| format!("Linux {}", std::env::consts::ARCH));
-        format!("{base} ({})", said.join("; "))
+        if said.is_empty() { base } else { format!("{base} ({})", said.join("; ")) }
     }
     #[cfg(target_os = "macos")]
     {

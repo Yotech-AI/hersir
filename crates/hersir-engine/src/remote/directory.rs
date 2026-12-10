@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 
 use super::{hosts_changed, noise, now, pairing};
 use crate::AppState;
-pub use crate::commands::remote::directory::*;
 
 /// How long a device waits for a host's directory.
 const LIMIT: std::time::Duration = std::time::Duration::from_secs(30);

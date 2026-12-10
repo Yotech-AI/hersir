@@ -21,8 +21,10 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# Everything that isn't the window's (GA-440): the data, agents' runs, the Chief's chat, Remote, the socket, backups.
+hersir-engine = { path = "../crates/hersir-engine" }
 # macos-private-api: the see-through window on macOS (tauri.conf.json: macOSPrivateApi), for the glass (GA-292). Pinned to its
-# minor version (GA-373): the window's commands for another computer go through tauri::ipc::Invoke (src/remote/forward.rs),
+# minor version (GA-373): the window's commands for another computer go through tauri::ipc::Invoke (src/remote/invoke.rs),
 # which Tauri doesn't keep stable from one minor version to the next; its test says when a new one changes it.
 tauri = { version = "~2.12", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-dialog = "2"
@@ -30,50 +32,43 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 gizai-core = { path = "../crates/gizai-core" }
 gizai-agents = { path = "../crates/gizai-agents" }
-sha2 = { workspace = true }
-# The docs server's key, new each time Hersir starts (src/docs_server.rs, GA-362).
-getrandom = { workspace = true }
 gizai-docs = { path = "../crates/gizai-docs" }
 gizai-mcp = { path = "../crates/gizai-mcp" }
-# Hersir Cloud's client (GA-358): Cloud Backup's keys, chunks, entitlement, backup and restore (see src/cloud.rs).
-gizai-cloud-client = { path = "../crates/gizai-cloud-client" }
-# Hersir on your other computers (GA-325, src/remote/): keeping this computer awake while Use from other devices is on
-# (systemd-inhibit and the screensaver over D-Bus, IOKit on macOS, SetThreadExecutionState on Windows); the remote tables;
-# base64 for the pairing's keys and MACs; the session keys wiped after use.
-keepawake = "0.6"
+# What a device did on this host (src/remote/dispatch.rs, remote_log).
 rusqlite = { workspace = true }
-base64 = "0.22"
-zeroize = "1"
-tokio = { workspace = true, features = ["signal"] }
+tokio = { workspace = true }
 tauri-plugin-opener = "2"
 libc = { workspace = true }
 tauri-plugin-single-instance = "2"
 # Reading the clipboard's text for a terminal's Ctrl+Shift+V on Linux (the window's only clipboard right), and its image
-# in Rust for one pasted into the Chief Chat (src/pasted.rs); the same version as the npm package
+# in Rust for one pasted into the Chief Chat (src/commands/pasted.rs); the same version as the npm package
 # @tauri-apps/plugin-clipboard-manager.
 tauri-plugin-clipboard-manager = "2.4.2"
-# Desktop notifications (see src/notifications.rs): tauri-plugin-notification can't tell a click on Linux, this can.
+# Desktop notifications (see src/desktop.rs): tauri-plugin-notification can't tell a click on Linux, this can.
 notify-rust = "4.18"
-# An image pasted into the Chief Chat, saved as a PNG (src/pasted.rs): the version and the one format the clipboard
-# plugin's arboard already uses, so no new crate.
-image = { version = "0.25", default-features = false, features = ["png"] }
 
-# Ends WebKit's page process before Gizai quits (see src/quit.rs); with GTK, the paste guard's self-test step (see
+# Ends WebKit's page process before Gizai quits (see src/web_content.rs); with GTK, the paste guard's self-test step (see
 # src/paste_guard.rs) makes WebKit paste and puts a text on the clipboard.
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "2.0", features = ["v2_34"] }
 gtk = "0.18"
 
-# The chat tools' named pipe (src/mcp.rs), logging off (src/quit.rs), the notifications' app identity, and Hersir's log
-# (src/logs.rs: stdout and stderr into the file, Hersir's own memory) on Windows; the Windows build, to tell Windows 11
-# (Mica) from an older one for the glass (src/glass.rs; Tauri's window effects use it too).
+# The notifications' app identity (src/lib.rs) and the terminal's console for --version and --help (src/main.rs) on
+# Windows; the Windows build, to tell Windows 11 (Mica) from an older one for the glass (src/glass.rs; Tauri's window
+# effects use it too).
 [target.'cfg(windows)'.dependencies]
 windows-version = "0.1.7"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_Console", "Win32_System_ProcessStatus", "Win32_System_Power", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_Shell"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }
 tokio = { workspace = true }
-# GA-373 QA: tauri::test's mock app and window, for the tests of the window's forwarding handler (remote/forward.rs) and of
+# Tests of what the engine does (the window's commands on it, pasted images, Remote and Hersir Cloud with a fake server);
+# the versions hersir-engine uses.
+gizai-cloud-client = { path = "../crates/gizai-cloud-client" }
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png"] }
+sha2 = { workspace = true }
+# GA-373 QA: tauri::test's mock app and window, for the tests of the window's forwarding handler (remote/invoke.rs) and of
 # a host running its devices' calls with the real commands (remote::dispatch::tauri_runner). Tests only; no new crate.
 tauri = { version = "~2.12", features = ["test"] }

@@ -32,12 +32,10 @@
 //! points it at the fake Hersir Cloud through `cloud::Cloud::set_config` (Reverb is on the fake's own port).
 pub mod check_web;
 pub mod directory;
-pub mod dispatch;
 pub mod doorbell;
 pub mod events;
 pub mod files;
 pub mod forward;
-pub mod invoke;
 pub mod noise;
 pub mod pairing;
 pub mod push;
@@ -51,7 +49,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::AppState;
-pub use crate::commands::remote::*;
 use crate::runs::Note;
 
 /// This computer's settings (`scope::THIS_COMPUTER`): the switch…
@@ -844,7 +841,7 @@ pub(crate) fn wait_until(st: &AppState, limit: Duration, mut done: impl FnMut(&m
 }
 
 /// Now, in ms.
-pub(crate) fn now() -> i64 {
+pub fn now() -> i64 {
     ids::now_ms()
 }
 

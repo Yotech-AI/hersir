@@ -52,7 +52,6 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::AppState;
-pub use crate::commands::chief_terminal::*;
 use crate::runs::Note;
 
 type R<T> = Result<T, String>;

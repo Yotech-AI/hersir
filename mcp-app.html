@@ -6,8 +6,9 @@
     <title>Hersir board</title>
   </head>
   <body>
-    <!-- GA-343: the board view for Claude Desktop (MCP Apps). npm run build makes it one file, src-tauri/mcp-app/mcp-app.html,
-         which Hersir embeds and serves as ui://hersir/app.html. Never part of the app's own build. -->
+    <!-- GA-343: the board view for Claude Desktop (MCP Apps). npm run build makes it one file,
+         crates/hersir-engine/mcp-app/mcp-app.html, which Hersir embeds and serves as ui://hersir/app.html. Never part of the
+         app's own build. -->
     <div id="root"></div>
     <script type="module" src="/src/widget/main.tsx"></script>
   </body>

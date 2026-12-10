@@ -24,7 +24,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::AppState;
-pub use crate::commands::docs_server::*;
 
 /// The ports tried, in order: the first free one serves.
 pub const PORTS: std::ops::RangeInclusive<u16> = 4380..=4399;

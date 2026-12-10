@@ -314,7 +314,7 @@ pub(crate) fn end_hosted(st: &AppState, device_id: &str, why: Option<&str>) {
 }
 
 /// Ends every device's session on this host (*Disconnect*, the switch off, quitting).
-pub(crate) fn end_all_hosted(st: &AppState, why: &str) {
+pub fn end_all_hosted(st: &AppState, why: &str) {
     let ids: Vec<String> = lock(&st.remote.live).host_sessions.keys().cloned().collect();
     for id in ids {
         end_hosted(st, &id, Some(why));

@@ -28,7 +28,6 @@ use gizai_core::folders::Places;
 use gizai_core::model::Project;
 
 use crate::AppState;
-pub use crate::commands::editor::*;
 use crate::runs::Note;
 
 type R<T> = Result<T, String>;

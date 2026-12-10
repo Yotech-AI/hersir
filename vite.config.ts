@@ -19,7 +19,7 @@ const browserPage = (): Plugin => ({
 });
 
 /** GA-343: the board view for Claude Desktop, as `npm run build` makes it (`vite build --mode mcp-app`). */
-const MCP_APP = fileURLToPath(new URL("src-tauri/mcp-app/mcp-app.html", import.meta.url));
+const MCP_APP = fileURLToPath(new URL("crates/hersir-engine/mcp-app/mcp-app.html", import.meta.url));
 
 /** GA-343: in the mcp-host mode the address without a page is mcp-host.html, the stand-in host, and /built/mcp-app.html
  *  is the board view's one file as built, read again at each request. */
@@ -182,11 +182,11 @@ const preview = (port: number) => ({ host: "127.0.0.1", port: Number(process.env
 // 0.17.0; 1430 without either). The build below
 // has only index.html, so the app never contains it.
 // GA-343: `vite build --mode mcp-app` (in npm run build) makes the board view for Claude Desktop, mcp-app.html and
-// src/widget, into one HTML file in src-tauri/mcp-app, which Hersir embeds (src-tauri/build.rs). `vite --mode mcp-host`
-// (npm run mcp-host) serves the stand-in host page for development and QA (mcp-host.html, src/widget-host/), at the
-// preview port (1431 without one); neither build has it.
+// src/widget, into one HTML file in crates/hersir-engine/mcp-app, which Hersir embeds (that crate's build.rs).
+// `vite --mode mcp-host` (npm run mcp-host) serves the stand-in host page for development and QA (mcp-host.html,
+// src/widget-host/), at the preview port (1431 without one); neither build has it.
 // `vite build --mode docs-web` (in npm run build) makes a project's Docs page for a browser, docs.html and src/docs, into one
-// HTML file in src-tauri/docs-web, which Hersir embeds (src-tauri/build.rs) and its docs server serves.
+// HTML file in crates/hersir-engine/docs-web, which Hersir embeds (that crate's build.rs) and its docs server serves.
 // GA-396: `vite build --mode web` (npm run build:web) makes the PWA, web.html and src/web, as static files in dist-web
 // (index.html and its assets), for app.hersir.dev; `vite --mode web` (npm run web) serves it for development at the
 // preview port (1432 without one), and `vite preview --mode web` serves the build. Neither the app's build nor its other
@@ -225,7 +225,7 @@ export default defineConfig(({ mode }) => {
       // one file, so the docs server's Content-Security-Policy allows its one script by hash; no modulepreload polyfill,
       // which fetches
       build: {
-        target: "es2022", outDir: "src-tauri/docs-web", emptyOutDir: false, chunkSizeWarningLimit: 2000, modulePreload: false,
+        target: "es2022", outDir: "crates/hersir-engine/docs-web", emptyOutDir: false, chunkSizeWarningLimit: 2000, modulePreload: false,
         rolldownOptions: { input: "docs.html" },
       },
     };
@@ -238,7 +238,7 @@ export default defineConfig(({ mode }) => {
       build: {
         // Claude Desktop draws a view in its Chromium; one file, every script, style and font inlined. No modulepreload
         // polyfill: one file has nothing to preload, and the view makes no network call (that polyfill fetches).
-        target: "es2022", outDir: "src-tauri/mcp-app", emptyOutDir: false, chunkSizeWarningLimit: 2000, modulePreload: false,
+        target: "es2022", outDir: "crates/hersir-engine/mcp-app", emptyOutDir: false, chunkSizeWarningLimit: 2000, modulePreload: false,
         rolldownOptions: { input: "mcp-app.html" },
       },
     };
