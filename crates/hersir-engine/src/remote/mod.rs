@@ -278,8 +278,8 @@ pub struct Remote {
     pub(crate) pushed: Mutex<HashMap<(String, push::PushKind), Instant>>,
 }
 
-/// Sets the tray item's text (the app makes the item with its tray). A function rather than the item itself, so `AppState` holds nothing
-/// of Tauri's window runtime: a `tauri::menu::MenuItem<Wry>` there (dropped, or its `set_text`) linked that runtime's
+/// Sets the tray item's text (the app makes the item with its tray). A function rather than the item itself, so `AppState`
+/// holds nothing of Tauri's window runtime: a `tauri::menu::MenuItem<Wry>` there (dropped, or its `set_text`) linked that runtime's
 /// Windows code into every test program that builds an `AppState`, and its imports from comctl32 (SetWindowSubclass,
 /// RemoveWindowSubclass, DefSubclassProc) need the Common Controls v6 manifest, which the test programs didn't have:
 /// they didn't start on Windows (0xc0000139, STATUS_ENTRYPOINT_NOT_FOUND). Those in tests/ have it since GA-376
@@ -797,7 +797,7 @@ pub fn tray_clicked(st: &AppState) {
     });
 }
 
-/// At start (`lib.rs`'s setup): keep-awake as the switch says, and the doorbell.
+/// At start (`crate::start`): keep-awake as the switch says, and the doorbell.
 pub fn start(st: &AppState) {
     apply_awake(st);
     doorbell::start(st);

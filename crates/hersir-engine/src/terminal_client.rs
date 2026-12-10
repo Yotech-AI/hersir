@@ -2,7 +2,7 @@
 //! client API on its socket (contract C1, `client`). It carries your full rights over this Hersir: a secret, like a
 //! GitHub token.
 //!
-//! - Hersir makes it the first time it starts (`ensure`, from `run`'s setup; there is no switch), and again at a start
+//! - Hersir makes it the first time it starts (`ensure`, from `start`; there is no switch), and again at a start
 //!   that finds none that works: none in the keychain, or one the database doesn't know (a restore brought another
 //!   computer's data).
 //! - It is in the keychain only: service `Hersir`, account `terminal:<data dir key>` (`gizai_mcp::paths`),
@@ -82,7 +82,7 @@ pub fn is_key(st: &AppState, token: &str) -> bool {
     matches!(tokens::verify(&st.db, token), Ok(Some(g)) if g.scope == scope())
 }
 
-/// At start (`run`'s setup): the key is made when there is none that works, none in the keychain or one the database
+/// At start (`crate::start`): the key is made when there is none that works, none in the keychain or one the database
 /// doesn't know as the terminal key. Ok(true) when it made one. Never in a headless test run without the file that
 /// stands in for the keychain: the caller says so.
 pub fn ensure(st: &AppState) -> R<bool> {

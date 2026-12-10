@@ -11,7 +11,7 @@
 //! - Being unable to reach it (or GitHub) isn't a mismatch: such a check changes nothing, and the next one comes an hour
 //!   later. So does the next check after a mismatch; after a check that passes, the next comes a day later.
 //! - When: 2 minutes after Hersir starts, then every 10 minutes Hersir looks whether a check is due, by the wall clock,
-//!   so the hours the computer slept count too (`tick`, from lib.rs). Headless test runs don't check, unless
+//!   so the hours the computer slept count too (`tick`, from `crate::start`). Headless test runs don't check, unless
 //!   HERSIR_WEB_URL points the check at a local server; a test can also point it anywhere with
 //!   `Remote::set_web_places` and run it with `check`.
 use std::time::Duration;
@@ -84,7 +84,7 @@ pub fn due(st: &AppState, now: i64) -> bool {
     })
 }
 
-/// The automatic check (lib.rs, every `TICK`): checks when one is due. Returns whether it checked.
+/// The automatic check (`crate::start`, every `TICK`): checks when one is due. Returns whether it checked.
 pub fn tick(st: &AppState, now: i64) -> bool {
     if !due(st, now) {
         return false;

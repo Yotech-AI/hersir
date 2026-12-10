@@ -23,9 +23,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 pub use hersir_engine::{
     App, AppState, BACKGROUND, app, ask_lead, background_start, backup_data_dir, backups, bitbucket, board, chat, claude_desktop, client, clis, code,
-    data_label, folders, git, github, hand, housekeeping, limits, lock_data_dir, mcp, mcp_servers, memory, notifications, onboarding, open,
-    open_state, pending, pulls, quit, readable, restore, run_cpu, run_memory, runs, runtime, shell_path, stream, take_data_dir, terminal_app, tools,
-    update, worktrees,
+    data_label, folders, git, github, hand, housekeeping, limits, lock_data_dir, mcp, mcp_servers, memory, notifications, onboarding, open_state,
+    pending, pulls, quit, readable, restore, run_cpu, run_memory, runs, runtime, shell_path, stream, terminal_app, tools, update, worktrees,
 };
 #[doc(hidden)]
 pub use hersir_engine::{test_state, test_task};
@@ -390,7 +389,7 @@ pub fn run(background: bool) {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         // The window may only read the clipboard's text (capabilities/default.json): a terminal's Ctrl+Shift+V on Linux.
-        // Its image is read in Rust (pasted.rs), for an image pasted into the Chief Chat.
+        // Its image is read in Rust (commands/pasted.rs), for an image pasted into the Chief Chat.
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(move |app| {
             if let (Some(label), Some(w)) = (data_label(&dir), app.get_webview_window("main")) {
@@ -402,7 +401,7 @@ pub fn run(background: bool) {
             runtime::give(tauri::async_runtime::handle().inner().clone());
             // The data folder's lock first: a Hersir refused here (another one holds this data folder, from another login
             // session) says so where it was started, and keeps no log.
-            let lock = match take_data_dir(&dir) {
+            let lock = match hersir_engine::take_data_dir(&dir) {
                 Ok(lock) => lock,
                 Err(e) => {
                     eprintln!("hersir: {e}");
@@ -416,7 +415,7 @@ pub fn run(background: bool) {
             if let Err(e) = logs::start(&dir, !cfg!(debug_assertions) && !test_run) {
                 eprintln!("hersir: Hersir keeps no log of this start: {e}");
             }
-            let state = match open(dir.clone(), window.clone(), lock) {
+            let state = match hersir_engine::open(dir.clone(), window.clone(), lock) {
                 Ok(s) => s,
                 Err(e) => {
                     eprintln!("hersir: {e}");
@@ -427,177 +426,19 @@ pub fn run(background: bool) {
                 }
             };
             app.manage(state.clone());
-            // Memory for agent runs (GA-202): from now on agent processes start in this Gizai's own slice on Linux, which
-            // Settings → Runs limits; Gizai itself stays outside it.
-            run_memory::start(&state);
-            // GA-369: no queue start while this computer is busy; a headless test run doesn't wait for the test machine
-            if !test_run {
-                state.run_memory.watch_cpu();
-            }
-            // Memory (GA-85): the notes agents kept in Claude Code's own memory come into Gizai's, each file once. Not in
-            // headless test and screenshot runs: they run in your own home folder, with your Claude Code accounts.
-            if !test_run {
-                let st = state.clone();
-                tauri::async_runtime::spawn_blocking(move || memory::import_claude(&st));
-            }
-            // Every minute Hersir's log says it is alive, with its runs at work and memory (GA-281).
-            logs::watch(state.clone());
-            quit::on_signals(&state, &window);
-            // The tray icon, with Open Gizai and Quit Gizai completely: closing the window only hides it.
-            if let Err(e) = tray(app) {
-                eprintln!("hersir: the tray icon could not start: {e}");
-            }
-            // Hersir on your other computers (GA-325): keep-awake as the switch says, and the doorbell (Reverb), which waits
-            // while this computer isn't signed in to Hersir Cloud. As a host, it runs its devices' calls through the
-            // allowlist (GA-373, `remote::dispatch`): the same commands as the window's, below.
+            // As a host, Hersir runs its devices' calls through the allowlist (GA-373, `remote::dispatch`): the same commands
+            // as the window's, below.
             state.remote.set_handler(remote::dispatch::handler(remote::dispatch::tauri_runner(app.handle().clone())));
-            remote::start(&state);
             // The terminal app (GA-404): its calls on the socket run the window's commands, Remote's allowlist and this
             // computer's own (`dispatch::LOCAL`), as the terminal ("Terminal", scope full).
             state.clients.set_handler(remote::dispatch::terminal_handler(remote::dispatch::terminal_runner(app.handle().clone())));
-            // Its key: made the first time Hersir starts, in the keychain (`terminal_client`). Not in a headless test run
-            // without the file that stands in for the keychain: that run would write in your own.
-            if !test_run || gizai_agents::secrets::fake_file().is_some() {
-                let st = state.clone();
-                tauri::async_runtime::spawn_blocking(move || match terminal_client::ensure(&st) {
-                    Ok(true) => eprintln!("hersir: made the terminal key, in the keychain"),
-                    Ok(false) => {}
-                    Err(e) => eprintln!("hersir: the terminal app can't connect: its key couldn't be made: {e}"),
-                });
+            // Everything that works in the background, after manage: quitting reads the state.
+            hersir_engine::start(&state, &window, test_run);
+            // The tray icon, with Open Gizai and Quit Gizai completely: closing the window only hides it. After the start, so
+            // a signal quits Hersir cleanly while the tray is made.
+            if let Err(e) = tray(app) {
+                eprintln!("hersir: the tray icon could not start: {e}");
             }
-            // Desktop notifications: the Inbox is watched from now on (what is in it now counts as seen).
-            tauri::async_runtime::spawn(notifications::watch(state.clone()));
-            // The MCP server chat turns reach Gizai's tools through.
-            {
-                let st = state.clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Err(e) = mcp::start(&st) {
-                        eprintln!("hersir: the chat tools socket {} could not start: {e}", st.mcp_socket.display());
-                    }
-                });
-            }
-            // The Chief's copies of the projects' code: the missing ones are made now, so the first answer rarely
-            // waits for them, and copies that no longer belong go.
-            {
-                let st = state.clone();
-                tauri::async_runtime::spawn(async move { code::startup(&st).await });
-            }
-            // The pull request check: at start and every two minutes, cards in Review (and open pull requests) hear
-            // what happened on GitHub (asked when git shows something moved); a merge moves its card on.
-            {
-                let st = state.clone();
-                tauri::async_runtime::spawn(async move {
-                    let mut tick = tokio::time::interval(pulls::CHECK_EVERY);
-                    loop {
-                        tick.tick().await;
-                        let _ = pulls::check_all(&st).await;
-                    }
-                });
-            }
-            // The release check: 20 seconds after start, then every ten minutes, Gizai asks GitHub for the latest
-            // release when a check is due (Check for new releases is on, and the last check is six hours old).
-            // Headless test and screenshot runs don't ask GitHub, unless they point the check at a fake release.
-            if !test_run || gizai_agents::os::hersir_var("RELEASES_URL").is_some() {
-                let st = state.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(update::FIRST_CHECK_AFTER).await;
-                    let mut tick = tokio::time::interval(update::TICK);
-                    loop {
-                        tick.tick().await;
-                        update::tick(&st, gizai_core::ids::now_ms()).await;
-                    }
-                });
-            }
-            // The check of app.hersir.dev (GA-401, remote::check_web): 2 minutes after start, then every ten minutes,
-            // Hersir checks the PWA app.hersir.dev serves against its signed release when a check is due (Use from other
-            // devices is on, and the last check is a day old, or an hour when it didn't pass). The hours the computer
-            // slept count too. Headless test and screenshot runs don't check, unless HERSIR_WEB_URL points it at a local
-            // server.
-            if !test_run || gizai_agents::os::hersir_var("WEB_URL").is_some() {
-                let st = state.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(remote::check_web::FIRST_CHECK_AFTER).await;
-                    let mut tick = tokio::time::interval(remote::check_web::TICK);
-                    loop {
-                        tick.tick().await;
-                        let st = st.clone();
-                        let _ = tokio::task::spawn_blocking(move || remote::check_web::tick(&st, gizai_core::ids::now_ms())).await;
-                    }
-                });
-            }
-            // Housekeeping once a day while Gizai runs (open_state did it at start). The hourly tick goes by the wall
-            // clock, so the hours the computer slept count too.
-            {
-                let st = state.clone();
-                tauri::async_runtime::spawn(async move {
-                    let hour = std::time::Duration::from_secs(60 * 60);
-                    let mut last = gizai_core::ids::now_ms();
-                    let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + hour, hour);
-                    loop {
-                        tick.tick().await;
-                        let now = gizai_core::ids::now_ms();
-                        if now - last >= gizai_core::housekeeping::EVERY_MS {
-                            last = now;
-                            let st = st.clone();
-                            let _ = tokio::task::spawn_blocking(move || housekeeping(&st.db, &st.data_dir)).await;
-                        }
-                    }
-                });
-            }
-            // Backups (GA-216): 2 minutes after start, then every hour, a daily or weekly snapshot is made when this
-            // computer's newest one in the backups folder is a day or a week old. The hour goes by the wall clock, looked
-            // at every 5 minutes, so the hours the computer slept count too.
-            {
-                let st = state.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(backups::FIRST_CHECK_AFTER).await;
-                    let mut last = None;
-                    let mut tick = tokio::time::interval(backups::TICK);
-                    loop {
-                        tick.tick().await;
-                        let now = gizai_core::ids::now_ms();
-                        if !backups::check_due(last, now) {
-                            continue;
-                        }
-                        last = Some(now);
-                        let st = st.clone();
-                        let _ = tokio::task::spawn_blocking(move || backups::check_schedule(&st, now)).await;
-                    }
-                });
-            }
-            // Cloud Backup (GA-359), on the same ticks: 2 minutes after start, then every hour by the wall clock, the plan
-            // is asked for again, and a daily cloud backup is made when the last one is a day old and something changed.
-            // Headless test and screenshot runs leave Hersir Cloud alone.
-            if !test_run {
-                let st = state.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(backups::FIRST_CHECK_AFTER).await;
-                    let mut last = None;
-                    let mut tick = tokio::time::interval(backups::TICK);
-                    loop {
-                        tick.tick().await;
-                        let now = gizai_core::ids::now_ms();
-                        if !backups::check_due(last, now) {
-                            continue;
-                        }
-                        last = Some(now);
-                        let st = st.clone();
-                        let _ = tokio::task::spawn_blocking(move || cloud::hourly(&st, now)).await;
-                    }
-                });
-            }
-            // Once a minute the agents take cards that had to wait (the run limit was full, Gizai just started), and the
-            // Chief checks the board when its interval has passed; only new findings start it. The cards start on
-            // their own (GA-191): the board check doesn't wait for a card's fetch and install.
-            tauri::async_runtime::spawn(async move {
-                let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
-                loop {
-                    tick.tick().await;
-                    let st = state.clone();
-                    tauri::async_runtime::spawn(async move { runs::pull(&st).await; });
-                    let _ = board::tick(&state, gizai_core::ids::now_ms()).await;
-                }
-            });
             Ok(())
         })
         // GA-373: the window's commands run here, or on the host the window shows (`remote::forward`)
@@ -688,7 +529,7 @@ pub fn run(background: bool) {
             // Closing the window (Super+W on Omarchy, its X button, Cmd+W on macOS, Alt+F4 on Windows) only hides it:
             // Gizai keeps running in the tray, with its agents, heartbeats, chat and MCP socket, and the hidden window
             // keeps its page. Quitting is the tray's or Settings' Quit Gizai completely, Cmd+Q on macOS or a signal; Exit
-            // ends the page process (see `quit`). macOS's own Quit (the Dock's, logging out) and Windows logging off
+            // ends the page process (see `web_content`). macOS's own Quit (the Dock's, logging out) and Windows logging off
             // skip the first step and come straight to Exit, where agents at work end at once. With unsaved text in an
             // editor, the window hides once the page has saved it (or asked: see `unsaved`).
             if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } = &event
@@ -708,19 +549,8 @@ pub fn run(background: bool) {
             }
             if let tauri::RunEvent::Exit = event {
                 web_content::end(app);
-                // agents still at work and every terminal end now, at the same time, so none outlives Gizai; then what is
-                // still in the agent runs' slice (GA-211)
-                let terminals = quit::end_terminals(app.state::<AppState>().inner());
-                quit::end_agents(app.state::<AppState>().inner());
-                quit::end_slice(app.state::<AppState>().inner());
-                let _ = terminals.join();
-                mcp::remove_socket(app.state::<AppState>().inner());
-                // its devices hear that this host quit, and Reverb's connection closes
-                remote::stop(app.state::<AppState>().inner());
-                // an update that is building stops (its source and build so far are kept for the next one)
-                update::on_exit(app.state::<AppState>().inner());
-                // last, Hersir's log says it quit, and the next start reports no unexpected end (GA-281)
-                logs::quit();
+                // everything that works in the background ends, then this process
+                hersir_engine::end(app.state::<AppState>().inner());
             }
         });
 }

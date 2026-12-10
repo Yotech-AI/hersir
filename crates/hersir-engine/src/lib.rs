@@ -2,6 +2,9 @@
 //! checks, pull requests, Remote, the socket the terminal app and `hersir-mcp` use, backups, Hersir Cloud and the release
 //! check. It knows no Tauri and no window: what it needs from the program it runs in goes through `App` (`app`), which
 //! Hersir's app (`src-tauri`) implements with its window.
+//!
+//! What that program does, in order: `runtime::give` its tokio runtime (else the engine makes one), `take_data_dir`,
+//! `logs::start`, `open`, and `start` once; then `quit::waits` each time it is asked to quit, and `end` when it does.
 
 // What the engine needs from the program it runs in: the window, notifications, the exit.
 pub mod app;
@@ -67,7 +70,7 @@ pub mod worktrees;
 
 pub use app::App;
 pub use data::{backup_data_dir, data_label, housekeeping, lock_data_dir, open, open_state, take_data_dir};
-pub use start::{BACKGROUND, background_start};
+pub use start::{BACKGROUND, background_start, end, start};
 pub use state::AppState;
 #[doc(hidden)]
 pub use testing::{test_state, test_task};

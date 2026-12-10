@@ -3,7 +3,7 @@
 //! once on 13 Nov 2026 and on earlier days, started from the app launcher, and whatever it or GTK printed just before
 //! (GTK3's `Error 71 (Protocol error) dispatching to Wayland display`, after which GTK ends the app) went nowhere.
 //!
-//! - **The start** (`start`, in `run`'s setup once the data folder's lock is held, before the database opens): the
+//! - **The start** (`start`, in the app's setup once the data folder's lock is held, before the database opens): the
 //!   first line names the version, the start time, the pid and the system (`first_line`). In a release build that isn't
 //!   a headless test or screenshot run, the process's own stdout and stderr then point to the file (`point_std_to`:
 //!   `dup2` on Linux and macOS, `SetStdHandle` on Windows), straight to it with no pipe or thread, so Hersir's own lines,
@@ -246,7 +246,7 @@ pub fn current() -> Option<&'static Path> {
     LOG.get().map(|log| log.file.as_path())
 }
 
-/// Starts this start's log in the data folder `data_dir` (`run`'s setup: once its lock is held, before the database
+/// Starts this start's log in the data folder `data_dir` (the app's setup: once its lock is held, before the database
 /// opens, so the start's own lines are in it). Makes the logs folder and this start's file with its first line, and
 /// prints `Hersir's log: <file>` where Hersir was started from; with `redirect` (a release build outside a test run) it
 /// then points stdout and stderr to the file. Then the previous Hersir's unexpected end, if it had one (`previous_end`),

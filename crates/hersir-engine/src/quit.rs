@@ -1,4 +1,4 @@
-//! Quitting cleanly (the window's page process is the app's to end first: `web_content`, `src-tauri`).
+//! Quitting cleanly. (The window's page process ends first: the app's `web_content`, in src-tauri.)
 //!
 //! Agents at work (runs and chat answers) are stopped before Gizai quits, however it is asked to: Quit Gizai
 //! completely (the tray or Settings), a signal, logging out (SIGTERM) or shutting down. They are recorded as stopped

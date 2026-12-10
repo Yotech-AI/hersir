@@ -1211,7 +1211,7 @@ pub fn back_up_now(st: &AppState) -> Result<CloudStatus, String> {
     Ok(out)
 }
 
-/// The schedule's hourly check (`lib.rs`, on the ticks of `backups`): the plan is asked for again, and with Cloud Backup
+/// The schedule's hourly check (`start`, on the ticks of `backups`): the plan is asked for again, and with Cloud Backup
 /// on and Daily, a `daily` backup is made on this thread when the last one is a day old and something changed since.
 /// Passes quietly while signed out, without the key, with a plan that takes no backups, or while one runs.
 pub fn hourly(st: &AppState, now_ms: i64) -> Option<Result<CloudLast, String>> {

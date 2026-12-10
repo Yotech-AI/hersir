@@ -41,6 +41,7 @@ pub(crate) fn ui_notifier(app: Arc<dyn App>, opened: Arc<OnceLock<Opened>>) -> A
         if matches!(note, Note::RowsChanged("tasks" | "chat_threads") | Note::ChatChanged)
             && let Some(o) = opened.get()
         {
+            // as `notifications::poke`
             o.inbox.look();
         }
         // GA-373: while the window shows another computer, that computer's events take the place of this one's own

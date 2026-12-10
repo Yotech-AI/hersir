@@ -3,8 +3,8 @@
 //! "payload" }`, under their own names and with the payloads this host's own window gets. It emits them to its window as
 //! they came (`Note::Forwarded`), so its screens refresh as they would on the host.
 //!
-//! - **The host**: what this computer tells its window goes through `tap` too (`AppState::notify`, `lib.rs`'s
-//!   `open_data`), which queues the events each device watches. `rows-changed`, `runs-changed`, `chat-changed`,
+//! - **The host**: what this computer tells its window goes through `tap` too (`AppState::notify`,
+//!   `data::open_data`), which queues the events each device watches. `rows-changed`, `runs-changed`, `chat-changed`,
 //!   `backups-changed`, `restore-changed` and `update-changed` go on the doorbell's next round; `run-events` and
 //!   `chat-events` wait for their batch, at most one message per run or chat every `BATCH` (250 ms) per device, with
 //!   every event since the one before, in order. While a device's batch waits, its other events wait too, and go after

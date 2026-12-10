@@ -117,7 +117,7 @@ pub fn open(dir: PathBuf, app: Arc<dyn App>, lock: std::fs::File) -> Result<AppS
 }
 
 /// `open_state`, with or without the default agents on a first start, with the data folder's lock when the caller holds
-/// it already (`run`'s setup, which starts Hersir's log once it holds the lock: GA-281), else taking it. The log says
+/// it already (`open`: the app starts Hersir's log once it holds the lock, GA-281), else taking it. The log says
 /// once how long each part took (GA-191), so a slow start says where its time went.
 pub(crate) fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, default_agents: bool, lock: Option<std::fs::File>)
     -> Result<AppState, String> {

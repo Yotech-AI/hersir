@@ -1,4 +1,4 @@
-//! The Chief's board check on its heartbeat. Once a minute (`lib.rs`), when its interval has passed, Gizai looks
+//! The Chief's board check on its heartbeat. Once a minute (`start`), when its interval has passed, Gizai looks
 //! at the board in code (`gizai_core::board::check`); only findings the Chief hasn't seen yet start the model, in
 //! a check run of its own (`chat::start_check`). Nothing new: nothing starts and nothing is spent.
 use gizai_core::board::{self as core_board, Context, Finding};
