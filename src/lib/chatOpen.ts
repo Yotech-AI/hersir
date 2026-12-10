@@ -1,6 +1,6 @@
 // What a Chief answer opens beside the chat (GA-298; design/islands-chat → What opens, and when), and the chat's project.
 // Pure, so it can be tested in Node. The buttons only read what an answer already holds:
-// - Open GA-12: each card the answer links (its gizai:task chips), in order, each once; the first CARDS_SHOWN as buttons,
+// - Open GA-12: each card the answer links (its task chips), in order, each once; the first CARDS_SHOWN as buttons,
 //   then "and 2 more" with the rest in a menu.
 // - Open board: when its tool calls made or moved cards (a create_task or move_task of Hersir's that ended without an
 //   error).
@@ -12,6 +12,7 @@
 // The chat's project: the project of the cards the chat is about (ChatThread.tasks; the first one's), else of the cards its
 // answers link, else none (the team's board). A card's project is the one whose key its id starts with (GA-259: GA).
 import type { EditorFolder, Project } from "../types";
+import { isHersirTool, toolName } from "./chat";
 import { ITEM_LINK_SOURCE, parseItemUrl } from "./itemLinks";
 import { normalPath } from "./runCommands";
 
@@ -23,25 +24,26 @@ export const andMore = (n: number) => `and ${n} more`;
 
 // ---------- the cards ----------
 
-/** The cards a text (Markdown) links with gizai:task chips, in order, each once, in upper case. */
+/** The cards a text (Markdown) links with task chips (hersir:task/GA-12, or gizai: before GA-434), in order, each once, in
+ *  upper case. */
 export function linkedCards(md: string): string[] {
   const out: string[] = [];
-  if (!md.includes("gizai:task/")) return out;
+  if (!md.includes("hersir:task/") && !md.includes("gizai:task/")) return out;
   for (const m of md.matchAll(new RegExp(ITEM_LINK_SOURCE, "g"))) {
     if (m[2] !== "task") continue;
-    const id = parseItemUrl(`gizai:task/${m[3]}`)?.key.trim().toUpperCase();
+    const id = parseItemUrl(`hersir:task/${m[3]}`)?.key.trim().toUpperCase();
     if (id && !out.includes(id)) out.push(id);
   }
   return out;
 }
 
-const PREFIX = "mcp__gizai__";
 const CARD_TOOLS = new Set(["create_task", "move_task"]);
-/** Whether an answer's tool calls made or moved cards: one of Hersir's create_task or move_task that ended without an error. */
+/** Whether an answer's tool calls made or moved cards: one of Hersir's create_task or move_task (`mcp__hersir__…`, or
+ *  `mcp__gizai__…` from before GA-433) that ended without an error. */
 export function madeOrMoved(tools: readonly { toolName?: string | null; tool?: unknown }[]): boolean {
   return tools.some((m) => {
     const raw = m.toolName ?? "";
-    if (!raw.startsWith(PREFIX) || !CARD_TOOLS.has(raw.slice(PREFIX.length))) return false;
+    if (!isHersirTool(raw) || !CARD_TOOLS.has(toolName(raw))) return false;
     const t = (m.tool ?? {}) as { result?: unknown; isError?: boolean };
     return t.result !== undefined && !t.isError;
   });

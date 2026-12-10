@@ -10,7 +10,7 @@
 //! waits at most `MAX_WAIT` seconds.
 use std::time::Duration;
 
-use gizai_core::chat::{self as core_chat, ChatMessage};
+use gizai_core::chat::{self as core_chat, ChatMessage, ITEM_LINK_SCHEMES};
 use serde_json::{Value, json};
 
 use super::{Args, ToolDef, err, tool};
@@ -249,9 +249,10 @@ pub fn cut_at(text: &str, max: usize) -> String {
     format!("{}{CUT}", &text[..end])
 }
 
-/// The text with each link to a Hersir item, `[text](gizai:…)`, as just its text (its backslash escapes undone), as Claude
-/// Desktop can't open them. A link's text is one line with no unescaped `]`, and its target has no space or parenthesis,
-/// as the Chat page reads them (`ITEM_LINK_SOURCE`, src/lib/itemLinks.ts).
+/// The text with each link to a Hersir item, `[text](hersir:…)` (or `gizai:` in older messages, `ITEM_LINK_SCHEMES`), as
+/// just its text (its backslash escapes undone), as Claude Desktop can't open them. A link's text is one line with no
+/// unescaped `]`, and its target has no space or parenthesis, as the Chat page reads them (`ITEM_LINK_SOURCE`,
+/// src/lib/itemLinks.ts).
 pub fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
@@ -272,7 +273,7 @@ pub fn plain(text: &str) -> String {
     out
 }
 
-/// A gizai: link at the start of `s` (which starts with `[`): its text, unescaped, and the link's length in bytes. Else
+/// A link to a Hersir item at the start of `s` (which starts with `[`): its text, unescaped, and the link's length in bytes. Else
 /// how many bytes of `s` (at least 1) no link starts in: up to the `]` its text would end at (a `[` before it reads to
 /// the same `]`), or up to the end of the line. So the text is read once, whatever it holds.
 fn item_link(s: &str) -> Result<(String, usize), usize> {
@@ -297,7 +298,9 @@ fn item_link(s: &str) -> Result<(String, usize), usize> {
             Some((_, c)) => label.push(c),
         }
     };
-    let link = s[close..].strip_prefix("](gizai:").filter(|_| !label.is_empty()).and_then(|target| {
+    // hersir: or gizai: (`ITEM_LINK_SCHEMES`)
+    let target = s[close..].strip_prefix("](").and_then(|a| ITEM_LINK_SCHEMES.into_iter().find_map(|scheme| a.strip_prefix(scheme)));
+    let link = target.filter(|_| !label.is_empty()).and_then(|target| {
         let end = target.find(|c: char| c == ')' || c == '(' || c.is_whitespace())?;
         target[end..].starts_with(')').then(|| s.len() - target.len() + end + 1)
     });

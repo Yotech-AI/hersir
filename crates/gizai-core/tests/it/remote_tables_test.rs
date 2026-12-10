@@ -16,7 +16,7 @@ fn columns(c: &Connection, table: &str) -> Vec<String> {
 
 #[test]
 fn a_schema_25_database_gets_remotes_tables_empty_after_a_backup() {
-    assert_eq!(db::SCHEMA_VERSION, 26, "0026 adds Remote's tables");
+    assert_eq!(db::SCHEMA_VERSION, 27, "0026 adds Remote's tables, and GA-434's 0027 after it");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let kade = {
@@ -31,7 +31,7 @@ fn a_schema_25_database_gets_remotes_tables_empty_after_a_backup() {
 
     let db = Db::open(&path).unwrap();
     db.read(|c| {
-        assert_eq!(version(c), 26, "0026 ran");
+        assert_eq!(version(c), 27, "0026 ran (and GA-434's 0027 after it)");
         for table in ["remote_devices", "remote_log", "remote_hosts"] {
             assert_eq!(c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, i64>(0))?, 0, "{table} is there, empty");
         }
@@ -57,6 +57,6 @@ fn a_schema_25_database_gets_remotes_tables_empty_after_a_backup() {
     drop(c);
     assert_eq!(projects::get(&db, &kade).unwrap().name, "Kade", "the rest is kept");
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("gizai-before-v26-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v27-"), "{snaps:?}");
     assert_eq!(version(&Connection::open(&snaps[0]).unwrap()), 25, "the backup is the schema 25 database");
 }

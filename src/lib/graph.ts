@@ -1,6 +1,6 @@
 // The memory graph (GA-69), its pure parts, so they are tested. buildGraph makes the dots and lines from the notes'
 // text: [[wikilinks]] and embeds between notes (a link that finds no note yet ends at a dim dot of its own), card
-// references (KADE-12), @mentions, the @ picker's gizai: links and the client: and project: properties, so the cards,
+// references (KADE-12), @mentions, the @ picker's hersir: links (gizai: before GA-434) and the client: and project: properties, so the cards,
 // projects, clients, agents and people that notes name are dots of their own kinds, and tags when they are shown.
 // graphView narrows it to what the settings show: the local graph around a note (depth, incoming, outgoing) and the
 // filters (the search query with path: and tag:, tags, orphans, existing notes only, the kinds). Groups colour a note
@@ -129,7 +129,7 @@ export function buildGraph(src: GraphSources): Graph {
   const cards = new Map((src.cards ?? []).map((c) => [c.identifier.toUpperCase(), c]));
   const projects = src.projects ?? [];
   const clients = src.clients ?? [];
-  // By handle (an @mention, an agent's before a person's), and by kind and id (a gizai: link).
+  // By handle (an @mention, an agent's before a person's), and by kind and id (a hersir: or gizai: link).
   const actors = new Map<string, { kind: "agent" | "person"; id: string; name: string }>();
   const actorIds = new Map<string, { kind: "agent" | "person"; id: string; name: string }>();
   for (const p of src.people ?? []) {
@@ -167,7 +167,7 @@ export function buildGraph(src: GraphSources): Graph {
     for (const r of body.match(TASK_REF) ?? []) { const c = card(r, born); if (c) line(from, c, "card"); }
     for (const h of mentionHandles(body)) { const a = actors.get(h); if (a) line(from, actor(a, born), "mention"); }
     for (const m of body.matchAll(new RegExp(ITEM_LINK_SOURCE, "g"))) {
-      const it = parseItemUrl(`gizai:${m[2]}/${m[3]}`);
+      const it = parseItemUrl(`hersir:${m[2]}/${m[3]}`);
       if (!it) continue;
       if (it.kind === "task") { const c = card(it.key, born); if (c) line(from, c, "card"); continue; }
       if (it.kind === "doc") { const to = ids.get(it.key); if (to) line(from, noteDot(to), "link"); continue; }

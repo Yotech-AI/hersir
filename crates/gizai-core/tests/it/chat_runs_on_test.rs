@@ -142,10 +142,10 @@ fn the_hand_over_holds_the_whole_chat_oldest_first_with_each_tool_calls_name_tar
         say(&db, &id, "user", &format!("Question {i}"));
         say(&db, &id, "agent", &format!("Answer {i}"));
     }
-    let tool = chat::add_message(&db, NewMessage { thread_id: id.clone(), role: "tool".into(), tool_name: Some("mcp__gizai__get_task".into()),
+    let tool = chat::add_message(&db, NewMessage { thread_id: id.clone(), role: "tool".into(), tool_name: Some("mcp__hersir__get_task".into()),
         tool: Some(json!({"id": "t1", "input": {"task": "GA-12", "limit": 5}})), ..Default::default() }).unwrap();
     chat::set_tool_result(&db, &tool.id, &format!("{{\"title\": \"Export invoices\", \"body\": \"{}\"}}", "x".repeat(1000)), false).unwrap();
-    let bad = chat::add_message(&db, NewMessage { thread_id: id.clone(), role: "tool".into(), tool_name: Some("mcp__gizai__get_doc".into()),
+    let bad = chat::add_message(&db, NewMessage { thread_id: id.clone(), role: "tool".into(), tool_name: Some("mcp__hersir__get_doc".into()),
         tool: Some(json!({"id": "t2", "input": {"doc": "Requirements"}})), ..Default::default() }).unwrap();
     chat::set_tool_result(&db, &bad.id, "no doc called Requirements", true).unwrap();
     chat::add_message(&db, NewMessage { thread_id: id.clone(), role: "tool".into(), tool_name: Some("Read".into()),

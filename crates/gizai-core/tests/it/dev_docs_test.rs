@@ -11,7 +11,7 @@ fn version(c: &Connection) -> i64 {
 
 #[test]
 fn a_schema_23_database_gets_docs_off_for_every_project_after_a_backup() {
-    assert_eq!(db::SCHEMA_VERSION, 26, "0024 adds projects.dev_docs, and 0025 the Docs records and GA-325's 0026 Remote's tables after it");
+    assert_eq!(db::SCHEMA_VERSION, 27, "0024 adds projects.dev_docs, and 0025 the Docs records and GA-325's 0026 Remote's tables after it");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let kade = {
@@ -27,7 +27,7 @@ fn a_schema_23_database_gets_docs_off_for_every_project_after_a_backup() {
 
     let db = Db::open(&path).unwrap();
     db.read(|c| {
-        assert_eq!(version(c), 26, "0024 ran (and 0025 and GA-325's 0026 after it)");
+        assert_eq!(version(c), 27, "0024 ran (and 0025 and GA-325's 0026 and GA-434's 0027 after it)");
         let col: (String, i64, Option<String>) = c.query_row(
             "SELECT type, \"notnull\", dflt_value FROM pragma_table_info('projects') WHERE name = 'dev_docs'", [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
@@ -37,7 +37,7 @@ fn a_schema_23_database_gets_docs_off_for_every_project_after_a_backup() {
     assert!(!projects::get(&db, &kade).unwrap().dev_docs, "Docs is off for a project that was there before");
     // the backup made before the upgrade is the schema 23 database
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("gizai-before-v26-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v27-"), "{snaps:?}");
     assert_eq!(version(&Connection::open(&snaps[0]).unwrap()), 23, "the backup is the schema 23 database");
 }
 

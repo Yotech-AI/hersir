@@ -1,4 +1,4 @@
- Chief · Claude Code                ◆ 2 │ Usage · Subscription
+ 1 Chief  +   Claude Code           ◆ 2 │ Usage · Subscription
 > Split GA-403's plan into cards        │ u the usage in a period
                                         │ Claude Code  ~/.claude
 ● I'll make one card per phase, in Backl│   Session  ██████████▏░░░░░░░░░░░░░ 42%

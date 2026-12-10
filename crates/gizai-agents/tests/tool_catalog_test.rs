@@ -329,7 +329,7 @@ fn only_a_cli_that_searches_the_web_whatever_the_switches_counts_as_on_the_web_i
 fn the_init_line_of_a_run_or_a_chat_turn_gives_its_built_in_tools_without_mcp_tools() {
     let log = |n: &str| tool_catalog::log_tools(&Path::new(FIXTURES).join(n));
     assert_eq!(log("run-ok.jsonl"), Some(vec!["Read".into(), "Edit".into(), "Bash".into()]));
-    assert_eq!(log("chat-ok.jsonl"), Some(vec!["Read".into()]), "mcp__gizai__create_task is an MCP tool: left out");
+    assert_eq!(log("chat-ok.jsonl"), Some(vec!["Read".into()]), "mcp__hersir__create_task is an MCP tool: left out");
     assert_eq!(log("run-mcp-init.jsonl"), Some(vec!["Read".into(), "Edit".into(), "Bash".into()]), "mcp__wiki__search left out");
     // Gizai's own note lines come before the init line in a run's log
     let tmp = tempfile::tempdir().unwrap();

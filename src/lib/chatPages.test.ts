@@ -16,7 +16,7 @@ const msg = (id: string, role = "agent", extra: Partial<ChatMessage> = {}): Chat
   id, threadId: "c1", role, authorId: role === "user" ? "you" : "lead", bodyMd: id, runId: role === "user" ? null : "r1", toolName: null, tool: null,
   createdAt: Number(id.replace(/\D/g, "")) || 0, ...extra,
 });
-const call = (id: string, runId: string | null, result?: string, name = "mcp__gizai__get_task"): ChatMessage =>
+const call = (id: string, runId: string | null, result?: string, name = "mcp__hersir__get_task"): ChatMessage =>
   msg(id, "tool", { runId, toolName: name, tool: result === undefined ? { id: `call-${id}`, input: {} } : { id: `call-${id}`, input: {}, result, isError: false } });
 const ids = (ms: readonly ChatMessage[]) => ms.map((m) => m.id);
 const page = (messages: ChatMessage[], extra: Partial<ChatPage> = {}): ChatPage =>
@@ -141,19 +141,19 @@ describe("chatCards and chatHolds: the whole chat's", () => {
   const holdResult = (id: string, identifier: string) => JSON.stringify({ on_hold: "approval", task: { id, identifier, hold_at: 5 } });
   // a hold from before the messages held, as gizai-core's chat_holds keeps it: only what heldCards reads
   const kept = (id: string, card: string, identifier: string): ChatMessage =>
-    msg(id, "tool", { toolName: "mcp__gizai__create_task", tool: { id: `call-${id}`, isError: false, result: holdResult(card, identifier) } });
+    msg(id, "tool", { toolName: "mcp__hersir__create_task", tool: { id: `call-${id}`, isError: false, result: holdResult(card, identifier) } });
 
   it("gives heldCards the holds of the whole chat, with the tool messages held in place of theirs or after them", () => {
-    const whole = [msg("u1", "user"), msg("t2", "tool", { toolName: "mcp__gizai__create_task",
+    const whole = [msg("u1", "user"), msg("t2", "tool", { toolName: "mcp__hersir__create_task",
       tool: { id: "call-t2", input: { description_md: "long" }, result: holdResult("c1", "GA-1"), isError: false } }),
     ...Array.from({ length: 100 }, (_, i) => msg(`a${i + 3}`)),
-    msg("t200", "tool", { toolName: "mcp__gizai__move_task", tool: { id: "call-t200", input: {}, result: holdResult("c2", "GA-2"), isError: false } })];
+    msg("t200", "tool", { toolName: "mcp__hersir__move_task", tool: { id: "call-t200", input: {}, result: holdResult("c2", "GA-2"), isError: false } })];
     const shown = whole.slice(-50);
     const holds = [kept("t2", "c1", "GA-1"), kept("t200", "c2", "GA-2")];
     expect(heldCards(chatHolds(holds, shown))).toEqual(heldCards(whole));
     expect(heldCards(chatHolds(holds, shown)).map((c) => c.identifier)).toEqual(["GA-1", "GA-2"]);
     // a hold written since (an event): it comes after
-    const later = msg("t300", "tool", { toolName: "mcp__gizai__update_task", tool: { id: "c", input: {}, result: holdResult("c3", "GA-3"), isError: false } });
+    const later = msg("t300", "tool", { toolName: "mcp__hersir__update_task", tool: { id: "c", input: {}, result: holdResult("c3", "GA-3"), isError: false } });
     expect(heldCards(chatHolds(holds, [...shown, later])).map((c) => c.identifier)).toEqual(["GA-1", "GA-2", "GA-3"]);
     // without an answer yet: the messages held
     expect(heldCards(chatHolds(null, shown)).map((c) => c.identifier)).toEqual(["GA-2"]);

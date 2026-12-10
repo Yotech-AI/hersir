@@ -33,7 +33,7 @@ pub fn guard<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
             let dev = if tauri::is_dev() { webview.config().build.dev_url.as_ref() } else { None };
             let allowed = own_page(url, dev);
             if !allowed {
-                eprintln!("gizai: Hersir's window stays on Hersir's own pages: it didn't go to {}", site(url));
+                eprintln!("hersir: Hersir's window stays on Hersir's own pages: it didn't go to {}", site(url));
             }
             allowed
         })

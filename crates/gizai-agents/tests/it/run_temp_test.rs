@@ -47,9 +47,9 @@ fn name_and_hash(dir: &Path) -> (String, String) {
 fn the_runs_temp_folders_go_in_var_tmp_on_linux_and_macos_and_in_your_own_temp_folder_on_windows() {
     #[cfg(unix)]
     // SAFETY: getuid has no preconditions.
-    assert_eq!(worktree::temp_base(), PathBuf::from(format!("/var/tmp/gizai-{}", unsafe { libc::getuid() })));
+    assert_eq!(worktree::temp_base(), PathBuf::from(format!("/var/tmp/hersir-{}", unsafe { libc::getuid() })));
     #[cfg(windows)]
-    assert_eq!(worktree::temp_base(), std::env::temp_dir().join("gizai"));
+    assert_eq!(worktree::temp_base(), std::env::temp_dir().join("hersir"));
 }
 
 #[test]
@@ -73,9 +73,9 @@ fn a_cards_folder_is_its_name_and_8_hex_of_a_hash_at_most_50_characters_outside_
     #[cfg(unix)]
     {
         // the longest uid there is (10 digits), and a name longer than any card's: cut to 14 characters
-        let dir = worktree::run_temp_in(Path::new("/var/tmp/gizai-4294967295"), &card_folder(&data, "EUQRST-1234567"));
+        let dir = worktree::run_temp_in(Path::new("/var/tmp/hersir-4294967295"), &card_folder(&data, "EUQRST-1234567"));
         assert!(dir.as_os_str().len() <= 50, "{} is {} characters", dir.display(), dir.as_os_str().len());
-        let dir = worktree::run_temp_in(Path::new("/var/tmp/gizai-4294967295"), &card_folder(&data, "ABCDEFGHIJ-123456789"));
+        let dir = worktree::run_temp_in(Path::new("/var/tmp/hersir-4294967295"), &card_folder(&data, "ABCDEFGHIJ-123456789"));
         assert_eq!(name_and_hash(&dir).0, "ABCDEFGHIJ-123");
         assert!(dir.as_os_str().len() <= 50, "{} is {} characters", dir.display(), dir.as_os_str().len());
         // and the old place is too long for a socket: Chromium's 'Socket path too long' on DSO-30 (16 Oct)
@@ -84,7 +84,7 @@ fn a_cards_folder_is_its_name_and_8_hex_of_a_hash_at_most_50_characters_outside_
     }
 }
 
-// Linux and macOS only: Unix sockets. This one is made in the real `/var/tmp/gizai-<uid>`, where Gizai makes it, and
+// Linux and macOS only: Unix sockets. This one is made in the real `/var/tmp/hersir-<uid>`, where Hersir makes it, and
 // removed again.
 #[cfg(unix)]
 #[test]

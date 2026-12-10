@@ -26,7 +26,7 @@ impl W {
         let author = if role == "user" { self.you.clone() } else { self.lead.clone() };
         let tool = (role == "tool").then(|| json!({"id": "toolu_1", "input": {"title": body}}));
         chat::add_message(&self.db, NewMessage { thread_id: thread.into(), role: role.into(), author_id: Some(author), body_md: Some(body.into()),
-                                                 tool_name: tool.as_ref().map(|_| "mcp__gizai__create_task".to_string()), tool, ..Default::default() })
+                                                 tool_name: tool.as_ref().map(|_| "mcp__hersir__create_task".to_string()), tool, ..Default::default() })
             .unwrap().id
     }
     /// Sets a chat's last activity, so the order doesn't hang on the clock.

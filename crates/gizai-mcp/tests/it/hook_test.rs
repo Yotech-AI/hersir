@@ -1,6 +1,6 @@
 //! GA-408 QA: `hersir-mcp --hook <config>`, the PreToolUse hook of the Chief's Claude Code in a terminal (`gizai_mcp::hook`).
 //!
-//! - Its parts: which of Hersir's tools act (by name, `mcp__gizai__<tool>`), the hello it sends, the answers of Hersir's it
+//! - Its parts: which of Hersir's tools act (by name, `mcp__hersir__<tool>`), the hello it sends, the answers of Hersir's it
 //!   passes on, and what it prints for Claude Code: `ask` with a reason, or nothing. Never `allow`, never `deny`.
 //! - The program itself (Linux and macOS, against a fake Hersir on a Unix socket): it reads Claude Code's hook input on
 //!   stdin, sends one hello with the session's key from the MCP config, prints Hersir's answer, and always exits 0. When
@@ -28,22 +28,24 @@ fn assert_never_allow_or_deny(out: &str) {
 fn hersirs_tools_that_act_go_by_their_names_and_nothing_else_is_hersirs() {
     for t in ["create_task", "move_task", "update_task", "comment", "memory_write", "memory_append", "archive_tasks", "start_chat",
               "update_agent", "attach_file"] {
-        assert!(hook::acts(&format!("mcp__gizai__{t}")), "{t} acts");
+        assert!(hook::acts(&format!("mcp__hersir__{t}")), "{t} acts");
         assert!(!hook::reads_only(t), "{t}");
     }
     for t in ["list_tasks", "get_task", "read_file", "check_board", "memory_list", "memory_search", "memory_read"] {
-        assert!(!hook::acts(&format!("mcp__gizai__{t}")), "{t} only reads");
+        assert!(!hook::acts(&format!("mcp__hersir__{t}")), "{t} only reads");
         assert!(hook::reads_only(t), "{t}");
-        assert_eq!(hook::hersir_tool(&format!("mcp__gizai__{t}")), Some(t));
+        assert_eq!(hook::hersir_tool(&format!("mcp__hersir__{t}")), Some(t));
     }
-    // not Hersir's: Claude Code's own tools, another server's (also one named like Hersir's), a name that only looks like it
-    for name in ["Read", "Glob", "Grep", "Bash", "WebFetch", "WebSearch", "Edit", "mcp__otus__create_task", "mcp__gizaix__create_task",
-                 "mcp__GIZAI__create_task", "mcp__gizai___create_task", "mcp__gizai__notes__create_task", "mcp__gizai__", "gizai__create_task",
-                 "create_task", ""] {
+    // not Hersir's: Claude Code's own tools, another server's (also one named like Hersir's), a name that only looks like it.
+    // GA-433: nor the old name, mcp__gizai__<tool>: in the terminal a server of your own called gizai is from outside Hersir.
+    for name in ["Read", "Glob", "Grep", "Bash", "WebFetch", "WebSearch", "Edit", "mcp__otus__create_task", "mcp__hersirx__create_task",
+                 "mcp__HERSIR__create_task", "mcp__Hersir__create_task", "mcp__hersir___create_task", "mcp__hersir__notes__create_task",
+                 "mcp__hersir__a__x", "mcp__hersir___x", "mcp__hersir__", "hersir__create_task", "mcp__hersir_create_task",
+                 "mcp__gizai__create_task", "mcp__gizai__move_task", "mcp__gizaix__create_task", "mcp__GIZAI__create_task", "create_task", ""] {
         assert!(!hook::acts(name), "{name:?} isn't one of Hersir's tools");
         assert_eq!(hook::hersir_tool(name), None, "{name:?}");
     }
-    assert_eq!(hook::PREFIX, "mcp__gizai__");
+    assert_eq!(hook::PREFIX, "mcp__hersir__");
 }
 
 #[test]
@@ -59,11 +61,11 @@ fn the_hook_prints_ask_with_its_reason_or_nothing() {
 
 #[test]
 fn without_hersir_it_asks_for_hersirs_tools_that_act_and_decides_nothing_else() {
-    for t in ["mcp__gizai__create_task", "mcp__gizai__move_task", "mcp__gizai__memory_write"] {
+    for t in ["mcp__hersir__create_task", "mcp__hersir__move_task", "mcp__hersir__memory_write"] {
         assert_eq!(hook::without_hersir(t), Decision::Ask(hook::NO_ANSWER.into()), "{t}");
     }
-    for t in ["mcp__gizai__list_tasks", "mcp__gizai__get_task", "Read", "Glob", "Grep", "Bash", "WebFetch", "mcp__otus__create_task",
-              "mcp__gizai___create_task"] {
+    for t in ["mcp__hersir__list_tasks", "mcp__hersir__get_task", "Read", "Glob", "Grep", "Bash", "WebFetch", "mcp__otus__create_task",
+              "mcp__hersir___create_task", "mcp__hersir__a__x", "mcp__gizai__create_task"] {
         assert_eq!(hook::without_hersir(t), Decision::None, "{t}");
     }
     assert!(hook::NO_ANSWER.ends_with("OK this call yourself."), "{}", hook::NO_ANSWER);
@@ -91,13 +93,13 @@ fn it_passes_on_only_no_decision_or_ask_from_hersir() {
 #[test]
 fn the_question_goes_from_claude_codes_hook_input_into_the_hello_and_back() {
     let input = json!({"session_id": "0198-s", "transcript_path": "/x.jsonl", "cwd": "/data/lead", "hook_event_name": "PreToolUse",
-                       "tool_name": "mcp__gizai__create_task", "tool_input": {"project": "KADE", "title": "A"}});
+                       "tool_name": "mcp__hersir__create_task", "tool_input": {"project": "KADE", "title": "A"}});
     let q = Question::from_hook_input(&input).unwrap();
-    assert_eq!(q, Question { tool: "mcp__gizai__create_task".into(), input: json!({"project": "KADE", "title": "A"}), session: "0198-s".into() });
+    assert_eq!(q, Question { tool: "mcp__hersir__create_task".into(), input: json!({"project": "KADE", "title": "A"}), session: "0198-s".into() });
     let hello = hook::hello("tok-1", &q);
     assert!(hello.ends_with('\n') && hello.matches('\n').count() == 1, "one line: {hello:?}");
     let v: Value = serde_json::from_str(&hello).unwrap();
-    assert_eq!(v, json!({"token": "tok-1", "hook": {"tool": "mcp__gizai__create_task", "input": {"project": "KADE", "title": "A"}, "session": "0198-s"}}));
+    assert_eq!(v, json!({"token": "tok-1", "hook": {"tool": "mcp__hersir__create_task", "input": {"project": "KADE", "title": "A"}, "session": "0198-s"}}));
     assert_eq!(gizai_mcp::parse_hello(&hello).as_deref(), Some("tok-1"), "Hersir reads its key as any hello's");
     assert_eq!(hook::question_of(&v), Some(q));
     // no tool input, no session: Null and empty
@@ -119,15 +121,24 @@ fn the_key_comes_from_the_sessions_mcp_config_as_the_shim_gets_it() {
         std::fs::write(&p, v.to_string()).unwrap();
         p
     };
-    let hersir = write("h.json", json!({"mcpServers": {"gizai": {"command": "/x/hersir-mcp", "env": {"HERSIR_SOCKET": "/s.sock", "HERSIR_TOKEN": "tok-h"}}}}));
+    // GA-433: Hersir writes its server as hersir
+    assert_eq!((hook::SERVER, hook::SERVER_BEFORE), ("hersir", "gizai"));
+    let hersir = write("h.json", json!({"mcpServers": {"hersir": {"command": "/x/hersir-mcp", "env": {"HERSIR_SOCKET": "/s.sock", "HERSIR_TOKEN": "tok-h"}}}}));
     assert_eq!(hook::key_in(&hersir), Some(("/s.sock".into(), "tok-h".into())));
-    let old = write("g.json", json!({"mcpServers": {"gizai": {"env": {"GIZAI_SOCKET": "/g.sock", "GIZAI_TOKEN": "tok-g"}}}}));
+    // a config written before GA-433 names it gizai: still read
+    let before = write("gb.json", json!({"mcpServers": {"gizai": {"command": "/x/hersir-mcp", "env": {"HERSIR_SOCKET": "/s.sock", "HERSIR_TOKEN": "tok-b"}}}}));
+    assert_eq!(hook::key_in(&before), Some(("/s.sock".into(), "tok-b".into())));
+    // with both, hersir's (the one Hersir writes now) counts
+    let two = write("2.json", json!({"mcpServers": {"gizai": {"env": {"HERSIR_SOCKET": "/g.sock", "HERSIR_TOKEN": "tok-g"}},
+                                                    "hersir": {"env": {"HERSIR_SOCKET": "/h.sock", "HERSIR_TOKEN": "tok-h"}}}}));
+    assert_eq!(hook::key_in(&two), Some(("/h.sock".into(), "tok-h".into())));
+    let old = write("g.json", json!({"mcpServers": {"hersir": {"env": {"GIZAI_SOCKET": "/g.sock", "GIZAI_TOKEN": "tok-g"}}}}));
     assert_eq!(hook::key_in(&old), Some(("/g.sock".into(), "tok-g".into())));
-    let both = write("b.json", json!({"mcpServers": {"gizai": {"env": {"HERSIR_SOCKET": "", "GIZAI_SOCKET": "/g.sock", "HERSIR_TOKEN": "tok-h", "GIZAI_TOKEN": "tok-g"}}}}));
+    let both = write("b.json", json!({"mcpServers": {"hersir": {"env": {"HERSIR_SOCKET": "", "GIZAI_SOCKET": "/g.sock", "HERSIR_TOKEN": "tok-h", "GIZAI_TOKEN": "tok-g"}}}}));
     assert_eq!(hook::key_in(&both), Some(("/g.sock".into(), "tok-h".into())), "an empty HERSIR_ name gives way to its GIZAI_ one");
     let other = write("o.json", json!({"mcpServers": {"otus": {"env": {"HERSIR_SOCKET": "/s.sock", "HERSIR_TOKEN": "t"}}}}));
     assert_eq!(hook::key_in(&other), None, "only Hersir's own server's");
-    let no_token = write("n.json", json!({"mcpServers": {"gizai": {"env": {"HERSIR_SOCKET": "/s.sock"}}}}));
+    let no_token = write("n.json", json!({"mcpServers": {"hersir": {"env": {"HERSIR_SOCKET": "/s.sock"}}}}));
     assert_eq!(hook::key_in(&no_token), None);
     assert_eq!(hook::key_in(&dir.path().join("missing.json")), None);
 }
@@ -193,7 +204,7 @@ mod program {
     /// The session's MCP config as Hersir writes it, naming `sock` and the key `token`.
     fn config(dir: &Path, sock: &Path, token: &str) -> PathBuf {
         let p = dir.join("run-1.mcp.json");
-        std::fs::write(&p, json!({"mcpServers": {"gizai": {"command": SHIM, "env": {"HERSIR_SOCKET": sock, "HERSIR_TOKEN": token}}}}).to_string()).unwrap();
+        std::fs::write(&p, json!({"mcpServers": {"hersir": {"command": SHIM, "env": {"HERSIR_SOCKET": sock, "HERSIR_TOKEN": token}}}}).to_string()).unwrap();
         p
     }
 
@@ -239,18 +250,18 @@ mod program {
         let sock = dir.path().join("h.sock");
         let reason = "This session used fetching a web page, a tool from outside Hersir: OK this call yourself.";
         let hello = fake_hersir(&sock, Hersir::Says(format!("{}\n", json!({"decision": "ask", "reason": reason}))));
-        let r = hook(&config(dir.path(), &sock, "tok-sess"), &input("mcp__gizai__create_task", json!({"project": "KADE", "title": "A"})));
+        let r = hook(&config(dir.path(), &sock, "tok-sess"), &input("mcp__hersir__create_task", json!({"project": "KADE", "title": "A"})));
         assert!(r.ok, "exit code 0");
         assert_eq!(r.out, ask(reason));
         assert_never_allow_or_deny(&r.out);
         let h: Value = serde_json::from_str(&hello.recv_timeout(Duration::from_secs(5)).unwrap()).unwrap();
-        assert_eq!(h, json!({"token": "tok-sess", "hook": {"tool": "mcp__gizai__create_task", "input": {"project": "KADE", "title": "A"}, "session": "0198-sess"}}));
+        assert_eq!(h, json!({"token": "tok-sess", "hook": {"tool": "mcp__hersir__create_task", "input": {"project": "KADE", "title": "A"}, "session": "0198-sess"}}));
         assert!(r.took < Duration::from_millis(1000), "a few milliseconds when Hersir answers: {:?}", r.took);
     }
 
     #[test]
     fn hersirs_no_decision_prints_nothing_for_any_tool() {
-        for tool in ["WebFetch", "Bash", "Read", "mcp__gizai__create_task", "mcp__gizai__list_tasks", "mcp__otus__search"] {
+        for tool in ["WebFetch", "Bash", "Read", "mcp__hersir__create_task", "mcp__hersir__list_tasks", "mcp__otus__search"] {
             let dir = tempfile::tempdir().unwrap();
             let sock = dir.path().join("h.sock");
             let hello = fake_hersir(&sock, Hersir::Says("{\"decision\":null}\n".into()));
@@ -267,7 +278,7 @@ mod program {
         let answers = ["{\"decision\":\"allow\"}\n", "{\"decision\":\"deny\",\"reason\":\"no\"}\n",
                        "{\"error\":\"This key doesn't work any more.\"}\n", "{\"hookSpecificOutput\":{\"permissionDecision\":\"allow\"}}\n", "rubbish\n"];
         for answer in answers {
-            for (tool, want) in [("mcp__gizai__create_task", ask(gizai_mcp::hook::NO_ANSWER)), ("WebFetch", String::new()), ("mcp__gizai__list_tasks", String::new())] {
+            for (tool, want) in [("mcp__hersir__create_task", ask(gizai_mcp::hook::NO_ANSWER)), ("WebFetch", String::new()), ("mcp__hersir__list_tasks", String::new())] {
                 let dir = tempfile::tempdir().unwrap();
                 let sock = dir.path().join("h.sock");
                 let _hello = fake_hersir(&sock, Hersir::Says(answer.into()));
@@ -281,8 +292,8 @@ mod program {
 
     #[test]
     fn with_hersir_holding_the_line_it_answers_within_2_seconds_ask_for_hersirs_acting_tools_nothing_for_the_rest() {
-        for (tool, want) in [("mcp__gizai__create_task", ask(gizai_mcp::hook::NO_ANSWER)), ("mcp__gizai__move_task", ask(gizai_mcp::hook::NO_ANSWER)),
-                             ("WebFetch", String::new()), ("Bash", String::new()), ("Read", String::new()), ("mcp__gizai__list_tasks", String::new()),
+        for (tool, want) in [("mcp__hersir__create_task", ask(gizai_mcp::hook::NO_ANSWER)), ("mcp__hersir__move_task", ask(gizai_mcp::hook::NO_ANSWER)),
+                             ("WebFetch", String::new()), ("Bash", String::new()), ("Read", String::new()), ("mcp__hersir__list_tasks", String::new()),
                              ("mcp__otus__create_task", String::new())] {
             let dir = tempfile::tempdir().unwrap();
             let sock = dir.path().join("h.sock");
@@ -302,7 +313,7 @@ mod program {
         let dir = tempfile::tempdir().unwrap();
         let sock = dir.path().join("h.sock");
         let _hello = fake_hersir(&sock, Hersir::SaysLate(Duration::from_millis(1800), "{\"decision\":null}\n".into()));
-        let r = hook(&config(dir.path(), &sock, "tok"), &input("mcp__gizai__create_task", json!({})));
+        let r = hook(&config(dir.path(), &sock, "tok"), &input("mcp__hersir__create_task", json!({})));
         assert!(r.took < LIMIT, "{:?}", r.took);
         assert_eq!(r.out, ask(gizai_mcp::hook::NO_ANSWER));
     }
@@ -312,7 +323,7 @@ mod program {
         let dir = tempfile::tempdir().unwrap();
         // no one at the socket
         let missing = config(dir.path(), &dir.path().join("none.sock"), "tok");
-        for (tool, want) in [("mcp__gizai__create_task", ask(gizai_mcp::hook::NO_ANSWER)), ("WebFetch", String::new())] {
+        for (tool, want) in [("mcp__hersir__create_task", ask(gizai_mcp::hook::NO_ANSWER)), ("WebFetch", String::new())] {
             let r = hook(&missing, &input(tool, json!({})));
             assert!(r.ok && r.took < LIMIT, "{tool}: {:?}", r.took);
             assert_eq!(r.out, want, "{tool}");
@@ -320,7 +331,7 @@ mod program {
         // a Hersir that closes without a word
         let sock = dir.path().join("c.sock");
         let _hello = fake_hersir(&sock, Hersir::Closes);
-        let r = hook(&config(dir.path(), &sock, "tok"), &input("mcp__gizai__move_task", json!({})));
+        let r = hook(&config(dir.path(), &sock, "tok"), &input("mcp__hersir__move_task", json!({})));
         assert!(r.ok && r.took < LIMIT, "{:?}", r.took);
         assert_eq!(r.out, ask(gizai_mcp::hook::NO_ANSWER));
     }
@@ -334,7 +345,7 @@ mod program {
         let cases: [Vec<&std::ffi::OsStr>; 4] = [vec!["--hook".as_ref()], vec!["--hook".as_ref(), "".as_ref()],
                                                  vec!["--hook".as_ref(), missing.as_os_str()], vec!["--hook".as_ref(), bad.as_os_str()]];
         for args in &cases {
-            let r = run(args, &input("mcp__gizai__create_task", json!({})), false);
+            let r = run(args, &input("mcp__hersir__create_task", json!({})), false);
             assert!(r.ok && r.took < LIMIT, "{args:?}: {:?}", r.took);
             assert_eq!(r.out, ask(gizai_mcp::hook::NO_ANSWER), "{args:?}");
             let r = run(args, &input("Bash", json!({"command": "ls"})), false);
@@ -354,9 +365,55 @@ mod program {
             assert!(r.took < LIMIT, "{stdin:?}: {:?}", r.took);
         }
         // Claude Code's input, but stdin left open: it still ends within 2 seconds, and never with allow or deny
-        let r = run(&["--hook".as_ref(), cfg.as_os_str()], &input("mcp__gizai__create_task", json!({})), true);
+        let r = run(&["--hook".as_ref(), cfg.as_os_str()], &input("mcp__hersir__create_task", json!({})), true);
         assert!(r.ok);
         assert!(r.took < LIMIT, "{:?}", r.took);
         assert_never_allow_or_deny(&r.out);
+    }
+
+    /// GA-433: a session's MCP config written before the rename names Hersir's server gizai: the hook still reads its key
+    /// and asks Hersir. And with Hersir away, mcp__gizai__<tool> (now another server's name) and a look-alike of the new
+    /// name get nothing, while mcp__hersir__create_task gets the ask.
+    #[test]
+    fn ga433_a_config_from_before_still_reaches_hersir_and_only_mcp_hersir_tools_are_hersirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("h.sock");
+        let reason = "This session used running a command, a tool from outside Hersir: OK this call yourself.";
+        let hello = fake_hersir(&sock, Hersir::Says(format!("{}\n", json!({"decision": "ask", "reason": reason}))));
+        let before = dir.path().join("before.mcp.json");
+        std::fs::write(&before, json!({"mcpServers": {"gizai": {"command": SHIM, "env": {"HERSIR_SOCKET": &sock, "HERSIR_TOKEN": "tok-before"}}}}).to_string()).unwrap();
+        let r = hook(&before, &input("mcp__hersir__create_task", json!({"project": "KADE"})));
+        assert!(r.ok);
+        assert_eq!(r.out, ask(reason));
+        let h: Value = serde_json::from_str(&hello.recv_timeout(Duration::from_secs(5)).unwrap()).unwrap();
+        assert_eq!(h["token"], "tok-before");
+        assert_eq!(h["hook"]["tool"], "mcp__hersir__create_task");
+
+        let away = config(dir.path(), &dir.path().join("none.sock"), "tok");
+        for (tool, want) in [("mcp__hersir__create_task", ask(gizai_mcp::hook::NO_ANSWER)), ("mcp__hersir__update_task", ask(gizai_mcp::hook::NO_ANSWER)),
+                             ("mcp__gizai__create_task", String::new()), ("mcp__hersir___x", String::new()), ("mcp__hersir__a__x", String::new()),
+                             ("mcp__hersir__list_tasks", String::new())] {
+            let r = hook(&away, &input(tool, json!({})));
+            assert!(r.ok && r.took < LIMIT, "{tool}: {:?}", r.took);
+            assert_eq!(r.out, want, "{tool}");
+        }
+    }
+}
+
+/// GA-435: Claude Code's own tools that list or read MCP resources count as Hersir's reads only for Hersir's own server, by
+/// its exact name; another server's, every server's (no `server`), the old name `gizai` and look-alikes are from outside.
+#[test]
+fn reading_hersirs_resources_is_hersirs_only_for_its_own_server() {
+    assert_eq!(hook::RESOURCE_TOOLS, ["ListMcpResourcesTool", "ReadMcpResourceTool", "ReadMcpResourceDirTool"]);
+    for tool in hook::RESOURCE_TOOLS {
+        assert!(hook::reads_hersir_resources(tool, &json!({"server": "hersir", "uri": "task://GA-12"})), "{tool}");
+        assert!(hook::reads_hersir_resources(tool, &json!({"server": "hersir"})), "{tool}");
+        for input in [json!({}), json!({"server": "otus"}), json!({"server": "gizai"}), json!({"server": "Hersir"}),
+                      json!({"server": "hersir "}), json!({"server": "hersirx"}), json!({"server": null}), json!({"server": ["hersir"]})] {
+            assert!(!hook::reads_hersir_resources(tool, &input), "{tool} {input}");
+        }
+    }
+    for tool in ["mcp__hersir__get_task", "Read", "WebFetch", "ListMcpResources", "readmcpresourcetool", "mcp__hersir__ReadMcpResourceTool"] {
+        assert!(!hook::reads_hersir_resources(tool, &json!({"server": "hersir"})), "{tool}");
     }
 }

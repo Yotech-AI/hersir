@@ -64,7 +64,8 @@ fn every_view_opens_by_its_name_and_draws() {
 /// the list (a pane that starts with a view names it in PANES, by name). A module of the crate's own with a view's name
 /// (src/inbox.rs, the window's inbox.ts ported, beside the Inbox view: GA-410) may be named as `crate::inbox::`; comments
 /// may name another crate's module (gizai-core's `chat::ChatThread`), and a longer name that ends in a view's is another
-/// module (`gizai_core::screenshots::` is not the view `shots`: GA-411).
+/// module (`gizai_core::screenshots::` is not the view `shots`: GA-411), and so is gizai-core's module of a view's name
+/// (`gizai_core::chat::ITEM_LINK_SCHEMES` is not the view `chat`: GA-434).
 #[test]
 fn nothing_outside_src_views_names_a_views_module() {
     for entry in std::fs::read_dir(src()).unwrap() {
@@ -82,6 +83,8 @@ fn nothing_outside_src_views_names_a_views_module() {
                 let bare = format!("{name}::");
                 // `crate::inbox::` is the crate's own module when src/inbox.rs is there; any other `inbox::` may be the view's
                 let rest = if own { line.replace(&format!("crate::{bare}"), "") } else { line.to_string() };
+                // gizai-core's module of that name is another crate's
+                let rest = rest.replace(&format!("gizai_core::{bare}"), "");
                 assert!(!names(&rest, &bare), "{} names {bare}: {line}", path.display());
             }
         }

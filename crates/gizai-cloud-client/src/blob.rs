@@ -291,7 +291,7 @@ pub fn download(api: &Api, blob_id: &str, key: &[u8; 32], bytes: u64, sha256: &s
     }
     // the server deletes it after 24 hours anyway
     if let Err(e) = soon(|| api.delete_blob(blob_id)) {
-        eprintln!("gizai: telling Hersir Cloud a file arrived failed: {e}");
+        eprintln!("hersir: telling Hersir Cloud a file arrived failed: {e}");
     }
     Ok(opened)
 }

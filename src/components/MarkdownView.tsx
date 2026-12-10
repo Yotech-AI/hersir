@@ -28,7 +28,7 @@ export function ItemChip({ kind, itemKey, children }: { kind: ItemKind; itemKey:
   };
   return (
     <>
-      <a {...hover.chip} className={`item-chip kind-${kind}`} href={`gizai:${kind}/${encodeURIComponent(itemKey)}`}
+      <a {...hover.chip} className={`item-chip kind-${kind}`} href={`hersir:${kind}/${encodeURIComponent(itemKey)}`}
         onClick={(e) => { e.preventDefault(); e.stopPropagation(); hover.hide(); open(e); }}>{children}</a>
       {hover.card}
     </>
@@ -67,8 +67,8 @@ function outsideComponents(openLink: (url: string) => void): Components {
   return c;
 }
 
-/** Renders Markdown (GFM). Raw HTML is never rendered; links are http(s)/mailto, which open in the system browser, or gizai:
- *  links to items, which show as chips and open in Gizai. Memoised on its text (GA-176): when the screen around it redraws
+/** Renders Markdown (GFM). Raw HTML is never rendered; links are http(s)/mailto, which open in the system browser, or hersir:
+ *  (or gizai:) links to items, which show as chips and open in Hersir. Memoised on its text (GA-176): when the screen around it redraws
  *  (a streamed piece of the chat's answer, a live run's clock), the same text isn't parsed again. `openLink` (GA-349, the
  *  view in Claude Desktop's chat): web links open with it instead, and links to items are plain text. */
 export const MarkdownView = memo(function MarkdownView({ md, openLink }: { md: string; openLink?: (url: string) => void }) {

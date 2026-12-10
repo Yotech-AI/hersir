@@ -125,7 +125,7 @@ fn every_git_command_with_a_link_or_remote_has_end_of_options_before_it_and_a_li
     ran("ls_remote", &log.take(), &["ls-remote", "--quiet", END, url, "refs/heads/main"], &both);
     // the connection check
     worktree::can_push(&repo, url, &PushOver::Ssh, LIMIT).unwrap_or_else(|p| panic!("{}", p.what));
-    ran("can_push", &log.take(), &["push", "--dry-run", "--quiet", "--no-verify", END, url, "HEAD:refs/heads/gizai-connection-check"], &both);
+    ran("can_push", &log.take(), &["push", "--dry-run", "--quiet", "--no-verify", END, url, "HEAD:refs/heads/hersir-connection-check"], &both);
     // where a push goes: a remote's name, and an address
     assert_eq!(worktree::push_url(&repo, "origin", &PushOver::Ssh).as_deref(), Some(url));
     ran("push_url (remote)", &log.take(), &["remote", "get-url", "--push", END, "origin"], &both);

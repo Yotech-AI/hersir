@@ -22,12 +22,12 @@ pub fn lead_block(st: &AppState, agent: &Member) -> String {
         return String::new();
     }
     if let Err(e) = memory::ensure_lead_notes(&st.db, &agent.actor_id, &you(st)) {
-        eprintln!("gizai: making Chief/Notes failed: {e}");
+        eprintln!("hersir: making Chief/Notes failed: {e}");
     }
     match memory::prompt_block(&st.db, &Who::Lead(agent.actor_id.clone()), &Context::default()) {
         Ok(b) => b.text,
         Err(e) => {
-            eprintln!("gizai: reading memory for the Chief's prompt failed: {e}");
+            eprintln!("hersir: reading memory for the Chief's prompt failed: {e}");
             String::new()
         }
     }
@@ -50,11 +50,11 @@ pub fn run_block(st: &AppState, agent: &Member, role: &str, project: &Project) -
         }
     };
     if lead && let Err(e) = memory::ensure_lead_notes(&st.db, &agent.actor_id, &you(st)) {
-        eprintln!("gizai: making Chief/Notes failed: {e}");
+        eprintln!("hersir: making Chief/Notes failed: {e}");
     }
     let cx = Context { role: role.to_string(), project: Some((project.key.clone(), project.name.clone())), client: project.client_name.clone() };
     memory::prompt_block(&st.db, &who, &cx).unwrap_or_else(|e| {
-        eprintln!("gizai: reading memory for {}'s run failed: {e}", agent.name);
+        eprintln!("hersir: reading memory for {}'s run failed: {e}", agent.name);
         Block::default()
     })
 }
@@ -75,14 +75,14 @@ pub fn import_claude(st: &AppState) -> Report {
     match done {
         Ok(r) => {
             if !r.imported.is_empty() || !r.skipped.is_empty() {
-                eprintln!("gizai: {} notes came from Claude Code's own memory into Chief/Imported/ ({} files could not; {} folders of other \
+                eprintln!("hersir: {} notes came from Claude Code's own memory into Chief/Imported/ ({} files could not; {} folders of other \
 paths, with {} notes, were left out)", r.imported.len(), r.skipped.len(), r.left_out.folders, r.left_out.notes);
                 (st.notify)(crate::runs::Note::RowsChanged("docs"));
             }
             r
         }
         Err(e) => {
-            eprintln!("gizai: importing Claude Code's own memory notes failed: {e}");
+            eprintln!("hersir: importing Claude Code's own memory notes failed: {e}");
             Report::default()
         }
     }

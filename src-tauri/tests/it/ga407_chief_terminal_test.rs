@@ -3,7 +3,7 @@
 //! GA-407 QA: the Chief in a terminal end to end (contract C2). A fake CLI (a Python script, `FAKE_CLI`) stands in for
 //! Claude Code and for Codex, each added in Settings → Coding CLIs with an account folder of the test's own; Hersir starts
 //! it in a real Hersir terminal, and it starts the real `hersir-mcp` shim as the CLI would (from `--mcp-config`, or from
-//! Codex's `-c mcp_servers.gizai…` settings), which calls Hersir's tools over the test's own socket.
+//! Codex's `-c mcp_servers.hersir…` settings), which calls Hersir's tools over the test's own socket.
 //!
 //! - `chief_terminal_thread` and `chief_terminal_open` through `LOCAL`, as the terminal app calls them, answer C2's JSON;
 //!   the terminal is "Chief" in `terminal_list`, runs in `<data>/lead` with the PATH runs get and TERM=xterm-256color,
@@ -44,7 +44,7 @@ const CODEX: &str = "Codex (test)";
 /// Stands in for `claude` and `codex` (FAKE_KIND says which) in the Chief's terminal. Writes what it started with to
 /// FAKE_OUT (one JSON line), says it is ready on its screen, then reads the lines typed in the terminal:
 ///   call <tool> <json>  starts Hersir's MCP server as the CLI does (Claude Code: from --mcp-config; Codex: from its -c
-///                       mcp_servers.gizai settings, passing on only env_vars from its own environment), calls the tool,
+///                       mcp_servers.hersir settings, passing on only env_vars from its own environment), calls the tool,
 ///                       and writes {"call", "answer"} to FAKE_OUT
 ///   save                saves its session as the CLI does once something was said (Claude Code: a file in its
 ///                       projects folder; Codex: an interactive session log in the Chief's folder, then a codex exec
@@ -83,13 +83,13 @@ print("FAKE CHIEF READY " + kind, flush=True)
 
 def server():
     if kind == "claude":
-        s = json.load(open(flag("--mcp-config")))["mcpServers"]["gizai"]
+        s = json.load(open(flag("--mcp-config")))["mcpServers"]["hersir"]
         env = dict(os.environ)
         env.update(s.get("env", {}))
         return [s["command"], *s.get("args", [])], env
-    command = json.loads(setting("mcp_servers.gizai.command"))
+    command = json.loads(setting("mcp_servers.hersir.command"))
     env = {k: os.environ[k] for k in ("PATH", "HOME") if k in os.environ}
-    for name in json.loads(setting("mcp_servers.gizai.env_vars")):
+    for name in json.loads(setting("mcp_servers.hersir.env_vars")):
         if name in os.environ:
             env[name] = os.environ[name]
     return [command], env
@@ -423,7 +423,7 @@ fn not_its_turn(v: &Value) -> bool {
 fn claude_key(start: &Value) -> (PathBuf, String) {
     let config = PathBuf::from(after(&start["argv"], "--mcp-config").expect("--mcp-config"));
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
-    let key = v["mcpServers"]["gizai"]["env"]["HERSIR_TOKEN"].as_str().unwrap().to_string();
+    let key = v["mcpServers"]["hersir"]["env"]["HERSIR_TOKEN"].as_str().unwrap().to_string();
     (config, key)
 }
 
@@ -455,7 +455,7 @@ async fn the_terminal_app_opens_the_chief_on_its_runs_on_in_its_folder_named_chi
     // chief_terminal_thread before anything ran: the chat is made, no terminal
     let before = local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap();
     let thread_id = before["threadId"].as_str().unwrap().to_string();
-    assert_eq!(before, json!({"threadId": thread_id, "terminalId": null, "runsOn": null}));
+    assert_eq!(before, json!({"threadId": thread_id, "terminalId": null, "runsOn": null, "name": null}));
     let th = chat::get_thread(&t.st.db, &thread_id).unwrap();
     assert_eq!(th.title, "Chief in the terminal");
     assert!(chat::list_threads(&t.st.db).unwrap().iter().any(|c| c.id == thread_id), "on the Chat page like any chat");
@@ -463,13 +463,13 @@ async fn the_terminal_app_opens_the_chief_on_its_runs_on_in_its_folder_named_chi
     // chief_terminal_open with C2's arguments: the Chief's own Runs on
     let opened = local(&m, &t.st, "chief_terminal_open", json!({"cols": 120, "rows": 40, "runsOn": null, "fresh": false})).unwrap();
     let id = opened["id"].as_str().unwrap().to_string();
-    assert_eq!(opened, json!({"id": id, "threadId": thread_id, "runsOn": CLAUDE, "resumed": false}));
+    assert_eq!(opened, json!({"id": id, "threadId": thread_id, "runsOn": CLAUDE, "resumed": false, "name": null}));
     let list = local(&m, &t.st, "terminal_list", json!({})).unwrap();
     let listed = list.as_array().unwrap().iter().find(|x| x["id"] == id.as_str()).expect("in terminal_list");
     assert_eq!(listed["name"], "Chief");
     // GA-423: the terminal app attaches next; until then it shows there already, so the window doesn't take it first
     assert_eq!(listed["attachedTo"], "hersir-tui", "{listed}");
-    assert_eq!(local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap(), json!({"threadId": thread_id, "terminalId": id, "runsOn": CLAUDE}));
+    assert_eq!(local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap(), json!({"threadId": thread_id, "terminalId": id, "runsOn": CLAUDE, "name": null}));
 
     // its screen streams to attach, and terminal_input reaches it
     let screen: Arc<Mutex<Vec<u8>>> = Arc::default();
@@ -533,7 +533,7 @@ async fn the_terminal_app_opens_the_chief_on_its_runs_on_in_its_folder_named_chi
     until("the session ended", || t.thread().terminal_id.is_none().then_some(())).await;
     assert!(!config.exists(), "its MCP config is removed when it ends");
     assert!(tokens::verify(&t.st.db, &key).unwrap().is_none(), "its key is revoked");
-    assert_eq!(local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap(), json!({"threadId": thread_id, "terminalId": null, "runsOn": null}));
+    assert_eq!(local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap(), json!({"threadId": thread_id, "terminalId": null, "runsOn": null, "name": null}));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -780,8 +780,8 @@ async fn codex_opens_with_its_shim_its_key_from_its_environment_and_continues_it
     let args = argv(&s1);
     assert_no_bypass(&args);
     assert_ne!(args.first().map(String::as_str), Some("resume"), "{args:?}");
-    assert!(args.contains(&format!("mcp_servers.gizai.command={}", gizai_agents::chief_terminal::toml_string(&shim().display().to_string()))), "{args:?}");
-    assert!(args.contains(&"mcp_servers.gizai.env_vars=[\"HERSIR_SOCKET\",\"HERSIR_TOKEN\"]".to_string()), "{args:?}");
+    assert!(args.contains(&format!("mcp_servers.hersir.command={}", gizai_agents::chief_terminal::toml_string(&shim().display().to_string()))), "{args:?}");
+    assert!(args.contains(&"mcp_servers.hersir.env_vars=[\"HERSIR_SOCKET\",\"HERSIR_TOKEN\"]".to_string()), "{args:?}");
     let system = args.iter().find_map(|a| a.strip_prefix("developer_instructions=")).expect("developer_instructions");
     let system: String = serde_json::from_str(system).unwrap();
     assert!(system.contains("## In the terminal") && system.contains("Team Lead"), "{system}");
@@ -975,7 +975,7 @@ async fn with_auto_before_the_chat_exists_it_is_made_without_its_note_and_its_pr
     auto(&t.st, true);
     let th = local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap();
     let thread = th["threadId"].as_str().unwrap().to_string();
-    assert_eq!(th, json!({"threadId": thread, "terminalId": null, "runsOn": null}));
+    assert_eq!(th, json!({"threadId": thread, "terminalId": null, "runsOn": null, "name": null}));
     assert_eq!(notes_in(&t, &thread), 0, "a chat made on Auto gets no note");
     assert_eq!(listed(&t, &thread), (None, 0));
 
@@ -999,4 +999,182 @@ async fn with_auto_before_the_chat_exists_it_is_made_without_its_note_and_its_pr
     assert_eq!(listed(&t, &thread), (Some(chief_terminal::TERMINAL_TOOLS.to_string()), 1));
     assert!(!t.tasks().iter().any(|x| x.title == "On Ask"));
     assert_eq!(notes_in(&t, &thread), 0, "no note added later");
+}
+
+// ---- GA-428 QA: Claude Code gets the copies' folder once ----
+
+/// A git repository with one tracked file, in the test's folder.
+fn git_repo(t: &T, name: &str) -> PathBuf {
+    let repo = t.dir.path().join(name);
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").args(args).current_dir(&repo).status().unwrap().success(), "git {args:?}");
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("README.md"), format!("# {name}\n")).unwrap();
+    git(&["add", "."]);
+    git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"]);
+    repo
+}
+
+/// KADE and a second project, ROTA, each with a git repository, and their copies made as at Hersir's start-up.
+async fn with_two_copies(t: &T) {
+    let kade = git_repo(t, "kade-repo");
+    let p = projects::list(&t.st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap();
+    projects::update(&t.st.db, &t.st.you_id, &p.id, ProjectInput { name: p.name, key: p.key, repo_path: Some(kade.display().to_string()),
+                                                                     ..Default::default() }).unwrap();
+    let rota = git_repo(t, "rota-repo");
+    projects::create(&t.st.db, &t.st.you_id, ProjectInput { name: "Rota".into(), key: "ROTA".into(), repo_path: Some(rota.display().to_string()),
+                                                            ..Default::default() }).unwrap();
+    gizai_lib::code::startup(&t.st).await;
+    for key in ["KADE", "ROTA"] {
+        assert!(t.code().join(key).join(".git").exists(), "the copy of {key}");
+    }
+    assert_eq!(gizai_lib::code::dirs(&t.st).len(), 2);
+}
+
+/// Sets the Chief's own folders (agent form → Folders): (path, "read" | "change").
+fn own_folders(t: &T, list: &[(&Path, &str)]) {
+    let m = team::chat_agent(&t.st.db).unwrap().unwrap();
+    let folders = list.iter().map(|(p, a)| gizai_core::folders::Folder { path: p.display().to_string(), access: a.to_string() }).collect();
+    team::update_agent(&t.st.db, &t.st.you_id, &m.actor_id, AgentInput { name: m.name.clone(), role_key: m.role_key.clone(),
+        chat_enabled: Some(true), adapter: m.adapter.clone().unwrap(), folders: Some(folders), ..Default::default() }).unwrap();
+}
+
+/// A folder in the test's own folder, made, as it is on disk.
+fn own_dir(t: &T, name: &str) -> PathBuf {
+    let p = t.dir.path().join(name);
+    std::fs::create_dir_all(&p).unwrap();
+    p.canonicalize().unwrap()
+}
+
+/// The values after `--add-dir`, up to the next flag; None without `--add-dir`.
+fn added_dirs(args: &[String]) -> Option<Vec<String>> {
+    assert!(args.iter().filter(|a| *a == "--add-dir").count() <= 1, "{args:?}");
+    let at = args.iter().position(|a| a == "--add-dir")?;
+    Some(args[at + 1..].iter().take_while(|a| !a.starts_with("--")).cloned().collect())
+}
+
+/// The rules of the one `--disallowedTools=…`; empty without it.
+fn disallowed(args: &[String]) -> Vec<String> {
+    let all: Vec<&String> = args.iter().filter(|a| a.starts_with("--disallowedTools")).collect();
+    assert!(all.len() <= 1, "{args:?}");
+    all.first().map(|a| a.trim_start_matches("--disallowedTools=").split(',').map(String::from).collect()).unwrap_or_default()
+}
+
+fn rules(p: &Path) -> [String; 2] {
+    ["Edit", "Write"].map(|t| format!("{t}(/{}/**)", p.display()))
+}
+
+impl T {
+    fn code(&self) -> PathBuf {
+        gizai_lib::code::root(&self.st)
+    }
+
+    /// Opens the Chief on `runs_on` and returns its start's arguments.
+    async fn start_args(&self, runs_on: &str) -> Vec<String> {
+        self.open(Some(runs_on), false).await.unwrap();
+        argv(&self.started(1).await)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ga428_with_two_copies_claude_code_gets_the_code_root_once_then_the_own_folder_read_only_and_no_rule_for_a_single_copy() {
+    let t = setup().await;
+    with_two_copies(&t).await;
+    let shared = own_dir(&t, "shared");
+    own_folders(&t, &[(&shared, "read")]);
+    let args = t.start_args(CLAUDE).await;
+    assert_no_bypass(&args);
+    let code = t.code();
+    assert_eq!(added_dirs(&args).unwrap(), [code.display().to_string(), shared.display().to_string()], "{args:?}");
+    for key in ["KADE", "ROTA"] {
+        let copy = code.join(key).display().to_string();
+        assert!(!args.iter().any(|a| a == &copy), "no {copy} after --add-dir: {args:?}");
+        assert!(!disallowed(&args).iter().any(|r| r.contains(&copy)), "no rule for a single copy: {args:?}");
+    }
+    let want: Vec<String> = rules(&code).into_iter().chain(rules(&shared)).collect();
+    assert_eq!(disallowed(&args), want, "the copies stay read only, and the folder set to read");
+    assert_eq!(disallowed(&args)[..2], [format!("Edit(/{}/**)", code.display()), format!("Write(/{}/**)", code.display())]);
+    // the system prompt still names each copy
+    let system = after(&json!(args), "--append-system-prompt").unwrap();
+    for key in ["KADE", "ROTA"] {
+        assert!(system.contains(&format!("- {key}: {}", code.join(key).display())), "{key} not in the system prompt: {system}");
+    }
+    // Hersir writes no Claude Code settings of its own: nothing in the account's folder (where its .claude.json would be)
+    let account = t.dir.path().join("claude-account");
+    assert!(!account.join(".claude.json").exists() && !account.join("settings.json").exists() && !account.join("settings.local.json").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ga428_an_own_folder_set_to_read_and_change_comes_after_the_code_root_with_no_rules_of_its_own() {
+    let t = setup().await;
+    with_two_copies(&t).await;
+    let (out, shared) = (own_dir(&t, "out"), own_dir(&t, "shared"));
+    own_folders(&t, &[(&out, "change"), (&shared, "read")]);
+    let args = t.start_args(CLAUDE).await;
+    assert_no_bypass(&args);
+    let code = t.code();
+    assert_eq!(added_dirs(&args).unwrap(), [code.display().to_string(), out.display().to_string(), shared.display().to_string()]);
+    let want: Vec<String> = rules(&code).into_iter().chain(rules(&shared)).collect();
+    assert_eq!(disallowed(&args), want, "the folder set to read and change gets none: {args:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ga428_an_own_folder_that_is_the_code_root_or_inside_it_adds_no_entry_of_its_own_and_the_copies_stay_read_only() {
+    let t = setup().await;
+    with_two_copies(&t).await;
+    let out = own_dir(&t, "out");
+    // the agent form refuses Hersir's data folder, so these come in as saved before: straight into the database
+    let code = t.code();
+    let saved = json!([{"path": code.display().to_string(), "access": "change"},
+                       {"path": code.join("KADE").display().to_string(), "access": "change"},
+                       {"path": out.display().to_string(), "access": "change"}]).to_string();
+    let lead = team::chat_agent(&t.st.db).unwrap().unwrap().actor_id;
+    t.st.db.write(None, |w| { w.conn().execute("UPDATE agent_configs SET folders_json=?2 WHERE actor_id=?1", [&lead, &saved])?; Ok(()) }).unwrap();
+    let args = t.start_args(CLAUDE).await;
+    assert_no_bypass(&args);
+    assert_eq!(added_dirs(&args).unwrap(), [code.display().to_string(), out.display().to_string()], "{args:?}");
+    assert_eq!(disallowed(&args), rules(&code).to_vec(), "the code root stays read only: {args:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ga428_with_no_copies_there_is_no_code_root_and_with_no_own_folders_no_add_dir_at_all() {
+    // no copies, one own folder: only that one
+    let t = setup().await;
+    let shared = own_dir(&t, "shared");
+    own_folders(&t, &[(&shared, "read")]);
+    let args = t.start_args(CLAUDE).await;
+    assert_no_bypass(&args);
+    assert_eq!(added_dirs(&args).unwrap(), [shared.display().to_string()], "{args:?}");
+    assert!(!args.iter().any(|a| a.contains(&t.code().display().to_string())), "{args:?}");
+    assert_eq!(disallowed(&args), rules(&shared).to_vec());
+    drop(t);
+
+    // a project with a repository but its copy not made yet (code root there, empty), and no own folders: no --add-dir
+    let t = setup().await;
+    let kade = git_repo(&t, "kade-repo");
+    let p = projects::list(&t.st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap();
+    projects::update(&t.st.db, &t.st.you_id, &p.id, ProjectInput { name: p.name, key: p.key, repo_path: Some(kade.display().to_string()),
+                                                                     ..Default::default() }).unwrap();
+    std::fs::create_dir_all(t.code()).unwrap();
+    assert!(gizai_lib::code::dirs(&t.st).is_empty());
+    let args = t.start_args(CLAUDE).await;
+    assert_no_bypass(&args);
+    assert_eq!(added_dirs(&args), None, "{args:?}");
+    assert!(disallowed(&args).is_empty(), "{args:?}");
+    assert!(!args.iter().any(|a| a == &t.code().display().to_string()), "{args:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ga428_on_codex_the_terminal_chief_still_gets_no_folders() {
+    let t = setup().await;
+    with_two_copies(&t).await;
+    let shared = own_dir(&t, "shared");
+    own_folders(&t, &[(&shared, "read")]);
+    let args = t.start_args(CODEX).await;
+    assert_no_bypass(&args);
+    assert!(!args.iter().any(|a| a == "--add-dir" || a.starts_with("--disallowedTools")), "{args:?}");
+    let code = t.code().display().to_string();
+    let shared = shared.display().to_string();
+    // its folders appear only in its instructions (the system prompt's list of copies and folders), never as arguments
+    assert!(!args.iter().filter(|a| !a.starts_with("developer_instructions=")).any(|a| a.contains(&code) || a.contains(&shared)), "{args:?}");
 }

@@ -164,7 +164,7 @@ fn begin(st: &AppState, from: Origin, name: &str) -> Result<RestoreStatus, Strin
     (st.notify)(Note::RestoreChanged(out.clone()));
     let st2 = st.clone();
     let name = name.to_string();
-    let spawned = std::thread::Builder::new().name("gizai-restore".into()).spawn(move || run(st2, from, &name));
+    let spawned = std::thread::Builder::new().name("hersir-restore".into()).spawn(move || run(st2, from, &name));
     if let Err(e) = spawned {
         let why = format!("Couldn't start the restore: {e}");
         (st.notify)(Note::RestoreChanged(end(&st.restores, &st.data_dir, Err(why.clone()), core::result(&st.db))));
@@ -205,7 +205,7 @@ fn end(restores: &Restores, data_dir: &Path, out: Result<(), String>, result: Op
             now.step = None;
         }
         Err(why) => {
-            eprintln!("gizai: restoring failed: {why}");
+            eprintln!("hersir: restoring failed: {why}");
             now.state = "failed";
             now.step = None;
             now.error = Some(why);
@@ -299,7 +299,7 @@ fn save_today(st: &AppState, chosen: &Path, cloud: bool) -> Result<Saved, String
         // a new install may have no backups/ yet (the first screen's Restore from Hersir Cloud)
         let own = st.data_dir.join("backups");
         if let Err(e) = std::fs::create_dir_all(&own) {
-            eprintln!("gizai: {} can't be made: {e}", own.display());
+            eprintln!("hersir: {} can't be made: {e}", own.display());
         }
         own
     } else {
@@ -327,7 +327,7 @@ fn save_today(st: &AppState, chosen: &Path, cloud: bool) -> Result<Saved, String
         return Err(format!("Hersir can't save today's data first: {}. Choose a backups folder in Settings → General → Backups.", why.join("; ")));
     };
     if let Some(Err(e)) = crate::cloud::before_restore(st, until, &|| cancelled(st)) {
-        eprintln!("gizai: today's data couldn't go to Hersir Cloud before the restore (it is saved as {}): {e}", saved.name);
+        eprintln!("hersir: today's data couldn't go to Hersir Cloud before the restore (it is saved as {}): {e}", saved.name);
     }
     Ok(saved)
 }

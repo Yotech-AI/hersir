@@ -54,7 +54,7 @@ describe("taskItem: closed (GA-206)", () => {
   it("writes the same row, link text and link for a done card", () => {
     const done = card("SDH-2", "Release [notes]", "Done");
     expect(done).toMatchObject({ kind: "task", label: "SDH-2 - Release [notes]", text: "SDH-2 - Release [notes]", hint: "Stapsgewijs" });
-    expect(itemLink(done)).toBe("[SDH-2 - Release \\[notes\\]](gizai:task/SDH-2)");
+    expect(itemLink(done)).toBe("[SDH-2 - Release \\[notes\\]](hersir:task/SDH-2)");
   });
 });
 
@@ -65,7 +65,7 @@ describe("pickRows: an exact ID first (GA-206)", () => {
     expect(taskKeys(rows)).toHaveLength(PER_KIND);
     // The first row is the selected one: Enter picks it.
     expect(first(rows).key).toBe("SDH-4");
-    expect(itemLink(first(rows))).toBe("[SDH-4 - Fix the header](gizai:task/SDH-4)");
+    expect(itemLink(first(rows))).toBe("[SDH-4 - Fix the header](hersir:task/SDH-4)");
     expect(rowHeading("SDH-4", rows, 0)).toBe(KIND_GROUP.task);
   });
   it("is the same in lower case, mixed case and with the accent left out", () => {
@@ -109,7 +109,7 @@ describe("pickRows: @task. with an exact ID, its column first (GA-206)", () => {
   it("shows Review first with SDH-4 as its first (selected) row, then Backlog with SDH-40 … SDH-49", () => {
     const rows = pickRows("task.SDH-4", SDH);
     expect(shown("task.SDH-4", rows)).toEqual(["# Review", "SDH-4", "# Backlog", ...FORTIES]);
-    expect(itemLink(first(rows))).toBe("[SDH-4 - Fix the header](gizai:task/SDH-4)");
+    expect(itemLink(first(rows))).toBe("[SDH-4 - Fix the header](hersir:task/SDH-4)");
     expect(shown("task.sdh-4", pickRows("task.sdh-4", SDH))).toEqual(shown("task.SDH-4", rows));
     expect(shown("Task.SDH-4", pickRows("Task.SDH-4", SDH))).toEqual(shown("task.SDH-4", rows));
   });
@@ -157,7 +157,7 @@ describe("pickRows: done cards (GA-206)", () => {
   it("lists a Done card first for its exact ID: @SDH-2 before SDH-20 … SDH-29", () => {
     const rows = pickRows("SDH-2", DONE);
     expect(keys(rows)).toEqual(["SDH-2", "SDH-20", "SDH-21", "SDH-22", "SDH-23"]);
-    expect(itemLink(first(rows))).toBe("[SDH-2 - Release notes](gizai:task/SDH-2)");
+    expect(itemLink(first(rows))).toBe("[SDH-2 - Release notes](hersir:task/SDH-2)");
     expect(keys(pickRows("sdh-2", DONE))).toEqual(keys(rows));
   });
   it("shows @task.SDH-2 under the Done heading first, then Backlog", () => {

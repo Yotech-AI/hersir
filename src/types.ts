@@ -300,7 +300,7 @@ export type RunEvent =
   /** A tool call the CLI refused: it needed an approval nobody can give in a headless run. */
   | { kind: "refused"; tool: string; input: string; reason: string };
 export type SeqEvent = { seq: number; event: RunEvent };
-/** How a run ended, from its GIZAI_RESULT line; `deployed` is the DevOps Agent's. */
+/** How a run ended, from its HERSIR_RESULT line (GIZAI_RESULT before GA-434); `deployed` is the DevOps Agent's. */
 export type RunOutcome = "ready_for_testing" | "qa_pass" | "qa_fail" | "needs_decision" | "deployed" | "no_result" | "error";
 export type Run = {
   id: string; agentId: string; agentName: string; taskId?: string | null; roleKey?: string | null; trigger: string; status: string;

@@ -654,7 +654,7 @@ pub fn trusted_all(st: &AppState, agent: &Member) -> Vec<String> {
 pub fn record_states(st: &AppState, agent_id: &str, states: &[gizai_agents::stream::McpState]) {
     let pairs: Vec<(String, String)> = states.iter().map(|s| (s.name.clone(), s.status.clone())).collect();
     if let Err(e) = core_mcp::set_last_run(&st.db, agent_id, &pairs) {
-        eprintln!("gizai: couldn't keep the MCP servers' states of {agent_id}'s run: {e}");
+        eprintln!("hersir: couldn't keep the MCP servers' states of {agent_id}'s run: {e}");
     }
 }
 
@@ -921,6 +921,6 @@ pub async fn ask_cli_tools(st: &AppState, cli_id: &str) -> Result<Vec<String>, S
 pub fn record_seen_tools(st: &AppState, agent_id: &str, cli_id: &str, log: &std::path::Path) {
     if let Some(tools) = gizai_agents::tool_catalog::log_tools(log)
         && let Err(e) = core_mcp::set_seen_tools(&st.db, agent_id, cli_id, &tools) {
-        eprintln!("gizai: couldn't keep the tools of {agent_id}'s run: {e}");
+        eprintln!("hersir: couldn't keep the tools of {agent_id}'s run: {e}");
     }
 }

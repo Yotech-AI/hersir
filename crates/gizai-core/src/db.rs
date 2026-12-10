@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 
-pub const SCHEMA_VERSION: i64 = 26;
+pub const SCHEMA_VERSION: i64 = 27;
 
 /// The read-only connections a database file gets for `read`: reads beside the writer and beside each other (a board
 /// check's long read doesn't hold up the window's lists).
@@ -115,6 +115,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/0024_dev_docs.sql")),
         M::up(include_str!("../migrations/0025_docs_records.sql")),
         M::up(include_str!("../migrations/0026_remote.sql")),
+        M::up(include_str!("../migrations/0027_hersir_result.sql")),
     ])
 }
 
@@ -200,14 +201,24 @@ fn local_offset_secs(ms: i64) -> i64 {
     }
 }
 
-/// A complete, consistent copy of the database at `src` (`VACUUM INTO`, safe while Gizai has it open) as
-/// `dest_dir/gizai-<label>-<time>.db`. Keeps the newest 20 snapshots in that folder. Never migrates `src`.
+/// GA-434: what a snapshot's file name in a `backups/` folder starts with: `hersir-` for the ones Hersir makes now,
+/// `gizai-` for those an older Hersir made. Both are listed, count toward the newest `KEEP_SNAPSHOTS` and restore alike.
+pub const SNAPSHOT_PREFIXES: [&str; 2] = ["hersir-", "gizai-"];
+
+/// Whether `name` is a snapshot's file name, `hersir-<label>-<time>.db` or `gizai-<label>-<time>.db` (`SNAPSHOT_PREFIXES`).
+pub fn is_snapshot_name(name: &str) -> bool {
+    name.ends_with(".db") && SNAPSHOT_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+}
+
+/// A complete, consistent copy of the database at `src` (`VACUUM INTO`, safe while Hersir has it open) as
+/// `dest_dir/hersir-<label>-<time>.db`. Keeps the newest 20 snapshots in that folder, older ones named `gizai-` included
+/// (`is_snapshot_name`). Never migrates `src`.
 pub fn snapshot(src: &Path, dest_dir: &Path, label: &str) -> Result<std::path::PathBuf> {
     std::fs::create_dir_all(dest_dir)?;
-    let mut dest = dest_dir.join(format!("gizai-{label}-{}.db", stamp(ids::now_ms())));
+    let mut dest = dest_dir.join(format!("hersir-{label}-{}.db", stamp(ids::now_ms())));
     let mut n = 2;
     while dest.exists() {
-        dest = dest_dir.join(format!("gizai-{label}-{}-{n}.db", stamp(ids::now_ms())));
+        dest = dest_dir.join(format!("hersir-{label}-{}-{n}.db", stamp(ids::now_ms())));
         n += 1;
     }
     let conn = Connection::open(src)?;
@@ -216,7 +227,7 @@ pub fn snapshot(src: &Path, dest_dir: &Path, label: &str) -> Result<std::path::P
     drop(conn);
     let mut snaps: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(dest_dir)?
         .filter_map(|e| e.ok())
-        .filter(|e| { let n = e.file_name().to_string_lossy().into_owned(); n.starts_with("gizai-") && n.ends_with(".db") })
+        .filter(|e| is_snapshot_name(&e.file_name().to_string_lossy()))
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     snaps.sort();
@@ -246,13 +257,13 @@ impl Db {
         // The query planner's statistics for every table that needs them, as SQLite advises for a connection that has just
         // opened; the daily housekeeping keeps them fresh (`optimize`). A failure only costs plans: Gizai opens anyway.
         if let Err(e) = lock(&db.conn).execute_batch("PRAGMA optimize=0x10002") {
-            eprintln!("gizai: PRAGMA optimize at open failed: {e}");
+            eprintln!("hersir: PRAGMA optimize at open failed: {e}");
         }
         // After the migrations and the statistics: the readers see the schema as it is now.
         db.readers = match Readers::open(path) {
             Ok(r) => Some(r),
             Err(e) => {
-                eprintln!("gizai: the database's read connections couldn't open, so reads wait for writes: {e}");
+                eprintln!("hersir: the database's read connections couldn't open, so reads wait for writes: {e}");
                 None
             }
         };

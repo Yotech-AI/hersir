@@ -467,7 +467,7 @@ pub fn merge_events(into: &mut Vec<SeqEvent>, more: Vec<SeqEvent>, cap: usize) -
 }
 
 /// What `chief_terminal_open` answers (contract C2): the terminal, the chat of the Chief in the terminal, the CLI it runs
-/// on, and whether it was open already.
+/// on, and whether it was open already. GA-431: the session's name, spelled as it was first; None for the default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ChiefTerminal {
@@ -475,13 +475,16 @@ pub struct ChiefTerminal {
     pub thread_id: String,
     pub runs_on: String,
     pub resumed: bool,
+    pub name: Option<String>,
 }
 
-/// What `chief_terminal_thread` answers (C2): the chat, and the terminal and its CLI while one runs.
+/// What `chief_terminal_thread` answers (C2): the chat, and the terminal and its CLI while one runs. GA-431: also each
+/// session `chief_terminal_list` lists, with its name (None for the default).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ChiefThread {
     pub thread_id: String,
     pub terminal_id: Option<String>,
     pub runs_on: Option<String>,
+    pub name: Option<String>,
 }

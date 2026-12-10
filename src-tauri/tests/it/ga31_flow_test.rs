@@ -435,7 +435,7 @@ exec bash '{FAKE_CLAUDE}' \"$@\"\n"));
     let wt = PathBuf::from(nudged.worktree_path.clone().unwrap());
     assert_eq!(git(&bare, &["rev-parse", &format!("refs/heads/{branch}")]), git(&wt, &["rev-parse", "HEAD"]));
     assert_eq!(git(&bare, &["rev-list", "--count", &format!("main..{branch}")]), "2");
-    assert!(prompt_of(nudged).starts_with("Your run ended without your GIZAI_RESULT line"), "{}", prompt_of(nudged));
+    assert!(prompt_of(nudged).starts_with("Your run ended without your HERSIR_RESULT line"), "{}", prompt_of(nudged));
     let t = tasks::get(&st.db, &task).unwrap();
     assert_eq!((t.state_name.as_str(), t.hold.as_deref()), ("Testing", None));
     tokio::time::sleep(Duration::from_millis(1000)).await;

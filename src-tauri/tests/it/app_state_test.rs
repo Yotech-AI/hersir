@@ -36,7 +36,7 @@ fn a_backup_is_named_after_why_it_was_taken() {
     drop(gizai_lib::open_state(data.clone(), Arc::new(|_| {})).unwrap());
     let snap = gizai_lib::backup_data_dir(&data, "before-install").unwrap();
     let name = snap.file_name().unwrap().to_string_lossy().to_string();
-    assert!(name.starts_with("gizai-before-install-") && name.ends_with(".db"), "{name}");
+    assert!(name.starts_with("hersir-before-install-") && name.ends_with(".db"), "{name}");
     for bad in ["", "../x", "a b", "a/b"] {
         assert!(gizai_lib::backup_data_dir(&data, bad).is_err(), "label {bad:?} accepted");
     }

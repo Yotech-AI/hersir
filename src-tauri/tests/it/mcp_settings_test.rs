@@ -266,7 +266,7 @@ fn names_take_letters_digits_dash_and_underscore_and_gizais_own_and_duplicates_a
         let e = mcp::save(&t.st, command_server(bad, "hints")).expect_err(bad);
         assert!(e.contains(&format!("an MCP server's name starts with a letter, not \"{bad}\"")), "{bad:?}: {e}");
     }
-    for own in ["gizai", "GIZAI", "chrome-devtools", "Chrome-DevTools"] {
+    for own in ["hersir", "Hersir", "HERSIR", "gizai", "GIZAI", "chrome-devtools", "Chrome-DevTools"] {
         let e = mcp::save(&t.st, command_server(own, "hints")).expect_err(own);
         assert!(e.contains("is Hersir's own"), "{own}: {e}");
     }
@@ -285,7 +285,7 @@ fn names_take_letters_digits_dash_and_underscore_and_gizais_own_and_duplicates_a
     }
     assert_eq!(mcp::list(&t.st).unwrap().len(), 4);
     assert!(core_mcp::valid_name("a-b_C9") && !core_mcp::valid_name("a b"));
-    assert_eq!(core_mcp::TAKEN, ["gizai", "chrome-devtools"]);
+    assert_eq!(core_mcp::TAKEN, ["hersir", "gizai", "chrome-devtools"]);
 }
 
 #[test]

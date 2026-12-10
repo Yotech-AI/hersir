@@ -33,7 +33,7 @@ fn main() {
     };
     run(&k1, &qa, "qa", "qa_fail", "The CSV export misses the VAT column.");
     comments::add(&db, &you, &k1, "First comment: the export should follow the bookkeeper's sheet.", None).unwrap();
-    comments::add(&db, &you, &k1, "Second comment: [KADE-3 - Filament table](gizai:task/KADE-3) has the same table.", None).unwrap();
+    comments::add(&db, &you, &k1, "Second comment: [KADE-3 - Filament table](hersir:task/KADE-3) has the same table.", None).unwrap();
     let asked = run(&k1, &qa, "qa", "needs_decision", REASON);
     comments::add(&db, &qa, &k1, &format!("Third comment, from QA: {REASON}"), Some(&asked)).unwrap();
     tasks::update(&db, &you, &k1, TaskPatch { hold: Some("needs_decision".into()), hold_reason: Some(REASON.into()), ..Default::default() }).unwrap();
@@ -50,7 +50,7 @@ fn main() {
     let (th, _) = chat::start_lead_chat(&db, &lead, "Check KADE-1 and GFW-2", "question", &[k1, g2],
                                         "KADE-1 needs your decision, and GFW-2 is in Review.", None).unwrap();
     chat::add_message(&db, chat::NewMessage { thread_id: th.clone(), role: "agent".into(), author_id: Some(lead.clone()),
-                                              body_md: Some("Next up: [KADE-3 - Filament table](gizai:task/KADE-3), after [KADE-1 - Export invoices](gizai:task/KADE-1) in [Kade](gizai:project/KADE).".into()),
+                                              body_md: Some("Next up: [KADE-3 - Filament table](hersir:task/KADE-3), after [KADE-1 - Export invoices](hersir:task/KADE-1) in [Kade](hersir:project/KADE).".into()),
                                               ..Default::default() }).unwrap();
     println!("{th}");
 }

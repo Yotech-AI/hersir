@@ -25,7 +25,7 @@ use gizai_lib::{AppState, logs, runs};
 use serde_json::Value;
 
 /// The card's line, word for word.
-const FOUND_BY_ASKING: &str = "gizai: a pairing's device was found by asking Hersir Cloud; its pairing.joined event didn't come.";
+const FOUND_BY_ASKING: &str = "hersir: a pairing's device was found by asking Hersir Cloud; its pairing.joined event didn't come.";
 const DEVICE_MISMATCH: &str = "A device joined with a code that doesn't match. Show a new code and try again.";
 
 static TURN: Mutex<()> = Mutex::new(());

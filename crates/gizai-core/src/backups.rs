@@ -698,7 +698,7 @@ pub fn make(data_dir: &Path, device_id: &str, chosen: &Path, reason: Reason, kee
 
     let _ = step(Step::Keep);
     let pruned = prune(&dir, &manifest.device.id, keep, ids::now_ms()).unwrap_or_else(|e| {
-        eprintln!("gizai: removing old backups in {} failed: {e}", dir.display());
+        eprintln!("hersir: removing old backups in {} failed: {e}", dir.display());
         Pruned::default()
     });
     Ok(Made { dir, manifest, copied, found, pruned })

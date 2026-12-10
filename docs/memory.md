@@ -42,7 +42,7 @@ and the links to its notes follow. The Chief's `Chief/Notes` is made the first t
 a short template: the user's preferences, working agreements, open threads, and how to use memory.
 
 **`Team Lead/` became `Chief/` (GA-258).** The Chief's folder used to be `Team Lead/`. The first time Hersir starts on
-such data, it backs up the database (`backups/gizai-before-chief-folder-<time>.db`), then moves every note under
+such data, it backs up the database (`backups/hersir-before-chief-folder-<time>.db`), then moves every note under
 `Team Lead/` to the same path under `Chief/`, with its text, properties and versions. Where a note in `Chief/` has that
 path already, that note stays and the moved one gets where it came from after its title: `Chief/Notes (Team Lead)`. Every
 link to a moved note, in every note and doc, follows it as `memory_move` rewrites them (`[[Team Lead/Notes]]` becomes
@@ -196,7 +196,7 @@ A shared note with `applies_to` for other roles doesn't go in. A continued run h
 An agent keeps what it learned by adding an optional `learned` list to its result line:
 
 ```
-GIZAI_RESULT: {"outcome":"ready_for_testing","summary":"…","issues":[],"learned":["The fake CLI ignores --effort"]}
+HERSIR_RESULT: {"outcome":"ready_for_testing","summary":"…","issues":[],"learned":["The fake CLI ignores --effort"]}
 ```
 
 Hersir adds each line under `## Learned` in the agent's note for the card's project, `Agents/<name>/<KEY>` (GA-172), as
@@ -263,14 +263,14 @@ When a task agent ends its run with `needs_decision`, the Chief looks at the que
    Chief.
 3. **The Chief's run on the question** (trigger `question`, role lead, no card of its own, so the card's latest run
    stays the agent's): a fresh session with the question, the card, its description, acceptance criteria and last
-   comments, and its Memory block. It only reads: memory, the card and the project's docs through the `gizai` tools (the
+   comments, and its Memory block. It only reads: memory, the card and the project's docs through Hersir's tools (the
    tools that change things are refused), and its copies of the code with Read, Glob and Grep. Its rules: always leave
    money, scope, deadlines, messages to clients, security, deleting and anything it can't find in memory or on the card to
    you. It ends with a result line:
 
    ```
-   GIZAI_RESULT: {"outcome":"answered","answer":"…","memory":{"path":"Standards/Exports","text":"…"}}
-   GIZAI_RESULT: {"outcome":"escalated","reason":"…","options":["…","…"],"advice":"…"}
+   HERSIR_RESULT: {"outcome":"answered","answer":"…","memory":{"path":"Standards/Exports","text":"…"}}
+   HERSIR_RESULT: {"outcome":"escalated","reason":"…","options":["…","…"],"advice":"…"}
    ```
 
 4. **Answered:** the answer is kept in memory as the Chief's, with the card's identifier (so it links to the card): as
@@ -285,7 +285,7 @@ When a task agent ends its run with `needs_decision`, the Chief looks at the que
    continued with: the Chief's comment "Needs `<you>`: why", the options and its advice, and the hold's reason becomes
    "Chief escalated to you: why", in the Inbox (it notifies as a new hold). A question still with the Chief when
    Hersir stops goes to you at the next start. A later Continue doesn't count the Chief's comment as an answer. When the
-   Chief can't run here at all (no `gizai-mcp` helper, its CLI not found), the question goes to you as before, without
+   Chief can't run here at all (no `hersir-mcp` helper, its CLI not found), the question goes to you as before, without
    a comment, and the Runs tab says why.
 6. **Your answer.** When the agent starts again on a card whose question the Chief escalated, the comments people
    wrote since are kept in `Decisions/<project name>` as the Chief's, with the card, once per question.
@@ -308,7 +308,7 @@ in Settings → Coding CLIs, becomes a note `Chief/Imported/<project folder>/<fi
 (Claude Code's index) and the folders below are left out. Only the folders of Hersir's own places come in
 (`memory_import::places`): each project's linked folder, each card's worktree (`<data folder>/worktrees/<KEY>/<card>`),
 the Chief's code copies (`code/<KEY>`) and its working folder (`lead`). Claude Code names a folder after each path it
-works in, every character but an ASCII letter or digit as `-` (`/home/jefsev/Herd/gizai` is `-home-jefsev-Herd-gizai`;
+works in, every character but an ASCII letter or digit as `-` (`/home/jefsev/Herd/hersir` is `-home-jefsev-Herd-hersir`;
 a name over 200 characters is cut, with a hash of the path), and keeps the memory of a run in a worktree in the folder
 of the worktree's repository, the project's linked folder (read in Claude Code 2.1.289). The other folders, your own
 sessions elsewhere, are left out and not read. Each file comes in once (the `claude_memory_imports` setting keeps which),

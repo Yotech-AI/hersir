@@ -295,7 +295,7 @@ fn a_schema_8_database_keeps_its_board_check_and_every_agent_gets_folders_json_e
     assert!(team::agent(&db, backend).unwrap().folders.is_empty());
     let snaps: Vec<String> = std::fs::read_dir(dir.path().join("backups")).unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    let before = format!("gizai-before-v{}-", db::SCHEMA_VERSION);
+    let before = format!("hersir-before-v{}-", db::SCHEMA_VERSION);
     assert!(snaps.len() == 1 && snaps[0].starts_with(&before) && snaps[0].ends_with(".db"), "{snaps:?}");
 }
 

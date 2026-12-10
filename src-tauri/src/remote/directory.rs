@@ -54,7 +54,7 @@ fn kept(answer: &Value) -> Option<(Option<String>, Value)> {
 /// Asks a host for its directory and keeps it (with the host's name, when it changed). Off the doorbell's thread.
 pub(crate) fn refresh(st: &AppState, host_id: &str) {
     let (st, host_id) = (st.clone(), host_id.to_ascii_lowercase());
-    let _ = std::thread::Builder::new().name("gizai-remote-directory".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("hersir-remote-directory".into()).spawn(move || {
         match noise::call(&st, &host_id, "remote_directory", &json!({}), LIMIT) {
             Ok(answer) => {
                 if keep(&st, &host_id, &answer) {
@@ -62,7 +62,7 @@ pub(crate) fn refresh(st: &AppState, host_id: &str) {
                 }
             }
             // an older host doesn't know it: its projects stay as they were
-            Err(e) => eprintln!("gizai: reading another computer's projects failed: {e}"),
+            Err(e) => eprintln!("hersir: reading another computer's projects failed: {e}"),
         }
     });
 }

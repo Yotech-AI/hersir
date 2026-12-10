@@ -24,10 +24,20 @@ fn its_arguments() {
     for help in ["--help", "-h"] {
         let (code, out, _) = run(&[help]);
         assert_eq!(code, 0);
-        assert!(out.contains("Usage: hersir-tui [chief] [--demo] [--theme dark|light]"), "{out}");
+        // GA-432: `chief [<name>]`, the two lines word for word
+        let lines: Vec<&str> = out.lines().collect();
+        assert!(lines.contains(&"Usage: hersir-tui [chief [<name>]] [--demo] [--theme dark|light] [--config <path>] [--print-config]"), "{out}");
+        assert!(
+            lines.contains(&"  chief [<name>]    Only the Chief's sessions, full screen, on <name> (like DSO) or the default; Ctrl+] closes hersir-tui and the sessions keep running"),
+            "{out}"
+        );
         for option in ["chief", "Ctrl+]", "--demo", "--theme <theme>", "-h, --help", "-V, --version", "HERSIR_DATA_DIR", "NO_COLOR=1"] {
             assert!(out.contains(option), "{option} in {out}");
         }
+        // GA-429: > in the Chief's pane works at any time, and the help ends with it, word for word
+        let last = out.trim_end().lines().last().unwrap_or_default();
+        assert_eq!(last, "Chief's CLI: Ctrl+] leaves it, and > opens Hersir's commands (>> types a >).", "{out}");
+        assert!(!out.contains("start of a message") && !out.contains("message's start"), "{out}");
     }
     for version in ["--version", "-V"] {
         let (code, out, _) = run(&[version]);
@@ -48,6 +58,17 @@ fn its_arguments() {
     assert!(err.contains("dark or light"), "{err}");
     let (code, _, _) = run(&["--demo", "--theme"]);
     assert_eq!(code, 2);
+    // GA-432: `chief` takes one name at most; a second is refused, before anything is drawn or started
+    for args in [&["chief", "DSO", "YO"][..], &["chief", "DSO", "YO", "--demo"], &["--demo", "chief", "DSO", "YO"]] {
+        let (code, out, err) = run(args);
+        assert_eq!(code, 2, "{args:?}");
+        assert!(out.is_empty(), "{args:?}: {out}");
+        assert!(err.starts_with("hersir-tui doesn't know YO.\n"), "{args:?}: {err}");
+    }
+    // a name without `chief` isn't one
+    let (code, _, err) = run(&["--demo", "DSO"]);
+    assert_eq!(code, 2);
+    assert!(err.starts_with("hersir-tui doesn't know DSO.\n"), "{err}");
 }
 
 /// `--print-config` prints every setting with its default and a comment (config.rs's text), and touches nothing else;
@@ -220,7 +241,7 @@ fn whats_wrong_in_the_settings_shows_in_the_status_bar() {
     let p = in_folders(script, &dir, &format!("--demo --config '{}'", other.display()), 160, &[], &[b"q"]);
     assert_restored(&p, "0");
     let plain = strip(ran(&p));
-    assert!(plain.contains("Chief · Claude Code"), "the Chief's pane shows, as other.toml says: {plain}");
+    assert!(plain.contains("1 Chief 2 DSO + Claude Code"), "the Chief's pane shows, as other.toml says: {plain}");
     assert!(!plain.contains("isn't there"), "{plain}");
     // --config=path, missing
     let missing = dir.join("missing.toml");
@@ -228,7 +249,7 @@ fn whats_wrong_in_the_settings_shows_in_the_status_bar() {
     assert_restored(&p, "0");
     let plain = strip(ran(&p));
     assert!(plain.contains("missing.toml isn't there; every setting is its default"), "{plain}");
-    assert!(plain.contains("Chief · Claude Code"), "the defaults, not config.toml's: {plain}");
+    assert!(plain.contains("1 Chief 2 DSO + Claude Code"), "the defaults, not config.toml's: {plain}");
     for name in ["wrong", "nottoml", "other"] {
         let _ = std::fs::remove_dir_all(dir.parent().unwrap().join(format!("ga416-{name}-{}", std::process::id())));
     }
@@ -329,6 +350,12 @@ fn own_folders() -> (String, String) {
 
 /// `in_pty_with` in a pseudo-terminal `cols` wide.
 fn in_pty_at(script: &str, args: &str, cols: u16, env: &[(&str, &str)], keys: &[&[u8]]) -> Pty {
+    in_pty_answering(script, args, cols, env, keys, None)
+}
+
+/// `in_pty_at` in a terminal that answers OSC 11 (its background) with `background` (`rgb:rrrr/gggg/bbbb`), then DA1,
+/// as a terminal does when it's asked (GA-430); None: it answers neither, as before.
+fn in_pty_answering(script: &str, args: &str, cols: u16, env: &[(&str, &str)], keys: &[&[u8]], background: Option<&str>) -> Pty {
     let cmd = format!("stty cols {cols} rows 30; echo STTY1=$(stty -g); '{BIN}' {args}; echo EXIT=$?; echo STTY2=$(stty -g)");
     let (config, state) = own_folders();
     let mut child = Command::new(script)
@@ -366,6 +393,7 @@ fn in_pty_at(script: &str, args: &str, cols: u16, env: &[(&str, &str)], keys: &[
     let mut stdin = child.stdin.take().unwrap();
     // a terminal answers where its cursor is (ESC [ 6 n, which ratatui asks when it clears the screen): so does this one
     let mut answered = 0;
+    let mut told_background = false;
     let mut wait = |what: &str, done: &dyn Fn() -> bool, stdin: &mut std::process::ChildStdin| {
         let start = Instant::now();
         loop {
@@ -375,6 +403,11 @@ fn in_pty_at(script: &str, args: &str, cols: u16, env: &[(&str, &str)], keys: &[
                 stdin.flush().unwrap();
                 answered += 1;
             }
+            if let Some(rgb) = background.filter(|_| !told_background && has("\x1b]11;?")) {
+                stdin.write_all(format!("\x1b]11;{rgb}\x1b\\\x1b[?62;22c").as_bytes()).unwrap();
+                stdin.flush().unwrap();
+                told_background = true;
+            }
             if done() {
                 break;
             }
@@ -383,8 +416,8 @@ fn in_pty_at(script: &str, args: &str, cols: u16, env: &[(&str, &str)], keys: &[
         }
     };
     if !keys.is_empty() {
-        // the board is drawn
-        wait("the board", &|| has("Demo") && has("Backlog"), &mut stdin);
+        // the board is drawn ("Demo data" in the status bar); `hersir-tui chief` has none (GA-432): the Chief's tabs
+        wait("the board", &|| (has("Demo") || has("1 Chief")) && has("Backlog"), &mut stdin);
         for k in keys {
             std::thread::sleep(Duration::from_millis(200));
             stdin.write_all(k).unwrap();
@@ -482,10 +515,13 @@ fn hersir_tui_chief_in_a_terminal_and_ctrl_bracket_gives_it_back() {
     let run = &p.out[p.out.find("STTY1=").unwrap()..p.out.find("EXIT=").unwrap()];
     let plain = strip(run);
     // the demo's CLI never asked for bracketed paste: the paste's line break reaches it as Enter
-    for text in ["Chief · Claude Code", "Split GA-403's plan into cards", "hi pasted one", "nothing runs. > pasted two", "Demo data"] {
+    // GA-432: the header starts with what needs you and the agents at work, then the tabs (`--demo` runs DSO too); no
+    // status bar, and the connection only while it has a problem
+    for text in ["◆ 8 need you ● 3 at work 1 Chief 2 DSO + Claude Code", "Split GA-403's plan into cards", "hi pasted one", "nothing runs. > pasted two"] {
         assert!(plain.contains(text), "{text:?} in hersir-tui chief: {plain:?}");
     }
     assert!(!plain.contains("Backlog 3"), "only the Chief: {plain:?}");
+    assert!(!plain.contains("Demo data") && !plain.contains("? keys"), "no status bar: {plain:?}");
     assert!(run.contains("\x1b[?2004h"), "bracketed paste on");
     let leave = run.rfind("\x1b[?1049l").unwrap();
     assert!(run[..leave].rfind("\x1b[?2004l") > run.rfind("\x1b[?2004h"), "bracketed paste off before leaving");
@@ -516,6 +552,53 @@ fn no_color_sends_no_colour() {
         }
     }
     assert_restored(&p, "0");
+}
+
+/// GA-430, the program in a real terminal (truecolor, 120 columns): on the theme auto with the terminal's background known
+/// (it answers OSC 11, or only COLORFGBG says it) the board paints no `island`; a fixed theme (`--theme`, config.toml's
+/// `theme`) and a terminal that says nothing paint it as before. The selected card keeps its fill throughout.
+#[test]
+fn the_terminals_own_background_on_auto_and_island_when_fixed_or_unknown() {
+    let Some(script) = script() else { return };
+    const DARK_ISLAND: &str = "48;2;24;26;28m";
+    const LIGHT_ISLAND: &str = "48;2;255;255;255m";
+    const DARK_SELECTED: &str = "48;2;46;49;56m";
+    const LIGHT_SELECTED: &str = "48;2;230;233;240m";
+    let truecolor = ("COLORTERM", "truecolor");
+    let colorfgbg = ("COLORFGBG", "15;0");
+    let check = |what: &str, p: &Pty, paints: Option<&str>, not: &str, selected: &str, asked: bool| {
+        assert_eq!(p.line("EXIT="), "0", "{what}: {:?}", p.out);
+        let run = ran(p);
+        assert!(run.contains(selected), "{what}: the selected card keeps its fill: {run:?}");
+        assert!(!run.contains(not), "{what}: no {not:?} in {run:?}");
+        if let Some(island) = paints {
+            assert!(run.contains(island), "{what}: island {island:?} painted: {run:?}");
+        }
+        assert_eq!(run.contains("\x1b]11;?"), asked, "{what}: the terminal asked its background");
+    };
+    // auto, the terminal answers OSC 11 dark (#1a1b26) or light (#fdf6e3): drawn on it
+    let p = in_pty_answering(script, "--demo", 120, &[truecolor], &[b"q"], Some("rgb:1a1a/1b1b/2626"));
+    check("OSC 11 dark", &p, None, DARK_ISLAND, DARK_SELECTED, true);
+    let p = in_pty_answering(script, "--demo", 120, &[truecolor], &[b"q"], Some("rgb:fdfd/f6f6/e3e3"));
+    check("OSC 11 light", &p, None, LIGHT_ISLAND, LIGHT_SELECTED, true);
+    // auto, no answer but COLORFGBG: drawn on the terminal's own
+    let p = in_pty_answering(script, "--demo", 120, &[truecolor, colorfgbg], &[b"q"], None);
+    check("only COLORFGBG", &p, None, DARK_ISLAND, DARK_SELECTED, true);
+    // auto, nothing said: island (dark), as before
+    let p = in_pty_answering(script, "--demo", 120, &[truecolor], &[b"q"], None);
+    check("nothing said", &p, Some(DARK_ISLAND), LIGHT_ISLAND, DARK_SELECTED, true);
+    // --theme: island, the terminal not asked, whatever it would say
+    let p = in_pty_answering(script, "--demo --theme dark", 120, &[truecolor, colorfgbg], &[b"q"], Some("rgb:1a1a/1b1b/2626"));
+    check("--theme dark", &p, Some(DARK_ISLAND), LIGHT_ISLAND, DARK_SELECTED, false);
+    let p = in_pty_answering(script, "--demo --theme light", 120, &[truecolor, colorfgbg], &[b"q"], Some("rgb:1a1a/1b1b/2626"));
+    check("--theme light", &p, Some(LIGHT_ISLAND), DARK_ISLAND, LIGHT_SELECTED, false);
+    // config.toml's theme: island too
+    for (theme, island, not, selected) in [("dark", DARK_ISLAND, LIGHT_ISLAND, DARK_SELECTED), ("light", LIGHT_ISLAND, DARK_ISLAND, LIGHT_SELECTED)] {
+        let dir = folders(&format!("ga430-{theme}"), Some(&format!("theme = \"{theme}\"\n")));
+        let p = in_folders(script, &dir, "--demo", 120, &[truecolor, colorfgbg], &[b"q"]);
+        check(&format!("theme = {theme:?}"), &p, Some(island), not, selected, false);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// `e` in a chat's answer view (GA-410): the editor ($VISUAL before $EDITOR) gets the terminal as it was before

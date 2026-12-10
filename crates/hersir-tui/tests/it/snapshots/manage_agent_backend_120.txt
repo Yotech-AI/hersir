@@ -1,4 +1,4 @@
- Chief   ◆ 2 calls wait for your OK · y │ Backend Agent Backend · Active · My team  ● at work on GFW-1       ↓ 118 more
+ 1 Chief  +  ◆ 2 calls wait for your OK │ Backend Agent Backend · Active · My team  ● at work on GFW-1       ↓ 118 more
                                         │ Settings
                                         │   Runs on         Claude Code
                                         │   Model           Default

@@ -50,7 +50,7 @@ case "$1" in
     echo "Built gizai $v"
     ;;
   --skip-build)
-    ls "$T/data/backups" 2>/dev/null | grep -q '^gizai-before-update-' || { echo "no backup of the data before installing" >&2; exit 9; }
+    ls "$T/data/backups" 2>/dev/null | grep -q '^hersir-before-update-' || { echo "no backup of the data before installing" >&2; exit 9; }
     echo "prefix=$GIZAI_PREFIX" > "$M/install"
     echo "xdg=$XDG_DATA_HOME" >> "$M/install"
     if [ -f "$C/fail-install" ]; then echo "Could not copy Gizai into $GIZAI_PREFIX/lib/gizai, so nothing was installed." >&2; exit 1; fi
@@ -86,7 +86,7 @@ impl Scratch {
     }
     fn backups(&self) -> Vec<String> {
         let mut v: Vec<String> = std::fs::read_dir(self.t.join("data/backups")).map(|d| {
-            d.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("gizai-before-update-")).collect()
+            d.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("hersir-before-update-")).collect()
         }).unwrap_or_default();
         v.sort();
         v
@@ -710,7 +710,7 @@ case "$1" in
     echo "Built hersir 9.9.9 from source"
     ;;
   --skip-build)
-    ls "$T/data/backups" 2>/dev/null | grep -q '^gizai-before-update-' || { echo "no backup of the data before installing" >&2; exit 9; }
+    ls "$T/data/backups" 2>/dev/null | grep -q '^hersir-before-update-' || { echo "no backup of the data before installing" >&2; exit 9; }
     L="$HERSIR_PREFIX/lib/hersir"; mkdir -p "$L"
     cp target/release/hersir "$L/.hersir.new.$$" && mv -f "$L/.hersir.new.$$" "$L/hersir"
     printf '#!/bin/sh\nexec "$(dirname "$0")/hersir" "$@"\n' > "$L/.launch.new.$$" && chmod 755 "$L/.launch.new.$$" && mv -f "$L/.launch.new.$$" "$L/hersir-launch"

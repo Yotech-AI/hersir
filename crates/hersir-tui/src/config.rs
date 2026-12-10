@@ -13,7 +13,7 @@ use crate::theme::{Colors, Mode};
 use std::path::{Path, PathBuf};
 use toml::{Table, Value};
 
-/// `theme`: the terminal's background decides (`Auto`), or dark or light.
+/// `theme`: the terminal's background decides and is drawn on (`Auto`), or dark or light on `island` (`Fixed`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThemeSetting {
     #[default]
@@ -320,7 +320,8 @@ pub fn print() -> String {
 # file. Each setting below has its default; keep only the ones you change. hersir-tui never writes this file. A wrong
 # value is named in the status bar, and its default is used.
 
-# The colours: auto (light or dark from the terminal's background), dark or light. --theme overrides it.
+# The colours: auto (light or dark from the terminal's background, and drawn on it), dark or light (on Hersir's own
+# background). --theme overrides it.
 theme = \"auto\"
 # How many colours: auto (from COLORTERM and TERM), truecolor, 256 or none. NO_COLOR=1 always means none.
 color = \"auto\"

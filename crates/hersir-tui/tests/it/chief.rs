@@ -1,7 +1,7 @@
 //! The Chief's pane (GA-413): the Chief's session in a Hersir terminal (contract C2), drawn through the emulator. On the
 //! demo's Chief terminal, with every call recorded and output added by the test as Hersir would send it: the session
-//! opens at the pane's size and attaches; every key but Ctrl+] goes to the CLI as a terminal sends it; `>` at a
-//! message's start opens Hersir's command line (`>>` types one `>`); a paste goes as one; the wheel scrolls the history;
+//! opens at the pane's size and attaches; every key but Ctrl+] goes to the CLI as a terminal sends it; `>` at any
+//! time (GA-429) opens Hersir's command line (`>>` types one `>`); a paste goes as one; the wheel scrolls the history;
 //! the size follows the pane (zoom and `>board hide` too); output is acknowledged, and a long stream arrives whole; the
 //! bar counts the calls that wait for your OK and Approve runs one once; the session's end offers continue and new;
 //! `>chief`, `>chief start` and `>chief stop`; a refused open shows Hersir's sentence; `hersir-tui chief`. GA-423: one
@@ -150,10 +150,11 @@ fn the_pane_opens_the_session_at_its_size_attaches_and_acknowledges_what_it_drew
         let (s, rec) = chief(w, h);
         let b = body(&s);
         let opens = rec.of("chief_terminal_open");
-        assert_eq!(opens, [json!({"cols": b.width, "rows": b.height, "runsOn": null, "fresh": false})], "at {w}");
+        assert_eq!(opens, [json!({"cols": b.width, "rows": b.height, "runsOn": null, "fresh": false, "name": null})], "at {w}");
         assert_eq!(*rec.attaches.lock().unwrap(), [DEMO_TERMINAL]);
         assert_eq!(rec.sizes(), [(u64::from(b.width), u64::from(b.height))]);
-        assert!(s.row(0).starts_with(&format!(" Chief · {DEMO_CLI}")), "{}", s.row(0));
+        // GA-432: the session's tab, `+`, then its CLI
+        assert!(s.row(0).starts_with(&format!(" 1 Chief  +   {DEMO_CLI}")), "{}", s.row(0));
         let text = pane_text(&s);
         assert_eq!(text[0], "> Split GA-403's plan into cards");
         assert!(text.iter().any(|l| l.contains("hersir - create_task (MCP)")), "{text:#?}");
@@ -175,7 +176,7 @@ fn narrow_the_session_opens_when_the_pane_shows() {
     assert!(rec.of("chief_terminal_open").is_empty());
     s.keys("Tab");
     assert_eq!(s.view(), "chief");
-    assert_eq!(rec.of("chief_terminal_open"), [json!({"cols": 80, "rows": body(&s).height, "runsOn": null, "fresh": false})]);
+    assert_eq!(rec.of("chief_terminal_open"), [json!({"cols": 80, "rows": body(&s).height, "runsOn": null, "fresh": false, "name": null})]);
     assert!(pane_text(&s)[0].contains("Split GA-403's plan into cards"), "{}", s.text());
 }
 
@@ -205,7 +206,6 @@ fn every_key_goes_to_the_cli_with_the_focus_in_the_pane() {
         (key(KeyCode::Char('w'), KeyModifiers::NONE), "w"),
         (key(KeyCode::Char('z'), KeyModifiers::NONE), "z"),
         (key(KeyCode::Char('a'), KeyModifiers::NONE), "a"),
-        (key(KeyCode::Char('>'), KeyModifiers::NONE), ">"),
         (key(KeyCode::Char('é'), KeyModifiers::NONE), "é"),
         (key(KeyCode::Backspace, KeyModifiers::NONE), "\x7f"),
         (key(KeyCode::Up, KeyModifiers::SHIFT), "\x1b[1;2A"),
@@ -223,6 +223,11 @@ fn every_key_goes_to_the_cli_with_the_focus_in_the_pane() {
         assert!(!s.app.quit && !s.app.help && s.app.cmd.is_none(), "{k:?} stays in the CLI");
         assert_eq!((s.app.focus, s.view()), (0, "chief"), "{k:?}");
     }
+    // but `>`, which is hersir-tui's at any time (GA-429): the command line, nothing sent
+    let before = rec.inputs().len();
+    s.key(key(KeyCode::Char('>'), KeyModifiers::NONE));
+    assert!(s.app.cmd.is_some(), "> opens the command line");
+    assert_eq!(rec.inputs().len(), before);
 }
 
 /// The CLI asks for application cursor keys (`ESC [?1h`): the arrows go as `ESC O A`.
@@ -279,57 +284,174 @@ fn ctrl_bracket_and_a_click_outside_leave_the_pane_and_focus_shows() {
     assert!(rec.of("terminal_close").is_empty(), "q only detaches: the session keeps running");
 }
 
-/// `>` at the start of a message (the session's start, after Enter, after Ctrl+C) opens Hersir's command line over the
-/// pane; `>>` types one `>`; after anything else went to the CLI (a character, a paste, ↑, ↓, Tab) `>` is the CLI's;
-/// Esc closes the command line and sends nothing.
+/// `>` opens Hersir's command line over the pane, sending the CLI nothing.
+#[track_caller]
+fn gt_opens_the_command_line(s: &mut Screen, rec: &Rec, after: &str) {
+    let sent = rec.inputs().len();
+    s.keys(">");
+    assert!(s.app.cmd.is_some(), "> after {after} opens the command line:\n{}", s.text());
+    assert_eq!(rec.inputs().len(), sent, "> after {after} sends the CLI nothing: {:?}", rec.inputs());
+    s.keys("Esc");
+    assert!(s.app.cmd.is_none(), "Esc closes it (after {after})");
+    assert_eq!(rec.inputs().len(), sent, "Esc in the command line sends nothing (after {after})");
+    assert_eq!((s.app.focus, s.view()), (0, "chief"), "back in the pane (after {after})");
+    assert!(s.app.view().terminal(), "the pane takes the keys again (after {after})");
+}
+
+/// GA-429: `>` opens Hersir's command line over the pane at any time and sends the CLI nothing: at the session's start,
+/// in the middle of a message, after Backspace, Esc, an arrow, Tab, Shift+Tab, a permission prompt's answer (`1`, `2`),
+/// Shift+Enter, Enter and Ctrl+C. Hersir can't see whether the CLI's input is empty, so nothing it sent turns `>` into
+/// the CLI's.
 #[test]
-fn gt_at_a_messages_start_opens_hersirs_command_line() {
+fn gt_opens_hersirs_command_line_at_any_time() {
     let (mut s, rec) = chief(120, 30);
     focus_pane(&mut s);
-    // the session's start
-    s.keys(">");
-    assert!(s.app.cmd.is_some(), "> at the start opens the command line");
+    gt_opens_the_command_line(&mut s, &rec, "the session's start");
     assert!(rec.inputs().is_empty());
-    s.keys("Esc");
-    assert!(s.app.cmd.is_none());
-    assert!(rec.inputs().is_empty(), "Esc sends nothing");
-    assert_eq!((s.app.focus, s.view()), (0, "chief"), "back in the pane");
-    // >> types one >, and then > is a plain character
-    s.keys("> >");
-    assert!(s.app.cmd.is_none());
-    assert_eq!(rec.inputs(), [">"]);
-    s.keys(">");
-    assert!(s.app.cmd.is_none());
-    assert_eq!(rec.inputs(), [">", ">"]);
-    // after Enter: a new message
-    s.keys("Enter >");
-    assert!(s.app.cmd.is_some(), "> after Enter opens it");
-    s.keys("Esc");
-    // after other typing: the CLI's
-    s.keys("h >");
-    assert!(s.app.cmd.is_none());
-    assert_eq!(rec.inputs()[rec.inputs().len() - 2..], ["h", ">"]);
-    // after Ctrl+C: a new message
-    s.keys("Ctrl+C >");
-    assert!(s.app.cmd.is_some(), "> after Ctrl+C opens it");
-    assert!(!s.app.quit);
-    // Ctrl+C in that command line closes it, sending nothing, and doesn't close hersir-tui
-    let sent = rec.inputs().len();
-    s.keys("Ctrl+C");
-    assert!(s.app.cmd.is_none() && !s.app.quit);
-    assert_eq!(rec.inputs().len(), sent);
-    // ↑, ↓, Tab and a paste make it a message too
-    for k in ["Up", "Down", "Tab"] {
-        s.keys(&format!("Enter {k} >"));
-        assert!(s.app.cmd.is_none(), "> after {k} goes to the CLI");
-        assert_eq!(rec.inputs().last().unwrap(), ">");
+    let cases: Vec<(&str, Vec<KeyEvent>, &[&str])> = vec![
+        ("h", vec![key(KeyCode::Char('h'), KeyModifiers::NONE)], &["h"]),
+        ("a word", "hello".chars().map(|c| key(KeyCode::Char(c), KeyModifiers::NONE)).collect(), &["h", "e", "l", "l", "o"]),
+        ("h and Backspace", vec![key(KeyCode::Char('h'), KeyModifiers::NONE), key(KeyCode::Backspace, KeyModifiers::NONE)], &["h", "\x7f"]),
+        ("Esc", vec![key(KeyCode::Esc, KeyModifiers::NONE)], &["\x1b"]),
+        ("↑", vec![key(KeyCode::Up, KeyModifiers::NONE)], &["\x1b[A"]),
+        ("↓", vec![key(KeyCode::Down, KeyModifiers::NONE)], &["\x1b[B"]),
+        ("←", vec![key(KeyCode::Left, KeyModifiers::NONE)], &["\x1b[D"]),
+        ("→", vec![key(KeyCode::Right, KeyModifiers::NONE)], &["\x1b[C"]),
+        ("Tab", vec![key(KeyCode::Tab, KeyModifiers::NONE)], &["\t"]),
+        ("Shift+Tab", vec![key(KeyCode::BackTab, KeyModifiers::SHIFT)], &["\x1b[Z"]),
+        ("1 (a permission prompt's answer)", vec![key(KeyCode::Char('1'), KeyModifiers::NONE)], &["1"]),
+        ("2 (a permission prompt's answer)", vec![key(KeyCode::Char('2'), KeyModifiers::NONE)], &["2"]),
+        ("Ctrl+R", vec![key(KeyCode::Char('r'), KeyModifiers::CONTROL)], &["\x12"]),
+        ("Enter", vec![key(KeyCode::Enter, KeyModifiers::NONE)], &["\r"]),
+        ("Ctrl+C", vec![key(KeyCode::Char('c'), KeyModifiers::CONTROL)], &["\x03"]),
+    ];
+    for (after, keys, bytes) in cases {
+        let before = rec.inputs().len();
+        for k in keys {
+            s.key(k);
+        }
+        assert_eq!(rec.inputs()[before..], bytes[..], "{after} went to the CLI");
+        assert!(s.app.cmd.is_none() && !s.app.quit, "{after} stays in the CLI");
+        gt_opens_the_command_line(&mut s, &rec, after);
     }
-    s.keys("Enter");
+    // Shift+Enter and Alt+Enter (a new line in the CLI's message) go to the CLI as they did; > opens it after them too
+    for mods in [KeyModifiers::SHIFT, KeyModifiers::ALT] {
+        let before = rec.inputs().len();
+        s.key(key(KeyCode::Enter, mods));
+        assert_eq!(rec.inputs().len(), before + 1, "{mods:?}+Enter went to the CLI");
+        gt_opens_the_command_line(&mut s, &rec, &format!("{mods:?}+Enter"));
+    }
+    // in the middle of a message
+    s.keys("a b");
+    gt_opens_the_command_line(&mut s, &rec, "a b");
+    assert!(!s.app.quit);
+}
+
+/// GA-429: after a paste `>` opens the command line; a paste with a `>` in it reaches the CLI as one paste, with its `>`,
+/// and opens nothing; so does a bracketed one.
+#[test]
+fn after_a_paste_gt_opens_the_command_line_and_a_pasted_gt_reaches_the_cli() {
+    let (mut s, rec) = chief(120, 30);
+    focus_pane(&mut s);
     s.app.paste("pasted");
     s.draw();
+    assert_eq!(rec.inputs(), ["pasted"]);
+    gt_opens_the_command_line(&mut s, &rec, "a paste");
+    // a > in a paste is the CLI's, as one paste
+    s.app.paste("> quoted\nand a > b");
+    s.draw();
+    assert!(s.app.cmd.is_none(), "a pasted > opens nothing");
+    assert_eq!(rec.inputs()[1..], ["> quoted\rand a > b"], "one paste, with its >");
+    gt_opens_the_command_line(&mut s, &rec, "a paste with a >");
+    // bracketed, once the CLI asked for it
+    output(&mut s, &rec, b"\x1b[?2004h");
+    s.app.paste(">");
+    s.draw();
+    assert!(s.app.cmd.is_none(), "a pasted > alone opens nothing");
+    assert_eq!(rec.inputs()[2..], ["\x1b[200~>\x1b[201~"]);
+    gt_opens_the_command_line(&mut s, &rec, "a bracketed paste");
+}
+
+/// `>>` types exactly one `>` for the CLI and closes the command line, at a message's start and in the middle of one;
+/// the next `>` opens it again. Esc and Ctrl+C in it close it and send nothing; Ctrl+C there doesn't close hersir-tui.
+#[test]
+fn gt_gt_types_one_gt_and_the_next_gt_opens_the_command_line_again() {
+    let (mut s, rec) = chief(120, 30);
+    focus_pane(&mut s);
+    // at the session's start
+    s.keys("> >");
+    assert!(s.app.cmd.is_none(), ">> closes the command line");
+    assert_eq!(rec.inputs(), [">"], ">> types exactly one >");
+    assert_eq!((s.app.focus, s.view()), (0, "chief"));
+    // the next > opens it again (no longer a plain character)
+    gt_opens_the_command_line(&mut s, &rec, ">>");
+    // in the middle of a message
+    s.keys("h i > >");
+    assert!(s.app.cmd.is_none());
+    assert_eq!(rec.inputs(), [">", "h", "i", ">"]);
+    s.keys("> > > >");
+    assert_eq!(rec.inputs(), [">", "h", "i", ">", ">", ">"], ">>>> types >>");
+    gt_opens_the_command_line(&mut s, &rec, ">>>>");
+    // Ctrl+C in that command line: closed, nothing sent, hersir-tui still open
     s.keys(">");
-    assert!(s.app.cmd.is_none(), "> after a paste goes to the CLI");
-    assert_eq!(rec.inputs().last().unwrap(), ">");
+    assert!(s.app.cmd.is_some());
+    let sent = rec.inputs().len();
+    s.keys("Ctrl+C");
+    assert!(s.app.cmd.is_none() && !s.app.quit, "Ctrl+C closes the command line, not hersir-tui");
+    assert_eq!(rec.inputs().len(), sent, "Ctrl+C in the command line sends nothing");
+    assert_eq!((s.app.focus, s.view()), (0, "chief"));
+    // and the next > opens it again
+    gt_opens_the_command_line(&mut s, &rec, "Ctrl+C in the command line");
+}
+
+/// GA-429: with the calls that wait for your OK shown in the pane (`>approve`, or `y` outside it), `>` opens the command
+/// line; Esc there goes back to the list; nothing reached the CLI.
+#[test]
+fn with_the_calls_that_wait_shown_in_the_pane_gt_opens_the_command_line() {
+    let (mut s, rec) = chief(120, 30);
+    focus_pane(&mut s);
+    s.keys("h");
+    s.keys(">").typed("approve").keys("Enter");
+    s.assert_shows("a approve · d discard");
+    s.keys(">");
+    assert!(s.app.cmd.is_some(), "> over the calls that wait opens the command line:\n{}", s.text());
+    s.keys("Esc");
+    assert!(s.app.cmd.is_none());
+    s.assert_shows("a approve · d discard");
+    // after moving in the list too
+    s.keys("j >");
+    assert!(s.app.cmd.is_some(), "> after ↓ in the list opens the command line");
+    s.keys("Esc");
+    assert_eq!(rec.inputs(), ["h"], "only h reached the CLI");
+    // opened with y from the board
+    let (mut wide, rec) = chief(160, 30);
+    wide.keys("y");
+    assert_eq!((wide.app.focus, wide.view()), (0, "chief"));
+    wide.assert_shows("a approve · d discard");
+    wide.keys(">");
+    assert!(wide.app.cmd.is_some(), "> over the calls y opened opens the command line:\n{}", wide.text());
+    assert!(rec.inputs().is_empty());
+}
+
+/// GA-429: the keys (`?`, which in the pane is the CLI's, so `>keys` from there) list `>` as Hersir's commands at any
+/// time; no key text says a message's start.
+#[test]
+fn the_keys_list_gt_as_hersirs_commands_at_any_time() {
+    let info = hersir_tui::views::VIEWS.iter().find(|v| v.name == "chief").unwrap();
+    let gt = info.keys.iter().find(|k| k.keys == ">").expect("the Chief's keys list >");
+    assert_eq!(gt.what, "Hersir's commands, at any time (>> types a >)");
+    for k in info.keys {
+        assert!(!k.what.contains("start of a message") && !k.what.contains("message's start"), "{k:?}");
+    }
+    let (mut s, rec) = chief(160, 40);
+    focus_pane(&mut s);
+    s.keys("h");
+    s.keys(">").typed("keys").keys("Enter");
+    assert!(s.app.help, ">keys shows the keys:\n{}", s.text());
+    let shown = s.rows().join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(shown.contains("> Hersir's commands, at any time (>> types a >)"), "{shown}");
+    assert!(!shown.contains("start of a message"), "{shown}");
+    assert_eq!(rec.inputs(), ["h"]);
 }
 
 /// In the command line opened from the pane every other key is the command line's; after a command the focus goes where
@@ -342,7 +464,7 @@ fn after_a_command_from_the_pane_the_focus_goes_where_it_says_else_back() {
     assert!(s.app.cmd.is_none());
     assert_eq!((s.app.focus, s.view()), (0, "chief"));
     assert!(rec.inputs().is_empty(), "the command's letters never reached the CLI: {:?}", rec.inputs());
-    // still at a message's start
+    // and again: > opens it at any time
     s.keys(">").typed("inbox").keys("Enter");
     assert_eq!((s.app.focus, s.view()), (1, "inbox"));
     assert!(rec.inputs().is_empty());
@@ -394,8 +516,12 @@ fn the_wheel_scrolls_the_history_and_typing_goes_back_to_the_bottom() {
         s.mouse(MouseEventKind::ScrollUp, b.x + 3, b.y + 3, KeyModifiers::NONE);
     }
     assert!(pane_text(&s).iter().any(|l| l == "line 000"), "{:#?}", pane_text(&s));
+    // GA-432: far up, how far still shows (it goes only once the other tabs went); the paste is checked on a new draw
+    assert!(s.row(0).contains("lines up"), "{}", s.row(0));
     s.app.paste("p");
-    assert!(!s.row(0).contains("lines up"), "a paste goes back to the bottom too");
+    s.draw();
+    assert!(!s.row(0).contains("lines up"), "a paste goes back to the bottom too: {}", s.row(0));
+    assert!(pane_text(&s).last().unwrap().starts_with("line 199"), "the bottom again (with what the CLI echoed): {:#?}", pane_text(&s));
     // the CLI asked for the mouse (SGR): the wheel is its, at the pane's cell, 1-based
     output(&mut s, &rec, b"\x1b[?1000h\x1b[?1006h");
     s.mouse(MouseEventKind::ScrollUp, b.x + 4, b.y + 2, KeyModifiers::NONE);
@@ -518,7 +644,9 @@ fn a_long_streaming_answer_draws_whole_and_every_byte_is_acknowledged() {
 fn the_bar_counts_the_calls_that_wait_and_approve_runs_one_once() {
     let (mut s, rec) = chief(120, 30);
     assert!(s.row(0).contains("◆ 2"), "{}", s.row(0));
-    let (mut wide, _) = chief(160, 30);
+    // GA-432: the tabs and `+` take room: at 160 (a 53-column pane) the bar shortens, at 200 it has its whole sentence
+    assert!(chief(160, 30).0.row(0).contains("◆ 2 wait for your OK"));
+    let (mut wide, _) = chief(200, 30);
     assert!(wide.row(0).contains("◆ 2 calls wait for your OK"), "{}", wide.row(0));
     wide.keys("y");
     assert_eq!((wide.app.focus, wide.view()), (0, "chief"));
@@ -616,7 +744,7 @@ fn the_chief_commands() {
         s.keys(">").typed(words).keys("Enter");
         assert_eq!((s.app.focus, s.view()), (0, "chief"), ">{words}");
         assert!(s.app.view().terminal());
-        assert_eq!(rec.of("chief_terminal_open"), [json!({"cols": 80, "rows": body(&s).height, "runsOn": null, "fresh": false})]);
+        assert_eq!(rec.of("chief_terminal_open"), [json!({"cols": 80, "rows": body(&s).height, "runsOn": null, "fresh": false, "name": null})]);
         // after the session ended, it continues it
         s.keys("Ctrl+D");
         s.app.refresh();
@@ -694,9 +822,11 @@ fn hersir_tui_chief_shows_only_the_chief_and_ctrl_bracket_closes_it() {
         let term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
         let mut s = Screen { app, term };
         s.draw();
-        assert_eq!(s.app.areas[0], Rect { x: 0, y: 0, width: w, height: h - 1 }, "full screen at {w}");
+        // GA-432: no status bar: the pane has every row, its header starts with what needs you and the agents at work
+        assert_eq!(s.app.areas[0], Rect { x: 0, y: 0, width: w, height: h }, "full screen at {w}");
         assert!(s.app.view().terminal());
-        assert!(s.row(0).starts_with(" Chief · Claude Code"), "{}", s.row(0));
+        assert!(s.row(0).starts_with(" ◆ 8"), "{}", s.row(0));
+        assert!(s.row(0).contains("1 Chief"), "{}", s.row(0));
         assert!(s.row(0).contains("◆ 2"), "the bar: {}", s.row(0));
         s.assert_hides("Backlog 3");
         assert_eq!(rec.of("chief_terminal_open")[0]["cols"], w);
@@ -775,7 +905,8 @@ fn questions_asked_from_the_pane_take_the_keys_not_the_cli() {
 /// key that does something else there.
 #[test]
 fn the_bars_key_outside_the_pane_opens_the_chiefs_calls_from_the_board_and_a_card() {
-    let (mut s, _) = chief(160, 30);
+    // GA-432: wide enough for the tabs and the bar's whole sentence with its key
+    let (mut s, _) = chief(200, 30);
     assert_eq!(s.view(), "board");
     let bar = s.row(0);
     assert!(bar.contains("◆ 2 calls wait for your OK"), "{bar}");
@@ -852,7 +983,7 @@ fn settle(s: &mut Screen) {
 #[test]
 fn y_opens_the_chiefs_calls_from_the_board_a_card_and_a_runs_log_and_a_stays_a_cards_actions() {
     for (keys, view) in [("", "board"), ("Enter", "card"), ("w Enter", "run")] {
-        let (mut s, rec) = chief(160, 30);
+        let (mut s, rec) = chief(200, 30);
         s.keys(keys);
         assert_eq!(s.view(), view, "{keys:?}");
         assert!(s.row(0).contains("◆ 2 calls wait for your OK · y │"), "{view}: {}", s.row(0));
@@ -873,7 +1004,7 @@ fn y_opens_the_chiefs_calls_from_the_board_a_card_and_a_runs_log_and_a_stays_a_c
         assert!(rec.of("approve_pending_action").is_empty() && rec.inputs().is_empty());
     }
     // in the pane the bar doesn't promise y (full screen it says >approve: see the Ctrl+] test); y there is the CLI's
-    let (mut s, rec) = chief(160, 30);
+    let (mut s, rec) = chief(200, 30);
     focus_pane(&mut s);
     assert!(s.row(0).contains("◆ 2 calls wait for your OK"), "{}", s.row(0));
     assert!(!s.row(0).contains("OK · y"), "{}", s.row(0));
@@ -912,7 +1043,7 @@ fn in_the_pane_d_discards_a_approves_once_esc_goes_back_and_a_click_on_the_bar_o
     assert!(s.app.view().terminal(), "Esc: back to the CLI");
     assert!(rec.inputs().is_empty(), "none of it reached the CLI: {:?}", rec.inputs());
     // a click on the bar, from the board
-    let (mut s, rec) = chief(160, 30);
+    let (mut s, rec) = chief(200, 30);
     assert_eq!(s.app.focus, 1);
     s.click_on("2 calls wait for your OK");
     assert_eq!((s.app.focus, s.view()), (0, "chief"), "a click on the bar:\n{}", s.text());
@@ -1151,7 +1282,7 @@ fn when_the_window_takes_the_chief_the_pane_says_where_it_is_and_sends_the_cli_n
 }
 
 /// Enter takes the Chief back: a clean screen (a new emulator), then the attach, then the pane's size, so the CLI draws
-/// itself again at this size; it is live again, at a message's start.
+/// itself again at this size; it is live again.
 #[test]
 fn enter_shows_the_chief_here_again_clean_and_at_the_panes_size() {
     let (mut s, rec) = chief(120, 30);
@@ -1174,15 +1305,15 @@ fn enter_shows_the_chief_here_again_clean_and_at_the_panes_size() {
     let text = pane_text(&s);
     assert_eq!(text[0], "> Split GA-403's plan into cards", "what the terminal kept, drawn once from the top: {text:#?}");
     assert_eq!(text.iter().filter(|l| l.contains("Split GA-403's plan")).count(), 1, "nothing doubled: {text:#?}");
-    // live again: typing reaches the CLI, `>` at a message's start opens the command line
+    // live again: typing reaches the CLI, `>` opens the command line
     s.keys("o k");
     assert_eq!(rec.inputs(), ["o", "k"]);
     s.keys("Enter >");
-    assert!(s.app.cmd.is_some(), "> at a message's start: the command line");
+    assert!(s.app.cmd.is_some(), "> after Enter: the command line");
 }
 
-/// While the Chief shows elsewhere: `>` opens the command line (as at a message's start), Ctrl+] leaves the pane, and
-/// back in the pane it still says where the Chief is.
+/// While the Chief shows elsewhere: `>` opens the command line (as it does while the Chief shows here), Ctrl+] leaves
+/// the pane, and back in the pane it still says where the Chief is.
 #[test]
 fn while_the_chief_shows_elsewhere_gt_opens_the_command_line_and_ctrl_bracket_leaves_the_pane() {
     let (mut s, rec) = chief(160, 30);
@@ -1271,7 +1402,8 @@ fn hersir_tui_chief_says_where_the_chief_is_and_enter_takes_it_back() {
     assert!(rec.inputs().is_empty());
     s.keys("Enter");
     assert_eq!(rec.attaches.lock().unwrap().len(), 2);
-    assert_eq!(rec.sizes().last(), Some(&(100, 28)), "the pane's size: full screen but its header and the bar");
+    // GA-432: no status bar in hersir-tui chief, so the CLI has every row but the header's
+    assert_eq!(rec.sizes().last(), Some(&(100, 29)), "the pane's size: full screen but its header");
     s.keys("h i");
     assert_eq!(rec.inputs(), ["h", "i"]);
     taken(&mut s, &rec, "window");
@@ -1298,4 +1430,86 @@ fn after_a_reconnect_a_pane_that_showed_elsewhere_says_where_and_one_that_had_it
     s.app.refresh();
     s.draw();
     assert_eq!(rec.attaches.lock().unwrap().len(), 2, "a pane that had it attaches again");
+}
+
+// ---- GA-430: on the theme auto with the terminal's background known, the pane draws on it ----
+
+/// The theme hersir-tui picks when the terminal answers OSC 11 with the card's dark example (#1a1b26).
+fn on_the_terminals_own() -> Theme {
+    let (mode, ground) = hersir_tui::theme::pick(None, || hersir_tui::theme::parse_background(b"\x1b]11;rgb:1a1a/1b1b/2626\x1b\\"), &|_: &str| None);
+    Theme::new(mode, Colors::TrueColor).on(ground)
+}
+
+/// Cells the CLI draws with its default background are the terminal's own (Reset), and so is the rest of its screen;
+/// a background the CLI sets itself (one of the 16, of 256, or truecolor) shows as before; text keeps its colour.
+#[test]
+fn on_a_known_background_the_clis_default_background_is_the_terminals_own() {
+    let theme = on_the_terminals_own();
+    let (mut s, rec) = chief_with(120, 30, theme, |_| {});
+    let text = "\x1b[2J\x1b[Hplain \x1b[41mR\x1b[0m \x1b[48;5;208mO\x1b[0m \x1b[48;2;10;20;30mG\x1b[0m \x1b[7mV\x1b[0m end";
+    output(&mut s, &rec, text.as_bytes());
+    let b = body(&s);
+    let cell = |x: u16, y: u16| s.cell(b.x + x, b.y + y);
+    assert_eq!((cell(0, 0).symbol(), cell(0, 0).bg), ("p", Color::Reset), "default background: the terminal's own");
+    assert_eq!(cell(0, 0).fg, theme.text_color(), "text keeps its colour");
+    assert!(matches!(cell(0, 0).fg, Color::Rgb(..)));
+    assert_eq!((cell(6, 0).symbol(), cell(6, 0).bg), ("R", Color::Indexed(1)), "one of the 16");
+    assert_eq!((cell(8, 0).symbol(), cell(8, 0).bg), ("O", Color::Indexed(208)), "256");
+    assert_eq!((cell(10, 0).symbol(), cell(10, 0).bg), ("G", Color::Rgb(10, 20, 30)), "truecolor");
+    assert_eq!(cell(5, 0).bg, Color::Reset, "between them");
+    // the rest of the CLI's screen, below and to the right of what it wrote
+    for (x, y) in [(30, 0), (b.width - 1, 0), (0, 5), (b.width - 1, b.height - 1)] {
+        assert_eq!(cell(x, y).bg, Color::Reset, "{x},{y} in the pane");
+    }
+    assert!((b.y..b.y + b.height).all(|y| (b.x..b.x + b.width).all(|x| s.cell(x, y).bg != Color::Rgb(0x18, 0x1a, 0x1c))), "no island in the pane");
+    // the pane's header row too
+    let a = s.app.areas[0];
+    assert_eq!(s.cell(a.x + a.width - 3, a.y).bg, Color::Reset, "the pane's header: {:?}", s.cell(a.x + a.width - 3, a.y));
+}
+
+/// The area past the CLI's screen (a screen smaller than where it's drawn) is the terminal's own on a known background,
+/// and island on island.
+#[test]
+fn past_the_clis_screen_is_the_terminals_own_on_a_known_background() {
+    use hersir_tui::emulator::Emulator;
+    use ratatui::buffer::Buffer;
+    for (theme, ground) in [(on_the_terminals_own(), Color::Reset), (Theme::new(Mode::Dark, Colors::TrueColor), Color::Rgb(0x18, 0x1a, 0x1c))] {
+        let mut e = Emulator::new(2, 5, &theme);
+        e.process(b"\x1b[41mX\x1b[0mY");
+        let area = Rect::new(0, 0, 12, 5);
+        let mut buf = Buffer::empty(area);
+        e.draw(&mut buf, area, &theme);
+        assert_eq!((buf[(0, 0)].symbol(), buf[(0, 0)].bg), ("X", Color::Indexed(1)), "{ground:?}: the CLI's own");
+        assert_eq!((buf[(1, 0)].symbol(), buf[(1, 0)].bg), ("Y", ground), "{ground:?}: its default background");
+        for (x, y) in [(4, 1), (5, 0), (11, 0), (0, 2), (11, 4)] {
+            assert_eq!(buf[(x, y)].bg, ground, "{ground:?}: {x},{y} past the CLI's screen of 5×2");
+        }
+    }
+}
+
+/// A CLI that asks its terminal's background (OSC 11) gets the terminal's own as hersir-tui read it at start; with only
+/// COLORFGBG (no colour known) and on island it gets island. Its foreground (OSC 10) stays `text`.
+#[test]
+fn a_cli_asking_osc_11_gets_the_terminals_own_background() {
+    let (mode, colorfgbg) = hersir_tui::theme::pick(None, || None, &|k: &str| (k == "COLORFGBG").then(|| "15;0".to_string()));
+    for (what, theme, answer) in [
+        ("OSC 11 answered", on_the_terminals_own(), "\x1b]11;rgb:1a1a/1b1b/2626\x1b\\"),
+        ("only COLORFGBG", Theme::new(mode, Colors::TrueColor).on(colorfgbg), "\x1b]11;rgb:1818/1a1a/1c1c\x1b\\"),
+        ("island", Theme::new(Mode::Dark, Colors::TrueColor), "\x1b]11;rgb:1818/1a1a/1c1c\x1b\\"),
+    ] {
+        let (mut s, rec) = chief_with(120, 30, theme, |_| {});
+        output(&mut s, &rec, b"\x1b]11;?\x07");
+        let sent = rec.inputs().join("");
+        assert!(sent.contains(answer), "{what}: {answer:?} in {sent:?}");
+        output(&mut s, &rec, b"\x1b]10;?\x1b\\");
+        let sent = rec.inputs().join("");
+        assert!(sent.contains("\x1b]10;rgb:"), "{what}: OSC 10 answered: {sent:?}");
+        let (r, g, b) = theme.text_rgb();
+        assert!(sent.contains(&format!("\x1b]10;rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}")), "{what}: text for OSC 10: {sent:?}");
+    }
+    // with only COLORFGBG the screen still paints nothing
+    assert_eq!(colorfgbg, hersir_tui::theme::Ground::Terminal(None));
+    let (s, _) = chief_with(120, 30, Theme::new(mode, Colors::TrueColor).on(colorfgbg), |_| {});
+    let b = body(&s);
+    assert_eq!(s.cell(b.x + b.width - 1, b.y + b.height - 1).bg, Color::Reset);
 }

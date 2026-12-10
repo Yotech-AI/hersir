@@ -195,7 +195,7 @@ async fn with_auto_a_new_chat_that_fetches_a_page_and_uses_an_mcp_server_on_ask_
     // the answer fetches a page, then uses Otus (on Ask), then makes a card in To do (an Auto column)
     let thread = t.turn(None, &format!(r#"OUTSIDE OUTSIDE_TOOL=WebFetch OUTSIDE_TOO={OTUS} Read both. CALL create_task {{"project": "KADE", "title": "Import invoices", "column": "To do"}}"#)).await;
     let names: Vec<String> = t.tool_msgs(&thread).into_iter().map(|m| m.0).collect();
-    assert_eq!(names, ["WebFetch", OTUS, "mcp__gizai__create_task"]);
+    assert_eq!(names, ["WebFetch", OTUS, "mcp__hersir__create_task"]);
     let (_, err, result) = t.last_tool(&thread);
     assert!(!err && !result.contains("on hold") && !result.contains("wasn't run"), "it ran, and says nothing of a hold: {result}");
     assert_eq!(t.held("KADE-2").await, (None, Some(false)), "the new card isn't held");
@@ -227,7 +227,7 @@ async fn with_auto_a_chat_marked_before_shows_no_mark_and_its_next_acting_call_r
     let _server = mcp::start(&t.st).unwrap();
     // on Ask: marked, with its note, and its call kept
     let thread = t.turn(None, r#"OUTSIDE Read Otus. CALL comment_on_task {"task": "KADE-1", "body_md": "Kept."}"#).await;
-    assert_eq!(t.last_tool(&thread), ("mcp__gizai__comment_on_task".into(), true, kept_text("comment_on_task", OTUS)));
+    assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", OTUS)));
     assert_eq!(t.mark(&thread), (Some(OTUS.into()), Some(OTUS.into())));
     assert_eq!(t.outside_notes(&thread).len(), 1);
 
@@ -371,7 +371,7 @@ async fn back_on_ask_chats_marked_before_or_during_auto_wait_again_and_the_choic
     }
     // a new chat works as before: Otus on Allow marks nothing, WebSearch on Ask marks it, with its note, and keeps the call
     let new = t.turn(None, r#"OUTSIDE OUTSIDE_TOOL=WebSearch Look it up. CALL comment_on_task {"task": "KADE-1", "body_md": "New."}"#).await;
-    assert_eq!(t.last_tool(&new), ("mcp__gizai__comment_on_task".into(), true, kept_text("comment_on_task", "WebSearch")));
+    assert_eq!(t.last_tool(&new), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", "WebSearch")));
     assert_eq!(t.outside_notes(&new).len(), 1);
     assert_eq!(t.comments("KADE-1"), ["During.", "Trusted."]);
 }

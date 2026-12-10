@@ -125,7 +125,7 @@ describe("loadPickItems", () => {
     ]);
     // A Done card is found by its ID, first, with the same link as an open one.
     const found = pickRows("SDH-2", items)[0];
-    expect(found?.type === "item" && itemLink(found.item)).toBe("[SDH-2 - Release notes](gizai:task/SDH-2)");
+    expect(found?.type === "item" && itemLink(found.item)).toBe("[SDH-2 - Release notes](hersir:task/SDH-2)");
   });
 
   it("still lists a task under its column's name when its team can't be read", async () => {

@@ -349,7 +349,7 @@ async fn a_chiefs_turn_that_calls_ask_chief_or_chief_reply_is_refused_and_starts
         .map(|m| (m.tool_name.clone(), m.tool.clone().unwrap())).collect();
     assert_eq!(results.len(), 2, "{results:?}");
     for ((name, tool), want) in results.iter().zip(["ask_chief", "chief_reply"]) {
-        assert_eq!(name.as_deref(), Some(format!("mcp__gizai__{want}").as_str()));
+        assert_eq!(name.as_deref(), Some(format!("mcp__hersir__{want}").as_str()));
         assert_eq!(tool["isError"], true, "{tool}");
         assert_eq!(tool["result"], format!("unknown tool {want}"), "{tool}");
     }
@@ -614,7 +614,7 @@ async fn chief_reply_shows_the_messages_after_after_at_most_the_last_20_from_you
             _ => ("system", None),
         };
         let m = chat::add_message(&s.st.db, chat::NewMessage { thread_id: thread.clone(), role: role.into(), author_id: author,
-            body_md: Some(format!("message {i}")), tool_name: (role == "tool").then(|| "mcp__gizai__get_overview".to_string()),
+            body_md: Some(format!("message {i}")), tool_name: (role == "tool").then(|| "mcp__hersir__get_overview".to_string()),
             ..Default::default() }).unwrap();
         ids.push(m.id);
     }
@@ -727,6 +727,12 @@ fn plain_and_cut_follow_the_card() {
         ("[a \\] b](gizai:task/X)", "a ] b"),
         ("[C:\\path](gizai:doc/X)", "C:\\path"),
         ("[[KADE-1](gizai:task/KADE-1)]", "[KADE-1]"),
+        // GA-434: the links the Chief writes now, and both names in one message
+        ("[KADE-1](hersir:task/KADE-1)", "KADE-1"),
+        ("a [x](hersir:agent/abc) b [y](gizai:person/def) c [Kade](hersir:project/KADE)", "a x b y c Kade"),
+        ("[x](hersir:task/a b)", "[x](hersir:task/a b)"),
+        ("[](hersir:task/X)", "[](hersir:task/X)"),
+        ("[x](hersirs:task/X)", "[x](hersirs:task/X)"),
         // not a gizai: link, or not a link: as it is
         ("[x](https://example.com)", "[x](https://example.com)"),
         ("[](gizai:task/X)", "[](gizai:task/X)"),

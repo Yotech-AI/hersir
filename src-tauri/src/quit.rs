@@ -127,7 +127,7 @@ pub fn on_signals(app: &AppHandle) {
                 // only Quit Gizai completely backs up on quit (GA-216); a signal during that backup quits at once
                 app.state::<AppState>().backups.quit_without_backup();
                 // So a log of Gizai's output shows why it quit.
-                eprintln!("gizai: quitting on {name}");
+                eprintln!("hersir: quitting on {name}");
                 app.exit(0);
             }
         });
@@ -155,7 +155,7 @@ pub fn on_signals(app: &AppHandle) {
         move || {
             runs::mark_closing(app.state::<AppState>().inner());
             app.state::<AppState>().backups.quit_without_backup();
-            eprintln!("gizai: quitting on {name}");
+            eprintln!("hersir: quitting on {name}");
             app.exit(0);
         }
     };

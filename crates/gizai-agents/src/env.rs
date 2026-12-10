@@ -2,7 +2,7 @@
 //! Hersir reads `HERSIR_<NAME>`, else `GIZAI_<NAME>`, so the old name still works alone and the new one wins when both
 //! are set (an empty `HERSIR_<NAME>` gives way to a `GIZAI_<NAME>` that is set). What Hersir sets for another program
 //! (a preview, the MCP shim) it sets under both names. The installers' and the updater's variables aren't read here,
-//! and `GIZAI_RESULT` is a line in an agent's answer, not a variable.
+//! and `HERSIR_RESULT` (`GIZAI_RESULT` before GA-434) is a line in an agent's answer, not a variable.
 use std::ffi::{OsStr, OsString};
 
 /// The prefix of Hersir's variables.

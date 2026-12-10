@@ -448,9 +448,9 @@ remote_commands! {
 /// The commands that work on the host itself only (research 3.12), and this computer's own: a device's call to one is
 /// refused with `host_only`.
 pub const HOST_ONLY: &[&str] = &[
-    // the terminal, and the Chief in one (GA-407, contract C2)
+    // the terminal, and the Chief in one (GA-407, contract C2; GA-431: its sessions)
     "terminal_list", "terminal_open", "terminal_attach", "terminal_input", "terminal_resize", "terminal_ack",
-    "terminal_rename", "terminal_close", "chief_terminal_open", "chief_terminal_thread",
+    "terminal_rename", "terminal_close", "chief_terminal_open", "chief_terminal_thread", "chief_terminal_list",
     // the Editor and cards by hand: they work in the host's folders
     "editor_folders", "editor_list", "editor_read", "editor_write", "editor_create", "editor_rename", "editor_delete",
     "editor_files", "editor_search", "editor_git", "editor_versions", "editor_apps", "open_in_app", "editor_main",
@@ -502,9 +502,11 @@ local_commands! {
     read terminal_ack = terminal::terminal_ack [st] (id: String, bytes: u32) sync;
     write terminal_rename = terminal::terminal_rename [st] (id: String, name: String);
     write terminal_close = terminal::terminal_close [st] (id: String);
-    // the Chief in a terminal (GA-407, contract C2): its CLI in a terminal named Chief, and its chat
-    write chief_terminal_open = chief_terminal::chief_terminal_open [st] (cols: u16, rows: u16, runs_on: Option<String>, fresh: Option<bool>);
-    read chief_terminal_thread = chief_terminal::chief_terminal_thread [st] ();
+    // the Chief in a terminal (GA-407, contract C2): its CLI in a terminal named Chief, and its chat; GA-431: each session
+    // by its name (`name`: null, missing or "" is the default), and the ones that run
+    write chief_terminal_open = chief_terminal::chief_terminal_open [st] (cols: u16, rows: u16, runs_on: Option<String>, fresh: Option<bool>, name: Option<String>);
+    read chief_terminal_thread = chief_terminal::chief_terminal_thread [st] (name: Option<String>);
+    read chief_terminal_list = chief_terminal::chief_terminal_list [st] ();
     // folders and worktrees
     read check_repo = commands::check_repo [] (path: String);
     read check_agent_folders = commands::check_agent_folders [st] (folders: Vec<gizai_core::folders::Folder>);
@@ -931,7 +933,7 @@ pub(crate) fn log_write(st: &AppState, device_id: &str, cmd: &str, target: Optio
         Ok(())
     });
     if let Err(e) = done {
-        eprintln!("gizai: keeping a device's write in remote_log failed: {e}");
+        eprintln!("hersir: keeping a device's write in remote_log failed: {e}");
     }
 }
 

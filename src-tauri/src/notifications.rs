@@ -261,7 +261,7 @@ pub fn look(st: &AppState) -> Vec<Notice> {
     let now = match inbox(&st.db, &st.you_id) {
         Ok(items) => items,
         Err(e) => {
-            eprintln!("gizai: notifications couldn't read the Inbox: {e}");
+            eprintln!("hersir: notifications couldn't read the Inbox: {e}");
             return vec![];
         }
     };
@@ -400,8 +400,9 @@ fn held_cards(messages: &[chat::ChatMessage]) -> Vec<(String, Option<i64>)> {
     use serde_json::Value;
     let mut held: Vec<(String, Option<i64>)> = vec![];
     for m in messages {
-        let Some(name) = m.tool_name.as_deref().filter(|n| m.role == "tool" && n.starts_with("mcp__gizai__")) else { continue };
-        if !HOLDING.contains(&name.rsplit("__").next().unwrap_or_default()) {
+        // GA-433: Hersir's own tool by either name, `mcp__hersir__<tool>` or `mcp__gizai__<tool>` in a chat from before
+        let Some(name) = m.tool_name.as_deref().filter(|_| m.role == "tool").and_then(chat::own_tool) else { continue };
+        if !HOLDING.contains(&name) {
             continue;
         }
         let Some(tool) = m.tool.as_ref().filter(|t| !t.get("isError").and_then(Value::as_bool).unwrap_or(false)) else { continue };
@@ -436,12 +437,12 @@ pub fn lead_merged(st: &AppState, task: &gizai_core::model::Task, number: u64) -
 pub fn real(app: &AppHandle, test_run: bool) -> Desktop {
     let (a, b) = (app.clone(), app.clone());
     let show: Arc<dyn Fn(Notice) + Send + Sync> = if test_run {
-        Arc::new(|n: Notice| eprintln!("gizai: notification (not shown in a test run): {} ({})", n.title, n.route))
+        Arc::new(|n: Notice| eprintln!("hersir: notification (not shown in a test run): {} ({})", n.title, n.route))
     } else {
         Arc::new(move |n: Notice| {
             let app = a.clone();
             // Talking to the notification server blocks, and so does waiting for a click: on a thread of its own.
-            let _ = std::thread::Builder::new().name("gizai-notification".into()).spawn(move || show_now(&app, n));
+            let _ = std::thread::Builder::new().name("hersir-notification".into()).spawn(move || show_now(&app, n));
         })
     };
     Desktop { show, away: Arc::new(move || window_away(&b)) }
@@ -484,7 +485,7 @@ fn show_now(app: &AppHandle, n: Notice) {
     let handle = match note.show() {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("gizai: a desktop notification couldn't be shown: {e}");
+            eprintln!("hersir: a desktop notification couldn't be shown: {e}");
             return;
         }
     };
@@ -511,7 +512,7 @@ fn show_now(app: &AppHandle, n: Notice) {
     let handle = match note.show() {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("gizai: a desktop notification couldn't be shown: {e}");
+            eprintln!("hersir: a desktop notification couldn't be shown: {e}");
             return;
         }
     };
@@ -538,7 +539,7 @@ fn show_now(_app: &AppHandle, n: Notice) {
     let mut note = notify_rust::Notification::new();
     note.appname("Hersir").summary(&n.title).body(&n.body);
     if let Err(e) = note.show() {
-        eprintln!("gizai: a desktop notification couldn't be shown: {e}");
+        eprintln!("hersir: a desktop notification couldn't be shown: {e}");
     }
 }
 

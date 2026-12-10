@@ -1,5 +1,5 @@
-// A click on a gizai: link opens the item's page in Gizai: a task (by its identifier) or a project (by its key) is looked
-// up first; a person opens the Users page.
+// A click on a link to a Hersir item (hersir:, or gizai: before GA-434) opens the item's page in Hersir: a task (by its
+// identifier) or a project (by its key) is looked up first; a person opens the Users page.
 import { itemId } from "../api";
 import { go } from "../router";
 import type { ItemKind } from "./itemLinks";

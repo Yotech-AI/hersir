@@ -274,7 +274,7 @@ tools are on." The field's hint: "Chrome DevTools: a hidden Chrome with a throwa
 never your own browser, profile or logins. Every click is a tool call, and the cap per run is in Settings → Runs.
 Suggested for QA, Frontend and Design agents, never switched on by Hersir." With the browser off, the new switch is off
 and disabled (45 %). Then, as today: Instructions · "Sent with every run, before the task. Must end by asking for the
-GIZAI_RESULT line." · Instructions (the editor shows a sample of the agent's instructions); the foot: Ctrl+Enter saves ·
+HERSIR_RESULT line." · Instructions (the editor shows a sample of the agent's instructions); the foot: Ctrl+Enter saves ·
 Cancel · Save changes.
 
 **Settings** (`175:4718`): Settings · Save settings · General · Appearance · Notifications · Agents and runs · MCP

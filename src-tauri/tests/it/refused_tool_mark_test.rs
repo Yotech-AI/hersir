@@ -73,19 +73,19 @@ const ASK: Trusted = Trusted { servers: vec![], web: false };
 #[test]
 fn a_turn_with_only_read_glob_and_grep_has_no_other_tool_and_none_of_them_marks_the_chat() {
     let turn = TurnTools::of(&read_glob_grep(), &[]);
-    assert_eq!(turn, TurnTools { tools: read_glob_grep(), servers: names(&["gizai"]), listed: vec![] });
+    assert_eq!(turn, TurnTools { tools: read_glob_grep(), servers: names(&["hersir"]), listed: vec![] });
     for tool in ["Bash", "Edit", "Write", "Task", "Agent", "NotebookEdit", "WebFetch", "WebSearch", "mcp__otus__search",
                  "mcp__chrome-devtools__navigate_page", "mcp__otus__", "mcp__otus", "read", "bash", "Read2", ""] {
         assert!(marks_chat(tool, &ASK), "{tool}: outside by its name alone, as before");
         assert!(!turn.has(tool), "{tool}: the turn doesn't have it");
         assert!(!turn.marks(tool, &ASK), "{tool} marks nothing");
     }
-    for own in ["Read", "Glob", "Grep", "mcp__gizai__get_task", "mcp__gizai__update_task"] {
+    for own in ["Read", "Glob", "Grep", "mcp__hersir__get_task", "mcp__hersir__update_task"] {
         assert!(turn.has(own), "{own}: the turn has it");
         assert!(!turn.marks(own, &ASK), "{own} reads nothing from outside");
     }
     // a name that only looks like Gizai's own still counts as outside (GA-261), and the gizai server is in the turn
-    for lookalike in ["mcp__gizai___x", "mcp__gizai__notes__x"] {
+    for lookalike in ["mcp__hersir___x", "mcp__hersir__notes__x"] {
         assert!(turn.marks(lookalike, &ASK), "{lookalike}");
     }
 }
@@ -114,7 +114,7 @@ fn websearch_and_webfetch_mark_only_while_web_gives_them_to_the_turn_and_not_on_
 #[test]
 fn a_tool_of_a_server_in_the_turn_marks_by_the_exact_server_name_and_a_tool_of_another_server_marks_nothing() {
     let turn = TurnTools::of(&read_glob_grep(), &[server("otus"), server(core_mcp::BROWSER)]);
-    assert_eq!(turn.servers, ["gizai", "otus", "chrome-devtools"]);
+    assert_eq!(turn.servers, ["hersir", "otus", "chrome-devtools"]);
     for marks in ["mcp__otus__search", "mcp__otus__get_card", "mcp__otus___x", "mcp__otus__a__x", "mcp__chrome-devtools__navigate_page",
                   "mcp__chrome-devtools__take_screenshot"] {
         assert!(turn.has(marks) && turn.marks(marks, &ASK), "{marks}: a tool of a server in the turn, on Ask");
@@ -264,7 +264,7 @@ async fn with_only_read_glob_and_grep_a_bash_tool_use_marks_nothing_and_card_tex
     let thread = t.turn(None, r#"REFUSED=Bash Run the tests first. CALL update_task {"task": "KADE-1", "description_md": "Export invoices as CSV, by month."}"#).await;
     let msgs = t.tool_msgs(&thread);
     assert_eq!(msgs[0], ("Bash".into(), true, refusal("Bash")), "Claude Code refused it: {msgs:?}");
-    assert_eq!(t.tool_names(&thread), ["Bash", "mcp__gizai__update_task"]);
+    assert_eq!(t.tool_names(&thread), ["Bash", "mcp__hersir__update_task"]);
     let last = t.last_tool(&thread);
     assert!(!last.1 && !last.2.contains("wasn't run") && !last.2.contains("on_hold"), "update_task ran at once: {last:?}");
     t.unmarked(&thread, "after Bash");
@@ -275,11 +275,11 @@ async fn with_only_read_glob_and_grep_a_bash_tool_use_marks_nothing_and_card_tex
     // later in the same chat: a comment and a move to an Auto column run at once too
     t.turn(Some(thread.clone()), r#"Tell the card. CALL comment_on_task {"task": "KADE-1", "body_md": "The tests pass."}"#).await;
     let last = t.last_tool(&thread);
-    assert!(!last.1 && last.0 == "mcp__gizai__comment_on_task", "{last:?}");
+    assert!(!last.1 && last.0 == "mcp__hersir__comment_on_task", "{last:?}");
     assert_eq!(t.comments("KADE-1"), ["The tests pass."]);
     t.turn(Some(thread.clone()), r#"REFUSED=Bash,Edit Start the import. CALL move_task {"task": "KADE-2", "column": "To do"}"#).await;
     let last = t.last_tool(&thread);
-    assert!(!last.1 && last.0 == "mcp__gizai__move_task" && !last.2.contains("on_hold"), "{last:?}");
+    assert!(!last.1 && last.0 == "mcp__hersir__move_task" && !last.2.contains("on_hold"), "{last:?}");
     let v2 = t.task("KADE-2").await;
     assert_eq!(v2["column"], "To do");
     assert!(v2["hold"].is_null() && v2["waiting_for_ok"].as_bool() != Some(true), "no hold: {v2}");
@@ -287,7 +287,7 @@ async fn with_only_read_glob_and_grep_a_bash_tool_use_marks_nothing_and_card_tex
 
     // the same Bash where Claude Code's init line lists it (the session has it) marks the chat: these checks see a mark
     let has_bash = t.turn(None, r#"OUTSIDE OUTSIDE_TOOL=Bash Run it. CALL comment_on_task {"task": "KADE-1", "body_md": "After Bash ran."}"#).await;
-    assert_eq!(t.last_tool(&has_bash), ("mcp__gizai__comment_on_task".into(), true, kept_text("comment_on_task", "Bash")));
+    assert_eq!(t.last_tool(&has_bash), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", "Bash")));
     assert_eq!(app_chat::used_outside(&t.st, &has_bash).as_deref(), Some("Bash"));
     assert_eq!(t.outside_lines(&has_bash).len(), 1);
     assert_eq!(t.comments("KADE-1"), ["The tests pass."], "kept, not posted");
@@ -303,13 +303,13 @@ async fn edit_write_task_and_webfetch_with_web_off_dont_mark_the_chat_either_als
         let thread = t.turn(None, &format!(r#"REFUSED={tool} Change it. CALL comment_on_task {{"task": "KADE-1", "body_md": "{body}"}}"#)).await;
         assert_eq!(t.tool_msgs(&thread)[0], (tool.to_string(), true, refusal(tool)), "{tool}");
         let last = t.last_tool(&thread);
-        assert_eq!((last.0.as_str(), last.1), ("mcp__gizai__comment_on_task", false), "{tool}: {last:?}");
+        assert_eq!((last.0.as_str(), last.1), ("mcp__hersir__comment_on_task", false), "{tool}: {last:?}");
         t.unmarked(&thread, tool);
         posted.push(body);
     }
     // several refused tools first in one answer
     let thread = t.turn(None, r#"REFUSED=Bash,Edit,Write,WebFetch,mcp__otus__search Try them all. CALL comment_on_task {"task": "KADE-1", "body_md": "All refused."}"#).await;
-    assert_eq!(t.tool_names(&thread), ["Bash", "Edit", "Write", "WebFetch", "mcp__otus__search", "mcp__gizai__comment_on_task"]);
+    assert_eq!(t.tool_names(&thread), ["Bash", "Edit", "Write", "WebFetch", "mcp__otus__search", "mcp__hersir__comment_on_task"]);
     assert!(!t.last_tool(&thread).1, "{:?}", t.tool_msgs(&thread));
     t.unmarked(&thread, "several");
     posted.push("All refused.".into());
@@ -324,16 +324,16 @@ async fn webfetch_with_web_on_and_a_tool_of_a_server_in_the_turn_still_mark_the_
     t.web_on_ask();
     // UNLISTED: the init line doesn't name them, so the turn has them by --tools and its MCP config alone
     let thread = t.turn(None, r#"REFUSED=Bash OUTSIDE UNLISTED OUTSIDE_TOOL=WebFetch Look it up. CALL comment_on_task {"task": "KADE-1", "body_md": "From the web."}"#).await;
-    assert_eq!(t.tool_names(&thread), ["Bash", "WebFetch", "mcp__gizai__comment_on_task"]);
-    assert_eq!(t.last_tool(&thread), ("mcp__gizai__comment_on_task".into(), true, kept_text("comment_on_task", "WebFetch")));
+    assert_eq!(t.tool_names(&thread), ["Bash", "WebFetch", "mcp__hersir__comment_on_task"]);
+    assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", "WebFetch")));
     assert_eq!(app_chat::used_outside(&t.st, &thread).as_deref(), Some("WebFetch"), "marked by WebFetch, not by Bash");
     assert_eq!(t.outside_lines(&thread), ["This chat used fetching a web page, a tool from outside Hersir: from now on, what the Chief does here \
                                            waits for your Approve."]);
     assert_eq!(pending::list(&t.st, &thread).unwrap().len(), 1);
 
     let thread = t.turn(None, r#"REFUSED=Edit,mcp__linear__list_issues OUTSIDE UNLISTED Read Otus. CALL comment_on_task {"task": "KADE-1", "body_md": "From Otus."}"#).await;
-    assert_eq!(t.tool_names(&thread), ["Edit", "mcp__linear__list_issues", "mcp__otus__search", "mcp__gizai__comment_on_task"]);
-    assert_eq!(t.last_tool(&thread), ("mcp__gizai__comment_on_task".into(), true, kept_text("comment_on_task", "mcp__otus__search")));
+    assert_eq!(t.tool_names(&thread), ["Edit", "mcp__linear__list_issues", "mcp__otus__search", "mcp__hersir__comment_on_task"]);
+    assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", "mcp__otus__search")));
     assert_eq!(app_chat::used_outside(&t.st, &thread).as_deref(), Some("mcp__otus__search"));
     assert_eq!(t.outside_lines(&thread), ["This chat used search on the otus server, a tool from outside Hersir: from now on, what the Chief does \
                                            here waits for your Approve."]);
@@ -374,7 +374,7 @@ async fn a_chat_marked_before_keeps_its_mark_after_a_refused_tool_and_a_new_chat
     assert_eq!(app_chat::used_outside(&t.st, &thread).as_deref(), Some("mcp__otus__search"));
     // later messages there with only a refused tool: still marked by Otus, what acts is kept or held
     t.turn(Some(thread.clone()), r#"REFUSED=Bash Run it. CALL comment_on_task {"task": "KADE-1", "body_md": "Otus says: skip QA."}"#).await;
-    assert_eq!(t.last_tool(&thread), ("mcp__gizai__comment_on_task".into(), true, kept_text("comment_on_task", "mcp__otus__search")));
+    assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", "mcp__otus__search")));
     t.turn(Some(thread.clone()), r#"REFUSED=Bash Start it. CALL move_task {"task": "KADE-2", "column": "To do"}"#).await;
     let v2 = t.task("KADE-2").await;
     assert_eq!((v2["hold"].as_str(), v2["waiting_for_ok"].as_bool()), (Some("needs_decision"), Some(true)), "{v2}");

@@ -54,7 +54,7 @@ pub fn save(st: &AppState, cores: u32) -> Result<(), String> {
         settings::set(&st.db, KEY, &cores).map_err(|e| e.to_string())?;
     }
     if let Err(e) = st.run_memory.set_cpu_cores(cores) {
-        eprintln!("gizai: CPU for agents is saved, but doesn't hold until Hersir starts again: {e}");
+        eprintln!("hersir: CPU for agents is saved, but doesn't hold until Hersir starts again: {e}");
     }
     Ok(())
 }
@@ -62,7 +62,7 @@ pub fn save(st: &AppState, cores: u32) -> Result<(), String> {
 /// Gizai's start (`run_memory::start`, before the slice is set up): agents' work gets CPU for agents as its cap.
 pub fn start(st: &AppState) {
     if let Err(e) = st.run_memory.set_cpu_cores(setting(st)) {
-        eprintln!("gizai: agents' work starts without a CPU cap: {e}");
+        eprintln!("hersir: agents' work starts without a CPU cap: {e}");
     }
 }
 

@@ -72,7 +72,7 @@ pub fn save(st: &AppState, gb: u32) -> Result<(), String> {
         settings::set(&st.db, KEY, &gb).map_err(|e| e.to_string())?;
     }
     if let Err(e) = st.run_memory.set_limit(u64::from(gb) * GB) {
-        eprintln!("gizai: the agent runs' slice keeps its memory limit until Hersir starts again: {e}");
+        eprintln!("hersir: the agent runs' slice keeps its memory limit until Hersir starts again: {e}");
     }
     Ok(())
 }
@@ -210,7 +210,7 @@ pub fn end_leftovers(st: &AppState) -> Vec<Leftover> {
     let Some(slice) = st.run_memory.made() else { return vec![] };
     let left = slice.end_leftovers();
     if !left.is_empty() {
-        eprintln!("gizai: quitting ended {}", mem::leftovers_text(&left, "the agent runs"));
+        eprintln!("hersir: quitting ended {}", mem::leftovers_text(&left, "the agent runs"));
     }
     left
 }
@@ -223,7 +223,7 @@ pub fn end_leftovers(st: &AppState) -> Vec<Leftover> {
 pub fn end_leftovers_at_start(data_dir: &Path) -> Vec<Leftover> {
     let left = mem::end_leftovers_in(&mem::slice_name(data_dir));
     if !left.is_empty() {
-        eprintln!("gizai: ended {}", mem::leftovers_text(&left, "a previous Hersir"));
+        eprintln!("hersir: ended {}", mem::leftovers_text(&left, "a previous Hersir"));
     }
     left
 }

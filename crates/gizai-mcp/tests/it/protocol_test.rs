@@ -33,7 +33,7 @@ async fn initialize_echoes_the_clients_protocol_version() {
     let r = ask(req(1, "initialize", json!({"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "claude-code"}}))).await;
     assert_eq!(r["id"], 1);
     assert_eq!(r["result"]["protocolVersion"], "2025-11-25");
-    // GA-338: the name Claude Desktop shows; the Chief's tools keep mcp__gizai__… from the key in its MCP config.
+    // GA-338: the name Claude Desktop shows; the Chief's tools are mcp__hersir__… (GA-433) from the key in its MCP config.
     assert_eq!(r["result"]["serverInfo"]["name"], "hersir");
     assert!(r["result"]["capabilities"]["tools"].is_object());
 }

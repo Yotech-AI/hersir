@@ -3,6 +3,7 @@
 //! (so activity shows who did it) and tells open screens what changed, exactly like the UI's commands.
 pub mod apps;
 pub mod desktop;
+pub mod items;
 mod memory;
 mod merge;
 pub(crate) mod preview;
@@ -64,6 +65,21 @@ impl GizaiTools {
     /// GA-345: what the view's tools (`apps::reply`) get for Claude Desktop's token: you, in no chat or board check.
     fn desktop_cx(&self) -> Cx<'_> {
         Cx { st: &self.st, actor: &self.actor, thread: None, check: None, from: None, approved: false, desktop: Desktop::Itself, hooked: false }
+    }
+
+    /// GA-435: the token of the Chief's CLI in the terminal (`chief_terminal`, any session): its chat is one of the terminal's
+    /// (`chat::is_terminal_thread`), and it is for no board check, question or app outside Hersir. No when Hersir can't read
+    /// which chats those are.
+    fn in_terminal(&self) -> bool {
+        self.check.is_none() && self.question.is_none() && self.client.is_none()
+            && self.thread.as_deref().is_some_and(|t| crate::chief_terminal::is_its_chat(&self.st, t))
+    }
+
+    /// GA-435: what a read of one of Hersir's items as a resource (`items::read`) gets: the token's actor (the Chief) in its
+    /// chat, as a call of a tool that reads.
+    fn items_cx(&self) -> Cx<'_> {
+        Cx { st: &self.st, actor: &self.actor, thread: self.thread.as_deref(), check: None, from: None, approved: false, desktop: Desktop::No,
+             hooked: false }
     }
 }
 
@@ -145,12 +161,28 @@ impl gizai_mcp::Tools for GizaiTools {
     fn apps(&self) -> Vec<gizai_mcp::AppView> {
         vec![apps::view()]
     }
+    /// GA-435: Hersir's items as resources (`items`) only for the Chief's CLI in the terminal, whose Claude Code lists them
+    /// after `@`. Every other token (agents' runs, chats in the window, board checks, questions, Claude Desktop) gets what it
+    /// got before.
+    fn lists_items(&self) -> bool {
+        self.in_terminal()
+    }
+    async fn items(&self) -> Result<Vec<gizai_mcp::Item>, String> {
+        items::list(&self.st)
+    }
+    async fn read_item(&self, uri: &str) -> Result<Option<Value>, String> {
+        items::read(&self.items_cx(), uri).await
+    }
+    /// GA-435: Hersir's change counter (`Db::change_seq`), which every write that changes a row moves on.
+    fn items_seq(&self) -> i64 {
+        self.st.db.change_seq()
+    }
 }
 
 /// Why a Chief's run on a question (GA-70) can't use a tool that changes something: Gizai does what its result line
 /// says (answers on the card and continues the agent, or asks the user).
 const IN_A_QUESTION: &str = "{tool} can't be used while you look at an agent's question: you only look things up (memory, the card, \
-    docs, your copies of the code). End with your GIZAI_RESULT line: Hersir answers on the card and continues the agent, or asks the user.";
+    docs, your copies of the code). End with your HERSIR_RESULT line: Hersir answers on the card and continues the agent, or asks the user.";
 
 /// GA-344: a tool only Claude Desktop is offered, not the Chief's own turns: what changed on the board since a change
 /// counter (`gizai_core::feed`), for a view in its chat that asks again and again, as Claude doesn't tell it. Answered
@@ -195,7 +227,7 @@ pub const CHIEF_BRIEF: &str = "get_chief_brief";
 /// instructions follow (`chief_brief`).
 pub fn chief_brief_line(you: &str) -> String {
     format!("You are working as Hersir's Chief for {you}, from Claude Desktop. Hersir's tools act at once, like the Chief's do in Hersir's \
-             chat. Leave out what only fits a run on a card, like the GIZAI_RESULT line. Look things up in Hersir's memory (memory_search) \
+             chat. Leave out what only fits a run on a card, like the HERSIR_RESULT line. Look things up in Hersir's memory (memory_search) \
              before you ask the user.")
 }
 
@@ -747,7 +779,7 @@ const AGENT_FIELDS: [(&str, &str, &str); 11] = [
     ("runs_on", "string", "The coding CLI it runs on, by name as Settings → Coding CLIs lists them (Claude Code, Codex, Gemini, a second account, …). Omit: Claude Code for a new agent, unchanged on update. Codex and Gemini don't keep an agent to its allowed commands: putting an agent on one waits for the user's Approve, the whole call with it"),
     ("model", "string", "On Claude Code, a model it offers: an alias (default, opus, sonnet, haiku, fable) or its full id (claude-opus-5-5). On Codex or Gemini, that CLI's model name. Empty = the CLI's default"),
     ("effort", "string", "How hard the model thinks. Claude Code: low, medium, high, xhigh or max. Codex: minimal, low, medium, high or xhigh. Gemini takes none. Empty = the CLI's default; higher costs more"),
-    ("instructions_md", "string", "Instructions sent with every run (Markdown). Omit on create to use the role's template; it must end by asking for the GIZAI_RESULT line"),
+    ("instructions_md", "string", "Instructions sent with every run (Markdown). Omit on create to use the role's template; it must end by asking for the HERSIR_RESULT line"),
     ("cards_at_once", "integer", "How many cards it works on at the same time, each in its own git worktree (1–10, default 1)"),
     ("permission_mode", "string", "Permission mode for task runs, in its CLI's terms. Claude Code: acceptEdits (the usual), dontAsk, auto, plan or manual. Codex: workspace-write (the usual) or read-only. Gemini: auto_edit (the usual), plan or default. Strict to loose: Claude Code plan, manual, acceptEdits and dontAsk, auto; Codex read-only, workspace-write; Gemini plan, default, auto_edit. Another mode that isn't stricter than the one the agent runs with (for a new agent, its CLI's usual one) waits for the user's Approve, the whole call with it"),
     ("allowed_tools", "string[]", "Commands it may run without asking, each its own entry as Bash(…), like Bash(npm test:*). Never a shell, an interpreter or a path, like Bash(bash:*), Bash(python3:*) or Bash(/bin/sh:*), unless the agent has it already or its role's list has it: only the user adds those. A command the agent doesn't have yet waits for the user's Approve, the whole call with it, unless it is one of Bash(git status:*), Bash(git add:*), Bash(ls:*), Bash(cat:*), Bash(head:*), Bash(tail:*), Bash(wc:*), Bash(cut:*), Bash(diff:*), Bash(grep:*), Bash(jq:*), Bash(pwd:*), Bash(which:*) and Bash(sleep:*). Omit on create for its role's list (builders: Hersir's default list plus git push, pull and fetch; QA also gh pr; DevOps its release commands), saved at once; an empty list on update = Hersir's default list"),

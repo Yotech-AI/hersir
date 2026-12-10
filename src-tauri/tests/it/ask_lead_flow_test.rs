@@ -255,12 +255,12 @@ async fn the_team_leads_run_reads_the_question_and_has_the_always_escalate_rules
     // its rules: always leave money, scope, deadlines, client messages, security and deleting to you
     assert!(log.contains("Always leave it to") && log.contains("money, scope, deadlines, messages to clients, security, deleting anything, and anything you can't find"),
             "{log}");
-    assert!(log.contains("GIZAI_RESULT: {\"outcome\":\"answered\"") && log.contains("GIZAI_RESULT: {\"outcome\":\"escalated\""), "{log}");
+    assert!(log.contains("HERSIR_RESULT: {\"outcome\":\"answered\"") && log.contains("HERSIR_RESULT: {\"outcome\":\"escalated\""), "{log}");
     // read-only on code: Read, Glob and Grep, the gizai tools, no saved session
     let argv: Vec<&str> = log.split("argv>>").nth(1).unwrap().split("<<argv").next().unwrap().lines().collect();
     let after = |flag: &str| argv.iter().position(|a| *a == flag).map(|i| argv[i + 1]);
     assert_eq!(after("--tools"), Some("Read,Glob,Grep"), "{argv:?}");
-    assert!(argv.contains(&"--allowedTools=mcp__gizai") && !argv.contains(&"--allowedTools"), "GA-318: one argument: {argv:?}");
+    assert!(argv.contains(&"--allowedTools=mcp__hersir") && !argv.contains(&"--allowedTools"), "GA-318: one argument: {argv:?}");
     assert!(argv.contains(&"--no-session-persistence") && argv.contains(&"--strict-mcp-config"), "{argv:?}");
     assert!(after("--mcp-config").is_some(), "{argv:?}");
 }
@@ -516,4 +516,12 @@ fn the_result_line_answers_or_escalates_and_anything_else_is_no_answer() {
     for text in ["No idea.", "GIZAI_RESULT: {nope", "GIZAI_RESULT: {\"outcome\":\"answered\",\"answer\":\"  \"}", "GIZAI_RESULT: {\"outcome\":\"qa_pass\"}"] {
         assert_eq!(ask_lead::verdict(text), None, "{text}");
     }
+    // GA-434: the line is HERSIR_RESULT now; GIZAI_RESULT (above) still counts, and the last line of either name wins
+    assert_eq!(ask_lead::verdict("Found it.\nHERSIR_RESULT: {\"outcome\":\"answered\",\"answer\":\"CSV\"}"),
+               Some(Verdict::Answered { answer: "CSV".into(), path: None, text: None }));
+    assert!(matches!(ask_lead::verdict("HERSIR_RESULT: {\"outcome\":\"answered\",\"answer\":\"x\"}\nGIZAI_RESULT: {\"outcome\":\"escalated\"}"),
+                     Some(Verdict::Escalated { .. })));
+    assert!(matches!(ask_lead::verdict("GIZAI_RESULT: {\"outcome\":\"escalated\"}\nHERSIR_RESULT: {\"outcome\":\"answered\",\"answer\":\"x\"}"),
+                     Some(Verdict::Answered { .. })));
+    assert_eq!(ask_lead::verdict("HERSIR_RESULT: {nope"), None);
 }

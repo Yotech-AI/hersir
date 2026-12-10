@@ -388,7 +388,7 @@ fn run<S: AsRef<OsStr>>(shown: Shown<'_>, program: impl AsRef<OsStr>, args: &[S]
         if !left.is_empty() {
             // the project's setup command named, not shown (GA-281: users send us Hersir's log)
             let ended = crate::run_memory::leftovers_text(&left, &shown.logged());
-            eprintln!("gizai: ended {}", crate::redact::hidden(&format!("{ended} in {}", dir.display())));
+            eprintln!("hersir: ended {}", crate::redact::hidden(&format!("{ended} in {}", dir.display())));
         }
     }
     for r in readers {

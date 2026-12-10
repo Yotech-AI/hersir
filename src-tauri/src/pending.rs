@@ -59,7 +59,7 @@ pub(crate) fn made(st: &AppState, thread_id: &str, tool: &str, args: &Map<String
     const WHY: &str = "The Chief made the same call itself in a later answer.";
     let gone = match core::made(&st.db, thread_id, tool, &Value::Object(args.clone()), WHY) {
         Ok(g) => g,
-        Err(e) => return eprintln!("gizai: clearing a call that waited for approval failed: {e}"),
+        Err(e) => return eprintln!("hersir: clearing a call that waited for approval failed: {e}"),
     };
     for a in &gone {
         let what = lower_first(&preview::preview(st, &a.actor_id, &a.thread_id, &a.tool, &a.args).line);
@@ -202,7 +202,7 @@ pub fn for_turn(st: &AppState, thread_id: &str) -> ForTurn {
 /// The answer started with these decisions: the Chief has heard them.
 pub fn told(st: &AppState, ids: &[String]) {
     if let Err(e) = core::mark_told(&st.db, ids) {
-        eprintln!("gizai: noting that the Chief heard the decisions failed: {e}");
+        eprintln!("hersir: noting that the Chief heard the decisions failed: {e}");
     }
 }
 
@@ -214,14 +214,14 @@ pub const INTERRUPTED: &str = "Hersir closed while it ran, so it may or may not 
 pub fn at_start(st: &AppState) {
     let running = match core::running(&st.db) {
         Ok(r) => r,
-        Err(e) => return eprintln!("gizai: looking for approved calls Hersir closed under failed: {e}"),
+        Err(e) => return eprintln!("hersir: looking for approved calls Hersir closed under failed: {e}"),
     };
     for a in running {
         let what = lower_first(&preview::preview(st, &a.actor_id, &a.thread_id, &a.tool, &a.args).line);
         let text = format!("Approved: {what}. {INTERRUPTED}");
         match core::finish(&st.db, &a.id, false, &text) {
             Ok(a) => note(st, &a, &text),
-            Err(e) => eprintln!("gizai: closing the approved call {} failed: {e}", a.id),
+            Err(e) => eprintln!("hersir: closing the approved call {} failed: {e}", a.id),
         }
     }
 }

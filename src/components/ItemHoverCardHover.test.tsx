@@ -415,7 +415,7 @@ describe("a click on the chip", () => {
   it("still opens the item's page, and hides its card", async () => {
     const c = itemChip("task", "GA-12");
     expect(c.a.type).toBe("a");
-    expect(c.a.props.href).toBe("gizai:task/GA-12");
+    expect(c.a.props.href).toBe("hersir:task/GA-12");
     expect(c.a.props.title).toBeUndefined();
     (c.a.props.onMouseEnter as (e: unknown) => void)({ clientX: 1, clientY: 1 });
     await wait(SHOW_MS);
@@ -462,7 +462,7 @@ describe("a click on a chip on the Chat page (GA-297)", () => {
 
   it("a card chip opens the card beside the chat, not its page, and hides its hover card", async () => {
     const c = chatChip("task", "GA-12");
-    expect(c.a.props.href).toBe("gizai:task/GA-12");
+    expect(c.a.props.href).toBe("hersir:task/GA-12");
     (c.a.props.onMouseEnter as (e: unknown) => void)({ clientX: 1, clientY: 1 });
     await wait(SHOW_MS);
     expect(c.card).not.toBeNull();

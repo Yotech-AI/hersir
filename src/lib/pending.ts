@@ -1,7 +1,7 @@
 // GA-102: what the Chat page shows for the Team Lead's calls that wait for your approval, and (GA-312) for the cards its
 // answers put on the waiting-for-OK hold. Pure, so it is tested.
 import type { ChatMessage, DiffLine, PendingAction } from "../types";
-import { toolName, type Group } from "./chat";
+import { isHersirTool, toolName, type Group } from "./chat";
 import { waitsForYourOk } from "./holds";
 
 /** Of the Chief's groups of messages: the last one of each answer (its run), and the one each message is in, by key. */
@@ -61,7 +61,8 @@ function json(text: unknown): Record<string, unknown> | null {
 export function heldCards(messages: ChatMessage[]): HeldCard[] {
   const byId = new Map<string, HeldCard>();
   for (const m of messages) {
-    if (m.role !== "tool" || !m.toolName?.startsWith("mcp__gizai__") || !HOLDING.has(toolName(m.toolName))) continue;
+    // GA-433: Hersir's own tool by either name, mcp__hersir__<tool> or mcp__gizai__<tool> in a chat from before
+    if (m.role !== "tool" || !m.toolName || !isHersirTool(m.toolName) || !HOLDING.has(toolName(m.toolName))) continue;
     const t = (m.tool ?? {}) as Record<string, unknown>;
     if (t.isError) continue;
     const r = json(t.result);

@@ -1,7 +1,7 @@
 // GA-257 QA: what Chat → Pinned counts on from the backend, read as text (Vite's ?raw), so a change on one side without the
 // other fails here. The UI's pinnedChats, pinChat and unpinChat call Tauri commands that are registered and take what the UI
 // sends; a pin or an unpin sends the notice "chat_pins", which reloads Pinned (and not Recent or the Archive's search); the
-// pins are a setting, so they add no migration (the schema is at 23 for GA-351, not for the pins).
+// pins are a setting, so they add no migration (the schema is at 23 for GA-351, not for the pins; 27 since GA-434).
 import { describe, expect, it, vi } from "vitest";
 import { READS } from "./lib/tables";
 import libRs from "../src-tauri/src/lib.rs?raw";
@@ -66,13 +66,14 @@ describe("the notice chat_pins", () => {
 });
 
 describe("no schema change for the pins", () => {
-  // The schema is at 26 since GA-325's 0026_remote.sql (Remote's tables), after 0025_docs_records.sql (Docs records),
-  // 0024_dev_docs.sql (a project's Docs switch) and GA-351's 0023_queued_meta.sql; the pins add no migration of their own.
-  it("keeps SCHEMA_VERSION at 26 with the Remote migration last, and no migration for the pins", () => {
-    expect(dbRs).toMatch(/pub const SCHEMA_VERSION: i64 = 26;/);
+  // The schema is at 27 since GA-434's 0027_hersir_result.sql (GIZAI_RESULT to HERSIR_RESULT in the agents' instructions),
+  // after GA-325's 0026_remote.sql (Remote's tables), 0025_docs_records.sql (Docs records), 0024_dev_docs.sql (a project's
+  // Docs switch) and GA-351's 0023_queued_meta.sql; the pins add no migration of their own.
+  it("keeps SCHEMA_VERSION at 27 with GA-434's migration last, and no migration for the pins", () => {
+    expect(dbRs).toMatch(/pub const SCHEMA_VERSION: i64 = 27;/);
     const names = Object.keys(migrations).map((p) => p.split("/").pop()).sort();
-    expect(names).toHaveLength(26);
-    expect(names.at(-1)).toBe("0026_remote.sql");
+    expect(names).toHaveLength(27);
+    expect(names.at(-1)).toBe("0027_hersir_result.sql");
     for (const sql of Object.values(migrations)) expect(String(sql)).not.toContain("chat_pins");
   });
 });

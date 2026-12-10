@@ -1,7 +1,7 @@
 // GA-232: the name from the backend. Every text the Rust side shows a person or an agent says Hersir, never Gizai or
 // GizAi: notifications, the tray, messages, errors and dialogs, the prompts, the role templates and the tools'
-// descriptions. What a text keeps is a code name (GIZAI_RESULT, the MCP server gizai, .gizai-tmp, the backup format, the
-// old data folders). GA-233 renamed the app bundle and the window title to Hersir. GA-249 gave the data folder, the
+// descriptions. What a text keeps is a code name (.gizai-tmp, the backup format, the old data folders; GA-433 named the
+// MCP server hersir and GA-434 the result line HERSIR_RESULT). GA-233 renamed the app bundle and the window title to Hersir. GA-249 gave the data folder, the
 // keychain service, new cards' branches and the team template format their hersir names, each still reading the gizai one.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -63,14 +63,15 @@ describe("the name in the backend's texts (GA-232)", () => {
     for (const k of KEPT) expect(all, String(k)).toMatch(k);
   });
 
-  it("the role templates say Hersir and never Gizai, and still ask for the GIZAI_RESULT line", () => {
+  it("the role templates say Hersir and never Gizai, and ask for the HERSIR_RESULT line (GA-434)", () => {
     const roles = git("ls-files", "crates/gizai-core/roles").stdout.split("\n").filter((p) => p.endsWith(".md"));
     expect(roles.length).toBeGreaterThanOrEqual(4);
     for (const r of roles) {
       const t = read(r);
       expect(t, r).not.toMatch(NAME);
       expect(t, r).toMatch(/^You are the \w+ Agent in Hersir's Software team\./);
-      expect(t, r).toContain('GIZAI_RESULT: {"outcome":"<outcome>"');
+      expect(t, r).toContain('HERSIR_RESULT: {"outcome":"<outcome>"');
+      expect(t, r).not.toContain("GIZAI_RESULT");
     }
   });
 
@@ -96,9 +97,10 @@ describe("the name in the backend's texts (GA-232)", () => {
     expect(read("crates/gizai-agents/src/update.rs")).toContain("Hersir asks GitHub for new releases with it.");
   });
 
-  it("the code names stay: GIZAI_RESULT, the MCP server gizai, .gizai-tmp and the backup format; GA-249's are hersir with the gizai one still read", () => {
-    expect(read("crates/gizai-agents/src/outcome.rs")).toContain('.find(|l| l.starts_with("GIZAI_RESULT:"))');
-    expect(read("crates/gizai-core/src/mcp_servers.rs")).toContain('pub const TAKEN: [&str; 2] = ["gizai", "chrome-devtools"];');
+  it("the code names stay: .gizai-tmp and the backup format; GA-249's are hersir with the gizai one still read; GA-433's MCP server is hersir, with gizai still taken; GA-434's result line is HERSIR_RESULT, with GIZAI_RESULT still read", () => {
+    expect(read("crates/gizai-agents/src/outcome.rs")).toContain('pub const RESULT_PREFIXES: [&str; 2] = ["HERSIR_RESULT:", "GIZAI_RESULT:"];');
+    expect(read("crates/gizai-core/src/mcp_servers.rs")).toContain('pub const TAKEN: [&str; 3] = ["hersir", "gizai", "chrome-devtools"];');
+    expect(read("crates/gizai-agents/src/mcp_run.rs")).toContain('pub const HERSIR: &str = "hersir";');
     expect(read("crates/gizai-agents/src/worktree.rs")).toContain('pub const TEMP_DIR: &str = ".gizai-tmp";');
     expect(read("crates/gizai-core/src/backups.rs")).toContain('pub const MARKER: &str = "gizai-backups.json";');
     expect(read("crates/gizai-core/src/backups.rs")).toContain('pub const FOLDER_NAME: &str = "Hersir backups";');

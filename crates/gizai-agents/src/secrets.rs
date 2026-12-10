@@ -117,7 +117,7 @@ impl<N: Keychain, O: Keychain> Keychain for WithOld<N, O> {
         let Some(value) = self.old.get(key)? else { return Ok(None) };
         // When this fails the secret still works, from `old`, and the next get tries again.
         if let Err(e) = self.new.set(key, &value) {
-            eprintln!("gizai: saving a secret under the keychain service {SERVICE} too failed: {e}");
+            eprintln!("hersir: saving a secret under the keychain service {SERVICE} too failed: {e}");
         }
         Ok(Some(value))
     }

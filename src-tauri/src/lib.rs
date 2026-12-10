@@ -78,8 +78,8 @@ pub struct AppState {
     /// Off until `run_memory::start`, which Gizai's start calls: a test's Gizai keeps its processes outside systemd, and
     /// its runs don't wait for memory unless the test fakes a reading (`RunsMemory::fake_reading`).
     pub run_memory: Arc<gizai_agents::run_memory::RunsMemory>,
-    /// Where the runs' temp folders go (GA-210, `worktree::temp_base`): `/var/tmp/gizai-<uid>` on Linux and macOS. A
-    /// test's Gizai keeps them in its own folder (`test_state`).
+    /// Where the runs' temp folders go (GA-210, `worktree::temp_base`): `/var/tmp/hersir-<uid>` on Linux and macOS (GA-434;
+    /// `gizai-<uid>` before, `worktree::older_temp_base`). A test's Hersir keeps them in its own folder (`test_state`).
     pub temp_base: PathBuf,
     /// Where the MCP server for chat turns listens (see `mcp::socket_path`).
     pub mcp_socket: PathBuf,
@@ -259,8 +259,8 @@ fn lock_data_dir(dir: &std::path::Path) -> Result<std::fs::File, String> {
     Ok(f)
 }
 
-/// A snapshot of the data in `dir` (its database, consistent even while Gizai runs) in `dir/backups`, named
-/// `gizai-<label>-<time>.db`.
+/// A snapshot of the data in `dir` (its database, consistent even while Hersir runs) in `dir/backups`, named
+/// `hersir-<label>-<time>.db` (GA-434; `gizai-` before, `db::SNAPSHOT_PREFIXES`).
 pub fn backup_data_dir(dir: &std::path::Path, label: &str) -> Result<PathBuf, String> {
     if label.is_empty() || !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err(format!("a backup name is letters, digits and dashes, not {label:?}"));
@@ -290,21 +290,21 @@ fn card_folders(db: &Db, dir: &std::path::Path) {
 pub fn housekeeping(db: &Db, dir: &std::path::Path) {
     let now = gizai_core::ids::now_ms();
     match gizai_core::housekeeping::run(db, dir, now) {
-        Ok(p) if p.logs + p.tokens > 0 => eprintln!("gizai: housekeeping removed {} old logs and {} old tokens", p.logs, p.tokens),
+        Ok(p) if p.logs + p.tokens > 0 => eprintln!("hersir: housekeeping removed {} old logs and {} old tokens", p.logs, p.tokens),
         Ok(_) => {}
-        Err(e) => eprintln!("gizai: housekeeping failed: {e}"),
+        Err(e) => eprintln!("hersir: housekeeping failed: {e}"),
     }
     match gizai_core::housekeeping::clear_screenshots(db, dir, now) {
         Ok(c) if c.sets + c.blobs > 0 => {
-            eprintln!("gizai: housekeeping removed {} old screenshot sets ({} screenshots) and {} unused files", c.sets, c.screenshots, c.blobs)
+            eprintln!("hersir: housekeeping removed {} old screenshot sets ({} screenshots) and {} unused files", c.sets, c.screenshots, c.blobs)
         }
         Ok(_) => {}
-        Err(e) => eprintln!("gizai: clearing old screenshots failed: {e}"),
+        Err(e) => eprintln!("hersir: clearing old screenshots failed: {e}"),
     }
     // files from other devices, and other computers' files opened here, after 24 hours (GA-374)
     let n = remote::files::sweep_uploads(dir, now);
     if n > 0 {
-        eprintln!("gizai: housekeeping removed {n} files from other devices after 24 hours");
+        eprintln!("hersir: housekeeping removed {n} files from other devices after 24 hours");
     }
 }
 
@@ -331,13 +331,13 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     // none staged this is `Db::open`. Its result waits for the window as `restore_result`.
     let (db, restored) = gizai_core::restore::open(&dir).map_err(|e| e.to_string())?;
     if let Some(r) = &restored {
-        eprintln!("gizai: {}", r.message);
+        eprintln!("hersir: {}", r.message);
         // GA-359: restored from the first screen (Restore from Hersir Cloud), the data has its own team, so the first
         // start's onboarding, which this computer's settings kept waiting, no longer waits.
         if r.ok
             && let Err(e) = gizai_core::onboarding::skip(&db)
         {
-            eprintln!("gizai: skipping the onboarding after the restore failed: {e}");
+            eprintln!("hersir: skipping the onboarding after the restore failed: {e}");
         }
     }
     timed.part("the database");
@@ -353,32 +353,32 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     // GA-255, once: a lead agent still named as a new install named it before is named Chief now.
     match gizai_core::seed::old_lead_to_chief(&db, &seed.you_id) {
         Ok(0) => {}
-        Ok(n) => eprintln!("gizai: named {n} lead agents Chief (they had the old default name)"),
-        Err(e) => eprintln!("gizai: naming the lead agent Chief failed: {e}"),
+        Ok(n) => eprintln!("hersir: named {n} lead agents Chief (they had the old default name)"),
+        Err(e) => eprintln!("hersir: naming the lead agent Chief failed: {e}"),
     }
     // Memory (GA-258), once: the Chief's notes move from Team Lead/ to Chief/ and the links to them follow, after a backup
     // of the database (backups/gizai-before-chief-folder-<time>.db). When it fails, nothing moves: the next start tries again.
     match gizai_core::memory::lead_folder_to_chief(&db, &seed.you_id, || backup_data_dir(&dir, "before-chief-folder").map(|_| ())) {
         Ok(Some(m)) if m.moved + m.relinked + m.instructions > 0 => {
-            eprintln!("gizai: moved {} of the Chief's notes from Team Lead/ to Chief/ ({} with a new name, as Chief/ had their name already); \
+            eprintln!("hersir: moved {} of the Chief's notes from Team Lead/ to Chief/ ({} with a new name, as Chief/ had their name already); \
                        rewrote the links in {} notes and docs, and Team Lead/ in {} agents' instructions", m.moved, m.renamed.len(), m.relinked, m.instructions);
         }
         Ok(_) => {}
-        Err(e) => eprintln!("gizai: moving the Chief's notes from Team Lead/ to Chief/ failed, so they stay where they are: {e}"),
+        Err(e) => eprintln!("hersir: moving the Chief's notes from Team Lead/ to Chief/ failed, so they stay where they are: {e}"),
     }
     // Memory (GA-96): a group of agents sharing one folder whose owner was removed goes on with its next agent.
     if let Err(e) = gizai_core::memory::ensure_groups(&db, &seed.you_id) {
-        eprintln!("gizai: handing shared memory folders on failed: {e}");
+        eprintln!("hersir: handing shared memory folders on failed: {e}");
     }
     // Memory (GA-172): once, the learned lines in the agents' Notes move to their notes per project, Agents/<name>/<KEY>.
     match gizai_core::memory::learned_to_projects(&db, &seed.you_id) {
         Ok(0) => {}
-        Ok(n) => eprintln!("gizai: moved {n} learned lines from the agents' Notes to their notes per project"),
-        Err(e) => eprintln!("gizai: moving the agents' learned lines to their notes per project failed: {e}"),
+        Ok(n) => eprintln!("hersir: moved {n} learned lines from the agents' Notes to their notes per project"),
+        Err(e) => eprintln!("hersir: moving the agents' learned lines to their notes per project failed: {e}"),
     }
     // Memory (GA-19): agents made before it get their own folder, Agents/<name>/, with a Notes note.
     if let Err(e) = gizai_core::memory::ensure_agent_folders(&db) {
-        eprintln!("gizai: making the agents' memory folders failed: {e}");
+        eprintln!("hersir: making the agents' memory folders failed: {e}");
     }
     timed.part("the seed");
     // GA-211: first, whatever a previous Gizai (one that crashed, or was killed) left running in this data folder's slice
@@ -408,7 +408,7 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     let _ = gizai_core::runs::recover_interrupted(&db);
     // Questions that waited for the Chief (GA-70): its run on them is gone, so they go to you.
     if let Err(e) = gizai_core::questions::recover(&db) {
-        eprintln!("gizai: sending the questions that waited for the Chief to the Inbox failed: {e}");
+        eprintln!("hersir: sending the questions that waited for the Chief to the Inbox failed: {e}");
     }
     // Messages queued in a chat wait for Send now: the answer they waited for is gone.
     let _ = gizai_core::chat::hold_all_queues(&db);
@@ -417,7 +417,7 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     // sent then is gone with the Hersir that wrote it.
     let pasted = pasted::clear_old(&dir, gizai_core::ids::now_ms());
     if pasted > 0 {
-        eprintln!("gizai: removed {pasted} images pasted into a chat a day ago or more");
+        eprintln!("hersir: removed {pasted} images pasted into a chat a day ago or more");
     }
     timed.part("the recovery");
     housekeeping(&db, &dir);
@@ -448,7 +448,7 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     // failed, so it never runs twice, and its chat says so.
     pending::at_start(&st);
     timed.part("the calls that wait for approval");
-    eprintln!("gizai: {}", timed.said());
+    eprintln!("hersir: {}", timed.said());
     Ok(st)
 }
 
@@ -522,7 +522,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::tray::TrayIconBuilder;
     #[cfg(target_os = "linux")]
     if !appindicator_found() {
-        eprintln!("gizai: no tray icon: libayatana-appindicator isn't installed (Arch and Omarchy: libayatana-appindicator; Debian and Ubuntu: libayatana-appindicator3-1)");
+        eprintln!("hersir: no tray icon: libayatana-appindicator isn't installed (Arch and Omarchy: libayatana-appindicator; Debian and Ubuntu: libayatana-appindicator3-1)");
         return Ok(());
     }
     let open = MenuItem::with_id(app, "open", "Open Hersir", true, None::<&str>)?;
@@ -764,7 +764,7 @@ pub fn run(background: bool) {
             let lock = match take_data_dir(&dir) {
                 Ok(lock) => lock,
                 Err(e) => {
-                    eprintln!("gizai: {e}");
+                    eprintln!("hersir: {e}");
                     quit::end_web_content(app.handle());
                     std::process::exit(1);
                 }
@@ -773,12 +773,12 @@ pub fn run(background: bool) {
             // outside a headless test or screenshot run prints into it from now on; test runs (scripts/ui-test.sh reads
             // their stderr) and debug builds print to stderr as before.
             if let Err(e) = logs::start(&dir, !cfg!(debug_assertions) && !test_run) {
-                eprintln!("gizai: Hersir keeps no log of this start: {e}");
+                eprintln!("hersir: Hersir keeps no log of this start: {e}");
             }
             let mut state = match open_data(dir.clone(), ui_notifier(app.handle().clone()), true, Some(lock)) {
                 Ok(s) => s,
                 Err(e) => {
-                    eprintln!("gizai: {e}");
+                    eprintln!("hersir: {e}");
                     // it ends on purpose: the next start reports no unexpected end
                     logs::quit();
                     quit::end_web_content(app.handle());
@@ -807,7 +807,7 @@ pub fn run(background: bool) {
             quit::on_signals(app.handle());
             // The tray icon, with Open Gizai and Quit Gizai completely: closing the window only hides it.
             if let Err(e) = tray(app) {
-                eprintln!("gizai: the tray icon could not start: {e}");
+                eprintln!("hersir: the tray icon could not start: {e}");
             }
             // Hersir on your other computers (GA-325): keep-awake as the switch says, and the doorbell (Reverb), which waits
             // while this computer isn't signed in to Hersir Cloud. As a host, it runs its devices' calls through the
@@ -822,9 +822,9 @@ pub fn run(background: bool) {
             if !test_run || gizai_agents::secrets::fake_file().is_some() {
                 let st = state.clone();
                 tauri::async_runtime::spawn_blocking(move || match terminal_client::ensure(&st) {
-                    Ok(true) => eprintln!("gizai: made the terminal key, in the keychain"),
+                    Ok(true) => eprintln!("hersir: made the terminal key, in the keychain"),
                     Ok(false) => {}
-                    Err(e) => eprintln!("gizai: the terminal app can't connect: its key couldn't be made: {e}"),
+                    Err(e) => eprintln!("hersir: the terminal app can't connect: its key couldn't be made: {e}"),
                 });
             }
             // Desktop notifications: the Inbox is watched from now on (what is in it now counts as seen).
@@ -834,7 +834,7 @@ pub fn run(background: bool) {
                 let st = state.clone();
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = mcp::start(&st) {
-                        eprintln!("gizai: the chat tools socket {} could not start: {e}", st.mcp_socket.display());
+                        eprintln!("hersir: the chat tools socket {} could not start: {e}", st.mcp_socket.display());
                     }
                 });
             }
@@ -1032,7 +1032,7 @@ pub fn run(background: bool) {
             terminal::terminal_list, terminal::terminal_open, terminal::terminal_attach, terminal::terminal_input,
             terminal::terminal_resize, terminal::terminal_ack, terminal::terminal_rename, terminal::terminal_close,
             terminal_client::terminal_client_status, terminal_client::terminal_client_new_key,
-            chief_terminal::chief_terminal_open, chief_terminal::chief_terminal_thread,
+            chief_terminal::chief_terminal_open, chief_terminal::chief_terminal_thread, chief_terminal::chief_terminal_list,
         ]))
         .build(context)
         .expect("error while building Hersir")

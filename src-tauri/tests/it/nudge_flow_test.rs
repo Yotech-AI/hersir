@@ -134,8 +134,8 @@ async fn a_run_without_its_result_is_continued_once_in_its_session_then_the_card
 
     // the nudge message, then the limits and How this run works with the waiting rule; not the whole task again
     let p = prompt_of(nudged);
-    for want in ["Your run ended without your GIZAI_RESULT line, and nothing wakes you up later.", "If you were waiting for something",
-                 "check it in the foreground now", "End with your GIZAI_RESULT line.", "## Limits of this run", "## How this run works",
+    for want in ["Your run ended without your HERSIR_RESULT line, and nothing wakes you up later.", "If you were waiting for something",
+                 "check it in the foreground now", "End with your HERSIR_RESULT line.", "## Limits of this run", "## How this run works",
                  "Ending your message ends the run", "`<check>; sleep 45`", "`sleep`"] {
         assert!(p.contains(want), "{want} missing in the nudge's prompt: {p}");
     }

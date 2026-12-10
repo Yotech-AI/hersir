@@ -1,4 +1,4 @@
- Chief   ◆ 2 calls wait for your OK · y │ Settings · Remote
+ 1 Chief  +  ◆ 2 calls wait for your OK │ Settings · Remote
                                         │ Runs and limits       │ Work on this computer's projects from your other
                                         │ Coding CLIs           │ computers and your phone.
                                         │ MCP servers           │ Use from other devices    On

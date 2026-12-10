@@ -135,7 +135,7 @@ pub fn used(st: &AppState, key: &str) {
         return;
     }
     if let Err(e) = settings::set(&st.db, USED_KEY, &Used { fingerprint, at: now }) {
-        eprintln!("gizai: keeping when the terminal key was last used failed: {e}");
+        eprintln!("hersir: keeping when the terminal key was last used failed: {e}");
     }
 }
 

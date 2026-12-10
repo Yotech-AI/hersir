@@ -13,7 +13,7 @@ fn version(c: &Connection) -> i64 {
 
 #[test]
 fn a_schema_24_database_gets_the_docs_records_empty_after_a_backup() {
-    assert_eq!(db::SCHEMA_VERSION, 26, "0025 adds the Docs records, and GA-325's 0026 Remote's tables after it");
+    assert_eq!(db::SCHEMA_VERSION, 27, "0025 adds the Docs records, and GA-325's 0026 Remote's tables after it");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let kade = {
@@ -29,7 +29,7 @@ fn a_schema_24_database_gets_the_docs_records_empty_after_a_backup() {
 
     let db = Db::open(&path).unwrap();
     db.read(|c| {
-        assert_eq!(version(c), 26, "0025 ran (and GA-325's 0026 after it)");
+        assert_eq!(version(c), 27, "0025 ran (and GA-325's 0026 and GA-434's 0027 after it)");
         for table in ["docs_changes", "docs_decisions", "docs_baselines"] {
             assert_eq!(c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, i64>(0))?, 0, "{table} is there, empty");
         }
@@ -38,7 +38,7 @@ fn a_schema_24_database_gets_the_docs_records_empty_after_a_backup() {
     let p = projects::get(&db, &kade).unwrap();
     assert!(p.dev_docs && p.docs_off.is_empty(), "every section still shows");
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("gizai-before-v26-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v27-"), "{snaps:?}");
     assert_eq!(version(&Connection::open(&snaps[0]).unwrap()), 24, "the backup is the schema 24 database");
 }
 

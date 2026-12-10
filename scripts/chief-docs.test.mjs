@@ -29,8 +29,9 @@ const HISTORICAL = ["docs/HANDOFF-2026-10-07.md", "docs/MORNING-2026-10-07.md", 
 // The one "Team Lead" the docs keep (GA-258): in docs/memory.md, the Memory folder's old path (`Team Lead/`,
 // `[[Team Lead/Notes]]`) and the name a moved note gets when its path was taken (`Chief/Notes (Team Lead)`).
 const OLD_FOLDER = /Team Lead\/|\(Team Lead( \d+)?\)/g;
-// GA-258's own code names, which say chief: the backup made before the move and the setting that marks it done.
-const GA258_NAMES = /gizai-before-chief-folder|lead_folder_chief/;
+// GA-258's own code names, which say chief: the backup made before the move (hersir-… since GA-434, gizai-… before) and
+// the setting that marks it done.
+const GA258_NAMES = /(hersir|gizai)-before-chief-folder|lead_folder_chief/;
 // GA-341: Claude Desktop's tool get_chief_brief is a code name that says chief, by the card's own choice.
 const GA341_NAMES = /^`get_chief_brief`$/;
 // GA-342: so are Claude Desktop's ask_chief and chief_reply, by that card's own choice.
@@ -45,6 +46,13 @@ const GA408_NAMES = /^`(chief_terminal::(hook|each)|chief_terminal_marks)`$/;
 // GA-417: docs/features/terminal-app.md names Windows' command for the Chief's session, `hersir-tui chief`, and the
 // settings file's key `[chief] runs_on` (GA-416), as you type them.
 const GA417_NAMES = /^`(hersir-tui chief|\[chief\] runs_on)`$/;
+// GA-431: a named session of the Chief in the terminal, `hersir chief <name>` and its example `hersir chief DSO`, as the
+// card's bullets in docs/features/chief.md have them word for word.
+const GA431_NAMES = /^`hersir chief (<name>|DSO)`$/;
+// GA-432: hersir-tui's commands for the Chief's sessions as docs/features/terminal-app.md names them, as you type them
+// (`>chief`, `>chief new`, `>chief DSO`, `>chief start`, `>chief stop`), the default session's tab `Chief`, and the
+// sample of the pane's top line with its tabs (`1 Chief  2 DSO ◆3  3 YO  +`), as the card has them.
+const GA432_NAMES = /^`(>chief( new| DSO| start| stop)?|Chief)`$|^ ◆ \d+ need you .* 1 Chief {2}2 DSO/;
 
 // The code in a Markdown file: each line of its code blocks, and its `code` spans. A ```markdown block is a sample
 // for people (RELEASING.md's release notes), so it is prose, not code.
@@ -107,7 +115,7 @@ describe("the docs say Chief", () => {
 
   it("Chief has a capital C wherever it names the agent: only the headline and link targets have chief in lower case", () => {
     const left = DOCS.flatMap((doc) => lines(doc, (l) => l !== HEADLINE && /\bchief\b/.test(l.replace(/\]\([^)]*\)/g, "](link)")
-      .replaceAll(GA407_SENTENCE, "").replace(/`[^`]*`/g, (c) => (GA258_NAMES.test(c) || GA407_NAMES.test(c) || GA417_NAMES.test(c) ? "`code`" : c)))));
+      .replaceAll(GA407_SENTENCE, "").replace(/`[^`]*`/g, (c) => (GA258_NAMES.test(c) || GA407_NAMES.test(c) || GA417_NAMES.test(c) || GA431_NAMES.test(c) || GA432_NAMES.test(c) ? "`code`" : c)))));
     expect(left).toEqual([]);
   });
 
@@ -134,7 +142,7 @@ describe("what stays", () => {
   it("the Memory folder is Chief/ (GA-258), and only docs/memory.md names Team Lead/, where it says how it became Chief/", () => {
     const memory = read("docs/memory.md");
     for (const path of ["`Chief/`", "`Chief/Notes`", "`Chief/Imported/`", '`path:"Chief"`', "`Chief/Imported/<project folder>/<file name>`",
-      "**`Team Lead/` became `Chief/` (GA-258).**", "`backups/gizai-before-chief-folder-<time>.db`", "`Chief/Notes (Team Lead)`"]) {
+      "**`Team Lead/` became `Chief/` (GA-258).**", "`backups/hersir-before-chief-folder-<time>.db`", "`Chief/Notes (Team Lead)`"]) {
       expect(memory, path).toContain(path);
     }
     expect(read("docs/team-template-format.md")).toContain("(it keeps its notes in Chief/)");
@@ -144,7 +152,7 @@ describe("what stays", () => {
   it("no code name in the docs became Chief: their code spans and code blocks don't say it", () => {
     // but the Memory folder's paths (`Chief/Notes`, `[[Chief/Notes]]`, `path:"Chief"`) and GA-258's own names
     const memoryPath = (c) => /^`(\[\[)?Chief\/|^`path:"Chief"`$/.test(c) || GA258_NAMES.test(c) || GA341_NAMES.test(c) || GA342_NAMES.test(c)
-      || GA407_NAMES.test(c) || GA408_NAMES.test(c) || GA417_NAMES.test(c);
+      || GA407_NAMES.test(c) || GA408_NAMES.test(c) || GA417_NAMES.test(c) || GA431_NAMES.test(c) || GA432_NAMES.test(c);
     const left = DOCS.filter((doc) => doc.endsWith(".md")).flatMap((doc) => codeParts(read(doc)).filter((c) => /chief/i.test(c) && !memoryPath(c)).map((c) => `${doc}: ${c}`));
     expect(left).toEqual([]);
   });

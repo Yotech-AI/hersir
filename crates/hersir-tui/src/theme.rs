@@ -1,6 +1,8 @@
 //! Colours, from Hersir's own tokens (`design/tokens.json`), dark and light, in truecolor or the nearest of 256 colours;
 //! no colour at all with `NO_COLOR`. `config.toml`'s `theme` and `color` choose them, auto by default: light or dark from
-//! the terminal's background (`mode_of`, `mode_from_colorfgbg`), the colours from `COLORTERM` and `TERM` (`colors_from`). `design/terminal.md` → Colours says which token draws what. As in the window, teal
+//! the terminal's background (`mode_of`, `mode_from_colorfgbg`), the colours from `COLORTERM` and `TERM` (`colors_from`).
+//! On auto, when the terminal said its background, the screen is drawn on it (`Ground::Terminal`, `pick`); a fixed theme
+//! paints `island`. `design/terminal.md` → Colours says which token draws what. As in the window, teal
 //! (`live`) means only "an agent works on it now", gold (`needs`) only "needs you", and blue (`focus`, `accent`) is focus
 //! and links.
 use ratatui::style::{Color, Modifier, Style};
@@ -101,15 +103,32 @@ const LIGHT: Palette = Palette {
     diff_fold: 0xf1f3f8,
 };
 
+/// What the screen is drawn on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ground {
+    /// Hersir's own `island`: with a fixed theme, and when the terminal didn't say its background.
+    Island,
+    /// The terminal's own background (Reset), with the theme on auto and the background known: its colour when the
+    /// terminal answered OSC 11, None when only `COLORFGBG` said it is dark or light.
+    Terminal(Option<(u8, u8, u8)>),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Theme {
     pub mode: Mode,
     pub colors: Colors,
+    pub ground: Ground,
 }
 
 impl Theme {
+    /// A theme on Hersir's own `island`.
     pub fn new(mode: Mode, colors: Colors) -> Theme {
-        Theme { mode, colors }
+        Theme { mode, colors, ground: Ground::Island }
+    }
+
+    /// The same theme drawn on `ground`.
+    pub fn on(self, ground: Ground) -> Theme {
+        Theme { ground, ..self }
     }
 
     /// The colours this terminal takes, from its environment: `NO_COLOR` (set and not empty) turns them off, else as
@@ -122,7 +141,7 @@ impl Theme {
     /// either.
     pub fn chosen(mode: Mode, color: Option<Colors>, env: impl Fn(&str) -> Option<String>) -> Theme {
         let colors = if env("NO_COLOR").is_some_and(|v| !v.is_empty()) { Colors::Off } else { color.unwrap_or_else(|| colors_from(&env)) };
-        Theme { mode, colors }
+        Theme::new(mode, colors)
     }
 
     fn palette(&self) -> &'static Palette {
@@ -151,23 +170,30 @@ impl Theme {
         self.color(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b))
     }
 
-    /// The colour of plain text (`text`) and of the screen (`island`), as a program in the Chief's pane draws with its
-    /// default colours: Reset without colour.
+    /// The colour of plain text (`text`) and of the screen (`island`, or the terminal's own on its own ground), as a
+    /// program in the Chief's pane draws with its default colours: Reset without colour.
     pub fn text_color(&self) -> Color {
         self.color(self.palette().text)
     }
 
     pub fn screen_color(&self) -> Color {
-        self.color(self.palette().bg)
+        match self.ground {
+            Ground::Island => self.color(self.palette().bg),
+            Ground::Terminal(_) => Color::Reset,
+        }
     }
 
-    /// `text` and `island` as (r, g, b), for a program that asks its terminal's colours (OSC 10 and 11).
+    /// `text` and the screen's colour as (r, g, b), for a program that asks its terminal's colours (OSC 10 and 11): the
+    /// terminal's own background when it said it (OSC 11), else `island`.
     pub fn text_rgb(&self) -> (u8, u8, u8) {
         split(self.palette().text)
     }
 
     pub fn screen_rgb(&self) -> (u8, u8, u8) {
-        split(self.palette().bg)
+        match self.ground {
+            Ground::Terminal(Some(rgb)) => rgb,
+            Ground::Island | Ground::Terminal(None) => split(self.palette().bg),
+        }
     }
 
     fn fg(&self, hex: u32) -> Style {
@@ -186,10 +212,11 @@ impl Theme {
         }
     }
 
-    /// The screen: `text` on `bg`.
+    /// The screen: `text` on `island`, or on the terminal's own background (Reset) on its own ground.
     pub fn base(&self) -> Style {
         let p = self.palette();
-        self.fg(p.text).patch(self.bg(p.bg))
+        let ground = if self.has_color() { Style::new().bg(self.screen_color()) } else { Style::new() };
+        self.fg(p.text).patch(ground)
     }
 
     /// Plain text: `text`.
@@ -341,6 +368,23 @@ pub fn mode_from_colorfgbg(env: &impl Fn(&str) -> Option<String>) -> Option<Mode
     let v = env("COLORFGBG")?;
     let bg: u8 = v.rsplit(';').next()?.trim().parse().ok()?;
     Some(if bg == 7 || (9..=15).contains(&bg) { Mode::Light } else { Mode::Dark })
+}
+
+/// Dark or light, and what the screen is drawn on, from the first that says it: a fixed theme (`--theme`, or
+/// config.toml's `theme = "dark"` or `"light"`), the terminal's background as it answers OSC 11 (`ask`, only called
+/// when the theme isn't fixed), `COLORFGBG`, else dark. When the terminal said its background (OSC 11 or `COLORFGBG`)
+/// hersir-tui draws on it; a fixed theme and a background nobody said paint `island`, so the text stays readable.
+pub fn pick(fixed: Option<Mode>, ask: impl FnOnce() -> Option<(u8, u8, u8)>, env: &impl Fn(&str) -> Option<String>) -> (Mode, Ground) {
+    if let Some(mode) = fixed {
+        return (mode, Ground::Island);
+    }
+    if let Some(bg) = ask() {
+        return (mode_of(bg), Ground::Terminal(Some(bg)));
+    }
+    match mode_from_colorfgbg(env) {
+        Some(mode) => (mode, Ground::Terminal(None)),
+        None => (Mode::Dark, Ground::Island),
+    }
 }
 
 /// An OSC 11 answer's colour: `ESC ] 11 ; rgb:RRRR/GGGG/BBBB` (1 to 4 hex digits each), ended by BEL or `ESC \`, anywhere

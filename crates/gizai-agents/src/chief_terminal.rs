@@ -10,6 +10,11 @@
 //! (`BYPASS`). Only the folders it may read are kept read only, on Claude Code (`--disallowedTools` with
 //! `cli::claude_read_only`'s rules).
 //!
+//! GA-428: those folders (`ChiefCli::folders`) are the Chief's copies of the code as one folder, `<data dir>/code`, not
+//! one per copy, and its own folders beside it. Claude Code asks about each added folder it doesn't trust yet, so all
+//! the copies, today's and later ones, make one prompt. Hersir never answers that prompt and never marks a folder as
+//! trusted. The window's chat, whose turns show no prompts, keeps one `--add-dir` per copy.
+//!
 //! GA-408: Claude Code gets one `--settings` of Hersir's (`claude_settings`), which adds only its `PreToolUse` hook
 //! (`hersir-mcp --hook`) and its status line (`hersir-mcp --status-line`), beside your own settings and hooks: no
 //! permission, no allow rule, no other setting. Codex gets no hook: its `PreToolUse` hook can't ask (only deny), and its
@@ -20,11 +25,12 @@ use std::path::{Path, PathBuf};
 
 use crate::cli::{Kind, RunFolder, claude_read_only};
 
-/// The name Hersir's MCP server has in the Chief's CLI, as in a chat turn's MCP config: its tools are `mcp__gizai__…`.
-pub const SERVER: &str = "gizai";
+/// The name Hersir's MCP server has in the Chief's CLI, as in a chat turn's MCP config (`mcp_run::HERSIR`): its tools are
+/// `mcp__hersir__…` (GA-433; `gizai` before).
+pub const SERVER: &str = crate::mcp_run::HERSIR;
 
 /// The variables Hersir's MCP shim reads (`hersir-mcp`): the socket and the key. Codex passes them on to the shim from its
-/// own environment (`mcp_servers.gizai.env_vars`), so the key is never in its command line.
+/// own environment (`mcp_servers.hersir.env_vars`), so the key is never in its command line.
 pub const SHIM_VARS: [&str; 2] = ["HERSIR_SOCKET", "HERSIR_TOKEN"];
 
 /// The flags and settings that would let the CLI skip its own permission prompts: never in the Chief's command line.
@@ -58,15 +64,37 @@ pub struct ChiefCli {
     pub settings: Option<String>,
     /// Codex: Hersir's MCP shim, which gets the socket and the key from Codex's environment (`SHIM_VARS`).
     pub shim: Option<PathBuf>,
-    /// The folders it may read: the Chief's copies of the code (read only) and its own folders (agent form → Folders). Claude
-    /// Code gets each with `--add-dir`, and Edit and Write refused in the read ones (`claude_read_only`); Codex none, as
-    /// it reads outside its writable roots anyway.
+    /// The folders it may read (`folders`): first the folder that holds the Chief's copies of the code, `<data dir>/code`
+    /// (read only; only when there is a copy), then its own folders (agent form → Folders), each as it is set there, none
+    /// of them that folder or inside it (GA-428). Claude Code gets each with `--add-dir`, and Edit and Write refused in the
+    /// read ones (`claude_read_only`); Codex none, as it reads outside its writable roots anyway.
     pub folders: Vec<RunFolder>,
 }
 
 /// Whether the Chief can run in a terminal on a CLI of this kind: Claude Code or Codex.
 pub fn can_run(kind: Kind) -> bool {
     matches!(kind, Kind::ClaudeCode | Kind::Codex)
+}
+
+/// GA-428: the folders the Chief's CLI in a terminal gets (`ChiefCli::folders`). First `code`, the folder that holds the
+/// Chief's copies of the code (`<data dir>/code`), read only, when there is a copy (`copies`): one folder for all of them,
+/// so Claude Code asks about it once, not once per copy. Then `own`, the Chief's own folders (agent form → Folders), each
+/// as it is set there, but none that is `code` or lies inside it, as it is written or as it is on disk (`code_on_disk`;
+/// the own folders come as they are on disk), so the copies stay read only. Compared as paths, folder by folder
+/// (`Path::starts_with`): `<data dir>/codex` isn't inside it. A folder already in the list isn't added again.
+pub fn folders(code: &Path, code_on_disk: Option<&Path>, copies: bool, own: Vec<RunFolder>) -> Vec<RunFolder> {
+    let in_code = |p: &Path| p.starts_with(code) || code_on_disk.is_some_and(|c| p.starts_with(c));
+    let mut list: Vec<RunFolder> = vec![];
+    if copies {
+        list.push(RunFolder { path: code.display().to_string(), change: false });
+    }
+    for f in own {
+        let p = Path::new(&f.path);
+        if !in_code(p) && !list.iter().any(|d| Path::new(&d.path) == p) {
+            list.push(f);
+        }
+    }
+    list
 }
 
 impl ChiefCli {
@@ -113,8 +141,8 @@ impl ChiefCli {
         a
     }
 
-    /// `codex [resume <id>] [-m …] [-c model_reasoning_effort=…] -c mcp_servers.gizai.command=<shim>
-    /// -c mcp_servers.gizai.env_vars=["HERSIR_SOCKET","HERSIR_TOKEN"] -c developer_instructions=<the system prompt>`.
+    /// `codex [resume <id>] [-m …] [-c model_reasoning_effort=…] -c mcp_servers.hersir.command=<shim>
+    /// -c mcp_servers.hersir.env_vars=["HERSIR_SOCKET","HERSIR_TOKEN"] -c developer_instructions=<the system prompt>`.
     fn codex_args(&self) -> Vec<String> {
         let mut a: Vec<String> = vec![];
         if let Session::Resume(id) = &self.session {

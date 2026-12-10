@@ -31,7 +31,8 @@ and prints the lines it would show for what is wrong in it.
   while the connection is lost, `Demo data` with `--demo`) and `? keys`. When it doesn't fit, `? keys` goes first, then
   the counts shorten to `◆ 4` and `● 3`. "Need you" counts as the window's Inbox does (`src/lib/inbox.ts`, ported in
   `inbox.rs`): the cards that need you and the chats that wait for you, as many as the Inbox (`i`) lists; "at work" is the
-  runs that work now (`live_runs`). `w`, or a click on the "at work" count, opens At work.
+  runs that work now (`live_runs`). `w`, or a click on the "at work" count, opens At work. In `hersir-tui chief` there is
+  no status bar: its left part leads the Chief's header line (GA-432, see Chief).
 - **A message** (Hersir's sentence for a call it refused, or why reconnecting doesn't work) takes the counts' place in
   `danger` until the next key, cut to fit beside the connection.
 - **`i` opens the Inbox** from every view, in the board's pane (focused); an Inbox open there already comes to the top.
@@ -43,16 +44,18 @@ and prints the lines it would show for what is wrong in it.
 - **`z`** (in any view that doesn't use it, outside the Chief's pane) makes the Chief's pane full screen with the focus,
   as `>board hide` does; Ctrl+] in the pane, or `>board show`, brings the board back with the focus. The Chief's CLI is
   resized to the pane each time and draws itself again.
-- **`hersir-tui chief`** shows only the Chief's pane, full screen, without the panes' names; the status bar stays. Ctrl+]
-  closes hersir-tui and the session keeps running in Hersir. A command that shows another view (`>board show`, `>card
-  GA-12`, `>inbox`) turns it into the full layout, where Ctrl+] leaves the pane as usual.
-- **The command line** (`>`, `/` and every list to pick from) covers the status bar while it is open, its list floating
-  above it.
+- **`hersir-tui chief [<name>]`** shows only the Chief's pane, full screen, without the panes' names, on the session
+  `<name>` (`hersir chief DSO`) or the default one (GA-432). There is no status bar: what needs you and the agents at work
+  lead the pane's header line, and the CLI gets the bottom row (see Chief). Ctrl+] closes hersir-tui and the sessions keep
+  running in Hersir. A command that shows another view (`>board show`, `>card GA-12`, `>inbox`, a click on the at-work
+  count) turns it into the full layout, with the status bar, where Ctrl+] leaves the pane as usual.
+- **The command line** (`>`, `/` and every list to pick from) covers the bottom line while it is open (the status bar; in
+  `hersir-tui chief` the pane's last row), its list floating above it.
 
 At 160 columns:
 
 ```text
- Chief · Claude Code  ◆ 2 calls wait for your OK · y │ My team · All projects                                                                      ← 1–4 of 7 →
+ 1 Chief  2 DSO  +   Claude Code                 ◆ 2 │ My team · All projects                                                                      ← 1–4 of 7 →
 > Split GA-403's plan into cards                     │ Backlog 3                 To do 5                   In progress 3             Testing 1
                                                      │ ───────────────────────── ───────────────────────── ───────────────────────── ──────────────────────────
 ● I'll make one card per phase, in Backlog.          │   KADE-4 Driver app: off…   GFW-3 Postcode and hou…   KADE-1 Export invoices… ● KADE-2 Rate limit the p…
@@ -93,17 +96,24 @@ At 60 columns:
 
 ### Chief (`views/chief.rs`)
 
-The Chief's Claude Code or Codex session (GA-413), running in a Hersir terminal named "Chief" (contract C2, GA-407) and
-drawn through hersir-tui's own terminal emulator (`emulator.rs`, on the `vt100` crate), so it looks as it does on its
+The Chief's Claude Code or Codex sessions (GA-413; several since GA-431 and GA-432, each by its name, as tabs), each
+running in a Hersir terminal named "Chief" or "Chief · DSO" (contract C2, GA-407) and drawn through hersir-tui's own
+terminal emulator (`emulator.rs`, on the `vt100` crate), so it looks as it does on its
 own: its colours (the 16 the terminal's own, 256 and truecolor; truecolor turned to the nearest of 256 where the terminal
 has no truecolor), bold, dim, italic, underline and inverse, wide characters (emoji, CJK), the cursor where the CLI puts
-it, and its menus and permission prompts. Its default colours are Hersir's (`text` on `island`), and a CLI that asks its
-terminal's colours (OSC 10 and 11) gets those. Under 120 columns it is one of the panes (`Chief  Board`); in `hersir-tui
+it, and its menus and permission prompts. Its default colours are the screen's (Colours): `text` on your terminal's own
+background with the theme on auto, on `island` with a fixed theme. A CLI that asks its terminal's colours (OSC 10 and
+11) gets `text` and the terminal's own background as hersir-tui read it at start; `island` when only `COLORFGBG` said
+it, or with a fixed theme. Under 120 columns it is one of the panes (`Chief  Board`); in `hersir-tui
 chief` the only one.
+
+In Claude Code, `@` also lists Hersir's cards, projects, clients, agents, people and docs. The one you pick is attached to your message. Codex has no such menu.
+(GA-435: Hersir's MCP server lists them as resources on the connection of the Chief's CLI in the terminal only, as
+`hersir:task://GA-12`; hersir-tui draws nothing of its own for it.)
 
 ```text
  Chief  Board
- Chief · Claude Code                           ◆ 2 calls wait for your OK · >approve  Ctrl+] leaves
+ 1 Chief  2 DSO  +   Claude Code               ◆ 2 calls wait for your OK · >approve  Ctrl+] leaves
 > Split GA-403's plan into cards
 
 ● I'll make one card per phase, in Backlog.
@@ -121,21 +131,57 @@ chief` the only one.
 ```
 
 - **Opening:** at its first draw, `chief_terminal_open` at the pane's size with `runsOn` from `[chief] runs_on` in
-  config.toml (null by default: the Chief's own Runs on; see Settings) and `fresh` false: it continues the Chief's last terminal session, or starts one. Then
+  config.toml (null by default: the Chief's own Runs on; see Settings), `fresh` false and `name` (GA-432: `hersir-tui
+  chief <name>`'s, null for the default session): it continues that session's last terminal session, or starts one. Then
   `attach`: what the terminal kept, then its output as it comes. Every message of output is acknowledged once it is on the
   pane's screen (`terminal_ack`), so output never piles up in Hersir; keys, sizes and acknowledgements go without waiting
-  for Hersir's answer, in order.
-- **The header:** ` Chief` (bold; in the focus colour while the pane has the focus), the CLI it runs on and, scrolled back,
-  `12 lines up` (`text-3`). On the right **the bar**: `◆ 2 calls wait for your OK` in gold while the chat "Chief in the
-  terminal" has calls that wait for your Approve (its `pendingActions`, loaded again at `rows-changed` and `chat-changed`,
-  so a new one shows within a second), then how to open them (`· a` outside the pane, `· >approve` in it); while you type
-  in the pane, `Ctrl+] leaves`. When it doesn't fit: `Ctrl+] leaves` goes first, then the bar shortens to `◆ 2 wait for
-  your OK` and `◆ 2`, then the CLI's name goes.
-- **Focus:** a click in the pane, Tab from the other pane, `z` or `>chief` gives it the focus; the cursor shows only then.
+  for Hersir's answer, in order. Then the other sessions that run (`chief_terminal_list`) get their tabs, each attached
+  too, unless another place shows it (see One place at a time). Under 120 columns nothing opens until the pane shows.
+- **The tabs** (GA-432), on the header line in place of the pane's name: one for each of the Chief's sessions that runs
+  (`chief_terminal_list`, read again at each `terminals-changed`), in its order (the default first, then by name in the
+  order they opened), plus the shown tab when its session ended or was refused, then `+` (`text-2`). A tab is its number
+  and name, two spaces apart: `1 Chief  2 DSO  3 YO  +`, the default named `Chief`. The shown tab is bold in the focus
+  colour (`strong` while the pane hasn't the focus), the others `text-2`. Another tab whose chat has calls that wait for
+  your OK shows their count after its name in gold: `2 DSO ◆3` (the shown tab's count is the bar). After the tabs, three
+  spaces, the shown session's CLI and, scrolled back, `· 12 lines up` (`text-3`). When `chief_terminal_list` is refused
+  (a Hersir from before GA-431) only the pane's own session shows, without `+`.
+- **Switching tabs:** a click on a tab, `Alt+1` … `Alt+9` for the tab with that number, `Ctrl+PgDn` and `Ctrl+PgUp` for
+  the next and the previous one, around at the ends. These keys never reach a CLI (nor does any Alt+digit); they work in
+  every view and the sidebar, showing the Chief's pane with the focus (from the board, under 120 columns, `layout.chief =
+  "off"`); not while the keys, the command line or the questions are open. `[keys]` can move them. Each tab keeps its own
+  screen and history (its own emulator): the pane stays attached to every session's terminal that runs, acknowledges each
+  one's output also while its tab isn't shown, and sends each the pane's size, so a switch shows at once with no new
+  `attach`. Only the shown tab is drawn and gets the keys, a paste and the wheel. Showing another tab closes the calls that
+  wait (below), and drops the tab left when its session doesn't run.
+- **A new session:** a click on `+` or `>chief new` asks on the bottom line `Name of the new session:` (in a box above:
+  `New session of the Chief`, `Enter opens it · Esc opens nothing`). Enter opens it (`chief_terminal_open` with `name`,
+  `fresh` false) in a new tab, shown; Esc opens nothing. `>chief DSO` shows that session's tab, opening it when it doesn't
+  run (continuing its chat's last session); names match regardless of case, spelled as Hersir keeps them. `>chief` shows
+  the default one. A refused open (a name that isn't one, a tenth session, a second session on Codex) shows Hersir's
+  sentence in the tab, with `Enter tries again`.
+- **The bar:** on the right of the header line, `◆ 2 calls wait for your OK` in gold while the shown session's chat ("Chief
+  in the terminal", or "Chief in the terminal · DSO") has calls that wait for your Approve (its `pendingActions`, loaded
+  again at `rows-changed` and `chat-changed`, so a new one shows within a second), then how to open them (`· y` outside
+  the pane, `· >approve` in it); while you type in the pane, `Ctrl+] leaves`. When the line doesn't fit: `Ctrl+] leaves`
+  goes first, then the bar shortens to `◆ 2 calls wait for your OK`, `◆ 2 wait for your OK` and `◆ 2`, then the counts
+  shorten (in `hersir-tui chief`), the CLI's name goes (`12 lines up` stays), then `+` and the tabs from the end, never
+  the shown one, and only then `12 lines up`.
+- **In `hersir-tui chief`** the status bar moves into the header line: its left part leads it, before the tabs, as the
+  status bar draws it (`◆ 5 need you   No agent at work`, `● 2 at work`; `◆ 5   ● 2` when narrow), and a click on the
+  at-work count opens At work (in the full layout). Hersir's sentence for a refused call takes their place in `danger`
+  until the next key (cut only once the CLI's name and the other tabs went). On the right, the connection only while it
+  has a problem (`Reconnecting…` in `danger`). There is no status line at the bottom: the CLI gets that row, and the
+  command line and the questions open on it, over the pane, their list above.
+
+  ```text
+   ◆ 5 need you   No agent at work   1 Chief  2 DSO ◆3  +   Claude Code                 Ctrl+] leaves
+  ```
+- **Focus:** a click in the pane, Tab from the other pane, `z`, `>chief`, `Alt+1` … `Alt+9`, `Ctrl+PgDn` or `Ctrl+PgUp`
+  gives it the focus; the cursor shows only then.
   With the focus every key goes to the CLI as a terminal sends it (xterm's sequences; the arrows as the CLI asked, with
   Shift, Alt and Ctrl), Tab, Shift+Tab, Esc, Ctrl+C, the arrows, q, ?, i, w, `/` and `:` too, but two: **Ctrl+]** leaves
-  the pane (to the board, shown again when hidden), and **`>` at the start of a message** opens Hersir's command line
-  (see Commands). A click outside the pane leaves it too.
+  the pane (to the board, shown again when hidden), and **`>`** opens Hersir's command line at any time, also in the
+  middle of a message (see Commands). A click outside the pane leaves it too.
 - **Paste** reaches the CLI as one paste: between `ESC [200~` and `ESC [201~` when the CLI asked for bracketed paste,
   line breaks as Enter. Windows' console has no bracketed paste, so there a paste comes as keys; keys that come together
   (faster than anyone types: they wait to be read at once) are one paste again.
@@ -149,10 +195,12 @@ chief` the only one.
   the selected call (it runs, once), `d` discards it, `A` approves every call shown in that order, ↑ ↓ (j k) choose, Esc
   goes back to the CLI.
 - **The session ends** when the CLI exits (its terminal leaves `terminals-changed`'s list, or is listed as ended) or with
-  `>chief stop`: the pane keeps the last screen and says `The Chief's session ended.` with `Enter continues it · n
-  starts a new one` (`chief_terminal_open` with `fresh` false, or true).
-- **Refused:** a refused `chief_terminal_open` shows Hersir's sentence in `danger` (`The Chief already runs in a terminal
-  on Codex: end that session first.`), with `Enter tries again · n starts a new session`.
+  `>chief stop`: the pane keeps the last screen and says `The Chief's session ended.` (`The Chief's session DSO ended.`)
+  with `Enter continues it · n starts a new one` (`chief_terminal_open` with `fresh` false, or true, and the tab's
+  `name`). `>chief start`, `>chief stop` (`End the Chief's session DSO?`), Enter and n act on the shown tab only. An
+  ended tab stays while it is shown and goes once another tab is.
+- **Refused:** a refused `chief_terminal_open` shows Hersir's sentence in `danger` in its tab (`The Chief already runs
+  in a terminal on Codex: end that session first.`), with `Enter tries again · n starts a new session`.
 - **One place at a time** (GA-423): the Chief shows live in one place, the place that attached last: the window or a
   hersir-tui, as the window's terminals move between its own places. Opening the pane takes it (at start, `>chief`,
   `>chief open`, `>chief resume`, `hersir-tui chief`; a session it starts is listed as shown in hersir-tui from the
@@ -162,7 +210,7 @@ chief` the only one.
   one (C1's `terminal-taken`), and the pane stops drawing the CLI and says where it is:
 
   ```text
-   Chief · Claude Code                                                            Ctrl+] leaves
+   1 Chief  2 DSO  +   Claude Code                                                Ctrl+] leaves
 
    The Chief is shown in the window.
    Enter: show it here
@@ -173,16 +221,19 @@ chief` the only one.
   takes it back by itself then, so that one shows a moment only), kept right from `terminals-changed`'s `attachedTo`.
   Meanwhile no key reaches the CLI and the pane sends it nothing, no size and no acknowledgement: **Enter** shows it
   here again (a clean screen, then the pane's size, so the CLI draws itself again at it), **Ctrl+]** leaves the pane,
-  **`>`** opens the command line as at a message's start, and other keys, a paste and the wheel do nothing. Typing in
-  a pane never takes the Chief back by itself.
+  **`>`** opens the command line, as it does while the Chief shows here, and other keys, a paste and the wheel do
+  nothing. Typing in a pane never takes the Chief back by itself. Each tab is on its own (its session's terminal): `The
+  Chief's session DSO is shown in the window.`, with Enter to show it here; showing a tab whose session shows elsewhere
+  doesn't take it.
 - **`q` only detaches** (as closing hersir-tui ends its connection): the session keeps running in Hersir, and the next
   hersir-tui shows it again. A hersir-tui that has the Chief frees it as it closes: the open window shows it live again
   by itself, and another hersir-tui that showed it elsewhere says `The Chief is shown in the window.` After a lost
   connection a pane that had the Chief attaches again once back; one that showed it elsewhere asks Hersir where it
   shows now (`terminal_list`).
-- **`--demo`** has a session of its own on "Claude Code" in the chat "Chief in the terminal" (two calls wait): what you
-  type shows, Enter answers that nothing runs, Ctrl+C starts a new line, Ctrl+D on an empty line ends the session as the
-  CLI exiting would.
+- **`--demo`** has two sessions, Chief and DSO, each on "Claude Code" with its own terminal and chat (two calls wait in
+  "Chief in the terminal", none in DSO's): what you type shows, Enter answers that nothing runs, Ctrl+C starts a new
+  line, Ctrl+D on an empty line ends the session as the CLI exiting would. A new session opens with a name of 1 to 24
+  letters, digits, `-`, `_` or `.` (not open, resume, start, stop or new), nine at most.
 
 ### Board (`views/board.rs`)
 
@@ -337,7 +388,7 @@ work and from a card's runs.
   in · 5k out · $0.62` in `text-3` (wrapped between its parts, never inside one), then a rule in `line-2`.
 - **The log**, a line per event, oldest first:
   - `Started · <model>` and `MCP servers: …` in `text-3`;
-  - the agent's text as Markdown (as a card's description; its `GIZAI_RESULT` line left out), with an empty line around
+  - the agent's text as Markdown (as a card's description; its `HERSIR_RESULT` line left out), with an empty line around
     it; code blocks and JSON in it keep their indent;
   - a tool call: its name (bold) and its input in short (`text-2`), wrapped under itself;
   - its result, folded on one line under it: `▸` and its first line (`text-3`; `▸ Error: …` in `danger` when the call
@@ -889,7 +940,7 @@ anything asks first.
 ## The command line (GA-419)
 
 Hersir's commands start with `>` (Jefsev, 7 Dec 2026): `/` stays Claude Code's and Codex's, `:` vim's, so Hersir's
-commands work next to them (card 9 opens this command line from the Chief's pane with `>` at the start of a message).
+commands work next to them (card 9 opens this command line from the Chief's pane with `>`, at any time: GA-429).
 The code: `cmdline.rs` (the prompt and its list), `finder.rs` (the fuzzy finder), `commands.rs` (the registry and the
 commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
 
@@ -929,7 +980,7 @@ commands of no view), `sidebar.rs`, `folder.rs` (a project's files).
 - **Words that are no command search** as `/` does (`>wishlist` finds GFW-5, Enter opens it). Words that are neither:
   `No command >xyz. Type > to see them.` in the status line, in `danger`; an argument that matches nothing: `No card
   ZZZ-9.`
-- **From the Chief's pane** (`>` at the start of a message, see Commands) the command line opens over the pane: `>`
+- **From the Chief's pane** (`>`, at any time, see Commands) the command line opens over the pane: `>`
   typed first closes it and types one `>` into the CLI (`>>` types a `>`), Esc or Ctrl+C closes it and sends nothing, and
   after a command the focus goes where the command says, else back to the pane. A command that asks questions
   (`>card add`, a confirmation) or gives a list to pick from keeps the keys until it closes: typing, Enter, a paste and
@@ -995,7 +1046,7 @@ with it as it was when it last closed, kept in `state.toml` (see Settings); hidd
 chief`.
 
 ```text
- Board            │ Chief · Claude Code      ◆ 2 wait for your OK │ My team · All projects                                                         ← 1–3 of 7 →
+ Board            │ 1 Chief  2 DSO  +   Claude Code           ◆ 2 │ My team · All projects                                                         ← 1–3 of 7 →
  Inbox          8 │> Split GA-403's plan into cards               │ Backlog 3                     To do 5                       In progress 3
  Runs           3 │                                               │ ───────────────────────────── ───────────────────────────── ───────────────────────────────
  Projects         │● I'll make one card per phase, in Backlog.    │   KADE-4 Driver app: offline…   GFW-3 Postcode and house n…   KADE-1 Export invoices as CS…
@@ -1174,8 +1225,10 @@ every view, then the focused view's own, then the mouse, from those lists.
 
 **Only plain keys, and Ctrl+C.** No Ctrl or Alt chord: a multiplexer takes those before hersir-tui sees them (tmux's prefix
 `Ctrl+B`; Zellij's modes `Ctrl+G`, `Ctrl+P`, `Ctrl+T`, `Ctrl+N`, `Ctrl+H`, `Ctrl+S`, `Ctrl+O`, `Ctrl+Q` and its `Alt+`
-keys; Herdr's prefix keys), and plain letters always reach it. One exception: **Ctrl+]** leaves the Chief's pane, where every other key
-is the CLI's; neither Claude Code nor Codex nor those multiplexers use it. While the command line or a find takes text, every
+keys; Herdr's prefix keys), and plain letters always reach it. The exceptions are the Chief's pane's, where every other key
+is the CLI's: **Ctrl+]** leaves it (neither Claude Code nor Codex nor those multiplexers use it), and its sessions' tabs
+(GA-432) switch with **Alt+1…9** and **Ctrl+PgDn**, **Ctrl+PgUp** (the tabs are a click too, for when a multiplexer
+takes them; `[keys]` moves them). While the command line or a find takes text, every
 character is text (q and ? too), Backspace removes one, Enter and Esc end it, and other keys do nothing (in the command
 line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 
@@ -1183,7 +1236,7 @@ line ↑ ↓ PgUp PgDn Home End choose and Tab completes).
 `">" = "\\"` for example. The new key then does what the old one did in every view, and the old one does nothing (in
 the Chief's pane it goes to the CLI). It counts only where hersir-tui reads keys as keys: while something takes text
 (the command line, a find, the questions, the Chief's CLI) every key is the text it types. In the Chief's pane the
-command key moves too (`\` at a message's start opens the command line, `\\` types a `\`, `>` goes to the CLI), and so
+command key moves too (`\` opens the command line at any time, `\\` types a `\`, `>` goes to the CLI), and so
 does Ctrl+]. `?` and the status bar's `? keys` show the moved keys; the hints inside the views (the Chief's bar's `· y`,
 a view's bottom line) still name the defaults. A move is refused, with a line in the status bar that says why, when its
 key isn't one of these, when the new key already does something else (unless that key moves too: `"q" = "x"` with
@@ -1202,6 +1255,8 @@ key isn't one of these, when the new key already does something else (unless tha
 | `w` | At work: the runs that work now |
 | `z` | The Chief's pane full screen, with the focus (Ctrl+] or `>board show`: the board again) |
 | `y` | The calls in the Chief's session that wait for your OK, in its pane |
+| `Alt+1…9` | The Chief's session with that number (its tab), in its pane, with the focus; also while you type in the pane |
+| `Ctrl+PgDn`, `Ctrl+PgUp` | The Chief's next session, the previous one (around at the ends), in its pane, with the focus |
 | `?` | The keys (↑ ↓ scroll them; `Esc` or `?` closes) |
 | `i` | The Inbox: what needs you (in the board's pane) |
 | `q`, `Ctrl+C` | Close hersir-tui; Hersir keeps running |
@@ -1263,12 +1318,13 @@ key isn't one of these, when the new key already does something else (unless tha
 
 ### Chief
 
-With the focus in the pane and its session open, every key goes to the Chief's CLI but these two:
+With the focus in the pane and its session open, every key goes to the Chief's CLI but these (and the tab keys of
+Every view: no Alt+digit reaches the CLI):
 
 | Keys | Does |
 |---|---|
-| `Ctrl+]` | Leave the pane (to the board, shown again when hidden); in `hersir-tui chief`: close, the session keeps running |
-| `>` at the start of a message | Hersir's command line over the pane; `>>` types one `>` |
+| `Ctrl+]` | Leave the pane (to the board, shown again when hidden); in `hersir-tui chief`: close, the sessions keep running |
+| `>` | Hersir's command line over the pane, at any time; `>>` types one `>` |
 
 After the session ended or was refused: `Enter` continues it (tries again), `n` starts a new one. While the Chief shows
 in the window or another hersir-tui (GA-423): `Enter` shows it here, `Ctrl+]` leaves the pane, `>` opens the command
@@ -1553,12 +1609,13 @@ commands here and in its view's module.
 | `>files [id]` | The card's files, its project's and its client's (as f) |
 | `>shell [id]` | Your shell in the card's worktree (as !) |
 | `>pr [id]` | The card's pull request in the browser (as p) |
-| `>chief` | The Chief's pane, with focus, continuing its session |
+| `>chief [name]` | The Chief's pane, with focus: the default session, or the session name (opened when it doesn't run) |
 | `>chief open` | The same as >chief |
 | `>chief resume` | The same as >chief |
-| `>chief start` | A new session of the Chief (asks first while one is open) |
-| `>chief stop` | End the Chief's session (asks first) |
-| `>approve` | The Chief's calls that wait for your OK (as y) |
+| `>chief new` | A new session of the Chief beside the others: asks its name |
+| `>chief start` | A new session in the tab shown (asks first while one is open) |
+| `>chief stop` | End the session in the tab shown (asks first) |
+| `>approve` | The calls that wait for your OK in the tab shown (as y) |
 | `>runs` | At work: the runs that work now (as w) |
 | `>inbox` | The Inbox: what needs you (as i) |
 | `>project [project]` | A project's page (without one: the Projects list) |
@@ -1586,17 +1643,21 @@ commands here and in its view's module.
 | `>keys` | The keys and the commands (as ?) |
 | `>quit` | Close hersir-tui (as q); Hersir keeps running |
 
-**`>` in the Chief's pane:** with the focus there, `>` typed as the first character of a message opens this command line
-over the pane instead of going to the CLI. A message starts when the session opens or continues, after Enter and after
-Ctrl+C; hersir-tui keeps track of whether anything went to the CLI since (a character, a paste, ↑ or ↓, Tab, any key),
-and after anything `>` is a plain character for the CLI. In the command line `>` as its first character closes it and
-sends one `>` (so `>>` types a `>`); Esc sends nothing. Every other key goes to the CLI, `/` and `:` included.
+**`>` in the Chief's pane:** with the focus there, `>` opens this command line over the pane at any time instead of
+going to the CLI: at a message's start and in the middle of one, after Backspace, Esc, an arrow, Tab, a paste or a
+permission prompt's answer (GA-429: hersir-tui can't see whether the CLI's input is empty). In the command line `>` as
+its first character closes it and sends one `>` (so `>>` types a `>`); Esc and Ctrl+C send nothing. Every other key
+goes to the CLI, `/` and `:` included, and a paste goes as one, with any `>` in it.
 
-`>chief`, `>chief open` and `>chief resume` show the Chief's pane with the focus (under 120 columns: that pane) and
-continue its last session (`chief_terminal_open` with `fresh` false). `>chief start` and `>chief stop` ask in the command
-line first while a session is open (`End the Chief's session and start a new one?`, `End the Chief's session?`: `y`
-chooses `Yes` (chosen first) and `n` chooses `No`, as ↑ and ↓ do; Enter does the chosen one, Esc keeps the session; other
-characters do nothing), then end it (`terminal_close`) and, for start, open a new one (`fresh` true). `>board hide` and
+`>chief`, `>chief open` and `>chief resume` show the Chief's pane with the focus (under 120 columns: that pane) on the
+default session's tab and continue its last session (`chief_terminal_open` with `fresh` false). `>chief DSO` does the
+same for the session DSO: its tab when it runs, else a new tab that opens it (`name` `DSO`); the name is typed, so the
+command line has no list for it. `>chief new` asks `Name of the new session:` (Enter opens it, Esc opens nothing), as a
+click on the tabs' `+` does. `>chief start` and `>chief stop` act on the tab shown and ask in the command line first
+while its session is open (`End the Chief's session and start a new one?`, `End the Chief's session?`, for another
+session `End the Chief's session DSO?`: `y` chooses `Yes` (chosen first) and `n` chooses `No`, as ↑ and ↓ do; Enter does
+the chosen one, Esc keeps the session; other characters do nothing), then end it (`terminal_close`) and, for start,
+open a new one (`fresh` true). `>board hide` and
 `>board show` are the pane's zoom too; in `hersir-tui chief` a command that shows a view turns it into the full layout.
 
 `>changes`, `>screenshots`, `>files`, `>shell` and `>pr` run the card's own code for its key (`c`, `s`, `f`, `!`, `p`), on
@@ -1607,7 +1668,7 @@ the card given, else the one in view, else they ask which.
 | | Does |
 |---|---|
 | Click | Focuses the pane and selects: a card, a column, a pane's name (under 120 columns), a row of the command line's list (it runs), a section of the sidebar (it opens), a run (on a card, in At work), a line of a run's log, an item in the Inbox, a row of a list or a page (GA-414), the Chief's pane (it gets the focus; a click outside it leaves it). A click on the Chief's bar opens
-the calls that wait for your OK. A click on the selected card, run, Inbox item or row opens it; on the selected line of a log, it unfolds or folds its result. A click on the status bar's "at work" count opens At work. A click on the header's `←` or `→` scrolls the columns. A click closes the keys; a click outside the command line's list closes it. |
+the calls that wait for your OK; on one of its tabs, shows that session; on its `+`, asks the name of a new session. A click on the selected card, run, Inbox item or row opens it; on the selected line of a log, it unfolds or folds its result. A click on the status bar's "at work" count (in `hersir-tui chief`, the Chief's header's) opens At work. A click on the header's `←` or `→` scrolls the columns. A click closes the keys; a click outside the command line's list closes it. |
 | Wheel | Scrolls what is under the pointer: a board column, a card, a run's log, the Inbox, a chat, the command line's list, the keys, the Chief's history (or the CLI's own, when it asked for the mouse); in At work it moves the selection. With Shift (or a sideways wheel) the board's columns. |
 
 Selecting text stays the terminal's: Shift+drag in most terminals.
@@ -1618,7 +1679,7 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 
 | Token | Dark | Light | Draws |
 |---|---|---|---|
-| `island` (`bg`) | `#181a1c` | `#ffffff` | The screen |
+| `island` (`bg`) | `#181a1c` | `#ffffff` | The screen, with a fixed theme or when the terminal didn't say its background; on auto hersir-tui draws on your terminal's own background |
 | `text` | `#ededf0` | `#14161b` | Titles, values, Markdown |
 | `text-2` | `#a5a8b1` | `#4b4f59` | Ids, who has a card, the project |
 | `text-3` | `#8a8e98` | `#636772` | Property names, counts, `No cards`, times, `? keys` |
@@ -1645,8 +1706,15 @@ Hersir's own tokens (`design/tokens.json`), in `crates/hersir-tui/src/theme.rs`:
 - **Dark or light** as the terminal's background is (`theme = "auto"`, the default): hersir-tui asks the terminal its
   background colour (OSC 11, followed by DA1 so a terminal that doesn't answer costs nothing; at most 0.5 s for one that
   answers neither) and takes light when it is light; without an answer `COLORFGBG` (Konsole, rxvt) decides, else dark.
-  Not asked on Windows. `theme = "dark"` or `"light"` in config.toml, or `--theme dark` or `light`, fixes it. Both paint
-  their own `island` background, so light reads the same in a dark terminal.
+  Not asked on Windows. `theme = "dark"` or `"light"` in config.toml, or `--theme dark` or `light`, fixes it.
+- **The background.** With the theme on auto, hersir-tui draws on your terminal's own background (GA-430): once the
+  terminal said it (its OSC 11 answer, or `COLORFGBG`), the screen, every pane, the sidebar, the status bar and the
+  Chief's pane (the CLI's default background, and the area past its screen) paint none of their own (Reset). What has a
+  fill keeps it: the selected card or line (`selected`), what floats (`float`), code blocks (`side`), `code` in text
+  (`raised`) and the diff lines (`diff-*`); the text colours are the same. A fixed theme paints Hersir's own `island`,
+  so light reads the same in a dark terminal. So does auto when the terminal said nothing (no OSC 11 answer and no
+  `COLORFGBG`, as on Windows, where it isn't asked and its terminals set no `COLORFGBG`), so the text stays readable:
+  dark on `island`.
 - **Truecolor** (`color = "auto"`, the default: `COLORTERM=truecolor` or `24bit`; else `TERM` ending in `-direct` or
   naming a terminal with 24-bit colour, `xterm-kitty`, `xterm-ghostty`, `alacritty`, `wezterm`, `foot`, `contour`; or
   `TERM_PROGRAM` `iTerm.app`, `WezTerm`, `ghostty` or `vscode`; or Windows Terminal's `WT_SESSION`): the tokens' values.
@@ -1672,7 +1740,8 @@ every setting is its default. `crates/hersir-tui/src/config.rs` reads it.
 # file. Each setting below has its default; keep only the ones you change. hersir-tui never writes this file. A wrong
 # value is named in the status bar, and its default is used.
 
-# The colours: auto (light or dark from the terminal's background), dark or light. --theme overrides it.
+# The colours: auto (light or dark from the terminal's background, and drawn on it), dark or light (on Hersir's own
+# background). --theme overrides it.
 theme = "auto"
 # How many colours: auto (from COLORTERM and TERM), truecolor, 256 or none. NO_COLOR=1 always means none.
 color = "auto"

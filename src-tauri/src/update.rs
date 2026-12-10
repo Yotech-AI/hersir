@@ -343,7 +343,7 @@ pub async fn check(st: &AppState) -> UpdateStatus {
         Err(p) => LastCheck { at: now, latest: last_check(st).and_then(|l| l.latest), problem: Some(p) },
     };
     if let Err(e) = settings::set(&st.db, LAST_CHECK, &last) {
-        eprintln!("gizai: can't keep the release check's result: {e}");
+        eprintln!("hersir: can't keep the release check's result: {e}");
     }
     if installed.is_some() || last.problem.is_none() {
         st.updates.lock().installed = installed;
