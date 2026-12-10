@@ -65,6 +65,7 @@ The Chief can run several sessions at once, each by its name: `hersir chief DSO`
 - **One session at a time** for the rest: `>chief start`, `>chief stop`, `>approve` and the count of calls that wait act on the tab shown. A tab whose session ended stays while you look at it, and goes when you show another.
 - **In `hersir chief`** what needs you and the agents at work show at the start of that top line, and there is no status line at the bottom: the CLI gets that row. A click on the agents at work opens At work. The connection shows on the right only while it is lost (`Reconnecting…`). In `hersir` (the board beside it) the status line stays at the bottom.
 - **Elsewhere:** a session shows live in one place at a time. When the window or another hersir-tui shows it, its tab says where, with Enter to show it here.
+- **Claude Code's own overview is off here:** in the Chief's sessions `←` on an empty prompt doesn't open it, and there is no `/bg`, because a session that moves there loses Hersir's tools. Hersir's tabs are the overview.
 
 ## Keys
 
