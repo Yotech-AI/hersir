@@ -980,9 +980,9 @@ impl Form {
         }
         let rect = Rect { x: area.x, y: y - h, width: area.width, height: h };
         f.render_widget(Clear, rect);
-        // the answers keep their rows; on a low screen they scroll, so the text keeps a few lines
+        // the answers keep their rows; on a low screen they scroll, so the text keeps up to 4 lines, and no more than it has
         let inside = h as usize - 2;
-        let rows_h = if under.is_empty() { inside } else { rows.min(inside.saturating_sub(5).max(3)).min(inside) };
+        let rows_h = rows.min(inside.saturating_sub(gap + under.len().min(4)).max(3)).min(inside);
         let under_h = (inside - rows_h).saturating_sub(gap);
         self.text_page = under_h.saturating_sub(1).max(1);
         self.text_last = under.len().saturating_sub(under_h);
