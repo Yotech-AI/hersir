@@ -1,0 +1,24 @@
+ Chief  Board
+ My team · All projects                        ← 1–2 of 7 →
+┌ Welcome to Hersir ───────────────────────────────────────┐
+│ Start with the Chief                                     │
+│ Your name                Ada                             │
+│ Projects folder          /home/ada/code                  │
+│ Repositories             3 projects for 1 client         │
+│ Team                     Software team                   │
+│ What your agents may do  Careful                         │
+│ Tools from Claude Code   None                            │
+│                                                          │
+│ Your first message to the Chief:                         │
+│ Hi! I just installed Hersir. It added these projects     │
+│ from /home/ada/code:                                     │
+│ - webshop (WEBS), for Groene Fiets                       │
+│ - api (API), for Groene Fiets                            │
+│ - sandbox (SAND)                                         │
+│                                                          │
+│ Please read each project's README and CLAUDE.md in your  │
+│ copy of its code and propose a one-line goal for it.     │
+│ Then ask me what to build first, and put those cards on  │
+│ the board.                                               │
+└──────────────────────────────────────────────────────────┘
+ Enter starts · Esc closes the setup · ↓ changes an answer

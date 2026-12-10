@@ -88,7 +88,11 @@ const doc = new FakeNode(9, "#document", null);
 const body = doc.createElement("body");
 doc.appendChild(body);
 const focused = () => (doc as unknown as { activeElement: FakeNode }).activeElement;
-const win = { document: doc, event: undefined, HTMLIFrameElement: class {}, devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} };
+/** Who listens to the window itself (its focus), by event. */
+const atWindow = new Map<string, (() => void)[]>();
+const win = { document: doc, event: undefined, HTMLIFrameElement: class {}, devicePixelRatio: 1,
+  addEventListener(type: string, f: () => void) { atWindow.set(type, [...(atWindow.get(type) ?? []), f]); },
+  removeEventListener(type: string, f: () => void) { atWindow.set(type, (atWindow.get(type) ?? []).filter((x) => x !== f)); } };
 // oninput: React DOM listens for input events only where the document has them
 Object.assign(doc, { body, documentElement: body, activeElement: body, defaultView: win, oninput: null });
 vi.stubGlobal("window", win);
@@ -117,10 +121,14 @@ const h = vi.hoisted(() => ({
   opened: [] as string[],
   /** Who listens to cloud-changed and restore-changed. */
   heard: { cloud: [] as ((s: unknown) => void)[], restore: [] as ((s: unknown) => void)[] },
+  /** Who listens to rows-changed. */
+  rows: [] as ((table: string) => void)[],
 }));
 vi.mock("../api", () => Object.fromEntries(["appInfo", "listUsers", "getTeam", "findClis", "listClis", "saveClis", "githubStatus", "listProjects",
   "projectsFolderGuess", "scanProjectsFolder", "checkAgentFolders", "teamTemplates", "previewTeamTemplate", "importTeamTemplate", "scanClaudeCodeMcp",
   "listMcpServers", "importMcpServers", "listClients", "saveClient", "saveProject", "finishOnboarding", "skipOnboarding",
+  // whether it still waits, asked again after a write that a terminal's Start or Skip makes (GA-444)
+  "onboardingPending", "onRowsChanged",
   // Restore from Hersir Cloud on the first step (GA-360), then GA-218's restore
   "cloudStatus", "onCloudChanged", "cloudSignIn", "cloudCancelSignIn", "cloudEnterRecovery", "cloudListBackups", "cloudStartRestore",
   "restoreStatus", "onRestoreChanged", "cancelRestore", "restartToRestore"].map((name) => [name, (...a: unknown[]) => {
@@ -165,9 +173,11 @@ let world: {
   refused: Record<string, string>;
   /** The project whose first save fails. */
   failsOnce: string | null;
+  /** Whether the first start's setup still waits: not once a terminal finished or skipped it. */
+  waits: boolean;
 };
 beforeEach(() => {
-  world = { claude: true, listed: [], guess: CODE, clients: [], projects: [], servers: ["linear"], chat: "thread-1", failsOnce: null, refused: {}, folders: {
+  world = { claude: true, listed: [], guess: CODE, clients: [], projects: [], servers: ["linear"], chat: "thread-1", failsOnce: null, refused: {}, waits: true, folders: {
     [CODE]: { folder: CODE, problems: [], repos: [repo(CODE, "api", "groene-fiets", 5), repo(CODE, "old-site", "groene-fiets", 400),
       repo(CODE, "sandbox", null, 9), repo(CODE, "webshop", "groene-fiets", 2)] },
     [WORK]: { folder: WORK, problems: [], repos: [repo(WORK, "portal", "kade-logistics", 1)] },
@@ -176,7 +186,13 @@ beforeEach(() => {
   h.dialog = null;
   h.opened = [];
   h.heard = { cloud: [], restore: [] };
+  h.rows = [];
   h.api = {
+    onboardingPending: () => world.waits,
+    onRowsChanged: (cb) => {
+      h.rows.push(cb as (table: string) => void);
+      return () => { h.rows = h.rows.filter((f) => f !== cb); };
+    },
     appInfo: () => ({ version: "0.0.0", data_dir: "/data", you_id: "you", selftest: false }),
     listUsers: () => [{ id: "p0", name: "Someone else", handle: "else", openTasks: 0 }, { id: "you", name: "Jefsev", handle: "jefsev", openTasks: 0 }],
     getTeam: () => ({ id: "t1", name: "My team", states: [], labels: [], members: [] }),
@@ -625,6 +641,112 @@ describe("Skip setup", () => {
     await click(button("Skip setup"), () => alert() !== null);
     expect(alert()).toBe("the database is locked");
     expect(done).not.toHaveBeenCalled();
+  });
+});
+
+// ---- the same setup in a terminal (GA-444) ----
+// hersir-tui asks the same questions, and it starts Hersir with a hidden window that shows this setup meanwhile. Its Start
+// writes actors and teams, its skip writes settings: the window then asks whether the setup still waits, and leaves it.
+describe("finished or skipped in a terminal (GA-444)", () => {
+  const wrote = async (table: string) => { await act(async () => { for (const f of h.rows) f(table); }); await tick(); };
+  const comesForward = async () => { await act(async () => { for (const f of atWindow.get("focus") ?? []) f(); }); await tick(); };
+
+  for (const table of ["actors", "teams", "settings"]) {
+    it(`leaves the setup as Skip does after a write to ${table}, once, and saves nothing`, async () => {
+      await open();
+      await toTeam();
+      world.waits = false;
+      await wrote(table);
+      await until(finished);
+      await wrote("actors");
+      await wrote("teams");
+      await comesForward();
+      expect(done.mock.calls).toEqual([[null]]);
+      for (const name of ["saveClient", "saveProject", "importMcpServers", "importTeamTemplate", "finishOnboarding", "skipOnboarding"]) expect(calls(name), name).toEqual([]);
+    });
+  }
+
+  it("a window that comes forward asks again too, also when no write was heard", async () => {
+    await open();
+    world.waits = false;
+    await comesForward();
+    await until(finished);
+    expect(done.mock.calls).toEqual([[null]]);
+  });
+
+  it("stays, with what you typed, while the setup still waits, and asks only after writes that can end it", async () => {
+    await open();
+    await type(byId("onb-you"), "Ada");
+    await wrote("settings");
+    await wrote("actors");
+    expect(calls("onboardingPending")).toHaveLength(2);
+    for (const table of ["tasks", "projects", "clients", "chat_threads"]) await wrote(table);
+    expect(calls("onboardingPending")).toHaveLength(2);
+    expect(done).not.toHaveBeenCalled();
+    expect(byId("onb-you")?.value).toBe("Ada");
+  });
+
+  it("stays when whether it waits can't be asked", async () => {
+    h.api.onboardingPending = () => Promise.reject("the database is locked");
+    await open();
+    await wrote("actors");
+    expect(done).not.toHaveBeenCalled();
+    expect(heading()).toBe("Welcome to Hersir");
+  });
+
+  it("finishing in the window itself still opens the Chief's chat, though its own writes are heard first", async () => {
+    let answer: (chat: string) => void = () => {};
+    h.api.finishOnboarding = () => { world.waits = false; return new Promise((r) => { answer = r as (chat: string) => void; }); };
+    await open();
+    await toReady();
+    await click(start(), () => calls("finishOnboarding").length === 1);
+    await wrote("actors");
+    await wrote("teams");
+    await comesForward();
+    expect(done).not.toHaveBeenCalled();
+    await act(async () => { answer("thread-1"); });
+    await until(finished);
+    expect(done.mock.calls).toEqual([[{ page: "chat", id: "thread-1" }, undefined]]);
+  });
+
+  it("skipping in the window itself leaves once", async () => {
+    h.api.skipOnboarding = () => { world.waits = false; for (const f of h.rows) f("settings"); };
+    await open();
+    await click(button("Skip setup"), finished);
+    await wrote("settings");
+    expect(done.mock.calls).toEqual([[null]]);
+  });
+
+  it("Start after a terminal finished it leaves the setup, without a chat of its own", async () => {
+    await open();
+    await toReady();
+    world.waits = false;
+    h.api.finishOnboarding = () => Promise.reject("Nothing to set up");
+    await click(start(), finished);
+    expect(done.mock.calls).toEqual([[null]]);
+  });
+
+  it("after a Start that failed, the setup stays and still leaves when a terminal finishes it", async () => {
+    world.failsOnce = "sandbox";
+    await open();
+    await toReady();
+    await click(start(), () => alert() !== null);
+    await tick();
+    expect(done).not.toHaveBeenCalled();
+    world.waits = false;
+    await wrote("teams");
+    await until(finished);
+    expect(done.mock.calls).toEqual([[null]]);
+  });
+
+  it("no longer listens once it is gone", async () => {
+    await open();
+    expect(h.rows).toHaveLength(1);
+    await act(async () => { root!.unmount(); });
+    root = null;
+    await tick();
+    expect(h.rows).toEqual([]);
+    expect(atWindow.get("focus") ?? []).toEqual([]);
   });
 });
 

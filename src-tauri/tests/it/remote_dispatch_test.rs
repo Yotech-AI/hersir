@@ -248,12 +248,12 @@ fn registered_paths() -> BTreeMap<String, String> {
 /// C1's words: the commands of HOST_ONLY the terminal may not call. "Every HOST_ONLY command except the Editor and cards by
 /// hand (editor_*, open_in_app, start_by_hand, hand_*), docs_serve, the other computers this one shows (hosts, host_pair,
 /// host_select, host_check_again, host_notify_when_back, repo_elsewhere), the window's own (selftest_*, tour_*,
-/// glass_support, set_unsaved_edits, close_answer, dismiss_unexpected_end), finish_onboarding and skip_onboarding."
+/// glass_support, set_unsaved_edits, close_answer, dismiss_unexpected_end)." The onboarding is the terminal's too since
+/// GA-444: it asks the first-time setup as the window does, so its end and Skip are on LOCAL, and a device stays refused.
 fn window_only_by_c1(cmd: &str) -> bool {
     ["editor_", "hand_", "selftest_", "tour_"].iter().any(|p| cmd.starts_with(p))
         || ["open_in_app", "start_by_hand", "docs_serve", "hosts", "host_pair", "host_select", "host_check_again", "host_notify_when_back",
-            "repo_elsewhere", "glass_support", "set_unsaved_edits", "close_answer", "dismiss_unexpected_end", "finish_onboarding",
-            "skip_onboarding"].contains(&cmd)
+            "repo_elsewhere", "glass_support", "set_unsaved_edits", "close_answer", "dismiss_unexpected_end"].contains(&cmd)
 }
 
 #[test]
@@ -267,23 +267,27 @@ fn local_is_every_host_only_command_c1_lets_the_terminal_call_and_no_other() {
         assert!(dispatch::HOST_ONLY.contains(cmd), "{cmd} on LOCAL isn't on HOST_ONLY: a device could call it");
         assert!(!dispatch::ALLOWED.contains(cmd), "{cmd} on both LOCAL and the allowlist");
     }
-    // C1: every HOST_ONLY command but the Editor and cards by hand, docs_serve, the other computers, the window's own and the
-    // onboarding's end; its key's two commands among them
+    // C1: every HOST_ONLY command but the Editor and cards by hand, docs_serve, the other computers and the window's own; its
+    // key's two commands and the onboarding's three among them
     let wrong: Vec<String> = dispatch::HOST_ONLY.iter().filter(|c| local.contains(*c) == window_only_by_c1(c))
         .map(|c| format!("{c}: {}", if local.contains(c) { "on LOCAL, but C1 keeps it for the window" } else { "not on LOCAL, but C1 lets the terminal call it" }))
         .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
     for cmd in ["terminal_open", "terminal_input", "terminal_resize", "terminal_ack", "terminal_attach", "update_agent", "terminal_client_status",
-                "terminal_client_new_key", "exit_app", "onboarding_pending"] {
+                "terminal_client_new_key", "exit_app", "onboarding_pending", "finish_onboarding", "skip_onboarding"] {
         assert!(local.contains(cmd), "{cmd}");
     }
     for cmd in ["editor_write", "open_in_app", "start_by_hand", "hand_commit", "docs_serve", "hosts", "host_pair", "repo_elsewhere", "selftest_report",
-                "tour_steps", "glass_support", "set_unsaved_edits", "close_answer", "dismiss_unexpected_end", "finish_onboarding", "skip_onboarding"] {
+                "tour_steps", "glass_support", "set_unsaved_edits", "close_answer", "dismiss_unexpected_end"] {
         assert!(dispatch::HOST_ONLY.contains(&cmd) && !local.contains(cmd), "{cmd}");
     }
     // the key's commands are this computer's own: on HOST_ONLY for a device, on LOCAL for the terminal
     for cmd in ["terminal_client_status", "terminal_client_new_key"] {
         assert!(dispatch::HOST_ONLY.contains(&cmd) && local.contains(cmd), "{cmd}");
+    }
+    // so are the onboarding's (GA-444; remote_device_flow_test has the sentence a device gets for each)
+    for cmd in ["onboarding_pending", "finish_onboarding", "skip_onboarding"] {
+        assert!(dispatch::HOST_ONLY.contains(&cmd) && dispatch::check_terminal(cmd).is_ok(), "{cmd}");
     }
 }
 

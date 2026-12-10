@@ -525,6 +525,52 @@ fn call_runs_this_computers_own_commands_and_refuses_the_windows_own_as_host_onl
     assert_eq!(terminal_log(&h), vec![("update_agent".to_string(), None)]);
 }
 
+/// GA-444: the terminal asks the first-time setup, so it finishes and skips it as the window does, with the window's
+/// arguments: what it saves, what a window that shows its own setup hears (actors and teams, or settings), and that each
+/// is a write in remote_log. Once it no longer waits, finishing again is refused and makes nothing.
+#[test]
+fn the_terminal_finishes_and_skips_the_first_time_setup_and_everyone_who_watches_hears_it() {
+    let pending = |h: &Hersir| gizai_core::settings::set(&h.st.db, gizai_core::onboarding::KEY, &"pending").unwrap();
+    let tables = |c: &Client| c.events().into_iter().filter(|(name, _)| name == "rows-changed")
+        .map(|(_, p)| p["table"].as_str().or(p.as_str()).unwrap_or_default().to_string()).collect::<BTreeSet<_>>();
+    // finish: no Claude Code here, so no chat, but the names are saved
+    let h = hersir();
+    gizai_core::settings::set(&h.st.db, "claude_bin", &"/nowhere/claude".to_string()).unwrap();
+    pending(&h);
+    h.on(async {
+        let mut c = Client::welcomed(&h).await;
+        let a = c.request("watch", json!({"events": ["rows-changed"]})).await;
+        assert!(a.get("error").is_none(), "{a}");
+        assert_eq!(c.ok("onboarding_pending", json!({})).await, json!(true));
+        let input = json!({"youName": "Ada Byron", "teamName": "Analytical team", "agentsCli": null, "chiefFolder": null, "autoMode": false, "firstMessage": null});
+        assert_eq!(c.ok("finish_onboarding", json!({"input": input})).await, Value::Null, "no chat without Claude Code");
+        c.wait_for("actors and teams changed", 10, |_| true).await;
+        c.gather(Duration::from_millis(500)).await;
+        let heard = tables(&c);
+        assert!(heard.contains("actors") && heard.contains("teams"), "{heard:?}");
+        assert_eq!(c.ok("onboarding_pending", json!({})).await, json!(false));
+        let again = c.call("finish_onboarding", json!({"input": {"youName": "Someone", "teamName": "Else"}})).await;
+        assert_eq!(error_of(&again), (1, "Nothing to set up".to_string(), "failed".to_string()));
+    });
+    let you = gizai_core::users::list(&h.st.db).unwrap().into_iter().find(|p| p.id == h.st.you_id).unwrap();
+    assert_eq!(you.name, "Ada Byron");
+    assert_eq!(team::list(&h.st.db).unwrap()[0].name, "Analytical team");
+    assert_eq!(terminal_log(&h), vec![("finish_onboarding".to_string(), None)]);
+    // skip: nothing but the setting changes
+    let h = hersir();
+    pending(&h);
+    h.on(async {
+        let mut c = Client::welcomed(&h).await;
+        let a = c.request("watch", json!({"events": ["rows-changed"]})).await;
+        assert!(a.get("error").is_none(), "{a}");
+        assert_eq!(c.ok("skip_onboarding", json!({})).await, Value::Null);
+        c.gather(Duration::from_millis(500)).await;
+        assert_eq!(tables(&c), names(&["settings"]));
+        assert_eq!(c.ok("onboarding_pending", json!({})).await, json!(false));
+    });
+    assert_eq!(terminal_log(&h), vec![("skip_onboarding".to_string(), None)]);
+}
+
 #[cfg(unix)]
 #[test]
 fn call_opens_renames_and_closes_a_terminal_in_one_of_the_editors_folders() {

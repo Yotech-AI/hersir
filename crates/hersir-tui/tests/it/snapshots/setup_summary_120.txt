@@ -1,0 +1,30 @@
+ 1 Chief  +  ◆ 2 calls wait for your OK │ My team · All projects                                           ← 1–3 of 7 →
+                                        │ Backlog 3                 To do 5                   In progress 3
+                                        │ ───────────────────────── ───────────────────────── ─────────────────────────
+                                        │   KADE-4 Driver app: off…   GFW-3 Postcode and hou…   KADE-1 Export invoices…
+                                        │     Low                       Medium                    High
+                                        │ ◆ KADE-5 Driver app: sig… ◆ GFW-5 Wishlist: save a… ● GFW-1 Mollie webhook: …
+                                        │     On hold · Frontend A…     On hold · Medium · F…     Urgent · Backend Age…
+                                        │   GFW-9 Size guide per f… ◆ GFW-6 Checkout: show t… ● KADE-6 Invoice PDF: cl…
+                                        │     Low                       On hold · High · Fro…     Medium · Frontend Ag…
+                                        │                             GFW-7 Stock sync with …
+                                        │                               Medium · Waits for G…
+┌ Welcome to Hersir ───────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ Start with the Chief                                                                                                 │
+│ Your name                Ada                                                                                         │
+│ Projects folder          /home/ada/code                                                                              │
+│ Repositories             3 projects for 1 client                                                                     │
+│ Team                     Software team                                                                               │
+│ What your agents may do  Careful                                                                                     │
+│ Tools from Claude Code   None                                                                                        │
+│                                                                                                                      │
+│ Your first message to the Chief:                                                                                     │
+│ Hi! I just installed Hersir. It added these projects from /home/ada/code:                                            │
+│ - webshop (WEBS), for Groene Fiets                                                                                   │
+│ - api (API), for Groene Fiets                                                                                        │
+│ - sandbox (SAND)                                                                                                     │
+│                                                                                                                      │
+│ Please read each project's README and CLAUDE.md in your copy of its code and propose a one-line goal for it. Then    │
+│ ask me what to build first, and put those cards on the board.                                                        │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ Enter starts · Esc closes the setup · ↓ changes an answer
