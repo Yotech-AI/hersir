@@ -545,9 +545,60 @@ fn the_summary_shows_every_answer_when_the_screen_has_room() {
             if !missing.is_empty() {
                 wrong.push(format!("{w}x{height} (Claude Code {claude}, a folder {folder}, an error {fails}): {missing:?} don't show\n{}", s.text()));
             }
+            // and no line is kept for text that isn't there: the box ends right under its last line
+            let rows = s.rows();
+            let end = rows.iter().rposition(|r| r.starts_with('└')).unwrap();
+            if rows[end - 1].trim_matches(['│', ' ']).is_empty() {
+                wrong.push(format!("{w}x{height} (Claude Code {claude}, a folder {folder}, an error {fails}): an empty line at the end\n{}", s.text()));
+            }
         }
     }
     assert!(wrong.is_empty(), "{} screens:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// On a low screen the answers and the text share the room: the text keeps 4 lines, the answers scroll with the arrows and
+/// the message with PgDn, each to its end.
+#[test]
+fn on_a_low_screen_the_message_keeps_four_lines_and_both_scroll_to_their_end() {
+    let (mut s, h) = opened(80, 14, |_| {});
+    to_summary(&mut s);
+    let under = |s: &Screen| -> Vec<String> {
+        let rows = s.rows();
+        let gap = rows.iter().position(|r| r.starts_with('│') && r.trim_matches(['│', ' ']).is_empty()).unwrap_or_else(|| panic!("no gap:\n{}", s.text()));
+        let end = rows.iter().rposition(|r| r.starts_with('└')).unwrap();
+        rows[gap + 1..end].iter().map(|r| r.trim_matches(['│', ' ']).to_string()).collect()
+    };
+    let first = under(&s);
+    assert_eq!(first.len(), 4, "{}", s.text());
+    assert_eq!(first[0], "Your first message to the Chief:");
+    s.assert_shows("Start with the Chief");
+    s.assert_hides("│ Tools from Claude Code ");
+    s.assert_shows("PgDn: ");
+
+    // Down to the last answer: the first rows make way, the text stays where it is
+    for _ in 0..6 {
+        s.keys("Down");
+    }
+    s.assert_shows("│ Tools from Claude Code ");
+    s.assert_hides("Start with the Chief");
+    assert_eq!(under(&s), first, "{}", s.text());
+    for _ in 0..6 {
+        s.keys("Up");
+    }
+    s.assert_shows("Start with the Chief");
+
+    // the message to its last line and back
+    for _ in 0..10 {
+        s.keys("PgDn");
+    }
+    s.assert_shows("those cards on the board.");
+    s.assert_shows("PgUp: back up");
+    assert_eq!(under(&s).len(), 4, "{}", s.text());
+    for _ in 0..10 {
+        s.keys("PgUp");
+    }
+    assert_eq!(under(&s), first);
+    assert_eq!(h.times("finish_onboarding"), 0);
 }
 
 // ---- the answers ----
