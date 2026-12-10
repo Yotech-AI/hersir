@@ -574,7 +574,9 @@ impl Form {
             let q = &self.questions[i];
             if self.answers.get(q.key).is_some_and(|had| *had != value) {
                 for key in q.forgets {
-                    if self.answers.0.remove(key).is_some() && self.back {
+                    self.answers.0.remove(key);
+                    // also one that had nothing to ask before (a folder without repositories)
+                    if self.back {
                         self.again.push(key);
                     }
                 }
