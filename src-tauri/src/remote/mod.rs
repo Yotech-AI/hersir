@@ -37,6 +37,7 @@ pub mod doorbell;
 pub mod events;
 pub mod files;
 pub mod forward;
+pub mod invoke;
 pub mod noise;
 pub mod pairing;
 pub mod push;
@@ -50,6 +51,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::AppState;
+pub use crate::commands::remote::*;
 use crate::runs::Note;
 
 /// This computer's settings (`scope::THIS_COMPUTER`): the switch…
@@ -105,6 +107,16 @@ pub fn old_version(host: &str) -> String {
 
 pub fn went_offline(host: &str) -> String {
     format!("{host} went offline before it answered. Check on {host} whether it was done.")
+}
+
+/// A file of the host's that couldn't be sent to a device (research 3.12, *Files out*).
+pub fn files_out(host: &str) -> String {
+    format!("That file on {host} can't be sent to another device.")
+}
+
+/// An answer too large even for a blob (64 MiB; GA-374 sends answers over 1 MiB as blobs).
+pub fn too_large(host: &str) -> String {
+    format!("{host}'s answer is too large to send to this device.")
 }
 
 pub fn unknown_command(host: &str) -> String {
@@ -269,7 +281,7 @@ pub struct Remote {
     pub(crate) pushed: Mutex<HashMap<(String, push::PushKind), Instant>>,
 }
 
-/// Sets the tray item's text (`tray_item` makes it). A function rather than the item itself, so `AppState` holds nothing
+/// Sets the tray item's text (the app makes the item with its tray). A function rather than the item itself, so `AppState` holds nothing
 /// of Tauri's window runtime: a `tauri::menu::MenuItem<Wry>` there (dropped, or its `set_text`) linked that runtime's
 /// Windows code into every test program that builds an `AppState`, and its imports from comctl32 (SetWindowSubclass,
 /// RemoveWindowSubclass, DefSubclassProc) need the Common Controls v6 manifest, which the test programs didn't have:
@@ -410,6 +422,11 @@ impl Remote {
 
     pub(crate) fn handler(&self) -> Option<Handler> {
         lock(&self.handler).clone()
+    }
+
+    /// The tray has its item: `set_text` sets its text from now on (`changed`). Once, with the tray.
+    pub fn set_tray_text(&self, set_text: TrayText) {
+        let _ = self.tray.set(set_text);
     }
 
     /// Whether Reverb's connection is up now.
@@ -771,23 +788,6 @@ pub fn tray_text(on: bool) -> &'static str {
     if on { "Remote use: on · Turn off" } else { "Remote use: off · Turn on" }
 }
 
-/// The tray's item, made once with the tray (`lib.rs`'s `tray`). `Remote` keeps only a function that sets its text
-/// (`TrayText`), never the item.
-pub fn tray_item(app: &tauri::App, st: &AppState) -> tauri::Result<tauri::menu::MenuItem<tauri::Wry>> {
-    let item = tauri::menu::MenuItem::with_id(app, "remote", tray_text(is_on(st)), true, None::<&str>)?;
-    let (handle, shown) = (app.handle().clone(), item.clone());
-    // handed to the main thread without waiting for it (`set_text` itself waits): at quit the main thread waits for the
-    // doorbell's thread (`doorbell::stop`), which sets the text as its connection ends
-    let set_text: TrayText = Box::new(move |text| {
-        let shown = shown.clone();
-        let _ = handle.run_on_main_thread(move || {
-            let _ = shown.set_text(text);
-        });
-    });
-    let _ = st.remote.tray.set(set_text);
-    Ok(item)
-}
-
 /// The tray's item clicked: the switch the other way, off the main thread.
 pub fn tray_clicked(st: &AppState) {
     let st = st.clone();
@@ -856,83 +856,4 @@ pub(crate) fn version(v: &str) -> Vec<u64> {
 /// An app string's version: "hersir-desktop 0.21.0" → "0.21.0".
 pub(crate) fn app_version(app: &str) -> &str {
     app.rsplit(' ').next().unwrap_or_default()
-}
-
-// ---- the commands (research 5.8) ----
-
-type R<T> = Result<T, String>;
-
-async fn off<T: Send + 'static>(st: &AppState, f: impl FnOnce(&AppState) -> R<T> + Send + 'static) -> R<T> {
-    let st = st.clone();
-    tauri::async_runtime::spawn_blocking(move || f(&st)).await.map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub async fn remote_status(st: tauri::State<'_, AppState>) -> R<RemoteStatus> {
-    off(&st, |st| Ok(status(st))).await
-}
-
-/// `remote_set`: the window sends `invoke("remote_set", { s: { on?, keepAwake? } })` (research 5.8's `remoteSet(s)`).
-#[tauri::command]
-pub async fn remote_set(st: tauri::State<'_, AppState>, s: RemoteChange) -> R<RemoteStatus> {
-    off(&st, move |st| set(st, s)).await
-}
-
-#[tauri::command]
-pub async fn remote_pair_start(st: tauri::State<'_, AppState>) -> R<Pairing> {
-    off(&st, pairing::start).await
-}
-
-#[tauri::command]
-pub async fn remote_pair_answer(st: tauri::State<'_, AppState>, pairing_id: String, add: bool, scope: String) -> R<RemoteStatus> {
-    off(&st, move |st| pairing::answer(st, &pairing_id, add, &scope)).await
-}
-
-#[tauri::command]
-pub async fn remote_pair_cancel(st: tauri::State<'_, AppState>, pairing_id: String) -> R<()> {
-    off(&st, move |st| pairing::cancel(st, &pairing_id)).await
-}
-
-#[tauri::command]
-pub async fn remote_remove_device(st: tauri::State<'_, AppState>, id: String) -> R<RemoteStatus> {
-    off(&st, move |st| pairing::remove_device(st, &id)).await
-}
-
-/// `remote_device_log`: what a device did on this host in the last 30 days (`remote_log`), newest first, at most 50.
-#[tauri::command]
-pub async fn remote_device_log(st: tauri::State<'_, AppState>, id: String) -> R<Vec<dispatch::RemoteAction>> {
-    off(&st, move |st| dispatch::device_log(st, &id)).await
-}
-
-#[tauri::command]
-pub async fn remote_disconnect_all(st: tauri::State<'_, AppState>) -> R<()> {
-    off(&st, |st| {
-        noise::end_all_hosted(st, "quit");
-        changed(st);
-        Ok(())
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn hosts(st: tauri::State<'_, AppState>) -> R<Vec<Host>> {
-    off(&st, |st| Ok(host_list(st))).await
-}
-
-/// `host_pair`: the `HP-` code a host shows; `host_id` (beyond 5.8's contract, optional) is the computer *Add a
-/// computer* paired with, for its name in a refusal before the host is known.
-#[tauri::command]
-pub async fn host_pair(st: tauri::State<'_, AppState>, code: String, host_id: Option<String>) -> R<Vec<Host>> {
-    off(&st, move |st| pairing::pair(st, &code, host_id.as_deref())).await
-}
-
-#[tauri::command]
-pub async fn host_check_again(st: tauri::State<'_, AppState>, host_id: String) -> R<Host> {
-    off(&st, move |st| noise::check_again(st, &host_id)).await
-}
-
-/// `host_notify_when_back`: *Tell me when PC is back* on a host's offline page (research 3.11, A2).
-#[tauri::command]
-pub async fn host_notify_when_back(st: tauri::State<'_, AppState>, host_id: String, on: bool) -> R<()> {
-    off(&st, move |st| notify_when_back(st, &host_id, on)).await
 }

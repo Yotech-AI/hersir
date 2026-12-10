@@ -13,7 +13,7 @@
 //! few seconds), and each item that is new since the last look notifies (`new_items`). At start, what is in the Inbox
 //! counts as seen, and an item notifies again only after it left the Inbox and came back.
 //!
-//! Every notification goes through `AppState::desktop`: the real one (`real`) shows it with notify-rust and, on a
+//! Every notification goes through `AppState::desktop`: the app's own (`App::show`) shows it on the desktop and, on a
 //! click, shows the window on the card or the chat (Linux and Windows; on macOS a notification only informs). Tests set
 //! their own, so no test shows a notification.
 //!
@@ -28,7 +28,6 @@ use std::time::Duration;
 use gizai_core::db::Db;
 use gizai_core::{chat, settings, tasks};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
 
 use crate::AppState;
 use crate::chat::TurnSummary;
@@ -125,8 +124,8 @@ pub fn save_switches(db: &Db, s: &Switches) -> Result<(), String> {
     Ok(())
 }
 
-/// How Gizai reaches the desktop. `open_state` starts with `silent`; `run` sets the real one (`real`), and tests set
-/// their own.
+/// How Hersir reaches the desktop. `open_state` starts with `silent`; data opened for an app has that app's (`App`), and
+/// tests set their own.
 #[derive(Clone)]
 pub struct Desktop {
     /// Shows a notification: every notification goes through here.
@@ -156,9 +155,16 @@ pub struct Watch {
     ok_told: Mutex<HashMap<String, HashSet<String>>>,
 }
 
+impl Watch {
+    /// `poke`, for who has the watch and not the `AppState` (`app::ui_notifier`).
+    pub(crate) fn look(&self) {
+        self.poke.notify_one();
+    }
+}
+
 /// Tasks or chats changed: `watch` looks at the Inbox again soon.
 pub fn poke(st: &AppState) {
-    st.inbox.poke.notify_one();
+    st.inbox.look();
 }
 
 /// The comparison: of the items now in the Inbox (`now`), those that weren't there at the last look (`seen`, their
@@ -430,129 +436,6 @@ pub fn lead_merged(st: &AppState, task: &gizai_core::model::Task, number: u64) -
                      body: task.title.clone(), route: format!("#/task/{}", task.id) };
     (st.desktop.show)(n.clone());
     Some(n)
-}
-
-/// The real desktop: notify-rust, and Gizai's main window. In a headless test or screenshot run (`test_run`) a
-/// notification is only written to stderr.
-pub fn real(app: &AppHandle, test_run: bool) -> Desktop {
-    let (a, b) = (app.clone(), app.clone());
-    let show: Arc<dyn Fn(Notice) + Send + Sync> = if test_run {
-        Arc::new(|n: Notice| eprintln!("hersir: notification (not shown in a test run): {} ({})", n.title, n.route))
-    } else {
-        Arc::new(move |n: Notice| {
-            let app = a.clone();
-            // Talking to the notification server blocks, and so does waiting for a click: on a thread of its own.
-            let _ = std::thread::Builder::new().name("hersir-notification".into()).spawn(move || show_now(&app, n));
-        })
-    };
-    Desktop { show, away: Arc::new(move || window_away(&b)) }
-}
-
-fn window_away(app: &AppHandle) -> bool {
-    let Some(w) = app.get_webview_window("main") else { return true };
-    !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(false) || !w.is_focused().unwrap_or(false)
-}
-
-/// A click on a notification: the window shows, on the card or the chat.
-#[cfg(not(target_os = "macos"))]
-fn open(app: &AppHandle, route: &str) {
-    crate::show_main(app);
-    // no route (a computer that is back): the window shows as it was
-    if route.is_empty() {
-        return;
-    }
-    if let (Some(w), Ok(hash)) = (app.get_webview_window("main"), serde_json::to_string(route)) {
-        let _ = w.eval(format!("window.location.hash = {hash}"));
-    }
-}
-
-/// At most this many notifications wait for a click at once (each on a thread, until the notification closes): beyond
-/// it a notification only informs.
-#[cfg(not(target_os = "macos"))]
-const MAX_WAITING: usize = 32;
-
-/// Linux (freedesktop notifications, such as mako on Omarchy): the notification has a default action, which a click
-/// invokes (mako: a left click). This thread waits for it until the notification closes.
-#[cfg(all(unix, not(target_os = "macos")))]
-fn show_now(app: &AppHandle, n: Notice) {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static WAITING: AtomicUsize = AtomicUsize::new(0);
-    let mut note = notify_rust::Notification::new();
-    // install.sh's icon and desktop entry, hersir.svg and hersir.desktop (gizai's before 0.17.0, GA-248)
-    note.appname("Hersir").summary(&n.title).body(&body_text(&n.body)).icon("hersir")
-        .hint(notify_rust::Hint::DesktopEntry("hersir".into()))
-        .action("default", "Open");
-    let handle = match note.show() {
-        Ok(h) => h,
-        Err(e) => {
-            eprintln!("hersir: a desktop notification couldn't be shown: {e}");
-            return;
-        }
-    };
-    if WAITING.fetch_add(1, Ordering::SeqCst) < MAX_WAITING {
-        handle.wait_for_action(|action| {
-            if action == "default" {
-                open(app, &n.route);
-            }
-        });
-    }
-    WAITING.fetch_sub(1, Ordering::SeqCst);
-}
-
-/// Windows: a toast from Gizai (its AppUserModelID, `APP_ID`, which install.ps1's Start menu shortcut carries; without
-/// that shortcut, as in a dev build, Windows shows no toast). A click on it while it shows opens the window on the card
-/// or the chat; this thread waits for that until the toast goes (it times out into the notification centre, or is
-/// dismissed). Gizai doesn't hear a click in the notification centre later.
-#[cfg(windows)]
-fn show_now(app: &AppHandle, n: Notice) {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static WAITING: AtomicUsize = AtomicUsize::new(0);
-    let mut note = notify_rust::Notification::new();
-    note.app_id(crate::APP_ID).summary(&n.title).body(&n.body);
-    let handle = match note.show() {
-        Ok(h) => h,
-        Err(e) => {
-            eprintln!("hersir: a desktop notification couldn't be shown: {e}");
-            return;
-        }
-    };
-    if WAITING.fetch_add(1, Ordering::SeqCst) < MAX_WAITING {
-        // a click on the toast itself (not a button: it has none) is the default response
-        let _ = handle.wait_for_response(|r: &notify_rust::NotificationResponse| {
-            if matches!(r, notify_rust::NotificationResponse::Default) {
-                open(app, &n.route);
-            }
-        });
-    }
-    WAITING.fetch_sub(1, Ordering::SeqCst);
-}
-
-/// macOS: the notification only informs (a click shows nothing more): the tray's Open Gizai and the Dock icon bring the
-/// window back. It comes from Gizai (`APP_ID`, Hersir.app's bundle id) when macOS knows Hersir.app, else from notify-rust's
-/// stand-in, Finder. Whether it shows is up to System Settings → Notifications.
-#[cfg(target_os = "macos")]
-fn show_now(_app: &AppHandle, n: Notice) {
-    static APP: std::sync::Once = std::sync::Once::new();
-    APP.call_once(|| {
-        let _ = notify_rust::set_application(crate::APP_ID);
-    });
-    let mut note = notify_rust::Notification::new();
-    note.appname("Hersir").summary(&n.title).body(&n.body);
-    if let Err(e) = note.show() {
-        eprintln!("hersir: a desktop notification couldn't be shown: {e}");
-    }
-}
-
-/// The text under the first line, safe for a notification server that reads markup there (most do, mako too): `&`, `<`
-/// and `>` show as written.
-#[cfg(all(unix, not(target_os = "macos")))]
-fn body_text(text: &str) -> String {
-    static MARKUP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let markup = *MARKUP.get_or_init(|| notify_rust::get_capabilities().is_ok_and(|c| c.iter().any(|c| c == "body-markup")));
-    if !markup {
-        return text.to_string();
-    }
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 /// How many items the Inbox had at the last look (0 before the first): the count beside this computer in Remote's list of

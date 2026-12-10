@@ -21,9 +21,9 @@ use std::sync::{Mutex, PoisonError};
 use gizai_core::{settings, tokens};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tauri::State;
 
 use crate::AppState;
+pub use crate::commands::terminal_client::*;
 
 type R<T> = Result<T, String>;
 
@@ -137,23 +137,4 @@ pub fn used(st: &AppState, key: &str) {
     if let Err(e) = settings::set(&st.db, USED_KEY, &Used { fingerprint, at: now }) {
         eprintln!("hersir: keeping when the terminal key was last used failed: {e}");
     }
-}
-
-async fn off<T: Send + 'static>(st: &AppState, f: impl FnOnce(&AppState) -> R<T> + Send + 'static) -> R<T> {
-    let st = st.clone();
-    tauri::async_runtime::spawn_blocking(move || f(&st)).await.map_err(|e| e.to_string())?
-}
-
-// ---- the commands (on `dispatch::LOCAL` and `HOST_ONLY`) ----
-
-/// The terminal key's fingerprint, when it was made and when it was last used; never the key.
-#[tauri::command]
-pub async fn terminal_client_status(st: State<'_, AppState>) -> R<TerminalClientStatus> {
-    off(&st, status).await
-}
-
-/// A new terminal key in place of the old one, which stops working at once; answers its status, never the key.
-#[tauri::command]
-pub async fn terminal_client_new_key(st: State<'_, AppState>) -> R<TerminalClientStatus> {
-    off(&st, new_key).await
 }

@@ -4,6 +4,21 @@
 //! Every command is async and does its work off the main thread, which also runs the window (GA-191): the database, files
 //! and processes on a thread that may wait (`off`), what only reads memory on the async runtime. The few left on the main
 //! thread say why.
+//!
+//! The commands of a part that has a module of its own (the Editor, Hersir Cloud, terminals…) are in a file each, below.
+pub mod changes;
+pub mod chief_terminal;
+pub mod cloud;
+pub mod devdocs;
+pub mod docs_server;
+pub mod editor;
+pub mod logs;
+pub mod pasted;
+pub mod remote;
+pub mod screenshots;
+pub mod terminal;
+pub mod terminal_client;
+
 use crate::AppState;
 use crate::runs::Note;
 use gizai_core::model::*;

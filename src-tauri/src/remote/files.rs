@@ -254,7 +254,7 @@ pub(crate) fn reply(st: &AppState, device_id: &str, id: &Value, cmd: &str, out: 
     if FILES_OUT.contains(&cmd) {
         let f = &v["file"];
         let (Some(sha), Some(len)) = (f["sha256"].as_str(), f["bytes"].as_u64()) else {
-            return err(super::dispatch::files_out(&me), "failed");
+            return err(super::files_out(&me), "failed");
         };
         let name = f["name"].as_str().unwrap_or("file").to_string();
         let mime = f["mime"].as_str().map(String::from);
@@ -273,9 +273,9 @@ pub(crate) fn reply(st: &AppState, device_id: &str, id: &Value, cmd: &str, out: 
         return m;
     }
     // too large for one message: the answer goes as a blob
-    let Ok(json) = serde_json::to_vec(&v) else { return err(super::dispatch::too_large(&me), "failed") };
+    let Ok(json) = serde_json::to_vec(&v) else { return err(super::too_large(&me), "failed") };
     if json.len() as u64 > MAX_ANSWER {
-        return err(super::dispatch::too_large(&me), "failed");
+        return err(super::too_large(&me), "failed");
     }
     match send_blob(st, device_id, json.len() as u64, &mut &json[..], MAX_ANSWER) {
         Ok(s) => json!({

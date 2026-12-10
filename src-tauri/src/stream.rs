@@ -113,7 +113,7 @@ fn send_chat(st: &AppState, thread_id: &str) {
     (st.notify)(Note::ChatEvents { thread_id: thread_id.to_string(), events });
 }
 
-/// Runs `f` once `EVERY` has passed: on the async runtime this runs on, else on Tauri's.
+/// Runs `f` once `EVERY` has passed: on the async runtime this runs on, else on the engine's (`runtime`).
 fn later(f: impl FnOnce() + Send + 'static) {
     let task = async move {
         tokio::time::sleep(EVERY).await;
@@ -124,7 +124,7 @@ fn later(f: impl FnOnce() + Send + 'static) {
             rt.spawn(task);
         }
         Err(_) => {
-            tauri::async_runtime::spawn(task);
+            crate::runtime::spawn(task);
         }
     }
 }

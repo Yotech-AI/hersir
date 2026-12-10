@@ -47,7 +47,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Notify, Semaphore, mpsc, watch};
 
 use crate::AppState;
-use crate::remote::{dispatch, events};
+use crate::remote::events;
 use crate::terminal_client;
 
 /// The protocol (C1), as the client's hello names it.
@@ -92,6 +92,12 @@ pub fn too_old() -> String {
     format!("Update hersir-tui: Hersir {} works with hersir-tui {MIN_CLIENT} and newer.", env!("CARGO_PKG_VERSION"))
 }
 
+/// A command this Hersir doesn't know (a newer terminal app). Its kind is `unknown`.
+pub const TERMINAL_UNKNOWN: &str = "Update Hersir to do this from the terminal.";
+
+/// What Hersir runs for a terminal's call: its answer, or the refusal's sentence and kind.
+pub type TerminalHandler = Arc<dyn Fn(&AppState, &str, &Value) -> Result<Value, (String, String)> + Send + Sync>;
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -101,9 +107,9 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The client API's connections, and what runs their calls (`AppState::clients`).
 #[derive(Default)]
 pub struct Clients {
-    /// What runs a call (`dispatch::terminal_handler`, set at start: `lib.rs`'s setup; a test sets its own). None: every
+    /// What runs a call (`dispatch::terminal_handler`, set by the app before the engine starts; a test sets its own). None: every
     /// call is refused as unknown.
-    handler: Mutex<Option<dispatch::TerminalHandler>>,
+    handler: Mutex<Option<TerminalHandler>>,
     /// The next connection's number.
     next: AtomicU64,
     /// The open connections: what ends each one (`end_all`).
@@ -115,11 +121,11 @@ pub struct Clients {
 
 impl Clients {
     /// What runs the terminal's calls.
-    pub fn set_handler(&self, handler: dispatch::TerminalHandler) {
+    pub fn set_handler(&self, handler: TerminalHandler) {
         *lock(&self.handler) = Some(handler);
     }
 
-    fn handler(&self) -> Option<dispatch::TerminalHandler> {
+    fn handler(&self) -> Option<TerminalHandler> {
         lock(&self.handler).clone()
     }
 
@@ -476,7 +482,7 @@ impl Conn {
     /// Runs `cmd` as the terminal (`dispatch::terminal_handler`) on a thread that may wait.
     async fn run(&self, cmd: String, args: Value) -> Result<Value, (String, String)> {
         let Some(handler) = self.st.clients.handler() else {
-            return Err((dispatch::TERMINAL_UNKNOWN.into(), "unknown".into()));
+            return Err((TERMINAL_UNKNOWN.into(), "unknown".into()));
         };
         let st = self.st.clone();
         tokio::task::spawn_blocking(move || handler(&st, &cmd, &args)).await.unwrap_or_else(|e| Err((e.to_string(), "failed".into())))

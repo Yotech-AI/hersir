@@ -15,10 +15,10 @@ use gizai_agents::run_memory::Leftover;
 use gizai_agents::screenshots::{self as shots, Collected, Rules};
 use gizai_core::files::{self, Evidence};
 use gizai_core::model::{Project, Task};
-use gizai_core::screenshots::{self as core_shots, ScreenshotSet};
-use tauri::State;
+use gizai_core::screenshots as core_shots;
 
 use crate::AppState;
+pub use crate::commands::screenshots::*;
 
 /// The previews of the runs that have one now: each run's first port, and its preview's tree while it runs (so Gizai
 /// quitting at once can end it: `end_previews`).
@@ -218,23 +218,4 @@ fn keep(st: &AppState, run_id: &str, task_id: &str, agent_id: &str, wt: &Path, r
         let e = Evidence { run_id, caption: &shot.caption, mime: shot.format.mime(), width: shot.width, height: shot.height };
         st.db.write(Some(agent_id), |w| files::insert_evidence(w, agent_id, task_id, &blob, &e)).map(|_| ()).map_err(|e| e.to_string())
     })
-}
-
-/// The card's screenshot sets, newest run first (contract CS): every ended run of the card that got the Screenshots
-/// section, with its pictures, what it left out, why it had no preview and its commit; also a run that saved none.
-#[tauri::command]
-pub async fn list_screenshots(st: State<'_, AppState>, task_id: String) -> Result<Vec<ScreenshotSet>, String> {
-    let st = st.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || core_shots::sets(&st.db, &task_id).map_err(|e| e.to_string()))
-        .await.map_err(|e| e.to_string())?
-}
-
-/// One screenshot's bytes (PNG, JPEG or WebP), as an ArrayBuffer for a blob: URL: only a run's screenshot, by its id,
-/// read from the blob store; any other file id is refused.
-#[tauri::command]
-pub async fn screenshot_bytes(st: State<'_, AppState>, file_id: String) -> Result<tauri::ipc::Response, String> {
-    let st = st.inner().clone();
-    let bytes = tauri::async_runtime::spawn_blocking(move || core_shots::bytes(&st.db, &st.data_dir, &file_id).map_err(|e| e.to_string()))
-        .await.map_err(|e| e.to_string())??;
-    Ok(tauri::ipc::Response::new(bytes))
 }

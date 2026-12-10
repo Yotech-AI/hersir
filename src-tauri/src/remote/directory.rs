@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::{hosts_changed, noise, now, pairing};
 use crate::AppState;
+pub use crate::commands::remote::directory::*;
 
 /// How long a device waits for a host's directory.
 const LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -152,11 +153,4 @@ pub fn find(st: &AppState, repo_url: &str) -> Vec<RepoElsewhere> {
         }
     }
     out
-}
-
-/// `repo_elsewhere`: the window's own (the project form's note under *Folder*), whichever workspace it shows.
-#[tauri::command]
-pub async fn repo_elsewhere(st: tauri::State<'_, AppState>, repo_url: String) -> Result<Vec<RepoElsewhere>, String> {
-    let st = st.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || Ok(find(&st, &repo_url))).await.map_err(|e| e.to_string())?
 }

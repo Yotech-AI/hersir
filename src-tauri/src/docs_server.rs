@@ -24,6 +24,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::AppState;
+pub use crate::commands::docs_server::*;
 
 /// The ports tried, in order: the first free one serves.
 pub const PORTS: std::ops::RangeInclusive<u16> = 4380..=4399;
@@ -103,14 +104,6 @@ pub enum Reply {
     Refused(u16, String),
 }
 
-/// Starts the docs server the first time (127.0.0.1, the first free port of `PORTS`), and gives its address with the
-/// key, `http://127.0.0.1:<port>/t/<key>`: a project's page is at `<address>/p/<project id>/`. It runs until Hersir quits.
-#[tauri::command]
-pub async fn docs_serve(st: tauri::State<'_, AppState>) -> Result<String, String> {
-    let port = start(st.inner().clone())?;
-    Ok(format!("http://127.0.0.1:{port}/t/{}", token()?))
-}
-
 /// Starts the server once; later calls give the same port. Not without a key (`token`).
 pub fn start(st: AppState) -> Result<u16, String> {
     token()?;
@@ -122,7 +115,7 @@ pub fn start(st: AppState) -> Result<u16, String> {
         .ok_or_else(|| format!("Hersir couldn't find a free port for the docs from {} to {}", PORTS.start(), PORTS.end()))?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let listener = TcpListener::from_std(listener).map_err(|e| e.to_string())?;
-    tauri::async_runtime::spawn(serve(listener, st));
+    crate::runtime::spawn(serve(listener, st));
     *port = Some(p);
     Ok(p)
 }
@@ -182,7 +175,7 @@ async fn handle(mut stream: TcpStream, st: AppState, port: u16, key: &'static st
         // the key without its last `/`: the projects page's links are relative to it
         Reply::Moved(String::new())
     } else {
-        tauri::async_runtime::spawn_blocking(move || route(&st, &path)).await.unwrap_or_else(|e| Reply::Refused(500, e.to_string()))
+        crate::runtime::spawn_blocking(move || route(&st, &path)).await.unwrap_or_else(|e| Reply::Refused(500, e.to_string()))
     };
     // a page's address with its last `/`, as it was sent: never a decoded one, which could hold a line break
     let reply = match reply {

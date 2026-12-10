@@ -1,9 +1,4 @@
-//! Quitting cleanly. WebKitGTK's page process (WebKitWebProcess) can crash in its own teardown once Gizai's
-//! window goes away: its main thread, in exit(), frees Mesa's GBM device while a compositor thread still
-//! releases its EGL state, and the heap breaks (a WebKitGTK/Mesa bug, seen as WebKitWebProcess core dumps).
-//! So Gizai ends that process itself just before Gizai exits, with WebKit's own call: an instant kill, which runs no
-//! teardown and leaves no core dump. Closing the window only hides it, page and all. Signals quit the usual way, so
-//! they take that path too.
+//! Quitting cleanly (the window's page process is the app's to end first: `web_content`, `src-tauri`).
 //!
 //! Agents at work (runs and chat answers) are stopped before Gizai quits, however it is asked to: Quit Gizai
 //! completely (the tray or Settings), a signal, logging out (SIGTERM) or shutting down. They are recorded as stopped
@@ -18,12 +13,11 @@
 //! seconds Windows gives) and are recorded as stopped because Gizai quit. Gizai asks to be among the first programs
 //! Windows ends, so it gets there before its agents hear of the logoff. Agents never outlive Gizai on Windows anyway:
 //! they run in Job Objects that end with it.
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager};
-
-use crate::{AppState, chat, runs};
+use crate::{App, AppState, backups, chat, runs, runtime};
 
 /// How long quitting waits for the agents it stops (Stop escalates to SIGKILL after 10 s, so 12 s is enough).
 const STOP_WAIT: Duration = Duration::from_secs(12);
@@ -35,12 +29,18 @@ static STOPPING: AtomicBool = AtomicBool::new(false);
 /// Set once those agents have been stopped (or the wait for them is over), just before Gizai asks to quit again itself.
 static STOPPED: AtomicBool = AtomicBool::new(false);
 
+/// A request to quit with `code`, once the window has nothing to save any more: true while Hersir stays for now. With
+/// agents at work it stops them first, then asks `app` to quit again (`stop_agents_first`); then, for Quit Hersir
+/// completely with On quit on, it backs up first, at most 5 minutes (`backups`). A second request quits at once.
+pub fn waits(st: &AppState, app: &Arc<dyn App>, code: i32) -> bool {
+    stop_agents_first(st, app) || backups::quit_first(st, app, code)
+}
+
 /// A request to quit (Quit Gizai completely, a signal, the app quitting itself). With agents at work, the first request
 /// stops them and quits once they have ended (at most 12 s), so Gizai stays for now: returns true. A second request,
 /// or one with no agents at work, quits at once. A second request quits at once without the quit's backup too (GA-216).
-pub fn stop_agents_first(app: &AppHandle) -> bool {
-    let st = app.state::<AppState>().inner().clone();
-    let busy = !runs::live(&st).is_empty() || !chat::live(&st).is_empty() || chat::checking(&st);
+fn stop_agents_first(st: &AppState, app: &Arc<dyn App>) -> bool {
+    let busy = !runs::live(st).is_empty() || !chat::live(st).is_empty() || chat::checking(st);
     if !busy {
         return false;
     }
@@ -51,11 +51,11 @@ pub fn stop_agents_first(app: &AppHandle) -> bool {
         }
         return false;
     }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let (st, app) = (st.clone(), app.clone());
+    runtime::spawn(async move {
         tokio::join!(runs::stop_all(&st, STOP_WAIT), chat::stop_all(&st, STOP_WAIT));
         STOPPED.store(true, Ordering::SeqCst);
-        app.exit(0);
+        app.quit(0);
     });
     true
 }
@@ -88,47 +88,30 @@ pub fn end_terminals(st: &AppState) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || crate::terminal::end_all(&st))
 }
 
-/// Ends the main window's page process, if it still runs. Only for a Gizai that is about to exit: the window
-/// shows nothing after it, and WebKit doesn't start a new one by itself.
-pub fn end_web_content(app: &AppHandle) {
-    #[cfg(target_os = "linux")]
-    if let Some(w) = app.get_webview_window("main") {
-        // On the main thread (setup and the event loop) this runs at once, not later.
-        let _ = w.with_webview(|wv| {
-            use webkit2gtk::WebViewExt;
-            wv.inner().terminate_web_process();
-        });
-    }
-    // macOS and Windows: their web views have no such crash; their page process ends with Gizai.
-    #[cfg(not(target_os = "linux"))]
-    let _ = app;
-}
-
 /// SIGTERM (`kill`, logging out, the headless test scripts), SIGINT (Ctrl+C) and SIGHUP (a closed terminal)
 /// quit Gizai the way Quit Gizai completely does: agents at work are stopped first, and a second signal quits at
 /// once. A signal that was ignored when Gizai started (nohup, a background job in a script) stays ignored.
 #[cfg(unix)]
-pub fn on_signals(app: &AppHandle) {
+pub fn on_signals(st: &AppState, app: &Arc<dyn App>) {
     use tokio::signal::unix::{SignalKind, signal};
     // Registered now rather than in the tasks, so a signal right after setup quits this way too.
-    let rt = tauri::async_runtime::handle();
-    let _in_runtime = rt.inner().enter();
+    let _in_runtime = runtime::handle().enter();
     for (sig, name) in [(libc::SIGTERM, "SIGTERM"), (libc::SIGINT, "SIGINT"), (libc::SIGHUP, "SIGHUP")] {
         if ignored(sig) {
             continue;
         }
         let Ok(mut signals) = signal(SignalKind::from_raw(sig)) else { continue };
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
+        let (st, app) = (st.clone(), app.clone());
+        runtime::spawn(async move {
             while signals.recv().await.is_some() {
                 // At once, not after the event loop has heard: logging out and shutting down send SIGTERM to the
                 // agents too, and a run or chat answer that ends now was stopped because Gizai quit (not failed).
-                runs::mark_closing(app.state::<AppState>().inner());
+                runs::mark_closing(&st);
                 // only Quit Gizai completely backs up on quit (GA-216); a signal during that backup quits at once
-                app.state::<AppState>().backups.quit_without_backup();
+                st.backups.quit_without_backup();
                 // So a log of Gizai's output shows why it quit.
                 eprintln!("hersir: quitting on {name}");
-                app.exit(0);
+                app.quit(0);
             }
         });
     }
@@ -141,27 +124,26 @@ pub fn on_signals(app: &AppHandle) {
 /// before the programs it started (shutdown level 0x300; programs start at 0x280), so its agents are still at work when
 /// it records them as stopped because Gizai quit.
 #[cfg(windows)]
-pub fn on_signals(app: &AppHandle) {
+pub fn on_signals(st: &AppState, app: &Arc<dyn App>) {
     use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close};
     // SAFETY: a plain call with no pointers; failing only leaves the usual order.
     unsafe {
         windows_sys::Win32::System::Threading::SetProcessShutdownParameters(0x300, 0);
     }
     // Registered now rather than in the tasks, so an event right after setup quits this way too.
-    let rt = tauri::async_runtime::handle();
-    let _in_runtime = rt.inner().enter();
+    let _in_runtime = runtime::handle().enter();
     let quit = |name: &'static str| {
-        let app = app.clone();
+        let (st, app) = (st.clone(), app.clone());
         move || {
-            runs::mark_closing(app.state::<AppState>().inner());
-            app.state::<AppState>().backups.quit_without_backup();
+            runs::mark_closing(&st);
+            st.backups.quit_without_backup();
             eprintln!("hersir: quitting on {name}");
-            app.exit(0);
+            app.quit(0);
         }
     };
     if let Ok(mut events) = ctrl_c() {
         let quit = quit("Ctrl+C");
-        tauri::async_runtime::spawn(async move {
+        runtime::spawn(async move {
             while events.recv().await.is_some() {
                 quit();
             }
@@ -169,7 +151,7 @@ pub fn on_signals(app: &AppHandle) {
     }
     if let Ok(mut events) = ctrl_break() {
         let quit = quit("Ctrl+Break");
-        tauri::async_runtime::spawn(async move {
+        runtime::spawn(async move {
             while events.recv().await.is_some() {
                 quit();
             }
@@ -177,7 +159,7 @@ pub fn on_signals(app: &AppHandle) {
     }
     if let Ok(mut events) = ctrl_close() {
         let quit = quit("a closed console");
-        tauri::async_runtime::spawn(async move {
+        runtime::spawn(async move {
             while events.recv().await.is_some() {
                 quit();
             }

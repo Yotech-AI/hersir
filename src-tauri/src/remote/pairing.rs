@@ -160,7 +160,12 @@ pub fn hosts(st: &AppState) -> Vec<HostRow> {
 
 /// A host of this computer.
 pub fn host(st: &AppState, id: &str) -> Option<HostRow> {
-    host_rows(&st.db, Some(&id.to_ascii_lowercase())).into_iter().next()
+    host_in(&st.db, id)
+}
+
+/// `host`, from the database alone.
+pub(crate) fn host_in(db: &Db, id: &str) -> Option<HostRow> {
+    host_rows(db, Some(&id.to_ascii_lowercase())).into_iter().next()
 }
 
 fn host_rows(db: &Db, id: Option<&str>) -> Vec<HostRow> {

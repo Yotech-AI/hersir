@@ -1,5 +1,6 @@
 //! The desktop as a device (GA-373; research 3.11, 3.12 and 5.8): the window shows one workspace at a time, this
-//! computer's own or a host's (`host_select`). The app's `invoke_handler` is the closure `handler` makes:
+//! computer's own or a host's (`host_select`). The app's `invoke_handler` (`remote::invoke`) asks `destination` where each
+//! command goes:
 //!
 //! - **this computer's workspace, and the window's own commands** (`window_own`: the app and its window, Use from other
 //!   devices and the hosts, the computers of Hersir Cloud): `generate_handler!`'s handler, as before;
@@ -21,17 +22,16 @@
 //!
 //! Each forwarded call is in Hersir's log at debug level (GA-421, `logs::debug`): its command, its answer's size, whether
 //! it came as a blob, and the time from sending it to its answer (`measure_line`).
-//!
-//! `tauri::ipc::Invoke` isn't stable across Tauri's minor versions, so Tauri is pinned to its minor version (Cargo.toml).
 use std::time::{Duration, Instant};
 
+use gizai_core::db::Db;
 use serde_json::Value;
-use tauri::ipc::{Invoke, InvokeBody, InvokeError};
-use tauri::{AppHandle, Manager, Runtime};
 
 use super::noise::Answer;
-use super::{events, files, lock, noise, pairing};
+use super::{Remote, events, files, lock, noise, pairing};
 use crate::AppState;
+pub use crate::commands::remote::forward::*;
+pub use super::invoke::{handler, open_here};
 use crate::runs::Note;
 
 /// How long the window waits for a host's answer to a forwarded command: a host that goes meanwhile fails it sooner
@@ -56,8 +56,13 @@ pub const RUNS_HERE: [&str; 1] = ["paste_clipboard_image"];
 
 /// The host the window shows, when it is another computer that is still paired with this one; None: this computer.
 pub fn shown(st: &AppState) -> Option<String> {
-    let shown = lock(&st.remote.live).shown.clone()?;
-    pairing::host(st, &shown).map(|h| h.host_id)
+    shown_on(&st.remote, &st.db)
+}
+
+/// `shown`, from what it reads.
+fn shown_on(remote: &Remote, db: &Db) -> Option<String> {
+    let shown = lock(&remote.live).shown.clone()?;
+    pairing::host_in(db, &shown).map(|h| h.host_id)
 }
 
 /// Where the window's command `cmd` runs: None here, else the host it goes to.
@@ -68,7 +73,12 @@ pub fn destination(st: &AppState, cmd: &str) -> Option<String> {
 /// Whether the window doesn't get `note` now: one of this computer's own eight events while the window shows another
 /// host, whose events take their place.
 pub fn hides(st: &AppState, note: &Note) -> bool {
-    events::is_own_event(note) && shown(st).is_some()
+    hides_on(&st.remote, &st.db, note)
+}
+
+/// `hides`, from what it reads: for the window's notifier (`app::ui_notifier`), which holds no `AppState`.
+pub(crate) fn hides_on(remote: &Remote, db: &Db, note: &Note) -> bool {
+    events::is_own_event(note) && shown_on(remote, db).is_some()
 }
 
 /// `host_select`: the window's workspace, this computer's (its own id) or a paired host's. From then on the window's
@@ -94,63 +104,6 @@ pub fn select(st: &AppState, host_id: &str) -> Result<(), String> {
         noise::connect(st, h, true);
     }
     Ok(())
-}
-
-/// The app's `invoke_handler`: `local` (`generate_handler!`'s) for this computer's workspace and the window's own
-/// commands, else the command goes to the host the window shows and its answer comes back through `invoke.resolver`.
-pub fn handler<R, F>(local: F) -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static
-where
-    R: Runtime,
-    F: Fn(Invoke<R>) -> bool + Send + Sync + 'static,
-{
-    move |invoke: Invoke<R>| {
-        let st = invoke.message.webview().try_state::<AppState>().map(|s| s.inner().clone());
-        let to = st.as_ref().and_then(|st| destination(st, invoke.message.command()));
-        let (Some(st), Some(host)) = (st, to) else { return local(invoke) };
-        let cmd = invoke.message.command().to_string();
-        let args = match invoke.message.payload() {
-            InvokeBody::Json(v) => v.clone(),
-            // bytes (a channel's): nothing the window sends to a host
-            InvokeBody::Raw(_) => {
-                invoke.resolver.reject(format!("{cmd} can't be sent to another computer."));
-                return true;
-            }
-        };
-        match cmd.as_str() {
-            // the host's file opens here, in this computer's app for it
-            "open_file" => {
-                let app = invoke.message.webview().app_handle().clone();
-                invoke.resolver.respond_async(async move {
-                    tauri::async_runtime::spawn_blocking(move || open_here(&st, &app, &host, &args))
-                        .await
-                        .map_err(|e| e.to_string())
-                        .and_then(|done| done)
-                        .map_err(InvokeError::from)
-                });
-            }
-            // the window gets the screenshot's bytes, as from its own host
-            "screenshot_bytes" => {
-                invoke.resolver.respond_async(async move {
-                    tauri::async_runtime::spawn_blocking(move || screenshot(&st, &host, &args))
-                        .await
-                        .map_err(|e| e.to_string())
-                        .and_then(|bytes| bytes)
-                        .map(tauri::ipc::Response::new)
-                        .map_err(InvokeError::from)
-                });
-            }
-            _ => {
-                invoke.resolver.respond_async(async move {
-                    tauri::async_runtime::spawn_blocking(move || forward(&st, &host, &cmd, &args))
-                        .await
-                        .map_err(|e| e.to_string())
-                        .and_then(|answer| answer)
-                        .map_err(InvokeError::from)
-                });
-            }
-        }
-        true
-    }
 }
 
 /// A command of the window for the host it shows, at most `FORWARD_LIMIT` (GA-380): `check_files` uploads the window's
@@ -224,20 +177,6 @@ pub enum Opened {
     Shown(std::path::PathBuf),
 }
 
-/// `open_file` on another host's workspace: the host sends the file (a blob), which opens here with this computer's app
-/// for it, from `<data dir>/remote-files`, marked as downloaded (GA-380). A file of a type that can run is shown in its
-/// folder instead, and the window gets `files::CAN_RUN`.
-pub fn open_here<R: Runtime>(st: &AppState, app: &AppHandle<R>, host: &str, args: &Value) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    let opener = app.opener();
-    let opened = open_with(st, host, args, &|p| opener.open_path(p.to_string_lossy(), None::<&str>).map_err(|e| e.to_string()),
-                           &|p| opener.reveal_item_in_dir(p).map_err(|e| e.to_string()))?;
-    match opened {
-        Opened::Opened(_) => Ok(()),
-        Opened::Shown(_) => Err(files::CAN_RUN.into()),
-    }
-}
-
 /// `open_here` with what opens a file (`open`) and what shows it in its folder (`reveal`): a host's file that can run is
 /// only ever shown (GA-380). What it did, with where the file is.
 pub fn open_with(st: &AppState, host: &str, args: &Value, open: &dyn Fn(&std::path::Path) -> Result<(), String>,
@@ -266,11 +205,4 @@ pub fn screenshot(st: &AppState, host: &str, args: &Value) -> Result<Vec<u8>, St
 fn not_a_file(st: &AppState, host: &str) -> String {
     let name = pairing::host(st, host).map(|h| h.name).unwrap_or_else(|| "the other computer".into());
     format!("Update Hersir on {name} to open its files here.")
-}
-
-/// `host_select`: the window shows this host's workspace from now on (research 5.8's `hostSelect(hostId)`).
-#[tauri::command]
-pub async fn host_select(st: tauri::State<'_, AppState>, host_id: String) -> Result<(), String> {
-    let st = st.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || select(&st, &host_id)).await.map_err(|e| e.to_string())?
 }

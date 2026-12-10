@@ -37,7 +37,9 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::{Caller, Handler, now, unknown_command};
+pub use super::{files_out, too_large};
 use crate::AppState;
+pub use crate::client::{TERMINAL_UNKNOWN, TerminalHandler};
 use crate::runs;
 
 /// How long a device's writes are kept in `remote_log`.
@@ -106,16 +108,6 @@ pub fn settings_limits(host: &str) -> String {
 
 /// A file path of the host's own, from a device (research 3.12, *Files in*): a device uploads its files first.
 pub const UPLOAD_FIRST: &str = "Files from another device must be uploaded.";
-
-/// A file of the host's that couldn't be sent to a device (research 3.12, *Files out*).
-pub fn files_out(host: &str) -> String {
-    format!("That file on {host} can't be sent to another device.")
-}
-
-/// An answer too large even for a blob (64 MiB; GA-374 sends answers over 1 MiB as blobs).
-pub fn too_large(host: &str) -> String {
-    format!("{host}'s answer is too large to send to this device.")
-}
 
 /// The session's own commands a device may call beyond the window's (PROTOCOL.md, *The session*), with any scope:
 /// `remote_directory` (the host's name and projects, no data), `remote_take_upload` (a file the device uploaded),
@@ -778,16 +770,10 @@ pub const TERMINAL_ID: &str = "terminal";
 /// page's server, the other computers this one shows, the window's own and the onboarding's end. Its kind is `host_only`.
 pub const WINDOW_ONLY: &str = "This can only be done in Hersir's window.";
 
-/// A command this Hersir doesn't know (a newer terminal app). Its kind is `unknown`.
-pub const TERMINAL_UNKNOWN: &str = "Update Hersir to do this from the terminal.";
-
 /// The terminal app as a caller: "Terminal", scope "full".
 pub fn terminal_caller() -> Caller {
     Caller { device_id: TERMINAL_ID.into(), name: TERMINAL.into(), scope: "full".into() }
 }
-
-/// What Hersir runs for a terminal's call (`client`): its answer, or the refusal's sentence and kind.
-pub type TerminalHandler = Arc<dyn Fn(&AppState, &str, &Value) -> Result<Value, (String, String)> + Send + Sync>;
 
 /// Whether the terminal may call `cmd`, before any argument is read: a command of `ALLOWED` (as a "full" device: Run,
 /// Stop, Continue and approvals too) or of `LOCAL`. A command of `HOST_ONLY` that isn't on `LOCAL` is the window's

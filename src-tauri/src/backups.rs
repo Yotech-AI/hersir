@@ -10,14 +10,13 @@
 //! Usable without a Tauri app (tests): the UI hears about changes through `AppState::notify`.
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use gizai_core::backups::{self as core, BackupEntry, BackupSettings, BackupStatus, LastError, Made, Reason, Running, Step};
 use gizai_core::ids;
-use tauri::{AppHandle, Manager};
 
-use crate::AppState;
+use crate::{App, AppState};
 use crate::runs::Note;
 
 /// The schedule's first check, after Gizai starts…
@@ -216,11 +215,10 @@ pub fn on_exit_request(st: &AppState, exit: impl FnOnce() + Send + 'static) -> b
     true
 }
 
-/// `on_exit_request` for the app (`run`'s exit): Gizai quits with `code` once the quit's snapshot has ended.
-pub fn quit_first(app: &AppHandle, code: i32) -> bool {
-    let Some(st) = app.try_state::<AppState>() else { return false };
+/// `on_exit_request` for the app (`quit::waits`): Hersir quits with `code` once the quit's snapshot has ended.
+pub fn quit_first(st: &AppState, app: &Arc<dyn App>, code: i32) -> bool {
     let app = app.clone();
-    on_exit_request(st.inner(), move || app.exit(code))
+    on_exit_request(st, move || app.quit(code))
 }
 
 /// The quit's snapshot, with On quit on and a folder that can be used now (one that can't is passed over quietly, as

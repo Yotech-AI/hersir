@@ -1,3 +1,5 @@
+// What the engine needs from the program it runs in: the window, notifications, the exit (GA-440).
+pub mod app;
 pub mod ask_lead;
 pub mod backups;
 pub mod bitbucket;
@@ -16,6 +18,7 @@ pub mod code;
 pub mod devdocs;
 pub mod docs_server;
 mod commands;
+mod desktop;
 pub mod editor;
 pub mod folders;
 pub mod git;
@@ -38,7 +41,7 @@ pub mod paste_guard;
 pub mod pasted;
 pub mod pending;
 pub mod pulls;
-mod quit;
+pub mod quit;
 // The Chief's readable copy of a file: its text as Markdown (GA-310), or a PDF LibreOffice makes (GA-311).
 pub mod readable;
 pub mod remote;
@@ -46,6 +49,8 @@ pub mod restore;
 pub mod run_cpu;
 pub mod run_memory;
 pub mod runs;
+// The tokio runtime the engine's own work runs on (GA-440).
+pub mod runtime;
 pub mod screenshots;
 pub mod shell_path;
 pub mod stream;
@@ -58,6 +63,7 @@ pub mod tools;
 mod tour;
 mod unsaved;
 pub mod update;
+mod web_content;
 pub mod webview_storage;
 pub mod worktrees;
 
@@ -65,8 +71,10 @@ use gizai_agents::env;
 use gizai_core::db::Db;
 use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
+
+pub use app::App;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -114,8 +122,8 @@ pub struct AppState {
     pub notify: Arc<dyn Fn(runs::Note) + Send + Sync>,
     /// Run and chat events waiting for their batch to the window (see `stream`).
     pub streams: Arc<stream::Streams>,
-    /// Shows desktop notifications and says whether the window is out of sight (see `notifications`). Shows nothing
-    /// until `run` sets the real one; tests set their own.
+    /// Shows desktop notifications and says whether the window is out of sight (see `notifications`): the app's, for data
+    /// opened with `open`. Shows nothing for `open_state`; tests set their own.
     pub desktop: notifications::Desktop,
     /// The Inbox as the notifications last saw it (see `notifications::watch`).
     pub inbox: Arc<notifications::Watch>,
@@ -316,6 +324,16 @@ pub fn open_state(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>) -
     open_data(dir, notify, true, None)
 }
 
+/// `open_state` for the program `app`, which holds the data folder's lock already (`take_data_dir`): what changes goes to its
+/// window (`app::ui_notifier`), and its notifications show on the desktop.
+pub fn open(dir: PathBuf, app: Arc<dyn App>, lock: std::fs::File) -> Result<AppState, String> {
+    let opened = Arc::new(OnceLock::new());
+    let mut st = open_data(dir, app::ui_notifier(app.clone(), opened.clone()), true, Some(lock))?;
+    let _ = opened.set(app::Opened { inbox: st.inbox.clone(), remote: st.remote.clone(), db: st.db.clone() });
+    st.desktop = app::desktop(&app);
+    Ok(st)
+}
+
 /// `open_state`, with or without the default agents on a first start, with the data folder's lock when the caller holds
 /// it already (`run`'s setup, which starts Hersir's log once it holds the lock: GA-281), else taking it. The log says
 /// once how long each part took (GA-191), so a slow start says where its time went.
@@ -480,26 +498,43 @@ impl Timed {
     }
 }
 
-/// The one notifier (GA-344): everything that changes something tells the window through it, the Tauri commands
-/// (`commands::changed`), the tools, runs and chats alike. What changed in the database is counted there too, whoever
-/// wrote it (`Db::change_seq`).
-fn ui_notifier(app: AppHandle) -> Arc<dyn Fn(runs::Note) + Send + Sync> {
-    Arc::new(move |note| {
-        // Tasks or chats changed: the desktop notifications look at the Inbox again. Not for your own change in the window.
-        if matches!(note, runs::Note::RowsChanged("tasks" | "chat_threads") | runs::Note::ChatChanged)
-            && let Some(st) = app.try_state::<AppState>()
-        {
-            notifications::poke(st.inner());
-        }
-        // GA-373: while the window shows another computer, that computer's events take the place of this one's own
-        if let Some(st) = app.try_state::<AppState>()
-            && remote::forward::hides(st.inner(), &note)
-        {
-            return;
-        }
+/// Hersir's app as the engine sees it (`App`): its window, its desktop notifications and its exit.
+struct Window {
+    app: AppHandle,
+    /// A headless test or screenshot run (`test_run`): its notifications aren't shown.
+    test_run: bool,
+}
+
+impl Window {
+    fn of(app: &AppHandle) -> Arc<dyn App> {
+        Arc::new(Window { app: app.clone(), test_run: test_run() })
+    }
+}
+
+impl App for Window {
+    fn tell(&self, note: runs::Note) {
+        let app = &self.app;
         let (name, payload) = note.event();
         let _ = app.emit(&name, payload);
-    })
+    }
+
+    fn show(&self, notice: notifications::Notice) {
+        desktop::show(&self.app, notice, self.test_run);
+    }
+
+    fn away(&self) -> bool {
+        desktop::window_away(&self.app)
+    }
+
+    /// As every way to quit: `RunEvent::ExitRequested` comes first (`run`).
+    fn quit(&self, code: i32) {
+        self.app.exit(code);
+    }
+}
+
+/// Headless test and screenshot runs (scripts/ui-test.sh, scripts/shot-cage.sh).
+fn test_run() -> bool {
+    ["HERSIR_SELFTEST", "HERSIR_ROUTE"].iter().any(|v| env::var_os(v).is_some())
 }
 
 /// Brings the main window back: unminimised, shown and focused. The tray's Open Gizai, starting Gizai again, the Dock
@@ -529,7 +564,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Quit Hersir completely", true, None::<&str>)?;
     // Hersir on your other computers (GA-325): the switch Use from other devices
     let remote = match app.try_state::<AppState>() {
-        Some(st) => Some(remote::tray_item(app, st.inner())?),
+        Some(st) => Some(remote_item(app, st.inner())?),
         None => None,
     };
     let menu = match &remote {
@@ -562,6 +597,22 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
         })
         .build(app)?;
     Ok(())
+}
+
+/// The tray's switch Use from other devices, made once with the tray. `Remote` keeps only a function that sets its text
+/// (`TrayText`), never the item.
+fn remote_item(app: &tauri::App, st: &AppState) -> tauri::Result<tauri::menu::MenuItem<tauri::Wry>> {
+    let item = tauri::menu::MenuItem::with_id(app, "remote", remote::tray_text(remote::is_on(st)), true, None::<&str>)?;
+    let (handle, shown) = (app.handle().clone(), item.clone());
+    // handed to the main thread without waiting for it (`set_text` itself waits): at quit the main thread waits for the
+    // doorbell's thread (`doorbell::stop`), which sets the text as its connection ends
+    st.remote.set_tray_text(Box::new(move |text| {
+        let shown = shown.clone();
+        let _ = handle.run_on_main_thread(move || {
+            let _ = shown.set_text(text);
+        });
+    }));
+    Ok(item)
 }
 
 /// macOS: the id of the app menu's own Quit item (see `mac_menu`).
@@ -757,15 +808,17 @@ pub fn run(background: bool) {
             if let (Some(label), Some(w)) = (data_label(&dir), app.get_webview_window("main")) {
                 let _ = w.set_title(&format!("Hersir ({label} data)"));
             }
-            // Headless test and screenshot runs.
-            let test_run = ["HERSIR_SELFTEST", "HERSIR_ROUTE"].iter().any(|v| env::var_os(v).is_some());
+            let test_run = test_run();
+            let window = Window::of(app.handle());
+            // The engine works on Tauri's runtime: one runtime in Hersir.
+            runtime::give(tauri::async_runtime::handle().inner().clone());
             // The data folder's lock first: a Hersir refused here (another one holds this data folder, from another login
             // session) says so where it was started, and keeps no log.
             let lock = match take_data_dir(&dir) {
                 Ok(lock) => lock,
                 Err(e) => {
                     eprintln!("hersir: {e}");
-                    quit::end_web_content(app.handle());
+                    web_content::end(app.handle());
                     std::process::exit(1);
                 }
             };
@@ -775,18 +828,16 @@ pub fn run(background: bool) {
             if let Err(e) = logs::start(&dir, !cfg!(debug_assertions) && !test_run) {
                 eprintln!("hersir: Hersir keeps no log of this start: {e}");
             }
-            let mut state = match open_data(dir.clone(), ui_notifier(app.handle().clone()), true, Some(lock)) {
+            let state = match open(dir.clone(), window.clone(), lock) {
                 Ok(s) => s,
                 Err(e) => {
                     eprintln!("hersir: {e}");
                     // it ends on purpose: the next start reports no unexpected end
                     logs::quit();
-                    quit::end_web_content(app.handle());
+                    web_content::end(app.handle());
                     std::process::exit(1);
                 }
             };
-            // Desktop notifications go to the desktop (a test run only writes them to stderr).
-            state.desktop = notifications::real(app.handle(), test_run);
             app.manage(state.clone());
             // Memory for agent runs (GA-202): from now on agent processes start in this Gizai's own slice on Linux, which
             // Settings → Runs limits; Gizai itself stays outside it.
@@ -803,8 +854,7 @@ pub fn run(background: bool) {
             }
             // Every minute Hersir's log says it is alive, with its runs at work and memory (GA-281).
             logs::watch(state.clone());
-            // After manage: quitting reads the state.
-            quit::on_signals(app.handle());
+            quit::on_signals(&state, &window);
             // The tray icon, with Open Gizai and Quit Gizai completely: closing the window only hides it.
             if let Err(e) = tray(app) {
                 eprintln!("hersir: the tray icon could not start: {e}");
@@ -1043,8 +1093,7 @@ pub fn run(background: bool) {
             // minutes (see `backups`; a second request quits at once).
             if let tauri::RunEvent::ExitRequested { api, code, .. } = &event
                 && (unsaved::quit_waits(app, code.unwrap_or(0))
-                    || quit::stop_agents_first(app)
-                    || backups::quit_first(app, code.unwrap_or(0)))
+                    || quit::waits(app.state::<AppState>().inner(), &Window::of(app), code.unwrap_or(0)))
             {
                 api.prevent_exit();
             }
@@ -1070,7 +1119,7 @@ pub fn run(background: bool) {
                 show_main(app);
             }
             if let tauri::RunEvent::Exit = event {
-                quit::end_web_content(app);
+                web_content::end(app);
                 // agents still at work and every terminal end now, at the same time, so none outlives Gizai; then what is
                 // still in the agent runs' slice (GA-211)
                 let terminals = quit::end_terminals(app.state::<AppState>().inner());
