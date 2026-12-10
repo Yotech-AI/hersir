@@ -16,9 +16,15 @@
 //! trusted. The window's chat, whose turns show no prompts, keeps one `--add-dir` per copy.
 //!
 //! GA-408: Claude Code gets one `--settings` of Hersir's (`claude_settings`), which adds only its `PreToolUse` hook
-//! (`hersir-mcp --hook`) and its status line (`hersir-mcp --status-line`), beside your own settings and hooks: no
-//! permission, no allow rule, no other setting. Codex gets no hook: its `PreToolUse` hook can't ask (only deny), and its
-//! web search runs at OpenAI, where no hook sees it.
+//! (`hersir-mcp --hook`), its status line (`hersir-mcp --status-line`) and `disableAgentView` (GA-439), beside your own
+//! settings and hooks: no permission, no allow rule, no other setting. Codex gets no hook: its `PreToolUse` hook can't ask
+//! (only deny), and its web search runs at OpenAI, where no hook sees it.
+//!
+//! GA-439: `disableAgentView` keeps the session in Hersir's terminal. Without it, `←` on an empty prompt (Claude Code's own
+//! overview of sessions, agent view) and `/bg` move the session to Claude Code's background service, which goes on with a
+//! copy of it outside the terminal. The copy has no Hersir tools, as the session's key works only for the terminal's own
+//! processes (GA-266), and a new session id, while the chat keeps the old one: the next `hersir chief` would go on from
+//! before the move, without what was said in the copy.
 use std::ffi::OsString;
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
@@ -60,7 +66,8 @@ pub struct ChiefCli {
     pub system_prompt: String,
     /// Claude Code: the MCP config file with Hersir's server (`SERVER`), user-only. Your own MCP servers load beside it.
     pub mcp_config: Option<PathBuf>,
-    /// GA-408, Claude Code: Hersir's `--settings` (`claude_settings`): its hook and its status line.
+    /// GA-408, Claude Code: Hersir's `--settings` (`claude_settings`): its hook, its status line and `disableAgentView`,
+    /// which keeps the session in this terminal (GA-439).
     pub settings: Option<String>,
     /// Codex: Hersir's MCP shim, which gets the socket and the key from Codex's environment (`SHIM_VARS`).
     pub shim: Option<PathBuf>,
@@ -108,7 +115,7 @@ impl ChiefCli {
         }
     }
 
-    /// `claude [--session-id <id> | --resume <id>] [--mcp-config <file>] [--settings <Hersir's hook and status line>]
+    /// `claude [--session-id <id> | --resume <id>] [--mcp-config <file>] [--settings <Hersir's settings>]
     /// [--model …] [--effort …] --append-system-prompt … [--add-dir <folders…>]
     /// [--disallowedTools=Edit(//<folder>/**),…]`.
     fn claude_args(&self) -> Vec<String> {
@@ -175,11 +182,13 @@ pub const HOOK_TIMEOUT_S: u64 = 5;
 
 /// GA-408: Hersir's settings for the Chief's Claude Code in a terminal (`--settings`, as JSON): a `PreToolUse` hook for every
 /// tool, `<shim> --hook <config>`, and the status line, `<shim> --status-line <config>`, each told the session's MCP config
-/// `config` (where it finds the socket and the key, as the shim does). Nothing else: no permission and no allow rule, so
-/// your own settings and hooks apply as they are, beside these. Each command is run by Claude Code's shell, so both paths
-/// are quoted for it (`shell_quote`). On Windows, where that shell is Git Bash or else PowerShell, the hook names the
-/// program and its arguments apart (`command` and `args`, which Claude Code runs without a shell), and both use the paths
-/// with forward slashes, which either shell takes.
+/// `config` (where it finds the socket and the key, as the shim does). GA-439: and `disableAgentView`, Claude Code's own
+/// setting that turns off its overview of sessions (agent view), `/bg` and its background service for this session, so it
+/// can't move out of Hersir's terminal, away from Hersir's tools and its chat. Nothing else: no permission and no allow
+/// rule, so your own settings and hooks apply as they are, beside these. Each command is run by Claude Code's shell, so
+/// both paths are quoted for it (`shell_quote`). On Windows, where that shell is Git Bash or else PowerShell, the hook
+/// names the program and its arguments apart (`command` and `args`, which Claude Code runs without a shell), and both use
+/// the paths with forward slashes, which either shell takes.
 pub fn claude_settings(shim: &Path, config: &Path) -> String {
     settings_json(shim, config).to_string()
 }
@@ -190,6 +199,7 @@ fn settings_json(shim: &Path, config: &Path) -> serde_json::Value {
     serde_json::json!({
         "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": run(HOOK_FLAG), "timeout": HOOK_TIMEOUT_S}]}]},
         "statusLine": {"type": "command", "command": run(STATUS_LINE_FLAG)},
+        "disableAgentView": true,
     })
 }
 
@@ -202,6 +212,7 @@ fn settings_json(shim: &Path, config: &Path) -> serde_json::Value {
         "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": shim, "args": [HOOK_FLAG, config],
                                                              "timeout": HOOK_TIMEOUT_S}]}]},
         "statusLine": {"type": "command", "command": status_line},
+        "disableAgentView": true,
     })
 }
 
