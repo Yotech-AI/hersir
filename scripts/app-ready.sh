@@ -14,7 +14,7 @@ gz_demo() {
 gz_sources() {
   find src index.html package.json package-lock.json vite.config.ts tsconfig.json Cargo.toml Cargo.lock \
     src-tauri/src src-tauri/build.rs src-tauri/Cargo.toml src-tauri/tauri.conf.json src-tauri/capabilities src-tauri/icons \
-    crates/*/src crates/*/migrations crates/*/Cargo.toml -type f "$@" 2>/dev/null
+    crates/*/src crates/*/migrations crates/*/build.rs crates/*/Cargo.toml -type f "$@" 2>/dev/null
 }
 
 gz_app() {

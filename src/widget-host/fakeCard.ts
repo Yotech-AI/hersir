@@ -1,5 +1,5 @@
 // GA-349, the stand-in host (development and QA only): made-up cards in the shape view_read gives a card
-// (src/widget/views.ts's CardData, src-tauri/src/tools/apps.rs), for the cards of the made-up board (fakeBoard.ts). Each
+// (src/widget/views.ts's CardData, the engine's tools/apps.rs), for the cards of the made-up board (fakeBoard.ts). Each
 // has a description and acceptance criteria in Markdown, comments and runs; a card an agent works on has a live output
 // that grows every second, cut to its last 200 lines as Hersir cuts it. It answers the card's writes as Hersir would:
 // comment_on_task, start_agent_run and stop_agent_run (move_task is the board's).

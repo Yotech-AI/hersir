@@ -7,7 +7,7 @@
   "assets": {
     "directory": "./site",
     // Every file at its own address, never sent on to another one: what the computers' daily check asks for
-    // (src-tauri/src/remote/check_web.rs) is what a phone gets.
+    // (hersir-engine's remote/check_web.rs) is what a phone gets.
     "html_handling": "none",
     // An address that is no file (/, /pair#...) gets index.html with 200, and the app finds its page itself.
     "not_found_handling": "single-page-application"

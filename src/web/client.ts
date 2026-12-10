@@ -9,7 +9,7 @@
 //   which `check_files` and `send_chat` take;
 // - `blob(hostId, answer)`: a file the host answered with (`open_file`, `remote_file`, `screenshot_bytes`).
 //
-// Like the desktop as a device (src-tauri/src/remote/noise.rs): a handshake that gets no answer in 10 seconds shows the
+// Like the desktop as a device (the engine's remote/noise.rs): a handshake that gets no answer in 10 seconds shows the
 // host as offline; a quiet session asks the host whether it is there every 20 seconds, and one that doesn't answer in 15
 // counts as offline; a call to a host that is off is refused with that host's sentence, and nothing is queued.
 import {
@@ -53,7 +53,7 @@ export type HostInfo = { id: string; name: string; state: HostState; message: st
 /** A host's answer that is a file. */
 export type BlobAnswer = { blob_id: string; bytes: number; sha256: string; mime: string; name?: string; salt: string };
 
-// ---- the hosts' sentences, word for word as src-tauri/src/remote/mod.rs ----
+// ---- the hosts' sentences, word for word as hersir-engine's remote/mod.rs ----
 export const removed = (host: string) => `This device was removed from ${host}.`;
 export const offline = (host: string) => `${host} is offline.`;
 export const remoteOff = (host: string) => `Remote use is off on ${host}.`;

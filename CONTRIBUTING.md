@@ -39,8 +39,8 @@ The Hersir you use keeps your real data. Don't run `./install.sh` to try a chang
 
 These are the rules in [CLAUDE.md](CLAUDE.md), which Hersir's own agents follow too:
 
-- Core logic lives in `crates/` and never imports Tauri.
-- `src-tauri/` is a thin adapter, and the UI talks to it only through `src/api.ts`.
+- Core logic lives in `crates/` and never imports Tauri. `crates/hersir-engine` is Hersir without its window, and CI fails when Tauri, GTK or WebKit comes into it, also through another crate (`node scripts/engine-deps.mjs`).
+- `src-tauri/` is a thin adapter around the engine: the window, the tray, the menu and the Tauri commands. The UI talks to it only through `src/api.ts`.
 - Tests first: write the failing test and watch it fail. The tests use the fake CLIs in `crates/gizai-agents/tests/` (`fake-claude*`), never a real one.
 - Code for one system goes behind `cfg(unix)`, `cfg(windows)` or `cfg(target_os = …)`, and leaves Linux's behaviour as it is. CI builds and tests every pull request on Linux, macOS and Windows.
 

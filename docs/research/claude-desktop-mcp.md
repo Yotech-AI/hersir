@@ -35,7 +35,7 @@ it with JSON-RPC over `postMessage`. The view can call the server's tools throug
 - **Results with more than text** (`Reply`, `Tools::reply`): `content` (one text), `structuredContent` and `_meta`.
 - **Views** (`AppView`, `Tools::apps`): the `ui://` resources, with their `_meta.ui` in both the list and the read.
 
-### Hersir's tools (`src-tauri/src/tools/apps.rs`)
+### Hersir's tools (`crates/hersir-engine/src/tools/apps.rs`)
 
 For Claude Desktop's token alone (the check GA-341 added for it), and only when it declared MCP Apps:
 
@@ -58,8 +58,8 @@ gets the tools. The view's `_meta.ui` is `{"prefersBorder": true}`, with no `csp
 ### The view (`src/widget`, `mcp-app.html`)
 
 - `npm run build` makes it (`vite build --mode mcp-app`, vite-plugin-singlefile) into one file,
-  `src-tauri/mcp-app/mcp-app.html`: about 507 KB, every script, style and font inside. `src-tauri/build.rs` embeds it in
-  Hersir. Built with cargo alone, Hersir serves a page that says the view wasn't built, and cargo warns.
+  `crates/hersir-engine/mcp-app/mcp-app.html`: about 507 KB, every script, style and font inside.
+  `crates/hersir-engine/build.rs` embeds it in Hersir. Built with cargo alone, Hersir serves a page that says the view wasn't built, and cargo warns.
 - It draws the board with the app's own `src/components/Board.tsx`, read-only (no dragging).
 - Its own bridge (`src/widget/bridge.ts`): `ui/initialize`, then `ui/notifications/initialized`; it takes
   `ui/notifications/tool-input`, `tool-result`, `tool-cancelled` and `host-context-changed`, and answers

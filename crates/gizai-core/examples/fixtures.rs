@@ -13,7 +13,8 @@
 //!
 //! Times are set back as they would read in use: the demo data 5 days ago, the runs from 2 days to 2 hours ago. Each
 //! command's answer has the shape the app's own command returns: gizai-core's types, and for the commands that live in
-//! src-tauri its structs mirrored by hand. The mock shifts every time in it by how long ago the file was written.
+//! the engine or the app their structs mirrored by hand. The mock shifts every time in it by how long ago the file was
+//! written.
 //! usage: cargo run -p gizai-core --example demo -- <dir>
 //!        cargo run -p gizai-core --example fixtures -- <dir> src/browser/fixtures.json
 use std::path::{Path, PathBuf};
@@ -36,7 +37,7 @@ const DATA: &str = "/home/you/.local/share/gizai-browser";
 /// Groene Fiets webshop's checkout and its repository on GitHub.
 const GFW_REPO: &str = "/home/you/Herd/groene-fiets-webshop";
 const GFW_GITHUB: &str = "https://github.com/groene-fiets/webshop";
-/// What a card without a branch shows on its Changes tab (`NO_BRANCH` in src-tauri/src/changes.rs).
+/// What a card without a branch shows on its Changes tab (`NO_BRANCH` in hersir-engine's changes.rs).
 const NO_BRANCH: &str = "No changes yet: the first run makes this card's branch.";
 
 /// Moves every time in the database from `from` to `to` back by `by` ms: each `…_at` column of every table, and the time
@@ -554,7 +555,7 @@ fn main() {
         ("resources/js/components/PriceSlider.tsx".to_string(), slider_diff), ("resources/js/pages/Products.tsx".to_string(), products_diff),
     ]));
 
-    // Settings (src-tauri/src/runs.rs: Settings), from what the database has saved and src-tauri's defaults.
+    // Settings (hersir-engine's runs.rs: Settings), from what the database has saved and its defaults.
     let shots = screenshots::limits(&db);
     let num = |key: &str, default: u64| settings::get::<u64>(&db, key).ok().flatten().unwrap_or(default);
     c.insert("get_settings".into(), json!({
@@ -607,10 +608,10 @@ fn main() {
     }));
     // Its restore (contract BR): none runs, none is ready and none was just done. mock.ts answers Restore's steps.
     c.insert("restore_status".into(), val(restore::RestoreStatus { state: "none".into(), ..Default::default() }));
-    // Hersir's own log (GA-281, src-tauri's logs::LogsInfo): this start's file, and no unexpected end.
+    // Hersir's own log (GA-281, hersir-engine's logs::LogsInfo): this start's file, and no unexpected end.
     c.insert("get_logs_info".into(), json!({"folder": format!("{DATA}/logs"), "current": format!("{DATA}/logs/hersir-2026-11-13T14-50-26Z.log"),
         "unexpectedEnd": null}));
-    // Settings → GitHub and Bitbucket (src-tauri's github::Status and bitbucket::BitbucketStatus): gh logged in, no Bitbucket login.
+    // Settings → GitHub and Bitbucket (the engine's github::Status, bitbucket::BitbucketStatus): gh logged in, no Bitbucket login.
     c.insert("github_status".into(), json!({"ghPath": "/usr/bin/gh", "ghVersion": "2.62.0", "ghProblem": null, "account": "jefsev",
         "accountProblem": null, "pushOver": "ssh", "login": null, "loginCommand": "gh auth login --hostname github.com --web"}));
     c.insert("bitbucket_status".into(), json!({"email": null, "hasToken": false, "account": null, "accountProblem": {"what": "No Bitbucket login yet",

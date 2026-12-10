@@ -1,7 +1,7 @@
 //! A log of every process Hersir ends (GA-369, docs/PLATFORMS.md). Why: on 26 Nov 2026 Brave and Claude desktop died
 //! on Jefsev's PC while a QA run loaded every core, and nothing said what had ended them. Each signal Hersir sends, and
 //! each process it ends another way (a cgroup's `cgroup.kill`, a Windows job, a program of its own it gives up on),
-//! writes one line to Hersir's log (stderr, which a release build points at its log file, `src-tauri/src/logs.rs`):
+//! writes one line to Hersir's log (stderr, which a release build points at its log file, hersir-engine's `logs.rs`):
 //!
 //! `2026-11-26T10:59:12Z hersir: SIGTERM to pid 12345 (chromium) in /user.slice/…/gizai-runs-1a2b3c4d.slice/gizai-0123456789abcdef.scope: a run left it running in its scope`
 //!

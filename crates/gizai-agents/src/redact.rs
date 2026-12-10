@@ -1,4 +1,4 @@
-//! Text from outside Hersir as Hersir's own log may show it (GA-281): users send us that log (`src-tauri/src/logs.rs`),
+//! Text from outside Hersir as Hersir's own log may show it (GA-281): users send us that log (the engine's `logs.rs`),
 //! so a password, key or token in git's or gh's words or in a command's error is left out first (`hidden`). A project's
 //! setup command, which can hold a secret as a plain argument that no rule here can tell from other words, isn't shown
 //! there at all: the log names it "the setup command" (`prepare::SETUP_COMMAND`). Plain text work, the same on every

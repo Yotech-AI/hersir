@@ -1,5 +1,5 @@
 //! Restore (GA-218): a snapshot in format 1 (`backups`, docs/backup-format.md) comes back as this computer's data. The
-//! app runs it in the background (src-tauri's `restore`), in three steps:
+//! app runs it in the background (hersir-engine's `restore`), in three steps:
 //!
 //! 1. *Check* (`check`): the manifest is format 1's and no newer Gizai's (its `format_version` and `schema_version`),
 //!    the database decompresses, matches its sha256, passes `PRAGMA integrity_check` and has the manifest's

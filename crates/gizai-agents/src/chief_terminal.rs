@@ -1,5 +1,5 @@
 //! GA-407: the Chief's CLI in a Hersir terminal (`hersir chief`, contract C2): Claude Code or Codex, interactive, with the
-//! CLI's own screen and its full tools. The app starts it in a terminal (src-tauri/src/chief_terminal.rs); this is its
+//! CLI's own screen and its full tools. The app starts it in a terminal (the engine's chief_terminal.rs); this is its
 //! command line, built as a chat turn's is (`claude::ClaudeArgs`, `cli::codex_args`), but interactive: no `-p`, no stream
 //! output, no prompt.
 //!

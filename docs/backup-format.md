@@ -1,6 +1,6 @@
 # Backups: format 1
 
-Hersir backs up your data as snapshots in a backups folder (GA-216). This page describes that folder as format 1: its layout, a snapshot's name, the manifest field by field, and how a snapshot is made and removed. Hersir Cloud's backups keep format 1's manifest, and a cloud restore writes a format-1 folder (see [For Hersir Cloud](#for-hersir-cloud)), so one restore reads both. The restore is GA-218's (see [Restore](#restore)). The code is `gizai_core::backups` and `gizai_core::restore`, and the app's side is `src-tauri/src/backups.rs` and `src-tauri/src/restore.rs`.
+Hersir backs up your data as snapshots in a backups folder (GA-216). This page describes that folder as format 1: its layout, a snapshot's name, the manifest field by field, and how a snapshot is made and removed. Hersir Cloud's backups keep format 1's manifest, and a cloud restore writes a format-1 folder (see [For Hersir Cloud](#for-hersir-cloud)), so one restore reads both. The restore is GA-218's (see [Restore](#restore)). The code is `gizai_core::backups` and `gizai_core::restore`, and the app's side is `crates/hersir-engine/src/backups.rs` and `crates/hersir-engine/src/restore.rs`.
 
 A snapshot holds only the database and the stored files it names (attachments and screenshots). Nothing from the OS keychain, a worktree, the logs (`runs/`, `chat/`), the Chief's code copies or `update/` goes into it. Snapshots are not encrypted: whoever can open the folder can read them, and a synced folder gets the data as it is.
 
@@ -302,7 +302,7 @@ The folder is then a format-1 backups folder: `gizai-backups.json`, `snapshots/<
 
 ### In the app
 
-`src-tauri/src/cloud.rs` (GA-359) uses the crate:
+`crates/hersir-engine/src/cloud.rs` (GA-359) uses the crate:
 
 - **Signing in**: `oauth::discover("<server>/api")`, `begin` with Hersir's desktop client id (no registration), `finish`, then `POST /devices` with this computer's device id, its name, platform, version, `kind: "desktop"` and new public keys. The token is renewed in its last 30 days. A 401 `removed` or `signed_out` signs the computer out and keeps the server's message as Cloud Backup's last error; `removed` and Sign out also forget the account key and the computer's keys.
 - **The keychain** (service `hersir`): `cloud/<account>/token`, `cloud/<account>/key` and `cloud/<account>/device`. The recovery code is never stored: the first computer keeps it in memory until its last group is typed back, then only the account key sealed by it goes to Hersir Cloud (`PUT /keys`).

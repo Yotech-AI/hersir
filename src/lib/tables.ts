@@ -1,5 +1,5 @@
 // Which tables each read shows (GA-190; research docs/research/performance.md F1, P2). After a write the backend sends
-// `rows-changed` with the table it wrote (src-tauri: commands.rs, runs.rs, chat.rs, tools/, …), and a screen reloads a
+// `rows-changed` with the table it wrote (the app's commands.rs, the engine's runs.rs, chat.rs, …), and a screen reloads a
 // read only when the notice names one of the read's tables. A read that isn't here reloads after any write, as before.
 //
 // The names are the notices' names, which aren't always the table written: "team" is an agent's MCP servers and tools

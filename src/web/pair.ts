@@ -1,5 +1,5 @@
 // Pairing this phone with a computer (research 3.13, 5.8's relay API; GA-397), as the desktop's `host_pair` does
-// (src-tauri/src/remote/pairing.rs, *on the device*):
+// (hersir-engine's remote/pairing.rs, *on the device*):
 //
 // 1. `whoShowed`: which of the account's computers showed the link or the code (`GET /devices`): the link names it, the
 //    code's 3-bit hint points at it. Its name is the screen's (S4: Pair with PC).

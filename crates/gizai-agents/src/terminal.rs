@@ -1,8 +1,8 @@
 //! Terminals (GA-133): your shell in a pseudo-terminal, as many as you open, kept in memory while Gizai runs and never
 //! written anywhere: no file, database row, log, Memory note or card gets what a terminal shows or is sent
 //! (docs/research/terminal.md §3.2, §5.5 and §5.6). Gizai's window and the terminal app on this computer (GA-404) are
-//! their only users; no agent or Chief tool reaches them. The app checks the folder first (src-tauri/src/terminal.rs).
-//! GA-407: the Chief's CLI runs in one too, started by the app in the Chief's own folder (src-tauri/src/chief_terminal.rs);
+//! their only users; no agent or Chief tool reaches them. The app checks the folder first (the engine's terminal.rs).
+//! GA-407: the Chief's CLI runs in one too, started by the app in the Chief's own folder (the engine's chief_terminal.rs);
 //! `tree` gives its program's process tree, to which the app binds the CLI's key for Hersir's tools.
 //! - A terminal is portable-pty's pseudo-terminal (ConPTY on Windows) with a shell in it (`os::user_shell`), started in
 //!   an Editor folder with the environment it is given (`environment`).

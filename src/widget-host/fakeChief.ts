@@ -1,5 +1,5 @@
 // GA-349, the stand-in host (development and QA only): a made-up chat with Hersir's Chief, answering ask_chief,
-// chief_reply and view_read {view: "chief"} as Hersir does (src-tauri/src/tools/desktop.rs, apps.rs). The first message
+// chief_reply and view_read {view: "chief"} as Hersir does (the engine's tools/desktop.rs, apps.rs). The first message
 // makes the chat From Claude Desktop; each message starts a turn of about 8 s, whose reply comes in bit by bit as the
 // draft and then is the Chief's message. A message typed in Hersir's chat (`fromHersir`) starts one too.
 import type { ChiefData, ChiefMessage } from "../widget/views";

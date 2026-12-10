@@ -1,12 +1,12 @@
 [package]
 name = "hersir-engine"
-description = "Hersir's engine: its data, start-up and background work (agents' runs, the Chief, Remote, the socket, backups), without a window"
+description = "Hersir engine: its data, start-up and background work (agents' runs, the Chief, Remote, the socket, backups), without a window (no Tauri)"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
 
 # Never tauri, a Tauri plugin, gtk or webkit2gtk, also not through another crate (GA-440): Hersir without its window builds
-# and runs on a system that has none of them.
+# and runs on a system that has none of them. scripts/engine-deps.mjs checks it, in CI for Linux, macOS and Windows.
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }

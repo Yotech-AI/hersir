@@ -7,7 +7,7 @@ export const RISK_BADGE: Record<string, string> = { low: "ok", medium: "warn", h
 export const TRANSPORT_LABEL: Record<string, string> = { stdio: "Command", http: "Address (HTTP)", sse: "Address (SSE)" };
 
 /** The highest risk among `tools` and one line about them, like "3 tools: 2 only read, 1 may delete or overwrite. High risk."
- * The same words as `summary` in src-tauri/src/mcp_servers.rs. */
+ * The same words as `summary` in hersir-engine's mcp_servers.rs. */
 export function toolsSummary(tools: McpToolView[]): { risk: string; text: string } {
   if (tools.length === 0) return { risk: "unknown", text: "Its tools aren't listed yet: List tools in Settings → MCP servers shows them." };
   const n = (r: string) => tools.filter((t) => t.risk === r).length;
@@ -17,7 +17,7 @@ export function toolsSummary(tools: McpToolView[]): { risk: string; text: string
   return { risk, text: `${tools.length} tool${tools.length === 1 ? "" : "s"}: ${parts.join(", ")}. ${RISK_LABEL[risk]}.` };
 }
 
-/** The warning when an MCP server is on and the agent may run npm or npx (`npm_warning` in src-tauri/src/mcp_servers.rs). */
+/** The warning when an MCP server is on and the agent may run npm or npx (`npm_warning` in the engine's mcp_servers.rs). */
 export function npmWarning(allowedTools: string[], anyOn: boolean): string | null {
   const risky = allowedTools.map((t) => t.replace(/ /g, "")).some((t) => t.startsWith("Bash(npm:") || t.startsWith("Bash(npx:") || t === "Bash(npm)" || t === "Bash(npx)");
   return anyOn && risky
@@ -25,7 +25,7 @@ export function npmWarning(allowedTools: string[], anyOn: boolean): string | nul
     : null;
 }
 
-/** The same warning when web search, fetching pages or the browser is on (`npm_web_warning` in src-tauri/src/mcp_servers.rs). */
+/** The same warning when web search, fetching pages or the browser is on (`npm_web_warning` in the engine's mcp_servers.rs). */
 export function npmWebWarning(allowedTools: string[], webOn: boolean): string | null {
   return npmWarning(allowedTools, webOn)
     ? "This agent may run npm or npx, and web search, fetching pages or the browser is on: a web page could try to make it run code. Take npm and npx out of its commands, or switch those off."
@@ -107,7 +107,7 @@ export const SIGN_IN_BY_LABEL: Record<string, string> = { "": "Hersir (it regist
 /** The form's hint when Claude Code signs in. */
 export const CLAUDE_CODE_SIGN_IN_HINT = "For a service that only lets known apps sign in, like Figma. Give the server the name it has in Claude Code, and sign Claude Code in once per account: in a terminal, run claude, type /mcp, pick the server and Authenticate. Hersir never reads Claude Code's sign-ins.";
 
-/** Why List tools is off for a server Claude Code signs in to (`CLAUDE_CODE_NO_LIST` in src-tauri/src/mcp_servers.rs). */
+/** Why List tools is off for a server Claude Code signs in to (`CLAUDE_CODE_NO_LIST` in the engine's mcp_servers.rs). */
 export const CLAUDE_CODE_NO_LIST = "Claude Code signs in to this server, so Hersir can't list its tools. An agent that has it on gets all of them.";
 
 /** A server's command line or address, to show in one line (never a value of its lines). */

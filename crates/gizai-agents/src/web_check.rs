@@ -1,7 +1,7 @@
 //! The check of the PWA that app.hersir.dev serves (GA-401; docs/research/hersir-cloud-personal.md 3.13, "The PWA's
 //! code"): is every file it serves in the signed release it says it is? A web app's code comes from its server every
 //! time, so whoever controls app.hersir.dev could serve code that uses the phones' keys; this shows it when that happens.
-//! The app decides when (src-tauri/src/remote/check_web.rs: once a day while Use from other devices is on); this is how.
+//! The app decides when (the engine's remote/check_web.rs: once a day while Use from other devices is on); this is how.
 //! - Each release has hersir-web-X.Y.Z.zip, which Release builds packs from npm run build:web with the list of every file
 //!   it serves and its sha256, hersir-web.json (scripts/web-release.mjs). The release's SHA256SUMS lists the zip, so the
 //!   release's signature covers it, and Deploy app.hersir.dev (.github/workflows/deploy-web.yml) serves exactly its files.

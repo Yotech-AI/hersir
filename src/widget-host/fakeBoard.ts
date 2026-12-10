@@ -1,5 +1,5 @@
 // GA-343, GA-345, GA-349, the stand-in host (development and QA only): a made-up board in the shape show and view_read give it
-// (src/widget/views.ts, src-tauri/src/tools/apps.rs), which changes as Hersir's board would: a card moves on, an agent
+// (src/widget/views.ts, the engine's tools/apps.rs), which changes as Hersir's board would: a card moves on, an agent
 // starts or stops. It keeps a change counter, as Hersir's change feed does, so it answers board_changes too.
 import type { BoardCard, BoardData, Changes } from "../widget/views";
 

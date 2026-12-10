@@ -22,7 +22,7 @@ import "./host.css";
 const PROTOCOL = "2026-01-26";
 const APP_URI = "ui://hersir/app.html";
 const NOT_RUNNING = "Open Hersir first: Claude Desktop reaches your board through the Hersir app on this computer, and it isn't running.";
-/** show as Hersir lists it to Claude Desktop (src-tauri/src/tools/apps.rs). */
+/** show as Hersir lists it to Claude Desktop (hersir-engine's tools/apps.rs). */
 const SHOW = {
   name: "show",
   description: "Shows the user Hersir's board, a card or the Chief's thread inside this chat. Use it when the user wants to see the board or a "

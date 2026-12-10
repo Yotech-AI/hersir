@@ -81,7 +81,7 @@ eyebrow ("Step 2 of 4").
 
 - Heading **Welcome to Hersir**, then the line under it.
 - Two fields side by side (each 310): **Your name**, filled in with the login name (`display_name()` in
-  `src-tauri/src/lib.rs`: `$USER` with a capital, `%USERNAME%` on Windows, for example `Jefsev`), and **Team name**,
+  `crates/hersir-engine/src/data.rs`: `$USER` with a capital, `%USERNAME%` on Windows, for example `Jefsev`), and **Team name**,
   empty with the placeholder `My team`. The cursor waits in Team name (Focus in the frame), since the name is there.
 - Under them: "Your team starts with five agents" and the five agents the seed adds (`DEFAULT_AGENTS` in
   `crates/gizai-core/src/seed.rs`) as `.agent-chip`s.
@@ -92,7 +92,7 @@ eyebrow ("Step 2 of 4").
 
 - "Found on this computer" with **Look again** on the right (ghost, small, `refresh-cw`), then a panel with a row per CLI
   found: the tick, its name, its program in t-code on the right. Claude Code, Codex, Gemini, OpenCode, Cursor Agent and
-  Crush are the ones Hersir knows (`KNOWN` in `src-tauri/src/clis.rs`, plus the built-in Claude Code).
+  Crush are the ones Hersir knows (`KNOWN` in `crates/hersir-engine/src/clis.rs`, plus the built-in Claude Code).
 - Claude Code's tick is on and can't change ("· Built in"): Settings → Coding CLIs always has it. The others found start
   ticked; Next adds the ticked ones to Settings → Coding CLIs.
 - Under the list, the known CLIs not found, in one line.
@@ -272,7 +272,7 @@ Hersir already has, unchanged. **Example**: a value that depends on the computer
 | List head | Found on this computer | New |
 | List head, button | Look again | GA-164 (its words for the no-Claude-Code state, used here too) |
 | Row | Claude Code · Built in | App (the name); New ("Built in") |
-| Rows | Codex · Gemini · OpenCode (also Cursor Agent, Crush) | App (`KNOWN` in `src-tauri/src/clis.rs`) |
+| Rows | Codex · Gemini · OpenCode (also Cursor Agent, Crush) | App (`KNOWN` in `crates/hersir-engine/src/clis.rs`) |
 | Rows, right | /home/jefsev/.local/bin/claude, /home/jefsev/.npm-global/bin/codex, /home/jefsev/.npm-global/bin/gemini, /home/jefsev/.opencode/bin/opencode | Example (the program found) |
 | Under the list | Not found: Cursor Agent and Crush. You can add a CLI later in Settings → Coding CLIs. | New (the names are the ones not found, joined with commas and "and") |
 | Field label | Your agents build and test with | New (GA-164: "pick the one the agents build and test with") |

@@ -1,7 +1,7 @@
 //! A card's changes, from local git (GA-106): which files it changed with their counts, and each file's texts before and
 //! after with git's own hunks between them (`git diff -U0`), so the Changes view, its file list and GitHub agree.
 //!
-//! The app picks where a card's changes come from (`src-tauri/src/changes.rs`), in this order: its worktree against its
+//! The app picks where a card's changes come from (the engine's `changes.rs`), in this order: its worktree against its
 //! merge base with main (`of_worktree`, uncommitted and untracked files included), else its branch (`between`), else the
 //! range saved at its merge (`saved_range`), else its merge commit on main against its first parent
 //! (`find_merge_commit`, `between`), else the pull request's diff from GitHub or Bitbucket (`parse_patch`).

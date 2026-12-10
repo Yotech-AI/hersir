@@ -124,8 +124,8 @@ fn memory_status() -> Option<windows_sys::Win32::System::SystemInformation::MEMO
 }
 
 /// The slice for the agent runs of the Gizai whose data folder is `data_dir`: `gizai-runs-` and the first 8 hex digits
-/// of the SHA-256 of the folder's path (the same folder however it is spelled, as the data folder's key in
-/// `src-tauri/src/lib.rs`), so a test Gizai with its own data folder never touches the slice of the Gizai its agents run
+/// of the SHA-256 of the folder's path (the same folder however it is spelled, as the data folder's key in gizai-mcp's
+/// `paths.rs`), so a test Gizai with its own data folder never touches the slice of the Gizai its agents run
 /// in. The dashes put it in `gizai.slice` and `gizai-runs.slice`, which systemd makes when it is first used.
 pub fn slice_name(data_dir: &Path) -> String {
     use sha2::{Digest, Sha256};

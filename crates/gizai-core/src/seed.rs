@@ -279,7 +279,7 @@ fn builder_as(text: &str, name: &str, job: &str) -> String {
     format!("You are the {name} Agent in Hersir's Software team. {job} {after_job}\n{rest}")
 }
 
-/// Gizai's default allowed commands: an agent without a list of its own runs with these (`src-tauri`'s runs), and each
+/// Gizai's default allowed commands: an agent without a list of its own runs with these (the engine's `runs`), and each
 /// role's list starts from them (`role_tools`); the agent form has the same list (`src/lib/agents.ts`). The read-only
 /// helpers near the end are the ones agents use in pipes; `sleep` lets an agent wait in the foreground (for CI, a release
 /// or a deploy) between checks, as "How this run works" tells it.
@@ -291,7 +291,7 @@ pub const DEFAULT_TOOLS: [&str; 29] = [
 ];
 
 /// GA-323: the entries of Gizai's default list (`DEFAULT_TOOLS`) that run no other command and write no file, the only new
-/// commands the Chief may give an agent from chat at once (`create_agent` and `update_agent`'s allowed_tools, in src-tauri's
+/// commands the Chief may give an agent from chat at once (`create_agent` and `update_agent`'s allowed_tools, in the engine's
 /// tools); any other entry the agent doesn't have yet waits for the user's Approve. Left out, as each can run another
 /// command, at once or later: npm, npx, composer, cargo and pytest (they run a project's scripts and code), php (an
 /// interpreter), ./vendor/bin/* (any program in that folder), rg (`--pre` runs a command on each file), sort

@@ -1,4 +1,4 @@
-//! Updates from GitHub Releases. The app decides when (src-tauri/src/update.rs); this is how.
+//! Updates from GitHub Releases. The app decides when (hersir-engine's update.rs); this is how.
 //! - The release check asks GitHub for the latest release with curl: no login, and nothing is sent about you or your
 //!   work. GitHub answers `/releases/latest` with the newest release that is neither a draft nor a pre-release, and the
 //!   files attached to it. Only a signed release (one with hersir-X.Y.Z.sig) is offered.

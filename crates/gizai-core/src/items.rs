@@ -1,4 +1,4 @@
-//! GA-435: Hersir's items as the Chief's Claude Code lists them after `@` (MCP resources, `src-tauri`'s `tools::items`):
+//! GA-435: Hersir's items as the Chief's Claude Code lists them after `@` (MCP resources, the engine's `tools::items`):
 //! every card that isn't archived, then each project, client, agent, person and doc, read at once with only what their
 //! rows show. Each kind is the set the Chief's read tools find, in their order: the cards of `tasks::list` (done and
 //! cancelled ones too), the projects of `projects::list`, the clients of `clients::list`, the agents of

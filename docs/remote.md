@@ -13,16 +13,17 @@ relays them, and this page has them as they are now.
 | The relay's calls, the `HP-` code and the MACs, the Noise session and its frames, the Pusher-protocol client | `crates/gizai-cloud-client/src/{relay,pairing,noise,pusher}.rs` |
 | A blob: its sealing, upload and download | `crates/gizai-cloud-client/src/blob.rs` |
 | The fake Hersir Cloud's relay, its blobs and Reverb | `crates/gizai-cloud-client/src/fake_relay.rs` |
-| The switch, keep-awake, the tray, the commands and events | `src-tauri/src/remote/mod.rs` |
-| The connection to Reverb (the doorbell) | `src-tauri/src/remote/doorbell.rs` |
-| Pairing, `remote_devices` and `remote_hosts` | `src-tauri/src/remote/pairing.rs` |
-| The sessions, calls and what ends them | `src-tauri/src/remote/noise.rs` |
+| The switch, keep-awake, the tray's item and the events | `crates/hersir-engine/src/remote/mod.rs` |
+| The window's commands for it | `src-tauri/src/commands/remote.rs` |
+| The connection to Reverb (the doorbell) | `crates/hersir-engine/src/remote/doorbell.rs` |
+| Pairing, `remote_devices` and `remote_hosts` | `crates/hersir-engine/src/remote/pairing.rs` |
+| The sessions, calls and what ends them | `crates/hersir-engine/src/remote/noise.rs` |
 | What a host runs for a device: the allowlist, the two forms' fields, `remote_log` | `src-tauri/src/remote/dispatch.rs` |
-| The host's events in the session: `watch`, the 250 ms batches | `src-tauri/src/remote/events.rs` |
-| The desktop as a device: the window's commands for another host, `host_select` | `src-tauri/src/remote/forward.rs` |
-| Files in and out: uploads, `remote:` paths, blob answers | `src-tauri/src/remote/files.rs` |
-| The host's directory, `repo_elsewhere` | `src-tauri/src/remote/directory.rs` |
-| Pushes to the phone: who gets one, `remote_push_set` (GA-399) | `src-tauri/src/remote/push.rs`, `src-tauri/src/notifications.rs` |
+| The host's events in the session: `watch`, the 250 ms batches | `crates/hersir-engine/src/remote/events.rs` |
+| The desktop as a device: the window's commands for another host, `host_select` | `crates/hersir-engine/src/remote/forward.rs`, `src-tauri/src/remote/invoke.rs` |
+| Files in and out: uploads, `remote:` paths, blob answers | `crates/hersir-engine/src/remote/files.rs` |
+| The host's directory, `repo_elsewhere` | `crates/hersir-engine/src/remote/directory.rs` |
+| Pushes to the phone: who gets one, `remote_push_set` (GA-399) | `crates/hersir-engine/src/remote/push.rs`, `crates/hersir-engine/src/notifications.rs` |
 | A push's key, its sealed body and `POST /push`; the test vector | `crates/gizai-cloud-client/src/push.rs`, `crates/gizai-cloud-client/tests/push-vector.json` |
 | The phone's side of pushes: the service worker, Allow notifications, installing (GA-400) | `src/web/sw.ts`, `src/web/push.ts`, `src/web/notify.ts`, `src/web/WebSettings.tsx`, `public/` |
 | The tables (schema 26) | `crates/gizai-core/migrations/0026_remote.sql` |
@@ -373,7 +374,7 @@ that is removed gets "This device was removed from PC." (`refused`); without a b
 "on": true or false." (`failed`). The PWA subscribes with Hersir Cloud itself (`PUT /devices/me/push`).
 
 **What sends one**: only the Chief's chats, from the same places as the desktop's notifications
-(`src-tauri/src/notifications.rs`):
+(`crates/hersir-engine/src/notifications.rs`):
 
 | `kind` | When | Under | Title (PC is the host's name) | Body |
 |---|---|---|---|---|

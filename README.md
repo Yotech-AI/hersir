@@ -151,9 +151,26 @@ A performance card runs `scripts/perf.sh` on `main` and on its branch, on the sa
 
 The capture makes the stills of each feature: Hersir with made-up data in a headless compositor, scene by scene, in dark and light, with a `scenes.json` of what each step clicked. The website's repository makes hersir.dev's pictures from them.
 
-On every pull request and every push to `main`, CI (`.github/workflows/ci.yml`) builds Hersir and runs `cargo test --workspace` and `npm test` on Linux, macOS (Apple silicon) and Windows, and checks the install scripts there. A pull request that changes an install script also installs Hersir with the one line on Ubuntu, Fedora, Arch Linux, openSUSE Tumbleweed, macOS and Windows (`.github/workflows/install.yml`). A pull request into `main` that changes nothing but Hersir's version, a release's first step, skips both, and its checks pass within a minute or two: the release's pull request into `production` runs them in full (`docs/RELEASING.md`). Once each release is signed, and every week, hersir.dev's own lines install it on Ubuntu, macOS and Windows (`.github/workflows/one-line.yml`).
+On every pull request and every push to `main`, CI (`.github/workflows/ci.yml`) builds Hersir and runs `cargo test --workspace` and `npm test` on Linux, macOS (Apple silicon) and Windows, and checks the install scripts there. It also checks that Hersir's engine needs no window (see [Repository layout](#repository-layout)). A pull request that changes an install script also installs Hersir with the one line on Ubuntu, Fedora, Arch Linux, openSUSE Tumbleweed, macOS and Windows (`.github/workflows/install.yml`). A pull request into `main` that changes nothing but Hersir's version, a release's first step, skips both, and its checks pass within a minute or two: the release's pull request into `production` runs them in full (`docs/RELEASING.md`). Once each release is signed, and every week, hersir.dev's own lines install it on Ubuntu, macOS and Windows (`.github/workflows/one-line.yml`).
 
 [CLAUDE.md](CLAUDE.md) has the rules for working in this repository, [docs/HANDOFF-2026-10-07.md](docs/HANDOFF-2026-10-07.md) explains how it is built, and [docs/RELEASING.md](docs/RELEASING.md) how a release is made.
+
+### Repository layout
+
+- `crates/`: Hersir without its window, in Rust.
+  - `hersir-engine`: the engine, all that Hersir does without a window: opening its data folder, starting and quitting, the agents' runs, the Chief's chat, Remote, the socket that `hersir-tui` and `hersir-mcp` use, notifications, backups and updates.
+  - `gizai-core`: the database and the board's rules.
+  - `gizai-agents`: the coding CLIs, git and worktrees, terminals, and what differs per system.
+  - `gizai-docs`: a project's docs index.
+  - `gizai-mcp`: the MCP protocol, and the program `hersir-mcp`.
+  - `gizai-cloud-client`: Hersir Cloud's client.
+  - `hersir-tui`: Hersir in the terminal.
+- `src-tauri/`: the app around the engine, built with Tauri: the window, the tray, the menu, and the commands the UI calls.
+- `src/`: the UI, in React and TypeScript. It calls the app only through `src/api.ts`.
+- `scripts/`: the one-line installers, the headless UI tests, the benchmark, and what a release needs. `packaging/` has the AUR, Homebrew and Scoop packages.
+- `docs/`, and `design/` with the design tokens and the logo.
+
+The engine has to run on a computer without a window, so it never uses Tauri, GTK or WebKit, also not through another crate. What it needs from the app, like showing a notification, goes through its `App` trait. `node scripts/engine-deps.mjs` checks its crates for Linux, macOS and Windows, and CI runs it on every pull request, with the engine's tests (`cargo test -p hersir-engine`) on a Linux without GTK and WebKitGTK.
 
 ## Licence
 

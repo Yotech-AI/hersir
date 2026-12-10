@@ -1,4 +1,4 @@
-// GA-343, GA-345: the board as show and view_read give it (views.ts, src-tauri/src/tools/apps.rs), and what the app's
+// GA-343, GA-345: the board as show and view_read give it (views.ts, hersir-engine's tools/apps.rs), and what the app's
 // Board (src/components/Board.tsx) draws from it. A column is known by its place, a card by its identifier.
 import { generateNKeysBetween } from "fractional-indexing";
 import type { Task, WorkflowState } from "../types";

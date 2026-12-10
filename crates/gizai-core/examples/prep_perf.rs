@@ -618,7 +618,7 @@ fn link_repo(db: &Db, you: &str, repo: &Path) {
 }
 
 /// --editor: <dir>/big (made once), <dir> as the Editor folder, and big's id as the Editor lists it (its canonical path),
-/// with HOME and XDG_DATA_HOME as the app reads them (`Places`, as src-tauri/src/editor.rs builds it). Else why not.
+/// with HOME and XDG_DATA_HOME as the app reads them (`Places`, as hersir-engine's editor.rs builds it). Else why not.
 fn editor_folder(db: &Db, data: &Path, dir: &Path) -> Result<String, String> {
     let big = dir.join("big");
     if tracked(&big) != BIG_FILES + 1 {

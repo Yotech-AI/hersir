@@ -3,7 +3,7 @@
 # A web app's code comes from its server every time, so whoever controls app.hersir.dev could serve code that uses the
 # phones' keys. So app.hersir.dev serves only a signed release's PWA, its files exactly as Release builds
 # (release-builds.yml) packed them in hersir-web-X.Y.Z.zip, which the release's SHA256SUMS lists and its signature covers.
-# Every computer with Use from other devices on checks once a day that it does (src-tauri/src/remote/check_web.rs).
+# Every computer with Use from other devices on checks once a day that it does (crates/hersir-engine/src/remote/check_web.rs).
 # - A published release starts it at once. Its one job, deploy-web, runs in the environment pwa, which waits for
 #   Jeffrey's approval: he approves it once he has signed the release (scripts/sign-release.sh). It is a workflow of its
 #   own, not a job of Release builds: a run that waits for approval is still going, and sign-release.sh signs only once

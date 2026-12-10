@@ -1,4 +1,6 @@
-# Builds and tests Gizai on Linux, macOS (Apple silicon) and Windows, on every pull request and every push to main.
+# Builds and tests Gizai on Linux, macOS (Apple silicon) and Windows, on every pull request and every push to main. Its
+# engine, crates/hersir-engine, has to run without a window: on each system nothing of Tauri's, GTK's or WebKit's may
+# come into it, and on Linux it builds and passes its tests before GTK and WebKitGTK are installed.
 # A pull request into main that only bumps Gizai's version passes without building or testing (the "Version only?"
 # step). When one changes the AUR package (packaging/), install.sh or this workflow, Arch Linux builds, checks and
 # installs the AUR package too (the arch job). When one changes the Homebrew formula (packaging/homebrew), install.sh
@@ -62,13 +64,13 @@ jobs:
           git config --global user.email "ci@gizai.invalid"
           git config --global init.defaultBranch main
 
-      # What Tauri 2 needs on Linux (the packages install.sh names for Debian and Ubuntu), and D-Bus for the keychain.
-      - name: Linux packages
+      # What Hersir's engine needs on Linux: a C compiler, and D-Bus for the keychain. What the window needs comes after
+      # the engine's own tests, below.
+      - name: Linux packages for the engine
         if: steps.version.outputs.only != 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-            librsvg2-dev libssl-dev libxdo-dev libdbus-1-dev build-essential pkg-config patchelf curl wget file
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev build-essential pkg-config
 
       - uses: actions/setup-node@v4
         if: steps.version.outputs.only != 'true'
@@ -81,6 +83,29 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         if: steps.version.outputs.only != 'true'
+
+      # GA-440: the engine runs without a window, so no crate of Tauri's, GTK's or WebKit's may come into it, also not
+      # through another crate.
+      - name: No window in the engine
+        if: steps.version.outputs.only != 'true'
+        run: node scripts/engine-deps.mjs
+
+      # On a Linux that has no GTK and no WebKitGTK yet. The engine says here that its two built pages are missing, as
+      # npm run build comes later, and has the stand-ins.
+      - name: The engine's tests without GTK and WebKitGTK
+        if: steps.version.outputs.only != 'true' && runner.os == 'Linux'
+        run: |
+          for lib in gtk+-3.0 webkit2gtk-4.1; do
+            if pkg-config --exists "$lib"; then echo "$lib is installed already, so this would prove nothing."; exit 1; fi
+          done
+          cargo test -p hersir-engine --no-fail-fast
+
+      # What Tauri 2 needs on Linux: with the engine's packages above, the ones install.sh names for Debian and Ubuntu.
+      - name: Linux packages for the window
+        if: steps.version.outputs.only != 'true' && runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libxdo-dev patchelf curl wget file
 
       # The install scripts parse, and their checks pass (--check and -Check install nothing). On macOS install.sh must
       # work with the system's own bash, 3.2; install.ps1 with Windows PowerShell 5.1 (what an update runs) and 7. On

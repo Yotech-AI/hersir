@@ -1,4 +1,4 @@
-// GA-345: what Hersir's view in Claude Desktop's chat gets from its tools (src-tauri/src/tools/apps.rs), word for word as
+// GA-345: what Hersir's view in Claude Desktop's chat gets from its tools (the engine's tools/apps.rs), word for word as
 // the card's contract has it, so GA-349's card and Chief views build on these types.
 //
 // - `show {view, id?}` (the model's): `structuredContent` {view, id, data}.

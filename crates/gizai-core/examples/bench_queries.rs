@@ -50,8 +50,8 @@ fn main() {
     ))).unwrap();
     let now = ids::now_ms();
     let today_end = now - now.rem_euclid(DAY) + DAY;
-    // The board check's context, as src-tauri/src/board.rs builds it: no pull is paused without the app, and "Runs at
-    // once" is 3 until it is set (src-tauri's DEFAULT_MAX_CONCURRENT).
+    // The board check's context, as hersir-engine's board.rs builds it: no pull is paused without the app, and "Runs at
+    // once" is 3 until it is set (hersir-engine's DEFAULT_MAX_CONCURRENT).
     let cx = Context {
         now, pull_paused: HashMap::new(), agents_paused: settings::get(&db, "agents_paused").unwrap().unwrap_or(false),
         max_concurrent: settings::get(&db, "max_concurrent_runs").unwrap().unwrap_or(3), lead_id: Some(lead.clone()), memory_wait: None,

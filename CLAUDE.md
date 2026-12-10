@@ -34,7 +34,8 @@ Background, only when the card needs it:
 - **Commands:** run `source scripts/env.sh` before any cargo or npm command. In a worktree it shares the main checkout's download caches, and it uses `sccache` when that is installed.
 - **Layering:**
   - Core logic lives in `crates/` and never imports Tauri.
-  - `src-tauri/` is a thin adapter.
+  - `crates/hersir-engine` is Hersir without its window: the app state, the data folder and its lock, the background work, and the one `start` and `end` of it all. It never uses Tauri, GTK or WebKit, also not through another crate (`node scripts/engine-deps.mjs` checks it, in CI too). What it needs from the app goes through its `App` trait.
+  - `src-tauri/` is a thin adapter around the engine: the window, the tray, the menu, the Tauri commands (`src-tauri/src/commands.rs` and `commands/`) and `remote/dispatch.rs`. Something new goes in the engine unless only a window needs it.
   - The UI talks to it only through `src/api.ts`.
 - **TDD:** write the failing test first and watch it fail. Before you say you're done, run:
   - `cargo test --workspace`

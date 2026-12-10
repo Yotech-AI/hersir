@@ -117,7 +117,7 @@ Hersir Cloud's snapshots use the format of [docs/backup-format.md](backup-format
 **App:**
 
 - New crate `crates/gizai-cloud-client` (no Tauri): sign-in, token refresh, the keychain, encrypt and decrypt, upload and download.
-- A scheduler in `src-tauri`: back up on change (debounced), daily and on quit, and only when the plan allows.
+- A scheduler in `crates/hersir-engine`: back up on change (debounced), daily and on quit, and only when the plan allows.
 - A local-only table `cloud_link` (account id, workspace id = `orgs.id`, keychain entry, last cursor). It is never synced.
 - Settings → **Hersir Cloud**: sign in or out, plan badge, *Back up now*, history, *Restore on this machine*, *Manage plan* (opens the web account page; there is no payment UI in the app).
 

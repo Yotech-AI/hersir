@@ -6,7 +6,7 @@
 //! Settings name the folder (a USB disk, or a folder Dropbox or Syncthing keeps), how often (daily, weekly or only by
 //! hand), On quit and how many to keep. Several computers may share one folder: each writes and removes only its own
 //! snapshots, and a blob goes only when no manifest names it and it hasn't been modified for 7 days. No Tauri: the
-//! schedule, the quit and the events are src-tauri's `backups`.
+//! schedule, the quit and the events are hersir-engine's `backups`.
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{self, Read, Write};
