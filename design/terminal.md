@@ -1172,11 +1172,67 @@ A part of its own, not of a view: `>card add` asks with it, and GA-414 reuses it
 - A form of **one question** (the title, a comment, Continue's note) has no summary: Enter does it. A form of **no
   question** is a confirmation (`Form::confirm`): Enter does it, Esc doesn't.
 
+- **A form with a `Guide`** (GA-444, the first-time setup) looks things up while it asks and makes its answers in steps:
+  see The first-time setup. There Esc goes back a question and closes the form only on the first question and the summary.
+
 **`>card add`** asks: the project (the one the board shows, else the first of the board's team), the title (needed), the
 column (the team's first), the assignee (the first active agent on that column, as `suggest_agent` answers for a card
 with nobody assigned; else Nobody), labels, priority (none), testing (On), the description and the acceptance criteria.
 Enter on the summary makes the card (`create_task`) and opens it; Hersir's refusal keeps the summary open with its
 sentence.
+
+### The first-time setup (`setup.rs`, GA-444)
+
+```text
+┌ Welcome to Hersir ───────────────────────────────────────────────────────────┐
+│ Start with the Chief                                                         │
+│ Your name                Erwin                                               │
+│ Projects folder          /home/erwin/projects                                │
+│ Repositories             4 projects for 2 clients                            │
+│ Team                     Software team                                       │
+│ What your agents may do  Careful                                             │
+│ Tools from Claude Code   None                                                │
+│                                                                              │
+│ Your first message to the Chief:                                             │
+│ Hi! I just installed Hersir. It added these projects from                    │
+│ /home/erwin/projects:                                                        │
+│ - api (API), for Groene Fiets                                                │
+└ PgDn: 9 more lines ──────────────────────────────────────────────────────────┘
+ Enter starts · Esc closes the setup · ↓ changes an answer
+```
+
+The window's onboarding as one form, over the board, when hersir-tui starts and `onboarding_pending` is true: never with
+`--demo` or in `hersir-tui chief`. Its rules and texts are the window's (`onboarding.rs` is `src/lib/onboarding.ts` in
+Rust: a change to one is a change to both), and every question starts with the window's default.
+
+| Question | Starts with | Says |
+|---|---|---|
+| Your name | your name as Hersir has it; needed | the coding CLIs found, your GitHub account, where to get Claude Code when it isn't installed, and that a backup is restored in the window |
+| Projects folder | the usual folder in your home folder that holds a repository; empty: no projects | how many repositories it holds, or what is wrong with it (the scan's sentence). Tab completes and looks there; a folder without repositories says so once, and the next Enter goes on |
+| Repositories | the ones active in the last 90 days, ticked | the window's groups and order: name, client (or `your own work`), stack and last activity. A project already is in `text-3` and can't be ticked. Asked only when the folder has any |
+| Team | Software team | each template with the agents it brings |
+| What your agents may do | Careful | the window's levels, only those that can be picked now |
+| Tools from Claude Code | none | each MCP server Hersir doesn't have: its name here (`github-2` when `github` is taken), the Claude Code it is in, its command or address. Asked only when there are any |
+
+- **Looking things up** happens while the first question is asked, without holding up the screen (`job.rs`,
+  `Source::start`); Enter there waits for it and then goes on by itself. gh is waited for at most 4 seconds.
+- **Its boxes:** over a line of text, a paragraph per thing found, then the keys. A list has its keys in its bottom border
+  and, when a row is wider than the list, the chosen one in full under the rows (three lines kept for it). The count of
+  matches shows only once something is typed.
+- **The summary:** the answers, then what went wrong in `danger`, then the first message to the Chief, whole: PgDn, PgUp and
+  the wheel scroll it, and the bottom border says how many lines there are more. The first row is `Start with the Chief`, or
+  `Add my projects` without Claude Code (then no message shows, as none is sent). Another folder forgets the repositories
+  ticked: that question comes first, then the summary.
+- **Start** does what the window's `finish` does, in its order, and the bottom line says what (`Adding webshop, 2 of 4`).
+  Meanwhile no key changes anything, but Ctrl+C still closes hersir-tui. It first asks `onboarding_pending` again: set up
+  meanwhile in the window, it makes nothing and says `Hersir is set up already.` A failure shows in the summary; what was
+  made stays, and the next Start skips it.
+- **After it:** the Chief's chat, or the board with why there is none.
+- **A note** (`Reply::Note`): what happened, in a box over the status bar until the next key or click, in as many lines as it
+  takes: `Setup closed. >setup opens it again, >setup skip leaves it for good.`, `Hersir is set up already.`, why there is no
+  chat. The status line would cut these at 80 columns, and nothing is wrong, so it isn't in `danger`.
+
+`scripts/try-setup.sh --terminal` tries it on test data.
 
 ## Hand-offs (GA-411)
 
@@ -1640,6 +1696,8 @@ commands here and in its view's module.
 | `>settings [section]` | Settings; with a section, that one |
 | `>sidebar` | Show or hide the sidebar |
 | `>edit [project]` | Open a file of the project's folder in your editor |
+| `>setup` | The first-time setup: your name, projects and team |
+| `>setup skip` | Leave the first-time setup for good |
 | `>keys` | The keys and the commands (as ?) |
 | `>quit` | Close hersir-tui (as q); Hersir keeps running |
 
@@ -1923,6 +1981,12 @@ and `project_team_move` (what moving a project would do), and the writes `save_p
 `add_column_agent`, `remove_column_agent` and `rename_state`, into gizai-core's `Client`, `ClientInput`, `Contact`,
 `Person`, `LabelInfo`, `ProjectTime` and `Usage`, and the crate's `RepoCheck`, `DocRow`, `Cli` and `Member` with an
 agent's settings. `Data::clients` holds every client, for the search and the project questions.
+
+GA-444 adds, for the first-time setup, the reads `onboarding_pending`, `find_clis`, `github_status`,
+`projects_folder_guess`, `scan_projects_folder`, `check_agent_folders`, `team_templates`, `preview_team_template`,
+`scan_claude_code_mcp` and `list_mcp_servers`, and the writes `save_clis`, `import_team_template`, `save_client`,
+`save_project`, `import_mcp_servers`, `finish_onboarding` and `skip_onboarding`. They go through `Source::start`, whose
+answer comes later, so the screen draws meanwhile and what goes wrong shows in the setup, not in the status line.
 
 ## Connecting (GA-406)
 

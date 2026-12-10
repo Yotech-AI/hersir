@@ -198,7 +198,7 @@ After an update, macOS may ask once whether Hersir may use what it saved in your
 
 ## First start
 
-The first time Hersir opens, it walks you through five steps:
+The first time Hersir opens, it asks the same questions in its window and in a terminal (`hersir`, on Windows `hersir-tui`), whichever you open:
 
 1. your name, and the coding CLIs and GitHub login it finds on this computer. The CLIs it finds are added to Settings → Coding CLIs. The Backend, Frontend, QA and DevOps Agents run on Claude Code, or on the first CLI found when Claude Code isn't installed; the Chief stays on Claude Code, where its chat runs;
 2. your projects: a folder Hersir looks in for git repositories, grouped by owner as clients. Tick the ones Hersir should manage;
@@ -209,9 +209,11 @@ The first time Hersir opens, it walks you through five steps:
    - Full speed: every agent on Claude Code but the Chief also runs commands without asking (Claude Code's auto mode);
 5. a summary. Start adds the clients and projects and opens the Chief's chat, when Claude Code is installed: its first message names the projects and asks the Chief to propose a goal for each, or welcomes you when you added none.
 
-On the first step, **Restore from Hersir Cloud** brings your data back from a backup instead.
+In the window, **Restore from Hersir Cloud** on the first step brings your data back from a backup instead. The terminal can't do that: there, `hersir --window` opens the window for it.
 
-You can skip it. Hersir is set up already: you (named after your login), My company, My team, and five agents (the Chief, Backend, Frontend, QA and DevOps) on Claude Code, or on Codex when only Codex is installed. Change them later on the Team page and in Settings.
+In the terminal every question starts with its default, so Enter takes you through, and the summary shows the first message to the Chief before anything is sent. An MCP server whose name is taken is added as `<name>-2`; the window asks you for another name. Esc on the first question or the summary closes the setup and makes nothing: it opens again with `>setup` or the next time you type `hersir`. Finish or skip it in one place and it closes in the other.
+
+You can skip it (**Skip setup** in the window, `>setup skip` in the terminal). Hersir is set up already: you (named after your login), My company, My team, and five agents (the Chief, Backend, Frontend, QA and DevOps) on Claude Code, or on Codex when only Codex is installed. Change them later on the Team page and in Settings.
 
 `HERSIR_SKIP_ONBOARDING=1` starts Hersir as if you skipped it: for scripts and tests on a new data folder.
 

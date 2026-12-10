@@ -29,6 +29,18 @@ On Linux and macOS:
 - **Without hersir-tui beside it** (a build of your own, a broken install), `hersir` in a terminal says so and opens the window.
 - **Starting Hersir:** when Hersir doesn't run, hersir-tui prints "Starting Hersir…" and starts it with `hersir --background`, in a session of its own, so closing the terminal doesn't stop it. Once Hersir runs, hersir-tui never starts it again by itself: when you quit Hersir, hersir-tui says "Reconnecting…" until Hersir is back.
 
+## The first time
+
+On a new install `hersir` first asks what the window's setup asks ([Install → First start](../install.md#first-start)): your name, your projects folder and which repositories in it Hersir should manage, the team, what your agents may do, and which tools to take over from Claude Code.
+
+- **Every question starts with a default**, so Enter takes you through. In a list, Enter ticks a row and the first row, `Done`, goes on. Esc goes back a question.
+- **The summary** shows your answers and the whole first message to the Chief. Its first row starts: Hersir adds your clients and projects, says which one it is at, and opens the chat with the Chief. Choose another row to change that answer. When something can't be added, the summary says why; what was added stays, and starting again adds only the rest.
+- **Esc on the first question or the summary** closes the setup and makes nothing. `>setup` opens it again, and so does the next `hersir`. `>setup skip` leaves it for good.
+- **Without Claude Code** the setup says where to get it and still adds your projects. The Chief needs Claude Code, so there is no chat yet.
+- **Only in the window:** restoring a backup from Hersir Cloud (`hersir --window`).
+
+`hersir chief` doesn't ask these questions. When you finish or skip the setup in the terminal, the window's setup closes too, and the other way around Start in the terminal says that Hersir is set up already.
+
 ## One Hersir, two places
 
 The window and the terminal app are the same Hersir, so they share everything: your clients, projects, cards, runs, the Inbox, Memory and settings. A card moved in one place moves in the other within a second. Any number of hersir-tui can be open next to the window, in several terminals at once.
