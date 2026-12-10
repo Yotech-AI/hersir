@@ -173,9 +173,10 @@ impl State {
         self.clis.as_ref().is_none_or(|(listed, _)| rules::claude_code_found(listed))
     }
 
-    /// The scan of the folder answered, when it has repositories.
+    /// The scan of the folder answered (before that, of the one the question starts with), when it has repositories.
     fn scan(&self, a: &Answers) -> Option<&Scan> {
-        self.scans.get(&at(&a.text(FOLDER)))?.as_ref().ok().filter(|s| !s.found.repos.is_empty())
+        let folder = if a.has(FOLDER) { a.text(FOLDER) } else { self.guess.clone()? };
+        self.scans.get(&at(&folder))?.as_ref().ok().filter(|s| !s.found.repos.is_empty())
     }
 
     fn groups(&self, a: &Answers) -> Vec<RepoGroup> {
@@ -695,8 +696,10 @@ impl Setup {
         }
         says.extend(s.clis_problem.clone());
         says.extend(s.account.as_ref().map(|a| format!("GitHub: {a}")));
-        if self.looks_up(About::Questions) || (self.looks_up(About::Account) && self.waits_for_account.is_some()) {
+        if self.looks_up(About::Questions) {
             says.push("Looking for coding CLIs and projects on this computer…".into());
+        } else if self.looks_up(About::Account) && self.waits_for_account.is_some() {
+            says.push("Asking gh for your GitHub account…".into());
         }
         if !s.claude() {
             says.push(format!("Claude Code isn't installed, and the Chief needs it: {}", rules::CLAUDE_CODE_DOCS));

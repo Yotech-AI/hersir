@@ -426,11 +426,13 @@ const NAME: usize = 64;
 /// first free `<name>-2`, `<name>-3`. `existing` are the servers there are. Two found under one name (in two Claude Code
 /// accounts) get a name each, in the order they are listed, whichever are ticked: the list shows the name it will have.
 pub fn import_names(servers: &[McpCandidate], existing: &[String]) -> BTreeMap<String, String> {
-    let mut taken: Vec<McpServer> = existing.iter().map(|n| McpServer { name: n.clone(), ..McpServer::default() }).collect();
+    // with an id, as `name_problem` looks past the server without one: the new one
+    let server = |name: &str| McpServer { id: name.to_string(), name: name.to_string(), ..McpServer::default() };
+    let mut taken: Vec<McpServer> = existing.iter().map(|n| server(n)).collect();
     let mut names = BTreeMap::new();
     for s in servers {
         let name = free_name(&s.name, &taken);
-        taken.push(McpServer { name: name.clone(), ..McpServer::default() });
+        taken.push(server(&name));
         names.insert(s.key.clone(), name);
     }
     names

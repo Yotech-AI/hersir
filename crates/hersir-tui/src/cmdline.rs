@@ -514,7 +514,8 @@ impl CmdLine {
         self.box_at = Rect { height: h + 1, ..rect };
         f.render_widget(Clear, rect);
         let mut title = vec![Span::styled(format!(" {} ", self.title()), t.strong())];
-        if let Some((_, finder)) = &self.finder {
+        // how many of them match; with its keys under it (a setup's question), only once something is typed
+        if let Some((_, finder)) = &self.finder && (self.keys.is_none() || !self.text.is_empty()) {
             let (n, of) = finder.count();
             let more = if finder.filling() { "…" } else { "" };
             title.push(Span::styled(format!("{n} of {of}{more} "), t.faint()));
@@ -527,8 +528,13 @@ impl CmdLine {
         f.render_widget(block, rect);
         if full > 0 {
             inner.height -= full;
-            let cut = |it: &&Item| text::width(&it.text) + text::width(&it.extra) + 1 > inner.width as usize;
-            let said = self.item_at(self.selected).filter(cut).map(|it| format!("{} {}", it.text, it.extra)).unwrap_or_default();
+            let wide = inner.width as usize;
+            let said = match self.item_at(self.selected).map(|it| (text::width(&it.text) + 1, it)) {
+                // its name shows in its row: what follows it is cut
+                Some((name, it)) if name <= wide && name + text::width(&it.extra) > wide => it.extra.clone(),
+                Some((name, it)) if name > wide => format!("{} {}", it.text, it.extra),
+                _ => String::new(),
+            };
             let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
             let said = text::wrap(&[Span::styled(said, t.dim())], inner.width.saturating_sub(2) as usize, &[], &[]);
             for (i, line) in said.into_iter().take(full as usize - 1).enumerate() {

@@ -58,7 +58,7 @@ pub struct Call {
 pub const OWN: &[Command] = &[
     Command { words: "sidebar", arg: None, what: "Show or hide the sidebar", run: |_, _| Reply::Sidebar },
     Command { words: "edit", arg: Some(&PROJECT), what: "Open a file of the project's folder in your editor", run: edit },
-    Command { words: "setup", arg: None, what: "The first-time setup: your name, projects, team and what your agents may do", run: |_, ctx| crate::setup::open(ctx) },
+    Command { words: "setup", arg: None, what: "The first-time setup: your name, projects and team", run: |_, ctx| crate::setup::open(ctx) },
     Command { words: "setup skip", arg: None, what: "Leave the first-time setup for good", run: |_, ctx| crate::setup::skip(ctx) },
     Command { words: "keys", arg: None, what: "The keys and the commands (as ?)", run: |_, _| Reply::Keys },
     Command { words: "quit", arg: None, what: "Close hersir-tui (as q); Hersir keeps running", run: |_, _| Reply::Quit },

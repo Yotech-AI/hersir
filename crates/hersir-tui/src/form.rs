@@ -90,6 +90,11 @@ impl Answers {
         }
     }
 
+    /// Whether this question has an answer (also an empty one).
+    pub fn has(&self, key: &str) -> bool {
+        self.0.contains_key(key)
+    }
+
     pub fn set(&mut self, key: &'static str, value: Value, shown: String) {
         self.0.insert(key, (value, shown));
     }
@@ -951,11 +956,12 @@ impl Form {
         let mut under: Vec<Line<'static>> = Vec::new();
         let para = |s: &str, style| text::wrap(&[Span::styled(s.to_string(), style)], w, &[], &[]);
         if let Some(why) = &self.error {
-            under.push(Line::default());
             under.extend(para(why, t.danger()));
         }
         if let Some((title, below)) = &below {
-            under.push(Line::default());
+            if !under.is_empty() {
+                under.push(Line::default());
+            }
             under.extend(para(title, t.faint()));
             for l in below.lines() {
                 under.extend(para(l, t.text()));
@@ -963,7 +969,9 @@ impl Form {
         }
         let rows = shown_rows.len() + 1;
         let room = area.height.saturating_sub(1);
-        let h = ((rows + under.len() + 2) as u16).min(room);
+        // a line between the answers and what is under them, which stays there when that scrolls
+        let gap = usize::from(!under.is_empty());
+        let h = ((rows + gap + under.len() + 2) as u16).min(room);
         if h < 3 {
             self.rows_at = Rect::default();
             return;
@@ -973,7 +981,7 @@ impl Form {
         // the answers keep their rows; on a low screen they scroll, so the text keeps a few lines
         let inside = h as usize - 2;
         let rows_h = if under.is_empty() { inside } else { rows.min(inside.saturating_sub(5).max(3)).min(inside) };
-        let under_h = inside - rows_h;
+        let under_h = (inside - rows_h).saturating_sub(gap);
         self.text_page = under_h.saturating_sub(1).max(1);
         self.text_last = under.len().saturating_sub(under_h);
         self.text_top = self.text_top.min(self.text_last);
@@ -1006,7 +1014,7 @@ impl Form {
             f.buffer_mut().set_line(inner.x, inner.y + i as u16, &shown, inner.width);
         }
         for (i, l) in under.into_iter().skip(self.text_top).take(under_h).enumerate() {
-            f.buffer_mut().set_line(inner.x + 1, inner.y + (rows_h + i) as u16, &l, inner.width.saturating_sub(1));
+            f.buffer_mut().set_line(inner.x + 1, inner.y + (rows_h + gap + i) as u16, &l, inner.width.saturating_sub(1));
         }
     }
 
