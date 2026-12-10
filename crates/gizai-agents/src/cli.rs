@@ -127,13 +127,15 @@ pub struct RunFolder {
     pub change: bool,
 }
 
-/// Claude Code's deny rules that keep the read folders read only: `Edit(//<path>/**)` and `Write(//<path>/**)`. In a
-/// permission rule `//` starts an absolute path (a single `/` is relative to the settings). On Windows Claude Code
-/// matches a path in its POSIX form: `C:\Users\me\x` → `Edit(//c/Users/me/x/**)`.
+/// Claude Code's deny rules that keep the read folders read only: one `Edit(//<path>/**)` each. In a permission rule `//`
+/// starts an absolute path (a single `/` is relative to the settings). On Windows Claude Code matches a path in its POSIX
+/// form: `C:\Users\me\x` → `Edit(//c/Users/me/x/**)`.
+///
+/// GA-439: no `Write(//<path>/**)` beside it, as there was before. Claude Code checks files only against `Edit(path)` and
+/// `Read(path)` rules, and `Edit(path)` covers every built-in tool that edits files, its Write tool too. A `Write(path)`
+/// rule does nothing, and since 2.1.210 Claude Code warns about it at each start ("Deny rule Write(…) never matches").
 pub fn claude_read_only(folders: &[RunFolder]) -> Vec<String> {
-    folders.iter().filter(|f| !f.change)
-        .flat_map(|f| { let p = rule_path(&f.path); ["Edit", "Write"].map(|t| format!("{t}(/{p}/**)")) })
-        .collect()
+    folders.iter().filter(|f| !f.change).map(|f| format!("Edit(/{}/**)", rule_path(&f.path))).collect()
 }
 
 /// A folder's absolute path as Claude Code's permission rules see it, without a slash at the end: on Linux and macOS as
@@ -161,7 +163,7 @@ pub fn folders_left_out(kind: Kind, folders: &[RunFolder]) -> Option<String> {
 }
 
 /// The command for one task run on `cli`. The agent's folders:
-/// - Claude Code: `--add-dir` for each, and deny rules for `Edit` and `Write` in each read folder (`claude_read_only`);
+/// - Claude Code: `--add-dir` for each, and a deny rule `Edit(//<folder>/**)` for each read folder (`claude_read_only`);
 /// - Codex: its sandbox reads every folder anyway; a read and change folder becomes a writable root (workspace-write);
 /// - Gemini: `--include-directories` for each read and change folder; read folders are left out;
 /// - Other: none.

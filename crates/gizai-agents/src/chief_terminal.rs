@@ -66,8 +66,9 @@ pub struct ChiefCli {
     pub shim: Option<PathBuf>,
     /// The folders it may read (`folders`): first the folder that holds the Chief's copies of the code, `<data dir>/code`
     /// (read only; only when there is a copy), then its own folders (agent form → Folders), each as it is set there, none
-    /// of them that folder or inside it (GA-428). Claude Code gets each with `--add-dir`, and Edit and Write refused in the
-    /// read ones (`claude_read_only`); Codex none, as it reads outside its writable roots anyway.
+    /// of them that folder or inside it (GA-428). Claude Code gets each with `--add-dir`, and a deny rule
+    /// `Edit(//<folder>/**)` for each read one (`claude_read_only`); Codex none, as it reads outside its writable roots
+    /// anyway.
     pub folders: Vec<RunFolder>,
 }
 
@@ -109,7 +110,7 @@ impl ChiefCli {
 
     /// `claude [--session-id <id> | --resume <id>] [--mcp-config <file>] [--settings <Hersir's hook and status line>]
     /// [--model …] [--effort …] --append-system-prompt … [--add-dir <folders…>]
-    /// [--disallowedTools=Edit(//<folder>/**),Write(//<folder>/**),…]`.
+    /// [--disallowedTools=Edit(//<folder>/**),…]`.
     fn claude_args(&self) -> Vec<String> {
         let mut a: Vec<String> = vec![];
         match &self.session {
