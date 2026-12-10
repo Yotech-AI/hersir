@@ -12,15 +12,19 @@
 #   scripts/try-setup.sh               build when needed, then start
 #   scripts/try-setup.sh --again       start over on empty data (the old test data moves to .devdata/onboarding-test-<time>)
 #   scripts/try-setup.sh --build-only  build, don't start
+#   scripts/try-setup.sh --terminal    the setup in the terminal instead: hersir-tui, right here, on a test Hersir that
+#                                      runs without its window and quits when you close hersir-tui (q). With --again and
+#                                      --build-only too.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/env.sh
-again=0 start=1
+again=0 start=1 terminal=0
 for arg in "$@"; do
   case "$arg" in
     --again) again=1 ;;
     --build-only) start=0 ;;
-    *) echo "try-setup.sh: unknown option $arg (use --again or --build-only)" >&2; exit 2 ;;
+    --terminal) terminal=1 ;;
+    *) echo "try-setup.sh: unknown option $arg (use --again, --build-only or --terminal)" >&2; exit 2 ;;
   esac
 done
 
@@ -34,6 +38,9 @@ if [ ! -x "$BIN/hersir" ] || [ -n "$(find src src-tauri/src src-tauri/tauri.conf
 fi
 if [ ! -x "$BIN/hersir-mcp" ] || [ -n "$(find crates/gizai-mcp -newer "$BIN/hersir-mcp" -print -quit)" ]; then
   cargo build -q -p gizai-mcp
+fi
+if [ "$terminal" = 1 ]; then
+  cargo build -q -p hersir-tui
 fi
 [ "$start" = 1 ] || { echo "Built: ${BIN/#$HOME/~}/hersir"; exit 0; }
 
@@ -54,6 +61,34 @@ unset GIZAI_DATA_DIR GIZAI_FAKE_KEYCHAIN GIZAI_SKIP_ONBOARDING GIZAI_PAUSE_AGENT
 # Linux without an NVIDIA GPU: Mesa's EGL, as scripts/run.sh does
 if [ "$(uname)" = Linux ] && ! lspci 2>/dev/null | grep -qi nvidia; then
   export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+fi
+if [ "$terminal" = 1 ]; then
+  # Hersir without its window, with what it says in a file: the terminal is hersir-tui's. It runs until hersir-tui closes.
+  LOG="$DATA.log"
+  "$BIN/hersir" --background </dev/null >"$LOG" 2>&1 &
+  HERSIR=$!
+  # ends that Hersir, and only that one; it stops its agents first
+  quit_hersir() {
+    trap - EXIT
+    kill -TERM "$HERSIR" 2>/dev/null || return 0
+    for _ in $(seq 100); do kill -0 "$HERSIR" 2>/dev/null || return 0; sleep 0.2; done
+    kill -KILL "$HERSIR" 2>/dev/null || true
+  }
+  trap quit_hersir EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  echo "Starting Hersir on the test data in ${DATA/#$HOME/~}…"
+  # its data is open: hersir-tui, which would start a Hersir of its own before that, uses this one
+  for _ in $(seq 300); do
+    grep -q "^hersir: the start took" "$LOG" && break
+    kill -0 "$HERSIR" 2>/dev/null || { echo "The test Hersir stopped as it started. Quit another test Hersir first, or see ${LOG/#$HOME/~}." >&2; exit 1; }
+    sleep 0.2
+  done
+  # which parts of the screen show is kept beside the test data too, not with your own hersir-tui's
+  code=0
+  XDG_STATE_HOME="$DATA.state" "$BIN/hersir-tui" || code=$?
+  exit "$code"
 fi
 echo "Hersir on the test data in ${DATA/#$HOME/~}, starting with the onboarding. Quit it with Cmd+Q (Ctrl+Q on Linux)."
 # --window: in a terminal, hersir alone opens the terminal app (GA-417)
