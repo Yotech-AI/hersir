@@ -275,8 +275,9 @@ macro_rules! local_commands {
         command_list! {
             #[doc = "GA-404: the commands of `HOST_ONLY` a person at this computer uses, which the terminal app may call \
                 (contract C1) beside `ALLOWED`: every one but the Editor and cards by hand, the Docs page's server, the \
-                other computers this one shows, the window's own and the onboarding's end. A Remote device still gets \
-                `host_only` for each of them (`check`)."]
+                other computers this one shows and the window's own. The onboarding is one of them (GA-444: the terminal \
+                asks the same questions as the window). A Remote device still gets `host_only` for each of them \
+                (`check`)."]
             LOCAL [$($own),*], local_writes, local_target_of, run_local;
             $($entry)*
         }
@@ -588,9 +589,12 @@ local_commands! {
     write remote_remove_device = remote::remote_remove_device [st] (id: String);
     write remote_disconnect_all = remote::remote_disconnect_all [st] ();
     read remote_device_log = remote::remote_device_log [st] (id: String);
-    // the app: Quit Hersir completely, and whether the onboarding waits
+    // the app: Quit Hersir completely
     write exit_app = exit_app_from_terminal [app] (code: i32) sync_plain;
+    // the onboarding (GA-444): whether it waits, its end and Skip, as the window calls them
     read onboarding_pending = commands::onboarding_pending [st] ();
+    write finish_onboarding = commands::finish_onboarding [st] (input: gizai_core::onboarding::OnboardingInput);
+    write skip_onboarding = commands::skip_onboarding [st] ();
     // the terminal app's key (GA-404): its fingerprint and times, and a new one; never the key itself
     read terminal_client_status = terminal_client::terminal_client_status [st] ();
     write terminal_client_new_key = terminal_client::terminal_client_new_key [st] ();
@@ -775,7 +779,7 @@ pub const TERMINAL: &str = "Terminal";
 pub const TERMINAL_ID: &str = "terminal";
 
 /// A command that works in Hersir's window only (`HOST_ONLY` but not `LOCAL`): the Editor and cards by hand, the Docs
-/// page's server, the other computers this one shows, the window's own and the onboarding's end. Its kind is `host_only`.
+/// page's server, the other computers this one shows and the window's own. Its kind is `host_only`.
 pub const WINDOW_ONLY: &str = "This can only be done in Hersir's window.";
 
 /// A command this Hersir doesn't know (a newer terminal app). Its kind is `unknown`.

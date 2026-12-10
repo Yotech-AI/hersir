@@ -564,7 +564,7 @@ The terminal app (`hersir-tui`) uses the Hersir that runs on the same computer t
 | Kind | When | Sentence |
 |---|---|---|
 | `unknown` | a command this Hersir doesn't know | Update Hersir to do this from the terminal. |
-| `host_only` | the Editor and cards by hand, `docs_serve`, the hosts this computer shows (`hosts`, `host_*`, `repo_elsewhere`), self-tests, the tour, the window's own (`glass_support`, `set_unsaved_edits`, `close_answer`, `dismiss_unexpected_end`) and the onboarding's end | This can only be done in Hersir's window. |
+| `host_only` | the Editor and cards by hand, `docs_serve`, the hosts this computer shows (`hosts`, `host_*`, `repo_elsewhere`), self-tests, the tour and the window's own (`glass_support`, `set_unsaved_edits`, `close_answer`, `dismiss_unexpected_end`) | This can only be done in Hersir's window. |
 | `refused` | any message after the key was replaced (the connection ends) | The terminal key was replaced: connect again with the new one. |
 | `failed` | the command's own error | the command's own sentence |
 
