@@ -198,6 +198,10 @@ fn main() -> ExitCode {
         }
         app.notice = Some(said);
     }
+    // a new install: the first-time setup's questions, over the board
+    if !demo && !chief {
+        app.offer_setup();
+    }
     let mut terminal = match term::enter() {
         Ok(t) => t,
         Err(e) => {

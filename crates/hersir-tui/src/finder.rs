@@ -29,11 +29,19 @@ pub struct Item {
     pub key: String,
     pub text: String,
     pub extra: String,
+    /// Listed but not to pick (a repository that is a project already): all of it in `text-3`, and Enter does nothing.
+    pub fixed: bool,
 }
 
 impl Item {
     pub fn new(id: impl Into<String>, key: impl Into<String>, text: impl Into<String>, extra: impl Into<String>) -> Item {
-        Item { id: id.into(), key: key.into(), text: text.into(), extra: extra.into() }
+        Item { id: id.into(), key: key.into(), text: text.into(), extra: extra.into(), fixed: false }
+    }
+
+    /// Listed, but not to pick.
+    pub fn fixed(mut self) -> Item {
+        self.fixed = true;
+        self
     }
 }
 
@@ -282,6 +290,11 @@ impl Finder {
         (self.hits.len(), self.items.len())
     }
 
+    /// The widest item, in columns.
+    pub fn widest(&self) -> usize {
+        self.items.iter().map(|it| text::width(&it.text) + text::width(&it.extra)).max().unwrap_or(0)
+    }
+
     /// The item at this place in the matches (best first).
     pub fn hit(&self, row: usize) -> Option<&Item> {
         self.hits.get(row).map(|&(_, i)| &self.items[i as usize])
@@ -312,7 +325,8 @@ impl Finder {
             marks.sort_unstable();
             marks.dedup();
         }
-        let base = if selected { t.text().patch(t.selected(true)) } else { t.text() };
+        let plain = if item.fixed { t.faint() } else { t.text() };
+        let base = if selected { plain.patch(t.selected(true)) } else { plain };
         let bold = base.add_modifier(Modifier::BOLD);
         let mut spans = vec![Span::styled(" ", base)];
         let mut run = String::new();

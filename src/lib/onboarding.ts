@@ -1,6 +1,8 @@
 // The rules of the first start's onboarding (src/pages/OnboardingPage.tsx shows it): the coding CLIs found on this
 // computer, the repositories a scan found as groups to tick, the projects finishing makes from them, what the agents
 // may do, and the chat's first message.
+// The setup in the terminal follows the same rules, in crates/hersir-tui/src/onboarding.rs: a change to one is a change to
+// both.
 import { CLAUDE_CODE } from "./clis";
 import { relTime } from "./format";
 import { suggestKey } from "./projectKey";

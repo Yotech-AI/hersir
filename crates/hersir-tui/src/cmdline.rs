@@ -116,7 +116,13 @@ pub struct CmdLine {
     peeked: Option<(String, Vec<String>)>,
     /// The selected card's description, when the list's copy has none (read once per card).
     described: Option<(String, String)>,
+    /// What the keys do, under the list; such a list also shows the chosen row in full under its rows when a row is
+    /// wider than the list (`CmdLine::keys`).
+    keys: Option<&'static str>,
 }
+
+/// The lines under a list's rows for the chosen row in full.
+const FULL_ROWS: u16 = 3;
 
 impl CmdLine {
     /// `>`, with this text typed after it (`card ` to ask for a card), selecting `at` once listed.
@@ -165,7 +171,25 @@ impl CmdLine {
             box_at: Rect::default(),
             peeked: None,
             described: None,
+            keys: None,
         }
+    }
+
+    /// Says what its keys do under the list, and shows the chosen row in full there when a row is wider than the list.
+    pub fn keys(mut self, keys: &'static str) -> CmdLine {
+        self.keys = Some(keys);
+        self
+    }
+
+    /// The first row shown, to come back to the same place in a list made anew (`scrolled`).
+    pub fn top(&self) -> usize {
+        self.top
+    }
+
+    /// Starts with this row as the first shown (the draw keeps the chosen one in sight).
+    pub fn scrolled(mut self, top: usize) -> CmdLine {
+        self.top = top;
+        self
     }
 
     /// A list to choose from gets new items, matched against what is typed (`New client: <what you typed>` after the
@@ -476,7 +500,12 @@ impl CmdLine {
         }
         let room = (area.height - 1).min(((area.height - 1) * 2 / 3).max(3)).min(MOST_ROWS + 2);
         let least = if preview.is_some() { PREVIEW_ROWS } else { 1 };
-        let h = (rows.max(least) as u16 + 2).min(room);
+        // the chosen row in full under the rows, when one is wider than the list
+        let full = match &self.finder {
+            Some((_, finder)) if self.keys.is_some() && room >= FULL_ROWS + 5 && finder.widest() + 2 > area.width.saturating_sub(2) as usize => FULL_ROWS,
+            _ => 0,
+        };
+        let h = (rows.max(least) as u16 + 2 + full).min(room);
         if h < 3 {
             self.rows_at = Rect::default();
             return;
@@ -490,9 +519,22 @@ impl CmdLine {
             let more = if finder.filling() { "…" } else { "" };
             title.push(Span::styled(format!("{n} of {of}{more} "), t.faint()));
         }
-        let block = Block::default().borders(Borders::ALL).border_style(t.rule()).style(t.float()).title(Line::from(title));
-        let inner = block.inner(rect);
+        let mut block = Block::default().borders(Borders::ALL).border_style(t.rule()).style(t.float()).title(Line::from(title));
+        if let Some(keys) = self.keys {
+            block = block.title_bottom(Line::from(Span::styled(format!(" {keys} "), t.faint())));
+        }
+        let mut inner = block.inner(rect);
         f.render_widget(block, rect);
+        if full > 0 {
+            inner.height -= full;
+            let cut = |it: &&Item| text::width(&it.text) + text::width(&it.extra) + 1 > inner.width as usize;
+            let said = self.item_at(self.selected).filter(cut).map(|it| format!("{} {}", it.text, it.extra)).unwrap_or_default();
+            let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+            let said = text::wrap(&[Span::styled(said, t.dim())], inner.width.saturating_sub(2) as usize, &[], &[]);
+            for (i, line) in said.into_iter().take(full as usize - 1).enumerate() {
+                f.buffer_mut().set_line(inner.x + 1, inner.y + inner.height + 1 + i as u16, &line, inner.width.saturating_sub(2));
+            }
+        }
 
         let list_w = if preview.is_some() { inner.width * 11 / 20 } else { inner.width };
         let list = Rect { width: list_w, ..inner };

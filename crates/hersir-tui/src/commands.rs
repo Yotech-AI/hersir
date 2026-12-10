@@ -3,7 +3,7 @@
 //! A command is a line in its view's module, in its `INFO.commands`, as a view is a line in `views![…]`: its words
 //! (separate, so `>card ` lists the card commands), its argument and where the argument's items come from, a
 //! description, and a `run` function that answers a `Reply`. The commands that belong to no view (`>sidebar`, `>edit`,
-//! `>keys`, `>quit`) are `OWN`, here. `all` lists them in the order `?` and design/terminal.md do.
+//! `>setup`, `>keys`, `>quit`) are `OWN`, here. `all` lists them in the order `?` and design/terminal.md do.
 //!
 //! A command that acts on a card or a project takes the one in view (`About`), else asks for it with the fuzzy finder
 //! (`Reply::Ask`). The command line (`cmdline`) reads what you type, finds the command and runs it.
@@ -58,6 +58,8 @@ pub struct Call {
 pub const OWN: &[Command] = &[
     Command { words: "sidebar", arg: None, what: "Show or hide the sidebar", run: |_, _| Reply::Sidebar },
     Command { words: "edit", arg: Some(&PROJECT), what: "Open a file of the project's folder in your editor", run: edit },
+    Command { words: "setup", arg: None, what: "The first-time setup: your name, projects, team and what your agents may do", run: |_, ctx| crate::setup::open(ctx) },
+    Command { words: "setup skip", arg: None, what: "Leave the first-time setup for good", run: |_, ctx| crate::setup::skip(ctx) },
     Command { words: "keys", arg: None, what: "The keys and the commands (as ?)", run: |_, _| Reply::Keys },
     Command { words: "quit", arg: None, what: "Close hersir-tui (as q); Hersir keeps running", run: |_, _| Reply::Quit },
 ];

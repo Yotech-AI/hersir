@@ -366,6 +366,8 @@ impl DemoSource {
     fn write(&self, cmd: &str, args: &Value) -> Option<Answer<Value>> {
         let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         Some(match cmd {
+            // the demo's Hersir is set up (>setup says so)
+            "onboarding_pending" => Ok(Value::Bool(false)),
             "approve_pending_action" => self.decide(&text("id"), "approved"),
             "discard_pending_action" => self.decide(&text("id"), "discarded"),
             "approve_pending_actions" => {

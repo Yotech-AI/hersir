@@ -9,7 +9,7 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// The most repositories one scan lists.
 pub const MAX: usize = 500;
@@ -22,7 +22,7 @@ const HEAD_BYTES: u64 = 1024;
 const PACKED_BYTES: u64 = 1024 * 1024;
 const LOG_BYTES: u64 = 4096;
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FoundRepo {
     pub path: String,
@@ -39,7 +39,7 @@ pub struct FoundRepo {
     pub project: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectScan {
     pub folder: String,

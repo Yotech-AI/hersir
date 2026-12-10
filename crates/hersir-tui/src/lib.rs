@@ -15,7 +15,8 @@
 //! - `actions`: a card's actions (new, edit, move, fields, comments, archive, Run, Stop, Continue, holds), from its keys,
 //!   its menu and its commands; `form`: questions one at a time with a summary (`>card add`), reused by later cards.
 //! - `manage`: new and change for projects, clients and contacts, a team's columns, agents, people and labels, with the
-//!   window's commands; `table`: what the lists and pages of those share (rows to select, columns that fit).
+//!   window's commands; `setup`: the first-time setup's questions and what Start makes, by the rules in `onboarding`
+//!   (the window's, src/lib/onboarding.ts), asking Hersir in turn while the screen draws (`job`); `table`: what the lists and pages of those share (rows to select, columns that fit).
 //! - `commands`: the commands typed after `>` (each view lists its own in its `INFO`; those of no view are here);
 //!   `cmdline`: the command line, the search and every pick, on the bottom line; `finder`: the fuzzy finder (fzf's
 //!   matching); `folder`: a project's files for `>edit`; `sidebar`: Hersir's sections at the left edge.
@@ -43,14 +44,17 @@ pub mod handoff;
 pub mod hersir;
 pub mod images;
 pub mod inbox;
+pub mod job;
 pub mod key;
 pub mod keys;
 pub mod live;
 pub mod manage;
 pub mod markdown;
 pub mod model;
+pub mod onboarding;
 pub mod outside;
 pub mod parts;
+pub mod setup;
 pub mod sidebar;
 pub mod source;
 pub mod start;

@@ -64,18 +64,23 @@ fn choices(values: &[&str]) -> Vec<Item> {
     values.iter().map(|v| Item::new(*v, *v, cap(v), "")).collect()
 }
 
+/// A name without its accents (NFD without its marks), as the window's `suggestKey` reads it: "Café Örebro" → "Cafe
+/// Orebro". The setup's keys are made from it too (`onboarding::free_key`).
+pub fn bare(name: &str) -> String {
+    use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
+    let category = icu_properties::CodePointMapData::<GeneralCategory>::new();
+    icu_normalizer::DecomposingNormalizerBorrowed::new_nfd()
+        .normalize(name)
+        .chars()
+        .filter(|c| !GeneralCategoryGroup::Mark.contains(category.get(*c)))
+        .collect()
+}
+
 /// The window's `suggestKey`: "Kade Logistics portal" → "KLP"; one word → its first 4 letters. Keys start with a letter.
 /// As the window, the name loses its accents first (NFD without its marks: "Café Örebro shop" → "COS"), then is upper
 /// case and split on everything but A–Z and 0–9.
 pub fn suggest_key(name: &str) -> String {
-    use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
-    let category = icu_properties::CodePointMapData::<GeneralCategory>::new();
-    let bare: String = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd()
-        .normalize(name)
-        .chars()
-        .filter(|c| !GeneralCategoryGroup::Mark.contains(category.get(*c)))
-        .collect();
-    let upper = bare.to_uppercase();
+    let upper = bare(name).to_uppercase();
     let words: Vec<&str> = upper.split(|c: char| !c.is_ascii_uppercase() && !c.is_ascii_digit()).filter(|w| !w.is_empty()).collect();
     let k: String = match words.as_slice() {
         [] => return String::new(),

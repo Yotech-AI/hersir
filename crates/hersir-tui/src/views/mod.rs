@@ -80,6 +80,9 @@ pub enum Reply {
     Hand(Handoff),
     /// A sentence for the status line until the next key: why a key can't do its thing now.
     Say(String),
+    /// What happened, in as many lines as it takes, in a box over the status bar until the next key: nothing is wrong,
+    /// but a sentence the status line would cut (the first-time setup closed, or there is no chat with the Chief yet).
+    Note(String),
     /// It wrote (an Approve, a Clear hold, a message): what it shows of these tables loads again before the next draw,
     /// as when Hersir says they changed (also with `--demo`, which says nothing).
     Wrote(&'static [&'static str]),

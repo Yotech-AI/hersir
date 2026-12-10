@@ -17,7 +17,7 @@
 use crate::client::{CallError, Client, HelloError, Note};
 use crate::key::{self, KeyError};
 use crate::live::{Live, WATCH};
-use crate::source::{Answer, Connection, Source, SourceError};
+use crate::source::{Answer, Connection, Pending, Source, SourceError};
 use crate::start;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -372,6 +372,19 @@ impl Source for HersirSource {
             }
             SourceError(e.to_string())
         })
+    }
+
+    fn start(&self, cmd: &str, args: Value) -> Pending {
+        let Some(client) = self.client() else { return Pending::ready(Err(SourceError(NOT_CONNECTED.into()))) };
+        let (tx, rx) = mpsc::channel();
+        let name = cmd.to_string();
+        let asking = std::thread::Builder::new().name("hersir-ask".into()).spawn(move || {
+            let _ = tx.send(client.call(&name, args).map_err(|e| SourceError(e.to_string())));
+        });
+        match asking {
+            Ok(_) => Pending::new(rx),
+            Err(e) => Pending::ready(Err(SourceError(format!("hersir-tui can't start a thread: {e}")))),
+        }
     }
 
     fn connection(&self) -> Connection {

@@ -194,6 +194,8 @@ pub struct App {
     /// The status line's message, until the next key: Hersir's sentence for a call it refused, or why reconnecting
     /// doesn't work (`Source::take_notice`).
     pub notice: Option<String>,
+    /// What happened (`Reply::Note`), in a box over the status bar until the next key or click.
+    pub note: Option<String>,
     /// What a view asked to hand off (your editor, your shell, a file's app, the browser): the program does it
     /// (`main.rs`), never a test.
     pub handoff: Option<Handoff>,
@@ -255,6 +257,7 @@ impl App {
             at_work: Rect::default(),
             pending: Changed::default(),
             notice,
+            note: None,
             handoff: None,
             pictures: Vec::new(),
             edit: None,
@@ -446,6 +449,7 @@ impl App {
         }
         // a key: the last message has been seen; a call this key makes may say a new one
         self.notice = None;
+        self.note = None;
         self.key_inner(k);
         // what the key wrote loads again at once (Hersir's own events say so too, a moment later)
         self.refresh();
@@ -454,7 +458,20 @@ impl App {
         self.keep_sidebar();
     }
 
-    /// The command line's finder still matches, or its items still come in: the program draws again soon (`tick`).
+    /// The first-time setup over the board, when it waits (GA-444): the program asks once, as it starts, and not with
+    /// `--demo` or in `hersir chief`.
+    pub fn offer_setup(&mut self) {
+        let offered = {
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+            crate::setup::offer(&ctx)
+        };
+        if let Some(form) = offered {
+            self.command_reply(form);
+        }
+    }
+
+    /// The command line's finder still matches, or its items still come in, or the questions look something up or make
+    /// something: the program draws again soon (`tick`).
     pub fn busy(&self) -> bool {
         self.cmd.as_ref().is_some_and(|c| c.busy()) || self.form.as_ref().is_some_and(|f| f.busy())
     }
@@ -477,7 +494,17 @@ impl App {
             pane.top().tick(&ctx);
         }
         let form = self.form.as_mut().is_some_and(|f| f.work(Some(cmdline::WORK)));
-        self.cmd.as_mut().is_some_and(|c| c.work(Some(cmdline::WORK))) || form
+        // what the questions look up, or make (the first-time setup): the next step of it
+        let out = {
+            let ctx = Ctx { source: &*self.source, data: &self.data, theme: &self.theme, focused: true };
+            self.form.as_mut().and_then(|f| f.go_on(&ctx))
+        };
+        let went_on = out.is_some();
+        if let Some(out) = out {
+            self.form_out(out);
+            self.refresh();
+        }
+        self.cmd.as_mut().is_some_and(|c| c.work(Some(cmdline::WORK))) || form || went_on
     }
 
     /// The editor closed (`edit`): the text it saved goes to the view that asked for it, or why it didn't open.
@@ -583,8 +610,9 @@ impl App {
             return;
         }
         // so does it close the questions a command typed there asked (`>card add`): nothing is made, the pane has the keys
-        if is_ctrl_c(&k) && self.form.is_some() && !self.help && !self.side.focused && self.view().terminal() {
-            self.form = None;
+        if is_ctrl_c(&k) && !self.help && !self.side.focused && self.view().terminal() && let Some(form) = &self.form {
+            let out = form.close();
+            self.form_out(out);
             return;
         }
         if is_ctrl_c(&k) {
@@ -704,6 +732,7 @@ impl App {
     /// command line or a view that takes text gets its characters (a line break as a space); elsewhere it does nothing.
     pub fn paste(&mut self, text: &str) {
         self.notice = None;
+        self.note = None;
         let chars = || text.chars().map(|c| if c == '\n' || c == '\r' { ' ' } else { c }).filter(|c| !c.is_control());
         if self.help {
         } else if self.form.is_some() {
@@ -992,6 +1021,9 @@ impl App {
     }
 
     pub fn mouse(&mut self, m: MouseEvent) {
+        if matches!(m.kind, MouseEventKind::Down(_)) {
+            self.note = None;
+        }
         self.mouse_inner(m);
         self.refresh();
         self.take_notice();
@@ -1068,6 +1100,7 @@ impl App {
             Reply::Back => self.back(pane),
             Reply::Hand(handoff) => self.handoff = Some(handoff),
             Reply::Say(sentence) => self.notice = Some(sentence),
+            Reply::Note(sentence) => self.note = Some(sentence),
             Reply::Wrote(tables) => self.pending.tables.extend(tables.iter().map(|t| t.to_string())),
             Reply::Edit(text) => self.edit = Some((pane, text)),
             Reply::Ask(ask) => self.open_cmd(&format!(">{} ", ask.command), ask.at),

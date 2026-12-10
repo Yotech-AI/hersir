@@ -109,6 +109,9 @@ fn draw_once(f: &mut Frame, app: &mut App) {
     if !alone {
         app.at_work = status_bar(f, app, status);
     }
+    if let Some(says) = &app.note {
+        note(f, says, area, &t);
+    }
     if let Some(cmd) = app.cmd.as_mut() {
         cmd.draw(f, area, &app.data, &*app.source, &t);
     }
@@ -117,6 +120,24 @@ fn draw_once(f: &mut Frame, app: &mut App) {
     }
     if app.help {
         help(f, app, area);
+    }
+}
+
+/// What happened (`App::note`), whole: in a box over the status bar, as many lines as it takes.
+fn note(f: &mut Frame, says: &str, area: Rect, t: &Theme) {
+    if area.height < 5 || area.width < 8 {
+        return;
+    }
+    let mut lines = text::wrap(&[Span::styled(says.to_string(), t.text())], area.width as usize - 4, &[], &[]);
+    lines.truncate(area.height as usize - 4);
+    let h = lines.len() as u16 + 2;
+    let rect = Rect { x: area.x, y: area.y + area.height - 1 - h, width: area.width, height: h };
+    f.render_widget(Clear, rect);
+    let block = Block::default().borders(Borders::ALL).border_style(t.rule()).style(t.float());
+    let inner = block.inner(rect);
+    f.render_widget(block, rect);
+    for (i, line) in lines.iter().enumerate() {
+        f.buffer_mut().set_line(inner.x + 1, inner.y + i as u16, line, inner.width.saturating_sub(1));
     }
 }
 

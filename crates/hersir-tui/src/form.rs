@@ -11,6 +11,9 @@
 //!   the editor on it.
 //! - Esc anywhere does nothing and closes it; Backspace on an empty answer goes back to the question before.
 //! - What it does (`Then`) can be refused: Hersir's sentence shows in the form, which stays open with every answer.
+//! - A form with a `Guide` (the first-time setup, GA-444) looks things up while it asks: it says more over a question,
+//!   asks some only when there is something to ask, shows a text under its answers, and makes them in steps while the
+//!   screen draws. There Esc goes back a question, and closes it on the first one and on the summary.
 use crate::app::Data;
 use crate::cmdline::{CmdLine, Out as LineOut, Preview};
 use crate::finder::{Finder, Item};
@@ -107,6 +110,9 @@ pub struct Question {
     pub ask: Asks,
     /// Shown only in the summary, with its default: choosing it there asks it (a new project's status, GA-414).
     pub later: bool,
+    /// The questions whose answers are about this one's: another answer here forgets theirs (the repositories ticked in
+    /// a folder, when the folder changes).
+    pub forgets: &'static [&'static str],
 }
 
 /// What a question asks, given the answers before it.
@@ -114,7 +120,13 @@ pub type Asks = Box<dyn Fn(&Answers, &Ctx) -> Ask>;
 
 impl Question {
     pub fn new(key: &'static str, label: &'static str, ask: impl Fn(&Answers, &Ctx) -> Ask + 'static) -> Question {
-        Question { key, label, ask: Box::new(ask), later: false }
+        Question { key, label, ask: Box::new(ask), later: false, forgets: &[] }
+    }
+
+    /// Another answer to this question forgets the answers to these.
+    pub fn forgets(mut self, keys: &'static [&'static str]) -> Question {
+        self.forgets = keys;
+        self
     }
 
     /// Not asked in turn: the summary shows its default, and choosing it there asks it.
@@ -126,6 +138,54 @@ impl Question {
 
 /// What the form does with the answers: what happens next, or Hersir's sentence when it refused.
 pub type Then = Box<dyn Fn(&Answers, &Ctx) -> Result<Reply, String>>;
+
+/// What stands behind a form that looks things up while it asks and makes its answers in steps (the first-time setup,
+/// `setup`). A form without one goes by its answers alone.
+pub trait Guide {
+    /// Goes on with what it looks up or makes, between two draws. Once what the summary's first row started is done:
+    /// what happens next, or why it couldn't be (the form stays open and says it).
+    fn go_on(&mut self, ctx: &Ctx) -> Option<Result<Reply, String>>;
+    /// It looks something up or makes something: the program comes back soon.
+    fn busy(&self) -> bool;
+    /// It knows which questions it asks: until then no question says which of how many it is.
+    fn knows(&self) -> bool;
+    /// Whether there is anything to ask with this question, given the answers so far. One that isn't asked shows nowhere.
+    fn asks(&self, key: &str, answers: &Answers) -> bool;
+    /// What the box over a line of text says, a paragraph each, for what is typed.
+    fn notes(&self, key: &str, typed: &str) -> Vec<String>;
+    /// Tab completed a folder: what is there now.
+    fn completed(&mut self, key: &str, typed: &str);
+    /// Enter on a line of text. `waited`: it said `Enter::Wait` before, and is asked again.
+    fn enter(&mut self, key: &str, typed: &str, waited: bool) -> Enter;
+    /// How the answer to a question of several reads, when its names alone don't say it.
+    fn taken(&self, key: &str, ids: &[String], answers: &Answers) -> Option<String>;
+    /// What the summary says besides the answers.
+    fn summary(&self, answers: &Answers) -> Summary;
+    /// Enter on the summary's first row: `go_on` makes it from now on.
+    fn make(&mut self, answers: &Answers);
+    /// What it makes now ("Adding hersir-web, 3 of 12"); None: nothing. Meanwhile no key changes anything.
+    fn making(&self) -> Option<String>;
+    /// Esc closed it: what that says.
+    fn closed(&self) -> Reply;
+}
+
+/// What Enter on a line of text does (`Guide::enter`).
+pub enum Enter {
+    /// It is the answer.
+    Go,
+    /// Not yet: something is still being looked up. The form goes on by itself, unless a key comes first.
+    Wait,
+    /// It stays: what the box says now is to be read first.
+    Stay,
+}
+
+/// A guided form's summary, besides its answers.
+pub struct Summary {
+    /// Its first row: what Enter does.
+    pub done: String,
+    /// A text under the answers, with what it is: it scrolls with PgDn and PgUp.
+    pub text: Option<(String, String)>,
+}
 
 /// What a key or a click did.
 pub enum Out {
@@ -186,7 +246,20 @@ pub struct Form {
     offer: Option<Offer>,
     /// A form of one line of text says its own `keys` under the question (`Form::own_keys`).
     own_keys: bool,
+    guide: Option<Box<dyn Guide>>,
+    /// Enter waits for what the guide looks up: the form goes on once that is there.
+    waiting: bool,
+    /// The questions whose answers a changed one forgot, to ask before the summary shows again.
+    again: Vec<&'static str>,
+    /// How far the summary's text is scrolled, the most it can be, and a page of it.
+    text_top: usize,
+    text_last: usize,
+    text_page: usize,
 }
+
+/// What the keys do in a guided form's lists.
+const KEYS_ONE: &str = "Enter takes it · Esc goes back";
+const KEYS_MANY: &str = "Enter ticks · Done goes on · Esc goes back";
 
 impl Form {
     /// A form that asks `questions` and then does `then`; `done` is the summary's first row (`Make the card`), `keys`
@@ -210,7 +283,19 @@ impl Form {
             made: Vec::new(),
             offer: None,
             own_keys: false,
+            guide: None,
+            waiting: false,
+            again: Vec::new(),
+            text_top: 0,
+            text_last: 0,
+            text_page: 1,
         }
+    }
+
+    /// A form that looks things up while it asks, and makes its answers in steps (`Guide`).
+    pub fn guided(mut self, guide: impl Guide + 'static) -> Form {
+        self.guide = Some(Box::new(guide));
+        self
     }
 
     /// A form of one line of text says its `keys` under the question ("Enter opens it · Esc opens nothing": the Chief's
@@ -242,9 +327,32 @@ impl Form {
         }
     }
 
-    /// Whether its list still matches.
+    /// Whether its list still matches, or its guide looks something up or makes something.
     pub fn busy(&self) -> bool {
-        matches!(&self.now, Some(Asking::List { line, .. }) if line.busy())
+        matches!(&self.now, Some(Asking::List { line, .. }) if line.busy()) || self.guide.as_ref().is_some_and(|g| g.busy())
+    }
+
+    /// Goes on with what its guide looks up or makes, between two draws; what came of it, when that changes the form.
+    pub fn go_on(&mut self, ctx: &Ctx) -> Option<Out> {
+        match self.guide.as_mut()?.go_on(ctx) {
+            Some(Ok(reply)) => return Some(Out::Reply(reply)),
+            Some(Err(why)) => {
+                self.error = Some(why);
+                self.text_top = 0;
+            }
+            None => {}
+        }
+        self.waiting.then(|| self.entered(true, ctx))
+    }
+
+    /// Closes it, as Esc on its first question: nothing is made. A guided form says so, and stays while it makes
+    /// something.
+    pub fn close(&self) -> Out {
+        match &self.guide {
+            Some(g) if g.making().is_some() => Out::Stay,
+            Some(g) => Out::Reply(g.closed()),
+            None => Out::Close,
+        }
     }
 
     pub fn work(&mut self, budget: Option<std::time::Duration>) -> bool {
@@ -259,6 +367,8 @@ impl Form {
         self.at = Some(i);
         self.error = None;
         self.offer = None;
+        self.waiting = false;
+        let guided = self.guide.is_some();
         let q = &self.questions[i];
         let ask = (q.ask)(&self.answers, ctx);
         let had = self.answers.get(q.key).cloned();
@@ -282,7 +392,7 @@ impl Form {
                     Some(Value::Text(s)) => s,
                     _ => default,
                 };
-                let note = folder_note(&text, ctx);
+                let note = if guided { None } else { folder_note(&text, ctx) };
                 Asking::Folder { text, note }
             }
             Ask::One { items, default, preview } => {
@@ -290,7 +400,10 @@ impl Form {
                     Some(Value::One(id)) => Some(id.unwrap_or_default()),
                     _ => default.or(Some(String::new())),
                 };
-                let line = CmdLine::choose(title, format!("{label} "), Finder::new(items), preview, at, ctx, &About::default());
+                let mut line = CmdLine::choose(title, format!("{label} "), Finder::new(items), preview, at, ctx, &About::default());
+                if guided {
+                    line = line.keys(KEYS_ONE);
+                }
                 Asking::List { line: Box::new(line), many: None }
             }
             Ask::OneOrNew { mut items, default, new, make } => {
@@ -308,15 +421,27 @@ impl Form {
                     Some(Value::Many(ids)) => ids,
                     _ => default,
                 };
-                let line = many_line(&title, label, &items, &taken, Some(String::new()), ctx);
+                let line = self.many(&title, key, label, &items, &taken, Some(String::new()), ctx);
                 Asking::List { line: Box::new(line), many: Some((items, taken)) }
             }
         });
     }
 
+    /// A question of several as a list, with what is taken now.
+    #[allow(clippy::too_many_arguments)]
+    fn many(&self, title: &str, key: &str, label: &str, items: &[Item], taken: &[String], at: Option<String>, ctx: &Ctx) -> CmdLine {
+        let Some(g) = &self.guide else { return many_line(title, label, items, taken, None, at, ctx) };
+        many_line(title, label, items, taken, g.taken(key, taken, &self.answers), at, ctx).keys(KEYS_MANY)
+    }
+
+    /// The questions there are now, by their place: all of them, but a guided form's that has nothing to ask.
+    fn rows(&self) -> Vec<usize> {
+        (0..self.questions.len()).filter(|&j| self.guide.as_ref().is_none_or(|g| g.asks(self.questions[j].key, &self.answers))).collect()
+    }
+
     /// The questions asked in turn (not those shown only in the summary), by their place.
     fn asked(&self) -> Vec<usize> {
-        (0..self.questions.len()).filter(|&j| !self.questions[j].later).collect()
+        self.rows().into_iter().filter(|&j| !self.questions[j].later).collect()
     }
 
     /// Which question of how many: `New card 2 of 9` (the form's title alone with one question, or for one asked from
@@ -324,7 +449,7 @@ impl Form {
     fn step(&self, i: usize) -> String {
         let asked = self.asked();
         match asked.iter().position(|&j| j == i) {
-            Some(p) if asked.len() > 1 => format!("{} {} of {}", self.title, p + 1, asked.len()),
+            Some(p) if asked.len() > 1 && self.guide.as_ref().is_none_or(|g| g.knows()) => format!("{} {} of {}", self.title, p + 1, asked.len()),
             _ => self.title.clone(),
         }
     }
@@ -337,6 +462,13 @@ impl Form {
             return self.finish(ctx);
         }
         if !self.back && let Some(j) = self.asked().into_iter().find(|&j| j > i) {
+            self.ask(j, ctx);
+            return Out::Stay;
+        }
+        // a changed answer forgot another: that question first, then the summary
+        if let Some(j) = self.asked().into_iter().find(|&j| self.again.contains(&self.questions[j].key)) {
+            let key = self.questions[j].key;
+            self.again.retain(|k| *k != key);
             self.ask(j, ctx);
             return Out::Stay;
         }
@@ -365,8 +497,15 @@ impl Form {
         self.back = false;
         self.sel = 0;
         self.top = 0;
+        self.waiting = false;
+        self.again.clear();
+        self.text_top = 0;
         for i in 0..self.questions.len() {
             let q = &self.questions[i];
+            if self.guide.as_ref().is_some_and(|g| !g.asks(q.key, &self.answers)) {
+                self.answers.0.remove(q.key);
+                continue;
+            }
             let ask = (q.ask)(&self.answers, ctx);
             let had = self.answers.get(q.key).cloned();
             let (value, shown) = match ask {
@@ -400,7 +539,8 @@ impl Form {
                         _ => default,
                     };
                     let ids: Vec<String> = ids.into_iter().filter(|id| items.iter().any(|it| &it.id == id)).collect();
-                    (Value::Many(ids.clone()), many_shown(&items, &ids))
+                    let said = self.guide.as_ref().and_then(|g| g.taken(q.key, &ids, &self.answers));
+                    (Value::Many(ids.clone()), said.unwrap_or_else(|| many_shown(&items, &ids)))
                 }
             };
             self.answers.set(q.key, value, shown);
@@ -409,6 +549,11 @@ impl Form {
 
     /// Enter on the summary, the confirmation or a form's only question: what it does, or why not (it stays open).
     fn finish(&mut self, ctx: &Ctx) -> Out {
+        if let Some(g) = &mut self.guide {
+            self.error = None;
+            g.make(&self.answers);
+            return Out::Stay;
+        }
         match (self.then)(&self.answers, ctx) {
             Ok(reply) => Out::Reply(reply),
             Err(why) => {
@@ -418,32 +563,72 @@ impl Form {
         }
     }
 
-    /// Saves the answer to the question asked now.
+    /// Saves the answer to the question asked now; another one than before forgets the answers about it.
     fn answer(&mut self, value: Value, shown: String) {
         if let Some(i) = self.at {
-            self.answers.set(self.questions[i].key, value, shown);
+            let q = &self.questions[i];
+            if self.answers.get(q.key).is_some_and(|had| *had != value) {
+                for key in q.forgets {
+                    if self.answers.0.remove(key).is_some() && self.back {
+                        self.again.push(key);
+                    }
+                }
+            }
+            self.answers.set(q.key, value, shown);
         }
+    }
+
+    /// Enter on a line of text (`waited`: again, as the guide had to look something up first): the answer it needs, then
+    /// what comes next.
+    fn entered(&mut self, waited: bool, ctx: &Ctx) -> Out {
+        let Some(i) = self.at else { return Out::Stay };
+        let (typed, need) = match &self.now {
+            Some(Asking::Text { text, need, .. }) => (text.trim().to_string(), *need),
+            Some(Asking::Folder { text, .. }) => (crate::folder::expand(text.trim()), None),
+            _ => return Out::Stay,
+        };
+        self.waiting = false;
+        if typed.is_empty() && let Some(need) = need {
+            self.error = Some(need.to_string());
+            return Out::Stay;
+        }
+        if let Some(g) = &mut self.guide {
+            self.error = None;
+            match g.enter(self.questions[i].key, &typed, waited) {
+                Enter::Go => {}
+                Enter::Wait => {
+                    self.waiting = true;
+                    return Out::Stay;
+                }
+                Enter::Stay => return Out::Stay,
+            }
+        }
+        self.answer(Value::Text(typed.clone()), typed);
+        self.next(ctx)
     }
 
     pub fn key(&mut self, k: KeyEvent, ctx: &Ctx) -> Out {
         if k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
             return Out::Stay;
         }
-        if k.code == KeyCode::Esc {
-            return Out::Close;
+        // while it makes something no key changes it
+        if self.guide.as_ref().is_some_and(|g| g.making().is_some()) {
+            return Out::Stay;
         }
+        if k.code == KeyCode::Esc {
+            // a guided form goes back a question; on the first, and on the summary, Esc closes it
+            if self.guide.is_some() && let Some(i) = self.at && (self.back || self.asked().first() != Some(&i)) {
+                self.previous(ctx);
+                return Out::Stay;
+            }
+            return self.close();
+        }
+        // a key while Enter waits: it no longer does
+        self.waiting = false;
         let Some(now) = &mut self.now else { return self.summary_key(k, ctx) };
         match now {
-            Asking::Text { text, need, editor } => match k.code {
-                KeyCode::Enter => {
-                    let typed = text.trim().to_string();
-                    if typed.is_empty() && let Some(need) = need {
-                        self.error = Some(need.to_string());
-                        return Out::Stay;
-                    }
-                    self.answer(Value::Text(typed.clone()), typed);
-                    self.next(ctx)
-                }
+            Asking::Text { text, editor, .. } => match k.code {
+                KeyCode::Enter => self.entered(false, ctx),
                 KeyCode::Tab if *editor => Out::Edit(text.clone()),
                 KeyCode::Backspace if text.is_empty() => {
                     self.previous(ctx);
@@ -474,14 +659,13 @@ impl Form {
                 _ => Out::Stay,
             },
             Asking::Folder { text, note } => match k.code {
-                KeyCode::Enter => {
-                    let typed = crate::folder::expand(text.trim());
-                    self.answer(Value::Text(typed.clone()), typed);
-                    self.next(ctx)
-                }
+                KeyCode::Enter => self.entered(false, ctx),
                 KeyCode::Tab => {
                     *text = crate::folder::complete(text);
-                    *note = folder_note(text, ctx);
+                    match &mut self.guide {
+                        Some(g) => g.completed(self.at.map(|i| self.questions[i].key).unwrap_or(""), &crate::folder::expand(text.trim())),
+                        None => *note = folder_note(text, ctx),
+                    }
                     Out::Stay
                 }
                 KeyCode::Backspace if text.is_empty() => {
@@ -524,6 +708,10 @@ impl Form {
     /// first (a refusal shows in the list's title, and the question stays).
     fn list_out(&mut self, out: LineOut, ctx: &Ctx) -> Out {
         let LineOut::Chosen(item) = out else { return Out::Stay };
+        if item.fixed {
+            return Out::Stay;
+        }
+        let key = self.at.map(|i| self.questions[i].key).unwrap_or("");
         let label = self.at.map(|i| self.questions[i].label).unwrap_or("");
         let title = self.at.map(|i| format!("{} · {label}", self.step(i))).unwrap_or_default();
         if item.id == NEW
@@ -532,7 +720,6 @@ impl Form {
             let name = offer.typed.trim().to_string();
             return match (offer.make)(&name, ctx) {
                 Ok(id) => {
-                    let key = self.at.map(|i| self.questions[i].key).unwrap_or("");
                     self.made.push((key, Item::new(id.clone(), name.clone(), name.clone(), "")));
                     self.answer(Value::One(Some(id)), name);
                     self.next(ctx)
@@ -546,7 +733,8 @@ impl Form {
                 }
             };
         }
-        let Some(Asking::List { many, .. }) = &mut self.now else { return Out::Stay };
+        let Some(Asking::List { line, many }) = &mut self.now else { return Out::Stay };
+        let top = line.top();
         match many {
             None => {
                 let id = (!item.id.is_empty()).then(|| item.id.clone());
@@ -556,6 +744,7 @@ impl Form {
             Some((items, taken)) => {
                 if item.id.is_empty() {
                     let (ids, shown) = (taken.clone(), many_shown(items, taken));
+                    let shown = self.guide.as_ref().and_then(|g| g.taken(key, &ids, &self.answers)).unwrap_or(shown);
                     self.answer(Value::Many(ids), shown);
                     return self.next(ctx);
                 }
@@ -566,7 +755,7 @@ impl Form {
                     None => taken.push(item.id.clone()),
                 }
                 let (items, taken) = (items.clone(), taken.clone());
-                let line = many_line(&title, label, &items, &taken, Some(item.id.clone()), ctx);
+                let line = self.many(&title, key, label, &items, &taken, Some(item.id.clone()), ctx).scrolled(top);
                 self.now = Some(Asking::List { line: Box::new(line), many: Some((items, taken)) });
                 Out::Stay
             }
@@ -576,9 +765,17 @@ impl Form {
     /// A key on the summary (or the confirmation): ↑ ↓ choose a row, Enter does it (the first row) or goes back to the
     /// answer's question.
     fn summary_key(&mut self, k: KeyEvent, ctx: &Ctx) -> Out {
-        let last = self.questions.len();
+        let last = self.rows().len();
         match k.code {
             KeyCode::Enter => self.choose_row(self.sel, ctx),
+            KeyCode::PageUp => {
+                self.text_top = self.text_top.saturating_sub(self.text_page);
+                Out::Stay
+            }
+            KeyCode::PageDown => {
+                self.text_top = (self.text_top + self.text_page).min(self.text_last);
+                Out::Stay
+            }
             KeyCode::Up | KeyCode::Char('k') => {
                 self.sel = self.sel.saturating_sub(1);
                 Out::Stay
@@ -603,8 +800,9 @@ impl Form {
         if row == 0 {
             return self.finish(ctx);
         }
+        let Some(&i) = self.rows().get(row - 1) else { return Out::Stay };
         self.back = true;
-        self.ask(row - 1, ctx);
+        self.ask(i, ctx);
         Out::Stay
     }
 
@@ -638,6 +836,17 @@ impl Form {
     /// A click on a summary's row does it (as Enter); in a list, a click on a row chooses it. A click elsewhere does
     /// nothing: only Esc closes the form.
     pub fn mouse(&mut self, m: &MouseEvent, ctx: &Ctx) -> Out {
+        if self.guide.as_ref().is_some_and(|g| g.making().is_some()) {
+            return Out::Stay;
+        }
+        // the wheel scrolls the summary's text
+        if self.now.is_none() {
+            match m.kind {
+                MouseEventKind::ScrollUp => self.text_top = self.text_top.saturating_sub(1),
+                MouseEventKind::ScrollDown => self.text_top = (self.text_top + 1).min(self.text_last),
+                _ => {}
+            }
+        }
         if let Some(Asking::List { line, .. }) = &mut self.now {
             let out = line.mouse(m, ctx);
             return self.list_out(out, ctx);
@@ -646,7 +855,7 @@ impl Form {
             let at = Position { x: m.column, y: m.row };
             if self.rows_at.contains(at) {
                 let row = self.top + (m.row - self.rows_at.y) as usize;
-                if row <= self.questions.len() {
+                if row <= self.rows().len() {
                     self.sel = row;
                     return self.choose_row(row, ctx);
                 }
@@ -664,6 +873,18 @@ impl Form {
         let line = Rect { y, height: 1, ..area };
         let step = self.at.map(|i| self.step(i)).unwrap_or_else(|| self.title.clone());
         let label = self.at.map(|i| self.questions[i].label).unwrap_or("");
+        if let (Some(g), Some(i)) = (&self.guide, self.at)
+            && let Some(Asking::Text { text, .. } | Asking::Folder { text, .. }) = &self.now
+        {
+            let folder = matches!(self.now, Some(Asking::Folder { .. }));
+            let typed = if folder { crate::folder::expand(text.trim()) } else { text.trim().to_string() };
+            let first = !self.back && self.asked().first() == Some(&i);
+            let esc = if first { "Esc closes the setup" } else { "Esc goes back" };
+            let keys = if folder { format!("Tab completes · Enter goes on · {esc}") } else { format!("Enter goes on · {esc}") };
+            notes_box(f, area, &step, self.error.as_deref(), &g.notes(self.questions[i].key, &typed), &keys, t);
+            prompt(f, line, label, text, true, t);
+            return;
+        }
         match &mut self.now {
             Some(Asking::List { line: list, .. }) => list.draw(f, area, data, source, t),
             Some(Asking::Text { text, editor, .. }) => {
@@ -699,7 +920,93 @@ impl Form {
                 let spans = vec![Span::raw(" "), Span::styled(self.done.clone(), t.strong())];
                 f.buffer_mut().set_line(line.x, line.y, &cut_line(spans, line.width as usize), line.width);
             }
+            None if self.guide.is_some() => self.draw_guided(f, area, t),
             None => self.draw_summary(f, area, t),
+        }
+    }
+
+    /// A guided form's summary: its answers, then why it couldn't be made, and its text (the first message to the
+    /// Chief), as much as fits: PgDn shows the rest. The bottom line says what the keys do, or what it makes now.
+    fn draw_guided(&mut self, f: &mut Frame, area: Rect, t: &Theme) {
+        let Some(g) = &self.guide else { return };
+        let Summary { done, text: below } = g.summary(&self.answers);
+        let making = g.making();
+        let shown_rows = self.rows();
+        let y = area.y + area.height - 1;
+        let line = Rect { y, height: 1, ..area };
+        f.buffer_mut().set_style(line, t.base());
+        f.buffer_mut().set_string(line.x, line.y, " ".repeat(line.width as usize), t.base());
+        let hint = match (self.sel, shown_rows.get(self.sel.wrapping_sub(1))) {
+            (1.., Some(&i)) => format!("Enter changes this: {} · Esc closes the setup · ↑ ↓ choose", self.questions[i].label),
+            _ => self.keys.clone(),
+        };
+        let says = match &making {
+            Some(now) => Span::styled(now.clone(), t.text()),
+            None => Span::styled(fit(&hint, line.width as usize - 1), t.faint()),
+        };
+        f.buffer_mut().set_line(line.x, line.y, &cut_line(vec![Span::raw(" "), says], line.width as usize), line.width);
+
+        // under the answers: why it couldn't be made, then the text
+        let w = area.width.saturating_sub(4) as usize;
+        let mut under: Vec<Line<'static>> = Vec::new();
+        let para = |s: &str, style| text::wrap(&[Span::styled(s.to_string(), style)], w, &[], &[]);
+        if let Some(why) = &self.error {
+            under.push(Line::default());
+            under.extend(para(why, t.danger()));
+        }
+        if let Some((title, below)) = &below {
+            under.push(Line::default());
+            under.extend(para(title, t.faint()));
+            for l in below.lines() {
+                under.extend(para(l, t.text()));
+            }
+        }
+        let rows = shown_rows.len() + 1;
+        let room = area.height.saturating_sub(1);
+        let h = ((rows + under.len() + 2) as u16).min(room);
+        if h < 3 {
+            self.rows_at = Rect::default();
+            return;
+        }
+        let rect = Rect { x: area.x, y: y - h, width: area.width, height: h };
+        f.render_widget(Clear, rect);
+        // the answers keep their rows; on a low screen they scroll, so the text keeps a few lines
+        let inside = h as usize - 2;
+        let rows_h = if under.is_empty() { inside } else { rows.min(inside.saturating_sub(5).max(3)).min(inside) };
+        let under_h = inside - rows_h;
+        self.text_page = under_h.saturating_sub(1).max(1);
+        self.text_last = under.len().saturating_sub(under_h);
+        self.text_top = self.text_top.min(self.text_last);
+        let mut block = Block::default().borders(Borders::ALL).border_style(t.rule()).style(t.float())
+            .title(Line::from(Span::styled(format!(" {} ", self.title), t.strong())));
+        if self.text_last > 0 {
+            let more = self.text_last - self.text_top;
+            let says = match more {
+                0 => " PgUp: back up ".to_string(),
+                1 => " PgDn: 1 more line ".to_string(),
+                n => format!(" PgDn: {n} more lines "),
+            };
+            block = block.title_bottom(Line::from(Span::styled(says, t.dim())));
+        }
+        let inner = block.inner(rect);
+        f.render_widget(block, rect);
+        self.rows_at = Rect { height: rows_h as u16, ..inner };
+        if self.sel < self.top {
+            self.top = self.sel;
+        } else if self.sel >= self.top + rows_h {
+            self.top = self.sel + 1 - rows_h;
+        }
+        let names = shown_rows.iter().map(|&i| text::width(self.questions[i].label)).max().unwrap_or(0) + 2;
+        for (i, row) in (self.top..rows).take(rows_h).enumerate() {
+            let answer = row.checked_sub(1).map(|r| {
+                let q = &self.questions[shown_rows[r]];
+                (q.label, self.answers.shown(q.key))
+            });
+            let shown = summary_row(&done, answer, names, row == self.sel, inner.width as usize, t);
+            f.buffer_mut().set_line(inner.x, inner.y + i as u16, &shown, inner.width);
+        }
+        for (i, l) in under.into_iter().skip(self.text_top).take(under_h).enumerate() {
+            f.buffer_mut().set_line(inner.x + 1, inner.y + (rows_h + i) as u16, &l, inner.width.saturating_sub(1));
         }
     }
 
@@ -739,37 +1046,45 @@ impl Form {
         } else if self.sel >= self.top + shown {
             self.top = self.sel + 1 - shown;
         }
-        let w = inner.width as usize;
         for (i, row) in (self.top..rows).take(shown).enumerate() {
-            let sel = row == self.sel;
-            let pick = |s: ratatui::style::Style| if sel { s.patch(t.selected(true)) } else { s };
-            let mut spans = if row == 0 {
-                vec![Span::styled(format!(" {}", self.done), pick(t.strong()))]
-            } else {
-                let q = &self.questions[row - 1];
-                let value = self.answers.shown(q.key);
-                let value = if value.trim().is_empty() { "None".to_string() } else { value };
-                let style = if value == "None" { t.faint() } else { t.text() };
-                vec![Span::styled(format!(" {}", text::pad(q.label, LABEL)), pick(t.faint())), Span::styled(value, pick(style))]
-            };
-            let used = text::spans_width(&spans);
-            if sel && used < w {
-                spans.push(Span::styled(" ".repeat(w - used), t.selected(true)));
-            }
-            f.buffer_mut().set_line(inner.x, inner.y + i as u16, &cut_line(spans, w), inner.width);
+            let answer = row.checked_sub(1).map(|r| (self.questions[r].label, self.answers.shown(self.questions[r].key)));
+            let line = summary_row(&self.done, answer, LABEL, row == self.sel, inner.width as usize, t);
+            f.buffer_mut().set_line(inner.x, inner.y + i as u16, &line, inner.width);
         }
     }
 }
 
+/// A row of the summary: its first (`done`), or an answer with its name in a column of `names`.
+fn summary_row(done: &str, answer: Option<(&str, String)>, names: usize, sel: bool, w: usize, t: &Theme) -> Line<'static> {
+    let pick = |s: ratatui::style::Style| if sel { s.patch(t.selected(true)) } else { s };
+    let mut spans = match answer {
+        None => vec![Span::styled(format!(" {done}"), pick(t.strong()))],
+        Some((label, value)) => {
+            let value = if value.trim().is_empty() { "None".to_string() } else { value };
+            let style = if value == "None" { t.faint() } else { t.text() };
+            vec![Span::styled(format!(" {}", text::pad(label, names)), pick(t.faint())), Span::styled(value, pick(style))]
+        }
+    };
+    let used = text::spans_width(&spans);
+    if sel && used < w {
+        spans.push(Span::styled(" ".repeat(w - used), t.selected(true)));
+    }
+    cut_line(spans, w)
+}
+
 /// The list of a question of several: its first row moves on (`Done: frontend · backend`), then each item, a `✓` before
-/// those taken.
-fn many_line(title: &str, label: &str, items: &[Item], taken: &[String], at: Option<String>, ctx: &Ctx) -> CmdLine {
+/// those taken. `said`: what `Done` says of them instead of their names.
+fn many_line(title: &str, label: &str, items: &[Item], taken: &[String], said: Option<String>, at: Option<String>, ctx: &Ctx) -> CmdLine {
     // only `Done` is matched: a name typed picks its item, not this row (which also comes after every match)
-    let done = if taken.is_empty() { ": none".to_string() } else { format!(": {}", many_shown(items, taken)) };
+    let done = match said {
+        Some(said) => format!(": {said}"),
+        None if taken.is_empty() => ": none".to_string(),
+        None => format!(": {}", many_shown(items, taken)),
+    };
     let mut rows = vec![Item::new("", "", "Done", done)];
     rows.extend(items.iter().map(|it| {
         let mark = if taken.contains(&it.id) { "✓ " } else { "  " };
-        Item::new(it.id.clone(), it.key.clone(), format!("{mark}{}", it.text), it.extra.clone())
+        Item { text: format!("{mark}{}", it.text), ..it.clone() }
     }));
     CmdLine::choose(title.to_string(), format!("{label} "), Finder::new(rows).first_last_when_typed(), Preview::None, at, ctx, &About::default())
 }
@@ -810,6 +1125,34 @@ fn note_box(f: &mut Frame, area: Rect, step: &str, error: Option<&str>, keys: &s
         None => vec![Span::raw(" "), Span::styled(fit(keys, (inner.width as usize).saturating_sub(1)), t.faint())],
     };
     f.buffer_mut().set_line(inner.x, inner.y, &cut_line(spans, inner.width as usize), inner.width);
+}
+
+/// `note_box` for a guided form: its notes, each wrapped (as many lines as the screen has), why Enter did nothing, then what
+/// the keys do.
+fn notes_box(f: &mut Frame, area: Rect, step: &str, error: Option<&str>, notes: &[String], keys: &str, t: &Theme) {
+    if area.height < 4 || area.width < 8 {
+        return;
+    }
+    let w = area.width as usize - 4;
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    for (says, style) in notes.iter().map(|n| (n.as_str(), t.text())).chain(error.map(|e| (e, t.danger()))) {
+        lines.extend(text::wrap(&[Span::styled(says.to_string(), style)], w, &[], &[]));
+    }
+    // the keys always show: the notes lose their last lines first
+    lines.truncate(area.height as usize - 4);
+    if !lines.is_empty() && (lines.len() as u16) < area.height - 4 {
+        lines.push(Line::default());
+    }
+    lines.push(Line::from(Span::styled(fit(keys, w), t.faint())));
+    let h = lines.len() as u16 + 2;
+    let rect = Rect { x: area.x, y: area.y + area.height - 1 - h, width: area.width, height: h };
+    f.render_widget(Clear, rect);
+    let block = Block::default().borders(Borders::ALL).border_style(t.rule()).style(t.float()).title(Line::from(Span::styled(format!(" {step} "), t.strong())));
+    let inner = block.inner(rect);
+    f.render_widget(block, rect);
+    for (i, l) in lines.iter().enumerate() {
+        f.buffer_mut().set_line(inner.x + 1, inner.y + i as u16, l, inner.width.saturating_sub(1));
+    }
 }
 
 /// What the keys do, `·` between them, as many as fit in `w` from the first (the last ones are the least needed).

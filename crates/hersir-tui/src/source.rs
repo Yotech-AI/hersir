@@ -17,6 +17,7 @@ use gizai_core::team::TeamSummary;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::fmt;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 /// Why a command has no answer, as a sentence to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,10 +39,47 @@ pub struct Connection {
     pub problem: bool,
 }
 
+/// An answer that may still come (`Source::start`): looked for between two draws.
+pub struct Pending(Receiver<Answer<Value>>);
+
+impl Pending {
+    /// The answer comes through `from`, from another thread.
+    pub fn new(from: Receiver<Answer<Value>>) -> Pending {
+        Pending(from)
+    }
+
+    /// An answer that is there already.
+    pub fn ready(answer: Answer<Value>) -> Pending {
+        let (tx, rx) = mpsc::channel();
+        let _ = tx.send(answer);
+        Pending(rx)
+    }
+
+    /// Waits for the answer: `call`, but what goes wrong is in the answer only.
+    pub fn wait(self) -> Answer<Value> {
+        self.0.recv().unwrap_or_else(|_| Err(crate::job::lost()))
+    }
+
+    /// The answer when it is there, taken once.
+    pub fn take(&self) -> Option<Answer<Value>> {
+        match self.0.try_recv() {
+            Ok(answer) => Some(answer),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err(crate::job::lost())),
+        }
+    }
+}
+
 pub trait Source {
     /// The answer to one of the window's commands, with its arguments in camelCase as the window's `invoke` sends them
     /// (`list_comments` with `{"taskId": …}`).
     fn call(&self, cmd: &str, args: Value) -> Answer<Value>;
+    /// `call` without waiting for the answer, for what takes long or is one of many (the first-time setup, `job`): the
+    /// screen keeps drawing meanwhile. What goes wrong is in the answer only, not in the status line. A source that
+    /// answers at once does so here too.
+    fn start(&self, cmd: &str, args: Value) -> Pending {
+        Pending::ready(self.call(cmd, args))
+    }
     /// The connection, for the status bar.
     fn connection(&self) -> Connection;
     /// What the status line should say once, taken: Hersir's sentence for a call it refused, or why reconnecting doesn't
@@ -375,6 +413,10 @@ pub trait Commands: Source {
 impl<S: Source + ?Sized> Commands for S {}
 
 fn ask<T: DeserializeOwned, S: Source + ?Sized>(source: &S, cmd: &str, args: Value) -> Answer<T> {
-    let value = source.call(cmd, args)?;
+    read(cmd, source.call(cmd, args)?)
+}
+
+/// An answer read into its type; what doesn't fit says which command's it is.
+pub(crate) fn read<T: DeserializeOwned>(cmd: &str, value: Value) -> Answer<T> {
     serde_json::from_value(value).map_err(|e| SourceError(format!("Hersir's answer to {cmd} didn't fit: {e}")))
 }

@@ -151,6 +151,36 @@ pub struct Cli {
     pub kind: String,
 }
 
+/// The MCP servers in this computer's Claude Codes (`scan_claude_code_mcp`, src-tauri's `mcp_servers::Scan`): what the
+/// first-time setup offers to import (GA-444).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct McpScan {
+    pub servers: Vec<McpCandidate>,
+    /// Config files that couldn't be read, in plain words.
+    pub problems: Vec<String>,
+}
+
+/// A server found in a Claude Code's config file, without its lines' names.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct McpCandidate {
+    /// Picks it.
+    pub key: String,
+    pub name: String,
+    /// The Claude Code it is in (its name in Settings → Coding CLIs).
+    pub account: String,
+    /// stdio | http | sse
+    pub transport: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub url: String,
+    /// The same command or address is in the list already.
+    pub already: bool,
+    /// Why its name can't be used as it is (taken, or Hersir's own).
+    pub clash: Option<String>,
+}
+
 /// A chat: `list_chat_threads`' answer (gizai-core's `chat::ChatThread`), with what the Inbox shows of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
