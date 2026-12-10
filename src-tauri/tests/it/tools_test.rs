@@ -526,10 +526,10 @@ async fn no_tool_reaches_a_terminal() {
         assert!(e.contains("unknown tool"), "{name}: {e}");
     }
     for (file, src) in [
-        ("tools/read.rs", include_str!("../../src/tools/read.rs")),
-        ("tools/write.rs", include_str!("../../src/tools/write.rs")), ("tools/memory.rs", include_str!("../../src/tools/memory.rs")),
-        ("tools/merge.rs", include_str!("../../src/tools/merge.rs")), ("tools/preview.rs", include_str!("../../src/tools/preview.rs")),
-        ("tools/resolve.rs", include_str!("../../src/tools/resolve.rs")), ("mcp.rs", include_str!("../../src/mcp.rs")),
+        ("tools/read.rs", include_str!("../../../crates/hersir-engine/src/tools/read.rs")),
+        ("tools/write.rs", include_str!("../../../crates/hersir-engine/src/tools/write.rs")), ("tools/memory.rs", include_str!("../../../crates/hersir-engine/src/tools/memory.rs")),
+        ("tools/merge.rs", include_str!("../../../crates/hersir-engine/src/tools/merge.rs")), ("tools/preview.rs", include_str!("../../../crates/hersir-engine/src/tools/preview.rs")),
+        ("tools/resolve.rs", include_str!("../../../crates/hersir-engine/src/tools/resolve.rs")), ("mcp.rs", include_str!("../../../crates/hersir-engine/src/mcp.rs")),
     ] {
         assert!(!src.to_lowercase().contains("terminal"), "{file} reaches the terminals");
     }
@@ -537,7 +537,7 @@ async fn no_tool_reaches_a_terminal() {
     // (its chat, `chief_terminal::is_its_chat`, which reads only which chat that is). They still never reach the terminals
     // themselves: no AppState.terminals, no gizai_agents::terminal, nothing else of chief_terminal.
     for (file, src) in [
-        ("tools/mod.rs", include_str!("../../src/tools/mod.rs")), ("tools/items.rs", include_str!("../../src/tools/items.rs")),
+        ("tools/mod.rs", include_str!("../../../crates/hersir-engine/src/tools/mod.rs")), ("tools/items.rs", include_str!("../../../crates/hersir-engine/src/tools/items.rs")),
         ("gizai-mcp", include_str!("../../../crates/gizai-mcp/src/lib.rs")),
     ] {
         let code = src.replace("crate::chief_terminal::is_its_chat(", "");
@@ -545,7 +545,7 @@ async fn no_tool_reaches_a_terminal() {
             assert!(!code.contains(reach), "{file} reaches the terminals: {reach}");
         }
     }
-    assert!(include_str!("../../src/tools/mod.rs").matches("chief_terminal::is_its_chat(").count() <= 1);
+    assert!(include_str!("../../../crates/hersir-engine/src/tools/mod.rs").matches("chief_terminal::is_its_chat(").count() <= 1);
 }
 
 #[test]

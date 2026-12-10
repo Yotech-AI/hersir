@@ -1,4 +1,4 @@
-//! GA-281 QA: Hersir's own log, its parts that need no running app (src-tauri/src/logs.rs). The file's name and first
+//! GA-281 QA: Hersir's own log, its parts that need no running app (crates/hersir-engine/src/logs.rs). The file's name and first
 //! line, the alive and panic lines, the unexpected end that `running.json` leaves for the next start (kept in
 //! `unexpected-end.json` until it is dismissed, also after a restart), `get_logs_info`'s JSON, the folder
 //! `open_logs_folder` opens, the cleanup that keeps the 20 newest logs, Hersir's own memory from /proc, and the self-test

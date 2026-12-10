@@ -278,7 +278,7 @@ describe("Import from Claude Code", () => {
 });
 
 // Found in QA: renaming a saved line without typing a value. Saving deletes the old name's value from the keychain
-// (src-tauri/src/mcp_servers.rs, save: names no longer kept are deleted) and the new name has none, so the form must not
+// (crates/hersir-engine/src/mcp_servers.rs, save: names no longer kept are deleted) and the new name has none, so the form must not
 // still say a value is saved for it.
 describe("a renamed line", () => {
   it("no longer says a value is saved under its new name", () => {

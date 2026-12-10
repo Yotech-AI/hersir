@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ChatMessage } from "../../types";
-import chatRs from "../../../src-tauri/src/chat.rs?raw";
+import chatRs from "../../../crates/hersir-engine/src/chat.rs?raw";
 
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();

@@ -1,4 +1,4 @@
-// GA-216 QA: backups in the app (src-tauri/src/backups.rs, contract BK). Back up now and GA-218's `back_up`, one at a
+// GA-216 QA: backups in the app (crates/hersir-engine/src/backups.rs, contract BK). Back up now and GA-218's `back_up`, one at a
 // time; `backups-changed` at the start, each step, the end and a failure, and when the settings change; a failure kept
 // as the last error with no manifest left; the schedule (daily, weekly, a folder that can't be reached); Quit Gizai
 // completely with On quit on, and a signal, which doesn't back up; `list_backups`; and no keychain value in the folder.

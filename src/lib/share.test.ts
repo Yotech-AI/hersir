@@ -1,7 +1,7 @@
 // GA-190 QA: reads that data hooks share (lib/share.ts), and the table map they go by (lib/tables.ts). Two hooks' fetches
 // that ask the same read with the same arguments while one is on its way make one backend call; other arguments, a call
 // outside a hook's fetch, a read the map doesn't know and a read after a notice about its table each make their own. The
-// map's table names are those the backend sends in `rows-changed` (src-tauri), and its commands are commands src/api.ts
+// map's table names are those the backend sends in `rows-changed` (src-tauri and hersir-engine), and its commands are commands src/api.ts
 // calls.
 import { describe, expect, it } from "vitest";
 import { forgetReads, runFetch, shared } from "./share";
@@ -218,7 +218,7 @@ describe("tablesOf", () => {
 // node:fs comes in through a computed specifier: the build type-checks tests without Node's types (as startChunks.test.ts).
 const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
 const read = (path: string): string => fs.readFileSync(new URL(path, import.meta.url), "utf8");
-/** Every .rs file under a folder of src-tauri, read whole. */
+/** Every .rs file under a folder, read whole. */
 function rustSources(dir: URL): string[] {
   const out: string[] = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true }) as { name: string; isDirectory: () => boolean }[]) {
@@ -231,8 +231,8 @@ function rustSources(dir: URL): string[] {
 
 describe("the map against the backend and the api", () => {
   // The backend's notices: commands.rs's changed(&app, "table"), the tools' cx.changed("table") and every
-  // Note::RowsChanged("table") (runs, chat, the Team Lead, …), which lib.rs sends as rows-changed.
-  const rust = rustSources(new URL("../../src-tauri/src/", import.meta.url)).join("\n");
+  // Note::RowsChanged("table") (runs, chat, the Team Lead, …), which the app sends as rows-changed.
+  const rust = ["../../src-tauri/src/", "../../crates/hersir-engine/src/"].flatMap((dir) => rustSources(new URL(dir, import.meta.url))).join("\n");
   const sent = new Set<string>();
   for (const m of rust.matchAll(/\bchanged\(\s*&\w+\s*,\s*"([a-z_]+)"\s*\)/g)) sent.add(m[1]);
   for (const m of rust.matchAll(/\.changed\(\s*"([a-z_]+)"\s*\)/g)) sent.add(m[1]);

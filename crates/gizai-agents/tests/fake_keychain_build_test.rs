@@ -1,6 +1,6 @@
 //! GA-370 QA: HERSIR_FAKE_KEYCHAIN (or GIZAI_FAKE_KEYCHAIN) puts a file in the keychain's place only in a debug build,
 //! for headless UI tests and QA runs: `secrets::fake_file` reads it under `cfg(debug_assertions)`, and `from_env` and
-//! src-tauri's `test_state` ask `fake_file`. A release build (this test built with --release, as GA-363 did for
+//! hersir-engine's `test_state` ask `fake_file`. A release build (this test built with --release, as GA-363 did for
 //! HERSIR_CLOUD_* in src-tauri/tests/cloud_vars_test.rs) never reads either name, so it always uses the system's
 //! keychain. The release build doesn't open that keychain here: that would touch this computer's real one. And no other
 //! code reads the variable. A program of its own: it sets variables in the test process's environment.
@@ -77,8 +77,8 @@ fn only_a_debug_build_puts_a_file_in_the_keychains_place() {
     assert!(release_arm.contains("None") && !release_arm.contains("var"), "{release_arm}");
     let from_env = body(&secrets_rs, "from_env");
     assert!(from_env.contains("fake_file()") && !from_env.contains("var"), "{from_env}");
-    let lib_rs = std::fs::read_to_string(root.join("src-tauri/src/lib.rs")).unwrap().replace("\r\n", "\n");
-    let test_state = body(&lib_rs, "test_state");
+    let testing_rs = std::fs::read_to_string(root.join("crates/hersir-engine/src/testing.rs")).unwrap().replace("\r\n", "\n");
+    let test_state = body(&testing_rs, "test_state");
     assert!(test_state.contains("secrets::fake_file()"), "{test_state}");
     // and no other code reads it: the only line with FAKE_KEYCHAIN outside comments and tests is fake_file's, and
     // (GA-406) hersir-tui's own fake_file in key.rs, which doesn't use gizai-agents: it too reads the variable only in a

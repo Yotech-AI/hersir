@@ -28,7 +28,7 @@ fn every_version_file_says_the_workspace_version() {
     assert_eq!(npm_lock["version"], version, "package-lock.json");
     assert_eq!(npm_lock["packages"][""]["version"], version, "package-lock.json, the root package");
     let cargo_lock = std::fs::read_to_string(root().join("Cargo.lock")).unwrap();
-    for name in ["gizai", "gizai-agents", "gizai-core", "gizai-mcp"] {
+    for name in ["gizai", "gizai-agents", "gizai-core", "gizai-mcp", "hersir-engine"] {
         assert_eq!(cargo_lock_version(&cargo_lock, name).as_deref(), Some(version), "Cargo.lock, {name}");
     }
 }

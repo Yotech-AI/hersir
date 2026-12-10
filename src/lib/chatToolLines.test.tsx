@@ -1,7 +1,7 @@
 // GA-312 QA: a tool line says what happened. Each Hersir tool has a done verb and a base form: a call that worked reads as
 // before ("Changed task DU-37"), a refused one reads "Couldn't change task DU-37" with the reason under it, and one Hersir
 // kept for your OK reads "Waiting for your OK: add to note Chief/Notes", without a reason. No Hersir tool shows its raw
-// name (mcp__hersir__…). The tools are read from the app's tool list (src-tauri/src/tools/mod.rs), so a new one is covered.
+// name (mcp__hersir__…). The tools are read from the app's tool list (crates/hersir-engine/src/tools/mod.rs), so a new one is covered.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { toolCard } from "./chat";
@@ -14,7 +14,7 @@ const read = (path: string): string => fs.readFileSync(new URL(`../../${path}`, 
 const base: ChatMessage = { id: "m", threadId: "t", role: "tool", authorId: "a", authorName: "Chief", bodyMd: null, runId: "r", toolName: null, tool: null, createdAt: 1_000_000 };
 const call = (name: string, tool: Record<string, unknown>): ChatMessage => ({ ...base, toolName: `mcp__hersir__${name}`, tool });
 
-/** The app's texts, word for word (src-tauri/src/tools/mod.rs: not_run, refused_after and ONLY_THE_USER). */
+/** The app's texts, word for word (crates/hersir-engine/src/tools/mod.rs: not_run, refused_after and ONLY_THE_USER). */
 const kept = (name: string, tool = "mcp__chrome-devtools__new_page") =>
   `${name} wasn't run: this chat used ${tool}, a tool from outside Hersir. Hersir keeps the call for the user to approve with one click. Tell them in a sentence what it does.`;
 const notKept = (name: string, why: string) =>
@@ -24,7 +24,7 @@ const refusedAfter = (name: string) =>
 const ONLY_THE_USER = "Only the user takes this hold off, on the card: it waits for their OK after a tool from outside Hersir.";
 
 /** Every tool the Chief's MCP server offers, from its list in the app. */
-const TOOLS = [...read("src-tauri/src/tools/mod.rs").matchAll(/\btool\("([a-z_]+)"/g)].map((m) => m[1]);
+const TOOLS = [...read("crates/hersir-engine/src/tools/mod.rs").matchAll(/\btool\("([a-z_]+)"/g)].map((m) => m[1]);
 /** The tools with a line of their own in src/lib/chat.ts (`name: ["Done", "base"]`). */
 const OWN = new Set([...read("src/lib/chat.ts").matchAll(/\b([a-z_]+): \["[A-Z]/g)].map((m) => m[1]));
 

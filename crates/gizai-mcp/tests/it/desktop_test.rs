@@ -22,7 +22,7 @@ const REFUSED: &str = "Hersir disconnected Claude Desktop. To connect it again: 
 const CONNECTED: &str = "Hersir is open and connected. If its tools aren't listed, quit and reopen Claude Desktop.";
 const STATUS_DESCRIPTION: &str = "Says whether Hersir is open and connected. Call it when the user asks about their Hersir board, cards or Chief and no other Hersir tool is listed.";
 const LIST_CHANGED: &str = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
-/// Hersir's own refusal of a token it doesn't know (src-tauri/src/mcp.rs).
+/// Hersir's own refusal of a token it doesn't know (crates/hersir-engine/src/mcp.rs).
 const REASON: &str = "this token is not valid: the chat turn has ended or it was never issued";
 
 const WAITING_LINE: &str = "hersir-mcp: Hersir isn't running; waiting for it\n";

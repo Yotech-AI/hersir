@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { badgeOf, dayRate, canContinue, commitCount, elapsed, formatCost, formatTokens, lastAgentText, mergeEvents, noteIsGood, resumeCommand, runReason, toolCalls } from "./runs";
 import type { Run, SeqEvent } from "../types";
-import runsRs from "../../src-tauri/src/runs.rs?raw";
+import runsRs from "../../crates/hersir-engine/src/runs.rs?raw";
 
 const ev = (seq: number, text = `t${seq}`) => ({ seq, event: { kind: "text" as const, text } });
 

@@ -286,10 +286,14 @@ fn only_quitting_ends_the_terminals_and_closing_the_window_keeps_them() {
     // reads the app's own event handler: Exit ends every terminal (quit::end_terminals runs terminal::end_all, and Exit
     // waits for it), and closing the window only hides it, with no terminal ended. Nothing else ends them all.
     let lib = include_str!("../../src/lib.rs");
-    let quit = include_str!("../../src/quit.rs");
+    let quit = include_str!("../../../crates/hersir-engine/src/quit.rs");
+    // GA-440: Exit ends the engine (start.rs's `end`), which ends the terminals
+    let start = include_str!("../../../crates/hersir-engine/src/start.rs");
     let exit = arm(lib, "if let tauri::RunEvent::Exit = event");
-    assert!(exit.contains("quit::end_terminals("), "Exit doesn't end the terminals:\n{exit}");
-    assert!(exit.contains("terminals.join()"), "Exit doesn't wait for the terminals to end:\n{exit}");
+    assert!(exit.contains("hersir_engine::end("), "Exit doesn't end the engine:\n{exit}");
+    let end = arm(start, "pub fn end(st: &AppState)");
+    assert!(end.contains("quit::end_terminals("), "the engine's end doesn't end the terminals:\n{end}");
+    assert!(end.contains("terminals.join()"), "the engine's end doesn't wait for the terminals to end:\n{end}");
     let end_terminals = arm(quit, "pub fn end_terminals(");
     assert!(end_terminals.contains("terminal::end_all("), "quit::end_terminals doesn't run terminal::end_all:\n{end_terminals}");
 
@@ -298,10 +302,13 @@ fn only_quitting_ends_the_terminals_and_closing_the_window_keeps_them() {
     assert!(!close.to_lowercase().contains("terminal"), "closing the window reaches the terminals:\n{close}");
     assert!(!include_str!("../../src/unsaved.rs").to_lowercase().contains("terminal"), "unsaved.rs (the window's close) reaches the terminals");
 
-    assert_eq!(lib.matches("end_terminals(").count(), 1, "only Exit ends every terminal");
+    assert_eq!(lib.matches("hersir_engine::end(").count(), 1, "only Exit ends the engine");
+    assert_eq!(start.matches("end_terminals(").count(), 1, "only the engine's end ends every terminal");
+    assert!(!lib.contains("end_terminals("), "the app ends every terminal itself");
     assert_eq!(quit.matches("end_all(").count(), 1, "only quit::end_terminals runs terminal::end_all");
-    for (file, src) in [("lib.rs", lib), ("commands.rs", include_str!("../../src/commands.rs")), ("runs.rs", include_str!("../../src/runs.rs")),
-                        ("chat.rs", include_str!("../../src/chat.rs")), ("update.rs", include_str!("../../src/update.rs"))] {
+    for (file, src) in [("lib.rs", lib), ("commands.rs", include_str!("../../src/commands.rs")),
+                        ("commands/terminal.rs", include_str!("../../src/commands/terminal.rs")), ("runs.rs", include_str!("../../../crates/hersir-engine/src/runs.rs")),
+                        ("chat.rs", include_str!("../../../crates/hersir-engine/src/chat.rs")), ("update.rs", include_str!("../../../crates/hersir-engine/src/update.rs"))] {
         assert!(!src.contains("end_all(") && !src.contains("close_all("), "{file} ends every terminal");
     }
 }

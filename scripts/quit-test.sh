@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Headless (cage): Gizai quits cleanly on a signal, and WebKit's page process (WebKitWebProcess) is gone by the time
 # Gizai is, so it can't crash in its own teardown (GA-29). Each case starts Gizai on its own demo data:
-#  1-3. SIGTERM, SIGINT and SIGHUP quit with exit 0 and say why on stderr.
+#  1-3. SIGTERM, SIGINT and SIGHUP quit with exit 0 and say why in Hersir's log.
 #  4-5. A signal ignored when Gizai started stays ignored: SIGHUP under nohup, SIGINT in a background job of a
 #     script. SIGTERM still quits.
 #  6. With an agent run at work, SIGTERM stops the run first (its process group ends, the run is cancelled: "Stopped
@@ -35,6 +35,8 @@ c = sqlite3.connect(sys.argv[1])
 agent = c.execute("select id from actors where name='Backend Agent' and kind='agent'").fetchone()[0]
 c.execute("update agent_configs set wakeup='heartbeat', heartbeat_minutes=1, last_heartbeat_at=null where actor_id=?", (agent,))
 c.execute("update tasks set assignee_actor_id=? where identifier='KADE-1'", (agent,))
+# Agents take cards from their columns: hold the others, so it takes KADE-1 and not one of a project without a repository.
+c.execute("update tasks set hold='blocked', hold_reason='quit-test.sh' where identifier<>'KADE-1'")
 c.commit()
 PY
 }
@@ -50,6 +52,8 @@ web_of() { for k in $(pgrep -P "$1"); do [ "$(cat /proc/$k/comm 2>/dev/null)" = 
 # A child of Gizai that leads its own process group: an agent run.
 run_of() { for k in $(pgrep -P "$1"); do [ "$(ps -o pgid= -p $k | tr -d ' ')" = "$k" ] && echo $k; done | head -n1; }
 gone() { local s; s=$(awk '/^State/{print $2}' /proc/$1/status 2>/dev/null); [ -z "$s" ] || [ "$s" = Z ]; }
+# The log of the Gizai started with this stderr: a release build names it there, and writes everything after it in the log.
+log_of() { sed -n "s/^Hersir's log: //p" "$1"; }
 # start <case> <data dir> [command before gizai, e.g. nohup]: starts Gizai and waits for its page process.
 start() { local name=$1 data=$2; shift 2
   ERR=$Q/$name.err
@@ -69,7 +73,7 @@ quit() { local name=$1 sig=$2 secs=$3 group=${4:-} t0 ms code web
   fi
   wait $APP; code=$?
   gone "$WEB" && web=gone || web=left
-  echo "$name exit=$code ms=$ms web=$web web_pid=${WEB:-none} said=$(grep -c "gizai: quitting on $sig" "$ERR")" >> "$R"
+  echo "$name exit=$code ms=$ms web=$web web_pid=${WEB:-none} said=$(grep -c "hersir: quitting on $sig" "$(log_of "$ERR")")" >> "$R"
 }
 # still <case> <signal>: sends a signal Gizai should ignore; it must still run 2 s later.
 still() { kill -$2 $APP; sleep 2; kill -0 $APP 2>/dev/null && echo "$1 alive=yes" >> "$R" || echo "$1 alive=no" >> "$R"; }
@@ -108,7 +112,7 @@ start held-first "$Q/data"
 dbus-run-session -- env GIZAI_DATA_DIR="$Q/data" "$B" 2> "$Q/held.err" & DS=$!
 HB=; HW=
 for _ in $(seq 1000); do
-  [ -z "$HB" ] && HB=$(pgrep -P $DS -x gizai)
+  [ -z "$HB" ] && HB=$(pgrep -P $DS -x hersir)
   [ -n "$HB" ] && [ -z "$HW" ] && HW=$(web_of $HB)
   kill -0 $DS 2>/dev/null || break; sleep 0.01
 done

@@ -52,7 +52,7 @@ const hosts = await import("./lib/hosts");
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 
 // ---- 5.8's contract, as it is written there; RemoteStatus.pairing and Pairing.problem are beyond it (GA-384), as
-// src-tauri/src/remote/mod.rs sends them ----
+// crates/hersir-engine/src/remote/mod.rs sends them ----
 const CONTRACT = `
 type RemoteScope = "full" | "board";
 type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; scope: RemoteScope;
@@ -97,12 +97,12 @@ describe("the types (src/types.ts) are 5.8's, word for word", () => {
     it(name, () => { expect(inlined(name)).toBe(typeText(CONTRACT, name)); });
 });
 
-// GA-384: RemoteStatus and Pairing as the backend serialises them (src-tauri/src/remote/mod.rs, serde's camelCase): each
+// GA-384: RemoteStatus and Pairing as the backend serialises them (crates/hersir-engine/src/remote/mod.rs, serde's camelCase): each
 // field by its name, null where the backend's is an Option (none skips a None, so each is always there), and no more. The
 // window's RemoteStatus lacked `pairing`, so Add a device never read the joined device the status carried.
 // node:fs comes in through a computed specifier: the build type-checks tests without Node's types.
 const nodeFs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
-const modRs: string = nodeFs.readFileSync(new URL("../src-tauri/src/remote/mod.rs", import.meta.url), "utf8");
+const modRs: string = nodeFs.readFileSync(new URL("../crates/hersir-engine/src/remote/mod.rs", import.meta.url), "utf8");
 const camel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 /** A struct of mod.rs as the window gets it: each field's serde name, and whether it is an Option. */
 const rustFields = (name: string): [string, boolean][] => {
@@ -133,7 +133,7 @@ const tsFields = (obj: string): [string, boolean][] => objFields(obj).map(([n, t
 /** The object in a field's type (`null|{…}`). */
 const inner = (t: string) => topSplit(t, "|").find((x) => x.startsWith("{"))!;
 
-describe("RemoteStatus and Pairing (src/types.ts) are as src-tauri/src/remote/mod.rs sends them (GA-384)", () => {
+describe("RemoteStatus and Pairing (src/types.ts) are as crates/hersir-engine/src/remote/mod.rs sends them (GA-384)", () => {
   it("RemoteStatus: each field by its serde name, problem and pairing null when unset", () => {
     expect(tsFields(tsType("RemoteStatus"))).toEqual(rustFields("RemoteStatus"));
     expect(Object.fromEntries(objFields(tsType("RemoteStatus"))).pairing).toBe("Pairing|null");

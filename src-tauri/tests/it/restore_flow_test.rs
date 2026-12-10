@@ -1,4 +1,4 @@
-// GA-218 QA: restore in the app (src-tauri/src/restore.rs, contract BR). `start_restore` checks, saves today's data (a
+// GA-218 QA: restore in the app (crates/hersir-engine/src/restore.rs, contract BR). `start_restore` checks, saves today's data (a
 // before-restore snapshot in the folder in Settings, else in the folder restored from, else it stops and says what to
 // do) and stages, with `restore-changed` at each step; the status as the window reads it; refused while a backup or
 // another restore runs; cancel, of a ready restore and of one that runs; the start after it (`open_data`), with the

@@ -7,8 +7,8 @@ import { TOKEN_SCOPES } from "./lib/bitbucket";
 import { HOST_NAMES, providerOf } from "./lib/provider";
 import libRs from "../src-tauri/src/lib.rs?raw";
 import commandsRs from "../src-tauri/src/commands.rs?raw";
-import appBitbucketRs from "../src-tauri/src/bitbucket.rs?raw";
-import gitRs from "../src-tauri/src/git.rs?raw";
+import appBitbucketRs from "../crates/hersir-engine/src/bitbucket.rs?raw";
+import gitRs from "../crates/hersir-engine/src/git.rs?raw";
 import agentsBitbucketRs from "../crates/gizai-agents/src/bitbucket.rs?raw";
 import repoUrlRs from "../crates/gizai-core/src/repo_url.rs?raw";
 

@@ -146,7 +146,7 @@ function found(text) {
 describe("no gizai in what Hersir's Rust code shows (GA-434)", () => {
   it("reads every Rust file of the backend and the crates, hersir-tui's too", () => {
     const files = rustFiles();
-    for (const f of ["src-tauri/src/chat.rs", "src-tauri/src/runs.rs", "src-tauri/src/logs.rs", "crates/gizai-agents/src/prompt.rs",
+    for (const f of ["crates/hersir-engine/src/chat.rs", "crates/hersir-engine/src/runs.rs", "crates/hersir-engine/src/logs.rs", "crates/gizai-agents/src/prompt.rs",
       "crates/gizai-agents/src/worktree.rs", "crates/gizai-core/src/seed.rs", "crates/gizai-core/src/workflow.rs", "crates/gizai-core/src/db.rs",
       "crates/hersir-tui/src/markdown.rs", "crates/hersir-tui/src/views/run.rs", "crates/hersir-tui/src/main.rs"])
       expect(files).toContain(f);

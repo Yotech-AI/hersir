@@ -1,5 +1,5 @@
 // GA-384 QA: every event the window listens to in src/api.ts is one the backend sends. Add a device listened to
-// `remote-pairing`, which nothing in src-tauri sent, and its tests mocked onRemotePairing, so nobody saw that it never fired.
+// `remote-pairing`, which nothing in the backend sent, and its tests mocked onRemotePairing, so nobody saw that it never fired.
 // The backend sends a window event in two ways: AppState's notify turns a `Note` into its event (runs.rs, `Note::event`,
 // sent by lib.rs's `app.emit(&name, payload)`), or code calls `app.emit("name", …)` itself (unsaved.rs's quit-requested).
 // Both are read here from the Rust source as text, as the other contract tests read it; a `listen` name that neither sends
@@ -9,11 +9,13 @@ import apiTs from "./api.ts?raw";
 
 // node:fs comes in through a computed specifier: the build type-checks tests without Node's types.
 const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
-const SRC = new URL("../src-tauri/src/", import.meta.url);
-const rust = (path: string): string => fs.readFileSync(new URL(path, SRC), "utf8");
-/** Every .rs file under src-tauri/src, as a path from there. */
-const rustFiles = (): string[] => (fs.readdirSync(SRC, { recursive: true }) as string[])
-  .map((f) => f.replace(/\\/g, "/")).filter((f) => f.endsWith(".rs")).sort();
+const ROOT = new URL("../", import.meta.url);
+/** The backend: Hersir's app, and its engine (GA-440). */
+const APP = "src-tauri/src/", ENGINE = "crates/hersir-engine/src/";
+const rust = (path: string): string => fs.readFileSync(new URL(path, ROOT), "utf8");
+/** Every .rs file of the two, as a path from the repository. */
+const rustFiles = (): string[] => [APP, ENGINE].flatMap((dir) => (fs.readdirSync(new URL(dir, ROOT), { recursive: true }) as string[])
+  .map((f) => dir + f.replace(/\\/g, "/"))).filter((f) => f.endsWith(".rs")).sort();
 
 /** Source without its whole-line comments (`//`, `///`, `/** … *\/` lines): a name in a comment neither listens nor sends. */
 const code = (src: string) => src.split("\n").filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l)).join("\n");
@@ -41,15 +43,15 @@ const noteNames = (runsRs: string): string[] => {
 const emitted = (rs: string): string[] =>
   [...code(rs).matchAll(/\.emit(?:_to)?\(\s*(?:[^,()"]+,\s*)?"([^"]+)"/g)].map((m) => m[1]);
 
-/** Every event the backend sends: Note::event's names and each `app.emit("name"` in src-tauri/src. */
-const sent = (): string[] => [...new Set([...noteNames(rust("runs.rs")), ...rustFiles().flatMap((f) => emitted(rust(f)))])].sort();
+/** Every event the backend sends: Note::event's names and each `app.emit("name"` in the backend. */
+const sent = (): string[] => [...new Set([...noteNames(rust(`${ENGINE}runs.rs`)), ...rustFiles().flatMap((f) => emitted(rust(f)))])].sort();
 
 /** The names `api` listens to that the backend doesn't send. */
 const unsent = (api: string) => { const s = new Set(sent()); return listened(api).filter((n) => !s.has(n)); };
 /** The contract: each listen has a sender. Fails naming the ones without. */
 const eachListenIsSent = (api: string) => {
   const missing = unsent(api);
-  expect(missing, `src/api.ts listens to ${missing.join(", ")}, which no backend code sends (runs.rs Note::event, or app.emit in src-tauri/src)`).toEqual([]);
+  expect(missing, `src/api.ts listens to ${missing.join(", ")}, which no backend code sends (runs.rs Note::event, or app.emit in the backend)`).toEqual([]);
 };
 
 describe("every event the window listens to (src/api.ts) is one the backend sends (GA-384)", () => {
@@ -63,11 +65,11 @@ describe("every event the window listens to (src/api.ts) is one the backend send
   });
 
   it("reads what the backend sends: Note::event's names, and app.emit's own (quit-requested)", () => {
-    expect(noteNames(rust("runs.rs"))).toEqual(expect.arrayContaining(["remote-changed", "hosts-changed", "rows-changed", "run-events", "chat-events"]));
-    expect(rustFiles()).toEqual(expect.arrayContaining(["runs.rs", "lib.rs", "unsaved.rs", "remote/mod.rs", "remote/pairing.rs"]));
-    expect(emitted(rust("unsaved.rs"))).toEqual(["quit-requested"]);
+    expect(noteNames(rust(`${ENGINE}runs.rs`))).toEqual(expect.arrayContaining(["remote-changed", "hosts-changed", "rows-changed", "run-events", "chat-events"]));
+    expect(rustFiles()).toEqual(expect.arrayContaining([`${APP}lib.rs`, `${APP}unsaved.rs`, `${ENGINE}runs.rs`, `${ENGINE}remote/mod.rs`, `${ENGINE}remote/pairing.rs`]));
+    expect(emitted(rust(`${APP}unsaved.rs`))).toEqual(["quit-requested"]);
     // lib.rs sends each note by the name Note::event gives it
-    expect(code(rust("lib.rs"))).toMatch(/let \(name, payload\) = note\.event\(\);\s*let _ = app\.emit\(&name, payload\);/);
+    expect(code(rust(`${APP}lib.rs`))).toMatch(/let \(name, payload\) = note\.event\(\);\s*let _ = app\.emit\(&name, payload\);/);
   });
 
   it("each listen in src/api.ts has a sender", () => {

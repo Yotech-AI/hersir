@@ -214,14 +214,17 @@ fn the_tauri_commands_tell_the_window_through_the_one_notifier_and_it_still_send
     assert!(!commands.contains(".emit("), "no command emits to the window itself any more");
     // every command that told the window before still does (71 on main before GA-344)
     assert!(commands.matches("changed(&app, ").count() >= 71, "{}", commands.matches("changed(&app, ").count());
+    // GA-440: the notifier is the engine's (app.rs), and what it tells goes to the window through the app's `App::tell`
+    let app_rs = src("../../crates/hersir-engine/src/app.rs");
+    let at = app_rs.find("fn ui_notifier(").expect("ui_notifier");
+    let notifier = &app_rs[at..at + app_rs[at..].find("\n}").unwrap()];
+    assert!(notifier.contains("app.tell(note);"), "{notifier}");
+    // GA-373: the window's event for each note is `Note::event` (runs.rs), which the app emits as it is
     let lib = src("lib.rs");
-    let at = lib.find("fn ui_notifier(").expect("ui_notifier");
-    let notifier = &lib[at..at + lib[at..].find("\n}").unwrap()];
-    // GA-373: the window's event for each note is `Note::event` (runs.rs), which the notifier emits as it is
-    assert!(notifier.contains("let (name, payload) = note.event();\n        let _ = app.emit(&name, payload);"), "{notifier}");
-    let runs_rs = src("runs.rs");
+    assert!(lib.contains("let (name, payload) = note.event();\n        let _ = app.emit(&name, payload);"));
+    let runs_rs = src("../../crates/hersir-engine/src/runs.rs");
     assert!(runs_rs.contains(r#"Note::RowsChanged(table) | Note::RowsChangedInWindow(table) => ("rows-changed".into(), json!({ "table": table }))"#));
-    let poke = &notifier[..notifier.find("notifications::poke").unwrap()];
+    let poke = &notifier[..notifier.find("inbox.look()").unwrap()];
     assert!(!poke.contains("RowsChangedInWindow"), "your own change in the window doesn't look at the Inbox again, as before");
     // and the window listens for rows-changed with its table, as before
     let api = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/api.ts")).unwrap();

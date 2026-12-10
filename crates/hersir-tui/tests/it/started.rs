@@ -413,7 +413,7 @@ fn hersir_not_running_is_started_in_the_background_and_reached() {
     fake.quit();
 }
 
-/// Hersir's first start: its socket may answer before it has made the terminal key (src-tauri/src/lib.rs makes the key
+/// Hersir's first start: its socket may answer before it has made the terminal key (crates/hersir-engine/src/start.rs makes the key
 /// on a task of its own while the socket starts, and terminal_client::ensure writes the keychain before the database).
 /// hersir-tui, which just started it, waits for the key within the start's 30 seconds, rather than saying "Start Hersir
 /// once".

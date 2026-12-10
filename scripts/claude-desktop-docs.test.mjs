@@ -116,7 +116,7 @@ describe("the doc names the Settings path, buttons and messages as the app shows
     expect(connect).toContain(`with "${CD_NO_CONFIG}"`);
     expect(connect).toContain("Then Connect shows the entry, with **Copy**, and:");
     expect(connect).toContain(`\n> ${CD_PASTE}\n`);
-    expect(connect).toContain(`like "${rustConst("src-tauri/src/claude_desktop.rs", "NOT_JSON")}"`);
+    expect(connect).toContain(`like "${rustConst("crates/hersir-engine/src/claude_desktop.rs", "NOT_JSON")}"`);
     expect(connect).toContain(`shows "${CD_NO_ENTRY}"`);
     expect(connect).toContain(`Connect is greyed, with "${CD_NO_SHIM}"`);
     // the component's buttons: Connect, Connect again, Disconnect, Cancel and Copy
@@ -140,7 +140,7 @@ describe("the doc names the Settings path, buttons and messages as the app shows
   });
 
   it("the Chief's tools Claude Desktop isn't offered, get_chief_brief's line, and the hold only you take off", () => {
-    const tools = "src-tauri/src/tools/mod.rs";
+    const tools = "crates/hersir-engine/src/tools/mod.rs";
     const like = section(doc, "Claude works like the Chief");
     expect(like).toContain(`\`start_chat\` ("${rustConst(tools, "START_CHAT_IN_CLAUDE_DESKTOP")}")`);
     expect(like).toContain(`\`update_checkout\` ("${rustConst(tools, "UPDATE_CHECKOUT_IN_CLAUDE_DESKTOP")}")`);
@@ -154,7 +154,7 @@ describe("the doc names the Settings path, buttons and messages as the app shows
 
   it("asking the Chief: the thread's name and the cut", () => {
     const ask = section(doc, "Ask the Chief");
-    const desktop = "src-tauri/src/tools/desktop.rs";
+    const desktop = "crates/hersir-engine/src/tools/desktop.rs";
     expect(read(desktop)).toContain("pub const MAX_TEXT: usize = 8000;");
     expect(ask).toContain(`**Long texts** over 8,000 characters are cut, with "${rustConst(desktop, "CUT")}"`);
     expect(read(desktop)).toContain("the chat From Claude Desktop");
@@ -163,7 +163,7 @@ describe("the doc names the Settings path, buttons and messages as the app shows
   it("the views: their buttons, words and limits", () => {
     const views = section(doc, "The board, a card and the Chief's thread in the chat");
     const app = read("src/widget/App.tsx"), board = read("src/widget/BoardView.tsx"), card = read("src/widget/CardView.tsx");
-    const chief = read("src/widget/ChiefView.tsx"), apps = read("src-tauri/src/tools/apps.rs");
+    const chief = read("src/widget/ChiefView.tsx"), apps = read("crates/hersir-engine/src/tools/apps.rs");
     // [what the doc says, the source that shows it]
     const pairs = [
       ['"Updated" and the time', [app, "Updated {updated.toLocaleTimeString()}"]],

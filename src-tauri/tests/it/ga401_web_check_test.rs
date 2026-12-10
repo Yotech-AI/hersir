@@ -1,4 +1,4 @@
-// GA-401 QA: the daily check of app.hersir.dev on this computer (src-tauri/src/remote/check_web.rs), with a Hersir
+// GA-401 QA: the daily check of app.hersir.dev on this computer (crates/hersir-engine/src/remote/check_web.rs), with a Hersir
 // signed in to the fake Hersir Cloud and Use from other devices on, against a local HTTP server that plays
 // app.hersir.dev and the release's downloads: a fake release v9.9.9 whose hersir-web-9.9.9.zip is packed with zip -X -D,
 // as Release builds packs it, listed last in SHA256SUMS and signed with a throwaway key (ssh-keygen -Y sign), never with

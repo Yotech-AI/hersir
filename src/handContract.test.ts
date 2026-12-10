@@ -85,11 +85,11 @@ describe("contract C4 in src/api.ts and src/types.ts (GA-111)", () => {
 });
 
 describe("contract C4 in src-tauri (GA-111)", () => {
-  const editor = rust("editor.rs");
+  const editor = rust("commands/editor.rs");
   const lib = rust("lib.rs");
   const model = fs.readFileSync(new URL("../crates/gizai-core/src/model.rs", import.meta.url), "utf8") as string;
 
-  it("has the five commands in editor.rs, by their names in snake case and with their arguments in snake case", () => {
+  it("has the five commands in commands/editor.rs, by their names in snake case and with their arguments in snake case", () => {
     const commands = [...editor.matchAll(/#\[tauri::command\]\s*pub async fn (\w+)\(([^)]*)\)/g)]
       .map(([, name, params]) => [name, params.split(",").filter((p) => p.includes(":")).map((p) => p.split(":")[0].trim()).filter((p) => p !== "st")])
       .filter(([name]) => COMMANDS.some(([c]) => c === name));

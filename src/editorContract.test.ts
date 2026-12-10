@@ -185,7 +185,7 @@ const C3_COMMANDS: [string, string[]][] = [
 ];
 
 describe("contracts C2 and C3 in src-tauri (GA-107, GA-110)", () => {
-  const editor = rust("editor.rs");
+  const editor = rust("commands/editor.rs");
   const lib = rust("lib.rs");
 
   it("has one #[tauri::command] per call, by its name in snake case and with its arguments in snake case", () => {

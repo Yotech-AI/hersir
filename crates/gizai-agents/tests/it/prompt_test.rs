@@ -168,7 +168,7 @@ fn with_tools(kind: Kind, mode: &str, tools: &[&str]) -> RunRules {
     RunRules { allowed_tools: tools.iter().map(|t| t.to_string()).collect(), ..rules(kind, mode) }
 }
 
-/// Gizai's default list (`DEFAULT_TOOLS` in src-tauri/src/runs.rs), which has `sleep` since GA-54.
+/// Gizai's default list (`DEFAULT_TOOLS` in crates/hersir-engine/src/runs.rs), which has `sleep` since GA-54.
 fn default_list(kind: Kind, mode: &str) -> RunRules {
     with_tools(kind, mode, &["Bash(git status:*)", "Bash(git commit:*)", "Bash(npm:*)", "Bash(cargo:*)", "Bash(ls:*)", "Bash(cat:*)",
                              "Bash(head:*)", "Bash(grep:*)", "Bash(pwd:*)", "Bash(tree:*)", "Bash(sleep:*)"])

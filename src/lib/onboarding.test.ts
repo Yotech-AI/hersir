@@ -1,7 +1,7 @@
 // The rules of the first start's onboarding (src/lib/onboarding.ts): the coding CLIs found, the groups and ticks from
 // the scanned repositories, the projects finishing makes, what the agents may do, and the chat's first message. The
 // welcome message is the backend's word for word (gizai_core::onboarding::WELCOME, which finish_onboarding sends) and
-// the known CLIs are src-tauri's KNOWN. Files are read from disk; node:fs comes in through a computed specifier, as in
+// the known CLIs are hersir-engine's KNOWN. Files are read from disk; node:fs comes in through a computed specifier, as in
 // band.test.ts.
 import { describe, expect, it } from "vitest";
 import type { Cli, CliStatus, FoundRepo } from "../types";
@@ -68,8 +68,8 @@ describe("the texts", () => {
     expect(rust).toBe(WELCOME);
   });
 
-  it("the known CLIs are src-tauri's KNOWN, in its order", () => {
-    const known = [...read("src-tauri/src/clis.rs").matchAll(/\("[\w-]+", "\w+", "([^"]+)", "[^"]*"\)/g)].map((m) => m[1]);
+  it("the known CLIs are hersir-engine's KNOWN, in its order", () => {
+    const known = [...read("crates/hersir-engine/src/clis.rs").matchAll(/\("[\w-]+", "\w+", "([^"]+)", "[^"]*"\)/g)].map((m) => m[1]);
     expect(KNOWN_CLIS).toEqual(known);
   });
 

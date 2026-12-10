@@ -4,8 +4,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ProjectScreenshots, Screenshot, ScreenshotSet, Settings } from "./types";
 import libRs from "../src-tauri/src/lib.rs?raw";
-import shotsRs from "../src-tauri/src/screenshots.rs?raw";
-import runsRs from "../src-tauri/src/runs.rs?raw";
+import shotsRs from "../src-tauri/src/commands/screenshots.rs?raw";
+import runsRs from "../crates/hersir-engine/src/runs.rs?raw";
 import coreShotsRs from "../crates/gizai-core/src/screenshots.rs?raw";
 import modelRs from "../crates/gizai-core/src/model.rs?raw";
 import { LIMITS, type LimitKey } from "./lib/screenshotSettings";

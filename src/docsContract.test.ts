@@ -4,9 +4,9 @@
 // the page is TypeScript like the rest of src/.
 import { describe, expect, it, vi } from "vitest";
 import libRs from "../src-tauri/src/lib.rs?raw";
-import devdocsRs from "../src-tauri/src/devdocs.rs?raw";
-import serverRs from "../src-tauri/src/docs_server.rs?raw";
-import buildRs from "../src-tauri/build.rs?raw";
+import devdocsRs from "../src-tauri/src/commands/devdocs.rs?raw";
+import serverRs from "../crates/hersir-engine/src/docs_server.rs?raw";
+import buildRs from "../crates/hersir-engine/build.rs?raw";
 import tauriConf from "../src-tauri/tauri.conf.json?raw";
 import packageJson from "../package.json?raw";
 import mainTsx from "./docs/main.tsx?raw";

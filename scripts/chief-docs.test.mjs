@@ -40,7 +40,7 @@ const GA342_NAMES = /^`(ask_chief|chief_reply)`$/;
 // C2's sentence names it word for word: "This chat is the Chief in the terminal: answer there (hersir chief)."
 const GA407_NAMES = /^`hersir chief`$/;
 const GA407_SENTENCE = "answer there (hersir chief).";
-// GA-408: the code of the Chief in the terminal (src-tauri/src/chief_terminal.rs, since GA-407) as docs/agent-tools.md names
+// GA-408: the code of the Chief in the terminal (crates/hersir-engine/src/chief_terminal.rs, since GA-407) as docs/agent-tools.md names
 // it: its hook's answer, its rule for a call, and the setting that keeps the marked sessions.
 const GA408_NAMES = /^`(chief_terminal::(hook|each)|chief_terminal_marks)`$/;
 // GA-417: docs/features/terminal-app.md names Windows' command for the Chief's session, `hersir-tui chief`, and the

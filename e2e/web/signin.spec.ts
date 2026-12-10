@@ -32,7 +32,7 @@ type Relayed = { channel: string; from: string; data: { s?: unknown; n?: unknown
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 const PHONE = "iPhone (Safari)";
 const ANSWER = "Here is the overview.";
-/** The desktop's client id (src-tauri/src/cloud.rs): the fake signs it in at once, for "MacBook". */
+/** The desktop's client id (crates/hersir-engine/src/cloud.rs): the fake signs it in at once, for "MacBook". */
 const DESKTOP_CLIENT = "01a21388-1d0c-7e76-9253-3af81455f4d0";
 const VERSION = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 

@@ -115,7 +115,7 @@ describe("Hersir never marks a folder as trusted, as the bullet says", () => {
 
   it("the scan reads Hersir's sources: the terminal Chief's code among them", () => {
     expect(files).toContain("crates/gizai-agents/src/chief_terminal.rs");
-    expect(files).toContain("src-tauri/src/code.rs");
+    expect(files).toContain("crates/hersir-engine/src/code.rs");
     expect(files.length).toBeGreaterThan(100);
   });
 

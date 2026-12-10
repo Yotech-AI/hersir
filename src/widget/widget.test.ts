@@ -582,7 +582,7 @@ describe("the stand-in host's card and Chief answer as Hersir does (GA-349)", ()
 // ---- the builds ----------------------------------------------------------------------------------------------------
 
 // npm run build makes both (CI runs it before npm test); a checkout that wasn't built skips these.
-const VIEW = "src-tauri/mcp-app/mcp-app.html";
+const VIEW = "crates/hersir-engine/mcp-app/mcp-app.html";
 
 describe("the built view and the app's build (GA-343)", () => {
   it.skipIf(!exists(VIEW))("the view is one HTML file under 1 MB: no script, style or font from elsewhere, and no network API", () => {

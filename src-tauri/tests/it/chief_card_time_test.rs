@@ -388,7 +388,7 @@ async fn list_tasks_counts_a_card_from_all_its_runs_and_one_working_now() {
 
 /// The body of `fn <name>` in the tools' read.rs, up to the next function.
 fn read_rs_fn(name: &str) -> String {
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tools/read.rs")).unwrap();
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/hersir-engine/src/tools/read.rs")).unwrap();
     let start = text.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("no fn {name}"));
     let rest = &text[start..];
     let end = rest[1..].find("\nfn ").into_iter().chain(rest[1..].find("\npub(crate) ")).chain(rest[1..].find("\npub fn ")).min()

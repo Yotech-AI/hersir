@@ -1,4 +1,4 @@
-// GA-325 QA: Hersir on your other computers (src-tauri/src/remote/), two Hersirs in one test, each with its own data
+// GA-325 QA: Hersir on your other computers (crates/hersir-engine/src/remote/), two Hersirs in one test, each with its own data
 // folder and keychain (`test_state`), signed in to GA-358's fake Hersir Cloud, whose relay and Reverb (fake_relay.rs) carry
 // pairing and the sessions. "PC" is the host, "MacBook" the device.
 //
@@ -942,7 +942,7 @@ fn the_commands_answer_with_5_8s_types_and_the_window_hears_remote_changed_and_h
         assert!(lib.contains(c), "{c} isn't in the invoke handler");
     }
     // GA-373: the window's event for each note is `Note::event` (runs.rs), which the window's notifier emits as it is
-    let runs_rs = include_str!("../../src/runs.rs");
+    let runs_rs = include_str!("../../../crates/hersir-engine/src/runs.rs");
     assert!(runs_rs.contains(r#"Note::RemoteChanged(status) => ("remote-changed".into(), value(to_value(status)))"#)
         && runs_rs.contains(r#"Note::HostsChanged(hosts) => ("hosts-changed".into(), value(to_value(hosts)))"#));
     assert!(lib.contains("let (name, payload) = note.event();\n        let _ = app.emit(&name, payload);"));
@@ -951,7 +951,7 @@ fn the_commands_answer_with_5_8s_types_and_the_window_hears_remote_changed_and_h
 /// The names of a `#[tauri::command]`'s arguments after its state, from the source.
 fn command_args(src: &str, name: &str) -> Vec<String> {
     let head = format!("pub async fn {name}(");
-    let at = src.find(&head).unwrap_or_else(|| panic!("{name} isn't a command in remote/mod.rs")) + head.len();
+    let at = src.find(&head).unwrap_or_else(|| panic!("{name} isn't a command in commands/remote.rs")) + head.len();
     let list = &src[at..at + src[at..].find(") ->").unwrap()];
     list.split(',').filter_map(|p| p.split_once(':')).map(|(n, _)| n.trim().to_string()).filter(|n| n != "st").collect()
 }
@@ -961,7 +961,7 @@ fn the_commands_take_5_8s_argument_names_as_the_window_sends_them() {
     // Tauri hands the window's camelCase names to the commands' snake_case arguments: 5.8's
     // remoteSet(s), remotePairAnswer(pairingId, add, scope), remotePairCancel(pairingId), remoteRemoveDevice(id),
     // hostPair(code) and hostCheckAgain(hostId), as GA-328's src/api.ts sends them
-    let src = include_str!("../../src/remote/mod.rs");
+    let src = include_str!("../../src/commands/remote.rs");
     let want: [(&str, &[&str]); 10] = [
         ("remote_status", &[]),
         ("remote_set", &["s"]),

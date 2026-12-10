@@ -1,7 +1,7 @@
 // GA-133: the terminals' contract CT with the terminal's screens (TF0, TF1, TF2), word for word: src/api.ts and
 // src/types.ts hold the card's lines as written (with doc comments between them), each call invokes its command with
 // the arguments Tauri expects, terminalAttach hands the Channel's bytes on as a Uint8Array, onTerminalsChanged hands on
-// terminals-changed's payload, and src-tauri/src/terminal.rs has the card's eight commands, each handed to Tauri in lib.rs.
+// terminals-changed's payload, and src-tauri/src/commands/terminal.rs has the card's eight commands, each handed to Tauri in lib.rs.
 import { describe, expect, it, vi } from "vitest";
 import apiSource from "./api.ts?raw";
 import typesSource from "./types.ts?raw";
@@ -147,7 +147,7 @@ describe("contract CT in src/api.ts and src/types.ts (GA-133)", () => {
 });
 
 describe("contract CT in src-tauri (GA-133)", () => {
-  const terminal = rust("terminal.rs");
+  const terminal = rust("commands/terminal.rs");
   const lib = rust("lib.rs");
 
   it("has the card's eight commands word for word", () => {
@@ -163,8 +163,8 @@ describe("contract CT in src-tauri (GA-133)", () => {
   });
 
   it("emits terminals-changed with the list", () => {
-    // GA-373: the window's event for each note is Note::event (runs.rs), which ui_notifier emits as it is
-    expect(rust("runs.rs")).toContain(`Note::TerminalsChanged(list) => ("terminals-changed".into(), value(to_value(list)))`);
+    // GA-373: the window's event for each note is Note::event (runs.rs), which the app emits as it is
+    expect(rust("../../crates/hersir-engine/src/runs.rs")).toContain(`Note::TerminalsChanged(list) => ("terminals-changed".into(), value(to_value(list)))`);
     expect(lib).toContain("let (name, payload) = note.event();\n        let _ = app.emit(&name, payload);");
   });
 });

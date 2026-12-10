@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CardChanges, ChangeSource, DiffHunk, FileChange, FileDiff, FileStatus } from "./types";
 import libRs from "../src-tauri/src/lib.rs?raw";
-import changesRs from "../src-tauri/src/changes.rs?raw";
+import changesRs from "../src-tauri/src/commands/changes.rs?raw";
 import agentsChangesRs from "../crates/gizai-agents/src/changes.rs?raw";
 
 const invoked: [string, unknown][] = [];

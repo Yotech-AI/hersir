@@ -606,7 +606,7 @@ describe("Deploy app.hersir.dev: the docs", () => {
   });
 
   it("the sentence on this computer is the card's, word for word", () => {
-    expect(read("src-tauri/src/remote/check_web.rs")).toContain(
+    expect(read("crates/hersir-engine/src/remote/check_web.rs")).toContain(
       'format!("app.hersir.dev serves files that aren\'t in Hersir {version}\'s signed release. Remove your phones until this is explained.")',
     );
   });

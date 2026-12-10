@@ -66,7 +66,7 @@ fn the_last_line_is_the_newest_of_yours_and_the_chiefs_with_text_as_written() {
     assert_eq!(w.last(&th), pair("agent", answer));
 
     // a tool call, a system note, an empty and a blank message after it don't count (SQLite's trim takes spaces only;
-    // the app saves your text and the Chief's trimmed, src-tauri/src/chat.rs, so no message is only line breaks)
+    // the app saves your text and the Chief's trimmed, crates/hersir-engine/src/chat.rs, so no message is only line breaks)
     w.say(&th, "tool", None);
     w.say(&th, "system", Some("Run stopped."));
     w.say(&th, "agent", Some(""));

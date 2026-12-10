@@ -84,14 +84,14 @@ describe("chat-events", () => {
 describe("the Rust side", () => {
   it("emits run-events and chat-events, batched every 50 ms, and nothing listens to the old events", () => {
     const lib = read("../src-tauri/src/lib.rs");
-    // GA-373: the window's event for each note is Note::event (runs.rs), which ui_notifier emits as it is
-    const runsRs = read("../src-tauri/src/runs.rs");
+    // GA-373: the window's event for each note is Note::event (runs.rs), which the app emits as it is
+    const runsRs = read("../crates/hersir-engine/src/runs.rs");
     expect(runsRs).toContain(`Note::RunEvents { run_id, events } => ("run-events".into(), json!({ "runId": run_id, "events": events }))`);
     expect(runsRs).toContain(`("chat-events".into(), json!({ "threadId": thread_id, "events": events }))`);
     expect(lib).toContain("let (name, payload) = note.event();\n        let _ = app.emit(&name, payload);");
     expect(lib).not.toMatch(/"run-event"|"chat-event"/);
     expect(runsRs).not.toMatch(/"run-event"|"chat-event"/);
-    expect(read("../src-tauri/src/stream.rs")).toContain("pub const EVERY: Duration = Duration::from_millis(50);");
+    expect(read("../crates/hersir-engine/src/stream.rs")).toContain("pub const EVERY: Duration = Duration::from_millis(50);");
     expect(read("./api.ts")).not.toMatch(/"run-event"|"chat-event"/);
   });
 });

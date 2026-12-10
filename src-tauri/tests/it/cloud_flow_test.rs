@@ -1,4 +1,4 @@
-// GA-359 QA: Hersir Cloud in the app (src-tauri/src/cloud.rs) against GA-358's fake Hersir Cloud. Signing in through
+// GA-359 QA: Hersir Cloud in the app (crates/hersir-engine/src/cloud.rs) against GA-358's fake Hersir Cloud. Signing in through
 // oauth.rs with the built-in client id (no registration) and `POST /devices`; the token, the account key and this
 // computer's keys in the keychain, never in SQLite; the first computer's key and recovery code, another computer's
 // recovery code, a new code; Back up now, daily (only when something changed), on quit and before a restore, page for
@@ -945,7 +945,7 @@ fn release_builds_ignore_the_hersir_cloud_variables_and_use_the_production_value
     assert_eq!(Config::from_vars(true, |_| Some(" ".to_string())), p);
     assert_eq!(Config::from_vars(true, |_| None), p);
     // the source: from_env reads them only under debug_assertions
-    let src = include_str!("../../src/cloud.rs").replace("\r\n", "\n");
+    let src = include_str!("../../../crates/hersir-engine/src/cloud.rs").replace("\r\n", "\n");
     let from_env = &src[src.find("pub fn from_env()").unwrap()..];
     let from_env = &from_env[..from_env.find("\n    }\n").unwrap()];
     assert!(from_env.contains("#[cfg(debug_assertions)]") && from_env.contains("#[cfg(not(debug_assertions))]"), "{from_env}");

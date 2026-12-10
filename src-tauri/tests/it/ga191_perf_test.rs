@@ -467,9 +467,10 @@ fn rs_files(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
 
 #[test]
 fn only_the_six_named_commands_are_not_async_each_says_why_and_the_window_gets_the_lean_lists_and_the_batches() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    // GA-440: the commands are src-tauri's; the tools and the events' names are the engine's
     let mut files = vec![];
-    rs_files(&src, &mut files);
+    rs_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    rs_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/hersir-engine/src"), &mut files);
     let mut sync: Vec<String> = vec![];
     let mut all = 0;
     for (_, text) in &files {
@@ -486,10 +487,10 @@ fn only_the_six_named_commands_are_not_async_each_says_why_and_the_window_gets_t
     // each says why it stays on the main thread
     let text = |name: &str| files.iter().find(|(p, _)| p.ends_with(name)).unwrap().1.clone();
     let before = |file: &str, f: &str| { let t = text(file); let at = t.find(&format!("fn {f}(")).unwrap(); t[at.saturating_sub(900)..at].to_string() };
-    for (file, f) in [("lib.rs", "exit_app"), ("unsaved.rs", "set_unsaved_edits"), ("unsaved.rs", "close_answer")] {
+    for (file, f) in [("src-tauri/src/lib.rs", "exit_app"), ("unsaved.rs", "set_unsaved_edits"), ("unsaved.rs", "close_answer")] {
         assert!(before(file, f).contains("On the main thread") || before(file, f).contains("on the main thread"), "{f} says why");
     }
-    assert!(before("terminal.rs", "terminal_input").contains("order") && before("terminal.rs", "terminal_input").contains("no database or file work"));
+    assert!(before("commands/terminal.rs", "terminal_input").contains("order") && before("commands/terminal.rs", "terminal_input").contains("no database or file work"));
 
     let cmds = text("commands.rs");
     let body = |f: &str| commands(&cmds).into_iter().find(|(n, ..)| n == f).unwrap_or_else(|| panic!("no command {f}")).2;
@@ -503,8 +504,8 @@ fn only_the_six_named_commands_are_not_async_each_says_why_and_the_window_gets_t
     assert!(!tools.contains("list_lean") && !tools.contains("get_lean"), "the tools read tasks::list and team::get");
     assert!(text("tools/read.rs").contains("tasks::list(cx.db()"));
     // the window's two events, and the old ones gone
-    // GA-373: the window's event for each note is `Note::event` (runs.rs), which lib.rs's notifier emits as it is
-    let lib = text("lib.rs");
+    // GA-373: the window's event for each note is `Note::event` (runs.rs), which the app emits as it is (lib.rs, `App::tell`)
+    let lib = text("src-tauri/src/lib.rs");
     let runs_rs = text("src/runs.rs");
     assert!(runs_rs.contains("(\"run-events\".into(), json!({ \"runId\": run_id") && runs_rs.contains("(\"chat-events\".into(), json!({ \"threadId\": thread_id"));
     assert!(lib.contains("let (name, payload) = note.event();\n        let _ = app.emit(&name, payload);"));

@@ -43,8 +43,8 @@ function codeLines(path) {
 describe("the name in the backend's texts (GA-232)", () => {
   it("the Rust files it reads include the tray, the notifications, the prompts, the tools and the MCP server", () => {
     const files = rustFiles();
-    for (const f of ["src-tauri/src/lib.rs", "src-tauri/src/notifications.rs", "src-tauri/src/update.rs", "src-tauri/src/chat.rs",
-      "src-tauri/src/tools/mod.rs", "crates/gizai-agents/src/prompt.rs", "crates/gizai-core/src/seed.rs", "crates/gizai-core/src/board.rs",
+    for (const f of ["src-tauri/src/lib.rs", "src-tauri/src/desktop.rs", "crates/hersir-engine/src/notifications.rs", "crates/hersir-engine/src/update.rs",
+      "crates/hersir-engine/src/chat.rs", "crates/hersir-engine/src/tools/mod.rs", "crates/gizai-agents/src/prompt.rs", "crates/gizai-core/src/seed.rs", "crates/gizai-core/src/board.rs",
       "crates/gizai-mcp/src/bin/gizai-mcp.rs"])
       expect(files).toContain(f);
     expect(files.length).toBeGreaterThan(100);
@@ -83,7 +83,7 @@ describe("the name in the backend's texts (GA-232)", () => {
     expect(lib).toContain('TrayIconBuilder::with_id("gizai")');
     // GA-248: the app id is dev.hersir.app, and the notifications use install.sh's hersir icon and desktop entry
     expect(lib).toContain('pub const APP_ID: &str = "dev.hersir.app";');
-    const notes = read("src-tauri/src/notifications.rs");
+    const notes = read("src-tauri/src/desktop.rs");
     expect(notes.match(/appname\("Hersir"\)/g)).toHaveLength(2);
     expect(notes).not.toContain('appname("Gizai")');
     expect(notes).toContain('.icon("hersir")');
@@ -122,6 +122,6 @@ describe("the name in the backend's texts (GA-232)", () => {
     expect(worktree).not.toMatch(/format!\("gizai\//);
     // the files inside the data folder keep their names (GA-404: the data folder is found in gizai-mcp's paths.rs)
     expect(read("crates/gizai-mcp/src/paths.rs")).toContain('old.join("gizai.db")');
-    expect(read("src-tauri/src/lib.rs")).toMatch(/"gizai\.lock"/);
+    expect(read("crates/hersir-engine/src/data.rs")).toMatch(/"gizai\.lock"/);
   });
 });

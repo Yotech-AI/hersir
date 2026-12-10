@@ -7,14 +7,14 @@ import {
 } from "./mcp";
 import type { AgentServer, McpToolView } from "../types";
 // The Rust side, as text (Vite's ?raw), to check the shared wording.
-import appMcpRs from "../../src-tauri/src/mcp_servers.rs?raw";
+import appMcpRs from "../../crates/hersir-engine/src/mcp_servers.rs?raw";
 import coreMcpRs from "../../crates/gizai-core/src/mcp_servers.rs?raw";
 
 const tool = (name: string, risk: string): McpToolView => ({
   name, description: "", params: [], hints: { readOnly: false, destructive: false, idempotent: false, openWorld: false }, hintsSent: [],
   risk, summary: "", notes: [],
 });
-const SOURCES: Record<string, string> = { "src-tauri/src/mcp_servers.rs": appMcpRs, "crates/gizai-core/src/mcp_servers.rs": coreMcpRs };
+const SOURCES: Record<string, string> = { "crates/hersir-engine/src/mcp_servers.rs": appMcpRs, "crates/gizai-core/src/mcp_servers.rs": coreMcpRs };
 const rust = (path: string) => SOURCES[path].replace(/\\\n\s*/g, "");
 
 describe("toolsSummary", () => {
@@ -39,8 +39,8 @@ describe("toolsSummary", () => {
     expect([RISK_BADGE.low, RISK_BADGE.medium, RISK_BADGE.high]).toEqual(["ok", "warn", "fail"]);
   });
 
-  it("uses the same words as summary in src-tauri/src/mcp_servers.rs", () => {
-    const src = rust("src-tauri/src/mcp_servers.rs");
+  it("uses the same words as summary in crates/hersir-engine/src/mcp_servers.rs", () => {
+    const src = rust("crates/hersir-engine/src/mcp_servers.rs");
     expect(src).toContain(toolsSummary([]).text);
     for (const w of ["only read", "change things", "may delete or overwrite"]) expect(src).toContain(w);
   });
@@ -66,8 +66,8 @@ describe("npmWarning", () => {
     expect(npmWarning([], true)).toBeNull();
   });
 
-  it("is the same text as npm_warning in src-tauri/src/mcp_servers.rs", () => {
-    expect(rust("src-tauri/src/mcp_servers.rs")).toContain(TEXT);
+  it("is the same text as npm_warning in crates/hersir-engine/src/mcp_servers.rs", () => {
+    expect(rust("crates/hersir-engine/src/mcp_servers.rs")).toContain(TEXT);
   });
 });
 
@@ -132,7 +132,7 @@ describe("badges", () => {
     expect(actsAsYou({ signIn: "signed_in", name: "otus" })).toBe("Signed in: its tools act as you in otus.");
     expect(actsAsYou({ signIn: "needs_sign_in", name: "otus" })).toBeNull();
     expect(actsAsYou({ signIn: "", name: "otus" })).toBeNull();
-    expect(rust("src-tauri/src/mcp_servers.rs")).toContain('format!("Signed in: its tools act as you in {}.", v.server.name)');
+    expect(rust("crates/hersir-engine/src/mcp_servers.rs")).toContain('format!("Signed in: its tools act as you in {}.", v.server.name)');
   });
 
   it("names each kind of server", () => {
@@ -268,7 +268,7 @@ describe("Claude Code signs in", () => {
   it("says why List tools is off in the same words as the backend's refusal", () => {
     expect(CLAUDE_CODE_NO_LIST).toBe("Claude Code signs in to this server, so Hersir can't list its tools. An agent that has it on gets all of them.");
     // GA-231 and GA-232: this copy and the backend's refusal both say Hersir, word for word
-    const app = /pub const CLAUDE_CODE_NO_LIST: &str = "([^"]+)";/.exec(rust("src-tauri/src/mcp_servers.rs"))?.[1];
+    const app = /pub const CLAUDE_CODE_NO_LIST: &str = "([^"]+)";/.exec(rust("crates/hersir-engine/src/mcp_servers.rs"))?.[1];
     expect(app).toBe(CLAUDE_CODE_NO_LIST);
     expect(CLAUDE_CODE_SIGN_IN_HINT).toBe("For a service that only lets known apps sign in, like Figma. Give the server the name it has in Claude Code, and sign Claude Code in once per account: in a terminal, run claude, type /mcp, pick the server and Authenticate. Hersir never reads Claude Code's sign-ins.");
   });
