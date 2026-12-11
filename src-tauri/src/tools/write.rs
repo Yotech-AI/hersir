@@ -642,7 +642,7 @@ pub(crate) async fn update_project(cx: &Cx<'_>, a: &Args) -> Result<Value, Strin
     let (input, team) = project_input(cx, &cur, a)?;
     let moves = team.as_ref().is_some_and(|t| cur.team_id.as_deref() != Some(t.id.as_str()));
     if moves && cx.check.is_some() {
-        return Err(format!("A board check never moves a project to another team: ask the user in a chat (start_chat) instead. {} stays where it is.",
+        return Err(format!("A board check never moves a project to another team: ask the user in the chat (ask_you) instead. {} stays where it is.",
                            cur.name));
     }
     // GA-261: a new repository, folder, main branch or goal steers the project's agents.
@@ -775,7 +775,7 @@ pub(crate) async fn move_task(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
     let project = t.project_id.as_ref().and_then(|p| projects::get(cx.db(), p).ok());
     let col = resolve::column(&resolve::team_of(cx, project.as_ref())?, &a.req("column")?)?;
     if cx.check.is_some() && matches!(col.category.as_str(), "review" | "deploy" | "done") {
-        return Err(format!("A board check never moves a card to {}: ask the user in a chat (start_chat) instead.", col.name));
+        return Err(format!("A board check never moves a card to {}: ask the user in the chat (ask_you) instead.", col.name));
     }
     // GA-101: into an Auto column after a tool from outside Gizai, it waits on hold.
     let held_after = if auto(&col) { cx.outside("move_task", a).await? } else { None };
@@ -1213,43 +1213,49 @@ pub(crate) async fn continue_run(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
               "link": link("task", &t.id, &format!("{} {}", t.identifier, short(&t.title, 60)))}))
 }
 
-// ---- chats the Chief starts ----
+// ---- what the Chief asks the user ----
 
-/// Asks the user in a chat that waits at the top of their Inbox (`chat::start_lead_chat`): one waiting chat per card.
-/// GA-319: from a chat that used a tool from outside Gizai, the chat its message goes to is marked with that tool
-/// (`chat::start_lead_chat_from`), as the message may carry what that tool returned, also where the user can't see it (an
+/// HT-7: asks the user something in the main chat, where it waits for them (`crate::chat::ask`): a question or an approval
+/// about one or more cards, with up to three ready answers. `name`: what the call was made with, ask_you or its other name,
+/// start_chat.
+/// GA-319: from a chat that used a tool from outside Gizai, the main chat is marked with that tool
+/// (`gizai_core::chat::add_item`), as the message may carry what that tool returned, also where the user can't see it (an
 /// HTML comment): what the Chief does there waits for the user's Approve too. GA-418: with After the Chief uses a tool from
-/// outside Hersir on Auto, nothing waits: that chat is still marked with this chat's tool, but without a note, and the
+/// outside Hersir on Auto, nothing waits: the main chat is still marked with this chat's tool, but without a note, and the
 /// result says nothing of it; back on Ask for my OK it waits like this one.
-pub(crate) async fn start_chat(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
+pub(crate) async fn ask_you(cx: &Cx<'_>, name: &str, a: &Args) -> Result<Value, String> {
     let title = a.req("title")?;
     let kind = a.req("kind")?.to_lowercase();
-    let body = a.req("body_md")?;
+    let body_md = a.req("body_md")?;
     let refs = a.list("tasks").unwrap_or_default();
     if refs.is_empty() {
-        return Err("name the cards the chat is about (tasks), like [\"GA-12\"]".into());
+        return Err("name the cards it is about (tasks), like [\"GA-12\"]".into());
     }
-    let mut ids = vec![];
+    let mut task_ids = vec![];
     for r in &refs {
         let t = resolve::task(cx, r)?;
-        if !ids.contains(&t.id) {
-            ids.push(t.id);
+        if !task_ids.contains(&t.id) {
+            task_ids.push(t.id);
         }
     }
+    let new = gizai_core::chat::NewItem { title, kind, task_ids, body_md, answers: a.texts("answers"), run_id: cx.run().map(str::to_string) };
     // What waits for the user's OK here; with Auto nothing does, but the chat it writes in still gets this chat's mark.
-    let outside = cx.outside("start_chat", a).await?;
+    let outside = cx.outside(name, a).await?;
     let mark = if outside.is_none() && crate::chat::outside_auto(cx.st) { cx.marked() } else { outside.clone() };
-    let (id, new, marked) = gizai_core::chat::start_lead_chat_from(cx.db(), cx.actor, &title, &kind, &ids, &body, cx.check, mark.as_deref())
-        .map_err(err)?;
-    if let Some(tool) = outside.as_deref().filter(|_| marked) {
-        crate::chat::marked_from_chat(cx.st, &id, tool);
+    let asked = crate::chat::ask(cx.st, cx.actor, &new, mark.as_deref())?;
+    let item = &asked.item;
+    if let Some(tool) = outside.as_deref().filter(|_| asked.marked) {
+        crate::chat::marked_from_chat(cx.st, &item.thread_id, tool);
     }
-    cx.changed("chat_threads");
-    cx.changed("chat_messages");
-    (cx.st.notify)(crate::runs::Note::ChatChanged);
-    let t = gizai_core::chat::get_thread(cx.db(), &id).map_err(err)?;
-    let mut v = json!({"ok": true, "done": if new { "chat started" } else { "added to the chat that already waits for this card" },
-              "chat": {"id": t.id, "title": t.title, "kind": t.kind, "tasks": t.tasks}, "link": link("chat", &t.id, &t.title)});
+    // The link names the item (`#/chat?item=<id>`), and the chat it is in for an app that doesn't know items.
+    let mut to = link("chat", &item.thread_id, &item.ask.title);
+    to["item"] = json!(item.id);
+    let mut v = json!({"ok": true, "done": "asked in the chat, where it waits for the user", "link": to,
+              "item": {"id": item.id, "title": item.ask.title, "kind": item.ask.kind, "tasks": item.ask.tasks, "answers": item.ask.answers}});
+    if !asked.replaced.is_empty() {
+        let before: Vec<Value> = asked.replaced.iter().map(|i| json!({"title": i.ask.title, "kind": i.ask.kind, "tasks": i.ask.tasks})).collect();
+        v["took_the_place_of"] = json!(before);
+    }
     if let Some(tool) = &outside {
         v["waits_for_approve"] = json!(format!("What you do in that chat waits for the user's Approve too: you used {tool}, a tool from \
             outside Hersir, in this chat."));
@@ -1374,7 +1380,8 @@ pub(crate) fn attachable(cx: &Cx, a: &Args) -> Result<std::path::PathBuf, String
 /// never something it found elsewhere on the disk (keys, credentials). The copies hold only tracked files, so a
 /// repository's .env isn't among them. GA-341: Claude Desktop has no chat in Hersir to name or add a file in, so only the
 /// copies. GA-351: the same for the Chief's turn that answers a message from Claude Desktop (`Desktop::Answering`), and a
-/// path in a message from Claude Desktop is never one the user named, in any turn.
+/// path in a message from Claude Desktop is never one the user named, in any turn. HT-7: nor is one in a ready answer, which
+/// the Chief wrote and the user sent with a click.
 fn allowed_attachment(cx: &Cx, raw: &str, path: &std::path::Path) -> Result<(), String> {
     let real = path.canonicalize().map_err(|_| format!("can't read {raw}"))?;
     let in_copy = crate::code::dirs(cx.st).iter()
@@ -1388,9 +1395,13 @@ fn allowed_attachment(cx: &Cx, raw: &str, path: &std::path::Path) -> Result<(), 
                             one. Nothing was attached: the user can attach it themselves in Hersir."));
     }
     let named = cx.thread.is_some_and(|t| {
-        gizai_core::chat::messages(cx.db(), t).unwrap_or_default().iter()
+        let all = gizai_core::chat::messages(cx.db(), t).unwrap_or_default();
+        let ready = |m: &gizai_core::chat::ChatMessage| gizai_core::chat::answers(m.meta.as_ref())
+            .and_then(|id| all.iter().find(|i| i.id == id)?.item.as_ref())
+            .is_some_and(|i| i.answers.iter().any(|a| Some(a.as_str()) == m.body_md.as_deref()));
+        all.iter()
             // Saved as the user's, a message from Claude Desktop (ask_chief) still isn't one they typed (GA-351).
-            .filter(|m| m.role == "user" && !m.from_desktop())
+            .filter(|m| m.role == "user" && !m.from_desktop() && !ready(m))
             .filter_map(|m| m.body_md.as_deref())
             .any(|b| b.contains(raw) || b.contains(&*real.to_string_lossy()) || b.contains(&*path.to_string_lossy()))
     });

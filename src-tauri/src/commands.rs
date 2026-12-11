@@ -844,12 +844,21 @@ pub async fn chat_messages_page(st: State<'_, AppState>, thread_id: String, limi
 /// Sends a message in the main chat (`main_chat`), which `thread_id` names or leaves out (None; then `cli` is the Runs on
 /// picked with it), with the `files` added to it (paths; the text may be empty then) and starts the Chief's answer; while it
 /// is answering in the thread, the message is queued with its files. An earlier chat is refused (`chat::EARLIER_CHAT`).
+/// `answers_item` (HT-7): what the Chief asked there that the message answers (`waiting_items`); None: nothing it asked.
 /// Returns the thread id.
 #[tauri::command]
-pub async fn send_chat(st: State<'_, AppState>, thread_id: Option<String>, text: String, cli: Option<String>, files: Option<Vec<String>>) -> R<String> {
-    let (id, _done) = chat::send_with_files(&st, thread_id, text, cli, files.unwrap_or_default(), None).await?;
-    Ok(id)
+pub async fn send_chat(st: State<'_, AppState>, thread_id: Option<String>, text: String, cli: Option<String>, files: Option<Vec<String>>,
+                       answers_item: Option<String>) -> R<String> {
+    Ok(chat::send_answer(&st, thread_id, text, cli, files.unwrap_or_default(), answers_item, None).await?.thread_id)
 }
+/// HT-7: what the Chief asked you in the main chat that still waits for you, the newest first.
+#[tauri::command]
+pub async fn waiting_items(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::ChatItem>> {
+    off(&st, |st| gizai_core::chat::waiting_items(&st.db).map_err(e)).await
+}
+/// HT-7: × on what the Chief asked: it no longer waits for you (it stays in the chat).
+#[tauri::command]
+pub async fn dismiss_item(st: State<'_, AppState>, id: String) -> R<()> { off(&st, move |st| chat::dismiss_item(st, &id)).await }
 /// Files picked or dropped for a chat message: the paths that can be added, and one plain sentence for each that can't
 /// (a folder, larger than 1 GB, or it can't be read).
 #[derive(serde::Serialize)]
@@ -928,7 +937,8 @@ pub async fn chat_live(st: State<'_, AppState>) -> R<Vec<chat::ChatStatus>> { Ok
 /// The agent that answers on the Chat page, if any.
 #[tauri::command]
 pub async fn chat_agent(st: State<'_, AppState>) -> R<Option<team::Member>> { off(&st, |st| team::chat_agent(&st.db).map_err(e)).await }
-/// × on a Chief chat in the Inbox: it no longer waits for you (it stays in Chat → Recent).
+/// × on a Chief chat: it no longer waits for you (it stays in Chat → Recent). HT-7: the Chief starts none any more
+/// (`dismiss_item`); a device or the terminal app of an older Hersir may still call this.
 #[tauri::command]
 pub async fn dismiss_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String) -> R<()> {
     off(&st, move |st| gizai_core::chat::dismiss(&st.db, &st.you_id, &thread_id).map_err(e)).await?;
