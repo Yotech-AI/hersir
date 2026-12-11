@@ -86,6 +86,32 @@ pub struct PullDetails {
     pub merge_state_status: String,
     /// Every check on its latest commit: GitHub Actions jobs and other check runs, and commit statuses.
     pub status_check_rollup: Vec<CheckItem>,
+    /// HT-29: its lines added and removed, and the files it changes (only `pull_summary` asks for them).
+    pub additions: u64,
+    pub deletions: u64,
+    pub changed_files: u64,
+}
+
+impl PullDetails {
+    /// How its checks stand together: Failed when one failed, else Running while one runs, else Passed; None without checks.
+    pub fn checks(&self) -> Option<CheckState> {
+        let all: Vec<CheckState> = self.status_check_rollup.iter().map(CheckItem::standing).collect();
+        if all.is_empty() {
+            None
+        } else if all.contains(&CheckState::Failed) {
+            Some(CheckState::Failed)
+        } else if all.contains(&CheckState::Running) {
+            Some(CheckState::Running)
+        } else {
+            Some(CheckState::Passed)
+        }
+    }
+
+    /// Hersir's name for its state: open, draft, merged or closed.
+    pub fn state(&self) -> &'static str {
+        PullRequest { number: self.number, url: String::new(), state: self.state.clone(), is_draft: self.is_draft, head_ref_name: String::new(),
+                      head_ref_oid: String::new(), commits: vec![], merge_commit: None }.state()
+    }
 }
 
 /// One check on a pull request: a check run (status and conclusion) or a commit status (state).
@@ -163,6 +189,17 @@ pub const DETAIL_FIELDS: &str =
 pub fn pull_details(gh: &Path, dir: &Path, repo: &str, number: u64) -> Result<PullDetails, String> {
     let n = number.to_string();
     let out = run_gh(gh, dir, &["pr", "view", &n, "--repo", repo, "--json", DETAIL_FIELDS], None)?;
+    let v: serde_json::Value = serde_json::from_str(&out).map_err(|e| format!("gh gave an answer Hersir can't read ({e})"))?;
+    serde_json::from_value(without_nulls(v)).map_err(|e| format!("gh gave an answer Hersir can't read ({e})"))
+}
+
+/// HT-29: the fields of `pull_summary`: what the chat's pull request rows show.
+pub const SUMMARY_FIELDS: &str = "number,url,state,isDraft,headRefName,baseRefName,additions,deletions,changedFiles,statusCheckRollup";
+
+/// HT-29: pull request `number` of `repo` ("owner/name") for the chat's rows: its state, branches, lines, files and checks.
+pub fn pull_summary(gh: &Path, dir: &Path, repo: &str, number: u64) -> Result<PullDetails, String> {
+    let n = number.to_string();
+    let out = run_gh(gh, dir, &["pr", "view", &n, "--repo", repo, "--json", SUMMARY_FIELDS], None)?;
     let v: serde_json::Value = serde_json::from_str(&out).map_err(|e| format!("gh gave an answer Hersir can't read ({e})"))?;
     serde_json::from_value(without_nulls(v)).map_err(|e| format!("gh gave an answer Hersir can't read ({e})"))
 }

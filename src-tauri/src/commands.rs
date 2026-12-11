@@ -970,6 +970,11 @@ pub async fn open_pull_request(st: State<'_, AppState>, task_id: String) -> R<cr
 /// What GitHub says about the card's pull request now (a merge moves the card to Done).
 #[tauri::command]
 pub async fn check_pull_request(st: State<'_, AppState>, task_id: String) -> R<Option<crate::pulls::PullInfo>> { crate::pulls::check(&st, &task_id).await }
+/// HT-29: the pull requests of the cards a Chief answer links (identifiers or ids), for the rows under it: only cards that have one.
+#[tauri::command]
+pub async fn pull_requests_for(st: State<'_, AppState>, card_ids: Vec<String>) -> R<Vec<crate::pulls::PullRow>> {
+    crate::pulls::rows_for(&st, &card_ids).await
+}
 #[tauri::command]
 pub async fn detect_gh(st: State<'_, AppState>) -> R<Option<String>> {
     let st = st.inner().clone();

@@ -329,6 +329,7 @@ remote_commands! {
     // Pull requests and git hosts (as they are: the push and the pull request are the host's, with its gh or token)
     write open_pull_request = commands::open_pull_request [st] (task_id: String) @ Task(task_id);
     read check_pull_request = commands::check_pull_request [st] (task_id: String);
+    read pull_requests_for = commands::pull_requests_for [st] (card_ids: Vec<String>);
     read github_status = commands::github_status [st] ();
     read github_check = commands::github_check [st] ();
     read bitbucket_status = commands::bitbucket_status [st] ();
