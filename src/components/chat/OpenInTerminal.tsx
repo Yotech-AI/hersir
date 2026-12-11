@@ -121,7 +121,7 @@ function OpenInTerminalRow({ md, you, lead }: { md: string; you?: string; lead?:
   );
 }
 
-/** The folder picker titled "Open terminal in", as Open terminal's next to New chat, with the note from 20 open terminals.
+/** The folder picker titled "Open terminal in", as Open terminal's in the top bar, with the note from 20 open terminals.
  *  A pick shows the terminal in that folder that waits for a command, or starts one; one that can't start says why under
  *  the folder's row, with the picker still open. */
 function PickFolder({ at, you, onClose }: { at: { x: number; y: number }; you?: string; onClose: () => void }) {

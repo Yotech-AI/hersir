@@ -9,7 +9,7 @@
 //   open, with its count, the shown kind's selected. A click shows that kind's last tab, or hides the island while that
 //   kind is on show; a right click (or the context menu key) opens a menu: Show or Hide, and Close all. Each icon's tooltip
 //   is drawn as the notes say (Islands/Tooltip, GA-300), not the browser's.
-// - The top bar's Open, before New chat: a menu with New terminal, Open a file… (Go to file over the chat project's folder,
+// - The top bar's Open: a menu with New terminal, Open a file… (Go to file over the chat project's folder,
 //   else the last Editor tab's, else the folder picker first) and Board, the same as the header's +.
 // - Keys on the Chat page: Ctrl+` and Alt+1 show or hide Terminal, Alt+2, Alt+3 and Alt+4 Editor, Board and Card (Option on
 //   macOS); with none of that kind open Alt+2 opens Open a file…, Alt+3 the Board tab and Alt+4 nothing; Ctrl+Shift+` starts
@@ -32,7 +32,7 @@ import { stepTab } from "../../lib/editor";
 import { asksToClose, focusTerminal, folderNameOf, showIn, useTerminals } from "../../lib/terminals";
 import { panelKey } from "../../lib/terminalPanel";
 import {
-  CHAT_FIRST_SHARE, CHAT_SHARE_STEP, chatListWidth, chatShareFor, clampChatPanel, keepChatShare, listFits, loadChatShare, openChatTerminal,
+  CHAT_FIRST_SHARE, CHAT_SHARE_STEP, chatShareFor, clampChatPanel, keepChatShare, loadChatShare, openChatTerminal,
 } from "../../lib/chatTerminal";
 import {
   closeAllQuestion, closeSideTabs, editorTabOf, idOf, kindKey, kindOf, kindsOpen, lastOfKind, openBoardTab, shownKind, showChat, showSide, showSideTab,
@@ -56,8 +56,8 @@ const why = (e: unknown) => String(e).replace(/^Error:\s*/, "");
 /** Under a button, for what opens from it (a menu, a picker). */
 const under = (el: Element | null | undefined) => { const r = el?.getBoundingClientRect(); return r ? { x: r.left, y: r.bottom + 6 } : null; };
 
-/** The island's left edge: its width is a share of the room right of the chat list (the conversation and the island), at
- *  least 360px of island and 400px of conversation. */
+/** The island's left edge: its width is a share of the conversation and the island together, at least 360px of island and
+ *  400px of conversation. */
 const SIDE_EDGE: HandleEdge = {
   side: "left", label: "Side panel's width", clamp: clampChatPanel, share: chatShareFor, first: CHAT_FIRST_SHARE, step: CHAT_SHARE_STEP,
   keep: keepChatShare,
@@ -129,34 +129,12 @@ const sameKeys = (a: string[], b: string[]) => a.length === b.length && a.every(
 
 // ---------- the page's layout ----------
 
-/** .chat's ref and class for the chat `key` (chatSideKey; `on`: the Chief is set up, so the chat shows): the side island is
- *  a third column with the strip after it while it shows, and the chat list hides then when the window has no room for it
- *  besides; the strip alone is one while the island is hidden with tabs open. */
-export function useChatSideLayout(on: boolean, key: string) {
+/** .chat's class for the chat `key` (chatSideKey; `on`: the Chief is set up, so the chat shows): the side island is a second
+ *  column with the strip after it while it shows; the strip alone is one while the island is hidden with tabs open. */
+export function useChatSideLayout(on: boolean, key: string): string {
   useLayoutEffect(() => { showChat(key); }, [key]);
   const shows = useSideShows();
-  const [chat, chatRef] = useState<HTMLDivElement | null>();
-  const fits = useListFits(chat ?? null, on && !!shows, shows === "island");
-  const className = !on || !shows ? "chat" : `chat${shows === "island" ? " has-side" : ""} has-strip${fits ? "" : " no-list"}`;
-  return { chatRef, className };
-}
-
-/** Whether the chat list has room beside the conversation, the strip and (`island`) the side island: measured while the strip
- *  shows, and again when the chat changes size. */
-function useListFits(chat: HTMLDivElement | null, on: boolean, island: boolean): boolean {
-  const [fits, setFits] = useState(true);
-  useLayoutEffect(() => {
-    if (!on || !chat) return;
-    const check = () => {
-      const grow = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-grow")) || 0;
-      setFits(listFits(chat.getBoundingClientRect().width, chatListWidth(window.matchMedia("(max-width: 1100px)").matches, grow), island));
-    };
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(chat);
-    return () => ro.disconnect();
-  }, [chat, on, island]);
-  return fits;
+  return !on || !shows ? "chat" : `chat${shows === "island" ? " has-side" : ""} has-strip`;
 }
 
 // ---------- a new terminal (+, Open, Ctrl+Shift+`) ----------
@@ -266,11 +244,12 @@ export function ChatSide({ youId }: { youId: string }) {
   const since = useRef({ chat, focus });
   if (since.current.chat !== chat) since.current = { chat, focus };
 
-  /** Hides the island: with the focus in it, the focus goes to the text box (the Archive's search). */
+  /** Hides the island: with the focus in it, the focus goes to the text box (an earlier chat's
+   *  conversation, the search of Earlier chats). */
   const hide = () => {
     const inside = !!islandRef.current?.contains(document.activeElement);
     hideSide();
-    if (inside) requestAnimationFrame(() => document.querySelector<HTMLElement>(".chat-main .composer-editor .cm-content, .chat-main .archive-search")?.focus());
+    if (inside) requestAnimationFrame(() => document.querySelector<HTMLElement>(".chat-main .composer-editor .cm-content, .chat-main .archive-search, .chat-main .chat-scroll[tabindex]")?.focus());
   };
   /** A click on a kind's icon, or its key. */
   const toggle = (kind: SideKind) => {
@@ -661,7 +640,7 @@ function AskClose({ at, label, text, close, cancel }: { at: { x: number; y: numb
 
 // ---------- the top bar's Open ----------
 
-/** Open, right before New chat: a menu with New terminal (in the shown terminal's folder, else the folder picker titled
+/** Open in the top bar: a menu with New terminal (in the shown terminal's folder, else the folder picker titled
  *  "Open terminal in" under the button) and New terminal in…. `youId`: for the picker. */
 export function OpenButton({ youId }: { youId: string }) {
   const { side } = useChatSide();

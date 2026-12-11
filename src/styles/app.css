@@ -440,22 +440,10 @@ a.member:hover { border-color: var(--line-2); }
 .composer .md-editor { background: var(--raised); }
 
 /* chat page layout, in islands (GA-296, design/islands-chat): the page's island gives way to the Chat's own, on the
-   background: the chat list (--chat-list wide; src/lib/chatTerminal.ts's chatListWidth says the same), the conversation or
-   the Archive, and what is open beside the chat (the side island and the tool strip, below), island-gap apart. Each is an
-   island: its fill, island-radius, no border; the gaps split them. */
+   background: the conversation or Earlier chats, and what is open beside the chat (the side island and the tool strip, below),
+   island-gap apart. Each is an island: its fill, island-radius, no border; the gaps split them. */
 .page-island:has(> .chat) { background: none; border-radius: 0; }
-.chat { --chat-list: calc(260px + 6 * var(--ui-grow, 0px)); display: grid; grid-template-columns: var(--chat-list) minmax(0, 1fr); column-gap: var(--island-gap); flex: 1; min-height: 0; }
-.chat-threads { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-radius: var(--island-radius); background: var(--island); }
-/* Recent scrolls; Archive stays at the bottom of the column, under it */
-.chat-threads-list { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; padding: 10px 8px; overflow: auto; }
-.chat-threads-foot { flex: none; padding: 6px 8px; border-top: 1px solid var(--line); }
-.chat-threads .nav-label { margin-top: 8px; }
-.chat-threads .th { display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border-radius: var(--radius); color: var(--text-2); text-decoration: none; }
-.chat-threads .th:hover { background: var(--hover); color: var(--text); }
-.chat-threads .th.on { background: var(--selected); color: var(--text); }
-.chat-threads .th .t { display: flex; align-items: center; gap: 7px; min-width: 0; font-weight: 500; }
-.chat-threads .th .when { padding-left: 0; font-size: var(--fs-xs); color: var(--text-3); }
-.chat-threads .th .t .badge { flex: none; }
+.chat { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: var(--island-gap); flex: 1; min-height: 0; }
 /* the Inbox: chats the Team Lead started that wait for you, above the cards */
 .lead-chats-pad { padding-bottom: 0; }
 .board-wrap > .lead-chats { margin: 0 0 12px; }
@@ -473,22 +461,16 @@ a.member:hover { border-color: var(--line-2); }
 .chat-scroll { flex: 1; min-height: 0; overflow: auto; }
 .chat-composer { background: var(--bg); }
 .chat-composer .chat-col { padding-top: 12px; padding-bottom: 14px; }
-@media (max-width: 1100px) { .chat { --chat-list: calc(220px + 6 * var(--ui-grow, 0px)); } }
 /* GA-296: what is open beside the chat. The tool strip (size-tool wide, its own gap before it) is the last column while the
    chat has anything open, whether the side island shows or not; it ends at the main column's edge, island-gap from the
-   window's. The side island, while it shows, is the column before it: a share of the room right of the chat list (the
-   conversation and the island, --chat-side-share, 0.45 the first time), at least 360px, leaving the conversation at least
-   400px. In a window without room for the chat list besides, the list hides (no-list): the conversation keeps 400px, with
-   the strip alone too, and the strip stays. The conversation, the text box and the Archive stay centred in their column,
-   with the side island as without it (GA-302). */
-.chat.has-strip { --chat-strip: var(--size-tool); grid-template-columns: var(--chat-list) minmax(0, 1fr) var(--chat-strip); }
-.chat.has-side { --chat-room: calc(100% - var(--chat-list) - 3 * var(--island-gap) - var(--chat-strip));
+   window's. The side island, while it shows, is the column before it: a share of the room of the conversation and the island
+   (--chat-side-share, 0.45 the first time), at least 360px, leaving the conversation at least 400px. The conversation, the
+   text box and Earlier chats stay centred in their column, with the side island as without it (GA-302). */
+.chat.has-strip { --chat-strip: var(--size-tool); grid-template-columns: minmax(0, 1fr) var(--chat-strip); }
+.chat.has-side { --chat-room: calc(100% - 2 * var(--island-gap) - var(--chat-strip));
   --chat-side-w: clamp(360px, calc(var(--chat-room) * var(--chat-side-share, .45)), calc(var(--chat-room) - 400px));
-  grid-template-columns: var(--chat-list) minmax(0, 1fr) var(--chat-side-w) var(--chat-strip); }
-.chat.has-strip.no-list { grid-template-columns: minmax(0, 1fr) var(--chat-strip); }
-.chat.has-side.no-list { --chat-list: calc(-1 * var(--island-gap)); grid-template-columns: minmax(0, 1fr) var(--chat-side-w) var(--chat-strip); }
-.chat.no-list > .chat-threads { display: none; }
-/* Chat → Archive (#/chats): the search on top, every chat under it; a row's snippet shows where the search matched */
+  grid-template-columns: minmax(0, 1fr) var(--chat-side-w) var(--chat-strip); }
+/* Earlier chats (#/chats): the search on top, the chats under it; a row's snippet shows where the search matched */
 .archive-head { border-bottom: 1px solid var(--line); background: var(--bg); }
 .archive-head .chat-col { padding-top: 14px; padding-bottom: 14px; }
 .archive-search { width: 100%; }
@@ -503,35 +485,6 @@ a.member:hover { border-color: var(--line-2); }
 .archive-row .snippet { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
 .archive-row .snippet .who { color: var(--text); font-weight: 600; }
 .archive-row mark { border-radius: 3px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-/* GA-257: Pin to the top / Unpin beside a chat's link on the left and in the Archive, shown on hover and focus and always
-   on a pinned chat (a filled pin, crossed out on hover); the row stays lit while the pointer is on it. In the top bar it
-   always shows. */
-.th-row, .archive-item { position: relative; }
-/* GA-309: Rename beside the pin, left of it, shown as the pin is (hover, focus, touch screens); the title keeps room for
-   both. While renaming, the title is an input as wide as the row up to the pin, its text where the title's was. */
-.chat-threads .th-row > .th { padding-right: 66px; }
-.chat-threads .th-row.renaming > .th { padding-right: 38px; }
-.th-row > .rename-btn { position: absolute; top: 50%; right: 34px; transform: translateY(-50%); opacity: 0; transition: opacity .12s; }
-.th-row:hover > .rename-btn, .th-row:focus-within > .rename-btn { opacity: 1; }
-.rename-btn .icon { width: 14px; height: 14px; }
-.rename-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-@media (hover: none) { .th-row > .rename-btn { opacity: 1; } }
-.chat-threads .th .t > .name-in.input { flex: 1; min-width: 0; height: 24px; margin: -3px 0; padding: 0 6px; font-size: inherit; font-weight: 500; }
-.chat-threads .th .t > .name-in.input:first-child { margin-left: -7px; }
-.chat-threads .th-row:hover > .th:not(.on) { background: var(--hover); color: var(--text); }
-.th-row > .pin-btn { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); }
-.archive-item > .archive-row { padding-right: 46px; }
-.archive-item:hover > .archive-row { background: var(--hover); }
-.archive-item > .pin-btn { position: absolute; top: 6px; right: 8px; }
-.pin-btn .icon { width: 14px; height: 14px; }
-.pin-btn .lucide-pin-off, .pin-btn.on:hover .lucide-pin, .pin-btn.on:focus-visible .lucide-pin { display: none; }
-.pin-btn.on:hover .lucide-pin-off, .pin-btn.on:focus-visible .lucide-pin-off { display: block; }
-.pin-btn.on .lucide-pin { fill: currentColor; }
-.pin-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.th-row > .pin-btn, .archive-item > .pin-btn { opacity: 0; transition: opacity .12s; }
-.th-row:hover > .pin-btn, .th-row:focus-within > .pin-btn, .th-row.pinned > .pin-btn,
-.archive-item:hover > .pin-btn, .archive-item:focus-within > .pin-btn, .archive-item.pinned > .pin-btn { opacity: 1; }
-@media (hover: none) { .th-row > .pin-btn, .archive-item > .pin-btn { opacity: 1; } }
 .org-panel { padding: 6px 0; background: var(--bg); }
 /* Branch names with × (shown on hover or focus; off while the branch has agents), Add branch, a dragged agent card. */
 .org-dept-name { display: inline-flex; align-items: center; gap: 2px; }
@@ -1313,8 +1266,6 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
     border-radius: var(--radius); line-height: 18px; }
   /* the Archive (#/chats) in the island */
   .web-app.phone .archive-row { justify-content: center; min-height: var(--size-touch); }
-  .web-app.phone .archive-item > .archive-row { padding-right: 52px; }
-  .web-app.phone .archive-item > .pin-btn { top: 0; right: 0; opacity: 1; }
 
   /* P14: a place the web app doesn't show */
   .web-app.phone .phone-elsewhere { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; flex: 1; padding: 24px;
@@ -1329,8 +1280,7 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
      it is back as a 44px row */
   .web-app.phone .phone-top .web-chip { margin-left: 0; }
   .web-app.phone .phone-island > .host-band { position: static; flex: none; margin: var(--island-gap) var(--island-gap) 0; }
-  .web-app.phone .phone-page.host-gone, .web-app.phone .phone-top-off { opacity: .5; }
-  .web-app.phone .phone-top-off { display: flex; align-items: center; }
+  .web-app.phone .phone-page.host-gone { opacity: .5; }
   .web-app.phone .phone-island > .content { display: flex; flex-direction: column; }
   .web-app.phone .host-off { max-width: none; margin: auto 0; padding: 24px 20px; }
   .web-app.phone .host-off-head { flex-direction: column; align-items: flex-start; gap: 14px; }

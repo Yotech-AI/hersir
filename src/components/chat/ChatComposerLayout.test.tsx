@@ -267,21 +267,22 @@ describe("the composer's styles (GA-83)", () => {
   });
 });
 
-// GA-328 QA: on another computer's workspace the composer is that computer's Chief's: "Message the Chief on PC…".
+// GA-328 QA: on another computer's workspace the composer is that computer's Chief's: "Ask the Chief on PC. @ names a project"
+// (HT-9's words; the phone's are phone.test.tsx's).
 describe("the composer on another computer's workspace (GA-328)", () => {
   const placeholder = () => (call(Composer, { ...composerEl.props, picker: <span className="picker-here" /> })
     .find((e) => e.props.ariaLabel === "Message the Chief")?.props.placeholder);
   it("says whose Chief it is; on this computer it is the Chief", async () => {
     const hosts = await import("../../lib/hosts");
     hosts.resetHosts();
-    expect(placeholder()).toBe("Message the Chief…");
+    expect(placeholder()).toBe("Ask the Chief. @ names a project");
     const mine = { id: "this", name: "MacBook", state: "this" as const, offlineSince: null, inbox: 0, message: null, projects: [] };
     const pc = { id: "pc", name: "PC", state: "connected" as const, offlineSince: null, inbox: 0, message: null, projects: [] };
     hosts.putHosts([mine, pc]);
     // the window on PC (host_select never answers here: the workspace is PC's from the click on)
     void hosts.select("pc");
-    expect(placeholder()).toBe("Message the Chief on PC…");
+    expect(placeholder()).toBe("Ask the Chief on PC. @ names a project");
     hosts.resetHosts();
-    expect(placeholder()).toBe("Message the Chief…");
+    expect(placeholder()).toBe("Ask the Chief. @ names a project");
   });
 });

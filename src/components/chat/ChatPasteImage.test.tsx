@@ -404,7 +404,7 @@ describe("on another computer's workspace", () => {
   });
 
   it("the uploaded image keeps its Pasted from the clipboard chip and goes by its path there", async () => {
-    expect(h.editor!.placeholder).toBe("Message the Chief on PC…");
+    expect(h.editor!.placeholder).toBe("Ask the Chief on PC. @ names a project");
     clipboard = [PASTED];
     await paste();
     expect(called("checkFiles")).toEqual([[[PASTED]]]);

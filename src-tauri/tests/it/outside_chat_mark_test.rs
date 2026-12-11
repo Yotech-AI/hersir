@@ -379,24 +379,18 @@ async fn a_marked_chat_shows_the_line_once_with_the_tool_in_words() {
     assert!(t.notes(&plain).is_empty());
 }
 
-/// GA-257's pins sit next to the mark on a chat (the main merge kept both): a pin neither marks a chat nor lifts its mark.
+/// One chat's mark is its own: beside a marked chat, one that used no outside tool acts at once.
 #[tokio::test]
-async fn a_marked_chat_can_be_pinned_and_unpinned_and_keeps_its_mark_and_a_pin_marks_nothing() {
+async fn a_marked_chat_keeps_its_mark_and_its_one_line_and_marks_no_other_chat() {
     let t = setup();
     let marked = t.marked("Read Otus");
     let plain = t.thread("Plan the export");
-    chat::set_pinned(&t.st.db, &marked, true).unwrap();
-    assert_eq!(chat::set_pinned(&t.st.db, &plain, true).unwrap(), [plain.clone(), marked.clone()]);
-    let pinned: Vec<String> = chat::pinned_threads(&t.st.db).unwrap().into_iter().map(|c| c.id).collect();
-    assert_eq!(pinned, [plain.clone(), marked.clone()], "the newest pin first");
-    // pinned, the marked chat still waits for your Approve and the plain one acts at once
     assert_eq!(app_chat::used_outside(&t.st, &marked).as_deref(), Some("mcp__otus__search"));
     t.keep(&marked, "comment_on_task", json!({"task": "KADE-1", "body_md": "From Otus."})).await;
     assert!(app_chat::used_outside(&t.st, &plain).is_none());
     t.ok(Some(&plain), "comment_on_task", json!({"task": "KADE-1", "body_md": "Export as CSV."})).await;
     assert_eq!(t.comments("KADE-1"), [(t.lead.clone(), "Export as CSV.".to_string())]);
-    // unpinned, it keeps its mark and its one line
-    assert_eq!(chat::set_pinned(&t.st.db, &marked, false).unwrap(), [plain.clone()]);
+    // it keeps its mark and its one line
     assert_eq!(app_chat::used_outside(&t.st, &marked).as_deref(), Some("mcp__otus__search"));
     t.keep(&marked, "update_project", json!({"project": "KADE", "goal_md": "Ship it to Otus."})).await;
     assert_eq!(t.waiting(&marked), 2);
@@ -698,10 +692,11 @@ async fn in_a_chat_without_an_outside_tool_comments_card_text_and_a_projects_rep
 #[test]
 fn the_chiefs_prompt_tools_and_the_docs_say_the_chat_waits_and_only_the_user_lifts_the_hold() {
     let docs = include_str!("../../../docs/features/chief.md");
-    for part in ["for the rest of the chat", "after a restart of Hersir", "A new chat starts unmarked", "comment on a card",
+    for part in ["for the rest of the chat", "after a restart of Hersir", "so it stays marked.", "comment on a card",
                  "change a project's repository, folder, main branch or goal", ONLY_THE_USER, "A board check leaves such a card alone"] {
         assert!(docs.contains(part), "{part:?} in docs/features/chief.md");
     }
+    assert!(!docs.contains("A new chat starts unmarked"), "there is no new chat to start (HT-9)");
     let catalog = tools::catalog();
     let about = |name: &str| catalog.iter().find(|d| d.name == name).unwrap().clone();
     assert!(about("continue_agent_run").description.contains("only the user takes that off"));
@@ -772,8 +767,6 @@ async fn ga312_the_chat_page_gets_the_chats_outside_tool_from_each_list_and_none
     assert_eq!(tool_of(&recent, &marked).as_deref(), Some("mcp__otus__search"));
     assert_eq!(chat::get_thread(&t.st.db, &marked).unwrap().outside_tool.as_deref(), Some("mcp__otus__search"));
     assert_eq!(chat::get_thread(&t.st.db, &plain).unwrap().outside_tool, None);
-    chat::set_pinned(&t.st.db, &marked, true).unwrap();
-    assert_eq!(tool_of(&chat::pinned_threads(&t.st.db).unwrap(), &marked).as_deref(), Some("mcp__otus__search"));
 
     // as the frontend gets it: outsideTool, null when the chat isn't marked
     let json_of = |id: &str| serde_json::to_value(chat::get_thread(&t.st.db, id).unwrap()).unwrap();

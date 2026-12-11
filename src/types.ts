@@ -805,8 +805,8 @@ export type ChatMessage = { id: string; threadId: string; role: string; authorId
 export type ChatPage = { messages: ChatMessage[]; hasEarlier: boolean; hasLater: boolean; linkedCards: string[]; held: ChatMessage[] };
 /** Paths picked or dropped for a chat message: those that can be added, and why each other one can't. */
 export type FileCheck = { ok: string[]; failed: string[] };
-/** A chat the Archive found, with the newest of its messages (yours or the Team Lead's) whose text matches; none when only
- *  its title matches, or for an empty search. */
+/** A chat the search of Earlier chats found, with the newest of its messages (yours or the Chief's) whose text matches; none
+ *  when only its title matches, or for an empty search. */
 export type ChatHit = { thread: ChatThread; message?: ChatMessage | null };
 /** kind "pending" (GA-102): what you decided on a call that waited for you, with `action` (its id), `tool`, `status` and `run`.
  *  GA-351: a message of yours that came from Claude Desktop (its ask_chief) has no kind, only `from: "claude-desktop"`.

@@ -7,8 +7,7 @@
 //   answers link (set by the conversation). The Board tab shows their project's board and marks them; an answer's files
 //   are looked for in their project's folder first.
 // - Tabs belong to the chat they were opened in, in the order they opened (a new one goes at the end). Another chat shows
-//   its own; a chat's terminals keep running while another chat is shown. New chat (no chat yet) has its own until the
-//   first message makes the chat, which takes them (adoptNewChat).
+//   its own; a chat's terminals keep running while another chat is shown.
 // - Closing the shown tab shows the one to its right, else its left; closing the last hides the island, and the strip goes.
 // - The strip: one icon per kind open in the chat, in the order Terminal, Editor, Board, Card, with the count. A click shows
 //   that kind's last shown tab (showing the island), or hides the island when that kind is on show.
@@ -117,13 +116,13 @@ export function sideKindKey(e: { code: string; ctrlKey: boolean; shiftKey: boole
 
 // ---------- every chat's side island, while Hersir runs ----------
 
-/** The key of New chat (no chat yet) and of Chat → Archive, which have their own tabs. */
-export const NEW_CHAT = "new";
+/** The key while the page doesn't know its chat yet, and the one of Earlier chats (#/chats), which has tabs of its own. */
+export const NO_CHAT = "none";
 export const ARCHIVE = "archive";
-export const chatSideKey = (id: string | undefined, archive: boolean) => id ?? (archive ? ARCHIVE : NEW_CHAT);
+export const chatSideKey = (id: string | undefined, archive: boolean) => id ?? (archive ? ARCHIVE : NO_CHAT);
 
 const chats = new Map<string, ChatSide>();
-let chat = NEW_CHAT;
+let chat = NO_CHAT;
 /** Counts up each time a tab is opened, picked or shown on the page: the tab shown then takes the focus. */
 let focus = 0;
 export type SideSnapshot = { chat: string; side: ChatSide; focus: number };
@@ -164,7 +163,7 @@ function watch() {
   watchTerminals(update);
 }
 
-/** The chat the page shows (its id, NEW_CHAT or ARCHIVE): the island and the strip are its. */
+/** The chat the page shows (its id, NO_CHAT or ARCHIVE): the island and the strip are its. */
 export function showChat(key: string) {
   if (key === chat) return;
   chat = key;
@@ -174,15 +173,6 @@ export function showChat(key: string) {
 export const chatNow = () => chat;
 /** The chat's side island now, for code outside React. */
 export const sideNow = (key = chat): ChatSide => sideOf(key);
-
-/** The first message made New chat's chat: it takes the tabs New chat had. */
-export function adoptNewChat(id: string) {
-  const had = chats.get(NEW_CHAT);
-  if (!had || chats.has(id)) return;
-  chats.delete(NEW_CHAT);
-  chats.set(id, had);
-  publish();
-}
 
 /** Opens a tab in the chat (the one on show by default) and shows it, with the focus. */
 export function openSideTab(tab: SideTab, key = chat) {

@@ -417,8 +417,8 @@ async fn before_any_chat_the_first_ask_chief_makes_the_one_chat_and_it_stays_tha
     let (yours, done) = app_chat::send(&s.st, None, "From Hersir now".into(), None).await.unwrap();
     tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap();
     assert_eq!(yours, thread);
-    // renamed in Hersir: still the same chat
-    chat::rename_thread(&s.st.db, &s.st.you_id, &thread, "My chat").unwrap();
+    // renamed in a Hersir from before HT-9, which still had Rename: still the same chat
+    s.st.db.write(None, |w| { w.conn().execute("UPDATE chat_threads SET title='My chat' WHERE id=?1", [&thread])?; Ok(()) }).unwrap();
     let (renamed, _) = c.ask_chief(json!({"message": "Still there?"})).await;
     assert_eq!(renamed, thread);
     s.idle(&thread).await;

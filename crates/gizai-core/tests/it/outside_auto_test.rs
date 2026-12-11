@@ -92,7 +92,6 @@ fn with_auto_every_chat_hersir_shows_has_no_mark_and_the_database_keeps_it_for_a
     let marked = chat::create_thread(&db, &you, &chief, "Release notes from Otus").unwrap();
     assert!(chat::mark_outside(&db, &marked, OTUS).unwrap());
     let plain = chat::create_thread(&db, &you, &chief, "Release plan").unwrap();
-    chat::set_pinned(&db, &marked, true).unwrap();
     pending::keep(&db, pending::NewPending { thread_id: marked.clone(), actor_id: chief.clone(), tool: "comment_on_task".into(),
         args: serde_json::json!({"task": "KADE-1", "body_md": "Kept."}), outside_tool: OTUS.into(), ..Default::default() }).unwrap();
     // a chat the Chief starts from the marked one, marked with its tool (GA-319), waiting in the Inbox
@@ -105,7 +104,6 @@ fn with_auto_every_chat_hersir_shows_has_no_mark_and_the_database_keeps_it_for_a
         let mut add = |what: &'static str, list: Vec<chat::ChatThread>| out.extend(list.into_iter().map(|c| (what, c.id, c.outside_tool)));
         add("list", chat::list_threads(&db).unwrap());
         add("recent", chat::recent_threads(&db, 10).unwrap());
-        add("pinned", chat::pinned_threads(&db).unwrap());
         add("with pending", chat::chats_with_pending(&db).unwrap());
         add("waiting", chat::waiting_lead_chats(&db).unwrap());
         add("get", [&marked, &plain, &asked].into_iter().map(|id| chat::get_thread(&db, id).unwrap()).collect());
@@ -113,7 +111,7 @@ fn with_auto_every_chat_hersir_shows_has_no_mark_and_the_database_keeps_it_for_a
         out
     };
     let ask = shown();
-    for what in ["list", "recent", "pinned", "with pending", "waiting", "get", "search"] {
+    for what in ["list", "recent", "with pending", "waiting", "get", "search"] {
         assert!(ask.iter().any(|(w, _, tool)| *w == what && tool.as_deref() == Some(OTUS)), "{what} shows a mark on Ask: {ask:?}");
     }
     for (what, id, tool) in &ask {

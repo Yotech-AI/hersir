@@ -339,10 +339,6 @@ remote_commands! {
     read main_chat = commands::main_chat [st] ();
     read waiting_items = commands::waiting_items [st] ();
     write dismiss_item = commands::dismiss_item [st] (id: String) @ Item(id);
-    read pinned_chats = commands::pinned_chats [st] ();
-    write pin_chat = commands::pin_chat [app st] (thread_id: String) @ Chat(thread_id);
-    write unpin_chat = commands::unpin_chat [app st] (thread_id: String) @ Chat(thread_id);
-    write rename_chat = commands::rename_chat [app st] (thread_id: String, title: String) @ Chat(thread_id);
     read search_chat_threads = commands::search_chat_threads [st] (query: String);
     read chat_messages = commands::chat_messages [st] (thread_id: String);
     read chat_messages_page = commands::chat_messages_page [st] (thread_id: String, limit: Option<usize>, before: Option<String>, after: Option<String>);

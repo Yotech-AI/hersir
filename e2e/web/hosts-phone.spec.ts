@@ -1,7 +1,7 @@
 // GA-397 on the phone's frame (QA after merging main's GA-398 phone layout): under 600px the computer chip sits at the
 // left of the chats list's top bar and opens YOUR COMPUTERS (GA-321 P3, design/hersir-phone.md points 3 and 4), while a
 // chat and the Archive keep Back there; a computer that went offline while its chat was open keeps the chat under the band
-// (P13) at the island's top, the page under it at 50 % and taking no taps, and More's Pin off; going on shows its offline
+// (P13) at the island's top, the page under it at 50 % and taking no taps; going on shows its offline
 // page (P12) in the island, with Check again; a phone without network shows S8 in the island. At 600px and wider the
 // desktop's layout stays, with the chip in the side tools. In Chromium and WebKit with Playwright's mobile emulation, at
 // 375 × 812 and 430 × 932, dark and light, with the fixture's phone (paired with PC, as phone.spec.ts and chat.spec.ts).
@@ -145,7 +145,7 @@ for (const size of SIZES) {
       await chatsList(page);
     });
 
-    test("PC goes offline while its chat is open: the band (P13) at the island's top, the chat under it at 50 % taking no taps and More off; Back shows its offline page (P12) in the island; Check again brings the chats back", async ({ page }, info) => {
+    test("PC goes offline while its chat is open: the band (P13) at the island's top, the chat under it at 50 % taking no taps; Back shows its offline page (P12) in the island; Check again brings the chats back", async ({ page }, info) => {
       test.setTimeout(120_000);
       const link = await relay(page);
       await page.goto("/");
@@ -172,18 +172,13 @@ for (const size of SIZES) {
       await expect(under).toHaveCSS("opacity", "0.5");
       expect(await under.evaluate((e) => (e as HTMLElement).inert)).toBe(true);
       await expect(under.locator(".chat-group.user").filter({ hasText: text })).toBeVisible();
-      // More (Pin to the top) is off; Back is not. (Playwright's roles still list an inert element, so it is tapped where
-      // it is drawn, as a finger would.)
-      const more = top(page).locator(".phone-top-off");
-      await expect(more).toHaveCSS("opacity", "0.5");
-      expect(await more.evaluate((e) => (e as HTMLElement).inert)).toBe(true);
-      const mb = await box(more);
-      await page.touchscreen.tap(mb.x + mb.width / 2, mb.y + mb.height / 2);
-      // the message box under the band takes no tap either: no keyboard
+      // the top bar has only Back, which stays on (pins and More are gone, HT-9)
+      await expect(top(page).getByRole("button")).toHaveCount(1);
+      // the message box under the band takes no tap: no keyboard. (Playwright's roles still list an inert element, so it is
+      // tapped where it is drawn, as a finger would.)
       const cb0 = await box(under.locator(".composer-editor"));
       await page.touchscreen.tap(cb0.x + cb0.width / 2, cb0.y + cb0.height / 2);
       await page.waitForTimeout(500);
-      await expect(page.getByRole("menuitem", { name: "Pin to the top" })).toHaveCount(0);
       expect(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor"))).toBe(false);
       // no offline page while the band shows
       await expect(page.getByRole("heading", { name: "PC is offline" })).toHaveCount(0);

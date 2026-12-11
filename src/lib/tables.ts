@@ -3,7 +3,7 @@
 // read only when the notice names one of the read's tables. A read that isn't here reloads after any write, as before.
 //
 // The names are the notices' names, which aren't always the table written: "team" is an agent's MCP servers and tools
-// (agent_configs, save_agent_mcp and save_agent_cli_tools), "subscription_limits" and "chat_pins" settings rows;
+// (agent_configs, save_agent_mcp and save_agent_cli_tools), "subscription_limits" a settings row;
 // "actors" also covers agent_configs and team_members, "teams" a new team's members and columns, "workflow_states" the
 // columns' agents, "projects" the repositories, "docs" a doc's versions, "tasks" a card's labels. Some writes name another table than one
 // they also change, so a read lists that notice too: a saved chat message also changes its chat's last activity but sends
@@ -40,7 +40,6 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   main_chat: CHATS,
   // what the Chief asks names its cards by their identifiers, which never change: a card's write doesn't read it again
   waiting_items: ["chat_messages", "chat_threads"],
-  pinned_chats: [...CHATS, "chat_pins"],
   list_runs: ["runs", "tasks", "actors"],
   agent_runs: ["runs", "tasks", "actors"],
   agent_stats: ["runs", "tasks"],

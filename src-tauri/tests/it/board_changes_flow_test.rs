@@ -212,8 +212,9 @@ fn the_tauri_commands_tell_the_window_through_the_one_notifier_and_it_still_send
     let body = &commands[at..at + commands[at..].find("\n}").unwrap()];
     assert!(body.contains("(st.notify)(Note::RowsChangedInWindow(table))"), "{body}");
     assert!(!commands.contains(".emit("), "no command emits to the window itself any more");
-    // every command that told the window before still does (71 on main before GA-344)
-    assert!(commands.matches("changed(&app, ").count() >= 71, "{}", commands.matches("changed(&app, ").count());
+    // every command that told the window before still does (71 on main before GA-344, 72 before HT-9, which took away
+    // pin_chat, unpin_chat and rename_chat with the list of chats)
+    assert!(commands.matches("changed(&app, ").count() >= 69, "{}", commands.matches("changed(&app, ").count());
     let lib = src("lib.rs");
     let at = lib.find("fn ui_notifier(").expect("ui_notifier");
     let notifier = &lib[at..at + lib[at..].find("\n}").unwrap()];

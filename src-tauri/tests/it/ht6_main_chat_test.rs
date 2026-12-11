@@ -191,9 +191,6 @@ async fn two_calls_of_the_command_main_chat_give_the_same_chat_in_the_window_and
     assert_eq!(h.heard.lock().unwrap().iter().filter(|t| *t == "chat_threads").count(), 1, "and nothing to hear the second time");
     // a Board and chat only device gets it too
     assert_eq!(c.call("board", "main_chat", json!({})).await.unwrap()["id"], id.as_str());
-    c.call("full", "rename_chat", json!({"threadId": id, "title": "Mine"})).await.unwrap();
-    let renamed = c.call("full", "main_chat", json!({})).await.unwrap();
-    assert_eq!((renamed["id"].as_str(), renamed["title"].as_str()), (Some(id.as_str()), Some("Mine")));
     assert_eq!(h.chats(), 1);
 }
 

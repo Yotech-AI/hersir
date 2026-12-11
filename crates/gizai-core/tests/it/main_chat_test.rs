@@ -84,7 +84,7 @@ fn reopened(path: &Path) -> Db {
 }
 
 #[test]
-fn with_no_chat_it_is_made_once_and_stays_the_same_one_after_a_restart_and_a_rename() {
+fn with_no_chat_it_is_made_once_and_stays_the_same_one_after_a_restart_also_with_a_name_you_gave_it() {
     let t = setup();
     assert_eq!(chat::main_thread_id(&t.db).unwrap(), None, "none yet, and asking makes none");
     assert_eq!((t.chats(), t.kept()), (0, None));
@@ -95,7 +95,8 @@ fn with_no_chat_it_is_made_once_and_stays_the_same_one_after_a_restart_and_a_ren
     assert_eq!((th.title.as_str(), th.agent_id.as_str(), th.created_by.as_deref(), th.kind.as_deref()),
                ("Chat with the Chief", t.lead.as_str(), Some(t.you.as_str()), None), "a chat of yours with the Chief");
     assert_eq!(t.main(), (id.clone(), false));
-    chat::rename_thread(&t.db, &t.you, &id, "My chat").unwrap();
+    // a name you gave it in a Hersir from before HT-9, which still had Rename
+    t.db.write(None, |w| { w.conn().execute("UPDATE chat_threads SET title = 'My chat' WHERE id = ?1", [&id])?; Ok(()) }).unwrap();
     assert_eq!(t.main(), (id.clone(), false));
 
     // Hersir starts again on the same data
