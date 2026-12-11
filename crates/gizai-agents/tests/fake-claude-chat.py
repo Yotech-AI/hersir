@@ -28,6 +28,8 @@ The prompt (stdin) decides what happens:
                                   in pieces of 20 to 40 characters, one every 10 ms; exits 130 on SIGINT (GA-188)
   FAKE_CHAT_RESULT_THEN_HANG      answers as usual, result line too, then doesn't exit until SIGINT (exit 130), as Claude
                                   Code while something it started still runs in the background (GA-221)
+  fake-tool-calls.json            (a file next to the MCP config: [["ask_you", {…}], …], HT-7) calls each of these tools, one after the
+                                  other, instead of get_overview, and removes the file, so the next run is as usual
 Each run appends {argv, prompt, account, cwd, auto_memory} to fake-calls.jsonl next to its MCP config, for the tests to
 read; `account` is its CLAUDE_CONFIG_DIR, `auto_memory` its CLAUDE_CODE_DISABLE_AUTO_MEMORY (null when unset, GA-85). Accounts: a session belongs to the account that started it (kept in fake-sessions.json next
 to the MCP config, never in the account's folder), and --resume from another account exits 1 before init, like Claude
@@ -220,10 +222,17 @@ else:
     column = re.search(r"^FAKE_COLUMN (.+)$", prompt, re.M)
     if m and column:
         args["column"] = column.group(1).strip()
-out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "mcp__hersir__" + name, "input": args}]}, "session_id": sid})
-res = rpc(3, "tools/call", {"name": name, "arguments": args}).get("result", {"content": [{"type": "text", "text": "no answer"}], "isError": True})
-text = res["content"][0]["text"]
-out({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": [{"type": "text", "text": text}], "is_error": res.get("isError", False)}]}, "session_id": sid})
+calls = [(name, args)]
+listed = os.path.join(here, "fake-tool-calls.json") if here else None
+if listed and os.path.exists(listed):
+    calls = json.load(open(listed))
+    os.remove(listed)
+for n, (name, args) in enumerate(calls, 1):
+    use = f"toolu_{n}"
+    out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": use, "name": "mcp__hersir__" + name, "input": args}]}, "session_id": sid})
+    res = rpc(2 + n, "tools/call", {"name": name, "arguments": args}).get("result", {"content": [{"type": "text", "text": "no answer"}], "isError": True})
+    text = res["content"][0]["text"]
+    out({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": use, "content": [{"type": "text", "text": text}], "is_error": res.get("isError", False)}]}, "session_id": sid})
 try:
     ident = json.loads(text).get("task", {}).get("identifier")
 except Exception:

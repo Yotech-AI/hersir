@@ -16,7 +16,7 @@ fn columns(c: &Connection, table: &str) -> Vec<String> {
 
 #[test]
 fn a_schema_25_database_gets_remotes_tables_empty_after_a_backup() {
-    assert_eq!(db::SCHEMA_VERSION, 27, "0026 adds Remote's tables, and GA-434's 0027 after it");
+    assert_eq!(db::SCHEMA_VERSION, 28, "0026 adds Remote's tables, and GA-434's 0027 and HT-7's 0028 after it");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let kade = {
@@ -26,12 +26,12 @@ fn a_schema_25_database_gets_remotes_tables_empty_after_a_backup() {
     };
     // one step back, to the database the version before leaves (schema 25): 0026 adds three tables and an index
     let c = Connection::open(&path).unwrap();
-    c.execute_batch("DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; PRAGMA user_version = 25;").unwrap();
+    c.execute_batch("DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; PRAGMA user_version = 25;").unwrap();
     drop(c);
 
     let db = Db::open(&path).unwrap();
     db.read(|c| {
-        assert_eq!(version(c), 27, "0026 ran (and GA-434's 0027 after it)");
+        assert_eq!(version(c), 28, "0026 ran (and GA-434's 0027 and HT-7's 0028 after it)");
         for table in ["remote_devices", "remote_log", "remote_hosts"] {
             assert_eq!(c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, i64>(0))?, 0, "{table} is there, empty");
         }
@@ -57,6 +57,6 @@ fn a_schema_25_database_gets_remotes_tables_empty_after_a_backup() {
     drop(c);
     assert_eq!(projects::get(&db, &kade).unwrap().name, "Kade", "the rest is kept");
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v27-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v28-"), "{snaps:?}");
     assert_eq!(version(&Connection::open(&snaps[0]).unwrap()), 25, "the backup is the schema 25 database");
 }

@@ -6,8 +6,8 @@
 //!
 //! - `remote_push_set { on }` → `{ on }` turns pushes on and off for the calling device only, from any scope; bad
 //!   arguments and a removed device change nothing.
-//! - A paired phone with push on that isn't connected gets one `POST /push` when the Chief starts a Question chat (and
-//!   an Approval chat), when the Chief answers, and when an answer leaves a call or a card waiting for your OK; a phone
+//! - A paired phone with push on that isn't connected gets one `POST /push` when the Chief asks you a question (and
+//!   an approval), when the Chief answers, and when an answer leaves a call or a card waiting for your OK; a phone
 //!   with push off gets none. Each opens with the phone's side of the push key to `{ kind, title, body, url, host }`
 //!   with GA-321's frame N texts and PC's name.
 //! - A second push of a kind to a phone within 30 seconds isn't sent; another kind, or another phone, still goes.
@@ -37,6 +37,8 @@ use gizai_lib::remote::push::PushKind;
 use gizai_lib::remote::{self, Caller, RemoteChange, dispatch};
 use gizai_lib::{AppState, runs};
 use serde_json::{Value, json};
+
+use crate::main_chat;
 
 const BAD_ARGS: &str = "remote_push_set needs \"on\": true or false.";
 
@@ -272,9 +274,9 @@ fn a_phone_with_push_on_and_not_connected_gets_one_sealed_push_when_the_chief_as
     assert!(notifications::look(&pc.st).is_empty(), "the first look takes in what is there");
     assert!(f.pushes().is_empty());
 
-    // the Chief starts a Question chat: leadAsks
+    // the Chief asks you a question in the main chat: leadAsks, and a tap opens the chat at it (HT-7)
     let card = pc.card("Login page");
-    let (question, _) = chat::start_lead_chat(&pc.st.db, &pc.lead, "Which API for the login?", "question", &[card.clone()], "Old or new?", None).unwrap();
+    let question = main_chat::asks(&pc.st, &pc.lead, "Which API for the login?", "question", &[card.clone()], "Old or new?");
     let sent = notifications::look(&pc.st);
     assert_eq!(sent.len(), 1, "the desktop's own notification is still there: {sent:?}");
     let got = pushes_to(&f, &pc, &phone, 1);
@@ -282,7 +284,7 @@ fn a_phone_with_push_on_and_not_connected_gets_one_sealed_push_when_the_chief_as
         kind: "leadAsks".into(),
         title: "PC: The Chief asks: Which API for the login?".into(),
         body: format!("Question about {}", pc.ident(&card)),
-        url: format!("#/chat/{question}"),
+        url: format!("#/chat?item={question}"),
         host: pc.id.clone(),
     });
     assert_eq!(post_pushes(&f), [202], "one POST /push, for the phone with push on only");
@@ -329,11 +331,11 @@ fn an_approval_chat_sends_leadasks_and_two_calls_and_a_card_on_hold_for_your_ok_
     notifications::look(&pc.st);
 
     let review = pc.card("Release branch");
-    let (approval, _) = chat::start_lead_chat(&pc.st.db, &pc.lead, "Merge the release branch", "approval", &[review.clone()], "May I merge?", None).unwrap();
+    let approval = main_chat::asks(&pc.st, &pc.lead, "Merge the release branch", "approval", &[review.clone()], "May I merge?");
     notifications::look(&pc.st);
     let got = pushes_to(&f, &pc, &phone, 1);
     assert_eq!((got[0].kind.as_str(), got[0].title.as_str(), got[0].body.clone(), got[0].url.clone()),
-               ("leadAsks", "PC: The Chief asks: Merge the release branch", format!("Approval for {}", pc.ident(&review)), format!("#/chat/{approval}")));
+               ("leadAsks", "PC: The Chief asks: Merge the release branch", format!("Approval for {}", pc.ident(&review)), format!("#/chat?item={approval}")));
 
     // two calls, and a card the Chief's update_task put on the hold that waits for your OK
     pc.away.store(false, Ordering::SeqCst);
@@ -373,7 +375,7 @@ fn a_second_push_of_a_kind_within_30_seconds_isnt_sent_and_another_kind_or_phone
     // also through notifications: a new Question chat shows on the desktop, but the phone hears nothing more
     notifications::look(&pc.st);
     let card = pc.card("Login page");
-    chat::start_lead_chat(&pc.st.db, &pc.lead, "Which API for the login?", "question", &[card], "Old or new?", None).unwrap();
+    main_chat::asks(&pc.st, &pc.lead, "Which API for the login?", "question", &[card], "Old or new?");
     assert_eq!(notifications::look(&pc.st).len(), 1);
     let got = pushes_to(&f, &pc, &a, 1);
     assert_eq!(got[0].title, "PC: The Chief asks: One");
@@ -473,7 +475,7 @@ fn leadasks_and_leadanswered_follow_settings_notifications_and_approval_has_no_s
 
     pc.set_switches(Switches { lead_asks: false, lead_answered: false, ..Switches::default() });
     let card = pc.card("Login page");
-    chat::start_lead_chat(&pc.st.db, &pc.lead, "Which API for the login?", "question", &[card.clone()], "Old or new?", None).unwrap();
+    main_chat::asks(&pc.st, &pc.lead, "Which API for the login?", "question", &[card.clone()], "Old or new?");
     assert!(notifications::look(&pc.st).is_empty(), "the desktop: off");
     let thread = pc.chat("Plan the login page", "Here is the plan.");
     pc.pending_call(&thread, "Shall I comment?");
@@ -484,14 +486,14 @@ fn leadasks_and_leadanswered_follow_settings_notifications_and_approval_has_no_s
     // switched on again: a new Question chat and the next answer go to the phone
     pc.set_switches(Switches::default());
     let other = pc.card("Profile page");
-    let (q, _) = chat::start_lead_chat(&pc.st.db, &pc.lead, "Which avatar size?", "question", &[other], "Small or large?", None).unwrap();
+    let q = main_chat::asks(&pc.st, &pc.lead, "Which avatar size?", "question", &[other], "Small or large?");
     // the desktop also shows its Inbox's own "The Chief waits for your OK" now; the phone only hears the new chat
     let mut titles: Vec<String> = notifications::look(&pc.st).into_iter().map(|n| n.title).collect();
     titles.sort();
     assert_eq!(titles, [format!("The Chief asks: Which avatar size?"), format!("The Chief waits for your OK: {}", pc.title(&thread))]);
     assert!(notifications::answered(&pc.st, &thread, &summary("succeeded")).is_some());
     let got = pushes_to(&f, &pc, &a, 3);
-    assert_eq!(of_kind(&got, "leadAsks").url, format!("#/chat/{q}"));
+    assert_eq!(of_kind(&got, "leadAsks").url, format!("#/chat?item={q}"));
     assert_eq!(of_kind(&got, "leadAnswered").title, format!("PC: The Chief answered: {}", pc.title(&thread)));
 }
 
@@ -507,7 +509,7 @@ fn nothing_goes_while_use_from_other_devices_is_off_and_a_failed_answer_says_the
     assert!(!remote::push::wanted(&pc.st));
     assert!(remote::push::send(&pc.st, PushKind::LeadAsks, "The Chief asks: x", "", "#/chat/x").is_empty());
     let card = pc.card("Login page");
-    chat::start_lead_chat(&pc.st.db, &pc.lead, "Which API for the login?", "question", &[card], "Old or new?", None).unwrap();
+    main_chat::asks(&pc.st, &pc.lead, "Which API for the login?", "question", &[card], "Old or new?");
     assert_eq!(notifications::look(&pc.st).len(), 1, "the desktop still hears it");
     let thread = pc.chat("Plan the login page", "Here is the plan.");
     pc.pending_call(&thread, "Shall I comment?");
@@ -568,7 +570,7 @@ fn a_connected_device_gets_no_push_and_once_it_left_it_does_and_it_turned_push_o
     assert!(remote::push::send(&pc.st, PushKind::LeadAsks, "The Chief asks: x", "", "#/chat/x").is_empty());
     notifications::look(&pc.st);
     let card = pc.card("Login page");
-    chat::start_lead_chat(&pc.st.db, &pc.lead, "Which API for the login?", "question", &[card], "Old or new?", None).unwrap();
+    main_chat::asks(&pc.st, &pc.lead, "Which API for the login?", "question", &[card], "Old or new?");
     assert_eq!(notifications::look(&pc.st).len(), 1);
     std::thread::sleep(Duration::from_millis(400));
     assert!(post_pushes(&f).is_empty(), "no POST /push for a connected device");

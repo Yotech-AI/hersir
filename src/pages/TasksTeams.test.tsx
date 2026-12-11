@@ -25,7 +25,7 @@ vi.mock("../lib/useLiveRuns", () => ({ useLiveRuns: () => [] }));
 vi.mock("../api", async (orig) => {
   const as = (key: string) => { const p = { key, catch: () => p }; return p; };
   return { ...(await orig<object>()), listProjects: () => as("projects"), listUsers: () => as("users"), listTasks: () => as("tasks"),
-    listChatThreads: () => as("threads"), listTeams: () => as("teams"),
+    listChatThreads: () => as("threads"), waitingItems: () => as("items"), listTeams: () => as("teams"),
     // no team asked: the first team, as the backend answers
     getTeam: (id?: string | null) => { page.asked.push(id ?? null); return as(`team:${id ?? "my"}`); } };
 });

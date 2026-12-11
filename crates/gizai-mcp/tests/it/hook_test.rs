@@ -26,7 +26,7 @@ fn assert_never_allow_or_deny(out: &str) {
 
 #[test]
 fn hersirs_tools_that_act_go_by_their_names_and_nothing_else_is_hersirs() {
-    for t in ["create_task", "move_task", "update_task", "comment", "memory_write", "memory_append", "archive_tasks", "start_chat",
+    for t in ["create_task", "move_task", "update_task", "comment", "memory_write", "memory_append", "archive_tasks", "ask_you", "start_chat",
               "update_agent", "attach_file"] {
         assert!(hook::acts(&format!("mcp__hersir__{t}")), "{t} acts");
         assert!(!hook::reads_only(t), "{t}");

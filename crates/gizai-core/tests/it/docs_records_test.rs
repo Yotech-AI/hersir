@@ -13,7 +13,7 @@ fn version(c: &Connection) -> i64 {
 
 #[test]
 fn a_schema_24_database_gets_the_docs_records_empty_after_a_backup() {
-    assert_eq!(db::SCHEMA_VERSION, 27, "0025 adds the Docs records, and GA-325's 0026 Remote's tables after it");
+    assert_eq!(db::SCHEMA_VERSION, 28, "0025 adds the Docs records, and GA-325's 0026 Remote's tables after it");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let kade = {
@@ -23,13 +23,13 @@ fn a_schema_24_database_gets_the_docs_records_empty_after_a_backup() {
     };
     // one step back, to the database the version before leaves (schema 24): 0025 adds one column and three tables
     let c = Connection::open(&path).unwrap();
-    c.execute_batch("DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;
+    c.execute_batch("DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;
                      PRAGMA user_version = 24;").unwrap();
     drop(c);
 
     let db = Db::open(&path).unwrap();
     db.read(|c| {
-        assert_eq!(version(c), 27, "0025 ran (and GA-325's 0026 and GA-434's 0027 after it)");
+        assert_eq!(version(c), 28, "0025 ran (and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 after it)");
         for table in ["docs_changes", "docs_decisions", "docs_baselines"] {
             assert_eq!(c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, i64>(0))?, 0, "{table} is there, empty");
         }
@@ -38,7 +38,7 @@ fn a_schema_24_database_gets_the_docs_records_empty_after_a_backup() {
     let p = projects::get(&db, &kade).unwrap();
     assert!(p.dev_docs && p.docs_off.is_empty(), "every section still shows");
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v27-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v28-"), "{snaps:?}");
     assert_eq!(version(&Connection::open(&snaps[0]).unwrap()), 24, "the backup is the schema 24 database");
 }
 

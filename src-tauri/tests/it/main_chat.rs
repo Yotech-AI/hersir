@@ -19,6 +19,13 @@ pub fn fresh(st: &AppState) -> String {
     id
 }
 
+/// HT-7: the Chief `chief` asks you something in the main chat, as its ask_you tool does, with no run behind it: the item's id.
+pub fn asks(st: &AppState, chief: &str, title: &str, kind: &str, tasks: &[String], body: &str) -> String {
+    let (main, _) = chat::main_thread(&st.db, &st.you_id, chief).unwrap();
+    let new = chat::NewItem { title: title.into(), kind: kind.into(), task_ids: tasks.to_vec(), body_md: body.into(), ..Default::default() };
+    chat::add_item(&st.db, chief, &main, &new, None).unwrap().item.id
+}
+
 /// For a message in `thread`, or in a new chat (None): that chat, which is the one you write in from now on.
 pub fn in_chat(st: &AppState, thread: Option<String>) -> Option<String> {
     Some(match thread {

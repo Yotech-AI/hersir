@@ -288,7 +288,7 @@ async fn the_desktop_token_lists_ask_chief_and_chief_reply_after_get_chief_brief
     let mut c = s.conn().await;
     let listed = c.list().await;
     let mut want = vec!["get_chief_brief".to_string(), "ask_chief".into(), "chief_reply".into()];
-    want.extend(tools::catalog().into_iter().map(|d| d.name).filter(|n| n != "start_chat" && n != "update_checkout"));
+    want.extend(tools::catalog().into_iter().map(|d| d.name).filter(|n| n != "ask_you" && n != "update_checkout"));
     // GA-345: board_changes (GA-344) is the view's now, offered only with MCP Apps
     assert_eq!(names(&listed), want);
     let ask = &listed[1];

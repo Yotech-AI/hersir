@@ -3,9 +3,9 @@
 //! GA-341 QA: Claude Desktop works like the Chief. Over the socket, with the token Connect makes
 //! (`claude_desktop::connect`, the scope `{"client":"claude-desktop"}`, actor: you), as the hersir-mcp shim talks:
 //! - tools/list is get_chief_brief (GA-342: then ask_chief and chief_reply), then every tool of the Chief's chat turns
-//!   (`tools::catalog`) but start_chat and update_checkout (GA-345: board_changes is the view's now); a chat's, a board check's and a
+//!   (`tools::catalog`) but ask_you and update_checkout (GA-345: board_changes is the view's now); a chat's, a board check's and a
 //!   question's tokens don't get get_chief_brief.
-//! - start_chat and update_checkout answer isError with the card's texts and change nothing.
+//! - ask_you (also by its other name, start_chat) and update_checkout answer isError with the card's texts and change nothing.
 //! - The tools that change the board run at once, as you: no pending action, and the activity and comments are yours.
 //! - The Chief's rules hold: GA-101's hold (ONLY_THE_USER, and move_task keeps it), GA-323's new commands (not run, no
 //!   chat to keep them in), attach_file (only the Chief's copies of the code) and merge_pull_request's rules; nothing
@@ -28,6 +28,7 @@ const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/
 const WAIT: Duration = Duration::from_secs(10);
 
 // The card's texts, word for word.
+const ASK_YOU: &str = "ask_you isn't available in Claude Desktop: ask the user here, in this chat.";
 const START_CHAT: &str = "start_chat isn't available in Claude Desktop: ask the user here, in this chat.";
 const UPDATE_CHECKOUT: &str = "update_checkout isn't available in Claude Desktop: it works only in Hersir's chat, where its result comes as a message.";
 const BRIEF_DESCRIPTION: &str = "What Hersir's Chief works by: its instructions. Read it before you change the board, and follow it as the Chief does.";
@@ -240,14 +241,14 @@ impl S {
 // ---- tools/list ----
 
 #[tokio::test]
-async fn the_desktop_token_lists_get_chief_brief_then_every_tool_of_the_chiefs_chat_turns_but_start_chat_and_update_checkout() {
+async fn the_desktop_token_lists_get_chief_brief_then_every_tool_of_the_chiefs_chat_turns_but_ask_you_and_update_checkout() {
     let s = served();
     let mut c = s.conn().await;
     let listed = c.list().await;
     let catalog = tools::catalog();
     // GA-342: ask_chief and chief_reply come after get_chief_brief (claude_desktop_ask_chief_test.rs checks them)
     let mut want = vec!["get_chief_brief".to_string(), "ask_chief".into(), "chief_reply".into()];
-    want.extend(catalog.iter().map(|d| d.name.clone()).filter(|n| n != "start_chat" && n != "update_checkout"));
+    want.extend(catalog.iter().map(|d| d.name.clone()).filter(|n| n != "ask_you" && n != "update_checkout"));
     // GA-345: board_changes (GA-344) is no longer here: it is the view's, offered only with MCP Apps
     // (claude_desktop_board_view_test.rs)
     assert_eq!(names(&listed), want, "get_chief_brief first, then ask_chief and chief_reply, then the Chief's tools in their order");
@@ -288,19 +289,21 @@ async fn a_chats_a_board_checks_and_a_questions_tokens_are_offered_what_they_wer
         assert!(!e.contains("You are working as Hersir's Chief") && !e.contains("Keep cards small"), "{scope}: {e}");
         assert_eq!(dump(&s.st), before, "{scope}");
     }
-    // the Chief's chat turns still have start_chat and update_checkout
-    assert!(catalog.contains(&"start_chat".to_string()) && catalog.contains(&"update_checkout".to_string()));
+    // the Chief's chat turns still have ask_you and update_checkout; ask_you's other name isn't listed beside it (HT-7)
+    assert!(catalog.contains(&"ask_you".to_string()) && catalog.contains(&"update_checkout".to_string()));
+    assert!(!catalog.contains(&"start_chat".to_string()));
 }
 
-// ---- start_chat and update_checkout ----
+// ---- ask_you, start_chat and update_checkout ----
 
 #[tokio::test]
-async fn start_chat_and_update_checkout_answer_is_error_with_the_cards_texts_and_change_nothing() {
+async fn ask_you_start_chat_and_update_checkout_answer_is_error_with_the_cards_texts_and_change_nothing() {
     let s = served();
     let mut c = s.conn().await;
     c.ok("get_overview", json!({})).await;
     let before = dump(&s.st);
     for args in [json!({"message": "Shall I start KADE-1?", "title": "KADE-1", "tasks": ["KADE-1"]}), json!({})] {
+        assert_eq!(c.refused("ask_you", args.clone()).await, ASK_YOU, "{args}");
         assert_eq!(c.refused("start_chat", args.clone()).await, START_CHAT, "{args}");
     }
     for args in [json!({"project": "KADE"}), json!({})] {

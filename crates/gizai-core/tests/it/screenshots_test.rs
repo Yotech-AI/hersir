@@ -156,7 +156,7 @@ fn a_schema_18_database_opens_with_0019s_columns_and_index_and_keeps_its_rows() 
     v18_db(&path);
     let db = Db::open(&path).unwrap();
     db.read(|c| {
-        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?, 27, "0019 ran (and GA-212's 0020, GA-228's 0021, GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it)");
+        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?, 28, "0019 ran (and GA-212's 0020, GA-228's 0021, GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 after it)");
         for (table, col, ty) in [("files", "caption", "TEXT"), ("files", "width", "INTEGER"), ("files", "height", "INTEGER"),
                                  ("runs", "screenshots_note", "TEXT"), ("tasks", "screenshots", "INTEGER"),
                                  ("projects", "screenshots_json", "TEXT"), ("projects", "preview_command", "TEXT"),
@@ -179,7 +179,7 @@ fn a_schema_18_database_opens_with_0019s_columns_and_index_and_keeps_its_rows() 
     // and opening it again changes nothing
     drop(db);
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?)).unwrap(), 27);
+    assert_eq!(db.read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?)).unwrap(), 28);
 }
 
 /// `SCHEMA_VERSION` (db.rs) names the schema the migrations give: `changes.schema_version` records it for every write, and
@@ -188,8 +188,8 @@ fn a_schema_18_database_opens_with_0019s_columns_and_index_and_keeps_its_rows() 
 fn schema_version_names_the_schema_the_migrations_give() {
     let db = Db::open_in_memory().unwrap();
     let v = db.read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?)).unwrap();
-    assert_eq!(v, 27, "0001..0027");
-    assert_eq!(db::SCHEMA_VERSION, v, "db::SCHEMA_VERSION is raised to 27 with migration 0027 (GA-434's HERSIR_RESULT)");
+    assert_eq!(v, 28, "0001..0028");
+    assert_eq!(db::SCHEMA_VERSION, v, "db::SCHEMA_VERSION is raised to 28 with migration 0028 (HT-7's waiting items)");
 }
 
 /// `Db::open` copies a database to backups/ before upgrading it (when its version is below `SCHEMA_VERSION`): a v0.12.0
@@ -204,7 +204,7 @@ fn a_schema_18_database_is_backed_up_before_0019_changes_it() {
         d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect()
     }).unwrap_or_default();
     assert_eq!(snaps.len(), 1, "one backup of the schema 18 database, taken before 0019 (and GA-212's 0020 and GA-228's 0021) upgraded it: {snaps:?}");
-    assert!(snaps[0].starts_with("hersir-before-v27-"), "{snaps:?}");
+    assert!(snaps[0].starts_with("hersir-before-v28-"), "{snaps:?}");
 }
 
 // ---- 2. insert_evidence ----

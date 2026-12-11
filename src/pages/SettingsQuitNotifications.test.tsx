@@ -79,7 +79,7 @@ const answer = (n: number): ChatStatus => ({ threadId: `c${n}`, runId: `cr${n}`,
 const LABELS = [
   "A card goes on hold",
   "A card waits for your review or deploy",
-  "The Chief asks you something (a Question or Approval chat)",
+  "The Chief asks you something in the chat",
   "The Chief answers in a chat while the Hersir window is hidden or in the background",
 ];
 

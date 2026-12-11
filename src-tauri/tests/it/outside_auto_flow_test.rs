@@ -321,17 +321,18 @@ async fn with_auto_an_agent_change_that_needs_ok_still_waits_for_approve_in_any_
 }
 
 #[tokio::test]
-async fn with_auto_a_chat_the_chief_starts_from_a_marked_chat_gets_no_note_and_waits_again_back_on_ask() {
+async fn with_auto_the_main_chat_the_chief_asks_in_from_a_marked_chat_gets_no_note_and_waits_again_back_on_ask() {
     let t = setup();
     let from = t.marked("Otus has a question for the export");
+    let to = crate::main_chat::fresh(&t.st);
     t.auto(true);
     let r = t.ok(Some(&from), "start_chat", json!({"title": "KADE-1: export format", "kind": "question", "tasks": ["KADE-1"],
                                                   "body_md": "Which format?"})).await;
     assert!(r.get("waits_for_approve").is_none(), "the result says nothing of waiting: {r}");
-    let to = r["chat"]["id"].as_str().unwrap().to_string();
-    assert!(t.outside_notes(&to).is_empty(), "no note in the chat it started");
+    assert_eq!(r["link"]["id"].as_str(), Some(to.as_str()), "asked in the main chat: {r}");
+    assert!(t.outside_notes(&to).is_empty(), "no note in the chat it asked in");
     assert_eq!(t.mark(&to), (None, Some(OTUS.into())), "marked without a note, shown unmarked");
-    t.ok(Some(&to), "comment_on_task", json!({"task": "KADE-1", "body_md": "From the new chat."})).await;
+    t.ok(Some(&to), "comment_on_task", json!({"task": "KADE-1", "body_md": "From the main chat."})).await;
 
     // back on Ask: both chats wait, and show their mark
     t.auto(false);
@@ -340,7 +341,7 @@ async fn with_auto_a_chat_the_chief_starts_from_a_marked_chat_gets_no_note_and_w
         let e = t.call(Some(thread), "comment_on_task", json!({"task": "KADE-1", "body_md": "Again."})).await.unwrap_err();
         assert_eq!(e, kept_text("comment_on_task", OTUS));
     }
-    assert_eq!(t.comments("KADE-1"), ["From the new chat."]);
+    assert_eq!(t.comments("KADE-1"), ["From the main chat."]);
 }
 
 // ---- back to Ask ----
@@ -467,7 +468,7 @@ async fn from_chat_update_agent_and_create_agent_cant_change_the_switch_and_noth
     }
     // a board check can't change agents at all
     let e = tools::call_check(&t.st, &t.lead, &check, "update_agent", json!({"agent": "Team Lead", "outside_auto": false})).await.unwrap_err();
-    assert_eq!(e, "update_agent can't be used in a board check: never change an agent's settings or the columns there. Ask the user in a chat (start_chat) instead.");
+    assert_eq!(e, "update_agent can't be used in a board check: never change an agent's settings or the columns there. Ask the user in the chat (ask_you) instead.");
     assert!(app_chat::outside_auto(&t.st));
     // the same calls without the key still work
     t.ok(Some(&plain), "update_agent", json!({"agent": "Team Lead", "name": "Chief"})).await;

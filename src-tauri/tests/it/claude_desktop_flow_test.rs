@@ -528,9 +528,9 @@ mod socket {
         let mut c = Conn::open(&s.t.st, &token).await;
         c.initialize().await;
         // GA-338's refusal is gone, and GA-338's fail-closed guard doesn't hold it: each tool that writes runs its own checks
-        // (here: its arguments are missing), but start_chat and update_checkout, which say why (claude_desktop_chief_test.rs)
+        // (here: its arguments are missing), but ask_you and update_checkout, which say why (claude_desktop_chief_test.rs)
         let mut id = 10;
-        for d in tools::catalog().into_iter().filter(|d| !d.read_only && d.name != "start_chat" && d.name != "update_checkout") {
+        for d in tools::catalog().into_iter().filter(|d| !d.read_only && d.name != "ask_you" && d.name != "update_checkout") {
             id += 1;
             let r = c.call(id, &d.name, json!({})).await;
             let t = text(&r);
