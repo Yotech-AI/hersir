@@ -159,11 +159,11 @@ fn main() {
     forward::forward(&mac.st, &pc.id, "list_labels", &json!({})).unwrap();
     println!("relay delay {delay} ms a message: one small call (list_labels) {} ms", warm.elapsed().as_millis());
 
-    // the chat the Chat page opens: the newest
+    // a chat with messages: the newest
     let threads = noise::call(&mac.st, &pc.id, "list_chat_threads", &json!({ "limit": 30 }), forward::FORWARD_LIMIT).unwrap();
     let thread = threads.as_array().and_then(|t| t.first()).and_then(|t| t.get("id")).and_then(Value::as_str).unwrap_or_default().to_string();
 
-    // the reads the pages' data hooks make when they open (TasksPage on the board; ChatPage and usePins), and the chat's
+    // the reads the pages' data hooks make when they open (TasksPage on the board; ChatPage), and the chat's
     // messages (useChat, GA-420's) shown apart
     let board: Vec<(&'static str, Value)> = vec![
         ("get_team", json!({ "id": null })),
@@ -174,8 +174,8 @@ fn main() {
     ];
     let chat: Vec<(&'static str, Value)> = vec![
         ("chat_agent", json!(null)),
-        ("list_chat_threads", json!({ "limit": 30 })),
-        ("pinned_chats", json!(null)),
+        ("main_chat", json!(null)),
+        ("list_chat_threads", json!({ "limit": 2 })),
     ];
     let messages: Vec<(&'static str, Value)> = vec![("chat_messages", json!({ "threadId": thread }))];
     for (name, reads) in [("Board", &board), ("Chat", &chat), ("Chat's messages (GA-420)", &messages)] {

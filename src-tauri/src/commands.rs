@@ -779,7 +779,7 @@ pub async fn subscription_limits(st: State<'_, AppState>) -> R<Vec<gizai_core::l
 // ---- chat with the Chief ----
 use crate::chat;
 
-/// The chats, newest activity first: the `limit` newest (Chat → Recent), or all of them (the Inbox).
+/// The chats, newest activity first: the `limit` newest, or all of them (the Inbox).
 #[tauri::command]
 pub async fn list_chat_threads(st: State<'_, AppState>, limit: Option<usize>) -> R<Vec<gizai_core::chat::ChatThread>> {
     off(&st, move |st| match limit {
@@ -787,7 +787,7 @@ pub async fn list_chat_threads(st: State<'_, AppState>, limit: Option<usize>) ->
         None => gizai_core::chat::list_threads(&st.db),
     }.map_err(e)).await
 }
-/// One chat, also one older than those in Recent (opened from the Archive).
+/// One chat, such as an earlier one opened from Earlier chats.
 #[tauri::command]
 pub async fn get_chat_thread(st: State<'_, AppState>, thread_id: String) -> R<gizai_core::chat::ChatThread> {
     off(&st, move |st| gizai_core::chat::get_thread(&st.db, &thread_id).map_err(e)).await
@@ -796,34 +796,8 @@ pub async fn get_chat_thread(st: State<'_, AppState>, thread_id: String) -> R<gi
 /// in no chat yet. Every other chat is an earlier chat, there to read.
 #[tauri::command]
 pub async fn main_chat(st: State<'_, AppState>) -> R<gizai_core::chat::ChatThread> { off(&st, chat::main_chat).await }
-/// Chat → Pinned (GA-257): the pinned chats, the most recently pinned first, also those older than the ones in Recent.
-#[tauri::command]
-pub async fn pinned_chats(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::ChatThread>> {
-    off(&st, |st| gizai_core::chat::pinned_threads(&st.db).map_err(e)).await
-}
-/// Pin to the top on a chat: it shows under Pinned, at the top, until it is unpinned.
-#[tauri::command]
-pub async fn pin_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String) -> R<()> {
-    off(&st, move |st| gizai_core::chat::set_pinned(&st.db, &thread_id, true).map_err(e)).await?;
-    changed(&app, "chat_pins");
-    Ok(())
-}
-/// Unpin on a chat: it leaves Pinned (and is in Recent again when it is one of the 30 newest).
-#[tauri::command]
-pub async fn unpin_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String) -> R<()> {
-    off(&st, move |st| gizai_core::chat::set_pinned(&st.db, &thread_id, false).map_err(e)).await?;
-    changed(&app, "chat_pins");
-    Ok(())
-}
-/// Rename on a chat on the left (GA-309): `title`, on one line and trimmed, is its name from now on; it keeps its place in
-/// Recent. One `chat_threads` notice updates Recent, Pinned, the top bar and the Archive.
-#[tauri::command]
-pub async fn rename_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String, title: String) -> R<gizai_core::chat::ChatThread> {
-    let t = off(&st, move |st| gizai_core::chat::rename_thread(&st.db, &st.you_id, &thread_id, &title).map_err(e)).await?;
-    changed(&app, "chat_threads");
-    Ok(t)
-}
-/// Chat → Archive: the chats whose title or messages (yours and the Chief's) hold `query`; all of them for an empty one.
+/// Earlier chats (#/chats): the chats whose title or messages (yours and the Chief's) hold `query`; all of them for an empty
+/// one.
 #[tauri::command]
 pub async fn search_chat_threads(st: State<'_, AppState>, query: String) -> R<Vec<gizai_core::chat::ThreadHit>> {
     off(&st, move |st| gizai_core::chat::search_threads(&st.db, &query).map_err(e)).await
@@ -937,7 +911,7 @@ pub async fn chat_live(st: State<'_, AppState>) -> R<Vec<chat::ChatStatus>> { Ok
 /// The agent that answers on the Chat page, if any.
 #[tauri::command]
 pub async fn chat_agent(st: State<'_, AppState>) -> R<Option<team::Member>> { off(&st, |st| team::chat_agent(&st.db).map_err(e)).await }
-/// × on a Chief chat: it no longer waits for you (it stays in Chat → Recent). HT-7: the Chief starts none any more
+/// × on a Chief chat: it no longer waits for you (it stays, there to read). HT-7: the Chief starts none any more
 /// (`dismiss_item`); a device or the terminal app of an older Hersir may still call this.
 #[tauri::command]
 pub async fn dismiss_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String) -> R<()> {
