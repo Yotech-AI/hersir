@@ -1,8 +1,8 @@
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
 // GA-162: the first start's onboarding in the app. A new install (`open_state` on an empty data folder) waits for it;
-// finishing saves the names and the agents' CLI, then starts the Team Lead's welcome chat on a (fake) Claude Code and
-// returns its id, or None when no CLI can run the chat; skipping only ends it. GIZAI_SKIP_ONBOARDING is in
+// finishing saves the names and the agents' CLI, then sends the welcome message in the main chat, which a (fake) Claude Code
+// answers (HT-8: the one chat a new install has), and returns its id, or None when no CLI can run the chat; skipping only ends it. GIZAI_SKIP_ONBOARDING is in
 // onboarding_skip_env_test.rs: the environment belongs to the whole process.
 #[path = "../support/data_lock.rs"]
 mod data_lock;
@@ -105,13 +105,14 @@ async fn a_new_install_waits_until_the_onboarding_is_finished_and_the_welcome_ch
     want.sort();
     assert_eq!(agents, want);
 
-    // The chat: a new one, with the Team Lead, whose first message is yours and the welcome text word for word.
+    // The chat: the one you write in from now on, with the Team Lead, whose first message is yours and the welcome text word for word.
     let threads = chat::list_threads(&t.st.db).unwrap();
     assert_eq!(threads.iter().map(|th| th.id.as_str()).collect::<Vec<_>>(), [thread.as_str()], "one new chat");
     let lead = team::chat_agent(&t.st.db).unwrap().unwrap();
     assert_eq!(lead.name, "Chief");
     let th = chat::get_thread(&t.st.db, &thread).unwrap();
     assert_eq!(th.agent_id, lead.actor_id);
+    assert_eq!((th.title.as_str(), gizai_lib::chat::main_chat(&t.st).unwrap().id), ("Chat with the Chief", thread.clone()));
     let first = chat::messages(&t.st.db, &thread).unwrap().into_iter().next().expect("a first message");
     assert_eq!(first.role, "user");
     assert_eq!(first.author_id.as_deref(), Some(t.st.you_id.as_str()), "your message");
