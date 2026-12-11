@@ -657,12 +657,6 @@ pub(crate) fn draft(st: &AppState, thread_id: &str) -> Option<String> {
     st.chat.live.lock().unwrap().get(thread_id).map(|l| l.draft.clone())
 }
 
-/// GA-342: whether the Chief can answer in a new chat now (`prepare`, as for the first message of a new chat): its actor id,
-/// else why not, in the words Hersir's chat uses.
-pub(crate) fn chief_ready(st: &AppState) -> Result<String, String> {
-    prepare(st, None, None, None).map(|p| p.agent.actor_id)
-}
-
 /// Saves a system message in the chat (a note from Gizai, not from the Chief).
 pub(crate) fn system(st: &AppState, thread_id: &str, text: &str) {
     save(st, NewMessage { thread_id: thread_id.into(), role: "system".into(), body_md: Some(text.into()), ..Default::default() });
@@ -730,12 +724,10 @@ fn keep_main(st: &AppState, chief: &str) -> Result<String, String> {
     Ok(id)
 }
 
-/// HT-6: whether a message can go in the chat: only in the main one (`main_chat`). Every other chat is an earlier one, there
-/// to read (`EARLIER_CHAT`). `desktop`: the message is Claude Desktop's, so the chat From Claude Desktop, where it writes, will
-/// do too.
-fn not_earlier(st: &AppState, thread_id: &str, desktop: bool) -> Result<(), String> {
-    let is_it = |id: gizai_core::Result<Option<String>>| id.map(|id| id.as_deref() == Some(thread_id)).map_err(|e| e.to_string());
-    if is_it(chat::main_thread_id(&st.db))? || (desktop && is_it(chat::desktop_thread_id(&st.db))?) {
+/// HT-6: whether a message can go in the chat: only in the main one (`main_chat`), HT-8: Claude Desktop's too. Every other chat
+/// is an earlier one, there to read (`EARLIER_CHAT`).
+fn not_earlier(st: &AppState, thread_id: &str) -> Result<(), String> {
+    if chat::main_thread_id(&st.db).map_err(|e| e.to_string())?.as_deref() == Some(thread_id) {
         return Ok(());
     }
     // A chat that isn't there says so.
@@ -893,9 +885,9 @@ pub async fn send_answer(st: &AppState, thread_id: Option<String>, text: String,
 /// GA-342: Claude Desktop's ask_chief hands its message on here, as the Chat page's Send hands one on (`send_message`): saved
 /// as yours, it starts the Chief's answer or waits in the chat's queue. GA-351: marked as from Claude Desktop
 /// (`chat::desktop_meta`), sent or queued, so the Chat page says so over it and the Chief's answer to it has Claude
-/// Desktop's limits (`turn`).
-pub async fn send_from_desktop(st: &AppState, thread_id: String, text: String) -> Result<Sent, String> {
-    send_marked(st, Some(thread_id), text, None, vec![], None, Some(chat::desktop_meta())).await
+/// Desktop's limits (`turn`). HT-8: it goes in the main chat, which `thread_id` names or leaves out (None), as yours does.
+pub async fn send_from_desktop(st: &AppState, thread_id: Option<String>, text: String) -> Result<Sent, String> {
+    send_marked(st, thread_id, text, None, vec![], None, Some(chat::desktop_meta())).await
 }
 
 /// `send_message` for a message with details (`meta`), which it keeps sent or queued.
@@ -905,7 +897,7 @@ async fn send_marked(st: &AppState, thread_id: Option<String>, text: String, cli
     if let Some(id) = &thread_id {
         // GA-407: the chat of the Chief in the terminal is answered there (contract C2)
         crate::chief_terminal::not_its_chat(st, id)?;
-        not_earlier(st, id, chat::from_desktop(meta.as_ref()))?;
+        not_earlier(st, id)?;
     }
     let text = text.trim().to_string();
     if text.is_empty() && files.is_empty() {
@@ -1126,10 +1118,10 @@ pub fn remove_queued(st: &AppState, id: &str) -> Result<(), String> {
 
 /// Send now on a chat's queue: every queued message goes, together in one turn and in the order written, on the chat's
 /// Runs on as it is now. While the Chief is answering, they go when that answer is done instead (status "queued").
-/// HT-6: refused in an earlier chat, as a message is (`not_earlier`); Claude Desktop's go in its own chat.
+/// HT-6: refused in an earlier chat, as a message is (`not_earlier`).
 pub async fn send_queue(st: &AppState, thread_id: &str, bin_override: Option<String>) -> Result<tokio::task::JoinHandle<TurnSummary>, String> {
     crate::chief_terminal::not_its_chat(st, thread_id)?;
-    not_earlier(st, thread_id, true)?;
+    not_earlier(st, thread_id)?;
     if crate::runs::is_closing(st) {
         return Err("Hersir is quitting".into());
     }
@@ -1260,7 +1252,7 @@ pub fn set_cli(st: &AppState, thread_id: &str, cli: Option<&str>) -> Result<Chat
 pub async fn answer_on(st: &AppState, thread_id: &str, cli: &str, note_id: &str, bin_override: Option<String>)
     -> Result<tokio::task::JoinHandle<TurnSummary>, String> {
     crate::chief_terminal::not_its_chat(st, thread_id)?;
-    not_earlier(st, thread_id, true)?;
+    not_earlier(st, thread_id)?;
     if crate::runs::is_closing(st) {
         return Err("Hersir is quitting".into());
     }

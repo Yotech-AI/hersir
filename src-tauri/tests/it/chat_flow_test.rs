@@ -206,12 +206,12 @@ async fn a_second_message_while_working_is_queued() {
     let (same, s) = t.turn(None, "and one more").await;
     assert_eq!((same.as_str(), s.status.as_str()), (thread.as_str(), "queued"));
     assert_eq!(chat::queue(&t.st.db, &thread).unwrap().iter().map(|q| q.body_md.as_str()).collect::<Vec<_>>(), ["another", "and one more"]);
-    // the chat From Claude Desktop is answered meanwhile
-    let (desktop, _) = chat::desktop_thread(&t.st.db, &t.st.you_id, &t.lead).unwrap();
-    let sent = app_chat::send_from_desktop(&t.st, desktop.clone(), "separate chat".into()).await.unwrap();
-    assert_eq!(sent.thread_id, desktop);
-    let other = tokio::time::timeout(std::time::Duration::from_secs(30), sent.done).await.expect("turn finished").unwrap();
-    assert_eq!(other.status, "succeeded");
+    // HT-8: what Claude Desktop sends goes in that chat too, so it waits there as yours do
+    let sent = app_chat::send_from_desktop(&t.st, None, "from Claude Desktop".into()).await.unwrap();
+    assert_eq!((sent.thread_id.as_str(), sent.done.await.unwrap().status.as_str()), (thread.as_str(), "queued"));
+    assert_eq!(chat::queue(&t.st.db, &thread).unwrap().iter().map(|q| (q.body_md.as_str(), chat::from_desktop(q.meta.as_ref()))).collect::<Vec<_>>(),
+               [("another", false), ("and one more", false), ("from Claude Desktop", true)]);
+    assert_eq!(chat::list_threads(&t.st.db).unwrap().len(), 1, "no chat of its own");
     app_chat::stop(&t.st, &thread);
     let s = tokio::time::timeout(std::time::Duration::from_secs(15), done).await.unwrap().unwrap();
     assert_eq!(s.status, "cancelled");

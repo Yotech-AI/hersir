@@ -94,7 +94,7 @@ impl Caps {
 pub fn tools() -> Vec<ToolDef> {
     let view = ("view", "enum:board|card|chief", "board: Hersir's board; card: one card; chief: a chat with Hersir's Chief");
     let id = ("id", "string", "board: a project's key, like GA (leave it out for every project on the board); card: the card's identifier, \
-                               like GA-12 (needed); chief: a chat's thread id (leave it out for the chat From Claude Desktop)");
+                               like GA-12 (needed); chief: a chat's thread id (leave it out for the user's chat with the Chief)");
     let mut changes = super::board_changes_tool();
     changes.meta = Some(app_meta(None, &["app"]));
     vec![
@@ -182,7 +182,7 @@ pub(crate) fn fits(data: &Value) -> bool {
 }
 
 /// What a view shows: its `id` (the project's key, the card's identifier, the chat's thread id; null for every project on
-/// the board, or before the chat From Claude Desktop is made), its `data` and the sentence for the model.
+/// the board, or before the chat with the Chief is made), its `data` and the sentence for the model.
 struct Shown {
     id: Value,
     data: Value,
@@ -367,23 +367,23 @@ pub fn lines_of(e: &RunEvent) -> Vec<String> {
 }
 
 /// A chat with the Chief as chief_reply gives it (`desktop::now`): `{"thread", "status", "messages", "draft"}`, the draft
-/// null while the Chief isn't writing. Without `thread`: the chat From Claude Desktop, and before ask_chief made it, an
-/// empty one with no thread; view_read never makes it. An unknown thread is an error.
+/// null while the Chief isn't writing. Without `thread`: the main chat, where ask_chief writes (HT-8, `desktop::main_chat`), and
+/// before the first message made it, an empty one with no thread; view_read never makes it. An unknown thread is an error.
 fn chief(st: &AppState, thread: Option<&str>) -> Result<Shown, String> {
     let thread = match thread {
         Some(id) => match core_chat::get_thread(&st.db, id) {
             Ok(t) => Some(t),
-            Err(gizai_core::Error::NotFound(_)) => return Err(format!("There is no chat {id} in Hersir: give a thread id ask_chief answered \
-                                                                       with, or leave id out for the chat From Claude Desktop.")),
+            Err(gizai_core::Error::NotFound(_)) => return Err(format!("There is no chat {id} in Hersir: give the thread id ask_chief answered \
+                                                                       with, or leave id out for the user's chat with the Chief.")),
             Err(e) => return Err(err(e)),
         },
-        None => desktop::from_claude_desktop(st)?,
+        None => desktop::main_chat(st)?,
     };
     let Some(thread) = thread else {
         return Ok(Shown {
             id: Value::Null,
             data: json!({"thread": null, "status": desktop::ANSWERED, "messages": [], "draft": null}),
-            sentence: format!("The user sees the Chief's chat \"{}\" from Hersir in this chat: no messages yet.", core_chat::FROM_CLAUDE_DESKTOP),
+            sentence: format!("The user sees the Chief's chat \"{}\" from Hersir in this chat: no messages yet.", core_chat::WITH_THE_CHIEF),
         });
     };
     let data = desktop::now(st, &thread.id)?;

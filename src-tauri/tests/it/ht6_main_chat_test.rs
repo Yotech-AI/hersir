@@ -5,7 +5,7 @@
 //! - `main_chat` gives the same chat each time, also after a restart, and makes one only when you wrote in none.
 //! - A message that names no chat goes there and resumes its session, also after a restart.
 //! - A message, Send now and Answer on in any other chat are refused with the card's sentence and change nothing, from the
-//!   window and from a device. Claude Desktop writes in its own chat or in the main one.
+//!   window and from a device. HT-8: Claude Desktop writes in the main chat too, and in no other.
 //! - Runs on picked with a message that names no chat moves the main chat; with one that names the chat it is left out.
 #[path = "../support/data_lock.rs"]
 mod data_lock;
@@ -140,6 +140,21 @@ impl H {
 fn resumes(call: &Value) -> Option<String> {
     let argv: Vec<String> = serde_json::from_value(call["argv"].clone()).unwrap();
     argv.iter().position(|a| a == "--resume").map(|i| argv[i + 1].clone())
+}
+
+/// A message you typed in `thread`, saved with no answer behind it.
+fn say(st: &AppState, thread: &str, text: &str) {
+    chat::add_message(&st.db, chat::NewMessage { thread_id: thread.into(), role: "user".into(), author_id: Some(st.you_id.clone()),
+        body_md: Some(text.into()), ..Default::default() }).unwrap();
+}
+
+/// The chat From Claude Desktop as a Hersir from before HT-8 made it, with a message Claude Desktop sent in it: its id.
+fn from_claude_desktop(st: &AppState, chief: &str) -> String {
+    let id = chat::create_thread(&st.db, &st.you_id, chief, "From Claude Desktop").unwrap();
+    settings::set(&st.db, "claude_desktop_chat", &id).unwrap();
+    chat::add_message(&st.db, chat::NewMessage { thread_id: id.clone(), role: "user".into(), author_id: Some(st.you_id.clone()),
+        body_md: Some("Which cards are stuck?".into()), meta: Some(chat::desktop_meta()), ..Default::default() }).unwrap();
+    id
 }
 
 /// Every row of the chats, their messages and queues, the runs and the settings, as text: to see that a call changed nothing.
@@ -280,21 +295,20 @@ async fn a_message_in_an_earlier_chat_is_refused_with_the_cards_sentence_from_th
     let chief = seed(&h.st);
     let c = commands(&h);
     let main = h.main();
-    // an older chat of yours, ones the Chief started (one you answered before), and the one From Claude Desktop
+    // an older chat of yours, ones the Chief started (one you answered before), and the one From Claude Desktop from before HT-8
     let older = chat::create_thread(&h.st.db, &h.st.you_id, &chief, "An older chat").unwrap();
     let (question, _) = chat::start_lead_chat(&h.st.db, &chief, "KADE-1?", "question", &[], "CSV or JSON?", None).unwrap();
     let (approval, _) = chat::start_lead_chat(&h.st.db, &chief, "Merge?", "approval", &[], "Shall I merge?", None).unwrap();
     chat::add_message(&h.st.db, chat::NewMessage { thread_id: approval.clone(), role: "user".into(), author_id: Some(h.st.you_id.clone()),
         body_md: Some("Yes".into()), ..Default::default() }).unwrap();
-    let (desktop, _) = chat::desktop_thread(&h.st.db, &h.st.you_id, &chief).unwrap();
+    let desktop = from_claude_desktop(&h.st, &chief);
     let before = dump(&h.st);
     let want = || Err((EARLIER.to_string(), "failed".to_string()));
     for (what, id) in [("an older chat", &older), ("a question", &question), ("an approval", &approval), ("From Claude Desktop", &desktop)] {
         let args = json!({"threadId": id, "text": "Hello", "cli": null, "files": null});
         assert_eq!(c.call("full", "send_chat", args.clone()).await, want(), "{what}, from a device");
         assert_eq!(c.call("board", "send_chat", args).await, want(), "{what}, from a Board and chat only device");
-        assert_eq!(c.call("full", "send_chat_queue", json!({"threadId": id})).await.unwrap_err().0,
-                   if id == &desktop { "Nothing is queued in this chat" } else { EARLIER }, "{what}, Send now");
+        assert_eq!(c.call("full", "send_chat_queue", json!({"threadId": id})).await, want(), "{what}, Send now");
         // the window's own function, with nothing typed too: the same sentence
         assert_eq!(app_chat::send(&h.st, Some(id.clone()), "  ".into(), None).await.err().as_deref(), Some(EARLIER), "{what}");
     }
@@ -343,24 +357,58 @@ async fn send_now_and_answer_on_in_an_earlier_chat_are_refused_and_its_queue_sta
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn claude_desktop_writes_in_its_own_chat_or_in_the_main_chat_and_in_no_earlier_one() {
+async fn claude_desktop_writes_in_the_main_chat_named_or_not_and_in_no_earlier_one() {
     let dir = tempfile::tempdir().unwrap();
     let h = start(dir.path());
     let chief = seed(&h.st);
     let main = h.main();
     let older = chat::create_thread(&h.st.db, &h.st.you_id, &chief, "An older chat").unwrap();
-    let (desktop, _) = chat::desktop_thread(&h.st.db, &h.st.you_id, &chief).unwrap();
+    // the one it wrote in before HT-8, with a message that waited there for Send now
+    let desktop = from_claude_desktop(&h.st, &chief);
+    chat::enqueue_with_meta(&h.st.db, &h.st.you_id, &desktop, "Waited here", &[], Some(&chat::desktop_meta())).unwrap();
+    chat::hold_queue(&h.st.db, &desktop).unwrap();
     let before = dump(&h.st);
-    assert_eq!(app_chat::send_from_desktop(&h.st, older.clone(), "Hello".into()).await.err().as_deref(), Some(EARLIER));
+    for id in [&older, &desktop] {
+        assert_eq!(app_chat::send_from_desktop(&h.st, Some(id.clone()), "Hello".into()).await.err().as_deref(), Some(EARLIER));
+        assert_eq!(app_chat::send_queue(&h.st, id, None).await.err().as_deref(), Some(EARLIER));
+    }
     assert_eq!(dump(&h.st), before);
-    for thread in [&desktop, &main] {
-        let sent = app_chat::send_from_desktop(&h.st, thread.clone(), "From Claude Desktop".into()).await.unwrap();
-        assert_eq!(&sent.thread_id, thread);
+    for (named, text) in [(None, "One"), (Some(main.clone()), "Two")] {
+        let sent = app_chat::send_from_desktop(&h.st, named, text.into()).await.unwrap();
+        assert_eq!(sent.thread_id, main);
         let s = tokio::time::timeout(Duration::from_secs(30), sent.done).await.unwrap().unwrap();
         assert_eq!(s.status, "succeeded", "{s:?}");
-        assert_eq!(h.yours(thread), ["From Claude Desktop"]);
     }
-    assert_eq!(h.main(), main, "what Claude Desktop writes doesn't move your chat");
+    assert_eq!(h.yours(&main), ["One", "Two"]);
+    assert!(chat::messages(&h.st.db, &main).unwrap().iter().filter(|m| m.role == "user").all(|m| m.from_desktop()), "both marked");
+    assert_eq!((h.main(), h.chats()), (main, 3), "no chat made");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_chat_from_claude_desktop_from_before_stays_to_read_unless_you_wrote_there_last() {
+    for yours_last in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        // data from before HT-6: no main chat kept yet, your own chat, and the one From Claude Desktop, written in later
+        let h = start(dir.path());
+        let chief = seed(&h.st);
+        let mine = chat::create_thread(&h.st.db, &h.st.you_id, &chief, "My chat").unwrap();
+        say(&h.st, &mine, "Typed in my chat");
+        let desktop = from_claude_desktop(&h.st, &chief);
+        if yours_last {
+            say(&h.st, &desktop, "Typed in Claude Desktop's chat");
+        }
+        h.quit().await;
+
+        let h = start(dir.path());
+        let want = if yours_last { &desktop } else { &mine };
+        let sent = app_chat::send_from_desktop(&h.st, None, "After the update".into()).await.unwrap();
+        assert_eq!(&sent.thread_id, want, "yours last in Claude Desktop's: {yours_last}");
+        h.idle().await;
+        assert_eq!((&h.main(), h.chats()), (want, 2));
+        let earlier = if yours_last { &mine } else { &desktop };
+        assert_eq!(app_chat::send_from_desktop(&h.st, Some(earlier.clone()), "Hello".into()).await.err().as_deref(), Some(EARLIER));
+        assert!(!h.yours(earlier).is_empty(), "there to read");
+    }
 }
 
 // ---- Runs on ----

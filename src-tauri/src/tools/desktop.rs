@@ -3,7 +3,8 @@
 //! so a Chief's turn never starts another. A message from Claude Desktop counts as one you typed in Hersir's chat: it is
 //! saved as yours and handed on as the Chat page's Send hands one on (`chat::send_from_desktop`, as `chat::send_message`),
 //! starting a turn or waiting in the chat's queue, and it doesn't mark the chat as having used a tool from outside
-//! Hersir, so the Chief's changes act at once. GA-351: but it is marked as from Claude Desktop in its meta
+//! Hersir, so the Chief's changes act at once. HT-8: it goes in the one chat you write in yourself, the main chat
+//! (`chat::main_chat`), and in no other. GA-351: but it is marked as from Claude Desktop in its meta
 //! (`gizai_core::chat::desktop_meta`), which the Chat page shows, and the Chief's turn that answers it gets Claude
 //! Desktop's own limits (`tools::Desktop::Answering`): only what Claude Desktop may not do itself doesn't come back
 //! through the Chief. ask_chief answers at once, as a turn can outlast Claude's 240-second timeout for a tool; chief_reply
@@ -15,7 +16,6 @@ use serde_json::{Value, json};
 
 use super::{Args, ToolDef, err, tool};
 use crate::AppState;
-use crate::runs::Note;
 
 pub const ASK_CHIEF: &str = "ask_chief";
 pub const CHIEF_REPLY: &str = "chief_reply";
@@ -43,7 +43,8 @@ pub(super) fn ask_chief_def() -> ToolDef {
     tool(ASK_CHIEF, "Hands a message to Hersir's Chief, who answers with its memory, its copies of the code and the board. Answers at once; \
                      then call chief_reply for its answer.",
          &[("message", "string", "The message for the Chief (Markdown), as the user would type it in Hersir's chat: it is saved as theirs"),
-           ("thread", "string", "A chat with the Chief, by the thread id ask_chief answered with. Leave it out for the chat From Claude Desktop")],
+           ("thread", "string", "Optional: the thread id ask_chief answered with. You can leave it out: ask_chief writes only in the user's one chat \
+                                 with the Chief")],
          &["message"])
 }
 
@@ -61,28 +62,18 @@ pub(super) fn chief_reply_def() -> ToolDef {
     }
 }
 
-/// ask_chief: `message` goes to the Chief in the chat `thread`, else in the chat From Claude Desktop (made the first time,
-/// the same one after that, `core_chat::desktop_thread`). HT-6: `thread` is that chat or the one you write in yourself; any
-/// other is an earlier chat and refused (`chat::EARLIER_CHAT`). It starts a Chief turn, or waits in the chat's queue while
-/// one runs, as a message you send in Hersir does, marked as from Claude Desktop (GA-351). Answers at once, without waiting
-/// for the turn.
+/// ask_chief: `message` goes to the Chief in the main chat, the one you write in yourself (HT-8, `chat::main_chat`), which is made
+/// when you wrote in no chat yet. `thread` may name it; any other chat is an earlier one, there to read, and refused with why
+/// (`chat::EARLIER_CHAT`), like the chat From Claude Desktop it wrote in before, which an older conversation in Claude Desktop
+/// still names. It starts a Chief turn, or waits in the chat's queue while one runs, as a message you send in Hersir
+/// does, marked as from Claude Desktop (GA-351). Answers at once, without waiting for the turn. One that is refused, also
+/// because the Chief can't answer now, saves nothing and leaves no empty chat behind.
 pub(super) async fn ask_chief(st: &AppState, a: &Args) -> Result<Value, String> {
     let message = a.req("message")?;
-    let thread = match a.opt("thread") {
-        Some(id) => {
-            known(st, &id)?;
-            id
-        }
-        None => {
-            // The Chief can answer before the chat is made, so a refusal leaves no empty chat behind.
-            let chief = crate::chat::chief_ready(st)?;
-            let (id, new) = core_chat::desktop_thread(&st.db, &st.you_id, &chief).map_err(err)?;
-            if new {
-                (st.notify)(Note::RowsChanged("chat_threads"));
-            }
-            id
-        }
-    };
+    let thread = a.opt("thread");
+    if let Some(id) = &thread {
+        known(st, id)?;
+    }
     let sent = crate::chat::send_from_desktop(st, thread, message).await?;
     Ok(json!({"thread": sent.thread_id, "message": sent.message_id, "status": WORKING}))
 }
@@ -128,23 +119,18 @@ pub(super) fn now(st: &AppState, thread: &str) -> Result<Value, String> {
     Ok(out)
 }
 
-/// GA-345: the chat From Claude Desktop, when ask_chief made it (`core_chat::desktop_thread`) and it wasn't deleted since;
-/// None before that. Only reads: it never makes the chat.
-pub(super) fn from_claude_desktop(st: &AppState) -> Result<Option<core_chat::ChatThread>, String> {
-    let Some(id) = gizai_core::settings::get::<String>(&st.db, core_chat::DESKTOP_CHAT).map_err(err)? else { return Ok(None) };
-    match core_chat::get_thread(&st.db, &id) {
-        Ok(t) => Ok(Some(t)),
-        Err(gizai_core::Error::NotFound(_)) => Ok(None),
-        Err(e) => Err(err(e)),
-    }
+/// HT-8: the main chat (`chat::main_chat`), which ask_chief writes in; None when you wrote in no chat yet, so the first message
+/// makes it. Only reads: it never makes the chat.
+pub(super) fn main_chat(st: &AppState) -> Result<Option<core_chat::ChatThread>, String> {
+    let id = core_chat::main_thread_id(&st.db).map_err(err)?;
+    id.map(|id| core_chat::get_thread(&st.db, &id)).transpose().map_err(err)
 }
 
 /// A chat by its id, or why there is none. Nothing changes either way.
 fn known(st: &AppState, thread: &str) -> Result<(), String> {
     match core_chat::get_thread(&st.db, thread) {
         Ok(_) => Ok(()),
-        Err(gizai_core::Error::NotFound(_)) => Err(format!("There is no chat {thread} in Hersir: give a thread id ask_chief answered with, or leave \
-                                                            thread out for the chat From Claude Desktop.")),
+        Err(gizai_core::Error::NotFound(_)) => Err(format!("There is no chat {thread} in Hersir: give the thread id ask_chief answered with.")),
         Err(e) => Err(err(e)),
     }
 }
@@ -205,21 +191,20 @@ fn status(st: &AppState, thread: &str, after: Option<&str>) -> Result<&'static s
 }
 
 /// The chat's messages after the message `after` (all of them without it), at most the last `MAX_MESSAGES`: yours, the
-/// Chief's and Hersir's notes, not its tool calls. `after` may be a message that still waits in the chat's queue: nothing
-/// comes after it until it goes (it keeps its id then). An `after` that is neither in the chat nor in its queue is an error.
+/// Chief's and Hersir's notes, not its tool calls (`core_chat::last_said`). `after` may be a message that still waits in the
+/// chat's queue: nothing comes after it until it goes (it keeps its id then). An `after` that is neither in the chat nor in its
+/// queue is an error.
 fn shown(st: &AppState, thread: &str, after: Option<&str>) -> Result<Vec<Value>, String> {
     // The queue first: a queued message moves into the chat, never back, so it is found in one of the two.
     if let Some(after) = after && core_chat::queue(&st.db, thread).map_err(err)?.iter().any(|q| q.id == after) {
         return Ok(vec![]);
     }
-    let all = core_chat::messages(&st.db, thread).map_err(err)?;
-    let from = match after {
-        Some(after) => all.iter().position(|m| m.id == after).map(|i| i + 1)
-            .ok_or_else(|| format!("There is no message {after} in chat {thread}: give a message id from ask_chief or chief_reply, or leave after out."))?,
-        None => 0,
-    };
-    let said: Vec<Value> = all[from..].iter().filter_map(message).collect();
-    Ok(said[said.len().saturating_sub(MAX_MESSAGES)..].to_vec())
+    match core_chat::last_said(&st.db, thread, after, MAX_MESSAGES) {
+        Ok(said) => Ok(said.iter().filter_map(message).collect()),
+        Err(gizai_core::Error::NotFound(_)) => Err(format!("There is no message {} in chat {thread}: give a message id from ask_chief or \
+                                                            chief_reply, or leave after out.", after.unwrap_or_default())),
+        Err(e) => Err(err(e)),
+    }
 }
 
 /// One message as chief_reply shows it: its id, who it is from (you, the Chief, or Hersir for Hersir's notes in the chat),

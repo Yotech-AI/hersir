@@ -1,7 +1,7 @@
 // GA-349: a chat with Hersir's Chief in Claude Desktop's chat (App.tsx): the thread's messages as chief_reply gives them
 // (yours, the Chief's and Hersir's notes), a box to send one (ask_chief) and, while the Chief works, its reply as it comes
-// in (chief_reply's draft). The thread is the one show named, else the chat From Claude Desktop, which the first message
-// makes.
+// in (chief_reply's draft). The thread is the one show named, else the user's chat with the Chief (HT-8), which the first
+// message makes. An earlier chat that show named is there to read: Hersir refuses a message in it, and why shows by Send.
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, SendHorizontal } from "lucide-react";
 import { MarkdownView } from "../components/MarkdownView";
