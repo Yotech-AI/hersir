@@ -716,6 +716,9 @@ export async function chatProbe(listTitles: () => Promise<string[]>) {
   enter(box);
   const card = await waitFor(() => document.querySelector('.tool-card a[href^="#/task/"]') as HTMLAnchorElement | null, 15000);
   const reply = !!(await waitFor(() => [...document.querySelectorAll(".chat-msg.agent")].some((e) => (e.textContent ?? "").includes("Done:")) || null, 15000));
+  // Without this answer the start has failed, and each check after it would wait for an answer too, past the start's 40 s:
+  // report now, with what the chat says went wrong.
+  if (!card || !reply) return { ok: false, error: "no first answer from the Chief with the card it made", notes: textsOf(".chat-note"), tool_card: card?.textContent, reply };
   const made = (await listTitles()).includes("Chat probe task");
   const thread = window.location.hash.startsWith("#/chat/");
   const listed = !!document.querySelector(".chat-threads .th.on");

@@ -14,7 +14,13 @@ DEV=$GZ/.devdata
 DATA=${DATA:-$DEV/data}; ROUTE=${ROUTE:-}; MODE=${MODE:-}; TIMEOUT=${TIMEOUT:-40}
 mkdir -p "$DEV/run" "$DATA" "$DEV/xdg"; chmod 700 "$DEV/run"
 REPORT=$DEV/selftest.json; rm -f "$REPORT"
-env -i HOME="${GZ_HOME:-$HOME}" ${GZ_SHELL:+SHELL="$GZ_SHELL"} PATH="$PATH" USER="${USER:-gizai}" LANG="${LANG:-C.UTF-8}" \
+# The fake Claudes start with `env python3`. The cage has XDG folders of its own, and sometimes another HOME, so a python3
+# that is a version manager's shim doesn't start as it does for you: mise takes ~/.config/mise/config.toml, above a
+# card's worktree, for a project's file there, and refuses it or first downloads a Python into the cage's empty data
+# folder, with the probe waiting (GA-447). So the cage's PATH starts with a folder with the python3 your shell runs.
+PY=$(python3 -c 'import sys; print(sys.executable)') || { echo "SMOKE FAIL: python3 doesn't start"; exit 1; }
+mkdir -p "$DEV/cage-bin" && ln -sfn "$PY" "$DEV/cage-bin/python3"
+env -i HOME="${GZ_HOME:-$HOME}" ${GZ_SHELL:+SHELL="$GZ_SHELL"} PATH="$DEV/cage-bin:$PATH" USER="${USER:-gizai}" LANG="${LANG:-C.UTF-8}" \
   XDG_RUNTIME_DIR="$DEV/run" \
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=gles2 WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 \
   GIZAI_DATA_DIR="$DATA" GIZAI_SELFTEST="$REPORT" GIZAI_ROUTE="$ROUTE" GIZAI_SELFTEST_MODE="$MODE" \
