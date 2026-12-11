@@ -1,6 +1,7 @@
 //! Chat with the Chief: threads (one Claude Code session each, on the coding CLI the chat runs on), their messages,
-//! and the messages that wait while the Chief answers (the queue). A turn's process, stream and tools live in the app;
-//! this is only the record, and the hand-over a new session gets.
+//! what the Chief asks you in the main chat and waits for (its items, HT-7), and the messages that wait while the Chief
+//! answers (the queue). A turn's process, stream and tools live in the app; this is only the record, and the hand-over a new
+//! session gets.
 use rusqlite::OptionalExtension;
 use std::collections::{HashMap, HashSet};
 use serde::Serialize;
@@ -83,9 +84,66 @@ pub struct ChatMessage {
     /// For some system notes, what the Chat page offers with them: `{kind: "switch", cli, cliName}` where the chat moved to
     /// another coding CLI, `{kind: "limit", cli, cliName, limit, resets?, messageIds}` where an answer hit a usage limit.
     /// GA-351: for a message of yours that came from Claude Desktop (its ask_chief), `{from: "claude-desktop"}` (`desktop_meta`).
+    /// HT-7: for a message of yours that answers an item, `{answers: "<the item's id>"}` (`answer_meta`).
     pub meta: Option<Value>,
     /// The files you added to the message (the + button or a drop on the Chat page), in the order they were added.
     pub files: Vec<FileRow>,
+    /// HT-7: what the Chief asks you with the message, when it is an item (`add_item`). Left out of the JSON of any other.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<Ask>,
+}
+
+/// HT-7: what makes a message of the Chief's an item: it asks you something, in the main chat, and waits for you until you
+/// answer or dismiss it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ask {
+    /// question | approval
+    pub kind: String,
+    pub title: String,
+    /// The cards it is about (ids), and their identifiers.
+    pub task_ids: Vec<String>,
+    pub tasks: Vec<String>,
+    /// Its ready answers (at most `ANSWERS_MAX`): a click sends one as it is written here.
+    pub answers: Vec<String>,
+    /// You sent a message that answers it, or one waits in the chat's queue.
+    pub answered_at: Option<i64>,
+    /// You dismissed it, or a newer item on its cards took its place (`add_item`).
+    pub dismissed_at: Option<i64>,
+    /// It waits for you: neither answered nor dismissed.
+    pub waiting: bool,
+}
+
+impl Ask {
+    /// The item in words: `a question about KADE-1, KADE-2, "Which plan?"`, or `an approval for KADE-1, "Merge it?"`; without its
+    /// cards when it has none.
+    pub fn named(&self) -> String {
+        let (what, on) = if self.kind == "approval" { ("an approval", "for") } else { ("a question", "about") };
+        let cards = if self.tasks.is_empty() { String::new() } else { format!(" {on} {}", self.tasks.join(", ")) };
+        format!("{what}{cards}, \"{}\"", self.title)
+    }
+}
+
+/// HT-7: an item on its own (`waiting_items`): the message that asks, as the Inbox and the chat list it. Its JSON is flat:
+/// `{id, threadId, bodyMd, createdAt, kind, title, taskIds, tasks, answers, answeredAt, dismissedAt, waiting}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatItem {
+    /// The message's id.
+    pub id: String,
+    pub thread_id: String,
+    pub body_md: String,
+    pub created_at: i64,
+    #[serde(flatten)]
+    pub ask: Ask,
+}
+
+impl ChatMessage {
+    /// HT-7: the message as an item; None for one that asks nothing.
+    pub fn as_item(&self) -> Option<ChatItem> {
+        let ask = self.item.clone()?;
+        Some(ChatItem { id: self.id.clone(), thread_id: self.thread_id.clone(), body_md: self.body_md.clone().unwrap_or_default(), created_at: self.created_at, ask })
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -201,16 +259,32 @@ fn as_shown(c: &rusqlite::Connection, mut threads: Vec<ChatThread>) -> Result<Ve
 /// Fills in the identifiers of the cards Chief chats are about: one lookup for all the chats' cards (GA-191).
 fn with_tasks(c: &rusqlite::Connection, mut threads: Vec<ChatThread>) -> Result<Vec<ChatThread>> {
     let ids: Vec<&String> = threads.iter().flat_map(|t| &t.task_ids).collect();
-    if ids.is_empty() {
-        return Ok(threads);
-    }
-    let mut st = c.prepare_cached("SELECT t.id, t.identifier FROM json_each(?1) j JOIN tasks t ON t.id = j.value AND t.deleted_at IS NULL")?;
-    let found: HashMap<String, String> = st.query_map([serde_json::to_string(&ids)?], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
+    let found = identifiers(c, &ids)?;
     for t in &mut threads {
         t.tasks = t.task_ids.iter().filter_map(|id| found.get(id).cloned()).collect();
     }
     Ok(threads)
+}
+
+/// HT-7: fills in the identifiers of the cards the items among `msgs` are about, with one lookup too.
+fn with_item_tasks(c: &rusqlite::Connection, msgs: &mut [ChatMessage]) -> Result<()> {
+    let found = {
+        let ids: Vec<&String> = msgs.iter().filter_map(|m| m.item.as_ref()).flat_map(|i| &i.task_ids).collect();
+        identifiers(c, &ids)?
+    };
+    for i in msgs.iter_mut().filter_map(|m| m.item.as_mut()) {
+        i.tasks = i.task_ids.iter().filter_map(|id| found.get(id).cloned()).collect();
+    }
+    Ok(())
+}
+
+/// The identifiers of the cards `ids`, by id: one lookup for them all, none for no cards. A card that was deleted has none.
+fn identifiers(c: &rusqlite::Connection, ids: &[&String]) -> Result<HashMap<String, String>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut st = c.prepare_cached("SELECT t.id, t.identifier FROM json_each(?1) j JOIN tasks t ON t.id = j.value AND t.deleted_at IS NULL")?;
+    Ok(st.query_map([serde_json::to_string(ids)?], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn create_thread(db: &Db, you: &str, agent_id: &str, first_text: &str) -> Result<String> {
@@ -601,7 +675,8 @@ pub fn search_threads(db: &Db, query: &str) -> Result<Vec<ThreadHit>> {
         let (threads, rowids): (Vec<_>, Vec<_>) = found.into_iter().unzip();
         let mut msg = c.prepare(&format!("{MSG_SELECT} WHERE m.rowid=?1"))?;
         as_shown(c, threads)?.into_iter().zip(rowids).map(|(thread, rowid)| -> Result<ThreadHit> {
-            let message = rowid.map(|r| msg.query_row([r], msg_row)).transpose()?;
+            let mut message = rowid.map(|r| msg.query_row([r], msg_row)).transpose()?;
+            with_item_tasks(c, message.as_mut_slice())?;
             Ok(ThreadHit { thread, message })
         }).collect()
     })
@@ -684,17 +759,19 @@ pub fn set_pinned(db: &Db, thread_id: &str, pinned: bool) -> Result<Vec<String>>
     })
 }
 
-/// The chats the Chief started that still wait for you (the Inbox), newest activity first. The database picks them
-/// (GA-191), as `thread_row` tells `waiting`.
+/// The chats the Chief started that still wait for you, newest activity first. The database picks them (GA-191), as
+/// `thread_row` tells `waiting`. HT-7: Hersir makes no such chats any more (`add_item`), and those from before that still wait
+/// become items when it starts (`lead_chats_to_items`).
 pub fn waiting_lead_chats(db: &Db) -> Result<Vec<ChatThread>> {
     threads_where(db, "kind IS NOT NULL AND answered_at IS NULL AND dismissed_at IS NULL", None)
 }
 
 pub const LEAD_KINDS: [&str; 2] = ["question", "approval"];
 
-/// The Chief asks you something in a chat (`start_chat`): `body_md` is its first message, saved as the agent's.
-/// One waiting Chief chat per card: when one of `task_ids` already has one, the message goes there instead (it
-/// moves to the top again, and its cards are joined). Returns the chat's id and whether it was a new chat.
+/// The Chief asks you something in a chat of its own, as it did before HT-7: `body_md` is its first message, saved as the
+/// agent's. One waiting Chief chat per card: when one of `task_ids` already has one, the message goes there instead (it
+/// moves to the top again, and its cards are joined). Returns the chat's id and whether it was a new chat. The app makes none
+/// with this any more, as what the Chief asks lands in the main chat (`add_item`); tests and examples do.
 pub fn start_lead_chat(db: &Db, agent_id: &str, title: &str, kind: &str, task_ids: &[String], body_md: &str, run_id: Option<&str>)
     -> Result<(String, bool)> {
     start_lead_chat_from(db, agent_id, title, kind, task_ids, body_md, run_id, None).map(|(id, new, _)| (id, new))
@@ -751,7 +828,7 @@ pub fn start_lead_chat_from(db: &Db, agent_id: &str, title: &str, kind: &str, ta
     Ok((id, new, marked))
 }
 
-/// You dismissed a Chief chat in the Inbox: it stays in Chat → Recent, no longer waiting.
+/// You dismissed a Chief chat: it stays in Chat → Recent, no longer waiting.
 pub fn dismiss(db: &Db, you: &str, thread_id: &str) -> Result<()> {
     db.write(Some(you), |w| {
         let n = w.conn().execute("UPDATE chat_threads SET dismissed_at=COALESCE(dismissed_at, ?2) WHERE id=?1 AND deleted_at IS NULL",
@@ -763,14 +840,238 @@ pub fn dismiss(db: &Db, you: &str, thread_id: &str) -> Result<()> {
     })
 }
 
-const MSG_SELECT: &str = "SELECT m.id, m.thread_id, m.role, m.author_actor_id, a.name, m.body_md, m.run_id, m.tool_name, m.tool_json, m.created_at, m.meta_json
+// ---- what the Chief asks you in the main chat (HT-7) ----
+
+/// HT-7: the most ready answers an item has, and the longest one (characters): a few words on a button.
+pub const ANSWERS_MAX: usize = 3;
+pub const ANSWER_MAX: usize = 80;
+
+/// HT-7: what the Chief asks you (its ask_you tool), for `add_item`.
+#[derive(Debug, Clone, Default)]
+pub struct NewItem {
+    pub title: String,
+    /// question | approval (`LEAD_KINDS`)
+    pub kind: String,
+    /// The cards it is about (ids).
+    pub task_ids: Vec<String>,
+    /// What it found, what it recommends and what it needs from you.
+    pub body_md: String,
+    /// Up to `ANSWERS_MAX` ready answers.
+    pub answers: Vec<String>,
+    /// The run that asks: a board check's, or an answer's in the chat.
+    pub run_id: Option<String>,
+}
+
+/// HT-7: an item that landed in the main chat (`add_item`).
+#[derive(Debug, Clone)]
+pub struct AddedItem {
+    pub item: ChatItem,
+    /// The items that waited for the same cards, whose place it took: they no longer wait.
+    pub replaced: Vec<ChatItem>,
+    /// This marked the chat as having used a tool from outside Hersir (`mark_outside`).
+    pub marked: bool,
+}
+
+/// HT-7: an item's ready answers as they are kept: each on one line and trimmed, so what its button says is what it sends, and
+/// each once. More than `ANSWERS_MAX`, or one longer than `ANSWER_MAX` characters, is refused; an empty one is left out.
+fn ready_answers(answers: &[String]) -> Result<Vec<String>> {
+    let mut out: Vec<String> = vec![];
+    for a in answers {
+        let a = a.split_whitespace().collect::<Vec<_>>().join(" ");
+        if a.chars().count() > ANSWER_MAX {
+            return Err(Error::Invalid(format!("a ready answer is at most {ANSWER_MAX} characters, and this one isn't: {}", shorten(&a, 40))));
+        }
+        if !a.is_empty() && !out.contains(&a) {
+            out.push(a);
+        }
+    }
+    if out.len() > ANSWERS_MAX {
+        return Err(Error::Invalid(format!("give at most {ANSWERS_MAX} ready answers, not {}", out.len())));
+    }
+    Ok(out)
+}
+
+/// HT-7: the Chief asks you something in the main chat `thread_id` (`main_thread`): a message of its with what it asks (`Ask`),
+/// which waits for you until you answer it (`answer_meta`) or dismiss it (`dismiss_item`). One item per card waits: an item
+/// from an earlier run whose cards are all among the new one's gives its place to it, so asking again about a card doesn't
+/// leave two questions about it (it stays in the chat to read); two that one run asks both wait. `outside` (GA-319): the tool
+/// from outside Hersir the chat the Chief asks from used: this chat is marked with it (`mark_outside`) in the same write, as the
+/// message may carry what that tool returned.
+pub fn add_item(db: &Db, agent_id: &str, thread_id: &str, new: &NewItem, outside: Option<&str>) -> Result<AddedItem> {
+    if !LEAD_KINDS.contains(&new.kind.as_str()) {
+        return Err(Error::Invalid(format!("what you ask the user is a question or an approval, not {}", new.kind)));
+    }
+    if new.body_md.trim().is_empty() {
+        return Err(Error::Invalid("write what you ask (body_md)".into()));
+    }
+    let answers = ready_answers(&new.answers)?;
+    db.write(Some(agent_id), |w| {
+        let marked = match outside {
+            Some(tool) => mark_in(w, thread_id, tool)?,
+            None => false,
+        };
+        let earlier = items_in(w.conn(), &format!("m.thread_id = ?1 AND m.author_actor_id = ?2 AND {ITEM_WAITS}"), &[&thread_id, &agent_id])?;
+        let id = insert_item(w, agent_id, thread_id, new, &answers, None)?;
+        let mut replaced = vec![];
+        for m in earlier.into_iter().filter(|m| gives_place(m, new)) {
+            w.conn().execute("UPDATE chat_messages SET dismissed_at=?2 WHERE id=?1", rusqlite::params![m.id, ids::now_ms()])?;
+            w.update("chat_messages", &m.id, serde_json::json!({"replacedBy": id}))?;
+            replaced.extend(get_message(w.conn(), &m.id)?.as_item());
+        }
+        Ok(AddedItem { item: get_item(w.conn(), &id)?, replaced, marked })
+    })
+}
+
+/// Whether the waiting item `m` gives its place to `new` (`add_item`): it is about cards, all of them among `new`'s, and
+/// another run asked it.
+fn gives_place(m: &ChatMessage, new: &NewItem) -> bool {
+    let cards = m.item.as_ref().map(|i| i.task_ids.as_slice()).unwrap_or_default();
+    !cards.is_empty() && cards.iter().all(|id| new.task_ids.contains(id)) && (new.run_id.is_none() || m.run_id != new.run_id)
+}
+
+/// Puts an item in a chat as the Chief's message, inside a write; `answers` as `ready_answers` gives them. `from`: the chat it
+/// was asked in before HT-7 and when (`lead_chats_to_items`). Returns the message's id.
+fn insert_item(w: &Writer, agent_id: &str, thread_id: &str, new: &NewItem, answers: &[String], from: Option<(&str, i64)>) -> Result<String> {
+    let mut meta = serde_json::json!({"title": title_from(&new.title)});
+    if let Some((chat, _)) = from {
+        meta["chat"] = chat.into();
+    }
+    let id = insert_message(w, &NewMessage { thread_id: thread_id.into(), role: "agent".into(), author_id: Some(agent_id.into()),
+                                             body_md: Some(new.body_md.trim().into()), run_id: new.run_id.clone(), meta: Some(meta), ..Default::default() })?;
+    w.conn().execute("UPDATE chat_messages SET kind=?2, task_ids_json=?3, answers_json=?4, created_at=COALESCE(?5, created_at) WHERE id=?1",
+                     rusqlite::params![id, new.kind, serde_json::to_string(&new.task_ids)?, serde_json::to_string(answers)?, from.map(|(_, at)| at)])?;
+    w.update("chat_messages", &id, serde_json::json!({"kind": new.kind, "tasks": new.task_ids}))?;
+    Ok(id)
+}
+
+/// HT-7: a message that is an item and waits for you, as SQL on `chat_messages m`: the words of 0028's index, so SQLite uses it.
+const ITEM_WAITS: &str = "m.kind IS NOT NULL AND m.answered_at IS NULL AND m.dismissed_at IS NULL AND m.deleted_at IS NULL";
+
+/// The items for which `filter` (SQL on `chat_messages m`) holds, newest first, with the identifiers of their cards.
+fn items_in(c: &rusqlite::Connection, filter: &str, params: &[&dyn rusqlite::ToSql]) -> Result<Vec<ChatMessage>> {
+    let mut st = c.prepare_cached(&format!("{MSG_SELECT} WHERE {filter} ORDER BY m.created_at DESC, m.rowid DESC"))?;
+    let mut msgs = st.query_map(params, msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    with_item_tasks(c, &mut msgs)?;
+    Ok(msgs)
+}
+
+/// HT-7: what the Chief asked you that still waits for you, the newest first.
+pub fn waiting_items(db: &Db) -> Result<Vec<ChatItem>> {
+    let filter = format!("{ITEM_WAITS} AND EXISTS (SELECT 1 FROM chat_threads t WHERE t.id = m.thread_id AND t.deleted_at IS NULL)");
+    Ok(db.read(|c| items_in(c, &filter, &[]))?.iter().filter_map(ChatMessage::as_item).collect())
+}
+
+/// HT-7: one item, waiting or not, by its message's id. A message that asks nothing isn't one.
+pub fn item(db: &Db, id: &str) -> Result<ChatItem> {
+    db.read(|c| get_item(c, id))
+}
+
+fn get_item(c: &rusqlite::Connection, id: &str) -> Result<ChatItem> {
+    c.query_row("SELECT 1 FROM chat_messages WHERE id=?1 AND kind IS NOT NULL AND deleted_at IS NULL", [id], |_| Ok(())).optional()?
+        .ok_or_else(|| Error::NotFound(format!("item {id}")))?;
+    get_message(c, id)?.as_item().ok_or_else(|| Error::NotFound(format!("item {id}")))
+}
+
+/// HT-7: you dismissed an item: it no longer waits for you, and stays in the chat to read. Once is enough: again changes
+/// nothing.
+pub fn dismiss_item(db: &Db, you: &str, id: &str) -> Result<ChatItem> {
+    db.write(Some(you), |w| {
+        let item = get_item(w.conn(), id)?;
+        if item.ask.dismissed_at.is_some() {
+            return Ok(item);
+        }
+        w.conn().execute("UPDATE chat_messages SET dismissed_at=?2 WHERE id=?1", rusqlite::params![id, ids::now_ms()])?;
+        w.update("chat_messages", id, serde_json::json!({"dismissed": true}))?;
+        get_item(w.conn(), id)
+    })
+}
+
+/// HT-7: the meta of a message of yours that answers the item `item_id`, sent or queued: `{"answers": "<item_id>"}`.
+pub fn answer_meta(item_id: &str) -> Value {
+    serde_json::json!({"answers": item_id})
+}
+
+/// HT-7: the item a message's meta (`ChatMessage::meta`, `QueuedMessage::meta`) says it answers.
+pub fn answers(meta: Option<&Value>) -> Option<&str> {
+    meta?.get("answers")?.as_str()
+}
+
+/// HT-7: why a message can't answer an item that has its answer: a second click, or the answer came from another device.
+pub const ANSWERED: &str = "You answered this already.";
+
+/// HT-7: the item `id`, when a message in the chat `thread_id` can answer it: it was asked there and has no answer yet. One
+/// you dismissed can still get one.
+pub fn can_answer(db: &Db, thread_id: &str, id: &str) -> Result<ChatItem> {
+    db.read(|c| answerable(c, thread_id, id))
+}
+
+fn answerable(c: &rusqlite::Connection, thread_id: &str, id: &str) -> Result<ChatItem> {
+    let item = get_item(c, id).ok().filter(|i| i.thread_id == thread_id)
+        .ok_or_else(|| Error::Invalid("What you answer isn't in this chat.".into()))?;
+    if item.ask.answered_at.is_some() {
+        return Err(Error::Invalid(ANSWERED.into()));
+    }
+    Ok(item)
+}
+
+/// HT-7: marks the item that a new message of yours in the chat answers, by its meta (`answers`), in the write that saves or
+/// queues the message: it no longer waits. Fails, and with it that write, when it can't be answered there (`can_answer`).
+fn mark_answered(w: &Writer, thread_id: &str, meta: Option<&Value>) -> Result<()> {
+    let Some(id) = answers(meta) else { return Ok(()) };
+    answerable(w.conn(), thread_id, id)?;
+    w.conn().execute("UPDATE chat_messages SET answered_at=?2 WHERE id=?1", rusqlite::params![id, ids::now_ms()])?;
+    w.update("chat_messages", id, serde_json::json!({"answered": true}))
+}
+
+/// HT-7, when Hersir starts: each chat the Chief started before it asked you in the main chat, and that still waits for you,
+/// becomes one item there, with its title, kind and cards, the Chief's messages in it as its text, and when it last asked. The
+/// main chat is the one `main_thread` gives. The old chat no longer waits and stays to read; when it used a tool from outside
+/// Hersir, the main chat is marked with that tool, as the text may carry what it returned. Returns how many there were; none
+/// the next time, as none waits any more.
+pub fn lead_chats_to_items(db: &Db, you: &str) -> Result<usize> {
+    let mut chats = waiting_lead_chats(db)?;
+    chats.sort_by_key(|t| t.updated_at);
+    for t in &chats {
+        let (main, _) = main_thread(db, you, &t.agent_id)?;
+        let said: Vec<String> = messages(db, &t.id)?.into_iter().filter(|m| m.role == "agent").filter_map(|m| m.body_md)
+            .map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).collect();
+        let new = NewItem { title: t.title.clone(), kind: t.kind.clone().unwrap_or_default(), task_ids: t.task_ids.clone(),
+                            body_md: if said.is_empty() { t.title.clone() } else { said.join("\n\n") }, ..Default::default() };
+        let outside = outside_tool(db, &t.id)?;
+        db.write(Some(&t.agent_id), |w| {
+            if let Some(tool) = &outside {
+                mark_in(w, &main, tool)?;
+            }
+            insert_item(w, &t.agent_id, &main, &new, &[], Some((&t.id, t.updated_at)))?;
+            w.conn().execute("UPDATE chat_threads SET dismissed_at=?2 WHERE id=?1", rusqlite::params![t.id, ids::now_ms()])?;
+            w.update("chat_threads", &t.id, serde_json::json!({"item": true}))
+        })?;
+    }
+    Ok(chats.len())
+}
+
+const MSG_SELECT: &str = "SELECT m.id, m.thread_id, m.role, m.author_actor_id, a.name, m.body_md, m.run_id, m.tool_name, m.tool_json, m.created_at, m.meta_json,
+    m.kind, m.task_ids_json, m.answers_json, m.answered_at, m.dismissed_at
     FROM chat_messages m LEFT JOIN actors a ON a.id = m.author_actor_id";
 
 fn msg_row(r: &rusqlite::Row) -> rusqlite::Result<ChatMessage> {
     let (tool, meta): (Option<String>, Option<String>) = (r.get(8)?, r.get(10)?);
-    Ok(ChatMessage { id: r.get(0)?, thread_id: r.get(1)?, role: r.get(2)?, author_id: r.get(3)?, author_name: r.get(4)?, body_md: r.get(5)?,
+    let meta: Option<Value> = meta.and_then(|t| serde_json::from_str(&t).ok());
+    let body_md: Option<String> = r.get(5)?;
+    let item = match r.get::<_, Option<String>>(11)? {
+        None => None,
+        Some(kind) => {
+            let list = |json: String| serde_json::from_str::<Vec<String>>(&json).unwrap_or_default();
+            let title = meta.as_ref().and_then(|m| m.get("title")).and_then(Value::as_str).map(str::to_string)
+                .unwrap_or_else(|| title_from(body_md.as_deref().unwrap_or_default()));
+            let (answered_at, dismissed_at): (Option<i64>, Option<i64>) = (r.get(14)?, r.get(15)?);
+            Some(Ask { kind, title, task_ids: list(r.get(12)?), tasks: vec![], answers: list(r.get(13)?), answered_at, dismissed_at,
+                       waiting: answered_at.is_none() && dismissed_at.is_none() })
+        }
+    };
+    Ok(ChatMessage { id: r.get(0)?, thread_id: r.get(1)?, role: r.get(2)?, author_id: r.get(3)?, author_name: r.get(4)?, body_md,
                      run_id: r.get(6)?, tool_name: r.get(7)?, tool: tool.and_then(|t| serde_json::from_str(&t).ok()), created_at: r.get(9)?,
-                     meta: meta.and_then(|t| serde_json::from_str(&t).ok()), files: vec![] })
+                     meta, files: vec![], item })
 }
 
 /// In the order they were written, each with its files.
@@ -795,6 +1096,7 @@ pub fn messages(db: &Db, thread_id: &str) -> Result<Vec<ChatMessage>> {
                 m.files = f;
             }
         }
+        with_item_tasks(c, &mut msgs)?;
         Ok(msgs)
     })
 }
@@ -857,6 +1159,7 @@ pub fn messages_page(db: &Db, thread_id: &str, limit: Option<usize>, before: Opt
                                         if newest_first { "DESC" } else { "ASC" }))?;
         let mut msgs = st.query_map(rusqlite::params![thread_id, at, n as i64 + 1], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         with_files(c, &mut msgs)?;
+        with_item_tasks(c, &mut msgs)?;
         let (linked_cards, held) = if before.is_some() { (vec![], vec![]) } else { (chat_linked_cards(c, thread_id)?, chat_holds(c, thread_id)?) };
         // as many as fit in the page's bytes beside the chat's cards and holds, at least one
         let mut room = PAGE_BYTES.saturating_sub(json_len(&linked_cards) + json_len(&held));
@@ -1115,6 +1418,7 @@ pub fn thread_files(db: &Db, thread_id: &str) -> Result<Vec<FileRow>> {
 fn get_message(c: &rusqlite::Connection, id: &str) -> Result<ChatMessage> {
     let mut m = c.query_row(&format!("{MSG_SELECT} WHERE m.id=?1"), [id], msg_row).optional()?.ok_or_else(|| Error::NotFound(format!("message {id}")))?;
     m.files = files::of_owner(c, FILE_OWNER, id)?;
+    with_item_tasks(c, std::slice::from_mut(&mut m))?;
     Ok(m)
 }
 
@@ -1123,9 +1427,13 @@ pub fn message(db: &Db, id: &str) -> Result<ChatMessage> {
     db.read(|c| get_message(c, id))
 }
 
-/// Saves a message and moves its thread to the top of the list.
+/// Saves a message and moves its thread to the top of the list. HT-7: one of yours that answers an item (`answer_meta`)
+/// marks it answered in the same write, and isn't saved when that item can't be answered there (`can_answer`).
 pub fn add_message(db: &Db, m: NewMessage) -> Result<ChatMessage> {
     db.write(m.author_id.as_deref(), |w| {
+        if m.role == "user" {
+            mark_answered(w, &m.thread_id, m.meta.as_ref())?;
+        }
         let id = insert_message(w, &m)?;
         get_message(w.conn(), &id)
     })
@@ -1255,6 +1563,8 @@ fn handover_entry(m: &ChatMessage) -> Option<String> {
     let body = || m.body_md.clone().unwrap_or_default().trim().to_string();
     match m.role.as_str() {
         "user" => Some(format!("User: {}", body())),
+        // HT-7: something the Chief asked, perhaps in a board check, whose session isn't this chat's
+        "agent" if m.item.is_some() => m.item.as_ref().map(|i| format!("You asked the user {}: {}", i.named(), body())),
         "agent" => Some(format!("You: {}", body())),
         "system" if is_decision_note(m) => Some(format!("(Hersir: {})", body())),
         "tool" => {
@@ -1387,12 +1697,14 @@ pub fn enqueue_with_files(db: &Db, you: &str, thread_id: &str, text: &str, blobs
 }
 
 /// GA-351: `enqueue_with_files` for a message with details (`meta`, like `desktop_meta` for one from Claude Desktop), which it
-/// keeps while it waits, after an edit too, and when it goes (`send_queued`).
+/// keeps while it waits, after an edit too, and when it goes (`send_queued`). HT-7: one that answers an item (`answer_meta`)
+/// marks it answered as it is queued, as `add_message` does.
 pub fn enqueue_with_meta(db: &Db, you: &str, thread_id: &str, text: &str, blobs: &[Blob], meta: Option<&Value>) -> Result<QueuedMessage> {
     let text = queue_text(text, !blobs.is_empty())?;
     db.write(Some(you), |w| {
         let c = w.conn();
         get_thread_in(c, thread_id)?;
+        mark_answered(w, thread_id, meta)?;
         let (id, now) = (ids::new_id(), ids::now_ms());
         c.execute("INSERT INTO chat_queue(id, created_at, updated_at, thread_id, author_actor_id, body_md, meta_json) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6)",
                   rusqlite::params![id, now, thread_id, you, text, meta.map(Value::to_string)])?;
@@ -1425,14 +1737,19 @@ pub fn edit_queued(db: &Db, you: &str, id: &str, text: &str) -> Result<QueuedMes
     })
 }
 
-/// Removes a queued message, with its files, until it goes.
+/// Removes a queued message, with its files, until it goes. HT-7: the item it answered has no answer then, so it waits again.
 pub fn remove_queued(db: &Db, you: &str, id: &str) -> Result<()> {
     db.write(Some(you), |w| {
+        let meta = w.conn().query_row(&format!("{QUEUE_SELECT} WHERE id=?1"), [id], queued_row).optional()?.and_then(|q| q.meta);
         let n = w.conn().execute("DELETE FROM chat_queue WHERE id=?1", [id])?;
         if n == 0 {
             return Err(Error::Invalid("that message has gone already".into()));
         }
         w.delete("chat_queue", id)?;
+        if let Some(item) = answers(meta.as_ref()) {
+            w.conn().execute("UPDATE chat_messages SET answered_at=NULL WHERE id=?1 AND kind IS NOT NULL", [item])?;
+            w.update("chat_messages", item, serde_json::json!({"answered": false}))?;
+        }
         let now = ids::now_ms();
         for f in files::of_owner(w.conn(), FILE_OWNER, id)? {
             w.conn().execute("UPDATE files SET deleted_at=?2, updated_at=?2, updated_by=?3, version=version+1 WHERE id=?1 AND deleted_at IS NULL",
