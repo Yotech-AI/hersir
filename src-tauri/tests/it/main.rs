@@ -65,6 +65,7 @@ mod hand_flow_test;
 mod housekeeping_flow_test;
 mod ht6_main_chat_test;
 mod ht7_waiting_items_test;
+mod ht29_pull_rows_test;
 mod lead_files_test;
 mod lead_merge_test;
 mod limits_flow_test;
