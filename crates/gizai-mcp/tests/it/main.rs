@@ -6,11 +6,9 @@
 
 mod apps_test;
 mod desktop_test;
-mod hook_test;
-mod items_test;
+mod help_test;
 mod protocol_test;
 mod shim_test;
-mod status_line_test;
 
 /// Cargo builds only the files declared above, so a file in tests/it/ without its `mod` line would never run.
 #[test]

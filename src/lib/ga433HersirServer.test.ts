@@ -107,15 +107,16 @@ describe("the docs in docs/ and design/ say mcp__hersir__ and Hersir's tools", (
 });
 
 describe("no prompt Hersir writes for the Chief calls its tools the gizai tools or mcp__gizai__", () => {
-  // The Chief's prompts: a chat turn's, a board check's and a question's (src-tauri/src/chat.rs), the terminal's
-  // (src-tauri/src/chief_terminal.rs) and the shim's instructions (crates/gizai-mcp). gizai: links stay (GA-434).
-  const PROMPTS = ["src-tauri/src/chat.rs", "src-tauri/src/chief_terminal.rs", "crates/gizai-mcp/src/lib.rs", "crates/gizai-agents/src/chief_terminal.rs"];
+  // The Chief's prompts: a chat turn's, a board check's and a question's (src-tauri/src/chat.rs), the shim's instructions
+  // (crates/gizai-mcp) and what names Hersir's tools (crates/gizai-agents/src/mcp_run.rs). gizai: links stay (GA-434). HT-4:
+  // the terminal's prompt went with the Chief in a terminal.
+  const PROMPTS = ["src-tauri/src/chat.rs", "crates/gizai-mcp/src/lib.rs", "crates/gizai-agents/src/mcp_run.rs"];
 
   it("their texts say Hersir's tools (mcp__hersir__…)", () => {
     const chat = read("src-tauri/src/chat.rs");
     expect(chat).toContain("Act for them through Hersir's tools (mcp__hersir__…):");
     expect(chat).toContain("Act through Hersir's tools (mcp__hersir__…): look a card up (get_task) before you change it");
-    expect(read("src-tauri/src/chief_terminal.rs")).toContain("Each call of Hersir's tools (mcp__hersir__…) that acts isn't run");
+    expect(read("crates/gizai-agents/src/mcp_run.rs")).toContain('pub const HERSIR_TOOL: &str = "mcp__hersir__";');
   });
 
   it("outside comments, none of them says the gizai tools or mcp__gizai__", () => {

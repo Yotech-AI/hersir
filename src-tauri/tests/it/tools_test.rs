@@ -530,22 +530,14 @@ async fn no_tool_reaches_a_terminal() {
         ("tools/write.rs", include_str!("../../src/tools/write.rs")), ("tools/memory.rs", include_str!("../../src/tools/memory.rs")),
         ("tools/merge.rs", include_str!("../../src/tools/merge.rs")), ("tools/preview.rs", include_str!("../../src/tools/preview.rs")),
         ("tools/resolve.rs", include_str!("../../src/tools/resolve.rs")), ("mcp.rs", include_str!("../../src/mcp.rs")),
+        // HT-4: with the Chief in a terminal gone (GA-435's items went with it), these name no terminal either
+        ("tools/mod.rs", include_str!("../../src/tools/mod.rs")), ("tools/apps.rs", include_str!("../../src/tools/apps.rs")),
+        ("tools/desktop.rs", include_str!("../../src/tools/desktop.rs")),
+        ("gizai-mcp", include_str!("../../../crates/gizai-mcp/src/lib.rs")),
     ] {
         assert!(!src.to_lowercase().contains("terminal"), "{file} reaches the terminals");
     }
-    // GA-435: the server's items are resources only on the connection of the Chief's CLI in the terminal, so these name it
-    // (its chat, `chief_terminal::is_its_chat`, which reads only which chat that is). They still never reach the terminals
-    // themselves: no AppState.terminals, no gizai_agents::terminal, nothing else of chief_terminal.
-    for (file, src) in [
-        ("tools/mod.rs", include_str!("../../src/tools/mod.rs")), ("tools/items.rs", include_str!("../../src/tools/items.rs")),
-        ("gizai-mcp", include_str!("../../../crates/gizai-mcp/src/lib.rs")),
-    ] {
-        let code = src.replace("crate::chief_terminal::is_its_chat(", "");
-        for reach in ["terminals", "terminal::", "chief_terminal::", "portable_pty"] {
-            assert!(!code.contains(reach), "{file} reaches the terminals: {reach}");
-        }
-    }
-    assert!(include_str!("../../src/tools/mod.rs").matches("chief_terminal::is_its_chat(").count() <= 1);
+    assert!(!std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tools/items.rs")).exists(), "HT-4: tools/items.rs is gone");
 }
 
 #[test]

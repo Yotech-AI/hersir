@@ -1,6 +1,6 @@
 // HT-6 QA: the docs say you write in one chat with the Chief, with the sentence Hersir refuses a message in any other with, and
 // no doc still says you can carry on in one of those. HT-8: Claude Desktop writes in that chat too, and the first start ends
-// in it.
+// in it. HT-4: the chats of the Chief in a terminal are earlier chats too.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,8 @@ describe("one chat with the Chief in the docs", () => {
     const chief = read("docs/features/chief.md");
     expect(chief).toContain("- **One chat:** you write in one chat with the Chief, and it goes on where you left it, also after a restart. The first " +
       "time, that is the chat you wrote in last; when there is none, Hersir makes one, **Chat with the Chief**. Every other chat is an earlier " +
-      `chat, there to read: sending in it says "${REFUSED}" What you send under New chat goes in your one chat too. So does what Claude hands the Chief from Claude Desktop, with a ` +
+      `chat, there to read: sending in it says "${REFUSED}" So are the chats of the Chief in a terminal, "Chief in the terminal", from the ` +
+      "terminal app of 0.23.0 and 0.24.0. What you send under New chat goes in your one chat too. So does what Claude hands the Chief from Claude Desktop, with a " +
       'small "From Claude Desktop" line over it ([Ask the Chief](claude-desktop.md#ask-the-chief)).');
     expect(chief).not.toContain("a new message in an old chat moves it back to the top");
   });
