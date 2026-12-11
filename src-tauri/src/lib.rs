@@ -4,7 +4,6 @@ pub mod bitbucket;
 pub mod board;
 pub mod changes;
 pub mod chat;
-pub mod chief_terminal;
 // Claude Desktop's chat reads your Hersir board: its lasting token and the entry for its settings (GA-338).
 pub mod claude_desktop;
 pub mod clis;
@@ -128,8 +127,6 @@ pub struct AppState {
     /// LibreOffice, which makes the PDF copies of Pages, Keynote, Numbers, .doc and .ppt files for the Chief (GA-311, see
     /// `readable`): its profile folder of Hersir's own, `<data>/libreoffice`, and its limit. Tests may set a fake program.
     pub libreoffice: Arc<gizai_agents::libreoffice::LibreOffice>,
-    /// GA-407: the Chief in a terminal while it runs (see `chief_terminal`).
-    pub chief: Arc<chief_terminal::ChiefTerminal>,
 }
 
 #[derive(Serialize)]
@@ -428,8 +425,7 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
                   desktop: notifications::Desktop::silent(), inbox: Arc::new(notifications::Watch::default()),
                   terminals: Arc::new(gizai_agents::terminal::Terminals::default()), streams: Arc::new(stream::Streams::default()),
                   backups: Arc::new(backups::Backups::default()), restores: Arc::new(restore::Restores::default()),
-                  cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice,
-                  chief: Arc::new(chief_terminal::ChiefTerminal::default()) };
+                  cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice };
     // GA-102: the Chief's calls that wait for your approval stay waiting; one approved while Gizai closed counts as
     // failed, so it never runs twice, and its chat says so.
     pending::at_start(&st);
@@ -1010,7 +1006,6 @@ pub fn run(background: bool) {
             editor::start_by_hand, editor::hand_card, editor::hand_commit, editor::hand_push, editor::hand_over,
             terminal::terminal_list, terminal::terminal_open, terminal::terminal_attach, terminal::terminal_input,
             terminal::terminal_resize, terminal::terminal_ack, terminal::terminal_rename, terminal::terminal_close,
-            chief_terminal::chief_terminal_open, chief_terminal::chief_terminal_thread, chief_terminal::chief_terminal_list,
         ]))
         .build(context)
         .expect("error while building Hersir")

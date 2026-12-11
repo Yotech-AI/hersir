@@ -407,9 +407,9 @@ remote_commands! {
 /// The commands that work on the host itself only (research 3.12), and this computer's own: a device's call to one is
 /// refused with `host_only`.
 pub const HOST_ONLY: &[&str] = &[
-    // the terminal, and the Chief in one (GA-407, contract C2; GA-431: its sessions)
+    // the terminal
     "terminal_list", "terminal_open", "terminal_attach", "terminal_input", "terminal_resize", "terminal_ack",
-    "terminal_rename", "terminal_close", "chief_terminal_open", "chief_terminal_thread", "chief_terminal_list",
+    "terminal_rename", "terminal_close",
     // the Editor and cards by hand: they work in the host's folders
     "editor_folders", "editor_list", "editor_read", "editor_write", "editor_create", "editor_rename", "editor_delete",
     "editor_files", "editor_search", "editor_git", "editor_versions", "editor_apps", "open_in_app", "editor_main",

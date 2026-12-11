@@ -3,7 +3,6 @@
 //! (so activity shows who did it) and tells open screens what changed, exactly like the UI's commands.
 pub mod apps;
 pub mod desktop;
-pub mod items;
 mod memory;
 mod merge;
 pub(crate) mod preview;
@@ -64,22 +63,7 @@ impl GizaiTools {
 
     /// GA-345: what the view's tools (`apps::reply`) get for Claude Desktop's token: you, in no chat or board check.
     fn desktop_cx(&self) -> Cx<'_> {
-        Cx { st: &self.st, actor: &self.actor, thread: None, check: None, from: None, approved: false, desktop: Desktop::Itself, hooked: false }
-    }
-
-    /// GA-435: the token of the Chief's CLI in the terminal (`chief_terminal`, any session): its chat is one of the terminal's
-    /// (`chat::is_terminal_thread`), and it is for no board check, question or app outside Hersir. No when Hersir can't read
-    /// which chats those are.
-    fn in_terminal(&self) -> bool {
-        self.check.is_none() && self.question.is_none() && self.client.is_none()
-            && self.thread.as_deref().is_some_and(|t| crate::chief_terminal::is_its_chat(&self.st, t))
-    }
-
-    /// GA-435: what a read of one of Hersir's items as a resource (`items::read`) gets: the token's actor (the Chief) in its
-    /// chat, as a call of a tool that reads.
-    fn items_cx(&self) -> Cx<'_> {
-        Cx { st: &self.st, actor: &self.actor, thread: self.thread.as_deref(), check: None, from: None, approved: false, desktop: Desktop::No,
-             hooked: false }
+        Cx { st: &self.st, actor: &self.actor, thread: None, check: None, from: None, approved: false, desktop: Desktop::Itself }
     }
 }
 
@@ -161,22 +145,6 @@ impl gizai_mcp::Tools for GizaiTools {
     fn apps(&self) -> Vec<gizai_mcp::AppView> {
         vec![apps::view()]
     }
-    /// GA-435: Hersir's items as resources (`items`) only for the Chief's CLI in the terminal, whose Claude Code lists them
-    /// after `@`. Every other token (agents' runs, chats in the window, board checks, questions, Claude Desktop) gets what it
-    /// got before.
-    fn lists_items(&self) -> bool {
-        self.in_terminal()
-    }
-    async fn items(&self) -> Result<Vec<gizai_mcp::Item>, String> {
-        items::list(&self.st)
-    }
-    async fn read_item(&self, uri: &str) -> Result<Option<Value>, String> {
-        items::read(&self.items_cx(), uri).await
-    }
-    /// GA-435: Hersir's change counter (`Db::change_seq`), which every write that changes a row moves on.
-    fn items_seq(&self) -> i64 {
-        self.st.db.change_seq()
-    }
 }
 
 /// Why a Chief's run on a question (GA-70) can't use a tool that changes something: Gizai does what its result line
@@ -212,13 +180,8 @@ pub const ONLY_READS: &str = "{tool} isn't available with this token: it is for 
 pub const ASK_YOU: &str = "ask_you";
 
 /// HT-7: the other name of `ASK_YOU`, from before: the catalog lists only ask_you, and a call by this name (one kept for the
-/// user's Approve before, or from a session or instructions that know it) does the same (`canonical`).
+/// user's Approve before, or from a session or instructions that know it) does the same.
 pub const START_CHAT: &str = "start_chat";
-
-/// HT-7: the name the catalog has for a tool: ask_you for start_chat, and any other name as it is.
-fn canonical(name: &str) -> &str {
-    if name == START_CHAT { ASK_YOU } else { name }
-}
 
 /// GA-341: why Claude Desktop can't ask the user in Hersir's chat (HT-7: by the tool's name now, and by the one before): it asks
 /// them in its own chat.
@@ -280,12 +243,6 @@ async fn call_desktop(st: &AppState, actor: &str, from: Stream<'_>, name: &str, 
 /// A tool that only reads (`ToolDef::read_only`): the gets, lists and reads, check_board and the memory reads.
 fn reads_only(name: &str) -> bool {
     catalog().iter().any(|t| t.name == name && t.read_only)
-}
-
-/// GA-407: a tool of the catalog that acts (one that doesn't only read), by either of its names (`canonical`); a name that is
-/// no tool isn't one, and gets "unknown tool".
-fn acts(name: &str) -> bool {
-    catalog().iter().any(|t| t.name == canonical(name) && !t.read_only)
 }
 
 /// The chat answer a call over MCP comes from: its run, and the tool use the client named for the call, if it did.
@@ -486,25 +443,11 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     if name == "archive_tasks" {
         write::archive_scope(&a)?;
     }
-    let mut cx = Cx { st, actor, thread, check, from, approved, desktop, hooked: false };
+    let cx = Cx { st, actor, thread, check, from, approved, desktop };
     // GA-351: from the Chief's turn that answers Claude Desktop, attach_file of a file outside the Chief's copies of the code
     // is refused at once, as Claude Desktop's own is, also in a chat where the call would wait for your Approve.
     if desktop == Desktop::Answering && name == "attach_file" {
         write::attachable(&cx, &a)?;
-    }
-    // GA-407: a chat where each call that acts waits for your Approve from the first (`chat::approve_each`): the Chief there
-    // has its CLI's full tools, which Hersir doesn't see. The tools that read run at once, and a call you approved runs,
-    // with every other rule in force. GA-418: with the Chief's tools from outside Hersir on Auto nothing waits there for
-    // that, as in any chat. GA-408: where the CLI's hook tells Hersir each tool before it runs, the session's rule: it runs at
-    // once (`Cx::hooked`) while the session used no tool from outside Hersir, or when you said yes to it in the CLI's own
-    // prompt after one; any other waits for your Approve.
-    if !approved && from.is_some() && acts(name) && let Some(t) = thread {
-        match crate::chat::approve_each(st, t, name, &a.0) {
-            crate::chat::Each::Chat => {}
-            crate::chat::Each::Waits(why) => return Err(cx.keep_each(name, &a, why)),
-            crate::chat::Each::Outside(tool) => return Err(cx.keep(name, &a, &tool)),
-            crate::chat::Each::Run => cx.hooked = true,
-        }
     }
     // A call you approved (GA-102) was kept because of that rule, so it doesn't apply to it; every other rule does.
     if NOT_AFTER_OUTSIDE.contains(&name) && let Some(tool) = cx.outside(name, &a).await? {
@@ -589,11 +532,6 @@ pub(crate) struct Cx<'a> {
     /// Chief's turn that answers a message from Claude Desktop (`Desktop::Answering`), in its chat. Either way Claude
     /// Desktop's limits hold (`Desktop::limits`).
     pub desktop: Desktop,
-    /// GA-408: Hersir already applied the rules about tools from outside Hersir to this call, through the CLI's hook
-    /// (`chat::Each::Run`): its session used none, or you said yes to the call in the CLI's own prompt after one. So
-    /// `outside` and `marked` find none; every other rule holds (an agent change that needs your OK, a hold only you take
-    /// off).
-    pub hooked: bool,
 }
 
 impl Cx<'_> {
@@ -605,7 +543,7 @@ impl Cx<'_> {
     /// (`chat::outside_auto`): nothing waits for the user's OK because of such a tool, so the calls of `NOT_AFTER_OUTSIDE`
     /// and `KEPT_SOMETIMES` run at once, no card goes on the hold that waits for the user's OK, and every other rule holds.
     pub async fn outside(&self, name: &str, a: &Args) -> Result<Option<String>, String> {
-        let Some(t) = self.thread.filter(|_| !self.approved && !self.hooked) else { return Ok(None) };
+        let Some(t) = self.thread.filter(|_| !self.approved) else { return Ok(None) };
         if crate::chat::outside_auto(self.st) {
             return Ok(None);
         }
@@ -617,7 +555,7 @@ impl Cx<'_> {
     /// on, a chat the Chief writes in from here (`write::ask_you`) is still marked with it, without a note, so it waits
     /// again once that is back on Ask for my OK. None outside a chat and for a call the user approved.
     pub fn marked(&self) -> Option<String> {
-        self.thread.filter(|_| !self.approved && !self.hooked).and_then(|t| crate::chat::used_outside(self.st, t))
+        self.thread.filter(|_| !self.approved).and_then(|t| crate::chat::used_outside(self.st, t))
     }
 
     /// Keeps the call `name` under the answer for the user to approve with one click or discard (GA-102, `pending::keep`),
@@ -628,21 +566,6 @@ impl Cx<'_> {
             None => Err("there is no chat to keep it in".into()),
         };
         not_run(name, tool, kept)
-    }
-
-    /// GA-407: keeps the call `name` for your Approve (`pending::keep`) in a chat where each call that acts waits for it
-    /// (`chat::approve_each`), under `why`, the tool from outside Hersir it names: what the call returns, for the Chief.
-    pub fn keep_each(&self, name: &str, a: &Args, why: &str) -> String {
-        let kept = match self.thread {
-            Some(t) => crate::pending::keep(self.st, self.actor, t, self.from.map(|s| s.run), name, &a.0, why).map(|_| ()),
-            None => Err("there is no chat to keep it in".into()),
-        };
-        match kept {
-            Ok(()) => format!("{name} wasn't run: here you have your CLI's full tools, so what you do in Hersir waits for the user's Approve. \
-                Hersir keeps the call for them to approve with one click. Tell them in a sentence what it does."),
-            Err(e) => format!("{name} wasn't run: here you have your CLI's full tools, so what you do in Hersir waits for the user's Approve, \
-                and Hersir couldn't keep the call for them ({e}). Tell the user what you would do, so they can do it themselves in Hersir."),
-        }
     }
 
     /// GA-323: keeps the call `name` (create_agent or update_agent) for the user's Approve, as it gives the agent `who` what
@@ -785,8 +708,8 @@ fn schema(props: &[(&str, &str, &str)], required: &[&str]) -> Value {
 }
 
 fn tool(name: &str, description: &str, props: &[(&str, &str, &str)], required: &[&str]) -> ToolDef {
-    // GA-408: by its name, as the CLI's hook tells them apart when Hersir doesn't answer (`gizai_mcp::hook::reads_only`)
-    let read_only = gizai_mcp::hook::reads_only(name);
+    let read_only = name.starts_with("get_") || name.starts_with("list_") || name.starts_with("read_") || name == "check_board"
+        || matches!(name, "memory_list" | "memory_search" | "memory_read");
     ToolDef { name: name.into(), description: description.into(), input_schema: schema(props, required), read_only, meta: None }
 }
 

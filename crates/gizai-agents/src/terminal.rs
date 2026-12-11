@@ -2,8 +2,8 @@
 //! written anywhere: no file, database row, log, Memory note or card gets what a terminal shows or is sent
 //! (docs/research/terminal.md §3.2, §5.5 and §5.6). Gizai's window is their only user; no agent or Chief tool
 //! reaches them. The app checks the folder first (src-tauri/src/terminal.rs).
-//! GA-407: the Chief's CLI runs in one too, started by the app in the Chief's own folder (src-tauri/src/chief_terminal.rs);
-//! `tree` gives its program's process tree, to which the app binds the CLI's key for Hersir's tools.
+//! GA-407: `tree` gives a terminal's process tree and `open_for` opens one for a client on this computer (`Place::Client`).
+//! The Chief in a terminal used them; since HT-4 there is no such Chief, and the app calls neither.
 //! - A terminal is portable-pty's pseudo-terminal (ConPTY on Windows) with a shell in it (`os::user_shell`), started in
 //!   an Editor folder with the environment it is given (`environment`).
 //! - Output: a thread per terminal reads up to 64 KB at a time and keeps the last 256 KB; another sends what came to the

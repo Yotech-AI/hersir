@@ -15,9 +15,7 @@
 //! stdin is open, answers by itself while Hersir is closed or refuses the token, and connects when Hersir opens. See
 //! `gizai_mcp::desktop`. Without `--desktop` nothing of that applies.
 //!
-//! GA-408: `hersir-mcp --hook <config>` and `hersir-mcp --status-line <config>` are the Chief's Claude Code's PreToolUse hook
-//! and status line when Hersir starts it in a terminal (`gizai_mcp::hook`, `gizai_mcp::status`): one question or one
-//! report each, with the socket and the key from the session's MCP config, and always exit code 0.
+//! HT-4: `--help` (or `-h`) prints `HELP` and exits with 0; it names the shim's two ways to run, and no other.
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 #[cfg(unix)]
@@ -38,15 +36,20 @@ fn var(name: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(format!("HERSIR_{name}")).filter(|v| !v.is_empty()).or_else(|| std::env::var_os(format!("GIZAI_{name}")))
 }
 
+/// What `hersir-mcp --help` prints: the shim's two ways to run.
+const HELP: &str = "hersir-mcp connects a coding CLI to Hersir's tools. Hersir starts it; you don't need to.
+
+Usage:
+  hersir-mcp            for a chat turn of the Chief, with HERSIR_SOCKET and HERSIR_TOKEN set by Hersir
+  hersir-mcp --desktop  for Claude Desktop, which keeps it running (Settings → MCP servers → Claude Desktop)
+  hersir-mcp --help     prints this
+";
+
 fn main() -> ExitCode {
-    // GA-408: the Chief's Claude Code that Hersir starts runs the shim as its PreToolUse hook and its status line, each with
-    // the session's MCP config, where they find the socket and the key (`gizai_mcp::hook`, `gizai_mcp::status`).
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    if args.first().is_some_and(|a| a == "--hook") {
-        return gizai_mcp::hook::run(&args);
-    }
-    if args.first().is_some_and(|a| a == "--status-line") {
-        return gizai_mcp::status::run(&args);
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        print!("{HELP}");
+        return ExitCode::SUCCESS;
     }
     let desktop = args.iter().any(|a| a == "--desktop");
     let (Some(socket), Some(token)) = (var("SOCKET"), var("TOKEN").and_then(|t| t.into_string().ok())) else {

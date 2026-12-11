@@ -271,19 +271,6 @@ where
     let thread = grant.scope.get("chat").and_then(|v| v.as_str()).map(str::to_string);
     let check = grant.scope.get("check").and_then(|v| v.as_str()).map(str::to_string);
     let run = grant.scope.get("run").and_then(|v| v.as_str()).map(str::to_string);
-    // GA-408: the hook or the status line of a chat's CLI, with its session's key: one question or one report, one answer
-    // line (`chat::hook_answer`), and never the tools. So they aren't held to the session's process tree: Claude Code starts
-    // them in a session of their own. What such a hello can do is tell Hersir a tool the session used (which only makes its
-    // calls wait for your OK) or its cost so far; a call it says you were asked about still has to come through the
-    // session's own MCP connection, which is held to the tree below.
-    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&hello)
-        && let Some(line) = crate::chat::hook_answer(&st, run.as_deref().filter(|_| thread.is_some()), &v)
-    {
-        let mut w = w;
-        let _ = w.write_all(line.as_bytes()).await;
-        let _ = w.shutdown().await;
-        return;
-    }
     // GA-266: a turn's token only from that turn's own processes (its Claude Code started the shim at the other end)
     if let Some(r) = &run && !st.chat.turns.admits(r, peer).await {
         return refuse(w, NOT_ITS_TURN).await;

@@ -6,10 +6,13 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-/// GA-433: Hersir's own MCP server's name in each MCP config Hersir writes for the Chief: a chat turn, a board check, its
-/// look at a question, and the terminal (`chief_terminal::SERVER`, also Codex's `mcp_servers.hersir`). Claude Code names
-/// its tools `mcp__hersir__<tool>`, and its prompts say "hersir – Create Task". Agents' runs don't get this server.
+/// GA-433: Hersir's own MCP server's name in each MCP config Hersir writes for the Chief: a chat turn, a board check and
+/// its look at a question (also Codex's `mcp_servers.hersir`). Claude Code names its tools `mcp__hersir__<tool>`
+/// (`HERSIR_TOOL`), and its prompts say "hersir – Create Task". Agents' runs don't get this server.
 pub const HERSIR: &str = "hersir";
+
+/// What Claude Code names the tools of Hersir's server by: `mcp__hersir__<tool>` (`HERSIR`).
+pub const HERSIR_TOOL: &str = "mcp__hersir__";
 
 /// GA-433: that server's name before GA-433. Chats, notifications and a CLI's init line from before still have it
 /// (`mcp__gizai__<tool>`), so what reads them takes it too. No server in Settings → MCP servers can take either name.
@@ -18,6 +21,14 @@ pub const HERSIR_BEFORE: &str = "gizai";
 /// GA-433: whether `name`, a server in a CLI's init line, is Hersir's own: `hersir`, or `gizai` from before.
 pub fn is_hersir(name: &str) -> bool {
     name == HERSIR || name == HERSIR_BEFORE
+}
+
+/// Hersir's tool that `tool_name` names (`mcp__hersir__<tool>`, `HERSIR_TOOL`), without the prefix: none for any other
+/// name, nor for one that only looks like it (`mcp__hersir___x`, `mcp__hersir__a__x`), as Hersir's chat counts it.
+///
+/// GA-433: it goes by the name Claude Code gives the tool now, so `mcp__gizai__<tool>` (the name until GA-433) isn't one.
+pub fn hersir_tool(tool_name: &str) -> Option<&str> {
+    tool_name.strip_prefix(HERSIR_TOOL).filter(|t| !t.is_empty() && !t.starts_with('_') && !t.contains("__"))
 }
 
 /// The prompt line every agent with an outside MCP server, web search, fetching pages or the browser on gets.
