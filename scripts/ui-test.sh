@@ -282,7 +282,7 @@ DATA=$PWD/.devdata/uitest ROUTE=memory/graph MODE="memory:graph-b $GRAPH" script
 DATA=$PWD/.devdata/uitest ROUTE=memory/graph MODE="memory:graph-c $GRAPH" scripts/smoke-cage.sh || fail=1
 DATA=$PWD/.devdata/uitest ROUTE=memory/graph MODE="memory:graph-d $GRAPH" scripts/smoke-cage.sh || fail=1
 fresh
-rm -rf .devdata/uitest-changes .devdata/uitest-changes.wt && mkdir -p .devdata/uitest-changes
+rm -rf .devdata/uitest-changes && mkdir -p .devdata/uitest-changes
 CHG=$(source scripts/env.sh && cargo run -q -p gizai-core --example prep_changes -- .devdata/uitest "$PWD/.devdata/uitest-changes")
 DATA=$PWD/.devdata/uitest ROUTE="task/${CHG%% *}/changes" MODE="changes-a:$CHG" scripts/smoke-cage.sh || fail=1
 DATA=$PWD/.devdata/uitest ROUTE="task/${CHG%% *}" MODE="changes-b:$CHG" scripts/smoke-cage.sh || fail=1
