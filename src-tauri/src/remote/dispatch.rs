@@ -380,6 +380,7 @@ remote_commands! {
     // The Chief's chat and approvals (as they are; approvals not for *Board and chat only*; `send_chat` below)
     read list_chat_threads = commands::list_chat_threads [st] (limit: Option<usize>);
     read get_chat_thread = commands::get_chat_thread [st] (thread_id: String);
+    read main_chat = commands::main_chat [st] ();
     read pinned_chats = commands::pinned_chats [st] ();
     write pin_chat = commands::pin_chat [app st] (thread_id: String) @ Chat(thread_id);
     write unpin_chat = commands::unpin_chat [app st] (thread_id: String) @ Chat(thread_id);

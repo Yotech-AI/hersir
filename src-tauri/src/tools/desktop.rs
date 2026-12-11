@@ -62,8 +62,9 @@ pub(super) fn chief_reply_def() -> ToolDef {
 }
 
 /// ask_chief: `message` goes to the Chief in the chat `thread`, else in the chat From Claude Desktop (made the first time,
-/// the same one after that, `core_chat::desktop_thread`). It starts a Chief turn, or waits in the chat's queue while one
-/// runs, as a message you send in Hersir does, marked as from Claude Desktop (GA-351). Answers at once, without waiting
+/// the same one after that, `core_chat::desktop_thread`). HT-6: `thread` is that chat or the one you write in yourself; any
+/// other is an earlier chat and refused (`chat::EARLIER_CHAT`). It starts a Chief turn, or waits in the chat's queue while
+/// one runs, as a message you send in Hersir does, marked as from Claude Desktop (GA-351). Answers at once, without waiting
 /// for the turn.
 pub(super) async fn ask_chief(st: &AppState, a: &Args) -> Result<Value, String> {
     let message = a.req("message")?;

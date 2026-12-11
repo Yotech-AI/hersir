@@ -37,6 +37,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   agent_notes: ["docs", "actors", "team", "teams", "tasks", "runs", "chat_messages"],
   list_chat_threads: CHATS,
   get_chat_thread: CHATS,
+  main_chat: CHATS,
   pinned_chats: [...CHATS, "chat_pins"],
   list_runs: ["runs", "tasks", "actors"],
   agent_runs: ["runs", "tasks", "actors"],

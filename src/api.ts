@@ -537,6 +537,9 @@ export const onRowsChanged = (cb: (table: string) => void): Promise<UnlistenFn> 
 export const listChatThreads = (limit?: number) => invoke<T.ChatThread[]>("list_chat_threads", { limit: limit ?? null });
 /** One chat, also one older than those in Recent (opened from the Archive). */
 export const getChatThread = (threadId: string) => invoke<T.ChatThread>("get_chat_thread", { threadId });
+/** HT-6: the one chat you write in: the same one each time, also after a restart, and made when you wrote in no chat yet.
+ *  Every other chat is an earlier chat, there to read. */
+export const mainChat = () => invoke<T.ChatThread>("main_chat");
 /** Chat → Pinned (GA-257): the pinned chats, the most recently pinned first, also those older than the ones in Recent. */
 export const pinnedChats = () => invoke<T.ChatThread[]>("pinned_chats");
 /** Pin to the top: the chat shows under Pinned, at the top, until it is unpinned. */
@@ -556,9 +559,10 @@ export const chatMessages = (threadId: string) => invoke<T.ChatMessage[]>("chat_
  *  hold anywhere in the chat. Not in lib/tables' READS: useChat asks for it itself and keeps what it has. */
 export const chatMessagesPage = (threadId: string, at: { limit?: number; before?: string; after?: string } = {}) =>
   invoke<T.ChatPage>("chat_messages_page", { threadId, limit: at.limit ?? null, before: at.before ?? null, after: at.after ?? null });
-/** Sends a message (a new thread when threadId is null) and starts the answer; resolves with the thread id. */
-/** Sends a message (queued while the Team Lead answers in the chat); a new chat runs on `cli` when one was picked. `files`:
- *  paths of files added to the message, which go with it (the text may be empty then); one that can't be read fails the send. */
+/** Sends a message in the chat with the Chief (`mainChat`) and starts the answer (queued while the Chief answers there);
+ *  resolves with the thread id. `threadId` names that chat or is null; with null it runs on `cli` from now on when one was
+ *  picked. An earlier chat is refused: "This is an earlier chat. Write in the chat with the Chief." `files`: paths of files
+ *  added to the message, which go with it (the text may be empty then); one that can't be read fails the send. */
 export const sendChat = (threadId: string | null, text: string, cli?: string | null, files: string[] = []) =>
   invoke<string>("send_chat", { threadId, text, cli: cli ?? null, files });
 /** Which picked or dropped paths can be added to a chat message, and a plain sentence for each that can't (a folder, over 1 GB). */
