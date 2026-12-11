@@ -382,6 +382,30 @@ fn if_there(c: &rusqlite::Connection, id: Option<String>) -> Result<Option<Strin
     }
 }
 
+/// HT-4: the settings the Chief in a terminal kept (GA-407, GA-408, GA-431), which Hersir no longer has: the chat of its
+/// default session, the chats of its named sessions, and its CLI sessions that used a tool from outside Hersir.
+pub const TERMINAL_SETTINGS: [&str; 3] = ["chief_terminal_chat", "chief_terminal_chats", "chief_terminal_marks"];
+
+/// Set once `delete_terminal_settings` ran on this database: when, and how many settings it deleted.
+pub const TERMINAL_SETTINGS_DELETED: &str = "terminal_chief_deleted";
+
+/// HT-4, once per database: the settings of the Chief in a terminal (`TERMINAL_SETTINGS`) go. Its chats stay, as earlier
+/// chats to read, with their titles ("Chief in the terminal", "Chief in the terminal · DSO") and messages. A snapshot from
+/// before brings the settings back without the mark, so they go at the start after the restore. Returns how many it deleted.
+pub fn delete_terminal_settings(db: &Db) -> Result<usize> {
+    if crate::settings::get::<Value>(db, TERMINAL_SETTINGS_DELETED)?.is_some() {
+        return Ok(0);
+    }
+    db.write(None, |w| {
+        let mut deleted = 0;
+        for key in TERMINAL_SETTINGS {
+            deleted += w.conn().execute("DELETE FROM settings WHERE key=?1", [key])?;
+        }
+        crate::settings::set_in(w, TERMINAL_SETTINGS_DELETED, &serde_json::json!({"at": ids::now_ms(), "deleted": deleted}))?;
+        Ok(deleted)
+    })
+}
+
 /// GA-351: who a message of yours came from, in its meta (`from`), when it came from Claude Desktop's ask_chief: saved as
 /// yours, but the Chief's answer to it has Claude Desktop's limits, and a path in it isn't one you named.
 pub const CLAUDE_DESKTOP: &str = "claude-desktop";

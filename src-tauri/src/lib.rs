@@ -338,6 +338,13 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
         Ok(n) => eprintln!("hersir: deleted the terminal app's key, which nothing uses any more (tokens: {n})"),
         Err(e) => eprintln!("hersir: deleting the terminal app's key failed: {e}"),
     }
+    // HT-4, once: Hersir has no Chief in a terminal any more, so its settings go (`chat::TERMINAL_SETTINGS`). Its chats stay,
+    // as earlier chats to read.
+    match gizai_core::chat::delete_terminal_settings(&db) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("hersir: deleted the settings of the Chief in a terminal, which nothing uses any more (settings: {n})"),
+        Err(e) => eprintln!("hersir: deleting the settings of the Chief in a terminal failed: {e}"),
+    }
     // Memory (GA-258), once: the Chief's notes move from Team Lead/ to Chief/ and the links to them follow, after a backup
     // of the database (backups/gizai-before-chief-folder-<time>.db). When it fails, nothing moves: the next start tries again.
     match gizai_core::memory::lead_folder_to_chief(&db, &seed.you_id, || backup_data_dir(&dir, "before-chief-folder").map(|_| ())) {
