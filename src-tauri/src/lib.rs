@@ -334,6 +334,13 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
         Ok(n) => eprintln!("hersir: named {n} lead agents Chief (they had the old default name)"),
         Err(e) => eprintln!("hersir: naming the lead agent Chief failed: {e}"),
     }
+    // HT-3, once: Hersir has no terminal app any more, so the key it signed in with goes (its rows in `api_tokens`), before
+    // the socket listens (`mcp::start`).
+    match gizai_core::tokens::delete_terminal_keys(&db) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("hersir: deleted the terminal app's key, which nothing uses any more (tokens: {n})"),
+        Err(e) => eprintln!("hersir: deleting the terminal app's key failed: {e}"),
+    }
     // Memory (GA-258), once: the Chief's notes move from Team Lead/ to Chief/ and the links to them follow, after a backup
     // of the database (backups/gizai-before-chief-folder-<time>.db). When it fails, nothing moves: the next start tries again.
     match gizai_core::memory::lead_folder_to_chief(&db, &seed.you_id, || backup_data_dir(&dir, "before-chief-folder").map(|_| ())) {

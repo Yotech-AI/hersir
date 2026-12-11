@@ -3,11 +3,11 @@
 //! environment, and dies with the turn (revoked or expired). GA-338: a lasting one for Claude Desktop (`mint_lasting`),
 //! with no expiry, until it is revoked. Only the sha256 is stored.
 use rusqlite::OptionalExtension;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::db::Db;
-use crate::{Error, Result, ids};
+use crate::{Error, Result, ids, settings};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TokenGrant {
@@ -110,5 +110,24 @@ pub const KEEP_DEAD_MS: i64 = 24 * 60 * 60 * 1000;
 pub fn prune(db: &Db, now_ms: i64) -> Result<usize> {
     db.write(None, |w| {
         Ok(w.conn().execute("DELETE FROM api_tokens WHERE revoked_at < ?1 OR expires_at < ?1", [now_ms - KEEP_DEAD_MS])?)
+    })
+}
+
+/// Set once `delete_terminal_keys` ran on this database: when, and how many tokens it deleted.
+const TERMINAL_KEYS_DELETED: &str = "terminal_keys_deleted";
+
+/// HT-3, once per database: the key of the terminal app of 0.23.0 and 0.24.0, which Hersir no longer has, opens nothing any
+/// more. Its tokens, a lasting one and those it replaced (the scope `{"client":"terminal"}`), are deleted, and so is
+/// `terminal_key_used`, the setting that said when it was last used. A snapshot of one of those versions brings its own
+/// back, without the mark, so they go at the start after the restore. Returns how many tokens it deleted.
+pub fn delete_terminal_keys(db: &Db) -> Result<usize> {
+    if settings::get::<Value>(db, TERMINAL_KEYS_DELETED)?.is_some() {
+        return Ok(0);
+    }
+    db.write(None, |w| {
+        let deleted = w.conn().execute("DELETE FROM api_tokens WHERE scopes_json=?1", [json!({"client": "terminal"}).to_string()])?;
+        w.conn().execute("DELETE FROM settings WHERE key='terminal_key_used' AND org_id=''", [])?;
+        settings::set_in(w, TERMINAL_KEYS_DELETED, &json!({"at": ids::now_ms(), "deleted": deleted}))?;
+        Ok(deleted)
     })
 }
