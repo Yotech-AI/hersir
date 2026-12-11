@@ -48,6 +48,7 @@ mod lasting_tokens_test;
 mod lead_folder_test;
 mod lead_merges_core_test;
 mod limits_test;
+mod main_chat_test;
 mod memory_groups_test;
 mod memory_import_test;
 mod memory_page_test;
