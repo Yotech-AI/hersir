@@ -1025,9 +1025,9 @@ fn mark_answered(w: &Writer, thread_id: &str, meta: Option<&Value>) -> Result<()
 
 /// HT-7, when Hersir starts: each chat the Chief started before it asked you in the main chat, and that still waits for you,
 /// becomes one item there, with its title, kind and cards, the Chief's messages in it as its text, and when it last asked. The
-/// main chat is the one `main_thread` gives. The old chat no longer waits and stays to read; when it used a tool from outside
-/// Hersir, the main chat is marked with that tool, as the text may carry what it returned. Returns how many there were; none
-/// the next time, as none waits any more.
+/// main chat is the one `main_thread` gives; it keeps its place in the list, as nothing new was asked. The old chat no longer
+/// waits and stays to read; when it used a tool from outside Hersir, the main chat is marked with that tool, as the text may
+/// carry what it returned. Returns how many there were; none the next time, as none waits any more.
 pub fn lead_chats_to_items(db: &Db, you: &str) -> Result<usize> {
     let mut chats = waiting_lead_chats(db)?;
     chats.sort_by_key(|t| t.updated_at);
@@ -1039,10 +1039,12 @@ pub fn lead_chats_to_items(db: &Db, you: &str) -> Result<usize> {
                             body_md: if said.is_empty() { t.title.clone() } else { said.join("\n\n") }, ..Default::default() };
         let outside = outside_tool(db, &t.id)?;
         db.write(Some(&t.agent_id), |w| {
+            let at: i64 = w.conn().query_row("SELECT updated_at FROM chat_threads WHERE id=?1", [&main], |r| r.get(0))?;
             if let Some(tool) = &outside {
                 mark_in(w, &main, tool)?;
             }
             insert_item(w, &t.agent_id, &main, &new, &[], Some((&t.id, t.updated_at)))?;
+            w.conn().execute("UPDATE chat_threads SET updated_at=?2 WHERE id=?1", rusqlite::params![main, at])?;
             w.conn().execute("UPDATE chat_threads SET dismissed_at=?2 WHERE id=?1", rusqlite::params![t.id, ids::now_ms()])?;
             w.update("chat_threads", &t.id, serde_json::json!({"item": true}))
         })?;
