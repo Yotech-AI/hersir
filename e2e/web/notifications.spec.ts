@@ -30,7 +30,6 @@ test.use({ channel: [async ({ browserName }, use) => { await use(browserName ===
 
 const subtle = webcrypto.subtle;
 const SIZES = [{ width: 375, height: 812 }, { width: 430, height: 932 }] as const;
-const unique = (what: string) => `${what} ${randomBytes(6).toString("hex")}`;
 const origin = (page: Page) => new URL(page.url()).origin;
 
 async function control<T>(request: APIRequestContext, path: string): Promise<T> {
@@ -63,21 +62,19 @@ test.afterEach(async ({ page }) => {
 async function openChat(page: Page, at = "/") {
   await page.goto(at);
   await expect(page).toHaveURL(/#\/chat/);
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText("Ask the Chief on PC. @ names a project")).toBeVisible({ timeout: 45_000 });
 }
 
 /** The worker, active: its script's address. */
 const workerReady = (page: Page) => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? null);
 
-/** A new chat with the Chief on PC: its id. */
-async function newChat(page: Page, text: string): Promise<string> {
-  await openChat(page);
-  await page.locator(".composer-editor .cm-content").click();
-  await page.keyboard.insertText(text);
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/#\/chat\/(?!new$)[^/]+$/, { timeout: 30_000 });
-  await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout: 30_000 });
-  return decodeURIComponent(new URL(page.url()).hash.replace("#/chat/", ""));
+/** HT-10: the Chief asks "Question <word>" in the one chat on PC (web_host's POST /item), an item that waits for you, as a
+ *  push about it says: the item's id, and the address a push about it opens (#/chat?item=<id>, HT-7). */
+async function askedItem(request: APIRequestContext, word: string): Promise<{ id: string; url: string }> {
+  const r = await request.post(`${CONTROL}/item?word=${word}`);
+  expect(r.ok(), await r.text()).toBe(true);
+  const { id } = (await r.json()) as { id: string };
+  return { id, url: `#/chat?item=${id}` };
 }
 
 // ---- sealing a push as PC does (GA-399), with the device's own secret: X25519 gives both sides the same ----
@@ -170,10 +167,12 @@ test("the service worker at /sw.js keeps the build's page and files, and without
 test.describe("pushes", () => {
   test.skip(({ browserName }) => browserName !== "chromium", "CDP's ServiceWorker.deliverPushMessage is Chromium's");
 
-  test("a push sent while the PWA is closed shows PC's title and body; the address a tap opens shows that chat", async ({ page, context, request }) => {
+  test("a push sent while the PWA is closed shows PC's title and body; the address a tap opens shows the one chat at the item it is about", async ({ page, context, request }) => {
     const ready = await control<{ hostId: string }>(request, "/ready");
-    const text = unique("Pushes while closed");
-    const chat = await newChat(page, text);
+    const word = randomBytes(6).toString("hex");
+    const text = `Question ${word}`;
+    const asked = await askedItem(request, word);
+    await openChat(page);
     await workerReady(page);
     const scope = `${origin(page)}/`;
     await context.grantPermissions(["notifications"], { origin: origin(page) });
@@ -182,27 +181,31 @@ test.describe("pushes", () => {
     // the PWA closed: only a blank page left
     const blank = await context.newPage();
     await page.close();
-    const push = { kind: "leadAsks", title: `PC: The Chief asks: ${text}`, body: "Question about GA-400", url: `#/chat/${chat}`, host: ready.hostId };
+    const push = { kind: "leadAsks", title: `PC: The Chief asks: ${text}`, body: "Question about GA-400", url: asked.url, host: ready.hostId };
     await deliver(blank, scope, await sealed(push));
     await expect.poll(() => notifications(context, scope), { timeout: 15_000 }).toEqual([{
-      title: push.title, body: "Question about GA-400", tag: `${ready.hostId}:#/chat/${chat}`, data: { url: `#/chat/${chat}`, host: ready.hostId },
+      title: push.title, body: "Question about GA-400", tag: `${ready.hostId}:${asked.url}`, data: { url: asked.url, host: ready.hostId },
     }]);
 
-    // with no PWA open a tap opens /?hersir.host=<PC>#/chat/<id> (sw.test.ts): that chat, on PC
+    // with no PWA open a tap opens /?hersir.host=<PC>#/chat?item=<id> (sw.test.ts): the one chat on PC at that item, with
+    // what the Chief asks in it and above the text box what your next message answers
     const tapped = await context.newPage();
-    await tapped.goto(`${scope}?hersir.host=${ready.hostId}#/chat/${chat}`);
-    await expect(tapped.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout: 45_000 });
-    await expect(tapped).toHaveURL(new RegExp(`#/chat/${chat}$`));
+    await tapped.goto(`${scope}?hersir.host=${ready.hostId}${asked.url}`);
+    await expect(tapped.getByRole("group", { name: "What you answer" })).toContainText(text, { timeout: 45_000 });
+    await expect(tapped.getByText(`Shall I go on with ${word}?`)).toBeInViewport({ timeout: 30_000 });
+    await expect(tapped.getByText("Ask the Chief on PC. @ names a project")).toBeVisible();
+    await expect(tapped.getByText("An earlier chat. Read only.")).toHaveCount(0);
+    await expect(tapped).toHaveURL(new RegExp(`#/chat\\?item=${asked.id}$`));
     await tapped.close();
     await blank.close();
   });
 
-  test("a tap while the PWA is open: the worker's message switches it to that chat", async ({ page, context, request }) => {
+  test("a tap while the PWA is open: the worker's message switches it to the one chat at the item the push is about", async ({ page, context, request }) => {
     const ready = await control<{ hostId: string }>(request, "/ready");
-    const text = unique("Tap while open");
-    const chat = await newChat(page, text);
+    const word = randomBytes(6).toString("hex");
+    const asked = await askedItem(request, word);
     await page.goto("/#/chat");
-    await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText("Ask the Chief on PC. @ names a project")).toBeVisible({ timeout: 45_000 });
     await workerReady(page);
     const w = context.serviceWorkers().find((x) => x.url().startsWith(origin(page)));
     expect(w, "the worker").toBeTruthy();
@@ -210,9 +213,10 @@ test.describe("pushes", () => {
     await w!.evaluate(async ({ host, url }) => {
       const clients = (self as unknown as { clients: { matchAll(o: object): Promise<{ postMessage(m: unknown): void }[]> } }).clients;
       for (const c of await clients.matchAll({ type: "window", includeUncontrolled: true })) c.postMessage({ type: "hersir-open", host, url });
-    }, { host: ready.hostId, url: `#/chat/${chat}` });
-    await expect(page).toHaveURL(new RegExp(`#/chat/${chat}$`));
-    await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout: 30_000 });
+    }, { host: ready.hostId, url: asked.url });
+    await expect(page).toHaveURL(new RegExp(`#/chat\\?item=${asked.id}$`));
+    await expect(page.getByRole("group", { name: "What you answer" })).toContainText(`Question ${word}`, { timeout: 30_000 });
+    await expect(page.getByText(`Shall I go on with ${word}?`)).toBeVisible({ timeout: 30_000 });
   });
 
   test("a push it can't open still shows GA-321's fallback: Hersir: something on PC needs you", async ({ page, context, request }) => {

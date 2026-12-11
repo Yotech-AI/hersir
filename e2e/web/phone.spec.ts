@@ -1,14 +1,17 @@
 // The PWA on a phone (GA-398 QA; design/hersir-phone.md, GA-321's P9, P10 and P14), in Chromium and WebKit with
 // Playwright's mobile emulation (a touch screen, isMobile, 375 × 812 and 430 × 932), against PC through the fake Hersir
-// Cloud as chat.spec.ts (playwright.config.ts starts both). Under 600px the web app shows the chats' list, then one chat
-// full screen with Back; its message box stays above the keyboard; Take a photo, Add photos and Add files send what is
+// Cloud as chat.spec.ts (playwright.config.ts starts both). Under 600px the web app shows the one chat (HT-10) full screen,
+// with the computer chip and Chat at the top: no list of chats, no New chat; Earlier chats, from the link above its first
+// message, with Back, and an earlier chat to read with Back and its title; a push about an item (#/chat?item=<id>) opens
+// the chat at that item; its message box stays above the keyboard; Take a photo, Add photos and Add files send what is
 // picked up to PC with the message; the Chief's waiting calls have Approve and Discard full width, a held card's OK too,
 // and PC acts on each tap; a card link says Open this on a computer.; every touch target is at least 44px.
 //
 // A call that waits for your OK and a held card need a chat that used a tool from outside Hersir (GA-261): web_host's
 // `POST /mark?thread=<id>` marks one, `GET /pending?thread=<id>` gives its kept calls and `GET /task?id=<KEY-n>` a card's
 // hold. The fake Claude Code's FAKE_REMEMBER calls memory_append (kept there for your OK), and "create task <title> in
-// KADE" creates a card (held there).
+// KADE" creates a card (held there). HT-10: `POST /unmark?thread=<id>` takes the mark off the one chat again; `POST
+// /earlier?word=<w>` makes an earlier chat and `POST /item?word=<w>[&thread=<id>]` has the Chief ask something there.
 import { createHash, randomBytes } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
@@ -59,12 +62,17 @@ const topTitle = (page: Page) => page.locator(".phone-top .phone-title");
 const composer = (page: Page) => page.locator(".composer-editor .cm-content");
 const sendButton = (page: Page) => page.locator(".phone-composer-foot").getByRole("button", { name: "Send", exact: true });
 
-/** Opens the web app on the phone: the chats' list, once PC's Chief is there. */
-async function openList(page: Page, theme: "dark" | "light" = "dark") {
+const backButton = (page: Page) => page.locator(".phone-top").getByRole("button", { name: "Back", exact: true });
+/** What sits at the top bar's left: the chip (its aria-label starts with PC) or Back. */
+const leftOfTop = (page: Page) => page.locator(".phone-top").evaluate((e) => e.firstElementChild?.getAttribute("aria-label") ?? e.firstElementChild?.className ?? null);
+
+/** Opens the web app on the phone: the one chat (HT-10), once PC's Chief is there: the chip and Chat at the top. */
+async function openChat(page: Page, theme: "dark" | "light" = "dark") {
   await page.goto("/");
   await expect(page).toHaveURL(/#\/chat$/);
   await expect(phone(page)).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(".phone-top").getByRole("link", { name: "New chat", exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+  await expect(topTitle(page)).toHaveText("Chat");
   await setTheme(page, theme);
 }
 
@@ -72,14 +80,25 @@ async function setTheme(page: Page, theme: "dark" | "light") {
   await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
 }
 
-/** New chat from the list's top bar, then the first message with Send: the chat's id. */
-async function newChat(page: Page, text: string): Promise<string> {
-  await page.locator(".phone-top").getByRole("link", { name: "New chat", exact: true }).tap();
-  await expect(page).toHaveURL(/#\/chat\/new$/);
-  await expect(topTitle(page)).toHaveText("New chat");
+/** `text` with Send in the one chat, and the Chief's answer: the id of the chat on PC it went in. The address stays #/chat. */
+async function say(page: Page, request: APIRequestContext, text: string, answer: string | RegExp = "Here is the overview."): Promise<string> {
   await sendText(page, text);
-  await expect(page).toHaveURL(/#\/chat\/(?!new$)[^/]+$/, { timeout: 30_000 });
-  return new URL(page.url()).hash.split("/").at(-1)!;
+  await answered(page, text, answer);
+  await expect(page).toHaveURL(/#\/chat$/);
+  return threadWith(request, text);
+}
+
+/** The id of PC's chat with a message that says `text`. */
+async function threadWith(request: APIRequestContext, text: string): Promise<string> {
+  let id = "";
+  await expect.poll(async () => (id = (await control<Thread[]>(request, "/chat")).find((t) => t.messages.some((m) => m.text === text))?.id ?? ""),
+    { timeout: 30_000 }).not.toBe("");
+  return id;
+}
+
+/** An earlier chat on PC (web_host's POST /earlier): its id, its title ("Earlier chat <word>") and the one you write in. */
+async function earlierChat(request: APIRequestContext): Promise<{ id: string; title: string; main: string }> {
+  return control(request, `/earlier?word=${randomBytes(6).toString("hex")}`, "POST");
 }
 
 /** Types `text` in the message box and taps Send (Enter is a new line on a phone). */
@@ -90,11 +109,13 @@ async function sendText(page: Page, text: string) {
   await sendButton(page).tap();
 }
 
-/** The Chief's answer to `text` is done in the page: its "Here is the overview." or "Done: …", and no Stop. */
+/** The Chief's answer to `text` is done in the page: its "Here is the overview." or "Done: …" in the chat's last group, and
+ *  no Stop. (HT-10: the one chat holds the answers to every test's messages before, so it is the last group that answers.) */
 async function answered(page: Page, text: string, answer: string | RegExp = "Here is the overview.") {
   const mine = page.locator(".chat-group.user").filter({ hasText: text.slice(0, 60) });
   await expect(mine).toHaveCount(1, { timeout: 30_000 });
-  await expect(page.locator(".chat-group.agent").filter({ hasText: answer }).last()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".chat-group").last()).toHaveClass(/\bagent\b/, { timeout: 30_000 });
+  await expect(page.locator(".chat-group").last()).toContainText(answer, { timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 30_000 });
 }
 
@@ -162,31 +183,32 @@ for (const size of SIZES) {
   test.describe(`${size.width} × ${size.height}`, () => {
     test.use({ viewport: size });
 
-    test("the chats' list (P9) in dark and light: Chat, New chat, RECENT rows with their time, and Archive at the foot; a chat has no More (pins are gone, HT-9)", async ({ page }, info) => {
-      await openList(page);
-      // a chat to list: New chat, a message, Back
-      const text = unique("A chat for the list");
-      await newChat(page, text);
-      await answered(page, text);
-      await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
-      await expect(page).toHaveURL(/#\/chat$/);
-
+    test("the one chat (HT-10) in dark and light: the chip at the top bar's left and Chat; no list of chats, no New chat, no Archive; Send stays in #/chat and makes no new chat", async ({ page, request }, info) => {
+      await openChat(page);
       // only the phone's layout: no sidebar, no desktop topbar, no chat list island or side island
       await expect(page.locator("#sidebar, .topbar, .chat-threads, .chat-side-in")).toHaveCount(0);
-      await expect(topTitle(page)).toHaveText("Chat");
-      const list = page.getByRole("navigation", { name: "Chats" });
-      await expect(list.locator(".nav-label").filter({ hasText: /^Recent$/i })).toBeVisible();
-      // HT-6: what you write goes in the one chat with the Chief, also from New chat
-      const chat = "Chat with the Chief";
-      const row = list.locator("a.phone-th").filter({ hasText: chat });
-      await expect(row).toHaveCount(1);
-      await expect(row).toBeVisible();
-      await expect(row.locator(".phone-th-when")).not.toBeEmpty();
-      await expect(list.getByRole("link", { name: "Archive", exact: true })).toBeVisible();
-      // RECENT shows in capitals as drawn (t-nav-label)
-      expect(await list.locator(".nav-label").first().evaluate((e) => getComputedStyle(e).textTransform)).toBe("uppercase");
+      // HT-10: the chats' list, New chat and the Archive are gone; the top bar is the chip and Chat, nothing else
+      await expect(page.getByRole("navigation", { name: "Chats" })).toHaveCount(0);
+      await expect(page.locator(".phone-threads, .phone-th")).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "New chat", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Archive", exact: true })).toHaveCount(0);
+      expect(await leftOfTop(page)).toMatch(/^PC: Connected/);
+      await expect(page.locator(".phone-top a, .phone-top button:not(.web-chip)")).toHaveCount(0);
+      await expect(page.locator(".composer-editor")).toBeVisible();
 
-      // the frame: the top bar 44 high on the background, the island 6px from the sides, the rows across the island
+      // what you write goes in the one chat: the address stays #/chat in the same step, and PC makes no new chat
+      const chats = (await control<Thread[]>(request, "/chat")).length;
+      const steps = await page.evaluate(() => history.length);
+      const text = unique("In the one chat");
+      const id = await say(page, request, text);
+      const next = unique("Still the one chat");
+      expect(await say(page, request, next), "the next message goes in the same chat").toBe(id);
+      expect(await page.evaluate(() => history.length)).toBe(steps);
+      expect((await control<Thread[]>(request, "/chat")).length, "no new chat on PC").toBe(chats);
+      await expect(topTitle(page)).toHaveText("Chat");
+      await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1);
+
+      // the frame: the top bar 44 high on the background, the island 6px from the sides, the chat full screen in it
       const top = await box(page.locator(".phone-top"));
       expect(top.height).toBe(TOUCH);
       const island = await box(page.locator(".phone-island"));
@@ -194,98 +216,91 @@ for (const size of SIZES) {
       expect(island.x + island.width).toBeCloseTo(size.width - 6, 0);
       expect(island.y).toBeCloseTo(top.y + top.height, 0);
       expect(island.y + island.height).toBeLessThanOrEqual(size.height);
-      expect((await box(row)).height).toBeGreaterThanOrEqual(TOUCH);
-
-      // HT-9: pins are gone: a chat's top bar is Back and its title, and the list has no PINNED
-      await row.tap();
-      await expect(page).toHaveURL(/#\/chat\/[^/]+$/);
-      await expect(topTitle(page)).toHaveText(chat);
-      await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1);
-      await expect(page.locator(".phone-top").getByRole("button")).toHaveCount(1);
-      await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
-      await expect(list.locator(".nav-label")).toHaveText([/^Recent$/i]);
-      await expect(list.locator("a.phone-th").first()).toContainText(chat);
+      const composerBox = await box(page.locator(".chat-composer"));
+      expect(composerBox.y + composerBox.height).toBeCloseTo(island.y + island.height, 0);
 
       for (const theme of ["dark", "light"] as const) {
         await setTheme(page, theme);
         // the island is the theme's island, the background its canvas: they differ, and light is light
         const [islandBg, bodyText] = await page.evaluate(() => [getComputedStyle(document.querySelector(".phone-island")!).backgroundColor,
-          getComputedStyle(document.querySelector(".phone-th-title")!).color]);
+          getComputedStyle(document.querySelector(".phone-island")!).color]);
         const lum = (c: string) => { const [r, g, b] = c.match(/[\d.]+/g)!.map(Number); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
         if (theme === "light") expect(lum(islandBg)).toBeGreaterThan(lum(bodyText));
         else expect(lum(islandBg)).toBeLessThan(lum(bodyText));
         expect.soft(await smallTargets(page), `${theme}: every touch target at least 44px`).toEqual([]);
-        await page.screenshot({ path: info.outputPath(`p9-${size.width}-${theme}.png`) });
+        await page.screenshot({ path: info.outputPath(`ht10-chat-${size.width}-${theme}.png`) });
       }
     });
 
-    test("each row's last line (P9): The Chief: <answer>, then You: <text> while it isn't answered, one line in t-small text-2, the row 62 high", async ({ page }) => {
-      await openList(page);
-      const text = unique("Last line");
-      await newChat(page, text);
-      await answered(page, text);
-      await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
-      await expect(page).toHaveURL(/#\/chat$/);
-      const row = page.getByRole("navigation", { name: "Chats" }).locator("a.phone-th").filter({ hasText: text });
-      await expect(row).toHaveCount(1);
-      const last = row.locator(".phone-th-last");
-      await expect(last).toHaveText("The Chief: Here is the overview.", { timeout: 30_000 });
-      // under the title, a row without a badge 62 high as drawn
-      await expect(row.locator(".phone-th-badge")).toHaveCount(0);
-      expect((await box(last)).y).toBeGreaterThanOrEqual((await box(row.locator(".phone-th-title"))).y + 18);
-      expect(Math.round((await box(row)).height)).toBe(62);
-      // RECENT and the Archive row at the list's foot, as tall as in a list that fits
-      const list = page.getByRole("navigation", { name: "Chats" });
-      const recent = list.locator(".nav-label").filter({ hasText: /^Recent$/i });
-      const archive = list.getByRole("link", { name: "Archive", exact: true });
-      const recentHeight = Math.round((await box(recent)).height);
-      const archiveHeight = Math.round((await box(archive)).height);
-      expect(recentHeight).toBeGreaterThan(0);
-      expect(archiveHeight).toBeGreaterThanOrEqual(TOUCH);
-      // more chats than fit (a shorter screen, so it doesn't hang on how many chats the run made): the list scrolls, and
-      // each row keeps its 62 and its last line, not squeezed to 44
-      await page.setViewportSize({ width: size.width, height: 160 });
-      await expect.poll(() => page.locator(".phone-threads").evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(true);
-      await row.scrollIntoViewIfNeeded();
-      expect(Math.round((await box(row)).height), "a row in a list that scrolls").toBe(62);
-      expect(Math.round((await box(last)).height), "its last line").toBe(18);
-      await recent.scrollIntoViewIfNeeded();
-      expect(Math.round((await box(recent)).height), "RECENT in a list that scrolls").toBe(recentHeight);
-      await archive.scrollIntoViewIfNeeded();
-      expect(Math.round((await box(archive)).height), "the Archive row in a list that scrolls").toBe(archiveHeight);
-      await page.setViewportSize(size);
+    test("Earlier chats (HT-10): the link above the first message opens them with Back, a search and without the one chat; one opens to read with Back and its title; Back and Back to the chat go to the chat", async ({ page, request }, info) => {
+      const earlier = await earlierChat(request);
+      await openChat(page);
+      // the quiet link above the one chat's first message, 44 high to tap
+      const link = page.locator(".chat-older").getByRole("link", { name: "Earlier chats", exact: true });
+      await link.scrollIntoViewIfNeeded();
+      expect((await box(link)).height).toBeGreaterThanOrEqual(TOUCH - 0.5);
+      await link.tap();
+      await expect(page).toHaveURL(/#\/chats$/);
+      await expect(topTitle(page)).toHaveText("Earlier chats");
+      expect(await leftOfTop(page)).toBe("Back");
+      await expect(page.locator(".phone-top .web-chip")).toHaveCount(0);
+      const search = page.getByRole("searchbox", { name: "Search earlier chats" });
+      await expect(search).toBeVisible();
+      // the earlier chat is listed, the one you write in isn't
+      const listed = page.getByRole("list", { name: "Earlier chats" });
+      await expect(listed.locator(`a[href="#/chat/${earlier.id}"]`)).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator(`a[href="#/chat/${earlier.main}"]`)).toHaveCount(0);
+      expect.soft(await smallTargets(page), "Earlier chats: every touch target at least 44px").toEqual([]);
+      await page.screenshot({ path: info.outputPath(`ht10-earlier-chats-${size.width}.png`) });
+      // the search finds it by its message
+      await search.fill(earlier.title.split(" ").at(-1)!);
+      const found = page.getByRole("list", { name: "Chats found" }).locator(`a[href="#/chat/${earlier.id}"]`);
+      await expect(found).toBeVisible({ timeout: 30_000 });
+
+      // open it: Back and its title, the line that says it is there to read, its messages, no text box
+      await found.tap();
+      await expect(page).toHaveURL(new RegExp(`#/chat/${earlier.id}$`));
+      await expect(topTitle(page)).toHaveText(earlier.title);
+      expect(await leftOfTop(page)).toBe("Back");
+      await expect(page.locator(".phone-top .web-chip")).toHaveCount(0);
+      await expect(page.getByText("An earlier chat. Read only.", { exact: true })).toBeVisible();
+      await expect(page.locator(".chat-group.user").filter({ hasText: earlier.title })).toHaveCount(1, { timeout: 30_000 });
+      await expect(page.locator(".composer-editor")).toHaveCount(0);
+      const backToChat = page.getByRole("link", { name: "Back to the chat", exact: true });
+      expect((await box(backToChat)).height).toBeGreaterThanOrEqual(TOUCH - 0.5);
       for (const theme of ["dark", "light"] as const) {
         await setTheme(page, theme);
-        // t-small (12.5 / 18) in text-2, on one line
-        const look = await last.evaluate((el) => {
-          const probe = document.createElement("span");
-          probe.style.color = "var(--text-2)";
-          el.parentElement!.appendChild(probe);
-          const text2 = getComputedStyle(probe).color;
-          probe.remove();
-          const s = getComputedStyle(el);
-          return { color: s.color, text2, size: s.fontSize, line: s.lineHeight, wrap: s.whiteSpace, overflow: s.textOverflow, height: el.getBoundingClientRect().height };
-        });
-        expect(look, theme).toMatchObject({ color: look.text2, size: "12.5px", line: "18px", wrap: "nowrap", overflow: "ellipsis", height: 18 });
+        expect.soft(await smallTargets(page), `${theme}: every touch target at least 44px`).toEqual([]);
+        await page.screenshot({ path: info.outputPath(`ht10-earlier-${size.width}-${theme}.png`) });
       }
       await setTheme(page, "dark");
 
-      // your next message, not answered yet (the fake Claude Code waits 30 s): You: and your text
-      await row.tap();
-      await expect(topTitle(page)).toHaveText(text);
-      const waiting = unique("FAKE_CHAT_WAIT Still to answer");
-      await sendText(page, waiting);
-      await expect(page.locator(".chat-group.user").filter({ hasText: waiting })).toHaveCount(1, { timeout: 30_000 });
-      await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
+      // Back: Earlier chats, the step before; Back again: the chat
+      await backButton(page).tap();
+      await expect(page).toHaveURL(/#\/chats$/);
+      await expect(topTitle(page)).toHaveText("Earlier chats");
+      await backButton(page).tap();
       await expect(page).toHaveURL(/#\/chat$/);
-      await expect(last).toHaveText(`You: ${waiting}`, { timeout: 20_000 });
+      await expect(topTitle(page)).toHaveText("Chat");
+      await expect(page.getByText("Message the Chief on PC…")).toBeVisible();
+
+      // an earlier chat opened from a link (nothing of the web app behind it): Back goes to the chat in its place
+      await page.goto(`/#/chat/${earlier.id}`);
+      await expect(page.getByText("An earlier chat. Read only.", { exact: true })).toBeVisible({ timeout: 30_000 });
+      await backButton(page).tap();
+      await expect(page).toHaveURL(/#\/chat$/);
+      await expect(topTitle(page)).toHaveText("Chat");
+      // and Back to the chat, in the line over it
+      await page.goto(`/#/chat/${earlier.id}`);
+      await expect(backToChat).toBeVisible({ timeout: 30_000 });
+      await backToChat.tap();
+      await expect(page).toHaveURL(/#\/chat$/);
+      await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+      expect(await leftOfTop(page)).toMatch(/^PC: Connected/);
     });
 
-    test("a chat full screen (P10): Back and its title; Enter makes a new line; Send; Back and the browser's back go to the list, not to an empty new chat", async ({ page, request }) => {
-      await openList(page);
-      await page.locator(".phone-top").getByRole("link", { name: "New chat", exact: true }).tap();
-      await expect(page).toHaveURL(/#\/chat\/new$/);
-      await expect(topTitle(page)).toHaveText("New chat");
+    test("the chat full screen (P10): Enter makes a new line; Send sends both lines in one message, in the one chat, without a new step", async ({ page, request }) => {
+      await openChat(page);
       // the keyboard doesn't come up by itself
       expect(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor"))).toBe(false);
       // the message box: Take a photo, Add photos, Add files and a round Send, off while the box is empty
@@ -301,24 +316,20 @@ for (const size of SIZES) {
       await page.keyboard.insertText(first);
       await page.keyboard.press("Enter");
       await page.keyboard.insertText(second);
-      await expect(page).toHaveURL(/#\/chat\/new$/);
-      await expect(page.locator(".chat-group.user")).toHaveCount(0);
+      await expect(page.locator(".chat-group.user").filter({ hasText: first })).toHaveCount(0);
       await expect(composer(page)).toContainText(first);
       await expect(composer(page)).toContainText(second);
       const steps = await page.evaluate(() => history.length);
 
-      // Send: the chat's address in the same step
+      // Send: in the one chat, at the same address and in the same step
       await sendButton(page).tap();
-      await expect(page).toHaveURL(/#\/chat\/(?!new$)[^/]+$/, { timeout: 30_000 });
       await answered(page, second);
-      const id = new URL(page.url()).hash.split("/").at(-1)!;
+      await expect(page).toHaveURL(/#\/chat$/);
       expect(await page.evaluate(() => history.length)).toBe(steps);
+      await expect(topTitle(page)).toHaveText("Chat");
       // PC has both lines in one message
-      await expect.poll(async () => (await pcThread(request, id))?.messages.find((m) => m.role === "user")?.text ?? "", { timeout: 30_000 })
-        .toMatch(new RegExp(`${first}\\s*\\n+\\s*${second}`));
-      // the title is the chat's
-      await expect(topTitle(page)).not.toHaveText("New chat");
-      await expect(topTitle(page)).not.toBeEmpty();
+      await expect.poll(async () => (await control<Thread[]>(request, "/chat")).flatMap((t) => t.messages).find((m) => m.role === "user" && (m.text ?? "").includes(first))?.text ?? "",
+        { timeout: 30_000 }).toMatch(new RegExp(`${first}\\s*\\n+\\s*${second}`));
 
       // the chat is full screen: the conversation and the message box fill the island; the box is at its foot
       const island = await box(page.locator(".phone-island"));
@@ -326,57 +337,57 @@ for (const size of SIZES) {
       expect(box2.y + box2.height).toBeCloseTo(island.y + island.height, 0);
       expect(box2.width).toBeCloseTo(island.width, 0);
       // your message on the right
-      const bubble = await box(page.locator(".chat-msg.user .bubble").first());
+      const bubble = await box(page.locator(".chat-msg.user .bubble").last());
       expect(bubble.x + bubble.width).toBeGreaterThan(island.x + island.width - 30);
-
-      // the browser's back: the list (not #/chat/new)
-      await page.goBack();
-      await expect(page).toHaveURL(/#\/chat$/);
-      await expect(topTitle(page)).toHaveText("Chat");
-      await page.goForward();
-      await expect(page).toHaveURL(new RegExp(`#/chat/${id}$`));
-      // the top bar's Back: the list too
-      await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
-      await expect(page).toHaveURL(/#\/chat$/);
-      await expect(topTitle(page)).toHaveText("Chat");
-
-      // a chat opened from a link (nothing of the web app behind it): Back still goes to the list, in its place
-      await page.goto(`/#/chat/${id}`);
-      await expect(page.locator(".chat-group.user")).toHaveCount(1, { timeout: 30_000 });
-      await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
-      await expect(page).toHaveURL(/#\/chat$/);
-      await expect(topTitle(page)).toHaveText("Chat");
 
       expect.soft(await smallTargets(page)).toEqual([]);
     });
   });
 }
 
-test("a row's last line is the Chief's Markdown as plain text, cut with an ellipsis on one line", async ({ page }) => {
+test("a push about an item (#/chat?item=<id>, HT-7) opens the one chat at that item and the next message answers it; one asked in an earlier chat opens that chat to read", async ({ page, request }) => {
   test.setTimeout(120_000);
-  await openList(page);
-  // FAKE_CHAT_STREAM: a long Markdown answer that starts "# Where KADE stands\n\nI went through the board, …"
-  const text = unique("FAKE_CHAT_STREAM Long answer");
-  await newChat(page, text);
-  await answered(page, text, "Where KADE stands");
-  await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
-  const last = page.getByRole("navigation", { name: "Chats" }).locator("a.phone-th").filter({ hasText: text }).locator(".phone-th-last");
-  await expect(last).toHaveText(/^The Chief: Where KADE stands I went through the board, this week's runs and the notes\. /, { timeout: 30_000 });
-  const shown = (await last.textContent())!;
-  expect(shown).not.toMatch(/[#*`\n]/);
-  expect(shown).not.toContain("](");
-  // its first 300 characters from PC, cut to the row: one line with an ellipsis
-  expect(shown.length).toBeLessThanOrEqual("The Chief: ".length + 300);
-  // (its height in a list longer than the screen: the 62-high row test above)
-  const fit = await last.evaluate((el) => ({ wrap: getComputedStyle(el).whiteSpace, cut: el.scrollWidth > el.clientWidth }));
-  expect(fit).toEqual({ wrap: "nowrap", cut: true });
+  // the Chief asks in the one chat; the push's tap opens the web app at #/chat?item=<id> (push.ts openAddress)
+  const word = randomBytes(6).toString("hex");
+  const asked = await control<{ id: string; thread: string }>(request, `/item?word=${word}`, "POST");
+  await page.goto(`/#/chat?item=${asked.id}`);
+  await expect(phone(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+  await expect(topTitle(page)).toHaveText("Chat");
+  expect(await leftOfTop(page)).toMatch(/^PC: Connected/);
+  // at that item: what it asks is in view, and above the text box your next message answers it
+  await expect(page.getByText(`Shall I go on with ${word}?`)).toBeInViewport({ timeout: 30_000 });
+  const answering = page.getByRole("group", { name: "What you answer" });
+  await expect(answering).toContainText(`Question ${word}`);
+  expect.soft(await smallTargets(page)).toEqual([]);
+  const reply = unique("My answer");
+  await sendText(page, reply);
+  await answered(page, reply);
+  await expect(answering).toHaveCount(0, { timeout: 30_000 });
+  // it went in the one chat on PC, the chat that was asked in
+  expect(await threadWith(request, reply)).toBe(asked.thread);
+
+  // asked in an earlier chat: that chat opens to read, with Back and its title, and Back goes to the one chat
+  const earlier = await earlierChat(request);
+  const before = await control<{ id: string; thread: string }>(request, `/item?word=${randomBytes(6).toString("hex")}&thread=${earlier.id}`, "POST");
+  expect(before.thread).toBe(earlier.id);
+  await page.goto("about:blank");
+  await page.goto(`/#/chat?item=${before.id}`);
+  await expect(page.getByText("An earlier chat. Read only.", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(topTitle(page)).toHaveText(earlier.title);
+  expect(await leftOfTop(page)).toBe("Back");
+  await expect(page.locator(".composer-editor")).toHaveCount(0);
+  await expect(page.locator(".chat-group.user").filter({ hasText: earlier.title })).toHaveCount(1, { timeout: 30_000 });
+  await backButton(page).tap();
+  await expect(page).toHaveURL(/#\/chat$/);
+  await expect(topTitle(page)).toHaveText("Chat");
+  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
 });
 
-test("the message box stays above the keyboard: when the visible part gets shorter (iOS) or the page does (Android)", async ({ page }) => {
-  await openList(page);
+test("the message box stays above the keyboard: when the visible part gets shorter (iOS) or the page does (Android)", async ({ page, request }) => {
+  await openChat(page);
   const text = unique("Keyboard");
-  await newChat(page, text);
-  await answered(page, text);
+  await say(page, request, text);
   // iOS Safari: the keyboard covers the page, and only the visual viewport gets shorter (and may scroll). The browser's
   // own visualViewport, its height and top moved as the keyboard would, with the events it sends then.
   await page.evaluate(() => {
@@ -418,11 +429,10 @@ test("the message box stays above the keyboard: when the visible part gets short
   expect(await page.evaluate(() => document.documentElement.classList.contains("kb-open"))).toBe(false);
 });
 
-test("Android: when the keyboard makes the page itself shorter, the message box stays at its foot, above the keyboard", async ({ page }) => {
-  await openList(page);
+test("Android: when the keyboard makes the page itself shorter, the message box stays at its foot, above the keyboard", async ({ page, request }) => {
+  await openChat(page);
   const text = unique("Android keyboard");
-  await newChat(page, text);
-  await answered(page, text);
+  await say(page, request, text);
   await composer(page).tap();
   await page.setViewportSize({ width: 375, height: 812 - 300 });
   await expect.poll(async () => { const b = await box(page.locator(".chat-composer")); return b.y + b.height; }).toBeLessThanOrEqual(512);
@@ -432,10 +442,9 @@ test("Android: when the keyboard makes the page itself shorter, the message box 
 });
 
 test("Take a photo and Add photos take images (the camera's input with capture), Add files any file; a photo reaches PC with the message, byte for byte", async ({ page, request }) => {
-  await openList(page);
+  await openChat(page);
   const first = unique("Before the photo");
-  const id = await newChat(page, first);
-  await answered(page, first);
+  const id = await say(page, request, first);
 
   const camera = page.locator("input[data-pick=camera]");
   const photos = page.locator("input[data-pick=photos]");
@@ -487,12 +496,13 @@ test("Take a photo and Add photos take images (the camera's input with capture),
 
 test("Approve and Discard on the Chief's waiting calls are full width, stacked, 44px, and PC acts on one tap; a held card's OK too", async ({ page, request }, info) => {
   test.setTimeout(120_000);
-  await openList(page);
+  await openChat(page);
   const hello = unique("Before Otus");
-  const id = await newChat(page, hello);
-  await answered(page, hello);
-  // the chat used a tool from outside Hersir: what the Chief does here now waits for your OK
+  const id = await say(page, request, hello);
+  // the chat used a tool from outside Hersir: what the Chief does here now waits for your OK. HT-10: it is the one chat, which
+  // every test after this one writes in, so the mark comes off again at the end (web_host's POST /unmark)
   expect((await control<{ outsideTool: string | null }>(request, `/mark?thread=${id}`, "POST")).outsideTool).toBe("mcp__otus__search");
+  try {
 
   // 1. memory_append waits: Approve and Discard full width, stacked
   const fact = unique("Approved from the phone");
@@ -561,13 +571,16 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
   expect.soft(await smallTargets(page)).toEqual([]);
   await ok.tap();
   await expect.poll(async () => (await control<{ hold: string | null }>(request, `/task?id=${identifier}`)).hold ?? null, { timeout: 30_000 }).toBeNull();
+  } finally {
+    expect((await control<{ outsideTool: string | null }>(request, `/unmark?thread=${id}`, "POST")).outsideTool).toBeNull();
+  }
 });
 
 test("a card link in a chat says Open this on a computer., with Back to the chat", async ({ page }) => {
-  await openList(page);
+  await openChat(page);
   const title = unique("Phone card");
   const first = `create task ${title} in KADE`;
-  const id = await newChat(page, first);
+  await sendText(page, first);
   const link = page.locator(".chat-group.agent").getByRole("link", { name: new RegExp(`^KADE-\\d+ ${title}$`) });
   await expect(link).toBeVisible({ timeout: 30_000 });
   expect((await box(link)).height).toBeGreaterThanOrEqual(TOUCH);
@@ -579,7 +592,7 @@ test("a card link in a chat says Open this on a computer., with Back to the chat
   await expect(page.locator(".phone-top").getByRole("button", { name: "Back", exact: true })).toBeVisible();
   expect.soft(await smallTargets(page)).toEqual([]);
   await page.getByRole("link", { name: "Back to the chat" }).tap();
-  await expect(page).toHaveURL(new RegExp(`#/chat/${id}$`));
+  await expect(page).toHaveURL(/#\/chat$/);
   await expect(page.getByText(ON_A_COMPUTER)).toHaveCount(0);
 
   // any other place too, with This
@@ -588,28 +601,12 @@ test("a card link in a chat says Open this on a computer., with Back to the chat
   await expect(page.getByText("This opens in Hersir on PC.", { exact: true })).toBeVisible();
 });
 
-test("the Archive on the phone: Back, and each chat a 44px row", async ({ page }) => {
-  await openList(page);
-  const text = unique("For the Archive");
-  await newChat(page, text);
-  await answered(page, text);
-  await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
-  await page.getByRole("navigation", { name: "Chats" }).getByRole("link", { name: "Archive", exact: true }).tap();
-  await expect(page).toHaveURL(/#\/chats$/);
-  await expect(topTitle(page)).toHaveText("Archive");
-  await expect(page.getByText(text).first()).toBeVisible({ timeout: 30_000 });
-  expect.soft(await smallTargets(page)).toEqual([]);
-  await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
-  await expect(page).toHaveURL(/#\/chat$/);
-});
-
 // GA-397 (merged with this): a phone without network shows S8 (No connection) instead of main's sentence with Try again,
 // in the phone's top bar and island; a computer that is off shows its offline page (P12), e2e/web/hosts-phone.spec.ts.
-test("no network shows S8 in the phone's top bar and island, with Try again; back online the chat comes back by itself", async ({ page, context }) => {
-  await openList(page);
+test("no network shows S8 in the phone's top bar and island, with Try again; back online the chat comes back by itself", async ({ page, context, request }) => {
+  await openChat(page);
   const text = unique("Before offline");
-  await newChat(page, text);
-  await answered(page, text);
+  await say(page, request, text);
   // the phone loses its connection
   await context.setOffline(true);
   const again = page.getByRole("button", { name: "Try again", exact: true });
@@ -638,7 +635,7 @@ test("no network shows S8 in the phone's top bar and island, with Try again; bac
 test("at 600px and wider the web app has the desktop's chat, and turning the phone switches between them", async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 812 });
   await page.goto("/");
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Ask the Chief on PC. @ names a project")).toBeVisible({ timeout: 30_000 });
   await expect(phone(page)).toHaveCount(0);
   await expect(page.locator(".app.web-app .page-island")).toBeVisible();
   await expect(page.locator(".phone-top, .phone-composer-foot")).toHaveCount(0);
