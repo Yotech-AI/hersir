@@ -149,9 +149,12 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 .you-menu .you-who .ellipsis + .ellipsis { font-size: var(--fs-xs); }
 .you-menu .opt > .icon { flex: none; width: 16px; height: 16px; color: var(--text-3); }
 .you-menu .opt:hover > .icon, .you-menu .opt:focus-visible > .icon { color: var(--text); }
-/* New task's row (GA-291): New task takes the row but Close sidebar, 4px before it */
-.side-top { display: flex; flex-shrink: 0; align-items: center; gap: 4px; }
-.side-top > .nav-item { flex: 1; width: auto; min-width: 0; }
+/* The sidebar's head (HT-24, Figma hersir-slim frame 20): the mark and "Hersir", as tall as a row, then Close sidebar at
+   the right, 4px after it. The mark in text-2 (gold is only "needs you"), the name in text. */
+.side-top { display: flex; flex-shrink: 0; align-items: center; gap: 4px; margin-bottom: 6px; }
+.side-name { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: calc(32px + var(--ui-box, 0px)); padding: 0 8px; color: var(--text); font-size: var(--fs); font-weight: 650; }
+.side-mark { display: flex; flex: none; color: var(--text-2); }
+.side-mark svg { display: block; width: 16px; height: 16px; }
 /* A tool button (Figma Islands/Tool button): size-tool square, radius 6, a 16px icon in text-2, no fill until hovered. On
    the background (the closed sidebar's toolbar) its hover is canvas-hover, in the sidebar island hover; the icon turns
    text; pressed is as hover, keyboard focus the 2px focus ring outside. A count (the Inbox) widens it, 4px after the icon. */
