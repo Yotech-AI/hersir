@@ -1,14 +1,14 @@
-// Settings → MCP servers → Terminal app (GA-417, on GA-404's terminal key): `hersir` in a terminal (hersir-tui on Windows)
-// signs in to this Hersir with the terminal key, which is in the keychain only. The row shows the key's fingerprint, when
-// it was made and when a terminal client last used it (terminal_client_status), and Make a new key
-// (terminal_client_new_key), which asks first: the old key is refused at once, and an open hersir-tui reconnects with the
+// Settings → MCP servers → Terminal app (GA-417, on GA-404's terminal key): a client on this computer, as the terminal app
+// of 0.23.0 and 0.24.0 was, signs in to this Hersir with the terminal key, which is in the keychain only. The row shows
+// the key's fingerprint, when it was made and when a terminal client last used it (terminal_client_status), and Make a new
+// key (terminal_client_new_key), which asks first: the old key is refused at once, and an open client reconnects with the
 // new one. Its texts are in lib/terminalApp.ts. It saves at once, as ClaudeDesktopSettings does: Save settings has nothing
 // to do with it. Only on this computer's own workspace: both commands are this computer's own.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CircleCheck, KeyRound } from "lucide-react";
 import { terminalClientNewKey, terminalClientStatus } from "../api";
 import { fullWhen } from "../lib/limits";
-import { madeText, TA_ASK_TEXT, TA_ASK_TITLE, TA_KEY, TA_MADE, TA_NEW, TA_NO_KEY, TA_WHAT, usedText } from "../lib/terminalApp";
+import { madeText, TA_ASK_TEXT, TA_ASK_TITLE, TA_KEY, TA_MADE, TA_NEW, TA_NO_KEY, usedText } from "../lib/terminalApp";
 import type { TerminalClientStatus } from "../types";
 
 /** Make a new key's question, the app's confirm dialog. Escape and a click beside it cancel; focus starts on Cancel and
@@ -67,7 +67,7 @@ export function TerminalAppSettings() {
     if (alive.current) setBusy("");
   };
   useEffect(() => { void load(); }, []);
-  // back from a terminal: when hersir-tui last used the key
+  // back from a terminal: when a client there last used the key
   useEffect(() => {
     const onFocus = () => { if (!busy) void refresh(); };
     window.addEventListener("focus", onFocus);
@@ -106,7 +106,6 @@ export function TerminalAppSettings() {
 
   return (
     <div className="field wide cd" role="group" aria-label="Terminal app">
-      <span>{TA_WHAT}</span>
       {st.fingerprint ? <>
         <span className="cd-line"><KeyRound className="icon" /><span>Key <span className="mono">{st.fingerprint}</span></span></span>
         <span className="faint">

@@ -643,7 +643,7 @@ fn main() {
         "configPath": "/home/you/.config/Claude/claude_desktop_config.json", "configHasHersir": false,
         "shimPath": "/home/you/.local/lib/hersir/hersir-mcp"}));
     // Settings → MCP servers → Terminal app (GA-417, on GA-404's terminal_client_status): the key made with the demo's agents,
-    // last used by a hersir-tui three hours ago. mock.ts answers Make a new key.
+    // last used three hours ago. mock.ts answers Make a new key.
     c.insert("terminal_client_status".into(), json!({"fingerprint": "3f9a1c0e5b7d2a64", "madeAt": now - 4 * DAY - 2 * HOUR,
         "lastUsedAt": now - 3 * HOUR}));
     let catalog: Vec<Value> = CATALOG.iter().map(|(id, label, group, description, risk, how, note)| json!({"id": id, "label": label, "group": group,

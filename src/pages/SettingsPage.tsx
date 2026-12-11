@@ -24,7 +24,7 @@ import { TerminalAppSettings } from "../components/TerminalAppSettings";
 import { UpdateSettings } from "../components/UpdateSettings";
 import { limitsProblem, type LimitsProblem } from "../lib/screenshotSettings";
 import { CD_TEXT, CD_TITLE } from "../lib/claudeDesktop";
-import { TA_TITLE, terminalText } from "../lib/terminalApp";
+import { TA_TEXT, TA_TITLE } from "../lib/terminalApp";
 import { cardAgents, CONTROLLERS_AFTER, controllersNote, RUNS_MEMORY_PER_RUN_HINT, runsAtOnceWarning, runsCpuError, runsCpuHint, runsMemoryError, runsMemoryHint,
   runsMemoryPerRunError, type CardAgent } from "../lib/settings";
 import { RunForMe } from "../components/RunForMe";
@@ -192,8 +192,8 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
             <Field label="Servers" wide hint="Saved at once. Only you add, sign in to and switch on servers, not the Chief."><McpSettings /></Field>
           </FormSection>
           {!host && <FormSection title={CD_TITLE} text={CD_TEXT}><ClaudeDesktopSettings /></FormSection>}
-          {/* GA-417: the terminal app's key, this computer's own as Claude Desktop's is */}
-          {!host && <FormSection title={TA_TITLE} text={terminalText()}><TerminalAppSettings /></FormSection>}
+          {/* GA-417: the terminal key, this computer's own as Claude Desktop's is */}
+          {!host && <FormSection title={TA_TITLE} text={TA_TEXT}><TerminalAppSettings /></FormSection>}
         </>)}</div>
         <div {...panel("github")}>{fields("github", <>
           <GithubSettings s={s} setS={setS} save={save} say={say} savedAt={savedAt} />

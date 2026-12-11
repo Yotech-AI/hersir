@@ -1,5 +1,5 @@
 //! Where Hersir keeps its data and where its socket is, for every program that needs them (GA-404): Hersir itself
-//! (`gizai_lib` re-exports these where they were before), and `hersir-tui`, which finds the Hersir running on this
+//! (`gizai_lib` re-exports these where they were before), and a client of it, which finds the Hersir running on this
 //! computer by them without linking Hersir. Also the names of the client API's contract (C1): its protocol and the
 //! terminal key's place in the keychain.
 use std::path::{Path, PathBuf};

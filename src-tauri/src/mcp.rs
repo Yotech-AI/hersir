@@ -40,7 +40,7 @@ use tokio::net::{UnixListener, UnixStream};
 use crate::AppState;
 use crate::tools::GizaiTools;
 
-// Where the socket is (the named pipe on Windows), per data folder: in gizai-mcp since GA-404, so `hersir-tui` finds it
+// Where the socket is (the named pipe on Windows), per data folder: in gizai-mcp since GA-404, so a client finds it
 // the same way.
 #[cfg(unix)]
 pub use gizai_mcp::socket_path_in;

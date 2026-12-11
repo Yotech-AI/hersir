@@ -8,7 +8,7 @@
 //!   `chief_terminal_list`: on `LOCAL`, contract C1); a Remote device gets `host_only`. From then on it is a terminal like
 //!   any other: C1's `attach`, `terminal_input`, `terminal_resize`, `terminal_ack` and `detach`, shown in one place at a
 //!   time, the window or a client, whichever
-//!   attached last (GA-423, `attachedTo`; a session it opens shows in hersir-tui from the start, `Terminals::open_for`, so
+//!   attached last (GA-423, `attachedTo`; a session it opens shows in that client from the start, `Terminals::open_for`, so
 //!   the window doesn't take it before the client attaches); `terminal_close` ends its session, and so does the CLI exiting
 //!   (`terminals-changed` either way) and Hersir quitting (`terminal::end_all`).
 //! - GA-431: several sessions at once, each by its name (`hersir chief DSO`; `hersir chief` is the default session, with
@@ -507,8 +507,8 @@ pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fre
         env: environment(st, &spec.env, spec.kind, &token), cols, rows, name: Some(shown_as),
     };
     let started = ids::now_ms();
-    // GA-423: only hersir-tui opens it, and attaches next: it shows there from the start
-    let session_view = match st.terminals.open_for(start, changed(st), terminal::Place::HersirTui) {
+    // GA-423: only a client opens it, and attaches next: it shows there from the start
+    let session_view = match st.terminals.open_for(start, changed(st), terminal::Place::Client) {
         Ok(s) => s,
         Err(e) => {
             give_back(st, &run, &token, config.as_deref());

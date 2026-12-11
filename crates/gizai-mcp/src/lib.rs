@@ -10,7 +10,7 @@
 //! remembers what its client declared ([`Session`]); Claude Desktop's shim, which answers `initialize` itself, tells
 //! Hersir with [`CLIENT_NOTE`].
 //!
-//! GA-404: where Hersir's data and socket are (`paths`), shared with `hersir-tui`, and the names of the client API's
+//! GA-404: where Hersir's data and socket are (`paths`), shared with its clients, and the names of the client API's
 //! contract (C1) that both sides use: its protocol here, its key's keychain entry in `paths`.
 //!
 //! GA-408: the shim's two other modes for the Chief's Claude Code that Hersir starts itself: `--hook`, a `PreToolUse` hook
