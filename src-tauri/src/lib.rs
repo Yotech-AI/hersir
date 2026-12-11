@@ -50,8 +50,6 @@ pub mod screenshots;
 pub mod shell_path;
 pub mod stream;
 pub mod terminal;
-// `hersir` in a terminal opens the terminal app, hersir-tui, and `hersir --window` the window (GA-417).
-pub mod terminal_app;
 // The terminal key, which the terminal app sends to use Hersir's client API (GA-404).
 pub mod terminal_client;
 pub mod tools;
@@ -669,12 +667,20 @@ pub fn test_task(st: &AppState, repo: &str, label: &str) -> String {
 
 /// GA-404: `hersir --background` starts Hersir with its window hidden, as after closing it: its agents, board checks, chat,
 /// Remote, the tray and the socket run, and opening Hersir later shows its window. When Hersir runs already it changes
-/// nothing (`started_again`). The terminal app starts Hersir so when it isn't running.
+/// nothing (`started_again`).
 pub const BACKGROUND: &str = "--background";
+
+/// `hersir --window`: the window, as `hersir` without options opens it, in a terminal too.
+pub const WINDOW: &str = "--window";
 
 /// Whether a start's arguments ask for `--background`.
 pub fn background_start<S: AsRef<str>>(args: &[S]) -> bool {
     args.iter().any(|a| a.as_ref() == BACKGROUND)
+}
+
+/// Whether `hersir` was asked for both `--window` and `--background`, which don't go together: it says so and stops.
+pub fn window_and_background<S: AsRef<str>>(args: &[S]) -> bool {
+    args.iter().any(|a| a.as_ref() == WINDOW) && background_start(args)
 }
 
 /// Hersir was started again on the same data (the launcher, the hersir command): its window comes forward, also when it
