@@ -598,7 +598,7 @@ describe("one name: Hersir in the docs, and Gizai only in the names the code kee
     expect(read("install.sh")).toContain('cat > "$APPS/hersir.desktop" <<DESKTOP');
     expect(read("install.sh")).toMatch(/^Icon=hersir$/m);
     expect(read("install.sh")).toMatch(/^StartupWMClass=hersir$/m);
-    // GA-404: the data folders are found in gizai-mcp (paths.rs), so hersir-tui finds them too; Hersir re-exports them
+    // GA-404: the data folders are found in gizai-mcp (paths.rs), so a client finds them too; Hersir re-exports them
     expect(read("crates/gizai-mcp/src/paths.rs")).toContain('join("Library/Application Support/Gizai")');
     expect(read("crates/gizai-mcp/src/paths.rs")).toMatch(/\.join\("Gizai"\)/);
     expect(read("src-tauri/src/lib.rs")).toContain("pub use gizai_mcp::{data_dir, data_dir_key, data_dir_names, default_data_dir};");
@@ -663,8 +663,8 @@ describe("the installers' messages say Hersir (GA-234)", () => {
     // Hersir's own crates: third_party/ holds other people's crates with their own descriptions (GA-264)
     const tomls = git("ls-files", "Cargo.toml", "*/Cargo.toml").stdout.split("\n").filter((t) => t && !t.startsWith("third_party/"));
     const descriptions = tomls.flatMap((t) => [...read(t).matchAll(/^description = "(.*)"$/gm)].map((m) => m[1]));
-    // gizai-core, gizai-agents, gizai-docs, gizai-mcp, gizai-cloud-client (GA-358), hersir-tui (GA-405) and the app
-    expect(descriptions).toHaveLength(7);
+    // gizai-core, gizai-agents, gizai-docs, gizai-mcp, gizai-cloud-client (GA-358) and the app
+    expect(descriptions).toHaveLength(6);
     for (const d of descriptions) expect(d).toMatch(/^Hersir[: ]/);
     expect(descriptions.filter((d) => OLD.test(d))).toEqual([]);
     expect(read("browser.html")).toContain("<title>Hersir (browser mode)</title>");

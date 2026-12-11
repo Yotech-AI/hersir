@@ -1,11 +1,12 @@
 //! GA-404 QA: Hersir's client API (contract C1, `hersir-client/1`) on the socket its MCP server listens on (the named pipe
 //! on Windows), end to end: a Hersir of its own ("PC") with its MCP server, whose terminal calls run the real commands over
 //! Tauri's mock app (`dispatch::terminal_handler(dispatch::terminal_runner(app))`, as `lib.rs`'s setup sets it), and a
-//! client that speaks C1 over the socket as `hersir-tui` will.
+//! client that speaks C1 over the socket, as the terminal app of 0.23.0 and 0.24.0 did (Hersir has none since HT-2).
 //!
 //! - The hello: the terminal key gets `{"ok": true, "version", "host", "you_id", "min_client"}`; a wrong key, a chat turn's
-//!   key, Claude Desktop's key, an unknown protocol or a too old hersir-tui gets `{"ok": false, "error"}` and the
-//!   connection closes. MCP's hellos, a turn's and Claude Desktop's, work as before beside it.
+//!   key, Claude Desktop's key or an unknown protocol gets `{"ok": false, "error"}` and the connection closes. Whatever
+//!   the hello's `app` says, it is welcome: an older client reads `min_client` and stops by itself (HT-2). MCP's
+//!   hellos, a turn's and Claude Desktop's, work as before beside it.
 //! - `call`: an allowed command (`list_tasks`, `move_task`, `create_task`) answers as the window gets it; this computer's
 //!   own (`update_agent`, `terminal_open`) run; the window's own get `host_only` and an unknown one `unknown`, each with
 //!   Hersir's sentence; a command's own error is `failed`. The writes go in `remote_log` under the terminal.
@@ -135,9 +136,9 @@ struct Client {
     next_id: i64,
 }
 
-/// C1's hello with `key`, from a hersir-tui of now.
+/// C1's hello with `key`, from a client of now.
 fn hello(key: &str) -> Value {
-    json!({"token": key, "protocol": "hersir-client/1", "app": "hersir-tui 0.23.0"})
+    json!({"token": key, "protocol": "hersir-client/1", "app": "a-client 0.23.0"})
 }
 
 impl Client {
@@ -329,15 +330,16 @@ fn the_terminal_key_gets_hersirs_welcome_with_its_version_this_computers_name_yo
         assert_eq!(gizai_mcp::CLIENT_PROTOCOL, "hersir-client/1");
         // then JSON-RPC: the connection stays open and answers
         assert_eq!(c.request("watch", json!({"events": []})).await, json!({"jsonrpc": "2.0", "id": 1, "result": {}}));
-        // a hello with no app, and one from the oldest hersir-tui Hersir serves, are welcome too
-        for app in [None, Some(format!("hersir-tui {}", client::MIN_CLIENT))] {
+        // a hello with no app is welcome too, and so is any app's, also of a version before min_client: Hersir names no
+        // client app any more (HT-2), and the welcome tells the client min_client
+        for app in [None, Some(format!("a-client {}", client::MIN_CLIENT)), Some("a-client 0.1.0".to_string())] {
             let mut hi = hello(&h.key);
             match app {
                 Some(a) => hi["app"] = json!(a),
                 None => drop(hi.as_object_mut().unwrap().remove("app")),
             }
             let (_c, w) = Client::connect(&h, &hi).await;
-            assert!(matches!(&w, Got::Line(v) if v["ok"] == true), "{hi}: {w:?}");
+            assert!(matches!(&w, Got::Line(v) if v["ok"] == true && v["min_client"] == client::MIN_CLIENT), "{hi}: {w:?}");
         }
     });
     // its use is kept: when it was last used
@@ -346,7 +348,7 @@ fn the_terminal_key_gets_hersirs_welcome_with_its_version_this_computers_name_yo
 }
 
 #[test]
-fn a_wrong_key_another_keys_scope_an_unknown_protocol_or_a_too_old_client_is_refused_with_a_sentence_and_the_connection_closes() {
+fn a_wrong_key_another_keys_scope_or_an_unknown_protocol_is_refused_with_a_sentence_and_the_connection_closes() {
     let h = hersir();
     let team_id = team::list(&h.st.db).unwrap()[0].id.clone();
     let lead = team::add_agent(&h.st.db, &h.st.you_id, &team_id, AgentInput { name: "Chief 2".into(), role_key: "lead".into(), ..Default::default() }).unwrap();
@@ -356,15 +358,14 @@ fn a_wrong_key_another_keys_scope_an_unknown_protocol_or_a_too_old_client_is_ref
     let near = tokens::mint_lasting(&h.st.db, &h.st.you_id, json!({"client": "terminal", "also": 1})).unwrap();
     let with = |token: Value, protocol: Value, app: Value| json!({"token": token, "protocol": protocol, "app": app});
     let cases: Vec<(&str, Value, String)> = vec![
-        ("a wrong key", with(json!("nope"), json!("hersir-client/1"), json!("hersir-tui 0.23.0")), client::NOT_THE_KEY.into()),
-        ("an empty key", with(json!(""), json!("hersir-client/1"), json!("hersir-tui 0.23.0")), client::NOT_THE_KEY.into()),
-        ("no key", json!({"protocol": "hersir-client/1", "app": "hersir-tui 0.23.0"}), client::NOT_THE_KEY.into()),
-        ("a chat turn's key", with(json!(turn), json!("hersir-client/1"), json!("hersir-tui 0.23.0")), client::NOT_THE_KEY.into()),
-        ("Claude Desktop's key", with(json!(desktop), json!("hersir-client/1"), json!("hersir-tui 0.23.0")), client::NOT_THE_KEY.into()),
-        ("another scope", with(json!(near), json!("hersir-client/1"), json!("hersir-tui 0.23.0")), client::NOT_THE_KEY.into()),
-        ("an unknown protocol", with(json!(h.key), json!("hersir-client/2"), json!("hersir-tui 0.23.0")), client::other_protocol()),
-        ("a protocol that isn't a string", with(json!(h.key), json!(1), json!("hersir-tui 0.23.0")), client::other_protocol()),
-        ("a too old client", with(json!(h.key), json!("hersir-client/1"), json!("hersir-tui 0.1.0")), client::too_old()),
+        ("a wrong key", with(json!("nope"), json!("hersir-client/1"), json!("a-client 0.23.0")), client::NOT_THE_KEY.into()),
+        ("an empty key", with(json!(""), json!("hersir-client/1"), json!("a-client 0.23.0")), client::NOT_THE_KEY.into()),
+        ("no key", json!({"protocol": "hersir-client/1", "app": "a-client 0.23.0"}), client::NOT_THE_KEY.into()),
+        ("a chat turn's key", with(json!(turn), json!("hersir-client/1"), json!("a-client 0.23.0")), client::NOT_THE_KEY.into()),
+        ("Claude Desktop's key", with(json!(desktop), json!("hersir-client/1"), json!("a-client 0.23.0")), client::NOT_THE_KEY.into()),
+        ("another scope", with(json!(near), json!("hersir-client/1"), json!("a-client 0.23.0")), client::NOT_THE_KEY.into()),
+        ("an unknown protocol", with(json!(h.key), json!("hersir-client/2"), json!("a-client 0.23.0")), client::other_protocol()),
+        ("a protocol that isn't a string", with(json!(h.key), json!(1), json!("a-client 0.23.0")), client::other_protocol()),
     ];
     h.on(async {
         for (what, hi, sentence) in cases {
@@ -380,7 +381,7 @@ fn a_wrong_key_another_keys_scope_an_unknown_protocol_or_a_too_old_client_is_ref
     });
     // the sentences say what to do
     assert_eq!(client::NOT_THE_KEY, "That isn't this Hersir's terminal key, or it was replaced by a new one.");
-    assert!(client::other_protocol().contains("hersir-client/1") && client::too_old().contains(client::MIN_CLIENT));
+    assert!(client::other_protocol().contains("hersir-client/1"));
     // nothing of it was a write
     assert!(terminal_log(&h).is_empty());
 }
@@ -759,7 +760,7 @@ fn attach_streams_a_terminals_output_with_rising_seq_and_input_resize_ack_and_de
 
 // ---- GA-423: one place at a time ----
 
-/// Where `terminal_list` (through C1) says terminal `id` shows: "window", "hersir-tui" or null.
+/// Where `terminal_list` (through C1) says terminal `id` shows: "window", "client" or null.
 #[cfg(unix)]
 async fn attached_to(c: &mut Client, id: &str) -> Value {
     let list = c.ok("terminal_list", json!({})).await;
@@ -815,12 +816,12 @@ fn the_windows_attach_takes_a_terminal_from_a_client_which_gets_terminal_taken_b
         assert_eq!(c.request("watch", json!({"events": ["terminals-changed"]})).await["result"], json!({}));
         assert_eq!(attached_to(&mut c, &id).await, Value::Null, "a new terminal shows nowhere");
 
-        // the client's attach: "hersir-tui", in the list and in terminals-changed
+        // the client's attach: "client", in the list and in terminals-changed
         assert_eq!(c.request("attach", json!({"id": id})).await["result"], json!({}));
-        assert_eq!(attached_to(&mut c, &id).await, "hersir-tui");
+        assert_eq!(attached_to(&mut c, &id).await, "client");
         let end = Instant::now() + Duration::from_secs(10);
-        while told_attached_to(&c, &id) != Some(json!("hersir-tui")) {
-            assert!(Instant::now() < end, "terminals-changed never said hersir-tui: {:?}", c.events());
+        while told_attached_to(&c, &id) != Some(json!("client")) {
+            assert!(Instant::now() < end, "terminals-changed never said client: {:?}", c.events());
             c.gather(Duration::from_millis(100)).await;
         }
         c.ok("terminal_input", json!({"id": id, "data": "echo one-$((0+1))\n", "binary": false})).await;
@@ -867,7 +868,7 @@ fn the_windows_attach_takes_a_terminal_from_a_client_which_gets_terminal_taken_b
 
 #[cfg(unix)]
 #[test]
-fn of_two_clients_the_one_that_attached_last_has_the_terminal_the_other_hears_terminal_taken_by_hersir_tui_and_its_detach_changes_nothing() {
+fn of_two_clients_the_one_that_attached_last_has_the_terminal_the_other_hears_terminal_taken_by_client_and_its_detach_changes_nothing() {
     let h = hersir();
     let id = shell_terminal(&h);
     h.on(async {
@@ -877,8 +878,8 @@ fn of_two_clients_the_one_that_attached_last_has_the_terminal_the_other_hears_te
         assert_eq!(two.request("attach", json!({"id": id})).await["result"], json!({}));
         one.wait_for("terminal-taken", 10, |seen| seen.iter().any(|(_, v)| v["method"] == "terminal-taken")).await;
         let (taken, at) = takens(&one, &id);
-        assert_eq!(taken, vec![json!({"jsonrpc": "2.0", "method": "terminal-taken", "params": {"id": id, "by": "hersir-tui"}})]);
-        assert_eq!(attached_to(&mut two, &id).await, "hersir-tui");
+        assert_eq!(taken, vec![json!({"jsonrpc": "2.0", "method": "terminal-taken", "params": {"id": id, "by": "client"}})]);
+        assert_eq!(attached_to(&mut two, &id).await, "client");
 
         // two attaches again (Enter in its pane, a reconnect): it keeps the terminal and hears nothing
         assert_eq!(two.request("attach", json!({"id": id})).await["result"], json!({}));
@@ -887,7 +888,7 @@ fn of_two_clients_the_one_that_attached_last_has_the_terminal_the_other_hears_te
 
         // one's detach: two keeps it, live
         assert_eq!(one.request("detach", json!({"id": id})).await["result"], json!({}));
-        assert_eq!(attached_to(&mut two, &id).await, "hersir-tui", "a detach of the place that lost it changes nothing");
+        assert_eq!(attached_to(&mut two, &id).await, "client", "a detach of the place that lost it changes nothing");
         let from = two.seen.len();
         two.ok("terminal_input", json!({"id": id, "data": "echo live-$((2+2))\n", "binary": false})).await;
         let end = Instant::now() + Duration::from_secs(20);
@@ -900,7 +901,7 @@ fn of_two_clients_the_one_that_attached_last_has_the_terminal_the_other_hears_te
         // one's connection ends: two keeps it too
         drop(one);
         tokio::time::sleep(Duration::from_millis(500)).await;
-        assert_eq!(attached_to(&mut two, &id).await, "hersir-tui");
+        assert_eq!(attached_to(&mut two, &id).await, "client");
 
         // two's detach frees it at once, with nothing printed
         let mut watcher = Client::welcomed(&h).await;
@@ -916,7 +917,7 @@ fn of_two_clients_the_one_that_attached_last_has_the_terminal_the_other_hears_te
 
         // a connection that ends while it has the terminal frees it at once too
         assert_eq!(two.request("attach", json!({"id": id})).await["result"], json!({}));
-        assert_eq!(attached_to(&mut watcher, &id).await, "hersir-tui");
+        assert_eq!(attached_to(&mut watcher, &id).await, "client");
         let changes = watcher.events().len();
         drop(two);
         let end = Instant::now() + Duration::from_secs(10);
@@ -941,7 +942,7 @@ fn a_client_takes_a_terminal_from_the_window_and_a_window_that_closed_frees_it()
         let mut c = Client::welcomed(&h).await;
         assert_eq!(attached_to(&mut c, &id).await, "window");
         assert_eq!(c.request("attach", json!({"id": id})).await["result"], json!({}));
-        assert_eq!(attached_to(&mut c, &id).await, "hersir-tui");
+        assert_eq!(attached_to(&mut c, &id).await, "client");
         tokio::time::sleep(Duration::from_millis(200)).await;
         let had = window.lock().unwrap().len();
         c.ok("terminal_input", json!({"id": id, "data": "echo here-$((3+3))\n", "binary": false})).await;

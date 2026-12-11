@@ -208,7 +208,7 @@ fn exit_app_from_terminal<Rt: Runtime>(app: AppHandle<Rt>, code: i32) {
 pub const APP_ID: &str = "dev.hersir.app";
 
 // The data folder (HERSIR_DATA_DIR, else GIZAI_DATA_DIR, else the usual one), the usual one and its two names, and the
-// key that names a data folder: in gizai-mcp since GA-404, so `hersir-tui` finds them without linking Hersir.
+// key that names a data folder: in gizai-mcp since GA-404, so a client finds them without linking Hersir.
 pub use gizai_mcp::{data_dir, data_dir_key, data_dir_names, default_data_dir};
 
 /// The D-Bus name that keeps Gizai to one window per data folder, so a test Gizai with its own data can run

@@ -1,12 +1,11 @@
-//! GA-404: the terminal key, which a terminal client (the terminal app, `hersir-tui`) sends in its hello to use Hersir's
-//! client API on its socket (contract C1, `client`). It carries your full rights over this Hersir: a secret, like a
-//! GitHub token.
+//! GA-404: the terminal key, which a terminal client on this computer sends in its hello to use Hersir's client API on
+//! its socket (contract C1, `client`). It carries your full rights over this Hersir: a secret, like a GitHub token.
 //!
 //! - Hersir makes it the first time it starts (`ensure`, from `run`'s setup; there is no switch), and again at a start
 //!   that finds none that works: none in the keychain, or one the database doesn't know (a restore brought another
 //!   computer's data).
 //! - It is in the keychain only: service `Hersir`, account `terminal:<data dir key>` (`gizai_mcp::paths`),
-//!   where `hersir-tui` reads it with the keyring crate. Never in a file, an environment variable or a log. A debug
+//!   where a client reads it. Never in a file, an environment variable or a log. A debug
 //!   build with HERSIR_FAKE_KEYCHAIN keeps it in that file instead, under the same account, as every secret there.
 //! - The database keeps only its fingerprint (its sha256, as a lasting token in `api_tokens` with the scope
 //!   `{"client": "terminal"}`), when it was made, and when it was last used (`USED_KEY`, this computer's setting: at a

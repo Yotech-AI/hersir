@@ -199,10 +199,10 @@ fn a_session_goes_to_the_window_in_contract_cts_shape() {
         "id": "a1", "name": "GA-123 2", "folder": "/w/GA-123", "folderPath": "~/w/GA-123", "taskId": "t1", "shell": "zsh", "busy": "npm",
         "ended": {"code": 3, "at": 2, "why": "zsh ended with exit code 3"}, "cols": 80, "rows": 24, "openedAt": 1, "attachedTo": "window",
     }));
-    // GA-423: attachedTo is "window", "hersir-tui" or null
-    let tui = TerminalSession { attached_to: Some(Place::HersirTui), ..s.clone() };
-    assert_eq!(serde_json::to_value(&tui).unwrap()["attachedTo"], "hersir-tui");
-    assert_eq!((Place::Window.name(), Place::HersirTui.name()), ("window", "hersir-tui"));
+    // GA-423: attachedTo is "window", "client" or null
+    let client = TerminalSession { attached_to: Some(Place::Client), ..s.clone() };
+    assert_eq!(serde_json::to_value(&client).unwrap()["attachedTo"], "client");
+    assert_eq!((Place::Window.name(), Place::Client.name()), ("window", "client"));
     let open = TerminalSession { task_id: None, busy: None, ended: None, attached_to: None, ..s };
     let json = serde_json::to_value(&open).unwrap();
     assert_eq!((&json["taskId"], &json["busy"], &json["ended"]), (&serde_json::Value::Null, &serde_json::Value::Null, &serde_json::Value::Null));
@@ -754,26 +754,26 @@ fn attached_to_is_the_place_that_attached_last_each_change_goes_out_with_the_lis
     assert_eq!(place_of(&terms, &s.id), Some(Place::Window));
     told.until(n, "attachedTo window", |l| says(l, &s.id, Some(Place::Window)));
 
-    // a client's attach takes it: "hersir-tui", told at once
+    // a client's attach takes it: "client", told at once
     let n = told.count();
     let one = Spot::default();
-    let a = one.attach(&terms, &s.id, Place::HersirTui);
-    assert_eq!(place_of(&terms, &s.id), Some(Place::HersirTui));
-    told.until(n, "attachedTo hersir-tui", |l| says(l, &s.id, Some(Place::HersirTui)));
+    let a = one.attach(&terms, &s.id, Place::Client);
+    assert_eq!(place_of(&terms, &s.id), Some(Place::Client));
+    told.until(n, "attachedTo client", |l| says(l, &s.id, Some(Place::Client)));
     assert!(one.taken().is_empty());
 
-    // another client's attach takes it from the first, which hears "hersir-tui" once
+    // another client's attach takes it from the first, which hears "client" once
     let two = Spot::default();
-    let b = two.attach(&terms, &s.id, Place::HersirTui);
+    let b = two.attach(&terms, &s.id, Place::Client);
     assert_ne!(a, b, "each attach has its own number");
-    assert_eq!(one.taken(), [Place::HersirTui]);
-    assert_eq!(place_of(&terms, &s.id), Some(Place::HersirTui));
+    assert_eq!(one.taken(), [Place::Client]);
+    assert_eq!(place_of(&terms, &s.id), Some(Place::Client));
 
     // the window takes it back: the second hears "window", the first nothing more
     let n = told.count();
     window.attach(&terms, &s.id, true);
     assert_eq!(two.taken(), [Place::Window]);
-    assert_eq!(one.taken(), [Place::HersirTui], "told once");
+    assert_eq!(one.taken(), [Place::Client], "told once");
     assert_eq!(place_of(&terms, &s.id), Some(Place::Window));
     told.until(n, "attachedTo window again", |l| says(l, &s.id, Some(Place::Window)));
 
@@ -783,13 +783,13 @@ fn attached_to_is_the_place_that_attached_last_each_change_goes_out_with_the_lis
     assert_eq!(place_of(&terms, &s.id), Some(Place::Window), "the place that took it keeps it");
 
     // a detach of the place that has it frees it at once, with nothing printed, and is told with the list
-    let c = one.attach(&terms, &s.id, Place::HersirTui);
-    assert_eq!(place_of(&terms, &s.id), Some(Place::HersirTui));
+    let c = one.attach(&terms, &s.id, Place::Client);
+    assert_eq!(place_of(&terms, &s.id), Some(Place::Client));
     let n = told.count();
     terms.detach(&s.id, c);
     assert_eq!(place_of(&terms, &s.id), None, "null at once, not at the next output");
     assert!(told.count() > n && says(&told.last(), &s.id, None), "told with the list at once: {:#?}", told.last());
-    assert_eq!(one.taken(), [Place::HersirTui], "letting go itself isn't being taken");
+    assert_eq!(one.taken(), [Place::Client], "letting go itself isn't being taken");
     // again, or an unknown terminal: nothing
     terms.detach(&s.id, c);
     terms.detach("nope", c);
@@ -797,34 +797,34 @@ fn attached_to_is_the_place_that_attached_last_each_change_goes_out_with_the_lis
 
     // closing it tells no place that it was taken
     let last = Spot::default();
-    last.attach(&terms, &s.id, Place::HersirTui);
+    last.attach(&terms, &s.id, Place::Client);
     terms.close(&s.id).unwrap();
     assert!(last.taken().is_empty(), "a close isn't a take: {:?}", last.taken());
-    assert!(terms.attach_to(&s.id, Place::HersirTui, Box::new(|_| true), None).is_err(), "a closed terminal can't be attached");
+    assert!(terms.attach_to(&s.id, Place::Client, Box::new(|_| true), None).is_err(), "a closed terminal can't be attached");
 }
 
 #[test]
-fn a_terminal_opened_for_hersir_tui_shows_there_from_the_start_and_nowhere_when_it_doesnt_attach_within_10_s() {
+fn a_terminal_opened_for_a_client_shows_there_from_the_start_and_nowhere_when_it_doesnt_attach_within_10_s() {
     let (_tmp, dir) = folder();
     let terms = Arc::new(Terminals::default());
     let told = Told::default();
     let opened = Instant::now();
-    let late = terms.open_for(start(&dir, "kade", Some("late"), test_shell()), told.changed(), Place::HersirTui).unwrap();
-    let kept = terms.open_for(start(&dir, "kade", Some("kept"), test_shell()), told.changed(), Place::HersirTui).unwrap();
-    assert_eq!((late.attached_to, kept.attached_to), (Some(Place::HersirTui), Some(Place::HersirTui)), "the open's answer says so");
-    assert_eq!(place_of(&terms, &late.id), Some(Place::HersirTui), "and so does the list, before any attach");
+    let late = terms.open_for(start(&dir, "kade", Some("late"), test_shell()), told.changed(), Place::Client).unwrap();
+    let kept = terms.open_for(start(&dir, "kade", Some("kept"), test_shell()), told.changed(), Place::Client).unwrap();
+    assert_eq!((late.attached_to, kept.attached_to), (Some(Place::Client), Some(Place::Client)), "the open's answer says so");
+    assert_eq!(place_of(&terms, &late.id), Some(Place::Client), "and so does the list, before any attach");
 
-    // hersir-tui attaches to one in time: it stays
-    let tui = Spot::default();
-    tui.attach(&terms, &kept.id, Place::HersirTui);
+    // the client attaches to one in time: it stays
+    let client = Spot::default();
+    client.attach(&terms, &kept.id, Place::Client);
 
     // the other is freed after 10 s, and the list says so
     let list = told.until(0, "the late one shows nowhere", |l| says(l, &late.id, None));
     let after = opened.elapsed();
     assert!(after >= Duration::from_millis(9_500), "not before 10 s: {after:?}");
-    assert!(says(&list, &kept.id, Some(Place::HersirTui)), "the attached one stays in hersir-tui: {list:#?}");
-    assert_eq!(place_of(&terms, &kept.id), Some(Place::HersirTui));
-    assert!(tui.taken().is_empty());
+    assert!(says(&list, &kept.id, Some(Place::Client)), "the attached one stays with the client: {list:#?}");
+    assert_eq!(place_of(&terms, &kept.id), Some(Place::Client));
+    assert!(client.taken().is_empty());
     terms.close(&late.id).unwrap();
     terms.close(&kept.id).unwrap();
 }
@@ -835,22 +835,22 @@ fn the_place_that_loses_a_terminal_gets_nothing_more_and_the_one_that_takes_it_f
     let (_tmp, dir) = folder();
     let terms = Arc::new(Terminals::default());
     let s = terms.open(start(&dir, "kade", None, test_shell()), Told::default().changed()).unwrap();
-    let tui = Spot::default();
-    tui.attach(&terms, &s.id, Place::HersirTui);
+    let client = Spot::default();
+    client.attach(&terms, &s.id, Place::Client);
     terms.input(&s.id, "echo fi''rst\n", false).unwrap();
-    tui.screen.shows("first");
+    client.screen.shows("first");
 
     let window = Screen::default();
     window.attach(&terms, &s.id, true);
-    assert_eq!(tui.taken(), [Place::Window]);
+    assert_eq!(client.taken(), [Place::Window]);
     window.shows("first");
     std::thread::sleep(Duration::from_millis(100));
-    let had = tui.screen.len();
+    let had = client.screen.len();
     terms.input(&s.id, "echo sec''ond\n", false).unwrap();
     window.shows("second");
     std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(tui.screen.len(), had, "the place that lost it gets nothing more");
-    assert!(!tui.screen.text().contains("second"));
+    assert_eq!(client.screen.len(), had, "the place that lost it gets nothing more");
+    assert!(!client.screen.text().contains("second"));
     terms.close(&s.id).unwrap();
 }
 
@@ -860,15 +860,15 @@ fn after_a_detach_the_output_goes_nowhere_and_the_next_attach_gets_it_from_what_
     let (_tmp, dir) = folder();
     let terms = Arc::new(Terminals::default());
     let s = terms.open(start(&dir, "kade", None, test_shell()), Told::default().changed()).unwrap();
-    let tui = Spot::default();
-    let a = tui.attach(&terms, &s.id, Place::HersirTui);
+    let client = Spot::default();
+    let a = client.attach(&terms, &s.id, Place::Client);
     terms.input(&s.id, "echo be''fore\n", false).unwrap();
-    tui.screen.shows("before");
+    client.screen.shows("before");
     terms.detach(&s.id, a);
     assert_eq!(place_of(&terms, &s.id), None);
     terms.input(&s.id, "echo af''ter\n", false).unwrap();
     std::thread::sleep(Duration::from_millis(400));
-    assert!(!tui.screen.text().contains("after"), "nothing goes to a place that let go");
+    assert!(!client.screen.text().contains("after"), "nothing goes to a place that let go");
     let window = Screen::default();
     window.attach(&terms, &s.id, true);
     let text = window.shows("after");

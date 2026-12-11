@@ -1,6 +1,6 @@
-// GA-434 QA: no text a person sees in Hersir's Rust code says gizai, in any case: hersir-tui's screens and messages, and the
-// backend's errors, notes, prompts and log lines (which start with hersir:). GA-232's backend-name.test.mjs checks Gizai
-// with a capital; GA-231's src/rebrand.test.ts the window's screens. Every string literal of src-tauri/src and
+// GA-434 QA: no text a person sees in Hersir's Rust code says gizai, in any case: the backend's errors,
+// notes, prompts and log lines (which start with hersir:). GA-232's backend-name.test.mjs checks Gizai with a capital;
+// GA-231's src/rebrand.test.ts the window's screens. Every string literal of src-tauri/src and
 // crates/*/src is read, outside comments and the unit tests (`#[cfg(test)] mod` to the end of the file). What may still
 // say gizai is in KEPT, each with why: identifiers (crates, modules, functions, JSON types and ids), the names the card
 // leaves out (the GIZAI_* variables, the data folder of older installs and the files in it, .gizai-tmp, the backup format),
@@ -90,9 +90,9 @@ const KEPT = [
   /\.gizai-save\b/g,
   // the GIZAI_* variables, which Hersir still reads and sets beside the HERSIR_* ones (out of GA-434's scope)
   /\bGIZAI_(?!RESULT\b)[A-Z_]*(\{[a-z]+\})?/g,
-  // readers that take both names: the result line (outcome::RESULT_PREFIXES, hersir-tui's run log), links to items
+  // readers that take both names: the result line (outcome::RESULT_PREFIXES), links to items
   // (chat::ITEM_LINK_SCHEMES, linked_cards_in and its SQL), local snapshots (db::SNAPSHOT_PREFIXES), the runs' older
-  // temp folder (worktree::older_temp_base), the older MCP server's tools (GA-433), older runs' notes (GA-232)
+  // temp folder (worktree::older_temp_base), the older MCP server's tools (GA-433), an older run's note (GA-232)
   /^GIZAI_RESULT:$/,
   /^gizai:$/,
   /^gizai:task\/$/,
@@ -101,7 +101,6 @@ const KEPT = [
   /^gizai\{rest\}$/,
   /mcp__gizai__\w*/g,
   /^Stopped because Gizai quit\.$/,
-  /^Gizai pushed $/,
   // the data folder of an install from before the rename and the files in it (out of scope), and the bare older names
   // an install, the keychain, the MCP config, the tray and the data folder are still found by
   /\.local\/share\/gizai\b/g,
@@ -144,13 +143,11 @@ function found(text) {
 }
 
 describe("no gizai in what Hersir's Rust code shows (GA-434)", () => {
-  it("reads every Rust file of the backend and the crates, hersir-tui's too", () => {
+  it("reads every Rust file of the backend and the crates", () => {
     const files = rustFiles();
     for (const f of ["src-tauri/src/chat.rs", "src-tauri/src/runs.rs", "src-tauri/src/logs.rs", "crates/gizai-agents/src/prompt.rs",
-      "crates/gizai-agents/src/worktree.rs", "crates/gizai-core/src/seed.rs", "crates/gizai-core/src/workflow.rs", "crates/gizai-core/src/db.rs",
-      "crates/hersir-tui/src/markdown.rs", "crates/hersir-tui/src/views/run.rs", "crates/hersir-tui/src/main.rs"])
+      "crates/gizai-agents/src/worktree.rs", "crates/gizai-core/src/seed.rs", "crates/gizai-core/src/workflow.rs", "crates/gizai-core/src/db.rs"])
       expect(files).toContain(f);
-    expect(files.filter((f) => f.startsWith("crates/hersir-tui/src/")).length).toBeGreaterThan(20);
     expect(files.length).toBeGreaterThan(150);
   });
 
@@ -166,8 +163,8 @@ describe("no gizai in what Hersir's Rust code shows (GA-434)", () => {
       const text = withoutTests(read(f));
       for (const { line, value } of literals(text)) if (/^gizai: /i.test(value)) gizai.push(`${f}:${line}: ${value.slice(0, 100)}`);
       for (const m of text.matchAll(/eprintln!\(\s*"((?:\\.|[^"\\])*)"/g)) {
-        // hersir-tui's own usage errors go to the terminal you typed in, and logs.rs repeats lines as they are
-        if (f.startsWith("crates/hersir-tui/") || /^\{\w*\}$|^Hersir's log: /.test(m[1])) continue;
+        // logs.rs repeats lines as they are
+        if (/^\{\w*\}$|^Hersir's log: /.test(m[1])) continue;
         // the MCP helper's own lines name it: hersir-mcp:
         if (!/^hersir(-mcp)?: /.test(m[1])) others.push(`${f}: ${m[1].slice(0, 100)}`);
       }

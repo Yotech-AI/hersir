@@ -56,7 +56,7 @@ export type TerminalSession = {
   cols: number;
   rows: number;
   openedAt: number;
-  attachedTo: "window" | "hersir-tui" | null;
+  attachedTo: "window" | "client" | null;
 };
 export type TerminalEnd = { code: number | null; at: number; why: string | null };
 `;
@@ -139,7 +139,7 @@ describe("contract CT in src/api.ts and src/types.ts (GA-133)", () => {
       { id: "t2", name: "GA-123", folder: "/w/GA-123", folderPath: "~/.local/share/gizai/worktrees/GA/GA-123", taskId: "c1", shell: "zsh",
         busy: null, ended, cols: 80, rows: 24, openedAt: 1760000000500, attachedTo: null },
       { id: "t3", name: "Chief", folder: "/home/you/.local/share/gizai/lead", folderPath: "~/.local/share/gizai/lead", taskId: null,
-        shell: "claude", busy: null, ended: null, cols: 120, rows: 40, openedAt: 1760000000900, attachedTo: "hersir-tui" },
+        shell: "claude", busy: null, ended: null, cols: 120, rows: 40, openedAt: 1760000000900, attachedTo: "client" },
     ];
     listening[0][1]({ payload: list });
     expect(got).toEqual([list]);

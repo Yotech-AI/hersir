@@ -112,11 +112,6 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
       "src/web/push.ts": ['"hersir-push-1"'],
       "src/web/sw.ts": ['"hersir-shell-"', '"hersir-open"'],
       "src/web/notify.ts": ['"hersir-test"'],
-      // GA-423: where a terminal shows (TerminalSession.attachedTo), contract CT's value word for word: no storage key
-      "src/types.ts": ['"hersir-tui"'],
-      "src/lib/terminals.ts": ['("hersir-tui")'],
-      // GA-417: a comment naming Windows' window program, `hersir.exe`: no storage key
-      "src/lib/terminalApp.ts": ["`hersir.exe`"],
     };
     const own = (f: string) => (session[f] ?? []).reduce((text, name) => text.split(name).join(""),
       read(f).replace('export const HOST_PARAM = "hersir.host";', ""));

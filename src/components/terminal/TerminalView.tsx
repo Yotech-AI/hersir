@@ -2,8 +2,8 @@
 // the side island beside the chat (GA-296; GA-278's terminal panel before it). When this place shows the terminal, the terminal's one view moves in, fits it and sends the size; when another
 // place asked for it later, this place says where it is, with Show here. Find (Ctrl+Shift+F, Cmd+F on macOS) floats at
 // the top right, so the terminal keeps its size; the Terminal page's ⋯ → Find opens it too (findAsk, GA-136).
-// GA-423: while another place than this window has the terminal (hersir-tui shows the Chief), every place of the window
-// says so ("Chief is shown in hersir-tui."), with Show here, which takes it back and shows it in this place.
+// GA-423: while another place than this window has the terminal (another app shows the Chief), every place of the window
+// says so ("Chief is shown in another app."), with Show here, which takes it back and shows it in this place.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, CaseSensitive, Maximize2, Regex, WholeWord, X } from "lucide-react";
 import type { TerminalSession } from "../../types";
@@ -20,8 +20,8 @@ export function awayText(s: TerminalSession, shown: TerminalPlace | null): strin
   return `${s.name} isn't shown anywhere.`;
 }
 
-/** GA-423: the terminal shows in another place than this window: "Chief is shown in hersir-tui." */
-export const elsewhereText = (s: Pick<TerminalSession, "name">, place: string) => `${s.name} is shown in ${place}.`;
+/** GA-423: the terminal shows in another place than this window: "Chief is shown in another app." */
+export const elsewhereText = (s: Pick<TerminalSession, "name">) => `${s.name} is shown in another app.`;
 
 export function TerminalView({ id, place, autoFocus = false, findAsk = 0 }: {
   id: string; place: TerminalPlace; autoFocus?: boolean;
@@ -74,7 +74,7 @@ export function TerminalView({ id, place, autoFocus = false, findAsk = 0 }: {
       <div className="term-place">
         <div className="term-away">
           <Maximize2 className="icon" />
-          <span>{elsewhere ? elsewhereText(s, elsewhere) : awayText(s, shown)}</span>
+          <span>{elsewhere ? elsewhereText(s) : awayText(s, shown)}</span>
           <button className="btn sm" onClick={() => (elsewhere ? showHere(id, place) : showIn(id, place))}>Show here</button>
         </div>
       </div>

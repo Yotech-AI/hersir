@@ -1,12 +1,13 @@
 //! GA-404: Hersir's client API (contract C1, `hersir-client/1`) on the socket its MCP server listens on (`mcp`), beside
-//! MCP: a client on this computer, the terminal app (`hersir-tui`), uses the Hersir that runs here, its board, runs,
-//! chats and terminals, as the window does. One database, live; the window and the terminal can be open at once.
+//! MCP: a client on this computer uses the Hersir that runs here, its board, runs, chats and terminals, as the window
+//! does. One database, live; the window and a client can be open at once. The terminal app of 0.23.0 and 0.24.0 was
+//! one; Hersir comes with none since HT-2.
 //!
 //! - **The hello**, the client's first line: `{"token": <the terminal key>, "protocol": "hersir-client/1", "app":
-//!   "hersir-tui <version>"}`. A hello without `protocol` is MCP, as before (`mcp::serve_turn`). Hersir answers one line,
+//!   "<name> <version>"}`. A hello without `protocol` is MCP, as before (`mcp::serve_turn`). Hersir answers one line,
 //!   `{"ok": true, "version", "host", "you_id", "min_client"}`, or `{"ok": false, "error": <its sentence>}` and closes: a
-//!   key that isn't the terminal key (a chat turn's, Claude Desktop's, one replaced), another protocol, or a hersir-tui
-//!   older than `MIN_CLIENT`.
+//!   key that isn't the terminal key (a chat turn's, Claude Desktop's, one replaced), or another protocol. A client
+//!   older than `min_client` stops by itself.
 //! - **Then JSON-RPC 2.0**, one JSON object per line both ways, any number of calls at once:
 //!   - `call` `{cmd, args}`: one of Hersir's commands by its name, with the arguments the window's `invoke` sends
 //!     (camelCase); answered as the window gets it, or with `{"code": 1, "message": <Hersir's sentence>, "data": {"kind"}}`,
@@ -19,15 +20,15 @@
 //!     "params": {"name", "payload"}}`, through Remote's queues (`events::watch_local`): `run-events` and `chat-events`
 //!     at most once per run or chat every 250 ms, in order, and no change before the runs' and chats' events that came
 //!     first. A new `watch` replaces the list; an empty one stops them. `terminals-changed` lists each terminal's
-//!     `attachedTo`: "window", "hersir-tui" or null (GA-423).
+//!     `attachedTo`: "window", "client" or null (GA-423).
 //!   - `attach` `{id}`: answers `{}`; then the terminal's output as `{"method": "terminal-output", "params": {"id",
 //!     "seq", "data": <base64>}}`, `seq` rising from 1, first what the terminal kept. Its input, size and flow control
 //!     are calls (`terminal_input`, `terminal_resize`, `terminal_ack`).
 //!   - **One place at a time** (GA-423), the place that attached last, as the window's terminals: attaching here takes
-//!     the terminal from the window or another client (`attachedTo` "hersir-tui", this API's `APP`), and the window's
-//!     attach, or another client's, takes it from here. The connection that had it then gets `{"jsonrpc": "2.0",
-//!     "method": "terminal-taken", "params": {"id": <the terminal's id>, "by": "window" | "hersir-tui"}}` and no more
-//!     `terminal-output` for it. A Chief's session `chief_terminal_open` starts is "hersir-tui" from the start, so the
+//!     the terminal from the window or another client (`attachedTo` "client"), and the window's attach, or another
+//!     client's, takes it from here. The connection that had it then gets `{"jsonrpc": "2.0",
+//!     "method": "terminal-taken", "params": {"id": <the terminal's id>, "by": "window" | "client"}}` and no more
+//!     `terminal-output` for it. A Chief's session `chief_terminal_open` starts is "client" from the start, so the
 //!     window doesn't take it before this `attach` comes (`Terminals::open_for`; null when none came within 10 s).
 //!   - **Letting go:** `detach` `{id}` answers `{}`; while this connection still has the terminal it is freed at once
 //!     (`attachedTo` null, `terminals-changed`), also when the terminal prints nothing; so is every terminal a
@@ -53,10 +54,7 @@ use crate::terminal_client;
 /// The protocol (C1), as the client's hello names it.
 pub const PROTOCOL: &str = gizai_mcp::CLIENT_PROTOCOL;
 
-/// The client app Hersir knows by name (the hello's `app`: "hersir-tui 0.23.0")…
-pub const APP: &str = "hersir-tui";
-
-/// …and the oldest of it this Hersir serves (the welcome's `min_client`): an older one is refused at its hello.
+/// The oldest client this Hersir serves (the welcome's `min_client`): an older one reads it there and stops.
 pub const MIN_CLIENT: &str = "0.22.2";
 
 /// The code of a call's error (C1); its kind is in `data.kind`.
@@ -85,11 +83,6 @@ pub const REPLACED: &str = "The terminal key was replaced: connect again with th
 /// A hello that names another protocol (a newer client's).
 pub fn other_protocol() -> String {
     format!("Hersir {} speaks {PROTOCOL} only: update Hersir to use this client.", env!("CARGO_PKG_VERSION"))
-}
-
-/// A hello from a hersir-tui older than `MIN_CLIENT`.
-pub fn too_old() -> String {
-    format!("Update hersir-tui: Hersir {} works with hersir-tui {MIN_CLIENT} and newer.", env!("CARGO_PKG_VERSION"))
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -154,12 +147,6 @@ fn welcome(st: &AppState, hello: &Value) -> Result<(String, Value), String> {
     let Some(key) = hello.get("token").and_then(Value::as_str).filter(|k| !k.is_empty()) else { return Err(NOT_THE_KEY.into()) };
     if !terminal_client::is_key(st, key) {
         return Err(NOT_THE_KEY.into());
-    }
-    let app = hello.get("app").and_then(Value::as_str).unwrap_or_default().trim();
-    if let Some(version) = app.strip_prefix(APP).and_then(|rest| rest.strip_prefix(' '))
-        && crate::remote::version(version) < crate::remote::version(MIN_CLIENT)
-    {
-        return Err(too_old());
     }
     let welcome = json!({
         "ok": true,
@@ -297,7 +284,7 @@ where
             line = rx.recv() => {
                 let Some(line) = line else { break };
                 out.queued.fetch_sub(1, Ordering::SeqCst);
-                // a client that stops reading (a hersir-tui suspended with Ctrl+Z) doesn't hold its connection open:
+                // a client that stops reading (one suspended with Ctrl+Z) doesn't hold its connection open:
                 // its end (a new key, too much unread) stops the write
                 let written = tokio::select! {
                     biased;
@@ -484,7 +471,7 @@ impl Conn {
 
     /// `attach`: the terminal `tid`'s output to this client from now on, first what it kept, as `terminal-output` with
     /// `seq` rising from 1. It takes the terminal from the place that had it (the window, another client, or this
-    /// client's own attach before), as "hersir-tui" (GA-423); when another place takes it from here, the client gets
+    /// client's own attach before), as "client" (GA-423); when another place takes it from here, the client gets
     /// `terminal-taken` and nothing more of it.
     fn attach(&self, tid: &str) -> Result<(), (String, String)> {
         let following = Arc::new(Following::new());
@@ -515,7 +502,7 @@ impl Conn {
         if let Some(before) = &before {
             before.replaced.store(true, Ordering::SeqCst);
         }
-        match crate::terminal::attach_to(&self.st, tid, gizai_agents::terminal::Place::HersirTui, listener, taken) {
+        match crate::terminal::attach_to(&self.st, tid, gizai_agents::terminal::Place::Client, listener, taken) {
             Ok(attachment) => {
                 following.attachment.store(attachment, Ordering::SeqCst);
                 lock(&self.attached).insert(tid.to_string(), following);
