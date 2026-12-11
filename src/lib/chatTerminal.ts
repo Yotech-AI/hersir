@@ -3,9 +3,8 @@
 // - A chat's terminals are the Terminal tabs opened in it (New terminal, Ctrl+Shift+`, Open in terminal under an answer)
 //   that are still open, in the order they opened. Each has TF0's one view (src/lib/terminals.ts), which the island shows in
 //   the place { kind: "chat" }.
-// - The island's width is a share of the room right of the chat list, 45% the first time, the same in every chat and for
-//   every kind of tab (gizai.chat.panel): at least 360px of island and 400px of conversation. When the window has no room
-//   for the chat list besides, the list hides while the island shows; the tool strip always stays.
+// - The island's width is a share of the room beside the tool strip, 45% the first time, the same in every chat and for
+//   every kind of tab (gizai.chat.panel): at least 360px of island and 400px of conversation.
 // localStorage is read inside try/catch: the tests run in Node, which has none.
 import { terminalOpen } from "../api";
 import { chatNow, openSideTab, sideNow, tabKey, showSideTab } from "./chatSide";
@@ -14,7 +13,7 @@ import { noteOpened, sentence, terminalsNow } from "./terminals";
 // ---------- the width (pure parts) ----------
 
 export const CHAT_PANEL_KEY = "gizai.chat.panel";
-/** The first width, and the one a double-click on the handle gives back: 45% of the space right of the chat list. */
+/** The first width, and the one a double-click on the handle gives back: 45% of the conversation and the island together. */
 export const CHAT_FIRST_SHARE = 45;
 /** ← and → on the handle move it this much. */
 export const CHAT_SHARE_STEP = 5;
@@ -42,22 +41,11 @@ export function clampChatPanel(want: number, panel: number, conversation: number
   const most = panel + conversation - CONVERSATION_MIN;
   return Math.max(CHAT_PANEL_MIN, Math.min(want, most));
 }
-/** The share of the space right of the chat list (0 to 100) a panel width in pixels is. */
+/** The share of the conversation and the island together (0 to 100) a panel width in pixels is. */
 export function chatShareFor(width: number, space: number): number {
   if (!(space > 0)) return CHAT_FIRST_SHARE;
   return Math.min(100, Math.max(0, (width / space) * 100));
 }
-
-/** The chat list's width as app.css draws it (.chat's --chat-list): 260px, 220px in a window up to 1100px wide, and 6px
- *  more for each pixel the text grows in Settings → Appearance (--ui-grow). */
-export const chatListWidth = (narrow: boolean, uiGrow: number) => (narrow ? 220 : 260) + 6 * uiGrow;
-/** The gap between islands (island-gap), and the tool strip's buttons (size-tool) on the window's right edge. */
-export const ISLAND_GAP = 6;
-export const STRIP_WIDTH = 28;
-/** Whether the chat list has room in a chat `chat` pixels wide while the tool strip shows: what is right of the list (less
- *  the gaps and the strip) holds the conversation's least width, and the side island's while it shows (`island`). */
-export const listFits = (chat: number, list: number, island = true) =>
-  island ? chat - list - 3 * ISLAND_GAP - STRIP_WIDTH >= CHAT_PANEL_MIN + CONVERSATION_MIN : chat - list - 2 * ISLAND_GAP - STRIP_WIDTH >= CONVERSATION_MIN;
 
 // ---------- a chat's terminals ----------
 

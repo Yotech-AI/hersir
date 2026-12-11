@@ -529,23 +529,14 @@ export const onRowsChanged = (cb: (table: string) => void): Promise<UnlistenFn> 
   listen<{ table: string }>("rows-changed", (e) => cb(e.payload.table));
 
 // ---- chat with the Team Lead ----
-/** The chats, newest activity first: the `limit` newest (Chat → Recent), or all of them. */
+/** The chats, newest activity first: the `limit` newest, or all of them. */
 export const listChatThreads = (limit?: number) => invoke<T.ChatThread[]>("list_chat_threads", { limit: limit ?? null });
-/** One chat, also one older than those in Recent (opened from the Archive). */
+/** One chat, such as an earlier one opened from Earlier chats. */
 export const getChatThread = (threadId: string) => invoke<T.ChatThread>("get_chat_thread", { threadId });
 /** HT-6: the one chat you write in: the same one each time, also after a restart, and made when you wrote in no chat yet.
  *  Every other chat is an earlier chat, there to read. */
 export const mainChat = () => invoke<T.ChatThread>("main_chat");
-/** Chat → Pinned (GA-257): the pinned chats, the most recently pinned first, also those older than the ones in Recent. */
-export const pinnedChats = () => invoke<T.ChatThread[]>("pinned_chats");
-/** Pin to the top: the chat shows under Pinned, at the top, until it is unpinned. */
-export const pinChat = (threadId: string) => invoke<void>("pin_chat", { threadId });
-/** Unpin: the chat leaves Pinned, and is in Recent again when it is one of the 30 newest. */
-export const unpinChat = (threadId: string) => invoke<void>("unpin_chat", { threadId });
-/** Rename on a chat on the left (GA-309): `title`, on one line and trimmed, is its name; at most 80 characters, not empty.
- *  It keeps its place in Recent. */
-export const renameChat = (threadId: string, title: string) => invoke<T.ChatThread>("rename_chat", { threadId, title });
-/** Chat → Archive: the chats whose title or messages (yours and the Team Lead's) hold `query`, newest first; all for "". */
+/** Earlier chats (#/chats): the chats whose title or messages (yours and the Chief's) hold `query`, newest first; all for "". */
 export const searchChatThreads = (query: string) => invoke<T.ChatHit[]>("search_chat_threads", { query });
 export const chatMessages = (threadId: string) => invoke<T.ChatMessage[]>("chat_messages", { threadId });
 /** GA-420: a page of a chat's messages, so a long chat opens at once (also on another computer's workspace): the newest

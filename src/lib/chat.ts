@@ -113,14 +113,29 @@ export type Group = { side: "user" | "agent" | "system"; key: string; at: number
 
 const QUIET_MS = 5 * 60_000;
 
-/** Consecutive messages of one speaker share a header; the Team Lead's text and tool calls are one speaker. */
+/** Whether two times are on one day, here. */
+const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
+
+/** The day of a time, on the line where that day starts in the chat: "Today", "Yesterday", "3 Dec", and with its year when it
+ *  is another: "3 Dec 2025". */
+export function dayLabel(ms: number, now = Date.now()): string {
+  if (sameDay(ms, now)) return "Today";
+  const day = new Date(ms), today = new Date(now);
+  if (sameDay(ms, new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).getTime())) return "Yesterday";
+  return day.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(day.getFullYear() !== today.getFullYear() && { year: "numeric" }) });
+}
+
+/** Whether a day starts with group `i`: the first one, or one on another day than the group before it. */
+export const startsDay = (groups: readonly Group[], i: number): boolean => i === 0 || !sameDay(groups[i - 1]!.at, groups[i]!.at);
+
+/** Consecutive messages of one speaker share a header; the Chief's text and tool calls are one speaker. A group is of one day. */
 export function groupMessages(msgs: ChatMessage[]): Group[] {
   const out: Group[] = [];
   for (const m of msgs) {
     const side: Group["side"] = m.role === "user" ? "user" : m.role === "system" ? "system" : "agent";
     const last = out[out.length - 1];
     const lastAt = last?.items[last.items.length - 1].createdAt ?? 0;
-    if (last && last.side === side && side !== "system" && m.createdAt - lastAt <= QUIET_MS) last.items.push(m);
+    if (last && last.side === side && side !== "system" && m.createdAt - lastAt <= QUIET_MS && sameDay(m.createdAt, lastAt)) last.items.push(m);
     else out.push({ side, key: m.id, at: m.createdAt, author: m.authorName, items: [m] });
   }
   return out;
@@ -151,13 +166,13 @@ export function withSnapshot(snap: LiveDraft, heard: DraftChange[]): LiveDraft {
   return heard.filter((c) => c.seq > snap.seq).sort((a, b) => a.seq - b.seq).reduce(applyDraft, snap);
 }
 
-/** Chat → Recent shows this many chats, the newest activity first; the Archive (#/chats) lists them all. */
+/** The phone's list of chats shows this many, the newest activity first; #/chats lists them all. */
 export const RECENT_MAX = 30;
 
 /** Runs of spaces and line breaks as one space, trimmed. */
 const oneLine = (s: string) => s.split(/\s+/).filter(Boolean).join(" ");
 
-/** The Archive's search as a pattern: the words as typed, case ignored, every character literal. Null for an empty one. */
+/** The search of Earlier chats as a pattern: the words as typed, case ignored, every character literal. Null for an empty one. */
 function searchPattern(query: string, flags: string): RegExp | null {
   const q = oneLine(query);
   return q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags) : null;
@@ -208,7 +223,7 @@ export function highlight(text: string, query: string): { text: string; hit: boo
   return parts;
 }
 
-/** Who wrote a message the Archive found: you, or the Team Lead (by its name). */
+/** Who wrote a message the search of Earlier chats found: you, or the Chief (by its name). */
 export function hitAuthor(m: Pick<ChatMessage, "role" | "authorName">): string {
   return m.role === "user" ? "You" : m.authorName || "Chief";
 }

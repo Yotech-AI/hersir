@@ -508,12 +508,27 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .toast > .btn { flex: none; }
 
 /* ---------- chat (ChatMessage, ToolCard, ChatSetup) ---------- */
-.chat-col { max-width: calc(760px * var(--chat-scale, 1)); margin: 0 auto; padding: 24px; }
-.chat-group { margin-bottom: 22px; }
+/* the conversation's column and the text box's: 760 wide, and the padding beside it */
+.chat-col { max-width: calc(760px * var(--chat-scale, 1) + 48px); margin: 0 auto; padding: 24px; }
+.chat-group { margin-bottom: 18px; }
 /* a group in the chat's list (GA-190): it holds its margins, so its measured height is all the room it takes */
 .chat-row { display: flow-root; }
 /* GA-420: Show earlier messages, above a long chat's first message shown */
-.chat-earlier { display: flex; justify-content: center; margin: 0 0 22px; }
+.chat-earlier { display: flex; justify-content: center; margin: 0 0 18px; }
+/* HT-9: the day, on a line above its first message (ChatThread's DAY_LINE is its height and the room under it) */
+.chat-day { display: flex; align-items: center; gap: 14px; height: 18px; margin-bottom: 18px; font-size: var(--fs-sm); line-height: 18px; color: var(--text-3); white-space: nowrap; }
+.chat-day::before, .chat-day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+/* HT-9: Earlier chats, a quiet link above the main chat's first message */
+.chat-older { display: flex; justify-content: center; margin: 0 0 18px; font-size: var(--fs-sm); line-height: 18px; }
+.chat-older a { border-radius: var(--radius-s); color: var(--text-3); text-decoration: none; }
+.chat-older a:hover { color: var(--text); text-decoration: underline; }
+/* HT-9: an earlier chat says above its messages that it can only be read, with the way back to the chat */
+.chat-read-only { flex: none; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); line-height: 20px; color: var(--text-2); }
+.chat-read-only .chat-col { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-top: 10px; padding-bottom: 10px; }
+.chat-read-only .btn { margin-left: auto; }
+.chat-older a:focus-visible, .chat-read-only a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-s); }
+/* an earlier chat's messages take the keys, as it has no text box */
+.chat-scroll[tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .chat-group.user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 /* Your message spans the column, so its bubble's 85% is of the column, not of the bubble itself (which wrapped its
    last words); the bubble is as wide as its text. */
@@ -536,7 +551,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 @keyframes gz-blink { to { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
 .chat-working { display: flex; align-items: center; gap: 8px; color: var(--live); font-size: var(--fs-sm); font-weight: 500; }
-.chat-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto 22px; max-width: 600px; font-size: var(--fs-sm); color: var(--text-3); text-align: center; }
+.chat-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto 18px; max-width: 600px; font-size: var(--fs-sm); color: var(--text-3); text-align: center; }
 .chat-note.bad { color: var(--danger); }
 /* Open in terminal under a Chief answer that asks you to run commands (GA-279): quiet buttons right under the message, their
    icons in line with its text, on a row that wraps; a long folder ends in … (its tooltip has it whole). Until the folders
@@ -570,7 +585,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 
 /* The composer: one box with the text on top and, under it, a row with + on the left, the tips, Runs on and Send (or
    Stop) on the right. A click in the box around the text puts the cursor in the text. */
-.composer-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line-2); border-radius: var(--radius-xl); background: var(--raised); cursor: text; }
+.composer-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line-2); border-radius: 20px; background: var(--raised); cursor: text; }
 .composer-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .composer-box.disabled { cursor: default; }
 .composer-box.disabled > .files, .composer-box.disabled > .composer-editor, .composer-box.disabled .composer-hint { opacity: .6; }
@@ -653,7 +668,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .runs-on .select:hover { border-color: transparent; background-color: var(--hover); color: var(--text); }
 .runs-on .select:focus { border-color: var(--accent); box-shadow: none; }
 .runs-on .select:disabled { background-color: transparent; color: var(--text-3); opacity: 1; }
-.chat-queue { display: flex; flex-direction: column; gap: 8px; margin: 0 0 22px; }
+.chat-queue { display: flex; flex-direction: column; gap: 8px; margin: 0 0 18px; }
 .chat-msg.user.queued .bubble { border-style: dashed; color: var(--text-2); }
 .chat-msg.user.queued .bubble.editing { width: min(calc(560px * var(--chat-scale, 1)), 85%); padding: 6px; }
 .chat-msg.user.queued .bubble.editing textarea { width: 100%; resize: vertical; font-size: var(--fs-chat, var(--fs)); }
@@ -661,10 +676,10 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .chat-queue .q-meta { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 2px; font-size: var(--fs-xs); color: var(--text-3); }
 .chat-queue .q-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .chat-note.has-actions { margin-bottom: 8px; }
-.chat-note-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 auto 22px; }
+.chat-note-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 auto 18px; }
 /* GA-102: the Team Lead's calls that wait for your OK, under the answer that tried them (gold: they need you) */
 .pending-actions { display: flex; flex-direction: column; gap: 8px; max-width: calc(560px * var(--chat-scale, 1)); margin-top: 2px; padding: 10px; border: 1px solid var(--needs); border-radius: var(--radius-l); background: var(--needs-soft); font-size: var(--fs-sm); }
-.chat-col > .pending-actions { margin: 0 0 22px 30px; }
+.chat-col > .pending-actions { margin: 0 0 18px 30px; }
 .pending-actions .pa-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pending-actions .pa-head .badge { flex: none; }
 .pending-actions .pa-why { flex: 1; min-width: 200px; color: var(--text-2); }
