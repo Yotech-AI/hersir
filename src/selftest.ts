@@ -2259,7 +2259,11 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const navOk = JSON.stringify(nav().map((n, i) => (i === 2 ? { ...n, href: "" } : n))) === JSON.stringify([
       { name: "Chief", count: "8", href: "#/memory" }, { name: "Backend Agent", count: "2", href: `#/memory/agent/${agentId}` },
       { name: "Backend Agent 2", count: "1", href: "" }]) && (nav()[2]?.href ?? "").startsWith("#/memory/agent/");
-    const agentsFirst = textOf(q('.side .nav-section[aria-label="Memory"]')?.previousElementSibling?.querySelector(".nav-label")) === "Agents";
+    // right above Memory the Docs section, and right above that Agents
+    const docsNav = q('.side .nav-section[aria-label="Memory"]')?.previousElementSibling;
+    const navLabels = [docsNav?.previousElementSibling, docsNav].map((e) => textOf(e?.querySelector(".nav-label")));
+    out.above_memory = navLabels;
+    const agentsFirst = JSON.stringify(navLabels) === JSON.stringify(["Agents", "Docs"]);
 
     // Read, with the panel and its sections open (a shot may have left them otherwise).
     if (!(await waitFor(() => q(".mem-note-bar"), 6000))) return { ok: false, error: "the note did not open", page: textOf(q(".main")).slice(0, 300) };
