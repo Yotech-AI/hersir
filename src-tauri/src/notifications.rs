@@ -2,8 +2,8 @@
 //! is hidden. Four kinds, each with its own switch, all on by default:
 //! - a card goes on hold, and a card lands in Review or Deploy assigned to you: the cards in the Inbox
 //!   (`tasks::needs_you`);
-//! - the Chief starts a Question or Approval chat: the chats at the top of the Inbox (`chat::waiting_lead_chats`),
-//!   and a chat gets calls of the Chief's that wait for your approval (GA-102, `chat::chats_with_pending`);
+//! - the Chief asks you something in the main chat, a question or an approval (HT-7, `chat::waiting_items`), and a chat gets
+//!   calls of the Chief's that wait for your approval (GA-102, `chat::chats_with_pending`);
 //! - an answer in a chat ends while Gizai's window is hidden or not focused (`answered`).
 //!
 //! The Chief merging a card's pull request (`lead_merged`, GA-86) notifies too, under the switch for cards waiting
@@ -18,7 +18,7 @@
 //! their own, so no test shows a notification.
 //!
 //! GA-399: the Chief's chats also go to the paired phones as sealed pushes (`remote::push`), from the same places: a new
-//! Question or Approval chat (`look`, under its switch), "The Chief answered" (`answered`, under its switch and while
+//! question or approval (`look`, under its switch), "The Chief answered" (`answered`, under its switch and while
 //! the window is out of sight, as on the desktop), and "The Chief waits for your OK" when an answer leaves calls waiting
 //! for your OK or cards on hold for your OK (`answered`, under no switch; each call or hold once, `waiting_for_ok`).
 use std::collections::{HashMap, HashSet};
@@ -49,7 +49,7 @@ pub enum Kind {
     Hold,
     /// A card landed in Review or Deploy, assigned to you.
     Waiting,
-    /// The Chief started a Question or Approval chat.
+    /// The Chief asks you something: a question or an approval.
     LeadAsks,
     /// An answer in a chat ended while Gizai's window was out of sight.
     LeadAnswered,
@@ -60,8 +60,8 @@ pub enum Kind {
     HostBack,
 }
 
-/// One desktop notification: its first line, the text under it (may be empty), and what a click opens: `#/task/<id>`
-/// or `#/chat/<id>`.
+/// One desktop notification: its first line, the text under it (may be empty), and what a click opens: `#/task/<id>`,
+/// `#/chat/<id>` or, for what the Chief asks you (HT-7), `#/chat?item=<id>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Notice {
@@ -170,10 +170,14 @@ pub fn new_items(seen: &HashSet<String>, now: Vec<Item>) -> (Vec<Item>, HashSet<
     (fresh, keys)
 }
 
+/// HT-7: what the key of something the Chief asked you starts with (`inbox`); its message's id follows.
+const ASKED: &str = "item:";
+
 /// What is in the Inbox now, as items: a card on hold (keyed by when its hold was set, so a new hold is a new item),
 /// a card waiting for you in Review or Deploy (keyed by the column's kind, so the merge that moves it to Deploy is new),
-/// a chat the Chief started that waits for you, and a chat with calls of the Chief's that wait for your approval
-/// (GA-102: keyed by the chat, so it notifies again only after its calls were all approved or discarded and new ones came).
+/// what the Chief asked you that waits for you (HT-7: keyed by its message), and a chat with calls of the Chief's that wait
+/// for your approval (GA-102: keyed by the chat, so it notifies again only after its calls were all approved or discarded and
+/// new ones came).
 /// A card in Review that is also on hold is both.
 pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
     let mut items = vec![];
@@ -201,15 +205,15 @@ pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
             notice: Notice { kind: Kind::Waiting, title, body: t.title, route },
         });
     }
-    for c in chat::waiting_lead_chats(db).map_err(|e| e.to_string())? {
-        let what = if c.kind.as_deref() == Some("approval") { "Approval for" } else { "Question about" };
-        let body = match c.tasks.is_empty() {
+    for i in chat::waiting_items(db).map_err(|e| e.to_string())? {
+        let what = if i.ask.kind == "approval" { "Approval for" } else { "Question about" };
+        let body = match i.ask.tasks.is_empty() {
             true => what.split(' ').next().unwrap_or_default().to_string(),
-            false => format!("{what} {}", c.tasks.join(", ")),
+            false => format!("{what} {}", i.ask.tasks.join(", ")),
         };
         items.push(Item {
-            key: format!("chat:{}", c.id),
-            notice: Notice { kind: Kind::LeadAsks, title: format!("The Chief asks: {}", c.title), body, route: format!("#/chat/{}", c.id) },
+            key: format!("{ASKED}{}", i.id),
+            notice: Notice { kind: Kind::LeadAsks, title: format!("The Chief asks: {}", i.ask.title), body, route: format!("#/chat?item={}", i.id) },
         });
     }
     // GA-102: a chat with calls of the Chief's that wait for your approval (after a tool from outside Gizai).
@@ -282,9 +286,9 @@ pub fn look(st: &AppState) -> Vec<Notice> {
         return vec![];
     }
     let on = switches(&st.db);
-    // GA-399: a new Question or Approval chat of the Chief's goes to the paired phones too, under the same switch
+    // GA-399: a new question or approval of the Chief's goes to the paired phones too, under the same switch
     if on.lead_asks {
-        for i in fresh.iter().filter(|i| i.key.starts_with("chat:")) {
+        for i in fresh.iter().filter(|i| i.key.starts_with(ASKED)) {
             crate::remote::push::send(st, PushKind::LeadAsks, &i.notice.title, &i.notice.body, &i.notice.route);
         }
     }
@@ -341,8 +345,9 @@ pub fn answered(st: &AppState, thread_id: &str, summary: &TurnSummary) -> Option
                  body: summary.error.as_deref().map(|e| short(e, BODY_CHARS)).unwrap_or_default(), route: format!("#/chat/{thread_id}") }
     } else {
         let messages = messages.unwrap_or_else(|| chat::messages(&st.db, thread_id).unwrap_or_default());
+        // HT-7: not what it asked, in the answer or in a board check meanwhile: that notifies on its own (`look`)
         let answer = messages.into_iter().rev()
-            .find(|m| m.role == "agent" && m.body_md.as_deref().is_some_and(|b| !b.trim().is_empty()))
+            .find(|m| m.role == "agent" && m.item.is_none() && m.body_md.as_deref().is_some_and(|b| !b.trim().is_empty()))
             .and_then(|m| m.body_md).map(|b| short(&b, BODY_CHARS)).unwrap_or_default();
         Notice { kind: Kind::LeadAnswered, title: format!("The Chief answered: {}", thread.title), body: answer, route: format!("#/chat/{thread_id}") }
     };
