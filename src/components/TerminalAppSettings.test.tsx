@@ -1,6 +1,6 @@
 // GA-417 QA: Settings → MCP servers → Terminal app (TerminalAppSettings, on GA-404's terminal_client_status and
-// terminal_client_new_key). With a key: what it is, the key's fingerprint, when it was made and last used, and Make a new
-// key. Without one: why, and Make a new key. Make a new key asks first, with the card's words; Cancel, Escape and a click
+// terminal_client_new_key), kept after the terminal app went (HT-2). With a key: what it is, the key's fingerprint, when
+// it was made and last used, and Make a new key. Without one: why, and Make a new key. Make a new key asks first, with the card's words; Cancel, Escape and a click
 // beside the dialog make nothing; Make a new key in it calls terminal_client_new_key once and shows the new status and a
 // line that the old key is refused. A failing command shows its error and the row stays usable. The card's texts are
 // written out here word for word, not taken from src/lib/terminalApp.ts.
@@ -42,10 +42,10 @@ vi.mock("../api", async (orig) => {
 });
 
 const { TerminalAppSettings } = await import("./TerminalAppSettings");
-const { terminalText, onWindows } = await import("../lib/terminalApp");
+const { TA_TEXT, TA_TITLE } = await import("../lib/terminalApp");
 
 // The card's texts, word for word.
-const ASK_TEXT = "A hersir-tui that is open now reconnects with the new key; anything else with the old key is refused.";
+const ASK_TEXT = "A terminal app that is open now reconnects with the new key; anything else with the old key is refused.";
 const NEW = "Make a new key";
 
 const FP = "3f9a1c0e5b7d2a64";
@@ -111,21 +111,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("the section's text", () => {
-  it("is Type hersir in a terminal. on Linux and macOS, and hersir-tui on Windows", () => {
-    expect(terminalText(false)).toBe("Type hersir in a terminal.");
-    expect(terminalText(true)).toBe("Type hersir-tui in a terminal.");
-  });
-
-  it("knows Windows by the web view's user agent", () => {
-    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131.0" });
-    expect(onWindows()).toBe(true);
-    expect(terminalText()).toBe("Type hersir-tui in a terminal.");
-    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)" });
-    expect(onWindows()).toBe(false);
-    expect(terminalText()).toBe("Type hersir in a terminal.");
-    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)" });
-    expect(terminalText()).toBe("Type hersir in a terminal.");
+describe("the section's text (HT-2)", () => {
+  it("says whose key it is: the terminal app of 0.23.0 and 0.24.0, which Hersir no longer has, the same on every system", () => {
+    expect(TA_TITLE).toBe("Terminal app");
+    expect(TA_TEXT).toBe("For the terminal app of 0.23.0 and 0.24.0, which Hersir no longer has.");
+    const fs = (globalThis as unknown as { process: { getBuiltinModule: (m: string) => { readFileSync: (u: URL, e: string) => string } } }).process.getBuiltinModule("node:fs");
+    const page = fs.readFileSync(new URL("../pages/SettingsPage.tsx", import.meta.url), "utf8");
+    expect(page).toContain("{!host && <FormSection title={TA_TITLE} text={TA_TEXT}><TerminalAppSettings /></FormSection>}");
   });
 });
 
@@ -135,7 +127,9 @@ describe("with a key", () => {
     const t = text(html);
     expect(t).toContain(`Key ${FP}`);
     expect(t).toContain("Made 23 Nov 2026, 14:02 · Last used 8 Dec 2026, 09:15");
-    expect(t).toContain("The board, cards, runs and the Inbox, with the Chief beside them, live on this Hersir: the window and the terminal can be open at once.");
+    // HT-2: it no longer sells a terminal app Hersir doesn't have
+    expect(t).not.toMatch(/The board, cards, runs and the Inbox|can be open at once|hersir-tui|Type hersir/);
+    expect(t).toContain("The terminal app signs in with this key, which has your rights over this Hersir.");
     expect(t).toContain("It is in your keychain only; Hersir keeps its fingerprint.");
     expect(html).toContain(`<button type="button" class="btn">${NEW}</button>`);
     expect(t).not.toContain("There is no key yet");
@@ -178,7 +172,7 @@ describe("loading", () => {
     expect(got[BUSY]).toEqual(["load", ""]);
   });
 
-  it("back in the window (focus), it asks the status again for when hersir-tui last used the key, but not while busy", async () => {
+  it("back in the window (focus), it asks the status again for when a client last used the key, but not while busy", async () => {
     const on: Record<string, () => void> = {};
     vi.stubGlobal("window", { addEventListener: (n: string, f: () => void) => { on[n] = f; }, removeEventListener: () => {} });
     const later = status({ lastUsedAt: USED + 3_600_000 });

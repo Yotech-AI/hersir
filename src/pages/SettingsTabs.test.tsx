@@ -204,8 +204,8 @@ describe("what each tab has", () => {
     // GA-393: GA-341's text in one line
     expect(t).toContain("Claude Desktop Your board in Claude Desktop, with the Chief's tools, while Hersir is open. the Claude Desktop section");
     expect(t.indexOf("the MCP server list")).toBeLessThan(t.indexOf("the Claude Desktop section"));
-    // GA-417: beside Claude Desktop, with the card's line (not Windows here: hersir is the terminal's command)
-    expect(t).toContain("Terminal app Type hersir in a terminal. the Terminal app section");
+    // GA-417: beside Claude Desktop, with whose key it is (HT-2)
+    expect(t).toContain("Terminal app For the terminal app of 0.23.0 and 0.24.0, which Hersir no longer has. the Terminal app section");
     expect(t.indexOf("the Claude Desktop section")).toBeLessThan(t.indexOf("the Terminal app section"));
   });
   it("GitHub and Bitbucket: GitHub, then Bitbucket", () => {
