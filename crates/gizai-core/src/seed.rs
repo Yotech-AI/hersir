@@ -69,7 +69,7 @@ pub fn ensure_seed(db: &Db, you_name: &str) -> Result<SeedIds> {
 /// (workspace-write: Codex has no acceptEdits); the Chief stays on Claude Code, where chat runs.
 ///
 /// The first start's onboarding waits from then on (`onboarding`, GA-162): it renames you and the team, can move the
-/// agents to another CLI and starts the welcome chat. A database seeded before gets nothing new.
+/// agents to another CLI and starts your chat with the Chief. A database seeded before gets nothing new.
 pub fn ensure_seed_with_agents(db: &Db, you_name: &str, codex: impl FnOnce() -> Option<Cli>) -> Result<SeedIds> {
     if let Some(ids) = seeded(db)? {
         return Ok(ids);

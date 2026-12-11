@@ -1,6 +1,6 @@
 //! First start (GA-162): the onboarding a new install shows. It asks your name and your team's name, which coding CLIs
 //! to use (Settings → Coding CLIs: `find_clis`, `save_clis`) and whether to import MCP servers (`scan_claude_code_mcp`,
-//! `import_mcp_servers`), then opens the Chief's welcome chat. The rest is `gizai_core::onboarding`.
+//! `import_mcp_servers`), then opens the main chat with a welcome message (HT-8). The rest is `gizai_core::onboarding`.
 use std::path::PathBuf;
 
 use gizai_core::folders::{self, Places};
@@ -63,7 +63,7 @@ pub async fn finish(st: &AppState, input: OnboardingInput) -> Result<Option<(Str
     match crate::chat::send(st, None, first, None).await {
         Ok(started) => Ok(Some(started)),
         Err(e) => {
-            eprintln!("hersir: the welcome chat with the Chief could not start: {e}");
+            eprintln!("hersir: the welcome message to the Chief could not be sent: {e}");
             Ok(None)
         }
     }
