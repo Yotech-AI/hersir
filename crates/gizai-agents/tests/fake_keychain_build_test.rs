@@ -80,9 +80,7 @@ fn only_a_debug_build_puts_a_file_in_the_keychains_place() {
     let lib_rs = std::fs::read_to_string(root.join("src-tauri/src/lib.rs")).unwrap().replace("\r\n", "\n");
     let test_state = body(&lib_rs, "test_state");
     assert!(test_state.contains("secrets::fake_file()"), "{test_state}");
-    // and no other code reads it: the only line with FAKE_KEYCHAIN outside comments and tests is fake_file's, and
-    // (GA-406) hersir-tui's own fake_file in key.rs, which doesn't use gizai-agents: it too reads the variable only in a
-    // debug build, so a release hersir-tui always reads the system's keychain
+    // and no other code reads it: the only line with FAKE_KEYCHAIN outside comments and tests is fake_file's
     let mut readers = vec![];
     for dir in ["crates", "src-tauri/src"] {
         for file in rust_files(&root.join(dir)) {
@@ -96,22 +94,7 @@ fn only_a_debug_build_puts_a_file_in_the_keychains_place() {
             }
         }
     }
-    let (agents, tui): (Vec<&String>, Vec<&String>) = readers.iter().partition(|r| r.contains("/crates/gizai-agents/src/secrets.rs: "));
-    assert_eq!(agents.len(), 1, "{readers:#?}");
-    assert!(agents[0].ends_with("crate::env::var_os(\"HERSIR_FAKE_KEYCHAIN\").filter(|path| !path.is_empty()).map(PathBuf::from)"), "{readers:#?}");
-    assert!(!tui.is_empty() && tui.iter().all(|r| r.contains("/crates/hersir-tui/src/key.rs: ")), "{readers:#?}");
-    // hersir-tui's: each line in the debug arm of its fake_file, whose release arm reads nothing, and its read asks it
-    let key_rs = std::fs::read_to_string(root.join("crates/hersir-tui/src/key.rs")).unwrap().replace("\r\n", "\n");
-    let tui_fake_file = body(&key_rs, "fake_file");
-    let tui_release_arm = &tui_fake_file[tui_fake_file.find("#[cfg(not(debug_assertions))]").expect("a release arm")..];
-    let tui_debug_arm = &tui_fake_file
-        [tui_fake_file.find("#[cfg(debug_assertions)]").expect("a debug arm")..tui_fake_file.find("#[cfg(not(debug_assertions))]").unwrap()];
-    assert!(tui_debug_arm.contains("\"HERSIR_FAKE_KEYCHAIN\""), "{tui_fake_file}");
-    assert!(tui_release_arm.contains("None") && !tui_release_arm.contains("var"), "{tui_release_arm}");
-    for r in &tui {
-        let line = r.split_once(".rs: ").unwrap().1;
-        assert!(tui_debug_arm.contains(line), "{line} isn't in the debug arm of hersir-tui's fake_file:\n{tui_fake_file}");
-    }
-    let tui_read = body(&key_rs, "read");
-    assert!(tui_read.contains("fake_file()") && !tui_read.contains("var"), "{tui_read}");
+    assert_eq!(readers.len(), 1, "{readers:#?}");
+    assert!(readers[0].contains("/crates/gizai-agents/src/secrets.rs: "), "{readers:#?}");
+    assert!(readers[0].ends_with("crate::env::var_os(\"HERSIR_FAKE_KEYCHAIN\").filter(|path| !path.is_empty()).map(PathBuf::from)"), "{readers:#?}");
 }

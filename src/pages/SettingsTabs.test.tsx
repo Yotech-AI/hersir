@@ -55,8 +55,6 @@ vi.mock("../components/CliSettings", () => ({ CliSettings: () => <i>the CLI list
 vi.mock("../components/McpSettings", () => ({ McpSettings: () => <i>the MCP server list</i> }));
 // GA-340: Settings → MCP servers → Claude Desktop keeps its own state; ClaudeDesktopSettings.test.tsx tests it
 vi.mock("../components/ClaudeDesktopSettings", () => ({ ClaudeDesktopSettings: () => <i>the Claude Desktop section</i> }));
-// GA-417: Settings → MCP servers → Terminal app keeps its own state; TerminalAppSettings.test.tsx tests it
-vi.mock("../components/TerminalAppSettings", () => ({ TerminalAppSettings: () => <i>the Terminal app section</i> }));
 vi.mock("../components/OldWorktrees", () => ({ OldWorktrees: () => <i>the old worktrees</i> }));
 // GA-360: Settings → Hersir Cloud keeps its own state; CloudSettings.test.tsx tests it. The stand-in says whether the page
 // told it that its tab is open (it reads Hersir Cloud only then).
@@ -197,16 +195,15 @@ describe("what each tab has", () => {
     for (const s of ["the CLI list", "Runs at once", "Pause all agents"]) expect(t).toContain(s);
     expect(t.indexOf("Coding CLIs")).toBeLessThan(t.indexOf("Runs at once"));
   });
-  it("MCP servers: the server list, then Claude Desktop (GA-340) with GA-341's text, then Terminal app (GA-417)", () => {
-    expect(sections(of("MCP servers"))).toEqual(["MCP servers", "Claude Desktop", "Terminal app"]);
+  it("MCP servers: the server list, then Claude Desktop (GA-340) with GA-341's text, and no Terminal app (HT-3)", () => {
+    expect(sections(of("MCP servers"))).toEqual(["MCP servers", "Claude Desktop"]);
     const t = text(of("MCP servers"));
     expect(t).toContain("the MCP server list");
     // GA-393: GA-341's text in one line
     expect(t).toContain("Claude Desktop Your board in Claude Desktop, with the Chief's tools, while Hersir is open. the Claude Desktop section");
     expect(t.indexOf("the MCP server list")).toBeLessThan(t.indexOf("the Claude Desktop section"));
-    // GA-417: beside Claude Desktop, with the card's line (not Windows here: hersir is the terminal's command)
-    expect(t).toContain("Terminal app Type hersir in a terminal. the Terminal app section");
-    expect(t.indexOf("the Claude Desktop section")).toBeLessThan(t.indexOf("the Terminal app section"));
+    // HT-3: there is no terminal app to make a key for, on this tab or any other
+    expect(text(html)).not.toMatch(/terminal app|terminal key/i);
   });
   it("GitHub and Bitbucket: GitHub, then Bitbucket", () => {
     expect(sections(of("GitHub and Bitbucket"))).toEqual(["GitHub", "Bitbucket"]);
@@ -227,7 +224,7 @@ describe("what each tab has", () => {
   });
   it("every section is on exactly one tab", () => {
     const all = sections(html);
-    expect(all).toEqual(["Quit", "Updates", "Editor folders", "Data", "Backups", "Font", "Text size", "Theme and density", "Background", "Notifications", "Coding CLIs", "Runs", "MCP servers", "Claude Desktop", "Terminal app", "GitHub", "Bitbucket", "Hersir Cloud", "Use from other devices"]);
+    expect(all).toEqual(["Quit", "Updates", "Editor folders", "Data", "Backups", "Font", "Text size", "Theme and density", "Background", "Notifications", "Coding CLIs", "Runs", "MCP servers", "Claude Desktop", "GitHub", "Bitbucket", "Hersir Cloud", "Use from other devices"]);
   });
 });
 
@@ -650,12 +647,12 @@ describe("on PC's workspace (GA-328): host-only tabs are read-only", () => {
       expect(by(l)).toContain("lucide-lock");
     }
     for (const l of ["Appearance", "Notifications"]) expect([l, by(l).includes(LOCK) || by(l).includes("host-locked")]).toEqual([l, false]);
-    // the worktrees, Claude Desktop and the Terminal app (GA-417) are this computer's: PC's are on PC
+    // the worktrees and Claude Desktop are this computer's: PC's are on PC
     expect(text(by("General"))).toContain("Worktrees of finished cards");
     expect(text(by("General"))).toContain("On PC.");
     expect(text(by("General"))).not.toContain("the old worktrees");
     expect(sections(by("MCP servers"))).toEqual(["MCP servers"]);
-    expect(text(by("MCP servers"))).not.toContain("the Terminal app section");
+    expect(text(by("MCP servers"))).not.toContain("the Claude Desktop section");
     hostsStore.resetHosts();
   });
 

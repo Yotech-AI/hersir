@@ -5,8 +5,8 @@
 //! Hersir terminal, which runs Hersir's real hook and status line from `--settings` and calls Hersir's tools through the
 //! real `hersir-mcp` shim.
 //!
-//! - `chief_terminal_open`, `chief_terminal_thread` and `chief_terminal_list` through `LOCAL`, as the terminal app calls
-//!   them, answer C2's JSON with `name`; the default is `name: null`, `""` and missing too.
+//! - `chief_terminal_open`, `chief_terminal_thread` and `chief_terminal_list` as the window's
+//!   commands (HT-3: no client calls them) answer C2's JSON with `name`; the default is `name: null`, `""` and missing too.
 //! - A named session: its own terminal (`Chief · DSO`), chat (`Chief in the terminal · DSO`, marked, with its note, kept
 //!   in `chief_terminal_chats` by its name in lower case), session, key and MCP config; `dso` is the session `DSO` made.
 //! - Per session: opening it again answers it (`resumed`); `fresh` or another CLI for it is refused and leaves the others
@@ -29,6 +29,7 @@ use gizai_lib::{AppState, chat as app_chat, pending, terminal};
 use serde_json::{Value, json};
 
 use super::ga408_chief_terminal_hook_test::{CLAUDE, CODEX, T, after, create, kept, note, ran, reason, setup, status_input, until};
+use super::window_commands::Window;
 
 const BAD_NAME: &str = "A session's name is 1 to 24 letters, digits, -, _ or ., and not open, resume, start, stop or new.";
 const NINE_RUN: &str = "Nine sessions of the Chief run already: end one first.";
@@ -92,25 +93,22 @@ fn chat_runs(t: &T, thread: &str) -> (i64, i64) {
                                     [thread], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap()
 }
 
-// ---- the terminal app's calls (LOCAL) and a device's ----
+// ---- the window's calls and a device's ----
 
 struct Mock {
-    _app: tauri::App<tauri::test::MockRuntime>,
-    terminal: dispatch::TerminalHandler,
+    window: Window,
     device: gizai_lib::remote::Handler,
 }
 
 fn mock(st: &AppState) -> Mock {
     let app = tauri::test::mock_builder().manage(st.clone()).build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
-    let terminal = dispatch::terminal_handler(dispatch::terminal_runner(app.handle().clone()));
     let device = dispatch::handler(dispatch::tauri_runner(app.handle().clone()));
-    Mock { _app: app, terminal, device }
+    Mock { window: Window::new(app), device }
 }
 
-/// The terminal app's call, as Hersir runs it for its connection (off the async runtime).
-fn local(m: &Mock, st: &AppState, cmd: &str, args: Value) -> Result<Value, (String, String)> {
-    let (handler, st, cmd) = (m.terminal.clone(), st.clone(), cmd.to_string());
-    std::thread::spawn(move || handler(&st, &cmd, &args)).join().unwrap()
+/// The command as the window runs it here.
+async fn local(m: &Mock, cmd: &str, args: Value) -> Result<Value, String> {
+    m.window.call(cmd, args).await
 }
 
 fn opening(name: Value) -> Value {
@@ -122,13 +120,13 @@ async fn dso_opens_beside_the_default_in_a_terminal_and_chat_of_its_own_and_dso_
     let t = setup().await;
     let m = mock(&t.st);
     // the default, without name, as today
-    let def = local(&m, &t.st, "chief_terminal_open", json!({"cols": 120, "rows": 40, "runsOn": null, "fresh": false})).unwrap();
+    let def = local(&m, "chief_terminal_open", json!({"cols": 120, "rows": 40, "runsOn": null, "fresh": false})).await.unwrap();
     let (def_id, def_thread) = (def["id"].as_str().unwrap().to_string(), def["threadId"].as_str().unwrap().to_string());
     assert_eq!(def, json!({"id": def_id, "threadId": def_thread, "runsOn": CLAUDE, "resumed": false, "name": null}));
     t.started(1).await;
 
     // DSO while the default runs: a second terminal, in a new chat
-    let dso = local(&m, &t.st, "chief_terminal_open", opening(json!("DSO"))).unwrap();
+    let dso = local(&m, "chief_terminal_open", opening(json!("DSO"))).await.unwrap();
     let (dso_id, dso_thread) = (dso["id"].as_str().unwrap().to_string(), dso["threadId"].as_str().unwrap().to_string());
     assert_eq!(dso, json!({"id": dso_id, "threadId": dso_thread, "runsOn": CLAUDE, "resumed": false, "name": "DSO"}));
     t.started(2).await;
@@ -136,7 +134,7 @@ async fn dso_opens_beside_the_default_in_a_terminal_and_chat_of_its_own_and_dso_
     assert_ne!(dso_thread, def_thread);
     assert_eq!(terminal_name(&t, &def_id), "Chief");
     assert_eq!(terminal_name(&t, &dso_id), "Chief · DSO");
-    let listed = local(&m, &t.st, "terminal_list", json!({})).unwrap();
+    let listed = local(&m, "terminal_list", json!({})).await.unwrap();
     let mut shown: Vec<&str> = listed.as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
     shown.sort();
     assert_eq!(shown, ["Chief", "Chief · DSO"]);
@@ -155,23 +153,23 @@ async fn dso_opens_beside_the_default_in_a_terminal_and_chat_of_its_own_and_dso_
     assert_eq!(chat::terminal_thread_id(&t.st.db).unwrap().as_deref(), Some(def_thread.as_str()), "the default keeps its own");
 
     // dso while DSO runs: that terminal, spelled as it was first
-    let again = local(&m, &t.st, "chief_terminal_open", opening(json!("dso"))).unwrap();
+    let again = local(&m, "chief_terminal_open", opening(json!("dso"))).await.unwrap();
     assert_eq!(again, json!({"id": dso_id, "threadId": dso_thread, "runsOn": CLAUDE, "resumed": true, "name": "DSO"}));
     // and the default again: that one
-    let def_again = local(&m, &t.st, "chief_terminal_open", opening(json!(""))).unwrap();
+    let def_again = local(&m, "chief_terminal_open", opening(json!(""))).await.unwrap();
     assert_eq!(def_again, json!({"id": def_id, "threadId": def_thread, "runsOn": CLAUDE, "resumed": true, "name": null}));
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(starts(&t), 2, "nothing else started");
 
     // chief_terminal_thread by name: that session's chat, terminal and CLI
-    assert_eq!(local(&m, &t.st, "chief_terminal_thread", json!({"name": "dso"})).unwrap(),
+    assert_eq!(local(&m, "chief_terminal_thread", json!({"name": "dso"})).await.unwrap(),
                json!({"threadId": dso_thread, "terminalId": dso_id, "runsOn": CLAUDE, "name": "DSO"}));
     for args in [json!({}), json!({"name": null}), json!({"name": ""})] {
-        assert_eq!(local(&m, &t.st, "chief_terminal_thread", args.clone()).unwrap(),
+        assert_eq!(local(&m, "chief_terminal_thread", args.clone()).await.unwrap(),
                    json!({"threadId": def_thread, "terminalId": def_id, "runsOn": CLAUDE, "name": null}), "{args}");
     }
     // chief_terminal_list: the two that run
-    assert_eq!(local(&m, &t.st, "chief_terminal_list", json!({})).unwrap(), json!([
+    assert_eq!(local(&m, "chief_terminal_list", json!({})).await.unwrap(), json!([
         {"name": null, "threadId": def_thread, "terminalId": def_id, "runsOn": CLAUDE},
         {"name": "DSO", "threadId": dso_thread, "terminalId": dso_id, "runsOn": CLAUDE},
     ]));
@@ -181,7 +179,7 @@ async fn dso_opens_beside_the_default_in_a_terminal_and_chat_of_its_own_and_dso_
 async fn chief_terminal_list_lists_the_default_first_then_as_opened_and_not_the_ones_that_ended() {
     let t = setup().await;
     let m = mock(&t.st);
-    assert_eq!(local(&m, &t.st, "chief_terminal_list", json!({})).unwrap(), json!([]), "none runs yet");
+    assert_eq!(local(&m, "chief_terminal_list", json!({})).await.unwrap(), json!([]), "none runs yet");
     let mut opened = vec![];
     for (i, name) in [Some("yo-2"), Some("DSO"), None, Some("a.b_c")].into_iter().enumerate() {
         let o = open(&t, name, None, false).await.unwrap();
@@ -190,7 +188,7 @@ async fn chief_terminal_list_lists_the_default_first_then_as_opened_and_not_the_
         opened.push(o);
     }
     let names = |v: &Value| v.as_array().unwrap().iter().map(|s| s["name"].clone()).collect::<Vec<_>>();
-    let listed = local(&m, &t.st, "chief_terminal_list", json!({})).unwrap();
+    let listed = local(&m, "chief_terminal_list", json!({})).await.unwrap();
     assert_eq!(names(&listed), [Value::Null, json!("yo-2"), json!("DSO"), json!("a.b_c")]);
     for (s, o) in listed.as_array().unwrap().iter().zip([&opened[2], &opened[0], &opened[1], &opened[3]]) {
         assert_eq!(s, &json!({"name": o.name, "threadId": o.thread_id, "terminalId": o.id, "runsOn": CLAUDE}));
@@ -201,9 +199,9 @@ async fn chief_terminal_list_lists_the_default_first_then_as_opened_and_not_the_
     }
 
     // DSO is closed, yo-2's CLI exits: neither is listed, the others run on
-    local(&m, &t.st, "terminal_close", json!({"id": opened[1].id})).unwrap();
+    local(&m, "terminal_close", json!({"id": opened[1].id})).await.unwrap();
     ended(&t, Some("DSO")).await;
-    assert_eq!(names(&local(&m, &t.st, "chief_terminal_list", json!({})).unwrap()), [Value::Null, json!("yo-2"), json!("a.b_c")]);
+    assert_eq!(names(&local(&m, "chief_terminal_list", json!({})).await.unwrap()), [Value::Null, json!("yo-2"), json!("a.b_c")]);
     exit(&t, &opened[0].id, Some("yo-2")).await;
     assert_eq!(running(&t), [None, Some("a.b_c".to_string())]);
     assert_eq!(thread(&t, Some("a.b_c")).terminal_id.as_deref(), Some(opened[3].id.as_str()));
@@ -222,7 +220,7 @@ async fn a_name_that_isnt_valid_is_refused_with_c2s_sentence_and_an_empty_one_op
         assert_eq!(chief_terminal::thread_named(&t.st, Some(bad)).unwrap_err(), BAD_NAME, "{bad:?}");
     }
     for (cmd, args) in [("chief_terminal_open", opening(json!("Stop"))), ("chief_terminal_thread", json!({"name": "DSO login"}))] {
-        assert_eq!(local(&m, &t.st, cmd, args).unwrap_err().0, BAD_NAME, "{cmd}");
+        assert_eq!(local(&m, cmd, args).await.unwrap_err(), BAD_NAME, "{cmd}");
     }
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(starts(&t), 0, "nothing started");
@@ -243,7 +241,7 @@ async fn a_name_that_isnt_valid_is_refused_with_c2s_sentence_and_an_empty_one_op
     assert_eq!(chat::get_thread(&t.st.db, &def.thread_id).unwrap().title, "Chief in the terminal");
     assert_eq!(terminal_name(&t, &def.id), "Chief");
     assert_eq!(open(&t, None, None, false).await.unwrap(), Opened { resumed: true, ..def.clone() });
-    assert_eq!(local(&m, &t.st, "chief_terminal_open", opening(Value::Null)).unwrap()["id"], def.id.as_str());
+    assert_eq!(local(&m, "chief_terminal_open", opening(Value::Null)).await.unwrap()["id"], def.id.as_str());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -530,8 +528,8 @@ async fn sending_in_a_named_sessions_chat_is_refused_with_its_name_and_a_deleted
     assert_eq!(app_chat::send_queue(&t.st, &th, None).await.unwrap_err(), sentence);
     assert_eq!(app_chat::answer_on(&t.st, &th, CODEX, "note", None).await.unwrap_err(), sentence);
     let m = mock(&t.st);
-    let refused = local(&m, &t.st, "send_chat", json!({"threadId": th, "text": "hello", "cli": null, "files": null})).unwrap_err();
-    assert_eq!(refused, (sentence.to_string(), "failed".to_string()));
+    let refused = local(&m, "send_chat", json!({"threadId": th, "text": "hello", "cli": null, "files": null})).await.unwrap_err();
+    assert_eq!(refused, sentence);
     assert!(chat::messages(&t.st.db, &th).unwrap().iter().all(|m| m.role != "user"), "nothing was sent");
     // asked as dso: the same chat, spelled as it was first
     assert_eq!(thread(&t, Some("dso")), dso);
@@ -568,7 +566,7 @@ async fn a_remote_device_gets_host_only_for_chief_terminal_list_and_the_named_ca
             assert_eq!(r.as_ref().map_err(|(_, kind)| kind.as_str()), Err("host_only"), "{cmd} ({scope}): {r:?}");
         }
     }
-    assert!(dispatch::LOCAL.contains(&"chief_terminal_list") && dispatch::HOST_ONLY.contains(&"chief_terminal_list"));
+    assert!(dispatch::HOST_ONLY.contains(&"chief_terminal_list"));
     assert!(t.st.terminals.list().is_empty(), "nothing started");
     assert!(named_chats(&t).is_empty(), "no chat made");
     assert_eq!(starts(&t), 0);

@@ -54,6 +54,7 @@ mod ga431_chief_sessions_test;
 mod ga433_hersir_server_test;
 mod ga435_chief_resources_test;
 mod ht1_start_test;
+mod ht3_client_api_gone_test;
 mod ga399_push_test;
 mod ga401_web_check_test;
 mod ga31_flow_test;
@@ -122,6 +123,7 @@ mod tools_test;
 mod trusted_sources_flow_test;
 mod update_flow_test;
 mod version_test;
+mod window_commands;
 #[cfg(windows)]
 mod windows_manifest_test;
 mod worktree_flow_test;

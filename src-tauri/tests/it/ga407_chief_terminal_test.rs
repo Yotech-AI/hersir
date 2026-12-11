@@ -5,7 +5,7 @@
 //! it in a real Hersir terminal, and it starts the real `hersir-mcp` shim as the CLI would (from `--mcp-config`, or from
 //! Codex's `-c mcp_servers.hersir…` settings), which calls Hersir's tools over the test's own socket.
 //!
-//! - `chief_terminal_thread` and `chief_terminal_open` through `LOCAL`, as the terminal app calls them, answer C2's JSON;
+//! - `chief_terminal_thread` and `chief_terminal_open` as the window's commands (HT-3: no client calls them) answer C2's JSON;
 //!   the terminal is "Chief" in `terminal_list`, runs in `<data>/lead` with the PATH runs get and TERM=xterm-256color,
 //!   streams its screen to `attach` and gets `terminal_input`; `terminal_close` ends its session.
 //! - The CLI's arguments: no bypass, no `--strict-mcp-config`, no `--allowedTools`, no permission mode; the Chief's
@@ -37,6 +37,8 @@ use gizai_lib::{AppState, chat as app_chat, mcp, pending, terminal};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
+
+use super::window_commands::Window;
 
 const CLAUDE: &str = "Claude Code (test)";
 const CODEX: &str = "Codex (test)";
@@ -427,33 +429,30 @@ fn claude_key(start: &Value) -> (PathBuf, String) {
     (config, key)
 }
 
-// ---- the terminal app's calls (LOCAL) and a device's ----
+// ---- the window's calls and a device's ----
 
 struct Mock {
-    _app: tauri::App<tauri::test::MockRuntime>,
-    terminal: dispatch::TerminalHandler,
+    window: Window,
     device: gizai_lib::remote::Handler,
 }
 
 fn mock(st: &AppState) -> Mock {
     let app = tauri::test::mock_builder().manage(st.clone()).build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
-    let terminal = dispatch::terminal_handler(dispatch::terminal_runner(app.handle().clone()));
     let device = dispatch::handler(dispatch::tauri_runner(app.handle().clone()));
-    Mock { _app: app, terminal, device }
+    Mock { window: Window::new(app), device }
 }
 
-/// The terminal app's call, as Hersir runs it for its connection (off the async runtime).
-fn local(m: &Mock, st: &AppState, cmd: &str, args: Value) -> Result<Value, (String, String)> {
-    let (handler, st, cmd) = (m.terminal.clone(), st.clone(), cmd.to_string());
-    std::thread::spawn(move || handler(&st, &cmd, &args)).join().unwrap()
+/// The command as the window runs it here.
+async fn local(m: &Mock, cmd: &str, args: Value) -> Result<Value, String> {
+    m.window.call(cmd, args).await
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_terminal_app_opens_the_chief_on_its_runs_on_in_its_folder_named_chief_with_its_screen_input_and_full_tools() {
+async fn chief_terminal_open_opens_the_chief_on_its_runs_on_in_its_folder_named_chief_with_its_screen_input_and_full_tools() {
     let t = setup().await;
     let m = mock(&t.st);
     // chief_terminal_thread before anything ran: the chat is made, no terminal
-    let before = local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap();
+    let before = local(&m, "chief_terminal_thread", json!({})).await.unwrap();
     let thread_id = before["threadId"].as_str().unwrap().to_string();
     assert_eq!(before, json!({"threadId": thread_id, "terminalId": null, "runsOn": null, "name": null}));
     let th = chat::get_thread(&t.st.db, &thread_id).unwrap();
@@ -461,15 +460,15 @@ async fn the_terminal_app_opens_the_chief_on_its_runs_on_in_its_folder_named_chi
     assert!(chat::list_threads(&t.st.db).unwrap().iter().any(|c| c.id == thread_id), "on the Chat page like any chat");
 
     // chief_terminal_open with C2's arguments: the Chief's own Runs on
-    let opened = local(&m, &t.st, "chief_terminal_open", json!({"cols": 120, "rows": 40, "runsOn": null, "fresh": false})).unwrap();
+    let opened = local(&m, "chief_terminal_open", json!({"cols": 120, "rows": 40, "runsOn": null, "fresh": false})).await.unwrap();
     let id = opened["id"].as_str().unwrap().to_string();
     assert_eq!(opened, json!({"id": id, "threadId": thread_id, "runsOn": CLAUDE, "resumed": false, "name": null}));
-    let list = local(&m, &t.st, "terminal_list", json!({})).unwrap();
+    let list = local(&m, "terminal_list", json!({})).await.unwrap();
     let listed = list.as_array().unwrap().iter().find(|x| x["id"] == id.as_str()).expect("in terminal_list");
     assert_eq!(listed["name"], "Chief");
-    // GA-423: the terminal app attaches next; until then it shows there already, so the window doesn't take it first
-    assert_eq!(listed["attachedTo"], "hersir-tui", "{listed}");
-    assert_eq!(local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap(), json!({"threadId": thread_id, "terminalId": id, "runsOn": CLAUDE, "name": null}));
+    // GA-423: the client attaches next; until then it shows there already, so the window doesn't take it first
+    assert_eq!(listed["attachedTo"], "client", "{listed}");
+    assert_eq!(local(&m, "chief_terminal_thread", json!({})).await.unwrap(), json!({"threadId": thread_id, "terminalId": id, "runsOn": CLAUDE, "name": null}));
 
     // its screen streams to attach, and terminal_input reaches it
     let screen: Arc<Mutex<Vec<u8>>> = Arc::default();
@@ -481,7 +480,7 @@ async fn the_terminal_app_opens_the_chief_on_its_runs_on_in_its_folder_named_chi
     })).unwrap();
     let shows = |want: &'static str| { let s = screen.clone(); move || String::from_utf8_lossy(&s.lock().unwrap()).contains(want).then_some(()) };
     until("the CLI's screen", shows("FAKE CHIEF READY claude")).await;
-    // another client attaches and gets the screen: as C1's attach, one place at a time, it takes the terminal over
+    // another client attaches and gets the screen: one place at a time, it takes the terminal over
     let second: Arc<Mutex<Vec<u8>>> = Arc::default();
     let (seen2, terms2, id3) = (second.clone(), t.st.terminals.clone(), id.clone());
     terminal::attach(&t.st, &id, Box::new(move |b| {
@@ -529,11 +528,11 @@ async fn the_terminal_app_opens_the_chief_on_its_runs_on_in_its_folder_named_chi
 
     // terminal_close ends its session: its key and its MCP config go
     let (_, key) = claude_key(&start);
-    local(&m, &t.st, "terminal_close", json!({"id": id})).unwrap();
+    local(&m, "terminal_close", json!({"id": id})).await.unwrap();
     until("the session ended", || t.thread().terminal_id.is_none().then_some(())).await;
     assert!(!config.exists(), "its MCP config is removed when it ends");
     assert!(tokens::verify(&t.st.db, &key).unwrap().is_none(), "its key is revoked");
-    assert_eq!(local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap(), json!({"threadId": thread_id, "terminalId": null, "runsOn": null, "name": null}));
+    assert_eq!(local(&m, "chief_terminal_thread", json!({})).await.unwrap(), json!({"threadId": thread_id, "terminalId": null, "runsOn": null, "name": null}));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -643,7 +642,7 @@ async fn a_call_that_waits_for_approve_comes_with_chat_changed() {
     assert!(without.is_empty(), "C2: the calls that wait come with chat-changed; without it: {without:?}");
 }
 
-/// C2: approve_pending_actions, as the terminal app calls it (C1, `LOCAL`), on two calls that wait in the thread: each runs
+/// C2: approve_pending_actions, the window's command, on two calls that wait in the thread: each runs
 /// once, and each change of a waiting call comes with chat-changed, as rows-changed pending_actions does.
 #[tokio::test(flavor = "multi_thread")]
 async fn approve_pending_actions_on_two_waiting_calls_runs_each_once_each_with_chat_changed() {
@@ -660,7 +659,7 @@ async fn approve_pending_actions_on_two_waiting_calls_runs_each_once_each_with_c
     assert!(t.tasks().is_empty(), "nothing made before Approve");
 
     t.notes.lock().unwrap().clear();
-    let done = local(&m, &t.st, "approve_pending_actions", json!({"ids": ids})).unwrap();
+    let done = local(&m, "approve_pending_actions", json!({"ids": ids})).await.unwrap();
     assert_eq!(done.as_array().unwrap().iter().map(|a| a["status"].as_str().unwrap()).collect::<Vec<_>>(), ["approved", "approved"]);
     let mut titles: Vec<String> = t.tasks().into_iter().map(|x| x.title).collect();
     titles.sort();
@@ -672,7 +671,7 @@ async fn approve_pending_actions_on_two_waiting_calls_runs_each_once_each_with_c
     assert!(count("rows:pending_actions") >= 2, "{notes:?}");
     assert_eq!(count("chat-changed"), count("rows:pending_actions"), "each change of a waiting call comes with chat-changed: {notes:?}");
     // approving them again runs nothing
-    let again = local(&m, &t.st, "approve_pending_actions", json!({"ids": ids}));
+    let again = local(&m, "approve_pending_actions", json!({"ids": ids})).await;
     assert!(again.is_err(), "{again:?}");
     assert_eq!(t.tasks().len(), 2);
 }
@@ -832,10 +831,10 @@ async fn send_chat_send_chat_queue_and_answer_chat_on_are_refused_in_its_thread_
     assert_eq!(app_chat::answer_on(&t.st, &thread, CODEX, "note", None).await.unwrap_err(), sentence);
     // nothing was sent or queued
     assert!(chat::messages(&t.st.db, &thread).unwrap().iter().all(|m| m.role != "user"));
-    // the same from the window's commands and the terminal app (send_chat through the allowlist)
+    // the same from the window's command
     let m = mock(&t.st);
-    let refused = local(&m, &t.st, "send_chat", json!({"threadId": thread, "text": "hello", "cli": null, "files": null})).unwrap_err();
-    assert_eq!(refused, (sentence.to_string(), "failed".to_string()));
+    let refused = local(&m, "send_chat", json!({"threadId": thread, "text": "hello", "cli": null, "files": null})).await.unwrap_err();
+    assert_eq!(refused, sentence);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -849,7 +848,7 @@ async fn a_remote_device_gets_host_only_for_both_commands_and_nothing_starts() {
             assert_eq!(r.as_ref().map_err(|(_, kind)| kind.as_str()), Err("host_only"), "{cmd} ({scope}): {r:?}");
         }
     }
-    assert!(dispatch::LOCAL.contains(&"chief_terminal_open") && dispatch::LOCAL.contains(&"chief_terminal_thread"));
+    assert!(dispatch::HOST_ONLY.contains(&"chief_terminal_open") && dispatch::HOST_ONLY.contains(&"chief_terminal_thread"));
     assert!(t.st.terminals.list().is_empty(), "nothing started");
     assert!(chat::terminal_thread_id(&t.st.db).unwrap().is_none(), "no chat made");
     assert!(t.starts().is_empty());
@@ -973,7 +972,7 @@ async fn with_auto_before_the_chat_exists_it_is_made_without_its_note_and_its_pr
     let t = setup().await;
     let m = mock(&t.st);
     auto(&t.st, true);
-    let th = local(&m, &t.st, "chief_terminal_thread", json!({})).unwrap();
+    let th = local(&m, "chief_terminal_thread", json!({})).await.unwrap();
     let thread = th["threadId"].as_str().unwrap().to_string();
     assert_eq!(th, json!({"threadId": thread, "terminalId": null, "runsOn": null, "name": null}));
     assert_eq!(notes_in(&t, &thread), 0, "a chat made on Auto gets no note");

@@ -141,6 +141,11 @@ text like the sidebar and rows. The Terminal page's tabs are `size-term-tab`; th
 `size-term-panel` of the code column, within `size-term-panel-min` and `size-term-code-min`, and the `size-handle`
 gap above it is its drag handle.
 
+**The Chief chat as cockpit** (`design/chief-cockpit/README.md` has the frames in Figma and the screens in words) comes
+next, from the plan "Hersir, trimmed" (HT-1 to HT-34): one chat with the Chief as the place where you see what runs and
+answer what waits, with a status bar at the top, the sidebar closed until you open it, a side panel for the projects,
+the board and a card, and blocks with buttons in the chat. Its cards build it part by part; the layout above is today's.
+
 **Drawers, not dialogs.** Every create and edit form (new task, new project, edit client, add
 agent, agent settings, new doc) slides in from the right in a Drawer at least `size-drawer`
 (1024px) wide, over a `scrim`. The drawer is an island of its own floating over the work islands: `island-gap` in from

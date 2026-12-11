@@ -668,7 +668,7 @@ describe("the list for a store outside React", () => {
   });
 });
 
-// GA-423: a terminal shows in one place at a time, the place that attached last: this window or hersir-tui (attachedTo).
+// GA-423: a terminal shows in one place at a time, the place that attached last: this window or a client (attachedTo).
 // Last, as it changes the list.
 describe("one place at a time (GA-423)", () => {
   const T1 = session("t1", { busy: "npm" });
@@ -680,24 +680,24 @@ describe("one place at a time (GA-423)", () => {
   let view: InstanceType<typeof h.FakeTerminal>;
   let where: El;
 
-  it("elsewhereOf: another place than this window, else null; the sentence names the terminal and the place", () => {
-    expect(T.elsewhereOf(chief("hersir-tui"))).toBe("hersir-tui");
+  it("elsewhereOf: another place than this window, else null; the sentence names the terminal and says another app has it", () => {
+    expect(T.elsewhereOf(chief("client"))).toBe("client");
     expect(T.elsewhereOf(chief("window"))).toBeNull();
     expect(T.elsewhereOf(chief(null))).toBeNull();
     expect(T.elsewhereOf(undefined)).toBeNull();
-    expect(elsewhereText(chief("hersir-tui"), "hersir-tui")).toBe("Chief is shown in hersir-tui.");
+    expect(elsewhereText(chief("client"))).toBe("Chief is shown in another app.");
   });
 
-  it("opening the window while hersir-tui has a terminal doesn't take it: no attach, its places say where it is", async () => {
+  it("opening the window while a client has a terminal doesn't take it: no attach, its places say where it is", async () => {
     s.fitTo = { cols: 132, rows: 40 };
-    s.changed!([T1, chief("hersir-tui")]);
+    s.changed!([T1, chief("client")]);
     await vi.waitFor(() => expect(T.useViewMade("c1")).toBe(true));
     view = s.terms.at(-1)!;
     expect(attachesOf("c1")).toEqual([]);
-    expect(T.useElsewhere("c1")).toBe("hersir-tui");
+    expect(T.useElsewhere("c1")).toBe("client");
     expect(T.useElsewhere("t1"), "the window's own terminals as before").toBeNull();
     // the list again, unchanged: still not taken
-    s.changed!([T1, chief("hersir-tui")]);
+    s.changed!([T1, chief("client")]);
     await flush();
     expect(attachesOf("c1")).toEqual([]);
   });
@@ -736,11 +736,11 @@ describe("one place at a time (GA-423)", () => {
     expect(acksOf("c1")).toEqual([100_000]);
   });
 
-  it("hersir-tui takes it: the window lets go; no typing, sizes or acknowledgements, and its places say where it is", async () => {
+  it("a client takes it: the window lets go; no typing, sizes or acknowledgements, and its places say where it is", async () => {
     const [, onBytes] = attachesOf("c1")[0]!;
-    s.changed!([T1, chief("hersir-tui")]);
+    s.changed!([T1, chief("client")]);
     await flush();
-    expect(T.useElsewhere("c1")).toBe("hersir-tui");
+    expect(T.useElsewhere("c1")).toBe("client");
     view.data!("not sent");
     expect(inputsOf("c1")).toEqual(["hi"]);
     s.fitTo = { cols: 100, rows: 30 };
@@ -752,7 +752,7 @@ describe("one place at a time (GA-423)", () => {
     expect(attachesOf("c1").length, "it doesn't take it back by itself").toBe(1);
   });
 
-  it("when hersir-tui lets go (attachedTo null) the window takes it back by itself, cleared first, at its place's size", async () => {
+  it("when the client lets go (attachedTo null) the window takes it back by itself, cleared first, at its place's size", async () => {
     const [, old] = attachesOf("c1")[0]!;
     const written = view.written;
     s.changed!([T1, chief(null)]);
@@ -776,15 +776,15 @@ describe("one place at a time (GA-423)", () => {
   });
 
   it("a list from before the window's attach doesn't stop it for good: acknowledgements owed meanwhile go once the list says window", async () => {
-    s.changed!([T1, chief("hersir-tui")]);
+    s.changed!([T1, chief("client")]);
     s.changed!([T1, chief(null)]);
     expect(attachesOf("c1").length).toBe(3);
-    // Show here, then a list from before it says hersir-tui still, then the one after it says window
-    s.changed!([T1, chief("hersir-tui")]);
+    // Show here, then a list from before it says client still, then the one after it says window
+    s.changed!([T1, chief("client")]);
     T.showHere("c1", PAGE);
     expect(attachesOf("c1").length).toBe(4);
-    s.changed!([T1, chief("hersir-tui")]);
-    expect(T.useElsewhere("c1")).toBe("hersir-tui");
+    s.changed!([T1, chief("client")]);
+    expect(T.useElsewhere("c1")).toBe("client");
     const [, now] = attachesOf("c1")[3]!;
     const acked = acksOf("c1").length;
     now(bytes(100_000, 6));

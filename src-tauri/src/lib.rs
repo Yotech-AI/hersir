@@ -7,8 +7,6 @@ pub mod chat;
 pub mod chief_terminal;
 // Claude Desktop's chat reads your Hersir board: its lasting token and the entry for its settings (GA-338).
 pub mod claude_desktop;
-// Hersir's client API on its socket, beside MCP: the terminal app uses the Hersir that runs here (GA-404, contract C1).
-pub mod client;
 pub mod clis;
 // Hersir Cloud: signing in, the keys, Cloud Backup and Restore from Hersir Cloud (GA-359).
 pub mod cloud;
@@ -50,8 +48,6 @@ pub mod screenshots;
 pub mod shell_path;
 pub mod stream;
 pub mod terminal;
-// The terminal key, which the terminal app sends to use Hersir's client API (GA-404).
-pub mod terminal_client;
 pub mod tools;
 mod tour;
 mod unsaved;
@@ -64,7 +60,7 @@ use gizai_core::db::Db;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -132,12 +128,6 @@ pub struct AppState {
     /// LibreOffice, which makes the PDF copies of Pages, Keynote, Numbers, .doc and .ppt files for the Chief (GA-311, see
     /// `readable`): its profile folder of Hersir's own, `<data>/libreoffice`, and its limit. Tests may set a fake program.
     pub libreoffice: Arc<gizai_agents::libreoffice::LibreOffice>,
-    /// GA-404: where the terminal key is (`terminal_client`): the OS keychain under the service `Hersir`
-    /// (`gizai_mcp::paths::TERMINAL_KEY_SERVICE`), or the file standing in for the keychain (HERSIR_FAKE_KEYCHAIN, a
-    /// debug build only), the same one as `keychain`. Tests keep it in memory (`test_state`).
-    pub terminal_keychain: Arc<dyn gizai_agents::secrets::Keychain>,
-    /// GA-404: the client API's connections on Hersir's socket, and what runs their calls (see `client`).
-    pub clients: Arc<client::Clients>,
     /// GA-407: the Chief in a terminal while it runs (see `chief_terminal`).
     pub chief: Arc<chief_terminal::ChiefTerminal>,
 }
@@ -192,23 +182,13 @@ fn exit_app(app: AppHandle, code: i32) {
     app.exit(code);
 }
 
-/// GA-404: `exit_app` from the terminal app (`remote::dispatch`'s `LOCAL`) quits as the tray's Quit Hersir completely
-/// does: the terminal doesn't know the window's unsaved text, so the page saves it first or asks (`unsaved`), then
-/// agents at work stop, and with On quit on Hersir backs up. Any runtime: a test's mock one too.
-fn exit_app_from_terminal<Rt: Runtime>(app: AppHandle<Rt>, code: i32) {
-    if let Some(st) = app.try_state::<AppState>() {
-        st.backups.quit_completely();
-    }
-    app.exit(code);
-}
-
 /// Hersir's identifier (tauri.conf.json's): the macOS app bundle's id, on Windows the AppUserModelID its Start menu
 /// shortcut and notifications carry, and on Linux the start of the single-instance name (`instance_id`). It was
 /// ai.gizai.app before 0.17.0 (GA-248; see `webview_storage`).
 pub const APP_ID: &str = "dev.hersir.app";
 
 // The data folder (HERSIR_DATA_DIR, else GIZAI_DATA_DIR, else the usual one), the usual one and its two names, and the
-// key that names a data folder: in gizai-mcp since GA-404, so `hersir-tui` finds them without linking Hersir.
+// key that names a data folder: in gizai-mcp (`paths`), as the socket's name has that key in it.
 pub use gizai_mcp::{data_dir, data_dir_key, data_dir_names, default_data_dir};
 
 /// The D-Bus name that keeps Gizai to one window per data folder, so a test Gizai with its own data can run
@@ -354,6 +334,13 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
         Ok(n) => eprintln!("hersir: named {n} lead agents Chief (they had the old default name)"),
         Err(e) => eprintln!("hersir: naming the lead agent Chief failed: {e}"),
     }
+    // HT-3, once: Hersir has no terminal app any more, so the key it signed in with goes (its rows in `api_tokens`), before
+    // the socket listens (`mcp::start`).
+    match gizai_core::tokens::delete_terminal_keys(&db) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("hersir: deleted the terminal app's key, which nothing uses any more (tokens: {n})"),
+        Err(e) => eprintln!("hersir: deleting the terminal app's key failed: {e}"),
+    }
     // Memory (GA-258), once: the Chief's notes move from Team Lead/ to Chief/ and the links to them follow, after a backup
     // of the database (backups/gizai-before-chief-folder-<time>.db). When it fails, nothing moves: the next start tries again.
     match gizai_core::memory::lead_folder_to_chief(&db, &seed.you_id, || backup_data_dir(&dir, "before-chief-folder").map(|_| ())) {
@@ -428,11 +415,6 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     timed.part("the housekeeping");
     let mcp_socket = mcp::socket_path(&dir);
     let keychain = gizai_agents::secrets::from_env();
-    // GA-404: the terminal key, under its own service (Hersir), or in the same file as every secret in a test run
-    let terminal_keychain: Arc<dyn gizai_agents::secrets::Keychain> = match gizai_agents::secrets::fake_file() {
-        Some(_) => keychain.clone(),
-        None => Arc::new(gizai_agents::secrets::OsKeychain::new(gizai_mcp::paths::TERMINAL_KEY_SERVICE)),
-    };
     let tokens = Arc::new(gizai_agents::oauth::TokenStore::new(keychain.clone()));
     let libreoffice = Arc::new(gizai_agents::libreoffice::LibreOffice::new(dir.join("libreoffice")));
     // GA-373: what this computer tells its window also goes to the devices that watch it, as they asked (`remote::events`)
@@ -446,8 +428,8 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
                   desktop: notifications::Desktop::silent(), inbox: Arc::new(notifications::Watch::default()),
                   terminals: Arc::new(gizai_agents::terminal::Terminals::default()), streams: Arc::new(stream::Streams::default()),
                   backups: Arc::new(backups::Backups::default()), restores: Arc::new(restore::Restores::default()),
-                  cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice, terminal_keychain,
-                  clients: Arc::new(client::Clients::default()), chief: Arc::new(chief_terminal::ChiefTerminal::default()) };
+                  cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice,
+                  chief: Arc::new(chief_terminal::ChiefTerminal::default()) };
     // GA-102: the Chief's calls that wait for your approval stay waiting; one approved while Gizai closed counts as
     // failed, so it never runs twice, and its chat says so.
     pending::at_start(&st);
@@ -626,8 +608,6 @@ pub fn test_state(dir: &std::path::Path) -> AppState {
     if gizai_agents::secrets::fake_file().is_none() {
         st.keychain = Arc::new(gizai_agents::secrets::MemoryKeychain::default());
         st.tokens = Arc::new(gizai_agents::oauth::TokenStore::new(st.keychain.clone()));
-        // GA-404: the terminal key too (`open_data` gave it the system's keychain, under the service Hersir)
-        st.terminal_keychain = st.keychain.clone();
     }
     // Never the real Hersir Cloud in tests (GA-359): an address on this computer where nothing answers, until a test points
     // it at the fake one (`cloud::Cloud::set_config`).
@@ -826,19 +806,6 @@ pub fn run(background: bool) {
             // allowlist (GA-373, `remote::dispatch`): the same commands as the window's, below.
             state.remote.set_handler(remote::dispatch::handler(remote::dispatch::tauri_runner(app.handle().clone())));
             remote::start(&state);
-            // The terminal app (GA-404): its calls on the socket run the window's commands, Remote's allowlist and this
-            // computer's own (`dispatch::LOCAL`), as the terminal ("Terminal", scope full).
-            state.clients.set_handler(remote::dispatch::terminal_handler(remote::dispatch::terminal_runner(app.handle().clone())));
-            // Its key: made the first time Hersir starts, in the keychain (`terminal_client`). Not in a headless test run
-            // without the file that stands in for the keychain: that run would write in your own.
-            if !test_run || gizai_agents::secrets::fake_file().is_some() {
-                let st = state.clone();
-                tauri::async_runtime::spawn_blocking(move || match terminal_client::ensure(&st) {
-                    Ok(true) => eprintln!("hersir: made the terminal key, in the keychain"),
-                    Ok(false) => {}
-                    Err(e) => eprintln!("hersir: the terminal app can't connect: its key couldn't be made: {e}"),
-                });
-            }
             // Desktop notifications: the Inbox is watched from now on (what is in it now counts as seen).
             tauri::async_runtime::spawn(notifications::watch(state.clone()));
             // The MCP server chat turns reach Gizai's tools through.
@@ -1043,7 +1010,6 @@ pub fn run(background: bool) {
             editor::start_by_hand, editor::hand_card, editor::hand_commit, editor::hand_push, editor::hand_over,
             terminal::terminal_list, terminal::terminal_open, terminal::terminal_attach, terminal::terminal_input,
             terminal::terminal_resize, terminal::terminal_ack, terminal::terminal_rename, terminal::terminal_close,
-            terminal_client::terminal_client_status, terminal_client::terminal_client_new_key,
             chief_terminal::chief_terminal_open, chief_terminal::chief_terminal_thread, chief_terminal::chief_terminal_list,
         ]))
         .build(context)

@@ -526,7 +526,7 @@ export type TerminalSession = {
   rows: number;
   openedAt: number;
   /** GA-423: the place its output goes to now, one at a time (the place that attached last); null: nowhere. */
-  attachedTo: "window" | "hersir-tui" | null;
+  attachedTo: "window" | "client" | null;
 };
 /** `code` null when a signal ended the shell; `why` says what ended it ("sh ended with exit code 3"). */
 export type TerminalEnd = { code: number | null; at: number; why: string | null };
@@ -949,11 +949,4 @@ export interface ClaudeDesktopConnection {
   backupPath: string | null;    // the copy of the old settings file, when Hersir wrote over one
   configError: string | null;   // why Hersir didn't write the file, when it was asked to
   status: ClaudeDesktopStatus;  // after connecting
-}
-/** The terminal app's key (GA-404's terminal_client_status and terminal_client_new_key; Settings → MCP servers → Terminal
- *  app, GA-417): its fingerprint and times, never the key, which is in the keychain only. */
-export interface TerminalClientStatus {
-  fingerprint: string | null;   // the first 16 hex characters of the key's sha256; null while there is no key
-  madeAt: number | null;        // ms: when it was made
-  lastUsedAt: number | null;    // ms: when a terminal client last used it (its hello, then at most once a minute); null: never
 }

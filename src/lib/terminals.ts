@@ -4,9 +4,9 @@
 // - A terminal's view is made when it appears in the list and attached to its output once: it takes in everything the
 //   shell prints, wherever you are, and acknowledges it every 100,000 bytes xterm.js has written (the backend's flow
 //   control). It is disposed of when the terminal leaves the list.
-// - GA-423: a terminal shows in one place at a time, the place that attached last: this window or hersir-tui (the list's
+// - GA-423: a terminal shows in one place at a time, the place that attached last: this window or another app (the list's
 //   attachedTo). The window attaches only a terminal no other place has (attachedTo null or "window"): when its view is
-//   made, and by itself when attachedTo becomes null (hersir-tui let go). While another place has it, the window sends
+//   made, and by itself when attachedTo becomes null (the other place let go). While another place has it, the window sends
 //   it no typing, sizes or acknowledgements, and each of its places says where it is, with Show here, which takes it
 //   back. Attaching again first clears the view (reset), as the backend sends what it kept first: nothing shows twice.
 // - A place (the Terminal page, a folder's panel in the Editor) shows a view by moving its element in. The place that
@@ -36,7 +36,7 @@ export const samePlace = (a: TerminalPlace | null, b: TerminalPlace | null) => !
 
 // ---------- pure parts (tested in Node) ----------
 
-/** GA-423: the place that has the terminal when it isn't this window ("hersir-tui"), else null (the window has it, or no
+/** GA-423: the place that has the terminal when it isn't this window ("client"), else null (the window has it, or no
  *  place has it, which the window takes back). */
 export function elsewhereOf(s: Pick<TerminalSession, "attachedTo"> | undefined): string | null {
   const at = s?.attachedTo;
@@ -392,7 +392,7 @@ function make(s: TerminalSession) {
     term.onData((d) => { if (live.has(s.id)) terminalInput(s.id, d).catch(() => {}); });
     term.onBinary((d) => { if (live.has(s.id)) terminalInput(s.id, d, true).catch(() => {}); });
     views.set(s.id, v);
-    // GA-423: not while another place has it (hersir-tui shows the Chief): its places say where it is meanwhile
+    // GA-423: not while another place has it (another app shows the Chief): its places say where it is meanwhile
     const now = sessions.find((y) => y.id === s.id) ?? s;
     if (!elsewhereOf(now)) attachHere(v, now);
     changed();
@@ -614,7 +614,7 @@ export function useTerminalsLoaded(): boolean {
 export function useShownIn(id: string): TerminalPlace | null {
   return useSyncExternalStore(subscribe, () => shown.get(id) ?? null, () => shown.get(id) ?? null);
 }
-/** GA-423: the place that has the terminal while this window doesn't ("hersir-tui"), else null: then its places say
+/** GA-423: the place that has the terminal while this window doesn't ("client"), else null: then its places say
  *  where it is, with Show here (showHere). */
 export function useElsewhere(id: string): string | null {
   const get = () => (live.has(id) ? null : elsewhereOf(sessions.find((s) => s.id === id)));

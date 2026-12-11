@@ -1,7 +1,7 @@
 //! Terminals (GA-133): your shell in a pseudo-terminal, as many as you open, kept in memory while Gizai runs and never
 //! written anywhere: no file, database row, log, Memory note or card gets what a terminal shows or is sent
-//! (docs/research/terminal.md §3.2, §5.5 and §5.6). Gizai's window and the terminal app on this computer (GA-404) are
-//! their only users; no agent or Chief tool reaches them. The app checks the folder first (src-tauri/src/terminal.rs).
+//! (docs/research/terminal.md §3.2, §5.5 and §5.6). Gizai's window is their only user; no agent or Chief tool
+//! reaches them. The app checks the folder first (src-tauri/src/terminal.rs).
 //! GA-407: the Chief's CLI runs in one too, started by the app in the Chief's own folder (src-tauri/src/chief_terminal.rs);
 //! `tree` gives its program's process tree, to which the app binds the CLI's key for Hersir's tools.
 //! - A terminal is portable-pty's pseudo-terminal (ConPTY on Windows) with a shell in it (`os::user_shell`), started in
@@ -10,7 +10,7 @@
 //!   window's listener (`attach`), at most one message every 8 ms. The window acknowledges what it has written (`ack`):
 //!   with more than 500,000 bytes not acknowledged, reading pauses until fewer than 200,000 are, and the program waits
 //!   in its write meanwhile, as in any terminal. A new listener replaces the last one and first gets the bytes kept.
-//! - GA-423: one place at a time, the place that attached last (`attach_to`): the window or the terminal app (`Place`),
+//! - GA-423: one place at a time, the place that attached last (`attach_to`): the window or a client on this computer (`Place`),
 //!   listed as `attachedTo`. The place that had it hears who took it (`Taken`) and gets nothing more. A place that lets
 //!   go (`detach`), or whose listener fails (the window closed or reloaded), frees it: `attachedTo` null. Every change of
 //!   `attachedTo` goes out with the list (`Changed`).
@@ -81,7 +81,7 @@ pub struct TerminalSession {
     pub rows: u16,
     /// Ms since 1970.
     pub opened_at: i64,
-    /// GA-423: the place its output goes to now ("window", "hersir-tui"); None (null): nowhere.
+    /// GA-423: the place its output goes to now ("window", "client"); None (null): nowhere.
     #[serde(default)]
     pub attached_to: Option<Place>,
 }
@@ -92,16 +92,16 @@ pub struct TerminalSession {
 pub enum Place {
     /// Hersir's window ("window": `terminal_attach`, contract CT).
     Window,
-    /// The terminal app on this computer ("hersir-tui": C1's `attach`).
-    HersirTui,
+    /// A client on this computer ("client"): what the Chief's terminal is opened for (`open_for`).
+    Client,
 }
 
 impl Place {
-    /// Its name, as `attachedTo` and C1's `terminal-taken` say it: "window", "hersir-tui".
+    /// Its name, as `attachedTo` says it: "window", "client".
     pub fn name(self) -> &'static str {
         match self {
             Place::Window => "window",
-            Place::HersirTui => "hersir-tui",
+            Place::Client => "client",
         }
     }
 }
@@ -219,7 +219,7 @@ impl Terminals {
         self.open_held(start, changed, None)
     }
 
-    /// GA-423: `open` for `place`, which attaches next (hersir-tui opening the Chief's session): the list says it shows
+    /// GA-423: `open` for `place`, which attaches next (a client opening the Chief's session): the list says it shows
     /// there from the start, so the window, which takes what shows nowhere, doesn't take it before that attach comes.
     /// When `place` hasn't attached within `HELD_FOR`, it shows nowhere.
     pub fn open_for(&self, start: Start, changed: Changed, place: Place) -> Result<TerminalSession, String> {

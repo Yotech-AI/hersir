@@ -244,7 +244,7 @@ pub fn chats_with_pending(db: &Db) -> Result<Vec<ChatThread>> {
 
 /// The chats read with `thread_row` as Hersir shows them, with the identifiers of their cards (`with_tasks`). GA-418: while
 /// the Chief has After the Chief uses a tool from outside Hersir on Auto (`team::outside_auto`), nothing waits for your OK
-/// because of such a tool, so `outside_tool` is None for every chat: the window, Remote, the phone and the terminal app show
+/// because of such a tool, so `outside_tool` is None for every chat: the window, Remote and the phone show
 /// no chat as marked. Each chat keeps its mark in the database (`outside_tool()`), and shows it again once that is back on
 /// Ask for my OK.
 fn as_shown(c: &rusqlite::Connection, mut threads: Vec<ChatThread>) -> Result<Vec<ChatThread>> {
