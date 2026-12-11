@@ -178,7 +178,8 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
   // the sidebar.
   useEffect(() => { if (teams?.length && picked && shownTeam(teams, picked) !== picked) setPicked(null); }, [teams, picked]); // eslint-disable-line react-hooks/exhaustive-deps
   const chats = useMemo(() => (inbox ? waitingChats(threads ?? []) : []), [inbox, threads]);
-  const items = useWaitingItems(inbox) ?? [];
+  const fromChief = useWaitingItems(inbox);
+  const items = inbox ? fromChief ?? [] : [];
   const asked = items.length + chats.length;
   const dismiss = (id: string) => dismissChat(id).then(reloadThreads).catch((e) => setToast({ text: `Couldn't dismiss the chat: ${e}` }));
   const dismissAsked = (id: string) => dismissItem(id).catch((e) => setToast({ text: `Couldn't dismiss it: ${e}` }));

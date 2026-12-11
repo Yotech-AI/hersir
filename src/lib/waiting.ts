@@ -1,14 +1,13 @@
 // HT-7: what the Chief asks you in the main chat that still waits for you (waiting_items): the Inbox, its count and the bar
-// above the chat's text box read it here.
+// above the chat's text box read it here. The fetches only chain `then` and `catch` on their reads, so a kept answer shows
+// at once (peekFetch in lib/share.ts).
 import { useRef } from "react";
 import { mainChat, waitingItems } from "../api";
 import { useData } from "./useData";
 import type { ChatItem } from "../types";
 
 /** What waits, the newest first; nothing from a computer whose Hersir is older than HT-7, which has no such items. */
-async function waits(): Promise<ChatItem[]> {
-  try { return (await waitingItems()) ?? []; } catch { return []; }
-}
+const waits = (): Promise<ChatItem[]> => waitingItems().catch(() => []);
 
 /** What the Chief asks that waits for you; null until it is known. `on` false: not asked for. */
 export function useWaitingItems(on = true): ChatItem[] | null {
@@ -20,7 +19,9 @@ export function useWaitingItems(on = true): ChatItem[] | null {
  *  nothing showed before. */
 export function useItemChat(id: string | undefined, item: string | undefined): { id?: string; finding: boolean } {
   const asked = !id && item ? item : null;
-  const { data, error } = useData(async () => (asked ? { asked, chat: (await waits()).find((i) => i.id === asked)?.threadId ?? (await mainChat()).id } : null), [asked]);
+  const { data, error } = useData(() => (asked
+    ? waits().then((items) => items.find((i) => i.id === asked)?.threadId ?? mainChat().then((c) => c.id)).then((chat) => ({ asked, chat }))
+    : Promise.resolve(null)), [asked]);
   const before = useRef<{ id?: string } | null>(null);
   const at = !asked ? { id } : data?.asked === asked ? { id: data.chat } : before.current;
   before.current = at;
