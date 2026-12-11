@@ -5,7 +5,7 @@ import { emit } from "@tauri-apps/api/event";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Terminal } from "@xterm/xterm";
-import { appInfo, archiveTask, chatMessages, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, pinnedChats, previewTeamTemplate, readClipboardText, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, updateTask } from "./api";
+import { appInfo, archiveTask, chatMessages, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, previewTeamTemplate, readClipboardText, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, updateTask } from "./api";
 import { isMac } from "./lib/keys";
 import { periodDays } from "./lib/usage";
 import { getAppearance, resetAppearance, setAppearance } from "./lib/appearance";
@@ -720,15 +720,17 @@ export async function chatProbe(listTitles: () => Promise<string[]>) {
   // report now, with what the chat says went wrong.
   if (!card || !reply) return { ok: false, error: "no first answer from the Chief with the card it made", notes: textsOf(".chat-note"), tool_card: card?.textContent, reply };
   const made = (await listTitles()).includes("Chat probe task");
-  const thread = window.location.hash.startsWith("#/chat/");
-  const listed = !!document.querySelector(".chat-threads .th.on");
+  // HT-9: the first message goes in the one chat you write in: the address stays #/chat, and there is no list of chats
+  const thread = window.location.hash === "#/chat" && !document.querySelector(".chat-threads, .chat-read-only");
+  const main = await mainChat();
+  const listed = (await listChatThreads()).map((t) => t.id).join() === main.id && (await chatMessages(main.id)).some((m) => m.role === "user");
   const first = onTeam && name === "Chief" && chatOn && agentPage && !!card && reply && made && thread && listed;
   const layout = await composerLayoutProbe();
   const runsOn = await runsOnAndQueueProbe();
   const linksAndFiles = await chatPickerAndFilesProbe();
   const ok = first && layout.ok && runsOn.ok && linksAndFiles.ok;
-  return { ok, on_team: onTeam, name, chat_on: chatOn, agent_page: agentPage, tool_card: card?.textContent, reply, task_made: made, thread_url: thread,
-    thread_listed: listed, composer_layout: layout, runs_on: runsOn, links_and_files: linksAndFiles };
+  return { ok, on_team: onTeam, name, chat_on: chatOn, agent_page: agentPage, tool_card: card?.textContent, reply, task_made: made, stays_at_chat: thread,
+    in_main_chat: listed, composer_layout: layout, runs_on: runsOn, links_and_files: linksAndFiles };
 }
 
 const rectOf = (el: Element | null | undefined) => el?.getBoundingClientRect();
@@ -813,7 +815,7 @@ async function chatPickerAndFilesProbe() {
   const idle = await waitFor(() => { const c = composer(); return c && !document.querySelector(".composer-box .stop-btn") ? c : null; }, 15000);
   const plus = document.querySelector(".composer-box .composer-plus") as HTMLButtonElement | null;
   if (!idle || !plus) return { ok: false, error: "no idle composer or no + button" };
-  const threadId = window.location.hash.slice("#/chat/".length);
+  const threadId = (await mainChat()).id;
   // GA-190: a long chat has only the messages in sight on the page, so what was sent is counted where it is saved
   const savedUsers = async () => (await chatMessages(threadId)).filter((m) => m.role === "user").length;
   const savedBefore = await savedUsers();
@@ -919,9 +921,9 @@ async function chatPickerAndFilesProbe() {
   const pausedOk = off && plusOff && noMenu && noDropState && noDrop && on;
 
   // Reopened: the link and the file are still shown.
-  window.location.hash = "#/chat";
+  window.location.hash = "#/chats";
   await waitFor(() => (!document.querySelector(".chat-msg.user") ? true : null), 3000);
-  window.location.hash = `#/chat/${threadId}`;
+  window.location.hash = "#/chat";
   const reopenedChip = await waitFor(() => document.querySelector(".chat-msg.user .bubble a.item-chip.kind-task") as HTMLElement | null, 5000);
   const reopenedFile = textOf(await waitFor(() => document.querySelector(".chat-msg.user .msg-files b"), 5000));
   // A click on the chip opens the task: beside the chat since GA-297 (a Card tab, the chat stays), its page with Ctrl+click
@@ -964,7 +966,7 @@ async function runsOnAndQueueProbe() {
   sel.focus();
   sel.click();
   if (cc2) pickOption(sel, cc2.value);
-  const threadId = window.location.hash.slice("#/chat/".length);
+  const threadId = (await mainChat()).id;
   let saved = false;
   for (let i = 0; i < 40 && !saved && cc2; i++) { await sleep(100); saved = (await listChatThreads()).find((t) => t.id === threadId)?.cli === cc2.value; }
   const shows = picker()?.value === cc2?.value;
@@ -1188,274 +1190,103 @@ export async function usageProbe() {
     projects_30: projects30, total_30: total30, column, column_ok: columnOk, sort: [sort1, sort2] };
 }
 
-/** GA-46, against prep_chats' 36 chats (the newest "Which database?", a Team Lead question; then "Chat 1" … "Chat 35", the
- * oldest last). Recent shows the 30 newest with Archive under them, which stays in sight when Recent is scrolled to its end;
- * Archive opens #/chats with Recent still there, the crumbs Chat / Archive and the search box focused, over all 36 chats.
- * A word from the Team Lead's message in the oldest chat finds that chat alone (the same word in Chat 33's tool call and
- * note doesn't), with the word marked; "0%" finds only "50% done"; a word nowhere says so; clicking the hit opens the chat. */
+/** HT-9 (GA-46 before it), against prep_chats' 36 chats: "Chat 1", the one you wrote in last, is the main chat, and the
+ * Chief's question "Which database?" waits in it (its own chat became an item there at the start, HT-7). #/chat shows that one
+ * chat: no list of chats, no New chat, no title; a line with the day above its messages, the question where it was asked, and
+ * the text box. Earlier chats, the quiet link above its first message, opens #/chats (Chat / Earlier chats, the search box
+ * focused) over the 35 other chats, the newest first. A word from the Chief's message in the oldest chat finds that chat alone
+ * (the same word in Chat 33's tool call and note doesn't), with the word marked; "0%" finds only "50% done"; a word nowhere
+ * says so. The hit opens to read: "An earlier chat. Read only.", its messages, the crumb back to Earlier chats, no text box;
+ * Back to the chat goes to #/chat. The Inbox lists the question, and a click opens the chat at it, the text box saying that the
+ * next message answers it. */
 export async function chatArchiveProbe() {
-  const recentTitles = () => textsOf(".chat-threads-list a.th .ellipsis");
-  if (!(await waitFor(() => (recentTitles().length > 0 ? true : null), 6000))) return { ok: false, error: "Recent shows no chats", page: textOf(q(".main")).slice(0, 300) };
-  const want = ["Which database?", ...Array.from({ length: 35 }, (_, i) => `Chat ${i + 1}`)];
-  const recent = recentTitles();
-  const recentOk = recent.length === 30 && JSON.stringify(recent) === JSON.stringify(want.slice(0, 30));
-  const labelOk = textOf(q(".chat-threads-list a.th .badge")) === "Question";
-
-  // Archive sits under the list, outside the part that scrolls, and stays in sight when Recent is scrolled to its end.
-  const scroller = q(".chat-threads-list");
-  const button = q<HTMLAnchorElement>(".chat-threads-foot a.th");
-  const aside = q(".chat-threads");
-  const inSight = () => {
-    const b = button?.getBoundingClientRect(), a = aside?.getBoundingClientRect();
-    return !!b && !!a && b.height > 0 && b.top >= a.top && b.bottom <= a.bottom + 0.5 && b.bottom <= window.innerHeight + 0.5;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const says = (text: string) => [...document.querySelectorAll(".chat-msg")].some((m) => textOf(m).includes(text));
+  const crumbs = () => textOf(q(".topbar .crumbs"));
+  const noList = () => !q(".chat-threads") && ![...document.querySelectorAll("button, a")].some((b) => textOf(b) === "New chat" || b.getAttribute("aria-label") === "New chat");
+  const asked = () => [...document.querySelectorAll<HTMLElement>(".chat-msg.agent")].find((m) => textOf(m.querySelector(".msg-ask")).includes("Which database?")) ?? null;
+  const inView = (el: Element | null) => {
+    const r = el?.getBoundingClientRect(), s = q(".chat-scroll")?.getBoundingClientRect();
+    return !!r && !!s && r.height > 0 && r.bottom > s.top && r.top < s.bottom;
   };
-  const scrolls = !!scroller && scroller.scrollHeight > scroller.clientHeight;
-  const before = inSight();
-  if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  await sleep(100);
-  const atEnd = !!scroller && scroller.scrollTop > 0 && inSight();
-  // GA-257: each chat on the left is a .th-row, its link with its pin button beside it
-  const lastRowAbove = (q(".chat-threads-list > .th-row:last-child")?.getBoundingClientRect().bottom ?? 1e9) <= (button?.getBoundingClientRect().top ?? 0) + 0.5;
-  const buttonOk = !!button && textOf(button) === "Archive" && button.getAttribute("href") === "#/chats" && !!button.querySelector("svg.lucide-history")
-    && !button.classList.contains("on") && !scroller?.contains(button);
+  if (!(await waitFor(() => (location.hash === "#/chat" && says("Hello from chat 1") && asked() ? true : null), 8000))) {
+    return { ok: false, error: "#/chat doesn't show Chat 1 with the question Which database?", hash: location.hash, page: textOf(q(".main")).slice(0, 300) };
+  }
 
-  // The Archive page.
-  button?.click();
+  // 1. the one chat
+  const main = await mainChat();
+  const link = await waitFor(() => q<HTMLAnchorElement>(".chat-older a"), 4000);
+  const first = q(".chat-row");
+  const order = textsOf(".chat-row .chat-msg");
+  const one = { title: main.title, crumbs: crumbs(), no_list: noList(), box: !!q(".composer-box"), read_only: !!q(".chat-read-only"), days: textsOf(".chat-day"),
+    day_first: !!first && first.firstElementChild?.className === "chat-day", asked_last: order.length === 2 && order[0] === "Hello from chat 1" && order[1]!.includes("Postgres or SQLite for the portal?"),
+    answering: !!q(".answering"), link: link ? `${textOf(link)} ${link.getAttribute("href")}` : null,
+    link_above: !!link && !!first && link.getBoundingClientRect().bottom <= first.getBoundingClientRect().top };
+  const days = one.days.length >= 1 && one.days.length <= 2 && one.days.every((d) => d === "Today" || d === "Yesterday");
+  const mainOk = one.title === "Chat 1" && one.crumbs === "Chat" && one.no_list && one.box && !one.read_only && days && one.day_first && one.asked_last
+    && !one.answering && one.link === "Earlier chats #/chats" && one.link_above;
+
+  // 2. Earlier chats
+  link?.click();
   const opened = !!(await waitFor(() => (location.hash === "#/chats" && q(".chat-archive") ? true : null), 4000));
   const rows = () => [...document.querySelectorAll(".archive-row")];
   const rowTitles = () => rows().map((r) => textOf(r.querySelector(".title")));
-  const all = !!(await waitFor(() => (rows().length > 0 ? true : null), 4000)) ? rowTitles() : [];
-  const allOk = JSON.stringify(all) === JSON.stringify(want);
+  const all = (await waitFor(() => (rows().length > 0 ? true : null), 4000)) ? rowTitles() : [];
+  const allOk = same(all, ["Which database?", ...Array.from({ length: 34 }, (_, i) => `Chat ${i + 2}`)]);
   const firstRow = rows()[0];
-  // "Which database?" was asked half an hour before the seed ran
-  const rowOk = textOf(firstRow?.querySelector(".badge")) === "Question" && /^3\dm ago$/.test(textOf(firstRow?.querySelector(".when")))
-    && !firstRow?.querySelector(".snippet");
-  const crumbs = textOf(q(".topbar .crumbs"));
+  // "Which database?" was asked half an hour before the seed ran; it waits in the main chat now, so here it doesn't say Question
+  const rowOk = /^3\dm ago$/.test(textOf(firstRow?.querySelector(".when"))) && !firstRow?.querySelector(".badge.needs") && !firstRow?.querySelector(".snippet");
+  const listCrumbs = crumbs();
   const search = q<HTMLInputElement>(".chat-archive input.archive-search");
   const focused = !!search && document.activeElement === search;
   const focusedEl = `${document.activeElement?.tagName} ${document.activeElement?.className}`;
-  const highlighted = !!q('.chat-threads-foot a.th.on[aria-current="page"]');
   const chatNavOn = textOf(q('.side a.nav-item[aria-current="page"]')) === "Chat";
-  const recentStays = recentTitles().length === 30;
+  const listNoBox = noList() && !q(".composer-box");
   const searchOnTop = !!search && !!firstRow && search.getBoundingClientRect().bottom <= firstRow.getBoundingClientRect().top;
 
   const find = async (text: string, done: () => boolean) => {
     if (search) typeInto(search, text);
     return !!(await waitFor(() => (done() ? true : null), 4000));
   };
-  const flamingo = await find("FLAMINGO", () => JSON.stringify(rowTitles()) === JSON.stringify(["Chat 35"]));
+  const flamingo = await find("FLAMINGO", () => same(rowTitles(), ["Chat 35"]));
   await sleep(400); // a later answer would add Chat 33 if the search took tool calls or notes
   const hit = rows()[0];
   const found = { titles: rowTitles(), who: textOf(hit?.querySelector(".snippet .who")), snippet: textOf(hit?.querySelector(".snippet")),
     marks: textsOf(".snippet mark", hit ?? document) };
-  const hitOk = flamingo && found.titles.length === 1 && found.who === "Chief:" && found.snippet === "Chief: The old flamingo plan is in the docs."
-    && JSON.stringify(found.marks) === JSON.stringify(["flamingo"]);
-  const percent = await find("0%", () => JSON.stringify(rowTitles()) === JSON.stringify(["Chat 34"]));
+  const hitOk = flamingo && found.titles.length === 1 && found.who === "Chief:" && found.snippet === "Chief: The old flamingo plan is in the docs." && same(found.marks, ["flamingo"]);
+  const percent = await find("0%", () => same(rowTitles(), ["Chat 34"]));
   await sleep(400);
-  const percentOk = percent && JSON.stringify(rowTitles()) === JSON.stringify(["Chat 34"]) && JSON.stringify(textsOf(".snippet mark")) === JSON.stringify(["0%"]);
+  const percentOk = percent && same(rowTitles(), ["Chat 34"]) && same(textsOf(".snippet mark"), ["0%"]);
   const none = await find("zebra-crossing", () => textOf(q(".chat-archive .empty b")) === "No chats match “zebra-crossing”." && rows().length === 0);
-  await find("flamingo", () => JSON.stringify(rowTitles()) === JSON.stringify(["Chat 35"]));
+  await find("flamingo", () => same(rowTitles(), ["Chat 35"]));
 
-  // Clicking the hit opens the chat, older than the 30 in Recent: its title in the crumbs, its messages.
+  // 3. the hit opens to read, and Back to the chat goes back
   q<HTMLAnchorElement>(".archive-row")?.click();
-  const openedChat = !!(await waitFor(() => (location.hash.startsWith("#/chat/") && textOf(q(".topbar .crumbs")).includes("Chat 35")
-    && [...document.querySelectorAll(".chat-msg")].some((m) => textOf(m).includes("flamingo plan")) ? true : null), 5000));
-  const chatCrumbs = textOf(q(".topbar .crumbs"));
-  const notInRecent = !recentTitles().includes("Chat 35") && !q(".chat-threads-list a.th.on") && !q(".chat-threads-foot a.th.on");
+  const openedChat = !!(await waitFor(() => (location.hash.startsWith("#/chat/") && q(".chat-read-only") && says("flamingo plan") ? true : null), 5000));
+  await sleep(300);
+  const earlier = { line: textOf(q(".chat-read-only span")), back: textOf(q(".chat-read-only a")), crumbs: crumbs(), box: !!q(".composer-box"), editable: !!q(".chat-main [contenteditable=true]"),
+    no_list: noList(), day: q(".chat-row")?.firstElementChild?.className === "chat-day", older: !!q(".chat-older"), focus: document.activeElement?.className ?? "" };
+  const earlierOk = openedChat && earlier.line === "An earlier chat. Read only." && earlier.back === "Back to the chat" && earlier.crumbs === "Chat/Earlier chats"
+    && !earlier.box && !earlier.editable && earlier.no_list && earlier.day && !earlier.older && earlier.focus === "chat-scroll";
+  q<HTMLAnchorElement>(".chat-read-only a")?.click();
+  const back = !!(await waitFor(() => (location.hash === "#/chat" && says("Hello from chat 1") && q(".composer-box") && !q(".chat-read-only") ? true : null), 5000));
 
-  const ok = recentOk && labelOk && scrolls && before && atEnd && lastRowAbove && buttonOk && opened && allOk && rowOk && crumbs === "Chat/Archive" && focused
-    && highlighted && chatNavOn && recentStays && searchOnTop && hitOk && percentOk && none && openedChat && notInRecent;
-  return { ok, recent_ok: recentOk, recent: recent.length, label_ok: labelOk, scrolls, in_sight: before, in_sight_at_end: atEnd, last_row_above: lastRowAbove,
-    button_ok: buttonOk, opened, all: all.length, all_ok: allOk, row_ok: rowOk, crumbs, focused, focused_el: focusedEl, highlighted,
-    chat_nav_on: chatNavOn, recent_stays: recentStays, search_on_top: searchOnTop, found, hit_ok: hitOk, percent_ok: percentOk, no_match: none,
-    opened_chat: openedChat, chat_crumbs: chatCrumbs, not_in_recent: notInRecent };
-}
+  // 4. the question from the Inbox
+  location.hash = "#/inbox";
+  const row = await waitFor(() => [...document.querySelectorAll<HTMLAnchorElement>('.inbox-list a[href^="#/chat"]')].find((a) => textOf(a).includes("Which database?")) ?? null, 5000);
+  const inbox = { text: textOf(row), href: row?.getAttribute("href") ?? null, rows: document.querySelectorAll('.inbox-list a[href^="#/chat"]').length };
+  row?.click();
+  const atIt = !!(await waitFor(() => (location.hash === inbox.href && asked() && q(".answering") ? true : null), 5000));
+  await sleep(300);
+  const item = { hash: location.hash, in_view: inView(asked()), answering: textOf(q(".answering .answering-what")), read_only: !!q(".chat-read-only"), says_main: says("Hello from chat 1") };
+  const itemOk = atIt && /^#\/chat\?item=./.test(inbox.href ?? "") && inbox.rows === 1 && inbox.text === "Question Which database?" && item.in_view
+    && item.answering === "Which database?" && !item.read_only && item.says_main;
 
-/** GA-257, against prep_chats' 36 chats ("Which database?", a Team Lead question, then "Chat 1" … "Chat 35", the oldest last),
- * in two starts on the same data. (a) Nothing pinned: no Pinned heading, and each chat on the left has a pin button, "Pin to
- * the top" (label and tooltip), beside its link (a click on the button's spot reaches the button), hidden until the row is
- * pointed at or focused. A click pins Chat 3; the focused button of "Which database?" pressed pins it, the focus going
- * along; the top bar's pin pins Chat 5; the Archive's pins Chat 34 and Chat 35 (older than the 30 newest) and unpins Chat
- * 34; in a search, Chat 35 is unpinned and pinned again, the search staying as it was; Chat 3's Unpin on the left puts it
- * back in Recent at its place. Each time the list changes at once, the chat isn't opened (the address stays), Pinned is
- * above Recent with the newest pin first, a pinned chat isn't under Recent again, its button says Unpin, and the backend
- * has the same pins. (b) After a restart: Pinned still has Chat 35, Chat 5 and "Which database?" with their label and time;
- * Chat 35 opened from Pinned and unpinned in its top bar leaves Pinned and isn't in Recent, and stays open. */
-export async function chatPinsProbe(stage: "a" | "b") {
-  const NEWEST = ["Which database?", ...Array.from({ length: 29 }, (_, i) => `Chat ${i + 1}`)];
-  const titleOf = (r: Element | null | undefined) => textOf(r?.querySelector("a.th .ellipsis"));
-  /** The rows under heading `name` on the left, up to the next heading. */
-  const part = (name: "Pinned" | "Recent") => {
-    const out: HTMLElement[] = [];
-    let on = false;
-    for (const el of [...(q(".chat-threads-list")?.children ?? [])]) {
-      if (el.classList.contains("nav-label")) { on = textOf(el) === name; continue; }
-      if (on && el.classList.contains("th-row")) out.push(el as HTMLElement);
-    }
-    return out;
-  };
-  const titles = (name: "Pinned" | "Recent") => part(name).map(titleOf);
-  const row = (name: "Pinned" | "Recent", title: string) => part(name).find((r) => titleOf(r) === title);
-  const pinIn = (r: Element | null | undefined) => r?.querySelector<HTMLButtonElement>(":scope > button.pin-btn") ?? null;
-  const label = (b: HTMLButtonElement | null) => (b ? `${b.getAttribute("aria-label")}|${b.title}` : null);
-  const headings = () => textsOf(".chat-threads-list > .nav-label");
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  const opacity = (b: Element | null) => (b ? Number(getComputedStyle(b).opacity) : -1);
-  /** A click at the middle of `b` reaches `b` (it lies on top of the chat's link there). */
-  const onTop = (b: Element | null) => {
-    if (!b) return false;
-    const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return r.width > 0 && !!at && (at === b || b.contains(at));
-  };
-  /** Presses `b` as a mouse does at its middle (pointer, mouse and click events); a key's press is a click on the focused button. */
-  const press = (b: HTMLButtonElement, how: "mouse" | "key") => {
-    if (how === "key") {
-      b.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
-      b.click();
-      b.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
-      return;
-    }
-    const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-    const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0 };
-    b.dispatchEvent(pe("pointerdown", x, y));
-    b.dispatchEvent(new MouseEvent("mousedown", { ...init, buttons: 1 }));
-    b.dispatchEvent(pe("pointerup", x, y));
-    b.dispatchEvent(new MouseEvent("mouseup", init));
-    b.dispatchEvent(new MouseEvent("click", init));
-  };
-  /** Presses `b` and waits until `done`: how long the list took (ms), whether the address stayed, and the backend's pins. */
-  const step = async (b: HTMLButtonElement | null, how: "mouse" | "key", done: () => boolean) => {
-    if (!b) return { pressed: false, ms: -1, stayed: false, at_once: false, backend: [] as string[], shown: [] as string[] };
-    const hash = location.hash, t0 = performance.now();
-    press(b, how);
-    const changed = await waitFor(() => (done() ? true : null), 3000);
-    const ms = Math.round(performance.now() - t0);
-    await sleep(500); // the backend's notice (chat_pins) reloads the list: it must stay as it is
-    const backend = (await pinnedChats()).map((t) => t.title);
-    return { pressed: true, ms, stayed: location.hash === hash, at_once: !!changed && ms < 300 && done(), backend, shown: titles("Pinned") };
-  };
-  const stepOk = (s: Awaited<ReturnType<typeof step>>, pinned: string[]) => s.pressed && s.stayed && s.at_once && same(s.backend, pinned) && same(s.shown, pinned);
-  /** Pinned above Recent, the pinned chats not again under Recent, which is the 30 newest without them. */
-  const listOk = (pinned: string[]) => {
-    const h = headings();
-    return same(titles("Pinned"), pinned) && (pinned.length ? same(h, ["Pinned", "Recent"]) : same(h, ["Recent"]))
-      && same(titles("Recent"), NEWEST.filter((t) => !pinned.includes(t)))
-      && part("Pinned").every((r) => r.classList.contains("pinned") && label(pinIn(r)) === "Unpin|Unpin" && opacity(pinIn(r)) === 1 && !!textOf(r.querySelector(".when")))
-      && part("Recent").every((r) => !r.classList.contains("pinned") && label(pinIn(r)) === "Pin to the top|Pin to the top");
-  };
-  /** The stylesheet shows a row's pin when the row is pointed at (a pointer can't be moved in the cage). */
-  const hoverRule = [...document.styleSheets].flatMap((sh) => { try { return [...sh.cssRules]; } catch { return []; } })
-    .some((r) => r instanceof CSSStyleRule && r.selectorText.split(",").map((s) => s.trim()).includes(".th-row:hover > .pin-btn") && r.style.opacity === "1");
-  const focusRule = [...document.styleSheets].flatMap((sh) => { try { return [...sh.cssRules]; } catch { return []; } })
-    .some((r) => r instanceof CSSStyleRule && r.selectorText.split(",").map((s) => s.trim()).includes(".th-row:focus-within > .pin-btn") && r.style.opacity === "1");
-  const noHover = matchMedia("(hover: none)").matches;
-  const crumbsPin = () => q<HTMLButtonElement>(".topbar .crumbs button.pin-btn");
-
-  if (!(await waitFor(() => (part("Recent").length > 0 ? true : null), 6000))) return { ok: false, error: "Recent shows no chats", page: textOf(q(".main")).slice(0, 300) };
-
-  if (stage === "b") {
-    const kept = ["Chat 35", "Chat 5", "Which database?"];
-    await waitFor(() => (titles("Pinned").length ? true : null), 3000);
-    const keptOk = listOk(kept) && textOf(row("Pinned", "Which database?")?.querySelector(".badge")) === "Question" && !titles("Recent").includes("Chat 35");
-    const shown = { pinned: titles("Pinned"), recent: titles("Recent").length, headings: headings() };
-    // Chat 35, older than the 30 newest, opened from Pinned: its title in the crumbs, Unpin in the top bar
-    row("Pinned", "Chat 35")?.querySelector<HTMLAnchorElement>("a.th")?.click();
-    const opened = !!(await waitFor(() => (location.hash.startsWith("#/chat/") && textOf(q(".topbar .crumbs")).includes("Chat 35") && crumbsPin() ? true : null), 5000));
-    const onOk = !!row("Pinned", "Chat 35")?.querySelector('a.th.on[aria-current="page"]');
-    const topLabel = label(crumbsPin());
-    const unpin = await step(crumbsPin(), "mouse", () => !titles("Pinned").includes("Chat 35"));
-    const after = { pinned: titles("Pinned"), in_recent: titles("Recent").includes("Chat 35"), crumbs: textOf(q(".topbar .crumbs")), top: label(crumbsPin()) };
-    const unpinOk = stepOk(unpin, ["Chat 5", "Which database?"]) && listOk(["Chat 5", "Which database?"]) && !after.in_recent
-      && after.crumbs === "Chat/Chat 35" && after.top === "Pin to the top|Pin to the top";
-    const ok = keptOk && opened && onOk && topLabel === "Unpin|Unpin" && unpinOk && hoverRule;
-    return { ok, stage, kept_ok: keptOk, shown, opened, on_ok: onOk, top_label: topLabel, unpin, after, unpin_ok: unpinOk, hover_rule: hoverRule };
-  }
-
-  // (a) nothing pinned yet
-  const startOk = listOk([]) && part("Recent").length === 30 && !headings().includes("Pinned");
-  const recentRows = part("Recent");
-  const buttonsBeside = recentRows.every((r) => { const b = pinIn(r), a = r.querySelector("a.th"); return !!b && !!a && !a.contains(b) && !b.closest("a"); });
-  const chat3 = row("Recent", "Chat 3");
-  chat3?.scrollIntoView({ block: "center" });
-  await sleep(200);
-  const onTopOk = onTop(pinIn(chat3));
-  // hidden until pointed at or focused (always shown where the screen has no pointer that hovers)
-  const hiddenOk = noHover ? opacity(pinIn(recentRows[5])) === 1 : opacity(pinIn(recentRows[5])) === 0;
-
-  // 1. a click on Chat 3's pin
-  const s1 = await step(pinIn(chat3), "mouse", () => same(titles("Pinned"), ["Chat 3"]));
-  const ok1 = stepOk(s1, ["Chat 3"]) && listOk(["Chat 3"]) && location.hash === "#/chat" && !q(".chat-threads-list a.th.on[href^='#/chat/']");
-
-  // 2. the keyboard: Which database?'s pin focused (shown then) and pressed; the focus goes along to its button under Pinned
-  const wd = row("Recent", "Which database?");
-  const wdPin = pinIn(wd);
-  wdPin?.focus();
-  await sleep(250);
-  // where the cage's window has no focus (document.hasFocus()), WebKit matches no :focus, so the stylesheet's rule is read
-  const focusShown = document.activeElement === wdPin && (opacity(wdPin) === 1 || (!document.hasFocus() && focusRule));
-  const focusState = { active: document.activeElement === wdPin, opacity: opacity(wdPin), has_focus: document.hasFocus(),
-    focus: wdPin?.matches(":focus") ?? null, visible: wdPin?.matches(":focus-visible") ?? null, within: wd?.matches(":focus-within") ?? null };
-  const s2 = await step(wdPin, "key", () => same(titles("Pinned"), ["Which database?", "Chat 3"]));
-  await nextFrame(); await nextFrame();
-  const focusFollows = document.activeElement === pinIn(row("Pinned", "Which database?"));
-  const ok2 = stepOk(s2, ["Which database?", "Chat 3"]) && listOk(["Which database?", "Chat 3"]) && focusShown && focusFollows
-    && textOf(row("Pinned", "Which database?")?.querySelector(".badge")) === "Question";
-
-  // 3. the top bar: Chat 5 opened, its pin after the title
-  row("Recent", "Chat 5")?.querySelector<HTMLAnchorElement>("a.th")?.click();
-  const opened5 = !!(await waitFor(() => (location.hash.startsWith("#/chat/") && textOf(q(".topbar .crumbs")) === "Chat/Chat 5" && crumbsPin() ? true : null), 5000));
-  const top5 = { label: label(crumbsPin()), shown: opacity(crumbsPin()) === 1, on_top: onTop(crumbsPin()),
-    after_title: crumbsPin()?.previousElementSibling?.classList.contains("ellipsis") ?? false };
-  const s3 = await step(crumbsPin(), "mouse", () => same(titles("Pinned"), ["Chat 5", "Which database?", "Chat 3"]));
-  const ok3 = opened5 && top5.label === "Pin to the top|Pin to the top" && top5.shown && top5.on_top && top5.after_title
-    && stepOk(s3, ["Chat 5", "Which database?", "Chat 3"]) && listOk(["Chat 5", "Which database?", "Chat 3"])
-    && label(crumbsPin()) === "Unpin|Unpin" && !!row("Pinned", "Chat 5")?.querySelector('a.th.on[aria-current="page"]')
-    && textOf(q(".topbar .crumbs")) === "Chat/Chat 5";
-
-  // 4. the Archive: every row has its pin; Chat 34 and Chat 35, older than the 30 newest, pinned there, Chat 34 unpinned
-  q<HTMLAnchorElement>(".chat-threads-foot a.th")?.click();
-  const items = () => [...document.querySelectorAll<HTMLElement>(".archive-item")];
-  const item = (title: string) => items().find((r) => textOf(r.querySelector(".archive-row .title")) === title);
-  const archiveOpen = !!(await waitFor(() => (location.hash === "#/chats" && items().length === 36 ? true : null), 5000));
-  const archiveLabels = items().every((r) => label(pinIn(r)) === (["Chat 5", "Which database?", "Chat 3"].includes(textOf(r.querySelector(".title"))) ? "Unpin|Unpin" : "Pin to the top|Pin to the top")
-    && !r.querySelector(".archive-row")?.contains(pinIn(r)));
-  item("Chat 34")?.scrollIntoView({ block: "center" });
-  await sleep(200);
-  const archiveOnTop = onTop(pinIn(item("Chat 34")));
-  const s4 = await step(pinIn(item("Chat 34")), "mouse", () => titles("Pinned")[0] === "Chat 34");
-  const s5 = await step(pinIn(item("Chat 35")), "mouse", () => titles("Pinned")[0] === "Chat 35");
-  const five = ["Chat 35", "Chat 34", "Chat 5", "Which database?", "Chat 3"];
-  const ok45 = archiveOpen && archiveLabels && archiveOnTop && stepOk(s4, ["Chat 34", "Chat 5", "Which database?", "Chat 3"]) && stepOk(s5, five) && listOk(five)
-    && label(pinIn(item("Chat 35"))) === "Unpin|Unpin" && items().length === 36;
-  const s6 = await step(pinIn(item("Chat 34")), "mouse", () => !titles("Pinned").includes("Chat 34"));
-  const four = ["Chat 35", "Chat 5", "Which database?", "Chat 3"];
-  const ok6 = stepOk(s6, four) && listOk(four) && !titles("Recent").includes("Chat 34") && !!item("Chat 34") && label(pinIn(item("Chat 34"))) === "Pin to the top|Pin to the top";
-
-  // 5. in a search: Chat 35 unpinned and pinned again, the search as it was
-  const search = q<HTMLInputElement>(".chat-archive input.archive-search");
-  if (search) typeInto(search, "flamingo");
-  const found = !!(await waitFor(() => (items().length === 1 && item("Chat 35") ? true : null), 4000));
-  const s7 = await step(pinIn(item("Chat 35")), "mouse", () => !titles("Pinned").includes("Chat 35"));
-  const stays = items().length === 1 && !!item("Chat 35") && label(pinIn(item("Chat 35"))) === "Pin to the top|Pin to the top" && search?.value === "flamingo";
-  const s8 = await step(pinIn(item("Chat 35")), "mouse", () => titles("Pinned")[0] === "Chat 35");
-  const ok78 = found && stepOk(s7, ["Chat 5", "Which database?", "Chat 3"]) && stays && stepOk(s8, four) && items().length === 1
-    && JSON.stringify(textsOf(".archive-item mark")) === JSON.stringify(["flamingo"]);
-
-  // 6. Chat 3 unpinned on the left, by the keyboard: back in Recent at its place, the focus going along
-  const c3pin = pinIn(row("Pinned", "Chat 3"));
-  c3pin?.focus();
-  const s9 = await step(c3pin, "key", () => !titles("Pinned").includes("Chat 3"));
-  await nextFrame(); await nextFrame();
-  const three = ["Chat 35", "Chat 5", "Which database?"];
-  const backAt = titles("Recent").slice(0, 3);
-  const ok9 = stepOk(s9, three) && listOk(three) && same(backAt, ["Chat 1", "Chat 2", "Chat 3"]) && titles("Recent").length === 28
-    && document.activeElement === pinIn(row("Recent", "Chat 3")) && location.hash === "#/chats";
-
-  const ok = startOk && buttonsBeside && onTopOk && hiddenOk && ok1 && ok2 && ok3 && ok45 && ok6 && ok78 && ok9 && hoverRule;
-  return { ok, stage, start_ok: startOk, buttons_beside: buttonsBeside, on_top: onTopOk, hidden_ok: hiddenOk, no_hover: noHover, hover_rule: hoverRule, focus_rule: focusRule,
-    s1, ok1, focus_shown: focusShown, focus_state: focusState, focus_follows: focusFollows, s2, ok2, opened5, top5, s3, ok3, archive_open: archiveOpen, archive_labels: archiveLabels,
-    archive_on_top: archiveOnTop, s4, s5, ok45, s6, ok6, found, stays, s7, s8, ok78, back_at: backAt, s9, ok9,
-    pinned: titles("Pinned"), recent: titles("Recent").length, active: `${document.activeElement?.tagName} ${document.activeElement?.className} ${document.activeElement?.getAttribute("data-pin")}` };
+  const ok = mainOk && opened && allOk && rowOk && listCrumbs === "Chat/Earlier chats" && focused && chatNavOn && listNoBox && searchOnTop && hitOk && percentOk && none
+    && earlierOk && back && itemOk;
+  return { ok, main_ok: mainOk, main: one, opened, all: all.length, all_ok: allOk, row_ok: rowOk, row: textOf(firstRow), crumbs: listCrumbs, focused, focused_el: focusedEl,
+    chat_nav_on: chatNavOn, list_no_box: listNoBox, search_on_top: searchOnTop, found, hit_ok: hitOk, percent_ok: percentOk, no_match: none,
+    earlier_ok: earlierOk, earlier, back, inbox, item_ok: itemOk, item };
 }
 
 // ---------- GA-42: Settings → Appearance ----------
@@ -2040,7 +1871,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
   for (const t of tasks.slice(0, 20)) { const full = await getTask(t.id); if (full.descriptionMd.trim() && full.acceptanceMd?.trim()) { task = t; break; } }
   let docId = "";
   for (const p of await listProjects()) { const d = (await listDocs(p.id)).find((x) => x.title === "Requirements"); if (d) { docId = d.id; break; } }
-  const chat = (await listChatThreads()).find((t) => t.title === "Chat 35");
+  const chat = await mainChat(); // prep_chats' Chat 1, with the Chief's question in it: the one with a text box (HT-9)
   const pages = async () => {
     const out: Record<string, unknown> = {};
     await showTasks("list");
@@ -2058,11 +1889,11 @@ export async function appearanceProbe(phase: "set" | "kept") {
       out.doc = { text: box(q(".main .cm-editor") ?? q(".main .prose")).fs, wide: sideways([".main", ".content", ".split", ".split > *"]) };
     }
     if (chat) {
-      await goTo(`#/chat/${chat.id}`, ".chat-msg.agent .prose");
+      await goTo("#/chat", ".chat-msg.agent .prose");
       const col = q(".chat-scroll .chat-col") ?? q(".chat-col");
       out.chat = { user: box(q(".chat-msg.user .bubble")).fs, agent: box(q(".chat-msg.agent .prose")).fs, composer: box(q(".composer-editor .cm-editor")).fs,
         col_max: col ? parseFloat(getComputedStyle(col).maxWidth) : null, col_w: box(col).w, meta: box(q(".chat-meta, .chat-head")).fs,
-        threads: box(q(".chat-threads")).w, cut: cutOff([...ROWS, ".chat-threads-list a.th"]), wide: sideways([".side", ".main", ".chat-threads", ".chat-scroll", ".chat-col", ".composer-box", ".chat-msg"]) };
+        cut: cutOff(ROWS), wide: sideways([".side", ".main", ".chat-scroll", ".chat-col", ".chat-day", ".composer-box", ".chat-msg"]) };
     }
     return out;
   };
@@ -4460,11 +4291,11 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
 // ---------- the Chat's side island and its tool strip (GA-296; GA-278's terminal panel before it) ----------
 // GIZAI_SELFTEST_MODE=terminal:chat-a, then terminal:chat-b, on route terminal (scripts/ui-test.sh: prep_chats' Chief and
 // chats, /bin/sh as the shell, a scratch home folder with ~/Herd/chat-site and ~/Herd/chat-other), two starts on the same
-// WebKit storage. (a) In chat A: the chat list and the conversation are islands (island fill, island-radius, no border, 6px
-// apart, no line above the text box), the page's own island gives way; the top bar has one Open (panel-right, a chevron)
-// right before New chat, whose menu has New terminal, opening the picker titled "Open terminal in" under Open while the
-// chat has no terminal; a pick starts a terminal in the side island right of the conversation (45% of the room right of the
-// chat list), with the focus, its folder in mono, and the tool strip at the window's right edge: the Terminal icon with its
+// WebKit storage. (a) In chat A, the chat you write in (#/chat, HT-9): the conversation is an island (island fill,
+// island-radius, no border, no line above the text box) over the page's whole width, with no list of chats, and the page's
+// own island gives way; the top bar ends with one Open (panel-right, a chevron) and has no New chat; Open's menu has New
+// terminal, opening the picker titled "Open terminal in" under Open while the chat has no terminal; a pick starts a terminal
+// in the side island right of the conversation (45% of the page's room), with the focus, its folder in mono, and the tool strip at the window's right edge: the Terminal icon with its
 // count, selected (a pill in the island's fill), its tooltip "Terminal, 1 open (Ctrl+`)"; New terminal in… adds a tab; the
 // island's + (a menu) and Ctrl+Shift+` start one in the shown terminal's folder; × asks while a program runs; middle click,
 // Ctrl+PgUp, Ctrl+PgDn, ← → and F2 on the tabs; Hide keeps sleep 600 running and the strip stays (none selected); a click on
@@ -4472,15 +4303,15 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
 // same; Alt+1 inside the terminal reaches the shell; Alt+4 does nothing with no card, Alt+3 opens the Board tab and Alt+2
 // Open a file… (GA-298; the Board tab is closed again, the picker too); the icon's right-click menu
 // (and the context menu key): its head, Hide or Show, Close all; the drag handle in the gap left of the island between 360px
-// of island and 400px of conversation; chat B shows none of A's tabs (and its own one), New chat and the Archive none,
-// another page and back: A's tabs are there, sleep 600 still running; Own page closes the tab here; a narrow window hides
-// the chat list first and the strip stays; the largest text size and light; Close all asks while sleep runs, then closes
+// of island and 400px of conversation; chat B, an earlier chat, shows none of A's tabs (and its own one), Earlier chats none,
+// another page and back: A's tabs are there, sleep 600 still running, also at A's own address and after a message sent there;
+// Own page closes the tab here; in a narrow window the conversation keeps its 400px while there is room, and the strip stays; the largest text size and light; Close all asks while sleep runs, then closes
 // every terminal of the chat: no island, no strip. (b) After the restart: the width kept.
 // GA-302 (GA-296 started them at the left while the island showed): the messages and the text box stay centred in the
 // conversation, each as wide as before the island or filling a narrower conversation, when the island opens, hidden, dragged
 // 80px, to its widest and its narrowest and back with the keys, 1100 and 1000px wide, at 900 × 600 (filling the
 // conversation, laid out to the pixel as with GA-296's rule, the text box in it in full, the page not scrolling sideways), at
-// the largest text size and after Close all; the Archive with a terminal of its own beside it: its search and its list
+// the largest text size and after Close all; Earlier chats (#/chats) with a terminal of its own beside it: its search and its list
 // centred, one under the other, also with the island narrowed, and closing it leaves no island and no strip.
 
 const CHAT_SHARE = "gizai.chat.panel";
@@ -4496,7 +4327,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const other = folders.find((f) => f.kind === "root" && f.name === "chat-other");
   if (!site || !other) { errors.push(`no folders chat-site and chat-other (${folders.map((f) => `${f.kind} ${f.name}`).join(", ")})`); return done(); }
   const threads = await listChatThreads(50);
-  const chatA = threads[0], chatB = threads[1];
+  const chatA = await mainChat(), chatB = threads.find((t) => t.title === "Chat 2");
   if (!chatA || !chatB) { errors.push(`prep_chats' chats are missing (${threads.length})`); return done(); }
   if (phase === "a") localStorage.removeItem(CHAT_SHARE);
 
@@ -4516,22 +4347,22 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const tabOf = (id: string) => q<HTMLElement>(`.chat-side .term-tab[data-term="${CSS.escape(id)}"]`);
   const wd = (el: Element | null | undefined) => el?.getBoundingClientRect().width ?? 0;
   const r1 = (n: number) => Math.round(n * 10) / 10;
-  /** The island's share of the room right of the chat list (the conversation and the island), in %. */
+  /** The island's share of the page's room (the conversation and the island), in %. */
   const shareNow = () => { const p = wd(island()), c = wd(q(".chat > .chat-main")); return p + c ? (p / (p + c)) * 100 : 0; };
-  const sizes = () => ({ chat: r1(wd(chat())), list: r1(wd(q(".chat > .chat-threads"))), talk: r1(wd(q(".chat > .chat-main"))), island: r1(wd(island())),
+  const sizes = () => ({ chat: r1(wd(chat())), talk: r1(wd(q(".chat > .chat-main"))), island: r1(wd(island())),
     strip: r1(wd(strip())), share: r1(shareNow()) });
   /** The strip's Terminal icon: pressed, its count, label and tooltip. */
   const iconState = () => { const b = termIcon(); return b ? { pressed: b.getAttribute("aria-pressed"), n: textOf(b.querySelector(".n")), label: b.getAttribute("aria-label"), title: b.title } : null; };
   /** Where each .chat-col of the conversation starts and ends against its column: left-aligned or centred. */
-  // GA-302 QA: against the room its box gives it, so a box's scrollbar (the Archive's list scrolls: 10px in the cage) isn't
-  // taken for room on the column's right; for the text box and the Archive's head that is the conversation's width
+  // GA-302 QA: against the room its box gives it, so a box's scrollbar (Earlier chats' list scrolls: 10px in the cage) isn't
+  // taken for room on the column's right; for the text box and Earlier chats' head that is the conversation's width
   const cols = () => [...document.querySelectorAll<HTMLElement>(".chat > .chat-main .chat-col")].map((c) => {
     const p = c.parentElement!, b = p.getBoundingClientRect(), r = c.getBoundingClientRect();
     const from = b.left + p.clientLeft, to = from + p.clientWidth;
     return { left: r1(r.left - from), right: r1(to - r.right), w: r1(r.width) };
   });
   const centred = () => { const c = cols(); return c.length > 0 && c.every((x) => Math.abs(x.left - x.right) <= 1.5); };
-  /** GA-302: each .chat-col of the conversation (or the Archive) as wide as it may be (its max-width, 760px at the default
+  /** GA-302: each .chat-col of the conversation (or Earlier chats) as wide as it may be (its max-width, 760px at the default
    *  sizes), or, in a box narrower than that, as wide as its box: it fills it, and nothing in it is cut off at the side. */
   const colFit = () => [...document.querySelectorAll<HTMLElement>(".chat > .chat-main .chat-col")].map((c) => {
     const room = c.parentElement?.clientWidth ?? 0, max = parseFloat(getComputedStyle(c).maxWidth);
@@ -4540,7 +4371,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const fits = () => { const f = colFit(); return f.length > 0 && f.every((x) => Math.abs(x.w - x.want) <= 1 && x.over <= 1); };
   /** Centred and fitting, with what was measured for the message. */
   const colsOk = (where: string) => check(centred() && fits(), `${where}: the messages and the text box are centred in the conversation, as wide as they may be or filling it (${JSON.stringify({ cols: cols(), fit: colFit(), talk: r1(wd(q(".chat > .chat-main"))) })})`);
-  // The cage's window is 1280px wide, which leaves the island no room between its limits beside the chat list. The app is
+  // The cage's window is 1280px wide, which leaves the island no room between its limits. The app is
   // drawn 1920px wide for the width and the alignment, and narrower for the narrow window, the largest text size and light.
   const app = q<HTMLElement>(".app");
   const wide = (on: boolean) => { if (app) app.style.width = on ? "1920px" : ""; return sleep(250); };
@@ -4574,7 +4405,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
     window.location.hash = hash;
     return waitFor(() => (openBtn() && chat() ? true : null), 8000);
   };
-  const A = `#/chat/${encodeURIComponent(chatA.id)}`, B = `#/chat/${encodeURIComponent(chatB.id)}`;
+  const A = "#/chat", B = `#/chat/${encodeURIComponent(chatB.id)}`;
 
   if (phase === "b") {
     // after a restart: the width kept, and no terminal (quitting ended them)
@@ -4592,7 +4423,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
     return done();
   }
 
-  // 1. chat A in islands; the top bar's Open, right before New chat
+  // 1. chat A in its island; the top bar's Open, its last button
   if (!(await toChat(A))) { errors.push("no Open on the Chat page"); return done(); }
   await waitFor(() => q(".chat-msg"), 5000);
   const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius,
@@ -4600,16 +4431,19 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const rectOf = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? { l: r1(r.left), t: r1(r.top), r: r1(r.right), b: r1(r.bottom) } : null; };
   const ISLAND_DARK = "rgb(24, 26, 28)", ISLAND_LIGHT = "rgb(255, 255, 255)";
   const isIsland = (l: ReturnType<typeof look>, fill = ISLAND_DARK) => !!l && l.bg === fill && l.radius === "10px" && l.border === "0px 0px 0px 0px";
-  const list0 = q(".chat > .chat-threads"), talk0 = q(".chat > .chat-main"), page0 = q(".main > .page-island");
-  out.islandsBefore = { list: look(list0), talk: look(talk0), page: look(page0), composer: getComputedStyle(q(".chat-composer") ?? document.body).borderTopWidth,
-    gap: r1((talk0?.getBoundingClientRect().left ?? 0) - (list0?.getBoundingClientRect().right ?? 0)), listR: rectOf(list0), talkR: rectOf(talk0), pageR: rectOf(page0) };
-  check(isIsland(look(list0)) && isIsland(look(talk0)), `the chat list and the conversation are islands (${JSON.stringify(out.islandsBefore)})`);
+  const talk0 = q(".chat > .chat-main"), page0 = q(".main > .page-island");
+  out.islandsBefore = { talk: look(talk0), page: look(page0), composer: getComputedStyle(q(".chat-composer") ?? document.body).borderTopWidth, chatR: rectOf(chat()), talkR: rectOf(talk0), pageR: rectOf(page0),
+    children: [...(chat()?.children ?? [])].map((c) => c.className) };
+  const I = out.islandsBefore as { chatR: { l: number; r: number } | null; talkR: { l: number; r: number } | null; children: string[] };
+  check(isIsland(look(talk0)), `the conversation is an island (${JSON.stringify(out.islandsBefore)})`);
   check(look(page0)?.bg === "rgba(0, 0, 0, 0)", `the page's own island gives way to the chat's, on the background (${JSON.stringify(look(page0))})`);
-  check(Math.abs(Number((out.islandsBefore as { gap: number }).gap) - 6) <= 0.5, `the chat list and the conversation are 6px apart (${JSON.stringify(out.islandsBefore)})`);
+  // HT-9: no list of chats beside it: the conversation starts at the chat's left edge
+  check(!q(".chat-threads") && same2(I.children, ["chat-main"]) && I.chatR && I.talkR && Math.abs(I.chatR.l - I.talkR.l) <= 6.5 && Math.abs(I.chatR.r - I.talkR.r) <= 6.5,
+    `no list of chats: the conversation has the page's whole width (${JSON.stringify(out.islandsBefore)})`);
   check(getComputedStyle(q(".chat-composer") ?? document.body).borderTopWidth === "0px", "no line above the text box");
   const acts = [...(openBtn()?.parentElement?.children ?? [])].map((el) => textOf(el));
   out.topBar = acts;
-  check(acts.indexOf("Open") >= 0 && acts[acts.indexOf("Open") + 1] === "New chat" && !acts.includes("Open terminal"), `one Open right before New chat, no Open terminal (${acts.join(" | ")})`);
+  check(acts[acts.length - 1] === "Open" && acts.filter((t) => t === "Open").length === 1 && !acts.includes("New chat") && !acts.includes("Open terminal"), `one Open, the last button, no New chat and no Open terminal (${acts.join(" | ")})`);
   const ob = openBtn();
   out.openButton = { cls: ob?.className, title: ob?.title, popup: ob?.getAttribute("aria-haspopup"), icons: [...(ob?.querySelectorAll("svg") ?? [])].map((s) => s.getAttribute("class")) };
   check(ob && /\bbtn\b/.test(ob.className) && ob.title === "Open a terminal, a file or the board beside the chat" && ob.getAttribute("aria-haspopup") === "menu"
@@ -4642,8 +4476,8 @@ async function chatTerminalProbe(phase: "a" | "b") {
   check(!q(".ed-picker"), "the picker closes after a pick that starts");
   await sleep(300);
   out.opened = { ...sizes(), cls: chat()?.className, cols: term.cols, rows: term.rows, icon: iconState() };
-  check(chat()?.className === "chat has-side has-strip" && island() && wd(q(".chat > .chat-threads")) > 0, `the side island and the strip are the chat's last columns, the chat list still there (${JSON.stringify(out.opened)})`);
-  check(Math.abs(shareNow() - 45) < 0.6, `the island opens at 45% of the room right of the chat list (${JSON.stringify(out.opened)})`);
+  check(chat()?.className === "chat has-side has-strip" && island(), `the side island and the strip are the chat's last columns (${JSON.stringify(out.opened)})`);
+  check(Math.abs(shareNow() - 45) < 0.6, `the island opens at 45% of the page's room (${JSON.stringify(out.opened)})`);
   check(await waitFor(() => (document.activeElement === term.textarea ? true : null), 2000), "the new terminal has the focus");
   check(textOf(q(".chat-term-where")) === site.path && /Mono|monospace/.test(getComputedStyle(q(".chat-term-where")!).fontFamily),
     `the island shows the terminal's folder in mono (${textOf(q(".chat-term-where"))})`);
@@ -4912,7 +4746,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   await sleep(200);
   check(Math.abs(term.cols - (out.opened as { cols: number }).cols) <= 2, `back at 45% the terminal has the columns it opened with (${term.cols}, ${(out.opened as { cols: number }).cols})`);
 
-  // 8. tabs per chat: chat B shows none of A's (no island, no strip), and its own terminal only; New chat and the Archive
+  // 8. tabs per chat: chat B shows none of A's (no island, no strip), and its own terminal only; Earlier chats
   // none; back in A (also from another page) its tabs, the shown one and its width are there, and sleep 600 still runs
   const tabsA = tabIds(), shownA = shownTab(), shareA = r1(shareNow());
   const backInA = (where: string) => {
@@ -4932,14 +4766,13 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const vB = idB ? await viewInIsland(idB) : null;
   out.chatB = { tabs: tabIds(), icon: iconState() };
   check(vB && same2(tabIds(), [idB]) && iconState()?.n === "1", `a terminal opened in chat B is its only tab (${JSON.stringify(out.chatB)})`);
-  await toChat("#/chat");
-  await sleep(300);
-  nothingOpen("New chat");
-  q<HTMLAnchorElement>(".chat-threads-foot a.th")?.click();
+  // B is an earlier chat, there to read: its crumb goes to Earlier chats
+  check(q(".chat-read-only") && !q(".composer-box"), "chat B is there to read, also with a terminal beside it");
+  q<HTMLAnchorElement>('.topbar .crumbs a[href="#/chats"]')?.click();
   await waitFor(() => (location.hash === "#/chats" && q(".chat-archive") ? true : null), 5000);
   await sleep(300);
-  nothingOpen("the Archive");
-  // GA-302: a terminal opened in the Archive shows in the Archive's own side island; its search and its list stay centred
+  nothingOpen("Earlier chats");
+  // GA-302: a terminal opened in Earlier chats shows in its own side island; its search and its list stay centred
   // in their island, one under the other, and closing it (no program runs) leaves no island and no strip
   const idArc = await pick("chat-site");
   const vArc = idArc ? await viewInIsland(idArc) : null;
@@ -4947,31 +4780,31 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const arcHead = () => rectOf(q(".chat > .chat-archive > .archive-head .chat-col")), arcList = () => rectOf(q(".chat > .chat-archive > .chat-scroll .chat-col"));
   out.archiveSide = { cls: chat()?.className, tabs: tabIds(), cols: cols(), fit: colFit(), head: arcHead(), list: arcList(), rows: document.querySelectorAll(".chat-archive .archive-row").length };
   check(vArc && chat()?.className === "chat has-side has-strip" && same2(tabIds(), [idArc]) && q(".chat > .chat-archive"),
-    `a terminal opened in the Archive shows in its own side island (${JSON.stringify(out.archiveSide)})`);
-  colsOk("the Archive with its island");
+    `a terminal opened in Earlier chats shows in its own side island (${JSON.stringify(out.archiveSide)})`);
+  colsOk("Earlier chats with its island");
   // one under the other: their middles apart by at most half the list's scrollbar (the list is centred in the room left of it)
   const aH = arcHead(), aL = arcList(), arcScroll = q<HTMLElement>(".chat > .chat-archive > .chat-scroll");
   const arcBar = arcScroll ? arcScroll.offsetWidth - arcScroll.clientWidth : 0;
   (out.archiveSide as Record<string, unknown>).scrollbar = arcBar;
   check(aH && aL && Math.abs((aH.l + aH.r) / 2 - (aL.l + aL.r) / 2) <= arcBar / 2 + 1 && document.querySelectorAll(".chat-archive .archive-row").length > 0,
-    `the Archive's search and its list are centred the same way, one under the other (${JSON.stringify(out.archiveSide)})`);
-  // the island narrowed 15% with → on its edge: the Archive's island now has room beside its columns, on both sides the
+    `Earlier chats' search and its list are centred the same way, one under the other (${JSON.stringify(out.archiveSide)})`);
+  // the island narrowed 15% with → on its edge: Earlier chats' island now has room beside its columns, on both sides the
   // same; ← three times gives the width back
   const arcEdge = q<HTMLElement>(".chat > .chat-side > .term-handle"), arcShare = r1(shareNow());
   if (arcEdge) { arcEdge.focus(); for (let i = 0; i < 3; i++) { keyOn(arcEdge, "ArrowRight"); await sleep(150); } }
   out.archiveRoom = { share: r1(shareNow()), talk: r1(wd(q(".chat > .chat-main"))), cols: cols(), fit: colFit() };
-  colsOk("the Archive with its island narrowed");
-  check(arcEdge && shareNow() < arcShare - 5 && cols().every((x) => x.left >= 20), `with its island narrowed the Archive's columns have room on their left and right (${JSON.stringify(out.archiveRoom)})`);
+  colsOk("Earlier chats with its island narrowed");
+  check(arcEdge && shareNow() < arcShare - 5 && cols().every((x) => x.left >= 20), `with its island narrowed Earlier chats' columns have room on their left and right (${JSON.stringify(out.archiveRoom)})`);
   if (arcEdge) { for (let i = 0; i < 3; i++) { keyOn(arcEdge, "ArrowLeft"); await sleep(150); } }
   check(Math.abs(shareNow() - arcShare) < 0.6, `← three times gives the island its width back (${r1(shareNow())}, ${arcShare})`);
   (document.activeElement as HTMLElement | null)?.blur();
   if (idArc) tabOf(idArc)?.querySelector<HTMLButtonElement>(".x")?.click();
-  check(await waitFor(() => (!island() && !strip() && chat()?.className === "chat" ? true : null), 5000), `closing the Archive's terminal hides its island and its strip (${chat()?.className})`);
-  colsOk("the Archive after its terminal closed");
+  check(await waitFor(() => (!island() && !strip() && chat()?.className === "chat" ? true : null), 5000), `closing Earlier chats' terminal hides its island and its strip (${chat()?.className})`);
+  colsOk("Earlier chats after its terminal closed");
   await toChat(A);
   check(await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 5000), "back in chat A the view is in the island again");
   await sleep(300);
-  backInA("from chat B, New chat and the Archive");
+  backInA("from chat B and Earlier chats");
   check(!tabIds().includes(idB ?? "-"), "chat B's terminal isn't among chat A's tabs");
   check((await terminalList()).find((s) => s.id === id1)?.busy === "sleep", "back in chat A sleep 600 still runs");
   window.location.hash = "#/tasks";
@@ -4997,38 +4830,29 @@ async function chatTerminalProbe(phase: "a" | "b") {
   await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 5000);
   await sleep(200);
   backInA("after chat B closed its own");
-  // New chat has its own tabs until the first message makes the chat, which takes them; New chat is empty again then
-  await toChat("#/chat");
-  await sleep(300);
-  const idN = await pick("chat-other");
-  const vN = idN ? await viewInIsland(idN) : null;
-  check(vN && same2(tabIds(), [idN]), `a terminal opened in New chat is its tab (${tabIds().join(", ")})`);
-  // prep_chats leaves the Chief paused, which turns the text box off: active for this message, paused again after
-  await setAgentStatus(chatA.agentId, "active");
-  const box0 = await waitFor(() => (q(".composer-box") && !q(".composer-box.disabled") ? composer() : null), 5000);
-  if (box0 && idN) {
-    typeIn(box0, "GA-296 side island");
-    enter(box0);
-    const made = await waitFor(() => { const m = /^#\/chat\/(.+)$/.exec(location.hash); return m && m[1] !== encodeURIComponent(chatA.id) && m[1] !== encodeURIComponent(chatB.id) ? m[1] : null; }, 8000);
-    await sleep(400);
-    out.adopted = { made, tabs: tabIds(), icon: iconState() };
-    check(made && same2(tabIds(), [idN]) && iconState()?.n === "1", `the chat New chat's first message made takes its terminal (${JSON.stringify(out.adopted)})`);
-    await toChat("#/chat");
-    await sleep(300);
-    nothingOpen("New chat after its first message");
-    if (made) {
-      await toChat(`#/chat/${made}`);
-      await waitFor(() => tabOf(idN), 5000);
-      tabOf(idN)?.querySelector<HTMLButtonElement>(".x")?.click();
-      await waitFor(() => (!island() ? true : null), 5000);
-    }
-  } else check(false, `no text box in New chat, or no terminal (${idN})`);
-  await setAgentStatus(chatA.agentId, "paused").catch(() => {});
-  for (const s of await terminalList()) if (s.id === idN) await Promise.race([terminalClose(s.id).catch(() => {}), sleep(3000)]);
-  await toChat(A);
+  // HT-9: the main chat's own address shows the same chat with the same tabs; a message sent there leaves the address and the
+  // tabs as they are, and makes no other chat. prep_chats leaves the Chief paused, which turns the text box off: active for
+  // this message, paused again after.
+  await toChat(`#/chat/${encodeURIComponent(chatA.id)}`);
   await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 5000);
   await sleep(200);
-  backInA("after New chat");
+  backInA("at the main chat's own address");
+  check(!q(".chat-read-only"), "the main chat at its own address can be written in");
+  await toChat(A);
+  await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 5000);
+  await setAgentStatus(chatA.agentId, "active");
+  const box0 = await waitFor(() => (q(".composer-box") && !q(".composer-box.disabled") ? composer() : null), 5000);
+  const chatsBefore = (await listChatThreads(50)).length;
+  if (box0) {
+    typeIn(box0, "GA-296 side island");
+    enter(box0);
+    const sent = await waitFor(() => (userSaid("GA-296 side island") ? true : null), 8000);
+    await sleep(400);
+    out.sentInMain = { sent, hash: location.hash, chats: [chatsBefore, (await listChatThreads(50)).length], tabs: tabIds() };
+    check(sent && location.hash === A && (await listChatThreads(50)).length === chatsBefore, `a message in the main chat stays there and makes no other chat (${JSON.stringify(out.sentInMain)})`);
+    backInA("after a message in the main chat");
+  } else check(false, "no text box in the main chat");
+  await setAgentStatus(chatA.agentId, "paused").catch(() => {});
 
   // 9. Own page: the shown tab on its own page, #/terminal/<id>; its tab closes here, its shell keeps running. While another
   // place has a terminal of the island, the island offers Show here.
@@ -5061,15 +4885,14 @@ async function chatTerminalProbe(phase: "a" | "b") {
   root.unmount();
   box.remove();
 
-  // 10. narrow windows: the chat list hides first while the island shows, the conversation keeps 400px while the island has
-  // its 360, and the strip stays; hidden, the list is back where it fits
+  // 10. narrow windows: the conversation keeps 400px while the island has its 360, and the strip stays
   if (app) {
     const at = async (w: number) => { app.style.width = `${w}px`; await sleep(300); const s = sizes(); return { w, ...s, cls: chat()?.className,
-      threads: getComputedStyle(q(".chat > .chat-threads")!).display, stripR: r1(strip()?.getBoundingClientRect().right ?? 0),
+      stripR: r1(strip()?.getBoundingClientRect().right ?? 0),
       appR: r1(app.getBoundingClientRect().right), scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth }; };
     const n1100 = await at(1100);
-    check(n1100.cls?.includes("no-list") && n1100.threads === "none" && n1100.talk >= 399.5 && n1100.island >= 359.5 && Math.abs(n1100.strip - 28) <= 0.5
-      && Math.abs(n1100.appR - 6 - n1100.stripR) <= 0.5, `1100px wide: the chat list hides, the conversation keeps 400px, the island 360px, the strip stays at the edge (${JSON.stringify(n1100)})`);
+    check(n1100.cls === "chat has-side has-strip" && n1100.talk >= 399.5 && n1100.island >= 359.5 && Math.abs(n1100.strip - 28) <= 0.5
+      && Math.abs(n1100.appR - 6 - n1100.stripR) <= 0.5, `1100px wide: the conversation keeps 400px, the island 360px, the strip stays at the edge (${JSON.stringify(n1100)})`);
     colsOk("1100px wide with the island");
     const n1000 = await at(1000);
     colsOk("1000px wide with the island");
@@ -5100,21 +4923,20 @@ async function chatTerminalProbe(phase: "a" | "b") {
     `at 900 × 600 with the island the text box is in the conversation in full, and the page doesn't scroll sideways (${JSON.stringify(out.at900x600)})`);
     app.style.height = "";
     out.narrow = { n1100, n1000, n900 };
-    check([n1000, n900].every((n) => n.cls?.includes("no-list") && n.threads === "none" && Math.abs(n.strip - 28) <= 0.5 && Math.abs(n.appR - 6 - n.stripR) <= 0.5),
-      `narrower still the list stays hidden and the strip stays at the edge (${JSON.stringify(out.narrow)})`);
+    check([n1000, n900].every((n) => n.cls === "chat has-side has-strip" && Math.abs(n.strip - 28) <= 0.5 && Math.abs(n.appR - 6 - n.stripR) <= 0.5),
+      `narrower still the island shows and the strip stays at the edge (${JSON.stringify(out.narrow)})`);
     q<HTMLButtonElement>('.chat-side button[aria-label="Hide"]')?.click();
     await waitFor(() => (!island() ? true : null), 2000);
     const h1000 = await at(1000);
     out.narrowHidden = h1000;
-    check(h1000.threads !== "none" && h1000.talk >= 399.5 && Math.abs(h1000.strip - 28) <= 0.5, `1000px wide with the island hidden: the chat list is back, the conversation has 400px, the strip stays (${JSON.stringify(h1000)})`);
+    check(h1000.cls === "chat has-strip" && h1000.talk >= 399.5 && Math.abs(h1000.strip - 28) <= 0.5, `1000px wide with the island hidden: the conversation has 400px, the strip stays (${JSON.stringify(h1000)})`);
     const h900 = await at(900);
     out.narrowHidden900 = h900;
-    check(h900.talk >= 399.5 && Math.abs(h900.strip - 28) <= 0.5 && (h900.threads === "none") === !!h900.cls?.includes("no-list"),
-      `900px wide with the island hidden: the conversation keeps 400px (the list hides when it must), the strip stays (${JSON.stringify(h900)})`);
+    check(h900.talk >= 399.5 && Math.abs(h900.strip - 28) <= 0.5,
+      `900px wide with the island hidden: the conversation keeps 400px, the strip stays (${JSON.stringify(h900)})`);
     termIcon()?.click();
     await waitFor(() => (island() ? true : null), 2000);
     await wide(true);
-    check(await waitFor(() => (!chat()?.classList.contains("no-list") && getComputedStyle(q(".chat > .chat-threads")!).display !== "none" ? true : null), 2000), "a wide window shows the chat list again beside the island");
   }
 
   // 11. the largest text size, then light: the island and the strip fit, nothing scrolls sideways; in light the island and
@@ -5129,8 +4951,8 @@ async function chatTerminalProbe(phase: "a" | "b") {
   colsOk("at the largest text size with the island");
   setAppearance({ theme: "light" }, false);
   await sleep(300);
-  out.light = { island: getComputedStyle(q(".chat-side-in")!).backgroundColor, pill: termIcon() ? getComputedStyle(termIcon()!).backgroundColor : null, list: getComputedStyle(q(".chat-threads")!).backgroundColor };
-  check(JSON.stringify(out.light) === JSON.stringify({ island: ISLAND_LIGHT, pill: ISLAND_LIGHT, list: ISLAND_LIGHT }), `in light the islands and the selected pill are white (${JSON.stringify(out.light)})`);
+  out.light = { island: getComputedStyle(q(".chat-side-in")!).backgroundColor, pill: termIcon() ? getComputedStyle(termIcon()!).backgroundColor : null, talk: getComputedStyle(q(".chat > .chat-main")!).backgroundColor };
+  check(JSON.stringify(out.light) === JSON.stringify({ island: ISLAND_LIGHT, pill: ISLAND_LIGHT, talk: ISLAND_LIGHT }), `in light the islands and the selected pill are white (${JSON.stringify(out.light)})`);
   setAppearance(looks, false);
   await wide(true);
 

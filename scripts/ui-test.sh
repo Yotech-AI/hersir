@@ -31,18 +31,12 @@
 #  8. settings (GA-60): Settings opens and scrolls to Settings → Bitbucket (its email field), under Settings → GitHub
 #     (GA-42: on the GitHub and Bitbucket tab).
 #  9. project form (GA-60): the New project drawer opens with its Repository field (a GitHub or Bitbucket link).
-# 10. chat archive (GA-46): against prep_chats' 36 chats, Recent shows the 30 newest with Archive under them, in sight when
-#     Recent is scrolled; Archive opens #/chats (Recent still there, Chat / Archive, the search focused, all 36 chats); a word
-#     from the oldest chat's Team Lead message finds only that chat, marked; "0%" matches literally; no match says so; the
-#     hit opens the chat, its title in the crumbs.
-# 10b. chat pins (GA-257), against prep_chats' 36 chats, in two starts on the same data: (a) nothing pinned; each chat on
-#     the left has its pin ("Pin to the top", label and tooltip) beside its link, hidden until the row is pointed at or
-#     focused; a click pins Chat 3, the focused pin of "Which database?" pressed pins it (the focus goes along), the top
-#     bar's pin pins Chat 5, the Archive's pins Chat 34 and Chat 35 (older than the 30 newest) and unpins Chat 34, and in a
-#     search Chat 35 is unpinned and pinned again (the search stays); Unpin on the left puts Chat 3 back in Recent at its
-#     place. Each time at once, without opening the chat: Pinned above Recent, the newest pin first, not again in Recent,
-#     Unpin on each, and the backend agrees. (b) A restart: the pins are still there; Chat 35 opened from Pinned and
-#     unpinned in its top bar leaves Pinned and isn't in Recent.
+# 10. the one chat and its earlier chats (HT-9, GA-46), against prep_chats' 36 chats: #/chat shows Chat 1, the one you wrote
+#     in last, with the day above its messages, the Chief's question "Which database?" in it and the text box, and no list of
+#     chats and no New chat; the link Earlier chats above its first message opens #/chats (Chat / Earlier chats, the search
+#     focused, the 35 others); a word from the oldest chat's Chief message finds only that chat, marked; "0%" matches
+#     literally; no match says so; the hit opens the chat to read ("An earlier chat. Read only.", no text box), and Back to
+#     the chat goes back; the Inbox's question opens the chat at it, the text box saying the next message answers it.
 # 11. appearance (GA-42), against prep_chats' data: #/settings/appearance opens Settings on the Appearance tab with Font, the
 #     three text sizes, Theme, Density and Reset to defaults (off); at the defaults nothing is on <html> and the sizes are the
 #     design system's; each font choice shows in its own font and every font loads from the app. Clicks pick the largest sizes:
@@ -167,25 +161,25 @@
 #     same columns and agents, names aside.
 # 23. chat side island (GA-296; GA-278's terminal panel before it), against prep_chats' Chief and chats, with /bin/sh in a
 #     scratch home folder with ~/Herd/chat-site and ~/Herd/chat-other, in two starts on the same WebKit storage: (a) in chat
-#     A the chat list and the conversation are islands 6px apart (no line above the text box); one Open (panel-right, a
-#     chevron, a menu) right before New chat, no Open terminal; its New terminal opens the picker titled "Open terminal in"
-#     under it while the chat has no terminal; a pick starts a terminal in the side island right of the conversation at 45%
-#     of the room right of the chat list, with the focus, its folder in mono (pwd prints it) and its sidebar row, and the tool
-#     strip 28px wide at the window's right edge, 6px in: the Terminal icon, 1, selected (a pill in the island's fill), its
+#     A, the one you write in, the conversation is an island over the page's width (no list of chats, no line above the text
+#     box); one Open (panel-right, a chevron, a menu) ends the top bar, no New chat and no Open terminal; its New terminal
+#     opens the picker titled "Open terminal in" under it while the chat has no terminal; a pick starts a terminal in the
+#     side island right of the conversation at 45% of the page's room, with the focus, its folder in mono (pwd prints it) and
+#     its sidebar row, and the tool strip 28px wide at the window's right edge, 6px in: the Terminal icon, 1, selected (a pill in the island's fill), its
 #     tooltip "Terminal, 1 open (Ctrl+`)"; New terminal in… adds a tab, the island's + (a menu) and Ctrl+Shift+` start one
 #     in the shown terminal's folder; × on sleep asks first, a middle click closes a waiting one, Ctrl+PgUp, Ctrl+PgDn, ← →
 #     and F2; Hide keeps sleep 600 running and the strip stays (none selected), a click on the icon shows the island, on the
 #     selected icon hides it, Ctrl+` (also from inside the terminal) and Alt+1 do the same, Alt+1 inside the terminal
 #     reaches the shell, Alt+2, Alt+3 and Alt+4 do nothing yet; the icon's right-click menu (and the context menu key):
 #     Terminal · 2 open, Hide or Show, Close all; the handle in the gap between 360px of island and 400px of conversation, a
-#     double click and ← →; chat B, New chat and the Archive show none of A's tabs, B its own; back in A (also from another
-#     page) its tabs and width, sleep still running; Own page closes the tab here; the app drawn 1100, 1000 and 900px wide
-#     hides the chat list while the island shows, the strip stays; the largest text size and light; Close all asks while
-#     sleep runs (Cancel keeps them), then closes them all: no island, no strip. (b) After a restart the island opens at the
-#     width kept (55%).
+#     double click and ← →; chat B (an earlier one) and Earlier chats show none of A's tabs, B its own; back in A (also from
+#     another page, at its own address and after a message sent there) its tabs and width, sleep still running; Own page closes
+#     the tab here; the app drawn 1100, 1000 and 900px wide keeps the island and the strip; the largest text size and light;
+#     Close all asks while sleep runs (Cancel keeps them), then closes them all: no island, no strip. (b) After a restart the
+#     island opens at the width kept (55%).
 #     GA-302: with the island as without it the messages and the text box stay centred in the conversation, as wide as
 #     before or filling a narrower one (opened, hidden, dragged to its limits, 1100 and 1000px wide, 900 × 600 as with
-#     GA-296's rule and the text box in full, the largest text size, after Close all), and the Archive with a terminal of its
+#     GA-296's rule and the text box in full, the largest text size, after Close all), and Earlier chats with a terminal of its
 #     own: its search and list centred, also with the island narrowed.
 # 24. Open in terminal (GA-279), against prep_chats' Chief and prep_chat_terminal's chat, with /bin/sh in a scratch home
 #     folder with ~/Herd/doq-studio (and resources/embed-test in it), ~/Herd/shop, ~/Herd/kade-portal and ~/Herd/invoice-api:
@@ -260,11 +254,6 @@ DATA=$PWD/.devdata/uitest ROUTE=projects MODE=open:project scripts/smoke-cage.sh
 fresh
 (source scripts/env.sh && cargo run -q -p gizai-core --example prep_chats -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
 DATA=$PWD/.devdata/uitest ROUTE=chat MODE=archive scripts/smoke-cage.sh || fail=1
-fresh
-(source scripts/env.sh && cargo run -q -p gizai-core --example prep_chats -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
-DATA=$PWD/.devdata/uitest ROUTE=chat MODE=pins-a scripts/smoke-cage.sh || fail=1
-# the same data: a restart
-DATA=$PWD/.devdata/uitest ROUTE=chat MODE=pins-b scripts/smoke-cage.sh || fail=1
 fresh
 (source scripts/env.sh && cargo run -q -p gizai-core --example prep_chats -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
 DATA=$PWD/.devdata/uitest ROUTE=settings/appearance MODE=appearance-set TIMEOUT=80 scripts/smoke-cage.sh || fail=1

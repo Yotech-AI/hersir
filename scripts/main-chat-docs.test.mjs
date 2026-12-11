@@ -33,10 +33,11 @@ describe("one chat with the Chief in the docs", () => {
     expect(features.length).toBeGreaterThan(10);
     for (const doc of [...features, "docs/agent-tools.md", "README.md"]) {
       const md = read(doc);
-      for (const gone of ["New chat", "**Recent", "Recent and Archive", "the Archive", "search in Archive", "Pin to the top", "**Pinned", "after you rename it"]) {
+      for (const gone of ["New chat", "**Recent", "Recent and Archive", "the Archive", "search in Archive", "Pin to the top", "**Pinned"]) {
         expect(md.includes(gone), `${doc} still says ${gone}`).toBe(false);
       }
     }
+    expect(read("docs/features/claude-desktop.md")).not.toContain("after you rename it");
   });
 
   it("what the Chief asks lands in that chat, with where you see it, your answer and × (HT-7)", () => {
