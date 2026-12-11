@@ -64,7 +64,8 @@ pub(super) fn chief_reply_def() -> ToolDef {
 
 /// ask_chief: `message` goes to the Chief in the main chat, the one you write in yourself (HT-8, `chat::main_chat`), which is made
 /// when you wrote in no chat yet. `thread` may name it; any other chat is an earlier one, there to read, and refused with why
-/// (`chat::EARLIER_CHAT`). It starts a Chief turn, or waits in the chat's queue while one runs, as a message you send in Hersir
+/// (`chat::EARLIER_CHAT`), like the chat From Claude Desktop it wrote in before, which an older conversation in Claude Desktop
+/// still names. It starts a Chief turn, or waits in the chat's queue while one runs, as a message you send in Hersir
 /// does, marked as from Claude Desktop (GA-351). Answers at once, without waiting for the turn. One that is refused, also
 /// because the Chief can't answer now, saves nothing and leaves no empty chat behind.
 pub(super) async fn ask_chief(st: &AppState, a: &Args) -> Result<Value, String> {
