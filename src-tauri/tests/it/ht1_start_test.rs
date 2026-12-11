@@ -2,7 +2,8 @@
 //! (hersir-tui, GA-417 to HT-1; src-tauri/src/main.rs).
 //!
 //! - `--help` names the options and no terminal app; `--version` prints the version alone; `--window` with
-//!   `--background` is refused (`window_and_background`), and the binary exits 2 with one line.
+//!   `--background` is refused (`window_and_background`), and the binary exits 2 with one line. `--background` starts
+//!   Hersir with its window hidden, and changes nothing when Hersir runs already.
 //! - main.rs answers those before it reads the login shell's PATH (GA-427).
 //! - End to end on Linux and macOS: the real `hersir` binary in a pseudo-terminal (a Python pty), with a fake hersir-tui
 //!   beside it, as an install of 0.24.0 had: no option starts it. On Linux also without an option, with `chief` and with
@@ -15,7 +16,7 @@
 //! open it, so those starts run on Linux alone.
 use std::path::Path;
 
-use gizai_lib::{window_and_background, BACKGROUND, WINDOW};
+use gizai_lib::{background_start, window_and_background, BACKGROUND, WINDOW};
 
 #[test]
 fn the_options_keep_their_names_and_main_knows_each() {
@@ -107,6 +108,41 @@ fn window_with_background_exits_2_with_one_line() {
         let err = String::from_utf8_lossy(&out.stderr);
         assert_eq!(err.trim(), "hersir: --window and --background don't go together: --window opens the window, --background starts Hersir without it.");
     }
+}
+
+// ---- hersir --background (GA-404's, from the client API's tests, which went with it: HT-3) ----
+
+#[test]
+fn hersir_background_is_a_start_option_and_help_lists_it() {
+    assert_eq!(BACKGROUND, "--background");
+    assert!(background_start(&["--background"]));
+    assert!(background_start(&["hersir", "--background"]));
+    assert!(!background_start::<&str>(&[]));
+    assert!(!background_start(&["hersir"]));
+    assert!(!background_start(&["--backgrounds", "background"]));
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_hersir")).arg("--help").output().unwrap();
+    assert!(out.status.success());
+    let help = String::from_utf8_lossy(&out.stdout);
+    // the usage line names --window too (help_names_the_options_and_no_terminal_app checks it all)
+    assert!(help.contains("hersir [--window | --background | --backup [name] | --version | --help]"), "{help}");
+    assert!(help.lines().any(|l| l.starts_with("--background") && l.contains("without showing its window")), "{help}");
+}
+
+#[test]
+fn a_second_start_with_background_changes_nothing_and_a_normal_one_shows_the_window() {
+    // the single-instance callbacks (Linux, and macOS and Windows) call started_again with the second start's arguments,
+    // which shows the window unless they ask for --background; a --background start makes the main window hidden
+    let lib = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs")).unwrap();
+    assert_eq!(lib.matches(".callback(|app, args, _cwd| started_again(app, &args))").count(), 2, "both single-instance callbacks");
+    assert!(!lib.contains(".callback(|app, _args, _cwd| show_main(app))"));
+    let again = &lib[lib.find("fn started_again(").unwrap()..];
+    let again = &again[..again.find("\n}\n").unwrap()];
+    assert!(again.contains("if !background_start(args) {") && again.contains("show_main(app);"), "{again}");
+    let run = &lib[lib.find("pub fn run(background: bool)").unwrap()..];
+    let hide = &run[..run.find(".build(context)").expect("the app is built with the context whose window is hidden")];
+    assert!(hide.contains("if background {") && hide.contains("w.label == \"main\"") && hide.contains("w.visible = false;"), "{hide}");
+    let main = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs")).unwrap();
+    assert!(main.contains("gizai_lib::run(gizai_lib::background_start(&args))"));
 }
 
 /// End to end: the real hersir binary in a pseudo-terminal, with a fake hersir-tui beside it.

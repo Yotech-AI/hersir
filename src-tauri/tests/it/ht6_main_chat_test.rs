@@ -1,12 +1,11 @@
 // Linux and macOS only: the Chief's turns run a Python script as a fake Claude Code.
 #![cfg(unix)]
 //! HT-6 QA: one chat with the Chief, the main chat. The commands run as the window and a device run them
-//! (`dispatch::handler` over Tauri's mock app calls the same `commands::…` as `generate_handler!`), and as the terminal app
-//! runs them (`dispatch::terminal_handler`).
+//! (`dispatch::handler` over Tauri's mock app calls the same `commands::…` as `generate_handler!`).
 //! - `main_chat` gives the same chat each time, also after a restart, and makes one only when you wrote in none.
 //! - A message that names no chat goes there and resumes its session, also after a restart.
 //! - A message, Send now and Answer on in any other chat are refused with the card's sentence and change nothing, from the
-//!   window, from a device and from the terminal app. Claude Desktop writes in its own chat or in the main one.
+//!   window and from a device. Claude Desktop writes in its own chat or in the main one.
 //! - Runs on picked with a message that names no chat moves the main chat; with one that names the chat it is left out.
 #[path = "../support/data_lock.rs"]
 mod data_lock;
@@ -48,12 +47,11 @@ struct H {
     server: tokio::task::JoinHandle<()>,
 }
 
-/// The commands, as a window or a device (`device`) and the terminal app (`terminal`) run them. Tauri's mock app never lets go
+/// The commands, as a window or a device (`device`) runs them. Tauri's mock app never lets go
 /// of the state it manages, so a test that starts Hersir again on the same data makes none.
 struct Commands {
     st: AppState,
     device: Handler,
-    terminal: dispatch::TerminalHandler,
     _app: tauri::App<tauri::test::MockRuntime>,
 }
 
@@ -71,8 +69,7 @@ fn start(dir: &Path) -> H {
 fn commands(h: &H) -> Commands {
     let app = tauri::test::mock_builder().manage(h.st.clone()).build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
     let device = dispatch::handler(dispatch::tauri_runner(app.handle().clone()));
-    let terminal = dispatch::terminal_handler(dispatch::terminal_runner(app.handle().clone()));
-    Commands { st: h.st.clone(), device, terminal, _app: app }
+    Commands { st: h.st.clone(), device, _app: app }
 }
 
 /// The Chief (Team Lead, Chat on) and project KADE: the Chief's id.
@@ -89,11 +86,6 @@ impl Commands {
         let (handler, st, cmd) = (self.device.clone(), self.st.clone(), cmd.to_string());
         let caller = Caller { device_id: "11111111-1111-4111-8111-111111111111".into(), name: "MacBook".into(), scope: scope.into() };
         tokio::task::spawn_blocking(move || handler(&st, &caller, &cmd, &args)).await.unwrap()
-    }
-    /// The command as the terminal app runs it.
-    async fn local(&self, cmd: &str, args: Value) -> Result<Value, (String, String)> {
-        let (handler, st, cmd) = (self.terminal.clone(), self.st.clone(), cmd.to_string());
-        tokio::task::spawn_blocking(move || handler(&st, &cmd, &args)).await.unwrap()
     }
 }
 
@@ -169,7 +161,7 @@ fn dump(st: &AppState) -> Vec<String> {
 // ---- main_chat ----
 
 #[tokio::test(flavor = "multi_thread")]
-async fn two_calls_of_the_command_main_chat_give_the_same_chat_in_the_window_on_a_device_and_in_the_terminal_app() {
+async fn two_calls_of_the_command_main_chat_give_the_same_chat_in_the_window_and_on_a_device() {
     let dir = tempfile::tempdir().unwrap();
     let h = start(dir.path());
     let chief = seed(&h.st);
@@ -182,9 +174,8 @@ async fn two_calls_of_the_command_main_chat_give_the_same_chat_in_the_window_on_
     let again = c.call("full", "main_chat", json!({})).await.unwrap();
     assert_eq!(again, first, "the same chat, as it was");
     assert_eq!(h.heard.lock().unwrap().iter().filter(|t| *t == "chat_threads").count(), 1, "and nothing to hear the second time");
-    // a Board and chat only device and the terminal app get it too
+    // a Board and chat only device gets it too
     assert_eq!(c.call("board", "main_chat", json!({})).await.unwrap()["id"], id.as_str());
-    assert_eq!(c.local("main_chat", json!({})).await.unwrap()["id"], id.as_str());
     c.call("full", "rename_chat", json!({"threadId": id, "title": "Mine"})).await.unwrap();
     let renamed = c.call("full", "main_chat", json!({})).await.unwrap();
     assert_eq!((renamed["id"].as_str(), renamed["title"].as_str()), (Some(id.as_str()), Some("Mine")));
@@ -283,7 +274,7 @@ async fn the_next_answer_resumes_the_main_chats_session_whether_the_message_name
 // ---- an earlier chat ----
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_in_an_earlier_chat_is_refused_with_the_cards_sentence_from_the_window_a_device_and_the_terminal_app() {
+async fn a_message_in_an_earlier_chat_is_refused_with_the_cards_sentence_from_the_window_and_a_device() {
     let dir = tempfile::tempdir().unwrap();
     let h = start(dir.path());
     let chief = seed(&h.st);
@@ -301,8 +292,7 @@ async fn a_message_in_an_earlier_chat_is_refused_with_the_cards_sentence_from_th
     for (what, id) in [("an older chat", &older), ("a question", &question), ("an approval", &approval), ("From Claude Desktop", &desktop)] {
         let args = json!({"threadId": id, "text": "Hello", "cli": null, "files": null});
         assert_eq!(c.call("full", "send_chat", args.clone()).await, want(), "{what}, from a device");
-        assert_eq!(c.call("board", "send_chat", args.clone()).await, want(), "{what}, from a Board and chat only device");
-        assert_eq!(c.local("send_chat", args).await, want(), "{what}, from the terminal app");
+        assert_eq!(c.call("board", "send_chat", args).await, want(), "{what}, from a Board and chat only device");
         assert_eq!(c.call("full", "send_chat_queue", json!({"threadId": id})).await.unwrap_err().0,
                    if id == &desktop { "Nothing is queued in this chat" } else { EARLIER }, "{what}, Send now");
         // the window's own function, with nothing typed too: the same sentence
@@ -319,7 +309,7 @@ async fn a_message_in_an_earlier_chat_is_refused_with_the_cards_sentence_from_th
     let sent = c.call("board", "send_chat", json!({"threadId": main, "text": "Hello", "cli": null, "files": null})).await.unwrap();
     assert_eq!(sent, json!(main));
     h.idle().await;
-    let sent = c.local("send_chat", json!({"threadId": null, "text": "Hello again", "cli": null, "files": null})).await.unwrap();
+    let sent = c.call("full", "send_chat", json!({"threadId": null, "text": "Hello again", "cli": null, "files": null})).await.unwrap();
     assert_eq!(sent, json!(main));
     h.idle().await;
     assert_eq!(h.yours(&main), ["Hello", "Hello again"]);
