@@ -10,7 +10,7 @@ Where each setting lives, what a backup holds and how to restore one, Hersir Clo
 | Appearance | The font, text sizes, theme and density, and the glass behind the panels |
 | Notifications | A switch for each kind of notification |
 | Agents and runs | Coding CLIs; Runs: limits, runs at once, memory for agent runs and per run, CPU for agents (with the command that turns on CPU and disk priority when your systemd lacks them), Pause all agents, memory and Ask the Chief first; and Screenshots: what Hersir keeps of agents' screenshots, and the previews' ports |
-| MCP servers | The outside services agents can use, the built-in browser, Claude Desktop, and the terminal app's key |
+| MCP servers | The outside services agents can use, the built-in browser, and Claude Desktop |
 | GitHub and Bitbucket | gh and how pushes go, Check connection, and your Bitbucket login |
 | Hersir Cloud | Your Hersir Cloud account, its storage and your recovery code, your computers, Cloud Backup with its backups and Restore, Restore from Hersir Cloud, and Use from other devices |
 
