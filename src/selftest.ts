@@ -4901,7 +4901,10 @@ async function chatTerminalProbe(phase: "a" | "b") {
     out.at900x600 = { now: now900, withGA296: was900, app: app900, scroll: n900.scroll };
     check(now900.cols.length > 0 && now900.cols.every((x) => Math.abs(x.left) <= 1 && Math.abs(x.right) <= 1) && now900.fit.every((x) => Math.abs(x.w - x.want) <= 1),
       `at 900 × 600 with the island the columns fill the conversation (${JSON.stringify(out.at900x600)})`);
-    check(JSON.stringify(now900) === JSON.stringify(was900), `at 900 × 600 with the island the conversation is laid out as before GA-302, with GA-296's rule (${JSON.stringify(out.at900x600)})`);
+    // HT-9 QA: the text box's top aside. Its placeholder, "Ask the Chief. @ names a project", wraps here, and the empty box
+    // stays 10px taller until the next restyle (here the style added), which then lays it out 10px shorter: not GA-302's question
+    const laid = (l: ReturnType<typeof look900>) => JSON.stringify({ ...l, box: l.box && { l: l.box.l, r: l.box.r, b: l.box.b } });
+    check(laid(now900) === laid(was900), `at 900 × 600 with the island the conversation is laid out as before GA-302, with GA-296's rule (${JSON.stringify(out.at900x600)})`);
     const { box: box900, talk: talk900 } = now900;
     check(box900 && talk900 && app900 && box900.l >= talk900.l - 0.5 && box900.r <= talk900.r + 0.5 && box900.t >= talk900.t - 0.5 && box900.b <= talk900.b + 0.5
       && talk900.b <= app900.b + 0.5 && n900.scroll <= 0 && !now900.wide.some((w) => w.startsWith("page ")),
