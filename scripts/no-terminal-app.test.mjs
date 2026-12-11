@@ -1,6 +1,7 @@
 // HT-2 QA: Hersir has no terminal app any more. The hersir-tui crate left the workspace and Cargo.lock, its page and its
 // design note are gone and nothing links to them, and its name is only where an install of 0.23.0 or 0.24.0, the two
-// versions that had it, loses it (HT-1), in the tests, and in the notes of older versions.
+// versions that had it, loses it (HT-1), in the tests, and in the notes of older versions. HT-3: so are the API it used on
+// Hersir's socket, its key and that key's part in Settings.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
@@ -58,6 +59,18 @@ describe("Hersir has no terminal app (HT-2)", () => {
     const broken = docs.flatMap((doc) => [...read(doc).matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1].split("#")[0])
       .filter((to) => to && !/^[a-z]+:/i.test(to) && !existsSync(join(ROOT, normalize(join(dirname(doc), to))))).map((to) => `${doc}: ${to}`));
     expect(broken).toEqual([]);
+  });
+
+  it("the API it used and the key it signed in with are gone from the app, the window and the browser mode (HT-3)", () => {
+    for (const gone of ["src-tauri/src/client.rs", "src-tauri/src/terminal_client.rs", "src/components/TerminalAppSettings.tsx", "src/lib/terminalApp.ts"]) {
+      expect(existsSync(join(ROOT, gone)), gone).toBe(false);
+    }
+    const names = /hersir-client|terminal_client|terminalClient|TerminalClientStatus|TerminalAppSettings|CLIENT_PROTOCOL|terminal_key_account|TERMINAL_KEY_SERVICE|terminal_handler|terminal_runner|LOCAL_EVENTS/;
+    const naming = files.filter((p) => /^(src|src-tauri|crates|e2e)\//.test(p) && !BINARY.test(p) && !isTest(p) && names.test(read(p)));
+    expect(naming).toEqual([]);
+    // the one place left that knows the key: what deletes it, once
+    const keyed = files.filter((p) => /^(src|src-tauri|crates)\//.test(p) && !BINARY.test(p) && !isTest(p) && /terminal_key_used|"client": "terminal"/.test(read(p)));
+    expect(keyed).toEqual(["crates/gizai-core/src/tokens.rs"]);
   });
 
   it("the Chief in a terminal is told as 0.23.0's and 0.24.0's, and the window's sentence is the one it says", () => {

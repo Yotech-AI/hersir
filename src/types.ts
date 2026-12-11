@@ -937,10 +937,3 @@ export interface ClaudeDesktopConnection {
   configError: string | null;   // why Hersir didn't write the file, when it was asked to
   status: ClaudeDesktopStatus;  // after connecting
 }
-/** The terminal app's key (GA-404's terminal_client_status and terminal_client_new_key; Settings → MCP servers → Terminal
- *  app, GA-417): its fingerprint and times, never the key, which is in the keychain only. */
-export interface TerminalClientStatus {
-  fingerprint: string | null;   // the first 16 hex characters of the key's sha256; null while there is no key
-  madeAt: number | null;        // ms: when it was made
-  lastUsedAt: number | null;    // ms: when a terminal client last used it (its hello, then at most once a minute); null: never
-}

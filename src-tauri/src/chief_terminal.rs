@@ -4,13 +4,12 @@
 //! servers, skills, slash commands and hooks, and the CLI's own permission prompts (`gizai_agents::chief_terminal` builds
 //! its command line, with no flag that skips them). Hersir's tools come through the `hersir-mcp` shim as in a chat turn,
 //! with a key of its own bound to the CLI's process tree (GA-266: `mcp::expect_turn`, `bind_turn`, `Terminals::tree`).
-//! - Only a client on this computer opens it (`chief_terminal_open`, `chief_terminal_thread`, GA-431's
-//!   `chief_terminal_list`: on `LOCAL`, contract C1); a Remote device gets `host_only`. From then on it is a terminal like
-//!   any other: C1's `attach`, `terminal_input`, `terminal_resize`, `terminal_ack` and `detach`, shown in one place at a
-//!   time, the window or a client, whichever
-//!   attached last (GA-423, `attachedTo`; a session it opens shows in that client from the start, `Terminals::open_for`, so
-//!   the window doesn't take it before the client attaches); `terminal_close` ends its session, and so does the CLI exiting
-//!   (`terminals-changed` either way) and Hersir quitting (`terminal::end_all`).
+//! - It opens on this computer only (`chief_terminal_open`, `chief_terminal_thread`, GA-431's `chief_terminal_list`); a
+//!   Remote device gets `host_only`. Only the terminal app opened one, so since HT-3 nothing in Hersir does. From then on it
+//!   is a terminal like any other: attached, typed into and resized with `terminal`'s commands, shown in one place at a
+//!   time, the one that attached last (GA-423, `attachedTo`; it shows in the place it is opened for from the start,
+//!   `Terminals::open_for`, so the window doesn't take it before that place attaches); `terminal_close` ends its session,
+//!   and so does the CLI exiting (`terminals-changed` either way) and Hersir quitting (`terminal::end_all`).
 //! - GA-431: several sessions at once, each by its name (`hersir chief DSO`; `hersir chief` is the default session, with
 //!   none): up to `SESSIONS_MAX`, each with its own terminal ("Chief · DSO", `terminal_name`), chat, session, key, MCP
 //!   config, watcher, usage and last terminal (`ChiefTerminal`). Two names that match regardless of case are the same
@@ -149,7 +148,7 @@ const WATCH_EVERY: Duration = Duration::from_secs(2);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Opened {
-    /// The terminal's id, for C1's `attach`, `terminal_input` and the rest.
+    /// The terminal's id, for `terminal_attach`, `terminal_input` and the rest.
     pub id: String,
     pub thread_id: String,
     /// The CLI's name, as `chat_clis` lists it.
@@ -507,7 +506,7 @@ pub fn open_with(st: &AppState, cols: u16, rows: u16, runs_on: Option<&str>, fre
         env: environment(st, &spec.env, spec.kind, &token), cols, rows, name: Some(shown_as),
     };
     let started = ids::now_ms();
-    // GA-423: only a client opens it, and attaches next: it shows there from the start
+    // GA-423: the place that opens it attaches next: it shows there from the start
     let session_view = match st.terminals.open_for(start, changed(st), terminal::Place::Client) {
         Ok(s) => s,
         Err(e) => {
@@ -1022,7 +1021,7 @@ fn count_usage(st: &AppState, o: &mut Open, last: bool) {
     (st.notify)(Note::RowsChanged("runs"));
 }
 
-// ---- the commands, word for word as contract C2 names them: on `LOCAL` only (`remote::dispatch`) ----
+// ---- the commands, word for word as contract C2 names them: on `HOST_ONLY` (`remote::dispatch`) ----
 
 /// Starts the CLI and its terminal (finding the CLI can start your login shell): off the main thread. GA-431: the session
 /// `name` (null, missing or "": the default).

@@ -1,22 +1,8 @@
-//! Where Hersir keeps its data and where its socket is, for every program that needs them (GA-404): Hersir itself
-//! (`gizai_lib` re-exports these where they were before), and a client of it, which finds the Hersir running on this
-//! computer by them without linking Hersir. Also the names of the client API's contract (C1): its protocol and the
-//! terminal key's place in the keychain.
+//! Where Hersir keeps its data, and where its socket is for a data folder. In this crate since GA-404; `gizai_lib`
+//! re-exports them where they were before.
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
-
-/// The client API's protocol (contract C1), as a client's hello names it: `{"token", "protocol", "app"}`. A hello
-/// without `protocol` is MCP.
-pub const CLIENT_PROTOCOL: &str = "hersir-client/1";
-
-/// The keychain service the terminal key is under (C1): the account is `terminal_key_account`.
-pub const TERMINAL_KEY_SERVICE: &str = "Hersir";
-
-/// The terminal key's keychain account for a data folder (C1): `terminal:` and its `data_dir_key`.
-pub fn terminal_key_account(data_dir: &Path) -> String {
-    format!("terminal:{}", data_dir_key(data_dir))
-}
 
 /// The value of Hersir's variable `name` (`HERSIR_…`), else of its name before 0.17.0 (`GIZAI_…`), as
 /// `gizai_agents::env::var` reads it: the `HERSIR_` one when it is set and not empty, else the `GIZAI_` one when that is

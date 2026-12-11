@@ -6,6 +6,7 @@
 //! - On MacBook: list PC's cards, comment, Run, Stop, Continue, approve and discard a waiting call. Each happens on PC as
 //!   if clicked there, and MacBook's window hears PC's events (`Note::Forwarded`) at once, under their own names.
 //! - The Chief's chat from MacBook: the message reaches PC's Chief, and its answer streams back as `chat-events`.
+//! - A run's and a chat's events come batched and in order, and nothing overtakes them (GA-396).
 //! - MacBook watches the host its window shows only (`host_select`); refusals reach it with their sentences.
 //! - The window's forwarding handler (`remote::forward::handler`) in a mock window: this computer's commands and the
 //!   window's own run here; while the window shows PC every other command goes to PC and its answer or sentence settles
@@ -404,6 +405,51 @@ fn a_message_from_the_macbook_reaches_the_pcs_chief_and_its_answer_streams_back(
     let messages = call(&mac, &pc, "chat_messages", json!({ "threadId": thread })).unwrap();
     assert!(messages.to_string().contains("Done: KADE-1."), "{messages}");
     assert_eq!(log(&pc, &mac).first().map(|(c, _)| c.as_str()), Some("send_chat"));
+}
+
+// ---- PC's events, in order ----
+
+/// GA-396, and HT-3: a run's and a chat's events come batched, at most one message per run or chat every 250 ms, each event
+/// once and in order, and what came after one of them doesn't overtake it. PC's own terminals stay PC's. The terminal app's
+/// client had the test of this; devices go through the same queue, the only one since.
+#[test]
+fn run_events_and_chat_events_reach_the_macbook_batched_and_in_order_and_nothing_overtakes_them() {
+    use gizai_lib::chat::ChatUiEvent;
+    use gizai_lib::runs::{Note, SeqEvent};
+    const N: u64 = 40;
+    let f = FakeCloud::start().unwrap();
+    let (pc, mac) = paired(&f, "full");
+    show(&mac, &pc);
+    let started = Instant::now();
+    for i in 0..N {
+        for run in ["run-a", "run-b"] {
+            (pc.st.notify)(Note::RunEvents { run_id: run.into(), events: vec![SeqEvent { seq: i,
+                event: gizai_agents::stream::RunEvent::Text { text: format!("{run} {i}") } }] });
+        }
+        (pc.st.notify)(Note::ChatEvents { thread_id: "chat-x".into(), events: vec![ChatUiEvent::Delta { text: format!("x{i}"), seq: i }] });
+        if i == 20 {
+            (pc.st.notify)(Note::TerminalsChanged(vec![]));
+            (pc.st.notify)(Note::RowsChanged("labels"));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let has = |p: &Value, seq: u64| p["events"].as_array().is_some_and(|e| e.iter().any(|e| e["seq"] == seq));
+    for (event, key, id) in [("run-events", "runId", "run-a"), ("run-events", "runId", "run-b"), ("chat-events", "threadId", "chat-x")] {
+        hears(&mac, event, 20, |p| p[key] == id && has(p, N - 1));
+    }
+    let most = (started.elapsed().as_millis() / 250 + 2) as usize;
+    let heard = mac.heard.lock().unwrap().clone();
+    for (event, key, id) in [("host:run-events", "runId", "run-a"), ("host:run-events", "runId", "run-b"), ("host:chat-events", "threadId", "chat-x")] {
+        let messages: Vec<&Value> = heard.iter().filter(|(n, p)| n == event && p[key] == id).map(|(_, p)| p).collect();
+        let seqs: Vec<u64> = messages.iter().flat_map(|p| p["events"].as_array().unwrap()).map(|e| e["seq"].as_u64().unwrap()).collect();
+        assert_eq!(seqs, (0..N).collect::<Vec<_>>(), "{id}: each event once, in order");
+        assert!(messages.len() >= 2 && messages.len() <= most, "{id}: {} messages, at most {most}", messages.len());
+    }
+    let at = |ok: &dyn Fn(&str, &Value) -> bool| heard.iter().position(|(n, p)| ok(n, p)).unwrap();
+    let rows = at(&|n, p| n == "host:rows-changed" && p["table"] == "labels");
+    let twenty = at(&|n, p| n == "host:run-events" && p["runId"] == "run-a" && has(p, 20));
+    assert!(rows > twenty, "rows-changed at {rows}, run-a's event 20 at {twenty}");
+    assert!(!heard.iter().any(|(n, _)| n == "host:terminals-changed"), "PC's terminals are PC's own");
 }
 
 // ---- the window's forwarding handler (remote::forward::handler) ----
