@@ -309,7 +309,7 @@ export const openPullRequest = (taskId: string) => invoke<T.PullInfo>("open_pull
 /** Asks GitHub or Bitbucket about the card's pull request now; a merge moves the card to Done. */
 export const checkPullRequest = (taskId: string) => invoke<T.PullInfo | null>("check_pull_request", { taskId });
 /** HT-29: the pull requests of the cards a Chief answer links (identifiers or ids, in order), for the rows under it: only
- *  cards that have one. GitHub is asked about the first five (kept two minutes); a merge the PR check saw shows as merged. */
+ *  cards that have one. GitHub is asked about the first five (kept five minutes); a merge the PR check saw shows as merged. */
 export const pullRequestsFor = (cardIds: string[]) => invoke<T.PullRow[]>("pull_requests_for", { cardIds });
 export const detectGh = () => invoke<string | null>("detect_gh");
 /** Settings → GitHub: whether gh is found, the account it is logged in as, and how pushes go (gh asks GitHub). */

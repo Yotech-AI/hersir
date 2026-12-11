@@ -780,9 +780,12 @@ fn clean_up(st: &AppState, card: &PrCard, tip: Option<&str>, tip_in: bool) -> St
 
 // ---- HT-29: the chat's pull request rows ----
 
-/// How long what gh said about an open pull request (or that it couldn't say) serves the chat's rows. A merged or closed
-/// one is kept while Hersir runs: its lines and files don't change any more.
-const SUMMARY_FOR: Duration = Duration::from_secs(120);
+/// How long what gh said about an open pull request (or that it couldn't say) serves the chat's rows: every answer that
+/// links the card asks again after each change to a card, and gh shares GitHub's API limit. While its checks run, a minute.
+/// A merged or closed one is kept while Hersir runs: its lines and files don't change any more, and the PR check saves a
+/// merge on the card, which the rows show at once.
+const SUMMARY_FOR: Duration = Duration::from_secs(5 * 60);
+const SUMMARY_WHILE_CHECKS_RUN: Duration = Duration::from_secs(60);
 
 /// How many of the rows `rows_for` asks GitHub about: the chat shows five, then "and N more" (those show what Hersir knows).
 pub const ROWS_ASKED: usize = 5;
@@ -821,7 +824,8 @@ fn card_id(st: &AppState, r: &str) -> Option<String> {
 fn summary(st: &AppState, gh: &Path, card: &PrCard, url: &str, number: u64) -> Option<github::PullDetails> {
     if let Some((at, kept)) = st.pulls.summaries.lock().unwrap().get(url) {
         let done = kept.as_ref().is_some_and(|d| matches!(d.state(), "merged" | "closed"));
-        if done || at.elapsed() < SUMMARY_FOR {
+        let running = kept.as_ref().is_some_and(|d| d.checks() == Some(CheckState::Running));
+        if done || at.elapsed() < if running { SUMMARY_WHILE_CHECKS_RUN } else { SUMMARY_FOR } {
             return kept.clone();
         }
     }
@@ -836,7 +840,7 @@ fn summary(st: &AppState, gh: &Path, card: &PrCard, url: &str, number: u64) -> O
 
 /// HT-29: the pull requests of `cards` (identifiers or ids, in the answer's order; each once), for the rows under a Chief
 /// answer: only cards that have one. GitHub is asked about the first `ROWS_ASKED` (one light `gh pr view` each, kept for
-/// two minutes); the state the PR check saved wins once it says merged or closed. Cards that are gone are left out.
+/// five minutes, `SUMMARY_FOR`); the state the PR check saved wins once it says merged or closed. Cards that are gone are left out.
 pub async fn rows_for(st: &AppState, cards: &[String]) -> Result<Vec<PullRow>, String> {
     let mut seen = HashSet::new();
     let found: Vec<PrCard> = cards.iter()

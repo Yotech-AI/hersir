@@ -1199,7 +1199,7 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .tool-card .tc-row { min-height: var(--size-touch); }
   .web-app.phone .tool-card a.tc-label { display: flex; align-items: center; align-self: stretch; }
   .web-app.phone .tool-card .tc-more { width: var(--size-touch); height: var(--size-touch); }
-  /* HT-29: the rows of the cards-made block and of the pull requests */
+  /* HT-29: the rows of the cards-made block: touch height, and what a card builds on left out */
   .web-app.phone .made-row { min-height: var(--size-touch); }
   .web-app.phone .made-after { display: none; }
   .web-app.phone .chat-msg .file, .web-app.phone .pending-actions .pa-fold { min-height: var(--size-touch); }

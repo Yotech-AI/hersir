@@ -90,7 +90,9 @@ function projectName(cards: readonly MadeCard[], now: ReadonlyMap<string, Task>)
 }
 
 /** Two or three cards made: one line, its ids each opening the card beside the chat. */
-function CardsMadeLine({ cards, project }: { cards: readonly MadeCard[]; project: string }) {
+function CardsMadeLine({ cards }: { cards: readonly MadeCard[] }) {
+  const ids = useMemo(() => cards.map((c) => c.id), [cards]);
+  const project = projectName(cards, useCardsNow(ids));
   return (
     <div className="tool-card ok made-line">
       <div className="tc-row">
@@ -112,6 +114,10 @@ function CardsMadeLine({ cards, project }: { cards: readonly MadeCard[]; project
 
 /** create_task calls that followed each other in one answer, in one project: one line for up to three, else the block. */
 export const CardsMade = memo(function CardsMade({ cards }: { cards: readonly MadeCard[] }) {
+  return cards.length <= MADE_LINE_MAX ? <CardsMadeLine cards={cards} /> : <CardsMadeBlock cards={cards} />;
+});
+
+function CardsMadeBlock({ cards }: { cards: readonly MadeCard[] }) {
   const ids = useMemo(() => cards.map((c) => c.id), [cards]);
   const now = useCardsNow(ids);
   const runs = useLiveRuns();
@@ -120,9 +126,7 @@ export const CardsMade = memo(function CardsMade({ cards }: { cards: readonly Ma
   const mine = useMemo(() => new Set(ids), [ids]);
   const agentOf = useMemo(() => new Map(runs.filter((r) => mine.has(r.taskId)).map((r) => [r.taskId, r.agentId])), [runs, mine]);
   const names = useAgentNames([...agentOf.values()]);
-  const project = projectName(cards, now);
-  if (cards.length <= MADE_LINE_MAX) return <CardsMadeLine cards={cards} project={project} />;
-  const title = madeTitle(cards.length, project);
+  const title = madeTitle(cards.length, projectName(cards, now));
   const counts = madeCounts(cards, now, new Set(agentOf.keys()));
   const shown = all ? cards : cards.slice(0, MADE_SHOWN);
   return (
@@ -162,7 +166,7 @@ export const CardsMade = memo(function CardsMade({ cards }: { cards: readonly Ma
       </div>
     </section>
   );
-});
+}
 
 // ---------- pull requests ----------
 
