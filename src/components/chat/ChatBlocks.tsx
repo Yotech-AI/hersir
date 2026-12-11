@@ -1,0 +1,220 @@
+// HT-29: the two blocks under a Chief answer (design/chief-cockpit → Cards made, Pull request rows; Figma frames 01 and 24, and
+// the sheet "Pull request card · states"). What they read is src/lib/chatBlocks.ts's.
+// - CardsMade: create_task calls that follow each other in one answer, as one block: its head ("24 cards made in shop-web",
+//   and quieter "3 running · 3 in To do · 18 in Backlog"), a row per card (order, id, title, the agent's badge while it runs,
+//   "after WEB-52" when it builds on cards, its column now as a chip), and its foot (Show all 24, "3 run at once", Open on the
+//   board). Up to three cards are one line: "2 cards made in shop-api · API-41, API-42". The cards are asked again after each
+//   change to a card, so a column follows the card.
+// - PullRows: a row per pull request of the cards an answer links, at most five, then "and N more": its title and number,
+//   under it the card, "branch → base" and its checks or QA's verdict, at the right the lines, files and its state as a chip.
+//   The row opens the card beside the chat; its number opens the pull request.
+import { memo, useEffect, useMemo, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { Check, CircleCheck, CircleX, Columns3, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, ListChecks, LoaderCircle } from "lucide-react";
+import { getAgent, getSettings, getTask, onRowsChanged, pullRequestsFor } from "../../api";
+import {
+  afterCards, filesLabel, keyOf, MADE_LINE_MAX, MADE_SHOWN, madeCounts, madeTitle, PULLS_SHOWN, pullStanding, runAtOnce, showAll, type MadeCard,
+} from "../../lib/chatBlocks";
+import { andMore } from "../../lib/chatOpen";
+import { openBoardTab, openCardTab } from "../../lib/chatSide";
+import { pullBadge } from "../../lib/pulls";
+import { useLiveRuns } from "../../lib/useLiveRuns";
+import { whenShown } from "../../lib/windowFocus";
+import type { PullRow, Task } from "../../types";
+import { Avatar } from "../Avatar";
+import { Diffstat } from "../changes/Diffstat";
+
+/** `load`, now and again after each change to a card (while the window is hidden, once it shows again); a later answer wins. */
+function useOnCards<T>(key: string, load: () => Promise<T>, none: T): T {
+  const [value, setValue] = useState<T>(none);
+  useEffect(() => {
+    if (!key) { setValue(none); return; }
+    let alive = true, asked = 0;
+    let un: (() => void) | undefined;
+    const ask = () => {
+      const n = ++asked;
+      load().then((v) => { if (alive && n === asked) setValue(v); }, () => {});
+    };
+    ask();
+    const again = whenShown(ask);
+    onRowsChanged((table) => { if (table === "tasks") again.run(); }).then((f) => (alive ? (un = f) : f())).catch(() => {});
+    return () => { alive = false; un?.(); again.stop(); };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return key ? value : none;
+}
+
+// ---------- cards made ----------
+
+const NO_CARDS: ReadonlyMap<string, Task> = new Map();
+
+/** The cards as they are now, by id; one that is gone is left out. */
+function useCardsNow(ids: readonly string[]): ReadonlyMap<string, Task> {
+  const key = ids.join(" ");
+  return useOnCards(key, () => Promise.all(key.split(" ").map((id) => getTask(id).catch(() => null)))
+    .then((found) => new Map(found.filter((t): t is Task => !!t).map((t) => [t.id, t]))), NO_CARDS);
+}
+
+/** Agents' names by id, kept while Hersir runs: the badge of an agent at work on a card. */
+const agentNames = new Map<string, Promise<string | null>>();
+function useAgentNames(ids: readonly string[]): ReadonlyMap<string, string> {
+  const key = [...new Set(ids)].sort().join(" ");
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  useEffect(() => {
+    if (!key) return;
+    let alive = true;
+    const list = key.split(" ");
+    Promise.all(list.map((id) => {
+      if (!agentNames.has(id)) agentNames.set(id, getAgent(id).then((a) => a.name, () => null));
+      return agentNames.get(id)!;
+    })).then((found) => { if (alive) setNames(new Map(list.flatMap((id, i) => (found[i] ? [[id, found[i]!] as const] : [])))); });
+    return () => { alive = false; };
+  }, [key]);
+  return names;
+}
+
+/** Settings → Runs: how many runs Hersir starts at the same time; null until known. */
+function useRunsAtOnce(): number | null {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    getSettings().then((s) => { if (alive) setN(s.maxConcurrentRuns); }, () => {});
+    return () => { alive = false; };
+  }, []);
+  return n;
+}
+
+/** The project the cards were made in: its name as the board has it, else as the Chief named it, else its key. */
+function projectName(cards: readonly MadeCard[], now: ReadonlyMap<string, Task>): string {
+  for (const c of cards) { const t = now.get(c.id); if (t?.projectName) return t.projectName; }
+  return cards[0]?.project ?? keyOf(cards[0]?.identifier ?? "");
+}
+
+/** Two or three cards made: one line, its ids each opening the card beside the chat. */
+function CardsMadeLine({ cards, project }: { cards: readonly MadeCard[]; project: string }) {
+  return (
+    <div className="tool-card ok made-line">
+      <div className="tc-row">
+        <span className="tc-state" aria-hidden><Check className="icon sm" /></span>
+        <span className="tc-verb">{madeTitle(cards.length, project)}</span>
+        <span className="made-sep" aria-hidden>·</span>
+        <span className="made-ids">
+          {cards.map((c, i) => (
+            <span key={c.id}>
+              <button type="button" className="made-id" title={c.title ? `${c.identifier} ${c.title}` : c.identifier} onClick={() => openCardTab(c.identifier)}>{c.identifier}</button>
+              {i < cards.length - 1 && ", "}
+            </span>
+          ))}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** create_task calls that followed each other in one answer, in one project: one line for up to three, else the block. */
+export const CardsMade = memo(function CardsMade({ cards }: { cards: readonly MadeCard[] }) {
+  const ids = useMemo(() => cards.map((c) => c.id), [cards]);
+  const now = useCardsNow(ids);
+  const runs = useLiveRuns();
+  const [all, setAll] = useState(false);
+  const atOnce = useRunsAtOnce();
+  const mine = useMemo(() => new Set(ids), [ids]);
+  const agentOf = useMemo(() => new Map(runs.filter((r) => mine.has(r.taskId)).map((r) => [r.taskId, r.agentId])), [runs, mine]);
+  const names = useAgentNames([...agentOf.values()]);
+  const project = projectName(cards, now);
+  if (cards.length <= MADE_LINE_MAX) return <CardsMadeLine cards={cards} project={project} />;
+  const title = madeTitle(cards.length, project);
+  const counts = madeCounts(cards, now, new Set(agentOf.keys()));
+  const shown = all ? cards : cards.slice(0, MADE_SHOWN);
+  return (
+    <section className="made-block" aria-label={title}>
+      <div className="made-head">
+        <ListChecks className="icon sm" aria-hidden />
+        <b>{title}</b>
+        {counts && <span className="made-counts">{counts}</span>}
+      </div>
+      <ol className="made-rows">
+        {shown.map((c, i) => {
+          const t = now.get(c.id);
+          const agent = agentOf.get(c.id);
+          const name = agent ? names.get(agent) : undefined;
+          const column = t?.stateName ?? c.column;
+          return (
+            <li key={c.id}>
+              <button type="button" className="made-row" title={`Open ${c.identifier} beside the chat`} onClick={() => openCardTab(c.identifier)}>
+                <span className="made-n">{i + 1}</span>
+                <span className="id">{c.identifier}</span>
+                <span className="made-title">{t?.title ?? c.title}</span>
+                {agent && name && <Avatar name={name} kind="agent" size="sm" />}
+                {c.buildsOn.length > 0 && <span className="made-after">{afterCards(c.buildsOn)}</span>}
+                {column && <span className={`badge${agent ? " info" : ""}`}>{column}</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="made-foot">
+        {cards.length > MADE_SHOWN && (
+          <button type="button" className="btn ghost sm made-all" aria-expanded={all} onClick={() => setAll((a) => !a)}>
+            {all ? "Show fewer" : showAll(cards.length)}</button>
+        )}
+        {atOnce != null && <span className="made-at-once">{runAtOnce(atOnce)}</span>}
+        <button type="button" className="btn ghost sm" title="Open the board beside the chat" onClick={openBoardTab}><Columns3 className="icon" />Open on the board</button>
+      </div>
+    </section>
+  );
+});
+
+// ---------- pull requests ----------
+
+const NO_PULLS: PullRow[] = [];
+const ICONS = { open: GitPullRequest, draft: GitPullRequestDraft, merged: GitMerge, closed: GitPullRequestClosed };
+const STANDING_ICONS = { running: LoaderCircle, failed: CircleX, passed: CircleCheck };
+
+function PullRowView({ r }: { r: PullRow }) {
+  const Icon = ICONS[r.state] ?? GitPullRequest;
+  const chip = pullBadge(r.state);
+  const standing = pullStanding(r);
+  const StandingIcon = standing ? STANDING_ICONS[standing.kind] : null;
+  return (
+    <li className={`pr-row ${r.state}`} onClick={() => openCardTab(r.identifier)}>
+      <span className="pr-icon" aria-hidden><Icon className="icon sm" /></span>
+      <div className="pr-main">
+        <div className="pr-line">
+          <button type="button" className="pr-title" title={`Open ${r.identifier} beside the chat`}
+            onClick={(e) => { e.stopPropagation(); openCardTab(r.identifier); }}>{r.title}</button>
+          {r.number != null && (
+            <a className="pr-num" href={r.url} title={`Open pull request #${r.number}`}
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); openUrl(r.url).catch(() => {}); }}>#{r.number}</a>
+          )}
+        </div>
+        <div className="pr-sub">
+          <span className="id">{r.identifier}</span>
+          <span className="pr-branch">{r.branch} → {r.base}</span>
+          {standing && StandingIcon && <span className={`pr-standing ${standing.kind}`}><StandingIcon className={`icon sm${standing.kind === "running" ? " spin" : ""}`} aria-hidden />{standing.text}</span>}
+        </div>
+      </div>
+      <div className="pr-end">
+        {r.additions != null && r.deletions != null && <Diffstat add={r.additions} del={r.deletions} />}
+        {r.files != null && <span className="pr-files">{filesLabel(r.files)}</span>}
+        <span className={`badge ${chip.cls}`}>{chip.text}</span>
+      </div>
+    </li>
+  );
+}
+
+/** The pull requests of the cards an answer links (`cards`, identifiers in order): nothing while none has one. */
+export const PullRows = memo(function PullRows({ cards }: { cards: readonly string[] }) {
+  const key = cards.join(" ");
+  const rows = useOnCards(key, () => pullRequestsFor(key.split(" ")), NO_PULLS);
+  const [all, setAll] = useState(false);
+  if (!rows.length) return null;
+  const shown = all ? rows : rows.slice(0, PULLS_SHOWN);
+  return (
+    <div className="pr-rows">
+      <ul aria-label="Pull requests">{shown.map((r) => <PullRowView key={r.taskId} r={r} />)}</ul>
+      {rows.length > PULLS_SHOWN && !all && (
+        <button type="button" className="btn ghost sm pr-more" onClick={() => setAll(true)}>{andMore(rows.length - PULLS_SHOWN)}</button>
+      )}
+    </div>
+  );
+});

@@ -1,7 +1,7 @@
 // One speaker's run of messages: your text on the right (with its links to Gizai items as chips, and the files you added),
 // the Chief's text and tool calls on the left, with one row of buttons under the whole answer (GA-298, AnswerRow.tsx): Open
 // GA-12, Open board, Open in Editor and Open in terminal (GA-279's), each opening in the chat's side island.
-import { memo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Check, ChevronRight, CircleAlert, Clock, Info } from "lucide-react";
 import { openFile } from "../../api";
 import { LinkedText, MarkdownView } from "../MarkdownView";
@@ -11,7 +11,10 @@ import { formatBytes } from "../../lib/format";
 import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, type Group } from "../../lib/chat";
 import { askLabel } from "../../lib/inbox";
 import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
+import { foldCardsMade } from "../../lib/chatBlocks";
+import { linkedCards } from "../../lib/chatOpen";
 import { AnswerRow } from "./AnswerRow";
+import { CardsMade, PullRows } from "./ChatBlocks";
 
 /** The files added to a message you sent (or queued): each opens with the system's app. */
 export function MessageFiles({ files }: { files?: FileRow[] | null }) {
@@ -113,15 +116,25 @@ export const MessageGroup = memo(function MessageGroup({ g, agentRole, live, not
       </div>
     );
   }
+  return <AgentGroup g={g} agentRole={agentRole} live={live} after={after} youId={youId} />;
+});
+
+/** The Chief's answer: its text and tool calls, with create_task calls that follow each other folded into one block (HT-29),
+ *  the pull requests of the cards it links under it, then its row of buttons. */
+function AgentGroup({ g, agentRole, live, after, youId }: { g: Group; agentRole?: string | null; live?: React.ReactNode; after?: React.ReactNode; youId?: string }) {
+  const parts = useMemo(() => foldCardsMade(g.items), [g.items]);
+  const linked = useMemo(() => linkedCards(g.items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").join("\n")), [g.items]);
   return (
     <div className="chat-group agent">
       <div className="chat-head"><Avatar name={g.author ?? "Chief"} kind="agent" role={agentRole} /><b>{g.author ?? "Chief"}</b><span className="faint">{timeOfDay(g.at)}</span></div>
       <div className="chat-body">
-        {g.items.map((m) => m.role === "tool" ? <ToolCard key={m.id} m={m} /> : <AgentText key={m.id} md={m.bodyMd ?? ""} item={m.item} />)}
+        {parts.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
+          : p.m.role === "tool" ? <ToolCard key={p.m.id} m={p.m} /> : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} />)}
         {live}
+        {linked.length > 0 && <PullRows cards={linked} />}
         <AnswerRow items={g.items} you={youId} />
         {after}
       </div>
     </div>
   );
-});
+}

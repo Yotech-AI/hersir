@@ -586,6 +586,61 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .tool-card .tc-h { font-size: var(--fs-xs); color: var(--text-3); }
 .tool-card pre { margin: 4px 0 8px; max-height: 240px; overflow: auto; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.5; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* HT-29: create_task calls that follow each other in one answer. Up to three: one line, as a tool card, its ids opening the
+   cards beside the chat. More: one block (Figma frame 24): a head with the count and, quieter, where the cards are now; a
+   row per card with its order, id, title on one line, the agent's badge while it runs, what it builds on and its column;
+   a foot with Show all, how many run at once and Open on the board. */
+.made-line .made-sep { color: var(--text-3); }
+.made-line .made-ids { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.made-line .made-id { padding: 0; border: 0; background: none; color: var(--text); font-family: var(--font-mono); font-size: 12px; font-weight: 500; cursor: pointer; }
+.made-line .made-id:hover { color: var(--accent); text-decoration: underline; }
+.made-block { border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--bg); font-size: var(--fs-sm); overflow: hidden; }
+.made-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.made-head .icon { color: var(--text-3); flex: none; }
+.made-head b { font-weight: 600; white-space: nowrap; }
+.made-counts { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-xs); }
+.made-rows { margin: 0; padding: 0; list-style: none; }
+.made-rows li + li { border-top: 1px solid var(--line); }
+.made-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 14px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.made-row:hover { background: var(--hover); }
+.made-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.made-n { width: 18px; flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.made-row .id { flex: none; }
+.made-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.made-row .avatar { flex: none; }
+.made-after { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-xs); }
+.made-row .badge { flex: none; }
+.made-foot { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 8px 0 6px; border-top: 1px solid var(--line); }
+.made-foot .made-all { color: var(--accent); }
+.made-at-once { margin-left: auto; color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.made-foot > .btn:last-child { margin-left: auto; }
+.made-foot .made-at-once + .btn:last-child { margin-left: 0; }
+
+/* HT-29: the pull requests of the cards an answer links: one box, a row per pull request (the sheet "Pull request card ·
+   states"). The row opens the card beside the chat; its number opens the pull request. */
+.pr-rows ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--bg); overflow: hidden; }
+.pr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; font-size: var(--fs-sm); cursor: pointer; }
+.pr-row + .pr-row { border-top: 1px solid var(--line); }
+.pr-row:hover { background: var(--hover); }
+.pr-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--radius); background: var(--success-soft); color: var(--success); }
+.pr-row.draft .pr-icon { background: var(--selected); color: var(--text-3); }
+.pr-row.merged .pr-icon { background: var(--accent-soft); color: var(--accent); }
+.pr-row.closed .pr-icon { background: var(--danger-soft); color: var(--danger); }
+.pr-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pr-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pr-title { min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 500; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.pr-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-s); }
+.pr-num { flex: none; color: var(--text-3); text-decoration: none; }
+.pr-num:hover { color: var(--accent); text-decoration: underline; }
+.pr-sub { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-3); font-size: var(--fs-xs); }
+.pr-branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+.pr-standing { display: inline-flex; align-items: center; gap: 4px; flex: none; white-space: nowrap; }
+.pr-standing.passed .icon { color: var(--success); }
+.pr-standing.failed { color: var(--danger); }
+.pr-end { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; }
+.pr-files { color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.pr-more { margin-top: 4px; }
+
 /* The composer: one box with the text on top and, under it, a row with + on the left, the tips, Runs on and Send (or
    Stop) on the right. A click in the box around the text puts the cursor in the text. */
 .composer-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line-2); border-radius: 20px; background: var(--raised); cursor: text; }

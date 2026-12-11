@@ -950,3 +950,11 @@ export interface ClaudeDesktopConnection {
   configError: string | null;   // why Hersir didn't write the file, when it was asked to
   status: ClaudeDesktopStatus;  // after connecting
 }
+/** HT-29: a card's pull request, as a row under a Chief answer that links the card (`pullRequestsFor`). What only GitHub
+ *  knows (the base, lines, files, checks) is null for a Bitbucket pull request and when gh couldn't say; `base` is then the
+ *  project's main branch. `checks`: its checks together; `qa`: QA's latest verdict on the card. */
+export type PullRow = {
+  taskId: string; identifier: string; title: string; url: string; number?: number | null; branch: string; base: string;
+  state: PullState; checks?: "running" | "failed" | "passed" | null; qa?: "passed" | "failed" | null;
+  additions?: number | null; deletions?: number | null; files?: number | null;
+};
