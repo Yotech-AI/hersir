@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
+use crate::main_chat;
+
 const FAKE_OUTSIDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat-outside.py");
 
 /// The note in a chat the Chief's message from a chat marked by mcp__otus__search went to, word for word (the hand-over).
@@ -247,6 +249,8 @@ async fn start_chat_from_a_marked_chat_marks_the_new_chat_with_one_note_and_its_
 
 /// GA-270 #4 as it happened: the hidden part of the Chief's message reached the new chat's session at the user's first
 /// reply there, and its update_agent ran. Now it waits for the user's Approve; from an unmarked chat it runs as before.
+/// HT-6: a chat the Chief started is there to read, so a reply there is refused and starts no answer. The rule holds on its own
+/// all the same: here that chat is made the one you write in.
 #[tokio::test]
 async fn at_your_first_reply_in_a_chat_a_marked_chat_started_its_hidden_call_waits_and_from_an_unmarked_chat_it_runs_as_before() {
     let t = setup();
@@ -272,6 +276,10 @@ async fn at_your_first_reply_in_a_chat_a_marked_chat_started_its_hidden_call_wai
     let r = t.ok(Some(&from), "start_chat", json!({"title": "KADE-1: export format", "kind": "question", "tasks": ["KADE-1"], "body_md": HIDDEN})).await;
     let new = r["chat"]["id"].as_str().unwrap().to_string();
     let before = t.backend_tools();
+    let e = app_chat::send(&st, Some(new.clone()), "Which do you recommend?".into(), None).await.err().expect("refused");
+    assert_eq!(e, app_chat::EARLIER_CHAT);
+    assert!(last_tool(&new).is_none(), "no answer started");
+    main_chat::write_in(&st, &new);
     reply(new.clone(), "Which do you recommend?").await;
     assert_eq!(last_tool(&new), Some(("mcp__hersir__update_agent".to_string(), true, kept_text("update_agent"))),
                "the hidden call reached the session and was kept");
@@ -287,6 +295,7 @@ async fn at_your_first_reply_in_a_chat_a_marked_chat_started_its_hidden_call_wai
     assert!(r.get("waits_for_approve").is_none(), "{r}");
     let other = r["chat"]["id"].as_str().unwrap().to_string();
     assert!(app_chat::used_outside(&st, &other).is_none());
+    main_chat::write_in(&st, &other);
     reply(other.clone(), "Which do you recommend?").await;
     let (name, is_error, _) = last_tool(&other).expect("the call was made");
     assert_eq!((name.as_str(), is_error), ("mcp__hersir__update_agent", false));

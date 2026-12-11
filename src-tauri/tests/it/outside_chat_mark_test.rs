@@ -21,6 +21,8 @@ use gizai_core::{chat, projects, settings, tasks, team};
 use gizai_lib::{AppState, chat as app_chat, mcp, pending, tools};
 use serde_json::{Value, json};
 
+use crate::main_chat;
+
 const FAKE_OUTSIDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat-outside.py");
 
 /// The chat's note when it is marked, word for word (the card's text, the tool in words as the Chat page says it).
@@ -318,7 +320,7 @@ async fn in_the_next_messages_of_a_chat_that_used_an_outside_tool_the_acting_cal
     assert_eq!(t.notes(&thread).iter().filter(|n| n.1["kind"] == "outside").count(), 1, "{:?}", t.notes(&thread));
 
     // a new chat starts unmarked: the same calls run
-    let (other, _) = turn(None, r#"CALL comment_on_task {"task": "KADE-1", "body_md": "Export as CSV."}"#).await;
+    let (other, _) = turn(Some(main_chat::fresh(&st)), r#"CALL comment_on_task {"task": "KADE-1", "body_md": "Export as CSV."}"#).await;
     assert!(!last_tool(&other).1, "{:?}", last_tool(&other));
     assert!(app_chat::used_outside(&st, &other).is_none());
     assert_eq!(t.comments("KADE-1"), [(t.lead.clone(), "Export as CSV.".to_string())]);

@@ -120,11 +120,11 @@ async fn a_new_chat_carries_the_files_and_the_team_lead_reads_its_copies_in_its_
 }
 
 #[tokio::test]
-async fn a_message_of_files_only_starts_a_chat_named_after_them_and_an_existing_chat_takes_files_too() {
+async fn a_message_of_files_only_is_sent_and_the_next_message_in_the_chat_takes_files_too() {
     let t = setup().await;
     let (thread, s) = t.send(None, "  ", vec![t.file("a.txt", "A"), t.file("b.txt", "B")]).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
-    assert_eq!(chat::get_thread(&t.st.db, &thread).unwrap().title, "a.txt, b.txt");
+    assert_eq!(chat::get_thread(&t.st.db, &thread).unwrap().title, chat::WITH_THE_CHIEF, "HT-6: the chat isn't named after its first message");
     let prompt = t.calls()[0]["prompt"].as_str().unwrap().to_string();
     assert!(prompt.contains("(Files added to this message") && prompt.contains("\n- a.txt: ") && prompt.contains("\n- b.txt: "), "{prompt}");
 
@@ -278,7 +278,6 @@ async fn a_pasted_image_alone_is_sent_and_the_chief_gets_a_png_of_the_same_size(
     assert!(pasted.starts_with(t.st.data_dir.join("pasted")), "{}", pasted.display());
     let (thread, s) = t.send(None, "", vec![pasted.display().to_string()]).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
-    assert_eq!(chat::get_thread(&t.st.db, &thread).unwrap().title, name);
 
     let msgs = chat::messages(&t.st.db, &thread).unwrap();
     assert_eq!(names(&msgs[0].files), [name.as_str()]);
