@@ -437,8 +437,8 @@ export type Settings = { claudeBin?: string | null; dataDir: string; maxConcurre
   previewPortFrom: number;            // 47100                           (SB2)
   previewPortTo: number;              // 47999; 1024–65535, at least 10 × maxConcurrentRuns ports (SB2)
 };
-/** The kinds of desktop notification: a card on hold, a card waiting for your review or deploy, the Team Lead asking
- *  (a Question or Approval chat), and the Team Lead's answer in a chat while Gizai is out of sight. All on by default. */
+/** The kinds of desktop notification: a card on hold, a card waiting for your review or deploy, the Chief asking you something
+ *  in the chat (`ChatItem`), and the Chief's answer in a chat while Hersir is out of sight. All on by default. */
 export type NotificationSwitches = { hold: boolean; waiting: boolean; leadAsks: boolean; leadAnswered: boolean };
 /** A file with an uncommitted change, from git status: `path` is a renamed file's new path, an untracked folder ends in /. */
 export type UncommittedFile = { path: string; change: "new" | "changed" | "deleted" };

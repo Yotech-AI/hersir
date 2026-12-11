@@ -1256,7 +1256,8 @@ pub(crate) async fn ask_you(cx: &Cx<'_>, name: &str, a: &Args) -> Result<Value, 
         let before: Vec<Value> = asked.replaced.iter().map(|i| json!({"title": i.ask.title, "kind": i.ask.kind, "tasks": i.ask.tasks})).collect();
         v["took_the_place_of"] = json!(before);
     }
-    if let Some(tool) = &outside {
+    // Asked from the main chat itself, what waits there is known already.
+    if let Some(tool) = outside.as_ref().filter(|_| cx.thread != Some(item.thread_id.as_str())) {
         v["waits_for_approve"] = json!(format!("What you do in that chat waits for the user's Approve too: you used {tool}, a tool from \
             outside Hersir, in this chat."));
     }

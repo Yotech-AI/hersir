@@ -365,6 +365,8 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item }: 
   const virt = useVirtualizer({
     count: groups.length, getScrollElement: () => scroller.current, getItemKey: keyOf, estimateSize: sizeOf,
     overscan: 6, scrollMargin: above,
+    // only scrollToIndex uses it (HT-7): the room .chat-col has above its first message
+    scrollPaddingStart: 24,
     // it opens at its end (the virtualizer scrolls there as the chat shows); before the chat is measured, about a screen
     // and a half of groups
     initialOffset: Number.MAX_SAFE_INTEGER, initialRect: { width: 0, height: 1200 },
