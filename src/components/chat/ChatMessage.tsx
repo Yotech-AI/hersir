@@ -7,8 +7,8 @@ import { openFile } from "../../api";
 import { LinkedText, MarkdownView } from "../MarkdownView";
 import { Avatar } from "../Avatar";
 import { fileExt } from "../../lib/files";
-import { formatBytes, relTime } from "../../lib/format";
-import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, toolCard, type Group } from "../../lib/chat";
+import { formatBytes } from "../../lib/format";
+import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, type Group } from "../../lib/chat";
 import { askLabel } from "../../lib/inbox";
 import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
 import { AnswerRow } from "./AnswerRow";
@@ -109,13 +109,13 @@ export const MessageGroup = memo(function MessageGroup({ g, agentRole, live, not
     return (
       <div className="chat-group user">
         {g.items.map((m) => <div key={m.id} className="chat-msg user"><UserBubble text={m.bodyMd ?? ""} files={m.files} meta={m.meta} /></div>)}
-        <div className="chat-meta">{relTime(g.items[g.items.length - 1].createdAt)}</div>
+        <div className="chat-meta">{timeOfDay(g.items[g.items.length - 1].createdAt)}</div>
       </div>
     );
   }
   return (
     <div className="chat-group agent">
-      <div className="chat-head"><Avatar name={g.author ?? "Chief"} kind="agent" role={agentRole} /><b>{g.author ?? "Chief"}</b><span className="faint">{relTime(g.at)}</span></div>
+      <div className="chat-head"><Avatar name={g.author ?? "Chief"} kind="agent" role={agentRole} /><b>{g.author ?? "Chief"}</b><span className="faint">{timeOfDay(g.at)}</span></div>
       <div className="chat-body">
         {g.items.map((m) => m.role === "tool" ? <ToolCard key={m.id} m={m} /> : <AgentText key={m.id} md={m.bodyMd ?? ""} item={m.item} />)}
         {live}

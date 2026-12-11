@@ -525,10 +525,13 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 /* HT-9: an earlier chat says above its messages that it can only be read, with the way back to the chat */
 .chat-read-only { flex: none; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); line-height: 20px; color: var(--text-2); }
 .chat-read-only .chat-col { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-top: 10px; padding-bottom: 10px; }
+.chat-read-only a { color: var(--accent); text-decoration: none; }
+.chat-read-only a:hover { text-decoration: underline; }
 .chat-read-only .btn { margin-left: auto; }
 .chat-older a:focus-visible, .chat-read-only a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-s); }
-/* an earlier chat's messages take the keys, as it has no text box */
-.chat-scroll[tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* an earlier chat's messages take the keys, as it has no text box: the line above them shows it, not a ring around them all */
+.chat-scroll[tabindex]:focus-visible { outline: none; }
+.chat-read-only:has(+ .chat-scroll:focus-visible) { border-bottom-color: var(--focus); }
 .chat-group.user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 /* Your message spans the column, so its bubble's 85% is of the column, not of the bubble itself (which wrapped its
    last words); the bubble is as wide as its text. */

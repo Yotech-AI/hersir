@@ -125,6 +125,9 @@ export function dayLabel(ms: number, now = Date.now()): string {
   return day.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(day.getFullYear() !== today.getFullYear() && { year: "numeric" }) });
 }
 
+/** The time with a message: "09:41". Its day is on the line above it. */
+export const timeOfDay = (ms: number): string => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
 /** Whether a day starts with group `i`: the first one, or one on another day than the group before it. */
 export const startsDay = (groups: readonly Group[], i: number): boolean => i === 0 || !sameDay(groups[i - 1]!.at, groups[i]!.at);
 
