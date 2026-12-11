@@ -141,6 +141,11 @@ vi.mock("./components/Sidebar", async () => {
   const { createElement } = await import("react");
   return { Sidebar: ({ route }: { route: { page: string } }) => createElement("nav", { className: "sidebar" }, `at ${route.page}`) };
 });
+// HT-24: a new install starts with the sidebar closed: its menu button (the closed sidebar's toolbar) is where it was
+vi.mock("./components/SidebarToolbar", async () => {
+  const { createElement } = await import("react");
+  return { SidebarToolbar: () => createElement("nav", { className: "side-tools" }, "menu") };
+});
 vi.mock("./components/CommandPalette", async () => {
   const { createElement } = await import("react");
   return { CommandPalette: ({ open }: { open: boolean }) => (open ? createElement("div", { className: "palette" }, "palette") : null) };
@@ -251,13 +256,13 @@ describe("a new install's first start (the onboarding waits)", () => {
     expect(byClass("palette")).toHaveLength(1);
   });
 
-  it("finishing with a chat opens #/chat/<id>, with the sidebar, and the board is never drawn first", async () => {
+  it("finishing with a chat opens #/chat/<id>, with the sidebar closed to its menu button (HT-24), and the board is never drawn first", async () => {
     await start("", { onboarding: true }, onboarding);
     await leave({ page: "chat", id: "thread-9" });
     await until(() => shown() === "ChatPage thread-9");
     expect(hash).toBe("#/chat/thread-9");
     expect(shown()).toBe("ChatPage thread-9");
-    expect(squash(tag("NAV")!.textContent)).toBe("at chat");
+    expect(squash(tag("NAV")!.textContent)).toBe("menu");
     expect(onboarding()).toBe(false);
     expect(byClass("warn-banner")).toHaveLength(0);
     expect(h.drawn.filter((p) => p.startsWith("TasksPage") || p === "Inbox")).toEqual([]);
@@ -294,7 +299,7 @@ describe("a new install's first start (the onboarding waits)", () => {
     await until(() => shown() === "TasksPage board");
     expect(hash).toBe("#/board");
     expect(byClass("warn-banner")).toHaveLength(0);
-    expect(squash(tag("NAV")!.textContent)).toBe("at board");
+    expect(squash(tag("NAV")!.textContent)).toBe("menu");
   });
 });
 

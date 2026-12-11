@@ -306,14 +306,16 @@ describe("the page area", () => {
   });
 
   // GA-178 QA: a page whose code is still loading suspends only the page area; the drawers (DrawerHost renders them beside
-  // the app), the sidebar, Ctrl+K's command palette and the close guard stay on screen and work as before.
+  // the app), the sidebar, Ctrl+K's command palette and the close guard stay on screen and work as before. HT-24: a start
+  // with nothing kept has the sidebar closed, so its menu button (SidebarToolbar) is where the sidebar was.
   it.each(["#/board", "#/task/t1", "#/memory/graph", "#/settings"])("leaves the drawers, the sidebar, the command palette and the close guard outside it on '%s'", async (hash) => {
     const tree = await start({}, hash);
     expect((tree.type as { name?: string }).name).toBe("DrawerHost");
     const at = placed(tree);
     expect(at.get("Suspense")).toBe(false);
     expect(at.get("main")).toBe(false);
-    for (const name of ["Sidebar", "CommandPalette", "CloseGuard"]) expect(at.get(name), name).toBe(false);
+    for (const name of ["SidebarToolbar", "CommandPalette", "CloseGuard"]) expect(at.get(name), name).toBe(false);
+    expect(at.has("Sidebar")).toBe(false);
     expect(at.has("Band")).toBe(false); // the mountains went with the islands (GA-290)
   });
 
@@ -327,7 +329,8 @@ describe("the page area", () => {
       const el = n as ReactElement<{ className?: string; children?: ReactNode }>;
       return [...(pred(el) ? [el] : []), ...find(el.props?.children, pred)];
     };
-    const [app] = find(tree, (el) => el.props?.className === "app");
+    // HT-24: the sidebar starts closed, so the window is .app.side-closed
+    const [app] = find(tree, (el) => el.props?.className === "app side-closed");
     expect(app?.type).toBe("div");
     const [main] = find(app, (el) => el.type === "main");
     expect(main?.props.className).toBe("main");

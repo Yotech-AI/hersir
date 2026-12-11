@@ -100,6 +100,9 @@ const emit = (type: string, e: unknown) => { for (const f of [...(winListeners.g
 Object.assign(doc, { body, documentElement: body, activeElement: body, defaultView: win });
 vi.stubGlobal("window", win);
 vi.stubGlobal("document", doc);
+// HT-24: the sidebar starts closed; these look at the open sidebar (the page it marks), opened before this start
+const kept = new Map<string, string>([["hersir.sidebar.open", "1"]]);
+vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, String(v)); }, removeItem: (k: string) => { kept.delete(k); } });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // ---- the fakes ----

@@ -4,8 +4,9 @@
 // top bar starts after it, so its crumbs come 12px after the toolbar (its left padding) and never under it. Tool buttons
 // are size-tool (28) squares, radius 6, icon in text-2 with no fill until hovered: canvas-hover on the background, hover
 // in the sidebar island, the icon then text; keyboard focus is the 2px focus ring outside. The Inbox count is the pill in
-// needs on needs-soft over island, at least 18 wide, padding 0 5px, 4px after the icon. Close sidebar shares New task's
-// row, New task getting the rest of it, 4px before the button. Files are read from disk (Vitest hands .css back empty);
+// needs on needs-soft over island, at least 18 wide, padding 0 5px, 4px after the icon. HT-24: the closed toolbar is one
+// menu button, the count on it; the sidebar's head is the mark and "Hersir", as tall as a row, getting the rest of the row,
+// then Close sidebar 4px after it (New task has no row any more). Files are read from disk (Vitest hands .css back empty);
 // node:fs comes in through a computed specifier, as in islands.test.ts.
 import { describe, expect, it } from "vitest";
 
@@ -134,12 +135,30 @@ describe("the Inbox count on the background (GA-291)", () => {
   });
 });
 
-describe("Close sidebar on New task's row (GA-291)", () => {
-  it("New task takes the rest of the row, 4px before the button", () => {
+describe("the sidebar's head, with Close sidebar (GA-291, HT-24)", () => {
+  it("the mark and Hersir take the rest of the row, 4px before Close sidebar", () => {
     const row = decl(css.components, ".side-top");
     expect(row.get("display")).toBe("flex");
     expect(row.get("gap")).toBe("4px");
     expect(row.get("align-items")).toBe("center");
-    expect(decl(css.components, ".side-top > .nav-item").get("flex")).toBe("1");
+    const name = decl(css.components, ".side-name");
+    expect(name.get("flex")).toBe("1");
+    expect(name.get("min-width")).toBe("0");
+    expect(name.get("display")).toBe("flex");
+    expect(name.get("align-items")).toBe("center");
+  });
+  it("is as tall as a sidebar row, with a row's padding, the name in text", () => {
+    const name = decl(css.components, ".side-name"), row = decl(css.components, ".nav-item");
+    expect(name.get("height")).toBe(row.get("height"));
+    expect(name.get("padding")).toBe(row.get("padding"));
+    expect(name.get("color")).toBe("var(--text)");
+  });
+  it("draws the mark 16px in text-2, never gold (gold is only 'needs you')", () => {
+    expect(decl(css.components, ".side-mark").get("color")).toBe("var(--text-2)");
+    const svg = decl(css.components, ".side-mark svg");
+    expect([svg.get("width"), svg.get("height")]).toEqual(["16px", "16px"]);
+  });
+  it("New task's row has no rule left", () => {
+    expect(() => decl(css.components, ".side-top > .nav-item")).toThrow("no .side-top > .nav-item rule");
   });
 });

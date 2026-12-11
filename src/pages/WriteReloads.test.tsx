@@ -220,13 +220,13 @@ async function callsAfterWrite(table: string): Promise<string[]> {
 
 const Board = () => (
   <>
-    <Sidebar route={{ page: "tasks" }} youId={YOU} onSearch={() => {}} onNewTask={() => {}} />
+    <Sidebar route={{ page: "tasks" }} youId={YOU} />
     <TasksPage initialView="board" onNewTask={() => {}} />
   </>
 );
 const Inbox = () => (
   <>
-    <Sidebar route={{ page: "inbox" }} youId={YOU} onSearch={() => {}} onNewTask={() => {}} />
+    <Sidebar route={{ page: "inbox" }} youId={YOU} />
     <TasksPage onNewTask={() => {}} inboxFor={YOU} />
   </>
 );

@@ -615,7 +615,9 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
   out.props_new_label = { menu: !!labelMenu, on_card: onCard, kept_others: (await getTask(task.id)).labels.map((l) => l.name) };
 
   // 12. "New label…" in the New task drawer: Enter creates it and turns it on; the new card has it.
-  [...document.querySelectorAll(".side button")].find((b) => b.textContent?.startsWith("New task"))?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  // HT-24: the sidebar has no New task row any more; N opens the same drawer
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", bubbles: true, cancelable: true }));
   const drawer = await waitFor(() => q("#t-title")?.closest("[role=dialog]") as HTMLElement | null, 3000);
   let drawerCard = false, pill = false;
   if (drawer) {
@@ -1489,7 +1491,9 @@ function appFonts(): [string, string] {
 }
 
 // ---------- GA-291 QA: the sidebar closes to a small toolbar at the top left (design/islands → A sidebar that closes) ----------
-const SIDE_KEPT = "gizai.sidebar.closed";
+// HT-24 (Figma hersir-slim frames 01 and 20): it starts closed, "1" kept under hersir.sidebar.open while open and nothing
+// while closed; its head is the mark and "Hersir" with Close sidebar at the right; closed, the toolbar is one menu button.
+const SIDE_KEPT = "hersir.sidebar.open";
 type Rect = { l: number; t: number; r: number; b: number; w: number; h: number };
 const sideRect = (el: Element | null | undefined): Rect | null => {
   const r = el?.getBoundingClientRect();
@@ -1504,19 +1508,25 @@ const sideKey = (target: EventTarget, more: KeyboardEventInit = {}) => {
   target.dispatchEvent(e);
   return e.defaultPrevented;
 };
-/** The sidebar open: Close sidebar on New task's row, at the top right of the island. */
+/** The sidebar open: its head (the mark and "Hersir") with Close sidebar at the top right of the island, the Inbox row
+ *  right after it; no New task or Search row (HT-24). */
 const sideOpenState = () => {
-  const side = q(".side"), top = q(".side .side-main > .side-top"), close = q<HTMLElement>('.side .side-top > button.tool[aria-label="Close sidebar"]'), nt = q(".side .side-top > .nav-item");
+  const side = q(".side"), top = q(".side .side-main > .side-top"), close = q<HTMLElement>('.side .side-top > button.tool[aria-label="Close sidebar"]'), name = q(".side .side-top > .side-name");
   const list = q(".side .side-main");
-  return { side: sideRect(side), side_id: side?.id ?? null, scrollbar: list ? list.offsetWidth - list.clientWidth : null, first_row: !!top && q(".side .side-main")?.firstElementChild === top, new_task: sideRect(nt), new_task_kbd: textOf(q(".kbd", nt ?? undefined)),
+  // the name's own text, without the mark's <title>
+  const nameText = name ? [...name.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join("").trim() : null;
+  return { side: sideRect(side), side_id: side?.id ?? null, scrollbar: list ? list.offsetWidth - list.clientWidth : null, first_row: !!top && q(".side .side-main")?.firstElementChild === top,
+    name: sideRect(name), name_text: nameText, mark: sideRect(q(".side .side-top .side-mark svg")), next: top?.nextElementSibling?.getAttribute("href") ?? null,
+    gone: [...document.querySelectorAll(".side .nav-item")].map((r) => textOf(r)).filter((t) => /^(New task|Search)/.test(t)),
     close: close ? { ...sideRect(close)!, title: close.title, expanded: close.getAttribute("aria-expanded"), controls: close.getAttribute("aria-controls"),
       icon: close.querySelector("svg")?.getAttribute("class") ?? "", toggle: close.hasAttribute("data-side-toggle"), fill: getComputedStyle(close).backgroundColor } : null,
     inbox: textOf(q('.side a.nav-item[href="#/inbox"] .count')), tools: !!q(".side-tools"), app: q(".app")?.className ?? null, kept: localStorage.getItem(SIDE_KEPT) };
 };
-const sideOpenOk = (s: ReturnType<typeof sideOpenState>) => !!s.side && !!s.close && !!s.new_task && s.side_id === "sidebar" && s.first_row && s.new_task_kbd === "N"
-  && s.close.w === 28 && s.close.h === 28 && s.close.l - s.new_task.r === 4 && Math.abs((s.close.t + s.close.b) - (s.new_task.t + s.new_task.b)) <= 2
+const sideOpenOk = (s: ReturnType<typeof sideOpenState>) => !!s.side && !!s.close && !!s.name && !!s.mark && s.side_id === "sidebar" && s.first_row && s.name_text === "Hersir"
+  && s.mark.w === 16 && s.mark.h === 16 && s.next === "#/inbox" && s.gone.length === 0
+  && s.close.w === 28 && s.close.h === 28 && s.close.l - s.name.r === 4 && Math.abs((s.close.t + s.close.b) - (s.name.t + s.name.b)) <= 2
   && s.scrollbar !== null && s.side.r - s.close.r === 10 + s.scrollbar && s.close.title === "Close sidebar (Ctrl+\\)" && s.close.expanded === "true" && s.close.controls === "sidebar"
-  && s.close.icon.includes("lucide-panel-left-close") && s.close.toggle && s.close.fill === "rgba(0, 0, 0, 0)" && !s.tools && s.app === "app" && s.kept === null;
+  && s.close.icon.includes("lucide-panel-left-close") && s.close.toggle && s.close.fill === "rgba(0, 0, 0, 0)" && !s.tools && s.app === "app" && s.kept === "1";
 /** The sidebar closed: the toolbar at the top left, the page's top bar after it, the page the width of the window. */
 const sideClosedState = () => {
   const app = q(".app"), tools = q(".side-tools"), bar = q(".page-island .topbar"), page = q(".main > .page-island");
@@ -1527,7 +1537,7 @@ const sideClosedState = () => {
   return { side: !!q(".side"), app_class: app?.className ?? null, app: sideRect(app), tools: t, tools_bg: tools ? getComputedStyle(tools).backgroundColor : null,
     group: tools ? [tools.getAttribute("role"), tools.getAttribute("aria-label")] : null,
     items: items.map((el) => ({ tag: el.tagName.toLowerCase(), label: el.getAttribute("aria-label"), title: el.title, ...sideRect(el)!, icon: (el.querySelector("svg")?.getAttribute("class") ?? "").replace(/lucide |icon/g, "").trim(),
-      fill: getComputedStyle(el).backgroundColor, href: el.getAttribute("href") })),
+      fill: getComputedStyle(el).backgroundColor, href: el.getAttribute("href"), toggle: el.hasAttribute("data-side-toggle"), expanded: el.getAttribute("aria-expanded") })),
     count: textOf(q(".side-tools .count")), bar: sideRect(bar), bar_pad: bar ? getComputedStyle(bar).paddingLeft : null, first: sideRect(kids[0]), page: sideRect(page),
     bar_over: bar ? bar.scrollWidth - bar.clientWidth : null,
     // what of the top bar runs under the toolbar, or out of the top bar's sides
@@ -1536,38 +1546,39 @@ const sideClosedState = () => {
     kept: localStorage.getItem(SIDE_KEPT) };
 };
 type SideClosed = ReturnType<typeof sideClosedState>;
-/** Closed as the notes draw it, with the Inbox showing `inbox` (the sidebar's count), in a top bar row `row` px high. */
+/** Closed as the notes draw it (HT-24: one menu button), carrying the Inbox's count `inbox` (the sidebar's), in a top bar
+ *  row `row` px high. */
 const sideClosedOk = (s: SideClosed | null, inbox: string, row = 44) => {
   if (!s || s.side || s.app_class !== "app side-closed" || !s.app || !s.tools || !s.bar || !s.first || !s.page) return false;
-  const [show, add, search, box] = s.items;
+  const [show] = s.items;
   const mid = (r: Rect) => r.t + r.b;
-  return s.items.length === 4 && !!show && !!add && !!search && !!box
+  return s.items.length === 1 && !!show
     && JSON.stringify(s.group) === '["group","Sidebar actions"]' && s.tools_bg === "rgba(0, 0, 0, 0)"
-    && JSON.stringify(s.items.map((i) => i.label)) === JSON.stringify(["Show sidebar", "New task", "Search", inbox ? `Inbox, ${inbox} need you` : "Inbox"])
-    && JSON.stringify(s.items.map((i) => i.title)) === JSON.stringify(["Show sidebar (Ctrl+\\)", "New task (N)", "Search (Ctrl K)", inbox ? `Inbox (${inbox} need you)` : "Inbox"])
-    && JSON.stringify(s.items.map((i) => i.icon)) === JSON.stringify(["lucide-panel-left-open", "lucide-square-pen", "lucide-search", "lucide-inbox"])
-    && s.count === inbox && box.href === "#/inbox" && box.tag === "a"
-    // 6px from the window's edges, as tall as the top bar's row and in it, the buttons 28px, centred, 2px apart
+    && show.tag === "button" && show.label === (inbox ? `Show sidebar, ${inbox} need you` : "Show sidebar")
+    && show.title === (inbox ? `Show sidebar (Ctrl+\\), ${inbox} need you` : "Show sidebar (Ctrl+\\)")
+    && show.icon === "lucide-panel-left" && show.toggle && show.expanded === "false" && s.count === inbox
+    // 6px from the window's edges, as tall as the top bar's row and in it; the button 28px high, centred, 28 wide (wider by
+    // the count), the toolbar no wider than it
     && s.tools.l === s.app.l + 6 && s.tools.t === s.app.t + 6 && s.tools.h === row && s.bar.t === s.tools.t && s.bar.h === row
-    && s.items.every((i) => i.h === 28 && i.w >= 28 && Math.abs(mid(i) - mid(s.tools!)) <= 1 && i.fill === "rgba(0, 0, 0, 0)")
-    && [show, add, search].every((i) => i.w === 28) && show.l === s.tools.l && box.r === s.tools.r
-    && s.items.slice(1).every((i, n) => Math.abs(i.l - s.items[n]!.r - 2) <= 1)
+    && show.h === 28 && (inbox ? show.w > 28 : show.w === 28) && Math.abs(mid(show) - mid(s.tools)) <= 1 && show.fill === "rgba(0, 0, 0, 0)"
+    && show.l === s.tools.l && show.r === s.tools.r
     // the top bar starts where the toolbar ends, and its crumbs 12px after it; nothing of it runs under the toolbar or out
     && s.bar.l - s.tools.r >= 0 && s.bar.l - s.tools.r <= 1 && s.bar_pad === "12px" && s.first.l - s.tools.r >= 12 && s.first.l - s.tools.r <= 13 && s.under.length === 0 && s.outside.length === 0 && (s.bar_over ?? 9) <= 1
     // the page's island takes the sidebar's width: 6px from the window's left and right edges
     && s.page.l === s.app.l + 6 && s.page.r === s.app.r - 6 && s.page.t === s.app.t + 6 + row
-    && s.kept === "1";
+    && s.kept === null;
 };
 
 /** GA-291 at the defaults (dark), in the "set" phase of the appearance probe; it leaves the sidebar open on Settings →
- *  Appearance. The sidebar open has Close sidebar at the top right, on New task's row (28px, panel-left-close, its
- *  tooltip, aria-expanded, aria-controls #sidebar). A click on it (with the keyboard focus on it) closes it, kept at once,
- *  and the focus moves to Show sidebar. Closed, on every page (but #/terminal: it starts a shell) and again at 900 × 600:
- *  no sidebar, the toolbar 6px from the window's top left, in the top bar's 44px row, Show sidebar, New task, Search and
- *  the Inbox with the sidebar's count, the notes' tooltips and icons, 28px buttons 2px apart; the top bar from its right
- *  edge, the crumbs 12px after it, nothing under it or cut off; the page's island the window's width. Search opens the
- *  palette, New task the New task drawer, the Inbox the Inbox. Ctrl+\ opens and closes it, also from a text field; not
- *  Ctrl+Shift+\ or Ctrl+Alt+\; in a terminal (xterm.js with the app's key filter, no shell) the key goes to the terminal
+ *  Appearance. The sidebar open (App opens it at a self-test start, HT-24) has its head: the mark (16px) and "Hersir", and
+ *  Close sidebar at the top right, 4px after the name (28px, panel-left-close, its tooltip, aria-expanded, aria-controls
+ *  #sidebar); the Inbox row right after it, no New task or Search row; kept as "1". A click on Close sidebar (with the
+ *  keyboard focus on it) closes it, kept at once (nothing kept), and the focus moves to the menu button. Closed, on every
+ *  page (but #/terminal: it starts a shell) and again at 900 × 600: no sidebar, the toolbar 6px from the window's top left,
+ *  in the top bar's 44px row, one menu button (Show sidebar, panel-left, 28px) with the sidebar's Inbox count on it and in
+ *  its name and tooltip; the top bar from its right edge, the crumbs 12px after it, nothing under it or cut off; the page's
+ *  island the window's width. Ctrl+K opens Search and N New task with it closed. Ctrl+\ opens and closes it, also from a
+ *  text field; not Ctrl+Shift+\ or Ctrl+Alt+\; in a terminal (xterm.js with the app's key filter, no shell) the key goes to the terminal
  *  as its quit signal (\x1c) and the sidebar stays. Show sidebar, with the focus on it, opens it and the focus moves to
  *  Close sidebar. (A start with the sidebar closed is left to SidebarClose.test.tsx and AppSidebarKey.test.tsx: App's
  *  self-test start wants the sidebar's rows, so leaving it closed for the next start would fail every start after it.) */
@@ -1599,21 +1610,18 @@ async function sidebarCloseProbe() {
   for (const hash of PAGES) { await visit(hash); small[hash] = sideClosedState(); }
   if (appEl) { appEl.style.width = ""; appEl.style.height = ""; }
   await sleep(200);
-  // 3. the toolbar's buttons do what the sidebar's do
+  // 3. HT-24: Search and New task have no button any more; Ctrl+K and N open them with the sidebar closed
   await goTo("#/projects", ".page-island .topbar");
-  const toolBtn = (label: string) => q<HTMLElement>(`.side-tools [aria-label="${label}"]`);
-  toolBtn("Search")?.click();
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
   const palette = !!(await waitFor(() => q('.pal[role="dialog"]'), 3000));
   q<HTMLElement>(".pal-backdrop")?.click();
   await sleep(250);
-  toolBtn("New task")?.click();
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", bubbles: true, cancelable: true }));
   const drawer = textOf(q("h2", (await waitFor(() => q('.drawer[role="dialog"]'), 3000)) ?? undefined));
   q<HTMLElement>('.drawer [aria-label="Close"]')?.click();
   await sleep(300);
-  q<HTMLElement>(".side-tools a.tool")?.click();
-  const toInbox = !!(await waitFor(() => (location.hash === "#/inbox" ? true : null), 3000));
-  await sleep(300);
-  const buttons = { palette, palette_gone: !q(".pal"), drawer, drawer_gone: !q(".drawer"), inbox: toInbox, still_closed: !q(".side") && !!q(".side-tools") };
+  const buttons = { palette, palette_gone: !q(".pal"), drawer, drawer_gone: !q(".drawer"), still_closed: !q(".side") && !!q(".side-tools") };
   // 4. the keys
   (document.activeElement as HTMLElement | null)?.blur?.();
   const keys: Record<string, unknown> = {};
@@ -1666,10 +1674,10 @@ async function sidebarCloseProbe() {
   } catch (e) { term.error = String(e); }
   host.remove();
   keys.term = term;
-  // 5. Show sidebar, from the keyboard focus (close it first with the key)
+  // 5. Show sidebar, from the keyboard focus (close it first with the key); its name has the Inbox's count in it
   if (q(".side")) sideKey(document.body);
   await sleep(150);
-  const showBtn = q<HTMLElement>('.side-tools [aria-label="Show sidebar"]');
+  const showBtn = q<HTMLElement>(".side-tools button[data-side-toggle]");
   showBtn?.focus();
   showBtn?.click();
   await sleep(200); await nextFrame();
@@ -1679,18 +1687,18 @@ async function sidebarCloseProbe() {
 
   const k = keys as Record<string, Record<string, unknown>>;
   const openOk = sideOpenOk(open);
-  const closedOk = sideClosedOk(closed, inbox) && closed.focus === "Show sidebar";
+  const closedOk = sideClosedOk(closed, inbox) && !!closed.focus?.startsWith("Show sidebar");
   const pagesFailing = PAGES.filter((h) => !sideClosedOk(pages[h] ?? null, inbox));
   const smallFailing = PAGES.filter((h) => !sideClosedOk(small[h] ?? null, inbox) || small[h]!.app!.w !== 900 || small[h]!.app!.h !== 600);
-  const buttonsOk = buttons.palette && buttons.palette_gone && buttons.drawer === "New task" && buttons.drawer_gone && buttons.inbox && buttons.still_closed;
-  const keysOk = k.open!.took === true && k.open!.side === true && k.open!.tools === false && k.open!.kept === null
-    && k.close!.took === true && k.close!.side === false && k.close!.tools === true && k.close!.kept === "1"
+  const buttonsOk = buttons.palette && buttons.palette_gone && buttons.drawer === "New task" && buttons.drawer_gone && buttons.still_closed;
+  const keysOk = k.open!.took === true && k.open!.side === true && k.open!.tools === false && k.open!.kept === "1"
+    && k.close!.took === true && k.close!.side === false && k.close!.tools === true && k.close!.kept === null
     && k.field_open!.field === true && k.field_open!.focused === true && k.field_open!.took === true && k.field_open!.side === true
     && k.field_close!.took === true && k.field_close!.side === false && k.field_close!.same_text === true
-    && ["shift", "alt", "plain"].every((n) => k[n]!.took === false && k[n]!.side === false && k[n]!.tools === true && k[n]!.kept === "1");
+    && ["shift", "alt", "plain"].every((n) => k[n]!.took === false && k[n]!.side === false && k[n]!.tools === true && k[n]!.kept === null);
   const termOk = term.in_xterm === true && term.closed_side === false && term.open_side === true
     && JSON.stringify(term.closed_sent) === "[[28]]" && JSON.stringify(term.sent) === "[[28],[28]]";
-  const shownOk = shown.side && !shown.tools && shown.kept === null && shown.focus === "Close sidebar";
+  const shownOk = shown.side && !shown.tools && shown.kept === "1" && shown.focus === "Close sidebar";
   const ok = openOk && closedOk && pagesFailing.length === 0 && smallFailing.length === 0 && buttonsOk && keysOk && termOk && shownOk;
   return { ok, open_ok: openOk, closed_ok: closedOk, pages_failing: pagesFailing, small_failing: smallFailing, buttons_ok: buttonsOk, keys_ok: keysOk, term_ok: termOk, shown_ok: shownOk,
     open, closed, buttons, keys, shown, pages: Object.fromEntries(pagesFailing.map((h) => [h, pages[h]])), small: Object.fromEntries(smallFailing.map((h) => [h, small[h]])),

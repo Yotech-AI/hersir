@@ -26,7 +26,7 @@ beforeEach(() => { current = null; });
 describe("the notice above your name (Company until GA-391)", () => {
   it("shows Update to <version> above your name when a newer release is out", () => {
     current = status({ latest: release, available: release });
-    const html = renderToStaticMarkup(<Sidebar route={{ page: "board" } as never} youId="u1" onSearch={() => {}} onNewTask={() => {}} />);
+    const html = renderToStaticMarkup(<Sidebar route={{ page: "board" } as never} youId="u1" />);
     const notice = html.indexOf("Update to 0.1.6");
     const you = html.indexOf("class=\"nav-item you-btn\"");
     expect(notice).toBeGreaterThan(-1);
@@ -36,7 +36,7 @@ describe("the notice above your name (Company until GA-391)", () => {
   it("isn't there when this is the latest version", () => {
     current = status({ latest: { ...release, version: "0.1.5", tag: "v0.1.5" } });
     expect(renderToStaticMarkup(<UpdateNotice />)).toBe("");
-    const html = renderToStaticMarkup(<Sidebar route={{ page: "board" } as never} youId="u1" onSearch={() => {}} onNewTask={() => {}} />);
+    const html = renderToStaticMarkup(<Sidebar route={{ page: "board" } as never} youId="u1" />);
     expect(html).not.toContain("update-notice");
   });
   it("is a button that starts the update, saying what it does", () => {
@@ -193,7 +193,7 @@ describe("GA-200: the notice of a Hersir from a package manager", () => {
       expect(text(html).trim()).toBe("Hersir 0.1.6 is out");
       expect(html).not.toContain("<button");
       expect(html).not.toContain("Update to 0.1.6");
-      const side = renderToStaticMarkup(<Sidebar route={{ page: "board" } as never} youId="u1" onSearch={() => {}} onNewTask={() => {}} />);
+      const side = renderToStaticMarkup(<Sidebar route={{ page: "board" } as never} youId="u1" />);
       expect(side.indexOf("Hersir 0.1.6 is out")).toBeGreaterThan(-1);
       expect(side.indexOf("class=\"nav-item you-btn\"")).toBeGreaterThan(side.indexOf("Hersir 0.1.6 is out"));
     }

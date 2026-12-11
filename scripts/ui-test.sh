@@ -55,14 +55,15 @@
 #     `selected`) and Properties' island (320 wide, 6px to its right, its 40px header); the New task drawer floats 6px in
 #     from the window's top, right and bottom edges, 1024 wide, 10px corners, float with a line-2 border all round, over a
 #     scrim covering the window, nothing under it moving; the palette and the Filters popover are float with a line-2 border.
-#     GA-291, first, at the defaults: Close sidebar sits at the top right of New task's row (28px, its tooltip with Ctrl+\,
-#     aria-expanded, aria-controls #sidebar); a click closes the sidebar and the focus moves to Show sidebar. Closed, on every
-#     page but #/terminal and again at 900 x 600: the toolbar 6px from the window's top left in the top bar's 44px row (Show
-#     sidebar, New task, Search and the Inbox with the sidebar's count, the notes' tooltips and icons, 28px buttons 2px
-#     apart), the top bar from its right edge with the crumbs 12px after it and nothing under it or cut off, the page's
-#     island the window's width. Search, New task and the Inbox do what the sidebar's do; Ctrl+\ opens and closes it, from a
-#     text field too, not with Shift or Alt; in xterm.js with the app's key filter it is the shell's \x1c and the sidebar
-#     stays; Show sidebar opens it and the focus moves to Close sidebar.
+#     GA-291, first, at the defaults (HT-24: a self-test start opens the sidebar, kept as hersir.sidebar.open): the
+#     sidebar's head is the mark and "Hersir" with Close sidebar at its top right (28px, its tooltip with Ctrl+\,
+#     aria-expanded, aria-controls #sidebar), the Inbox row right after it, no New task or Search row; a click closes the
+#     sidebar and the focus moves to the menu button. Closed, on every page but #/terminal and again at 900 x 600: the
+#     toolbar 6px from the window's top left in the top bar's 44px row is one menu button (Show sidebar, panel-left, 28px)
+#     with the sidebar's Inbox count on it and in its tooltip, the top bar from its right edge with the crumbs 12px after it
+#     and nothing under it or cut off, the page's island the window's width. Ctrl+K opens Search and N New task with it
+#     closed; Ctrl+\ opens and closes it, from a text field too, not with Shift or Alt; in xterm.js with the app's key
+#     filter it is the shell's \x1c and the sidebar stays; Show sidebar opens it and the focus moves to Close sidebar.
 # 12. memory (GA-68), against prep_memory's notes: the sidebar's Memory lists the Team Lead first with every note (8) and the
 #     Backend Agent with its own folder's (2: its Notes and, since GA-172, Agents/Backend Agent/KADE, its note for project
 #     KADE with the line it learned in a run on KADE-1). Decisions/Use SQLite reads with its wikilinks (one to a heading,
