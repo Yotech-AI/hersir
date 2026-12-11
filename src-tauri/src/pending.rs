@@ -27,7 +27,7 @@ pub struct PendingView {
 }
 
 /// Open screens look again: the chat `thread_id`'s calls that wait, and its count of them (Chat → Recent and the Inbox).
-/// GA-407: in the chat of the Chief in the terminal with `chat-changed` too, as contract C2 promises the terminal app: no
+/// GA-407: in the chat of the Chief in the terminal with `chat-changed` too, as contract C2 promises: no
 /// chat turn there sends one, and a call there waits, or is approved or discarded, while the Chief goes on in the terminal.
 fn changed(st: &AppState, thread_id: &str) {
     (st.notify)(Note::RowsChanged("pending_actions"));

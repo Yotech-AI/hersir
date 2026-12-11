@@ -12,10 +12,6 @@
 //! shim's environment, the turn's MCP config). So a token whose scope names a run (a chat answer, a board check, the
 //! Chief's look at a question) works only for a process in that run's own tree (`Turns`): its Claude Code and what that
 //! starts, the shim among them. See `gizai_agents::os::Tree::contains` for what each system lets Gizai check.
-//!
-//! GA-404: the same socket serves Hersir's client API (`client`, contract C1) beside MCP: a hello line that names a
-//! `protocol` (a client app's, with that app's own key) goes there; one without is MCP's, exactly as before. Nothing of
-//! MCP reaches what the client API serves: a turn's token, or Claude Desktop's, is refused there.
 use std::collections::HashMap;
 #[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -40,8 +36,7 @@ use tokio::net::{UnixListener, UnixStream};
 use crate::AppState;
 use crate::tools::GizaiTools;
 
-// Where the socket is (the named pipe on Windows), per data folder: in gizai-mcp since GA-404, so a client finds it
-// the same way.
+// Where the socket is (the named pipe on Windows), per data folder: in gizai-mcp (`paths`).
 #[cfg(unix)]
 pub use gizai_mcp::socket_path_in;
 pub use gizai_mcp::socket_path;
@@ -252,11 +247,10 @@ pub fn end_turn(st: &AppState, run: &str) {
 
 /// One connection, the same on every system: the hello line with the turn's token, then the tools as its agent (or, for
 /// Claude Desktop's lasting token, as you: GA-338). `peer`: the process at the other end, when the system says.
-/// GA-404: a hello that names a protocol is the client API's (`client`, contract C1).
 async fn serve_turn<R, W>(st: AppState, r: R, w: W, same_user: bool, peer: Option<u32>)
 where
-    R: AsyncRead + Unpin + Send + 'static,
-    W: AsyncWrite + Unpin + Send + 'static,
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
 {
     if !same_user {
         return refuse(w, "this socket is for the user running Hersir").await;
@@ -266,10 +260,6 @@ where
     match tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut hello)).await {
         Ok(Ok(n)) if n > 0 => {}
         _ => return refuse(w, "expected a hello line with the turn's token").await,
-    }
-    // GA-404: a client app speaks Hersir's client API here; a hello without `protocol` is MCP, as before
-    if let Some(hello) = crate::client::hello_of(&hello) {
-        return crate::client::serve(st, reader, w, hello).await;
     }
     let Some(token) = gizai_mcp::parse_hello(&hello) else {
         return refuse(w, "expected a hello line with the turn's token").await;

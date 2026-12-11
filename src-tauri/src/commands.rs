@@ -1128,10 +1128,6 @@ pub async fn cancel_restore(st: State<'_, AppState>) -> R<gizai_core::restore::R
 /// you quit. Refused while no restore is ready.
 #[tauri::command]
 pub async fn restart_to_restore(app: AppHandle, st: State<'_, AppState>) -> R<()> {
-    restart_to_restore_on(app, st).await
-}
-/// `restart_to_restore` on any runtime: the window's, and the terminal app's (GA-404: `remote::dispatch`'s `LOCAL`).
-pub async fn restart_to_restore_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>) -> R<()> {
     off(&st, |st| {
         let mut cmd = crate::restore::restart_command(st)?;
         cmd.spawn().map(|_| ()).map_err(|e| format!("Couldn't restart Hersir: {e}"))
