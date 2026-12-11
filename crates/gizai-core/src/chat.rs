@@ -217,7 +217,8 @@ pub fn create_thread(db: &Db, you: &str, agent_id: &str, first_text: &str) -> Re
     create_thread_on(db, you, agent_id, first_text, None)
 }
 
-/// A new chat of yours that runs on `cli` (picked under the text box before its first message); None: on the Chief's.
+/// A new chat of yours that runs on `cli`; None: on the Chief's. HT-6: the app makes none with this, as you write in one chat
+/// (`main_thread`); tests and examples do.
 pub fn create_thread_on(db: &Db, you: &str, agent_id: &str, first_text: &str, cli: Option<&str>) -> Result<String> {
     let title = title_from(first_text);
     let cli = chat_cli(db, cli)?;

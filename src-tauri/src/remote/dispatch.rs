@@ -873,7 +873,7 @@ enum Target {
     NewTask(#[allow(dead_code)] &'static str),
     /// A run, by its id: its card, else its chat.
     Run(&'static str),
-    /// A chat, by its id; a new chat (null) is the answer.
+    /// A chat, by its id; for a message that names none (null) it is the answer: the main chat.
     Chat(&'static str),
     /// A queued message of a chat, by its id.
     Queued(&'static str),
