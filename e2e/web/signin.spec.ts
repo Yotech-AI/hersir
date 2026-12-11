@@ -74,7 +74,9 @@ const problems = new WeakMap<Page, string[]>();
 test.beforeEach(async ({ page }) => {
   const seen: string[] = [];
   problems.set(page, seen);
-  page.on("pageerror", (e) => seen.push(`uncaught: ${e.message}`));
+  // WebKit now and then reports "ResizeObserver loop completed with undelivered notifications" as an error: harmless, and not
+  // the app's (as phone.spec.ts). HT-10: the phone now opens on the one chat, whose conversation is measured as it is drawn
+  page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) seen.push(`uncaught: ${e.message}`); });
   await page.exposeFunction("__cspViolation", (v: string) => { seen.push(`CSP: ${v}`); });
   await page.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) => {

@@ -10,8 +10,8 @@
 // A call that waits for your OK and a held card need a chat that used a tool from outside Hersir (GA-261): web_host's
 // `POST /mark?thread=<id>` marks one, `GET /pending?thread=<id>` gives its kept calls and `GET /task?id=<KEY-n>` a card's
 // hold. The fake Claude Code's FAKE_REMEMBER calls memory_append (kept there for your OK), and "create task <title> in
-// KADE" creates a card (held there). HT-10: `POST /unmark?thread=<id>` takes the mark off the one chat again; `POST
-// /earlier?word=<w>` makes an earlier chat and `POST /item?word=<w>[&thread=<id>]` has the Chief ask something there.
+// KADE" creates a card (held there). HT-10: `POST /earlier?word=<w>` makes an earlier chat and `POST /item?word=<w>[&thread=<id>]`
+// has the Chief ask something there.
 import { createHash, randomBytes } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
@@ -500,9 +500,9 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
   const hello = unique("Before Otus");
   const id = await say(page, request, hello);
   // the chat used a tool from outside Hersir: what the Chief does here now waits for your OK. HT-10: it is the one chat, which
-  // every test after this one writes in, so the mark comes off again at the end (web_host's POST /unmark)
+  // the app keeps marked for good (GA-261), so the tests after this one write in a marked chat; marked before (WebKit after
+  // Chromium in one run), /mark still answers with its tool
   expect((await control<{ outsideTool: string | null }>(request, `/mark?thread=${id}`, "POST")).outsideTool).toBe("mcp__otus__search");
-  try {
 
   // 1. memory_append waits: Approve and Discard full width, stacked
   const fact = unique("Approved from the phone");
@@ -556,7 +556,8 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
   await page.keyboard.press("Enter");
   await page.keyboard.insertText("FAKE_COLUMN To do");
   await sendButton(page).tap();
-  const held = page.getByRole("group", { name: /^KADE-\d+ waits on hold$/ });
+  // HT-10: the one chat may hold cards of the tests before this one too: this test's card, by its title
+  const held = page.getByRole("group", { name: /^KADE-\d+ waits on hold$/ }).filter({ hasText: title });
   await expect(held).toBeVisible({ timeout: 30_000 });
   const identifier = (await held.getAttribute("aria-label"))!.split(" ")[0];
   const onPc = await control<{ title: string; hold: string | null; holdKind: string | null }>(request, `/task?id=${identifier}`);
@@ -571,9 +572,6 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
   expect.soft(await smallTargets(page)).toEqual([]);
   await ok.tap();
   await expect.poll(async () => (await control<{ hold: string | null }>(request, `/task?id=${identifier}`)).hold ?? null, { timeout: 30_000 }).toBeNull();
-  } finally {
-    expect((await control<{ outsideTool: string | null }>(request, `/unmark?thread=${id}`, "POST")).outsideTool).toBeNull();
-  }
 });
 
 test("a card link in a chat says Open this on a computer., with Back to the chat", async ({ page }) => {

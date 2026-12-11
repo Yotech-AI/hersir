@@ -37,7 +37,7 @@
 //! (`?scope=board|full`), `/pair/refuse`, `/pair/expire`, `/pair/swap-host-key`, `/remove?device=<id>` (PC removes it) and
 //! `/revoke?device=<id>` (the account page removes it). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
 //! <w>", after the chat you write in is kept) and `/item?word=<w>[&thread=<id>]` has the Chief ask "Question <w>" in a chat
-//! (the one you write in by default), an item that waits for you; `/unmark?thread=<id>` takes `/mark`'s mark off. To sign in and pair the PWA itself, build it without a fixture:
+//! (the one you write in by default), an item that waits for you. To sign in and pair the PWA itself, build it without a fixture:
 //! `HERSIR_WEB_CLOUD=<the fake's address> VITE_HERSIR_WEB_CLIENT_ID=hersir-web-test npx vite build --mode web` (start the
 //! harness with `--cloud <port>` so the address is known before the build).
 //!
@@ -409,16 +409,6 @@ mod harness {
                 };
                 let added = gizai_core::chat::add_item(&pc.db, &chief.actor_id, &thread, &new, None).map_err(|e| e.to_string())?;
                 Ok(json!({ "id": added.item.id, "thread": thread }))
-            }
-            // HT-10 QA: the chat `thread` no longer counts as one that used a tool from outside Hersir (`/mark`): since there is
-            // one chat, a test that marks it unmarks it again, so the tests after it aren't asked for an OK
-            "/unmark" => {
-                let thread = query.get("thread").ok_or("?thread=<id> is needed")?;
-                pc.db.write(None, |w| {
-                    w.conn().execute("UPDATE chat_threads SET outside_tool = NULL WHERE id = ?1", [thread])?;
-                    Ok(())
-                }).map_err(|e| e.to_string())?;
-                Ok(json!({ "thread": thread, "outsideTool": gizai_core::chat::outside_tool(&pc.db, thread).ok().flatten() }))
             }
             "/remove" => {
                 let id = query.get("device").ok_or("?device=<id> is needed")?;
