@@ -1,14 +1,14 @@
-// The web app's window (GA-396, GA-397): only the Chief's chat, the app's own Chat page with its chats (#/chat,
-// #/chat/<id> and #/chats), worked by the computer the chip shows over the end-to-end encrypted session. Every other
-// address, a card's included, says Open this on a computer.
+// The web app's window (GA-396, GA-397): only the Chief's chat, the app's own Chat page (#/chat, the one chat you write
+// in; #/chat/<id>, an earlier chat to read; #/chats, Earlier chats, HT-9), worked by the computer the chip shows over the
+// end-to-end encrypted session. Every other address, a card's included, says Open this on a computer.
 //
 // GA-397 (GA-321): the computer chip at the top bar's left opens the switcher (P3's YOUR COMPUTERS), which picks whose
 // Chief the chat shows, and Pair with a computer. A computer that can't be reached shows its offline page (P12), one that
 // went offline while its chat was open keeps it under the band (P13), and a phone without network says No connection (S8).
 //
-// GA-398: under 600px wide the phone's layout (components/phone, design/hersir-phone.md): the chats' list, then one chat
-// full screen with Back, kept above the keyboard. There the chip is at the left of the chats list's top bar (a chat and the
-// Archive have Back there), and P12, P13 and S8 are drawn in the phone's top bar and island.
+// GA-398: under 600px wide the phone's layout (components/phone, design/hersir-phone.md): HT-10, the one chat full screen,
+// kept above the keyboard. There the chip is at the left of the chat's top bar (an earlier chat and Earlier chats have Back
+// there), and P12, P13 and S8 are drawn in the phone's top bar and island.
 //
 // GA-400: Settings (#/settings, S6 and S7: notifications and this phone), from the menu the chip opens, which also has Chat.
 import { useEffect, useState, type CSSProperties } from "react";
@@ -20,7 +20,7 @@ import { isReachable } from "../lib/remote";
 import { ON_A_COMPUTER } from "../lib/webApp";
 import { ChatPage } from "../pages/ChatPage";
 import { HostBand, HostOffline } from "../components/HostOffline";
-import { NEW_CHAT, PhoneChat, PhoneTopBar } from "../components/phone/PhoneChat";
+import { PhoneChat, PhoneTopBar } from "../components/phone/PhoneChat";
 import { PhoneOnComputer } from "../components/phone/PhoneOnComputer";
 import { usePhoneLayout, useVisualViewport } from "../components/phone/usePhone";
 import { HostChip, HostSwitcher, NoConnection } from "./screens";
@@ -97,7 +97,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
             : cut && shown && !band ? <HostOffline host={shown} onAddComputer={onPair} />
             : !shown ? null
             // a new session draws the chat again, so it reads everything from the computer anew
-            : <DrawerHost key={`${ws.selected ?? ""}:${ws.epoch}`}><ChatPage id={route.id === NEW_CHAT ? undefined : route.id} item={route.item} archive={route.page === "chats"} youId="" /></DrawerHost>}
+            : <DrawerHost key={`${ws.selected ?? ""}:${ws.epoch}`}><ChatPage id={route.id} item={route.item} archive={route.page === "chats"} youId="" /></DrawerHost>}
         </div></main>
       {switcher}
     </div>

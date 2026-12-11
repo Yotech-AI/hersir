@@ -1205,27 +1205,14 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   /* a text box under 16px makes iOS zoom into the page when it gets the focus */
   .web-app.phone input.input, .web-app.phone textarea.input, .web-app.phone .composer-editor .cm-editor { font-size: 16px; }
 
-  /* P9: the chats. PINNED and RECENT (t-nav-label), each chat a row: its title (t-row), when (t-small, text-3) and its badge */
-  .web-app.phone .phone-threads { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; padding: 8px 8px 12px; overflow-y: auto; }
-  /* the list scrolls: its labels and rows keep their height (flex: none), so a long list doesn't squeeze them */
-  .web-app.phone .phone-threads .nav-label { flex: none; height: auto; margin: 0; padding: 8px 0 4px 8px; }
-  .web-app.phone .phone-threads .empty { margin: 8px; }
-  .web-app.phone .phone-th { display: flex; flex: none; flex-direction: column; justify-content: center; gap: 4px; min-height: var(--size-touch); padding: 10px;
-    border-radius: var(--radius); color: var(--text); text-decoration: none; }
-  .web-app.phone .phone-th:hover, .web-app.phone .phone-th:active { background: var(--hover); }
-  .web-app.phone .phone-th-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .web-app.phone .phone-th-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; }
-  .web-app.phone .phone-th-when { flex: none; font-size: 12.5px; line-height: 18px; color: var(--text-3); }
-  .web-app.phone .phone-th-badge { display: flex; }
-  /* the last message (t-small, text-2, one line): The Chief: … or You: … */
-  .web-app.phone .phone-th-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; line-height: 18px; color: var(--text-2); }
-  .web-app.phone .phone-th-archive { margin-top: 6px; color: var(--text-2); }
-  .web-app.phone .phone-th-archive .icon { color: var(--text-3); }
-
   /* P10: a chat, full screen. Your messages in a raised bubble on the right, the Chief's answers as prose (t-prose) */
   .web-app.phone .phone-page { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .web-app.phone .phone-island > .chat-main, .web-app.phone .phone-page > .chat-main { flex: 1; border-radius: 0; background: none; }
   .web-app.phone .chat-col { max-width: none; padding: 14px; }
+  /* HT-10: Earlier chats above the first message and Back to the chat over an earlier one, each 44 high to tap */
+  .web-app.phone .chat-older { margin-bottom: 4px; }
+  .web-app.phone .chat-older a, .web-app.phone .chat-read-only a { display: inline-flex; align-items: center; min-height: var(--size-touch); }
+  .web-app.phone .chat-read-only .chat-col { padding-top: 0; padding-bottom: 0; }
   .web-app.phone .chat-group { margin-bottom: 14px; }
   .web-app.phone .chat-body { padding-left: 0; }
   .web-app.phone .chat-msg.agent .prose { font-size: 15px; line-height: 24px; }
