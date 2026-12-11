@@ -99,7 +99,7 @@ export async function editorProbe(taskId: string, getDescription: (id: string) =
     if (stored.endsWith(typed)) break;
   }
   const closed = !document.querySelector(".md-edit-box");
-  const links = /\]\(gizai:task\/[A-Z][A-Z0-9]*-\d+\)/.test(stored) && /\]\(gizai:project\/[A-Z0-9]+\)/.test(stored);
+  const links = /\]\(hersir:task\/[A-Z][A-Z0-9]*-\d+\)/.test(stored) && /\]\(hersir:project\/[A-Z0-9]+\)/.test(stored);
   const shown = await shownChipsProbe();
   return { saved: stored.endsWith(typed) && links && shown.ok, editor_closed: closed, dimmed_marks: dimmed, task: taskId, links_saved: links, picker, shown };
 }
@@ -141,7 +141,7 @@ async function taskPickerProbe(content: HTMLElement) {
   press(content, "Enter", 13);
   await sleep(200);
   const afterEnter = docOf(content);
-  const enterLinks = /\[[A-Z][A-Z0-9]*-\d+ - [^\]]+\]\(gizai:task\/[A-Z][A-Z0-9]*-\d+\) $/.test(afterEnter);
+  const enterLinks = /\[[A-Z][A-Z0-9]*-\d+ - [^\]]+\]\(hersir:task\/[A-Z][A-Z0-9]*-\d+\) $/.test(afterEnter);
   const noNewLine = afterEnter.split("\n").length === lines;
   const stillEditing = !!document.querySelector(".md-edit-box") && !document.querySelector(".item-picker");
 
@@ -151,7 +151,7 @@ async function taskPickerProbe(content: HTMLElement) {
   row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   row?.click();
   await sleep(250);
-  const clickLinks = /\]\(gizai:project\/[A-Z0-9]+\) $/.test(docOf(content));
+  const clickLinks = /\]\(hersir:project\/[A-Z0-9]+\) $/.test(docOf(content));
   const keptOpen = !!document.querySelector(".md-edit-box") && document.activeElement === content;
   const chips = [...document.querySelectorAll(".md-edit-box .cm-item-chip")].map((e) => e.textContent ?? "");
 
@@ -834,7 +834,7 @@ async function chatPickerAndFilesProbe() {
   enter(content);
   await sleep(300);
   const linked = docOf(content);
-  const enterLinks = /^\[[A-Z][A-Z0-9]*-\d+ - [^\]]+\]\(gizai:task\/[A-Z][A-Z0-9]*-\d+\) $/.test(linked) && sentCount() === before;
+  const enterLinks = /^\[[A-Z][A-Z0-9]*-\d+ - [^\]]+\]\(hersir:task\/[A-Z][A-Z0-9]*-\d+\) $/.test(linked) && sentCount() === before;
   const chipInBox = !!content.querySelector(".cm-item-chip");
   press(content, "Enter", 13, { shiftKey: true });
   typeIn(content, "please look");
@@ -925,7 +925,7 @@ async function chatPickerAndFilesProbe() {
   // (Cmd+click on macOS).
   const chatHash = window.location.hash;
   reopenedChip?.click();
-  const chipKey = decodeURIComponent((reopenedChip?.getAttribute("href") ?? "").replace(/^gizai:task\//, "")).toUpperCase();
+  const chipKey = decodeURIComponent((reopenedChip?.getAttribute("href") ?? "").replace(/^hersir:task\//, "")).toUpperCase();
   const beside = await waitFor(() => (document.querySelector(`.chat-side .card-tab[aria-selected=true][data-tab="card:${chipKey}"]`) && window.location.hash === chatHash ? chipKey : null), 3000);
   reopenedChip?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: !isMac(), metaKey: isMac() }));
   const opened = await waitFor(() => (window.location.hash.startsWith("#/task/") ? window.location.hash : null), 3000);
@@ -2283,7 +2283,7 @@ export async function memoryProbe(noteId: string, agentId: string) {
     out.embed = textOf(embed).slice(0, 120);
     const embedOk = !!embed && textOf(embed.querySelector(".embed-title")) === "Release checklist" && textOf(embed).includes("EMBED-MARK");
     const chip = q<HTMLAnchorElement>(".mem-note .note-view a.item-chip");
-    const chipOk = textOf(chip) === "KADE-1" && (chip?.getAttribute("href") ?? "").startsWith("gizai:task/");
+    const chipOk = textOf(chip) === "KADE-1" && (chip?.getAttribute("href") ?? "").startsWith("hersir:task/");
     const selectedOk = treeNotes().includes("Decisions/Use SQLite") && !!q('.mem-tree .mem-item.note.on[title="Decisions/Use SQLite"]');
 
     // The panel.
@@ -5765,14 +5765,14 @@ async function chatCardsProbe(phase: "a" | "b") {
     await waitFor(() => (!q(".chip-card") ? true : null), 2000);
     return t;
   };
-  out.hover = { task: await foot(chip("gizai:task/KADE-3")), project: await foot(chip("gizai:project/KADE")) };
+  out.hover = { task: await foot(chip("hersir:task/KADE-3")), project: await foot(chip("hersir:project/KADE")) };
   check(JSON.stringify(out.hover) === JSON.stringify({ task: "Click to open beside the chat", project: "Click to open" }), `the hover cards' last lines on the Chat page (${JSON.stringify(out.hover)})`);
-  chip("gizai:task/KADE-3")?.click();
+  chip("hersir:task/KADE-3")?.click();
   const k3 = await waitFor(() => (shown() === "card:KADE-3" ? true : null), 3000);
   out.chipClick = { hash: location.hash, tabs: tabKeys(), shown: shown(), strip: strip() };
   check(k3 && location.hash === chatHash && same2(tabKeys(), ["card:KADE-1", "card:GFW-2", "card:KADE-3"]), `a click on KADE-3's chip opens it in a Card tab at the end, in the chat (${JSON.stringify(out.chipClick)})`);
   check(strip()?.n === "3", `the strip counts 3 (${JSON.stringify(out.chipClick)})`);
-  chip("gizai:task/KADE-1")?.click();
+  chip("hersir:task/KADE-1")?.click();
   await waitFor(() => (shown() === "card:KADE-1" ? true : null), 3000);
   check(shown() === "card:KADE-1" && tabKeys().length === 3, `a click on KADE-1's chip shows its tab, no second one (${tabKeys().join(", ")}, ${shown()})`);
 
@@ -5798,7 +5798,7 @@ async function chatCardsProbe(phase: "a" | "b") {
 
   // 9. Ctrl+click on a chip opens the card's page
   const ctrlClick = (el: HTMLElement | null) => el?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: !isMac(), metaKey: isMac() }));
-  ctrlClick(chip("gizai:task/KADE-3"));
+  ctrlClick(chip("hersir:task/KADE-3"));
   const k3page = await waitFor(() => (location.hash === `#/task/${idOf("KADE-3")}` ? true : null), 4000);
   out.ctrlClick = { hash: location.hash };
   check(k3page, `Ctrl+click on KADE-3's chip opens its page (${location.hash})`);
@@ -5806,7 +5806,7 @@ async function chatCardsProbe(phase: "a" | "b") {
 
   // 10. a chip outside the Chat page (KADE-1's comment on its page) says Click to open and opens the page
   window.location.hash = `#/task/${idOf("KADE-1")}`;
-  const pageChip = await waitFor(() => q<HTMLAnchorElement>('.comment a.item-chip[href="gizai:task/KADE-3"]'), 6000);
+  const pageChip = await waitFor(() => q<HTMLAnchorElement>('.comment a.item-chip[href="hersir:task/KADE-3"]'), 6000);
   out.pageChip = { found: !!pageChip, foot: await foot(pageChip) };
   check(pageChip && (out.pageChip as { foot: string }).foot === "Click to open", `a chip on the card's page says Click to open (${JSON.stringify(out.pageChip)})`);
   pageChip?.click();
