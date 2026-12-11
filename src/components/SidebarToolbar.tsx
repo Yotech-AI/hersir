@@ -10,6 +10,7 @@ import { inboxCount } from "../lib/inbox";
 import { modKey } from "../lib/keys";
 import { inboxTip, sidebarKeyName } from "../lib/sidebar";
 import { useData } from "../lib/useData";
+import { useWaitingItems } from "../lib/waiting";
 import { useWorkspace } from "../lib/hosts";
 import { HostSign } from "./HostOffline";
 
@@ -26,7 +27,8 @@ export function SidebarToolbar({ youId, onShow, onNewTask, onSearch, onWidth }: 
   // the same reads as the sidebar's Inbox row (shared while both ask), so the count is the sidebar's
   const tasks = useData(() => listTasks());
   const threads = useData(() => listChatThreads().catch(() => []));
-  const inbox = inboxCount(tasks.data ?? [], threads.data ?? [], youId);
+  const asked = useWaitingItems();
+  const inbox = inboxCount(tasks.data ?? [], threads.data ?? [], youId, asked);
   const tip = inboxTip(inbox);
   const mod = modKey();
   // GA-328: on another computer's workspace its name stays in sight with the sidebar closed too

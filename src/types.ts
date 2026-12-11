@@ -744,7 +744,8 @@ export type CliLimits = { cliId: string; name: string; kind: CliKind; readable: 
 // ---- chat with the Team Lead ----
 export type ChatThread = { id: string; agentId: string; title: string; sessionId?: string | null; createdAt: number; updatedAt: number;
   costUsdMicros: number; inputTokens: number; outputTokens: number;
-  /** A chat the Team Lead started during a board check: question | approval; null = your own chat. */
+  /** A chat the Chief started during a board check, before HT-7: question | approval; null = your own chat. Since HT-7 what
+   *  the Chief asks is a `ChatItem` in the main chat. */
   kind?: "question" | "approval" | null;
   /** The identifiers of the cards a Team Lead chat is about. */
   tasks?: string[];
@@ -777,6 +778,14 @@ export type PendingPreview = { line: string; fields: PreviewField[]; text?: stri
 export type PendingAction = { id: string; threadId: string; runId?: string | null; actorId: string; tool: string; args: Record<string, unknown>;
   outsideTool: string; status: "pending" | "running" | "approved" | "failed" | "discarded" | "replaced"; createdAt: number;
   decidedAt?: number | null; resultMd?: string | null; preview?: PendingPreview };
+/** HT-7: what a message of the Chief's asks you, when it asks something: `title` in a few words, the cards it is about (`taskIds`,
+ *  and `tasks`, their identifiers, in the same order) and up to three ready answers, each sent as written. `waiting`: it still
+ *  waits for you, so you didn't answer it (`answeredAt`) or dismiss it (`dismissedAt`). */
+export type ChatAsk = { kind: "question" | "approval"; title: string; taskIds: string[]; tasks: string[]; answers: string[];
+  answeredAt?: number | null; dismissedAt?: number | null; waiting: boolean };
+/** HT-7: a message of the Chief's in the main chat that asks you something (waitingItems). `id` is the message's: the address
+ *  #/chat?item=<id>, `dismissItem` and `sendChat`'s `answersItem` name it. */
+export type ChatItem = ChatAsk & { id: string; threadId: string; bodyMd: string; createdAt: number };
 /** role: user | agent | tool | system. Tool messages carry `tool` = {id, input, result?, isError?}. */
 export type ChatMessage = { id: string; threadId: string; role: string; authorId?: string | null; authorName?: string | null;
   bodyMd?: string | null; runId?: string | null; toolName?: string | null; tool?: Record<string, unknown> | null; createdAt: number;
@@ -784,7 +793,9 @@ export type ChatMessage = { id: string; threadId: string; role: string; authorId
    *  where an answer hit a usage limit. */
   meta?: ChatNoteMeta | null;
   /** The files you added to the message. */
-  files?: FileRow[] };
+  files?: FileRow[];
+  /** HT-7: what the Chief asks you with this message; left out when it asks nothing. */
+  item?: ChatAsk | null };
 /** GA-420: a page of a chat's messages (chat_messages_page). `messages`: in the order written, as chat_messages gives them.
  *  `hasEarlier`: the chat has messages before the first of them; `hasLater`: after the last. Without `before` (empty with
  *  it): `linkedCards`, the cards the Chief's messages link anywhere in the chat (lib/chatOpen's linkedCards, in upper case,
@@ -798,16 +809,18 @@ export type FileCheck = { ok: string[]; failed: string[] };
  *  its title matches, or for an empty search. */
 export type ChatHit = { thread: ChatThread; message?: ChatMessage | null };
 /** kind "pending" (GA-102): what you decided on a call that waited for you, with `action` (its id), `tool`, `status` and `run`.
- *  GA-351: a message of yours that came from Claude Desktop (its ask_chief) has no kind, only `from: "claude-desktop"`. */
+ *  GA-351: a message of yours that came from Claude Desktop (its ask_chief) has no kind, only `from: "claude-desktop"`.
+ *  HT-7: `answers`, on a message of yours: the id of the `ChatItem` it answers. `title`, on the Chief's: the item's. */
 export type ChatNoteMeta = { kind?: "switch" | "limit" | "pending" | string; cli?: string; cliName?: string; limit?: string; resets?: string | null; messageIds?: string[];
-  action?: string; tool?: string; status?: string; run?: string | null; from?: string };
+  action?: string; tool?: string; status?: string; run?: string | null; from?: string; answers?: string; title?: string };
 /** `seq`: the last change to the text being written that `draft` holds. */
 export type ChatStatus = { threadId: string; runId: string; draft: string; tool?: string | null; seq: number };
 /** A message sent while the Team Lead answers; `held`: it waits for Send now instead of going when the answer is done. */
 export type QueuedMessage = { id: string; threadId: string; bodyMd: string; createdAt: number; updatedAt: number; held: boolean;
   /** The files added to it; they go with it. */
   files?: FileRow[];
-  /** GA-351: its details, which it keeps when it goes: `{from: "claude-desktop"}` for a message from Claude Desktop. */
+  /** GA-351: its details, which it keeps when it goes: `{from: "claude-desktop"}` for a message from Claude Desktop, and
+   *  `{answers: "<item id>"}` for the answer to what the Chief asked (HT-7). */
   meta?: ChatNoteMeta | null };
 /** A coding CLI in Runs on under the chat's text box; `problem`: why it can't run the chat. */
 export type ChatCli = { id: string; name: string; kind: CliKind; problem?: string | null };

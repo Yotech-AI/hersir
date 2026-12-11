@@ -162,6 +162,7 @@ export function actionWords(a: Pick<RemoteAction, "cmd">): string | null {
     case "create_task": return "Added";
     case "update_task": return "Changed";
     case "send_chat": return "Wrote to the Chief in";
+    case "dismiss_item": return "Dismissed a question in";
   }
   return null;
 }

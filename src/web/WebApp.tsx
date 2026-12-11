@@ -79,7 +79,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
           : !shown ? null
           // a new session draws the chat again, so it reads everything from the computer anew
           : <DrawerHost key={`${ws.selected ?? ""}:${ws.epoch}`}>
-            <PhoneChat id={route.id} archive={route.page === "chats"} chip={chip} band={gone && band ? <HostBand host={shown} at={band.at} /> : null} />
+            <PhoneChat id={route.id} item={route.item} archive={route.page === "chats"} chip={chip} band={gone && band ? <HostBand host={shown} at={band.at} /> : null} />
           </DrawerHost>}
         {switcher}
       </div>
@@ -97,7 +97,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
             : cut && shown && !band ? <HostOffline host={shown} onAddComputer={onPair} />
             : !shown ? null
             // a new session draws the chat again, so it reads everything from the computer anew
-            : <DrawerHost key={`${ws.selected ?? ""}:${ws.epoch}`}><ChatPage id={route.id === NEW_CHAT ? undefined : route.id} archive={route.page === "chats"} youId="" /></DrawerHost>}
+            : <DrawerHost key={`${ws.selected ?? ""}:${ws.epoch}`}><ChatPage id={route.id === NEW_CHAT ? undefined : route.id} item={route.item} archive={route.page === "chats"} youId="" /></DrawerHost>}
         </div></main>
       {switcher}
     </div>

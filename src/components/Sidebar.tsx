@@ -28,6 +28,7 @@ import { useData } from "../lib/useData";
 import { useCurrentTeam } from "../lib/team";
 import { useLiveRuns } from "../lib/useLiveRuns";
 import { inboxCount } from "../lib/inbox";
+import { useWaitingItems } from "../lib/waiting";
 import { useDrawer } from "../lib/drawers";
 import { modKey } from "../lib/keys";
 import { liveTotal, sidebarKeyName, useFolded, type Fold } from "../lib/sidebar";
@@ -70,7 +71,8 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
   const notes = useData(() => memoryNotes().catch(() => []));
   const lead = leadOf(agents);
   const threads = useData(() => listChatThreads().catch(() => []));
-  const inbox = inboxCount(allTasks.data ?? [], threads.data ?? [], youId);
+  const asked = useWaitingItems();
+  const inbox = inboxCount(allTasks.data ?? [], threads.data ?? [], youId, asked);
   const [folded, fold] = useFolded();
   const is = (...pages: Route["page"][]) => pages.includes(route.page);
   const liveFor = (id: string) => live.filter((r) => r.agentId === id).length;

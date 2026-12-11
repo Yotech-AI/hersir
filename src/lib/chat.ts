@@ -26,7 +26,7 @@ export function toolName(raw: string): string {
  *  ("Couldn't change task DU-37") or kept for your OK ("Waiting for your OK: change task DU-37"). */
 const VERBS: Record<string, [done: string, base: string]> = {
   get_overview: ["Looked at the overview", "look at the overview"], read_inbox: ["Read the inbox", "read the inbox"],
-  check_board: ["Checked the board", "check the board"], start_chat: ["Started a chat", "start a chat"],
+  check_board: ["Checked the board", "check the board"], ask_you: ["Asked you", "ask you"], start_chat: ["Started a chat", "start a chat"],
   list_clients: ["Listed clients", "list clients"], get_client: ["Opened client", "open client"],
   list_projects: ["Listed projects", "list projects"], get_project: ["Opened project", "open project"],
   list_tasks: ["Listed tasks", "list tasks"], get_task: ["Opened task", "open task"],
@@ -101,7 +101,9 @@ export function toolCard(m: ChatMessage): ToolCard {
     return { verb: base ? `Couldn't ${base}` : done, label: fromInput, state: "error", detail: why };
   }
   const r = parse(t.result);
-  const link = r?.link as { page?: string; id?: string; label?: string } | undefined;
+  const link = r?.link as { page?: string; id?: string; label?: string; item?: string } | undefined;
+  // HT-7: what the Chief asked is in the main chat: the link opens the chat at it
+  if (link?.page === "chat" && link.item) return { verb: done, label: link.label ?? fromInput, href: href({ page: "chat", item: link.item }), state: "ok" };
   if (link?.page && link.id) return { verb: done, label: link.label ?? fromInput, href: href({ page: link.page as Page, id: link.id }), state: "ok" };
   if (typeof r?.count === "number") return { verb: done, label: `${r.count} ${r.count === 1 ? "item" : "items"}`, state: "ok" };
   return { verb: done, label: fromInput, state: "ok" };

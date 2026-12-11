@@ -9,7 +9,8 @@ import { Avatar } from "../Avatar";
 import { fileExt } from "../../lib/files";
 import { formatBytes, relTime } from "../../lib/format";
 import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, toolCard, type Group } from "../../lib/chat";
-import type { ChatMessage, ChatNoteMeta, FileRow } from "../../types";
+import { askLabel } from "../../lib/inbox";
+import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
 import { AnswerRow } from "./AnswerRow";
 
 /** The files added to a message you sent (or queued): each opens with the system's app. */
@@ -77,9 +78,15 @@ export const ToolCard = memo(function ToolCard({ m }: { m: ChatMessage }) {
   );
 });
 
-/** The Chief's text. */
-function AgentText({ md }: { md: string }) {
-  return <div className="chat-msg agent"><MarkdownView md={md} /></div>;
+/** The Chief's text. HT-7: with what it asks you, when it does (`item`), on a line above it: a question or an approval, in a few
+ *  words, and the cards it is about. */
+function AgentText({ md, item }: { md: string; item?: ChatAsk | null }) {
+  return (
+    <div className="chat-msg agent">
+      {item && <div className="msg-ask"><span className="badge outline">{askLabel(item)}</span><b>{item.title}</b>{item.tasks.map((t) => <span key={t} className="id">{t}</span>)}</div>}
+      <MarkdownView md={md} />
+    </div>
+  );
 }
 
 /** `noteActions`: what a note of Gizai's offers under it (Answer on another CLI after a usage limit). `after`: what shows under
@@ -110,7 +117,7 @@ export const MessageGroup = memo(function MessageGroup({ g, agentRole, live, not
     <div className="chat-group agent">
       <div className="chat-head"><Avatar name={g.author ?? "Chief"} kind="agent" role={agentRole} /><b>{g.author ?? "Chief"}</b><span className="faint">{relTime(g.at)}</span></div>
       <div className="chat-body">
-        {g.items.map((m) => m.role === "tool" ? <ToolCard key={m.id} m={m} /> : <AgentText key={m.id} md={m.bodyMd ?? ""} />)}
+        {g.items.map((m) => m.role === "tool" ? <ToolCard key={m.id} m={m} /> : <AgentText key={m.id} md={m.bodyMd ?? ""} item={m.item} />)}
         {live}
         <AnswerRow items={g.items} you={youId} />
         {after}

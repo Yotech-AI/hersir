@@ -22,6 +22,8 @@ import { Popover } from "../Popover";
 import { MessageGroup, UserBubble } from "./ChatMessage";
 import { PendingActions } from "./PendingActions";
 import { useHeldCards } from "./useHeldCards";
+import { Answering } from "./Answering";
+import { useWaitingItems } from "../../lib/waiting";
 import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
 import { useChat } from "./useChat";
@@ -206,9 +208,10 @@ function groupHeight(g: Group): number {
 }
 
 /** `youId`: you, for the folder picker of Open in terminal under the Team Lead's messages (GA-279). `onCreated`: where a new
- *  chat goes once its first message made it (the phone keeps it in the same step, GA-398); its address otherwise. */
-export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
-  threadId: string | null; thread?: Thread; agent: Member; youId?: string; onCreated?: (id: string) => void;
+ *  chat goes once its first message made it (the phone keeps it in the same step, GA-398); its address otherwise. `item`: what
+ *  the Chief asked that the address names (#/chat?item=<id>, HT-7): while it waits, the next message answers it. */
+export function ChatThread({ threadId, thread, agent, youId, onCreated, item }: {
+  threadId: string | null; thread?: Thread; agent: Member; youId?: string; onCreated?: (id: string) => void; item?: string;
 }) {
   const { messages, draft, tool, working, queue, error, setWorking, pending: calls, hasEarlier, showEarlier, loadingEarlier, linkedCards: linked,
     held: holds, loaded } = useChat(threadId);
@@ -218,6 +221,9 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
   // GA-420: of the whole chat, also before the messages shown (useChat's `held`), and those held since.
   const held = useMemo(() => heldCards(chatHolds(holds ?? null, messages)), [holds, messages]);
   const heldNow = useHeldCards(useMemo(() => held.map((c) => c.id), [held]));
+  // HT-7: what the next message answers. Once it has its answer (from here or another device) or is dismissed, it is gone.
+  const asked = useWaitingItems(!!item);
+  const answering = (item && asked?.find((i) => i.id === item && i.threadId === threadId)) || null;
   // GA-261: the chat used a tool from outside Hersir (the line above the text box says so); of this chat only.
   const outsideTool = thread && thread.id === threadId ? thread.outsideTool ?? null : null;
   const box = useRef<ComposerText>(null);
@@ -285,17 +291,21 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
   // Files dropped anywhere on the Chat page go to the message (a drawer's Files box, open over it, takes them first).
   const dropping = useDropZone(zone, (paths) => { addFiles(paths); }, { on: !paused });
 
-  // `typed`: the text as Enter saw it.
-  const send = async (typed?: string) => {
-    const text = (typed ?? box.current?.text() ?? "").trim();
-    if ((!text && files.length === 0) || busy) return;
+  // `typed`: the text as Enter saw it. `ready` (HT-7): a ready answer, which goes as written and on its own: what is in the
+  // box, and the files added there, stay for a next message.
+  const send = async (typed?: string, ready?: string) => {
+    const text = ready ?? (typed ?? box.current?.text() ?? "").trim();
+    const added = ready === undefined ? files : [];
+    if ((!text && added.length === 0) || busy) return;
     setBusy(true);
     setSendError(null);
     try {
-      const id = await sendChat(threadId, text, threadId ? null : newCli, files);
-      box.current?.clear();
-      setFiles([]);
-      setFileNote(null);
+      const id = await sendChat(threadId, text, threadId ? null : newCli, added, ...(answering ? [answering.id] : []));
+      if (ready === undefined) {
+        box.current?.clear();
+        setFiles([]);
+        setFileNote(null);
+      }
       if (!working) setWorking(true);
       pinned.current = true;
       // the first message made the chat: it takes what New chat had open beside it
@@ -365,6 +375,18 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
     const at = Math.round(l.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop);
     if (at !== above) setAbove(at);
   });
+  // HT-7: the chat opens at what the Chief asked that the address names, when that is among the messages shown: once, so
+  // scrolling on from there stays yours.
+  const openedAt = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!answering || openedAt.current === answering.id) return;
+    const at = groups.findIndex((g) => g.items.some((m) => m.id === answering.id));
+    if (at < 0) return;
+    openedAt.current = answering.id;
+    if (at === groups.length - 1) return; // the chat opens at its end
+    pinned.current = false;
+    virt.scrollToIndex(at, { align: "start" });
+  }, [answering, groups]); // eslint-disable-line react-hooks/exhaustive-deps
   // GA-420: a long chat shows its newest messages; Show earlier messages, or scrolling up to the top, puts the ones before
   // them above, and what is in sight when they come stays where it was. What is in sight is taken again at each scroll,
   // and each change of the page (a group above the view measured, the button above the list), while they are on their way.
@@ -530,6 +552,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated }: {
               <button className="btn sm" title="Starts a new chat, which hasn't used that tool" onClick={() => go({ page: "chat" })}>
                 <Plus className="icon" />New chat</button></div>
           )}
+          {answering && <Answering item={answering} disabled={paused || busy} onAnswer={(a) => { void send(undefined, a); }} onError={setSendError} />}
           <Composer box={box} files={files} onAddFiles={addFiles} onRemoveFile={(p) => setFiles((f) => f.filter((x) => x !== p))} onNote={setFileNote}
             onSend={send} onStop={() => { if (threadId) pending.act("stop", () => stopChat(threadId), fail); }}
             working={working} disabled={paused} busy={busy} pending={pending} editor={editor}
