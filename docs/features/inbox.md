@@ -6,7 +6,7 @@ Everything that needs you waits in one list: the Chief's questions, calls that w
 
 Sidebar → Inbox, with a count of what waits. From the top:
 
-1. **The Chief's chats that wait for you:** its questions, labelled Question or Approval, and chats with calls that wait for your OK ([Approve with one click](chief.md#approve-with-one-click)).
+1. **From the Chief:** what it asks you in your chat with it, labelled Question or Approval: a click opens the chat at it, × dismisses it ([The chat](chief.md#the-chat)). And chats with calls that wait for your OK ([Approve with one click](chief.md#approve-with-one-click)).
 2. **Run this for me:** cards whose agent asks you to run commands for it, with the commands.
 3. **Cards that need you:** cards on hold, and cards waiting for your review or deploy.
 
@@ -33,7 +33,7 @@ Older result lines still work, also ones that start with `GIZAI_RESULT:`, the li
 
 An agent starts a command that needs a folder with a `cd` to its full path, and sends output it must read afterwards to a file in its worktree outside `.gizai-tmp`, because Hersir empties that folder when a run starts and when it ends.
 
-1. The card goes on hold and waits at the top of your Inbox, under the Chief's chats, and on its Run panel: each command exactly as written, with a copy button.
+1. The card goes on hold and waits at the top of your Inbox, under what comes from the Chief, and on its Run panel: each command exactly as written, with a copy button.
 2. Run the commands in a terminal and press **Done, continue**.
 3. The run continues with your note that the commands were run, also saved on the card, so the agent checks that they worked and carries on.
 
@@ -45,7 +45,7 @@ Hersir sends a desktop notification when:
 
 - a card goes on hold;
 - a card waits for your review or deploy;
-- the Chief asks you something (a Question or Approval chat), or waits for your OK on a call it couldn't make after a tool from outside Hersir;
+- the Chief asks you something in your chat with it (a question or an approval), or waits for your OK on a call it couldn't make after a tool from outside Hersir;
 - the Chief answered while the Hersir window was hidden or in the background.
 
 Each kind has a switch in Settings → Notifications, all on by default. Clicking a notification while it shows opens the card or the chat, where the desktop's notifications support it (Omarchy's do). Otherwise Open Hersir in the tray brings the window back ([The window and the tray](../settings.md#the-window-and-the-tray)).
