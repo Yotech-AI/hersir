@@ -748,7 +748,7 @@ describe.runIf(unix)("scripts/packages.sh, against a fake gh, throwaway keys and
     const m = JSON.parse(inBucket(scoop, "bucket/hersir.json"));
     expect(m.version).toBe(VERSION);
     expect(m.architecture["64bit"]).toEqual({ url: ZIP_URL, hash: archiveSum(ZIP) });
-    expect(m.bin).toEqual(["hersir.ps1", "hersir-mcp.exe", "hersir-tui.exe"]);
+    expect(m.bin).toEqual(["hersir.ps1", "hersir-mcp.exe"]);
     expect(m.checkver).toBeUndefined();
     expect(m.autoupdate).toBeUndefined();
 
@@ -1300,8 +1300,8 @@ describe("packaging/aur/hersir-bin: the PKGBUILD and .SRCINFO", () => {
     expect(pkg).toContain("local lib=/usr/lib/hersir");
     expect(pkg).toContain('install -Dm755 target/release/hersir "$pkgdir$lib/hersir"');
     expect(pkg).toContain('install -Dm755 target/release/hersir-mcp "$pkgdir$lib/hersir-mcp"');
-    // GA-417: hersir-tui too, from a release that has it (the pinned one is older)
-    expect(pkg).toContain('if [ -e target/release/hersir-tui ]; then\n    install -Dm755 target/release/hersir-tui "$pkgdir$lib/hersir-tui"\n  fi');
+    // HT-1: never the terminal app of 0.23.0 and 0.24.0, also when the pinned release's archive holds it
+    expect(PKGBUILD).not.toMatch(/hersir-tui/);
     expect(pkg).toContain("printf 'aur\\n' > hersir-package.txt");
     expect(pkg).toContain('install -Dm644 hersir-package.txt "$pkgdir$lib/hersir-package.txt"');
     expect(pkg).toContain('ln -s "$lib/hersir-launch" "$pkgdir/usr/bin/hersir"');
@@ -1338,7 +1338,6 @@ describe("packaging/aur/hersir-bin: the PKGBUILD and .SRCINFO", () => {
       const desktop = make(installSh, "DESKTOP");
       expect(desktop.status, desktop.stderr).toBe(0);
       expect(desktop.stdout).toBe(heredoc('cat > "$APPS/hersir.desktop" <<DESKTOP', "DESKTOP"));
-      // GA-417: --window, so the entry opens the window also from a launcher that hands its terminal on
       expect(desktop.stdout).toContain("\nExec=/usr/lib/hersir/hersir-launch --window\nIcon=hersir\n");
 
       // An install.sh without that here-document at the start of a line stops the build, and says so.
@@ -1487,10 +1486,10 @@ describe("packaging/scoop (GA-276): the bucket's manifest, its shortcut script, 
         hash: expect.stringMatching(/^[0-9a-f]{64}$/),
       },
     });
-    // The zip holds target/release/hersir.exe, hersir-mcp.exe and hersir-tui.exe (GA-417), as Release builds packs it.
+    // The zip holds target/release/hersir.exe and hersir-mcp.exe, as Release builds packs it.
     expect(read(".github/workflows/release-builds.yml")).toContain('CreateEntryFromFile($zip, $file, "target/release/$p", \'Optimal\')');
     expect(manifest.extract_dir).toBe("target\\release");
-    expect(manifest.bin).toEqual(["hersir.ps1", "hersir-mcp.exe", "hersir-tui.exe"]);
+    expect(manifest.bin).toEqual(["hersir.ps1", "hersir-mcp.exe"]);
     // Only scripts/packages.sh changes the version: no checkver or autoupdate, anywhere in it.
     expect(SCOOP_MANIFEST).not.toMatch(/"(checkver|autoupdate)"\s*:/);
     // No persist and no Scoop shortcuts: the data stays in %APPDATA%\Hersir, and the shortcut comes from the bucket's script.
@@ -1521,8 +1520,8 @@ describe("packaging/scoop (GA-276): the bucket's manifest, its shortcut script, 
     const body = lines.slice(1, -1);
     const script = body.join("\n");
 
-    it("bin puts hersir.ps1, hersir-mcp.exe and hersir-tui.exe (GA-417) on the PATH, never a shim of the window app hersir.exe", () => {
-      expect(manifest.bin).toEqual(["hersir.ps1", "hersir-mcp.exe", "hersir-tui.exe"]);
+    it("bin puts hersir.ps1 and hersir-mcp.exe on the PATH, never a shim of the window app hersir.exe", () => {
+      expect(manifest.bin).toEqual(["hersir.ps1", "hersir-mcp.exe"]);
       expect(JSON.stringify(manifest.bin)).not.toContain("hersir.exe");
       // hersir.ps1 isn't in the release's zip: pre_install makes it before Scoop makes the shims.
       expect(manifest.pre_install).toBeDefined();
@@ -1672,7 +1671,7 @@ describe("packaging/scoop (GA-276): the bucket's manifest, its shortcut script, 
     const ci = read(".github/workflows/ci.yml");
     const changes = ci.slice(ci.indexOf("\n  scoop-changes:\n"), ci.indexOf("\n  scoop:\n"));
     expect(changes).toContain("name: Scoop package changed?");
-    expect(changes).toContain("packaging/scoop install.ps1 crates/gizai-mcp/Cargo.toml crates/hersir-tui/Cargo.toml .github/workflows/ci.yml");
+    expect(changes).toContain("packaging/scoop install.ps1 crates/gizai-mcp/Cargo.toml .github/workflows/ci.yml");
     const job = ci.slice(ci.indexOf("\n  scoop:\n"));
     expect(job).toContain("name: Windows (Scoop)");
     expect(job).toContain("runs-on: windows-latest");
@@ -1695,7 +1694,7 @@ describe("packaging/scoop (GA-276): the bucket's manifest, its shortcut script, 
     // are hersir.ps1 and hersir.cmd, never hersir.exe; hersir --version works in Windows PowerShell 5.1, in cmd and,
     // after the update, in PowerShell 7; and the uninstalls remove the command's shims.
     expect(job).toContain("[System.Management.Automation.Language.Parser]::ParseFile(\"$dir\\hersir.ps1\"");
-    expect(job).toContain("foreach ($shim in @('hersir.ps1', 'hersir.cmd', 'hersir-tui.exe', 'hersir-tui.shim'))");
+    expect(job).toContain("foreach ($shim in @('hersir.ps1', 'hersir.cmd'))");
     expect(job).toContain("if (Test-Path -LiteralPath \"$shims\\hersir.exe\")");
     expect(job).toContain("$got = cmd /d /c 'hersir --version'");
     expect(job).toContain("if ($code -ne 0) { \"::error::hersir --version exited with $code\"; exit 1 }");
@@ -1703,14 +1702,10 @@ describe("packaging/scoop (GA-276): the bucket's manifest, its shortcut script, 
     expect(update).toContain("shell: pwsh");
     expect(update).toContain("$got = hersir --version");
     expect(job).toContain('"$shims\\hersir.ps1", "$shims\\hersir.cmd", "$shims\\hersir"');
+    expect(job).toContain("foreach ($exe in @('hersir.exe', 'hersir-mcp.exe'))");
+    // HT-1: no terminal app in what it builds, packs, installs or checks
+    expect(ci).not.toMatch(/hersir-tui/);
     // It uses no secrets and no token.
-    // GA-417: hersir-tui is a shim of the console program hersir-tui.exe that says the version, in PowerShell and in cmd,
-    // also after the update; the uninstalls remove its shim.
-    expect(job).toContain("$got = cmd /d /c 'hersir-tui --version'");
-    expect(job).toContain('if ("$got" -ne "hersir-tui $env:VERSION")');
-    expect(update).toContain("$got = hersir-tui --version");
-    expect(job).toContain('"$shims\\hersir-tui.exe", "$shims\\hersir-tui.shim"');
-    expect(job).toContain("foreach ($exe in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe'))");
     expect(job).not.toMatch(/secrets\.|GITHUB_TOKEN|GH_TOKEN/);
   });
 
@@ -1740,7 +1735,7 @@ describe("packaging/scoop (GA-276): the bucket's manifest, its shortcut script, 
     ]) {
       expect(readme, text).toContain(text);
     }
-    expect(read("packaging/README.md")).toContain("`bin` puts `hersir-mcp.exe` and `hersir-tui.exe` on the PATH as `hersir-mcp` and `hersir-tui` (a console program, so its shim runs it in the terminal it is typed in), and for `hersir` the script `hersir.ps1`, which `pre_install` writes beside the programs.");
+    expect(read("packaging/README.md")).toContain("`bin` puts `hersir-mcp.exe` on the PATH as `hersir-mcp`, and for `hersir` the script `hersir.ps1`, which `pre_install` writes beside the programs.");
   });
 });
 
@@ -1763,13 +1758,13 @@ describe("packaging/homebrew: the formula hersir and the tap's README (GA-275)",
     expect(readdirSync(join(ROOT, "packaging/homebrew")).sort()).toEqual(["README.md", "hersir.rb"]);
   });
 
-  it("installs Hersir.app in its prefix with hersir-mcp and hersir-tui inside it and signed ad hoc again, and hersir, hersir-mcp and hersir-tui on the PATH", () => {
+  it("installs Hersir.app in its prefix with hersir-mcp inside it and signed ad hoc again, and hersir and hersir-mcp on the PATH", () => {
     const install = code.slice(code.indexOf("  def install"), code.indexOf("  def caveats"));
     // The paths of Release builds' macOS archive, under its one folder target/.
     const builds = read(".github/workflows/release-builds.yml");
-    expect(builds).toContain("target/release/hersir target/release/hersir-mcp target/release/hersir-tui target/release/bundle/macos/Hersir.app");
+    expect(builds).toContain("target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app");
     expect(install).toContain('app = buildpath/"release/bundle/macos/Hersir.app"');
-    expect(install).toContain('(app/"Contents/MacOS").install "release/hersir-mcp", "release/hersir-tui"');
+    expect(install).toContain('(app/"Contents/MacOS").install "release/hersir-mcp"\n');
     // as install.sh signs it
     expect(install).toContain('system "/usr/bin/codesign", "--force", "--deep", "--sign", "-", app');
     expect(read("install.sh")).toContain("codesign --force --deep --sign -");
@@ -1777,7 +1772,7 @@ describe("packaging/homebrew: the formula hersir and the tap's README (GA-275)",
     expect(install.indexOf("prefix.install app")).toBeGreaterThan(install.indexOf("codesign"));
     expect(install).toContain('bin.write_exec_script prefix/"Hersir.app/Contents/MacOS/hersir"');
     expect(install).toContain('bin.install_symlink prefix/"Hersir.app/Contents/MacOS/hersir-mcp"');
-    expect(install).toContain('bin.install_symlink prefix/"Hersir.app/Contents/MacOS/hersir-tui"');
+    expect(code).not.toMatch(/hersir-tui|In a terminal/);
     // Homebrew's cleaner keeps out of the signed app.
     expect(code).toContain('  skip_clean "Hersir.app"\n');
   });
@@ -1850,13 +1845,7 @@ describe("The Homebrew formula in CI, scripts/packages.sh and the docs (GA-275)"
     expect(job).toContain("      TAP: hersir-ci/local\n");
     expect(job).toContain("run: /bin/bash ./install.sh --build-only");
     // packed as Release builds packs the macOS archive
-    expect(job).toContain("COPYFILE_DISABLE=1 /usr/bin/tar --no-xattrs -czf \"$archive\" \\\n            target/release/hersir target/release/hersir-mcp target/release/hersir-tui target/release/bundle/macos/Hersir.app");
-    // GA-417: hersir-tui in the app and on the PATH, signed with it, and hersir in a terminal runs it
-    expect(job).toContain('test "$(realpath "$brew_prefix/bin/hersir-tui")" = "$(realpath "$app/Contents/MacOS/hersir-tui")"');
-    expect(job).toContain('test "$(hersir-tui --version)" = "hersir-tui $VERSION"');
-    expect(job).toContain('script -q /dev/null "$brew_prefix/bin/hersir" --print-config');
-    expect(job).toContain('codesign --verify --strict --verbose=2 "$app/Contents/MacOS/hersir-tui"');
-    expect(job).toContain('test ! -e "$(brew --prefix)/bin/hersir-tui"');
+    expect(job).toContain("COPYFILE_DISABLE=1 /usr/bin/tar --no-xattrs -czf \"$archive\" \\\n            target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app");
     expect(job).toContain('brew tap-new --no-git "$TAP"');
     expect(job).toContain('brew install --formula "$TAP/hersir"');
     expect(job).toContain('brew test --verbose "$TAP/hersir"');

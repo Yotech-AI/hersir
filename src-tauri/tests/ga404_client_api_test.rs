@@ -1178,7 +1178,7 @@ fn hersir_background_is_a_start_option_and_help_lists_it() {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_hersir")).arg("--help").output().unwrap();
     assert!(out.status.success());
     let help = String::from_utf8_lossy(&out.stdout);
-    // GA-417: the usage line names --window and, beside Windows, hersir chief too (ga417_terminal_app_test checks it all)
+    // the usage line names --window too (ht1_start_test checks it all)
     assert!(help.contains("hersir [--window | --background | --backup [name] | --version | --help]"), "{help}");
     assert!(help.lines().any(|l| l.starts_with("--background") && l.contains("without showing its window")), "{help}");
 }
