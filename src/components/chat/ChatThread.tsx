@@ -201,8 +201,8 @@ const EARLIER_AT = 300;
 /** GA-420: what is in sight while a long chat's earlier messages are on their way: the chat's first message then
  *  (`first`); the group at the top of the view, by a message of its (`id`: its key, its first message; with `end`, its
  *  last); and how far the view's top is below that group's top (with `end`, its end; below 0: above it). `waited`: they
- *  were seen on their way. */
-type Sight = { first: string; id: string; from: number; end: boolean; waited: boolean };
+ *  were seen on their way. `trimmed`: they are in, and the line with the day went out of the first group's height (HT-9). */
+type Sight = { first: string; id: string; from: number; end: boolean; waited: boolean; trimmed?: boolean };
 
 /** How tall the line with the day is, with the room under it (components.css .chat-day). */
 const DAY_LINE = 36;
@@ -511,6 +511,13 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, re
   // group that was in sight is now (the layout effect above then puts the view there), so it draws those groups: not the
   // earlier messages at the place the view had, which it would measure and so move the view from that old place.
   const landed = anchor.current && messages[0]?.id !== anchor.current.first ? anchor.current : null;
+  // HT-9: the group that was first had the line with the day; when the messages before it are of that day too, the line is
+  // above them now. Its measured height goes down with it before its place is worked out, so what is in sight doesn't move.
+  if (landed && !landed.trimmed) {
+    landed.trimmed = true;
+    const was = groups.findIndex((g) => g.key === landed.first), size = virt.itemSizeCache.get(landed.first);
+    if (was > 0 && size !== undefined && !startsDay(groups, was)) virt.itemSizeCache.set(landed.first, size - DAY_LINE);
+  }
   const landedTop = landed ? sightTop(landed) : null;
   if (landedTop !== null) virt.scrollOffset = Math.max(0, landedTop);
   const rows = virt.getVirtualItems();
