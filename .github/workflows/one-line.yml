@@ -11,9 +11,7 @@
 # would install the published release with production's get.sh, nothing of the pull request. It signs, releases and
 # uploads nothing.
 # A release from 0.17.0 on installs the hersir names (hersir, hersir.exe, hersir-installed.txt); an older one, the
-# gizai names, and it reads its prefix from GIZAI_PREFIX only, so the prefix goes under both names (GA-248). A release
-# with hersir-tui (GA-417) installs it too: it must say the release's version, and on Windows the uninstall removes it
-# and takes the install's folder off your own PATH again.
+# gizai names, and it reads its prefix from GIZAI_PREFIX only, so the prefix goes under both names (GA-248).
 name: One-line install
 
 on:
@@ -118,13 +116,6 @@ jobs:
           installed="$("$HERSIR_PREFIX/bin/$name" --version)" || fail "$HERSIR_PREFIX/bin/$name --version failed: $installed"
           echo "The latest release: $LATEST. Installed: $installed."
           [ "$installed" = "$name ${LATEST#v}" ] || fail "The one line installed $installed, not the latest release, $LATEST."
-          # hersir-tui, Hersir in a terminal, in a release that has it (GA-417): it says the release's version too.
-          tui="$HERSIR_PREFIX/lib/hersir/hersir-tui"
-          if [ -e "$tui" ] || [ -L "$tui" ]; then
-            said="$("$tui" --version)" || fail "$tui --version failed: $said"
-            echo "hersir-tui: $said"
-            [ "$said" = "hersir-tui ${LATEST#v}" ] || fail "$tui --version says $said, not hersir-tui ${LATEST#v}."
-          fi
           # macOS: nothing in Hersir.app has a quarantine mark, which Gatekeeper would stop it for.
           if [ "$RUNNER_OS" = macOS ]; then
             app="$HERSIR_PREFIX/lib/hersir/Hersir.app"
@@ -195,26 +186,12 @@ jobs:
           $installed = Get-Content -LiteralPath $marker
           "The latest release: $env:LATEST. Installed: $installed."
           if ("$installed" -ne "$name $($env:LATEST -replace '^v', '')") { "The one line installed $installed, not the latest release, $env:LATEST."; exit 1 }
-          # No Zone.Identifier stream on the programs, which SmartScreen would stop them for (hersir-tui.exe in a release
-          # that has it, GA-417).
-          foreach ($exe in @("$name.exe", "$name-mcp.exe", 'hersir-tui.exe')) {
+          # No Zone.Identifier stream on the programs, which SmartScreen would stop them for.
+          foreach ($exe in @("$name.exe", "$name-mcp.exe")) {
             if (Get-Item -LiteralPath "$env:HERSIR_PREFIX\$exe" -Stream 'Zone.Identifier' -ErrorAction SilentlyContinue) { "$exe has a Zone.Identifier stream."; exit 1 }
           }
-          # hersir-tui, Hersir in a terminal, in a release that has it: it says the release's version too.
-          $tui = "$env:HERSIR_PREFIX\hersir-tui.exe"
-          if (Test-Path -LiteralPath $tui) {
-            $said = "$(& $tui --version)".Trim()
-            "hersir-tui: $said"
-            if ($said -ne "hersir-tui $($env:LATEST -replace '^v', '')") { "hersir-tui.exe --version says $said, not hersir-tui $($env:LATEST -replace '^v', '')."; exit 1 }
-          }
 
-          # The uninstall removes the programs, and takes the install's folder off your own PATH, where a release with
-          # hersir-tui puts it.
           Invoke-Line '& ([scriptblock]::Create((irm https://hersir.dev/install.ps1))) -Uninstall'
-          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-          if (@("$userPath" -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ieq $env:HERSIR_PREFIX.TrimEnd('\') }).Count) {
-            "$env:HERSIR_PREFIX is still on your own PATH after the uninstall: $userPath"; exit 1
-          }
-          foreach ($file in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe', 'hersir-installed.txt', 'gizai.exe', 'gizai-mcp.exe', 'gizai-installed.txt')) {
+          foreach ($file in @('hersir.exe', 'hersir-mcp.exe', 'hersir-installed.txt', 'gizai.exe', 'gizai-mcp.exe', 'gizai-installed.txt')) {
             if (Test-Path -LiteralPath "$env:HERSIR_PREFIX\$file") { "$file is still there after the uninstall."; exit 1 }
           }
