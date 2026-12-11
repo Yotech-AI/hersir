@@ -26,6 +26,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 
+use crate::main_chat;
+
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
 const FAKE_OUTSIDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat-outside.py");
 const WAIT: Duration = Duration::from_secs(10);
@@ -424,7 +426,10 @@ async fn a_message_you_type_in_the_same_thread_gets_the_normal_rules_again() {
     let s = served().await;
     let mut c = s.conn().await;
     let secret = s.secret.display().to_string();
-    let (thread, m) = c.ask_chief(json!({"message": attach_message(&s.secret)})).await;
+    // HT-6: the chat you both write in is yours, which ask_chief names
+    let mine = main_chat::fresh(&s.st);
+    let (thread, m) = c.ask_chief(json!({"message": attach_message(&s.secret), "thread": mine})).await;
+    assert_eq!(thread, mine);
     s.idle(&thread).await;
     assert_eq!(s.last_result(&thread, "attach_file"), (true, not_in_copies(&secret)));
     // you type in Hersir's chat in the same thread, naming a file yourself: attached, as before
@@ -512,7 +517,8 @@ async fn your_message_that_waited_behind_claude_desktops_turn_gets_the_normal_ru
     let s = served().await;
     let mut c = s.conn().await;
     s.ready_to_wait();
-    let (thread, _) = c.ask_chief(json!({"message": "FAKE_CHAT_WAIT How are things?"})).await;
+    let mine = main_chat::fresh(&s.st);
+    let (thread, _) = c.ask_chief(json!({"message": "FAKE_CHAT_WAIT How are things?", "thread": mine})).await;
     s.fake_waits().await;
     let brief = s.brief.display().to_string();
     let yours = app_chat::send_message(&s.st, Some(thread.clone()), format!("FAKE_ATTACH_TO KADE-1 Attach my brief.\n- brief: {brief}"), None,

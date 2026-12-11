@@ -13,6 +13,8 @@ use gizai_core::limits::{self, CliLimits};
 use gizai_core::model::AgentInput;
 use gizai_lib::AppState;
 
+use crate::main_chat;
+
 const AGENTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests");
 const CODEX_LOG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-core/tests/fixtures/limits-codex-rollout.jsonl");
 
@@ -221,8 +223,8 @@ async fn a_chat_turn_keeps_the_limits_for_the_account_it_ran_on_and_a_limit_it_h
     assert_eq!((two.chats, two.lead_chat), (1, false));
     assert!(block(&st, clis::CLAUDE_CODE).lead_chat, "the Team Lead's chat runs on Claude Code");
 
-    // A turn on the Team Lead's account that hit the weekly limit.
-    let (_, hit) = turn(&st, None, "FAKE_CHAT_LIMIT plan the week", None).await;
+    // A turn on the Team Lead's account, in a chat that runs on it, that hit the weekly limit.
+    let (_, hit) = turn(&st, Some(main_chat::fresh(&st)), "FAKE_CHAT_LIMIT plan the week", None).await;
     assert_ne!(hit.status, "succeeded");
     let weekly = block(&st, clis::CLAUDE_CODE).limits.into_iter().find(|l| l.key == limits::SEVEN_DAY).unwrap().reading.expect("a reading");
     assert_eq!((weekly.used_percent, weekly.status.as_deref(), weekly.run_id.as_deref()), (None, Some("rejected"), Some(hit.run_id.as_str())));

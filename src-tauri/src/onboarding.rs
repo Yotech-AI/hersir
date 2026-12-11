@@ -43,10 +43,10 @@ pub(crate) fn skip_at_start(db: &gizai_core::db::Db) {
 }
 
 /// Finish: saves your name, the team's and the agents' coding CLI (`gizai_core::onboarding::finish`), then, when the
-/// Chief can answer, starts a new chat with the welcome message (`gizai_core::onboarding::WELCOME`, or the input's own
-/// first message) as yours and the Chief's answer to it. Returns that chat's id, and a handle that resolves when the
-/// answer has ended. None when the Chief can't answer (`lead_can_chat`), or its chat couldn't start (why goes to
-/// stderr): the names and the CLI are saved all the same.
+/// Chief can answer, sends the welcome message (`gizai_core::onboarding::WELCOME`, or the input's own first message) as
+/// yours in the chat with the Chief (`chat::main_chat`, made now on a new install) and starts the Chief's answer to it.
+/// Returns that chat's id, and a handle that resolves when the answer has ended. None when the Chief can't answer
+/// (`lead_can_chat`), or its answer couldn't start (why goes to stderr): the names and the CLI are saved all the same.
 pub async fn finish(st: &AppState, input: OnboardingInput) -> Result<Option<(String, tokio::task::JoinHandle<TurnSummary>)>, String> {
     let st2 = st.clone();
     let first = core_onboarding::first_message(&input).to_string();

@@ -792,6 +792,10 @@ pub async fn list_chat_threads(st: State<'_, AppState>, limit: Option<usize>) ->
 pub async fn get_chat_thread(st: State<'_, AppState>, thread_id: String) -> R<gizai_core::chat::ChatThread> {
     off(&st, move |st| gizai_core::chat::get_thread(&st.db, &thread_id).map_err(e)).await
 }
+/// HT-6: the one chat you write in (`chat::main_chat`): the same one each time, also after a restart, and made when you wrote
+/// in no chat yet. Every other chat is an earlier chat, there to read.
+#[tauri::command]
+pub async fn main_chat(st: State<'_, AppState>) -> R<gizai_core::chat::ChatThread> { off(&st, chat::main_chat).await }
 /// Chat → Pinned (GA-257): the pinned chats, the most recently pinned first, also those older than the ones in Recent.
 #[tauri::command]
 pub async fn pinned_chats(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::ChatThread>> {
@@ -837,9 +841,10 @@ pub async fn chat_messages_page(st: State<'_, AppState>, thread_id: String, limi
     -> R<gizai_core::chat::MessagesPage> {
     off(&st, move |st| gizai_core::chat::messages_page(&st.db, &thread_id, limit, before.as_deref(), after.as_deref()).map_err(e)).await
 }
-/// Sends a message (in a new thread when `thread_id` is None, which runs on `cli` when one was picked under the text box)
-/// with the `files` added to it (paths; the text may be empty then) and starts the Chief's answer; while it is
-/// answering in the thread, the message is queued with its files. Returns the thread id.
+/// Sends a message in the main chat (`main_chat`), which `thread_id` names or leaves out (None; then `cli` is the Runs on
+/// picked with it), with the `files` added to it (paths; the text may be empty then) and starts the Chief's answer; while it
+/// is answering in the thread, the message is queued with its files. An earlier chat is refused (`chat::EARLIER_CHAT`).
+/// Returns the thread id.
 #[tauri::command]
 pub async fn send_chat(st: State<'_, AppState>, thread_id: Option<String>, text: String, cli: Option<String>, files: Option<Vec<String>>) -> R<String> {
     let (id, _done) = chat::send_with_files(&st, thread_id, text, cli, files.unwrap_or_default(), None).await?;

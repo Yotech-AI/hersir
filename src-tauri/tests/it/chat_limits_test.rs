@@ -17,6 +17,8 @@ use gizai_lib::runs::{self, Settings};
 use gizai_lib::{AppState, board, chat as app_chat, mcp};
 use serde_json::json;
 
+use crate::main_chat;
+
 const RUN_FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
 const MIN: i64 = 60_000;
 
@@ -232,7 +234,7 @@ async fn a_chat_answer_stops_at_the_tool_calls_in_settings_and_the_chat_says_so_
 
     // 20 tool calls and 30 minutes: 20 calls are fine, the 21st stops the answer
     t.chat_limits(30, 20);
-    let (thread, s) = t.answer(None, "FAKE_CALLS=20 set up the cards").await;
+    let (thread, s) = t.answer(Some(main_chat::fresh(&t.st)), "FAKE_CALLS=20 set up the cards").await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     assert!(t.notes(&thread).is_empty(), "{:?}", t.notes(&thread));
     let (again, s) = t.answer(Some(thread.clone()), "FAKE_CALLS=21 and the next ones").await;

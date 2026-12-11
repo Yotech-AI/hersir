@@ -24,6 +24,8 @@ use gizai_lib::mcp_servers::{SecretLine, ServerInput};
 use gizai_lib::{AppState, chat as app_chat, mcp, notifications, pending, tools};
 use serde_json::{Value, json};
 
+use crate::main_chat;
+
 const FAKE_OUTSIDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat-outside.py");
 const FAKE_CHAT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
 
@@ -138,8 +140,9 @@ impl T {
         app_chat::mark_outside(&self.st, &id, OTUS);
         id
     }
+    /// Your message in `thread`, or in a new chat (None), and its answer: the chat's id.
     async fn turn(&self, thread: Option<String>, text: &str) -> String {
-        let (id, done) = app_chat::send(&self.st, thread, text.to_string(), None).await.unwrap();
+        let (id, done) = app_chat::send(&self.st, main_chat::in_chat(&self.st, thread), text.to_string(), None).await.unwrap();
         let s = tokio::time::timeout(Duration::from_secs(30), done).await.expect("turn finished").unwrap();
         assert_eq!(s.status, "succeeded", "{text}: {s:?}");
         id

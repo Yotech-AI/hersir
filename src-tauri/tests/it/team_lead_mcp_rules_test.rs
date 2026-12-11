@@ -23,6 +23,8 @@ use gizai_lib::mcp_servers::{SecretLine, ServerInput};
 use gizai_lib::{AppState, chat as app_chat, mcp, tools};
 use serde_json::{Value, json};
 
+use crate::main_chat;
+
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat-outside.py");
 const FAKE_MCP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-mcp.py");
 const FAKE_MCP_CHAT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-mcp-chat.py");
@@ -423,7 +425,8 @@ fn with_socket(t: &T) -> tokio::task::JoinHandle<()> {
 }
 
 async fn turn(st: &AppState, thread: Option<String>, text: &str) -> (String, app_chat::TurnSummary) {
-    let (id, done) = app_chat::send(st, thread, text.into(), None).await.unwrap();
+    // None: in a new chat
+    let (id, done) = app_chat::send(st, main_chat::in_chat(st, thread), text.into(), None).await.unwrap();
     let summary = tokio::time::timeout(Duration::from_secs(30), done).await.expect("turn finished").unwrap();
     (id, summary)
 }

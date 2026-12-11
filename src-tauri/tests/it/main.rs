@@ -62,11 +62,14 @@ mod git_folder_flow_test;
 mod glass_support_test;
 mod hand_flow_test;
 mod housekeeping_flow_test;
+mod ht6_main_chat_test;
 mod lead_files_test;
 mod lead_merge_test;
 mod limits_flow_test;
 mod login_path_other_systems_test;
 mod logs_test;
+// HT-6 QA: which chat is the one you write in, for tests that need more than one.
+mod main_chat;
 mod mcp_pipe_test;
 mod mcp_run_flow_test;
 mod mcp_settings_test;

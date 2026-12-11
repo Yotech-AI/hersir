@@ -217,7 +217,8 @@ pub fn create_thread(db: &Db, you: &str, agent_id: &str, first_text: &str) -> Re
     create_thread_on(db, you, agent_id, first_text, None)
 }
 
-/// A new chat of yours that runs on `cli` (picked under the text box before its first message); None: on the Chief's.
+/// A new chat of yours that runs on `cli`; None: on the Chief's. HT-6: the app makes none with this, as you write in one chat
+/// (`main_thread`); tests and examples do.
 pub fn create_thread_on(db: &Db, you: &str, agent_id: &str, first_text: &str, cli: Option<&str>) -> Result<String> {
     let title = title_from(first_text);
     let cli = chat_cli(db, cli)?;
@@ -237,6 +238,80 @@ fn insert_thread(w: &Writer, you: &str, agent_id: &str, title: &str, cli: Option
     Ok(id)
 }
 
+/// HT-6: the title of a main chat that had to be made (`main_thread`); a chat you had already keeps its own.
+pub const WITH_THE_CHIEF: &str = "Chat with the Chief";
+
+/// HT-6: the setting that holds the id of the one chat you write in (`main_thread`), so it stays that chat after a restart and
+/// when you rename it.
+pub const MAIN_CHAT: &str = "main_chat";
+
+/// HT-6: the one chat you write in: the one kept for it before (`MAIN_CHAT`). The first time, and when that one was deleted
+/// since, it is the chat you wrote in last (`last_written_thread`), else, in the same write, a new chat of yours with the Chief
+/// `agent_id`, titled `WITH_THE_CHIEF`. Every other chat is an earlier chat, there to read. Returns its id and whether it is
+/// new.
+pub fn main_thread(db: &Db, you: &str, agent_id: &str) -> Result<(String, bool)> {
+    // Every message you send asks for it: once it is kept, that only reads.
+    if let Some(id) = db.read(kept_main_thread)? {
+        return Ok((id, false));
+    }
+    db.write(Some(you), |w| {
+        let (id, is_new) = match main_thread_in(w.conn())? {
+            Some(id) => (id, false),
+            None => (insert_thread(w, you, agent_id, WITH_THE_CHIEF, None)?, true),
+        };
+        crate::settings::set_in(w, MAIN_CHAT, &id)?;
+        Ok((id, is_new))
+    })
+}
+
+/// HT-6: the id of the chat `main_thread` gives, without keeping or making one. None: you wrote in no chat yet, so
+/// `main_thread` would make it.
+pub fn main_thread_id(db: &Db) -> Result<Option<String>> {
+    db.read(main_thread_in)
+}
+
+/// `main_thread_id` on a connection that is open already.
+fn main_thread_in(c: &rusqlite::Connection) -> Result<Option<String>> {
+    match kept_main_thread(c)? {
+        Some(id) => Ok(Some(id)),
+        None => last_written_thread(c),
+    }
+}
+
+/// The chat `MAIN_CHAT` names, when it exists.
+fn kept_main_thread(c: &rusqlite::Connection) -> Result<Option<String>> {
+    if_there(c, crate::settings::get_in(c, MAIN_CHAT)?)
+}
+
+/// The chat of yours you wrote in last: the one with your newest message, sent or waiting in its queue. Not a chat the Chief
+/// started, the one from Claude Desktop or one of the Chief in the terminal, and a message Claude Desktop sent in one of
+/// your chats isn't one you wrote. None: you wrote in none.
+fn last_written_thread(c: &rusqlite::Connection) -> Result<Option<String>> {
+    let mut others: Vec<String> = named_terminal_chats(c)?.into_values().collect();
+    for key in [DESKTOP_CHAT, TERMINAL_CHAT] {
+        others.extend(crate::settings::get_in::<String>(c, key)?);
+    }
+    Ok(c.query_row(
+        "SELECT t.id FROM chat_threads t
+           JOIN (SELECT thread_id, created_at, meta_json FROM chat_messages WHERE role = 'user' AND deleted_at IS NULL
+                 UNION ALL
+                 SELECT thread_id, created_at, meta_json FROM chat_queue) m ON m.thread_id = t.id
+          WHERE t.deleted_at IS NULL AND t.kind IS NULL AND t.id NOT IN (SELECT value FROM json_each(?1))
+            AND json_extract(m.meta_json, '$.from') IS NOT ?2
+          ORDER BY m.created_at DESC, t.rowid DESC LIMIT 1",
+        rusqlite::params![serde_json::to_string(&others)?, CLAUDE_DESKTOP], |r| r.get(0)).optional()?)
+}
+
+/// `id`, when it is a chat that isn't deleted.
+fn if_there(c: &rusqlite::Connection, id: Option<String>) -> Result<Option<String>> {
+    let Some(id) = id else { return Ok(None) };
+    match get_thread_in(c, &id) {
+        Ok(()) => Ok(Some(id)),
+        Err(Error::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// GA-342: the title of the chat Claude Desktop's ask_chief writes in when it names no chat (`desktop_thread`).
 pub const FROM_CLAUDE_DESKTOP: &str = "From Claude Desktop";
 
@@ -249,18 +324,23 @@ pub const DESKTOP_CHAT: &str = "claude_desktop_chat";
 /// deleted since is replaced by a new one. Returns its id and whether it is new.
 pub fn desktop_thread(db: &Db, you: &str, agent_id: &str) -> Result<(String, bool)> {
     db.write(Some(you), |w| {
-        let kept: Option<String> = crate::settings::get_in(w.conn(), DESKTOP_CHAT)?;
-        if let Some(id) = kept {
-            match get_thread_in(w.conn(), &id) {
-                Ok(()) => return Ok((id, false)),
-                Err(Error::NotFound(_)) => {}
-                Err(e) => return Err(e),
-            }
+        if let Some(id) = kept_desktop_thread(w.conn())? {
+            return Ok((id, false));
         }
         let id = insert_thread(w, you, agent_id, FROM_CLAUDE_DESKTOP, None)?;
         crate::settings::set_in(w, DESKTOP_CHAT, &id)?;
         Ok((id, true))
     })
+}
+
+/// HT-6: the chat from Claude Desktop (`desktop_thread`), when there is one (it was made and isn't deleted): its id.
+pub fn desktop_thread_id(db: &Db) -> Result<Option<String>> {
+    db.read(kept_desktop_thread)
+}
+
+/// The chat `DESKTOP_CHAT` names, when it exists.
+fn kept_desktop_thread(c: &rusqlite::Connection) -> Result<Option<String>> {
+    if_there(c, crate::settings::get_in(c, DESKTOP_CHAT)?)
 }
 
 /// GA-407: the title of the chat of the Chief in the terminal (`terminal_thread`), word for word as the card has it.
@@ -361,16 +441,10 @@ fn named_terminal_chats(c: &rusqlite::Connection) -> Result<std::collections::BT
 /// The chat `TERMINAL_CHAT` names for the default session (`name` None), or `TERMINAL_CHATS` for the one named `name` in
 /// any case, when it exists.
 fn kept_terminal_thread(c: &rusqlite::Connection, name: Option<&str>) -> Result<Option<String>> {
-    let kept = match name {
-        None => crate::settings::get_in::<String>(c, TERMINAL_CHAT)?,
+    if_there(c, match name {
+        None => crate::settings::get_in(c, TERMINAL_CHAT)?,
         Some(n) => named_terminal_chats(c)?.remove(&n.to_lowercase()),
-    };
-    let Some(id) = kept else { return Ok(None) };
-    match get_thread_in(c, &id) {
-        Ok(()) => Ok(Some(id)),
-        Err(Error::NotFound(_)) => Ok(None),
-        Err(e) => Err(e),
-    }
+    })
 }
 
 /// GA-351: who a message of yours came from, in its meta (`from`), when it came from Claude Desktop's ask_chief: saved as

@@ -378,14 +378,14 @@ async fn ask_chief_without_a_thread_makes_the_chat_from_claude_desktop_the_first
     assert_ne!(m1, m2);
     s.idle(&thread).await;
     assert_eq!(s.desktop_chats(), 1);
-    // Hersir's chat list shows it, and you carry on with it there
+    // Hersir's chat list shows it, there to read: your own message there is refused (HT-6) and changes nothing
     let listed = chat::list_threads(&s.st.db).unwrap();
     assert_eq!(listed.iter().map(|t| (t.id.as_str(), t.title.as_str())).collect::<Vec<_>>(), [(thread.as_str(), FROM_CLAUDE_DESKTOP)]);
-    let (same, done) = app_chat::send(&s.st, Some(thread.clone()), "From Hersir now".into(), None).await.unwrap();
-    assert_eq!(same, thread);
-    assert_eq!(tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap().status, "succeeded");
-    assert_eq!(s.messages(&thread).iter().filter(|m| m.0 == "user").map(|m| m.2.as_str()).collect::<Vec<_>>(),
-               ["What is going on?", "And now?", "From Hersir now"]);
+    let before = dump(&s.st);
+    let e = app_chat::send(&s.st, Some(thread.clone()), "From Hersir now".into(), None).await.err().expect("refused");
+    assert_eq!(e, "This is an earlier chat. Write in the chat with the Chief.");
+    assert_eq!(dump(&s.st), before);
+    assert_eq!(s.messages(&thread).iter().filter(|m| m.0 == "user").map(|m| m.2.as_str()).collect::<Vec<_>>(), ["What is going on?", "And now?"]);
     // renamed in Hersir: still the same chat
     chat::rename_thread(&s.st.db, &s.st.you_id, &thread, "Desktop questions").unwrap();
     let (renamed, _) = c.ask_chief(json!({"message": "Still there?"})).await;

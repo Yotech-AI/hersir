@@ -118,7 +118,7 @@ async fn a_chat_turn_runs_tools_and_saves_the_conversation() {
     assert!(run.outcome.is_none(), "a chat turn has no task outcome");
     let th = chat::get_thread(&t.st.db, &thread).unwrap();
     assert!(th.session_id.is_some());
-    assert_eq!(th.title, "create task Chat probe task in KADE");
+    assert_eq!(th.title, "Chat with the Chief", "HT-6: the one chat you write in");
     // the flags Claude Code got
     let argv: Vec<String> = serde_json::from_value(t.calls()[0]["argv"].clone()).unwrap();
     for f in ["--restricted", "--include-partial-messages", "--strict-mcp-config", "--session-id"] {
@@ -202,8 +202,15 @@ async fn a_second_message_while_working_is_queued() {
     assert_eq!(same, thread);
     assert_eq!(queued.await.unwrap().status, "queued");
     assert_eq!(chat::queue(&t.st.db, &thread).unwrap().iter().map(|q| q.body_md.as_str()).collect::<Vec<_>>(), ["another"]);
-    // another thread is fine meanwhile
-    let (_, other) = t.turn(None, "separate chat").await;
+    // HT-6: one that names no chat goes in the same chat, so it waits there too
+    let (same, s) = t.turn(None, "and one more").await;
+    assert_eq!((same.as_str(), s.status.as_str()), (thread.as_str(), "queued"));
+    assert_eq!(chat::queue(&t.st.db, &thread).unwrap().iter().map(|q| q.body_md.as_str()).collect::<Vec<_>>(), ["another", "and one more"]);
+    // the chat From Claude Desktop is answered meanwhile
+    let (desktop, _) = chat::desktop_thread(&t.st.db, &t.st.you_id, &t.lead).unwrap();
+    let sent = app_chat::send_from_desktop(&t.st, desktop.clone(), "separate chat".into()).await.unwrap();
+    assert_eq!(sent.thread_id, desktop);
+    let other = tokio::time::timeout(std::time::Duration::from_secs(30), sent.done).await.expect("turn finished").unwrap();
     assert_eq!(other.status, "succeeded");
     app_chat::stop(&t.st, &thread);
     let s = tokio::time::timeout(std::time::Duration::from_secs(15), done).await.unwrap().unwrap();

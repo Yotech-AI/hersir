@@ -14,6 +14,8 @@ use gizai_core::{chat, clients, docs, projects, runs as core_runs, settings, tas
 use gizai_lib::{AppState, board, chat as app_chat, mcp, tools};
 use serde_json::{Value, json};
 
+use crate::main_chat;
+
 const CHAT_FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
 const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
 const FAKE_CLI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-cli.sh");
@@ -57,8 +59,9 @@ async fn setup() -> T {
 }
 
 impl T {
+    /// Your message in `thread`, or in a new chat (None), and its answer.
     async fn turn(&self, thread: Option<String>, text: &str) -> (String, app_chat::TurnSummary) {
-        let (id, done) = app_chat::send(&self.st, thread, text.into(), None).await.unwrap();
+        let (id, done) = app_chat::send(&self.st, main_chat::in_chat(&self.st, thread), text.into(), None).await.unwrap();
         let s = tokio::time::timeout(Duration::from_secs(30), done).await.expect("turn finished").unwrap();
         assert_eq!(s.status, "succeeded", "{s:?}");
         (id, s)

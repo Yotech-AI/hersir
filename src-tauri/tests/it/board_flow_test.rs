@@ -12,6 +12,8 @@ use gizai_core::{board as core_board, chat, comments, ids, projects, runs as cor
 use gizai_lib::{AppState, board, chat as app_chat, mcp, runs, tools};
 use serde_json::{Value, json};
 
+use crate::main_chat;
+
 const CHAT_FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
 const RUN_FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
 const MIN: i64 = 60_000;
@@ -332,7 +334,7 @@ async fn in_a_check_attach_file_agent_settings_and_moves_to_review_deploy_or_don
 // ---- Your reply in a Team Lead chat ----
 
 #[tokio::test]
-async fn your_reply_answers_a_team_lead_chat_and_its_prompt_says_the_lead_started_it_with_the_cards_now() {
+async fn your_reply_in_a_chat_the_chief_started_is_refused_and_one_that_is_your_chat_tells_the_chief_it_started_it_with_the_cards_now() {
     let t = setup().await;
     let card = t.loose("Export invoices");
     tasks::update(&t.st.db, &t.st.you_id, &card, TaskPatch { hold: Some("needs_decision".into()), hold_reason: Some("CSV or JSON?".into()), ..Default::default() }).unwrap();
@@ -340,6 +342,14 @@ async fn your_reply_answers_a_team_lead_chat_and_its_prompt_says_the_lead_starte
         "body_md": "The Backend Agent asks CSV or JSON. I recommend JSON."})).await.unwrap();
     let id = c["chat"]["id"].as_str().unwrap().to_string();
     assert!(chat::get_thread(&t.st.db, &id).unwrap().waiting);
+    // HT-6: it is there to read. Your reply is refused, and the question waits as it did
+    let e = app_chat::send(&t.st, Some(id.clone()), "Go with JSON".into(), None).await.err().expect("refused");
+    assert_eq!(e, "This is an earlier chat. Write in the chat with the Chief.");
+    assert!(chat::get_thread(&t.st.db, &id).unwrap().waiting, "still in the Inbox");
+    assert!(chat::messages(&t.st.db, &id).unwrap().iter().all(|m| m.role != "user"), "nothing saved there");
+    assert!(t.calls().is_empty(), "no answer started");
+    // what the Chief is told in such a chat, when it is the one you write in
+    main_chat::write_in(&t.st, &id);
     let (same, done) = app_chat::send(&t.st, Some(id.clone()), "Go with JSON".into(), None).await.unwrap();
     assert_eq!(same, id);
     let s = tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap();

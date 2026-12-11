@@ -669,11 +669,50 @@ struct NewTurn {
 
 const ANSWERING: &str = "The Chief is still answering in this chat: wait for it, or press Stop";
 
+/// Why no chat can start: no agent is the Chief.
+const NO_CHIEF: &str = "Set up the Chief first: an agent with Chat turned on (Team page → Add agent).";
+
+/// HT-6: why a message can't go in a chat that isn't the one you write in (`main_chat`), word for word as the card has it.
+pub const EARLIER_CHAT: &str = "This is an earlier chat. Write in the chat with the Chief.";
+
+/// HT-6: the one chat you write in, the same one each time (`gizai_core::chat::main_thread`). Only a chat that has to be made
+/// needs a Chief: without one you still get the chat you have.
+pub fn main_chat(st: &AppState) -> Result<ChatThread, String> {
+    let id = match team::chat_agent(&st.db).map_err(|e| e.to_string())? {
+        Some(chief) => keep_main(st, &chief.actor_id)?,
+        None => chat::main_thread_id(&st.db).map_err(|e| e.to_string())?.ok_or(NO_CHIEF)?,
+    };
+    chat::get_thread(&st.db, &id).map_err(|e| e.to_string())
+}
+
+/// The main chat's id (`main_chat`), kept from now on, and made for the Chief `chief` when you wrote in no chat yet: the
+/// window hears of one that was made.
+fn keep_main(st: &AppState, chief: &str) -> Result<String, String> {
+    let (id, is_new) = chat::main_thread(&st.db, &st.you_id, chief).map_err(|e| e.to_string())?;
+    if is_new {
+        (st.notify)(Note::RowsChanged("chat_threads"));
+    }
+    Ok(id)
+}
+
+/// HT-6: whether a message can go in the chat: only in the main one (`main_chat`). Every other chat is an earlier one, there
+/// to read (`EARLIER_CHAT`). `desktop`: the message is Claude Desktop's, so the chat From Claude Desktop, where it writes, will
+/// do too.
+fn not_earlier(st: &AppState, thread_id: &str, desktop: bool) -> Result<(), String> {
+    let is_it = |id: gizai_core::Result<Option<String>>| id.map(|id| id.as_deref() == Some(thread_id)).map_err(|e| e.to_string());
+    if is_it(chat::main_thread_id(&st.db))? || (desktop && is_it(chat::desktop_thread_id(&st.db))?) {
+        return Ok(());
+    }
+    // A chat that isn't there says so.
+    chat::get_thread(&st.db, thread_id).map_err(|e| e.to_string())?;
+    Err(EARLIER_CHAT.into())
+}
+
 /// The Chief (the agent with Chat on) when it can answer now: it isn't paused, and hasn't used its monthly budget. Else why
 /// not, in the words Hersir's chat uses. GA-407: the Chief in the terminal is checked the same way.
 pub(crate) fn ready_chief(st: &AppState) -> Result<Member, String> {
     let agent = team::chat_agent(&st.db).map_err(|e| e.to_string())?
-        .ok_or("Set up the Chief first: an agent with Chat turned on (Team page → Add agent).")?;
+        .ok_or(NO_CHIEF)?;
     if agent.status != "active" {
         return Err(format!("{} is paused: resume it to chat", agent.name));
     }
@@ -687,15 +726,15 @@ pub(crate) fn ready_chief(st: &AppState) -> Result<Member, String> {
     Ok(agent)
 }
 
-/// Checks that the Chief can answer now and finds what the turn runs on: `thread`'s Runs on, or for a new chat
-/// `new_cli` (picked under the text box before its first message), else the Chief's.
+/// Checks that the Chief can answer now and finds what the turn runs on: `new_cli` (Runs on, picked with a message that
+/// names no chat, `send_on`), else `thread`'s Runs on, else the Chief's.
 fn prepare(st: &AppState, thread: Option<&ChatThread>, new_cli: Option<&str>, bin_override: Option<String>) -> Result<Plan, String> {
     let agent = ready_chief(st)?;
     // The chat's own CLI (another account, say), else the Chief's; chat needs Claude Code's MCP and stream support.
     let new_cli = new_cli.filter(|c| !c.trim().is_empty());
-    let cli = match (thread, new_cli) {
-        (Some(t), _) => chat::runs_on(&st.db, t, agent.adapter.as_deref()),
-        (None, Some(id)) => core_clis::get(&st.db, id),
+    let cli = match (new_cli, thread) {
+        (Some(id), _) => core_clis::get(&st.db, id),
+        (None, Some(t)) => chat::runs_on(&st.db, t, agent.adapter.as_deref()),
         (None, None) => core_clis::get(&st.db, agent.adapter.as_deref().unwrap_or_default()),
     }.map_err(|e| e.to_string())?;
     if core_clis::chat_problem(&cli).is_some() {
@@ -764,17 +803,17 @@ fn start_chain(st: &AppState, thread_id: &str, plan: Plan, new: NewTurn, bin_ove
     })
 }
 
-/// Sends `text` in a thread (a new one when None) and starts the Chief's answer. Returns the thread id at once,
-/// and a handle that resolves when the answer has ended, together with the answers to messages queued meanwhile (the
-/// last one's summary). While the Chief is answering in the thread, the message waits in its queue instead
-/// (status "queued").
+/// Sends `text` in the main chat (`main_chat`), which `thread_id` names or leaves out (None), and starts the Chief's answer.
+/// Any other chat is refused (`EARLIER_CHAT`). Returns the thread id at once, and a handle that resolves when the answer
+/// has ended, together with the answers to messages queued meanwhile (the last one's summary). While the Chief is
+/// answering in the thread, the message waits in its queue instead (status "queued").
 pub async fn send(st: &AppState, thread_id: Option<String>, text: String, bin_override: Option<String>)
     -> Result<(String, tokio::task::JoinHandle<TurnSummary>), String> {
     send_on(st, thread_id, text, None, bin_override).await
 }
 
-/// `send`, and a new chat runs on `cli` (Runs on, picked under the text box before its first message; None: the
-/// Chief's). An existing chat keeps its own Runs on (`set_cli`): `cli` is ignored there.
+/// `send`, and with a message that names no chat the main chat runs on `cli` from now on (Runs on, picked under New chat's
+/// text box); None: on what it ran on. With a message that names the chat, `cli` is ignored: `set_cli` changes it there.
 pub async fn send_on(st: &AppState, thread_id: Option<String>, text: String, cli: Option<String>, bin_override: Option<String>)
     -> Result<(String, tokio::task::JoinHandle<TurnSummary>), String> {
     send_with_files(st, thread_id, text, cli, vec![], bin_override).await
@@ -815,9 +854,11 @@ pub async fn send_from_desktop(st: &AppState, thread_id: String, text: String) -
 /// `send_message` for a message with details (`meta`), which it keeps sent or queued.
 async fn send_marked(st: &AppState, thread_id: Option<String>, text: String, cli: Option<String>, files: Vec<String>,
                      bin_override: Option<String>, meta: Option<serde_json::Value>) -> Result<Sent, String> {
-    // GA-407: the chat of the Chief in the terminal is answered there (contract C2)
+    let named = thread_id.is_some();
     if let Some(id) = &thread_id {
+        // GA-407: the chat of the Chief in the terminal is answered there (contract C2)
         crate::chief_terminal::not_its_chat(st, id)?;
+        not_earlier(st, id, chat::from_desktop(meta.as_ref()))?;
     }
     let text = text.trim().to_string();
     if text.is_empty() && files.is_empty() {
@@ -826,6 +867,12 @@ async fn send_marked(st: &AppState, thread_id: Option<String>, text: String, cli
     if crate::runs::is_closing(st) {
         return Err("Hersir is quitting".into());
     }
+    // HT-6: one that names no chat goes in the main chat too, which is made below when you wrote in no chat yet.
+    let thread_id = match thread_id {
+        Some(id) => Some(id),
+        None => chat::main_thread_id(&st.db).map_err(|e| e.to_string())?,
+    };
+    let cli = cli.filter(|c| !named && !c.trim().is_empty());
     let thread = match &thread_id {
         Some(id) => Some(chat::get_thread(&st.db, id).map_err(|e| e.to_string())?),
         None => None,
@@ -835,24 +882,27 @@ async fn send_marked(st: &AppState, thread_id: Option<String>, text: String, cli
     if let Some(id) = &thread_id {
         let live = st.chat.live.lock().unwrap();
         if live.contains_key(id) {
+            if let Some(cli) = &cli {
+                chat::set_cli(&st.db, &st.you_id, id, Some(cli)).map_err(|e| e.to_string())?;
+            }
             let q = chat::enqueue_with_meta(&st.db, &st.you_id, id, &text, &blobs, meta.as_ref()).map_err(|e| e.to_string())?;
             drop(live);
+            if cli.is_some() {
+                (st.notify)(Note::RowsChanged("chat_threads"));
+            }
             (st.notify)(Note::ChatChanged);
             return Ok(Sent { thread_id: id.clone(), message_id: q.id, done: queued() });
         }
     }
-    let plan = prepare(st, thread.as_ref(), if thread.is_none() { cli.as_deref() } else { None }, bin_override.clone())?;
+    let plan = prepare(st, thread.as_ref(), cli.as_deref(), bin_override.clone())?;
     let thread_id = match thread_id {
-        Some(id) => id,
-        None => {
-            // A message of files only is named after them.
-            let names = blobs.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ");
-            let title = if text.is_empty() { names.as_str() } else { text.as_str() };
-            let id = chat::create_thread_on(&st.db, &st.you_id, &plan.agent.actor_id, title, cli.as_deref()).map_err(|e| e.to_string())?;
-            (st.notify)(Note::RowsChanged("chat_threads"));
-            id
-        }
+        Some(id) if named => id,
+        _ => keep_main(st, &plan.agent.actor_id)?,
     };
+    if let Some(cli) = &cli {
+        chat::set_cli(&st.db, &st.you_id, &thread_id, Some(cli)).map_err(|e| e.to_string())?;
+        (st.notify)(Note::RowsChanged("chat_threads"));
+    }
     if let Some(q) = begin_or_queue(st, &thread_id, Some((&text, &blobs, meta.as_ref())))? {
         return Ok(Sent { thread_id, message_id: q.id, done: queued() });
     }
@@ -1012,8 +1062,10 @@ pub fn remove_queued(st: &AppState, id: &str) -> Result<(), String> {
 
 /// Send now on a chat's queue: every queued message goes, together in one turn and in the order written, on the chat's
 /// Runs on as it is now. While the Chief is answering, they go when that answer is done instead (status "queued").
+/// HT-6: refused in an earlier chat, as a message is (`not_earlier`); Claude Desktop's go in its own chat.
 pub async fn send_queue(st: &AppState, thread_id: &str, bin_override: Option<String>) -> Result<tokio::task::JoinHandle<TurnSummary>, String> {
     crate::chief_terminal::not_its_chat(st, thread_id)?;
+    not_earlier(st, thread_id, true)?;
     if crate::runs::is_closing(st) {
         return Err("Hersir is quitting".into());
     }
@@ -1083,10 +1135,12 @@ pub fn set_cli(st: &AppState, thread_id: &str, cli: Option<&str>) -> Result<Chat
 }
 
 /// Answer on <CLI>, under a note that an answer hit a usage limit (`note_id`): the chat runs on `cli` from now on, and
-/// the messages of that answer go again there, in a new session that gets the conversation handed over.
+/// the messages of that answer go again there, in a new session that gets the conversation handed over. HT-6: refused in an
+/// earlier chat, as Send now is (`send_queue`).
 pub async fn answer_on(st: &AppState, thread_id: &str, cli: &str, note_id: &str, bin_override: Option<String>)
     -> Result<tokio::task::JoinHandle<TurnSummary>, String> {
     crate::chief_terminal::not_its_chat(st, thread_id)?;
+    not_earlier(st, thread_id, true)?;
     if crate::runs::is_closing(st) {
         return Err("Hersir is quitting".into());
     }

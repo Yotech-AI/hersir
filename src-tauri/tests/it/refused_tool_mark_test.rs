@@ -24,6 +24,8 @@ use gizai_lib::mcp_servers::{SecretLine, ServerInput};
 use gizai_lib::{AppState, chat as app_chat, mcp, pending, tools};
 use serde_json::{Value, json};
 
+use crate::main_chat;
+
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat-outside.py");
 
 /// The shim binary: target/debug/hersir-mcp, which the crate gizai-mcp builds (built here when missing).
@@ -209,8 +211,9 @@ impl T {
         gizai_lib::mcp_servers::save_cli_tools(&self.st, &self.lead, CliTools { web_search: true, web_fetch: true, web_trusted: false, ..Default::default() })
             .unwrap();
     }
+    /// Your message in `thread`, or in a new chat (None), and its answer: the chat's id.
     async fn turn(&self, thread: Option<String>, text: &str) -> String {
-        let (id, done) = app_chat::send(&self.st, thread, text.to_string(), None).await.unwrap();
+        let (id, done) = app_chat::send(&self.st, main_chat::in_chat(&self.st, thread), text.to_string(), None).await.unwrap();
         let s = tokio::time::timeout(Duration::from_secs(30), done).await.expect("turn finished").unwrap();
         assert_eq!(s.status, "succeeded", "{text}: {s:?}");
         id

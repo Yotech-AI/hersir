@@ -5,6 +5,8 @@
 // runs: never the real Claude Code, npx, Chrome DevTools MCP, a browser or a browser profile. Also Settings → MCP
 // servers' built-in browser, the Team Lead's rules, Codex and Gemini, and Stop, the tool cap and quitting ending the
 // browser the server started in a process group of its own.
+#[path = "it/main_chat.rs"]
+mod main_chat;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -611,7 +613,7 @@ async fn after_a_chat_answer_used_a_web_tool_or_the_browser_the_acting_tools_are
     for tool in ["WebSearch", "WebFetch", "mcp__chrome-devtools__navigate_page"] {
         assert!(app_chat::is_outside_tool(tool), "{tool}");
         let pause = r#"CALL set_agent_status {"agent": "Backend Agent", "status": "paused"}"#;
-        let (thread, done) = app_chat::send(st, None, format!("OUTSIDE OUTSIDE_TOOL={tool} Look it up, then {pause}"), None).await.unwrap();
+        let (thread, done) = app_chat::send(st, Some(main_chat::fresh(st)), format!("OUTSIDE OUTSIDE_TOOL={tool} Look it up, then {pause}"), None).await.unwrap();
         let s = tokio::time::timeout(Duration::from_secs(30), done).await.expect("turn finished").unwrap();
         assert_eq!(s.status, "succeeded", "{tool}: {s:?}");
         let msgs: Vec<(String, bool, String)> = gizai_core::chat::messages(&st.db, &thread).unwrap().into_iter().filter(|m| m.role == "tool").map(|m| {
