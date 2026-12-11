@@ -507,7 +507,6 @@ fn over_remote_every_chat_has_outside_tool_null_with_auto_and_its_mark_with_ask(
     let marked = chat::create_thread(&st.db, &st.you_id, &lead, "Release notes from Otus").unwrap();
     chat::mark_outside(&st.db, &marked, OTUS).unwrap();
     let plain = chat::create_thread(&st.db, &st.you_id, &lead, "Release plan").unwrap();
-    chat::set_pinned(&st.db, &marked, true).unwrap();
     let app = tauri::test::mock_builder().manage(st.clone()).build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
     let handler = dispatch::handler(dispatch::tauri_runner(app.handle().clone()));
     let mac = |scope: &str| Caller { device_id: "0198c0de-0000-7000-8000-00000000a11c".into(), name: "MacBook".into(), scope: scope.into() };
@@ -543,9 +542,4 @@ fn over_remote_every_chat_has_outside_tool_null_with_auto_and_its_mark_with_ask(
             assert_eq!(v, &want, "Ask, {scope}: {what}");
         }
     }
-    // the pinned chats, as the window's sidebar reads them
-    set(true);
-    assert!(chat::pinned_threads(&st.db).unwrap().iter().all(|c| c.outside_tool.is_none()));
-    set(false);
-    assert_eq!(chat::pinned_threads(&st.db).unwrap()[0].outside_tool.as_deref(), Some(OTUS));
 }

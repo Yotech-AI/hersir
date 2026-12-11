@@ -2,7 +2,7 @@
 // identifier and title (a card chip), its column and OK, which takes the hold off as Clear hold on the card does
 // (updateTask(id, { hold: "" })). The section shows when only cards wait; Approve all shows when two or more things wait
 // there, runs the waiting calls and then takes the listed cards' holds off. And the line above the text box of a chat that
-// used a tool from outside Hersir, with New chat. Rendered to HTML on the server with the conversation handed in; the
+// used a tool from outside Hersir. Rendered to HTML on the server with the conversation handed in; the
 // buttons' handlers are called from the elements PendingActions returns (usePending is a stand-in that runs the call).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -323,11 +323,11 @@ describe("in the chat", () => {
     expect(g.indexOf('aria-label="Waiting for your OK"')).toBeGreaterThan(g.indexOf("ANSWER-TWO"));
   });
 
-  it("shows the line about the outside tool above the text box, word for word, with New chat", () => {
+  it("shows the line about the outside tool above the text box, word for word, with no New chat beside it (HT-9)", () => {
     expect(html).toContain(LINE);
     expect(i(LINE)).toBeLessThan(i('class="composer'));
-    expect(html).toMatch(new RegExp(`<div class="chat-banner outside" role="note"><span>${LINE.replace(/[.:]/g, "\\$&")}</span>`
-      + `<button class="btn sm" title="Starts a new chat, which hasn&#x27;t used that tool"><svg[^]*?</svg>New chat</button></div>`));
+    expect(html).toContain(`<div class="chat-banner outside" role="note"><span>${LINE}</span></div>`);
+    expect(html).not.toContain("New chat");
   });
 
   it("shows no such line in a chat that isn't marked, or when the thread handed in is another chat's", () => {
@@ -338,7 +338,6 @@ describe("in the chat", () => {
       const h = renderToStaticMarkup(<ChatThread threadId="c1" thread={t} agent={lead} />);
       expect(h).not.toContain("a tool from outside Hersir");
       expect(h).not.toContain("chat-banner outside");
-      expect(h).not.toContain(">New chat</button>");
     }
   });
 

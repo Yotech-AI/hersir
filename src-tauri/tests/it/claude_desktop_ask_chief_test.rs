@@ -386,8 +386,8 @@ async fn ask_chief_without_a_thread_makes_the_chat_from_claude_desktop_the_first
     assert_eq!(e, "This is an earlier chat. Write in the chat with the Chief.");
     assert_eq!(dump(&s.st), before);
     assert_eq!(s.messages(&thread).iter().filter(|m| m.0 == "user").map(|m| m.2.as_str()).collect::<Vec<_>>(), ["What is going on?", "And now?"]);
-    // renamed in Hersir: still the same chat
-    chat::rename_thread(&s.st.db, &s.st.you_id, &thread, "Desktop questions").unwrap();
+    // renamed in a Hersir from before HT-9, which still had Rename: still the same chat
+    s.st.db.write(None, |w| { w.conn().execute("UPDATE chat_threads SET title='Desktop questions' WHERE id=?1", [&thread])?; Ok(()) }).unwrap();
     let (renamed, _) = c.ask_chief(json!({"message": "Still there?"})).await;
     assert_eq!(renamed, thread);
     assert_eq!(chat::get_thread(&s.st.db, &thread).unwrap().title, "Desktop questions");

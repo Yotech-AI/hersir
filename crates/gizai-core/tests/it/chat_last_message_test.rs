@@ -1,7 +1,7 @@
 // GA-398 QA: the phone's chats list shows each chat's last line (P9), from PC's chats: `last_role` and `last_text` are the
 // newest of your messages (`user`) and the Chief's (`agent`) that has text, its first 300 characters as written. System notes,
 // tool calls, deleted and empty messages are left out, a text with a colon keeps it, and list_threads, get_thread,
-// pinned_threads and search_threads (whose own column comes after them) all carry it, as lastRole and lastText.
+// and search_threads (whose own column comes after them) all carry it, as lastRole and lastText.
 use gizai_core::chat::{self, NewMessage};
 use gizai_core::model::*;
 use gizai_core::{db::Db, seed, team};
@@ -112,12 +112,7 @@ fn every_list_of_chats_carries_the_last_line_and_it_goes_to_the_app_as_last_role
     let lb = listed.iter().find(|t| t.id == b).unwrap();
     assert_eq!((lb.last_role.clone(), lb.last_text.clone()), (None, None));
 
-    chat::set_pinned(&w.db, &a, true).unwrap();
-    let pinned = chat::pinned_threads(&w.db).unwrap();
-    assert_eq!(pinned.len(), 1);
-    assert_eq!((pinned[0].last_role.clone(), pinned[0].last_text.clone()), pair("agent", "Here is the overview."));
-
-    // the Archive's search: its hit (the search's own column after THREAD_COLS) is still the message that matched
+    // the search of Earlier chats: its hit (the search's own column after THREAD_COLS) is still the message that matched
     let hits = chat::search_threads(&w.db, "Kade").unwrap();
     let hit = hits.iter().find(|h| h.thread.id == a).expect("found by its message");
     assert_eq!((hit.thread.last_role.clone(), hit.thread.last_text.clone()), pair("agent", "Here is the overview."));

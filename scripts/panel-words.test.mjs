@@ -54,10 +54,10 @@ describe("the user docs say panel, never island", () => {
 
   it("docs/features/editor-and-terminal.md says the conversation stays centred while the side panel shows (GA-302), not that it moves left", () => {
     const md = read("docs/features/editor-and-terminal.md");
-    expect(md).toContain("While the side panel shows, the conversation stays centred, with the text box and the Archive, as it is without the side panel.");
+    expect(md).toContain("While the side panel shows, the conversation stays centred, with the text box and Earlier chats, as it is without the side panel.");
     expect(md).not.toMatch(/moves to the left/);
     // what the app does: app.css centres the conversation with the side panel as without it (GA-302)
-    expect(read("src/styles/app.css")).toContain("The conversation, the text box and the Archive stay centred in their column,");
+    expect(read("src/styles/app.css")).toContain("text box and Earlier chats stay centred in their column, with the side island as without it (GA-302).");
   });
 });
 

@@ -24,6 +24,8 @@ const CSS: Record<string, { height?: number; maxHeight?: number; pad?: number }>
   "chat-scroll": { height: 800 },
   "chat-col": { pad: 24 },
   "run-stream": { maxHeight: 320, pad: 10 },
+  // the line with the day (HT-9): 18px, and 18px under it
+  "chat-day": { height: 36 },
 };
 const layout = { fixed: (_n: FakeNode): number | undefined => undefined };
 const cssOf = (n: FakeNode) => cls(n).map((c) => CSS[c]).find(Boolean) ?? {};
@@ -87,6 +89,8 @@ class FakeResizeObserver {
 }
 
 class FakeNode {
+  /** The document's: what has the focus. */
+  activeElement: FakeNode | null = null;
   childNodes: FakeNode[] = [];
   parentNode: FakeNode | null = null;
   attrs = new Map<string, string>();
@@ -148,7 +152,7 @@ class FakeNode {
   removeEventListener(type: string, f: (e: unknown) => void) { this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l.f !== f)); }
   contains(n: FakeNode | null) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
   scrollIntoView() {}
-  focus() {}
+  focus() { doc.activeElement = this; }
   blur() {}
   getBoundingClientRect() {
     const top = docTop(this), height = this.offsetHeight;
@@ -286,11 +290,13 @@ beforeEach(() => {
   h.chat = { messages: [], draft: "", tool: null, working: false, queue: [], pending: [], error: null, setWorking: () => {}, reload: () => {} };
   layout.fixed = () => undefined;
   h.real = false;
+  h.runs = [];
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = null;
   container?.parentNode?.removeChild(container);
+  doc.activeElement = body;
   scrolled.clear();
   boxes.clear();
   timers = [];
@@ -658,6 +664,11 @@ function serve(id: string, at: At) {
   srv.answered.push(messages.length);
   return { messages, hasEarlier, hasLater, linkedCards: at.before ? [] : srv.linked.get(id) ?? [], held: [] };
 }
+/** How much of a row is the line with its day (HT-9). */
+const dayOf = (r: FakeNode) => byClass(r, "chat-day").reduce((n, d) => n + boxHeight(d), 0);
+/** What a row says under the line with its day, and where that is: what you read, which stays in place when the line goes. */
+const said = (r: FakeNode) => byClass(r, "chat-group")[0]!.textContent;
+const saidAt = (r: FakeNode) => rect(byClass(r, "chat-group")[0]!).top;
 /** The number of the message a row shows (its first message), from the message text (the row also says when). */
 const numberIn = (n: FakeNode) => { const m = /(?:Answer|Question) (\d+)\b/.exec((byClass(n, "chat-msg")[0] ?? n).textContent); return m ? Number(m[1]) : null; };
 function realChat() {
@@ -679,7 +690,7 @@ function realChat() {
   layout.fixed = (n) => {
     if (!cls(n).includes("chat-row")) return undefined;
     const k = numberIn(n);
-    return k === null ? undefined : groupHeight(k);
+    return k === null ? undefined : groupHeight(k) + dayOf(n);
   };
 }
 /** The pages asked for: [chat, {before | after}]. */
@@ -757,7 +768,7 @@ describe("a long chat in pages (GA-420)", () => {
   // GA-420 QA, round 2: the same with rows as tall as ChatThread's estimate (102px for a one-line message), all taller and
   // all shorter (the first round's fault grew with how far off the estimate was), and twice in a row.
   const SIZES: [string, number][] = [["as tall as estimated", 102], ["taller than estimated", 150], ["shorter than estimated", 70]];
-  const sized = (px: number) => { layout.fixed = (n) => (cls(n).includes("chat-row") && numberIn(n) !== null ? px : undefined); };
+  const sized = (px: number) => { layout.fixed = (n) => (cls(n).includes("chat-row") && numberIn(n) !== null ? px + dayOf(n) : undefined); };
 
   it.each(SIZES)("Show earlier messages keeps what was in sight in place, rows %s, twice in a row", async (_, px) => {
     realChat();
@@ -809,12 +820,37 @@ describe("a long chat in pages (GA-420)", () => {
     srv.hold = true;
     await scrollTo(s, 100);
     expect(asked().at(-1)).toEqual(["c1", { before: "m900" }]);
-    const top = rowAtTop(s), k = top.textContent, y = rect(top).top;
+    const top = rowAtTop(s), k = said(top), y = saidAt(top);
     await release();
-    const same = rows().find((r) => r.textContent === k)!;
+    const same = rows().find((r) => said(r) === k)!;
     expect(same, `${k} still in the page`).toBeDefined();
-    expect(rect(same).top).toBe(y);
+    expect(saidAt(same)).toBe(y);
     expect(numberIn(rows()[0]!)! < 900, "the earlier messages are drawn above it").toBe(true);
+  });
+
+  // HT-9: the first message held has the line with its day above it. When the messages before it are of that day too, the line
+  // goes with them, so that group is 36px shorter than it was measured: what you read stays in place all the same.
+  it.each(SIZES)("the line with the day moves up to the earlier messages of that day, and what is in sight stays, rows %s", async (_, px) => {
+    realChat();
+    sized(px);
+    srv.chats.set("c1", conversation(1000));
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    const s = scroller();
+    srv.hold = true;
+    await scrollTo(s, 400);
+    await scrollTo(s, 60);
+    const first = rows().find((r) => numberIn(r) === 900)!;
+    expect(byClass(first, "chat-day"), "the first message held starts with its day").toHaveLength(1);
+    const seen = inView(s).filter((r) => saidAt(r) >= view(s).top).map((r) => [said(r), saidAt(r)] as const);
+    expect(seen.length).toBeGreaterThan(2);
+    await release();
+    const now = rows().find((r) => numberIn(r) === 900)!;
+    expect(byClass(now, "chat-day"), "no line between two messages of one day").toHaveLength(0);
+    for (const [k, y] of seen) {
+      const same = rows().find((r) => said(r) === k);
+      expect(same, `${k} still in the page`).toBeDefined();
+      expect(saidAt(same!), k).toBe(y);
+    }
   });
 
   it("a newest page that is one group (a long run): its messages in sight stay in place when earlier ones join that group", async () => {
@@ -955,6 +991,39 @@ describe("a long chat in pages (GA-420)", () => {
     expect(chatCardsNow("c1").named).toEqual(["GA-7", "GA-8", "GA-9"]);
   });
 
+  // HT-9: what the Chief asked can be further back than the newest 100 messages
+  const asksAt = (n: number) => { h.runs = [{ id: `m${n}`, threadId: "c1", kind: "question", title: "CSV or JSON?", tasks: ["KADE-1"], answers: [], bodyMd: "CSV or JSON?", createdAt: 0 }] as unknown as Run[]; };
+
+  it("opens at what the Chief asked far back (#/chat?item=<id>): the messages before come until it is there, and no more", async () => {
+    realChat();
+    asksAt(640);
+    srv.chats.set("c1", conversation(1000));
+    await mount(<ChatThread threadId="c1" agent={lead} item="m640" />);
+    expect(asked()).toEqual([["c1", {}], ["c1", { before: "m900" }], ["c1", { before: "m800" }], ["c1", { before: "m700" }]]);
+    const s = scroller();
+    const it = rows().find((r) => numberIn(r) === 640);
+    expect(it, "what it asked is in the page").toBeDefined();
+    expect(inView(s), "and in sight").toContain(it);
+    expect(rowAtTop(s) === it || rect(it!).top - view(s).top <= 2 * 24 + 36, "near the top of the view").toBe(true);
+    // scrolling on from there stays yours
+    await scrollTo(s, s.scrollTop + 500);
+    const at = s.scrollTop;
+    await act(async () => { srv.changed!(); });
+    await settle();
+    expect(s.scrollTop).toBe(at);
+  });
+
+  it("asks once for a page that can't come, not over and over", async () => {
+    realChat();
+    asksAt(640);
+    srv.chats.set("c1", conversation(1000));
+    const page = h.api.chatMessagesPage!;
+    h.api.chatMessagesPage = (id, at) => ((at as At)?.before ? Promise.reject(new Error("PC is offline")) : page(id, at));
+    await mount(<ChatThread threadId="c1" agent={lead} item="m640" />);
+    expect(asked()).toEqual([["c1", {}], ["c1", { before: "m900" }]]);
+    expect(numberIn(rows().at(-1)!), "the newest messages show").toBe(999);
+  });
+
   it("offers Answer on another Claude Code under a usage-limit note that is a long chat's last message", async () => {
     realChat();
     h.api.chatClis = () => Promise.resolve([{ id: "cc-work", kind: "claude_code", name: "Claude Code (work)", problem: null }]);
@@ -962,6 +1031,57 @@ describe("a long chat in pages (GA-420)", () => {
       meta: { kind: "limit", cli: "cc-home", cliName: "Claude Code", limit: "five_hour", messageIds: ["m999"] } as ChatMessage["meta"] });
     srv.chats.set("c1", [...conversation(1000), note]);
     await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(buttonsNamed(container, "Answer on Claude Code (work)")).toHaveLength(1);
+  });
+});
+
+// ---- HT-9: an earlier chat is there to read ----
+describe("an earlier chat (HT-9)", () => {
+  afterEach(() => { hosts.resetHosts(); pages.forgetKept(); });
+
+  it("opens at its end, scrolls, and Show earlier messages brings the ones before", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(250));
+    await mount(<ChatThread threadId="c1" agent={lead} readOnly />);
+    const s = scroller();
+    expect(end(s) - s.scrollTop).toBeLessThan(80);
+    expect(numberIn(rows().at(-1)!)).toBe(249);
+    const before = numberIn(rowAtTop(s))!;
+    await scrollTo(s, s.scrollTop - 2000);
+    expect(numberIn(rowAtTop(s))!, "scrolled up to older messages").toBeLessThan(before - 5);
+    await click(earlierButton()[0]!);
+    await scrollTo(s, 0);
+    await scrollTo(s, 0);
+    expect(numberIn(rows()[0]!), "its very first message").toBe(0);
+  });
+
+  it("takes the keys in its conversation, as it has no text box; the chat you write in doesn't", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(50));
+    await mount(<ChatThread threadId="c1" agent={lead} readOnly />);
+    const s = scroller();
+    expect(doc.activeElement).toBe(s);
+    expect([s.getAttribute("tabindex"), s.getAttribute("role"), s.getAttribute("aria-label")]).toEqual(["0", "region", "An earlier chat"]);
+    expect(byClass(container, "composer-box")).toHaveLength(0);
+    await act(async () => { root!.render(<ChatThread threadId="c1" agent={lead} />); });
+    await settle();
+    expect(scroller().hasAttribute("tabindex")).toBe(false);
+    expect(byClass(container, "composer-box")).toHaveLength(1);
+  });
+
+  it("offers no Answer on another Claude Code, but in the chat Claude Desktop writes in", async () => {
+    realChat();
+    h.api.chatClis = () => Promise.resolve([{ id: "cc-work", kind: "claude_code", name: "Claude Code (work)", problem: null }]);
+    const note = message(12, "system", "Claude Code hit its usage limit.", { runId: null,
+      meta: { kind: "limit", cli: "cc-home", cliName: "Claude Code", limit: "five_hour", messageIds: ["m11"] } as ChatMessage["meta"] });
+    srv.chats.set("c1", [...conversation(12), note]);
+    await mount(<ChatThread threadId="c1" agent={lead} readOnly />);
+    expect(container.textContent).toContain("Claude Code hit its usage limit.");
+    expect(buttonsNamed(container, "Answer on Claude Code (work)")).toHaveLength(0);
+    const from = conversation(12).map((m) => (m.id === "m11" ? { ...m, meta: { from: "claude-desktop" } as ChatMessage["meta"] } : m));
+    srv.chats.set("c2", [...from, note].map((m) => ({ ...m, id: `d-${m.id}`, threadId: "c2" })));
+    await act(async () => { root!.render(<ChatThread threadId="c2" agent={lead} readOnly />); });
+    await settle();
     expect(buttonsNamed(container, "Answer on Claude Code (work)")).toHaveLength(1);
   });
 });

@@ -1,6 +1,7 @@
-// HT-6 QA: the docs say you write in one chat with the Chief, with the sentence Hersir refuses a message in any other with, and
-// no doc still says you can carry on in one of those.
-import { readFileSync } from "node:fs";
+// HT-6 and HT-9 QA: the docs say you write in one chat with the Chief, which the Chat page shows, and that the other chats are
+// there to read under Earlier chats, with the words the page has; no doc still says you can carry on in one of those, nor
+// tells of New chat, Recent, the Archive, pins or Rename.
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -13,9 +14,29 @@ describe("one chat with the Chief in the docs", () => {
   it("The chat says which chat that is, that it stays, and what another one says", () => {
     const chief = read("docs/features/chief.md");
     expect(chief).toContain("- **One chat:** you write in one chat with the Chief, and it goes on where you left it, also after a restart. The first " +
-      "time, that is the chat you wrote in last; when there is none, Hersir makes one, **Chat with the Chief**. Every other chat is an earlier " +
-      `chat, there to read: sending in it says "${REFUSED}" What you send under New chat goes in your one chat too.`);
+      "time, that is the chat you wrote in last; when there is none, Hersir makes one, **Chat with the Chief**. The Chat page shows that chat, with " +
+      "a line where each day starts (**Today**, **Yesterday**, **3 Dec**) and the time with each message. Every other chat is an earlier chat, there to read.");
     expect(chief).not.toContain("a new message in an old chat moves it back to the top");
+  });
+
+  it("Earlier chats says where they are and that they are there to read, in the page's own words (HT-9)", () => {
+    const chief = read("docs/features/chief.md");
+    expect(chief).toContain("- **Earlier chats:** the link above the first message of your chat, when there are other chats. It lists them, newest first, and " +
+      "searches their titles and the messages you and the Chief wrote. A chat opens to read, under the line \"An earlier chat. Read only.\", with " +
+      "**Back to the chat** beside it: it has no text box, and calls of the Chief that wait for your OK there still have Approve and Discard. No chat is hidden or deleted.");
+    const thread = read("src/components/chat/ChatThread.tsx");
+    for (const words of ["<span>An earlier chat. Read only.</span>", ">Back to the chat</a>", ">Earlier chats</a>"]) expect(thread).toContain(words);
+  });
+
+  it("no doc on what Hersir does tells of New chat, Recent, the Archive, pins or Rename (HT-9)", () => {
+    const features = readdirSync(join(ROOT, "docs/features")).filter((f) => f.endsWith(".md")).map((f) => `docs/features/${f}`);
+    expect(features.length).toBeGreaterThan(10);
+    for (const doc of [...features, "docs/agent-tools.md", "README.md"]) {
+      const md = read(doc);
+      for (const gone of ["New chat", "**Recent", "Recent and Archive", "the Archive", "search in Archive", "Pin to the top", "**Pinned", "after you rename it"]) {
+        expect(md.includes(gone), `${doc} still says ${gone}`).toBe(false);
+      }
+    }
   });
 
   it("what the Chief asks lands in that chat, with where you see it, your answer and × (HT-7)", () => {
