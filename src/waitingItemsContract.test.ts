@@ -1,0 +1,69 @@
+// HT-7 QA: the contract of what the Chief asks you in the main chat, read on both sides as text (Vite's ?raw), so a change on
+// one side without the other fails here: later cards build on it word for word. waitingItems() and dismissItem(id) call Tauri
+// commands that are registered and that another device may call too; sendChat names what the message answers only when it
+// answers something, so a computer with an older Hersir still takes the rest.
+import { describe, expect, it, vi } from "vitest";
+import { READS } from "./lib/tables";
+import libRs from "../src-tauri/src/lib.rs?raw";
+import commandsRs from "../src-tauri/src/commands.rs?raw";
+import dispatchRs from "../src-tauri/src/remote/dispatch.rs?raw";
+import chatRs from "../crates/gizai-core/src/chat.rs?raw";
+import migration from "../crates/gizai-core/migrations/0028_waiting_items.sql?raw";
+
+const invoked: [string, unknown][] = [];
+const item = { id: "m1", threadId: "c1", bodyMd: "CSV or JSON?", createdAt: 1, kind: "question", title: "Format", taskIds: ["t1"], tasks: ["KADE-1"],
+  answers: ["CSV", "JSON"], answeredAt: null, dismissedAt: null, waiting: true };
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args?: unknown) => {
+  invoked.push([cmd, args]);
+  return Promise.resolve(cmd === "waiting_items" ? [item] : cmd === "send_chat" ? "c1" : null);
+} }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
+
+const api = await import("./api");
+
+describe("what the Chief asks you", () => {
+  it("waitingItems calls waiting_items with nothing, dismissItem names the item", async () => {
+    invoked.length = 0;
+    expect(await api.waitingItems()).toEqual([item]);
+    await api.dismissItem("m1");
+    expect(invoked).toEqual([["waiting_items", undefined], ["dismiss_item", { id: "m1" }]]);
+  });
+
+  it("sendChat names what the message answers, and leaves it out when it answers nothing", async () => {
+    invoked.length = 0;
+    await api.sendChat("c1", "JSON", null, [], "m1");
+    await api.sendChat("c1", "Hello");
+    await api.sendChat("c1", "Hello", null, [], "");
+    expect(invoked).toEqual([["send_chat", { threadId: "c1", text: "JSON", cli: null, files: [], answersItem: "m1" }],
+                             ["send_chat", { threadId: "c1", text: "Hello", cli: null, files: [] }],
+                             ["send_chat", { threadId: "c1", text: "Hello", cli: null, files: [] }]]);
+  });
+
+  it("both commands are registered with Tauri, and take and answer what api.ts says", () => {
+    const handler = /generate_handler!\[([\s\S]*?)\]\)/.exec(libRs)?.[1] ?? "";
+    expect(handler).toMatch(/commands::waiting_items\b/);
+    expect(handler).toMatch(/commands::dismiss_item\b/);
+    expect(commandsRs).toContain("pub async fn waiting_items(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::ChatItem>>");
+    expect(commandsRs).toContain("pub async fn dismiss_item(st: State<'_, AppState>, id: String) -> R<()>");
+    expect(commandsRs).toMatch(/pub async fn send_chat\([^)]*answers_item: Option<String>\) -> R<String>/);
+  });
+
+  it("another device may call them, and send_chat takes the item from one", () => {
+    expect(dispatchRs).toContain("read waiting_items = commands::waiting_items [st] ();");
+    expect(dispatchRs).toContain("write dismiss_item = commands::dismiss_item [st] (id: String) @ Item(id);");
+    expect(dispatchRs).toMatch(/write send_chat = commands::send_chat \[st\] \([^)]*answers_item: Option<String>\) @ Chat\(thread_id\);/);
+  });
+
+  it("is read again when a message changes: a new one, an answer, or ×", () => {
+    expect(READS.waiting_items).toContain("chat_messages");
+  });
+
+  it("is kept on the Chief's message, in the columns the card names", () => {
+    for (const column of ["kind", "task_ids_json", "answered_at", "dismissed_at", "answers_json"])
+      expect(migration).toMatch(new RegExp(`ALTER TABLE chat_messages ADD COLUMN ${column}\\b`));
+  });
+
+  it("an answer to what has one already is refused in plain words", () => {
+    expect(chatRs).toContain('"You answered this already."');
+  });
+});

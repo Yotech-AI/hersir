@@ -5,7 +5,7 @@
 // page's task list starts with the cards.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Project, Task, Team, TeamSummary } from "../types";
+import type { ChatItem, ChatThread, Project, Task, Team, TeamSummary } from "../types";
 
 const page = vi.hoisted(() => ({ data: {} as Record<string, unknown>, tasks: null as unknown[] | null, asked: [] as (string | null)[] }));
 vi.mock("react", async (orig) => {
@@ -67,10 +67,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function render(o: { teams: TeamSummary[]; picked?: string; view?: "board" | "list"; inbox?: boolean }) {
+function render(o: { teams: TeamSummary[]; picked?: string; view?: "board" | "list"; inbox?: boolean; items?: ChatItem[]; threads?: ChatThread[] }) {
   if (o.picked) store.set("gizai-team", o.picked);
   if (o.view) store.set("gizai-tasks-view", JSON.stringify(o.view));
-  page.data = { "team:my": my, "team:rt": rt, teams: o.teams, projects, users: [{ id: "you", name: "Jeffrey" }], tasks: cards, threads: [], all: [my, rt] };
+  page.data = { "team:my": my, "team:rt": rt, teams: o.teams, projects, users: [{ id: "you", name: "Jeffrey" }], tasks: cards, threads: o.threads ?? [], items: o.items ?? [], all: [my, rt] };
   page.tasks = cards;
   try {
     return renderToStaticMarkup(o.inbox ? <TasksPage inboxFor="you" onNewTask={() => {}} /> : <TasksPage onNewTask={() => {}} />);
@@ -122,5 +122,24 @@ describe("the Inbox with two teams", () => {
     expect(html).toContain("GA-2");
     expect(html).toContain("ROV-2");
     for (const id of ["GA-1", "OLD-1", "ROV-1", "ROV-3"]) expect(html).not.toContain(id);
+  });
+});
+
+describe("what the Chief asks you, at the top of the Inbox (HT-7)", () => {
+  const item = (id: string, o: Partial<ChatItem>): ChatItem => ({ id, threadId: "c1", bodyMd: "", createdAt: Date.now(), kind: "question", title: id, taskIds: [], tasks: [], answers: [], waiting: true, ...o });
+  const items = [item("m2", { kind: "approval", title: "Merge the pull request?", tasks: ["GA-2"] }), item("m1", { title: "CSV or JSON?", tasks: ["GA-1", "OLD-1"] })];
+  it("is a row each, in the order given, that opens the chat at it and can be dismissed; a chat that waits comes after", () => {
+    const waiting = { id: "c9", title: "From before", kind: "question", waiting: true, updatedAt: Date.now(), tasks: [] } as unknown as ChatThread;
+    const html = render({ teams, inbox: true, items, threads: [waiting] });
+    const section = html.slice(html.indexOf('aria-label="From the Chief"'), html.indexOf("</section>", html.indexOf('aria-label="From the Chief"')));
+    expect(section).toContain('<h3>From the Chief</h3><span class="faint">3</span>');
+    expect([...section.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(["#/chat?item=m2", "#/chat?item=m1", "#/chat/c9"]);
+    expect(section).toMatch(/>Approval<\/span> Merge the pull request\?<\/a><span class="id">GA-2<\/span>/);
+    expect(section).toMatch(/>Question<\/span> CSV or JSON\?<\/a><span class="id">GA-1<\/span><span class="id">OLD-1<\/span>/);
+    expect([...section.matchAll(/aria-label="(Dismiss [^"]*)"/g)].map((m) => m[1])).toEqual(["Dismiss Merge the pull request?", "Dismiss CSV or JSON?", "Dismiss From before"]);
+  });
+  it("isn't there when nothing waits, nor on the board", () => {
+    expect(render({ teams, inbox: true })).not.toContain("From the Chief");
+    expect(render({ teams, items })).not.toContain("From the Chief");
   });
 });

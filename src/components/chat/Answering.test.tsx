@@ -1,0 +1,180 @@
+// HT-7 QA: answering what the Chief asked, in the chat at #/chat?item=<id>. Above the text box a bar says what your next message
+// answers, with its cards and its ready answers. A ready answer goes as the Chief wrote it and leaves what you typed and the
+// files you added; what you type goes as the answer too. Once the item no longer waits, the bar is gone and a message answers
+// nothing. Above the Chief's message: what it asks and the cards.
+// Rendered to HTML on the server; the clicks and Enter are the handlers the bar and the text box were given.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ChatItem, ChatMessage, Member } from "../../types";
+
+const h = vi.hoisted(() => ({ calls: [] as [string, unknown[]][], fails: null as string | null, items: null as unknown[] | null, asked: [] as boolean[],
+  files: [] as string[], cleared: 0, typed: "", enter: null as null | ((md: string) => void), working: false }));
+vi.mock("react", async (orig) => {
+  const R = await orig<typeof import("react")>();
+  // the files added to the message, which a server render can't add: the thread's first list of nothing
+  const useState = ((init: unknown) => {
+    if (Array.isArray(init) && init.length === 0 && h.files.length) { const files = h.files; h.files = []; return R.useState(files); }
+    return R.useState(init);
+  }) as typeof R.useState;
+  // the composer's text, as the thread reaches it
+  const useImperativeHandle = ((ref: { current: unknown } | null, make: () => object) => {
+    if (ref && "clear" in make()) ref.current = { text: () => h.typed, set: () => {}, clear: () => { h.cleared++; } };
+  }) as typeof R.useImperativeHandle;
+  return { ...R, useState, useImperativeHandle, default: { ...R, useState, useImperativeHandle } };
+});
+vi.mock("../../api", async (orig) => {
+  const real = await orig<Record<string, unknown>>();
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(real)) {
+    out[k] = typeof v !== "function" ? v : (...a: unknown[]) => {
+      if (k !== "sendChat" && k !== "dismissItem") return new Promise(() => {});
+      h.calls.push([k, a]);
+      return h.fails ? Promise.reject(h.fails) : Promise.resolve("c1");
+    };
+  }
+  return out;
+});
+vi.mock("./useChat", () => ({
+  useChat: () => ({ messages: [], draft: "", tool: null, working: h.working, queue: [], error: null, setWorking: () => {} }),
+}));
+vi.mock("../../lib/waiting", () => ({ useWaitingItems: (on: boolean) => { h.asked.push(on); return on ? h.items : []; } }));
+vi.mock("../MarkdownEditor", () => ({ MarkdownEditor: ({ onEnter }: { onEnter?: (md: string) => void }) => { h.enter = onEnter ?? null; return <div data-editor="" />; } }));
+
+const real = await vi.importActual<typeof import("./Answering")>("./Answering");
+const bar = vi.hoisted(() => ({ props: null as null | { onAnswer: (t: string) => void; disabled: boolean } }));
+vi.mock("./Answering", async (orig) => {
+  const { Answering } = await orig<typeof import("./Answering")>();
+  return { Answering: (p: Parameters<typeof Answering>[0]) => { bar.props = p; return Answering(p); } };
+});
+const { ChatThread } = await import("./ChatThread");
+const { MessageGroup } = await import("./ChatMessage");
+
+const lead = (status = "active") => ({ actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "lead", status, isLead: false, allowedTools: [], chatEnabled: true }) as Member;
+const READY = "Use *CSV*,  \"now\"";
+const item = (o: Partial<ChatItem> = {}): ChatItem => ({ id: "m1", threadId: "c1", bodyMd: "Which format?", createdAt: 0, kind: "question", title: "CSV or JSON?",
+  taskIds: ["t1", "t2"], tasks: ["KADE-1", "KADE-2"], answers: [READY, "Wait"], waiting: true, ...o });
+const thread = (at: string | undefined = "m1", status?: string) => renderToStaticMarkup(<ChatThread threadId="c1" agent={lead(status)} item={at} />);
+const settled = () => new Promise((r) => setTimeout(r, 0));
+
+beforeEach(() => {
+  Object.assign(h, { calls: [], fails: null, items: [item()], asked: [], files: [], cleared: 0, typed: "", enter: null, working: false });
+  bar.props = null;
+});
+
+describe("the bar above the text box", () => {
+  it("says what your next message answers, with its cards and ready answers", () => {
+    const html = thread();
+    expect(html).toContain('<div class="chat-banner answering" role="group" aria-label="What you answer">');
+    expect(html).toMatch(/>Question<\/span><span class="answering-what"><b>CSV or JSON\?<\/b><span class="id">KADE-1<\/span><span class="id">KADE-2<\/span><\/span>/);
+    expect(html).toContain('aria-label="Dismiss CSV or JSON?"');
+    expect([...html.matchAll(/title="Sends this answer">([^<]*)<\/button>/g)].map((m) => m[1])).toEqual(["Use *CSV*,  &quot;now&quot;", "Wait"]);
+    expect(html.indexOf("answering")).toBeLessThan(html.indexOf("data-editor"));
+    h.items = [item({ kind: "approval", answers: [] })];
+    const plain = thread();
+    expect(plain).toContain(">Approval</span>");
+    expect(plain).not.toContain("answering-ready");
+  });
+
+  it("isn't there without an item in the address, for one that no longer waits, or one asked in another chat", () => {
+    // no item in the address
+    const none = renderToStaticMarkup(<ChatThread threadId="c1" agent={lead()} />);
+    expect(none).not.toContain("What you answer");
+    expect(h.asked).toEqual([false]);
+    expect(thread("m2")).not.toContain("What you answer");
+    h.items = [item({ threadId: "c2" })];
+    expect(thread()).not.toContain("What you answer");
+    h.items = null;
+    expect(thread()).not.toContain("What you answer");
+  });
+
+  it("has its ready answers off while the Chief is paused", () => {
+    expect(thread("m1", "paused").match(/title="Sends this answer" disabled=""/g)).toHaveLength(2);
+  });
+
+  /** The bar's own buttons, by what they are called. */
+  const buttons = (over: Partial<Parameters<typeof real.Answering>[0]>) => {
+    let tree: ReactNode = null;
+    const Probe = () => (tree = real.Answering({ item: item(), disabled: false, onAnswer: () => {}, onError: () => {}, ...over }));
+    renderToStaticMarkup(<Probe />);
+    const all: ReactElement<{ onClick: () => void; children?: ReactNode; "aria-label"?: string }>[] = [];
+    const walk = (n: ReactNode): void => {
+      if (Array.isArray(n)) n.forEach(walk);
+      else if (isValidElement<{ children?: ReactNode }>(n)) { if (n.type === "button") all.push(n as never); walk(n.props.children); }
+    };
+    walk(tree);
+    return all;
+  };
+
+  it("× dismisses it, and says so when that fails; a click on a ready answer gives it as written", async () => {
+    const said: string[] = [];
+    const answered: string[] = [];
+    const [x, first] = buttons({ onAnswer: (t) => answered.push(t), onError: (e) => said.push(e) });
+    x.props.onClick();
+    await settled();
+    expect(h.calls).toEqual([["dismissItem", ["m1"]]]);
+    h.fails = "The computer is offline.";
+    x.props.onClick();
+    await settled();
+    expect(said).toEqual(["The computer is offline."]);
+    first.props.onClick();
+    expect(answered).toEqual([READY]);
+  });
+});
+
+describe("sending the answer", () => {
+  it("a ready answer goes as written, for the item, without the files you added, and keeps what you typed", async () => {
+    h.files = ["/tmp/plan.pdf"];
+    h.typed = "half a sentence";
+    expect(thread()).toContain("plan.pdf");
+    bar.props!.onAnswer(READY);
+    await settled();
+    expect(h.calls).toEqual([["sendChat", ["c1", READY, null, [], "m1"]]]);
+    expect(h.cleared).toBe(0);
+  });
+
+  it("also while the Chief answers: it waits in the queue as your message", async () => {
+    h.working = true;
+    thread();
+    expect(bar.props!.disabled).toBe(false);
+    bar.props!.onAnswer("Wait");
+    await settled();
+    expect(h.calls).toEqual([["sendChat", ["c1", "Wait", null, [], "m1"]]]);
+  });
+
+  it("what you type answers it too, with your files, and empties the box", async () => {
+    h.files = ["/tmp/plan.pdf"];
+    thread();
+    h.enter!("JSON, see the plan");
+    await settled();
+    expect(h.calls).toEqual([["sendChat", ["c1", "JSON, see the plan", null, ["/tmp/plan.pdf"], "m1"]]]);
+    expect(h.cleared).toBe(1);
+  });
+
+  it("a message answers nothing once the item no longer waits, and a send that fails keeps what you typed", async () => {
+    h.items = [];
+    thread();
+    h.enter!("Thanks");
+    await settled();
+    expect(h.calls).toEqual([["sendChat", ["c1", "Thanks", null, []]]]);
+    h.cleared = 0;
+    h.fails = "You answered this already.";
+    h.enter!("JSON");
+    await settled();
+    expect(h.cleared).toBe(0);
+  });
+});
+
+describe("the Chief's message in the chat", () => {
+  const message = (o: Partial<ChatMessage>): ChatMessage => ({ id: "m1", threadId: "c1", role: "agent", authorId: "lead", authorName: "Chief", bodyMd: "I recommend CSV.", createdAt: 0, ...o });
+  const render = (m: ChatMessage) => renderToStaticMarkup(<MessageGroup g={{ side: "agent", key: "g", at: 0, author: "Chief", items: [m] }} agentRole="lead" />);
+  it("has what it asks and the cards above its text, also after your answer; any other message has no such line", () => {
+    const { id: _id, threadId: _thread, bodyMd: _body, createdAt: _at, ...ask } = item({ kind: "approval" });
+    const line = '<div class="msg-ask"><span class="badge outline">Approval</span><b>CSV or JSON?</b><span class="id">KADE-1</span><span class="id">KADE-2</span></div>';
+    const html = render(message({ item: ask }));
+    expect(html).toContain(line);
+    expect(html.indexOf("msg-ask")).toBeLessThan(html.indexOf("I recommend CSV."));
+    expect(render(message({ item: { ...ask, waiting: false, answeredAt: 5 } }))).toContain(line);
+    for (const none of [null, undefined]) expect(render(message({ item: none }))).not.toContain("msg-ask");
+  });
+});
