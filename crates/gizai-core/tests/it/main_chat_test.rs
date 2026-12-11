@@ -1,7 +1,7 @@
 // HT-6 QA: the one chat you write in (`main_thread`), kept under the setting `main_chat`. The first time it is the chat with
-// your newest message, sent or waiting in the queue; never one the Chief started, the one From Claude Desktop, one of the
-// Chief in the terminal or a deleted one, and a message Claude Desktop sent in one of your chats doesn't count. With none it is
-// made once, also by two calls at the same time. Once kept it stays that chat: after a restart, a rename and a newer message
+// your newest message, sent or waiting in the queue; never one the Chief started, one of the Chief in the terminal or a deleted
+// one, and a message Claude Desktop sent doesn't count (HT-8: also in the chat From Claude Desktop it wrote in before, which is
+// one like any other when you wrote in it yourself). With none it is made once, also by two calls at the same time. Once kept it stays that chat: after a restart, a rename and a newer message
 // elsewhere.
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Barrier};
@@ -53,6 +53,13 @@ impl T {
     }
     fn sql(&self, sql: &str, id: &str, at: i64) {
         self.db.write(None, |w| { assert_eq!(w.conn().execute(sql, rusqlite::params![id, at])?, 1, "{sql}"); Ok(()) }).unwrap();
+    }
+    /// The chat From Claude Desktop that a Hersir from before HT-8 made, with a message Claude Desktop sent in it at `at`.
+    fn from_claude_desktop(&self, at: i64) -> String {
+        let id = self.chat("From Claude Desktop");
+        settings::set(&self.db, "claude_desktop_chat", &id).unwrap();
+        self.message(&id, "user", at, Some(chat::desktop_meta()));
+        id
     }
     fn delete(&self, thread: &str) {
         self.sql("UPDATE chat_threads SET deleted_at = ?2 WHERE id = ?1", thread, 1);
@@ -155,8 +162,7 @@ fn chats_the_chief_started_claude_desktops_the_terminals_and_deleted_ones_are_ne
         let (id, _) = chat::start_lead_chat(&t.db, &t.lead, kind, kind, &[], "CSV or JSON?", None).unwrap();
         newer(&id);
     }
-    let (desktop, _) = chat::desktop_thread(&t.db, &t.you, &t.lead).unwrap();
-    newer(&desktop);
+    t.from_claude_desktop(8_000);
     let (terminal, _) = chat::terminal_thread(&t.db, &t.you, &t.lead, "Bash").unwrap();
     newer(&terminal);
     let (named, _) = chat::terminal_thread_for(&t.db, &t.you, &t.lead, "Bash", Some("DSO")).unwrap();
@@ -182,8 +188,7 @@ fn chats_the_chief_started_claude_desktops_the_terminals_and_deleted_ones_are_ne
 #[test]
 fn with_only_chats_you_cant_write_in_one_is_made() {
     let t = setup();
-    let (desktop, _) = chat::desktop_thread(&t.db, &t.you, &t.lead).unwrap();
-    t.message(&desktop, "user", 1_000, Some(chat::desktop_meta()));
+    let desktop = t.from_claude_desktop(1_000);
     let (question, _) = chat::start_lead_chat(&t.db, &t.lead, "Question", "question", &[], "CSV or JSON?", None).unwrap();
     t.wrote(&question, 2_000);
     let empty = t.chat("Never written in");
@@ -213,12 +218,17 @@ fn once_kept_it_stays_it_also_when_another_chat_gets_a_newer_message_until_it_is
 }
 
 #[test]
-fn desktop_thread_id_is_claude_desktops_chat_once_it_is_made_and_asking_makes_none() {
+fn the_chat_from_claude_desktop_from_before_is_it_only_when_you_wrote_there_last_yourself() {
     let t = setup();
-    assert_eq!(chat::desktop_thread_id(&t.db).unwrap(), None);
-    assert_eq!(t.chats(), 0);
-    let (id, _) = chat::desktop_thread(&t.db, &t.you, &t.lead).unwrap();
-    assert_eq!(chat::desktop_thread_id(&t.db).unwrap().as_deref(), Some(id.as_str()));
-    t.delete(&id);
-    assert_eq!(chat::desktop_thread_id(&t.db).unwrap(), None);
+    let mine = t.chat("Mine");
+    t.wrote(&mine, 2_000);
+    let desktop = t.from_claude_desktop(9_000);
+    // you wrote there too, but before you wrote in your own chat
+    t.wrote(&desktop, 1_000);
+    assert_eq!(chat::main_thread_id(&t.db).unwrap().as_deref(), Some(mine.as_str()));
+    // and after it: that is the chat you wrote in last, as any chat of yours
+    t.wrote(&desktop, 3_000);
+    assert_eq!(t.main(), (desktop.clone(), false));
+    assert_eq!(chat::get_thread(&t.db, &desktop).unwrap().title, "From Claude Desktop", "with its own name");
+    assert_eq!(t.chats(), 2, "none made");
 }

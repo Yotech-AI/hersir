@@ -361,7 +361,7 @@ async fn in_such_a_turn_update_checkout_and_start_chat_answer_with_claude_deskto
     s.idle(&thread).await;
     assert_eq!(s.last_result(&thread, "start_chat"), (true, START_CHAT.to_string()));
     // nothing changed: no other chat, no call kept for your Approve, no update of the linked folder (no note about it)
-    assert_eq!(s.chats(), 1, "only the chat From Claude Desktop");
+    assert_eq!(s.chats(), 1, "only the chat with the Chief");
     assert_eq!(s.pending(), 0);
     assert_eq!(git(&s.repo, &["rev-parse", "HEAD"]), head);
     let notes: Vec<String> = chat::messages(&s.st.db, &thread).unwrap().into_iter().filter(|m| m.role == "system")

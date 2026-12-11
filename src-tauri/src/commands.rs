@@ -943,8 +943,8 @@ pub async fn discard_pending_action(st: State<'_, AppState>, id: String) -> R<gi
 /// Whether the first start's onboarding waits: true on a new install until it is finished or skipped.
 #[tauri::command]
 pub async fn onboarding_pending(st: State<'_, AppState>) -> R<bool> { off(&st, |st| Ok(crate::onboarding::pending(st))).await }
-/// Finishes the onboarding: your name, the team's and the agents' coding CLI, then the Chief's welcome chat. Returns
-/// that chat's id; None when the Chief can't answer.
+/// Finishes the onboarding: your name, the team's and the agents' coding CLI, then the welcome message in the main chat.
+/// Returns that chat's id; None when the Chief can't answer.
 #[tauri::command]
 pub async fn finish_onboarding(st: State<'_, AppState>, input: gizai_core::onboarding::OnboardingInput) -> R<Option<String>> {
     Ok(crate::onboarding::finish(&st, input).await?.map(|(thread_id, _answer)| thread_id))

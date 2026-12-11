@@ -458,14 +458,15 @@ async fn view_read_gives_the_board_of_one_project_and_of_every_project_with_the_
 // ---- view_read: the Chief's thread ----
 
 #[tokio::test]
-async fn view_read_gives_the_chiefs_thread_as_chief_reply_gives_it_and_without_an_id_the_chat_from_claude_desktop() {
+async fn view_read_gives_the_chiefs_thread_as_chief_reply_gives_it_and_without_an_id_the_chat_with_the_chief() {
     let s = served(None, None);
     let mut c = s.conn().await;
-    // before ask_chief made the chat From Claude Desktop: an empty one, with no thread, and nothing made
+    // before you wrote in any chat: an empty one, with no thread, and nothing made
     let before = dump(&s.st);
     let r = c.view(apps::SHOW, json!({"view": "chief"})).await;
     assert_eq!(r["structuredContent"]["id"], Value::Null);
     assert_eq!(r["structuredContent"]["data"], json!({"thread": null, "status": "answered", "messages": [], "draft": null}));
+    assert_eq!(text(&r), "The user sees the Chief's chat \"Chat with the Chief\" from Hersir in this chat: no messages yet.");
     let (data, _) = c.read("chief", None).await;
     assert_eq!(keys(&data), CHIEF_KEYS);
     assert_eq!(dump(&s.st), before, "view_read never makes the chat");
@@ -490,7 +491,21 @@ async fn view_read_gives_the_chiefs_thread_as_chief_reply_gives_it_and_without_a
         .map(|m| (m["from"].as_str().unwrap().to_string(), m["text"].as_str().unwrap().to_string())).collect();
     assert_eq!(said.last().unwrap(), &("Chief".to_string(), "Four cards on KADE, one on hold.".to_string()), "{said:?}");
     let (read, seq) = c.read("chief", Some(&thread)).await;
-    assert_eq!((read, seq), (data, s.st.db.change_seq()));
+    assert_eq!((read, seq), (data.clone(), s.st.db.change_seq()));
+
+    // HT-8: without an id, the one chat you write in: here this one, also when an earlier chat has newer messages
+    let earlier = chat::create_thread(&s.st.db, &s.st.you_id, &s.lead, "From Claude Desktop").unwrap();
+    settings::set(&s.st.db, "claude_desktop_chat", &earlier).unwrap();
+    chat::add_message(&s.st.db, chat::NewMessage { thread_id: earlier.clone(), role: "user".into(), author_id: Some(s.st.you_id.clone()),
+        body_md: Some("From before".into()), meta: Some(chat::desktop_meta()), ..Default::default() }).unwrap();
+    let before = dump(&s.st);
+    let r = c.view(apps::SHOW, json!({"view": "chief"})).await;
+    assert_eq!((&r["structuredContent"]["id"], &r["structuredContent"]["data"]), (&json!(thread), &data));
+    assert_eq!(c.read("chief", None).await.0, data);
+    // an earlier one is there to read, by its id
+    let (old, _) = c.read("chief", Some(&earlier)).await;
+    assert_eq!((&old["thread"], &old["messages"][0]["text"]), (&json!(earlier), &json!("From before")));
+    assert_eq!(dump(&s.st), before, "only read: the chat you write in isn't kept or made by looking");
 }
 
 // ---- errors ----
@@ -599,8 +614,8 @@ async fn a_move_a_comment_and_a_run_from_the_view_show_in_the_next_view_read_and
     assert_eq!(c.changes(seq4).await, (seq4, vec![]));
 }
 
-/// ask_chief and chief_reply from the view: the chat From Claude Desktop shows in view_read's Chief view (no id), with
-/// your message, then the Chief's answer.
+/// ask_chief and chief_reply from the view: your chat with the Chief shows in view_read's Chief view (no id), with your
+/// message, then the Chief's answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn ask_chief_and_chief_reply_from_the_view_show_in_the_next_view_read_of_the_chiefs_thread() {
     let s = served(Some(CHAT_FAKE), Some(real_shim()));
@@ -608,7 +623,8 @@ async fn ask_chief_and_chief_reply_from_the_view_show_in_the_next_view_read_of_t
     let r = c.ok("ask_chief", json!({"message": "What is on hold on KADE?"})).await;
     let thread = r["thread"].as_str().unwrap_or_else(|| panic!("{r}")).to_string();
     let r = c.view(apps::VIEW_READ, json!({"view": "chief"})).await;
-    assert_eq!(r["structuredContent"]["id"], thread.as_str(), "the chat From Claude Desktop");
+    assert_eq!(r["structuredContent"]["id"], thread.as_str(), "your chat with the Chief");
+    assert_eq!(thread, gizai_lib::chat::main_chat(&s.st).unwrap().id);
     let data = &r["structuredContent"]["data"];
     assert_eq!(data["thread"], thread.as_str());
     assert!(data["messages"].as_array().unwrap().iter().any(|m| m["from"] == "you" && m["text"] == "What is on hold on KADE?"), "{data}");

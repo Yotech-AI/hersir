@@ -18,6 +18,7 @@ mod chat_archive_test;
 mod chat_desktop_meta_test;
 mod chat_files_test;
 mod chat_last_message_test;
+mod chat_last_said_test;
 mod chat_pages_test;
 mod chat_runs_on_test;
 mod chat_test;

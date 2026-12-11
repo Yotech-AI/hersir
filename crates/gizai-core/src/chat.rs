@@ -357,13 +357,10 @@ fn kept_main_thread(c: &rusqlite::Connection) -> Result<Option<String>> {
 }
 
 /// The chat of yours you wrote in last: the one with your newest message, sent or waiting in its queue. Not a chat the Chief
-/// started, the one from Claude Desktop or one of the Chief in the terminal, and a message Claude Desktop sent in one of
-/// your chats isn't one you wrote. None: you wrote in none.
+/// started or one of the Chief in the terminal, and a message Claude Desktop sent isn't one you wrote. None: you wrote in none.
 fn last_written_thread(c: &rusqlite::Connection) -> Result<Option<String>> {
     let mut others: Vec<String> = named_terminal_chats(c)?.into_values().collect();
-    for key in [DESKTOP_CHAT, TERMINAL_CHAT] {
-        others.extend(crate::settings::get_in::<String>(c, key)?);
-    }
+    others.extend(crate::settings::get_in::<String>(c, TERMINAL_CHAT)?);
     Ok(c.query_row(
         "SELECT t.id FROM chat_threads t
            JOIN (SELECT thread_id, created_at, meta_json FROM chat_messages WHERE role = 'user' AND deleted_at IS NULL
@@ -383,37 +380,6 @@ fn if_there(c: &rusqlite::Connection, id: Option<String>) -> Result<Option<Strin
         Err(Error::NotFound(_)) => Ok(None),
         Err(e) => Err(e),
     }
-}
-
-/// GA-342: the title of the chat Claude Desktop's ask_chief writes in when it names no chat (`desktop_thread`).
-pub const FROM_CLAUDE_DESKTOP: &str = "From Claude Desktop";
-
-/// GA-342: the setting that holds the id of the chat from Claude Desktop (`desktop_thread`), so it stays that chat after a
-/// restart.
-pub const DESKTOP_CHAT: &str = "claude_desktop_chat";
-
-/// GA-342: the chat Claude Desktop's ask_chief writes in when it names no chat: the one made for it before (`DESKTOP_CHAT`),
-/// else, in the same write, a new chat of yours with the Chief `agent_id`, titled `FROM_CLAUDE_DESKTOP`. One that was
-/// deleted since is replaced by a new one. Returns its id and whether it is new.
-pub fn desktop_thread(db: &Db, you: &str, agent_id: &str) -> Result<(String, bool)> {
-    db.write(Some(you), |w| {
-        if let Some(id) = kept_desktop_thread(w.conn())? {
-            return Ok((id, false));
-        }
-        let id = insert_thread(w, you, agent_id, FROM_CLAUDE_DESKTOP, None)?;
-        crate::settings::set_in(w, DESKTOP_CHAT, &id)?;
-        Ok((id, true))
-    })
-}
-
-/// HT-6: the chat from Claude Desktop (`desktop_thread`), when there is one (it was made and isn't deleted): its id.
-pub fn desktop_thread_id(db: &Db) -> Result<Option<String>> {
-    db.read(kept_desktop_thread)
-}
-
-/// The chat `DESKTOP_CHAT` names, when it exists.
-fn kept_desktop_thread(c: &rusqlite::Connection) -> Result<Option<String>> {
-    if_there(c, crate::settings::get_in(c, DESKTOP_CHAT)?)
 }
 
 /// GA-407: the title of the chat of the Chief in the terminal (`terminal_thread`), word for word as the card has it.
@@ -546,6 +512,27 @@ impl ChatMessage {
 pub fn newest_said(db: &Db, thread_id: &str) -> Result<Option<String>> {
     db.read(|c| Ok(c.query_row("SELECT id FROM chat_messages WHERE thread_id=?1 AND deleted_at IS NULL AND role IN ('user', 'agent', 'system')
                                 ORDER BY rowid DESC LIMIT 1", [thread_id], |r| r.get(0)).optional()?))
+}
+
+/// HT-8: the last `limit` messages in the chat from you, the Chief and Hersir (as `newest_said`: no tool call), in the order they
+/// were written, each as `messages` gives it; with `after` (a message's id, a tool call's too) only those written after it. An
+/// `after` that isn't a message of the chat is refused. Claude Desktop's chief_reply and its view of the chat ask for them every
+/// few seconds while the Chief works: the main chat goes on for months, so they don't read the whole of it.
+pub fn last_said(db: &Db, thread_id: &str, after: Option<&str>, limit: usize) -> Result<Vec<ChatMessage>> {
+    db.read(|c| {
+        let from: i64 = match after {
+            Some(id) => c.query_row("SELECT rowid FROM chat_messages WHERE id=?1 AND thread_id=?2 AND deleted_at IS NULL", [id, thread_id], |r| r.get(0))
+                .optional()?.ok_or_else(|| Error::NotFound(format!("message {id}")))?,
+            None => 0,
+        };
+        let mut st = c.prepare(&format!("{MSG_SELECT} WHERE m.thread_id=?1 AND m.deleted_at IS NULL AND m.role IN ('user', 'agent', 'system')
+                                           AND m.rowid > ?2 ORDER BY m.rowid DESC LIMIT ?3"))?;
+        let mut msgs = st.query_map(rusqlite::params![thread_id, from, limit as i64], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        msgs.reverse();
+        with_files(c, &mut msgs)?;
+        with_item_tasks(c, &mut msgs)?;
+        Ok(msgs)
+    })
 }
 
 /// A chat's own pick of coding CLI, checked: it is in Settings and can run the Chief's chat. None or empty: none.

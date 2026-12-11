@@ -68,7 +68,7 @@ describe("docs/features/claude-desktop.md covers each point of the card", () => 
   });
 
   it("asking the Chief (GA-342), and the views", () => {
-    expect(section(doc, "Ask the Chief")).toContain("the chat **From Claude Desktop**");
+    expect(section(doc, "Ask the Chief")).toContain("in your one chat with the Chief ([The chat](chief.md#the-chat))");
     const views = section(doc, "The board, a card and the Chief's thread in the chat");
     for (const part of ["**The board.**", "**A card.**", "**The Chief's thread.**", "**Full screen.**"]) expect(views).toContain(part);
   });
@@ -152,12 +152,15 @@ describe("the doc names the Settings path, buttons and messages as the app shows
     expect(read(tools)).toContain("in the agent form (Permissions → Allowed commands)");
   });
 
-  it("asking the Chief: the thread's name and the cut", () => {
+  it("asking the Chief: the one chat, the line over the message and the cut", () => {
     const ask = section(doc, "Ask the Chief");
     const desktop = "src-tauri/src/tools/desktop.rs";
     expect(read(desktop)).toContain("pub const MAX_TEXT: usize = 8000;");
     expect(ask).toContain(`**Long texts** over 8,000 characters are cut, with "${rustConst(desktop, "CUT")}"`);
-    expect(read(desktop)).toContain("the chat From Claude Desktop");
+    // HT-8: the tool says there is one chat to write in, and Hersir's chat shows the line over the message
+    expect(read(desktop)).toContain("ask_chief writes only in the user's one chat");
+    expect(ask).toContain('A small "From Claude Desktop" line over it says where it came from.');
+    expect(read("src/lib/chat.ts")).toContain('export const FROM_CLAUDE_DESKTOP = "From Claude Desktop";');
   });
 
   it("the views: their buttons, words and limits", () => {
