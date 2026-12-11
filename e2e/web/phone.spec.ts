@@ -162,7 +162,7 @@ for (const size of SIZES) {
   test.describe(`${size.width} × ${size.height}`, () => {
     test.use({ viewport: size });
 
-    test("the chats' list (P9) in dark and light: Chat, New chat, PINNED and RECENT rows with their time, and Archive at the foot", async ({ page }, info) => {
+    test("the chats' list (P9) in dark and light: Chat, New chat, RECENT rows with their time, and Archive at the foot; a chat has no More (pins are gone, HT-9)", async ({ page }, info) => {
       await openList(page);
       // a chat to list: New chat, a message, Back
       const text = unique("A chat for the list");
@@ -176,7 +176,9 @@ for (const size of SIZES) {
       await expect(topTitle(page)).toHaveText("Chat");
       const list = page.getByRole("navigation", { name: "Chats" });
       await expect(list.locator(".nav-label").filter({ hasText: /^Recent$/i })).toBeVisible();
-      const row = list.locator("a.phone-th").filter({ hasText: text });
+      // HT-6: what you write goes in the one chat with the Chief, also from New chat
+      const chat = "Chat with the Chief";
+      const row = list.locator("a.phone-th").filter({ hasText: chat });
       await expect(row).toHaveCount(1);
       await expect(row).toBeVisible();
       await expect(row.locator(".phone-th-when")).not.toBeEmpty();
@@ -194,14 +196,15 @@ for (const size of SIZES) {
       expect(island.y + island.height).toBeLessThanOrEqual(size.height);
       expect((await box(row)).height).toBeGreaterThanOrEqual(TOUCH);
 
-      // pinned: More → Pin to the top in the chat puts it under PINNED
+      // HT-9: pins are gone: a chat's top bar is Back and its title, and the list has no PINNED
       await row.tap();
       await expect(page).toHaveURL(/#\/chat\/[^/]+$/);
-      await page.locator(".phone-top").getByRole("button", { name: "More", exact: true }).tap();
-      await page.getByRole("menuitem", { name: "Pin to the top" }).tap();
+      await expect(topTitle(page)).toHaveText(chat);
+      await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1);
+      await expect(page.locator(".phone-top").getByRole("button")).toHaveCount(1);
       await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
-      await expect(list.locator(".nav-label").first()).toHaveText(/^Pinned$/i);
-      await expect(list.locator("a.phone-th").first()).toContainText(text);
+      await expect(list.locator(".nav-label")).toHaveText([/^Recent$/i]);
+      await expect(list.locator("a.phone-th").first()).toContainText(chat);
 
       for (const theme of ["dark", "light"] as const) {
         await setTheme(page, theme);
@@ -214,12 +217,6 @@ for (const size of SIZES) {
         expect.soft(await smallTargets(page), `${theme}: every touch target at least 44px`).toEqual([]);
         await page.screenshot({ path: info.outputPath(`p9-${size.width}-${theme}.png`) });
       }
-
-      // unpin again, so the other tests' lists start as they were
-      await row.tap();
-      await expect(topTitle(page)).toHaveText(text);
-      await page.locator(".phone-top").getByRole("button", { name: "More", exact: true }).tap();
-      await page.getByRole("menuitem", { name: "Unpin" }).tap();
     });
 
     test("each row's last line (P9): The Chief: <answer>, then You: <text> while it isn't answered, one line in t-small text-2, the row 62 high", async ({ page }) => {
@@ -284,7 +281,7 @@ for (const size of SIZES) {
       await expect(last).toHaveText(`You: ${waiting}`, { timeout: 20_000 });
     });
 
-    test("a chat full screen (P10): Back, its title and More; Enter makes a new line; Send; Back and the browser's back go to the list, not to an empty new chat", async ({ page, request }) => {
+    test("a chat full screen (P10): Back and its title; Enter makes a new line; Send; Back and the browser's back go to the list, not to an empty new chat", async ({ page, request }) => {
       await openList(page);
       await page.locator(".phone-top").getByRole("link", { name: "New chat", exact: true }).tap();
       await expect(page).toHaveURL(/#\/chat\/new$/);

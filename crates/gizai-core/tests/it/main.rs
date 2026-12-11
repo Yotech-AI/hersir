@@ -20,8 +20,6 @@ mod chat_files_test;
 mod chat_last_message_test;
 mod chat_last_said_test;
 mod chat_pages_test;
-mod chat_pins_test;
-mod chat_rename_test;
 mod chat_runs_on_test;
 mod chat_test;
 mod chief_test;

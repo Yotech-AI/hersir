@@ -3,7 +3,7 @@
 // in the folder that waits for a command), now as a Terminal tab in the side island of the chat it was asked in
 // (src/lib/chatSide.ts, tested on its own in chatSide.test.ts); another pick adds a tab; why a terminal couldn't start, as a
 // sentence; and the width: 45% the first time, kept once for every chat (gizai.chat.panel), at least 360px of island and
-// 400px of conversation, and when the chat list has room beside the island and the tool strip. The terminals' list is a
+// 400px of conversation. The terminals' list is a
 // fake here (TF0's store is tested in terminals.test.ts); its pure parts (nextAfterClose, sentence) are the real ones.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TerminalSession } from "../types";
@@ -247,7 +247,7 @@ describe("a chat's terminals while Hersir runs", () => {
   });
 });
 
-describe("the width: a share of the room right of the chat list (gizai.chat.panel)", () => {
+describe("the width: a share of the room of the conversation and the island (gizai.chat.panel)", () => {
   it("is 45% the first time; ← and → move it 5%; at least 360px of island and 400px of conversation", () => {
     expect([C.CHAT_PANEL_KEY, C.CHAT_FIRST_SHARE, C.CHAT_SHARE_STEP, C.CHAT_PANEL_MIN, C.CONVERSATION_MIN]).toEqual(["gizai.chat.panel", 45, 5, 360, 400]);
     expect(C.loadChatShare(), "nothing kept yet").toBe(45);
@@ -292,44 +292,17 @@ describe("the width: a share of the room right of the chat list (gizai.chat.pane
     expect(C.clampChatPanel(500, 360, 300)).toBe(360);
   });
 
-  it("is a share of the room right of the chat list", () => {
+  it("is a share of the conversation and the island together", () => {
     expect(C.chatShareFor(540, 1200)).toBe(45);
     expect(C.chatShareFor(1200, 1200)).toBe(100);
     expect(C.chatShareFor(0, 0), "nothing measured: 45%").toBe(45);
     expect(C.chatShareFor(10, NaN)).toBe(45);
   });
 
-  it("the chat list is as wide as app.css draws it: 260px, 220px up to 1100px, 6px more per pixel of text size", () => {
-    expect(C.chatListWidth(false, 0)).toBe(260);
-    expect(C.chatListWidth(true, 0)).toBe(220);
-    expect(C.chatListWidth(false, 3)).toBe(278);
-    expect(C.chatListWidth(true, 3)).toBe(238);
-  });
-
   it("the gaps between islands are 6px and the strip's buttons 28px (app.css's island-gap and size-tool)", async () => {
-    expect([C.ISLAND_GAP, C.STRIP_WIDTH]).toEqual([6, 28]);
     const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
     const tokens: string = fs.readFileSync(new URL("../styles/tokens.css", import.meta.url), "utf8");
     expect(tokens).toMatch(/--island-gap: 6px;/);
     expect(tokens).toMatch(/--size-tool: 28px;/);
-  });
-
-  it("the chat list has room beside the island and the strip while the rest holds 360px of island and 400px of conversation", () => {
-    // the list, three gaps, the strip, then 760px for the island and the conversation
-    expect(C.listFits(260 + 3 * 6 + 28 + 760, 260)).toBe(true);
-    expect(C.listFits(260 + 3 * 6 + 28 + 759, 260)).toBe(false);
-    expect(C.listFits(260 + 3 * 6 + 28 + 760, 260, true), "the island is the default").toBe(true);
-    // a 1440px window's chat (sidebar 248, gaps) has room; a narrow one doesn't
-    expect(C.listFits(1440 - 248 - 3 * 6, 260)).toBe(true);
-    expect(C.listFits(900 - 240, 220)).toBe(false);
-  });
-
-  it("with the strip alone (the island hidden) the chat list has room while the conversation keeps 400px", () => {
-    // the list, two gaps, the strip, then 400px for the conversation
-    expect(C.listFits(260 + 2 * 6 + 28 + 400, 260, false)).toBe(true);
-    expect(C.listFits(260 + 2 * 6 + 28 + 399, 260, false)).toBe(false);
-    // 900 × 600 with the sidebar closed: the chat list has room beside the conversation and the strip
-    expect(C.listFits(900 - 2 * 6, 220, false)).toBe(true);
-    expect(C.listFits(900 - 2 * 6, 220, true), "but not beside the island too").toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyDraft, chatRunsOn, groupMessages, highlight, hitAuthor, RECENT_MAX, snippet, toolCard, toolName, withSnapshot, type DraftChange,
-  type LiveDraft } from "./chat";
+import { applyDraft, chatRunsOn, dayLabel, groupMessages, highlight, hitAuthor, RECENT_MAX, snippet, startsDay, timeOfDay, toolCard, toolName, withSnapshot,
+  type DraftChange, type LiveDraft } from "./chat";
 import type { ChatMessage } from "../types";
 
 const base: ChatMessage = { id: "m", threadId: "t", role: "tool", authorId: "a", authorName: "Team Lead", bodyMd: null, runId: "r", toolName: null, tool: null, createdAt: 1_000_000 };
@@ -57,6 +57,49 @@ describe("groupMessages", () => {
   });
 });
 
+// HT-9: a line with the day starts each day in the chat, and each message has its time of day. Times here are this computer's.
+describe("the days of a chat", () => {
+  const at = (y: number, mo: number, d: number, h = 12, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime();
+  const m = (id: string, role: string, createdAt: number): ChatMessage => ({ ...base, id, role, createdAt, bodyMd: id });
+
+  it("says Today, Yesterday, the day, and the year when it is another", () => {
+    const now = at(2026, 12, 11, 9, 41);
+    expect(dayLabel(at(2026, 12, 11, 0, 0), now)).toBe("Today");
+    expect(dayLabel(at(2026, 12, 11, 23, 59), now)).toBe("Today");
+    expect(dayLabel(at(2026, 12, 10, 23, 59), now)).toBe("Yesterday");
+    expect(dayLabel(at(2026, 12, 10, 0, 0), now)).toBe("Yesterday");
+    expect(dayLabel(at(2026, 12, 9, 23, 59), now)).toBe("9 Dec");
+    expect(dayLabel(at(2026, 12, 3), now)).toBe("3 Dec");
+    expect(dayLabel(at(2026, 1, 1), now)).toBe("1 Jan");
+    expect(dayLabel(at(2025, 12, 3), now)).toBe("3 Dec 2025");
+  });
+
+  it("knows yesterday over a month's and a year's end, and over the nights the clock changes", () => {
+    expect(dayLabel(at(2026, 11, 30, 18), at(2026, 12, 1, 8))).toBe("Yesterday");
+    expect(dayLabel(at(2025, 12, 31, 18), at(2026, 1, 1, 8))).toBe("Yesterday");
+    expect(dayLabel(at(2026, 10, 25, 0, 30), at(2026, 10, 26, 0, 10))).toBe("Yesterday");
+    expect(dayLabel(at(2026, 3, 28, 23, 30), at(2026, 3, 29, 23, 50))).toBe("Yesterday");
+  });
+
+  it("gives a message its time of day, on a 24-hour clock", () => {
+    expect(timeOfDay(at(2026, 12, 11, 9, 41))).toBe("09:41");
+    expect(timeOfDay(at(2026, 12, 11, 0, 5))).toBe("00:05");
+    expect(timeOfDay(at(2026, 12, 11, 23, 59, 59))).toBe("23:59");
+  });
+
+  it("starts a day with the first group, and with each group on another day than the one before it", () => {
+    const groups = groupMessages([m("u1", "user", at(2026, 12, 9, 22)), m("a1", "agent", at(2026, 12, 9, 22, 1)), m("u2", "user", at(2026, 12, 11, 8)),
+      m("s1", "system", at(2026, 12, 11, 8, 1)), m("a2", "agent", at(2026, 12, 12, 0, 0))]);
+    expect(groups.map((g, i) => [g.key, startsDay(groups, i)])).toEqual([["u1", true], ["a1", false], ["u2", true], ["s1", false], ["a2", true]]);
+  });
+
+  it("splits what one speaker wrote around midnight, so the new day's line stands above what came after", () => {
+    const groups = groupMessages([m("a1", "agent", at(2026, 12, 10, 23, 59, 30)), m("a2", "agent", at(2026, 12, 11, 0, 0, 10)), m("a3", "agent", at(2026, 12, 11, 0, 1))]);
+    expect(groups.map((g) => g.items.map((x) => x.id))).toEqual([["a1"], ["a2", "a3"]]);
+    expect(groups.map((_, i) => startsDay(groups, i))).toEqual([true, true]);
+  });
+});
+
 // GA-50 (was GA-23): the text being written must not drop words when a snapshot (chat_live) and live changes cross.
 describe("the live text", () => {
   const delta = (text: string, seq: number): DraftChange => ({ kind: "delta", text, seq });
@@ -99,13 +142,13 @@ describe("chatRunsOn", () => {
 });
 
 // GA-46: Chat → Recent shows 30 chats; the Archive's rows show a piece of the matching message with the match marked.
-describe("Recent", () => {
+describe("the phone's list of chats", () => {
   it("shows 30 chats", () => {
     expect(RECENT_MAX).toBe(30);
   });
 });
 
-describe("the Archive's snippet", () => {
+describe("the snippet in Earlier chats", () => {
   // 80 short words, ~520 characters: "w0 w1 w2 …"; `at` puts the match in place of word `at`.
   const words = (at: number, match = "needle") => Array.from({ length: 80 }, (_, i) => (i === at ? match : `word${i}`)).join(" ");
   const isWordAt = (text: string, piece: string) => {
@@ -169,7 +212,7 @@ describe("the Archive's snippet", () => {
   });
 });
 
-describe("the Archive's highlight", () => {
+describe("the highlight in Earlier chats", () => {
   const marked = (text: string, q: string) => highlight(text, q).filter((p) => p.hit).map((p) => p.text);
 
   it("marks every match, case ignored, and keeps the text as it was", () => {
@@ -200,7 +243,7 @@ describe("the Archive's highlight", () => {
   });
 });
 
-describe("who wrote an Archive hit", () => {
+describe("who wrote a message that Earlier chats found", () => {
   it("is You for your message, the Chief by its name otherwise", () => {
     expect(hitAuthor({ role: "user", authorName: "Jeffrey" })).toBe("You");
     expect(hitAuthor({ role: "agent", authorName: "Kees" })).toBe("Kees");

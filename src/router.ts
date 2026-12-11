@@ -2,7 +2,7 @@
 import { startTransition, useEffect, useState } from "react";
 
 export const PAGES_WITH_ID = ["task", "project", "client", "doc", "devdocs", "team", "agent", "chat"] as const;
-// chats: Chat → Archive, every chat with a search (chat/<id> is one chat).
+// chat: the one chat you write in; chat/<id>: an earlier chat, to read. chats: Earlier chats, with a search.
 // devdocs: a project's page in the sidebar's Docs section, #/devdocs/<project id>; doc is one of a project's documents.
 export const PAGES = ["chat", "chats", "inbox", "tasks", "board", "task", "projects", "project", "clients", "client", "doc", "devdocs", "team", "agent", "users", "settings", "usage", "memory", "editor", "terminal"] as const;
 export type Page = (typeof PAGES)[number];

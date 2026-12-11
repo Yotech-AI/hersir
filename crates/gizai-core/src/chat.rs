@@ -3,7 +3,7 @@
 //! answers (the queue). A turn's process, stream and tools live in the app; this is only the record, and the hand-over a new
 //! session gets.
 use rusqlite::OptionalExtension;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -315,8 +315,7 @@ fn insert_thread(w: &Writer, you: &str, agent_id: &str, title: &str, cli: Option
 /// HT-6: the title of a main chat that had to be made (`main_thread`); a chat you had already keeps its own.
 pub const WITH_THE_CHIEF: &str = "Chat with the Chief";
 
-/// HT-6: the setting that holds the id of the one chat you write in (`main_thread`), so it stays that chat after a restart and
-/// when you rename it.
+/// HT-6: the setting that holds the id of the one chat you write in (`main_thread`), so it stays that chat after a restart.
 pub const MAIN_CHAT: &str = "main_chat";
 
 /// HT-6: the one chat you write in: the one kept for it before (`MAIN_CHAT`). The first time, and when that one was deleted
@@ -387,7 +386,7 @@ fn if_there(c: &rusqlite::Connection, id: Option<String>) -> Result<Option<Strin
 pub const IN_THE_TERMINAL: &str = "Chief in the terminal";
 
 /// GA-407: the setting that holds the id of the chat of the Chief in the terminal (`terminal_thread`), so it stays that chat
-/// when you rename it.
+/// after a restart.
 pub const TERMINAL_CHAT: &str = "chief_terminal_chat";
 
 /// GA-431: the setting that holds the chats of the Chief's named sessions in the terminal (`hersir chief <name>`,
@@ -559,31 +558,6 @@ pub fn set_cli(db: &Db, you: &str, thread_id: &str, cli: Option<&str>) -> Result
     get_thread(db, thread_id)
 }
 
-/// The longest name you can give a chat (GA-309): more than a first message's title (`TITLE_MAX` and `…`), so editing that
-/// one never hits it.
-pub const NAME_MAX: usize = 80;
-
-/// Rename on a chat on the left (GA-309): `title`, on one line (runs of whitespace become one space) and trimmed, is its name
-/// from now on. Its `updated_at` stays, so it keeps its place in Recent. An empty name, or one longer than `NAME_MAX`
-/// characters, is refused; so is a chat that doesn't exist or is deleted.
-pub fn rename_thread(db: &Db, you: &str, thread_id: &str, title: &str) -> Result<ChatThread> {
-    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    if title.is_empty() {
-        return Err(Error::Invalid("Give the chat a name".into()));
-    }
-    if title.chars().count() > NAME_MAX {
-        return Err(Error::Invalid(format!("A chat's name is at most {NAME_MAX} characters")));
-    }
-    db.write(Some(you), |w| {
-        let n = w.conn().execute("UPDATE chat_threads SET title=?2 WHERE id=?1 AND deleted_at IS NULL", rusqlite::params![thread_id, title])?;
-        if n == 0 {
-            return Err(Error::NotFound(format!("chat {thread_id}")));
-        }
-        w.update("chat_threads", thread_id, serde_json::json!({"title": title}))
-    })?;
-    get_thread(db, thread_id)
-}
-
 /// The coding CLI a chat's next answer runs on: its own pick, else the Chief's Runs on (`lead_adapter`), also when
 /// its pick has been removed from Settings.
 pub fn runs_on(db: &Db, thread: &ChatThread, lead_adapter: Option<&str>) -> Result<crate::clis::Cli> {
@@ -598,7 +572,7 @@ pub fn list_threads(db: &Db) -> Result<Vec<ChatThread>> {
     threads(db, None)
 }
 
-/// Chat → Recent: the `limit` chats with the newest activity, newest first.
+/// The `limit` chats with the newest activity, newest first.
 pub fn recent_threads(db: &Db, limit: usize) -> Result<Vec<ChatThread>> {
     threads(db, Some(limit))
 }
@@ -618,8 +592,8 @@ fn threads_where(db: &Db, filter: &str, limit: Option<usize>) -> Result<Vec<Chat
     })
 }
 
-/// A chat the Archive finds, with the newest of its messages (yours or the Chief's) whose text matches. No message:
-/// only its title matches, or there was nothing to search for.
+/// A chat the search of Earlier chats finds, with the newest of its messages (yours or the Chief's) whose text matches. No
+/// message: only its title matches, or there was nothing to search for.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadHit {
@@ -640,7 +614,7 @@ fn like_pattern(text: &str) -> String {
     p
 }
 
-/// Chat → Archive: the chats whose title, or the text of one of your messages or the Chief's, holds `query` (case
+/// Earlier chats (#/chats): the chats whose title, or the text of one of your messages or the Chief's, holds `query` (case
 /// ignored for A to Z), newest activity first, each once. Tool calls, Gizai's notes and deleted chats and messages are
 /// left out. An empty query lists every chat.
 pub fn search_threads(db: &Db, query: &str) -> Result<Vec<ThreadHit>> {
@@ -699,51 +673,6 @@ fn mark_in(w: &Writer, thread_id: &str, tool: &str) -> Result<bool> {
         w.update("chat_threads", thread_id, serde_json::json!({"outsideTool": tool}))?;
     }
     Ok(n > 0)
-}
-
-/// Chat → Pinned (GA-257): the setting that holds the pinned chats' ids, the most recently pinned first. A setting, so pins
-/// need no change to the schema, and they are in backups with the rest of the database.
-pub const PINS: &str = "chat_pins";
-
-/// Of `ids`, those of the chats that exist.
-fn existing(c: &rusqlite::Connection, ids: &[String]) -> Result<HashSet<String>> {
-    let mut st = c.prepare_cached("SELECT id FROM chat_threads WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?1))")?;
-    Ok(st.query_map([serde_json::to_string(ids)?], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
-}
-
-/// Chat → Pinned: the pinned chats, the most recently pinned first, also those older than the ones in Recent. A pin of a
-/// chat that no longer exists is left out.
-pub fn pinned_threads(db: &Db) -> Result<Vec<ChatThread>> {
-    db.read(|c| {
-        let pins: Vec<String> = crate::settings::get_in(c, PINS)?.unwrap_or_default();
-        if pins.is_empty() {
-            return Ok(vec![]);
-        }
-        let mut st = c.prepare(&format!(
-            "SELECT {THREAD_COLS} FROM chat_threads WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?1))"))?;
-        let mut found = st.query_map([serde_json::to_string(&pins)?], thread_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
-        found.sort_by_key(|t| pins.iter().position(|id| *id == t.id));
-        as_shown(c, found)
-    })
-}
-
-/// Pin to the top (`pinned`) or Unpin on a chat: a chat pinned now goes to the top of Pinned. Pins of chats that no longer
-/// exist drop out; pinning a chat that doesn't exist fails. Returns the pinned chats' ids, the newest pin first.
-pub fn set_pinned(db: &Db, thread_id: &str, pinned: bool) -> Result<Vec<String>> {
-    db.write(None, |w| {
-        let mut pins: Vec<String> = crate::settings::get_in(w.conn(), PINS)?.unwrap_or_default();
-        pins.retain(|id| id != thread_id);
-        if pinned {
-            pins.insert(0, thread_id.to_string());
-        }
-        let exists = existing(w.conn(), &pins)?;
-        if pinned && !exists.contains(thread_id) {
-            return Err(Error::NotFound(format!("chat {thread_id}")));
-        }
-        pins.retain(|id| exists.contains(id));
-        crate::settings::set_in(w, PINS, &pins)?;
-        Ok(pins)
-    })
 }
 
 /// The chats the Chief started that still wait for you, newest activity first. The database picks them (GA-191), as
@@ -815,7 +744,7 @@ pub fn start_lead_chat_from(db: &Db, agent_id: &str, title: &str, kind: &str, ta
     Ok((id, new, marked))
 }
 
-/// You dismissed a Chief chat: it stays in Chat → Recent, no longer waiting.
+/// You dismissed a Chief chat: it stays, no longer waiting.
 pub fn dismiss(db: &Db, you: &str, thread_id: &str) -> Result<()> {
     db.write(Some(you), |w| {
         let n = w.conn().execute("UPDATE chat_threads SET dismissed_at=COALESCE(dismissed_at, ?2) WHERE id=?1 AND deleted_at IS NULL",

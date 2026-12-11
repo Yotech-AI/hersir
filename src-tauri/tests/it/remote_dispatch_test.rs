@@ -285,6 +285,22 @@ fn every_host_only_command_is_refused_with_its_sentence_before_its_arguments_are
     }
 }
 
+/// HT-9: pins and Rename went with the list of chats. No list names their commands, the app registers none, and a device with
+/// an older Hersir that still asks for one gets the sentence of an unknown command.
+#[test]
+fn the_commands_of_pins_and_rename_are_gone_also_for_a_device() {
+    let h = host();
+    let (commands, registered) = (all_commands(&app_sources()), registered());
+    for (cmd, args) in [("pinned_chats", json!({})), ("pin_chat", json!({ "threadId": "x" })), ("unpin_chat", json!({ "threadId": "x" })),
+                        ("rename_chat", json!({ "threadId": "x", "title": "Mine" }))] {
+        assert!(!dispatch::ALLOWED.contains(&cmd) && !dispatch::HOST_ONLY.contains(&cmd), "{cmd} is on a list");
+        assert!(!commands.contains_key(cmd) && !registered.contains(cmd), "{cmd} is still a command");
+        for scope in ["full", "board"] {
+            assert_eq!(call(&h, scope, cmd, args.clone()), refused(UNKNOWN, "unknown"), "{cmd} ({scope})");
+        }
+    }
+}
+
 /// HT-3: the terminal key's two commands went with the terminal app. No list names them, the app registers neither, and a
 /// device that asks gets the answer to any command this Hersir doesn't know. What it may not do here stays refused as before.
 #[test]
