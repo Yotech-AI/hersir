@@ -176,7 +176,9 @@ for (const size of SIZES) {
       await expect(topTitle(page)).toHaveText("Chat");
       const list = page.getByRole("navigation", { name: "Chats" });
       await expect(list.locator(".nav-label").filter({ hasText: /^Recent$/i })).toBeVisible();
-      const row = list.locator("a.phone-th").filter({ hasText: text });
+      // HT-6: what you write goes in the one chat with the Chief, also from New chat
+      const chat = "Chat with the Chief";
+      const row = list.locator("a.phone-th").filter({ hasText: chat });
       await expect(row).toHaveCount(1);
       await expect(row).toBeVisible();
       await expect(row.locator(".phone-th-when")).not.toBeEmpty();
@@ -197,11 +199,12 @@ for (const size of SIZES) {
       // HT-9: pins are gone: a chat's top bar is Back and its title, and the list has no PINNED
       await row.tap();
       await expect(page).toHaveURL(/#\/chat\/[^/]+$/);
-      await expect(topTitle(page)).toHaveText(text);
+      await expect(topTitle(page)).toHaveText(chat);
+      await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1);
       await expect(page.locator(".phone-top").getByRole("button")).toHaveCount(1);
       await page.locator(".phone-top").getByRole("button", { name: "Back", exact: true }).tap();
       await expect(list.locator(".nav-label")).toHaveText([/^Recent$/i]);
-      await expect(list.locator("a.phone-th").first()).toContainText(text);
+      await expect(list.locator("a.phone-th").first()).toContainText(chat);
 
       for (const theme of ["dark", "light"] as const) {
         await setTheme(page, theme);

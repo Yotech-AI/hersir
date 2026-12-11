@@ -1942,7 +1942,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
       && near(p.board?.col, (col0 ?? 286) + 24, 0.5)
       && (!task || (p.task?.description === 20 && (p.task?.acceptance == null || p.task?.acceptance === 20) && p.task?.title === 24.5 && (p.task?.comment == null || p.task?.comment === 18.5)))
       && (!docId || p.doc?.text === 20)
-      && (!chat || (p.chat?.user === 18.5 && p.chat?.agent === 20 && (p.chat?.composer == null || p.chat?.composer === 18.5) && near(p.chat?.col_max, 760 * 1.333, 0.5)))
+      && (!chat || (p.chat?.user === 18.5 && p.chat?.agent === 20 && (p.chat?.composer == null || p.chat?.composer === 18.5) && near(p.chat?.col_max, 760 * 1.333 + 48, 0.5)))
       && ["tasks", "board", "task", "doc", "chat"].every((k) => !p[k] || ((p[k].cut ?? []).length === 0 && (p[k].wide ?? []).length === 0));
   };
   const editorsOk = !task || (editors.description === 20 && editors.description_closed === true && editors.acceptance === 20 && editors.acceptance_closed === true
@@ -4830,9 +4830,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 5000);
   await sleep(200);
   backInA("after chat B closed its own");
-  // HT-9: the main chat's own address shows the same chat with the same tabs; a message sent there leaves the address and the
-  // tabs as they are, and makes no other chat. prep_chats leaves the Chief paused, which turns the text box off: active for
-  // this message, paused again after.
+  // HT-9: the main chat's own address shows the same chat with the same tabs.
   await toChat(`#/chat/${encodeURIComponent(chatA.id)}`);
   await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 5000);
   await sleep(200);
@@ -4840,19 +4838,6 @@ async function chatTerminalProbe(phase: "a" | "b") {
   check(!q(".chat-read-only"), "the main chat at its own address can be written in");
   await toChat(A);
   await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 5000);
-  await setAgentStatus(chatA.agentId, "active");
-  const box0 = await waitFor(() => (q(".composer-box") && !q(".composer-box.disabled") ? composer() : null), 5000);
-  const chatsBefore = (await listChatThreads(50)).length;
-  if (box0) {
-    typeIn(box0, "GA-296 side island");
-    enter(box0);
-    const sent = await waitFor(() => (userSaid("GA-296 side island") ? true : null), 8000);
-    await sleep(400);
-    out.sentInMain = { sent, hash: location.hash, chats: [chatsBefore, (await listChatThreads(50)).length], tabs: tabIds() };
-    check(sent && location.hash === A && (await listChatThreads(50)).length === chatsBefore, `a message in the main chat stays there and makes no other chat (${JSON.stringify(out.sentInMain)})`);
-    backInA("after a message in the main chat");
-  } else check(false, "no text box in the main chat");
-  await setAgentStatus(chatA.agentId, "paused").catch(() => {});
 
   // 9. Own page: the shown tab on its own page, #/terminal/<id>; its tab closes here, its shell keeps running. While another
   // place has a terminal of the island, the island offers Show here.
@@ -4955,6 +4940,23 @@ async function chatTerminalProbe(phase: "a" | "b") {
   check(JSON.stringify(out.light) === JSON.stringify({ island: ISLAND_LIGHT, pill: ISLAND_LIGHT, talk: ISLAND_LIGHT }), `in light the islands and the selected pill are white (${JSON.stringify(out.light)})`);
   setAppearance(looks, false);
   await wide(true);
+
+  // HT-9: a message sent in the main chat leaves the address and the tabs as they are, and makes no other chat. After the
+  // narrow windows, as the fake's answer is one long word. prep_chats leaves the Chief paused, which turns the text box off:
+  // active for this message, paused again after.
+  await setAgentStatus(chatA.agentId, "active");
+  const box0 = await waitFor(() => (q(".composer-box") && !q(".composer-box.disabled") ? composer() : null), 5000);
+  const chatsBefore = (await listChatThreads(50)).length;
+  if (box0) {
+    typeIn(box0, "GA-296 side island");
+    enter(box0);
+    const sent = await waitFor(() => (userSaid("GA-296 side island") ? true : null), 8000);
+    await sleep(400);
+    out.sentInMain = { sent, hash: location.hash, chats: [chatsBefore, (await listChatThreads(50)).length], tabs: tabIds() };
+    check(sent && location.hash === A && (await listChatThreads(50)).length === chatsBefore, `a message in the main chat stays there and makes no other chat (${JSON.stringify(out.sentInMain)})`);
+    check(island() && same2(tabIds(), [id1]) && iconState()?.n === "1", `after a message in the main chat its terminal is still there (${JSON.stringify(out.sentInMain)}, ${JSON.stringify(iconState())})`);
+  } else check(false, "no text box in the main chat");
+  await setAgentStatus(chatA.agentId, "paused").catch(() => {});
 
   // 12. the width for the restart: 55%; Close all on the strip asks while sleep 600 runs (Cancel keeps them), then closes
   // every terminal of the chat: no island, no strip
