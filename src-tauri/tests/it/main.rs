@@ -53,7 +53,7 @@ mod ga408_chief_terminal_hook_test;
 mod ga431_chief_sessions_test;
 mod ga433_hersir_server_test;
 mod ga435_chief_resources_test;
-mod ga417_terminal_app_test;
+mod ht1_start_test;
 mod ga399_push_test;
 mod ga401_web_check_test;
 mod ga31_flow_test;
