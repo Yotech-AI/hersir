@@ -394,10 +394,10 @@ async fn in_a_board_check_both_tools_are_refused_with_their_message_and_nothing_
     let run = core_board::create_run(&t.st.db, &t.lead, "S", "/tmp", "/tmp/c.jsonl", &[]).unwrap();
     for args in [json!({"all_done": true}), json!({"tasks": ["KADE-1"]}), json!({})] {
         let e = tools::call_check(&t.st, &t.lead, &run, "archive_tasks", args).await.unwrap_err();
-        assert_eq!(e, "A board check never archives cards: ask the user in a chat (start_chat) instead.");
+        assert_eq!(e, "A board check never archives cards: ask the user in the chat (ask_you) instead.");
     }
     let e = tools::call_check(&t.st, &t.lead, &run, "restore_tasks", json!({"tasks": ["KADE-2"]})).await.unwrap_err();
-    assert_eq!(e, "A board check never restores cards: ask the user in a chat (start_chat) instead.");
+    assert_eq!(e, "A board check never restores cards: ask the user in the chat (ask_you) instead.");
     assert_eq!(t.bin(), ["KADE-2"], "nothing changes");
     assert_eq!(t.column("Done"), ["KADE-1", "BLOG-1"]);
     assert!(t.heard().is_empty());

@@ -296,7 +296,7 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
           </Field>
           <Field label="Board check" wide htmlFor="a-board"
             warn={d.chat && d.boardCheck && !(Number(d.boardMinutes) >= 5 && Number(d.boardMinutes) <= 1440) ? "Pick a number from 5 to 1440" : null}
-            hint="It looks for held, answered, stuck and waiting cards. Only something new starts it: an answered question gets its agent going again, and what needs you comes as a chat at the top of your Inbox.">
+            hint="It looks for held, answered, stuck and waiting cards. Only something new starts it: an answered question gets its agent going again, and what needs you waits for you in the chat.">
             <span className="inline">
               <label className="check"><input id="a-board" type="checkbox" checked={d.chat && d.boardCheck} disabled={!d.chat} onChange={(e) => set("boardCheck", e.target.checked)} /> Check the board every</label>
               <input className="input" aria-label="Board check minutes" type="number" min={5} max={1440} style={{ width: 90 }} value={d.boardMinutes}

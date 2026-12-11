@@ -25,7 +25,7 @@ fn agent_rows(c: &Connection) -> Vec<(String, Option<String>, String)> {
 
 #[test]
 fn migration_0027_changes_gizai_result_to_hersir_result_in_the_agents_instructions_and_nothing_else() {
-    assert_eq!(db::SCHEMA_VERSION, 27, "0027 is GA-434's");
+    assert_eq!(db::SCHEMA_VERSION, 28, "0027 is GA-434's, and HT-7's 0028 after it");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     {
@@ -51,14 +51,15 @@ fn migration_0027_changes_gizai_result_to_hersir_result_in_the_agents_instructio
     for (id, text) in ids.iter().zip(texts.iter().cycle()) {
         c.execute("UPDATE agent_configs SET instructions_md = ?2 WHERE actor_id = ?1", rusqlite::params![id, text]).unwrap();
     }
-    c.execute_batch("PRAGMA user_version = 26;").unwrap();
+    // (and without HT-7's 0028 after it: five columns and an index)
+    c.execute_batch("DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; PRAGMA user_version = 26;").unwrap();
     let before = agent_rows(&c);
     drop(c);
 
     let db = Db::open(&path).unwrap();
     drop(db);
     let c = Connection::open(&path).unwrap();
-    assert_eq!(version(&c), 27);
+    assert_eq!(version(&c), 28);
     let after = agent_rows(&c);
     assert_eq!(after.len(), before.len());
     for ((id, old, rest), (id2, new, rest2)) in before.iter().zip(&after) {
@@ -72,9 +73,9 @@ fn migration_0027_changes_gizai_result_to_hersir_result_in_the_agents_instructio
     assert_eq!(chief.as_deref(), Some("You are the Chief in Gizai's Software team.\nEnd with:\nHERSIR_RESULT: {\"outcome\":\"<outcome>\"}\nA HERSIR_RESULT line, always. \
               gizai_result, Gizai_Result and gizai: links stay as they are."), "the Chief's: only GIZAI_RESULT changed, words that look alike stay");
     assert!(after.iter().any(|(_, t, _)| t.is_none()), "instructions that weren't there stay away");
-    // the schema 26 database is backed up first, as hersir-before-v27-<time>.db, as it was
+    // the schema 26 database is backed up first, as hersir-before-v28-<time>.db, as it was
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v27-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v28-"), "{snaps:?}");
     let backup = Connection::open(&snaps[0]).unwrap();
     assert_eq!((version(&backup), agent_rows(&backup)), (26, before));
     drop(backup);

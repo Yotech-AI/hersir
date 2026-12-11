@@ -59,6 +59,15 @@ describe("agent pages", () => {
     expect(parseHash("#/chat")).toEqual({ page: "chat" });
     expect(parseHash("#/chat/abc")).toEqual({ page: "chat", id: "abc" });
   });
+  it("opens the chat at what the Chief asked there (HT-7), what a notification links to", () => {
+    expect(parseHash("#/chat?item=0193a5c2-4d5e")).toEqual({ page: "chat", item: "0193a5c2-4d5e" });
+    expect(href({ page: "chat", item: "0193a5c2-4d5e" })).toBe("#/chat?item=0193a5c2-4d5e");
+    for (const id of ["m1", "a b", "a&b=c", "50%"]) expect(parseHash(href({ page: "chat", item: id })), id).toEqual({ page: "chat", item: id });
+    // no item, or a broken one, is still the chat; a chat the address names goes before an item
+    for (const h of ["#/chat?", "#/chat?item=", "#/chat?other=1"]) expect(parseHash(h), h).toEqual({ page: "chat" });
+    expect(parseHash("#/chat?item=%E0%A4%A").page).toBe("chat");
+    expect(href({ page: "chat", id: "c1", item: "m1" })).toBe("#/chat/c1");
+  });
 });
 
 describe("chat archive (GA-46)", () => {

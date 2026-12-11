@@ -66,14 +66,15 @@ describe("the notice chat_pins", () => {
 });
 
 describe("no schema change for the pins", () => {
-  // The schema is at 27 since GA-434's 0027_hersir_result.sql (GIZAI_RESULT to HERSIR_RESULT in the agents' instructions),
+  // The schema is at 28 since HT-7's 0028_waiting_items.sql (what the Chief asks you in the main chat), after GA-434's
+  // 0027_hersir_result.sql (GIZAI_RESULT to HERSIR_RESULT in the agents' instructions),
   // after GA-325's 0026_remote.sql (Remote's tables), 0025_docs_records.sql (Docs records), 0024_dev_docs.sql (a project's
   // Docs switch) and GA-351's 0023_queued_meta.sql; the pins add no migration of their own.
-  it("keeps SCHEMA_VERSION at 27 with GA-434's migration last, and no migration for the pins", () => {
-    expect(dbRs).toMatch(/pub const SCHEMA_VERSION: i64 = 27;/);
+  it("keeps SCHEMA_VERSION at 28 with HT-7's migration last, and no migration for the pins", () => {
+    expect(dbRs).toMatch(/pub const SCHEMA_VERSION: i64 = 28;/);
     const names = Object.keys(migrations).map((p) => p.split("/").pop()).sort();
-    expect(names).toHaveLength(27);
-    expect(names.at(-1)).toBe("0027_hersir_result.sql");
+    expect(names).toHaveLength(28);
+    expect(names.at(-1)).toBe("0028_waiting_items.sql");
     for (const sql of Object.values(migrations)) expect(String(sql)).not.toContain("chat_pins");
   });
 });

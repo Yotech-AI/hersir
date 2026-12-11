@@ -1,7 +1,7 @@
 // Tasks (and the Inbox): Paperclip-style list grouped by column, or the board. The Inbox is always the list. View options are remembered on this device.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpDown, Check, Columns3, Layers, List, ListFilter, LoaderCircle, Plus, StepForward, Trash2, X } from "lucide-react";
-import { continueAfterRunForMe, dismissChat, getTeam, listChatThreads, listProjects, listTasks, listTeams, listUsers, moveTask, restoreTask, archiveTask,
+import { continueAfterRunForMe, dismissChat, dismissItem, getTeam, listChatThreads, listProjects, listTasks, listTeams, listUsers, moveTask, restoreTask, archiveTask,
   moveTasks, archiveTasks, restoreTasks } from "../api";
 import { archivedText, movedText, skippedIds, skippedNote, toBottom } from "../lib/bulk";
 import { go, href } from "../router";
@@ -9,11 +9,12 @@ import { useData } from "../lib/useData";
 import { cardsOfTeam, shownTeam, teamOfProject, useCurrentTeam } from "../lib/team";
 import { useLiveRuns } from "../lib/useLiveRuns";
 import { PENDING_MS } from "../lib/usePending";
-import { asksToRun, chatLabel, chatLabelTitle, hasPending, needsYou, waitingChats } from "../lib/inbox";
+import { askLabel, asksToRun, chatLabel, chatLabelTitle, hasPending, needsYou, waitingChats } from "../lib/inbox";
+import { useWaitingItems } from "../lib/waiting";
 import { relTime } from "../lib/format";
 import { modKey } from "../lib/keys";
 import { useFold } from "../lib/useFold";
-import type { ChatThread, Team } from "../types";
+import type { ChatItem, ChatThread, Team } from "../types";
 import { filterCount, filterTasks, groupTasks, sortTasks, type Filter, type GroupBy, type SortBy } from "../lib/taskView";
 import type { Task } from "../types";
 import { Board } from "../components/Board";
@@ -74,14 +75,23 @@ function useKeptFilter(): [Filter, (f: Filter) => void] {
   return [filter, setFilter];
 }
 
-/** The top of the Inbox: the chats that wait for you (the Team Lead's questions and approvals, and chats with calls of the Team
- *  Lead's that wait for your approval). A click opens the chat; × dismisses a Team Lead chat. A chat with calls that wait stays
- *  until you approved or discarded each, in the chat. */
-function LeadChats({ chats, onDismiss }: { chats: ChatThread[]; onDismiss: (id: string) => void }) {
+/** The top of the Inbox: what the Chief asks in the main chat that waits for you (`items`, HT-7), and the chats that wait for you
+ *  (those with calls of the Chief's that wait for your approval; on a computer with an older Hersir also the chats the Chief
+ *  started). A click opens the chat, at what was asked; × dismisses it. A chat with calls that wait stays until you approved or
+ *  discarded each, in the chat. */
+function LeadChats({ items, chats, onDismissItem, onDismiss }: { items: ChatItem[]; chats: ChatThread[]; onDismissItem: (id: string) => void; onDismiss: (id: string) => void }) {
   return (
     <section className="lead-chats" aria-label="From the Chief">
-      <div className="section-head"><h3>From the Chief</h3><span className="faint">{chats.length}</span></div>
+      <div className="section-head"><h3>From the Chief</h3><span className="faint">{items.length + chats.length}</span></div>
       <div className="panel">
+        {items.map((i) => (
+          <div key={i.id} className="panel-row lead-chat">
+            <a className="grow ellipsis" href={href({ page: "chat", item: i.id })}><span className="badge needs" title="The Chief asks you this">{askLabel(i)}</span> {i.title}</a>
+            {i.tasks.map((t) => <span key={t} className="id">{t}</span>)}
+            <span className="faint">{relTime(i.createdAt)}</span>
+            <button className="btn ghost sm icon-only" aria-label={`Dismiss ${i.title}`} title="Dismiss" onClick={() => onDismissItem(i.id)}><X className="icon" /></button>
+          </div>
+        ))}
         {chats.map((c) => (
           <div key={c.id} className="panel-row lead-chat">
             <a className="grow ellipsis" href={href({ page: "chat", id: c.id })}><span className="badge needs" title={chatLabelTitle(c)}>{chatLabel(c)}</span> {c.title}</a>
@@ -168,7 +178,11 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
   // the sidebar.
   useEffect(() => { if (teams?.length && picked && shownTeam(teams, picked) !== picked) setPicked(null); }, [teams, picked]); // eslint-disable-line react-hooks/exhaustive-deps
   const chats = useMemo(() => (inbox ? waitingChats(threads ?? []) : []), [inbox, threads]);
+  const fromChief = useWaitingItems(inbox);
+  const items = inbox ? fromChief ?? [] : [];
+  const asked = items.length + chats.length;
   const dismiss = (id: string) => dismissChat(id).then(reloadThreads).catch((e) => setToast({ text: `Couldn't dismiss the chat: ${e}` }));
+  const dismissAsked = (id: string) => dismissItem(id).catch((e) => setToast({ text: `Couldn't dismiss it: ${e}` }));
   // GA-421: kept cards (useData) show in the first render
   const [tasks, setTasks] = useState<Task[]>(() => fetched ?? []);
   useEffect(() => { if (fetched) setTasks(fetched); }, [fetched]);
@@ -379,15 +393,15 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
         <div className="content"><div className="page-pad"><div className="empty"><b>No projects yet.</b><span>Tasks live in a project. Create one, then press N to add a task.</span><button className="btn primary" onClick={() => go({ page: "projects" })}>Go to Projects</button></div></div></div>
       ) : !team || !fetched || (inbox && several && !allTeams) ? null : view === "list" ? (
         <div className={`content${inbox ? " inbox-list" : ""}`}>
-          {chats.length > 0 && <div className="page-pad lead-chats-pad"><LeadChats chats={chats} onDismiss={dismiss} /></div>}
+          {asked > 0 && <div className="page-pad lead-chats-pad"><LeadChats items={items} chats={chats} onDismissItem={dismissAsked} onDismiss={dismiss} /></div>}
           {asks.length > 0 && <div className="page-pad lead-chats-pad"><RunForMeCards tasks={asks} agentOf={(t) => (t.assigneeKind === "agent" ? t.assigneeName ?? null : null)} /></div>}
           <TaskList key={`${group}-${inbox}`} groups={groups} showHeads={group !== "none"} live={working} shots={inbox ? shots : undefined} onAdd={group === "status" && !inbox ? (key) => onNewTask(key) : undefined}
-            empty={inbox ? (chats.length + asks.length > 0 ? null : <div className="empty"><b>Nothing needs you.</b><span>Cards on hold, cards waiting for your review or deploy, the Chief's questions and the calls it waits for your OK on show up here.</span></div>)
+            empty={inbox ? (asked + asks.length > 0 ? null : <div className="empty"><b>Nothing needs you.</b><span>Cards on hold, cards waiting for your review or deploy, the Chief's questions and the calls it waits for your OK on show up here.</span></div>)
               : <div className="empty"><b>No tasks here.</b><span>{nFilters ? "Nothing matches these filters." : "Press N to add one."}</span></div>} />
         </div>
       ) : (
         <div className="board-wrap">
-          {chats.length > 0 && <LeadChats chats={chats} onDismiss={dismiss} />}
+          {asked > 0 && <LeadChats items={items} chats={chats} onDismissItem={dismissAsked} onDismiss={dismiss} />}
           {states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={openCard} onAdd={(sid) => onNewTask(sid)}
             onArchive={onArchive} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany} working={working} members={members} shots={shots} />}
         </div>

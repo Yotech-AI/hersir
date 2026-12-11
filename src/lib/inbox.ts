@@ -17,10 +17,14 @@ export function waitingChats<T extends Chat>(threads: T[]): T[] {
   return threads.filter(chatWaits).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/** The Inbox count: the cards that need you and the chats that wait for you. */
-export function inboxCount(tasks: Card[], threads: Chat[], youId: string): number {
-  return tasks.filter((t) => needsYou(t, youId)).length + waitingChats(threads).length;
+/** The Inbox count: the cards that need you, the chats that wait for you and what the Chief asks in the main chat (`items`,
+ *  waitingItems, HT-7). */
+export function inboxCount(tasks: Card[], threads: Chat[], youId: string, items: readonly unknown[] | null = null): number {
+  return tasks.filter((t) => needsYou(t, youId)).length + waitingChats(threads).length + (items?.length ?? 0);
 }
+
+/** HT-7: the label of what the Chief asks in the main chat. */
+export const askLabel = (i: { kind: string }): string => (i.kind === "approval" ? "Approval" : "Question");
 
 /** "Approval" while calls of the Team Lead's wait for your approval in the chat; else "Question" or "Approval" while a chat the Team
  *  Lead started waits for you, "Team Lead" after; nothing for your own chats. */

@@ -33,6 +33,7 @@ const FAKE_OUTSIDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai
 const WAIT: Duration = Duration::from_secs(10);
 
 // Claude Desktop's texts (GA-341), word for word.
+const ASK_YOU: &str = "ask_you isn't available in Claude Desktop: ask the user here, in this chat.";
 const START_CHAT: &str = "start_chat isn't available in Claude Desktop: ask the user here, in this chat.";
 const UPDATE_CHECKOUT: &str = "update_checkout isn't available in Claude Desktop: it works only in Hersir's chat, where its result comes as a message.";
 
@@ -381,6 +382,7 @@ async fn a_chat_token_that_answers_claude_desktop_refuses_what_claude_desktop_ma
     c.ok("get_overview", json!({})).await;
     let before = dump(&s.st);
     for args in [start_chat_args(), json!({})] {
+        assert_eq!(c.refused("ask_you", args.clone()).await, ASK_YOU, "{args}");
         assert_eq!(c.refused("start_chat", args.clone()).await, START_CHAT, "{args}");
     }
     for args in [json!({"project": "KADE"}), json!({})] {
@@ -410,7 +412,7 @@ async fn a_chat_token_that_answers_claude_desktop_refuses_what_claude_desktop_ma
     let token = tokens::mint(&s.st.db, &s.lead, json!({"chat": thread}), 60_000).unwrap();
     let mut c = Conn::open(&s.st, &token).await;
     let brief = s.brief.display().to_string();
-    for (name, args, desktops) in [("start_chat", start_chat_args(), START_CHAT.to_string()),
+    for (name, args, desktops) in [("ask_you", start_chat_args(), ASK_YOU.to_string()), ("start_chat", start_chat_args(), START_CHAT.to_string()),
                                    ("update_checkout", json!({"project": "KADE"}), UPDATE_CHECKOUT.to_string()),
                                    ("attach_file", json!({"path": brief, "task": "KADE-1"}), not_in_copies(&brief))] {
         let r = c.call(name, args).await;
@@ -447,18 +449,19 @@ async fn a_message_you_type_in_the_same_thread_gets_the_normal_rules_again() {
     let e = tools::call_in(&s.st, &s.lead, Some(&thread), "attach_file", json!({"path": secret, "task": "KADE-1"})).await.unwrap_err();
     assert_eq!(e, not_named(&secret));
     assert_eq!(s.attached(), ["brief.txt"]);
-    // start_chat in your own turn runs as it always did
+    // start_chat in your own turn runs (HT-7: as ask_you, so it asks you in this chat, and makes none)
     settings::set(&s.st.db, "claude_bin", &FAKE_OUTSIDE.to_string()).unwrap();
     let chats = s.chats();
     s.type_in(Some(&thread), &format!("CALL start_chat {}", start_chat_args())).await;
     let (is_error, result) = s.last_result(&thread, "start_chat");
     assert!(!is_error, "{result}");
-    assert_eq!(s.chats(), chats + 1, "the chat was started");
+    let asked: Vec<String> = chat::waiting_items(&s.st.db).unwrap().into_iter().map(|i| i.thread_id).collect();
+    assert_eq!((s.chats(), asked), (chats, vec![mine.clone()]), "asked in the chat you write in");
     // and Claude Desktop's next message gets Claude Desktop's limits again
     c.ask_chief(json!({"message": format!("CALL start_chat {}", start_chat_args()), "thread": thread})).await;
     s.idle(&thread).await;
     assert_eq!(s.last_result(&thread, "start_chat"), (true, START_CHAT.to_string()));
-    assert_eq!(s.chats(), chats + 1);
+    assert_eq!((s.chats(), chat::waiting_items(&s.st.db).unwrap().len()), (chats, 1), "nothing asked");
     assert_eq!(s.turns_answer(&thread), [Some("claude-desktop".to_string()), None, None, Some("claude-desktop".into())]);
 }
 

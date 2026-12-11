@@ -1279,6 +1279,7 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .chat-msg.user .bubble { max-width: 85%; padding: 8px 12px; }
   .web-app.phone .chat-start { padding-top: 4vh; }
   .web-app.phone .chat-banner { flex-wrap: wrap; }
+  .web-app.phone .chat-banner.answering .answering-ready .btn { min-height: var(--size-touch); }
   /* the message box: a line above, the text in a raised box (line-2, radius 10), under it Take a photo, Add photos and Add
      files, and a round Send in accent */
   .web-app.phone .chat-composer { flex: none; border-top: 1px solid var(--line); background: none; }

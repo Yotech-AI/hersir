@@ -346,7 +346,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             <HostOffline host={shown} marked={page.page === "project" ? page.id : page.project} onAddComputer={() => setAddComputer(true)} />
           ) : (
           <Suspense fallback={null}>
-            {page.page === "chat" || page.page === "chats" ? <ChatPage id={page.id} archive={page.page === "chats"} youId={you} />
+            {page.page === "chat" || page.page === "chats" ? <ChatPage id={page.id} item={page.item} archive={page.page === "chats"} youId={you} />
               : page.page === "inbox" ? <TasksPage key="inbox" inboxFor={you} project={page.project} onNewTask={newTask} />
               : page.page === "tasks" || page.page === "board" ? <TasksPage key={page.page} initialView={page.page === "board" ? "board" : undefined} project={page.project} onNewTask={newTask} />
               : page.page === "task" && page.id ? <TaskPage key={page.id} id={page.id} view={page.view === "changes" || page.view === "screenshots" ? page.view : "card"} run={page.run} youId={you} />

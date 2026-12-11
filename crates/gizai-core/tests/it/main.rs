@@ -84,6 +84,7 @@ mod test_runs_at_once_test;
 mod trusted_sources_test;
 mod usage_test;
 mod v0160_data_test;
+mod waiting_items_test;
 mod workflow_test;
 mod worktrees_test;
 

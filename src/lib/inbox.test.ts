@@ -16,7 +16,7 @@ describe("needsYou", () => {
   });
 });
 
-import { chatLabel, inboxCount, waitingChats } from "./inbox";
+import { askLabel, chatLabel, inboxCount, waitingChats } from "./inbox";
 
 const chat = (o: Partial<{ id: string; kind: string | null; waiting: boolean; updatedAt: number }>) =>
   ({ id: "c", kind: null, waiting: false, updatedAt: 0, ...o });
@@ -37,6 +37,15 @@ describe("Team Lead chats in the Inbox", () => {
     expect(inboxCount(cards, threads, "me")).toBe(2);
     expect(inboxCount([], threads, "me")).toBe(1);
     expect(inboxCount([], [], "me")).toBe(0);
+  });
+  it("counts what the Chief asks in the main chat too (HT-7), and nothing while that isn't known", () => {
+    const threads = [chat({ kind: "approval", waiting: true })];
+    expect(inboxCount([t({ hold: "needs_decision" })], threads, "me", [{ id: "m1" }, { id: "m2" }])).toBe(4);
+    expect(inboxCount([], threads, "me", null)).toBe(1);
+    expect(inboxCount([], [], "me", [])).toBe(0);
+  });
+  it("calls it a Question or an Approval", () => {
+    expect([askLabel({ kind: "question" }), askLabel({ kind: "approval" })]).toEqual(["Question", "Approval"]);
   });
 });
 

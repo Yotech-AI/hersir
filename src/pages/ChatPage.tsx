@@ -11,6 +11,7 @@ import { Crown, History, MessagesSquare, Plus, Settings } from "lucide-react";
 import { chatAgent, getChatThread, listChatThreads } from "../api";
 import { go, href } from "../router";
 import { useData } from "../lib/useData";
+import { useItemChat } from "../lib/waiting";
 import { useDrawer } from "../lib/drawers";
 import { useCurrentTeam } from "../lib/team";
 import { relTime } from "../lib/format";
@@ -103,8 +104,10 @@ function ThreadRow({ t, on, live, pins, renames }: { t: Thread; on: boolean; liv
 const openCardPage = (identifier: string) => go({ page: "task", id: identifier });
 
 /** `archive`: Chat → Archive (#/chats) instead of a conversation. `youId`: you, for the folder picker of Open and of Open
- *  in terminal under a message. */
-export function ChatPage({ id, archive = false, youId = "" }: { id?: string; archive?: boolean; youId?: string }) {
+ *  in terminal under a message. `item`: what the Chief asked that the address names (#/chat?item=<id>, HT-7): the chat it asked
+ *  in opens, and the next message answers it. */
+export function ChatPage({ id: named, item, archive = false, youId = "" }: { id?: string; item?: string; archive?: boolean; youId?: string }) {
+  const { id, finding } = useItemChat(named, item);
   const agent = useData(() => chatAgent().then((a) => ({ a })));
   const threads = useData(() => listChatThreads(RECENT_MAX));
   const pins = usePins();
@@ -162,7 +165,7 @@ export function ChatPage({ id, archive = false, youId = "" }: { id?: string; arc
           <div ref={side.chatRef} className={side.className}>
             <aside className="chat-threads" aria-label="Chats">
               <div className="chat-threads-list" data-pins="">
-                <a className={`th${!id && !archive ? " on" : ""}`} href={href({ page: "chat" })}><span className="t"><Plus className="icon sm" />New chat</span></a>
+                <a className={`th${!id && !archive && !finding ? " on" : ""}`} href={href({ page: "chat" })}><span className="t"><Plus className="icon sm" />New chat</span></a>
                 {pins.list.length > 0 && <div className="nav-label">Pinned</div>}
                 {pins.list.map((t) => <ThreadRow key={t.id} t={t} on={t.id === id} live={live} pins={pins} renames={renames} />)}
                 {recent.length > 0 && <div className="nav-label">Recent</div>}
@@ -175,7 +178,7 @@ export function ChatPage({ id, archive = false, youId = "" }: { id?: string; arc
                 </div>
               )}
             </aside>
-            {archive ? <ChatArchive live={live} pins={pins} /> : <ChatThread threadId={id ?? null} thread={thread} agent={lead} youId={youId} />}
+            {archive ? <ChatArchive live={live} pins={pins} /> : !finding && <ChatThread threadId={id ?? null} thread={thread} agent={lead} youId={youId} item={item} />}
             {!web && <ChatSide youId={youId} />}
           </div>
         </BesideChat.Provider>

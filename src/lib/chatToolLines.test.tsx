@@ -112,7 +112,7 @@ describe("which refusals are kept calls", () => {
 describe("every Hersir tool shows a plain verb, never mcp__hersir__…", () => {
   it("finds the app's tools, the ones the card names among them", () => {
     expect(TOOLS.length).toBeGreaterThanOrEqual(46);
-    for (const t of ["memory_append", "check_board", "merge_pull_request", "start_chat", "continue_agent_run", "update_checkout", "save_label",
+    for (const t of ["memory_append", "check_board", "merge_pull_request", "ask_you", "continue_agent_run", "update_checkout", "save_label",
       "set_column", "memory_list", "memory_search", "memory_read", "memory_write", "memory_move"]) expect(TOOLS).toContain(t);
   });
 
@@ -158,7 +158,7 @@ describe("archive_tasks and restore_tasks (GA-307)", () => {
   });
 
   it("refused, they read Couldn't archive tasks and Couldn't restore tasks, with the reason under it", () => {
-    const why = "A board check never archives cards: ask the user in a chat (start_chat) instead.";
+    const why = "A board check never archives cards: ask the user in the chat (ask_you) instead.";
     expect(toolCard(call("archive_tasks", { input: { all_done: true }, result: why, isError: true })))
       .toEqual({ verb: "Couldn't archive tasks", label: undefined, state: "error", detail: why });
     expect(toolCard(call("restore_tasks", { input: { tasks: ["GA-12"] }, result: "No.", isError: true })).verb).toBe("Couldn't restore tasks");

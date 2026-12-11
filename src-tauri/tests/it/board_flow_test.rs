@@ -1,7 +1,7 @@
 //! GA-35 end to end with the fake `claude`: the Team Lead's board check on its heartbeat (only new findings start
 //! it, one check at a time, what skips it, three failures pause it), the check run itself, the tools check_board,
-//! start_chat and continue_agent_run, what a check may not do, waiting Team Lead chats in read_inbox and
-//! get_overview, and your reply in a Team Lead chat (its preface).
+//! ask_you and continue_agent_run, what a check may not do, and what the Chief asked in read_inbox and get_overview
+//! (HT-7: in the main chat, ht7_waiting_items_test.rs has the rest).
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
 use std::path::{Path, PathBuf};
@@ -11,8 +11,6 @@ use gizai_core::model::*;
 use gizai_core::{board as core_board, chat, comments, ids, projects, runs as core_runs, settings, tasks, team};
 use gizai_lib::{AppState, board, chat as app_chat, mcp, runs, tools};
 use serde_json::{Value, json};
-
-use crate::main_chat;
 
 const CHAT_FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
 const RUN_FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
@@ -264,37 +262,58 @@ async fn check_board_gives_the_same_findings_as_the_heartbeat_with_the_agents_sl
 }
 
 #[tokio::test]
-async fn start_chat_keeps_one_waiting_chat_per_card_and_read_inbox_and_get_overview_list_them() {
+async fn ask_you_and_start_chat_ask_in_the_main_chat_and_read_inbox_and_get_overview_list_what_waits() {
     let t = setup().await;
     t.loose("Export invoices");
     t.loose("Import contacts");
-    let a = t.tool("start_chat", json!({"title": "KADE-1: who builds it?", "kind": "question", "tasks": ["KADE-1"],
-        "body_md": "Nothing routes KADE-1. I recommend the backend label."})).await.unwrap();
-    assert_eq!((a["ok"].as_bool(), a["done"].as_str(), a["link"]["page"].as_str()), (Some(true), Some("chat started"), Some("chat")));
-    let id = a["chat"]["id"].as_str().unwrap().to_string();
-    assert_eq!(a["link"]["id"], id.as_str());
-    // a second message about KADE-1 goes into that chat
+    let a = t.tool("ask_you", json!({"title": "KADE-1: who builds it?", "kind": "question", "tasks": ["KADE-1"],
+        "body_md": "Nothing routes KADE-1. I recommend the backend label.", "answers": ["Backend", "Wait until Monday"]})).await.unwrap();
+    assert_eq!((a["ok"].as_bool(), a["done"].as_str(), a["link"]["page"].as_str()), (Some(true), Some("asked in the chat, where it waits for the user"), Some("chat")));
+    let main = app_chat::main_chat(&t.st).unwrap().id;
+    let asked = a["item"]["id"].as_str().unwrap().to_string();
+    assert_eq!((a["link"]["id"].as_str(), a["link"]["item"].as_str()), (Some(main.as_str()), Some(asked.as_str())), "the link opens the chat at it");
+    assert_eq!(a["item"], json!({"id": asked, "title": "KADE-1: who builds it?", "kind": "question", "tasks": ["KADE-1"], "answers": ["Backend", "Wait until Monday"]}));
+    assert!(a.get("took_the_place_of").is_none(), "{a}");
+    // by its other name, about KADE-1 and another card, in any spelling: it takes the first one's place
     let b = t.tool("start_chat", json!({"title": "Also KADE-2", "kind": "approval", "tasks": ["KADE-2", "kade-1"], "body_md": "KADE-2 too."})).await.unwrap();
-    assert_eq!((b["chat"]["id"].as_str(), b["done"].as_str()), (Some(id.as_str()), Some("added to the chat that already waits for this card")));
-    let msgs = chat::messages(&t.st.db, &id).unwrap();
+    assert_eq!((b["link"]["id"].as_str(), b["done"].as_str()), (Some(main.as_str()), Some("asked in the chat, where it waits for the user")));
+    assert_eq!(b["took_the_place_of"], json!([{"title": "KADE-1: who builds it?", "kind": "question", "tasks": ["KADE-1"]}]), "{b}");
+    let msgs = chat::messages(&t.st.db, &main).unwrap();
     assert_eq!(msgs.iter().map(|m| (m.role.as_str(), m.author_id.as_deref())).collect::<Vec<_>>(), [("agent", Some(t.lead.as_str())); 2]);
-    // the inbox and the overview list it
+    assert_eq!(chat::list_threads(&t.st.db).unwrap().len(), 1, "no chat but the one you write in");
+    // the inbox and the overview list what waits
     let inbox = t.tool("read_inbox", json!({})).await.unwrap();
-    let chats = inbox["team_lead_chats"].as_array().unwrap();
-    assert_eq!(chats.len(), 1, "{inbox}");
-    assert_eq!((chats[0]["title"].as_str(), chats[0]["kind"].as_str()), (Some("KADE-1: who builds it?"), Some("question")));
-    assert_eq!(chats[0]["tasks"], json!(["KADE-1", "KADE-2"]));
-    assert!(chats[0]["since"].is_string());
+    let waits = inbox["waiting_items"].as_array().unwrap();
+    assert_eq!(waits.len(), 1, "{inbox}");
+    assert_eq!((waits[0]["title"].as_str(), waits[0]["kind"].as_str()), (Some("Also KADE-2"), Some("approval")));
+    assert_eq!(waits[0]["tasks"], json!(["KADE-2", "KADE-1"]));
+    assert!(waits[0]["since"].is_string());
     let overview = t.tool("get_overview", json!({})).await.unwrap();
-    assert_eq!(overview["team_lead_chats"].as_array().unwrap().len(), 1, "{overview}");
-    // wrong arguments say so
-    assert!(t.tool("start_chat", json!({"title": "x", "kind": "fyi", "tasks": ["KADE-1"], "body_md": "x"})).await.unwrap_err().contains("question or an approval"));
-    assert!(t.tool("start_chat", json!({"title": "x", "kind": "question", "tasks": [], "body_md": "x"})).await.is_err());
-    assert!(t.tool("start_chat", json!({"title": "x", "kind": "question", "tasks": ["KADE-99"], "body_md": "x"})).await.is_err());
-    // your answer takes it out of the inbox
-    chat::add_message(&t.st.db, chat::NewMessage { thread_id: id.clone(), role: "user".into(), author_id: Some(t.st.you_id.clone()),
-        body_md: Some("Yes".into()), ..Default::default() }).unwrap();
-    assert!(t.tool("read_inbox", json!({})).await.unwrap()["team_lead_chats"].as_array().unwrap().is_empty());
+    assert_eq!(overview["waiting_items"].as_array().unwrap().len(), 1, "{overview}");
+    for v in [&inbox, &overview] {
+        assert!(v.get("team_lead_chats").is_none(), "{v}");
+    }
+    // wrong arguments say so, and nothing is asked
+    for (args, why) in [
+        (json!({"title": "x", "kind": "fyi", "tasks": ["KADE-1"], "body_md": "x"}), "question or an approval"),
+        (json!({"title": "x", "kind": "question", "tasks": [], "body_md": "x"}), "name the cards it is about (tasks), like [\"GA-12\"]"),
+        (json!({"title": "x", "kind": "question", "tasks": ["KADE-99"], "body_md": "x"}), "KADE-99"),
+        (json!({"title": "x", "kind": "question", "tasks": ["KADE-1"], "body_md": "x", "answers": ["1", "2", "3", "4"]}), "give at most 3 ready answers, not 4"),
+        (json!({"title": "x", "kind": "question", "tasks": ["KADE-1"], "body_md": "x", "answers": ["y".repeat(81)]}), "a ready answer is at most 80 characters"),
+    ] {
+        for name in ["ask_you", "start_chat"] {
+            let e = t.tool(name, args.clone()).await.unwrap_err();
+            assert!(e.contains(why), "{name} {args}: {e}");
+        }
+    }
+    assert_eq!(chat::messages(&t.st.db, &main).unwrap().len(), 2);
+    // a message that answers nothing leaves it waiting; your answer takes it out of the inbox
+    let say = |text: &str, meta: Option<Value>| chat::add_message(&t.st.db, chat::NewMessage { thread_id: main.clone(), role: "user".into(),
+        author_id: Some(t.st.you_id.clone()), body_md: Some(text.into()), meta, ..Default::default() }).unwrap();
+    say("Good morning", None);
+    assert_eq!(t.tool("read_inbox", json!({})).await.unwrap()["waiting_items"].as_array().unwrap().len(), 1);
+    say("Yes", Some(chat::answer_meta(b["item"]["id"].as_str().unwrap())));
+    assert!(t.tool("read_inbox", json!({})).await.unwrap()["waiting_items"].as_array().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -319,10 +338,10 @@ async fn in_a_check_attach_file_agent_settings_and_moves_to_review_deploy_or_don
     // reading and other changes work
     assert!(check("check_board", json!({})).await.is_ok());
     assert!(check("move_task", json!({"task": "KADE-1", "column": "Backlog"})).await.is_ok());
-    // a start_chat in a check links its message to the check's run
+    // what a check asks links its message to the check's run
     let c = check("start_chat", json!({"title": "KADE-1?", "kind": "question", "tasks": ["KADE-1"], "body_md": "Who builds it?"})).await.unwrap();
-    let msgs = chat::messages(&t.st.db, c["chat"]["id"].as_str().unwrap()).unwrap();
-    assert_eq!(msgs[0].run_id.as_deref(), Some(run.as_str()));
+    let asked = chat::message(&t.st.db, c["item"]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(asked.run_id.as_deref(), Some(run.as_str()));
     // outside a check update_agent sets the board check, and get_agent and list_agents show it
     t.tool("update_agent", json!({"agent": "Team Lead", "board_check_minutes": 30})).await.unwrap();
     assert_eq!(t.tool("get_agent", json!({"agent": "Team Lead"})).await.unwrap()["agent"]["board_check_minutes"], 30);
@@ -331,16 +350,15 @@ async fn in_a_check_attach_file_agent_settings_and_moves_to_review_deploy_or_don
     assert_eq!(lead["board_check_minutes"], 30, "{list}");
 }
 
-// ---- Your reply in a Team Lead chat ----
+// ---- A chat the Chief started before it asked in the main chat ----
 
 #[tokio::test]
-async fn your_reply_in_a_chat_the_chief_started_is_refused_and_one_that_is_your_chat_tells_the_chief_it_started_it_with_the_cards_now() {
+async fn your_reply_in_a_chat_the_chief_started_before_is_refused_and_it_keeps_waiting_there() {
     let t = setup().await;
     let card = t.loose("Export invoices");
     tasks::update(&t.st.db, &t.st.you_id, &card, TaskPatch { hold: Some("needs_decision".into()), hold_reason: Some("CSV or JSON?".into()), ..Default::default() }).unwrap();
-    let c = t.tool("start_chat", json!({"title": "KADE-1: export format", "kind": "approval", "tasks": ["KADE-1"],
-        "body_md": "The Backend Agent asks CSV or JSON. I recommend JSON."})).await.unwrap();
-    let id = c["chat"]["id"].as_str().unwrap().to_string();
+    let (id, _) = chat::start_lead_chat(&t.st.db, &t.lead, "KADE-1: export format", "approval", &[card.clone()],
+        "The Backend Agent asks CSV or JSON. I recommend JSON.", None).unwrap();
     assert!(chat::get_thread(&t.st.db, &id).unwrap().waiting);
     // HT-6: it is there to read. Your reply is refused, and the question waits as it did
     let e = app_chat::send(&t.st, Some(id.clone()), "Go with JSON".into(), None).await.err().expect("refused");
@@ -348,23 +366,6 @@ async fn your_reply_in_a_chat_the_chief_started_is_refused_and_one_that_is_your_
     assert!(chat::get_thread(&t.st.db, &id).unwrap().waiting, "still in the Inbox");
     assert!(chat::messages(&t.st.db, &id).unwrap().iter().all(|m| m.role != "user"), "nothing saved there");
     assert!(t.calls().is_empty(), "no answer started");
-    // what the Chief is told in such a chat, when it is the one you write in
-    main_chat::write_in(&t.st, &id);
-    let (same, done) = app_chat::send(&t.st, Some(id.clone()), "Go with JSON".into(), None).await.unwrap();
-    assert_eq!(same, id);
-    let s = tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap();
-    assert_eq!(s.status, "succeeded", "{s:?}");
-    // it left the Inbox as soon as you wrote
-    let th = chat::get_thread(&t.st.db, &id).unwrap();
-    assert!(!th.waiting && th.answered_at.is_some());
-    assert_eq!(th.kind.as_deref(), Some("approval"), "still a Team Lead chat (the Team Lead label in Recent)");
-    // the prompt: the Team Lead started it during a board check, the cards as they are now, the chat so far, then your message
-    let prompt = t.calls().last().unwrap()["prompt"].as_str().unwrap().to_string();
-    assert!(prompt.contains("You started this chat during a board check"), "{prompt}");
-    assert!(!prompt.contains("could not be resumed"), "{prompt}");
-    assert!(prompt.contains("KADE-1") && prompt.contains("To do") && prompt.contains("needs_decision") && prompt.contains("CSV or JSON?"), "{prompt}");
-    assert!(prompt.contains("write the decision on the card as a comment"), "{prompt}");
-    assert!(prompt.contains("I recommend JSON") && prompt.ends_with("Go with JSON"), "{prompt}");
 }
 
 // ---- continue_agent_run ----

@@ -10,6 +10,7 @@ import { ArrowLeft, EllipsisVertical, History, Pin, PinOff, SquarePen } from "lu
 import { chatAgent, getChatThread, listChatThreads } from "../../api";
 import { href } from "../../router";
 import { useData } from "../../lib/useData";
+import { useItemChat } from "../../lib/waiting";
 import { relTime } from "../../lib/format";
 import { chatLabel, chatLabelTitle, chatWaits } from "../../lib/inbox";
 import { RECENT_MAX } from "../../lib/chat";
@@ -126,11 +127,13 @@ function More({ thread, pins }: { thread?: Thread; pins: Pins }) {
   );
 }
 
-/** `id`: a chat, or NEW_CHAT; none: the list. `archive`: Chat → Archive (#/chats). `chip`: the computer chip (GA-397, P3),
+/** `id`: a chat, or NEW_CHAT; none: the list. `item`: what the Chief asked that the address names (#/chat?item=<id>, where a
+ *  push goes, HT-7): the chat it asked in, and the next message answers it. `archive`: Chat → Archive (#/chats). `chip`: the computer chip (GA-397, P3),
  *  at the left of the list's top bar, where a chat and the Archive have Back. `band`: the computer went offline while this
  *  was open (P13): the band at the island's top, the page under it at 50 % and every write (More's Pin) disabled. */
-export function PhoneChat({ id, archive = false, chip, band }: { id?: string; archive?: boolean; chip?: ReactNode; band?: ReactNode }) {
+export function PhoneChat({ id: named, item, archive = false, chip, band }: { id?: string; item?: string; archive?: boolean; chip?: ReactNode; band?: ReactNode }) {
   useEffect(() => { watchSteps(); }, []);
+  const { id, finding } = useItemChat(named, item);
   const agent = useData(() => chatAgent().then((a) => ({ a })));
   const threads = useData(() => listChatThreads(RECENT_MAX));
   const pins = usePins();
@@ -171,15 +174,15 @@ export function PhoneChat({ id, archive = false, chip, band }: { id?: string; ar
       </>
     );
   }
-  if (id) {
+  if (id || finding) {
     return (
       <>
         <PhoneTopBar left={<BackButton />} title={fresh ? "New chat" : thread ? renames.title(thread) : ""}>
           {lead && writes(<More thread={thread} pins={pins} />)}
         </PhoneTopBar>
-        {body(lead && (
+        {body(lead && !finding && (
           // the first message makes the chat: its address takes this step's place, so Back goes to the list
-          <ChatThread threadId={threadId ?? null} thread={thread} agent={lead}
+          <ChatThread threadId={threadId ?? null} thread={thread} agent={lead} item={item}
             onCreated={(made) => replaceRoute({ page: "chat", id: made })} />
         ))}
       </>

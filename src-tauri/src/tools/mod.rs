@@ -84,7 +84,7 @@ impl GizaiTools {
 }
 
 /// GA-341, GA-351: whether Claude Desktop is behind a call, and how. Either way Claude Desktop's limits hold (`limits`):
-/// start_chat and update_checkout answer why they aren't for it (`NOT_IN_CLAUDE_DESKTOP`, `call_scoped`), and attach_file
+/// ask_you and update_checkout answer why they aren't for it (`NOT_IN_CLAUDE_DESKTOP`, `call_scoped`), and attach_file
 /// takes only a file inside the Chief's copies of the code (`write::allowed_attachment`). Every other rule is the Chief's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Desktop {
@@ -207,7 +207,22 @@ fn board_changes_tool() -> ToolDef {
 pub const ONLY_READS: &str = "{tool} isn't available with this token: it is for no chat, board check or question, so it can only read \
     your Hersir board.";
 
-/// GA-341: why Claude Desktop can't start a chat in Hersir: it asks the user in its own chat. Word for word as the card has it.
+/// HT-7: the tool the Chief asks the user with, in the main chat (`write::ask_you`). It was start_chat, which made a chat of its
+/// own for each card.
+pub const ASK_YOU: &str = "ask_you";
+
+/// HT-7: the other name of `ASK_YOU`, from before: the catalog lists only ask_you, and a call by this name (one kept for the
+/// user's Approve before, or from a session or instructions that know it) does the same (`canonical`).
+pub const START_CHAT: &str = "start_chat";
+
+/// HT-7: the name the catalog has for a tool: ask_you for start_chat, and any other name as it is.
+fn canonical(name: &str) -> &str {
+    if name == START_CHAT { ASK_YOU } else { name }
+}
+
+/// GA-341: why Claude Desktop can't ask the user in Hersir's chat (HT-7: by the tool's name now, and by the one before): it asks
+/// them in its own chat.
+pub const ASK_YOU_IN_CLAUDE_DESKTOP: &str = "ask_you isn't available in Claude Desktop: ask the user here, in this chat.";
 pub const START_CHAT_IN_CLAUDE_DESKTOP: &str = "start_chat isn't available in Claude Desktop: ask the user here, in this chat.";
 
 /// GA-341: why Claude Desktop can't update a project's linked folder: update_checkout needs a chat in Hersir, where its
@@ -217,7 +232,8 @@ pub const UPDATE_CHECKOUT_IN_CLAUDE_DESKTOP: &str = "update_checkout isn't avail
 
 /// GA-341: the tools of the Chief's chat turns that Claude Desktop isn't offered, each with its answer when it is called anyway.
 /// GA-351: the Chief's turn that answers a message from Claude Desktop gets the same answers (`Desktop::limits`, `call_scoped`).
-const NOT_IN_CLAUDE_DESKTOP: [(&str, &str); 2] = [("start_chat", START_CHAT_IN_CLAUDE_DESKTOP), ("update_checkout", UPDATE_CHECKOUT_IN_CLAUDE_DESKTOP)];
+const NOT_IN_CLAUDE_DESKTOP: [(&str, &str); 3] = [(ASK_YOU, ASK_YOU_IN_CLAUDE_DESKTOP), (START_CHAT, START_CHAT_IN_CLAUDE_DESKTOP),
+    ("update_checkout", UPDATE_CHECKOUT_IN_CLAUDE_DESKTOP)];
 
 /// GA-341: a tool only Claude Desktop is offered (`desktop_catalog`), not the Chief's own turns: what the Chief works by
 /// (`chief_brief`). Its name starts with get_, so `ToolDef::read_only` marks it.
@@ -248,7 +264,7 @@ fn chief_brief(st: &AppState) -> Result<Value, String> {
 /// apply; every other rule does, whoever the actor is: the hold that waits for your OK (`ONLY_THE_USER`), new agent
 /// commands (GA-323: with no chat to keep the call in, it isn't run, `Cx::keep_commands`), attach_file (only the Chief's
 /// copies of the code, `write::allowed_attachment`) and merge_pull_request's rules. It approves no kept call: those stay
-/// yours, in Hersir. start_chat and update_checkout answer why they aren't offered (`call_scoped`), and get_chief_brief is
+/// yours, in Hersir. ask_you and update_checkout answer why they aren't offered (`call_scoped`), and get_chief_brief is
 /// its own; so are ask_chief and chief_reply (GA-342, `desktop`), which hand a message to the Chief in Hersir's chat and read
 /// its answer (as is board_changes, GA-344, answered before this in `GizaiTools::call_with_meta`). GA-351: the Chief's turn
 /// that answers such a message gets Claude Desktop's limits too (`Desktop::Answering`).
@@ -266,10 +282,10 @@ fn reads_only(name: &str) -> bool {
     catalog().iter().any(|t| t.name == name && t.read_only)
 }
 
-/// GA-407: a tool of the catalog that acts (one that doesn't only read); a name that is no tool isn't one, and gets "unknown
-/// tool".
+/// GA-407: a tool of the catalog that acts (one that doesn't only read), by either of its names (`canonical`); a name that is
+/// no tool isn't one, and gets "unknown tool".
 fn acts(name: &str) -> bool {
-    catalog().iter().any(|t| t.name == name && !t.read_only)
+    catalog().iter().any(|t| t.name == canonical(name) && !t.read_only)
 }
 
 /// The chat answer a call over MCP comes from: its run, and the tool use the client named for the call, if it did.
@@ -316,8 +332,8 @@ const NOT_IN_A_CHECK: [&str; 8] = ["attach_file", "create_agent", "update_agent"
 /// read a project's Docs page as they read Memory.
 /// Comments too (GA-261): an agent hears them, also in a Continue you approve. A card such a chat puts where an agent would
 /// start it, or changes there, waits on hold for the user's OK instead (GA-101, `Cx::outside`); some calls of
-/// `KEPT_SOMETIMES` are kept too. GA-319: start_chat runs, but the chat its message goes to is marked with the same tool,
-/// so what the Chief does there waits for the user's Approve too (`write::start_chat`). GA-418: none of this while the
+/// `KEPT_SOMETIMES` are kept too. GA-319: ask_you runs, but the chat its message goes to is marked with the same tool,
+/// so what the Chief does there waits for the user's Approve too (`write::ask_you`). GA-418: none of this while the
 /// Chief has After the Chief uses a tool from outside Hersir on Auto (`Cx::outside` finds no tool then): such calls run at
 /// once, with every other rule in force. Calls kept before stay kept, and only the user takes a card's hold off.
 pub const NOT_AFTER_OUTSIDE: [&str; 16] = ["start_agent_run", "continue_agent_run", "create_agent", "update_agent", "set_agent_status", "add_column",
@@ -443,7 +459,7 @@ async fn shown(st: &AppState, thread: &str, from: Option<Stream<'_>>, name: &str
 async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Option<&str>, from: Option<Stream<'_>>, name: &str, args: Value,
                      approved: bool, desktop: Desktop) -> Result<Value, String> {
     // GA-341, GA-351: Claude Desktop's limits, for its own calls and for the Chief's turn that answers its message, before
-    // anything else: start_chat and update_checkout answer why they aren't for it, and nothing changes (not kept either).
+    // anything else: ask_you and update_checkout answer why they aren't for it, and nothing changes (not kept either).
     if desktop.limits() && let Some((_, why)) = NOT_IN_CLAUDE_DESKTOP.iter().find(|(tool, _)| *tool == name) {
         return Err(why.to_string());
     }
@@ -459,10 +475,10 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     let a = args_of(args)?;
     if check.is_some() && NOT_IN_A_CHECK.contains(&name) {
         return Err(match name {
-            "attach_file" => "In a board check nobody named a file, so nothing can be attached. Ask the user in a chat (start_chat) instead.".into(),
-            "archive_tasks" => "A board check never archives cards: ask the user in a chat (start_chat) instead.".into(),
-            "restore_tasks" => "A board check never restores cards: ask the user in a chat (start_chat) instead.".into(),
-            _ => format!("{name} can't be used in a board check: never change an agent's settings or the columns there. Ask the user in a chat (start_chat) instead."),
+            "attach_file" => "In a board check nobody named a file, so nothing can be attached. Ask the user in the chat (ask_you) instead.".into(),
+            "archive_tasks" => "A board check never archives cards: ask the user in the chat (ask_you) instead.".into(),
+            "restore_tasks" => "A board check never restores cards: ask the user in the chat (ask_you) instead.".into(),
+            _ => format!("{name} can't be used in a board check: never change an agent's settings or the columns there. Ask the user in the chat (ask_you) instead."),
         });
     }
     // GA-307: archive_tasks without exactly one of tasks and all_done can never work: refused at once, so it doesn't wait
@@ -499,7 +515,8 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
         "get_overview" => read::overview(&cx),
         "read_inbox" => read::inbox(&cx),
         "check_board" => crate::board::check_json(st),
-        "start_chat" => write::start_chat(&cx, &a).await,
+        // HT-7: with the name it was called by, as the answer's stream shows it (`shown`)
+        ASK_YOU | START_CHAT => write::ask_you(&cx, name, &a).await,
         "continue_agent_run" => write::continue_run(&cx, &a).await,
         "list_clients" => read::list_clients(&cx, &a),
         "get_client" => read::get_client(&cx, &a).await,
@@ -597,7 +614,7 @@ impl Cx<'_> {
     }
 
     /// GA-418: the tool from outside Gizai this chat is marked with, whether or not calls wait for it (`outside`): with Auto
-    /// on, a chat the Chief writes in from here (`write::start_chat`) is still marked with it, without a note, so it waits
+    /// on, a chat the Chief writes in from here (`write::ask_you`) is still marked with it, without a note, so it waits
     /// again once that is back on Ask for my OK. None outside a chat and for a call the user approved.
     pub fn marked(&self) -> Option<String> {
         self.thread.filter(|_| !self.approved && !self.hooked).and_then(|t| crate::chat::used_outside(self.st, t))
@@ -640,6 +657,11 @@ impl Cx<'_> {
             None => Err("there is no chat to keep it in".into()),
         };
         not_run_for_ok(name, who, needs, kept)
+    }
+    /// HT-7: the run the call comes from: the board check's, or the chat answer's whose Claude Code makes it. None for a call
+    /// Hersir makes itself.
+    pub fn run(&self) -> Option<&str> {
+        self.check.or(self.from.map(|s| s.run)).filter(|r| !r.is_empty())
     }
     pub fn db(&self) -> &gizai_core::db::Db {
         &self.st.db
@@ -728,6 +750,23 @@ impl Args {
         };
         Some(items.into_iter().filter(|s| !s.is_empty()).collect())
     }
+    /// HT-7: a list of texts, each as it is, its commas too: a JSON array (also one written in a string), or one string on its
+    /// own. Empty when absent.
+    pub fn texts(&self, k: &str) -> Vec<String> {
+        let text = |v: &Value| match v {
+            Value::String(s) => Some(s.trim().to_string()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        };
+        match self.0.get(k) {
+            Some(Value::Array(v)) => v.iter().filter_map(text).collect(),
+            Some(Value::String(s)) => match serde_json::from_str::<Value>(s) {
+                Ok(Value::Array(v)) => v.iter().filter_map(text).collect(),
+                _ => vec![s.trim().to_string()],
+            },
+            other => other.and_then(text).into_iter().collect(),
+        }
+    }
 }
 
 /// A JSON Schema for a tool's arguments. Each property: (name, type, description); type is string,
@@ -794,7 +833,7 @@ fn with<const N: usize>(head: &[(&'static str, &'static str, &'static str)], res
 
 /// GA-341: what Claude Desktop is offered (`GizaiTools::desktop`): get_chief_brief first, to read before it changes the
 /// board; GA-342: then ask_chief and chief_reply, to ask Hersir's Chief itself (`desktop`); then every tool of the Chief's
-/// chat turns (`catalog`) but start_chat and update_checkout (`NOT_IN_CLAUDE_DESKTOP`). The Chief's own turns, board
+/// chat turns (`catalog`) but ask_you and update_checkout (`NOT_IN_CLAUDE_DESKTOP`). The Chief's own turns, board
 /// checks and questions get `catalog`, without these three. GA-345: board_changes (GA-344) is no longer here but one of the
 /// view's tools (`apps::tools`), which a Claude Desktop that shows MCP Apps' views gets after these (`GizaiTools::list_in`).
 pub fn desktop_catalog() -> Vec<ToolDef> {
@@ -809,11 +848,12 @@ pub fn desktop_catalog() -> Vec<ToolDef> {
 pub fn catalog() -> Vec<ToolDef> {
     vec![
         tool("get_overview", "A summary of the organisation: clients, active projects, tasks per column, how many items wait in the inbox, the agents and who is working now. Start here.", &[], &[]),
-        tool("read_inbox", "What needs the user: open tasks on hold (an agent or a gate needs a person), tasks waiting for them in Review or Deploy, and the chats you started that wait for their answer.", &[], &[]),
+        tool("read_inbox", "What needs the user: open tasks on hold (an agent or a gate needs a person), tasks waiting for them in Review or Deploy, and what you asked them in the chat that still waits for their answer (waiting_items).", &[], &[]),
         tool("check_board", "What on the board needs attention now: answered cards (a person commented after a needs-a-decision hold), held cards, cards no agent will start (and why; builds_on_blocked: a card it builds on is on hold or cancelled), cards whose run stopped part-way, and cards in Review that QA passed in a project that lets you merge (merge_pull_request); then per agent its cards at once, the cards it works on, its free slots and whether its pull is paused (and why), and the free \"Runs at once\".", &[], &[]),
-        tool("start_chat", "Asks the user something in a new chat that waits at the top of their Inbox: a question, or an approval you need. One waiting chat per card: when a card already has one, the message is added to that chat. Returns a link to it.",
+        tool("ask_you", "Asks the user something in the chat, where it waits for them until they answer or dismiss it: a question, or an approval you need, about one or more cards. Cards that need the same decision go in one. One waits per card: when you ask again about the same cards in a later run, it takes the earlier one's place. You hear the answer in the chat, with the cards as they are then. Returns a link to it. start_chat is its other name.",
              &[("title", "string", "A short title, like \"GA-12: pick the export format\""), ("kind", "enum:question|approval", "question, or approval for something you want to do"),
-               ("tasks", "string[]", "The identifiers of the cards it is about, like GA-12"), ("body_md", "string", "Your first message (Markdown): what you found, what you recommend and what you need")],
+               ("tasks", "string[]", "The identifiers of the cards it is about, like GA-12"), ("body_md", "string", "Your message (Markdown): what you found, what you recommend and what you need"),
+               ("answers", "string[]", "Optional: up to three ready answers, each a few words (at most 80 characters), like \"Use CSV\" or \"Wait until Monday\". The user sends one with a click, as you wrote it")],
              &["title", "kind", "tasks", "body_md"]),
         tool("continue_agent_run", "Continues the agent's latest run on a task, like the Continue button: it resumes the run's session in its worktree, for a run that stopped part-way (a limit, a failure, stopped) or one that asked for a decision that has been answered on the card since (the agent hears the comments written since). A note goes to the agent with it and is saved on the card as your comment; on a run that asked for a decision it counts as an answer. A hold on the card is cleared, but for one that waits for the user's OK after a tool from outside Hersir (waiting_for_ok in get_task): only the user takes that off.",
              &[TASK, ("note", "string", "Optional: what the agent should know as it continues, like \"use the existing CSV writer\"")], &["task"]),

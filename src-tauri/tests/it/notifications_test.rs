@@ -20,6 +20,8 @@ use gizai_lib::{AppState, runs};
 #[cfg(unix)]
 use gizai_lib::mcp;
 
+use crate::main_chat;
+
 struct T {
     st: AppState,
     shown: Arc<Mutex<Vec<Notice>>>,
@@ -138,7 +140,7 @@ fn an_item_twice_in_the_inbox_notifies_once() {
 // ---- what the Inbox gives ----
 
 #[test]
-fn the_inbox_gives_held_cards_cards_waiting_for_you_and_the_team_leads_chats_with_their_texts_and_links() {
+fn the_inbox_gives_held_cards_cards_waiting_for_you_and_what_the_chief_asks_with_their_texts_and_links() {
     let t = setup();
     let backend = t.agent("Backend Agent", "backend");
     let lead = t.agent("Team Lead", "lead");
@@ -154,8 +156,8 @@ fn the_inbox_gives_held_cards_cards_waiting_for_you_and_the_team_leads_chats_wit
     let done = t.card("Done but held", "done", None);
     t.hold(&done, "blocked", Some("old"));
     t.card("Plain", "ready", None);
-    let (question, _) = chat::start_lead_chat(&t.st.db, &lead, "Which API for the login?", "question", &[held.clone()], "Old or new?", None).unwrap();
-    let (approval, _) = chat::start_lead_chat(&t.st.db, &lead, "Merge the release branch", "approval", &[review.clone()], "May I merge?", None).unwrap();
+    let question = main_chat::asks(&t.st, &lead, "Which API for the login?", "question", &[held.clone()], "Old or new?");
+    let approval = main_chat::asks(&t.st, &lead, "Merge the release branch", "approval", &[review.clone()], "May I merge?");
 
     let items = notifications::inbox(&t.st.db, &t.st.you_id).unwrap();
     let get = |key_start: &str| items.iter().find(|i| i.key.starts_with(key_start)).unwrap_or_else(|| panic!("no {key_start}: {items:?}")).clone();
@@ -177,10 +179,11 @@ fn the_inbox_gives_held_cards_cards_waiting_for_you_and_the_team_leads_chats_wit
     assert_eq!(d.key, format!("waiting:{deploy}:deploy"));
     assert_eq!(d.notice.title, format!("{} is merged and waits for deploy", t.ident(&deploy)));
 
-    let q = get(&format!("chat:{question}"));
+    // HT-7: each opens the chat at what was asked
+    let q = get(&format!("item:{question}"));
     assert_eq!(q.notice, Notice { kind: Kind::LeadAsks, title: "The Chief asks: Which API for the login?".into(),
-                                  body: format!("Question about {}", t.ident(&held)), route: format!("#/chat/{question}") });
-    let a = get(&format!("chat:{approval}"));
+                                  body: format!("Question about {}", t.ident(&held)), route: format!("#/chat?item={question}") });
+    let a = get(&format!("item:{approval}"));
     assert_eq!((a.notice.kind, a.notice.title.as_str(), a.notice.body.clone()),
                (Kind::LeadAsks, "The Chief asks: Merge the release branch", format!("Approval for {}", t.ident(&review))));
 
@@ -232,15 +235,17 @@ fn at_start_the_inbox_counts_as_seen_and_each_new_item_notifies_once() {
     t.move_to(&theirs, "review");
     assert!(notifications::look(&t.st).is_empty());
 
-    // the Team Lead asks: once; a second message in the same waiting chat is the same item
-    let (thread, _) = chat::start_lead_chat(&t.st.db, &lead, "Which API for the login?", "question", &[card.clone()], "Old or new?", None).unwrap();
+    // the Chief asks: once. Asked again about the card, the new question took the old one's place (HT-7), and says so once too
+    let asked = main_chat::asks(&t.st, &lead, "Which API for the login?", "question", &[card.clone()], "Old or new?");
     let sent = notifications::look(&t.st);
     assert_eq!(t.titles(&sent), ["The Chief asks: Which API for the login?"]);
-    assert_eq!(sent[0].route, format!("#/chat/{thread}"));
-    let (again, new) = chat::start_lead_chat(&t.st.db, &lead, "Still waiting", "question", &[card.clone()], "Any news?", None).unwrap();
-    assert_eq!((again.as_str(), new), (thread.as_str(), false));
+    assert_eq!(sent[0].route, format!("#/chat?item={asked}"));
+    assert!(notifications::look(&t.st).is_empty(), "no repeat while it waits");
+    let again = main_chat::asks(&t.st, &lead, "Still waiting", "question", &[card.clone()], "Any news?");
+    let sent = notifications::look(&t.st);
+    assert_eq!((t.titles(&sent), sent[0].route.clone()), (vec!["The Chief asks: Still waiting".to_string()], format!("#/chat?item={again}")));
     assert!(notifications::look(&t.st).is_empty());
-    chat::dismiss(&t.st.db, &t.st.you_id, &thread).unwrap();
+    chat::dismiss_item(&t.st.db, &t.st.you_id, &again).unwrap();
     assert!(notifications::look(&t.st).is_empty(), "leaving the Inbox notifies nothing");
 
     // several new things at once: one notification each
@@ -264,7 +269,7 @@ fn a_kind_that_is_switched_off_doesnt_notify_and_its_items_still_count_as_seen()
     t.set_switches(Switches { hold: false, waiting: true, lead_asks: false, lead_answered: true });
     let held = t.card("Held", "ready", None);
     t.hold(&held, "blocked", Some("no"));
-    chat::start_lead_chat(&t.st.db, &lead, "A question", "question", &[held.clone()], "Well?", None).unwrap();
+    main_chat::asks(&t.st, &lead, "A question", "question", &[held.clone()], "Well?");
     let mine = t.card("Mine", "review", Some(t.st.you_id.clone()));
     assert_eq!(t.titles(&notifications::look(&t.st)), [format!("{} waits for your review", t.ident(&mine))], "only the kind that is on");
     // switched on again: what came in meanwhile was seen, so it doesn't notify late

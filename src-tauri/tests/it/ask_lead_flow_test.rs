@@ -291,12 +291,15 @@ async fn in_a_question_the_team_lead_gets_only_the_tools_that_read_memory_and_ca
         assert!(listed.iter().any(|n| n == name), "{name} in {listed:?}");
     }
     for name in ["comment_on_task", "update_task", "move_task", "memory_write", "memory_append", "memory_move", "continue_agent_run",
-                 "start_agent_run", "start_chat", "create_task", "update_checkout"] {
+                 "start_agent_run", "ask_you", "create_task", "update_checkout"] {
         assert!(all.iter().any(|n| n == name), "{name} is a tool");
         assert!(!listed.iter().any(|n| n == name), "{name} not in {listed:?}");
         let e = tools.call(name, json!({})).await.unwrap_err();
         assert!(e.starts_with(&format!("{name} can't be used while you look at an agent's question")), "{e}");
     }
+    // HT-7: ask_you by its other name neither
+    let e = tools.call("start_chat", json!({})).await.unwrap_err();
+    assert!(e.starts_with("start_chat can't be used while you look at an agent's question"), "{e}");
     assert!(tools.list().iter().all(|d| d.read_only));
     let got = tools.call("get_task", json!({"task": "KADE-1"})).await.unwrap();
     assert_eq!(got["task"]["with_team_lead"], false);

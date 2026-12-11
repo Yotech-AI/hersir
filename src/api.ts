@@ -558,9 +558,15 @@ export const chatMessagesPage = (threadId: string, at: { limit?: number; before?
 /** Sends a message in the chat with the Chief (`mainChat`) and starts the answer (queued while the Chief answers there);
  *  resolves with the thread id. `threadId` names that chat or is null; with null it runs on `cli` from now on when one was
  *  picked. An earlier chat is refused: "This is an earlier chat. Write in the chat with the Chief." `files`: paths of files
- *  added to the message, which go with it (the text may be empty then); one that can't be read fails the send. */
-export const sendChat = (threadId: string | null, text: string, cli?: string | null, files: string[] = []) =>
-  invoke<string>("send_chat", { threadId, text, cli: cli ?? null, files });
+ *  added to the message, which go with it (the text may be empty then); one that can't be read fails the send.
+ *  `answersItem` (HT-7): the id of what the Chief asked there (`waitingItems`) that this message answers. The Chief is told
+ *  which item and cards it answers, and the item no longer waits; one with an answer is refused: "You answered this already." */
+export const sendChat = (threadId: string | null, text: string, cli?: string | null, files: string[] = [], answersItem?: string) =>
+  invoke<string>("send_chat", { threadId, text, cli: cli ?? null, files, ...(answersItem ? { answersItem } : {}) });
+/** HT-7: what the Chief asked you in the main chat that still waits for you, the newest first. */
+export const waitingItems = () => invoke<T.ChatItem[]>("waiting_items");
+/** HT-7: × on what the Chief asked: it no longer waits for you, and stays in the chat to read. */
+export const dismissItem = (id: string) => invoke<void>("dismiss_item", { id });
 /** Which picked or dropped paths can be added to a chat message, and a plain sentence for each that can't (a folder, over 1 GB). */
 export const checkFiles = (paths: string[]) => invoke<T.FileCheck>("check_files", { paths });
 /** The clipboard's image (GA-304), read by Hersir itself and saved as a PNG under `<data dir>/pasted/`: its path, or null

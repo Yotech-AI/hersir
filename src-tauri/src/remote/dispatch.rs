@@ -337,6 +337,8 @@ remote_commands! {
     read list_chat_threads = commands::list_chat_threads [st] (limit: Option<usize>);
     read get_chat_thread = commands::get_chat_thread [st] (thread_id: String);
     read main_chat = commands::main_chat [st] ();
+    read waiting_items = commands::waiting_items [st] ();
+    write dismiss_item = commands::dismiss_item [st] (id: String) @ Item(id);
     read pinned_chats = commands::pinned_chats [st] ();
     write pin_chat = commands::pin_chat [app st] (thread_id: String) @ Chat(thread_id);
     write unpin_chat = commands::unpin_chat [app st] (thread_id: String) @ Chat(thread_id);
@@ -391,7 +393,7 @@ remote_commands! {
     write remove_file = commands::remove_file [app st] (id: String);
     // Files in (need a change: only `remote:` uploads, GA-374; `check` and `files::resolve`)
     write add_files = commands::add_files [app st] (owner_type: String, owner_id: String, paths: Vec<String>);
-    write send_chat = commands::send_chat [st] (thread_id: Option<String>, text: String, cli: Option<String>, files: Option<Vec<String>>) @ Chat(thread_id);
+    write send_chat = commands::send_chat [st] (thread_id: Option<String>, text: String, cli: Option<String>, files: Option<Vec<String>>, answers_item: Option<String>) @ Chat(thread_id);
     read check_files = commands::check_files [] (paths: Vec<String>);
     read paste_clipboard_image = pasted::paste_clipboard_image [app st] ();
     // Files out (need a change: the file as a blob, GA-374; `files::file_out`)
@@ -631,6 +633,8 @@ enum Target {
     Run(&'static str),
     /// A chat, by its id; for a message that names none (null) it is the answer: the main chat.
     Chat(&'static str),
+    /// What the Chief asked in a chat (HT-7), by its message's id: its chat.
+    Item(&'static str),
     /// A queued message of a chat, by its id.
     Queued(&'static str),
     /// A call that waits for approval, by its id: its chat.
@@ -669,6 +673,7 @@ impl Target {
                     .or_else(|| one("SELECT chat_thread_id FROM runs WHERE id = ?1", &id).and_then(|t| chat(&t)))
             }),
             Target::Chat(k) => text(k).or_else(answered).and_then(|id| chat(&id)),
+            Target::Item(k) => text(k).and_then(|id| one("SELECT thread_id FROM chat_messages WHERE id = ?1", &id)).and_then(|t| chat(&t)),
             Target::Queued(k) => text(k).and_then(|id| one("SELECT thread_id FROM chat_queue WHERE id = ?1", &id)).and_then(|t| chat(&t)),
             Target::Pending(k) => text(k).and_then(|id| one("SELECT thread_id FROM pending_actions WHERE id = ?1", &id)).and_then(|t| chat(&t)),
             Target::Pendings(k) => list(k).first().and_then(|id| one("SELECT thread_id FROM pending_actions WHERE id = ?1", id))
