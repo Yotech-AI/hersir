@@ -1,4 +1,5 @@
 // Tasks (and the Inbox): Paperclip-style list grouped by column, or the board. The Inbox is always the list. View options are remembered on this device.
+// HT-31: under the board and the list, the chat's text box (components/BoardAsk.tsx).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpDown, Check, Columns3, Layers, List, ListFilter, LoaderCircle, Plus, StepForward, Trash2, X } from "lucide-react";
 import { continueAfterRunForMe, dismissChat, dismissItem, getTeam, listChatThreads, listProjects, listTasks, listTeams, listUsers, moveTask, restoreTask, archiveTask,
@@ -23,6 +24,7 @@ import { useReviewShots } from "../components/screenshots/ShotSign";
 import { Popover } from "../components/Popover";
 import { ArchivedCards } from "../components/ArchivedCards";
 import { RunForMe } from "../components/RunForMe";
+import { BoardAsk } from "../components/BoardAsk";
 
 /** A message at the bottom right; with `undo`, an Undo button (after archiving a card). */
 type Toast = { text: string; undo?: () => void };
@@ -206,6 +208,8 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // not while typing in the Chief's text box at the bottom (HT-31)
+      if ((e.target as Element | null)?.closest?.(".cm-editor")) return;
       if (!inbox && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); setView(view === "list" ? "board" : "list"); }
     };
     window.addEventListener("keydown", onKey);
@@ -400,12 +404,14 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
               : <div className="empty"><b>No tasks here.</b><span>{nFilters ? "Nothing matches these filters." : "Press N to add one."}</span></div>} />
         </div>
       ) : (
-        <div className="board-wrap">
+        <div className={`board-wrap${inbox ? "" : " with-ask"}`}>
           {asked > 0 && <LeadChats items={items} chats={chats} onDismissItem={dismissAsked} onDismiss={dismiss} />}
           {states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={openCard} onAdd={(sid) => onNewTask(sid)}
             onArchive={onArchive} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany} working={working} members={members} shots={shots} />}
         </div>
       )}
+      {/* HT-31: the chat's text box, under the board or the list; sending opens the chat with this project's board beside it */}
+      {!inbox && !noProjects && team && fetched && <BoardAsk projectId={filter.projectId ?? null} />}
       {bin && <ArchivedCards projectId={filter.projectId} projectName={project?.name} onClose={() => setBin(false)} />}
       {toast && <div className="toast" role="status">{toast.text}{toast.undo && <button className="btn sm" onClick={toast.undo}>Undo</button>}</div>}
     </>
