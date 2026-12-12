@@ -12,8 +12,8 @@
 //!
 //! What matches: every word of the query, in any order, each as the start of a word in the text (`webh` finds "webhook").
 //! Words joined by a sign are found together (`API-41` finds "API-41", not "API" and "41" apart), and so is a phrase in
-//! double quotes, there without the start-of-a-word rule. Case and accents don't count (`cafe` finds "Café"), as in the index.
-//! A query without letters or digits finds nothing.
+//! double quotes, there without the start-of-a-word rule, and a lone word of one character, which only finds itself. Case
+//! and accents don't count (`cafe` finds "Café"), as in the index. A query without letters or digits finds nothing.
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 
