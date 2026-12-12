@@ -5,6 +5,9 @@
 //! request's latest commit is still the one QA passed. Then the card gets the Chief's comment, its activity and a
 //! desktop notification say the Chief merged it, and Gizai's PR check moves it on (Deploy) and cleans up its
 //! worktree, as when you merge. Releases and deploys stay yours.
+//!
+//! HT-26: Merge on a card in Review beside the chat (`merge_card`) does the same with every rule but the Chief may merge
+//! switch, because you press it: the comment and the activity are yours, and no notification says the Chief merged it.
 use std::path::{Path, PathBuf};
 
 use gizai_agents::github::{self, CheckState, PullDetails};
@@ -12,7 +15,7 @@ use gizai_core::model::{Project, Run, Task};
 use gizai_core::{comments, projects, pulls, runs, tasks};
 use serde_json::{Value, json};
 
-use super::{Cx, err, resolve, short};
+use super::{Cx, Desktop, err, resolve, short};
 use crate::board::when;
 
 /// How long after QA passed a card a board check offers it again when its merge had to wait (checks still running,
@@ -49,8 +52,23 @@ struct Ready {
 
 pub(crate) async fn merge_pull_request(cx: &Cx<'_>, a: &super::Args) -> Result<Value, String> {
     let t = resolve::task(cx, &a.req("task")?)?;
+    merge(cx, t, false).await
+}
+
+/// HT-26: Merge on a card in Review (the Card tab beside the chat): you merge its pull request, by the rules of
+/// merge_pull_request but the Chief may merge switch. A rule that fails refuses with its reason and changes nothing.
+pub(crate) async fn merge_card(st: &crate::AppState, card: &str) -> Result<Value, String> {
+    let you = st.you_id.clone();
+    let cx = Cx { st, actor: &you, thread: None, check: None, from: None, approved: true, desktop: Desktop::No };
+    let t = resolve::task(&cx, card)?;
+    merge(&cx, t, true).await
+}
+
+/// The merge itself. `by_you`: you pressed Merge (HT-26), so the Chief may merge switch doesn't count, and the words are
+/// for you rather than for the Chief.
+async fn merge(cx: &Cx<'_>, t: Task, by_you: bool) -> Result<Value, String> {
     let you = you_name(cx);
-    let ready = card_rules(cx, t, &you)?;
+    let ready = card_rules(cx, t, &you, by_you)?;
     let gh = {
         let st = cx.st.clone();
         tokio::task::spawn_blocking(move || crate::pulls::gh_bin(&st)).await.map_err(|e| e.to_string())??
@@ -59,19 +77,22 @@ pub(crate) async fn merge_pull_request(cx: &Cx<'_>, a: &super::Args) -> Result<V
     let found = tokio::task::spawn_blocking(move || open_pull(&gh2, &dir, &repo, &branch)).await.map_err(|e| e.to_string())?;
     let pr = match found {
         Ok(pr) => pr,
-        Err(r) => return Err(refuse(cx, &ready, r)),
+        Err(r) => return Err(refuse(cx, &ready, r, by_you)),
     };
     if let Err(r) = pull_rules(&ready, &pr, &you) {
-        return Err(refuse(cx, &ready, r));
+        return Err(refuse(cx, &ready, r, by_you));
     }
     // The merge: a merge commit, and only while the pull request's latest commit is the one QA passed.
     let (gh2, repo, dir, number, head) = (gh.clone(), ready.repo.clone(), ready.repo_path.clone(), pr.number, pr.head_ref_oid.clone());
     let merged = tokio::task::spawn_blocking(move || github::merge_pull(&gh2, &dir, &repo, number, &head)).await.map_err(|e| e.to_string())?;
     if let Err(e) = merged {
+        if by_you {
+            return Err(format!("GitHub didn't merge pull request #{number} of {}: {e}. Nothing changed in Hersir.", ready.task.identifier));
+        }
         return Err(format!("GitHub didn't merge pull request #{number} of {}: {e}. Nothing changed in Hersir: tell {you} what GitHub said.",
                            ready.task.identifier));
     }
-    after_merge(cx, &ready, &pr, &you).await
+    after_merge(cx, &ready, &pr, &you, by_you).await
 }
 
 /// The user's name, for the reasons ("Jefsev merges it").
@@ -81,17 +102,20 @@ fn you_name(cx: &Cx) -> String {
 }
 
 /// The rules Gizai checks without GitHub: the project's switch and link, the card's column, testing, hold and runs, a
-/// release under way and the card's latest QA verdict.
-fn card_rules(cx: &Cx, t: Task, you: &str) -> Result<Ready, String> {
+/// release under way and the card's latest QA verdict. `by_you`: you pressed Merge, so the Chief may merge switch doesn't
+/// count.
+fn card_rules(cx: &Cx, t: Task, you: &str, by_you: bool) -> Result<Ready, String> {
     let id = &t.identifier;
     let project_id = t.project_id.clone().ok_or_else(|| format!("{id} has no project, so it has no pull request to merge. Nothing changed."))?;
     let p = projects::get(cx.db(), &project_id).map_err(err)?;
-    if !p.lead_may_merge {
+    if !by_you && !p.lead_may_merge {
         return Err(format!("{} doesn't let you merge: its Chief may merge switch is off, and only {you} switches it on (the project page → \
                             Edit). {id} waits in Review for {you} to merge. Nothing changed.", p.key));
     }
     match super::provider(p.repo_url.as_deref()).as_deref() {
         Some("github") => {}
+        Some("bitbucket") if by_you => return Err(format!("{} is on Bitbucket: Hersir merges pull requests on GitHub only, for now. Merge {id} \
+                                                           on Bitbucket. Nothing changed.", p.key)),
         Some("bitbucket") => return Err(format!("{} is on Bitbucket: merge_pull_request merges pull requests on GitHub only, for now. {id} waits \
                                                  in Review for {you} to merge. Nothing changed.", p.key)),
         _ => return Err(format!("{} isn't linked to a GitHub repository, so {id} has no pull request there to merge. Nothing changed.", p.key)),
@@ -189,8 +213,11 @@ fn pull_rules(r: &Ready, pr: &PullDetails, you: &str) -> Result<(), Refused> {
 
 /// The refusal as the tool's error. In a board check, a wait leaves the card's finding unseen, so the next check offers
 /// it again (for a few hours after QA passed it).
-fn refuse(cx: &Cx, r: &Ready, why: Refused) -> String {
+fn refuse(cx: &Cx, r: &Ready, why: Refused, by_you: bool) -> String {
     let id = &r.task.identifier;
+    if by_you {
+        return format!("{id} isn't merged: {}. Nothing changed.", why.why);
+    }
     let fresh = r.qa.ended_at.is_some_and(|e| gizai_core::ids::now_ms() - e < OFFER_AGAIN_FOR_MS);
     let again = match cx.check {
         Some(run) if why.wait && fresh => {
@@ -205,7 +232,7 @@ fn refuse(cx: &Cx, r: &Ready, why: Refused) -> String {
 
 /// After GitHub merged it: the Chief's comment and activity entry, the desktop notification, then Gizai's PR check,
 /// which moves the card on and cleans up its worktree.
-async fn after_merge(cx: &Cx<'_>, r: &Ready, pr: &PullDetails, you: &str) -> Result<Value, String> {
+async fn after_merge(cx: &Cx<'_>, r: &Ready, pr: &PullDetails, you: &str, by_you: bool) -> Result<Value, String> {
     let t = &r.task;
     let passed: Vec<String> = pr.status_check_rollup.iter().map(|c| c.label()).collect();
     let body = format!(
@@ -222,7 +249,9 @@ async fn after_merge(cx: &Cx<'_>, r: &Ready, pr: &PullDetails, you: &str) -> Res
     let _ = pulls::note_merged_by(cx.db(), cx.actor, &t.id, &pr.url, &pr.head_ref_oid);
     cx.changed("comments");
     cx.changed("tasks");
-    crate::notifications::lead_merged(cx.st, t, pr.number);
+    if !by_you {
+        crate::notifications::lead_merged(cx.st, t, pr.number);
+    }
     // As when you merge: the PR check sees the merge, moves the card on and cleans up; now rather than in two minutes.
     let checked = crate::pulls::check(cx.st, &t.id).await;
     let now = tasks::get(cx.db(), &t.id).map_err(err)?;

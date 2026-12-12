@@ -516,6 +516,9 @@ pub struct Run {
     /// HT-11: how many of its input tokens the CLI read from its prompt cache (part of `input_tokens`; 0 when it didn't say).
     #[serde(default)]
     pub cache_read_tokens: i64,
+    /// HT-26: the model it ran with, as Hersir gave it to the CLI (None: the CLI's own default).
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// A tool call a headless run's CLI refused: the tool, what it asked for (the command, the file) and why, when the CLI

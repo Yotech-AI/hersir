@@ -835,6 +835,24 @@ pub async fn waiting_items(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::C
 pub async fn status_bar(st: State<'_, AppState>) -> R<Vec<crate::status_bar::ProjectStatus>> {
     off(&st, |st| crate::status_bar::status_bar(st)).await
 }
+/// HT-26: Merge on a card in Review beside the chat: you merge its pull request on GitHub, by the rules of the Chief's
+/// merge_pull_request but its Chief may merge switch (`tools::merge_card`); a rule that fails refuses with its reason and
+/// changes nothing. After the merge the card moves on as when the Chief merges it.
+#[tauri::command]
+pub async fn merge_card(st: State<'_, AppState>, card_id: String) -> R<serde_json::Value> {
+    let st = st.inner().clone();
+    crate::tools::merge_card(&st, &card_id).await
+}
+/// HT-26: the foot of the Projects tab beside the chat: the time and tokens of the runs created from `since` up to (not
+/// including) `until`, Unix ms (the UI gives its own day). An interrupted run counts at most the run time limit.
+#[tauri::command]
+pub async fn work_between(st: State<'_, AppState>, since: i64, until: i64) -> R<gizai_core::usage::WorkTotals> {
+    off(&st, move |st| {
+        let minutes: u64 = gizai_core::settings::get(&st.db, "max_run_minutes").ok().flatten().unwrap_or(crate::runs::DEFAULT_MAX_RUN_MINUTES);
+        let max_run_ms = i64::try_from(minutes).unwrap_or(i64::MAX / 60_000).saturating_mul(60_000);
+        gizai_core::usage::work_between(&st.db, since, until, max_run_ms, gizai_core::ids::now_ms()).map_err(e)
+    }).await
+}
 /// HT-7: × on what the Chief asked: it no longer waits for you (it stays in the chat).
 #[tauri::command]
 pub async fn dismiss_item(st: State<'_, AppState>, id: String) -> R<()> { off(&st, move |st| chat::dismiss_item(st, &id)).await }
