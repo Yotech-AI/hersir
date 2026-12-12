@@ -142,7 +142,6 @@ function ProjectBlock({ s, cards, tasks, now, open, liveOf, agents }: {
       {running && (s.cliKind || model) && (
         <div className="pj-runs-on t-small">
           {s.cliKind && <span className="sb-cli" title={s.account}>{cliLetter(s.cliKind, s.account)}</span>}
-          {s.account && <span>{s.account}</span>}
           {model && <span className="faint">{model}</span>}
         </div>
       )}
@@ -211,7 +210,7 @@ function CardLog({ t, live, agents }: { t: Task; live: { runId: string; agentId:
   return (
     <div className="pj-log">
       {t.branch && <p className="pj-branch t-small"><code>{t.branch}</code></p>}
-      <div ref={box} className="pj-steps t-small" role="log" aria-label={`${t.identifier}'s log`}
+      <div ref={box} className={`pj-steps t-small${steps.some((x) => x.at != null) ? "" : " no-times"}`} role="log" aria-label={`${t.identifier}'s log`}
         onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8; }}>
         {!runId && runs && <p className="faint">No runs on {t.identifier} yet.</p>}
         {runId && steps.length === 0 && <p className="faint">{live ? "Starting…" : "Nothing in this run's log."}</p>}

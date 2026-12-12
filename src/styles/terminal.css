@@ -427,6 +427,8 @@
 .pj-steps .step .at { flex: none; width: 56px; color: var(--text-3); }
 .pj-steps .step .what { min-width: 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
 .pj-steps .words { padding: 2px 0 2px 64px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.pj-steps.no-times .step .at { display: none; }
+.pj-steps.no-times .words { padding-left: 0; }
 .pj-log .err { margin: 0; color: var(--danger); }
 .pj-log-foot { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-2); }
 .pj-log-foot .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
