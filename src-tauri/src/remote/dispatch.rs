@@ -340,6 +340,7 @@ remote_commands! {
     read main_chat = commands::main_chat [st] ();
     read waiting_items = commands::waiting_items [st] ();
     read status_bar = commands::status_bar [st] ();
+    read work_between = commands::work_between [st] (since: i64, until: i64);
     write dismiss_item = commands::dismiss_item [st] (id: String) @ Item(id);
     read search_chat_threads = commands::search_chat_threads [st] (query: String);
     read chat_messages = commands::chat_messages [st] (thread_id: String);
@@ -412,6 +413,8 @@ pub const HOST_ONLY: &[&str] = &[
     "editor_folders", "editor_list", "editor_read", "editor_write", "editor_create", "editor_rename", "editor_delete",
     "editor_files", "editor_search", "editor_git", "editor_versions", "editor_apps", "open_in_app", "editor_main",
     "editor_fetch", "editor_update", "start_by_hand", "hand_card", "hand_commit", "hand_push", "hand_over",
+    // HT-26: Merge beside the chat, with the host's gh (the side panel is the host's own)
+    "merge_card",
     // folders and worktrees
     "check_repo", "check_agent_folders", "list_old_worktrees", "remove_old_worktrees", "remove_old_worktree_anyway",
     "open_logs_folder", "scan_projects_folder", "projects_folder_guess",

@@ -12,16 +12,21 @@
 // - The strip: one icon per kind open in the chat, in the order Terminal, Editor, Board, Card, with the count. A click shows
 //   that kind's last shown tab (showing the island), or hides the island when that kind is on show.
 // - A terminal that leaves Hersir's list (closed anywhere, or its shell exited) leaves every chat's tabs.
+// - HT-26: the Projects tab (kind projects, one per chat, PROJECTS_TAB) is always the first tab: every project, what runs
+//   there and its active cards (components/chat/ChatProjects.tsx). A click on the status bar opens it, on a chip with that
+//   project opened (openProjectsTab). It has no Alt key: Alt+1 to Alt+4 stay Terminal, Editor, Board and Card.
 import { useSyncExternalStore } from "react";
 import { isMac } from "./keys";
 import { nextAfterClose, terminalsNow, watchTerminals } from "./terminals";
 
 // ---------- the kinds (pure parts) ----------
 
-export type SideKind = "terminal" | "editor" | "board" | "card";
-/** The strip's order, and Alt+1 to Alt+4's. */
-export const SIDE_KINDS: readonly SideKind[] = ["terminal", "editor", "board", "card"];
-export const KIND_NAME: Record<SideKind, string> = { terminal: "Terminal", editor: "Editor", board: "Board", card: "Card" };
+export type SideKind = "projects" | "terminal" | "editor" | "board" | "card";
+/** The strip's order (HT-26: Projects first). */
+export const SIDE_KINDS: readonly SideKind[] = ["projects", "terminal", "editor", "board", "card"];
+/** Alt+1 to Alt+4's kinds, in order. */
+export const KEY_KINDS: readonly SideKind[] = ["terminal", "editor", "board", "card"];
+export const KIND_NAME: Record<SideKind, string> = { projects: "Projects", terminal: "Terminal", editor: "Editor", board: "Board", card: "Card" };
 
 export type SideTab = { kind: SideKind; id: string };
 /** A tab's key: its kind and its id ("terminal:7f3a…"). */
@@ -59,10 +64,10 @@ export function withShown(side: ChatSide, key: string): ChatSide {
   if (!side.tabs.some((t) => tabKey(t) === key)) return side;
   return { ...side, current: key, open: true, last: { ...side.last, [kindOf(key)]: key } };
 }
-/** A tab opened: at the end (where it was, when it is open already), shown. */
+/** A tab opened: at the end (where it was, when it is open already), shown. The Projects tab goes first (HT-26). */
 export function withTab(side: ChatSide, tab: SideTab): ChatSide {
   const key = tabKey(tab);
-  const tabs = side.tabs.some((t) => tabKey(t) === key) ? side.tabs : [...side.tabs, tab];
+  const tabs = side.tabs.some((t) => tabKey(t) === key) ? side.tabs : tab.kind === "projects" ? [tab, ...side.tabs] : [...side.tabs, tab];
   return withShown({ ...side, tabs }, key);
 }
 /** Tabs closed: the shown one gives way to the one to its right, else its left; with none left the island hides. */
@@ -86,13 +91,17 @@ export function toggledKind(side: ChatSide, kind: SideKind): ChatSide {
 
 // ---------- the strip's words (design: The tool strip) ----------
 
-/** The kind's key: Ctrl+` for Terminal (on all three systems, as today), Alt+2 to Alt+4 for the others (Option on macOS). */
+/** The kind's key: Ctrl+` for Terminal (on all three systems, as today), Alt+2 to Alt+4 for the others (Option on macOS);
+ *  none ("") for Projects. */
 export const kindKey = (kind: SideKind, mac = isMac()) =>
-  kind === "terminal" ? "Ctrl+`" : `${mac ? "Option" : "Alt"}+${SIDE_KINDS.indexOf(kind) + 1}`;
+  kind === "terminal" ? "Ctrl+`" : KEY_KINDS.includes(kind) ? `${mac ? "Option" : "Alt"}+${KEY_KINDS.indexOf(kind) + 1}` : "";
 /** "Terminal, 2 open": the icon's label for screen readers, and its tooltip before the key. */
 export const stripLabel = (kind: SideKind, count: number) => `${KIND_NAME[kind]}, ${count} open`;
 /** "Terminal, 2 open (Ctrl+`)": the icon's title. */
-export const stripTitle = (kind: SideKind, count: number, mac = isMac()) => `${stripLabel(kind, count)} (${kindKey(kind, mac)})`;
+export const stripTitle = (kind: SideKind, count: number, mac = isMac()) => {
+  const key = kindKey(kind, mac);
+  return key ? `${stripLabel(kind, count)} (${key})` : stripLabel(kind, count);
+};
 /** "Card · 3 open": the head of the icon's menu. */
 export const stripMenuHead = (kind: SideKind, count: number) => `${KIND_NAME[kind]} · ${count} open`;
 
@@ -111,7 +120,7 @@ export function closeAllQuestion(busy: { name: string; busy: string }[]): string
 export function sideKindKey(e: { code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }): SideKind | null {
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
   const m = /^Digit([1-4])$/.exec(e.code);
-  return m ? SIDE_KINDS[Number(m[1]) - 1] ?? null : null;
+  return m ? KEY_KINDS[Number(m[1]) - 1] ?? null : null;
 }
 
 // ---------- every chat's side island, while Hersir runs ----------
@@ -216,6 +225,29 @@ const pinSnap = () => boardPinNow();
 /** The Board tab's pin of the chat on show (boardPinNow). */
 export function useBoardPin(): string | null | undefined {
   return useSyncExternalStore(subscribe, pinSnap, pinSnap);
+}
+/** HT-26: the Projects tab's id: a chat has one, always the first tab. */
+export const PROJECTS_TAB = "projects";
+/** HT-26: per chat, the project opened in its Projects tab (null: none). */
+const projectsOpened = new Map<string, string | null>();
+/** HT-26: opens the chat's Projects tab, or shows it, with the focus; with `projectId` (a click on its chip in the status bar)
+ *  that project opened in it. */
+export function openProjectsTab(projectId?: string | null, key = chat) {
+  if (projectId !== undefined) projectsOpened.set(key, projectId);
+  openSideTab({ kind: "projects", id: PROJECTS_TAB }, key);
+}
+/** The project opened in the Projects tab of the chat on show: its id, or null. */
+export const projectOpenNow = (key = chat): string | null => projectsOpened.get(key) ?? null;
+/** Opens a project in the chat's Projects tab, or closes it (null). */
+export function openProjectIn(projectId: string | null, key = chat) {
+  if ((projectsOpened.get(key) ?? null) === projectId) return;
+  projectsOpened.set(key, projectId);
+  publish();
+}
+const openedSnap = () => projectOpenNow();
+/** The project opened in the Projects tab of the chat on show (null: none). */
+export function useProjectOpened(): string | null {
+  return useSyncExternalStore(subscribe, openedSnap, openedSnap);
 }
 /** An Editor tab's id: its folder (an EditorFolder id, a canonical path, which never holds //) and the file's path in it. */
 export const editorTabId = (folder: string, path: string) => `${folder}//${path}`;

@@ -2,7 +2,8 @@
 // statusBar() and read again on the notices the board uses (lib/tables.ts), so a run that starts or ends changes its chip
 // without a reload. A project that asks comes first, in amber. When the bar doesn't fit, idle projects fold into "+N idle"
 // (then the chips show name and count only, then the last ones fold into "+N more"); with the side panel open the chips
-// show name and count only. A click on a chip does nothing yet: HT-26 gives it the Projects tab.
+// show name and count only. HT-26: with `onOpen` (beside a chat with a side panel) a click on a chip opens the side
+// panel's Projects tab with that project opened; on the fold chip or the all-idle chip, the tab alone.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { statusBar } from "../../api";
 import { useData } from "../../lib/useData";
@@ -21,13 +22,15 @@ function useNow(): number {
   return now;
 }
 
-function Chip({ s, now, compact }: { s: ProjectStatus; now: number; compact: boolean }) {
+function Chip({ s, now, compact, onOpen }: { s: ProjectStatus; now: number; compact: boolean; onOpen?: (projectId: string | null) => void }) {
   const running = isRunning(s);
   const count = compactCount(s);
   const model = modelText(s);
   const quiet = quietText(s, now);
+  const Tag = onOpen ? "button" : "span";
   return (
-    <span className={`sb-chip ${s.state}`} title={chipTitle(s, now)} data-project={s.project.id}>
+    <Tag type={onOpen ? "button" : undefined} className={`sb-chip ${s.state}`} title={chipTitle(s, now)} data-project={s.project.id}
+      onClick={onOpen ? () => onOpen(s.project.id) : undefined}>
       <span className="sb-dot" aria-hidden />
       <span className="sb-name">{s.project.name}</span>
       {compact ? (count != null && <span className="sb-quiet">{count}</span>) : (
@@ -37,14 +40,15 @@ function Chip({ s, now, compact }: { s: ProjectStatus; now: number; compact: boo
           {quiet && <span className="sb-quiet">{quiet}</span>}
         </>
       )}
-    </span>
+    </Tag>
   );
 }
 
 const foldText = (f: NonNullable<Fit["fold"]>) => `+${f.n} ${f.idle ? "idle" : "more"}`;
 
-/** `compact`: the side panel is open, so each chip shows its name and a number. */
-export function StatusBar({ compact = false }: { compact?: boolean }) {
+/** `compact`: the side panel is open, so each chip shows its name and a number. `onOpen`: a click on a chip opens the
+ *  Projects tab (HT-26) on its project, or (null) on none. */
+export function StatusBar({ compact = false, onOpen }: { compact?: boolean; onOpen?: (projectId: string | null) => void }) {
   const { data } = useData(() => statusBar());
   const open = useDrawer();
   const now = useNow();
@@ -95,7 +99,8 @@ export function StatusBar({ compact = false }: { compact?: boolean }) {
     return (
       <div className="sb-room" ref={room}>
         <div className="status-bar" aria-label="Projects" title={list.map((s) => s.project.name).join(", ")}>
-          <span className="sb-chip idle"><span className="sb-dot" aria-hidden /><span className="sb-quiet">{idle}</span></span>
+          {onOpen ? <button type="button" className="sb-chip idle" onClick={() => onOpen(null)}><span className="sb-dot" aria-hidden /><span className="sb-quiet">{idle}</span></button>
+            : <span className="sb-chip idle"><span className="sb-dot" aria-hidden /><span className="sb-quiet">{idle}</span></span>}
         </div>
       </div>
     );
@@ -106,8 +111,10 @@ export function StatusBar({ compact = false }: { compact?: boolean }) {
   return (
     <div className="sb-room" ref={room}>
       <div className="status-bar" aria-label="Projects">
-        {shown.shown.map((i) => <Chip key={list[i].project.id} s={list[i]} now={now} compact={shown.compact} />)}
-        {shown.fold && <span className="sb-chip sb-fold" title={folded.map((s) => chipTitle(s, now)).join("\n")}>{foldText(shown.fold)}</span>}
+        {shown.shown.map((i) => <Chip key={list[i].project.id} s={list[i]} now={now} compact={shown.compact} onOpen={onOpen} />)}
+        {shown.fold && (onOpen
+          ? <button type="button" className="sb-chip sb-fold" title={folded.map((s) => chipTitle(s, now)).join("\n")} onClick={() => onOpen(null)}>{foldText(shown.fold)}</button>
+          : <span className="sb-chip sb-fold" title={folded.map((s) => chipTitle(s, now)).join("\n")}>{foldText(shown.fold)}</span>)}
       </div>
       {/* every chip in both forms, out of sight, to know what fits */}
       <div className="sb-measure" ref={measure} aria-hidden>
