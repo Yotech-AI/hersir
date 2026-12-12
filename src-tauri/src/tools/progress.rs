@@ -160,7 +160,7 @@ pub(super) fn show_progress(cx: &Cx, a: &Args) -> Result<Value, String> {
         .filter(|i| i.ask.task_ids.iter().any(|t| mine.contains(t.as_str()))).count();
 
     Ok(json!({
-        "project": {"key": p.key, "name": p.name, "color": p.color.filter(|c| !c.is_empty())},
+        "project": {"id": p.id, "key": p.key, "name": p.name, "color": p.color.filter(|c| !c.is_empty())},
         "at": now,
         "state": state,
         "minutes": running.first().map(|r| minutes(r.since, now)),
