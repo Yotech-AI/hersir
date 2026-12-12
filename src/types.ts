@@ -525,8 +525,6 @@ export type TerminalSession = {
   cols: number;
   rows: number;
   openedAt: number;
-  /** GA-423: the place its output goes to now, one at a time (the place that attached last); null: nowhere. */
-  attachedTo: "window" | "client" | null;
 };
 /** `code` null when a signal ended the shell; `why` says what ended it ("sh ended with exit code 3"). */
 export type TerminalEnd = { code: number | null; at: number; why: string | null };

@@ -67,7 +67,7 @@ const chat = (n: number): ChatThread => ({ id: `c${n}`, agentId: "lead", title: 
 const HERD = "/home/you/Herd";
 const session = (id: string, name: string, more: Partial<TerminalSession> = {}): TerminalSession => ({
   id, name, folder: `${HERD}/doq-studio`, folderPath: "~/Herd/doq-studio", taskId: null, shell: "sh", busy: null, ended: null,
-  cols: 80, rows: 24, openedAt: 1, attachedTo: null, ...more,
+  cols: 80, rows: 24, openedAt: 1, ...more,
 });
 /** The Chat page of chat `id` (c1, the chat you write in, without; Earlier chats with `archive`), as the page tells chatSide
  *  it shows. */
