@@ -6,6 +6,7 @@ pub mod desktop;
 mod memory;
 mod merge;
 pub(crate) mod preview;
+pub mod progress;
 mod read;
 mod resolve;
 mod write;
@@ -240,7 +241,10 @@ async fn call_desktop(st: &AppState, actor: &str, from: Stream<'_>, name: &str, 
     }
 }
 
-/// A tool that only reads (`ToolDef::read_only`): the gets, lists and reads, check_board and the memory reads.
+/// HT-30: the Chief's read tool for how far a project is (`progress`); its result shows as a block in the chat.
+pub const SHOW_PROGRESS: &str = "show_progress";
+
+/// A tool that only reads (`ToolDef::read_only`): the gets, lists and reads, check_board and the memory reads. HT-30: show_progress too.
 fn reads_only(name: &str) -> bool {
     catalog().iter().any(|t| t.name == name && t.read_only)
 }
@@ -473,6 +477,7 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
         "read_doc" => read::read_doc(&cx, &a),
         "list_people" => read::list_people(&cx),
         "get_workflow" => read::workflow(&cx, &a),
+        SHOW_PROGRESS => progress::show_progress(&cx, &a),
         "create_client" => write::create_client(&cx, &a),
         "update_client" => write::update_client(&cx, &a),
         "save_contact" => write::save_contact(&cx, &a),
@@ -709,7 +714,7 @@ fn schema(props: &[(&str, &str, &str)], required: &[&str]) -> Value {
 
 fn tool(name: &str, description: &str, props: &[(&str, &str, &str)], required: &[&str]) -> ToolDef {
     let read_only = name.starts_with("get_") || name.starts_with("list_") || name.starts_with("read_") || name == "check_board"
-        || matches!(name, "memory_list" | "memory_search" | "memory_read");
+        || matches!(name, "memory_list" | "memory_search" | "memory_read" | SHOW_PROGRESS);
     ToolDef { name: name.into(), description: description.into(), input_schema: schema(props, required), read_only, meta: None }
 }
 
@@ -798,6 +803,8 @@ pub fn catalog() -> Vec<ToolDef> {
         tool("list_people", "The people in Hersir (the user and colleagues), with open task counts.", &[], &[]),
         tool("get_workflow", "The board's columns in order, each with its agents, Auto (its agents pick up its cards) or Manual (only Run starts one), its next column and what happens there; and the labels (tags for people: they never route; every team shares them). Each team has its own board, with the cards of its projects; with more than one team and no team given, each team's columns come under its name (teams).",
              &[("team", "string", "Only this team's columns: its name or id")], &[]),
+        // HT-30: what the chat shows as the progress block under the answer
+        tool(SHOW_PROGRESS, progress::DESCRIPTION, &[PROJECT], &["project"]),
         tool("create_client", "Adds a client.", &with(&[("name", "string", "Client name")], CLIENT_FIELDS), &["name"]),
         tool("update_client", "Changes a client. Only the fields given change; an empty string clears a field.",
              &with(&[CLIENT, ("name", "string", "New name"), ("status", "enum:lead|active|inactive", "Status")], CLIENT_FIELDS), &["client"]),

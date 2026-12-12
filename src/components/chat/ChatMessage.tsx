@@ -12,9 +12,11 @@ import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, type Group
 import { askLabel } from "../../lib/inbox";
 import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
 import { foldCardsMade } from "../../lib/chatBlocks";
+import { progressOf } from "../../lib/chatProgress";
 import { linkedCards } from "../../lib/chatOpen";
 import { AnswerRow } from "./AnswerRow";
 import { CardsMade, PullRows } from "./ChatBlocks";
+import { ProgressBlock } from "./ProgressBlock";
 
 /** The files added to a message you sent (or queued): each opens with the system's app. */
 export function MessageFiles({ files }: { files?: FileRow[] | null }) {
@@ -120,7 +122,7 @@ export const MessageGroup = memo(function MessageGroup({ g, agentRole, live, not
 });
 
 /** The Chief's answer: its text and tool calls, with create_task calls that follow each other folded into one block (HT-29),
- *  the pull requests of the cards it links under it, then its row of buttons. */
+ *  the pull requests of the cards it links under it, then its row of buttons. HT-30: a show_progress call shows as the progress block. */
 function AgentGroup({ g, agentRole, live, after, youId }: { g: Group; agentRole?: string | null; live?: React.ReactNode; after?: React.ReactNode; youId?: string }) {
   const parts = useMemo(() => foldCardsMade(g.items), [g.items]);
   const linked = useMemo(() => linkedCards(g.items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").join("\n")), [g.items]);
@@ -129,7 +131,7 @@ function AgentGroup({ g, agentRole, live, after, youId }: { g: Group; agentRole?
       <div className="chat-head"><Avatar name={g.author ?? "Chief"} kind="agent" role={agentRole} /><b>{g.author ?? "Chief"}</b><span className="faint">{timeOfDay(g.at)}</span></div>
       <div className="chat-body">
         {parts.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
-          : p.m.role === "tool" ? <ToolCard key={p.m.id} m={p.m} /> : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} />)}
+          : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} /> : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} />)}
         {live}
         {linked.length > 0 && <PullRows cards={linked} />}
         <AnswerRow items={g.items} you={youId} />
@@ -138,3 +140,10 @@ function AgentGroup({ g, agentRole, live, after, youId }: { g: Group; agentRole?
     </div>
   );
 }
+
+/** HT-30: a show_progress call that ended well shows as the project's progress block, with the numbers it returned then;
+ *  any other call (and one still running or refused) as its tool card. */
+const ToolOrBlock = memo(function ToolOrBlock({ m }: { m: ChatMessage }) {
+  const p = useMemo(() => progressOf(m), [m]);
+  return p ? <ProgressBlock p={p} /> : <ToolCard m={m} />;
+});
