@@ -1212,6 +1212,10 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   /* HT-29: the rows of the cards-made block: touch height, and what a card builds on left out */
   .web-app.phone .made-row { min-height: var(--size-touch); }
   .web-app.phone .made-after { display: none; }
+  /* HT-30: the progress block's rows; the newest step stays on the card */
+  .web-app.phone .pg-row { min-height: var(--size-touch); }
+  .web-app.phone .pg-step { display: none; }
+  .web-app.phone .pg-foot { flex-wrap: wrap; }
   .web-app.phone .chat-msg .file, .web-app.phone .pending-actions .pa-fold { min-height: var(--size-touch); }
   /* fields 44 high (App/Input), as the Archive's Search all chats */
   .web-app.phone input.input, .web-app.phone .select { height: var(--size-touch); }
