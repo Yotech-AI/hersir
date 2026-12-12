@@ -7,8 +7,7 @@
 //! - Gizai quitting ends every terminal (`end_all`, from `quit`); closing the window keeps them running.
 //! - These are the window's commands; a Remote device gets `host_only`. No MCP tool and no agent or Chief tool reaches a
 //!   terminal.
-//! - GA-423: each lists the place it shows in as `attachedTo`: "window" while the window has it (`terminal_attach`),
-//!   else null (HT-4: nothing opens one for a client any more). Every change of that goes out as `terminals-changed`.
+//! - HT-5: a terminal shows only in the window (`terminal_attach`); nothing else attaches to one.
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -43,8 +42,8 @@ pub fn open_with(st: &AppState, folder: &str, cols: u16, rows: u16, name: Option
     st.terminals.open(start, changed(st))
 }
 
-/// The window's attach: the terminal's output to `output`, what it kept first, then what comes. It takes the terminal
-/// from the place that had it (`attachedTo` "window").
+/// The window's attach: the terminal's output to `output`, what it kept first, then what comes. It replaces the
+/// window's listener before (the window reloaded).
 pub fn attach(st: &AppState, id: &str, output: Output) -> R<()> {
     st.terminals.attach(id, output)
 }

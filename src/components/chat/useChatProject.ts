@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
 import { listProjects } from "../../api";
 import type { Project } from "../../types";
 import { chatProjectOf } from "../../lib/chatOpen";
-import { useChatCards, type ChatCards } from "../../lib/chatSide";
+import { useBoardPin, useChatCards, type ChatCards } from "../../lib/chatSide";
 import { onWrites } from "../../lib/useData";
 import { FOCUS_GAP, onWindowFocus } from "../../lib/windowFocus";
 
@@ -51,4 +51,13 @@ export function useChatProject(): { cards: ChatCards; project: Project | null | 
   const cards = useChatCards();
   const list = useProjects();
   return { cards, projects: list, project: list ? chatProjectOf(cards, list) : undefined };
+}
+
+/** The project the chat's Board tab shows: the one it was opened on from the Tasks page (HT-31, null for all projects:
+ *  the team's board), else the chat's project (useChatProject). `pinned`: it was opened so. */
+export function useChatBoardProject(): { cards: ChatCards; project: Project | null | undefined; projects: Project[] | undefined; pinned: boolean } {
+  const chat = useChatProject();
+  const pin = useBoardPin();
+  if (pin === undefined) return { ...chat, pinned: false };
+  return { ...chat, pinned: true, project: chat.projects ? chat.projects.find((p) => p.id === pin) ?? null : undefined };
 }

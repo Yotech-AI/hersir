@@ -284,3 +284,68 @@ describe("the board's own page (GA-372)", () => {
     expect(a.went).toEqual([{ page: "board", project: "p-gfw" }]);
   });
 });
+
+// HT-31 QA: a message sent from the Tasks page opens the Board tab on the project the page was on (lib/chatSide.ts
+// openBoardOn): that project's board, whatever the chat's cards are, its name on the tab, and no "the chat's project" in
+// the head; with all projects the team's board. The chat's cards are still marked. Once the tab closes, it follows the
+// chat's cards again.
+describe("opened from the Tasks page (HT-31)", () => {
+  const tabName = async () => {
+    root = () => <M.BoardTab on keys={["board:board"]} close={() => {}} />;
+    render();
+    await settle();
+    await settle();
+    const f = one((x) => x.props.className === "name");
+    const t = one((x) => x.props.role === "tab");
+    return { name: f ? textOf(kids(f)) : null, title: t?.props.title };
+  };
+  it("shows the project it was opened on, not the chat's project, and leaves out 'the chat's project'", async () => {
+    S.setChatCards("c1", "about", ["KADE-1"]);
+    S.openBoardOn("c1", "p-gfw");
+    await show();
+    expect(a.filters.at(-1)).toEqual({ projectId: "p-gfw" });
+    expect(head()).toBe("Groene FietsIn this chat");
+    expect(props().tasks.map((t) => t.identifier)).toEqual(["GFW-1"]);
+    // the chat's cards are still marked
+    expect([...props().marked]).toEqual(["KADE-1"]);
+  });
+  it("without cards in the chat, shows the project's board and no legend", async () => {
+    S.openBoardOn("c1", "p-kade");
+    await show();
+    expect(a.filters.at(-1)).toEqual({ projectId: "p-kade" });
+    expect(head()).toBe("Kade portal");
+    expect(legend()).toBeUndefined();
+    expect(props().tasks.map((t) => t.identifier)).toEqual(["KADE-1", "KADE-2"]);
+  });
+  it("with all projects (null), shows the team's board even when the chat has cards of a project", async () => {
+    S.setChatCards("c1", "about", ["KADE-1"]);
+    S.openBoardOn("c1", null);
+    await show();
+    expect(a.filters.at(-1)).toEqual({});
+    expect(head()).toBe("SoftwareIn this chat");
+    expect(props().tasks.map((t) => t.identifier)).toEqual(["KADE-1", "KADE-2", "GFW-1"]);
+  });
+  it("its tab is named after the project it was opened on, or Board for all projects", async () => {
+    S.setChatCards("c1", "about", ["KADE-1"]);
+    S.openBoardOn("c1", "p-gfw");
+    expect(await tabName()).toEqual({ name: "Groene Fiets", title: "Board of Groene Fiets" });
+    S.openBoardOn("c1", null);
+    expect(await tabName()).toEqual({ name: "Board", title: "Board of Software" });
+  });
+  it("after the tab closed, a Board tab opened again follows the chat's cards", async () => {
+    S.setChatCards("c1", "about", ["KADE-1"]);
+    S.openBoardOn("c1", "p-gfw");
+    S.closeSideTabs(["board:board"], "c1");
+    S.openBoardTab();
+    await show();
+    expect(a.filters.at(-1)).toEqual({ projectId: "p-kade" });
+    expect(head()).toBe("Kade portalthe chat's projectIn this chat");
+  });
+  it("a pin of another chat doesn't change this chat's board", async () => {
+    S.setChatCards("c1", "about", ["KADE-1"]);
+    S.openBoardOn("c2", "p-gfw");
+    await show();
+    expect(a.filters.at(-1)).toEqual({ projectId: "p-kade" });
+    expect(head()).toBe("Kade portalthe chat's projectIn this chat");
+  });
+});

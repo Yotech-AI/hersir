@@ -150,8 +150,9 @@ you decided. A card it creates or moves into an Auto column in such an answer, o
 criteria or assignee it changes there, waits on hold for your OK, and taking such a card off hold is refused
 (`docs/agent-tools.md`, Safety rules).
 
-Every chat answer and every board check has the Chief's Memory block at the end of its system prompt, in old chats
-and new ones: its own notes (`Chief/`, `Notes` first) in full, at most **6,000 characters** (a note that doesn't fit
+Every board check has the Chief's Memory block at the end of its system prompt. A chat answer gets it in its message
+instead, at the start of a session and whenever it changed, so the system prompt stays the same and Claude Code's prompt
+cache holds (HT-11). The block holds its own notes (`Chief/`, `Notes` first) in full, at most **6,000 characters** (a note that doesn't fit
 is cut, with a pointer to `memory_read`), then the paths of every other note, at most **4,000 characters**. The notes in
 `Chief/Imported/` (from Claude Code's own memory, below) are one line there, with how many wait to be sorted. Its
 task runs get the same block. Its instructions ask it to save decisions with their reasons, preferences and gotchas, not to

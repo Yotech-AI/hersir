@@ -96,7 +96,8 @@ const KEPT = [
   /^GIZAI_RESULT:$/,
   /^gizai:$/,
   /^gizai:task\/$/,
-  /instr\(body_md, 'gizai:task\/'\)/g,
+  // HT-11: that SQL fills chat_cards once now (chat::fill_chat_cards), on chat_messages m
+  /instr\((m\.)?body_md, 'gizai:task\/'\)/g,
   /^gizai-$/,
   /^gizai\{rest\}$/,
   /mcp__gizai__\w*/g,

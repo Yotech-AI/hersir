@@ -191,7 +191,7 @@ describe("why a terminal can't start in the folder (the Terminal button's and +'
 
 describe("a terminal tab's tooltip (design §8)", () => {
   const s = (more: Partial<TerminalSession>): TerminalSession => ({
-    id: "t", name: "gizai 2", folder: "/h/gizai", folderPath: "~/Herd/gizai", taskId: null, shell: "zsh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 0, attachedTo: null, ...more,
+    id: "t", name: "gizai 2", folder: "/h/gizai", folderPath: "~/Herd/gizai", taskId: null, shell: "zsh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 0, ...more,
   });
 
   it("says what runs in it, that it waits, or that it ended", () => {

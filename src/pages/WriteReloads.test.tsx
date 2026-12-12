@@ -175,6 +175,8 @@ function answer() {
     list_projects: () => [{ id: "p1", number: "1", key: "GA", name: "Gizai", status: "active", defaultBranch: "main", openTasks: 3, doneTasks: 1,
       updatedAt: 1, aiCostUsdMicros: 0, aiUnknownCostRuns: 0, worktreeCopy: [], worktreeInstall: false,
       screenshots: { on: false, sizes: [], bothThemes: false, fullPage: false }, previewCommand: null, previewStartSecs: 120 }],
+    // HT-31: no Chief, so the Tasks page has no Chief's text box (its CodeMirror needs a DOM this stand-in hasn't)
+    chat_agent: () => null,
     list_users: () => [{ id: YOU, name: "You", kind: "human" }],
     memory_notes: () => [],
     list_chat_threads: () => [],

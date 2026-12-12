@@ -9,7 +9,10 @@ pub enum RunEvent {
     Text { text: String },
     ToolUse { name: String, summary: String },
     ToolResult { is_error: bool, preview: String },
-    Result { is_error: bool, subtype: String, text: String, cost_usd: Option<f64>, input_tokens: i64, output_tokens: i64, num_turns: i64 },
+    /// `input_tokens` counts cache reads and writes too; HT-11: `cache_read_tokens` is the part read from the prompt cache
+    /// (0 when the CLI doesn't say, and in a run log from before).
+    Result { is_error: bool, subtype: String, text: String, cost_usd: Option<f64>, input_tokens: i64, output_tokens: i64, num_turns: i64,
+             #[serde(default)] cache_read_tokens: i64 },
     Other { raw_type: String },
     /// A note from Gizai in the run log, such as a folder the run goes without (`cli::note_line`).
     Note { text: String },
@@ -125,6 +128,7 @@ pub fn parse_line(line: &str) -> Vec<RunEvent> {
                 input_tokens: n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens"),
                 output_tokens: n("output_tokens"),
                 num_turns: v.get("num_turns").and_then(Value::as_i64).unwrap_or(0),
+                cache_read_tokens: n("cache_read_input_tokens"),
                 subtype,
             });
             out

@@ -291,7 +291,9 @@ export type RunEvent =
   | { kind: "text"; text: string }
   | { kind: "tool_use"; name: string; summary: string }
   | { kind: "tool_result"; is_error: boolean; preview: string }
-  | { kind: "result"; is_error: boolean; subtype: string; text: string; cost_usd?: number | null; input_tokens: number; output_tokens: number; num_turns: number }
+  | { kind: "result"; is_error: boolean; subtype: string; text: string; cost_usd?: number | null; input_tokens: number; output_tokens: number; num_turns: number;
+      /** HT-11: the part of input_tokens read from the prompt cache (absent in a run log from before). */
+      cache_read_tokens?: number }
   | { kind: "other"; raw_type: string }
   /** A note from Gizai, such as a folder the run goes without. */
   | { kind: "note"; text: string }
@@ -325,6 +327,8 @@ export type Run = {
   lead?: LeadAnswer | null;
   /** A Team Lead's run on a question (trigger question, GA-70): the card the question is on. */
   questionTaskId?: string | null;
+  /** HT-11: how many of its input tokens the CLI read from its prompt cache (part of inputTokens; 0 when it didn't say). */
+  cacheReadTokens?: number;
 };
 /** What the Team Lead did with a run's question (GA-70). state: asking (it looks at it now), answering (it answered and Gizai
  *  continues the agent), answered, escalated (it asked you: the Inbox), dropped (the card moved on before it was done),
@@ -525,8 +529,6 @@ export type TerminalSession = {
   cols: number;
   rows: number;
   openedAt: number;
-  /** GA-423: the place its output goes to now, one at a time (the place that attached last); null: nowhere. */
-  attachedTo: "window" | "client" | null;
 };
 /** `code` null when a signal ended the shell; `why` says what ended it ("sh ended with exit code 3"). */
 export type TerminalEnd = { code: number | null; at: number; why: string | null };

@@ -349,7 +349,7 @@ fn v16_db(dir: &std::path::Path) -> std::path::PathBuf {
         include_str!("../../migrations/0014_memory.sql"), include_str!("../../migrations/0015_lead_merges.sql"),
         include_str!("../../migrations/0016_memory_groups.sql"),
     ];
-    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 12, "twelve schema steps back (0017, and GA-180's 0018, GA-182's 0019, GA-212's 0020, GA-228's 0021, GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 after it)");
+    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 13, "thirteen schema steps back (0017, and GA-180's 0018, GA-182's 0019, GA-212's 0020, GA-228's 0021, GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 and HT-11's 0029 after it)");
     Migrations::new(all.iter().map(|sql| M::up(sql)).collect()).to_latest(&mut c).unwrap();
     c.pragma_update(None, "foreign_keys", "ON").unwrap();
     c.execute_batch("
@@ -372,13 +372,13 @@ fn migration_0017_on_a_v16_database_adds_pending_actions_after_a_backup_and_ever
     let path = v16_db(dir.path());
     let db = Db::open(&path).unwrap();
     // 0017, and GA-180's 0018 (indexes), GA-182's 0019 (screenshots), GA-212's 0020 (Test runs at once) and GA-228's 0021
-    // (Builds on) and GA-261's 0022 (outside-tool marks) and GA-351's 0023 (queued meta), and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 after it in the same step
-    assert_eq!(db::SCHEMA_VERSION, 28);
+    // (Builds on) and GA-261's 0022 (outside-tool marks) and GA-351's 0023 (queued meta), and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 and HT-11's 0029 after it in the same step
+    assert_eq!(db::SCHEMA_VERSION, 29);
     let (v, broken): (i64, i64) = db.read(|c| Ok((c.query_row("PRAGMA user_version", [], |r| r.get(0))?,
         c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?))).unwrap();
-    assert_eq!((v, broken), (28, 0), "schema 28, foreign keys intact");
+    assert_eq!((v, broken), (29, 0), "schema 29, foreign keys intact");
     let snaps: Vec<String> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    assert!(snaps.len() == 1 && snaps[0].starts_with("hersir-before-v28-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].starts_with("hersir-before-v29-"), "{snaps:?}");
     let old = Connection::open(dir.path().join("backups").join(&snaps[0])).unwrap();
     assert_eq!(old.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 16, "the backup is the schema 16 database");
     // the table, empty, with its index
@@ -412,7 +412,7 @@ const UNDO_0023: &str = "ALTER TABLE chat_queue DROP COLUMN meta_json;";
 /// Undoes 0024: no Docs switch on projects.
 const UNDO_0024: &str = "ALTER TABLE projects DROP COLUMN dev_docs;";
 /// Undoes 0025: no Docs records, baselines or section switches.
-const UNDO_0025: &str = "DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;";
+const UNDO_0025: &str = "DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;";
 
 /// Undoes GA-261's 0022: no outside-tool mark on chats and no hold kind on cards.
 const UNDO_0022: &str = "ALTER TABLE tasks DROP COLUMN hold_kind; ALTER TABLE chat_threads DROP COLUMN outside_tool;";
@@ -432,6 +432,10 @@ const UNDO_0019: &str = "DROP INDEX files_run; ALTER TABLE files DROP COLUMN cap
 /// HT-7's 0028 columns on chat_messages: no message an upgrade keeps asks anything (`rows_without_0019_0020` checks it).
 const COLUMNS_0028: [&str; 5] = ["kind", "task_ids_json", "answered_at", "dismissed_at", "answers_json"];
 
+/// HT-11's 0029 columns on chat_threads: a chat with a session gets the end of its last run as session_at, the rest stays
+/// empty (`rows_without_0019_0020` checks it).
+const COLUMNS_0029: [&str; 5] = ["session_at", "session_context", "session_window", "told_day", "told_memory"];
+
 /// As all_rows, without 0019's and 0020's columns, each checked NULL in every row first: an upgraded database's rows, to
 /// compare with those of the schema before it.
 fn rows_without_0019_0020(c: &Connection) -> std::collections::BTreeMap<String, Vec<String>> {
@@ -446,13 +450,24 @@ fn rows_without_0019_0020(c: &Connection) -> std::collections::BTreeMap<String, 
     let items: i64 = c.query_row("SELECT count(*) FROM chat_messages WHERE kind IS NOT NULL OR task_ids_json <> '[]' OR answered_at IS NOT NULL
                                   OR dismissed_at IS NOT NULL OR answers_json <> '[]'", [], |r| r.get(0)).unwrap();
     assert_eq!(items, 0, "no kept message asks you anything");
+    // HT-11's 0029: a chat with a session has the end of its last run as session_at, nothing else is set, and every row of
+    // chat_cards names a kept message of its chat
+    let wrong: i64 = c.query_row("SELECT count(*) FROM chat_threads t WHERE session_context IS NOT NULL OR session_window IS NOT NULL
+                                  OR told_day IS NOT NULL OR told_memory IS NOT NULL
+                                  OR session_at IS NOT (CASE WHEN t.session_id IS NULL THEN NULL
+                                      ELSE (SELECT max(COALESCE(r.ended_at, r.created_at)) FROM runs r WHERE r.chat_thread_id = t.id) END)", [], |r| r.get(0)).unwrap();
+    assert_eq!(wrong, 0, "session_at is the end of a chat's last run when it has a session, the rest empty");
+    let loose: i64 = c.query_row("SELECT count(*) FROM chat_cards k WHERE NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.id = k.message_id
+                                  AND m.thread_id = k.thread_id AND m.deleted_at IS NULL)", [], |r| r.get(0)).unwrap();
+    assert_eq!(loose, 0, "every card a chat names is in a kept message of it");
     let tables: Vec<String> = c.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").unwrap()
         .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
     tables.into_iter().map(|t| {
         let cols: Vec<String> = c.prepare("SELECT name FROM pragma_table_info(?1) ORDER BY cid").unwrap()
             .query_map([&t], |r| r.get(0)).unwrap().map(Result::unwrap)
             .filter(|n: &String| !COLUMNS_0019_0020.contains(&(t.as_str(), n.as_str())) && !(t == "projects" && (n == "dev_docs" || n == "docs_off"))
-                && !(t == "chat_messages" && COLUMNS_0028.contains(&n.as_str()))).collect();
+                && !(t == "chat_messages" && COLUMNS_0028.contains(&n.as_str()))
+                && !(t == "chat_threads" && COLUMNS_0029.contains(&n.as_str()))).collect();
         let list = cols.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ");
         let mut s = c.prepare(&format!("SELECT {list} FROM \"{t}\"")).unwrap();
         let n = s.column_count();
@@ -554,7 +569,7 @@ fn a_v080_database_full_of_work_migrates_to_20_and_keeps_every_row_of_every_tabl
     let (v, broken, ok): (i64, i64, String) = db.read(|c| Ok((c.query_row("PRAGMA user_version", [], |r| r.get(0))?,
         c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?,
         c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?))).unwrap();
-    assert_eq!((v, broken, ok.as_str()), (28, 0, "ok"), "schema 28, foreign keys and the file intact");
+    assert_eq!((v, broken, ok.as_str()), (29, 0, "ok"), "schema 29, foreign keys and the file intact");
     let mut after = db.read(|c| Ok(rows_without_0019_0020(c))).unwrap();
     assert_eq!(after.remove("pending_actions"), Some(vec![]), "pending_actions is new and empty");
     assert_eq!(after.remove("task_builds_on"), Some(vec![]), "task_builds_on (GA-228) is new and empty");
@@ -564,14 +579,16 @@ fn a_v080_database_full_of_work_migrates_to_20_and_keeps_every_row_of_every_tabl
     for remote in ["remote_devices", "remote_log", "remote_hosts"] {
         assert_eq!(after.remove(remote), Some(vec![]), "{remote} (GA-325's 0026) is new and empty");
     }
+    // HT-11's 0029: chat_cards is new, filled from the kept messages (`rows_without_0019_0020` checks each row names one)
+    assert!(after.remove("chat_cards").is_some(), "chat_cards (HT-11's 0029) is new");
     assert_eq!(before.keys().collect::<Vec<_>>(), after.keys().collect::<Vec<_>>(),
-               "no table lost, none added but pending_actions, task_builds_on, 0024's and 0026's");
+               "no table lost, none added but pending_actions, task_builds_on, 0024's, 0026's and 0029's");
     for (t, rows) in &before {
         assert!(&after[t] == rows, "{t}: every row kept as it was ({} before, {} after)", rows.len(), after[t].len());
     }
     // the backup made before the upgrade is that schema 16 database, with the same rows
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v28-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v29-"), "{snaps:?}");
     let old = Connection::open(&snaps[0]).unwrap();
     assert_eq!(old.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 16);
     assert!(all_rows(&old) == before, "the backup holds every row");

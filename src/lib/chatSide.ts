@@ -129,10 +129,15 @@ export type SideSnapshot = { chat: string; side: ChatSide; focus: number };
 let snap: SideSnapshot = { chat, side: NO_SIDE, focus };
 const subs = new Set<() => void>();
 
+/** HT-31: the project a chat's Board tab was opened on from the Tasks page (null: all projects, the team's board), while
+ *  that tab is open. Without one, the Board tab follows the chat's cards. */
+const boardPins = new Map<string, string | null>();
+
 const sideOf = (key: string) => chats.get(key) ?? NO_SIDE;
 function setSide(key: string, next: ChatSide, focusIt = false) {
   if (next.tabs.length) chats.set(key, next);
   else chats.delete(key);
+  if (!next.tabs.some((t) => t.kind === "board")) boardPins.delete(key);
   if (focusIt) focus += 1;
   publish();
 }
@@ -198,6 +203,20 @@ export function openCardTab(identifier: string) {
 export const BOARD_TAB = "board";
 /** Opens the chat's Board tab, or shows it (Open board, Board in the menus, Alt+3 with none open). */
 export const openBoardTab = () => openSideTab({ kind: "board", id: BOARD_TAB });
+/** HT-31: a message sent from the Tasks page. The chat `key` opens its Board tab on the project you were on there (null:
+ *  all projects), shown without the focus, so the chat's text box keeps it. The tab stays on that project until it closes. */
+export function openBoardOn(key: string, projectId: string | null) {
+  boardPins.set(key, projectId);
+  openSideTabs([{ kind: "board", id: BOARD_TAB }], key);
+}
+/** The project the chat's Board tab was opened on (HT-31): its id, null for all projects, undefined when it follows the
+ *  chat's cards. The chat on show by default. */
+export const boardPinNow = (key = chat): string | null | undefined => boardPins.get(key);
+const pinSnap = () => boardPinNow();
+/** The Board tab's pin of the chat on show (boardPinNow). */
+export function useBoardPin(): string | null | undefined {
+  return useSyncExternalStore(subscribe, pinSnap, pinSnap);
+}
 /** An Editor tab's id: its folder (an EditorFolder id, a canonical path, which never holds //) and the file's path in it. */
 export const editorTabId = (folder: string, path: string) => `${folder}//${path}`;
 /** An Editor tab's folder and path, from its id. */

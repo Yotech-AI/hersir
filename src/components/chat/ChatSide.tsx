@@ -49,7 +49,7 @@ import { CardTab, ChatCardBody } from "./ChatCard";
 import { BoardTab, boardName, boardOwnPage, ChatBoardBody } from "./ChatBoard";
 import { ChatEditorBody, closeEditorTabs, EditorCloseAsk, EditorTab, editorOwnPage, openEditorTab } from "./ChatEditor";
 import { useEditorFolders } from "./OpenInTerminal";
-import { useChatProject } from "./useChatProject";
+import { useChatBoardProject, useChatProject } from "./useChatProject";
 
 const KIND_ICON: Record<SideKind, LucideIcon> = { terminal: TerminalIcon, editor: FileCode, board: Columns3, card: SquareKanban };
 const why = (e: unknown) => String(e).replace(/^Error:\s*/, "");
@@ -316,7 +316,8 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
   const shownCard = kindOf(current) === "card" ? idOf(current) : null;
   const shownFile = kindOf(current) === "editor" ? idOf(current) : null;
   const shownBoard = kindOf(current) === "board";
-  const { project } = useChatProject();
+  // the Board tab's project, for its name and Own page
+  const { project } = useChatBoardProject();
   // the Editor tabs' names: two with the same name get their folder, as the Editor's tabs do
   const fileNames = useMemo(() => {
     const ids = side.tabs.filter((t) => t.kind === "editor").map((t) => t.id);

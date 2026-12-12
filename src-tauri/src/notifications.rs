@@ -328,14 +328,13 @@ pub fn answered(st: &AppState, thread_id: &str, summary: &TurnSummary) -> Option
         return None;
     }
     let thread = chat::get_thread(&st.db, thread_id).ok()?;
-    // GA-399: worked out only while a paired phone has pushes on
-    let mut messages = None;
+    // GA-399: worked out only while a paired phone has pushes on. HT-11: from the chat's calls that held a card, not the
+    // whole chat.
     if crate::remote::push::wanted(st) {
-        let all = chat::messages(&st.db, thread_id).unwrap_or_default();
-        if let Some(ok) = waiting_for_ok(st, &thread, &all) {
+        let held = chat::held_calls(&st.db, thread_id).unwrap_or_default();
+        if let Some(ok) = waiting_for_ok(st, &thread, &held) {
             crate::remote::push::send(st, PushKind::Approval, &ok.title, &ok.body, &ok.route);
         }
-        messages = Some(all);
     }
     if !switches(&st.db).lead_answered || !(st.desktop.away)() {
         return None;
@@ -344,7 +343,8 @@ pub fn answered(st: &AppState, thread_id: &str, summary: &TurnSummary) -> Option
         Notice { kind: Kind::LeadAnswered, title: format!("The Chief couldn't answer: {}", thread.title),
                  body: summary.error.as_deref().map(|e| short(e, BODY_CHARS)).unwrap_or_default(), route: format!("#/chat/{thread_id}") }
     } else {
-        let messages = messages.unwrap_or_else(|| chat::messages(&st.db, thread_id).unwrap_or_default());
+        // HT-11: from the chat's last messages, not the whole of it
+        let messages = chat::last_said(&st.db, thread_id, None, ANSWER_LOOK).unwrap_or_default();
         // HT-7: not what it asked, in the answer or in a board check meanwhile: that notifies on its own (`look`)
         let answer = messages.into_iter().rev()
             .find(|m| m.role == "agent" && m.item.is_none() && m.body_md.as_deref().is_some_and(|b| !b.trim().is_empty()))
@@ -355,6 +355,10 @@ pub fn answered(st: &AppState, thread_id: &str, summary: &TurnSummary) -> Option
     crate::remote::push::send(st, PushKind::LeadAnswered, &n.title, &n.body, &n.route);
     Some(n)
 }
+
+/// HT-11: how many of the chat's last messages (yours, the Chief's and notes) "The Chief answered" looks through for the
+/// answer's text.
+const ANSWER_LOOK: usize = 20;
 
 /// The tools whose result says when they put a card on the hold that waits for your OK (`on_hold`, GA-312's
 /// `task_done`).

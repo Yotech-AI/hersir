@@ -543,6 +543,27 @@ describe("a project's tasks have their own address (GA-372)", () => {
     expect(setsOf("gizai-task-project")).toEqual([]);
   });
 
+  // HT-31 QA: Ctrl+B typed in the Chief's text box under the page (its CodeMirror editor, .cm-editor) is the editor's own
+  // (bold); the page leaves Board and List as they are and doesn't take the key from it
+  it("Ctrl+B typed in the Chief's text box leaves Board and List as they are (HT-31)", () => {
+    mountTasks("p1");
+    act(() => { fire(byLabel(container, "List")[0]!, "click"); });
+    expect(store.get("gizai-tasks-view")).toBe(JSON.stringify("list"));
+    let prevented = 0;
+    const ctrlB = (target: unknown) => act(() => {
+      for (const f of onWindow.get("keydown") ?? []) f({ key: "b", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, target, preventDefault() { prevented += 1; } });
+    });
+    const inTheBox = { closest: (sel: string) => (sel === ".cm-editor" ? {} : null) };
+    ctrlB(inTheBox);
+    expect(store.get("gizai-tasks-view")).toBe(JSON.stringify("list"));
+    expect(rows().sort()).toEqual(["GA-1", "GA-2", "GA-4"]);
+    expect(prevented).toBe(0);
+    // outside the box Ctrl+B switches as before
+    ctrlB(body);
+    expect(store.get("gizai-tasks-view")).toBe(JSON.stringify("board"));
+    expect(prevented).toBe(1);
+  });
+
   it("the List and Board switch on every project's tasks stays every project's", async () => {
     mountTasks();
     act(() => { fire(byLabel(container, "Board")[0]!, "click"); });

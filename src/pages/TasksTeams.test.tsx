@@ -26,10 +26,18 @@ vi.mock("../api", async (orig) => {
   const as = (key: string) => { const p = { key, catch: () => p }; return p; };
   return { ...(await orig<object>()), listProjects: () => as("projects"), listUsers: () => as("users"), listTasks: () => as("tasks"),
     listChatThreads: () => as("threads"), waitingItems: () => as("items"), listTeams: () => as("teams"),
+    // HT-31: the Chief's text box under the board asks for the Chief (chatAgent().then(…)): "lead", none unless a test sets it
+    chatAgent: () => ({ then: () => as("lead") }),
     // no team asked: the first team, as the backend answers
     getTeam: (id?: string | null) => { page.asked.push(id ?? null); return as(`team:${id ?? "my"}`); } };
 });
 // Every team's boards for the Inbox come as one Promise.all, which names nothing: "all"
+// HT-31: the props the Chief's text box gets, the real one drawn
+const ask = vi.hoisted(() => ({ props: [] as { projectId: string | null }[] }));
+vi.mock("../components/BoardAsk", async (orig) => {
+  const real = await orig<typeof import("../components/BoardAsk")>();
+  return { ...real, BoardAsk: (p: { projectId: string | null }) => { ask.props.push(p); return real.BoardAsk(p); } };
+});
 vi.mock("../lib/useData", () => ({
   useData: (fetch: () => { key?: string }) => ({ data: page.data[fetch()?.key ?? "all"] ?? null, error: null, reload: () => {}, setData: () => {} }),
 }));
@@ -67,13 +75,13 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function render(o: { teams: TeamSummary[]; picked?: string; view?: "board" | "list"; inbox?: boolean; items?: ChatItem[]; threads?: ChatThread[] }) {
+function render(o: { teams: TeamSummary[]; picked?: string; view?: "board" | "list"; inbox?: boolean; items?: ChatItem[]; threads?: ChatThread[]; lead?: unknown; project?: string }) {
   if (o.picked) store.set("gizai-team", o.picked);
   if (o.view) store.set("gizai-tasks-view", JSON.stringify(o.view));
-  page.data = { "team:my": my, "team:rt": rt, teams: o.teams, projects, users: [{ id: "you", name: "Jeffrey" }], tasks: cards, threads: o.threads ?? [], items: o.items ?? [], all: [my, rt] };
+  page.data = { "team:my": my, "team:rt": rt, teams: o.teams, projects, users: [{ id: "you", name: "Jeffrey" }], tasks: cards, threads: o.threads ?? [], items: o.items ?? [], all: [my, rt], lead: o.lead ?? null };
   page.tasks = cards;
   try {
-    return renderToStaticMarkup(o.inbox ? <TasksPage inboxFor="you" onNewTask={() => {}} /> : <TasksPage onNewTask={() => {}} />);
+    return renderToStaticMarkup(o.inbox ? <TasksPage inboxFor="you" onNewTask={() => {}} /> : <TasksPage onNewTask={() => {}} project={o.project} />);
   } finally { page.data = {}; page.tasks = null; }
 }
 /** The cards on the board, in the fixture's order. */
@@ -141,5 +149,37 @@ describe("what the Chief asks you, at the top of the Inbox (HT-7)", () => {
   it("isn't there when nothing waits, nor on the board", () => {
     expect(render({ teams, inbox: true })).not.toContain("From the Chief");
     expect(render({ teams, items })).not.toContain("From the Chief");
+  });
+});
+
+// HT-31 QA: the Chief's text box (components/BoardAsk.tsx, BoardAsk.test.tsx) is under the board and the list, with the
+// project the page shows (null for all projects), which the chat's Board tab opens on; not in the Inbox. The board's columns
+// end above it (.board-wrap.with-ask).
+describe("the Chief's text box (HT-31)", () => {
+  const chief = { a: { name: "Chief", status: "active" } };
+  beforeEach(() => { ask.props = []; });
+  it("is under the board, with the placeholder's words in its editor, and the columns end above it", () => {
+    const html = render({ teams, lead: chief });
+    expect(html).toContain('class="board-ask"');
+    expect(html).toContain('aria-label="Link a project or a card"');
+    expect(html).toContain('aria-label="Send"');
+    expect(html).toContain('class="board-wrap with-ask"');
+    expect(html.indexOf('class="board-ask"')).toBeGreaterThan(html.indexOf('data-card="GA-1"'));
+    expect(ask.props.at(-1)).toEqual({ projectId: null });
+  });
+  it("is under the list too", () => {
+    expect(render({ teams, view: "list", lead: chief })).toContain('class="board-ask"');
+  });
+  it("gets the project of the page's address (#/board/project/<id>)", () => {
+    render({ teams, project: "rov", lead: chief });
+    expect(ask.props.at(-1)).toEqual({ projectId: "rov" });
+  });
+  it("isn't in the Inbox", () => {
+    const html = render({ teams, picked: "my", inbox: true, lead: chief });
+    expect(html).not.toContain("board-ask");
+    expect(ask.props).toEqual([]);
+  });
+  it("shows nothing without a Chief", () => {
+    expect(render({ teams })).not.toContain('class="board-ask"');
   });
 });
