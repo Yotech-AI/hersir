@@ -1,7 +1,7 @@
 // HT-6 and HT-9 QA: the docs say you write in one chat with the Chief, which the Chat page shows, and that the other chats are
 // there to read under Earlier chats, with the words the page has; no doc still says you can carry on in one of those, nor
 // tells of New chat, Recent, the Archive, pins or Rename. HT-8: Claude Desktop writes in that chat too, and the first start
-// ends in it.
+// ends in it. HT-4: the chats of the Chief in a terminal are earlier chats too.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,8 @@ describe("one chat with the Chief in the docs", () => {
       "time, that is the chat you wrote in last; when there is none, Hersir makes one, **Chat with the Chief**. The Chat page shows that chat, with " +
       "a line where each day starts (**Today**, **Yesterday**, **3 Dec**) and the time with each message. What Claude hands the Chief from Claude " +
       'Desktop goes in it too, with a small "From Claude Desktop" line over it ([Ask the Chief](claude-desktop.md#ask-the-chief)). Every other ' +
-      "chat is an earlier chat, there to read.");
+      'chat is an earlier chat, there to read. So are the chats of the Chief in a terminal, "Chief in the terminal", from the terminal app of ' +
+      "0.23.0 and 0.24.0.");
     expect(chief).not.toContain("a new message in an old chat moves it back to the top");
   });
 

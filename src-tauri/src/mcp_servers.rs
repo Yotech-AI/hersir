@@ -640,16 +640,6 @@ pub fn trusted_names(st: &AppState, agent: &Member, servers: &[RunServer]) -> Ve
     ids.into_iter().filter_map(name_of).filter(|n| servers.iter().any(|r| &r.name == n)).collect()
 }
 
-/// GA-408: the names of every server `agent` has on Allow (agent form → Tools → After the Chief uses it), as Settings → MCP
-/// servers names them (the built-in browser is `chrome-devtools`): for the Chief's CLI in a terminal, whose MCP servers are
-/// your own CLI's, under the names you gave them there.
-pub fn trusted_all(st: &AppState, agent: &Member) -> Vec<String> {
-    let all = core_mcp::list(&st.db).unwrap_or_default();
-    agent.tools.trusted_on()
-        .filter_map(|id| if id == core_mcp::BROWSER { Some(core_mcp::BROWSER.to_string()) } else { all.iter().find(|s| s.id == id).map(|s| s.name.clone()) })
-        .collect()
-}
-
 /// Keeps each server's state from a run's init line on the agent (its state in the last run).
 pub fn record_states(st: &AppState, agent_id: &str, states: &[gizai_agents::stream::McpState]) {
     let pairs: Vec<(String, String)> = states.iter().map(|s| (s.name.clone(), s.status.clone())).collect();

@@ -1,6 +1,6 @@
 // HT-6 QA: the one chat you write in (`main_thread`), kept under the setting `main_chat`. The first time it is the chat with
-// your newest message, sent or waiting in the queue; never one the Chief started, one of the Chief in the terminal or a deleted
-// one, and a message Claude Desktop sent doesn't count (HT-8: also in the chat From Claude Desktop it wrote in before, which is
+// your newest message, sent or waiting in the queue; never one the Chief started, one of the Chief in the terminal (HT-4: none of
+// your messages is in one) or a deleted one, and a message Claude Desktop sent doesn't count (HT-8: also in the chat From Claude Desktop it wrote in before, which is
 // one like any other when you wrote in it yourself). With none it is made once, also by two calls at the same time. Once kept it stays that chat: after a restart, a rename and a newer message
 // elsewhere.
 use std::path::{Path, PathBuf};
@@ -163,11 +163,14 @@ fn chats_the_chief_started_claude_desktops_the_terminals_and_deleted_ones_are_ne
         newer(&id);
     }
     t.from_claude_desktop(8_000);
-    let (terminal, _) = chat::terminal_thread(&t.db, &t.you, &t.lead, "Bash").unwrap();
-    newer(&terminal);
-    let (named, _) = chat::terminal_thread_for(&t.db, &t.you, &t.lead, "Bash", Some("DSO")).unwrap();
-    assert_ne!(named, terminal);
-    newer(&named);
+    // HT-4: the chats of the Chief in a terminal, as a Hersir from before left them: nobody could send there, so they hold
+    // the Chief's answers and none of your messages, however new
+    let terminal = t.chat("Chief in the terminal");
+    let named = t.chat("Chief in the terminal · DSO");
+    settings::set(&t.db, "chief_terminal_chat", &terminal).unwrap();
+    settings::set(&t.db, "chief_terminal_chats", &serde_json::json!({"dso": named})).unwrap();
+    t.message(&terminal, "agent", 9_500, None);
+    t.message(&named, "agent", 9_501, None);
     let deleted = t.chat("Deleted");
     newer(&deleted);
     t.delete(&deleted);

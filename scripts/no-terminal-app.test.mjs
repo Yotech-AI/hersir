@@ -1,7 +1,8 @@
 // HT-2 QA: Hersir has no terminal app any more. The hersir-tui crate left the workspace and Cargo.lock, its page and its
 // design note are gone and nothing links to them, and its name is only where an install of 0.23.0 or 0.24.0, the two
 // versions that had it, loses it (HT-1), in the tests, and in the notes of older versions. HT-3: so are the API it used on
-// Hersir's socket, its key and that key's part in Settings.
+// Hersir's socket, its key and that key's part in Settings. HT-4: so is the Chief in a terminal, which only that app opened:
+// its code, its commands, the shim's --hook and --status-line, and its part of the docs; its chats stay as earlier chats.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
@@ -73,10 +74,21 @@ describe("Hersir has no terminal app (HT-2)", () => {
     expect(keyed).toEqual(["crates/gizai-core/src/tokens.rs"]);
   });
 
-  it("the Chief in a terminal is told as 0.23.0's and 0.24.0's, and the window's sentence is the one it says", () => {
+  it("the Chief in a terminal is gone too (HT-4): its code and its part of the docs; its chats are told as earlier chats", () => {
+    for (const gone of ["src-tauri/src/chief_terminal.rs", "crates/gizai-agents/src/chief_terminal.rs", "crates/gizai-mcp/src/hook.rs",
+      "crates/gizai-mcp/src/status.rs", "src-tauri/src/tools/items.rs", "crates/gizai-core/src/items.rs"]) {
+      expect(existsSync(join(ROOT, gone)), gone).toBe(false);
+    }
+    const names = /chief_terminal(_open|_thread|_list|::)|ChiefTerminal|terminal_thread|set_chat_usage|lists_items|gizai_mcp::(hook|status)|approve_each|hook_answer|trusted_all|keep_each/;
+    const naming = files.filter((p) => /^(src|src-tauri|crates|e2e)\//.test(p) && !BINARY.test(p) && !isTest(p) && names.test(read(p)));
+    expect(naming).toEqual([]);
+    // the one place left that knows its settings: what deletes them, once
+    const keyed = files.filter((p) => /^(src|src-tauri|crates)\//.test(p) && !BINARY.test(p) && !isTest(p) && /chief_terminal_(chat|chats|marks)/.test(read(p)));
+    expect(keyed).toEqual(["crates/gizai-core/src/chat.rs"]);
     const chief = read("docs/features/chief.md");
-    expect(chief).toContain("In the terminal app of 0.23.0 and 0.24.0, which Hersir no longer has, `hersir chief` talks with the Chief");
-    expect(chief).toContain('the window "Chief is shown in another app." with Show here');
-    expect(read("src/components/terminal/TerminalView.tsx")).toContain("`${s.name} is shown in another app.`");
+    expect(chief).not.toContain("`hersir chief");
+    expect(chief).not.toContain("\n## In a terminal\n");
+    expect(chief).toContain('So are the chats of the Chief in a terminal, "Chief in the terminal", from the terminal app of 0.23.0 and 0.24.0.');
+    expect(read("docs/agent-tools.md")).not.toMatch(/--hook|--status-line|chief_terminal/);
   });
 });

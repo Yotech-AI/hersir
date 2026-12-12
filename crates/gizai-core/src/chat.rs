@@ -357,19 +357,18 @@ fn kept_main_thread(c: &rusqlite::Connection) -> Result<Option<String>> {
 }
 
 /// The chat of yours you wrote in last: the one with your newest message, sent or waiting in its queue. Not a chat the Chief
-/// started or one of the Chief in the terminal, and a message Claude Desktop sent isn't one you wrote. None: you wrote in none.
+/// started, and a message Claude Desktop sent isn't one you wrote. None: you wrote in none. HT-4: a chat of the Chief in a
+/// terminal, which Hersir had until then, has none of your messages (nobody could send there), so it is never this one.
 fn last_written_thread(c: &rusqlite::Connection) -> Result<Option<String>> {
-    let mut others: Vec<String> = named_terminal_chats(c)?.into_values().collect();
-    others.extend(crate::settings::get_in::<String>(c, TERMINAL_CHAT)?);
     Ok(c.query_row(
         "SELECT t.id FROM chat_threads t
            JOIN (SELECT thread_id, created_at, meta_json FROM chat_messages WHERE role = 'user' AND deleted_at IS NULL
                  UNION ALL
                  SELECT thread_id, created_at, meta_json FROM chat_queue) m ON m.thread_id = t.id
-          WHERE t.deleted_at IS NULL AND t.kind IS NULL AND t.id NOT IN (SELECT value FROM json_each(?1))
-            AND json_extract(m.meta_json, '$.from') IS NOT ?2
+          WHERE t.deleted_at IS NULL AND t.kind IS NULL
+            AND json_extract(m.meta_json, '$.from') IS NOT ?1
           ORDER BY m.created_at DESC, t.rowid DESC LIMIT 1",
-        rusqlite::params![serde_json::to_string(&others)?, CLAUDE_DESKTOP], |r| r.get(0)).optional()?)
+        [CLAUDE_DESKTOP], |r| r.get(0)).optional()?)
 }
 
 /// `id`, when it is a chat that isn't deleted.
@@ -382,107 +381,27 @@ fn if_there(c: &rusqlite::Connection, id: Option<String>) -> Result<Option<Strin
     }
 }
 
-/// GA-407: the title of the chat of the Chief in the terminal (`terminal_thread`), word for word as the card has it.
-pub const IN_THE_TERMINAL: &str = "Chief in the terminal";
+/// HT-4: the settings the Chief in a terminal kept (GA-407, GA-408, GA-431), which Hersir no longer has: the chat of its
+/// default session, the chats of its named sessions, and its CLI sessions that used a tool from outside Hersir.
+pub const TERMINAL_SETTINGS: [&str; 3] = ["chief_terminal_chat", "chief_terminal_chats", "chief_terminal_marks"];
 
-/// GA-407: the setting that holds the id of the chat of the Chief in the terminal (`terminal_thread`), so it stays that chat
-/// after a restart.
-pub const TERMINAL_CHAT: &str = "chief_terminal_chat";
+/// Set once `delete_terminal_settings` ran on this database: when, and how many settings it deleted.
+pub const TERMINAL_SETTINGS_DELETED: &str = "terminal_chief_deleted";
 
-/// GA-431: the setting that holds the chats of the Chief's named sessions in the terminal (`hersir chief <name>`,
-/// `terminal_thread_for`): each session's name in lower case → its chat's id. The default session's stays in
-/// `TERMINAL_CHAT`.
-pub const TERMINAL_CHATS: &str = "chief_terminal_chats";
-
-/// GA-431: the title of the chat of the Chief's session in the terminal named `name`, "Chief in the terminal · DSO";
-/// `IN_THE_TERMINAL` for the default session (None).
-pub fn terminal_title(name: Option<&str>) -> String {
-    match name {
-        Some(n) => format!("{IN_THE_TERMINAL} · {n}"),
-        None => IN_THE_TERMINAL.to_string(),
+/// HT-4, once per database: the settings of the Chief in a terminal (`TERMINAL_SETTINGS`) go. Its chats stay, as earlier
+/// chats to read, with their titles ("Chief in the terminal", "Chief in the terminal · DSO") and messages. A snapshot from
+/// before brings the settings back without the mark, so they go at the start after the restore. Returns how many it deleted.
+pub fn delete_terminal_settings(db: &Db) -> Result<usize> {
+    if crate::settings::get::<Value>(db, TERMINAL_SETTINGS_DELETED)?.is_some() {
+        return Ok(0);
     }
-}
-
-/// GA-407: the chat of the Chief in the terminal (`hersir chief`): the one made for it before (`TERMINAL_CHAT`), else, in the
-/// same write, a new chat of yours with the Chief `agent_id`, titled `IN_THE_TERMINAL` and marked as having used `outside`,
-/// a tool from outside Hersir (`mark_outside`), from the start: the Chief there has its CLI's full tools, which Hersir doesn't
-/// see. One that was deleted since is replaced by a new one. Returns its id and whether it is new.
-pub fn terminal_thread(db: &Db, you: &str, agent_id: &str, outside: &str) -> Result<(String, bool)> {
-    terminal_thread_for(db, you, agent_id, outside, None)
-}
-
-/// GA-431: `terminal_thread` for the session named `name` (None: the default, `hersir chief`). A named session's chat
-/// (`hersir chief DSO`) is kept in `TERMINAL_CHATS` under its name in lower case, so `dso` finds the chat `DSO` made, and
-/// is titled with the name as it was given then (`terminal_title`); it is made, marked and replaced as the default's is.
-pub fn terminal_thread_for(db: &Db, you: &str, agent_id: &str, outside: &str, name: Option<&str>) -> Result<(String, bool)> {
-    db.write(Some(you), |w| {
-        if let Some(id) = kept_terminal_thread(w.conn(), name)? {
-            return Ok((id, false));
+    db.write(None, |w| {
+        let mut deleted = 0;
+        for key in TERMINAL_SETTINGS {
+            deleted += w.conn().execute("DELETE FROM settings WHERE key=?1", [key])?;
         }
-        let id = insert_thread(w, you, agent_id, &terminal_title(name), None)?;
-        mark_in(w, &id, outside)?;
-        match name {
-            None => crate::settings::set_in(w, TERMINAL_CHAT, &id)?,
-            Some(n) => {
-                let mut chats = named_terminal_chats(w.conn())?;
-                chats.insert(n.to_lowercase(), id.clone());
-                crate::settings::set_in(w, TERMINAL_CHATS, &chats)?;
-            }
-        }
-        Ok((id, true))
-    })
-}
-
-/// GA-407: the chat of the Chief in the terminal, when there is one (it was made and isn't deleted): its id.
-pub fn terminal_thread_id(db: &Db) -> Result<Option<String>> {
-    terminal_thread_id_for(db, None)
-}
-
-/// GA-431: `terminal_thread_id` for the session named `name` (None: the default), whatever its case.
-pub fn terminal_thread_id_for(db: &Db, name: Option<&str>) -> Result<Option<String>> {
-    db.read(|c| kept_terminal_thread(c, name))
-}
-
-/// GA-407: whether `thread_id` is the chat of the Chief in the terminal. GA-431: the default session's or a named one's.
-pub fn is_terminal_thread(db: &Db, thread_id: &str) -> Result<bool> {
-    db.read(|c| {
-        Ok(crate::settings::get_in::<String>(c, TERMINAL_CHAT)?.is_some_and(|id| id == thread_id)
-            || named_terminal_chats(c)?.values().any(|id| id == thread_id))
-    })
-}
-
-/// GA-431: which session of the Chief in the terminal `thread_id` is the chat of: None when it is no session's, Some(None)
-/// for the default's (`hersir chief`), Some(Some(name)) for a named one's, with its name spelled as the chat's title has it
-/// (`terminal_name`), else in lower case (a chat renamed since).
-pub fn terminal_session_of(db: &Db, thread_id: &str) -> Result<Option<Option<String>>> {
-    db.read(|c| {
-        if crate::settings::get_in::<String>(c, TERMINAL_CHAT)?.is_some_and(|id| id == thread_id) {
-            return Ok(Some(None));
-        }
-        let Some(key) = named_terminal_chats(c)?.into_iter().find_map(|(name, id)| (id == thread_id).then_some(name)) else { return Ok(None) };
-        let title: Option<String> = c.query_row("SELECT title FROM chat_threads WHERE id=?1", [thread_id], |r| r.get(0)).optional()?.flatten();
-        Ok(Some(Some(title.map(|t| terminal_name(&t, &key)).unwrap_or(key))))
-    })
-}
-
-/// GA-431: the name of a named session, `name` in any case, as the title of its chat `title` spells it ("Chief in the
-/// terminal · DSO" → DSO): the chat is titled with the spelling used first. Else `name` as it is (a chat renamed since).
-pub fn terminal_name(title: &str, name: &str) -> String {
-    title.strip_prefix(IN_THE_TERMINAL).and_then(|rest| rest.strip_prefix(" · "))
-        .filter(|titled| titled.to_lowercase() == name.to_lowercase()).unwrap_or(name).to_string()
-}
-
-/// GA-431: the chats of the named sessions (`TERMINAL_CHATS`): name in lower case → chat id.
-fn named_terminal_chats(c: &rusqlite::Connection) -> Result<std::collections::BTreeMap<String, String>> {
-    Ok(crate::settings::get_in(c, TERMINAL_CHATS)?.unwrap_or_default())
-}
-
-/// The chat `TERMINAL_CHAT` names for the default session (`name` None), or `TERMINAL_CHATS` for the one named `name` in
-/// any case, when it exists.
-fn kept_terminal_thread(c: &rusqlite::Connection, name: Option<&str>) -> Result<Option<String>> {
-    if_there(c, match name {
-        None => crate::settings::get_in(c, TERMINAL_CHAT)?,
-        Some(n) => named_terminal_chats(c)?.remove(&n.to_lowercase()),
+        crate::settings::set_in(w, TERMINAL_SETTINGS_DELETED, &serde_json::json!({"at": ids::now_ms(), "deleted": deleted}))?;
+        Ok(deleted)
     })
 }
 

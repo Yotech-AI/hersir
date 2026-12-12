@@ -303,19 +303,20 @@ fn the_commands_of_pins_and_rename_are_gone_also_for_a_device() {
 
 /// HT-3: the terminal key's two commands went with the terminal app. No list names them, the app registers neither, and a
 /// device that asks gets the answer to any command this Hersir doesn't know. What it may not do here stays refused as before.
+/// HT-4: so did the three commands of the Chief in a terminal, which only the terminal app called.
 #[test]
 fn the_terminal_keys_commands_are_unknown_and_the_terminals_and_quit_stay_this_computers_own() {
     let h = host();
     let (commands, registered) = (all_commands(&app_sources()), registered());
-    for cmd in ["terminal_client_status", "terminal_client_new_key"] {
+    for cmd in ["terminal_client_status", "terminal_client_new_key", "chief_terminal_open", "chief_terminal_thread", "chief_terminal_list"] {
         assert!(!commands.contains_key(cmd) && !registered.contains(cmd), "{cmd} is still a command");
         assert!(!dispatch::ALLOWED.contains(&cmd) && !dispatch::HOST_ONLY.contains(&cmd), "{cmd} is still on a list");
         for scope in ["full", "board"] {
             assert_eq!(call(&h, scope, cmd, json!({})), refused(UNKNOWN, "unknown"), "{cmd} ({scope})");
         }
     }
-    for cmd in ["terminal_list", "terminal_open", "terminal_attach", "terminal_input", "terminal_close", "chief_terminal_open", "chief_terminal_list",
-                "exit_app", "restart_to_restore", "restart_gizai"] {
+    for cmd in ["terminal_list", "terminal_open", "terminal_attach", "terminal_input", "terminal_close", "exit_app", "restart_to_restore",
+                "restart_gizai"] {
         assert!(registered.contains(cmd), "{cmd} is the window's");
         assert_eq!(call(&h, "full", cmd, json!({})), refused(HOST_ONLY, "host_only"), "{cmd}");
     }

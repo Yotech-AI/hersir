@@ -304,11 +304,6 @@ pub(crate) async fn get_task(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
     Ok(json!({"task": task_fields(cx, &t, max_run, now)?, "comments": comments, "runs": runs, "files": files}))
 }
 
-/// GA-435: get_task's answer without its comments, runs and files, for the card's resource (`items::read`): only `task`.
-pub(crate) fn task_only(cx: &Cx, t: &Task) -> Result<Value, String> {
-    Ok(json!({"task": task_fields(cx, t, max_run_ms(cx), ids::now_ms())?}))
-}
-
 /// get_task's `task`: the card's own fields, what it builds on and what builds on it, and its agents' time at `now` (runs
 /// cut off at `max_run`).
 fn task_fields(cx: &Cx, t: &Task, max_run: i64, now: i64) -> Result<Value, String> {

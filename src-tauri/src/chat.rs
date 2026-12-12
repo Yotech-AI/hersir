@@ -274,18 +274,18 @@ fn mcp_states(st: &AppState, thread_id: &str, agent_id: &str, log_path: &Path, c
 }
 
 /// Whether `name` is a tool from outside Hersir: anything but Claude Code's file tools (Read, Glob, Grep) and Hersir's
-/// own (`mcp__hersir__<tool>`, `gizai_mcp::hook::hersir_tool`), which read nothing from outside. A name that only looks
-/// like Hersir's own, as the tools of a server called "hersir_" or "hersir__notes" would (`mcp__hersir___x`,
+/// own (`mcp__hersir__<tool>`, `gizai_agents::mcp_run::hersir_tool`), which read nothing from outside. A name that only
+/// looks like Hersir's own, as the tools of a server called "hersir_" or "hersir__notes" would (`mcp__hersir___x`,
 /// `mcp__hersir__notes__x`), counts as outside. Such server names can't be saved, but this doesn't count on that.
 ///
 /// GA-433: it judges a tool a CLI uses now, by the name Hersir's server has in the MCP configs Hersir writes since then,
-/// so `mcp__gizai__<tool>` (its name before) is outside: in the terminal your own MCP servers load beside Hersir's.
+/// so `mcp__gizai__<tool>` (its name before) is outside: a server of yours may have that name.
 ///
 /// It goes by the name alone, not by what a turn has: Bash and Edit are outside too. GA-289: a tool the Chief's turn
 /// doesn't have still marks nothing, as Claude Code refuses it ("No such tool available") without running it
 /// (`TurnTools::marks`).
 pub fn is_outside_tool(name: &str) -> bool {
-    !matches!(name, "Read" | "Glob" | "Grep") && gizai_mcp::hook::hersir_tool(name).is_none()
+    !matches!(name, "Read" | "Glob" | "Grep") && gizai_agents::mcp_run::hersir_tool(name).is_none()
 }
 
 /// What follows `mcp__<server>__` when `tool` is named as one of server `server`'s tools, as Claude Code names them:
@@ -378,61 +378,11 @@ pub fn used_outside(st: &AppState, thread_id: &str) -> Option<String> {
     Some(st.chat.outside.lock().unwrap().entry(thread_id.to_string()).or_insert(tool).clone())
 }
 
-/// GA-407: in the chat `thread_id` each call of Hersir's tools that acts waits for your Approve (`tools::Cx::keep_each`),
-/// kept under the tool from outside Hersir this names; the tools that read run at once. Only the chat of the Chief in the
-/// terminal (`chief_terminal`), whose CLI there has its full tools; None for any other. That chat counts as having used a
-/// tool from outside Hersir, so with the Chief's tools from outside Hersir on Auto (GA-418, `outside_auto`) nothing waits
-/// there either, as in any chat: None, and its calls run as a marked chat's do then, with every other rule in force.
-///
-/// GA-408: on Claude Code, whose hook asks Hersir before each tool (`hook_answer`), the session's rule instead
-/// (`chief_terminal::each`): a call that acts runs at once while the session used no tool from outside Hersir, and after one
-/// only when the hook had Claude Code ask you about that same call and you said yes (once); any other waits for your Approve.
-/// `name` and `args`: the call.
-pub(crate) fn approve_each(st: &AppState, thread_id: &str, name: &str, args: &serde_json::Map<String, serde_json::Value>) -> Each {
-    crate::chief_terminal::each(st, thread_id, name, args)
-}
-
-/// GA-407, GA-408: what happens to a call that acts in a chat over MCP, before the chat's own rules (`approve_each`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Each {
-    /// The chat's own rules decide: any chat but the Chief in the terminal's, or that one while the Chief's tools from outside
-    /// Hersir are on Auto (GA-418).
-    Chat,
-    /// GA-407: it waits for your Approve, as each call that acts does there without a hook (Codex) or one the hook didn't
-    /// tell Hersir about, kept under this name.
-    Waits(&'static str),
-    /// GA-408: it waits for your Approve: the session used this tool from outside Hersir, and the hook didn't ask you about
-    /// this call (not in the last 10 minutes, or it ran once already).
-    Outside(String),
-    /// GA-408: it runs, the rules about tools from outside Hersir done: the session used none and the hook told Hersir about
-    /// this call, or the hook asked you about it in Claude Code's own prompt and you said yes. Every other rule holds.
-    Run,
-}
-
-/// GA-408: the one answer to a hello on Hersir's socket that asks or reports for a chat's CLI, made with the key of its
-/// session (`run`, the run its scope names): the hook's question before a tool (`gizai_mcp::hook`), or the status line's
-/// report of the session's cost (`gizai_mcp::status`). None for any other hello, which goes on as MCP. They never get the
-/// tools, so they don't need to be in the CLI's process tree (Claude Code starts hooks in a session of their own): see
-/// `chief_terminal::hook`.
-pub(crate) fn hook_answer(st: &AppState, run: Option<&str>, hello: &serde_json::Value) -> Option<String> {
-    if let Some(q) = gizai_mcp::hook::question_of(hello) {
-        let decision = run.map(|r| crate::chief_terminal::hook(st, r, &q)).unwrap_or(gizai_mcp::hook::Decision::None);
-        return Some(gizai_mcp::hook::answer_line(&decision));
-    }
-    let usage = gizai_mcp::status::usage_of(hello)?;
-    if let Some(r) = run {
-        crate::chief_terminal::usage(st, r, &usage);
-    }
-    Some(gizai_mcp::status::noted_line())
-}
-
 /// GA-418: whether the Chief has After the Chief uses a tool from outside Hersir on Auto (agent form → Tools,
 /// `team::outside_auto`). Then nothing waits for the user's OK because of such a tool, in any chat: `tools::Cx::outside`
 /// finds none, so the Chief's calls run at once and no card goes on the hold that waits for the user's OK; a chat that uses
 /// one is still marked, without a note (`mark_outside`), and every chat shows as unmarked (`outside_tool` None); the
-/// Chief's prompt leaves out its line on such tools (`system_prompt`). GA-407: the Chief in the terminal's chat too
-/// (`approve_each`), made then without its note, with no line on kept calls in its prompt (`chief_terminal`). Read at each
-/// call, so a change counts at once: back on Ask for my OK, the chats marked before or meanwhile wait again. Ask when it
+/// Chief's prompt leaves out its line on such tools (`system_prompt`). Read at each call, so a change counts at once: back on Ask for my OK, the chats marked before or meanwhile wait again. Ask when it
 /// can't be read.
 pub fn outside_auto(st: &AppState) -> bool {
     team::outside_auto(&st.db).unwrap_or_else(|e| {
@@ -458,8 +408,7 @@ pub fn mark_outside(st: &AppState, thread_id: &str, tool: &str) {
     st.chat.outside.lock().unwrap().entry(thread_id.to_string()).or_insert(first);
 }
 
-/// The note a chat gets when it is marked as having used `tool`, a tool from outside Hersir (`mark_outside`). GA-408: the
-/// chat of the Chief in the terminal gets it for each session of its CLI that uses one (`chief_terminal::hook`).
+/// The note a chat gets when it is marked as having used `tool`, a tool from outside Hersir (`mark_outside`).
 pub(crate) fn outside_note(tool: &str) -> String {
     format!("This chat used {}, a tool from outside Hersir: from now on, what the Chief does here waits for your Approve.", outside_label(tool))
 }
@@ -736,7 +685,7 @@ fn not_earlier(st: &AppState, thread_id: &str) -> Result<(), String> {
 }
 
 /// The Chief (the agent with Chat on) when it can answer now: it isn't paused, and hasn't used its monthly budget. Else why
-/// not, in the words Hersir's chat uses. GA-407: the Chief in the terminal is checked the same way.
+/// not, in the words Hersir's chat uses.
 pub(crate) fn ready_chief(st: &AppState) -> Result<Member, String> {
     let agent = team::chat_agent(&st.db).map_err(|e| e.to_string())?
         .ok_or(NO_CHIEF)?;
@@ -895,8 +844,6 @@ async fn send_marked(st: &AppState, thread_id: Option<String>, text: String, cli
                      bin_override: Option<String>, meta: Option<serde_json::Value>) -> Result<Sent, String> {
     let named = thread_id.is_some();
     if let Some(id) = &thread_id {
-        // GA-407: the chat of the Chief in the terminal is answered there (contract C2)
-        crate::chief_terminal::not_its_chat(st, id)?;
         not_earlier(st, id)?;
     }
     let text = text.trim().to_string();
@@ -1120,7 +1067,6 @@ pub fn remove_queued(st: &AppState, id: &str) -> Result<(), String> {
 /// Runs on as it is now. While the Chief is answering, they go when that answer is done instead (status "queued").
 /// HT-6: refused in an earlier chat, as a message is (`not_earlier`).
 pub async fn send_queue(st: &AppState, thread_id: &str, bin_override: Option<String>) -> Result<tokio::task::JoinHandle<TurnSummary>, String> {
-    crate::chief_terminal::not_its_chat(st, thread_id)?;
     not_earlier(st, thread_id)?;
     if crate::runs::is_closing(st) {
         return Err("Hersir is quitting".into());
@@ -1211,9 +1157,9 @@ const ASKED_MAX: usize = 10;
 const ASKED_QUOTE: usize = 800;
 
 /// HT-7: what the Chief asked in this chat since your message before this turn's (`own`), but not in an answer of its here: a
-/// board check's items, mostly, or one it asked in the terminal. The session this turn resumes doesn't know of them, though
-/// you see them above what you write. Not those this turn's messages answer (`answer_line` names them). `earlier`: the chat
-/// before this turn's messages, in order. In square brackets like Hersir's other lines; empty with none.
+/// board check's items, mostly. The session this turn resumes doesn't know of them, though you see them above what you
+/// write. Not those this turn's messages answer (`answer_line` names them). `earlier`: the chat before this turn's messages,
+/// in order. In square brackets like Hersir's other lines; empty with none.
 fn asked_meanwhile(st: &AppState, earlier: &[ChatMessage], own: &[ChatMessage]) -> String {
     let since = earlier.iter().rposition(|m| m.role == "user").map_or(0, |i| i + 1);
     let answered: Vec<&str> = own.iter().filter_map(|m| chat::answers(m.meta.as_ref())).collect();
@@ -1251,7 +1197,6 @@ pub fn set_cli(st: &AppState, thread_id: &str, cli: Option<&str>) -> Result<Chat
 /// earlier chat, as Send now is (`send_queue`).
 pub async fn answer_on(st: &AppState, thread_id: &str, cli: &str, note_id: &str, bin_override: Option<String>)
     -> Result<tokio::task::JoinHandle<TurnSummary>, String> {
-    crate::chief_terminal::not_its_chat(st, thread_id)?;
     not_earlier(st, thread_id)?;
     if crate::runs::is_closing(st) {
         return Err("Hersir is quitting".into());
@@ -1875,7 +1820,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
                 crate::stream::chat_draft(st, &thread.id, Draft::Block);
             }
             ChatEvent::ToolUse { id, name, input } => {
-                if let Some(tool) = gizai_mcp::hook::hersir_tool(&name) {
+                if let Some(tool) = gizai_agents::mcp_run::hersir_tool(&name) {
                     showing.saw(&id, tool, &input);
                 }
                 set_live(st, &thread.id, |l| l.tool = Some(name.clone()));
