@@ -571,6 +571,8 @@ export const sendChat = (threadId: string | null, text: string, cli?: string | n
   invoke<string>("send_chat", { threadId, text, cli: cli ?? null, files, ...(answersItem ? { answersItem } : {}) });
 /** HT-7: what the Chief asked you in the main chat that still waits for you, the newest first. */
 export const waitingItems = () => invoke<T.ChatItem[]>("waiting_items");
+/** HT-25: the chat's status bar: one chip per project, in the bar's order (asks, hold, working and testing, review, idle). */
+export const statusBar = () => invoke<T.ProjectStatus[]>("status_bar");
 /** HT-7: × on what the Chief asked: it no longer waits for you, and stays in the chat to read. */
 export const dismissItem = (id: string) => invoke<void>("dismiss_item", { id });
 /** Which picked or dropped paths can be added to a chat message, and a plain sentence for each that can't (a folder, over 1 GB). */
