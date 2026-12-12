@@ -34,6 +34,8 @@ pub mod board;
 pub mod feed;
 // GA-435: every card, project, client, agent, person and doc, as the Chief's Claude Code lists them after @.
 pub mod chat;
+// HT-27: search over every message, cards, pull requests and files.
+pub mod search;
 pub mod clis;
 pub mod tokens;
 pub mod repo_url;

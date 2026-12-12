@@ -11,7 +11,7 @@ fn version(c: &Connection) -> i64 {
 
 #[test]
 fn a_schema_23_database_gets_docs_off_for_every_project_after_a_backup() {
-    assert_eq!(db::SCHEMA_VERSION, 29, "0024 adds projects.dev_docs, and 0025 the Docs records and GA-325's 0026 Remote's tables after it");
+    assert_eq!(db::SCHEMA_VERSION, 30, "0024 adds projects.dev_docs, and 0025 the Docs records and GA-325's 0026 Remote's tables after it");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let kade = {
@@ -22,12 +22,12 @@ fn a_schema_23_database_gets_docs_off_for_every_project_after_a_backup() {
     // two steps back, to the database the version before Docs leaves (schema 23): 0024 only adds the column, 0025 after it
     // one more and three tables
     let c = Connection::open(&path).unwrap();
-    c.execute_batch("DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off; ALTER TABLE projects DROP COLUMN dev_docs; PRAGMA user_version = 23;").unwrap();
+    c.execute_batch("DROP TRIGGER chat_search_added; DROP TRIGGER chat_search_changed; DROP TRIGGER chat_search_gone; DROP TABLE chat_search; DROP TRIGGER task_search_added; DROP TRIGGER task_search_changed; DROP TRIGGER task_search_gone; DROP TABLE task_search; DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off; ALTER TABLE projects DROP COLUMN dev_docs; PRAGMA user_version = 23;").unwrap();
     drop(c);
 
     let db = Db::open(&path).unwrap();
     db.read(|c| {
-        assert_eq!(version(c), 29, "0024 ran (and 0025 and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 and HT-11's 0029 after it)");
+        assert_eq!(version(c), 30, "0024 ran (and 0025 and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 and HT-11's 0029 and HT-27's 0030 after it)");
         let col: (String, i64, Option<String>) = c.query_row(
             "SELECT type, \"notnull\", dflt_value FROM pragma_table_info('projects') WHERE name = 'dev_docs'", [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
@@ -37,7 +37,7 @@ fn a_schema_23_database_gets_docs_off_for_every_project_after_a_backup() {
     assert!(!projects::get(&db, &kade).unwrap().dev_docs, "Docs is off for a project that was there before");
     // the backup made before the upgrade is the schema 23 database
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v29-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v30-"), "{snaps:?}");
     assert_eq!(version(&Connection::open(&snaps[0]).unwrap()), 23, "the backup is the schema 23 database");
 }
 

@@ -605,13 +605,13 @@ fn a_snapshot_with_an_older_schema_is_upgraded_at_the_start_with_the_upgrades_co
     let usb = chosen(&d, "usb");
     let dir = b::backups_dir(&usb);
     let m = d.snapshot(&usb, Reason::Manual);
-    // the database as the Gizai before migration 26 made it (schema 25: 0026's tables, HT-7's 0028 columns and HT-11's 0029 table and columns undone; GA-434's 0027 changes no table)
+    // the database as the Gizai before migration 26 made it (schema 25: 0026's tables, HT-7's 0028 columns and HT-11's 0029 table and columns and HT-27's 0030 search indexes undone; GA-434's 0027 changes no table)
     repack(&dir, &m.name, |c| {
-        c.execute_batch(&format!("DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; PRAGMA user_version = {};",
-                                 db::SCHEMA_VERSION - 4)).unwrap();
+        c.execute_batch(&format!("DROP TRIGGER chat_search_added; DROP TRIGGER chat_search_changed; DROP TRIGGER chat_search_gone; DROP TABLE chat_search; DROP TRIGGER task_search_added; DROP TRIGGER task_search_changed; DROP TRIGGER task_search_gone; DROP TABLE task_search; DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; PRAGMA user_version = {};",
+                                 db::SCHEMA_VERSION - 5)).unwrap();
     });
     let older = b::read_manifest(&dir, &m.name).unwrap();
-    assert_eq!(older.schema_version, db::SCHEMA_VERSION - 4);
+    assert_eq!(older.schema_version, db::SCHEMA_VERSION - 5);
     stage(&d, &usb, &m.name, &usb);
     let (d, result) = d.restart();
     assert!(result.unwrap().ok);
@@ -624,7 +624,7 @@ fn a_snapshot_with_an_older_schema_is_upgraded_at_the_start_with_the_upgrades_co
     let copies = backups_named(&d, &format!("hersir-before-v{}-", db::SCHEMA_VERSION));
     assert_eq!(copies.len(), 1, "Db::open's copy before the upgrade: {:?}", tree(&d.dir.join("backups")));
     let copy = Connection::open(d.dir.join("backups").join(&copies[0])).unwrap();
-    assert_eq!(copy.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), db::SCHEMA_VERSION - 4);
+    assert_eq!(copy.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), db::SCHEMA_VERSION - 5);
     assert_eq!(backups_named(&d, "hersir-before-restore-").len(), 1);
 }
 
@@ -635,8 +635,8 @@ fn a_restored_database_that_cant_be_opened_goes_to_restore_failed_and_gizai_star
     let usb = chosen(&d, "usb");
     let dir = b::backups_dir(&usb);
     let m = d.snapshot(&usb, Reason::Manual);
-    // it says schema 25 but has 0026's tables: the upgrade fails (four steps back, GA-434's 0027 and HT-7's 0028 and HT-11's 0029 after it)
-    repack(&dir, &m.name, |c| c.execute_batch(&format!("PRAGMA user_version = {};", db::SCHEMA_VERSION - 4)).unwrap());
+    // it says schema 25 but has 0026's tables: the upgrade fails (five steps back, GA-434's 0027 and HT-7's 0028 and HT-11's 0029 and HT-27's 0030 after it)
+    repack(&dir, &m.name, |c| c.execute_batch(&format!("PRAGMA user_version = {};", db::SCHEMA_VERSION - 5)).unwrap());
     d.attach("b.txt", b"only today");
     d.set("agents_paused", json!(false));
     let rows = d.files_rows();
@@ -794,7 +794,7 @@ fn remote_tables(d: &Data) -> (Vec<(String, String, Vec<u8>, String, i64, Option
 
 #[test]
 fn schema_26_has_remotes_tables_and_a_restore_keeps_todays_rows_of_them() {
-    assert_eq!(db::SCHEMA_VERSION, 29);
+    assert_eq!(db::SCHEMA_VERSION, 30);
     assert_eq!(scope::THIS_COMPUTER_TABLES, ["remote_devices", "remote_log", "remote_hosts"]);
     for key in ["remote_on", "remote_keep_awake", "remote_last_host"] {
         assert!(scope::this_computer(key), "{key} is this computer's");
