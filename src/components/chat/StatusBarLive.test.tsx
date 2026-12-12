@@ -1,0 +1,275 @@
+// HT-25 QA: the status bar on top of the chat as the window runs it. The real StatusBar, src/api.ts and lib/useData.ts render
+// with React itself (react-dom/client) into a small stand-in DOM, as in pages/WriteReloads.test.tsx: there is no DOM library
+// in the project. Only Tauri is faked: `invoke` answers status_bar with what the backend has now, and `listen` keeps the
+// listeners so the test sends `rows-changed` as the backend does: a run's start sends "runs", its end "tasks"
+// (src-tauri/src/runs.rs; src-tauri/tests/it/ht25_status_bar_test.rs checks the backend's side).
+// - A run that starts and ends changes the chip without a reload: the same bar reads status_bar again, nothing else.
+// - It measures its chips (each chip's width here: 7 px a character and 20 px around) and shows what fits in its room: at
+//   a 900 px wide window the sheet's many projects fold their idle ones into "+5 idle", and what shows fits.
+// - The list getting shorter (a project done or archived) draws the bar again without an error.
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProjectStatus } from "../../types";
+
+// ---- a stand-in DOM, as much of it as React DOM and the bar use (from pages/WriteReloads.test.tsx) ----
+const HTML = "http://www.w3.org/1999/xhtml";
+/** The room the bar has: the `.sb-room`'s width. */
+let room = 2000;
+class FakeNode {
+  childNodes: FakeNode[] = [];
+  parentNode: FakeNode | null = null;
+  attrs = new Map<string, string>();
+  listeners = new Map<string, ((e: unknown) => void)[]>();
+  style: Record<string, unknown> = { setProperty(k: string, v: string) { (this as Record<string, unknown>)[k] = v; }, removeProperty() {} };
+  nodeValue: string | null = null;
+  dataset: Record<string, string> = {};
+  constructor(public nodeType: number, public nodeName: string, public ownerDocument: FakeNode | null, public namespaceURI = HTML) {}
+  get tagName() { return this.nodeName; }
+  get firstChild(): FakeNode | null { return this.childNodes[0] ?? null; }
+  get lastChild(): FakeNode | null { return this.childNodes[this.childNodes.length - 1] ?? null; }
+  get nextSibling(): FakeNode | null { const p = this.parentNode; return p ? p.childNodes[p.childNodes.indexOf(this) + 1] ?? null : null; }
+  get textContent(): string { return this.nodeType === 3 ? this.nodeValue ?? "" : this.childNodes.map((c) => c.textContent).join(""); }
+  set textContent(t: string) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes = [];
+    if (t) this.appendChild(doc.createTextNode(t));
+  }
+  get className() { return this.attrs.get("class") ?? ""; }
+  set className(v: string) { this.attrs.set("class", v); }
+  has(cls: string) { return this.className.split(/\s+/).includes(cls); }
+  get clientWidth() { return this.has("sb-room") ? room : 0; }
+  appendChild(c: FakeNode) { return this.insertBefore(c, null); }
+  insertBefore(c: FakeNode, ref: FakeNode | null) {
+    c.parentNode?.removeChild(c);
+    const i = ref ? this.childNodes.indexOf(ref) : -1;
+    if (i < 0) this.childNodes.push(c); else this.childNodes.splice(i, 0, c);
+    c.parentNode = this;
+    return c;
+  }
+  removeChild(c: FakeNode) { this.childNodes.splice(this.childNodes.indexOf(c), 1); c.parentNode = null; return c; }
+  setAttribute(k: string, v: unknown) { this.attrs.set(k, String(v)); }
+  setAttributeNS(_ns: string, k: string, v: unknown) { this.attrs.set(k, String(v)); }
+  removeAttribute(k: string) { this.attrs.delete(k); }
+  removeAttributeNS(_ns: string, k: string) { this.attrs.delete(k); }
+  getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+  hasAttribute(k: string) { return this.attrs.has(k); }
+  addEventListener(type: string, f: (e: unknown) => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), f]); }
+  removeEventListener(type: string, f: (e: unknown) => void) { this.listeners.set(type, (this.listeners.get(type) ?? []).filter((x) => x !== f)); }
+  contains(n: FakeNode | null) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
+  /** A chip is as wide as its text: 7 px a character and 20 px of padding, dot and line. */
+  getBoundingClientRect() {
+    const width = this.has("sb-chip") ? this.textContent.length * 7 + 20 : 0;
+    return { top: 0, left: 0, right: width, bottom: 0, width, height: 0 };
+  }
+  /** "a > b" and "a": by class names only, as the bar asks. */
+  querySelectorAll(sel: string): FakeNode[] {
+    const [outer, inner] = sel.split(">").map((s) => s.trim().replace(/^\./, ""));
+    const all = this.all().slice(1);
+    return inner === undefined ? all.filter((n) => n.has(outer)) : all.filter((n) => n.has(inner) && n.parentNode?.has(outer));
+  }
+  all(): FakeNode[] { return [this, ...this.childNodes.flatMap((c) => c.all())]; }
+  createElement(tag: string) { return new FakeNode(1, tag.toUpperCase(), this); }
+  createElementNS(ns: string, tag: string) { return new FakeNode(1, tag, this, ns); }
+  createTextNode(t: string) { const n = new FakeNode(3, "#text", this); n.nodeValue = t; return n; }
+}
+const doc = new FakeNode(9, "#document", null);
+const body = doc.createElement("body");
+doc.appendChild(body);
+const win = {
+  document: doc, event: undefined, HTMLIFrameElement: class {}, devicePixelRatio: 1, innerWidth: 900, innerHeight: 800, location: { hash: "#/chat" },
+  Node: { [Symbol.hasInstance]: (x: unknown) => x instanceof FakeNode },
+  HTMLElement: { [Symbol.hasInstance]: (x: unknown) => (x as FakeNode | null)?.nodeType === 1 },
+  getComputedStyle: () => ({ getPropertyValue: () => "" }),
+  addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; },
+};
+Object.assign(doc, { body, documentElement: body, activeElement: body, defaultView: win, hidden: false });
+vi.stubGlobal("window", win);
+vi.stubGlobal("document", doc);
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// ---- Tauri, faked: the backend's calls and its events ----
+const h = vi.hoisted(() => ({
+  calls: [] as string[],
+  /** What status_bar answers now. */
+  bar: [] as unknown[],
+  events: new Map<string, Set<(e: { payload: unknown }) => void>>(),
+}));
+vi.mock("@tauri-apps/api/core", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  invoke: (cmd: string) => { h.calls.push(cmd); return Promise.resolve(cmd === "status_bar" ? structuredClone(h.bar) : null); },
+}));
+vi.mock("@tauri-apps/api/event", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  listen: (name: string, f: (e: { payload: unknown }) => void) => {
+    const set = h.events.get(name) ?? new Set();
+    h.events.set(name, set);
+    set.add(f);
+    return Promise.resolve(() => { set.delete(f); });
+  },
+}));
+let frames = new Map<number, (t: number) => void>();
+let nextFrame = 1;
+vi.stubGlobal("requestAnimationFrame", (f: (t: number) => void) => { const id = nextFrame++; frames.set(id, f); return id; });
+vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+function runFrame() { const due = frames; frames = new Map(); for (const f of due.values()) f(0); }
+
+const { createRoot } = await import("react-dom/client");
+const { StatusBar } = await import("./StatusBar");
+
+const MIN = 60_000;
+const chip = (name: string, state: ProjectStatus["state"], more: Partial<ProjectStatus> = {}): ProjectStatus => ({
+  project: { id: `p-${name}`, name }, state, activeCards: 0, waiting: 0, ...more,
+});
+const working = (name: string, cards: number, minutes: number): ProjectStatus => chip(name, "working", { cliKind: "claude_code", account: "Claude Code",
+  model: "claude-opus-5-5", effort: "high", sinceMs: Date.now() - minutes * MIN - 5_000, activeCards: cards });
+
+let container: FakeNode;
+let root: ReturnType<typeof createRoot> | null = null;
+let errors: unknown[] = [];
+async function settle() {
+  await act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); });
+}
+async function mount(compact = false) {
+  container = doc.createElement("div");
+  body.appendChild(container);
+  root = createRoot(container as unknown as HTMLElement, { onUncaughtError: (e) => { errors.push(e); }, onCaughtError: (e) => { errors.push(e); } });
+  await act(async () => { root!.render(<StatusBar compact={compact} />); });
+  await settle();
+}
+/** What the backend sends after a write to `table`, a frame, and every answer in. */
+async function write(table: string) {
+  await act(async () => { for (const f of [...(h.events.get("rows-changed") ?? [])]) f({ payload: { table } }); });
+  await settle();
+  await act(async () => { runFrame(); });
+  await settle();
+}
+const bar = () => container.all().find((n) => n.has("status-bar"))!;
+/** The chips on show, as a person reads them. */
+const shown = () => bar().childNodes.map((c) => c.childNodes.map((x) => x.textContent).filter(Boolean).join(" · "));
+const kinds = () => bar().childNodes.map((c) => c.className.replace(/^sb-chip ?/, ""));
+const widths = () => bar().childNodes.reduce((a, c) => a + c.getBoundingClientRect().width, 0);
+
+beforeEach(() => {
+  h.calls = [];
+  room = 2000;
+  errors = [];
+  frames = new Map();
+});
+afterEach(async () => {
+  await act(async () => { root?.unmount(); });
+  root = null;
+  body.removeChild(container);
+});
+
+describe("a run that starts and ends", () => {
+  it("changes its chip without a reload: the bar reads status_bar again on the notices a run sends", async () => {
+    h.bar = [chip("shop-web", "idle"), chip("website", "idle")];
+    await mount();
+    expect(shown()).toEqual(["2 projects · all idle"]);
+
+    // a run starts on shop-web: the backend sends "runs"
+    h.bar = [working("shop-web", 1, 0), chip("website", "idle")];
+    h.calls = [];
+    await write("runs");
+    expect(h.calls).toEqual(["status_bar"]);
+    expect(shown()).toEqual(["shop-web · C · Opus 5.5 · High · 1 min · 1 card", "website · idle"]);
+    expect(kinds()).toEqual(["working", "idle"]);
+
+    // a second card starts
+    h.bar = [working("shop-web", 2, 3), chip("website", "idle")];
+    await write("runs");
+    expect(shown()[0]).toBe("shop-web · C · Opus 5.5 · High · 3 min · 2 cards");
+
+    // both end: the backend sends "tasks"
+    h.bar = [chip("shop-web", "idle"), chip("website", "idle")];
+    h.calls = [];
+    await write("tasks");
+    expect(h.calls).toEqual(["status_bar"]);
+    expect(shown()).toEqual(["2 projects · all idle"]);
+    expect(container.all().filter((n) => n.has("sb-room")), "one bar, drawn again in place on the same page").toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  it("is read again when the Chief asks something or a card goes on hold, not on a write it doesn't show", async () => {
+    h.bar = [working("shop-web", 1, 2)];
+    await mount();
+    h.calls = [];
+    h.bar = [chip("shop-web", "asks", { waiting: 1, activeCards: 1 })];
+    await write("chat_messages");
+    expect(h.calls).toEqual(["status_bar"]);
+    expect(shown()).toEqual(["shop-web · asks"]);
+    h.calls = [];
+    await write("comments");
+    expect(h.calls, "a comment changes nothing on the bar").toEqual([]);
+  });
+});
+
+describe("what fits", () => {
+  // the sheet's "Many projects: idle ones fold": four that do something, five idle
+  const many = () => [chip("website", "asks", { waiting: 1 }), working("shop-web", 3, 10), working("hersir", 1, 120), chip("shop-api", "review", { waiting: 2 }),
+    ...["blog", "docs", "shop-admin", "mail", "infra"].map((n) => chip(n, "idle"))];
+
+  it("folds the idle ones into '+5 idle' when only those don't fit, and what shows fits its room", async () => {
+    // here the four busy chips in full take 808 px, the idle ones 429 px more
+    room = 900;
+    h.bar = many();
+    await mount();
+    await settle();
+    expect(shown()).toEqual(["website · asks", "shop-web · C · Opus 5.5 · High · 10 min · 3 cards", "hersir · C · Opus 5.5 · High · 2 h · 1 card",
+      "shop-api · 2 to review", "+5 idle"]);
+    expect(widths()).toBeLessThanOrEqual(room - 4);
+    expect(bar().childNodes.at(-1)!.getAttribute("title"), "the folded ones are named in its title").toBe(
+      "blog: idle\ndocs: idle\nshop-admin: idle\nmail: idle\ninfra: idle");
+    expect(errors).toEqual([]);
+  });
+
+  it("at a 900 px wide window goes to names and counts and folds idle ones, and what shows fits its room", async () => {
+    // a 900 px window: the top bar's free room for the bar, beside the menu button, Chat, the Chief's chip, its settings and Open
+    room = 520;
+    h.bar = many();
+    await mount();
+    await settle();
+    expect(shown()).toEqual(["website · 1", "shop-web · 3", "hersir · 1", "shop-api · 2", "blog", "docs", "+3 idle"]);
+    expect(widths()).toBeLessThanOrEqual(room - 4);
+    expect(errors).toEqual([]);
+  });
+
+  it("in less room folds the last busy ones into '+N more'", async () => {
+    room = 300;
+    h.bar = many();
+    await mount();
+    await settle();
+    expect(shown()).toEqual(["website · 1", "shop-web · 3", "+7 more"]);
+    expect(shown()[0], "the project that asks stays first").toBe("website · 1");
+    expect(widths()).toBeLessThanOrEqual(room - 4);
+    expect(bar().all().some((n) => n.has("sb-model")), "compact: no model").toBe(false);
+  });
+
+  it("with all chips in room shows them all, in full", async () => {
+    room = 2000;
+    h.bar = many();
+    await mount();
+    expect(shown()).toHaveLength(9);
+    expect(shown().some((s) => s.startsWith("+"))).toBe(false);
+  });
+
+  it("with the side panel open shows names and counts only", async () => {
+    room = 2000;
+    h.bar = many();
+    await mount(true);
+    expect(shown()).toEqual(["website · 1", "shop-web · 3", "hersir · 1", "shop-api · 2", "blog", "docs", "shop-admin", "mail", "infra"]);
+  });
+});
+
+describe("a project that goes away", () => {
+  it("draws the bar again with one chip fewer, without an error", async () => {
+    h.bar = [working("shop-web", 1, 2), chip("shop-api", "review", { waiting: 2 }), chip("website", "idle")];
+    await mount();
+    expect(shown()).toHaveLength(3);
+    // website is marked done: the bar has one chip fewer
+    h.bar = [working("shop-web", 1, 2), chip("shop-api", "review", { waiting: 2 })];
+    await write("projects");
+    expect(errors.map(String)).toEqual([]);
+    expect(shown()).toEqual(["shop-web · C · Opus 5.5 · High · 2 min · 1 card", "shop-api · 2 to review"]);
+  });
+});
