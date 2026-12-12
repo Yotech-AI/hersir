@@ -662,6 +662,12 @@ fn under_way(st: &AppState, agent: Option<&str>, except: Option<&str>) -> usize 
     cards.len()
 }
 
+/// HT-25: the cards whose run is starting (claimed, their worktree being made ready), with the agent whose run it will be
+/// ("" until the start has chosen it). A person's start by hand isn't a run and is left out.
+pub fn starting_runs(st: &AppState) -> Vec<(String, String)> {
+    st.runs.starting.lock().unwrap().iter().filter_map(|(t, by)| by.as_ref().map(|by| (t.clone(), by.clone()))).collect()
+}
+
 pub fn live(st: &AppState) -> Vec<LiveRun> {
     st.runs.live.lock().unwrap().iter()
         .map(|(id, l)| LiveRun { run_id: id.clone(), task_id: l.task_id.clone(), agent_id: l.agent_id.clone() })

@@ -54,6 +54,14 @@ vi.mock("../components/chat/ChatSide", async (orig) => ({
   ...(await orig<typeof import("../components/chat/ChatSide")>()),
   OpenButton: () => <button type="button" className="btn sm chat-open">Open</button>,
 }));
+// HT-25: the status bar (chat/StatusBar.test.tsx tests it) keeps what fits in a state that starts null, which would take the
+// search's states below too: a stand-in without state, which says whether it was handed compact.
+vi.mock("../components/chat/StatusBar", () => ({
+  StatusBar: ({ compact = false }: { compact?: boolean }) => <div className="status-bar" data-compact={String(compact)} />,
+}));
+// HT-25: what the Chat page has right of the conversation (the side panel's island, its strip, or nothing).
+let sideShows: "island" | "strip" | null = null;
+vi.mock("../lib/chatSide", async (orig) => ({ ...(await orig<typeof import("../lib/chatSide")>()), useSideShows: () => sideShows }));
 // The search's results: its first null-initialised states (what was found, the error) take these values.
 const states: unknown[] = [];
 vi.mock("react", async (orig) => {
@@ -81,7 +89,8 @@ const msg = (thread: string, role: string, body: string, authorName: string | nu
 const main = chat(0, { id: "main", title: "Plan the week" });
 const page = (id?: string, archive = false, item?: string) => renderToStaticMarkup(<ChatPage id={id} archive={archive} item={item} />);
 const between = (html: string, from: string, to: string) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
-const crumbs = (html: string) => between(html, 'class="crumbs"', 'class="actions"');
+// HT-25: the top bar's actions are "actions chat-actions", so the status bar can take their free width
+const crumbs = (html: string) => between(html, 'class="crumbs"', 'class="actions');
 const asked = (name: string) => calls.filter(([k]) => k === name).map(([, a]) => a);
 
 beforeEach(() => {
@@ -90,6 +99,7 @@ beforeEach(() => {
   states.length = 0;
   live = [];
   handed = [];
+  sideShows = null;
   answers.chatAgent = () => atOnce(lead);
   answers.mainChat = () => atOnce(main);
   answers.listChatThreads = () => atOnce([main, chat(1)]);
@@ -327,5 +337,34 @@ describe("the Chat page without a Chief (GA-254)", () => {
     expect(html).toContain("To start chatting, set up the Chief: an agent with Chat turned on.");
     expect(html).toMatch(/<button class="btn primary"><svg[^>]*lucide-crown[^>]*>.*?<\/svg>Set up the Chief<\/button>/);
     expect(html).not.toContain("Team Lead");
+  });
+});
+
+describe("the status bar in the top bar (HT-25)", () => {
+  const actions = (html: string) => html.slice(html.indexOf('class="actions chat-actions"'), html.indexOf('<div class="chat">'));
+
+  it("sits in the top bar's actions, before the Chief's chip and its settings", () => {
+    const html = actions(page());
+    expect(html).toMatch(/^class="actions chat-actions"><div class="status-bar" data-compact="false"><\/div><a class="lead-chip"/);
+    expect(html.indexOf("status-bar")).toBeLessThan(html.indexOf('aria-label="Team Lead settings"'));
+  });
+
+  it("is there on Earlier chats and on an earlier chat too", () => {
+    answers.getChatThread = (id) => atOnce(chat(99, { id: String(id) }));
+    for (const html of [page(undefined, true), page("c99")]) expect(actions(html)).toContain('<div class="status-bar"');
+  });
+
+  it("is there without a Chief, alone in the actions", () => {
+    answers.chatAgent = () => atOnce(null);
+    answers.mainChat = () => refused("There is no Chief");
+    const html = page();
+    expect(html).toContain('<div class="actions chat-actions"><div class="status-bar" data-compact="false"></div></div>');
+  });
+
+  it("shows names and counts only while the side panel's island is open, not with its strip alone", () => {
+    for (const [shows, compact] of [[null, "false"], ["strip", "false"], ["island", "true"]] as const) {
+      sideShows = shows;
+      expect(page(), String(shows)).toContain(`<div class="status-bar" data-compact="${compact}">`);
+    }
   });
 });
