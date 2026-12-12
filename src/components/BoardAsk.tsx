@@ -2,17 +2,36 @@
 // the main chat (mainChat, HT-6), once, as if written there; then the chat opens with its Board tab showing the project
 // the page was on (all projects: the team's board), so the board stays in view while the Chief answers. One box: + (links
 // a project or a card, as @ does), the text, and Send. Enter sends, Shift+Enter makes a new line. Only with a Chief, and
-// not in the web app, which has no side island.
-import { useRef, useState } from "react";
+// not in the web app, which has no side island. The Markdown editor, and with it CodeMirror, loads with import() when the
+// box is first drawn, so it stays out of the files a start loads (GA-190): TasksPage, which holds this box, is in the start.
+import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Plus } from "lucide-react";
 import { chatAgent, mainChat, sendChat } from "../api";
 import { go } from "../router";
 import { useData } from "../lib/useData";
 import { openBoardOn } from "../lib/chatSide";
 import { isWebApp } from "../lib/webApp";
-import { MarkdownEditor, type EditorHandle } from "./MarkdownEditor";
+import type { EditorHandle, MarkdownEditor } from "./MarkdownEditor";
 
 export const BOARD_ASK_PLACEHOLDER = "Ask the Chief about the board. @ names a project or a card";
+
+type Editor = typeof MarkdownEditor;
+let loaded: Editor | null = null;
+let loading: Promise<Editor> | null = null;
+const loadEditor = () => (loading ??= import("./MarkdownEditor").then((m) => (loaded = m.MarkdownEditor)));
+
+/** The Markdown editor once its code is in (null until then); `want` false loads nothing. */
+function useEditor(want: boolean): Editor | null {
+  // a function in useState is a component here, not an initialiser or an update
+  const [editor, setEditor] = useState<Editor | null>(() => loaded);
+  useEffect(() => {
+    if (!want || editor) return;
+    let on = true;
+    loadEditor().then((e) => { if (on) setEditor(() => e); }, () => { loading = null; });
+    return () => { on = false; };
+  }, [want, editor]);
+  return editor;
+}
 
 /** `projectId`: the project the page shows (null: all projects), which the chat's Board tab opens on. */
 export function BoardAsk({ projectId }: { projectId: string | null }) {
@@ -24,6 +43,8 @@ export function BoardAsk({ projectId }: { projectId: string | null }) {
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // starts loading beside the Chief, not after it
+  const Markdown = useEditor(!isWebApp());
   if (!lead || isWebApp()) return null;
   const paused = lead.status !== "active";
 
@@ -57,9 +78,10 @@ export function BoardAsk({ projectId }: { projectId: string | null }) {
         <div className={`composer-box board-ask-box${paused ? " disabled" : ""}`} onMouseDown={toText}>
           <button type="button" className="btn ghost sm icon-only" disabled={paused || busy} aria-label="Link a project or a card"
             title="Link a project or a card (@)" onClick={() => editor.current?.startLink()}><Plus className="icon" /></button>
-          <MarkdownEditor className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={(md) => { void send(md); }}
+          {Markdown ? <Markdown className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={(md) => { void send(md); }}
             disabled={paused || busy} pickerUp handle={editor} ariaLabel="Message the Chief"
             placeholder={paused ? `${lead.name} is paused, so it can't answer` : BOARD_ASK_PLACEHOLDER} />
+            : <div className="composer-editor" />}
           <button type="button" className="btn primary sm icon-only" onClick={() => { void send(); }} disabled={paused || busy || !value.trim()}
             aria-label="Send" aria-busy={busy || undefined} title="Send (Enter)"><ArrowUp className="icon" /></button>
         </div>
