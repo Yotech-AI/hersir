@@ -41,5 +41,5 @@ UPDATE chat_threads SET session_at = (SELECT max(COALESCE(r.ended_at, r.created_
 ALTER TABLE chat_threads ADD COLUMN told_day TEXT;
 ALTER TABLE chat_threads ADD COLUMN told_memory TEXT;
 
--- What of a run's input tokens the CLI read from its prompt cache (part of input_tokens): an answer's details say how much.
-ALTER TABLE runs ADD COLUMN cache_read_tokens INTEGER NOT NULL DEFAULT 0;
+-- runs.cache_read_tokens (there since 0001, empty until now) gets what of a run's input tokens the CLI read from its prompt
+-- cache (part of input_tokens): an answer's details say how much (runs::set_cache_reads).

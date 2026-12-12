@@ -961,7 +961,8 @@ pub fn messages_by_id(db: &Db, thread_id: &str, ids: &[String]) -> Result<Vec<Ch
         return Ok(vec![]);
     }
     db.read(|c| {
-        let mut st = c.prepare_cached(&format!("{MSG_SELECT} WHERE m.id IN (SELECT value FROM json_each(?2)) AND m.thread_id=?1 AND m.deleted_at IS NULL
+        // `+m.thread_id`: SQLite finds them by id, never by walking the chat's index
+        let mut st = c.prepare_cached(&format!("{MSG_SELECT} WHERE m.id IN (SELECT value FROM json_each(?2)) AND +m.thread_id=?1 AND m.deleted_at IS NULL
                                                 ORDER BY m.rowid"))?;
         let mut msgs = st.query_map(rusqlite::params![thread_id, serde_json::to_string(ids)?], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         with_files(c, &mut msgs)?;
@@ -1259,8 +1260,9 @@ const HOLDING: [&str; 6] = ["mcp__hersir__create_task", "mcp__hersir__move_task"
 /// (`MessagesPage::held`, `hold_of`).
 /// HT-11: only the messages `chat_cards` names as holds are read, not the whole chat.
 fn chat_holds(c: &rusqlite::Connection, thread_id: &str) -> Result<Vec<ChatMessage>> {
+    // `+m.thread_id`: SQLite finds them by id, never by walking the chat's index
     let mut st = c.prepare_cached(&format!("{MSG_SELECT} WHERE m.id IN (SELECT message_id FROM chat_cards WHERE thread_id=?1 AND kind='hold')
-                                             AND m.thread_id=?1 AND m.deleted_at IS NULL ORDER BY m.rowid"))?;
+                                             AND +m.thread_id=?1 AND m.deleted_at IS NULL ORDER BY m.rowid"))?;
     let msgs = st.query_map([thread_id], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(msgs.iter().filter_map(hold_of).collect())
 }
