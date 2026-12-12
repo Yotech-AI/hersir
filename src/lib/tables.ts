@@ -40,6 +40,8 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   main_chat: CHATS,
   // what the Chief asks names its cards by their identifiers, which never change: a card's write doesn't read it again
   waiting_items: ["chat_messages", "chat_threads"],
+  // HT-25: a run's start sends "runs", its end "tasks"; what the Chief asks "chat_messages"; the agents' effort "team"
+  status_bar: ["runs", "tasks", "projects", "chat_messages", "chat_threads", "actors", "team", "settings"],
   list_runs: ["runs", "tasks", "actors"],
   agent_runs: ["runs", "tasks", "actors"],
   agent_stats: ["runs", "tasks"],

@@ -5,6 +5,7 @@
 // components/chat/ChatSide.tsx). A card chip opens the card in a Card tab there (GA-297; Ctrl+click, Cmd+click on macOS, its
 // page), and a chat the Chief started about cards opens them there the first time it opens.
 // Without a Chief, a panel explains how to set one up.
+// HT-25: the top bar carries the status bar (components/chat/StatusBar.tsx), one chip per project, also without a Chief.
 import { useEffect } from "react";
 import { Crown, MessagesSquare, Settings } from "lucide-react";
 import { chatAgent, getChatThread, listChatThreads, mainChat } from "../api";
@@ -13,7 +14,7 @@ import { useData } from "../lib/useData";
 import { useItemChat } from "../lib/waiting";
 import { useDrawer } from "../lib/drawers";
 import { useCurrentTeam } from "../lib/team";
-import { chatSideKey, openCardTab, setChatCards } from "../lib/chatSide";
+import { chatSideKey, openCardTab, setChatCards, useSideShows } from "../lib/chatSide";
 import { openChatCardsOnce } from "../lib/chatCard";
 import { BesideChat } from "../lib/besideChat";
 import { Avatar } from "../components/Avatar";
@@ -22,6 +23,7 @@ import { useWorkspace } from "../lib/hosts";
 import { ChatSide, OpenButton, useChatSideLayout } from "../components/chat/ChatSide";
 import { isWebApp } from "../lib/webApp";
 import { ChatThread } from "../components/chat/ChatThread";
+import { StatusBar } from "../components/chat/StatusBar";
 import { useChatLive } from "../components/chat/useChat";
 
 export function ChatSetup() {
@@ -83,6 +85,8 @@ export function ChatPage({ id: named, item, archive = false, youId = "" }: { id?
   const ws = useWorkspace();
   const chiefOn = (name: string) => (ws.remote && ws.shown ? `${name} on ${ws.shown.name}` : name);
   const layout = useChatSideLayout(!!lead, chatSideKey(id, archive));
+  // HT-25: with the side panel open the status bar's chips show name and count only
+  const sideOpen = useSideShows() === "island";
   // A chat the Chief started about cards: the first time it opens, its cards open beside it, the first one shown (once per
   // chat, also after a restart: lib/chatCard.ts).
   const cards = thread ? thread.tasks?.join(" ") ?? "" : "";
@@ -99,16 +103,17 @@ export function ChatPage({ id: named, item, archive = false, youId = "" }: { id?
         <div className="crumbs"><a href={href({ page: "chat" })}>Chat</a>
           {archive && <><span className="sep">/</span><span>Earlier chats</span></>}
           {readOnly && <><span className="sep">/</span><a href={href({ page: "chats" })}>Earlier chats</a></>}</div>
-        {lead && (
-          <div className="actions">
+        <div className="actions chat-actions">
+          <StatusBar compact={sideOpen} />
+          {lead && (<>
             <a className="lead-chip" href={href({ page: "agent", id: lead.actorId })} title={`${lead.name}: open its page`}>
               <Avatar name={lead.name} kind="agent" size="sm" role={lead.roleKey} /><span>{chiefOn(lead.name)}</span>
               {working ? <span className="live-tag"><span className="pulse" />working</span> : lead.status !== "active" ? <span className="faint">paused</span> : null}
             </a>
             {!web && <button className="btn ghost sm icon-only" title={`${lead.name} settings`} aria-label={`${lead.name} settings`} onClick={() => open({ kind: "agent", id: lead.actorId })}><Settings className="icon" /></button>}
             {!web && <OpenButton youId={youId} />}
-          </div>
-        )}
+          </>)}
+        </div>
       </div>
       {agent.error && <div className="error-banner">{agent.error}</div>}
       {lead && mainKnown && main.data?.why && <div className="error-banner" role="alert">{main.data.why}</div>}
