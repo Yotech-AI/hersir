@@ -32,7 +32,7 @@ const VERBS: Record<string, [done: string, base: string]> = {
   list_tasks: ["Listed tasks", "list tasks"], get_task: ["Opened task", "open task"],
   list_agents: ["Listed agents", "list agents"], get_agent: ["Opened agent", "open agent"],
   list_docs: ["Listed docs", "list docs"], read_doc: ["Read doc", "read doc"], list_people: ["Listed people", "list people"],
-  get_workflow: ["Read the workflow", "read the workflow"],
+  get_workflow: ["Read the workflow", "read the workflow"], show_progress: ["Looked at the progress of", "look at the progress of"],
   create_client: ["Added client", "add client"], update_client: ["Changed client", "change client"],
   save_contact: ["Saved contact for", "save contact for"],
   create_project: ["Created project", "create project"], update_project: ["Changed project", "change project"],

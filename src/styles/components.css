@@ -644,6 +644,39 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .pr-files { color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
 .pr-more { margin-top: 4px; }
 
+/* HT-30: a project's progress under a Chief answer (Figma frame 27): a head with the project, its state and time, and what
+   the runs run on; a strip with a part per column in the board's own column hues (.st-*), its legend; a row per running
+   card; a foot with today's numbers and Open on the board. The rows and the foot sit under a line. */
+.progress-block { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--bg); font-size: var(--fs-sm); }
+.pg-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pg-project-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text-3); }
+.pg-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pg-state { flex: none; color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.pg-runs-on { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.pg-cli { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; border: 1px solid var(--line-2); border-radius: var(--radius-s); color: var(--text-2); font-size: 10px; font-weight: 700; }
+.pg-model { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.pg-columns { display: flex; flex-direction: column; gap: 8px; }
+.pg-strip { display: flex; gap: 3px; height: 6px; }
+.pg-part { flex: 1 1 0; min-width: 4px; border-radius: var(--radius-pill); background: currentColor; }
+.pg-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-xs); }
+.pg-legend li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pg-legend b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+.pg-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pg-empty { margin: 0; color: var(--text-3); }
+.pg-rows { margin: 0; padding: 6px 0 0; list-style: none; border-top: 1px solid var(--line); }
+.pg-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 6px; margin: 0 -6px; border: 0; border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; box-sizing: content-box; }
+.pg-row:hover { background: var(--hover); }
+.pg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pg-row .avatar, .pg-row .id { flex: none; }
+.pg-no-agent { width: 20px; flex: none; }
+.pg-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pg-step { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-family: var(--font-mono); font-size: var(--fs-xs); }
+.pg-time { flex: none; margin-left: auto; color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pg-more { padding: 6px 0 2px; color: var(--text-3); font-size: var(--fs-xs); }
+.pg-foot { display: flex; align-items: center; gap: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pg-foot-text { flex: 1 1 auto; min-width: 0; color: var(--text-3); font-size: var(--fs-xs); }
+.pg-foot .btn { flex: none; }
+
 /* The composer: one box with the text on top and, under it, a row with + on the left, the tips, Runs on and Send (or
    Stop) on the right. A click in the box around the text puts the cursor in the text. */
 .composer-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line-2); border-radius: 20px; background: var(--raised); cursor: text; }
