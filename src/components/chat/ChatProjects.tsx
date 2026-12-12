@@ -13,7 +13,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, FolderKanban, Square, X } from "lucide-react";
 import { getTeam, listRuns, listTasks, listTeams, statusBar, stopRun, workBetween } from "../../api";
-import type { Member, ProjectStatus, Task } from "../../types";
+import type { Member, ProjectStatus, Task, WorkflowState } from "../../types";
 import { go, href } from "../../router";
 import { useData } from "../../lib/useData";
 import { useLiveRuns } from "../../lib/useLiveRuns";
@@ -25,7 +25,7 @@ import { stepTab } from "../../lib/editor";
 import { runNumber } from "../../lib/chatCard";
 import { cliLetter, isRunning, modelText } from "../../lib/statusBar";
 import {
-  blockCards, blockState, idleLine, newestLine, rowAgent, runFoot, stepTime, todayRange, todayText, type Step,
+  blockCards, blockState, boardColumnOrder, idleLine, newestLine, rowAgent, runFoot, stepTime, todayRange, todayText, type Step,
 } from "../../lib/chatProjects";
 import { stepsOf, useRunSteps } from "../../lib/runSteps";
 import { openCardTab, openProjectIn, PROJECTS_TAB, showSideTab, tabKey, useProjectOpened } from "../../lib/chatSide";
@@ -58,13 +58,17 @@ export function ProjectsTab({ on, keys, close }: { on: boolean; keys: string[]; 
   );
 }
 
-/** Every agent of every team, by its id: for a live run's name and two letters. */
-function useAgents(): Map<string, Member> {
+/** Every agent of every team, by its id (for a live run's name and two letters), and every team's columns (for the
+ *  board's order of a block's cards). */
+function useTeams(): { agents: Map<string, Member>; states: WorkflowState[] } {
   const { data } = useData(async () => {
     const teams = await listTeams();
-    return (await Promise.all(teams.map((t) => getTeam(t.id)))).flatMap((t) => t.members);
+    return Promise.all(teams.map((t) => getTeam(t.id)));
   }, [], { counts: false });
-  return useMemo(() => new Map((data ?? []).map((m) => [m.actorId, m])), [data]);
+  return useMemo(() => ({
+    agents: new Map((data ?? []).flatMap((t) => t.members).map((m) => [m.actorId, m])),
+    states: (data ?? []).flatMap((t) => t.states ?? []),
+  }), [data]);
 }
 
 /** The shown Projects tab's body. */
@@ -72,7 +76,7 @@ export function ChatProjectsBody() {
   const { data: status } = useData(() => statusBar());
   const { data: tasks } = useData(() => listTasks({}));
   const live = useLiveRuns();
-  const agents = useAgents();
+  const { agents, states } = useTeams();
   const opened = useProjectOpened();
   const now = useClock(30_000);
   const drawer = useDrawer();
@@ -82,6 +86,7 @@ export function ChatProjectsBody() {
   const all = tasks ?? [];
   const list = status ?? [];
   const liveOf = useMemo(() => new Map(live.map((r) => [r.taskId, r])), [live]);
+  const columnOrder = useMemo(() => boardColumnOrder(states, all), [states, all]);
   if (!status || !tasks) return <div className="chat-side-body chat-projects" />;
   return (
     <div className="chat-projects">
@@ -93,7 +98,7 @@ export function ChatProjectsBody() {
           </div>
         )}
         {list.map((s) => (
-          <ProjectBlock key={s.project.id} s={s} cards={blockCards(all, s.project.id)} tasks={all} now={now} open={opened === s.project.id}
+          <ProjectBlock key={s.project.id} s={s} cards={blockCards(all, s.project.id, columnOrder)} tasks={all} now={now} open={opened === s.project.id}
             liveOf={liveOf} agents={agents} />
         ))}
       </div>

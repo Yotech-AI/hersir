@@ -1,6 +1,6 @@
 // HT-26: the words and lists of the Projects tab beside the chat (components/chat/ChatProjects.tsx; Figma frames 02 and 03).
 // Pure, so tests can give them any state.
-import type { Member, ProjectStatus, RunEvent, Task } from "../types";
+import type { Member, ProjectStatus, RunEvent, Task, WorkflowState } from "../types";
 import { formatTokens } from "./runs";
 import { isRunning, quietText, runningFor } from "./statusBar";
 
@@ -16,6 +16,15 @@ export function blockCards(tasks: Task[], projectId: string, columnOrder: (state
   const rank = (t: Task) => (t.stateCategory === REVIEW_CATEGORY ? 1 : 0);
   return mine.filter((t) => (ACTIVE_CATEGORIES as readonly string[]).includes(t.stateCategory) || t.stateCategory === REVIEW_CATEGORY)
     .sort((a, b) => rank(a) - rank(b) || columnOrder(a.stateId) - columnOrder(b.stateId) || (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
+}
+
+/** The board's column order for blockCards: a column's place among its team's columns (by their sort key, as the board
+ *  draws them); a column whose team isn't known yet goes by its kind: In progress, Testing, then Review. */
+export function boardColumnOrder(states: WorkflowState[], tasks: Task[]): (stateId: string) => number {
+  const place = new Map([...states].sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0)).map((st, i) => [st.id, i]));
+  const kinds: string[] = [...ACTIVE_CATEGORIES, REVIEW_CATEGORY];
+  const kindOf = new Map(tasks.map((t) => [t.stateId, t.stateCategory]));
+  return (stateId) => place.get(stateId) ?? 100_000 + Math.max(0, kinds.indexOf(kindOf.get(stateId) ?? ""));
 }
 
 /** The block's state line: "working · 10 min" while it runs, else the status bar's words ("2 to review", "idle", …). */
