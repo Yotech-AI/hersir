@@ -970,6 +970,22 @@ pub fn messages_by_id(db: &Db, thread_id: &str, ids: &[String]) -> Result<Vec<Ch
     })
 }
 
+/// HT-11: your messages in the chat (sent, not deleted) whose text holds one of `needles` (empty ones are skipped), in the
+/// order written: only those are read, not the whole chat.
+pub fn user_messages_holding(db: &Db, thread_id: &str, needles: &[&str]) -> Result<Vec<ChatMessage>> {
+    let needles: Vec<&str> = needles.iter().copied().filter(|n| !n.is_empty()).collect();
+    if needles.is_empty() {
+        return Ok(vec![]);
+    }
+    db.read(|c| {
+        let mut st = c.prepare_cached(&format!("{MSG_SELECT} WHERE m.thread_id=?1 AND m.deleted_at IS NULL AND m.role = 'user'
+                                                AND EXISTS (SELECT 1 FROM json_each(?2) j WHERE instr(m.body_md, j.value) > 0) ORDER BY m.rowid"))?;
+        let mut msgs = st.query_map(rusqlite::params![thread_id, serde_json::to_string(&needles)?], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        with_item_tasks(c, &mut msgs)?;
+        Ok(msgs)
+    })
+}
+
 /// HT-11: whether the chat has a message of yours or of the Chief's with text before the message `before` (its id; None: at
 /// all), deleted ones left out: one look, not a read of the chat.
 pub fn has_conversation(db: &Db, thread_id: &str, before: Option<&str>) -> Result<bool> {
