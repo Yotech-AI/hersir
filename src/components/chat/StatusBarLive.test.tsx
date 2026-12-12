@@ -273,3 +273,96 @@ describe("a project that goes away", () => {
     expect(shown()).toEqual(["shop-web · C · Opus 5.5 · High · 2 min · 1 card", "shop-api · 2 to review"]);
   });
 });
+
+// HT-25 QA, second round: the bar measures again for each new list, also while it is folded, and the side panel's switch
+// measures again too. Widths as above: 7 px a character and 20 px around; the bar's own border takes 4 px of its room.
+describe("a new list while the bar is folded", () => {
+  const many = () => [chip("website", "asks", { waiting: 1 }), working("shop-web", 3, 10), working("hersir", 1, 120), chip("shop-api", "review", { waiting: 2 }),
+    ...["blog", "docs", "shop-admin", "mail", "infra"].map((n) => chip(n, "idle"))];
+  const SHEET_FOLDED = ["website · asks", "shop-web · C · Opus 5.5 · High · 10 min · 3 cards", "hersir · C · Opus 5.5 · High · 2 h · 1 card",
+    "shop-api · 2 to review", "+5 idle"];
+
+  it("a busy project that goes away: folds again for the shorter list, and what shows fits", async () => {
+    room = 900;
+    h.bar = many();
+    await mount();
+    expect(shown()).toEqual(SHEET_FOLDED);
+    // shop-web (300 px wide in full) is archived: three idle ones fit again, two fold
+    h.bar = many().filter((s) => s.project.name !== "shop-web");
+    await write("projects");
+    expect(errors.map(String)).toEqual([]);
+    expect(shown()).toEqual(["website · asks", "hersir · C · Opus 5.5 · High · 2 h · 1 card", "shop-api · 2 to review", "blog · idle", "docs · idle",
+      "shop-admin · idle", "+2 idle"]);
+    expect(widths()).toBeLessThanOrEqual(room - 4);
+  });
+
+  it("the project that asks goes away while chips fold into '+N more': the next ones take its place, none twice", async () => {
+    room = 300;
+    h.bar = many();
+    await mount();
+    expect(shown()).toEqual(["website · 1", "shop-web · 3", "+7 more"]);
+    h.bar = many().slice(1);
+    await write("projects");
+    expect(errors.map(String)).toEqual([]);
+    expect(shown()).toEqual(["shop-web · 3", "hersir · 1", "+6 more"]);
+    expect(widths()).toBeLessThanOrEqual(room - 4);
+  });
+
+  it("the order changes (another project asks): the chips follow the new order, the one that asks first", async () => {
+    room = 900;
+    h.bar = many();
+    await mount();
+    // website's question is answered and it goes idle; shop-api asks now
+    h.bar = [chip("shop-api", "asks", { waiting: 1 }), working("shop-web", 3, 10), working("hersir", 1, 120),
+      ...["website", "blog", "docs", "shop-admin", "mail", "infra"].map((n) => chip(n, "idle"))];
+    await write("chat_messages");
+    expect(errors.map(String)).toEqual([]);
+    expect(shown()[0]).toBe("shop-api · asks");
+    expect(kinds()[0]).toBe("asks");
+    const names = shown().filter((s) => !s.startsWith("+")).map((s) => s.split(" · ")[0]);
+    expect(new Set(names).size, "no chip twice").toBe(names.length);
+    expect(shown().at(-1)).toMatch(/^\+\d+ idle$/);
+    expect(widths()).toBeLessThanOrEqual(room - 4);
+  });
+
+  it("a project added: one more folds into '+6 idle'", async () => {
+    room = 900;
+    h.bar = many();
+    await mount();
+    h.bar = [...many(), chip("wiki", "idle")];
+    await write("projects");
+    expect(errors.map(String)).toEqual([]);
+    expect(shown()).toEqual([...SHEET_FOLDED.slice(0, 4), "+6 idle"]);
+  });
+
+  it("the side panel opens and closes: names and counts, then the full chips and '+5 idle' again", async () => {
+    room = 900;
+    h.bar = many();
+    await mount();
+    expect(shown()).toEqual(SHEET_FOLDED);
+    await act(async () => { root!.render(<StatusBar compact />); });
+    await settle();
+    expect(shown()).toEqual(["website · 1", "shop-web · 3", "hersir · 1", "shop-api · 2", "blog", "docs", "shop-admin", "mail", "infra"]);
+    expect(widths()).toBeLessThanOrEqual(room - 4);
+    await act(async () => { root!.render(<StatusBar compact={false} />); });
+    await settle();
+    expect(shown()).toEqual(SHEET_FOLDED);
+    expect(errors.map(String)).toEqual([]);
+  });
+
+  it("every project goes away, then comes back idle: 'Add a project', then '2 projects · all idle'", async () => {
+    room = 900;
+    h.bar = many();
+    await mount();
+    h.bar = [];
+    await write("projects");
+    expect(shown()).toEqual(["Add a project"]);
+    h.bar = [chip("shop-web", "idle"), chip("website", "idle")];
+    await write("projects");
+    expect(shown()).toEqual(["2 projects · all idle"]);
+    h.bar = many();
+    await write("projects");
+    expect(shown()).toEqual(SHEET_FOLDED);
+    expect(errors.map(String)).toEqual([]);
+  });
+});
