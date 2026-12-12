@@ -1,6 +1,6 @@
 // The Board kind of the Chat's side island (GA-298; design/islands-chat → Board, Figma frame 3): the board of the chat's
-// project beside the chat (useChatProject: the project of the cards the chat is about, else of the cards its answers link),
-// else the team's board (the team picked on the Tasks page, all its projects). A chat has one Board tab; it follows the
+// project beside the chat (useChatBoardProject: the project it was opened on from the Tasks page, HT-31; else the
+// project of the cards the chat is about, else of the cards its answers link), else the team's board (the team picked on the Tasks page, all its projects). A chat has one Board tab; it follows the
 // chat's cards. Its tab: columns-3 and the project's name (Board for the team's), the tooltip "Board of Hersir".
 // Under the island's header a row: the project's dot and name, "the chat's project", and the legend (the mark, "In this
 // chat"); then the board, compact (components/Board.tsx compact): columns 180 wide that scroll sideways, each down; it opens
@@ -20,7 +20,7 @@ import { modClick } from "../../lib/keys";
 import { stepTab } from "../../lib/editor";
 import { allChatCards, BOARD_TAB, closeSideTabs, openCardTab, showSideTab, tabKey } from "../../lib/chatSide";
 import { Board } from "../Board";
-import { useChatProject } from "./useChatProject";
+import { useChatBoardProject } from "./useChatProject";
 
 const KEY = tabKey({ kind: "board", id: BOARD_TAB });
 
@@ -40,7 +40,7 @@ export const boardName = (project: Project | null | undefined) => project?.name 
 /** The Board tab in the island's header: columns-3 and the project's name; the tooltip "Board of Hersir". ← and → go to the
  *  tab beside it, middle click and × close it. */
 export function BoardTab({ on, keys, close }: { on: boolean; keys: string[]; close: () => void }) {
-  const { project } = useChatProject();
+  const { project } = useChatBoardProject();
   const { teams, teamId } = useBoardTeam(project);
   const of = project?.name ?? teams?.find((t) => t.id === teamId)?.name ?? "the team";
   const name = boardName(project);
@@ -76,7 +76,7 @@ export function boardOwnPage(project: Project | null | undefined) {
 
 /** The shown Board tab's body. */
 export function ChatBoardBody() {
-  const { cards, project, projects } = useChatProject();
+  const { cards, project, projects, pinned } = useChatBoardProject();
   const { teams, first, teamId } = useBoardTeam(project);
   const { data: team } = useData(() => (teamId === undefined ? Promise.resolve(null) : getTeam(teamId)), [teamId ?? "-"]);
   const { data: fetched } = useData(() => (project === undefined ? Promise.resolve(null) : listTasks(project ? { projectId: project.id } : {})), [project === undefined ? "-" : project?.id ?? ""]);
@@ -130,7 +130,7 @@ export function ChatBoardBody() {
         {project ? <>
           <span className="dot" style={{ background: project.color ?? "var(--text-3)" }} aria-hidden />
           <b className="t-label">{project.name}</b>
-          <span className="t-small faint-2">the chat's project</span>
+          {!pinned && <span className="t-small faint-2">the chat's project</span>}
         </> : <b className="t-label">{team?.name ?? "Board"}</b>}
         {marked.size > 0 && <span className="legend t-small"><span className="mark" aria-hidden />In this chat</span>}
       </div>

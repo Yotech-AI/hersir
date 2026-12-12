@@ -415,6 +415,16 @@ a.member:hover { border-color: var(--line-2); }
 .col.rail .col-head .name { letter-spacing: .06em; }
 .board-wrap { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .board-wrap .board { flex: 1; }
+/* HT-31 (Figma frame 23): the chat's text box under the board and the list, centred, at most 760 wide: one row with +, the
+   text (one line, up to 120px as it grows) and Send. The board's columns end above it. */
+.board-ask { flex: none; display: flex; justify-content: center; padding: 8px 12px 12px; }
+.board-ask-col { display: flex; flex-direction: column; gap: 8px; width: min(760px, 100%); }
+.composer-box.board-ask-box { flex-direction: row; align-items: center; gap: 8px; padding: 8px 8px 8px 10px; }
+.board-ask-box .composer-editor { flex: 1; }
+.board-ask-box .composer-editor .cm-content { min-height: 0; }
+.board-ask-box .composer-editor .cm-editor { max-height: 120px; }
+.board-ask-box .btn.sm.icon-only { flex: none; width: 30px; height: 30px; border-radius: 50%; }
+.board-wrap.with-ask .col-body { max-height: calc(100vh - 282px); }
 .toolbar .search-input { width: 220px; height: calc(28px + var(--ui-box, 0px)); }
 /* In the Inbox the list starts 14px under Run this for me (design/islands-pages: padding 14 12 24); a group head keeps its
    6px above */
