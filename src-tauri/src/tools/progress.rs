@@ -5,7 +5,8 @@
 //! - `columns`: the project's cards per column, furthest along first (Done, Deploy, Review, Testing, In progress, To do,
 //!   Backlog as the board names them), each column with cards once; cancelled and archived cards are left out, so the
 //!   columns add up to `open` plus `done`.
-//! - `running`: the cards an agent runs on now (live runs), the longest running first: the agent, its role, the newest
+//! - `running`: the cards an agent runs on now (live runs), the longest running first (at most `RUNNING_MAX`;
+//!   `running_count` says how many): the agent, its role, the newest
 //!   step of its run ("Edit: src/checkout/Shipping.tsx") and its minutes.
 //! - `state`: working while a builder runs on one of its cards, testing while only QA does, else idle; `minutes` since the
 //!   oldest of those runs started. `cli`, `model` and `effort`: those most of the live runs use.
@@ -59,6 +60,20 @@ fn most<'a>(values: impl Iterator<Item = Option<&'a str>>) -> Option<String> {
     }
     let top = counts.iter().map(|(_, n)| *n).max()?;
     counts.into_iter().find(|(_, n)| *n == top).map(|(v, _)| v.to_string())
+}
+
+/// The running cards the result lists (`running_count` says how many run): with the rest, it stays well under the 4000
+/// characters a chat keeps of a tool's result (`chat::MAX_TOOL_RESULT`), so the block always has whole JSON.
+pub const RUNNING_MAX: usize = 8;
+/// A step's text and a card's title, at most this many characters.
+const STEP_MAX: usize = 100;
+
+/// At most `n` characters, never splitting one.
+fn cut(text: &str, n: usize) -> String {
+    match text.char_indices().nth(n) {
+        Some((i, _)) => format!("{}…", &text[..i]),
+        None => text.to_string(),
+    }
 }
 
 /// Whole minutes from `since` to `now`, at least 0.
@@ -155,9 +170,10 @@ pub(super) fn show_progress(cx: &Cx, a: &Args) -> Result<Value, String> {
         "columns": cols.iter().map(|c| json!({"name": c.name, "category": c.category, "cards": c.cards})).collect::<Vec<_>>(),
         "open": open,
         "done": done,
-        "running": running.iter().map(|r| json!({
-            "task": r.card.identifier, "title": r.card.title, "column": r.card.state_name, "agent": r.agent, "role": r.role,
-            "step": r.step, "minutes": minutes(r.since, now),
+        "running_count": running.len(),
+        "running": running.iter().take(RUNNING_MAX).map(|r| json!({
+            "task": r.card.identifier, "title": cut(&r.card.title, STEP_MAX), "column": r.card.state_name, "agent": r.agent, "role": r.role,
+            "step": r.step.as_deref().map(|s| cut(s, STEP_MAX)), "minutes": minutes(r.since, now),
         })).collect::<Vec<_>>(),
         "tokens_today": tokens_today,
         "sent_back_today": sent_back_today,
