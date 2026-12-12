@@ -69,6 +69,8 @@ const a = vi.hoisted(() => ({
   lead: null as unknown, web: false, went: [] as unknown[], mains: 0, sends: [] as unknown[][], links: 0, focused: 0,
   mainAnswer: null as null | (() => Promise<unknown>), sendAnswer: null as null | (() => Promise<string>),
   editor: null as null | Record<string, unknown>,
+  // the Markdown editor's code: how often it was loaded, and what its load waits for (null: nothing)
+  loads: 0, gate: null as null | Promise<void>,
 }));
 vi.mock("../api", () => ({
   chatAgent: () => Promise.resolve(a.lead),
@@ -89,14 +91,19 @@ vi.mock("../lib/useData", async () => {
 vi.mock("../lib/webApp", () => ({ isWebApp: () => a.web }));
 vi.mock("../lib/terminals", async (orig) => ({ ...(await orig<object>()), terminalsNow: () => [], watchTerminals: () => () => {} }));
 vi.mock("../router", async (orig) => ({ ...(await orig<object>()), go: (r: unknown) => { a.went.push(r); } }));
-vi.mock("./MarkdownEditor", () => ({
-  MarkdownEditor: (p: Record<string, unknown>) => {
+// The Markdown editor's module, which BoardAsk loads with import(). Registered with vi.doMock in beforeEach, after
+// vi.resetModules, so each test's first import loads it afresh (a.loads) and can be held (a.gate): vi.mock's result
+// outlives vi.resetModules.
+const editorModule = async () => {
+  a.loads += 1;
+  await a.gate;
+  return { MarkdownEditor: (p: Record<string, unknown>) => {
     a.editor = p;
     const handle = p.handle as { current: unknown } | undefined;
     if (handle) handle.current = { focus: () => { a.focused += 1; }, clear: () => {}, startLink: () => { a.links += 1; }, goto: () => {} };
     return null;
-  },
-}));
+  } };
+};
 
 let M: typeof import("./BoardAsk");
 let S: typeof import("../lib/chatSide");
@@ -172,8 +179,10 @@ beforeEach(async () => {
   vi.useFakeTimers();
   for (const [k, inst] of insts) { unmount(inst); insts.delete(k); }
   h.effects.length = 0;
-  Object.assign(a, { lead: CHIEF, web: false, went: [], mains: 0, sends: [], links: 0, focused: 0, mainAnswer: null, sendAnswer: null, editor: null });
+  Object.assign(a, { lead: CHIEF, web: false, went: [], mains: 0, sends: [], links: 0, focused: 0, mainAnswer: null, sendAnswer: null, editor: null,
+    loads: 0, gate: null });
   vi.resetModules();
+  vi.doMock("./MarkdownEditor", editorModule);
   M = await import("./BoardAsk");
   S = await import("../lib/chatSide");
 });
@@ -328,5 +337,57 @@ describe("sending", () => {
     expect(a.sends).toEqual([]);
     expect(alertText()).toBe("Couldn't send it: no database");
     expect(a.went).toEqual([]);
+  });
+});
+
+// HT-31 QA, second round: the Markdown editor (and CodeMirror with it) loads with import() when the box is first drawn, so
+// the Tasks page, which is in the start, doesn't bring it in (GA-190, src/startChunks.test.ts checks the build). Until its
+// code is in, the box is + and Send around an empty slot.
+describe("the Markdown editor, loaded with import()", () => {
+  const slot = () => one((x) => x.type === "div" && x.props.className === "composer-editor");
+
+  it("until its code is in, the box is + and Send around an empty slot; then the editor is there with the placeholder", async () => {
+    const gate = pending<void>();
+    a.gate = gate.promise;
+    await show();
+    expect(a.loads).toBe(1);
+    expect(a.editor).toBeNull();
+    expect(slot()?.props.children).toBeUndefined();
+    expect(button("Link a project or a card")?.props.disabled).toBe(false);
+    expect(button("Send")?.props.disabled).toBe(true);
+    (button("Send")!.props.onClick as () => void)();
+    await settle();
+    expect([a.mains, a.sends.length, a.went.length]).toEqual([0, 0, 0]);
+    gate.resolve();
+    await settle();
+    expect(slot()).toBeUndefined();
+    expect(editor()).toMatchObject({ placeholder: M.BOARD_ASK_PLACEHOLDER, ariaLabel: "Message the Chief", disabled: false });
+    expect(a.loads).toBe(1);
+  });
+
+  it("isn't loaded in the web app, where the box isn't drawn", async () => {
+    a.web = true;
+    await show();
+    expect(tree).toBeNull();
+    expect(a.loads).toBe(0);
+  });
+
+  it("a load that fails leaves the empty slot, and the box drawn next loads it again", async () => {
+    const gate = pending<void>();
+    a.gate = gate.promise;
+    await show();
+    gate.reject(new Error("The file couldn't be read"));
+    await settle();
+    expect(a.loads).toBe(1);
+    expect(a.editor).toBeNull();
+    expect(slot()).toBeDefined();
+    // back on the board later
+    root = () => null;
+    render();
+    a.gate = null;
+    await show();
+    expect(a.loads).toBe(2);
+    expect(slot()).toBeUndefined();
+    expect(editor().placeholder).toBe(M.BOARD_ASK_PLACEHOLDER);
   });
 });
