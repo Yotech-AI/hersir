@@ -35,7 +35,9 @@
 //!
 //! And does what a test asks (`POST`, GA-397): `/pair/start` (PC's Add a device, with the QR link's `hash`), `/pair/add`
 //! (`?scope=board|full`), `/pair/refuse`, `/pair/expire`, `/pair/swap-host-key`, `/remove?device=<id>` (PC removes it) and
-//! `/revoke?device=<id>` (the account page removes it). To sign in and pair the PWA itself, build it without a fixture:
+//! `/revoke?device=<id>` (the account page removes it). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
+//! <w>", after the chat you write in is kept) and `/item?word=<w>[&thread=<id>]` has the Chief ask "Question <w>" in a chat
+//! (the one you write in by default), an item that waits for you. To sign in and pair the PWA itself, build it without a fixture:
 //! `HERSIR_WEB_CLOUD=<the fake's address> VITE_HERSIR_WEB_CLIENT_ID=hersir-web-test npx vite build --mode web` (start the
 //! harness with `--cloud <port>` so the address is known before the build).
 //!
@@ -376,6 +378,37 @@ mod harness {
             "/pair/swap-host-key" => {
                 f.replace_next_confirm_key();
                 Ok(json!({ "swapped": true }))
+            }
+            // HT-10 QA: an earlier chat of yours with the Chief, titled "Earlier chat <word>", with your message and the
+            // Chief's answer. The chat you write in (`main_chat`) is kept first, so this one is an earlier chat to read.
+            "/earlier" => {
+                let word = query.get("word").ok_or("?word=<a word> is needed")?;
+                let main = gizai_lib::chat::main_chat(pc)?;
+                let chief = gizai_core::team::chat_agent(&pc.db).map_err(|e| e.to_string())?.ok_or("PC has no Chief")?;
+                let text = format!("Earlier chat {word}");
+                let id = gizai_core::chat::create_thread(&pc.db, &pc.you_id, &chief.actor_id, &text).map_err(|e| e.to_string())?;
+                for (role, author, body) in [("user", pc.you_id.as_str(), text.as_str()), ("agent", chief.actor_id.as_str(), "Here is the overview.")] {
+                    gizai_core::chat::add_message(&pc.db, gizai_core::chat::NewMessage {
+                        thread_id: id.clone(), role: role.into(), author_id: Some(author.into()), body_md: Some(body.into()), ..Default::default()
+                    }).map_err(|e| e.to_string())?;
+                }
+                Ok(json!({ "id": id, "title": text, "main": main.id }))
+            }
+            // HT-10 QA: the Chief asks "Question <word>" in the chat `thread` (the one you write in without it), as its
+            // ask_you tool would (HT-7): an item that waits for you, with the ready answer Yes.
+            "/item" => {
+                let word = query.get("word").ok_or("?word=<a word> is needed")?;
+                let thread = match query.get("thread") {
+                    Some(t) => t.clone(),
+                    None => gizai_lib::chat::main_chat(pc)?.id,
+                };
+                let chief = gizai_core::team::chat_agent(&pc.db).map_err(|e| e.to_string())?.ok_or("PC has no Chief")?;
+                let new = gizai_core::chat::NewItem {
+                    title: format!("Question {word}"), kind: "question".into(), body_md: format!("Shall I go on with {word}?"),
+                    answers: vec!["Yes".into()], ..Default::default()
+                };
+                let added = gizai_core::chat::add_item(&pc.db, &chief.actor_id, &thread, &new, None).map_err(|e| e.to_string())?;
+                Ok(json!({ "id": added.item.id, "thread": thread }))
             }
             "/remove" => {
                 let id = query.get("device").ok_or("?device=<id> is needed")?;

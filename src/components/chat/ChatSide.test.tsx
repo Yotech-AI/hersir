@@ -323,10 +323,11 @@ describe("the layout's CSS", () => {
         expect(body, `${name}: ${selectors}`).not.toMatch(/(^|;|\s)(margin(-left|-right|-inline(-start|-end)?)?|left|right|inset|translate|transform|justify-self|align-self|float)\s*:/);
       }
     }
-    // GA-398: the phone's (the web app under 600px, which has no side island) set its padding and let it fill the island
+    // GA-398: the phone's (the web app under 600px, which has no side island) set its padding and let it fill the island;
+    // HT-10: the line over an earlier chat on the phone, without padding above and under its 44px Back to the chat
     expect(others.sort()).toEqual(["app.css: .archive-head .chat-col", "app.css: .chat-composer .chat-col",
       "app.css: .web-app.phone .chat-col", "app.css: .web-app.phone .chat-composer .chat-col",
-      "components.css: .chat-read-only .chat-col"]);
+      "app.css: .web-app.phone .chat-read-only .chat-col", "components.css: .chat-read-only .chat-col"]);
     // the comment above the side island's rules says so too
     expect(appCss).toContain("The conversation, the\n   text box and Earlier chats stay centred in their column, with the side island as without it (GA-302).");
     expect(appCss).not.toContain("start at the left of their column");

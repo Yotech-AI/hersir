@@ -1,15 +1,16 @@
 // GA-397 on the phone's frame (QA after merging main's GA-398 phone layout): under 600px the computer chip sits at the
-// left of the chats list's top bar and opens YOUR COMPUTERS (GA-321 P3, design/hersir-phone.md points 3 and 4), while a
-// chat and the Archive keep Back there; a computer that went offline while its chat was open keeps the chat under the band
-// (P13) at the island's top, the page under it at 50 % and taking no taps; going on shows its offline
-// page (P12) in the island, with Check again; a phone without network shows S8 in the island. At 600px and wider the
+// left of the one chat's top bar (HT-10) and opens YOUR COMPUTERS (GA-321 P3, design/hersir-phone.md points 3 and 4), while
+// an earlier chat and Earlier chats keep Back there; a computer that went offline while its chat was open keeps the chat under
+// the band (P13) at the island's top, the page under it at 50 % and taking no taps; going on (to Settings and back, from the
+// chip's menu) shows its offline page (P12) in the island, with Check again; a phone without network shows S8 in the island. At 600px and wider the
 // desktop's layout stays, with the chip in the side tools. In Chromium and WebKit with Playwright's mobile emulation, at
 // 375 × 812 and 430 × 932, dark and light, with the fixture's phone (paired with PC, as phone.spec.ts and chat.spec.ts).
 //
 // PC "goes offline" here by closing the phone's connection to the relay (Playwright's routeWebSocket) and refusing new
 // ones: the phone's client then ends every session, as when the relay can't be reached, and that is what the band says.
 import { randomBytes } from "node:crypto";
-import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
+import { CONTROL } from "../../playwright.config";
 
 const SIZES = [{ width: 375, height: 812 }, { width: 430, height: 932 }] as const;
 const TOUCH = 44;
@@ -41,7 +42,7 @@ const unique = (what: string) => `${what} ${randomBytes(6).toString("hex")}`;
 const top = (page: Page) => page.locator(".web-app.phone .phone-top");
 const title = (page: Page) => top(page).locator(".phone-title");
 const chip = (page: Page) => top(page).locator(".web-chip");
-const newChatLink = (page: Page) => top(page).getByRole("link", { name: "New chat", exact: true });
+const back = (page: Page) => top(page).getByRole("button", { name: "Back", exact: true });
 
 async function setTheme(page: Page, theme: "dark" | "light") {
   await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
@@ -56,24 +57,31 @@ async function box(l: Locator) {
 /** The class of the top bar's first element: what sits at its left. */
 const firstInTop = (page: Page) => top(page).evaluate((e) => (e.firstElementChild as HTMLElement | null)?.getAttribute("aria-label") ?? e.firstElementChild?.className ?? null);
 
-/** The chats list of PC's Chief, once PC answers: the chip at the top bar's left, Chat, and New chat. */
+/** The one chat with PC's Chief (HT-10), once PC answers: the chip at the top bar's left, Chat, and its message box; no New
+ *  chat. */
 async function chatsList(page: Page) {
-  await expect(newChatLink(page)).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 45_000 });
   await expect(title(page)).toHaveText("Chat");
   await expect(chip(page)).toHaveAttribute("aria-label", CONNECTED);
+  await expect(top(page).getByRole("link", { name: "New chat", exact: true })).toHaveCount(0);
 }
 
-/** New chat, `text` with Send, and the Chief's answer. */
+/** `text` with Send in the one chat, and the Chief's answer (the chat's last group); the address stays #/chat. */
 async function chatWithChief(page: Page, text: string) {
-  await newChatLink(page).tap();
-  await expect(title(page)).toHaveText("New chat");
   await page.locator(".composer-editor .cm-content").tap();
   await page.keyboard.insertText(text);
   await page.locator(".phone-composer-foot").getByRole("button", { name: "Send", exact: true }).tap();
-  await expect(page).toHaveURL(/#\/chat\/(?!new$)[^/]+$/, { timeout: 30_000 });
   await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout: 30_000 });
-  await expect(page.locator(".chat-group.agent").filter({ hasText: "Here is the overview." }).last()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".chat-group").last()).toContainText("Here is the overview.", { timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 30_000 });
+  await expect(page).toHaveURL(/#\/chat$/);
+}
+
+/** An earlier chat on PC (web_host's POST /earlier): its id and title. */
+async function earlierChat(request: APIRequestContext): Promise<{ id: string; title: string }> {
+  const r = await request.post(`${CONTROL}/earlier?word=${randomBytes(6).toString("hex")}`);
+  expect(r.ok(), await r.text()).toBe(true);
+  return (await r.json()) as { id: string; title: string };
 }
 
 /** The phone's connection to Hersir Cloud's relay, passed through until `cut()`: then closed, and every new one too, until
@@ -95,7 +103,8 @@ for (const size of SIZES) {
   test.describe(`${size.width} × ${size.height}`, () => {
     test.use({ viewport: size });
 
-    test("the chip at the left of the chats list's top bar opens YOUR COMPUTERS (P3), dark and light; a chat and the Archive keep Back there", async ({ page }, info) => {
+    test("the chip at the left of the one chat's top bar opens YOUR COMPUTERS (P3), dark and light; an earlier chat and Earlier chats keep Back there", async ({ page, request }, info) => {
+      const earlier = await earlierChat(request);
       await page.goto("/");
       await chatsList(page);
 
@@ -128,24 +137,29 @@ for (const size of SIZES) {
         await expect(menu).toHaveCount(0);
       }
 
-      // a chat: Back at the left, no chip
-      const text = unique("Chip and Back");
+      // HT-10: writing in the one chat keeps the chip at the left: there is no Back to a list
+      const text = unique("Chip and no Back");
       await chatWithChief(page, text);
-      expect(await firstInTop(page)).toBe("Back");
-      await expect(chip(page)).toHaveCount(0);
-      await top(page).getByRole("button", { name: "Back", exact: true }).tap();
-      await chatsList(page);
+      expect(await firstInTop(page)).toMatch(CONNECTED);
+      await expect(back(page)).toHaveCount(0);
 
-      // the Archive: Back at the left, no chip
-      await page.getByRole("navigation", { name: "Chats" }).getByRole("link", { name: "Archive", exact: true }).tap();
-      await expect(title(page)).toHaveText("Archive");
+      // Earlier chats, from the link above the first message: Back at the left, no chip
+      await page.locator(".chat-older").getByRole("link", { name: "Earlier chats", exact: true }).tap();
+      await expect(title(page)).toHaveText("Earlier chats");
       expect(await firstInTop(page)).toBe("Back");
       await expect(chip(page)).toHaveCount(0);
-      await top(page).getByRole("button", { name: "Back", exact: true }).tap();
+      // an earlier chat: Back at the left, no chip
+      await page.locator(`a[href="#/chat/${earlier.id}"]`).first().tap();
+      await expect(title(page)).toHaveText(earlier.title);
+      expect(await firstInTop(page)).toBe("Back");
+      await expect(chip(page)).toHaveCount(0);
+      await back(page).tap();
+      await expect(title(page)).toHaveText("Earlier chats");
+      await back(page).tap();
       await chatsList(page);
     });
 
-    test("PC goes offline while its chat is open: the band (P13) at the island's top, the chat under it at 50 % taking no taps; Back shows its offline page (P12) in the island; Check again brings the chats back", async ({ page }, info) => {
+    test("PC goes offline while its chat is open: the band (P13) at the island's top, the chat under it at 50 % taking no taps; going on shows its offline page (P12) in the island; Check again brings the chat back", async ({ page }, info) => {
       test.setTimeout(120_000);
       const link = await relay(page);
       await page.goto("/");
@@ -172,8 +186,9 @@ for (const size of SIZES) {
       await expect(under).toHaveCSS("opacity", "0.5");
       expect(await under.evaluate((e) => (e as HTMLElement).inert)).toBe(true);
       await expect(under.locator(".chat-group.user").filter({ hasText: text })).toBeVisible();
-      // the top bar has only Back, which stays on (pins and More are gone, HT-9)
+      // the top bar has only the chip, which stays on (pins and More are gone, HT-9; Back to a list, HT-10)
       await expect(top(page).getByRole("button")).toHaveCount(1);
+      expect(await firstInTop(page)).toMatch(/^PC: /);
       // the message box under the band takes no tap: no keyboard. (Playwright's roles still list an inert element, so it is
       // tapped where it is drawn, as a finger would.)
       const cb0 = await box(under.locator(".composer-editor"));
@@ -184,8 +199,13 @@ for (const size of SIZES) {
       await expect(page.getByRole("heading", { name: "PC is offline" })).toHaveCount(0);
       await page.screenshot({ path: info.outputPath(`p13-${size.width}.png`) });
 
-      // going on: the offline page (P12) in the island, under the phone's top bar with the chip and PC's name
-      await top(page).getByRole("button", { name: "Back", exact: true }).tap();
+      // going on: Settings from the chip's menu, then Chat: the offline page (P12) in the island, under the phone's top bar
+      // with the chip and PC's name
+      await chip(page).tap();
+      await page.getByRole("dialog", { name: "Your computers" }).getByRole("link", { name: "Settings", exact: true }).tap();
+      await expect(title(page)).toHaveText("Settings");
+      await chip(page).tap();
+      await page.getByRole("dialog", { name: "Your computers" }).getByRole("link", { name: "Chat", exact: true }).tap();
       await expect(page.getByRole("heading", { name: "PC is offline" })).toBeVisible({ timeout: 20_000 });
       await expect(band).toHaveCount(0);
       await expect(title(page)).toHaveText("PC");
@@ -205,7 +225,7 @@ for (const size of SIZES) {
       expect(cb.width).toBeGreaterThan(page12.width - 60);
       await page.screenshot({ path: info.outputPath(`p12-${size.width}.png`) });
 
-      // PC can be reached again: Check again brings its chats back
+      // PC can be reached again: Check again brings its chat back
       link.mend();
       await check.tap();
       await chatsList(page);
@@ -236,7 +256,7 @@ for (const size of SIZES) {
 test("at 600px and wider the desktop's layout stays: the chip in the side tools opens YOUR COMPUTERS, and the Chat page", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 812 });
   await page.goto("/");
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText("Ask the Chief on PC. @ names a project")).toBeVisible({ timeout: 45_000 });
   await expect(page.locator(".web-app.phone, .phone-top")).toHaveCount(0);
   const sideChip = page.locator(".web-side-tools .web-chip");
   await expect(sideChip).toHaveAttribute("aria-label", CONNECTED);
@@ -244,7 +264,7 @@ test("at 600px and wider the desktop's layout stays: the chip in the side tools 
   const menu = page.getByRole("dialog", { name: "Your computers" });
   await expect(menu.getByRole("button", { name: /^PC/ })).toContainText("Connected · you work on PC now");
   await menu.getByRole("button", { name: "Close" }).tap();
-  // turned to a phone's width: the chip moves to the chats list's top bar
+  // turned to a phone's width: the chip moves to the one chat's top bar
   await page.setViewportSize({ width: 375, height: 812 });
   await chatsList(page);
   await expect(page.locator(".web-side-tools")).toHaveCount(0);

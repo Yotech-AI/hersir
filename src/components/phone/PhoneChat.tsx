@@ -1,28 +1,20 @@
-// The Chief's chat on a phone (GA-398; design/hersir-phone.md P9 and P10, GA-321): the web app under 600px. The chats'
-// list (#/chat): each row the chat's title, when, Waiting for your OK while the Chief's calls wait in it, and the last of
-// your messages and the Chief's (The Chief: … or You: …, which PC sends); New chat in the top bar (#/chat/new) and the
-// Archive at the list's foot (#/chats). A chat is full screen (#/chat/<id>): Back to the list and its title; the conversation
-// and its message box are the Chat page's own (ChatThread), with the phone's message box, and the Chief's waiting calls with
-// Approve and Discard full width (app.css). The desktop's side island isn't drawn: a card's link opens its address, which
-// says to open it on a computer (PhoneOnComputer).
+// The Chief's chat on a phone (GA-398; design/hersir-phone.md P10, GA-321): the web app under 600px. HT-10: as on the Chat
+// page (HT-9), #/chat is the one chat you write in, full screen, with the computer chip at the left of its top bar. Every
+// other chat is an earlier one: #/chat/<id> opens it to read, with Back and its title, and Earlier chats (#/chats) lists them,
+// reached from a link above the main chat's first message. A push about an item (#/chat?item=<id>, HT-7) opens the chat it was
+// asked in at that item. The conversation and its message box are the Chat page's own (ChatThread), with the phone's message
+// box, and the Chief's waiting calls with Approve and Discard full width (app.css). The desktop's side island isn't drawn: a
+// card's link opens its address, which says to open it on a computer (PhoneOnComputer).
 import { useEffect, type ReactNode } from "react";
-import { ArrowLeft, History, SquarePen } from "lucide-react";
-import { chatAgent, getChatThread, listChatThreads } from "../../api";
-import { href } from "../../router";
+import { ArrowLeft } from "lucide-react";
+import { chatAgent, getChatThread, listChatThreads, mainChat } from "../../api";
 import { useData } from "../../lib/useData";
 import { useItemChat } from "../../lib/waiting";
-import { relTime } from "../../lib/format";
-import { chatLabel, chatLabelTitle, chatWaits } from "../../lib/inbox";
-import { RECENT_MAX } from "../../lib/chat";
 import { ChatSetup } from "../../pages/ChatPage";
 import { ChatArchive } from "../chat/ChatArchive";
 import { ChatThread } from "../chat/ChatThread";
 import { useChatLive } from "../chat/useChat";
-import { goBack, replaceRoute, watchSteps } from "./back";
-import type { ChatStatus, ChatThread as Thread } from "../../types";
-
-/** A new chat's address on the phone, #/chat/new: #/chat is the list there. A chat's id is never "new". */
-export const NEW_CHAT = "new";
+import { goBack, watchSteps } from "./back";
 
 /** The phone's top bar, on the background (P9, P10): a 44px button on the left, the place's name, and its actions. */
 export function PhoneTopBar({ left, title, children }: { left?: ReactNode; title: ReactNode; children?: ReactNode }) {
@@ -35,7 +27,7 @@ export function PhoneTopBar({ left, title, children }: { left?: ReactNode; title
   );
 }
 
-/** Back, to the step before when it is the web app's, else to the chats' list. */
+/** Back, to the step before when it is the web app's, else to the chat. */
 export function BackButton() {
   return (
     <button type="button" className="btn ghost icon-only" aria-label="Back" title="Back" onClick={() => goBack({ page: "chat" })}>
@@ -43,90 +35,37 @@ export function BackButton() {
   );
 }
 
-/** A message's text on one line, for the chats list: links as their text, Markdown's marks and line breaks left out. */
-export function oneLine(text: string): string {
-  return text
-    .replace(/```[^\n]*\n?/g, " ")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[((?:\\.|[^\\\]\n])+)\]\([^)\s]+\)/g, "$1")
-    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/gm, "")
-    .replace(/(\*\*|__|~~|`)/g, "")
-    // italics with one star or underscore (*KADE-101*, _done_), not an escaped one, a star between spaces or snake_case
-    .replace(/(^|[^\\*\w])\*(?=[^\s*])([^*\n]*?[^\s*\\])\*(?![*\w])/gm, "$1$2")
-    .replace(/(^|[^\\_\w])_(?=[^\s_])([^_\n]*?[^\s_\\])_(?![_\w])/gm, "$1$2")
-    .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/** P9's last line: whose message it is and its text. */
-function lastLine(t: Thread): string | null {
-  const text = t.lastText ? oneLine(t.lastText) : "";
-  if (!text) return null;
-  return `${t.lastRole === "user" ? "You" : "The Chief"}: ${text}`;
-}
-
-/** A chat in the list: its title and when, Waiting for your OK while calls wait in it (the desktop's label otherwise), and
- *  the last of your messages and the Chief's (P9). */
-function Row({ t, live }: { t: Thread; live: boolean }) {
-  const calls = (t.pendingActions ?? 0) > 0;
-  const label = calls ? "Waiting for your OK" : chatLabel(t);
-  const last = lastLine(t);
-  return (
-    <a className="phone-th" href={href({ page: "chat", id: t.id })}>
-      <span className="phone-th-top">
-        {live && <span className="pulse" />}
-        <span className="phone-th-title">{t.title}</span>
-        <span className="phone-th-when">{relTime(t.updatedAt)}</span>
-      </span>
-      {label && <span className="phone-th-badge"><span className={`badge ${calls || chatWaits(t) ? "needs" : "outline"}`} title={chatLabelTitle(t)}>{label}</span></span>}
-      {last && <span className="phone-th-last">{last}</span>}
-    </a>
-  );
-}
-
-/** P9: the newest chats, then the Archive. */
-function ChatList({ threads, live }: { threads: Thread[] | null; live: ChatStatus[] }) {
-  const recent = threads ?? [];
-  const none = threads !== null && threads.length === 0;
-  return (
-    <nav className="phone-threads" aria-label="Chats">
-      {none && <div className="empty"><b>No chats yet.</b><span>Start one with New chat.</span></div>}
-      {recent.length > 0 && <div className="nav-label">Recent</div>}
-      {recent.map((t) => <Row key={t.id} t={t} live={live.some((l) => l.threadId === t.id)} />)}
-      {!none && threads !== null && (
-        <a className="phone-th phone-th-archive" href={href({ page: "chats" })} title="Every chat, with a search through their titles and messages">
-          <span className="phone-th-top"><History className="icon" /><span className="phone-th-title">Archive</span></span></a>
-      )}
-    </nav>
-  );
-}
-
-/** `id`: a chat, or NEW_CHAT; none: the list. `item`: what the Chief asked that the address names (#/chat?item=<id>, where a
- *  push goes, HT-7): the chat it asked in, and the next message answers it. `archive`: Chat → Archive (#/chats). `chip`: the
- *  computer chip (GA-397, P3), at the left of the list's top bar, where a chat and the Archive have Back. `band`: the computer
- *  went offline while this was open (P13): the band at the island's top, the page under it at 50 % and every write disabled. */
+/** `id`: an earlier chat, to read; none: the one you write in. `item`: what the Chief asked that the address names
+ *  (#/chat?item=<id>, where a push goes, HT-7): the chat it asked in opens at it, and the next message answers it. `archive`:
+ *  Earlier chats (#/chats). `chip`: the computer chip (GA-397, P3), at the left of the main chat's top bar, where an earlier
+ *  chat and Earlier chats have Back. `band`: the computer went offline while this was open (P13): the band at the island's
+ *  top, the page under it at 50 % and every write disabled. */
 export function PhoneChat({ id: named, item, archive = false, chip, band }: { id?: string; item?: string; archive?: boolean; chip?: ReactNode; band?: ReactNode }) {
   useEffect(() => { watchSteps(); }, []);
-  const { id, finding } = useItemChat(named, item);
+  const asked = useItemChat(named, item);
   const agent = useData(() => chatAgent().then((a) => ({ a })));
-  const threads = useData(() => listChatThreads(RECENT_MAX));
   const live = useChatLive();
   const lead = agent.data?.a ?? null;
-  const fresh = id === NEW_CHAT;
-  const threadId = fresh ? undefined : id;
-  const newest = threads.data ?? [];
-  const listed = threadId ? newest.find((t) => t.id === threadId) : undefined;
-  // a chat older than the 30 newest (from the Archive) is asked for on its own
-  const older = useData(() => (threadId && !listed ? getChatThread(threadId) : Promise.resolve(null)), [threadId, !listed]);
-  const thread = listed ?? (older.data && older.data.id === threadId ? older.data : undefined);
-  // the page stays the same element with the band or without, so a chat keeps its place and its draft under it
+  // The chat you write in, as on the Chat page: asked again once there is a Chief, and `why` it couldn't be had.
+  const main = useData(() => mainChat().then((chat) => ({ withLead: !!lead, chat, why: "" })).catch((e) => ({ withLead: !!lead, chat: null, why: String(e) })), [!!lead]);
+  const mainThread = main.data?.chat ?? null;
+  const mainKnown = !!mainThread || !!main.data?.withLead;
+  const id = archive || asked.finding ? undefined : asked.id ?? mainThread?.id;
+  const onMain = !!id && id === mainThread?.id;
+  const readOnly = !!id && !!mainThread && !onMain;
+  const earlier = useData(() => (readOnly ? getChatThread(id!) : Promise.resolve(null)), [readOnly ? id : null]);
+  const thread = onMain ? mainThread : earlier.data && earlier.data.id === id ? earlier.data : undefined;
+  // whether there are earlier chats, for the link above the main chat's first message: any besides it
+  const newest = useData(() => (onMain ? listChatThreads(2) : Promise.resolve(null)), [onMain]);
+  const hasEarlier = onMain && !!newest.data?.some((t) => t.id !== id);
+  // the page stays the same element with the band or without, so the chat keeps its place and its draft under it
   const body = (inside: ReactNode) => (
     <div className="phone-island">
       {band}
       <div className={`phone-page${band ? " host-gone" : ""}`} inert={band ? true : undefined}>
         {agent.error && <div className="error-banner">{agent.error}</div>}
-        {agent.data && !lead ? <ChatSetup /> : inside}
+        {lead && mainKnown && main.data?.why && <div className="error-banner" role="alert">{main.data.why}</div>}
+        {agent.data && !lead ? <ChatSetup /> : lead && mainKnown && inside}
       </div>
     </div>
   );
@@ -134,29 +73,19 @@ export function PhoneChat({ id: named, item, archive = false, chip, band }: { id
   if (archive) {
     return (
       <>
-        <PhoneTopBar left={<BackButton />} title="Archive" />
-        {body(lead && <ChatArchive live={live} />)}
+        <PhoneTopBar left={<BackButton />} title="Earlier chats" />
+        {body(<ChatArchive live={live} main={mainThread?.id} />)}
       </>
     );
   }
-  if (id || finding) {
-    return (
-      <>
-        <PhoneTopBar left={<BackButton />} title={fresh ? "New chat" : thread?.title ?? ""} />
-        {body(lead && !finding && (
-          // the first message makes the chat: its address takes this step's place, so Back goes to the list
-          <ChatThread threadId={threadId ?? null} thread={thread} agent={lead} item={item}
-            onCreated={(made) => replaceRoute({ page: "chat", id: made })} />
-        ))}
-      </>
-    );
-  }
+  // an earlier chat (also one a push names): Back and its title; the main chat, and while it is found: the chip and Chat
+  const back = readOnly || (!!named && !onMain);
   return (
     <>
-      <PhoneTopBar left={chip} title="Chat">
-        {lead && <a className="btn ghost icon-only" href={href({ page: "chat", id: NEW_CHAT })} aria-label="New chat" title="New chat"><SquarePen className="icon" /></a>}
-      </PhoneTopBar>
-      {body(lead && <ChatList threads={threads.data} live={live} />)}
+      {back ? <PhoneTopBar left={<BackButton />} title={thread?.title ?? ""} /> : <PhoneTopBar left={chip} title="Chat" />}
+      {body(lead && id && (
+        <ChatThread threadId={id} thread={thread} agent={lead} item={item} readOnly={readOnly} earlier={hasEarlier} />
+      ))}
     </>
   );
 }

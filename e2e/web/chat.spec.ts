@@ -70,7 +70,7 @@ test.afterEach(async ({ page }) => {
 async function openChat(page: Page, at = "/") {
   await page.goto(at);
   await expect(page).toHaveURL(/#\/chat/);
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Ask the Chief on PC. @ names a project")).toBeVisible({ timeout: 30_000 });
 }
 
 /** Types `text` in the composer and sends it with Enter. */
@@ -182,7 +182,8 @@ test("the Chief's chat opens on the computer and a message gets the Chief's answ
   const text = unique("Hello from the web app");
   await send(page, text);
   await seeAnswer(page, text);
-  await expect(page).toHaveURL(/#\/chat\/[^/]+$/);
+  // HT-9: the one chat keeps its address: no new chat's
+  await expect(page).toHaveURL(/#\/chat$/);
 
   // PC has the message and the Chief's answer, and the fake Claude Code was asked it
   await expect.poll(async () => (await onPc(request, text))?.answer?.text ?? null, { timeout: 30_000 }).toBe(ANSWER);
@@ -356,11 +357,13 @@ test("every address but the chat's says Open this on a computer, a card link in 
   await expect(page.getByText(ON_A_COMPUTER)).toHaveCount(0);
   await expect(page.locator(".composer-editor")).toHaveCount(0);
   await expect(page.locator("#sidebar")).toHaveCount(0);
-  // back on the chat, the chat again; and the chats' list
+  // back on the chat, the chat again; and Earlier chats (HT-9), with no New chat
   await page.goto("/#/chats");
+  await expect(page.getByRole("searchbox", { name: "Search earlier chats" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(ON_A_COMPUTER)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "New chat", exact: true })).toHaveCount(0);
   await page.goto("/#/chat");
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Ask the Chief on PC. @ names a project")).toBeVisible({ timeout: 30_000 });
 });
 
 test("after a reload the chat opens again, with what was said", async ({ page }) => {

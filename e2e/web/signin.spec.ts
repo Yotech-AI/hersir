@@ -74,7 +74,9 @@ const problems = new WeakMap<Page, string[]>();
 test.beforeEach(async ({ page }) => {
   const seen: string[] = [];
   problems.set(page, seen);
-  page.on("pageerror", (e) => seen.push(`uncaught: ${e.message}`));
+  // WebKit now and then reports "ResizeObserver loop completed with undelivered notifications" as an error: harmless, and not
+  // the app's (as phone.spec.ts). HT-10: the phone now opens on the one chat, whose conversation is measured as it is drawn
+  page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) seen.push(`uncaught: ${e.message}`); });
   await page.exposeFunction("__cspViolation", (v: string) => { seen.push(`CSP: ${v}`); });
   await page.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) => {
@@ -145,26 +147,27 @@ async function addedByPc(page: Page, request: APIRequestContext): Promise<Added>
   return added;
 }
 
-/** The phone's chats list of `host`'s Chief, once it answers: the chip at the top bar's left says `host` is connected,
- *  then Chat and New chat (GA-398's P9 with GA-397's chip). */
+/** The phone's one chat with `host`'s Chief (HT-10), once it answers: the chip at the top bar's left says `host` is
+ *  connected, then Chat, and the chat's message box (GA-398's P10 with GA-397's chip); no New chat. */
 async function chatsOf(page: Page, host = "PC", timeout = 30_000) {
   const top = page.locator(".web-app.phone .phone-top");
-  await expect(top.getByRole("link", { name: "New chat", exact: true })).toBeVisible({ timeout });
+  await expect(page.locator(".web-app.phone .composer-editor")).toBeVisible({ timeout });
+  await expect(top.getByRole("link", { name: "New chat", exact: true })).toHaveCount(0);
   await expect(top.locator(".phone-title")).toHaveText("Chat");
   await expect(top.locator(".web-chip")).toHaveAttribute("aria-label", `${host}: Connected · you work on ${host} now. Your computers`);
   expect(await top.evaluate((e) => e.firstElementChild?.classList.contains("web-chip")), "the chip at the top bar's left").toBe(true);
   await expect(page.locator(".topbar")).toHaveCount(0);
 }
 
-/** New chat in the phone's top bar, `text` with Send (Enter is a new line on the phone), and the Chief's answer. */
+/** `text` with Send in the one chat (Enter is a new line on the phone), and the Chief's answer; the address stays #/chat. */
 async function messageChief(page: Page, text: string, timeout = 30_000) {
-  await page.locator(".phone-top").getByRole("link", { name: "New chat", exact: true }).click();
   await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout });
   await page.locator(".composer-editor .cm-content").click();
   await page.keyboard.type(text);
   await page.locator(".phone-composer-foot").getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout });
-  await expect(page.getByText(ANSWER).last()).toBeVisible({ timeout });
+  await expect(page.locator(".chat-group").last()).toContainText(ANSWER, { timeout });
+  await expect(page).toHaveURL(/#\/chat$/);
 }
 
 /** Signs in and pairs with PC by its typed code: the phone's id. */
@@ -307,7 +310,8 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await expect(page.getByRole("heading", { name: "Sign in to Hersir Cloud" })).toHaveCount(0);
     await page.goto(`${SIGN_IN_PWA}/`);
     await chatsOf(page, "PC");
-    await expect(page.getByRole("navigation", { name: "Chats" }).locator("a.phone-th").filter({ hasText: text })).toHaveCount(1);
+    // HT-10: the one chat, with what was said
+    await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout: 30_000 });
     expect(sent.filter((s) => s.url === `${CLOUD}/api/v1/devices` && s.method === "POST"), "registered once").toHaveLength(1);
   });
 
