@@ -12,9 +12,9 @@ use rusqlite_migration::{M, Migrations};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard};
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 
-pub const SCHEMA_VERSION: i64 = 28;
+pub const SCHEMA_VERSION: i64 = 29;
 
 /// The read-only connections a database file gets for `read`: reads beside the writer and beside each other (a board
 /// check's long read doesn't hold up the window's lists).
@@ -33,6 +33,19 @@ pub struct Db {
     seq: AtomicI64,
     /// The folder the database file is in (Gizai's data folder); None in memory.
     dir: Option<PathBuf>,
+    /// HT-11: how many chat message rows reads and writes of this database have read so far (`message_rows_read`).
+    message_rows: AtomicU64,
+}
+
+thread_local! {
+    /// HT-11: the chat message rows read on this thread since a read or write of a `Db` last ended (`count_message_rows`).
+    static MESSAGE_ROWS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// HT-11: a query read `n` chat message rows. The chat's queries call it for each row they read; the read or write it runs
+/// in adds them to its database's count (`Db::message_rows_read`) when it ends.
+pub(crate) fn count_message_rows(n: u64) {
+    MESSAGE_ROWS.with(|c| c.set(c.get() + n));
 }
 
 /// The read-only connections not in use now, and a wake-up for a read that waits for one.
@@ -117,6 +130,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/0026_remote.sql")),
         M::up(include_str!("../migrations/0027_hersir_result.sql")),
         M::up(include_str!("../migrations/0028_waiting_items.sql")),
+        M::up_with_hook(include_str!("../migrations/0029_one_long_chat.sql"), crate::chat::fill_chat_cards),
     ])
 }
 
@@ -291,6 +305,8 @@ impl Db {
         // way), and the old table's rows must be dropped while other tables still point at them. The rebuild keeps every id.
         conn.pragma_update(None, "foreign_keys", "OFF")?;
         migrations().to_latest(&mut conn)?;
+        // HT-11: rows a migration read (0029 fills chat_cards) count for no read
+        MESSAGE_ROWS.with(|c| c.set(0));
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let me: Option<(String, String)> = conn
             .query_row("SELECT id, name FROM devices WHERE is_self = 1 LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -316,7 +332,8 @@ impl Db {
             }
         };
         let seq: i64 = conn.query_row("SELECT COALESCE(max(seq), 0) FROM changes", [], |r| r.get(0))?;
-        Ok(Db { conn: Mutex::new(conn), readers: None, device_id, counter: AtomicU32::new(0), seq: AtomicI64::new(seq), dir: None })
+        Ok(Db { conn: Mutex::new(conn), readers: None, device_id, counter: AtomicU32::new(0), seq: AtomicI64::new(seq), dir: None,
+                message_rows: AtomicU64::new(0) })
     }
 
     /// GA-344: the change counter: the `seq` of the newest change this database has (0 for none). Every write that logs a
@@ -333,7 +350,9 @@ impl Db {
     pub fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let Some(readers) = &self.readers else {
             let conn = lock(&self.conn);
-            return f(&conn);
+            let out = f(&conn);
+            self.take_message_rows();
+            return out;
         };
         let mut reader = readers.take();
         let conn = reader.conn.as_mut().expect("a reader holds its connection until dropped");
@@ -341,7 +360,23 @@ impl Db {
         let out = f(&tx);
         // it only read: the transaction ends with nothing to keep (dropping it rolls back)
         drop(tx);
+        self.take_message_rows();
         out
+    }
+
+    /// HT-11: how many chat message rows the reads and writes of this database have read since it opened: each row a query of
+    /// `chat` read (its own, a page, a turn's messages, the hand-over's), deleted ones it passed over included. Counted in
+    /// memory only, so a test can measure what opening a chat or sending a message reads.
+    pub fn message_rows_read(&self) -> u64 {
+        self.message_rows.load(Ordering::SeqCst)
+    }
+
+    /// Adds the message rows this thread's read or write read (`count_message_rows`) to this database's count.
+    fn take_message_rows(&self) {
+        let n = MESSAGE_ROWS.with(|c| c.replace(0));
+        if n > 0 {
+            self.message_rows.fetch_add(n, Ordering::SeqCst);
+        }
     }
 
     /// SQLite's `PRAGMA optimize` on the writer: it gathers the query planner's statistics again (ANALYZE) for the tables
@@ -363,7 +398,9 @@ impl Db {
                 counter: &self.counter,
                 logged: Cell::new(false),
             };
-            let out = f(&mut w)?;
+            let out = f(&mut w);
+            self.take_message_rows();
+            let out = out?;
             let logged = w.logged.get();
             w.tx.commit()?;
             (out, logged)

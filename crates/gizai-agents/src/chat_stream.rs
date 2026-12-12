@@ -15,7 +15,13 @@ pub enum ChatEvent {
     Text { text: String },
     ToolUse { id: String, name: String, input: Value },
     ToolResult { tool_use_id: String, is_error: bool, text: String },
-    Result { is_error: bool, subtype: String, text: String, cost_usd: Option<f64>, input_tokens: i64, output_tokens: i64, num_turns: i64 },
+    /// `input_tokens` counts cache reads and writes too; HT-11: `cache_read_tokens` is the part read from the prompt cache, and
+    /// `context_window` the model's room in tokens, when the line says (`modelUsage`'s `contextWindow`, the largest there).
+    Result { is_error: bool, subtype: String, text: String, cost_usd: Option<f64>, input_tokens: i64, output_tokens: i64, num_turns: i64,
+             cache_read_tokens: i64, context_window: Option<i64> },
+    /// HT-11: an answer's message from the model with its usage: how many tokens the session's context held for that call (its
+    /// input, cache reads and writes, and output). The last one in an answer says how full the context is after it.
+    Context { tokens: i64 },
     /// `rate_limit_event`: what Claude Code last heard of the account's subscription limits (`rate_limit_info`, as it wrote
     /// it), kept for the turn's coding CLI (`gizai_core::limits`).
     Limits { info: Value },
@@ -64,11 +70,21 @@ pub fn parse_line(line: &str) -> Vec<ChatEvent> {
         }
         // Claude Code writes some of its own notices ("Not logged in") as a synthetic assistant message: not an answer.
         "assistant" if v.pointer("/message/model").and_then(Value::as_str) == Some("<synthetic>") => vec![ChatEvent::Other { raw_type: "synthetic".into() }],
-        "assistant" => blocks().iter().filter_map(|b| match b.get("type").and_then(Value::as_str) {
-            Some("text") => Some(ChatEvent::Text { text: s(&b["text"]) }),
-            Some("tool_use") => Some(ChatEvent::ToolUse { id: s(&b["id"]), name: s(&b["name"]), input: b.get("input").cloned().unwrap_or(Value::Null) }),
-            _ => None,
-        }).collect(),
+        "assistant" => {
+            let mut out: Vec<ChatEvent> = blocks().iter().filter_map(|b| match b.get("type").and_then(Value::as_str) {
+                Some("text") => Some(ChatEvent::Text { text: s(&b["text"]) }),
+                Some("tool_use") => Some(ChatEvent::ToolUse { id: s(&b["id"]), name: s(&b["name"]), input: b.get("input").cloned().unwrap_or(Value::Null) }),
+                _ => None,
+            }).collect();
+            if let Some(u) = v.pointer("/message/usage").filter(|u| u.is_object()) {
+                let n = |k: &str| u.get(k).and_then(Value::as_i64).unwrap_or(0);
+                let tokens = n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens") + n("output_tokens");
+                if tokens > 0 {
+                    out.push(ChatEvent::Context { tokens });
+                }
+            }
+            out
+        }
         "user" => blocks().iter()
             .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
             .map(|b| ChatEvent::ToolResult {
@@ -87,6 +103,9 @@ pub fn parse_line(line: &str) -> Vec<ChatEvent> {
                 input_tokens: n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens"),
                 output_tokens: n("output_tokens"),
                 num_turns: v.get("num_turns").and_then(Value::as_i64).unwrap_or(0),
+                cache_read_tokens: n("cache_read_input_tokens"),
+                context_window: v.get("modelUsage").and_then(Value::as_object)
+                    .and_then(|m| m.values().filter_map(|u| u.get("contextWindow").and_then(Value::as_i64)).filter(|w| *w > 0).max()),
                 subtype,
             }]
         }

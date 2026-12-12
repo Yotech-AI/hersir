@@ -335,9 +335,11 @@ fn the_agent_is_done_at_a_result_or_a_text_with_a_result_line_that_parses() {
         assert_eq!(ChatEvent::Text { text: text.into() }.is_result(), done, "{text}");
     }
     for is_error in [false, true] {
-        let r = RunEvent::Result { is_error, subtype: "success".into(), text: String::new(), cost_usd: None, input_tokens: 0, output_tokens: 0, num_turns: 1 };
+        let r = RunEvent::Result { is_error, subtype: "success".into(), text: String::new(), cost_usd: None, input_tokens: 0, output_tokens: 0, num_turns: 1,
+                                   cache_read_tokens: 0 };
         assert!(r.is_result());
-        let c = ChatEvent::Result { is_error, subtype: "success".into(), text: String::new(), cost_usd: None, input_tokens: 0, output_tokens: 0, num_turns: 1 };
+        let c = ChatEvent::Result { is_error, subtype: "success".into(), text: String::new(), cost_usd: None, input_tokens: 0, output_tokens: 0, num_turns: 1,
+                                    cache_read_tokens: 0, context_window: None };
         assert!(c.is_result());
     }
     assert!(!RunEvent::ToolUse { name: "Bash".into(), summary: line.into() }.is_result());

@@ -17,6 +17,15 @@ export function formatTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(1)}M`;
 }
 
+/** HT-11: "80% from cache": the share of a run's input tokens its CLI read from the prompt cache, or null when it read none
+ *  (or didn't say). Under 1% that isn't 0 reads "<1% from cache". */
+export function fromCache(r: { inputTokens: number; cacheReadTokens?: number | null }): string | null {
+  const cached = r.cacheReadTokens ?? 0;
+  if (cached <= 0 || r.inputTokens <= 0) return null;
+  const pct = Math.min(100, Math.round((cached / r.inputTokens) * 100));
+  return pct < 1 ? "<1% from cache" : `${pct}% from cache`;
+}
+
 export function elapsed(from: number, to: number): string {
   const s = Math.max(0, Math.round((to - from) / 1000));
   if (s < 60) return `${s}s`;

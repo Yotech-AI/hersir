@@ -892,6 +892,8 @@ const MSG_SELECT: &str = "SELECT m.id, m.thread_id, m.role, m.author_actor_id, a
     FROM chat_messages m LEFT JOIN actors a ON a.id = m.author_actor_id";
 
 fn msg_row(r: &rusqlite::Row) -> rusqlite::Result<ChatMessage> {
+    // HT-11: every message row a query reads is counted (`Db::message_rows_read`)
+    crate::db::count_message_rows(1);
     let (tool, meta): (Option<String>, Option<String>) = (r.get(8)?, r.get(10)?);
     let meta: Option<Value> = meta.and_then(|t| serde_json::from_str(&t).ok());
     let body_md: Option<String> = r.get(5)?;
@@ -935,6 +937,67 @@ pub fn messages(db: &Db, thread_id: &str) -> Result<Vec<ChatMessage>> {
         }
         with_item_tasks(c, &mut msgs)?;
         Ok(msgs)
+    })
+}
+
+/// HT-11: the last `limit` messages of a chat (every kind: yours, the Chief's, tool calls and notes), in the order they were
+/// written, deleted ones left out, each with its files, as `messages` gives them. A turn reads the conversation before it
+/// with this, and a new session's hand-over: the main chat goes on for months, so they don't read the whole of it.
+pub fn recent(db: &Db, thread_id: &str, limit: usize) -> Result<Vec<ChatMessage>> {
+    db.read(|c| {
+        let mut st = c.prepare_cached(&format!("{MSG_SELECT} WHERE m.thread_id=?1 AND m.deleted_at IS NULL ORDER BY m.rowid DESC LIMIT ?2"))?;
+        let mut msgs = st.query_map(rusqlite::params![thread_id, limit as i64], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        msgs.reverse();
+        with_files(c, &mut msgs)?;
+        with_item_tasks(c, &mut msgs)?;
+        Ok(msgs)
+    })
+}
+
+/// HT-11: the messages `ids` of a chat, in the order they were written, deleted ones and those of other chats left out, each
+/// with its files, as `messages` gives them: a turn's own messages, without reading the rest of the chat.
+pub fn messages_by_id(db: &Db, thread_id: &str, ids: &[String]) -> Result<Vec<ChatMessage>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    db.read(|c| {
+        // `+m.thread_id`: SQLite finds them by id, never by walking the chat's index
+        let mut st = c.prepare_cached(&format!("{MSG_SELECT} WHERE m.id IN (SELECT value FROM json_each(?2)) AND +m.thread_id=?1 AND m.deleted_at IS NULL
+                                                ORDER BY m.rowid"))?;
+        let mut msgs = st.query_map(rusqlite::params![thread_id, serde_json::to_string(ids)?], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        with_files(c, &mut msgs)?;
+        with_item_tasks(c, &mut msgs)?;
+        Ok(msgs)
+    })
+}
+
+/// HT-11: your messages in the chat (sent, not deleted) whose text holds one of `needles` (empty ones are skipped), in the
+/// order written: only those are read, not the whole chat.
+pub fn user_messages_holding(db: &Db, thread_id: &str, needles: &[&str]) -> Result<Vec<ChatMessage>> {
+    let needles: Vec<&str> = needles.iter().copied().filter(|n| !n.is_empty()).collect();
+    if needles.is_empty() {
+        return Ok(vec![]);
+    }
+    db.read(|c| {
+        let mut st = c.prepare_cached(&format!("{MSG_SELECT} WHERE m.thread_id=?1 AND m.deleted_at IS NULL AND m.role = 'user'
+                                                AND EXISTS (SELECT 1 FROM json_each(?2) j WHERE instr(m.body_md, j.value) > 0) ORDER BY m.rowid"))?;
+        let mut msgs = st.query_map(rusqlite::params![thread_id, serde_json::to_string(&needles)?], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        with_item_tasks(c, &mut msgs)?;
+        Ok(msgs)
+    })
+}
+
+/// HT-11: whether the chat has a message of yours or of the Chief's with text before the message `before` (its id; None: at
+/// all), deleted ones left out: one look, not a read of the chat.
+pub fn has_conversation(db: &Db, thread_id: &str, before: Option<&str>) -> Result<bool> {
+    db.read(|c| {
+        let at: i64 = match before {
+            Some(id) => c.query_row("SELECT rowid FROM chat_messages WHERE id=?1 AND thread_id=?2", [id, thread_id], |r| r.get(0)).optional()?
+                .unwrap_or(i64::MAX),
+            None => i64::MAX,
+        };
+        Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM chat_messages WHERE thread_id=?1 AND deleted_at IS NULL AND role IN ('user', 'agent') AND rowid < ?2)",
+                       rusqlite::params![thread_id, at], |r| r.get(0))?)
     })
 }
 
@@ -1065,14 +1128,10 @@ fn with_files(c: &rusqlite::Connection, msgs: &mut [ChatMessage]) -> Result<()> 
 /// GA-420: the cards the Chief's messages link anywhere in a chat (`MessagesPage::linked_cards`): of its messages that
 /// aren't yours, a tool's or a system note, in the order written, each card once, as the Chat page's `linkedCards()`
 /// (src/lib/chatOpen.ts) finds them in those messages' text.
+/// HT-11: read from `chat_cards`, kept as each message is written (`keep_cards`), so no message is read for them.
 fn chat_linked_cards(c: &rusqlite::Connection, thread_id: &str) -> Result<Vec<String>> {
-    let mut st = c.prepare("SELECT body_md FROM chat_messages WHERE thread_id=?1 AND deleted_at IS NULL AND role NOT IN ('user', 'tool', 'system')
-                              AND (instr(body_md, 'hersir:task/') > 0 OR instr(body_md, 'gizai:task/') > 0) ORDER BY rowid")?;
-    let mut out = vec![];
-    for body in st.query_map([thread_id], |r| r.get::<_, String>(0))? {
-        linked_cards_in(&body?, &mut out);
-    }
-    Ok(out)
+    let mut st = c.prepare_cached("SELECT task_id FROM chat_cards WHERE thread_id=?1 AND kind='link' GROUP BY task_id ORDER BY min(rowid)")?;
+    Ok(st.query_map([thread_id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// GA-420: the cards a text (Markdown) links with task chips, added to `out` in order, each once, in upper case: as
@@ -1199,11 +1258,62 @@ const HOLDING: [&str; 6] = ["mcp__hersir__create_task", "mcp__hersir__move_task"
 
 /// GA-420: each tool message in a chat whose result put a card on the waiting-for-OK hold, in the order written
 /// (`MessagesPage::held`, `hold_of`).
+/// HT-11: only the messages `chat_cards` names as holds are read, not the whole chat.
 fn chat_holds(c: &rusqlite::Connection, thread_id: &str) -> Result<Vec<ChatMessage>> {
-    let mut st = c.prepare(&format!("{MSG_SELECT} WHERE m.thread_id=?1 AND m.deleted_at IS NULL AND m.role = 'tool' AND m.tool_name IN ('{}')
-                                      AND instr(m.tool_json, 'on_hold') > 0 ORDER BY m.rowid", HOLDING.join("', '")))?;
+    // `+m.thread_id`: SQLite finds them by id, never by walking the chat's index
+    let mut st = c.prepare_cached(&format!("{MSG_SELECT} WHERE m.id IN (SELECT message_id FROM chat_cards WHERE thread_id=?1 AND kind='hold')
+                                             AND +m.thread_id=?1 AND m.deleted_at IS NULL ORDER BY m.rowid"))?;
     let msgs = st.query_map([thread_id], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(msgs.iter().filter_map(hold_of).collect())
+}
+
+/// HT-11: each tool message in the chat whose result put a card on the waiting-for-OK hold, in the order written, as a page
+/// gives them (`MessagesPage::held`): read from `chat_cards`, not from the whole chat.
+pub fn held_calls(db: &Db, thread_id: &str) -> Result<Vec<ChatMessage>> {
+    db.read(|c| chat_holds(c, thread_id))
+}
+
+/// HT-11: the card a tool message's result put on the waiting-for-OK hold (its id), as `hold_of` finds it; None for any other.
+fn held_card(m: &ChatMessage) -> Option<String> {
+    let kept = hold_of(m)?;
+    let result: Value = serde_json::from_str(kept.tool.as_ref()?.get("result")?.as_str()?).ok()?;
+    Some(result.pointer("/task/id")?.as_str()?.to_string())
+}
+
+/// HT-11: the rows of `chat_cards` for a message as it is now: the cards it links (the Chief's messages, as
+/// `chat_linked_cards` read them before: not yours, a tool's or a note), or the card its result put on hold (`held_card`).
+/// Its rows from before go first, so a tool's result written later (`set_tool_result`) counts as it is then.
+fn keep_cards(c: &rusqlite::Connection, m: &ChatMessage) -> Result<()> {
+    c.execute("DELETE FROM chat_cards WHERE message_id=?1", [&m.id])?;
+    let mut rows: Vec<(String, &str)> = vec![];
+    if !["user", "tool", "system"].contains(&m.role.as_str()) && let Some(body) = &m.body_md {
+        let mut linked = vec![];
+        linked_cards_in(body, &mut linked);
+        rows.extend(linked.into_iter().map(|id| (id, "link")));
+    }
+    if let Some(card) = held_card(m) {
+        rows.push((card, "hold"));
+    }
+    let mut st = c.prepare_cached("INSERT OR IGNORE INTO chat_cards(thread_id, task_id, message_id, kind) VALUES (?1, ?2, ?3, ?4)")?;
+    for (task, kind) in rows {
+        st.execute(rusqlite::params![m.thread_id, task, m.id, kind])?;
+    }
+    Ok(())
+}
+
+/// HT-11, once, in migration 0029: `chat_cards` gets the cards of the messages there are, in the order they were written: the
+/// Chief's messages that link a card and the calls of the tools that put one on hold, deleted ones left out.
+pub(crate) fn fill_chat_cards(tx: &rusqlite::Transaction) -> rusqlite_migration::HookResult {
+    let msgs: Vec<ChatMessage> = {
+        let mut st = tx.prepare(&format!("{MSG_SELECT} WHERE m.deleted_at IS NULL AND (
+            (m.role NOT IN ('user', 'tool', 'system') AND (instr(m.body_md, 'hersir:task/') > 0 OR instr(m.body_md, 'gizai:task/') > 0))
+            OR (m.role = 'tool' AND m.tool_name IN ('{}') AND instr(m.tool_json, 'on_hold') > 0)) ORDER BY m.rowid", HOLDING.join("', '")))?;
+        st.query_map([], msg_row)?.collect::<rusqlite::Result<_>>()?
+    };
+    for m in &msgs {
+        keep_cards(tx, m).map_err(|e| rusqlite_migration::HookError::Hook(e.to_string()))?;
+    }
+    Ok(())
 }
 
 /// Whether JavaScript counts a JSON value as true.
@@ -1248,8 +1358,17 @@ fn hold_of(m: &ChatMessage) -> Option<ChatMessage> {
 }
 
 /// The files you added to your messages in a chat (sent ones, not those still queued), oldest first.
+/// HT-11: read from the files, not from every message of the chat.
 pub fn thread_files(db: &Db, thread_id: &str) -> Result<Vec<FileRow>> {
-    Ok(messages(db, thread_id)?.into_iter().filter(|m| m.role == "user").flat_map(|m| m.files).collect())
+    db.read(|c| {
+        let mut fs = c.prepare_cached(&format!(
+            "SELECT {} FROM files f JOIN chat_messages m ON m.id = f.owner_id
+             WHERE f.owner_type = ?1 AND f.deleted_at IS NULL AND m.thread_id = ?2 AND m.role = 'user' AND m.deleted_at IS NULL
+             ORDER BY m.rowid, f.created_at, f.rowid", files::ROW_COLS.split(',').map(|c| format!("f.{}", c.trim())).collect::<Vec<_>>().join(", ")))?;
+        Ok(fs.query_map([FILE_OWNER, thread_id], |r| Ok(FileRow { id: r.get(0)?, name: r.get(1)?, mime: r.get(2)?, size_bytes: r.get(3)?,
+                                                                   sha256: r.get(4)?, created_at: r.get(5)? }))?
+            .collect::<rusqlite::Result<_>>()?)
+    })
 }
 
 fn get_message(c: &rusqlite::Connection, id: &str) -> Result<ChatMessage> {
@@ -1302,6 +1421,14 @@ pub(crate) fn insert_message(w: &Writer, m: &NewMessage) -> Result<String> {
     for b in &m.files {
         files::insert(w, m.author_id.as_deref(), FILE_OWNER, &id, b)?;
     }
+    // HT-11: the cards it links, or the card its result put on hold, go in chat_cards (`keep_cards`)
+    let links = m.body_md.as_deref().is_some_and(|b| b.contains("hersir:task/") || b.contains("gizai:task/"));
+    let holds = m.tool_name.as_deref().is_some_and(|t| HOLDING.contains(&t)) && m.tool.as_ref().is_some_and(|t| t.get("result").is_some());
+    if links || holds {
+        keep_cards(c, &ChatMessage { id: id.clone(), thread_id: m.thread_id.clone(), role: m.role.clone(), author_id: None, author_name: None,
+                                     body_md: m.body_md.clone(), run_id: None, tool_name: m.tool_name.clone(), tool: m.tool.clone(), created_at: now,
+                                     meta: None, files: vec![], item: None })?;
+    }
     Ok(id)
 }
 
@@ -1315,7 +1442,10 @@ pub fn set_tool_result(db: &Db, message_id: &str, text: &str, is_error: bool) ->
         tool["isError"] = Value::Bool(is_error);
         c.execute("UPDATE chat_messages SET tool_json=?2 WHERE id=?1", rusqlite::params![message_id, tool.to_string()])?;
         w.update("chat_messages", message_id, serde_json::json!({"tool_result": true, "is_error": is_error}))?;
-        get_message(c, message_id)
+        let msg = get_message(c, message_id)?;
+        // HT-11: a hold its result put on a card goes in chat_cards, and one a result before it put there goes
+        keep_cards(c, &msg)?;
+        Ok(msg)
     })
 }
 
@@ -1344,7 +1474,71 @@ pub fn record_session_on(db: &Db, thread_id: &str, session_id: &str, cli: &str, 
 /// Forgets the thread's session (it can't be resumed): the next turn starts a new one.
 pub fn reset_session(db: &Db, thread_id: &str) -> Result<()> {
     db.write(None, |w| {
-        w.conn().execute("UPDATE chat_threads SET session_id=NULL, session_cli=NULL, cost_usd_micros=0, input_tokens=0, output_tokens=0 WHERE id=?1", [thread_id])?;
+        w.conn().execute("UPDATE chat_threads SET session_id=NULL, session_cli=NULL, cost_usd_micros=0, input_tokens=0, output_tokens=0,
+                          session_at=NULL, session_context=NULL, session_window=NULL, told_day=NULL, told_memory=NULL WHERE id=?1", [thread_id])?;
+        Ok(())
+    })
+}
+
+/// HT-11 (A11): a chat's CLI session after its last answer, and what it was last told in a message (the Chief's system prompt
+/// stays the same from turn to turn, so the CLI's prompt cache holds).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionState {
+    /// When its last answer ended (Unix ms); None: no answer recorded yet.
+    pub at: Option<i64>,
+    /// How many tokens its context held after that answer (its last call to the model: input, cache and output).
+    pub context_tokens: Option<i64>,
+    /// How many tokens the model has room for (its context window).
+    pub window: Option<i64>,
+    /// The date (YYYY-MM-DD, UTC) a message last told it.
+    pub told_day: Option<String>,
+    /// The fingerprint of the Memory block a message last gave it.
+    pub told_memory: Option<String>,
+}
+
+/// HT-11: after this long without an answer, the next message starts a new session (A11): 12 hours.
+pub const RENEW_AFTER_MS: i64 = 12 * 60 * 60 * 1000;
+/// HT-11: once an answer filled more than this share of the model's context (per cent), the next message starts a new
+/// session (A11).
+pub const RENEW_AT_PERCENT: i64 = 60;
+
+/// HT-11: why the next message starts a new session instead of resuming it (A11), or None: it resumes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Renew {
+    /// Its last answer ended more than `RENEW_AFTER_MS` before `now`.
+    Quiet,
+    /// Its last answer filled more than `RENEW_AT_PERCENT` of the model's context.
+    Full,
+}
+
+impl SessionState {
+    /// Whether a message at `now` renews the session (A11). A session without a recorded answer resumes.
+    pub fn renew(&self, now: i64) -> Option<Renew> {
+        if self.at.is_some_and(|at| now - at > RENEW_AFTER_MS) {
+            return Some(Renew::Quiet);
+        }
+        match (self.context_tokens, self.window) {
+            (Some(used), Some(room)) if room > 0 && used.saturating_mul(100) > room.saturating_mul(RENEW_AT_PERCENT) => Some(Renew::Full),
+            _ => None,
+        }
+    }
+}
+
+/// HT-11: the chat's session state (`SessionState`); all None for a chat that isn't there.
+pub fn session_state(db: &Db, thread_id: &str) -> Result<SessionState> {
+    db.read(|c| Ok(c.query_row("SELECT session_at, session_context, session_window, told_day, told_memory FROM chat_threads WHERE id=?1", [thread_id],
+                               |r| Ok(SessionState { at: r.get(0)?, context_tokens: r.get(1)?, window: r.get(2)?, told_day: r.get(3)?, told_memory: r.get(4)? }))
+        .optional()?.unwrap_or_default()))
+}
+
+/// HT-11: after an answer whose session started: its state as `state` has it, kept for the next message (`renew`, and what it
+/// was told).
+pub fn record_session_state(db: &Db, thread_id: &str, state: &SessionState) -> Result<()> {
+    db.write(None, |w| {
+        w.conn().execute("UPDATE chat_threads SET session_at=?2, session_context=?3, session_window=?4,
+                          told_day=?5, told_memory=?6 WHERE id=?1",
+                         rusqlite::params![thread_id, state.at, state.context_tokens, state.window, state.told_day, state.told_memory])?;
         Ok(())
     })
 }

@@ -683,7 +683,7 @@ fn text_of(v: &Value, key: &str) -> String {
 }
 
 fn result(is_error: bool, subtype: &str, text: String, input_tokens: i64, output_tokens: i64) -> RunEvent {
-    RunEvent::Result { is_error, subtype: subtype.into(), text, cost_usd: None, input_tokens, output_tokens, num_turns: 1 }
+    RunEvent::Result { is_error, subtype: subtype.into(), text, cost_usd: None, input_tokens, output_tokens, num_turns: 1, cache_read_tokens: 0 }
 }
 
 /// `codex exec --json`: thread.started, item.started/completed (agent_message, command_execution, file_change,

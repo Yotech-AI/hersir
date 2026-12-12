@@ -1396,15 +1396,14 @@ fn allowed_attachment(cx: &Cx, raw: &str, path: &std::path::Path) -> Result<(), 
                             one. Nothing was attached: the user can attach it themselves in Hersir."));
     }
     let named = cx.thread.is_some_and(|t| {
-        let all = gizai_core::chat::messages(cx.db(), t).unwrap_or_default();
+        // HT-11: only the user's messages that hold the path are read, not the whole chat
+        let (real, path) = (real.to_string_lossy(), path.to_string_lossy());
+        let holding = gizai_core::chat::user_messages_holding(cx.db(), t, &[raw, &real, &path]).unwrap_or_default();
         let ready = |m: &gizai_core::chat::ChatMessage| gizai_core::chat::answers(m.meta.as_ref())
-            .and_then(|id| all.iter().find(|i| i.id == id)?.item.as_ref())
-            .is_some_and(|i| i.answers.iter().any(|a| Some(a.as_str()) == m.body_md.as_deref()));
-        all.iter()
-            // Saved as the user's, a message from Claude Desktop (ask_chief) still isn't one they typed (GA-351).
-            .filter(|m| m.role == "user" && !m.from_desktop() && !ready(m))
-            .filter_map(|m| m.body_md.as_deref())
-            .any(|b| b.contains(raw) || b.contains(&*real.to_string_lossy()) || b.contains(&*path.to_string_lossy()))
+            .and_then(|id| gizai_core::chat::item(cx.db(), id).ok())
+            .is_some_and(|i| i.ask.answers.iter().any(|a| Some(a.as_str()) == m.body_md.as_deref()));
+        // Saved as the user's, a message from Claude Desktop (ask_chief) still isn't one they typed (GA-351).
+        holding.iter().any(|m| !m.from_desktop() && !ready(m))
     });
     let added = cx.thread.is_some_and(|t| {
         gizai_core::chat::thread_files(cx.db(), t).unwrap_or_default().iter()

@@ -4,8 +4,8 @@
 //!
 //! - The cost is the CLI's own estimate at API prices (Claude Code's `total_cost_usd`), not a bill: on a subscription it is
 //!   not what gets paid.
-//! - Input tokens include cache reads and writes: the stream parsers add them up, so `cache_read_tokens` and
-//!   `cache_write_tokens` stay empty.
+//! - Input tokens include cache reads and writes: the stream parsers add them up. HT-11: `cache_read_tokens` says what part
+//!   of them came from the prompt cache (a run's details show the share); `cache_write_tokens` stays empty.
 //! - A run with tokens but no cost has an unknown cost, not $0: Codex, Gemini and Other CLIs report no cost (their runs
 //!   save 0), while Claude Code always reports one, and tokens always cost something.
 //! - Days and months are UTC, like the agents' monthly budgets (`runs::month_start_ms`).

@@ -513,6 +513,9 @@ pub struct Run {
     /// GA-70: a Chief's run on a question (trigger `question`, no card of its own): the card the question is on.
     #[serde(default)]
     pub question_task_id: Option<String>,
+    /// HT-11: how many of its input tokens the CLI read from its prompt cache (part of `input_tokens`; 0 when it didn't say).
+    #[serde(default)]
+    pub cache_read_tokens: i64,
 }
 
 /// A tool call a headless run's CLI refused: the tool, what it asked for (the command, the file) and why, when the CLI

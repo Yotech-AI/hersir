@@ -15,7 +15,7 @@ const COLS: &str = "r.id, r.agent_actor_id, a.name, r.task_id, r.role_key, r.tri
                     COALESCE((SELECT f.refused_json FROM run_refusals f WHERE f.run_id = r.id), '[]'), r.nudged,
                     json_extract(r.outcome_json, '$.run_for_me'), r.memory_json, json_extract(r.outcome_json, '$.lead'),
                     (SELECT l.cost_usd_micros FROM runs l WHERE l.id = json_extract(r.outcome_json, '$.lead.run')),
-                    CASE WHEN r.trigger = 'approval' THEN json_extract(r.outcome_json, '$.task') END";
+                    CASE WHEN r.trigger = 'approval' THEN json_extract(r.outcome_json, '$.task') END, COALESCE(r.cache_read_tokens,0)";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Run> {
     let nudged = r.get::<_, i64>(25)? != 0;
@@ -31,6 +31,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Run> {
         memory: r.get::<_, Option<String>>(27)?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default(),
         lead: crate::questions::lead_of(r.get(28)?, r.get(29)?),
         question_task_id: r.get(30)?,
+        cache_read_tokens: r.get(31)?,
     })
 }
 
@@ -149,6 +150,15 @@ pub fn create_chat_on(db: &Db, agent_id: &str, thread_id: &str, cli: Option<&str
 }
 
 /// Records the end of a chat turn: like `finish`, but a chat turn has no task outcome.
+/// HT-11: how many of the run's input tokens its CLI read from the prompt cache (part of `input_tokens`), once it has ended:
+/// its details say what share that is.
+pub fn set_cache_reads(db: &Db, run_id: &str, tokens: i64) -> Result<()> {
+    db.write(None, |w| {
+        w.conn().execute("UPDATE runs SET cache_read_tokens=?2 WHERE id=?1", rusqlite::params![run_id, tokens.max(0)])?;
+        Ok(())
+    })
+}
+
 pub fn finish_chat(db: &Db, run_id: &str, status: &str, cost_usd_micros: i64, input_tokens: i64, output_tokens: i64, error: Option<&str>) -> Result<()> {
     if !["succeeded", "failed", "cancelled", "timed_out"].contains(&status) {
         return Err(Error::Invalid(format!("a run can't finish as {status}")));

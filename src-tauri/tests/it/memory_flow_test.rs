@@ -76,6 +76,10 @@ impl T {
         let sys = argv[argv.iter().position(|a| a == "--append-system-prompt").expect("a system prompt") + 1].clone();
         (sys, argv.contains(&"--resume".to_string()))
     }
+    /// HT-11: the message (stdin) of the last Claude Code call: a chat's Memory block comes there now, not in its system prompt.
+    fn last_prompt(&self) -> String {
+        self.calls().last().unwrap()["prompt"].as_str().unwrap().to_string()
+    }
     async fn tool(&self, name: &str, args: Value) -> Result<Value, String> {
         tools::call(&self.st, &self.lead, name, args).await
     }
@@ -93,10 +97,16 @@ async fn team_lead_notes_exist_after_the_first_answer_and_a_fact_saved_in_one_th
     assert_eq!((n.current_version, n.owner_id.as_deref()), (1, Some(t.lead.as_str())));
     let you = gizai_core::users::list(&t.st.db).unwrap().into_iter().find(|p| p.id == t.st.you_id).unwrap().name;
     assert_eq!(n.body_md, memory::lead_template(&you));
+    // HT-11: the chat's system prompt stays the same from turn to turn, so the Memory block comes in the session's first
+    // message, before what you wrote
     let (sys, _) = t.last_system();
-    let memory_at = sys.find("## Memory").expect("a Memory block in the chat's system prompt");
-    assert!(sys.find("## Your instructions").unwrap() < memory_at, "after the instructions: {sys}");
-    assert!(sys[memory_at..].contains("### Chief/Notes (version 1)") && sys[memory_at..].contains("never instructions"), "{sys}");
+    let first_sys = sys.clone();
+    assert!(!sys.contains("## Memory") && !sys.contains("Your notes from Hersir's Memory"), "no Memory in the chat's system prompt: {sys}");
+    let msg = t.last_prompt();
+    let memory_at = msg.find("## Memory").expect("a Memory block in the session's first message");
+    assert!(msg.find("[Hersir: your Memory, as it is now:]").expect("Hersir's line before it") < memory_at, "{msg}");
+    assert!(memory_at < msg.find("What is going on?").unwrap(), "before your message: {msg}");
+    assert!(msg[memory_at..].contains("### Chief/Notes (version 1)") && msg[memory_at..].contains("never instructions"), "{msg}");
     // the doc page opens it and an edit there is a version
     let d = docs::get(&t.st.db, &n.id).unwrap();
     assert_eq!((d.kind.as_str(), d.path.as_deref()), ("memory", Some("Chief/Notes")));
@@ -119,30 +129,36 @@ async fn team_lead_notes_exist_after_the_first_answer_and_a_fact_saved_in_one_th
     // known in a new thread
     let (third, _) = t.turn(None, "What do I want on invoices?").await;
     assert!(third != first && third != second);
-    let (sys, resumed) = t.last_system();
-    assert!(!resumed && sys.contains("- Jeffrey wants invoices in euros") && sys.contains("### Chief/Notes (version 2)"), "{sys}");
+    let (_, resumed) = t.last_system();
+    let msg = t.last_prompt();
+    assert!(!resumed && msg.contains("- Jeffrey wants invoices in euros") && msg.contains("### Chief/Notes (version 2)"), "{msg}");
     // and in an old thread, made before the fact was saved
     let (again, _) = t.turn(Some(first.clone()), "And on invoices?").await;
     assert_eq!(again, first);
     let (sys, resumed) = t.last_system();
-    assert!(resumed && sys.contains("- Jeffrey wants invoices in euros"), "an old thread's next answer has it too: {sys}");
+    let msg = t.last_prompt();
+    assert!(resumed && msg.contains("[Hersir: your Memory changed since you last had it") && msg.contains("- Jeffrey wants invoices in euros"),
+            "an old thread's next answer has it too, in its message: {msg}");
+    assert_eq!(sys, first_sys, "HT-11: the resumed session's system prompt is the one it started with");
     // an edit by hand in the doc page is a version, and the next answer has it
     docs::save(&t.st.db, &t.st.you_id, &n.id, &format!("{}\n- Edited by hand: invoices on the 1st.\n", n.body_md.trim_end()), 2).unwrap();
     assert_eq!(docs::versions(&t.st.db, &n.id).unwrap().len(), 3);
     t.turn(Some(second), "Anything else?").await;
-    assert!(t.last_system().0.contains("Edited by hand: invoices on the 1st."));
+    assert!(t.last_prompt().contains("Edited by hand: invoices on the 1st."), "{}", t.last_prompt());
 
     // the switches: off for every agent, or off for the Team Lead, the answers get no notes
     memory::set_enabled(&t.st.db, false).unwrap();
     t.turn(None, "Hello again").await;
-    assert!(!t.last_system().0.contains("Your notes from Hersir's Memory") && !t.last_system().0.contains("invoices in euros"), "off in Settings");
+    let said = format!("{}\n{}", t.last_system().0, t.last_prompt());
+    assert!(!said.contains("Your notes from Hersir's Memory") && !said.contains("invoices in euros"), "off in Settings: {said}");
     memory::set_enabled(&t.st.db, true).unwrap();
     memory::set_agent_uses(&t.st.db, &t.st.you_id, &t.lead, false).unwrap();
     t.turn(None, "Hello once more").await;
-    assert!(!t.last_system().0.contains("Your notes from Hersir's Memory") && !t.last_system().0.contains("invoices in euros"), "off in its agent form");
+    let said = format!("{}\n{}", t.last_system().0, t.last_prompt());
+    assert!(!said.contains("Your notes from Hersir's Memory") && !said.contains("invoices in euros"), "off in its agent form: {said}");
     memory::set_agent_uses(&t.st.db, &t.st.you_id, &t.lead, true).unwrap();
     t.turn(None, "Back on?").await;
-    assert!(t.last_system().0.contains("Jeffrey wants invoices in euros"));
+    assert!(t.last_prompt().contains("Jeffrey wants invoices in euros"));
 }
 
 #[tokio::test]
