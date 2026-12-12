@@ -50,11 +50,14 @@ export function StatusBar({ compact = false }: { compact?: boolean }) {
   const now = useNow();
   const room = useRef<HTMLDivElement>(null);
   const measure = useRef<HTMLDivElement>(null);
-  const [layout, setLayout] = useState<Fit | null>(null);
   const list = data ?? [];
   const idle = allIdle(list);
   // what the chips say, so the bar measures again when it changes
   const words = list.map((s) => `${s.project.id}|${s.project.name}|${s.state}|${modelText(s)}|${quietText(s, now)}|${s.cliKind ?? ""}`).join("\n");
+  // A layout holds positions in the list it was measured for, so it is kept with that list's words: a newer list (a
+  // project gone, the order changed) never reads an older list's positions. Until it measures again, every chip shows.
+  const key = `${compact}\n${words}`;
+  const [layout, setLayout] = useState<{ key: string; fit: Fit } | null>(null);
 
   useLayoutEffect(() => {
     const host = room.current;
@@ -68,14 +71,14 @@ export function StatusBar({ compact = false }: { compact?: boolean }) {
       // the bar's own border and padding
       const bar = 4;
       const next = fit(list, full, small, foldW, host.clientWidth - bar, compact);
-      setLayout((was) => (was && JSON.stringify(was) === JSON.stringify(next) ? was : next));
+      setLayout((was) => (was && was.key === key && JSON.stringify(was.fit) === JSON.stringify(next) ? was : { key, fit: next }));
     };
     place();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(place);
     ro.observe(host);
     return () => ro.disconnect();
-  }, [words, compact, idle]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, idle]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!data) return <div className="sb-room" ref={room} />;
   if (list.length === 0) {
@@ -97,7 +100,8 @@ export function StatusBar({ compact = false }: { compact?: boolean }) {
       </div>
     );
   }
-  const shown = layout ?? { shown: list.map((_, i) => i), compact, fold: null };
+  const measured = layout && layout.key === key ? layout.fit : null;
+  const shown: Fit = measured && measured.shown.every((i) => i < list.length) ? measured : { shown: list.map((_, i) => i), compact, fold: null };
   const folded = shown.fold ? list.slice(shown.shown.length) : [];
   return (
     <div className="sb-room" ref={room}>
