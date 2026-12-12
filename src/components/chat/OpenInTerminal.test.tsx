@@ -108,7 +108,7 @@ vi.mock("../../api", async (orig) => {
       if (a.answer) return a.answer(dir);
       void cols; void rows; void name;
       const s: TerminalSession = { id: `t${++a.n}`, name: "sh", folder: dir, folderPath: dir.replace(HOME, "~"), taskId: null, shell: "sh", busy: null,
-        ended: null, cols: 80, rows: 24, openedAt: a.n, attachedTo: null };
+        ended: null, cols: 80, rows: 24, openedAt: a.n };
       return Promise.resolve(s);
     },
   };
@@ -424,7 +424,7 @@ describe("a click", () => {
     expect(rowButtons()[0]!.props["aria-busy"]).toBe(true);
     await click(rowButtons()[0]!);
     expect(a.opens).toEqual([DOQ.id]);
-    started({ id: "t9", name: "sh", folder: "", folderPath: "~/Herd/doq-studio", taskId: null, shell: "sh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 9, attachedTo: null });
+    started({ id: "t9", name: "sh", folder: "", folderPath: "~/Herd/doq-studio", taskId: null, shell: "sh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 9 });
     await settle();
     expect(rowButtons()[0]!.props["aria-busy"]).toBeUndefined();
     expect(shown().current).toBe("t9");

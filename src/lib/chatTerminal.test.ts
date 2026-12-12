@@ -42,7 +42,7 @@ vi.mock("./terminals", async (orig) => ({
 const HERD = "/home/you/Herd";
 const session = (id: string, folder = `${HERD}/doq-studio`, more: Partial<TerminalSession> = {}): TerminalSession => ({
   id, name: id, folder, folderPath: folder.replace("/home/you", "~"), taskId: null, shell: "sh", busy: null, ended: null,
-  cols: 80, rows: 24, openedAt: 1, attachedTo: null, ...more,
+  cols: 80, rows: 24, openedAt: 1, ...more,
 });
 /** The terminals' list changes (terminals-changed): a terminal closed, started elsewhere, busy or ended. */
 const listIs = (list: TerminalSession[]) => { f.list = list; changed(); };

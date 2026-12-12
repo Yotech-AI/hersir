@@ -24,7 +24,7 @@ vi.mock("./terminals", async (orig) => ({
 
 const session = (id: string): TerminalSession => ({
   id, name: id, folder: "/home/you/Herd/gizai", folderPath: "~/Herd/gizai", taskId: null, shell: "sh", busy: null, ended: null,
-  cols: 80, rows: 24, openedAt: 1, attachedTo: null,
+  cols: 80, rows: 24, openedAt: 1,
 });
 const listIs = (list: TerminalSession[]) => { f.list = list; changed(); };
 
