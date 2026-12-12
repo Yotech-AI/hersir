@@ -347,9 +347,12 @@ impl T {
         std::fs::write(&p, body).unwrap();
         p.display().to_string()
     }
-    /// The lines of the `n`th call's prompt that name a file.
+    /// The lines of the `n`th call's prompt that name a file. HT-11: a new session's message starts with the Chief's Memory
+    /// block, whose lines start with "- " too, so only the lines after the files' heading count.
     fn file_lines(&self, n: usize) -> Vec<String> {
-        self.calls()[n]["prompt"].as_str().unwrap().lines().filter(|l| l.starts_with("- ")).map(str::to_string).collect()
+        let prompt = self.calls()[n]["prompt"].as_str().unwrap().to_string();
+        let files = prompt.rsplit_once("(Files added to this message").map(|(_, rest)| rest.to_string()).unwrap_or_default();
+        files.lines().filter(|l| l.starts_with("- ")).map(str::to_string).collect()
     }
 }
 

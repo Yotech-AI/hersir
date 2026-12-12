@@ -28,6 +28,10 @@ The prompt (stdin) decides what happens:
                                   in pieces of 20 to 40 characters, one every 10 ms; exits 130 on SIGINT (GA-188)
   FAKE_CHAT_RESULT_THEN_HANG      answers as usual, result line too, then doesn't exit until SIGINT (exit 130), as Claude
                                   Code while something it started still runs in the background (GA-221)
+  FAKE_CONTEXT <n>                the answer's last message from the model carries usage that says the session's context
+                                  holds <n> tokens (HT-11: 3 input, 1000 written to the cache, the rest read from it, 40 output)
+  FAKE_CACHE_READ <n>             the result's usage says <n> of its input tokens were read from the prompt cache (HT-11)
+  FAKE_WINDOW <n>                 the result's modelUsage gives the model's contextWindow as <n> (HT-11)
   fake-tool-calls.json            (a file next to the MCP config: [["ask_you", {…}], …], HT-7) calls each of these tools, one after the
                                   other, instead of get_overview, and removes the file, so the next run is as usual
 Each run appends {argv, prompt, account, cwd, auto_memory} to fake-calls.jsonl next to its MCP config, for the tests to
@@ -158,7 +162,7 @@ if "FAKE_CHAT_HANG" in prompt:
     time.sleep(600)
     sys.exit(0)
 
-def say(text, index=0, pieces=None):
+def say(text, index=0, pieces=None, usage=None):
     out({"type": "stream_event", "event": {"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": ""}}, "session_id": sid})
     half = len(text) // 2
     t0 = time.monotonic()
@@ -166,7 +170,10 @@ def say(text, index=0, pieces=None):
         out({"type": "stream_event", "event": {"type": "content_block_delta", "index": index, "delta": {"type": "text_delta", "text": part}}, "session_id": sid})
         # FAKE_CHAT_STREAM's pieces: one every 10 ms, timed from the start, so the time printing takes doesn't add up.
         time.sleep(max(0.0, t0 + n * 0.01 - time.monotonic()) if pieces else 0.02)
-    out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}, "session_id": sid})
+    message = {"role": "assistant", "content": [{"type": "text", "text": text}]}
+    if usage:
+        message["usage"] = usage
+    out({"type": "assistant", "message": message, "session_id": sid})
 
 def in_pieces(text):
     """The text in pieces of 20 to 40 characters, the same every run (FAKE_CHAT_STREAM)."""
@@ -247,12 +254,22 @@ if "FAKE_CHAT_STREAM" in prompt:
     final = long_answer()
     say(final, pieces=in_pieces(final))
 else:
-    say(final)
+    held = re.search(r"FAKE_CONTEXT (\d+)", prompt)
+    say(final, usage={"input_tokens": 3, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": int(held.group(1)) - 1043,
+                      "output_tokens": 40} if held else None)
 mcp.stdin.close()
 mcp.wait(timeout=5)
 n = 2 if resume else 1
-out({"type": "result", "subtype": "success", "is_error": False, "result": final, "total_cost_usd": 0.01 * n, "num_turns": 2, "session_id": sid,
-     "usage": {"input_tokens": 1000 * n, "output_tokens": 100 * n}})
+usage = {"input_tokens": 1000 * n, "output_tokens": 100 * n}
+cached = re.search(r"FAKE_CACHE_READ (\d+)", prompt)
+if cached:
+    usage["cache_read_input_tokens"] = int(cached.group(1))
+result = {"type": "result", "subtype": "success", "is_error": False, "result": final, "total_cost_usd": 0.01 * n, "num_turns": 2, "session_id": sid,
+          "usage": usage}
+window = re.search(r"FAKE_WINDOW (\d+)", prompt)
+if window:
+    result["modelUsage"] = {"fake-model": {"inputTokens": 1000, "outputTokens": 100, "contextWindow": int(window.group(1))}}
+out(result)
 if "FAKE_CHAT_RESULT_THEN_HANG" in prompt:
     signal.signal(signal.SIGINT, lambda *_: sys.exit(130))
     time.sleep(600)
