@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, FileDiff } from "lucide-react";
 import { runCommits, runEvents } from "../api";
-import { commitCount, elapsed, formatCost, formatTokens, lastAgentText, leadText, resumeCommand, runReason, toolCalls, triggerName } from "../lib/runs";
+import { commitCount, elapsed, formatCost, formatTokens, fromCache, lastAgentText, leadText, resumeCommand, runReason, toolCalls, triggerName } from "../lib/runs";
 import { roleLabel } from "../lib/agents";
 import { relTime } from "../lib/format";
 import { href } from "../router";
@@ -78,7 +78,7 @@ function RunRow({ r }: { r: Run }) {
             {r.startedAt && r.endedAt && <><dt>Ran for</dt><dd>{elapsed(r.startedAt, r.endedAt)}</dd></>}
             {model && <><dt>Model</dt><dd className="mono">{model}</dd></>}
             <dt>Tool calls</dt><dd>{events ? toolCalls(events) : "…"}</dd>
-            <dt>Tokens</dt><dd>{formatTokens(r.inputTokens)} in, {formatTokens(r.outputTokens)} out</dd>
+            <dt>Tokens</dt><dd>{formatTokens(r.inputTokens)} in{fromCache(r) ? ` (${fromCache(r)})` : ""}, {formatTokens(r.outputTokens)} out</dd>
             <dt>Cost</dt><dd>{formatCost(r.costUsdMicros)}</dd>
             {r.lead?.runId && <><dt>Chief's look</dt><dd>{formatCost(r.lead.costUsdMicros)}, on the Chief's budget{r.lead.note && !r.lead.learned ? ` · answer kept in ${r.lead.note}` : ""}</dd></>}
             {r.branch && <><dt>Branch</dt><dd className="mono">{r.branch}</dd></>}
