@@ -830,6 +830,11 @@ pub async fn send_chat(st: State<'_, AppState>, thread_id: Option<String>, text:
 pub async fn waiting_items(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::ChatItem>> {
     off(&st, |st| gizai_core::chat::waiting_items(&st.db).map_err(e)).await
 }
+/// HT-25: the status bar on top of the chat: one chip per project, asks first (`status_bar.rs`).
+#[tauri::command]
+pub async fn status_bar(st: State<'_, AppState>) -> R<Vec<crate::status_bar::ProjectStatus>> {
+    off(&st, |st| crate::status_bar::status_bar(st)).await
+}
 /// HT-7: × on what the Chief asked: it no longer waits for you (it stays in the chat).
 #[tauri::command]
 pub async fn dismiss_item(st: State<'_, AppState>, id: String) -> R<()> { off(&st, move |st| chat::dismiss_item(st, &id)).await }
