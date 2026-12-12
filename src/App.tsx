@@ -68,7 +68,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
   /** Why finishing the onboarding opened no Team Lead chat, above the page until it is closed. */
   const [note, setNote] = useState<string | null>(null);
   // GA-291: the sidebar closes to a small toolbar at the top left (kept on this computer); the toolbar's width, so the
-  // page's top bar starts after it
+  // page's top bar starts after it. HT-24: it starts closed, the toolbar one menu button; open is what is kept.
   const [sideClosed, setSideClosed] = useSidebarClosed();
   const [toolsWidth, setToolsWidth] = useState(0);
   const sideFocus = useRef(false);
@@ -170,6 +170,8 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
         }
         document.body.dataset.ready = "1";
         if (i.selftest) {
+          // HT-24: the sidebar starts closed, but the self-test's probes read its rows: a self-test start opens it
+          setSideClosed(false);
           // GA-188: GIZAI_SELFTEST_MODE=perf:<scenario> [ids] (scripts/perf.sh): the benchmark harness's probe and nothing
           // else, so the counter (lib/perf.ts) sees only what the app itself asks.
           if (i.selftest_mode?.startsWith("perf:")) {
@@ -319,8 +321,8 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
       <div className={`app${sideClosed ? " side-closed" : ""}${ws.rail ? " has-rail" : ""}`} style={sideClosed ? { "--side-tools": `${toolsWidth}px` } as CSSProperties : undefined}>
         <HostRail onAdd={() => setAddComputer(true)} />
         {sideClosed
-          ? <SidebarToolbar youId={you} onShow={() => sideTo(false)} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onWidth={setToolsWidth} />
-          : <Sidebar youId={you} dataLabel={info?.data_label} dataDir={info?.data_dir} route={page} onSearch={() => setPalette(true)} onNewTask={() => newTask()} onClose={() => sideTo(true)} />}
+          ? <SidebarToolbar youId={you} onShow={() => sideTo(false)} onWidth={setToolsWidth} />
+          : <Sidebar youId={you} dataLabel={info?.data_label} dataDir={info?.data_dir} route={page} onClose={() => sideTo(true)} />}
         {/* the page's top bar sits on the background over the island (app.css: .page-island .topbar) */}
         <main className="main">{band && shown && <HostBand host={shown} at={band.at} />}<div className={`page-island${band ? " host-gone" : ""}`} inert={band ? true : undefined}>
           {error && <div className="error-banner">{error}</div>}

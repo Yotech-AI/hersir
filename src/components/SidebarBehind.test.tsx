@@ -184,7 +184,7 @@ const caret = () => findAll(editorSection().props.children as ReactNode, (f) => 
 async function ends(e: EditorUpdated) { for (const l of [...listeners]) l(e); await settle(); }
 
 async function show() {
-  root = () => <Sidebar route={{ page: "tasks" }} youId="u1" onSearch={() => {}} onNewTask={() => {}} />;
+  root = () => <Sidebar route={{ page: "tasks" }} youId="u1" />;
   render();
   await settle();
 }

@@ -69,9 +69,9 @@ const on = (list: Host[], selected: string) => { state.ws = { hosts: list, selec
 const device = (name: string, connected: boolean): RemoteDevice => ({ id: name, name, kind: "desktop", scope: "full", connected, lastSeenAt: 1, pairedAt: 1, push: false });
 const status = (devices: RemoteDevice[], over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices, problem: null, pairing: null, ...over });
 
-const sideProps = (more: Record<string, unknown> = {}) => ({ route: { page: "tasks" } as Route, youId: "u1", onSearch: vi.fn(), onNewTask: vi.fn(), onClose: vi.fn(), ...more });
+const sideProps = (more: Record<string, unknown> = {}) => ({ route: { page: "tasks" } as Route, youId: "u1", onClose: vi.fn(), ...more });
 const sideHtml = (props = sideProps()) => { slot = 0; return renderToStaticMarkup(<Sidebar {...props} />); };
-const toolHtml = () => { slot = 0; return renderToStaticMarkup(<SidebarToolbar youId="u1" onShow={vi.fn()} onSearch={vi.fn()} onNewTask={vi.fn()} onWidth={vi.fn()} />); };
+const toolHtml = () => { slot = 0; return renderToStaticMarkup(<SidebarToolbar youId="u1" onShow={vi.fn()} onWidth={vi.fn()} />); };
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
 type Props = Record<string, unknown> & { children?: ReactNode };
@@ -101,13 +101,16 @@ beforeEach(() => {
 });
 
 describe("the sidebar on PC's workspace (GA-328)", () => {
-  it("says at its top, before New task, which computer the window works on: On PC · connected", () => {
+  // HT-24: the sidebar's head (the mark, "Hersir" and Close sidebar) is its first row; New task and Search have no row
+  it("says at its top, under its head and before the Inbox, which computer the window works on: On PC · connected", () => {
     on([mac, pc()], "pc");
     const s = sideHtml();
     const sign = /<div class="host-sign" data-state="connected" role="status" title="([^"]*)" aria-label="([^"]*)">/.exec(s);
     expect(sign?.slice(1)).toEqual(["On PC · connected", "On PC · connected"]);
-    expect(s.indexOf('class="host-sign"')).toBeLessThan(s.indexOf("New task"));
-    expect(text(s.slice(s.indexOf('class="host-sign"'), s.indexOf('class="side-top"')))).toContain("On PC · connected");
+    expect(s.indexOf('class="side-top"')).toBeLessThan(s.indexOf('class="host-sign"'));
+    expect(s.indexOf('class="host-sign"')).toBeLessThan(s.indexOf('href="#/inbox"'));
+    expect(text(s.slice(s.indexOf('<div class="host-sign"'), s.indexOf('<a class="nav-item" href="#/inbox"')))).toBe("On PC · connected");
+    expect(text(s)).not.toContain("New task");
   });
 
   it("each state of PC says so there", () => {
@@ -146,6 +149,9 @@ describe("a host that is off keeps its projects, grayed with the offline icon (A
     const s = sideHtml(sideProps({ route: { page: "project", id: "p-ga" } as Route }));
     expect(s).toContain('class="side host-cut"');
     expect(s).toContain('aria-label="On PC · offline since 09:12"');
+    // HT-24: the same head as the sidebar (the mark, "Hersir" and Close sidebar), then PC's sign; no New task or Search row
+    expect(s).toMatch(/^<aside class="side host-cut" id="sidebar" aria-label="Navigation"><div class="side-main"><div class="side-top"><span class="side-name">[\s\S]*?<\/span>Hersir<\/span><button type="button" class="tool" data-side-toggle="true" aria-label="Close sidebar"[^>]*>[\s\S]*?<\/button><\/div><div class="host-sign"/);
+    expect(text(s)).not.toMatch(/New task|Search/);
     const rows = [...s.matchAll(/<a class="nav-item host-off-project( on)?" href="([^"]*)" title="([^"]*)">([\s\S]*?)<\/a>/g)];
     expect(rows.map((m) => [m[2], m[3], text(m[4]), !!m[1]])).toEqual([
       ["#/project/p-euqr", "EU QR: on PC", "EU QR", false],

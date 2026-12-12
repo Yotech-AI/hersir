@@ -33,11 +33,11 @@ describe("the self-test's start check (GA-300)", () => {
     expect(startCheck?.split(",").map((s) => s.trim())).toEqual([".side .nav-item", ".side-tools .tool"]);
   });
 
-  it("the closed sidebar's toolbar matches it: .side-tools with its four .tool buttons", () => {
-    const html = renderToStaticMarkup(<SidebarToolbar youId="you" onShow={() => {}} onNewTask={() => {}} onSearch={() => {}} />);
+  it("the closed sidebar's toolbar matches it: .side-tools with its one .tool button, the menu button (HT-24)", () => {
+    const html = renderToStaticMarkup(<SidebarToolbar youId="you" onShow={() => {}} />);
     expect(html).toMatch(/^<div class="side-tools" role="group" aria-label="Sidebar actions">/);
     expect(has(html, "side-tools", "tool")).toBe(true);
-    expect(html.match(/class="tool"/g)).toHaveLength(4);
+    expect(html.match(/class="tool"/g)).toHaveLength(1);
     // and not the open sidebar's half: a start with the sidebar closed passed only by the toolbar
     expect(has(html, "side", "nav-item")).toBe(false);
   });

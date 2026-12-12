@@ -86,7 +86,8 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
       "src/lib/editor.ts": ['"gizai.editor.opened"', '"gizai.editor.openedAt"', '"gizai.editor.tabs"', '"gizai-editor-opened"'],
       "src/lib/behind.ts": ['"gizai-editor-main"'],
       "src/lib/terminalPanel.ts": ['"gizai.editor.panel"', '"gizai.editor.terminal"'],
-      "src/lib/sidebar.ts": ['"gizai.sidebar.folded"'],
+      // HT-24: the old closed key stays named, to delete it at start
+      "src/lib/sidebar.ts": ['"gizai.sidebar.folded"', '"gizai.sidebar.closed"'],
       "src/lib/team.ts": ['"gizai-team"', '"gizai-team-changed"'],
       "src/pages/MemoryPage.tsx": ['"gizai.memory.open"', '"gizai.memory.folders"', '"gizai.memory.panel"', '"gizai.memory.graph"', '"gizai.memory.local"'],
       "src/components/memory/NotePane.tsx": ['"gizai.memory.mode"', '"gizai.memory.closed"'],
@@ -103,7 +104,9 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
     // GA-400: the push key's HKDF info, byte for byte as push.rs has it; the service worker's shell cache, its message to an
     // open PWA and its notifications' tags; and two more keys of the PWA's own (S5's Not now in this tab, the computers to
     // tell that notifications are off), all new with the PWA.
+    // HT-24: the open sidebar's key is new (the sidebar starts closed) and is called hersir.sidebar.open by its card.
     const session: Record<string, string[]> = {
+      "src/lib/sidebar.ts": ['"hersir.sidebar.open"'],
       "src/web/noise.ts": ['"hersir-remote/1"', '"hersir-blob"'],
       "src/web/client.ts": ['`hersir-web ${APP_VERSION}`', '"hersir-desktop 0.22.1"'],
       "src/web/pairing.ts": ['"hersir-pair-1"'],

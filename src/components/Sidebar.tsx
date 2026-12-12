@@ -4,14 +4,16 @@
 // on other data than the usual folder says so there. Team, the Team page, is the first row under Agents (GA-391).
 // Terminal (GA-136), Editor (GA-113), Agents, Docs and Memory fold with the caret at the end of their heading (GA-90).
 // Docs, below Agents, lists the projects whose Docs is on (project form → Docs), each linking to its Docs page.
-// Close sidebar (GA-291) sits at the top right, on New task's row; closed, App.tsx shows the toolbar (SidebarToolbar) instead.
+// HT-24 (Figma hersir-slim frame 20): its head is the mark, "Hersir" and Close sidebar (GA-291) at the right; closed, App.tsx
+// shows the toolbar (SidebarToolbar) instead. New task and Search have no row (N and Ctrl/Cmd K stay); the Inbox row stays
+// until HT-13.
 // GA-328: on another computer's workspace the sidebar's top says which (HostSign: "On PC · connected"); its Terminal and
 // Editor are links to their pages, which say they work on that computer itself. A host that can't be used shows only its
 // projects from its directory, grayed with the offline icon; each opens its offline page. On this computer, while devices
 // use it, the sidebar's foot says which, with Disconnect.
 import {
   Building2, ChevronDown, ChevronUp, Crown, FlaskConical, FolderCode, FolderKanban, Inbox, Keyboard, Library, ListTodo, LoaderCircle, MessagesSquare,
-  MonitorOff, Network, PanelLeftClose, Plus, Search, SquarePen, Terminal as TerminalIcon, Unplug, type LucideIcon,
+  MonitorOff, Network, PanelLeftClose, Plus, Terminal as TerminalIcon, Unplug, type LucideIcon,
 } from "lucide-react";
 import { remoteDisconnectAll } from "../api";
 import { useWorkspace } from "../lib/hosts";
@@ -19,6 +21,7 @@ import { connectedLine, isReachable } from "../lib/remote";
 import { useRemote } from "../lib/useRemote";
 import type { Host } from "../types";
 import { HostSign } from "./HostOffline";
+import mark from "../assets/hersir-mark.svg?raw";
 import { Fragment, useEffect, useState } from "react";
 import { editorFolders, editorGit, editorMain, getTeam, listChatThreads, listProjects, listTasks, memoryNotes, onEditorUpdated } from "../api";
 import { go, href, type Route } from "../router";
@@ -46,7 +49,7 @@ import { YouMenu } from "./YouMenu";
 import { closeTerminal, NameInput, NewTerminalPicker, RowCloseAsk, showInEditor } from "./terminal/TerminalParts";
 
 type Props = {
-  route: Route; youId: string; onSearch: () => void; onNewTask: () => void; dataLabel?: string | null; dataDir?: string;
+  route: Route; youId: string; dataLabel?: string | null; dataDir?: string;
   /** Close sidebar (GA-291): the button at the top right, and Ctrl+\ (App.tsx). */
   onClose?: () => void;
 };
@@ -59,7 +62,7 @@ function Item({ to, icon: I, label, active, meta }: { to: Route; icon: LucideIco
   );
 }
 
-export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir, onClose }: Props) {
+export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
   const projects = useData(() => listProjects(), [], { counts: false });
   const allTasks = useData(() => listTasks());
   const [teamId] = useCurrentTeam();
@@ -80,18 +83,12 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
   const docs = (projects.data ?? []).filter((p) => p.devDocs);
   const ws = useWorkspace();
   const host = ws.remote ? ws.shown : null;
-  if (host && !isReachable(host.state)) return <HostCutSidebar host={host} route={route} onSearch={onSearch} onNewTask={onNewTask} onClose={onClose} />;
+  if (host && !isReachable(host.state)) return <HostCutSidebar host={host} route={route} onClose={onClose} />;
   return (
     <aside className="side" id="sidebar" aria-label="Navigation">
       <div className="side-main">
+      <SideHead onClose={onClose} />
       {host && <HostSign host={host} />}
-      {/* New task gets the row but the 28px of Close sidebar, 4px before it (design/islands: A sidebar that closes) */}
-      <div className="side-top">
-        <button className="nav-item" onClick={onNewTask}><SquarePen className="icon" /><span>New task</span><span className="meta"><span className="kbd">N</span></span></button>
-        <button type="button" className="tool" data-side-toggle aria-label="Close sidebar" aria-expanded="true" aria-controls="sidebar"
-          title={`Close sidebar (${sidebarKeyName(modKey())})`} onClick={onClose}><PanelLeftClose className="icon" /></button>
-      </div>
-      <button className="nav-item" onClick={onSearch}><Search className="icon" /><span>Search</span><span className="meta"><span className="kbd">{`${modKey()} K`}</span></span></button>
       <Item to={{ page: "inbox" }} icon={Inbox} label="Inbox" active={is("inbox")} meta={inbox > 0 ? <span className="count alert">{inbox}</span> : undefined} />
 
       <div className="nav-section">
@@ -166,6 +163,18 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
   );
 }
 
+/** The sidebar's head (HT-24): the mark and "Hersir", and Close sidebar at the right (28px, panel-left-close, its
+ *  tooltip, aria-expanded, aria-controls #sidebar). */
+function SideHead({ onClose }: { onClose?: () => void }) {
+  return (
+    <div className="side-top">
+      <span className="side-name"><span className="side-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} />Hersir</span>
+      <button type="button" className="tool" data-side-toggle aria-label="Close sidebar" aria-expanded="true" aria-controls="sidebar"
+        title={`Close sidebar (${sidebarKeyName(modKey())})`} onClick={onClose}><PanelLeftClose className="icon" /></button>
+    </div>
+  );
+}
+
 /** On this computer, while devices use it (GA-328, B5): "MacBook is connected", and Disconnect, which ends their sessions
  *  until they connect again. Remove is in Settings → Hersir Cloud. */
 function ConnectedLine() {
@@ -185,18 +194,13 @@ function ConnectedLine() {
 
 /** The sidebar of another computer that can't be used now (A2): which computer, and its projects from its directory,
  *  grayed with the offline icon; every page shows the offline page (App.tsx), never data. */
-function HostCutSidebar({ host, route, onSearch, onNewTask, onClose }: { host: Host; route: Route; onSearch: () => void; onNewTask: () => void; onClose?: () => void }) {
+function HostCutSidebar({ host, route, onClose }: { host: Host; route: Route; onClose?: () => void }) {
   const is = (...pages: Route["page"][]) => pages.includes(route.page);
   return (
     <aside className="side host-cut" id="sidebar" aria-label="Navigation">
       <div className="side-main">
+        <SideHead onClose={onClose} />
         <HostSign host={host} />
-        <div className="side-top">
-          <button className="nav-item" onClick={onNewTask}><SquarePen className="icon" /><span>New task</span><span className="meta"><span className="kbd">N</span></span></button>
-          <button type="button" className="tool" data-side-toggle aria-label="Close sidebar" aria-expanded="true" aria-controls="sidebar"
-            title={`Close sidebar (${sidebarKeyName(modKey())})`} onClick={onClose}><PanelLeftClose className="icon" /></button>
-        </div>
-        <button className="nav-item" onClick={onSearch}><Search className="icon" /><span>Search</span><span className="meta"><span className="kbd">{`${modKey()} K`}</span></span></button>
         <Item to={{ page: "inbox" }} icon={Inbox} label="Inbox" active={is("inbox")} />
         <div className="nav-section">
           <div className="nav-label">Work</div>

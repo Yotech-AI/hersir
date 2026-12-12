@@ -49,7 +49,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const sidebar = () => renderToStaticMarkup(<Sidebar route={{ page: "tasks" }} youId="you" onSearch={() => {}} onNewTask={() => {}} />);
+const sidebar = () => renderToStaticMarkup(<Sidebar route={{ page: "tasks" }} youId="you" />);
 
 describe("the team picked on the board", () => {
   it("is the one the Team page shows", () => {

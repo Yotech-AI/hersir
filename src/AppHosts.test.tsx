@@ -263,6 +263,8 @@ describe("GA-374 · you on the computer the window shows", () => {
     h.info = { version: "0.0.0", data_dir: "/data", you_id: "you-mac", selftest: false, start_route: null, selftest_mode: null };
     h.youAsked = [];
     h.youOf = { this: Promise.resolve("you-mac"), pc: Promise.resolve("you-pc") };
+    // HT-24: the sidebar starts closed; these look at the open sidebar's count, opened before this start
+    store.set("hersir.sidebar.open", "1");
   });
 
   it("on PC's workspace the Inbox, its count and the views for you use PC's you_id; back on MacBook, MacBook's own", async () => {
@@ -304,8 +306,8 @@ describe("GA-374 · you on the computer the window shows", () => {
     expect(yous()).toEqual({ "Sidebar.youId": "you-mac", "TasksPage.inboxFor": "you-mac" });
   });
 
-  it("the closed sidebar's toolbar counts the Inbox for you on PC too", async () => {
-    store.set("gizai.sidebar.closed", "1");
+  it("the closed sidebar's toolbar (how it starts, HT-24) counts the Inbox for you on PC too", async () => {
+    store.delete("hersir.sidebar.open");
     set([mac, pc()], "pc", { epoch: 1 });
     start("#/inbox");
     await flush();

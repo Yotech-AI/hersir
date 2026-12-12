@@ -88,7 +88,7 @@ function team(members: Member[]) {
   };
 }
 
-const props = { route: { page: "tasks" } as const, youId: "u1", onSearch: () => {}, onNewTask: () => {} };
+const props = { route: { page: "tasks" } as const, youId: "u1" };
 /** A render of the sidebar as it is now (its state kept). */
 const html = () => { slot = 0; return renderToStaticMarkup(<Sidebar {...props} />); };
 /** A reload: the state starts again from localStorage. */

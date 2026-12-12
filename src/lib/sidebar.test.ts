@@ -1,7 +1,7 @@
 // GA-90 QA: which of the sidebar's Agents and Memory are folded, as kept in localStorage, and the live runs folded
 // Agents shows on its heading.
 import { describe, expect, it } from "vitest";
-import { CLOSED_KEY, closedOf, FOLDED_KEY, foldedOf, inboxTip, isSidebarKey, liveTotal, sidebarKeyName, toggleFold } from "./sidebar";
+import { FOLDED_KEY, foldedOf, isSidebarKey, liveTotal, menuTip, OLD_CLOSED_KEY, OPEN_KEY, openOf, sidebarKeyName, toggleFold } from "./sidebar";
 
 describe("the sidebar's folded sections in localStorage (GA-90)", () => {
   it("is kept under gizai.sidebar.folded", () => {
@@ -45,18 +45,20 @@ describe("the live runs on folded Agents' heading (GA-90)", () => {
   });
 });
 
-// GA-291 QA: the sidebar closes (design/islands/README.md → A sidebar that closes). Kept as "1" under gizai.sidebar.closed
-// while closed, nothing while open; the key is Ctrl+\ (Cmd+\ on macOS) without Shift or Alt; the tooltips name it.
-describe("the closed sidebar, as kept on this computer (GA-291)", () => {
-  it("is kept under gizai.sidebar.closed, next to the folded sections", () => {
-    expect(CLOSED_KEY).toBe("gizai.sidebar.closed");
+// GA-291 QA: the sidebar closes (design/islands/README.md → A sidebar that closes); the key is Ctrl+\ (Cmd+\ on macOS)
+// without Shift or Alt; the tooltips name it. HT-24 QA: it starts closed. Kept as "1" under hersir.sidebar.open while open,
+// nothing while closed; the old gizai.sidebar.closed ("1" while closed) is deleted, so a profile from before starts closed.
+describe("the open sidebar, as kept on this computer (HT-24)", () => {
+  it("is kept under hersir.sidebar.open, the card's new key; the old one was gizai.sidebar.closed", () => {
+    expect(OPEN_KEY).toBe("hersir.sidebar.open");
+    expect(OLD_CLOSED_KEY).toBe("gizai.sidebar.closed");
   });
-  it("is open on a computer that never closed it, and closed only for '1'", () => {
-    expect(closedOf(null)).toBe(false);
-    expect(closedOf("")).toBe(false);
-    expect(closedOf("1")).toBe(true);
-    expect(closedOf("0")).toBe(false);
-    expect(closedOf("true")).toBe(false);
+  it("is closed on a computer that never opened it, and open only for '1'", () => {
+    expect(openOf(null)).toBe(false);
+    expect(openOf("")).toBe(false);
+    expect(openOf("1")).toBe(true);
+    expect(openOf("0")).toBe(false);
+    expect(openOf("true")).toBe(false);
   });
 });
 
@@ -93,13 +95,18 @@ describe("Ctrl+\\ closes and opens the sidebar (GA-291)", () => {
   });
 });
 
-describe("the closed sidebar's Inbox tooltip (GA-291)", () => {
-  it("says how many need you, as the notes' Inbox (3 need you)", () => {
-    expect(inboxTip(3)).toEqual({ title: "Inbox (3 need you)", label: "Inbox, 3 need you" });
-    expect(inboxTip(1).title).toMatch(/^Inbox \(1 needs? you\)$/);
+// HT-24 QA: closed, the toolbar is one menu button (Show sidebar); while the Inbox has something for you it says how many
+describe("the closed sidebar's menu button: its tooltip and its name (HT-24)", () => {
+  it("names itself and its key, and how many need you while the Inbox has some", () => {
+    expect(menuTip(2, "Ctrl")).toEqual({ title: "Show sidebar (Ctrl+\\), 2 need you", label: "Show sidebar, 2 need you" });
+    expect(menuTip(1, "Ctrl").title).toMatch(/^Show sidebar \(Ctrl\+\\\), 1 needs? you$/);
   });
-  it("is just Inbox with nothing waiting", () => {
-    expect(inboxTip(0)).toEqual({ title: "Inbox", label: "Inbox" });
+  it("is just Show sidebar and its key with nothing waiting", () => {
+    expect(menuTip(0, "Ctrl")).toEqual({ title: "Show sidebar (Ctrl+\\)", label: "Show sidebar" });
+  });
+  it("says Cmd+\\ on macOS", () => {
+    expect(menuTip(0, "Cmd").title).toBe("Show sidebar (Cmd+\\)");
+    expect(menuTip(3, "Cmd")).toEqual({ title: "Show sidebar (Cmd+\\), 3 need you", label: "Show sidebar, 3 need you" });
   });
 });
 

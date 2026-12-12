@@ -221,7 +221,7 @@ const three = () => [
 ];
 
 async function show(route: object = { page: "tasks" }) {
-  root = () => <Sidebar route={route as never} youId="u1" onSearch={() => {}} onNewTask={() => {}} />;
+  root = () => <Sidebar route={route as never} youId="u1" />;
   render();
   await settle();
 }

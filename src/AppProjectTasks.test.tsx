@@ -1,6 +1,6 @@
 // GA-372 QA: App and a project's tasks. App hands the address's project (#/tasks/project/<id>, #/board/project/<id>,
 // #/inbox/project/<id>) to the Tasks page, which stays the same page (keyed by page) as the project changes. New task
-// (the page's button, a column's +, the N key, the sidebar, its toolbar and Search) opens the drawer with that project on a
+// (the page's button, a column's +, the N key and Search; HT-24 took it out of the sidebar) opens the drawer with that project on a
 // project's tasks, and without one elsewhere (the drawer then picks its own, NewTaskDrawerProject.test.tsx). Nothing in the
 // app writes the old kept project (gizai-task-project) any more. A small hook runtime stands in for React (App runs as a
 // function, its effects by their deps), as in AppSidebarKey.test.tsx; the sidebar, the toolbar, the pages and the api are
@@ -134,7 +134,6 @@ const close = () => { (named("DrawerHost")[0]!.props.setRequest as (r: null) => 
 const openers: [string, () => void][] = [
   ["the Tasks page's New task", () => { (page().props.onNewTask as (s?: string) => void)(); render(); }],
   ["the N key", pressN],
-  ["the sidebar's New task", () => { (named("Sidebar")[0]!.props.onNewTask as () => void)(); render(); }],
   ["Search's New task", () => { (named("CommandPalette")[0]!.props.onNewTask as () => void)(); render(); }],
 ];
 

@@ -3,7 +3,9 @@
 // code, but not from a terminal (xterm), where it stays the shell's; Ctrl+Shift+\ and Ctrl+Alt+\ do nothing. Closed, the
 // sidebar goes and the toolbar (SidebarToolbar) shows in its place, its width handed to the page's top bar as
 // --side-tools; Close sidebar and Show sidebar do what the key does, and the focus moves to the other one when it was in
-// what goes. Kept on this computer (gizai.sidebar.closed). A small hook runtime stands in for React (App runs as a
+// what goes. HT-24: it starts closed, on a fresh profile and on one from before; open is kept on this computer
+// (hersir.sidebar.open), the old gizai.sidebar.closed is deleted; the sidebar and the toolbar no longer have New task or
+// Search, which stay N and Ctrl+K. A small hook runtime stands in for React (App runs as a
 // function, its effects by their deps), as in AppStart.test.tsx; the sidebar, the toolbar, the pages and the api are fakes.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
@@ -153,34 +155,57 @@ beforeEach(() => {
   store.clear(); doc.onb = false; doc.dialog = false; doc.activeElement = el(); (toggle.focus as ReturnType<typeof vi.fn>).mockClear();
 });
 
-describe("Ctrl+\\ closes and opens the sidebar (GA-291)", () => {
-  it("starts open on a computer that never closed it", () => {
+const OPEN = "hersir.sidebar.open", OLD = "gizai.sidebar.closed";
+
+describe("the sidebar starts closed (HT-24)", () => {
+  it("a fresh profile starts closed: the toolbar, not the sidebar, and nothing kept", () => {
     start();
-    expect(closed()).toBe(false);
-    expect(app().props.style).toBeUndefined();
+    expect(closed()).toBe(true);
+    expect(app().props.style).toEqual({ "--side-tools": "0px" });
+    expect(store.size).toBe(0);
   });
-  it("closes it, the toolbar in its place, and opens it again", () => {
+  it("a profile from before starts closed too, when it was closed there (gizai.sidebar.closed), and the old key is gone", () => {
+    store.set(OLD, "1");
     start();
+    expect(closed()).toBe(true);
+    expect(store.has(OLD)).toBe(false);
+  });
+  it("a profile from before that had it open (nothing kept then) starts closed", () => {
+    store.set("gizai.sidebar.folded", "agents");
+    start();
+    expect(closed()).toBe(true);
+    expect([...store.keys()]).toEqual(["gizai.sidebar.folded"]);
+  });
+  it.each(["chat", "tasks", "board", "inbox", "settings", "editor", "terminal"])("starts closed on '%s' too", (page) => {
+    start({ page });
+    expect(closed()).toBe(true);
+  });
+});
+
+describe("Ctrl+\\ opens and closes the sidebar (GA-291, HT-24)", () => {
+  it("opens it, the sidebar in the toolbar's place, and closes it again, kept each time", () => {
+    start();
+    expect(ctrlBackslash()).toBe(true);
+    expect(closed()).toBe(false);
+    expect(store.get(OPEN)).toBe("1");
     expect(ctrlBackslash()).toBe(true);
     expect(closed()).toBe(true);
-    expect(store.get("gizai.sidebar.closed")).toBe("1");
-    expect(ctrlBackslash()).toBe(true);
-    expect(closed()).toBe(false);
-    expect(store.has("gizai.sidebar.closed")).toBe(false);
+    expect(store.has(OPEN)).toBe(false);
+    expect(store.has(OLD)).toBe(false);
   });
   it("is Cmd+\\ on macOS", () => {
     start();
     expect(press({ metaKey: true })).toBe(true);
-    expect(closed()).toBe(true);
-    press({ metaKey: true });
     expect(closed()).toBe(false);
+    press({ metaKey: true });
+    expect(closed()).toBe(true);
   });
   it("is read by the key's place on other layouts (Backslash typing #), or by the \\ it types", () => {
     start();
     ctrlBackslash({ key: "#" });
-    expect(closed()).toBe(true);
-    ctrlBackslash({ code: "IntlBackslash" });
     expect(closed()).toBe(false);
+    ctrlBackslash({ code: "IntlBackslash" });
+    expect(closed()).toBe(true);
   });
   const pages: { page: string; id?: string }[] = [
     { page: "chat" }, { page: "chat", id: "c1" }, { page: "chats" }, { page: "tasks" }, { page: "board" }, { page: "inbox" }, { page: "task", id: "t1" },
@@ -190,12 +215,13 @@ describe("Ctrl+\\ closes and opens the sidebar (GA-291)", () => {
   ];
   it.each(pages)("works the same on $page $id", (route) => {
     start(route);
-    ctrlBackslash();
     expect(closed()).toBe(true);
-    // the page stays in the main column, which now has the width (app.css: .app.side-closed)
+    // the page stays in the main column, which has the width while closed (app.css: .app.side-closed)
     expect(all().some((e) => e.type === "main" && e.props.className === "main")).toBe(true);
     ctrlBackslash();
     expect(closed()).toBe(false);
+    ctrlBackslash();
+    expect(closed()).toBe(true);
   });
   const fields: [string, Fake][] = [
     ["a text field", el("input")], ["the chat's text box", el("textarea")], ["the Markdown editor", el(".cm-editor", "[contenteditable]")],
@@ -204,28 +230,28 @@ describe("Ctrl+\\ closes and opens the sidebar (GA-291)", () => {
   it.each(fields)("works with the focus in %s, and types nothing there", (_, target) => {
     start();
     expect(ctrlBackslash({ target })).toBe(true);
-    expect(closed()).toBe(true);
-    expect(ctrlBackslash({ target })).toBe(true);
     expect(closed()).toBe(false);
+    expect(ctrlBackslash({ target })).toBe(true);
+    expect(closed()).toBe(true);
   });
-  it("in a terminal stays the shell's: the sidebar stays as it is, open or closed, and the key goes on to xterm", () => {
+  it("in a terminal stays the shell's: the sidebar stays as it is, closed or open, and the key goes on to xterm", () => {
     start();
     const term = el(".xterm", "textarea");
     expect(ctrlBackslash({ target: term })).toBe(false);
-    expect(closed()).toBe(false);
+    expect(closed()).toBe(true);
     expect(press({ metaKey: true, target: term })).toBe(false);
-    expect(closed()).toBe(false);
+    expect(closed()).toBe(true);
     ctrlBackslash();
-    expect(closed()).toBe(true);
+    expect(closed()).toBe(false);
     expect(ctrlBackslash({ target: term })).toBe(false);
-    expect(closed()).toBe(true);
-    expect(store.get("gizai.sidebar.closed")).toBe("1");
+    expect(closed()).toBe(false);
+    expect(store.get(OPEN)).toBe("1");
   });
   it("Ctrl+Shift+\\ and Ctrl+Alt+\\ (and with Cmd) do nothing", () => {
     start();
     for (const more of [{ ctrlKey: true, shiftKey: true, key: "|" }, { ctrlKey: true, altKey: true }, { metaKey: true, shiftKey: true }, { metaKey: true, altKey: true }]) {
       expect(press(more), JSON.stringify(more)).toBe(false);
-      expect(closed()).toBe(false);
+      expect(closed()).toBe(true);
     }
     expect(store.size).toBe(0);
   });
@@ -233,73 +259,82 @@ describe("Ctrl+\\ closes and opens the sidebar (GA-291)", () => {
     start();
     expect(press({ target: el("input") })).toBe(false);
     expect(press({})).toBe(false);
-    expect(closed()).toBe(false);
+    expect(closed()).toBe(true);
   });
   it("leaves a key an editor already handled", () => {
     start();
     expect(ctrlBackslash({ defaultPrevented: true })).toBe(false);
-    expect(closed()).toBe(false);
-  });
-  it("Ctrl+K still opens Search with the sidebar closed", () => {
-    start();
-    ctrlBackslash();
-    expect(press({ ctrlKey: true, key: "k", code: "KeyK" })).toBe(true);
-    expect(named("CommandPalette")[0]!.props.open).toBe(true);
     expect(closed()).toBe(true);
   });
 });
 
-describe("Close sidebar and Show sidebar (GA-291)", () => {
-  it("Close sidebar closes it and Show sidebar opens it, as the key does, kept each time", () => {
+describe("Search and New task keep their keys, without a row or a button (HT-24)", () => {
+  it("Ctrl+K opens Search with the sidebar closed, and with it open", () => {
     start();
-    (named("Sidebar")[0]!.props.onClose as () => void)();
-    render();
+    expect(press({ ctrlKey: true, key: "k", code: "KeyK" })).toBe(true);
+    expect(named("CommandPalette")[0]!.props.open).toBe(true);
     expect(closed()).toBe(true);
-    expect(store.get("gizai.sidebar.closed")).toBe("1");
+    press({ ctrlKey: true, key: "k", code: "KeyK" });
+    expect(named("CommandPalette")[0]!.props.open).toBe(false);
+    ctrlBackslash();
+    expect(press({ metaKey: true, key: "k", code: "KeyK" })).toBe(true);
+    expect(named("CommandPalette")[0]!.props.open).toBe(true);
+    expect(closed()).toBe(false);
+  });
+  it("N opens New task with the sidebar closed, and with it open", () => {
+    start();
+    expect(named("DrawerHost")[0]!.props.request).toBeNull();
+    expect(press({ key: "n", code: "KeyN" })).toBe(true);
+    expect(named("DrawerHost")[0]!.props.request).toEqual({ kind: "task", stateId: undefined });
+    expect(closed()).toBe(true);
+    (named("DrawerHost")[0]!.props.setRequest as (r: null) => void)(null);
+    ctrlBackslash();
+    expect(press({ key: "n", code: "KeyN" })).toBe(true);
+    expect(named("DrawerHost")[0]!.props.request).toEqual({ kind: "task", stateId: undefined });
+    expect(closed()).toBe(false);
+  });
+  it("App hands neither the sidebar nor the toolbar a New task or Search any more", () => {
+    start();
+    const tools = named("SidebarToolbar")[0]!.props;
+    expect(Object.keys(tools).sort()).toEqual(["onShow", "onWidth", "youId"]);
+    ctrlBackslash();
+    const side = named("Sidebar")[0]!.props;
+    expect(side).not.toHaveProperty("onSearch");
+    expect(side).not.toHaveProperty("onNewTask");
+    expect(side.youId).toBe(tools.youId);
+  });
+});
+
+describe("Close sidebar and Show sidebar (GA-291)", () => {
+  it("Show sidebar opens it and Close sidebar closes it, as the key does, kept each time", () => {
+    start();
     (named("SidebarToolbar")[0]!.props.onShow as () => void)();
     render();
     expect(closed()).toBe(false);
-    expect(store.has("gizai.sidebar.closed")).toBe(false);
-  });
-  it("the toolbar's New task and Search do what the sidebar's do", () => {
-    start();
-    const side = named("Sidebar")[0]!.props;
-    ctrlBackslash();
-    const tools = named("SidebarToolbar")[0]!.props;
-    expect(tools.youId).toBe(side.youId);
-    (tools.onSearch as () => void)();
+    expect(store.get(OPEN)).toBe("1");
+    (named("Sidebar")[0]!.props.onClose as () => void)();
     render();
-    expect(named("CommandPalette")[0]!.props.open).toBe(true);
     expect(closed()).toBe(true);
-    // New task: the same drawer as the sidebar's New task (and N)
-    expect(named("DrawerHost")[0]!.props.request).toBeNull();
-    (tools.onNewTask as () => void)();
-    render();
-    const fromToolbar = named("DrawerHost")[0]!.props.request;
-    expect(fromToolbar).toEqual({ kind: "task", stateId: undefined });
-    ctrlBackslash();
-    (named("Sidebar")[0]!.props.onNewTask as () => void)();
-    render();
-    expect(named("DrawerHost")[0]!.props.request).toEqual(fromToolbar);
+    expect(store.has(OPEN)).toBe(false);
   });
   it("the page's top bar starts after the toolbar: its width goes to --side-tools while closed, and goes when open", () => {
     start();
-    ctrlBackslash();
-    (named("SidebarToolbar")[0]!.props.onWidth as (px: number) => void)(130);
+    (named("SidebarToolbar")[0]!.props.onWidth as (px: number) => void)(44);
     render();
-    expect(app().props.style).toEqual({ "--side-tools": "130px" });
+    expect(app().props.style).toEqual({ "--side-tools": "44px" });
     ctrlBackslash();
     expect(app().props.style).toBeUndefined();
   });
-  it("moves the focus to Show sidebar when it was in the sidebar, and to Close sidebar when it was in the toolbar", () => {
+  it("moves the focus to Close sidebar when it was in the toolbar, and to Show sidebar when it was in the sidebar", () => {
     start();
-    doc.activeElement = el(".side");
-    (named("Sidebar")[0]!.props.onClose as () => void)();
-    render();
-    expect(toggle.focus).toHaveBeenCalledTimes(1);
     doc.activeElement = el(".side-tools");
-    ctrlBackslash();
+    (named("SidebarToolbar")[0]!.props.onShow as () => void)();
+    render();
     expect(closed()).toBe(false);
+    expect(toggle.focus).toHaveBeenCalledTimes(1);
+    doc.activeElement = el(".side");
+    ctrlBackslash();
+    expect(closed()).toBe(true);
     expect(toggle.focus).toHaveBeenCalledTimes(2);
   });
   it("leaves the focus where it was when it was in the page", () => {
@@ -311,15 +346,27 @@ describe("Close sidebar and Show sidebar (GA-291)", () => {
   });
 });
 
-describe("kept on this computer (GA-291)", () => {
-  it("a start after closing it starts closed, with the toolbar; Show sidebar opens it and the next start is open", () => {
+describe("kept on this computer (GA-291, HT-24)", () => {
+  it("open, restart: it is open; close, restart: it is closed", () => {
     start();
     ctrlBackslash();
+    start();
+    expect(closed()).toBe(false);
+    (named("Sidebar")[0]!.props.onClose as () => void)();
+    render();
+    expect(closed()).toBe(true);
     start();
     expect(closed()).toBe(true);
     (named("SidebarToolbar")[0]!.props.onShow as () => void)();
     render();
+    start();
     expect(closed()).toBe(false);
+  });
+  it("opened after the update, a restart keeps it open even though the old key went", () => {
+    store.set(OLD, "1");
+    start();
+    ctrlBackslash();
+    expect(store.has(OLD)).toBe(false);
     start();
     expect(closed()).toBe(false);
   });

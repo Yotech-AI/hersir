@@ -39,11 +39,14 @@ export function useFolded(): [(section: Fold) => boolean, (section: Fold) => voi
 
 // ---------- the sidebar closes (GA-291; design/islands/README.md → A sidebar that closes) ----------
 
-/** Kept on this computer like the folded sections: "1" while the sidebar is closed; nothing kept means open. */
-export const CLOSED_KEY = "gizai.sidebar.closed";
+/** Kept on this computer like the folded sections: "1" while the sidebar is open; nothing kept means closed (HT-24, A9). */
+export const OPEN_KEY = "hersir.sidebar.open";
+/** What kept it before HT-24 ("1" while closed, nothing kept meant open). It is deleted, so a profile from before starts
+ *  closed too. */
+export const OLD_CLOSED_KEY = "gizai.sidebar.closed";
 
-/** Whether what localStorage keeps says the sidebar is closed (null: nothing kept, so open). */
-export function closedOf(kept: string | null): boolean {
+/** Whether what localStorage keeps says the sidebar is open (null: nothing kept, so closed). */
+export function openOf(kept: string | null): boolean {
   return kept === "1";
 }
 
@@ -56,16 +59,23 @@ export function isSidebarKey(e: { key: string; code: string; ctrlKey: boolean; m
 /** The key as a tooltip names it: "Ctrl+\" (or "Cmd+\" on macOS, `mod` from lib/keys' modKey). */
 export const sidebarKeyName = (mod: "Cmd" | "Ctrl") => `${mod}+\\`;
 
-/** The Inbox button's tooltip and its name for screen readers in the closed sidebar's toolbar: "Inbox (3 need you)" and
- *  "Inbox, 3 need you", or "Inbox" with nothing waiting. */
-export function inboxTip(count: number): { title: string; label: string } {
-  return count > 0 ? { title: `Inbox (${count} need you)`, label: `Inbox, ${count} need you` } : { title: "Inbox", label: "Inbox" };
+/** The menu button's tooltip and its name for screen readers, with the sidebar closed (HT-24): "Show sidebar (Ctrl+\)",
+ *  and while the Inbox has something for you its count too: "Show sidebar (Ctrl+\), 2 need you" and "Show sidebar, 2 need
+ *  you". The badge on the button shows the count. */
+export function menuTip(count: number, mod: "Cmd" | "Ctrl"): { title: string; label: string } {
+  const title = `Show sidebar (${sidebarKeyName(mod)})`;
+  return count > 0 ? { title: `${title}, ${count} need you`, label: `Show sidebar, ${count} need you` } : { title, label: "Show sidebar" };
 }
 
-function readClosed(): boolean { try { return closedOf(localStorage.getItem(CLOSED_KEY)); } catch { return false; } }
+function readClosed(): boolean {
+  try {
+    localStorage.removeItem(OLD_CLOSED_KEY);
+    return !openOf(localStorage.getItem(OPEN_KEY));
+  } catch { return true; }
+}
 
 function keepClosed(closed: boolean) {
-  try { if (closed) localStorage.setItem(CLOSED_KEY, "1"); else localStorage.removeItem(CLOSED_KEY); } catch { /* private mode */ }
+  try { if (closed) localStorage.removeItem(OPEN_KEY); else localStorage.setItem(OPEN_KEY, "1"); } catch { /* private mode */ }
 }
 
 /** Whether the sidebar is closed, and how to close or open it (a value, or a function of the last one): kept at once, so

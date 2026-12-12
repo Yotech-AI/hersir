@@ -396,8 +396,12 @@ over the islands and the background:
 
 ## A sidebar that closes
 
+HT-24 (Figma hersir-slim, frames 01 and 20) changed what GA-291 drew: the sidebar starts closed, its head is the mark and
+"Hersir" with Close sidebar, it has no New task and no Search row (N and Ctrl K stay), and closed the toolbar is one menu
+button that carries the Inbox's count. The Inbox row stays until HT-13. The notes below say it as it is now.
+
 - **Close sidebar**: an `Islands/Tool button` with `panel-left-close`, at the top right of the sidebar island, on the
-  row of New task (New task gets the rest of the row, 4px before the button). Tooltip: **Close sidebar (Ctrl+\\)**.
+  head's row: the mark (16px, `text-2`) and **Hersir** (`text`, 650) get the rest of the row, 4px before the button. Tooltip: **Close sidebar (Ctrl+\\)**.
   `aria-label="Close sidebar"`, `aria-expanded="true"`, `aria-controls` the sidebar. In the sidebar island its hover
   fill is `hover`, as the sidebar's rows.
 - **The key: Ctrl+\\** (Cmd+\\ on macOS), as in Notion. No page uses it yet: Ctrl+B is the Tasks page's (Board or List)
@@ -408,19 +412,18 @@ over the islands and the background:
 - **Closed:** the sidebar island goes and the main column takes its width (6px from the window's left edge). At the top
   left, on the background, in the top bar's row, **the toolbar** (`Islands/Sidebar toolbar`): 6px from the window's edge,
   centred in the 44px row, buttons 2px apart, then 12px to the crumbs (the top bar's left padding goes while it shows).
-  Its buttons are the sidebar's quick actions, each `size-tool` (28 × 28), radius 6, icon 16 in `text-2`:
-  1. **Show sidebar**, `panel-left-open`. Tooltip **Show sidebar (Ctrl+\\)**. `aria-expanded="false"`.
-  2. **New task**, `square-pen`. Tooltip **New task (N)**.
-  3. **Search**, `search`. Tooltip **Search (Ctrl K)** (Cmd K on macOS, as the sidebar's own kbd).
-  4. **Inbox**, `inbox`, with its count: the sidebar's pill (`App/t-count`, `needs` on `needs-soft` over `island`, at
-     least 18 wide, padding `0 5px`, 4px after the icon), the button wider by the pill. With nothing waiting the pill
-     goes. Tooltip **Inbox (3 need you)**, or **Inbox** with none. It goes to the Inbox, as the sidebar's row does.
+  One button, the menu button **Show sidebar**, `size-tool` (28 × 28), radius 6, `panel-left` 16 in `text-2`. Tooltip
+  **Show sidebar (Ctrl+\\)**, `aria-expanded="false"`. While the Inbox has something for you it carries the Inbox's
+  count: the sidebar's pill (`App/t-count`, `needs` on `needs-soft` over `island`, at least 18 wide, padding `0 5px`,
+  4px after the icon), the button wider by the pill; tooltip **Show sidebar (Ctrl+\\), 2 need you**, label **Show
+  sidebar, 2 need you**. With nothing waiting the pill goes.
 - **States** (`276:2120`, light `288:2972`): hover: fill **`canvas-hover`** (they sit on the background), icon `text`;
   keyboard focus: the 2px `focus` ring outside; pressed: as hover. The tooltip is each button's `title` (the system's
   tooltip, as on every Hersir button); the frames draw it so it can be read: `Islands/Tooltip`, `float`, `line-2` border,
   radius 4, `shadow-pop`, the name in `text` and the key in `text-3` (`t-caption`), 6px under the button.
 - **Kept on this computer**, as the sidebar's folded sections are (`gizai.sidebar.folded`): `localStorage`
-  `gizai.sidebar.closed` = `"1"` while closed; nothing kept means open.
+  `hersir.sidebar.open` = `"1"` while open; nothing kept means closed (HT-24). The old `gizai.sidebar.closed` is
+  deleted at start, so a profile from before starts closed too.
 - **Under 900 × 600** nothing extra: the window doesn't go smaller (`tauri.conf.json`). At 900 × 600 the sidebar open
   leaves the main column 634px: the chat list 220 and the conversation 408 (frames `272:896`, `272:1287`); with the
   terminal panel open there the chat list hides, as today (`no-list`).
@@ -485,11 +488,9 @@ Every kind but Not found ends with **Click to open**.
 New in this design:
 
 - Close sidebar (the button's label for screen readers) and its tooltip: **Close sidebar (Ctrl+\\)**
-- Show sidebar and its tooltip: **Show sidebar (Ctrl+\\)**
-- New task's tooltip: **New task (N)**
-- Search's tooltip: **Search (Ctrl K)** — Cmd K on macOS
-- Inbox's tooltip: **Inbox (3 need you)** — the number is the count; **Inbox** when it is 0. Its label for screen
-  readers: **Inbox, 3 need you**, or **Inbox**.
+- Show sidebar and its tooltip: **Show sidebar (Ctrl+\\)**; with the Inbox's count **Show sidebar (Ctrl+\\), 3 need
+  you**, and for screen readers **Show sidebar, 3 need you** (HT-24: New task, Search and the Inbox have no button of
+  their own in the toolbar).
 - The toolbar's group label for screen readers: **Sidebar actions**
 - The hover card's row labels: **Project**, **Agent**, **Status**, **Client**, **Role**, **Email**
 - The hover card's words: **Not assigned**, **On hold:** (then the hold's name), **Active**, **Paused**,
