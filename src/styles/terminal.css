@@ -363,6 +363,14 @@
 .chat-board-head .faint-2 { flex: none; color: var(--text-2); white-space: nowrap; }
 .chat-board-head .legend { display: inline-flex; flex: none; align-items: center; gap: 6px; margin-left: auto; color: var(--text-2); white-space: nowrap; }
 .chat-board-head .legend .mark { flex: none; width: 12px; height: 12px; border: 1.5px solid var(--accent); border-radius: 3px; }
+/* HT-26: the project select reads as the name, with the browser's own arrow; Open the board at the row's end */
+.chat-board-head .board-pick { min-width: 0; max-width: 220px; height: 24px; padding: 0 4px; border: 1px solid transparent; border-radius: var(--radius-s); background: transparent;
+  color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; cursor: pointer; }
+.chat-board-head .board-pick:hover { border-color: var(--line); }
+.chat-board-head .board-pick:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.chat-board-head .board-pick option { background: var(--island); color: var(--text); font-weight: 400; }
+.chat-board-head .open-board { flex: none; margin-left: auto; white-space: nowrap; }
+.chat-board-head .legend + .open-board { margin-left: 8px; }
 .chat-board > .board { flex: 1; min-height: 0; }
 .chat-board-empty { padding: var(--space-6) var(--space-4); }
 .chat-board > .ed-bar.file { flex: none; border-width: 1px 0 0; border-radius: 0; cursor: default; }
