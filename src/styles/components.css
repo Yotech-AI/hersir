@@ -669,7 +669,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .pg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pg-row .avatar, .pg-row .id { flex: none; }
 .pg-no-agent { width: 20px; flex: none; }
-.pg-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pg-title { flex: 0 1 auto; min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pg-step { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-family: var(--font-mono); font-size: var(--fs-xs); }
 .pg-time { flex: none; margin-left: auto; color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pg-more { padding: 6px 0 2px; color: var(--text-3); font-size: var(--fs-xs); }
