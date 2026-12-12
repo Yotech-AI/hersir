@@ -367,6 +367,65 @@
 .chat-board-empty { padding: var(--space-6) var(--space-4); }
 .chat-board > .ed-bar.file { flex: none; border-width: 1px 0 0; border-radius: 0; cursor: default; }
 
+/* The Projects tab (HT-26, Figma frames 02 and 03): a block per project with a hair line between them, no boxes; the
+   status bar's dot colours; the cards as rows (id, title on one line, the column as a chip, the agent's two letters); one
+   quiet line with the newest step. An opened block adds the card's branch and its log, a line per step with its time in
+   mono, the agent's words between them in the text font, then its foot. The tab's foot: today's time and tokens, Usage. */
+.chat-projects { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.chat-projects-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 0 8px; }
+.chat-projects-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: var(--space-6) var(--space-4); color: var(--text-2); }
+.chat-projects-empty p { margin: 0; }
+.pj-block { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 12px; border-top: 1px solid var(--line); }
+.pj-block:first-child { border-top: 0; }
+.pj-head { display: flex; align-items: center; gap: 8px; width: calc(100% + 8px); min-width: 0; margin: 0 -4px; padding: 2px 4px; border: 0; border-radius: var(--radius-s);
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pj-head:hover { background: var(--hover); }
+.pj-head:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.pj-head .pj-name { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.pj-head .pj-state { flex: none; color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; }
+.pj-head .grow { flex: 1; }
+.pj-head .icon { flex: none; width: 14px; height: 14px; color: var(--text-3); }
+.pj-block.working .sb-dot { background: var(--live); }
+.pj-block.testing .sb-dot { background: var(--st-testing); }
+.pj-block.asks .sb-dot { background: var(--needs); }
+.pj-block.hold .sb-dot { background: var(--danger); }
+.pj-block.review .sb-dot { background: var(--st-review); }
+.pj-block.asks .pj-state { color: var(--needs); }
+.pj-runs-on { display: flex; align-items: center; gap: 6px; padding-left: 15px; color: var(--text-2); }
+.pj-runs-on .faint { color: var(--text-2); }
+.pj-cards { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.pj-card { display: flex; align-items: center; gap: 8px; width: calc(100% + 8px); min-width: 0; margin: 0 -4px; padding: 4px; border: 0; border-radius: var(--radius-s);
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pj-card:hover { background: var(--hover); }
+.pj-card.on { background: var(--accent-soft); }
+.pj-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.pj-card .id { flex: none; color: var(--text-2); }
+.pj-card .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-card .pr { flex: none; color: var(--text-2); }
+.pj-col { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-pill);
+  color: var(--text-2); font-size: var(--fs-xs); white-space: nowrap; }
+.pj-col svg { width: 12px; height: 12px; }
+.pj-agent { display: inline-grid; flex: none; place-items: center; min-width: 24px; height: 18px; padding: 0 3px; border: 1px solid var(--line-2); border-radius: var(--radius-s);
+  color: var(--text-2); font-size: 10px; font-weight: 700; }
+.pj-card.live .pj-agent { border-color: var(--live); color: var(--live); }
+.pj-quiet { margin: 0; overflow: hidden; color: var(--text-3); text-overflow: ellipsis; white-space: nowrap; }
+.pj-log { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.pj-branch { margin: 0; overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
+.pj-branch code { font-family: var(--font-mono); font-size: 12px; }
+.pj-steps { display: flex; flex-direction: column; gap: 3px; max-height: 320px; overflow-y: auto; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.pj-steps p { margin: 0; }
+.pj-steps .faint { color: var(--text-2); }
+.pj-steps .step { display: flex; gap: 8px; min-width: 0; font-family: var(--font-mono); font-size: 12px; line-height: 17px; }
+.pj-steps .step .at { flex: none; width: 56px; color: var(--text-3); }
+.pj-steps .step .what { min-width: 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.pj-steps .words { padding: 2px 0 2px 64px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.pj-log .err { margin: 0; color: var(--danger); }
+.pj-log-foot { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-2); }
+.pj-log-foot .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-log-foot .grow { flex: 1; }
+.chat-projects-foot { display: flex; flex: none; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-top: 1px solid var(--line); color: var(--text-2); }
+.chat-projects-foot .grow { flex: 1; }
+
 /* The Editor tab (GA-298; design/islands-chat → Editor, frame 4): a row with the path from its folder in mono and Save;
    a bar when it changed on disk or couldn't save; the code on the island, the line it was opened at marked (a band of
    accent-soft the code's full width, a 2px accent bar on its left edge, its number in text); the status bar at its foot. */

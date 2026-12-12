@@ -818,6 +818,12 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .sb-chip.asks .sb-quiet { color: var(--needs); font-weight: 500; }
 .sb-fold { color: var(--text-2); font-weight: 400; }
 button.sb-add { border: 0; background: none; font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+/* HT-26: beside a chat with a side panel the chips are buttons that open its Projects tab */
+button.sb-chip { border-top: 0; border-right: 0; border-bottom: 0; background: none; font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
+.status-bar > button.sb-chip:first-child { border-left: 0; }
+button.sb-chip:hover { background: var(--hover); }
+button.sb-chip.asks:hover { background: var(--needs-soft); filter: brightness(1.1); }
+button.sb-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 button.sb-add:hover { background: var(--hover); }
 button.sb-add:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .sb-measure { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; width: max-content; }

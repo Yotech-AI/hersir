@@ -16,12 +16,14 @@
 //   a terminal in the shown terminal's folder (the folder picker with none); in the island, Ctrl+PgDn and Ctrl+PgUp switch
 //   tabs, and Ctrl+W (Cmd+W) closes the shown tab but a terminal (an Editor tab with changes asks first). In a terminal only
 //   Ctrl+` and Ctrl+Shift+` are Hersir's: Alt with a digit reaches the shell.
+// - HT-26: the Projects tab (ChatProjects.tsx), always the first: + and the top bar's Open list it first, and a click on
+//   the status bar opens it. Its Own page is the Projects page.
 // The page itself only follows whether the island or the strip shows (useChatSideLayout), so the conversation isn't drawn
 // again when a terminal changes or the island is dragged.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
-  ChevronDown, ChevronRight, CircleAlert, Columns3, FileCode, Maximize2, PanelRight, Plus, SquareKanban, Terminal as TerminalIcon, X,
+  ChevronDown, ChevronRight, CircleAlert, Columns3, FileCode, FolderKanban, Maximize2, PanelRight, Plus, SquareKanban, Terminal as TerminalIcon, X,
   type LucideIcon,
 } from "lucide-react";
 import { terminalClose } from "../../api";
@@ -35,7 +37,7 @@ import {
   CHAT_FIRST_SHARE, CHAT_SHARE_STEP, chatShareFor, clampChatPanel, keepChatShare, loadChatShare, openChatTerminal,
 } from "../../lib/chatTerminal";
 import {
-  closeAllQuestion, closeSideTabs, editorTabOf, idOf, kindKey, kindOf, kindsOpen, lastOfKind, openBoardTab, shownKind, showChat, showSide, showSideTab,
+  closeAllQuestion, closeSideTabs, editorTabOf, idOf, kindKey, kindOf, kindsOpen, lastOfKind, openBoardTab, openProjectsTab, shownKind, showChat, showSide, showSideTab,
   sideKindKey, stripLabel, stripMenuHead, tabKey, toggleSideKind, hideSide, useChatSide, useSideShows, type ChatSide, type SideKind,
 } from "../../lib/chatSide";
 import { nameOf, tabNames } from "../../lib/editor";
@@ -47,11 +49,12 @@ import { GoToFile } from "../editor/GoToFile";
 import { ChatTerminalBody, OpenTerminalPicker, useStartOff } from "./ChatTerminal";
 import { CardTab, ChatCardBody } from "./ChatCard";
 import { BoardTab, boardName, boardOwnPage, ChatBoardBody } from "./ChatBoard";
+import { ChatProjectsBody, ProjectsTab } from "./ChatProjects";
 import { ChatEditorBody, closeEditorTabs, EditorCloseAsk, EditorTab, editorOwnPage, openEditorTab } from "./ChatEditor";
 import { useEditorFolders } from "./OpenInTerminal";
 import { useChatBoardProject, useChatProject } from "./useChatProject";
 
-const KIND_ICON: Record<SideKind, LucideIcon> = { terminal: TerminalIcon, editor: FileCode, board: Columns3, card: SquareKanban };
+const KIND_ICON: Record<SideKind, LucideIcon> = { projects: FolderKanban, terminal: TerminalIcon, editor: FileCode, board: Columns3, card: SquareKanban };
 const why = (e: unknown) => String(e).replace(/^Error:\s*/, "");
 /** Under a button, for what opens from it (a menu, a picker). */
 const under = (el: Element | null | undefined) => { const r = el?.getBoundingClientRect(); return r ? { x: r.left, y: r.bottom + 6 } : null; };
@@ -176,7 +179,7 @@ function newTerminal(s: TerminalSession | null, off: string | null) {
  *  Open a file… and Board (GA-298). `under`: where the folder picker of Open a file… shows when it needs one. */
 function openItems(s: TerminalSession | null, off: string | null, pick: () => void, under: () => { x: number; y: number } | null): MenuItem[] {
   const name = s ? folderNameOf(s) : null;
-  const items: MenuItem[] = [{ label: "New terminal", kbd: "Ctrl+Shift+`", disabled: !!off, title: off ?? (name ? `New terminal in ${name}` : "New terminal in a folder you pick"),
+  const items: MenuItem[] = [{ label: "Projects", title: "Every project beside the chat: what runs there and its cards", run: () => openProjectsTab() }, { label: "New terminal", kbd: "Ctrl+Shift+`", disabled: !!off, title: off ?? (name ? `New terminal in ${name}` : "New terminal in a folder you pick"),
     run: () => newTerminal(s, off) }];
   if (s) items.push({ label: "New terminal in…", title: "New terminal in a folder you pick", run: pick });
   items.push(
@@ -316,6 +319,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
   const shownCard = kindOf(current) === "card" ? idOf(current) : null;
   const shownFile = kindOf(current) === "editor" ? idOf(current) : null;
   const shownBoard = kindOf(current) === "board";
+  const shownProjects = kindOf(current) === "projects";
   // the Board tab's project, for its name and Own page
   const { project } = useChatBoardProject();
   // the Editor tabs' names: two with the same name get their folder, as the Editor's tabs do
@@ -357,7 +361,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
     const r = el?.getBoundingClientRect();
     setAsking({ s: t, x: r?.left ?? 200, y: (r?.bottom ?? 100) + 4 });
   };
-  const name = shownTerm?.name ?? (shownFile ? fileNames.get(shownFile)?.name ?? nameOf(editorTabOf(shownFile).path) : shownBoard ? boardName(project) : idOf(current));
+  const name = shownTerm?.name ?? (shownFile ? fileNames.get(shownFile)?.name ?? nameOf(editorTabOf(shownFile).path) : shownBoard ? boardName(project) : shownProjects ? "Projects" : idOf(current));
   /** Where a question about closing the shown tab shows: under its tab. */
   const underTab = () => {
     const r = islandRef.current?.querySelector(`[data-tab="${CSS.escape(current)}"]`)?.getBoundingClientRect();
@@ -372,6 +376,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
       return;
     }
     if (shownBoard) { boardOwnPage(project); return; }
+    if (shownProjects) { closeSideTabs([current]); go({ page: "projects" }); return; }
     if (shownFile) { editorOwnPage(shownFile, underTab()); return; }
     if (!shownTerm) return;
     showIn(shownTerm.id, { kind: "page" });
@@ -419,6 +424,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
       case "terminal": return terms.find((s) => s.id === id)?.name ?? id;
       case "editor": return fileNames.get(id)?.name ?? nameOf(editorTabOf(id).path);
       case "board": return boardName(project);
+      case "projects": return "Projects";
       default: return id;
     }
   };
@@ -442,7 +448,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
         if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w" && !shownTerm
           && !(e.target instanceof Element && e.target.closest(".xterm"))) {
           if (shownFile) { e.preventDefault(); closeEditorTabs([shownFile], underTab()); }
-          else if ((shownCard || shownBoard) && !(e.target instanceof Element && e.target.closest("input, textarea, [contenteditable], .cm-editor"))) {
+          else if ((shownCard || shownBoard || shownProjects) && !(e.target instanceof Element && e.target.closest("input, textarea, [contenteditable], .cm-editor"))) {
             e.preventDefault();
             closeSideTabs([current]);
           }
@@ -463,6 +469,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
                 ) : null;
               }
               if (t.kind === "card") return <CardTab key={key} id={t.id} on={key === current} keys={keys} close={() => closeSideTabs([key])} />;
+              if (t.kind === "projects") return <ProjectsTab key={key} on={key === current} keys={keys} close={() => closeSideTabs([key])} />;
               if (t.kind === "board") return <BoardTab key={key} on={key === current} keys={keys} close={() => closeSideTabs([key])} />;
               const n = fileNames.get(t.id);
               return <EditorTab key={key} id={t.id} on={key === current} keys={keys} name={n?.name ?? nameOf(editorTabOf(t.id).path)} dir={n?.dir ?? null} />;
@@ -481,7 +488,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
               onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 4 }); }}>
               <Plus className="icon" />
             </button>
-            <button type="button" className="btn ghost sm icon-only" aria-label="Own page" title={`Open ${name} on its own page`} disabled={!shownTerm && !shownCard && !shownFile && !shownBoard} onClick={ownPage}>
+            <button type="button" className="btn ghost sm icon-only" aria-label="Own page" title={`Open ${name} on its own page`} disabled={!shownTerm && !shownCard && !shownFile && !shownBoard && !shownProjects} onClick={ownPage}>
               <Maximize2 className="icon" />
             </button>
             <button type="button" className="btn ghost sm icon-only" aria-label="Hide" title="Hide (Ctrl+`): terminals keep running" onClick={hide}>
@@ -499,6 +506,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
         {shownCard ? <ChatCardBody key={shownCard} identifier={shownCard} />
           : shownFile ? <ChatEditorBody key={shownFile} id={shownFile} focus={focus} focusNext={focusNext} />
           : shownBoard ? <ChatBoardBody />
+          : shownProjects ? <ChatProjectsBody />
           : shownTerm ? <ChatTerminalBody s={shownTerm} focusNext={focusNext} /> : <div className="chat-side-body" />}
       </div>
       {menu && <ContextMenu at={menu} label="Open beside the chat" onClose={() => setMenu(null)}
@@ -564,7 +572,7 @@ function ToolStrip({ side, all, toggle }: { side: ChatSide; all: TerminalSession
   };
   const items = (m: NonNullable<typeof menu>): MenuItem[] => [
     { head: stripMenuHead(m.kind, m.count) },
-    on === m.kind ? { label: "Hide", run: () => toggle(m.kind) } : { label: "Show", kbd: kindKey(m.kind), run: () => toggle(m.kind) },
+    on === m.kind ? { label: "Hide", run: () => toggle(m.kind) } : { label: "Show", kbd: kindKey(m.kind) || undefined, run: () => toggle(m.kind) },
     { sep: true },
     { label: "Close all", danger: true, run: () => closeAll(m.kind, m.under) },
   ];
@@ -597,7 +605,7 @@ function ToolStrip({ side, all, toggle }: { side: ChatSide; all: TerminalSession
       })}
       {tip && tipCount ? createPortal(
         <div id={tipId} className="strip-tip" role="tooltip" style={{ right: tip.right, top: tip.y }}>
-          <span>{stripLabel(tip.kind, tipCount)}</span><span className="key">{kindKey(tip.kind)}</span>
+          <span>{stripLabel(tip.kind, tipCount)}</span>{kindKey(tip.kind) && <span className="key">{kindKey(tip.kind)}</span>}
         </div>,
         document.body,
       ) : null}
