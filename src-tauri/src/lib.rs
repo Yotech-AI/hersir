@@ -979,7 +979,7 @@ pub fn run(background: bool) {
             commands::list_runs, commands::run_events, commands::run_commits, commands::live_runs, commands::suggest_agent, commands::get_agent, commands::claude_models, commands::list_clis, commands::save_clis, commands::find_clis, commands::agent_stats, commands::agent_runs, commands::agent_next_task,
             commands::usage_summary, commands::you_id, commands::project_time, commands::subscription_limits,
             commands::list_chat_threads, commands::get_chat_thread, commands::main_chat,
-            commands::search_chat_threads, commands::chat_messages, commands::chat_messages_page, commands::send_chat, commands::waiting_items, commands::dismiss_item, commands::stop_chat, commands::chat_live, commands::chat_agent,
+            commands::search_chat_threads, commands::search, commands::chat_messages, commands::chat_messages_page, commands::send_chat, commands::waiting_items, commands::dismiss_item, commands::stop_chat, commands::chat_live, commands::chat_agent,
             commands::dismiss_chat, commands::chat_queue, commands::edit_queued_chat, commands::remove_queued_chat, commands::send_chat_queue,
             commands::check_files, commands::item_id, pasted::paste_clipboard_image,
             commands::set_chat_cli, commands::answer_chat_on, commands::chat_clis,
