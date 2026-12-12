@@ -668,6 +668,17 @@ pub fn live(st: &AppState) -> Vec<LiveRun> {
         .collect()
 }
 
+/// HT-30: the newest step of a live run, as its tool call: "Edit: src/checkout/Shipping.tsx", or the tool alone when it
+/// named nothing. None for a run that isn't live, or took no step yet (among its last `BUFFER` events).
+pub fn latest_step(st: &AppState, run_id: &str) -> Option<String> {
+    let live = st.runs.live.lock().unwrap();
+    live.get(run_id)?.events.iter().rev().find_map(|e| match &e.event {
+        RunEvent::ToolUse { name, summary } if summary.trim().is_empty() => Some(name.clone()),
+        RunEvent::ToolUse { name, summary } => Some(format!("{name}: {}", summary.trim())),
+        _ => None,
+    })
+}
+
 /// The run's events: from memory while it is live (its last `BUFFER`), else re-read from its log. When housekeeping
 /// removed the log (the run ended more than 30 days ago), a note says so.
 pub fn events_for(st: &AppState, run_id: &str) -> Vec<SeqEvent> {
