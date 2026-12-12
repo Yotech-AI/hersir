@@ -1,0 +1,116 @@
+// HT-25: the status bar on top of the chat (Figma frame 01 and "Status bar · states"): one chip per project, read with
+// statusBar() and read again on the notices the board uses (lib/tables.ts), so a run that starts or ends changes its chip
+// without a reload. A project that asks comes first, in amber. When the bar doesn't fit, idle projects fold into "+N idle"
+// (then the chips show name and count only, then the last ones fold into "+N more"); with the side panel open the chips
+// show name and count only. A click on a chip does nothing yet: HT-26 gives it the Projects tab.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { statusBar } from "../../api";
+import { useData } from "../../lib/useData";
+import { useDrawer } from "../../lib/drawers";
+import { isWebApp } from "../../lib/webApp";
+import { allIdle, chipTitle, cliLetter, compactCount, fit, isRunning, modelText, quietText, type Fit } from "../../lib/statusBar";
+import type { ProjectStatus } from "../../types";
+
+/** Each minute, so "10 min" goes on counting. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+function Chip({ s, now, compact }: { s: ProjectStatus; now: number; compact: boolean }) {
+  const running = isRunning(s);
+  const count = compactCount(s);
+  const model = modelText(s);
+  const quiet = quietText(s, now);
+  return (
+    <span className={`sb-chip ${s.state}`} title={chipTitle(s, now)} data-project={s.project.id}>
+      <span className="sb-dot" aria-hidden />
+      <span className="sb-name">{s.project.name}</span>
+      {compact ? (count != null && <span className="sb-quiet">{count}</span>) : (
+        <>
+          {running && s.cliKind && <span className="sb-cli" title={s.account}>{cliLetter(s.cliKind, s.account)}</span>}
+          {running && model && <span className="sb-model">{model}</span>}
+          {quiet && <span className="sb-quiet">{quiet}</span>}
+        </>
+      )}
+    </span>
+  );
+}
+
+const foldText = (f: NonNullable<Fit["fold"]>) => `+${f.n} ${f.idle ? "idle" : "more"}`;
+
+/** `compact`: the side panel is open, so each chip shows its name and a number. */
+export function StatusBar({ compact = false }: { compact?: boolean }) {
+  const { data } = useData(() => statusBar());
+  const open = useDrawer();
+  const now = useNow();
+  const room = useRef<HTMLDivElement>(null);
+  const measure = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState<Fit | null>(null);
+  const list = data ?? [];
+  const idle = allIdle(list);
+  // what the chips say, so the bar measures again when it changes
+  const words = list.map((s) => `${s.project.id}|${s.project.name}|${s.state}|${modelText(s)}|${quietText(s, now)}|${s.cliKind ?? ""}`).join("\n");
+
+  useLayoutEffect(() => {
+    const host = room.current;
+    const m = measure.current;
+    if (!host || !m || idle || list.length === 0) { setLayout(null); return; }
+    const place = () => {
+      const widths = (sel: string) => [...m.querySelectorAll<HTMLElement>(sel)].map((e) => e.getBoundingClientRect().width);
+      const full = widths(".sb-full > .sb-chip");
+      const small = widths(".sb-small > .sb-chip");
+      const foldW = widths(".sb-fold-w > .sb-chip")[0] ?? 80;
+      // the bar's own border and padding
+      const bar = 4;
+      const next = fit(list, full, small, foldW, host.clientWidth - bar, compact);
+      setLayout((was) => (was && JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    };
+    place();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(place);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [words, compact, idle]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!data) return <div className="sb-room" ref={room} />;
+  if (list.length === 0) {
+    return (
+      <div className="sb-room" ref={room}>
+        <div className="status-bar" aria-label="Projects">
+          {isWebApp() ? <span className="sb-chip">Add a project</span>
+            : <button type="button" className="sb-chip sb-add" onClick={() => open({ kind: "project" })}>Add a project</button>}
+        </div>
+      </div>
+    );
+  }
+  if (idle) {
+    return (
+      <div className="sb-room" ref={room}>
+        <div className="status-bar" aria-label="Projects" title={list.map((s) => s.project.name).join(", ")}>
+          <span className="sb-chip idle"><span className="sb-dot" aria-hidden /><span className="sb-quiet">{idle}</span></span>
+        </div>
+      </div>
+    );
+  }
+  const shown = layout ?? { shown: list.map((_, i) => i), compact, fold: null };
+  const folded = shown.fold ? list.slice(shown.shown.length) : [];
+  return (
+    <div className="sb-room" ref={room}>
+      <div className="status-bar" aria-label="Projects">
+        {shown.shown.map((i) => <Chip key={list[i].project.id} s={list[i]} now={now} compact={shown.compact} />)}
+        {shown.fold && <span className="sb-chip sb-fold" title={folded.map((s) => chipTitle(s, now)).join("\n")}>{foldText(shown.fold)}</span>}
+      </div>
+      {/* every chip in both forms, out of sight, to know what fits */}
+      <div className="sb-measure" ref={measure} aria-hidden>
+        <div className="sb-full">{list.map((s) => <Chip key={s.project.id} s={s} now={now} compact={false} />)}</div>
+        <div className="sb-small">{list.map((s) => <Chip key={s.project.id} s={s} now={now} compact />)}</div>
+        <div className="sb-fold-w"><span className="sb-chip sb-fold">+{list.length} more</span></div>
+      </div>
+    </div>
+  );
+}

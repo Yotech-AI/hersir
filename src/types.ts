@@ -783,6 +783,18 @@ export type PendingAction = { id: string; threadId: string; runId?: string | nul
  *  waits for you, so you didn't answer it (`answeredAt`) or dismiss it (`dismissedAt`). */
 export type ChatAsk = { kind: "question" | "approval"; title: string; taskIds: string[]; tasks: string[]; answers: string[];
   answeredAt?: number | null; dismissedAt?: number | null; waiting: boolean };
+/** HT-25: one project's chip in the chat's status bar (statusBar). `asks`: something of the project waits for your answer;
+ *  `hold`: a card is on hold for you; `working`: a builder runs; `testing`: only QA runs; `review`: cards wait for your
+ *  review. Model and effort are those of the live runs (those most runs use when they differ). The list comes in the bar's
+ *  order: asks, hold, working and testing by time, review, idle. */
+export type ProjectStatus = {
+  project: { id: string; name: string; color?: string };
+  state: "asks" | "hold" | "working" | "testing" | "review" | "idle";
+  cliKind?: string; account?: string; model?: string; effort?: string;
+  sinceMs?: number;      // start of the oldest live run
+  activeCards: number;   // cards with a live or starting run
+  waiting: number;       // what waits for you in this project
+};
 /** HT-7: a message of the Chief's in the main chat that asks you something (waitingItems). `id` is the message's: the address
  *  #/chat?item=<id>, `dismissItem` and `sendChat`'s `answersItem` name it. */
 export type ChatItem = ChatAsk & { id: string; threadId: string; bodyMd: string; createdAt: number };
