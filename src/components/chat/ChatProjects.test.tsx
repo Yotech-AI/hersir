@@ -335,6 +335,39 @@ describe("the same cards as the board's In progress and Testing columns, live", 
     expect(quiet("blog")).toEqual([]);
   });
 
+  // HT-26 QA round 2: the hand-over's check (2), a drag from In progress to Testing, and the team's own columns.
+  it("a card dragged from In progress to Testing moves to the Testing rows without a reload", async () => {
+    await draw();
+    expect(ids("website")).toEqual(["WEB-39", "WEB-41", "WEB-40"]);
+    api.tasks = api.tasks.map((t) => t.id === "t39" ? task("t39", "WEB-39", WEB, "Testing", { title: "Cookie banner", sortKey: "b" }) : t);
+    await write();
+    expect(rows("website").map((r) => [r.id, r.column])).toEqual([["WEB-41", "In progress"], ["WEB-40", "Testing"], ["WEB-39", "Testing"]]);
+    expect(ids("website")).toEqual(boardActive(WEB));
+    // dropped on top of the Testing column instead
+    api.tasks = api.tasks.map((t) => t.id === "t39" ? { ...t, sortKey: "0" } : t);
+    await write();
+    expect(ids("website")).toEqual(["WEB-41", "WEB-39", "WEB-40"]);
+  });
+
+  it("with the team's columns loaded, rows follow the board's columns, also two of the same kind", async () => {
+    const team = TEAM as { states: unknown[] };
+    team.states = [
+      { id: "s-testing", name: "Testing", category: "testing", sortKey: "e" },
+      { id: "s-in_progress", name: "In progress", category: "in_progress", sortKey: "d" },
+      { id: "s-design", name: "Design", category: "in_progress", sortKey: "c" },
+      { id: "s-review", name: "Review", category: "review", sortKey: "f" },
+    ];
+    try {
+      api.tasks = [...api.tasks, task("t45", "WEB-45", WEB, "In progress", { stateId: "s-design", stateName: "Design", title: "Logo", sortKey: "z" })];
+      await draw();
+      expect(rows("website").map((r) => [r.id, r.column])).toEqual([
+        ["WEB-45", "Design"], ["WEB-39", "In progress"], ["WEB-41", "In progress"], ["WEB-40", "Testing"],
+      ]);
+    } finally {
+      team.states = [];
+    }
+  });
+
   it("a row that runs is marked live", async () => {
     await draw();
     const live = inBlock("website", "pj-card").filter(has("live")).map((r) => text(r.all().find(has("id"))));

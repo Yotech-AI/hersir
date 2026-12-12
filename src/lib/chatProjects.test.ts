@@ -53,6 +53,46 @@ describe("a block's cards (blockCards)", () => {
   });
 });
 
+// HT-26 QA round 2: the column order ChatProjects.tsx gives blockCards (boardColumnOrder, the fix for round 1's issue).
+describe("the board's column order (boardColumnOrder)", () => {
+  const col = (id: string, category: string, sortKey: string) => ({ id, name: id, category, sortKey });
+  const tasks = [
+    task({ id: "web-40", stateId: "s-test", stateName: "Testing", stateCategory: "testing", sortKey: "a" }),
+    task({ id: "web-41", sortKey: "a2" }),
+    task({ id: "web-39", sortKey: "a1" }),
+    task({ id: "web-12", stateId: "s-review", stateName: "Review", stateCategory: "review", sortKey: "0" }),
+  ];
+
+  it("before the team's columns are loaded: In progress, then Testing, then Review, whatever the cards' sort keys", () => {
+    const order = P.boardColumnOrder([], tasks);
+    expect(order("s-prog")).toBeLessThan(order("s-test"));
+    expect(order("s-test")).toBeLessThan(order("s-review"));
+    expect(P.blockCards(tasks, "p-web", order).map((t) => t.identifier)).toEqual(["WEB-39", "WEB-41", "WEB-40", "WEB-12"]);
+  });
+
+  it("with the team's columns: their place on the board by sort key, in whatever order they come", () => {
+    const states = [col("s-review", "review", "e"), col("s-test", "testing", "d"), col("s-back", "backlog", "a"), col("s-prog", "in_progress", "c")];
+    const order = P.boardColumnOrder(states, tasks);
+    expect([order("s-back"), order("s-prog"), order("s-test"), order("s-review")]).toEqual([0, 1, 2, 3]);
+    expect(P.blockCards(tasks, "p-web", order).map((t) => t.identifier)).toEqual(["WEB-39", "WEB-41", "WEB-40", "WEB-12"]);
+  });
+
+  it("two columns of the same kind keep the board's order, which their kind alone can't tell", () => {
+    const states = [col("s-prog", "in_progress", "c"), col("s-design", "in_progress", "b"), col("s-test", "testing", "d")];
+    const mix = [...tasks, task({ id: "web-45", stateId: "s-design", stateName: "Design", sortKey: "z" })];
+    const order = P.boardColumnOrder(states, mix);
+    expect(order("s-design")).toBeLessThan(order("s-prog"));
+    expect(P.blockCards(mix, "p-web", order).map((t) => t.identifier)).toEqual(["WEB-45", "WEB-39", "WEB-41", "WEB-40", "WEB-12"]);
+  });
+
+  it("a column the loaded teams don't have goes after the known ones, by its kind", () => {
+    const order = P.boardColumnOrder([col("s-test", "testing", "d")], tasks);
+    expect(order("s-test")).toBeLessThan(order("s-prog"));
+    expect(order("s-prog")).toBeLessThan(order("s-review"));
+    expect(order("s-unknown")).toBeGreaterThan(order("s-test"));
+  });
+});
+
 describe("a block's state line (blockState)", () => {
   it("while it runs: 'working · 10 min', 'testing · 2 h'; without a start only the state", () => {
     expect(P.blockState(status({ state: "working", sinceMs: NOW - 10 * MIN, activeCards: 2 }), NOW)).toBe("working · 10 min");
