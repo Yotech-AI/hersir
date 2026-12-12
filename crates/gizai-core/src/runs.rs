@@ -347,6 +347,14 @@ pub fn agent_spend_since(db: &Db, agent_id: &str, since_ms: i64) -> Result<i64> 
         rusqlite::params![agent_id, since_ms], |r| r.get(0))?))
 }
 
+/// HT-29: the task's latest QA verdict, `qa_pass` or `qa_fail`, from its runs that weren't removed; None before QA's first.
+pub fn last_qa_verdict(db: &Db, task_id: &str) -> Result<Option<String>> {
+    db.read(|c| Ok(c.query_row(
+        "SELECT outcome FROM runs WHERE task_id=?1 AND deleted_at IS NULL AND outcome IN ('qa_pass','qa_fail')
+         ORDER BY created_at DESC, id DESC LIMIT 1",
+        [task_id], |r| r.get(0)).optional()?))
+}
+
 /// The numbered issues of the task's latest QA verdict, if that verdict was a fail (for the builder's next prompt).
 pub fn last_qa_issues(db: &Db, task_id: &str) -> Result<Vec<String>> {
     db.read(|c| {

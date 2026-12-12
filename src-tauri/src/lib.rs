@@ -986,7 +986,7 @@ pub fn run(background: bool) {
             commands::onboarding_pending, commands::finish_onboarding, commands::skip_onboarding,
             commands::scan_projects_folder, commands::projects_folder_guess,
             commands::pending_actions, commands::approve_pending_action, commands::approve_pending_actions, commands::discard_pending_action,
-            commands::open_pull_request, commands::check_pull_request, commands::detect_gh,
+            commands::open_pull_request, commands::check_pull_request, commands::pull_requests_for, commands::detect_gh,
             changes::card_changes, changes::card_file_diff, changes::run_changes,
             docs_server::docs_serve, devdocs::docs_index, devdocs::docs_source, devdocs::docs_commit,
             screenshots::list_screenshots, screenshots::screenshot_bytes,

@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use gizai_agents::bitbucket::{self, Login};
 use gizai_agents::connection::PushOver;
-use gizai_agents::github::{self, PullRequest};
+use gizai_agents::github::{self, CheckState, PullRequest};
 use gizai_agents::{AgentError, worktree};
 use gizai_core::model::Task;
 use gizai_core::pulls::{self, PrCard};
@@ -129,6 +129,8 @@ pub struct PullChecks {
     /// Per repository (`by_repository`'s key): what the PR check last asked GitHub or Bitbucket about it with. Kept in
     /// memory only: after a restart the first round asks.
     asked: Mutex<HashMap<String, Asked>>,
+    /// HT-29: what gh last said about a pull request for the chat's rows, by its link, and when (`summary`).
+    summaries: Mutex<HashMap<String, (Instant, Option<github::PullDetails>)>>,
 }
 
 /// What a round of the PR check asked GitHub or Bitbucket about a repository with.
@@ -774,4 +776,110 @@ fn clean_up(st: &AppState, card: &PrCard, tip: Option<&str>, tip_in: bool) -> St
         1 => format!("{} after the merge", said[0]),
         n => format!("{} and {} after the merge", said[..n - 1].join(", "), said[n - 1]),
     }
+}
+
+// ---- HT-29: the chat's pull request rows ----
+
+/// How long what gh said about an open pull request (or that it couldn't say) serves the chat's rows: every answer that
+/// links the card asks again after each change to a card, and gh shares GitHub's API limit. While its checks run, a minute.
+/// A merged or closed one is kept while Hersir runs: its lines and files don't change any more, and the PR check saves a
+/// merge on the card, which the rows show at once.
+const SUMMARY_FOR: Duration = Duration::from_secs(5 * 60);
+const SUMMARY_WHILE_CHECKS_RUN: Duration = Duration::from_secs(60);
+
+/// How many of the rows `rows_for` asks GitHub about: the chat shows five, then "and N more" (those show what Hersir knows).
+pub const ROWS_ASKED: usize = 5;
+
+/// HT-29: a card's pull request, as a row under a Chief answer that links the card. What only GitHub knows (the base,
+/// lines, files and checks) is None for a Bitbucket pull request, and when gh couldn't say.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRow {
+    pub task_id: String,
+    pub identifier: String,
+    /// The card's title.
+    pub title: String,
+    pub url: String,
+    pub number: Option<u64>,
+    /// The branch it comes from, and the one it goes into (the project's main branch when GitHub wasn't asked).
+    pub branch: String,
+    pub base: String,
+    /// open, draft, merged or closed
+    pub state: String,
+    /// Its checks together: running, failed or passed; None without checks or when GitHub wasn't asked.
+    pub checks: Option<String>,
+    /// QA's latest verdict on the card: passed or failed; None before QA's first.
+    pub qa: Option<String>,
+    pub additions: Option<u64>,
+    pub deletions: Option<u64>,
+    pub files: Option<u64>,
+}
+
+/// The card `r` (an identifier like GA-12, or a card's id), if there is one.
+fn card_id(st: &AppState, r: &str) -> Option<String> {
+    tasks::id_of(&st.db, r).ok().or_else(|| tasks::get(&st.db, r).ok().map(|t| t.id))
+}
+
+/// What gh says about `card`'s pull request `number` now, from `summaries` while that is fresh; None when it can't say.
+fn summary(st: &AppState, gh: &Path, card: &PrCard, url: &str, number: u64) -> Option<github::PullDetails> {
+    if let Some((at, kept)) = st.pulls.summaries.lock().unwrap().get(url) {
+        let done = kept.as_ref().is_some_and(|d| matches!(d.state(), "merged" | "closed"));
+        let running = kept.as_ref().is_some_and(|d| d.checks() == Some(CheckState::Running));
+        if done || at.elapsed() < if running { SUMMARY_WHILE_CHECKS_RUN } else { SUMMARY_FOR } {
+            return kept.clone();
+        }
+    }
+    let got = github::pull_summary(gh, Path::new(&card.repo_path), &card.repo, number);
+    if let Err(e) = &got {
+        log_once(st, &format!("summary {url}"), &format!("gh couldn't say what pull request {url} holds: {e}"));
+    }
+    let got = got.ok();
+    st.pulls.summaries.lock().unwrap().insert(url.to_string(), (Instant::now(), got.clone()));
+    got
+}
+
+/// HT-29: the pull requests of `cards` (identifiers or ids, in the answer's order; each once), for the rows under a Chief
+/// answer: only cards that have one. GitHub is asked about the first `ROWS_ASKED` (one light `gh pr view` each, kept for
+/// five minutes, `SUMMARY_FOR`); the state the PR check saved wins once it says merged or closed. Cards that are gone are left out.
+pub async fn rows_for(st: &AppState, cards: &[String]) -> Result<Vec<PullRow>, String> {
+    let mut seen = HashSet::new();
+    let found: Vec<PrCard> = cards.iter()
+        .filter_map(|r| card_id(st, r.trim()))
+        .filter(|id| seen.insert(id.clone()))
+        .filter_map(|id| pulls::card(&st.db, &id).ok())
+        .filter(|c| c.pr_url.is_some())
+        .collect();
+    if found.is_empty() {
+        return Ok(vec![]);
+    }
+    let gh = if found.iter().take(ROWS_ASKED).any(|c| c.provider == "github") { gh(st).await.ok() } else { None };
+    let st = st.clone();
+    tokio::task::spawn_blocking(move || {
+        found.into_iter().enumerate().map(|(i, card)| {
+            let url = card.pr_url.clone().unwrap_or_default();
+            let number = github::pull_number(&url);
+            let details = match (&gh, number) {
+                (Some(gh), Some(n)) if i < ROWS_ASKED && card.provider == "github" => summary(&st, gh, &card, &url, n),
+                _ => None,
+            };
+            let saved = card.pr_state.clone().unwrap_or_else(|| "open".into());
+            let state = match (saved.as_str(), &details) {
+                ("merged" | "closed", _) | (_, None) => saved,
+                (_, Some(d)) => d.state().to_string(),
+            };
+            let qa = gizai_core::runs::last_qa_verdict(&st.db, &card.task_id).ok().flatten()
+                .map(|o| if o == "qa_pass" { "passed" } else { "failed" }.to_string());
+            let checks = details.as_ref().and_then(|d| d.checks()).map(|c| match c {
+                CheckState::Passed => "passed",
+                CheckState::Running => "running",
+                CheckState::Failed => "failed",
+            }.to_string());
+            PullRow {
+                base: details.as_ref().map(|d| d.base_ref_name.clone()).filter(|b| !b.is_empty()).unwrap_or_else(|| card.default_branch.clone()),
+                additions: details.as_ref().map(|d| d.additions), deletions: details.as_ref().map(|d| d.deletions),
+                files: details.as_ref().map(|d| d.changed_files), checks, qa, state, number,
+                task_id: card.task_id, identifier: card.identifier, title: card.title, url, branch: card.branch,
+            }
+        }).collect()
+    }).await.map_err(|e| e.to_string())
 }
