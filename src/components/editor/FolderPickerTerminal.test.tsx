@@ -334,8 +334,10 @@ describe("GA-278, GA-296: the Chat's Open opens it", () => {
     expect(m.props["aria-label"]).toBe("Open beside the chat");
     expect(m.props.style, "under the button: its left, 6px under it").toMatchObject({ left: 900, top: 46 });
     expect(openBtn()!.props["aria-expanded"]).toBe(true);
-    expect(items().map((i) => textOf(kids(i)))).toEqual(["New terminalCtrl+Shift+`", "Open a file…Alt+2", "BoardAlt+3"]);
-    expect([items()[0]!.props.title, items()[0]!.props.disabled]).toEqual(["New terminal in a folder you pick", false]);
+    // HT-26 changed this on purpose: Projects comes first (no key), then the rest as before
+    expect(items().map((i) => textOf(kids(i)))).toEqual(["Projects", "New terminalCtrl+Shift+`", "Open a file…Alt+2", "BoardAlt+3"]);
+    expect([items()[1]!.props.title, items()[1]!.props.disabled]).toEqual(["New terminal in a folder you pick", false]);
+    expect(item("Projects").props.title).toBe("Every project beside the chat: what runs there and its cards");
   });
 
   it("New terminal opens the picker titled 'Open terminal in', with you, and no note under 20 open terminals", async () => {
@@ -390,7 +392,7 @@ describe("GA-278, GA-296: the Chat's Open opens it", () => {
     chatT.terms = [kade(`${HERD}/kade-portal`)];
     Side.openSideTab({ kind: "terminal", id: "c1" });
     await openMenu();
-    expect(items().map((i) => textOf(kids(i)))).toEqual(["New terminalCtrl+Shift+`", "New terminal in…", "Open a file…Alt+2", "BoardAlt+3"]);
+    expect(items().map((i) => textOf(kids(i)))).toEqual(["Projects", "New terminalCtrl+Shift+`", "New terminal in…", "Open a file…Alt+2", "BoardAlt+3"]);
     expect(item("New terminal").props.title).toBe("New terminal in kade-portal");
     expect(item("New terminal in…").props.title).toBe("New terminal in a folder you pick");
     fire(item("New terminal"), "onClick");

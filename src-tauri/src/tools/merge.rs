@@ -282,3 +282,8 @@ fn sha7(sha: &str) -> &str {
 fn plural(n: usize, word: &str) -> String {
     if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") }
 }
+
+// HT-26 QA: the tests of Merge beside the chat (`merge_card` is pub(crate), so tests/it can't reach it). Test builds only.
+#[cfg(test)]
+#[path = "merge_card_test.rs"]
+mod merge_card_test;
