@@ -456,9 +456,6 @@ a.member:hover { border-color: var(--line-2); }
 .board-ask-box .btn.sm.icon-only { flex: none; width: 30px; height: 30px; border-radius: 50%; }
 .board-wrap.with-ask .col-body { max-height: calc(100vh - 282px); }
 .toolbar .search-input { width: 220px; height: calc(28px + var(--ui-box, 0px)); }
-/* In the Inbox the list starts 14px under Run this for me (design/islands-pages: padding 14 12 24); a group head keeps its
-   6px above */
-.inbox-list .task-list { padding-top: 8px; }
 /* GA-293 (design/islands, frame 273:1172): the Tasks page's view toolbar is its island's header (An island's header): 44
    high, padding 0 8, its controls 28 to 30 high, the search and Board or List on raised; no line under it, so the columns
    (or the list) start right below on the same fill. The board's columns sit 12px in and 4px under it and scroll sideways
@@ -484,19 +481,6 @@ a.member:hover { border-color: var(--line-2); }
    island-gap apart. Each is an island: its fill, island-radius, no border; the gaps split them. */
 .page-island:has(> .chat) { background: none; border-radius: 0; }
 .chat { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: var(--island-gap); flex: 1; min-height: 0; }
-/* the Inbox: chats the Team Lead started that wait for you, above the cards */
-.lead-chats-pad { padding-bottom: 0; }
-.board-wrap > .lead-chats { margin: 0 0 12px; }
-.lead-chats .section-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
-.lead-chat { display: flex; align-items: center; gap: 10px; }
-.lead-chat a { color: var(--text); text-decoration: none; min-width: 0; }
-.lead-chat a:hover { text-decoration: underline; }
-/* Run this for me in the Inbox: a held card, then the commands its agent asks you to run */
-.panel-row.run-for-me-card { display: block; padding: 10px 14px; }
-.panel-row.run-for-me-card:hover { background: none; }
-.run-for-me-card > a { display: block; color: var(--text); text-decoration: none; }
-.run-for-me-card > a:hover { text-decoration: underline; }
-.run-for-me-card .run-for-me { margin-top: 8px; }
 .chat-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--island-radius); background: var(--island); }
 .chat-scroll { flex: 1; min-height: 0; overflow: auto; }
 .chat-composer { background: var(--bg); }

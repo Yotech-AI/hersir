@@ -291,7 +291,7 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
         <FormSection title="Chat" text="The agent you talk to on the Chat page: your Chief. Only one agent has Chat.">
           <Field label="Chat" wide htmlFor="a-chat"
             warn={kind !== "claude_code" ? "Chat runs on Claude Code: pick a Claude Code CLI under Runs on to turn it on." : d.chat && chatOwner && chatOwner.actorId !== agentId ? `Chat moves from ${chatOwner.name} to this agent.` : null}
-            hint="In chat it uses Hersir's tools: clients, projects, tasks, agents, docs, files and your inbox. It can read your linked repositories but doesn't edit files or run commands there. The settings below are for its work on tasks.">
+            hint="In chat it uses Hersir's tools: clients, projects, tasks, agents, docs, files and what waits for you. It can read your linked repositories but doesn't edit files or run commands there. The settings below are for its work on tasks.">
             <label className="check"><input id="a-chat" type="checkbox" checked={d.chat} disabled={kind !== "claude_code"} onChange={(e) => set("chat", e.target.checked)} /> Talk to this agent on the Chat page</label>
           </Field>
           <Field label="Board check" wide htmlFor="a-board"

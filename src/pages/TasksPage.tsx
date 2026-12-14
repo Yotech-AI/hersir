@@ -1,21 +1,16 @@
-// Tasks (and the Inbox): Paperclip-style list grouped by column, or the board. The Inbox is always the list. View options are remembered on this device.
+// Tasks: Paperclip-style list grouped by column, or the board. View options are remembered on this device.
 // HT-31: under the board and the list, the chat's text box (components/BoardAsk.tsx).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpDown, Check, Columns3, Layers, List, ListFilter, LoaderCircle, Plus, StepForward, Trash2, X } from "lucide-react";
-import { continueAfterRunForMe, dismissChat, dismissItem, getTeam, listChatThreads, listProjects, listTasks, listTeams, listUsers, moveTask, restoreTask, archiveTask,
-  moveTasks, archiveTasks, restoreTasks } from "../api";
+import { ArrowUpDown, Check, Columns3, Layers, List, ListFilter, Plus, Trash2, X } from "lucide-react";
+import { getTeam, listProjects, listTasks, listTeams, listUsers, moveTask, restoreTask, archiveTask, moveTasks, archiveTasks, restoreTasks } from "../api";
 import { archivedText, movedText, skippedIds, skippedNote, toBottom } from "../lib/bulk";
 import { go, href } from "../router";
 import { useData } from "../lib/useData";
 import { cardsOfTeam, shownTeam, teamOfProject, useCurrentTeam } from "../lib/team";
 import { useLiveRuns } from "../lib/useLiveRuns";
-import { PENDING_MS } from "../lib/usePending";
-import { askLabel, asksToRun, chatLabel, chatLabelTitle, hasPending, needsYou, waitingChats } from "../lib/inbox";
-import { useWaitingItems } from "../lib/waiting";
-import { relTime } from "../lib/format";
 import { modKey } from "../lib/keys";
 import { useFold } from "../lib/useFold";
-import type { ChatItem, ChatThread, Team } from "../types";
+import type { Team } from "../types";
 import { filterCount, filterTasks, groupTasks, sortTasks, type Filter, type GroupBy, type SortBy } from "../lib/taskView";
 import type { Task } from "../types";
 import { Board } from "../components/Board";
@@ -23,7 +18,6 @@ import { TaskList } from "../components/TaskList";
 import { useReviewShots } from "../components/screenshots/ShotSign";
 import { Popover } from "../components/Popover";
 import { ArchivedCards } from "../components/ArchivedCards";
-import { RunForMe } from "../components/RunForMe";
 import { BoardAsk } from "../components/BoardAsk";
 
 /** A message at the bottom right; with `undo`, an Undo button (after archiving a card). */
@@ -77,82 +71,15 @@ function useKeptFilter(): [Filter, (f: Filter) => void] {
   return [filter, setFilter];
 }
 
-/** The top of the Inbox: what the Chief asks in the main chat that waits for you (`items`, HT-7), and the chats that wait for you
- *  (those with calls of the Chief's that wait for your approval; on a computer with an older Hersir also the chats the Chief
- *  started). A click opens the chat, at what was asked; × dismisses it. A chat with calls that wait stays until you approved or
- *  discarded each, in the chat. */
-function LeadChats({ items, chats, onDismissItem, onDismiss }: { items: ChatItem[]; chats: ChatThread[]; onDismissItem: (id: string) => void; onDismiss: (id: string) => void }) {
-  return (
-    <section className="lead-chats" aria-label="From the Chief">
-      <div className="section-head"><h3>From the Chief</h3><span className="faint">{items.length + chats.length}</span></div>
-      <div className="panel">
-        {items.map((i) => (
-          <div key={i.id} className="panel-row lead-chat">
-            <a className="grow ellipsis" href={href({ page: "chat", item: i.id })}><span className="badge needs" title="The Chief asks you this">{askLabel(i)}</span> {i.title}</a>
-            {i.tasks.map((t) => <span key={t} className="id">{t}</span>)}
-            <span className="faint">{relTime(i.createdAt)}</span>
-            <button className="btn ghost sm icon-only" aria-label={`Dismiss ${i.title}`} title="Dismiss" onClick={() => onDismissItem(i.id)}><X className="icon" /></button>
-          </div>
-        ))}
-        {chats.map((c) => (
-          <div key={c.id} className="panel-row lead-chat">
-            <a className="grow ellipsis" href={href({ page: "chat", id: c.id })}><span className="badge needs" title={chatLabelTitle(c)}>{chatLabel(c)}</span> {c.title}</a>
-            {hasPending(c) && <span className="faint">{c.pendingActions === 1 ? "1 to approve" : `${c.pendingActions} to approve`}</span>}
-            {(c.tasks ?? []).map((t) => <span key={t} className="id">{t}</span>)}
-            <span className="faint">{relTime(c.updatedAt)}</span>
-            {c.kind && c.waiting && <button className="btn ghost sm icon-only" aria-label={`Dismiss ${c.title}`} title="Dismiss" onClick={() => onDismiss(c.id)}><X className="icon" /></button>}
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-/** One card of Run this for me: what its agent asks you to run, and Done, continue, which continues its run. Once that
- *  starts, the hold is gone and the card leaves the Inbox. */
-function RunForMeCard({ task, agent }: { task: Task; agent?: string | null }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  // Busy until the card leaves the Inbox (its hold is cleared as the run starts); a missed reload never leaves it spinning.
-  const done = () => {
-    setBusy(true);
-    setErr(null);
-    continueAfterRunForMe(task.id).then(() => setTimeout(() => setBusy(false), PENDING_MS), (e) => { setBusy(false); setErr(String(e)); });
-  };
-  return (
-    <div className="panel-row run-for-me-card">
-      <a className="ellipsis" href={href({ page: "task", id: task.id })}><span className="id">{task.identifier}</span> {task.title}</a>
-      <RunForMe commands={task.runForMe ?? []} agent={agent}
-        action={<button className="btn sm primary" disabled={busy} aria-busy={busy || undefined} onClick={done}>
-          {busy ? <><LoaderCircle className="icon spin" />Continuing…</> : <><StepForward className="icon" />Done, continue</>}</button>} />
-      {err && <div role="alert" style={{ color: "var(--danger)" }}>{err}</div>}
-    </div>
-  );
-}
-
-/** The top of the Inbox, after the Team Lead's chats: cards on hold whose agent asks you to run commands it may not run. */
-function RunForMeCards({ tasks, agentOf }: { tasks: Task[]; agentOf: (t: Task) => string | null }) {
-  return (
-    <section className="lead-chats" aria-label="Run this for me">
-      <div className="section-head"><h3>Run this for me</h3><span className="faint">{tasks.length}</span></div>
-      <div className="panel">{tasks.map((t) => <RunForMeCard key={t.id} task={t} agent={agentOf(t)} />)}</div>
-    </section>
-  );
-}
-
 const SORTS: [SortBy, string][] =[["updated", "Last updated"], ["priority", "Priority"], ["title", "Title"], ["id", "ID"], ["manual", "Board order"]];
 const GROUPS: [GroupBy, string][] = [["status", "Column"], ["assignee", "Assignee"], ["project", "Project"], ["priority", "Priority"], ["none", "No grouping"]];
 
 /** `project`: the project whose tasks show, from the address (#/tasks/project/<id>, GA-372); none, every project's. */
-export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId }: { initialView?: View; onNewTask: (stateId?: string) => void; inboxFor?: string;
-  project?: string }) {
-  const inbox = inboxFor !== undefined;
-  // the page shown, so a project picked in Filters stays on it: the Inbox, the board or the list
-  const here = inbox ? "inbox" : initialView === "board" ? "board" : "tasks";
+export function TasksPage({ initialView, onNewTask, project: projectId }: { initialView?: View; onNewTask: (stateId?: string) => void; project?: string }) {
+  // the page shown, so a project picked in Filters stays on it: the board or the list
+  const here = initialView === "board" ? "board" : "tasks";
   // The board is the default view (2026-10-07); the key changed so an earlier "list" choice doesn't hide that.
-  // The Inbox has no board (GA-2): it lists what needs you, so a board of columns only confuses.
-  const [pickedView, setView] = usePref<View>("gizai-tasks-view", initialView ?? "board");
-  const view: View = inbox ? "list" : pickedView;
+  const [view, setView] = usePref<View>("gizai-tasks-view", initialView ?? "board");
   const [sort, setSort] = usePref<SortBy>("gizai-task-sort", "updated");
   const [group, setGroup] = usePref<GroupBy>("gizai-task-group", "status");
   const [kept, setKept] = useKeptFilter();
@@ -165,26 +92,17 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
     if (to !== projectId) go(to ? { page: here, project: to } : { page: here });
   };
   // GA-225: with more than one team the board shows one team at a time, the one picked here, on the Team page or in the
-  // sidebar (none picked: the first team); the Inbox shows every team's cards. With one team, everything as before.
+  // sidebar (none picked: the first team). With one team, everything as before.
   const [picked, setPicked] = useCurrentTeam();
   const { data: team, error: teamErr } = useData(() => getTeam(picked), [picked]);
   const { data: projects } = useData(() => listProjects(), [], { counts: false });
   const { data: people } = useData(() => listUsers(), [], { counts: false });
   const { data: fetched, error } = useData(() => listTasks({}));
-  const { data: threads, reload: reloadThreads } = useData(() => (inbox ? listChatThreads() : Promise.resolve([] as ChatThread[])), [inbox]);
   const { data: teams } = useData(() => listTeams(), [], { counts: false });
   const several = (teams?.length ?? 0) > 1;
-  const { data: allTeams } = useData(() => (inbox && teams && teams.length > 1 ? Promise.all(teams.map((t) => getTeam(t.id))) : Promise.resolve(null)),
-    [inbox, (teams ?? []).map((t) => t.id).join(",")]);
   // A pick that isn't one of the teams (another data folder's) goes back to the first team, here, on the Team page and in
   // the sidebar.
   useEffect(() => { if (teams?.length && picked && shownTeam(teams, picked) !== picked) setPicked(null); }, [teams, picked]); // eslint-disable-line react-hooks/exhaustive-deps
-  const chats = useMemo(() => (inbox ? waitingChats(threads ?? []) : []), [inbox, threads]);
-  const fromChief = useWaitingItems(inbox);
-  const items = inbox ? fromChief ?? [] : [];
-  const asked = items.length + chats.length;
-  const dismiss = (id: string) => dismissChat(id).then(reloadThreads).catch((e) => setToast({ text: `Couldn't dismiss the chat: ${e}` }));
-  const dismissAsked = (id: string) => dismissItem(id).catch((e) => setToast({ text: `Couldn't dismiss it: ${e}` }));
   // GA-421: kept cards (useData) show in the first render
   const [tasks, setTasks] = useState<Task[]>(() => fetched ?? []);
   useEffect(() => { if (fetched) setTasks(fetched); }, [fetched]);
@@ -200,25 +118,24 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
   const synced = useRef<string | null>(null);
   useEffect(() => {
     if (!projectId) { synced.current = null; return; }
-    if (inbox || !projects || !teams?.length || synced.current === projectId) return;
+    if (!projects || !teams?.length || synced.current === projectId) return;
     synced.current = projectId;
     const want = teamOfProject(projectId, projects, teams[0].id);
     if (teams.length > 1 && shownTeam(teams, picked) !== want) setPicked(want);
-  }, [inbox, projectId, projects, teams]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [projectId, projects, teams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // not while typing in the Chief's text box at the bottom (HT-31)
       if ((e.target as Element | null)?.closest?.(".cm-editor")) return;
-      if (!inbox && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); setView(view === "list" ? "board" : "list"); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); setView(view === "list" ? "board" : "list"); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // The boards shown: the picked team's; in the Inbox with more than one team, every team's (their columns in team order,
-  // each named with its team).
-  const boards: Team[] = useMemo(() => (inbox && allTeams ? allTeams : team ? [team] : []), [inbox, allTeams, team]);
+  // The board shown: the picked team's.
+  const boards: Team[] = useMemo(() => (team ? [team] : []), [team]);
   const states = useMemo(() => boards.flatMap((b) => [...b.states].sort((a, c) => (a.sortKey < c.sortKey ? -1 : 1))
     .map((s) => (boards.length > 1 ? { ...s, name: `${s.name} · ${b.name}` } : s))), [boards]);
   const members = useMemo(() => boards.flatMap((b) => b.members), [boards]);
@@ -227,17 +144,12 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
   // GA-225: the board and the list have the picked team's cards: those of its projects, and with the first team those
   // without a project. Not before the projects are read, so no other team's card flashes by.
   const firstTeam = teams?.[0]?.id;
-  const teamTasks = useMemo(() => (inbox || !several ? tasks : team && projects && firstTeam ? cardsOfTeam(tasks, projects, team.id, firstTeam) : []),
-    [tasks, inbox, several, team, projects, firstTeam]);
-  // Run this for me: in the Inbox these cards show on top with their commands, not in the list as well.
-  const asks = useMemo(() => (inbox ? sortTasks(tasks.filter(asksToRun), "updated") : []), [tasks, inbox]);
-  const shown = useMemo(() => {
-    const base = inbox ? tasks.filter((t) => needsYou(t, inboxFor!) && !asksToRun(t)) : teamTasks;
-    return sortTasks(filterTasks(base, filter), sort);
-  }, [tasks, teamTasks, filter, sort, inbox, inboxFor]);
+  const teamTasks = useMemo(() => (!several ? tasks : team && projects && firstTeam ? cardsOfTeam(tasks, projects, team.id, firstTeam) : []),
+    [tasks, several, team, projects, firstTeam]);
+  const shown = useMemo(() => sortTasks(filterTasks(teamTasks, filter), sort), [teamTasks, filter, sort]);
   const groups = useMemo(() => groupTasks(shown, group, states), [shown, group, states]);
-  // GA-185: a Review card with screenshots has the sign on the board, and says "6 screenshots" in the Inbox.
-  const shots = useReviewShots(inbox ? tasks : view === "board" ? teamTasks : null);
+  // GA-185: a Review card with screenshots has the sign on the board.
+  const shots = useReviewShots(view === "board" ? teamTasks : null);
 
   const onMove = useCallback(async (id: string, stateId: string, sortKey: string) => {
     const before = tasksRef.current;
@@ -327,8 +239,8 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
   const nFilters = filterCount(filter);
   const agents = members.filter((m) => m.kind === "agent");
   const noProjects = projects !== null && projects.length === 0;
-  // With more than one team, Filters → Project offers the picked team's projects (the Inbox: every project).
-  const teamProjects = (projects ?? []).filter((p) => inbox || !several || !team || !firstTeam || teamOfProject(p.id, projects ?? [], firstTeam) === team.id);
+  // With more than one team, Filters → Project offers the picked team's projects.
+  const teamProjects = (projects ?? []).filter((p) => !several || !team || !firstTeam || teamOfProject(p.id, projects ?? [], firstTeam) === team.id);
   // Another team: a project filter of the team shown before goes, so the board doesn't stay empty.
   const onTeam = (id: string) => {
     setPicked(id);
@@ -339,8 +251,8 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
   // the team box give up width. The CSS for each level is under .island-toolbar[data-fold] in app.css.
   const barRef = useRef<HTMLDivElement>(null);
   // what the toolbar holds: the Team box is as wide as its longest team name
-  const teamBox = several && !inbox && team ? (teams ?? []).map((t) => t.name).join("/") : "";
-  const fold = useFold(barRef, 2, `${inbox}|${view}|${nFilters}|${teamBox}`);
+  const teamBox = several && team ? (teams ?? []).map((t) => t.name).join("/") : "";
+  const fold = useFold(barRef, 2, `${view}|${nFilters}|${teamBox}`);
 
   return (
     <>
@@ -350,21 +262,21 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
           {project && <><span className="crumb-project"><a href={href({ page: "project", id: project.id })}>{project.name}</a>
             <a className="btn ghost sm icon-only" href={href({ page: here })} aria-label="All projects" title="All projects"><X className="icon" /></a></span>
             <span className="sep">/</span></>}
-          <b>{inbox ? "Inbox" : "Tasks"}</b><span className="faint">{fetched ? shown.length + chats.length + asks.length : ""}</span>
+          <b>Tasks</b><span className="faint">{fetched ? shown.length : ""}</span>
         </div>
       </div>
       {/* the view toolbar is the page island's header (GA-293, design/islands: Tasks as a board; GA-294, design/islands-pages) */}
       <div className="toolbar island-bar island-toolbar" ref={barRef} data-fold={fold || undefined}>
         <button className="btn fold-2" title={fold >= 2 ? "New task (N)" : undefined} onClick={() => onNewTask()}><Plus className="icon" />New task</button>
         <input className="input search-input" type="search" aria-label="Search tasks" placeholder="Search ID or title" value={filter.text ?? ""} onChange={(e) => setFilter({ ...filter, text: e.target.value })} />
-        {several && !inbox && team && <select className="chip" aria-label="Team" title="The team whose board shows" value={team.id} onChange={(e) => onTeam(e.target.value)}>
+        {several && team && <select className="chip" aria-label="Team" title="The team whose board shows" value={team.id} onChange={(e) => onTeam(e.target.value)}>
           {(teams ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>}
         <span className="spacer" />
-        {!inbox && <div className="seg" role="group" aria-label="View">
+        <div className="seg" role="group" aria-label="View">
           <button aria-pressed={view === "board"} aria-label="Board" title={`Board (${modKey()}+B)`} onClick={() => setView("board")}><Columns3 className="icon" /></button>
           <button aria-pressed={view === "list"} aria-label="List" title={`List (${modKey()}+B)`} onClick={() => setView("list")}><List className="icon" /></button>
-        </div>}
+        </div>
         <Popover label="Filters" align="right" button={() => <button className={`btn ghost fold${nFilters ? " on" : ""}`} data-count={nFilters || undefined}
           title={fold ? (nFilters ? `Filters: ${nFilters}` : "Filters") : undefined}><ListFilter className="icon" />{nFilters ? `Filters: ${nFilters}` : "Filters"}</button>}>
           {() => (<>
@@ -390,28 +302,24 @@ export function TasksPage({ initialView, onNewTask, inboxFor, project: projectId
         {view === "list" && <Popover label="Group" align="right" button={() => <button className="btn ghost fold" title={fold ? "Group" : undefined}><Layers className="icon" />Group</button>}>
           {(close) => GROUPS.map(([k, l]) => <button key={k} className="opt" onClick={() => { setGroup(k); close(); }}>{l}{group === k && <Check className="icon tick" />}</button>)}
         </Popover>}
-        {!inbox && <button className="btn ghost sm icon-only" aria-label="Archived cards" title="Archived cards" onClick={() => setBin(true)}><Trash2 className="icon" /></button>}
+        <button className="btn ghost sm icon-only" aria-label="Archived cards" title="Archived cards" onClick={() => setBin(true)}><Trash2 className="icon" /></button>
       </div>
       {(error || teamErr) && <div className="error-banner">{error ?? teamErr}</div>}
       {noProjects ? (
         <div className="content"><div className="page-pad"><div className="empty"><b>No projects yet.</b><span>Tasks live in a project. Create one, then press N to add a task.</span><button className="btn primary" onClick={() => go({ page: "projects" })}>Go to Projects</button></div></div></div>
-      ) : !team || !fetched || (inbox && several && !allTeams) ? null : view === "list" ? (
-        <div className={`content${inbox ? " inbox-list" : ""}`}>
-          {asked > 0 && <div className="page-pad lead-chats-pad"><LeadChats items={items} chats={chats} onDismissItem={dismissAsked} onDismiss={dismiss} /></div>}
-          {asks.length > 0 && <div className="page-pad lead-chats-pad"><RunForMeCards tasks={asks} agentOf={(t) => (t.assigneeKind === "agent" ? t.assigneeName ?? null : null)} /></div>}
-          <TaskList key={`${group}-${inbox}`} groups={groups} showHeads={group !== "none"} live={working} shots={inbox ? shots : undefined} onAdd={group === "status" && !inbox ? (key) => onNewTask(key) : undefined}
-            empty={inbox ? (asked + asks.length > 0 ? null : <div className="empty"><b>Nothing needs you.</b><span>Cards on hold, cards waiting for your review or deploy, the Chief's questions and the calls it waits for your OK on show up here.</span></div>)
-              : <div className="empty"><b>No tasks here.</b><span>{nFilters ? "Nothing matches these filters." : "Press N to add one."}</span></div>} />
+      ) : !team || !fetched ? null : view === "list" ? (
+        <div className="content">
+          <TaskList key={group} groups={groups} showHeads={group !== "none"} live={working} onAdd={group === "status" ? (key) => onNewTask(key) : undefined}
+            empty={<div className="empty"><b>No tasks here.</b><span>{nFilters ? "Nothing matches these filters." : "Press N to add one."}</span></div>} />
         </div>
       ) : (
-        <div className={`board-wrap${inbox ? "" : " with-ask"}`}>
-          {asked > 0 && <LeadChats items={items} chats={chats} onDismissItem={dismissAsked} onDismiss={dismiss} />}
+        <div className="board-wrap with-ask">
           {states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={openCard} onAdd={(sid) => onNewTask(sid)}
             onArchive={onArchive} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany} working={working} members={members} shots={shots} />}
         </div>
       )}
       {/* HT-31: the chat's text box, under the board or the list; sending opens the chat with this project's board beside it */}
-      {!inbox && !noProjects && team && fetched && <BoardAsk projectId={filter.projectId ?? null} />}
+      {!noProjects && team && fetched && <BoardAsk projectId={filter.projectId ?? null} />}
       {bin && <ArchivedCards projectId={filter.projectId} projectName={project?.name} onClose={() => setBin(false)} />}
       {toast && <div className="toast" role="status">{toast.text}{toast.undo && <button className="btn sm" onClick={toast.undo}>Undo</button>}</div>}
     </>

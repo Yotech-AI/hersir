@@ -13,7 +13,7 @@ export function AskLeadSetting({ say }: { say: (ok: boolean, text: string) => vo
   };
   return (
     <Field label="Questions" hint={on === false
-      ? "Off: an agent that needs a decision puts its card in your Inbox at once."
+      ? "Off: an agent that needs a decision asks you in the chat at once."
       : "Agents ask the Chief first. Money, scope, security and deleting come to you."}>
       <label className="check"><input type="checkbox" checked={on !== false} disabled={on === null} onChange={(e) => flip(e.target.checked)} />Ask the Chief first</label>
     </Field>

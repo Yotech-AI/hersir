@@ -1,5 +1,5 @@
 // A card's screenshots (GA-185, GA-181's design: design/screenshots/README.md): what the Screenshots tab, its larger view,
-// the board's sign and the Inbox row show of the card's sets (contract CS, `listScreenshots`). No React here.
+// and the board's sign show of the card's sets (contract CS, `listScreenshots`). No React here.
 import type { Screenshot, ScreenshotSet } from "../types";
 
 /** The newest round: the newest builder's set (the newest that isn't QA's) and QA's sets after it, newest first. */
@@ -8,7 +8,7 @@ export function newestRound(sets: ScreenshotSet[]): ScreenshotSet[] {
   return builder < 0 ? sets : sets.slice(0, builder + 1);
 }
 
-/** The tab's count, the board's sign and the Inbox row's: the pictures of the newest round (4 + 2 = 6). */
+/** The tab's count and the board's sign: the pictures of the newest round (4 + 2 = 6). */
 export function roundCount(sets: ScreenshotSet[] | null | undefined): number {
   return newestRound(sets ?? []).reduce((n, s) => n + s.shots.length, 0);
 }

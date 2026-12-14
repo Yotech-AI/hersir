@@ -64,7 +64,7 @@ export function SignIn({ problem, onSignIn, cloudSite }: { problem?: string | nu
   return (
     <OwnScreen label={SIGN_IN_TITLE}>
       <h1 className="t-drawer-title">{SIGN_IN_TITLE}</h1>
-      <p className="web-text">See and work on your computers' projects from this phone: their boards, cards, chats and Inbox. Your computers do the work.</p>
+      <p className="web-text">See and work on your computers' projects from this phone: their boards, cards and chats. Your computers do the work.</p>
       <Problem text={err ?? problem} />
       <button type="button" className="btn primary web-wide" disabled={busy} aria-busy={busy || undefined} onClick={go}>
         {busy ? <LoaderCircle className="icon spin" /> : <LogIn className="icon" />}Sign in</button>
