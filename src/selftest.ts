@@ -749,38 +749,42 @@ function textWidth(el: Element, text: string) {
   return ctx.measureText(text).width;
 }
 
-/** GA-83, in a chat that has answered once, in the 1280x720 window: the composer is one rounded box with the text on top, two
- * lines high when empty, and under it, inside the box, one 28px row: + lined up with the text's left edge, the three tips
- * on one line, Runs on as wide as the picked CLI's name (not its longest option), and Send lined up with the text's right
- * edge. No hint row under the box. A press on the tips or the box's edge puts the cursor in the text. */
+/** GA-83, HT-40 (Figma hersir-slim, frame 01), in a chat that has answered once, in the 1280x720 window: the composer is one
+ * rounded box (radius 20), 760 wide and 54 high while empty, with one row in it: + (36 square) 9 px in from its left edge,
+ * the text (one line high when empty) in the middle of the row, and a round Send (36) 9 px in from its right edge. Under the
+ * box, 6 px below it, a quiet 28 px row: the three tips on one line on the left, Runs on as wide as the picked CLI's name
+ * (not its longest option) on the right. A press on the tips or the box's edge puts the cursor in the text. */
 async function composerLayoutProbe() {
   const sel = await waitFor(() => { const p = picker(); return p && !p.disabled && !document.querySelector(".composer-box .stop-btn") ? p : null; }, 8000);
   const boxEl = document.querySelector(".composer-box") as HTMLElement | null;
-  if (!sel || !boxEl) return { ok: false, error: "no idle composer with Runs on" };
-  const oneBox = document.querySelectorAll(".composer-box").length === 1 && boxEl.parentElement?.lastElementChild === boxEl
-    && [...document.querySelectorAll(".composer-foot, .composer-hint, .runs-on")].every((e) => boxEl.contains(e));
+  const footEl = document.querySelector(".composer-foot") as HTMLElement | null;
+  if (!sel || !boxEl || !footEl) return { ok: false, error: "no idle composer with Runs on under it" };
+  const oneBox = document.querySelectorAll(".composer-box").length === 1 && document.querySelectorAll(".composer-foot").length === 1
+    && boxEl.nextElementSibling === footEl && footEl.parentElement?.lastElementChild === footEl
+    && !boxEl.querySelector(".composer-foot, .composer-hint, .runs-on") && !!footEl.querySelector(".composer-hint") && footEl.contains(sel);
   const radius = parseFloat(getComputedStyle(boxEl).borderTopLeftRadius);
+  const boxR = rectOf(boxEl)!;
+  const row = rectOf(boxEl.querySelector(".composer-input"))!;
   const editor = rectOf(boxEl.querySelector(".composer-editor"))!;
-  const line = boxEl.querySelector(".cm-line") as HTMLElement | null;
-  const textLeft = (rectOf(line)?.left ?? NaN) + parseFloat(line ? getComputedStyle(line).paddingLeft : "0");
-  const foot = rectOf(boxEl.querySelector(".composer-foot"))!;
+  const line = rectOf(boxEl.querySelector(".cm-line"))!;
+  const foot = rectOf(footEl)!;
   const plus = rectOf(boxEl.querySelector(".composer-plus"))!;
-  const send = rectOf(boxEl.querySelector('button[aria-label="Send"]'))!;
-  const hint = rectOf(boxEl.querySelector(".composer-hint"))!;
-  const label = rectOf(sel.closest(".runs-on"))!;
+  const sendEl = boxEl.querySelector('button[aria-label="Send"]') as HTMLElement;
+  const send = rectOf(sendEl)!;
+  const hint = rectOf(footEl.querySelector(".composer-hint"))!;
   const pick = rectOf(sel)!;
-  const plusAligned = Math.abs(plus.left - editor.left) <= 1 && Math.abs(plus.left - textLeft) <= 3;
-  const sendAligned = Math.abs(send.right - editor.right) <= 1;
-  const under = foot.top >= editor.bottom - 0.5;
   const mid = (r: DOMRect) => r.top + r.height / 2;
-  const oneRow = foot.height <= 29 && label.height <= 29 && [plus, pick, send, hint].every((r) => Math.abs(mid(r) - mid(foot)) <= 1)
-    && plus.height === 28 && send.height === 28 && pick.height === 28;
-  const tips = [...boxEl.querySelectorAll(".composer-hint > span")].map((s) => ({ text: textOf(s), r: rectOf(s)! }));
+  const size = Math.abs(boxR.width - 760) <= 1 && Math.abs(boxR.height - 54) <= 1;
+  const buttons = plus.width === 36 && plus.height === 36 && send.width === 36 && send.height === 36 && getComputedStyle(sendEl).borderTopLeftRadius === "50%";
+  const inRow = Math.abs(plus.left - boxR.left - 9) <= 1 && Math.abs(boxR.right - send.right - 9) <= 1 && editor.left >= plus.right && editor.right <= send.left
+    && [plus, send, line].every((r) => Math.abs(mid(r) - mid(row)) <= 1);
+  const under = Math.abs(foot.top - boxR.bottom - 6) <= 1 && Math.abs(foot.height - 28) <= 0.5 && pick.left > hint.right;
+  const tips = [...footEl.querySelectorAll(".composer-hint > span")].map((s) => ({ text: textOf(s), r: rectOf(s)! }));
   const shownTips = tips.filter((t) => t.r.top < hint.bottom - 1 && t.r.right <= hint.right + 0.5).map((t) => t.text);
   const tipsOneLine = shownTips.length === 3 && tips.every((t) => Math.abs(t.r.top - tips[0]!.r.top) <= 0.5);
   const content = boxEl.querySelector(".cm-content") as HTMLElement;
   const lines = rectOf(content)!.height / parseFloat(getComputedStyle(content).lineHeight);
-  const twoLines = lines > 1.8 && lines < 2.2;
+  const oneLine = lines > 0.8 && lines < 1.2;
   // Runs on: the select is its name plus its padding and border (8 + 26 + 2 px), well under its longest option.
   const options = [...sel.options].map((o) => o.textContent ?? "");
   const nameW = textWidth(sel, sel.selectedOptions[0]?.textContent ?? "");
@@ -792,14 +796,14 @@ async function composerLayoutProbe() {
     const quiet = !el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     return quiet && content.contains(document.activeElement);
   };
-  const tipFocuses = pressFocuses(boxEl.querySelector(".composer-hint > span")!);
+  const tipFocuses = pressFocuses(footEl.querySelector(".composer-hint > span")!);
   const edgeFocuses = pressFocuses(boxEl);
-  const ok = oneBox && radius >= 14 && plusAligned && sendAligned && under && oneRow && tipsOneLine && twoLines && fitsName && tipFocuses && edgeFocuses;
-  return { ok, one_box: oneBox, radius, plus_aligned: plusAligned, send_aligned: sendAligned, row_under_text: under, one_row: oneRow, tips_one_line: tipsOneLine,
+  const ok = oneBox && radius === 20 && size && buttons && inRow && under && tipsOneLine && oneLine && fitsName && tipFocuses && edgeFocuses;
+  return { ok, one_box: oneBox, radius, size, buttons, one_row: inRow, row_under_box: under, tips_one_line: tipsOneLine,
     shown_tips: shownTips, empty_lines: round(lines), runs_on_fits_name: fitsName, tip_focuses: tipFocuses, edge_focuses: edgeFocuses,
-    px: { box: [round(rectOf(boxEl)?.left), round(rectOf(boxEl)?.right), round(rectOf(boxEl)?.height)], editor: [round(editor.left), round(editor.right), round(editor.height)],
-      text_left: round(textLeft), plus: [round(plus.left), round(plus.height)], send: [round(send.right), round(send.height)], foot_h: round(foot.height),
-      hint_w: round(hint.width), runs_on: [round(pick.width), round(nameW), round(widestW)] } };
+    px: { box: [round(boxR.left), round(boxR.right), round(boxR.width), round(boxR.height)], editor: [round(editor.left), round(editor.right), round(editor.height)],
+      plus: [round(plus.left), round(plus.width), round(plus.height)], send: [round(send.right), round(send.width), round(send.height)],
+      foot: [round(foot.top - boxR.bottom), round(foot.height)], hint_w: round(hint.width), runs_on: [round(pick.width), round(nameW), round(widestW)] } };
 }
 
 const enter = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
@@ -1198,7 +1202,7 @@ export async function usageProbe() {
 
 /** HT-9 (GA-46 before it), against prep_chats' 36 chats: "Chat 1", the one you wrote in last, is the main chat, and the
  * Chief's question "Which database?" waits in it (its own chat became an item there at the start, HT-7). #/chat shows that one
- * chat: no list of chats, no New chat, no title; a line with the day above its messages, the question where it was asked, and
+ * chat: no list of chats, no New chat, no title and no crumb (HT-39); a line with the day above its messages, the question where it was asked, and
  * the text box. Earlier chats, the quiet link above its first message, opens #/chats (Chat / Earlier chats, the search box
  * focused) over the 35 other chats, the newest first. A word from the Chief's message in the oldest chat finds that chat alone
  * (the same word in Chat 33's tool call and note doesn't), with the word marked; "0%" finds only "50% done"; a word nowhere
@@ -1229,7 +1233,8 @@ export async function chatArchiveProbe() {
     answering: !!q(".answering"), link: link ? `${textOf(link)} ${link.getAttribute("href")}` : null,
     link_above: !!link && !!first && link.getBoundingClientRect().bottom <= first.getBoundingClientRect().top };
   const days = one.days.length >= 1 && one.days.length <= 2 && one.days.every((d) => d === "Today" || d === "Yesterday");
-  const mainOk = one.title === "Chat 1" && one.crumbs === "Chat" && one.no_list && one.box && !one.read_only && days && one.day_first && one.asked_last
+  // HT-39: the main chat's top bar has no crumb; Earlier chats and an earlier chat keep theirs, with the way back
+  const mainOk = one.title === "Chat 1" && one.crumbs === "" && one.no_list && one.box && !one.read_only && days && one.day_first && one.asked_last
     && !one.answering && one.link === "Earlier chats #/chats" && one.link_above;
 
   // 2. Earlier chats
@@ -1768,8 +1773,8 @@ export async function appearanceProbe(phase: "set" | "kept") {
   // tab: an item's name in the Settings window's sidebar (GA-389), the size of the app's sidebar rows
   const defaultsOk = Object.keys(defaults.html_vars).length === 0 && defaults.font_attr === null && defaults.theme === "dark" && defaults.density === null
     && Object.keys(defaults.kept).length === 0 && defaults.nav.fs === 13.5 && defaults.nav.h === 32 && defaults.side === 248 && defaults.topbar === 52
-    && defaults.save === 30 && defaults.tab === 13.5 && defaults.bubble === 13.5 && defaults.agent === 15 && defaults.docs === 15 && defaults.docs_h3 === 15.5
-    && JSON.stringify(defaults.pressed) === JSON.stringify({ chat: ["15"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
+    && defaults.save === 30 && defaults.tab === 13.5 && defaults.bubble === 16 && defaults.agent === 16 && defaults.docs === 15 && defaults.docs_h3 === 15.5
+    && JSON.stringify(defaults.pressed) === JSON.stringify({ chat: ["16"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
     && defaults.nav.family === "Atkinson Hyperlegible Next";
   // GA-290, flat since HT-38: the window at the defaults (Settings has a top bar), in dark; the mountains' checkbox is gone.
   // GA-292: Background → Glass in its place, with its one checkbox, in HT-38's words (the sidebar is the see-through part).
@@ -1890,10 +1895,11 @@ export async function appearanceProbe(phase: "set" | "kept") {
     section: box(q(".settings-panel:not([hidden]) .form-section > header h3")).fs, settings_cut: cutOff([...ROWS, ".sw-side .nav-item", ".sw-head"]),
     settings_wide: sideways([".side", ".main", ".content", ".sw-side", ".sw-head", ".sw-body"]),
     islands: islandsState() };
-  const bigOk = clicked.every(Boolean) && big.html_vars["--chat-grow"] === "5px" && big.html_vars["--ui-grow"] === "3px" && big.html_vars["--docs-grow"] === "5px"
+  // HT-39: the chat's default is 16, so its largest size (20) grows it 4px, your message and the Chief's answer alike
+  const bigOk = clicked.every(Boolean) && big.html_vars["--chat-grow"] === "4px" && big.html_vars["--ui-grow"] === "3px" && big.html_vars["--docs-grow"] === "5px"
     && JSON.stringify(big.kept) === JSON.stringify({ "gizai-size-chat": "20", "gizai-size-ui": "16.5", "gizai-size-docs": "20" }) && big.reset_disabled === false
     && big.nav.fs === 16.5 && big.nav.h === 37 && big.side === 266 && big.topbar === 57 && big.save === 35 && big.tab === 16.5
-    && big.bubble === 18.5 && big.agent === 20 && big.docs === 20 && big.docs_h3 === 18 && near(big.section, 16.5, 0.01)
+    && big.bubble === 20 && big.agent === 20 && big.docs === 20 && big.docs_h3 === 18 && near(big.section, 16.5, 0.01)
     && big.settings_cut.length === 0 && big.settings_wide.length === 0 && islandsOn(big.islands, "dark", 57);
 
   // Dark, then light: the task list, the board, a task page with its editor and the New project drawer, a doc, a chat.
@@ -1924,7 +1930,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
       await goTo("#/chat", ".chat-msg.agent .prose");
       const col = q(".chat-scroll .chat-col") ?? q(".chat-col");
       out.chat = { user: box(q(".chat-msg.user .bubble")).fs, agent: box(q(".chat-msg.agent .prose")).fs, composer: box(q(".composer-editor .cm-editor")).fs,
-        col_max: col ? parseFloat(getComputedStyle(col).maxWidth) : null, col_w: box(col).w, meta: box(q(".chat-meta, .chat-head")).fs,
+        col_max: col ? parseFloat(getComputedStyle(col).maxWidth) : null, col_w: box(col).w, time: box(q(".answer-time")).fs,
         cut: cutOff(ROWS), wide: sideways([".side", ".main", ".chat-scroll", ".chat-col", ".chat-day", ".composer-box", ".chat-msg"]) };
     }
     return out;
@@ -1974,7 +1980,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
       && near(p.board?.col, (col0 ?? 192) + 24, 0.5)
       && (!task || (p.task?.description === 20 && (p.task?.acceptance == null || p.task?.acceptance === 20) && p.task?.title === 24.5 && (p.task?.comment == null || p.task?.comment === 18.5)))
       && (!docId || p.doc?.text === 20)
-      && (!chat || (p.chat?.user === 18.5 && p.chat?.agent === 20 && (p.chat?.composer == null || p.chat?.composer === 18.5) && near(p.chat?.col_max, 760 * 1.333 + 48, 0.5)))
+      && (!chat || (p.chat?.user === 20 && p.chat?.agent === 20 && (p.chat?.composer == null || p.chat?.composer === 20) && near(p.chat?.col_max, 760 * 1.25 + 48, 0.5)))
       && ["tasks", "board", "task", "doc", "chat"].every((k) => !p[k] || ((p[k].cut ?? []).length === 0 && (p[k].wide ?? []).length === 0));
   };
   const editorsOk = !task || (editors.description === 20 && editors.description_closed === true && editors.acceptance === 20 && editors.acceptance_closed === true
@@ -2016,7 +2022,7 @@ async function appearanceKeptProbe() {
   const start = { font: html.dataset.font ?? null, theme: html.dataset.theme ?? null, density: html.dataset.density ?? null, vars: htmlVars(), kept: kept(),
     pressed: { chat: pressedIn("Chat size"), ui: pressedIn("Interface size"), docs: pressedIn("Tasks and docs size"), theme: pressedIn("Theme"), density: pressedIn("Density") },
     checked: q(".font-choice.on", appearancePanel() ?? document)?.getAttribute("data-font") ?? null, fams: appFonts(), nav: box(q(".side .nav-item")), islands: islandsState() };
-  const startOk = start.font === "geist" && start.theme === "light" && start.density === "compact" && start.vars["--chat-grow"] === "5px"
+  const startOk = start.font === "geist" && start.theme === "light" && start.density === "compact" && start.vars["--chat-grow"] === "4px"
     && start.vars["--ui-grow"] === "3px" && start.vars["--docs-grow"] === "5px" && start.vars["--ui-box"] === "1px"
     && JSON.stringify(start.pressed) === JSON.stringify({ chat: ["20"], ui: ["16.5"], docs: ["20"], theme: ["Light"], density: ["Compact"] })
     && start.checked === "geist" && JSON.stringify(start.fams) === JSON.stringify(FAMILIES.geist) && start.nav.fs === 16.5 && start.nav.h === 33
@@ -2030,7 +2036,7 @@ async function appearanceKeptProbe() {
     reset_disabled: reset?.disabled ?? null, fams: appFonts(), nav: box(q(".side .nav-item")), bg: getComputedStyle(document.documentElement).backgroundColor,
     islands: islandsState() };
   const afterOk = after.font === null && after.theme === "dark" && after.density === null && Object.keys(after.vars).length === 0 && Object.keys(after.kept).length === 0
-    && JSON.stringify(after.pressed) === JSON.stringify({ chat: ["15"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
+    && JSON.stringify(after.pressed) === JSON.stringify({ chat: ["16"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
     && after.reset_disabled === true && JSON.stringify(after.fams) === JSON.stringify(FAMILIES.atkinson) && after.nav.fs === 13.5 && after.nav.h === 32
     && after.bg === ISLANDS.dark.island && islandsOn(after.islands, "dark", 52); // Reset to defaults: the flat window in dark, the top bar 52 (HT-38)
   // whatever happened, leave the defaults for the next test's start
@@ -4329,8 +4335,9 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
 // GIZAI_SELFTEST_MODE=terminal:chat-a, then terminal:chat-b, on route terminal (scripts/ui-test.sh: prep_chats' Chief and
 // chats, /bin/sh as the shell, a scratch home folder with ~/Herd/chat-site and ~/Herd/chat-other), two starts on the same
 // WebKit storage. (a) In chat A, the chat you write in (#/chat, HT-9): the conversation is flat on bg (HT-38: square, no
-// border, no line above the text box) over the page's whole width, with no list of chats, the page solid bg under it; the top bar ends with one Open (panel-right, a chevron) and has no New chat; Open's menu has New
-// terminal, opening the picker titled "Open terminal in" under Open while the chat has no terminal; a pick starts a terminal
+// border, no line above the text box) over the page's whole width, with no list of chats, the page solid bg under it; the top bar has search, the status bar with the
+// side-panel button (panel-right, "Side panel") at its end and the gear, and no Open, crumb or New chat (HT-39); Ctrl+Shift+`
+// opens the picker titled "Open terminal in" under the side-panel button while the chat has no terminal; a pick starts a terminal
 // in the side island right of the conversation (45% of the page's room), with the focus, its folder in mono, and the tool strip at the window's right edge: the Terminal icon with its
 // count, selected (a pill in selected), its tooltip "Terminal, 1 open (Ctrl+`)"; New terminal in… adds a tab; the
 // island's + (a menu) and Ctrl+Shift+` start one in the shown terminal's folder; × asks while a program runs; middle click,
@@ -4372,7 +4379,9 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const island = () => q<HTMLElement>(".chat > .chat-side");
   const strip = () => q<HTMLElement>(".chat > .chat-strip");
   const termIcon = () => q<HTMLButtonElement>('.chat > .chat-strip .strip-btn[data-kind="terminal"]');
-  const openBtn = () => q<HTMLButtonElement>(".topbar .actions > button.chat-open");
+  // HT-39: the side-panel button at the status bar's end (the top bar's Open is gone); the side panel's own +
+  const panelBtn = () => q<HTMLButtonElement>('.topbar .status-bar > button.sb-panel');
+  const plusBtn = () => q<HTMLButtonElement>('.chat-side .island-head button[aria-label="Open beside the chat"]');
   const menuOf = (label: string) => q<HTMLElement>(`.pop[role="menu"][aria-label="${label}"]`);
   /** A menu's items: their own words (without the key), the key, disabled, danger. */
   const itemsOf = (m: Element | null) => [...(m?.querySelectorAll<HTMLButtonElement>(".opt") ?? [])].map((b) => ({
@@ -4425,13 +4434,16 @@ async function chatTerminalProbe(phase: "a" | "b") {
     // the path may wrap in a narrow island: the screen's lines joined
     return waitFor(() => (termLines(term).map((l) => l.trimEnd()).join("").includes(`pwd${path}`) ? path : null), 5000);
   };
-  /** Open's menu, then `item` (New terminal, or New terminal in…), then a folder in the picker; the new terminal's id once
-   *  its tab shows. */
+  /** New terminal with no terminal in the chat (Ctrl+Shift+`: the picker under the side-panel button, HT-39), or `item`
+   *  from the side panel's + (New terminal in…), then a folder in the picker; the new terminal's id once its tab shows. */
   const pick = async (name: string, item = "New terminal") => {
     const before = tabIds();
-    openBtn()?.click();
-    const m = await waitFor(() => menuOf("Open beside the chat"), 2000);
-    itemIn(m, item)?.click();
+    if (item === "New terminal") backquote(true);
+    else {
+      plusBtn()?.click();
+      const m = await waitFor(() => menuOf("Open beside the chat"), 2000);
+      itemIn(m, item)?.click();
+    }
     const picker = await waitFor(() => q('.ed-picker[aria-label="Open terminal in"]'));
     const opt = await waitFor(() => [...(picker?.querySelectorAll<HTMLElement>(".opt") ?? [])].find((o) => textOf(o.querySelector(".label")) === name), 8000);
     if (!opt) return null;
@@ -4440,7 +4452,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   };
   const toChat = async (hash: string) => {
     window.location.hash = hash;
-    return waitFor(() => (openBtn() && chat() ? true : null), 8000);
+    return waitFor(() => (panelBtn() && chat() ? true : null), 8000);
   };
   const A = "#/chat", B = `#/chat/${encodeURIComponent(chatB.id)}`;
 
@@ -4449,7 +4461,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
     const kept = Number(localStorage.getItem(CHAT_SHARE));
     out.kept = kept;
     check(kept >= 54 && kept <= 56, `the width kept before the restart is still there (${localStorage.getItem(CHAT_SHARE)})`);
-    if (!(await toChat(A))) { errors.push("no Open on the Chat page"); return done(); }
+    if (!(await toChat(A))) { errors.push("no side-panel button on the Chat page"); return done(); }
     check(!island() && !strip() && (await terminalList()).length === 0, "after a restart the chat has no terminals, no island and no strip");
     const id = await pick("chat-site");
     if (!id || !(await viewInIsland(id))) { errors.push(`no terminal opened after the restart: ${textOf(q(".ed-row-note"))}`); return done(); }
@@ -4460,8 +4472,8 @@ async function chatTerminalProbe(phase: "a" | "b") {
     return done();
   }
 
-  // 1. chat A in its island; the top bar's Open, its last button
-  if (!(await toChat(A))) { errors.push("no Open on the Chat page"); return done(); }
+  // 1. chat A in its island; the top bar (HT-39): search, the status bar with the side-panel button at its end, the gear
+  if (!(await toChat(A))) { errors.push("no side-panel button on the Chat page"); return done(); }
   await waitFor(() => q(".chat-msg"), 5000);
   const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius,
     border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" ") } : null; };
@@ -4482,29 +4494,27 @@ async function chatTerminalProbe(phase: "a" | "b") {
   check(!q(".chat-threads") && same2(I.children, ["chat-main"]) && I.chatR && I.talkR && Math.abs(I.chatR.l - I.talkR.l) <= 6.5 && Math.abs(I.chatR.r - I.talkR.r) <= 6.5,
     `no list of chats: the conversation has the page's whole width (${JSON.stringify(out.islandsBefore)})`);
   check(getComputedStyle(q(".chat-composer") ?? document.body).borderTopWidth === "0px", "no line above the text box");
-  const acts = [...(openBtn()?.parentElement?.children ?? [])].map((el) => textOf(el));
+  const acts = [...(q(".topbar .chat-actions")?.children ?? [])].map((el) => (el.classList.contains("sb-room") ? "status bar" : el.getAttribute("aria-label") ?? textOf(el)));
   out.topBar = acts;
-  check(acts[acts.length - 1] === "Open" && acts.filter((t) => t === "Open").length === 1 && !acts.includes("New chat") && !acts.includes("Open terminal"), `one Open, the last button, no New chat and no Open terminal (${acts.join(" | ")})`);
-  const ob = openBtn();
-  out.openButton = { cls: ob?.className, title: ob?.title, popup: ob?.getAttribute("aria-haspopup"), icons: [...(ob?.querySelectorAll("svg") ?? [])].map((s) => s.getAttribute("class")) };
-  check(ob && /\bbtn\b/.test(ob.className) && ob.title === "Open a terminal, a file or the board beside the chat" && ob.getAttribute("aria-haspopup") === "menu"
-    && !!ob.querySelector("svg.lucide-panel-right") && !!ob.querySelector("svg.lucide-chevron-down"), `Open has panel-right, a chevron, its tooltip and a menu (${JSON.stringify(out.openButton)})`);
+  // HT-39 QA: prep_chats' Chief is paused, as the text box's banner says: then a quiet "Chief paused" stands before the gear
+  const chiefPaused = [...document.querySelectorAll(".chat-composer .chat-banner")].some((b) => textOf(b).includes("is paused"));
+  out.chiefPaused = chiefPaused;
+  check(same2(acts, chiefPaused ? ["Search", "status bar", "Chief paused", "Settings"] : ["Search", "status bar", "Settings"]) && !q(".topbar .crumbs") && !q(".topbar button.chat-open"),
+    `the top bar has search, the status bar, "Chief paused" while the Chief is (${chiefPaused}) and the gear, with no Open, no crumb and no New chat (${acts.join(" | ")})`);
+  const pb = panelBtn(), sbar = pb?.parentElement;
+  out.panelButton = { title: pb?.title, label: pb?.getAttribute("aria-label"), pressed: pb?.getAttribute("aria-pressed"), last: !!pb && sbar?.lastElementChild === pb,
+    icons: [...(pb?.querySelectorAll("svg") ?? [])].map((x) => x.getAttribute("class")), line: pb ? getComputedStyle(pb).borderLeftWidth : null };
+  check(pb && pb.title === "Side panel" && pb.getAttribute("aria-label") === "Side panel" && pb.getAttribute("aria-pressed") === "false" && sbar?.lastElementChild === pb
+    && !!pb.querySelector("svg.lucide-panel-right"), `the side-panel button (panel-right, Side panel) is the status bar's last, not pressed (${JSON.stringify(out.panelButton)})`);
   check(!island() && !strip() && chat()?.className === "chat" && centred(), `without anything open no island, no strip, the conversation centred (${chat()?.className}, ${JSON.stringify(cols())})`);
   out.colsBefore = cols();
   colsOk("without anything open");
-  ob?.click();
-  const menu0 = await waitFor(() => menuOf("Open beside the chat"), 2000);
-  out.openMenu = itemsOf(menu0);
-  // GA-298 adds Open a file… (Alt+2) and Board (Alt+3)
-  check(JSON.stringify(itemsOf(menu0)) === JSON.stringify([{ label: "New terminal", kbd: "Ctrl+Shift+`", off: false, danger: false },
-    { label: "Open a file…", kbd: "Alt+2", off: false, danger: false }, { label: "Board", kbd: "Alt+3", off: false, danger: false }]),
-    `with no terminal in the chat, Open's menu has New terminal, Open a file… and Board (${JSON.stringify(out.openMenu)})`);
-  itemIn(menu0, "New terminal")?.click();
+  // with no terminal in the chat, New terminal (here Ctrl+Shift+`) opens the folder picker under the side-panel button
+  backquote(true);
   const picker = await waitFor(() => q('.ed-picker[aria-label="Open terminal in"]'));
-  out.picker = { title: textOf(picker?.querySelector(".ed-picker-title")), top: r1(picker?.getBoundingClientRect().top ?? 0), button: r1(openBtn()?.getBoundingClientRect().bottom ?? 0) };
+  out.picker = { title: textOf(picker?.querySelector(".ed-picker-title")), top: r1(picker?.getBoundingClientRect().top ?? 0), button: r1(panelBtn()?.getBoundingClientRect().bottom ?? 0) };
   check(textOf(picker?.querySelector(".ed-picker-title")) === "Open terminal in", `New terminal opens the picker titled Open terminal in (${JSON.stringify(out.picker)})`);
-  check(picker && picker.getBoundingClientRect().top >= (openBtn()?.getBoundingClientRect().bottom ?? 1e9) - 1, `the picker opens under Open (${JSON.stringify(out.picker)})`);
-  closeMenus();
+  check(picker && picker.getBoundingClientRect().top >= (panelBtn()?.getBoundingClientRect().bottom ?? 1e9) - 1, `the picker opens under the side-panel button (${JSON.stringify(out.picker)})`);
   picker?.querySelector<HTMLElement>("input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
   await waitFor(() => (!q(".ed-picker") ? true : null), 2000);
 
@@ -4563,10 +4573,10 @@ async function chatTerminalProbe(phase: "a" | "b") {
 
   // 3. New terminal in… adds a tab, shown, with the focus; the island's header; + and Ctrl+Shift+` start one in the shown
   // terminal's folder
-  openBtn()?.click();
+  plusBtn()?.click();
   const menu1 = await waitFor(() => menuOf("Open beside the chat"), 2000);
   out.openMenu1 = itemsOf(menu1);
-  check(JSON.stringify(itemsOf(menu1).map((i) => i.label)) === JSON.stringify(["New terminal", "New terminal in…", "Open a file…", "Board"]), `with a terminal, Open's menu has New terminal, New terminal in…, Open a file… and Board (${JSON.stringify(out.openMenu1)})`);
+  check(JSON.stringify(itemsOf(menu1).map((i) => i.label)) === JSON.stringify(["Projects", "New terminal", "New terminal in…", "Open a file…", "Board"]), `with a terminal, +'s menu has Projects, New terminal, New terminal in…, Open a file… and Board (${JSON.stringify(out.openMenu1)})`);
   closeMenus();
   await waitFor(() => (!menuOf("Open beside the chat") ? true : null), 2000);
   const id2 = await pick("chat-other", "New terminal in…");
@@ -4583,7 +4593,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
     && hide?.title === "Hide (Ctrl+`): terminals keep running" && !!own, `the header: the tabs Beside the chat, + (a menu), Own page and Hide with the notes' tooltips (${JSON.stringify(out.head)})`);
   plus?.click();
   const plusMenu = await waitFor(() => menuOf("Open beside the chat"), 2000);
-  check(itemsOf(plusMenu)[0]?.label === "New terminal", `+ opens a menu with New terminal (${JSON.stringify(itemsOf(plusMenu))})`);
+  check(itemsOf(plusMenu).some((i) => i.label === "New terminal"), `+ opens a menu with New terminal (${JSON.stringify(itemsOf(plusMenu))})`);
   itemIn(plusMenu, "New terminal")?.click();
   const id3 = await waitFor(() => { const t = shownTab(); return t && t !== id1 && t !== id2 ? t : null; }, 10000);
   const v3 = id3 ? await viewInIsland(id3) : null;
@@ -6125,12 +6135,12 @@ async function editorRowsProbe() {
     ["default sizes", {}, true], ["the largest text", { ui: 16.5, chat: 20, docs: 20 }, false], ["compact", { density: "compact" }, false],
     ["the largest text, compact", { ui: 16.5, chat: 20, docs: 20, density: "compact" }, false]];
   for (const [at, look, exact] of looks) {
-    setAppearance({ ui: 13.5, chat: 15, docs: 15, density: "comfortable", ...look }, false);
+    setAppearance({ ui: 13.5, chat: 16, docs: 15, density: "comfortable", ...look }, false);
     tell();
     await nextFrame(); await sleep(150);
     measure(at, exact);
   }
-  setAppearance({ ui: 13.5, chat: 15, docs: 15, density: "comfortable" }, false);
+  setAppearance({ ui: 13.5, chat: 16, docs: 15, density: "comfortable" }, false);
   await nextFrame();
 
   // 3. folded, the heading says 1 behind; unfolded, the rows come back

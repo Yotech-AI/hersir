@@ -459,11 +459,8 @@ a.member:hover { border-color: var(--line-2); }
    text (one line, up to 120px as it grows) and Send. The board's columns end above it. */
 .board-ask { flex: none; display: flex; justify-content: center; padding: 8px 12px 12px; }
 .board-ask-col { display: flex; flex-direction: column; gap: 8px; width: min(760px, 100%); }
-.composer-box.board-ask-box { flex-direction: row; align-items: center; gap: 8px; padding: 8px 8px 8px 10px; }
-.board-ask-box .composer-editor { flex: 1; }
-.board-ask-box .composer-editor .cm-content { min-height: 0; }
+/* HT-40: the box is the chat's (.composer-box, .composer-input); on the board it grows to 120px */
 .board-ask-box .composer-editor .cm-editor { max-height: 120px; }
-.board-ask-box .btn.sm.icon-only { flex: none; width: 30px; height: 30px; border-radius: 50%; }
 .toolbar .search-input { width: 220px; height: calc(28px + var(--ui-box, 0px)); }
 /* HT-42 (Figma hersir-slim, frame 23 Board): the Tasks page's controls are in its top bar; the island toolbar of GA-293 is
    gone. Left to right: the page's name (14, semibold), the project select (28 high, a 1px line-2, radius 8, a chevron),
@@ -763,7 +760,8 @@ a.member:hover { border-color: var(--line-2); }
 .title-input[readonly]:focus { border-color: transparent; background: transparent; }
 .md-static { padding: 6px 0; min-height: 34px; }
 .filedrop.read-only { border-style: solid; border-color: var(--line); }
-/* GA-418: the Chief's one switch for tools from outside Hersir (OutsideChoice), in its agent form → Permissions (HT-20). */
+/* GA-418: the Chief's one switch for tools from outside Hersir (OutsideChoice), in its agent form → Permissions (HT-20).
+   HT-18: GA-271's choice per source went. */
 .ma-trust { display: grid; gap: 4px; }
 .ma-trust-choice { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; font-size: var(--fs-sm); }
 .ma-trust-label { color: var(--text-2); }

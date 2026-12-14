@@ -405,23 +405,26 @@ async fn a_call_hts_coordinator_kept_for_your_ok_waits_in_the_main_chat_and_appr
     let t = setup().await;
     let card = tools::call(&t.st, &t.chief, "create_task", json!({"project": "HT", "title": "Export"})).await.unwrap();
     let card_id = card["task"]["id"].as_str().unwrap().to_string();
-    // the main chat used a tool from outside Hersir: what the Coordinator does after the hand-over waits for your Approve
-    app_chat::mark_outside(&t.st, &t.main, "mcp__otus__search");
+    // the Chief's answer used a tool from outside Hersir, then handed this on: what the Coordinator does in its answer to it
+    // waits for your Approve. HT-18: the Chief's answer is marked, not the main chat (the fake Chief here can't use such a
+    // tool, so the hand-over is that answer's call; ht18_outside_per_answer_test has one from a real answer)
+    app_chat::mark_answer(&t.st, "chiefs-answer", "mcp__otus__search");
     let thread = coordinator::thread(&t.st.db, &t.chief, &t.ht).unwrap();
-    t.will_call(json!([["hand_to_coordinator", {"project": "HT", "request_md": "FAKE_CHAT_WAIT Note the format on HT-1"}]]));
-    t.tell_chief("Tell HT to note the format on HT-1").await;
+    tools::call_in_answer(&t.st, &t.chief, &t.main, "chiefs-answer", "hand_to_coordinator",
+                          json!({"project": "HT", "request_md": "FAKE_CHAT_WAIT Note the format on HT-1"})).await.unwrap();
     t.waits().await;
     // comment_on_task always waits after a tool from outside Hersir (NOT_AFTER_OUTSIDE)
     t.will_call(json!([["comment_on_task", {"task": "HT-1", "body_md": "Export as CSV."}]]));
     t.go();
     t.until("HT's Coordinator's answer", || !t.answers().is_empty()).await;
     t.idle().await;
-    assert!(app_chat::used_outside(&t.st, &thread).is_some(), "its thread is marked too");
     // the call waits; nothing was written
     assert!(gizai_core::comments::list(&t.st.db, &card_id).unwrap().is_empty());
     let kept: Vec<_> = pending::waiting(&t.st.db, &thread).unwrap().into_iter().filter(|a| a.status == "pending").collect();
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].tool, "comment_on_task");
+    // HT-18: the Coordinator's answer started marked with the Chief's tool
+    assert_eq!(app_chat::answer_outside(&t.st, kept[0].run_id.as_deref().expect("its answer")).as_deref(), Some("mcp__otus__search"));
     // a call kept for your OK is no block: it stays in its thread
     assert!(t.from_coordinators().iter().all(|m| m.role != "tool"),
             "{:?}", t.from_coordinators().iter().map(|m| (&m.tool_name, &m.tool)).collect::<Vec<_>>());

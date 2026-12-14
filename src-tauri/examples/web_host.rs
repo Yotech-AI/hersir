@@ -26,8 +26,6 @@
 //! - `GET /chat`: PC's chats with its Chief, oldest first: each message's role, text and files (name, size and SHA-256
 //!   as PC stored them, and the size and SHA-256 of the copy in the Chief's folder);
 //! - `GET /prompts`: the prompts the fake Claude Code got, in order;
-//! - `POST /mark?thread=<id>`: marks that chat as one that used `mcp__otus__search`, a tool from outside Hersir (GA-261), as
-//!   if its answer had: from then on the Chief's calls there wait for your OK and its new cards are held (GA-398's tests);
 //! - `GET /pending?thread=<id>`: that chat's kept calls, oldest first: id, tool, arguments, status and what happened;
 //! - `GET /task?id=<KEY-n>`: a card's title, hold and hold kind;
 //! - GA-397: `GET /signin` (the web client's id `hersir-web-test`, the account's email, password, authenticator code and
@@ -82,8 +80,6 @@ mod harness {
     const FAKE_CHAT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
     const HOST_NAME: &str = "PC";
     const DEVICE_NAME: &str = "Browser";
-    /// The tool from outside Hersir `POST /mark` says a chat used (GA-261).
-    const OUTSIDE_TOOL: &str = "mcp__otus__search";
 
     struct Args {
         fixture: PathBuf,
@@ -407,7 +403,7 @@ mod harness {
                     title: format!("Question {word}"), kind: "question".into(), body_md: format!("Shall I go on with {word}?"),
                     answers: vec!["Yes".into()], ..Default::default()
                 };
-                let added = gizai_core::chat::add_item(&pc.db, &chief.actor_id, &thread, &new, None).map_err(|e| e.to_string())?;
+                let added = gizai_core::chat::add_item(&pc.db, &chief.actor_id, &thread, &new).map_err(|e| e.to_string())?;
                 Ok(json!({ "id": added.item.id, "thread": thread }))
             }
             "/remove" => {
@@ -443,8 +439,9 @@ mod harness {
             let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST\r\nConnection: close\r\n\r\n");
             return;
         }
-        // GA-397's actions are POSTs; GA-398's POST /mark is answered with the GETs below
-        if method == "POST" && path != "/mark" {
+        // GA-397's actions are POSTs. HT-18: GA-398's POST /mark went, as a chat carries no mark of a tool from outside Hersir
+        // any more: that counts per answer, so only an answer that uses such a tool makes its calls wait.
+        if method == "POST" {
             let params: std::collections::HashMap<String, String> = target.split_once('?').map(|(_, q)| q).unwrap_or_default().split('&')
                 .filter_map(|p| p.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
             return match act(path, &params, f, pc) {
@@ -478,14 +475,6 @@ mod harness {
             "/calls" => Value::Array(f.calls().into_iter().map(|c| json!({ "method": c.method, "path": c.path, "status": c.status })).collect()),
             "/chat" => chats(pc),
             "/prompts" => prompts(pc),
-            "/mark" => {
-                let thread = query("thread");
-                if gizai_core::chat::get_thread(&pc.db, &thread).is_err() {
-                    return answer(&mut stream, "404 Not Found", &json!({ "message": format!("No chat {thread}.") }));
-                }
-                gizai_lib::chat::mark_outside(pc, &thread, OUTSIDE_TOOL);
-                json!({ "thread": thread, "outsideTool": gizai_core::chat::outside_tool(&pc.db, &thread).ok().flatten() })
-            }
             "/pending" => kept_calls(pc, &query("thread")),
             "/task" => match gizai_core::tasks::id_of(&pc.db, &query("id")).and_then(|id| gizai_core::tasks::get(&pc.db, &id)) {
                 Ok(t) => json!({ "identifier": t.identifier, "title": t.title, "hold": t.hold, "holdKind": t.hold_kind }),

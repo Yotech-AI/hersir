@@ -104,7 +104,7 @@ fn each_is_as_messages_gives_it_in_a_long_chat_with_files_marks_and_a_question_a
         files: vec![blob], ..Default::default() }).unwrap();
     c.add(&c.thread, "user", "From Claude Desktop", Some(chat::desktop_meta()));
     chat::add_item(&c.db, &c.lead, &c.thread, &NewItem { title: "Export".into(), kind: "question".into(), task_ids: vec![card], body_md: "CSV or JSON?".into(),
-        ..Default::default() }, None).unwrap();
+        ..Default::default() }).unwrap();
 
     let last = c.last(None, 20);
     assert_eq!(last.len(), 20);

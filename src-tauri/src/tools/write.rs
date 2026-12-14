@@ -36,7 +36,7 @@ fn task_done(cx: &Cx, id: &str, what: &str, held_after: Option<&str>) -> Result<
     if let Some(tool) = held_after {
         v["task"]["hold_at"] = json!(t.hold_at);
         v["on_hold"] = json!(format!("{} waits on hold for the user's OK, so no agent starts it: you used {tool}, a tool from outside \
-            Hersir, in this chat. Tell the user they can OK it under your answer, or take it off hold on the card; don't try to take \
+            Hersir, in this answer. Tell the user they can OK it under your answer, or take it off hold on the card; don't try to take \
             the hold off yourself.", t.identifier));
     }
     Ok(v)
@@ -72,7 +72,7 @@ fn differs(new: &Option<String>, now: Option<&str>) -> bool {
 /// GA-101: the patch changes what the card's agent is told (its description or acceptance criteria) or who starts it (its
 /// assignee). So does a new Builds on (GA-228, `builds_on`: card ids): its run prompt names those cards, and taking one
 /// off can start it. GA-319: so does a new title, its run prompt's `# Task` line. GA-261: such a change outside an Auto
-/// column waits for the user's Approve after a tool from outside Gizai in the chat.
+/// column waits for the user's Approve after a tool from outside Hersir in the answer.
 fn steers(cx: &Cx, t: &Task, p: &TaskPatch, builds_on: Option<&[String]>) -> bool {
     let new_builds_on = builds_on.is_some_and(|new| {
         let now: Vec<String> = gizai_core::builds_on::of(cx.db(), &t.id).map(|b| b.builds_on).unwrap_or_default().into_iter().map(|l| l.id).collect();
@@ -83,7 +83,7 @@ fn steers(cx: &Cx, t: &Task, p: &TaskPatch, builds_on: Option<&[String]>) -> boo
 }
 
 /// GA-319: the patch gives the card's hold a new reason (or takes its reason off). A board check reads it (check_board), and
-/// so does a chat the Chief starts about the card, so after a tool from outside Gizai in the chat the call waits for the
+/// so does a chat the Chief starts about the card, so after a tool from outside Hersir in the answer the call waits for the
 /// user's Approve, in any column: GA-101's hold would put its own reason in its place.
 fn rewords_hold(t: &Task, p: &TaskPatch) -> bool {
     differs(&p.hold_reason, t.hold_reason.as_deref())
@@ -540,7 +540,7 @@ pub(crate) async fn create_project(cx: &Cx<'_>, a: &Args) -> Result<Value, Strin
     // GA-225: the team whose board its cards go on; left out, the first team.
     let team_id = match a.opt("team") { Some(t) => Some(resolve::team(cx, &t)?.id), None => None };
     // GA-319: a repository, folder, main branch or goal steers the new project's agents as it does an existing project's
-    // (`update_project`): after a tool from outside Gizai in this chat, the call waits for the user's Approve.
+    // (`update_project`): after a tool from outside Hersir in this answer, the call waits for the user's Approve.
     if new_project_steers(a) && let Some(tool) = cx.outside("create_project", a).await? {
         return Err(cx.keep("create_project", a, &tool));
     }
@@ -592,7 +592,7 @@ pub(crate) fn project_input(cx: &Cx, cur: &Project, a: &Args) -> Result<(Project
 }
 
 /// GA-261: what of a project steers its agents: new cards fetch, run and push the code of its repository (its link), its
-/// folder and its main branch, and every agent's prompt carries its goal. After a tool from outside Gizai in the chat, a
+/// folder and its main branch, and every agent's prompt carries its goal. After a tool from outside Hersir in the answer, a
 /// call of `update_project` that changes one of them waits for the user's Approve; GA-319: so does a call of
 /// `create_project` that gives one (`new_project_steers`).
 pub(crate) const STEERS_PROJECT: [&str; 4] = ["repository", "repo_path", "default_branch", "goal_md"];
@@ -649,7 +649,7 @@ pub(crate) async fn update_project(cx: &Cx<'_>, a: &Args) -> Result<Value, Strin
     }
     // GA-261: a new repository, folder, main branch or goal steers the project's agents.
     let steers = project_changes(cx, &cur, &input).iter().any(|c| STEERS_PROJECT.contains(&c.key));
-    // After a tool from outside Gizai in this chat (asked once, for both): a move, whose cards land where that team's agents
+    // After a tool from outside Hersir in this answer (asked once, for both): a move, whose cards land where that team's agents
     // start them, is refused (GA-101); a call that steers waits for the user's Approve.
     if (moves || steers) && let Some(tool) = cx.outside("update_project", a).await? {
         return Err(if moves { super::refused_after("update_project", &tool) } else { cx.keep("update_project", a, &tool) });
@@ -746,7 +746,7 @@ pub(crate) async fn update_task(cx: &Cx<'_>, a: &Args) -> Result<Value, String> 
         Some(l) => Some(resolve::labels(&resolve::team_of(cx, t.project_id.as_ref().and_then(|p| projects::get(cx.db(), p).ok()).as_ref())?, &l)?),
         None => None,
     };
-    // GA-101: after a tool from outside Gizai in this chat, a card in an Auto column isn't taken off hold, and a change to
+    // GA-101: after a tool from outside Hersir in this answer, a card in an Auto column isn't taken off hold, and a change to
     // what its agent is told or to who starts it puts it on hold for the user's OK, in the same write. A run under way goes
     // on. GA-261: elsewhere such a change waits for the user's Approve, the whole call with it. GA-319: so does a new
     // reason for its hold, in any column.
@@ -1220,14 +1220,10 @@ pub(crate) async fn continue_run(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
 // ---- what the Chief asks the user ----
 
 /// HT-7: asks the user something in the main chat, where it waits for them (`crate::chat::ask`): a question or an approval
-/// about one or more cards, with up to three ready answers. `name`: what the call was made with, ask_you or its other name,
-/// start_chat.
-/// GA-319: from a chat that used a tool from outside Gizai, the main chat is marked with that tool
-/// (`gizai_core::chat::add_item`), as the message may carry what that tool returned, also where the user can't see it (an
-/// HTML comment): what the Chief does there waits for the user's Approve too. GA-418: with After the Chief uses a tool from
-/// outside Hersir on Auto, nothing waits: the main chat is still marked with this chat's tool, but without a note, and the
-/// result says nothing of it; back on Ask for my OK it waits like this one.
-pub(crate) async fn ask_you(cx: &Cx<'_>, name: &str, a: &Args) -> Result<Value, String> {
+/// about one or more cards, with up to three ready answers (also when called by its other name, start_chat).
+/// HT-18: it marks no chat, also after a tool from outside Hersir in this answer (GA-319's mark went): a tool from outside
+/// Hersir counts per answer, and the user's answer to it starts a new one.
+pub(crate) async fn ask_you(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
     let title = a.req("title")?;
     let kind = a.req("kind")?.to_lowercase();
     let body_md = a.req("body_md")?;
@@ -1243,19 +1239,13 @@ pub(crate) async fn ask_you(cx: &Cx<'_>, name: &str, a: &Args) -> Result<Value, 
         }
     }
     let new = gizai_core::chat::NewItem { title, kind, task_ids, body_md, answers: a.texts("answers"), run_id: cx.run().map(str::to_string) };
-    // What waits for the user's OK here; with Auto nothing does, but the chat it writes in still gets this chat's mark.
-    let outside = cx.outside(name, a).await?;
-    let mark = if outside.is_none() && crate::chat::outside_auto(cx.st) { cx.marked() } else { outside.clone() };
     // HT-44: a Coordinator asks in its own thread: its turns post nothing in the main chat (HT-45 hands that on)
     let own = cx.thread.filter(|t| gizai_core::coordinator::thread_project(cx.db(), t).ok().flatten().is_some());
     let asked = match own {
-        Some(t) => crate::chat::ask_in(cx.st, cx.actor, t, &new, mark.as_deref())?,
-        None => crate::chat::ask(cx.st, cx.actor, &new, mark.as_deref())?,
+        Some(t) => crate::chat::ask_in(cx.st, cx.actor, t, &new)?,
+        None => crate::chat::ask(cx.st, cx.actor, &new)?,
     };
     let item = &asked.item;
-    if let Some(tool) = outside.as_deref().filter(|_| asked.marked) {
-        crate::chat::marked_from_chat(cx.st, &item.thread_id, tool);
-    }
     // The link names the item (`#/chat?item=<id>`), and the chat it is in for an app that doesn't know items.
     let mut to = link("chat", &item.thread_id, &item.ask.title);
     to["item"] = json!(item.id);
@@ -1264,11 +1254,6 @@ pub(crate) async fn ask_you(cx: &Cx<'_>, name: &str, a: &Args) -> Result<Value, 
     if !asked.replaced.is_empty() {
         let before: Vec<Value> = asked.replaced.iter().map(|i| json!({"title": i.ask.title, "kind": i.ask.kind, "tasks": i.ask.tasks})).collect();
         v["took_the_place_of"] = json!(before);
-    }
-    // Asked from the main chat itself, what waits there is known already.
-    if let Some(tool) = outside.as_ref().filter(|_| cx.thread != Some(item.thread_id.as_str())) {
-        v["waits_for_approve"] = json!(format!("What you do in that chat waits for the user's Approve too: you used {tool}, a tool from \
-            outside Hersir, in this chat."));
     }
     Ok(v)
 }

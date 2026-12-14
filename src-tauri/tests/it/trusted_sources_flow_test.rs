@@ -1,21 +1,23 @@
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
-//! GA-271: After the Chief uses it, Ask for my OK (the default) or Allow, per MCP server, the browser and Web.
-//! - A tool of a source the Chief has on Allow doesn't mark the chat (GA-261's mark): what the Chief does after it runs at
-//!   once, and the chat says nothing about it. With Ask, the chat is marked and the call is kept for Approve as before.
-//! - Every other tool from outside Hersir still marks the chat, also after a trusted one in the same answer.
+//! GA-271 gave After the Chief uses it, Ask for my OK or Allow, per MCP server, the browser and Web. HT-18 took Allow per
+//! source away: the Auto switch (GA-418) is the one setting, and a tool from outside Hersir counts per answer. Its tests of
+//! what a source on Allow left unmarked, of the turn reading the sources on Allow and of an untrusted tool after a trusted
+//! one went with it. What stays:
+//! - Every tool from outside Hersir marks the answer, also one of a server, the browser or Web that was saved on Allow
+//!   before (`trusted`, `webTrusted` stay saved, unread): what the Chief does after it in that answer waits for your
+//!   Approve, and the next answer starts clean. The chat says nothing about it.
 //! - From chat, update_agent and create_agent refuse `trusted`, `web_trusted` and `webTrusted`, and nothing changes.
-//! HT-20: nothing is on Allow any more. Hersir keeps no MCP servers, and the choices per source went with the agent form's
-//! Tools section: a server Hersir had on Allow before (its switch still saved) and a Web on Allow saved before (`webTrusted`,
-//! kept in the data, A8) mark the chat like any other tool from outside Hersir. Auto (GA-418) is the one switch left.
+//! HT-20: Hersir keeps no MCP servers and the agent form has no Tools section, so the servers and switches Hersir had are
+//! written raw here, as they were saved before; `trusted`, `web_trusted` and `webTrusted` from chat hear that.
 //! Chat turns run a fake Claude Code (never the real one) that starts the real gizai-mcp shim.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gizai_core::cli_tools::{self as core_tools, CliTools};
+use gizai_core::cli_tools::CliTools;
 use gizai_core::model::*;
 use gizai_core::{chat, settings, team};
-use gizai_lib::chat::{Trusted, marks_chat};
+use gizai_lib::chat::marks_answer;
 use gizai_lib::{AppState, chat as app_chat, mcp, pending, tools};
 use serde_json::{Value, json};
 
@@ -39,9 +41,9 @@ fn shim() -> PathBuf {
     path
 }
 
-/// What a call kept for Approve after `tool` says, word for word (GA-261).
+/// What a call kept for Approve after `tool` says, word for word (GA-261; HT-18: this answer, not this chat).
 fn kept_text(name: &str, tool: &str) -> String {
-    format!("{name} wasn't run: this chat used {tool}, a tool from outside Hersir. Hersir keeps the call for the user to approve with one click. \
+    format!("{name} wasn't run: this answer used {tool}, a tool from outside Hersir. Hersir keeps the call for the user to approve with one click. \
              Tell them in a sentence what it does.")
 }
 
@@ -59,7 +61,6 @@ struct T {
     lead: String,
     card: String,
     otus: String,
-    linear: String,
     _dir: tempfile::TempDir,
 }
 
@@ -79,14 +80,14 @@ fn setup() -> T {
     let team_id = team::list(&st.db).unwrap()[0].id.clone();
     let lead = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput {
         name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
-    let (otus, linear) = ("s-otus".to_string(), "s-linear".to_string());
+    let (otus, linear) = ("s-otus".to_string(), "s-linear");
     settings::set(&st.db, "mcp_servers", &json!([
         {"id": otus, "name": "otus", "transport": "stdio", "command": "/opt/otus/otus-mcp", "envNames": ["OTUS_TOKEN"]},
         {"id": linear, "name": "linear", "transport": "http", "url": "https://mcp.linear.example/mcp", "headerNames": ["Authorization"]},
     ])).unwrap();
     st.keychain.set(&format!("mcp/{otus}/env/OTUS_TOKEN"), "otus-secret").unwrap();
     st.keychain.set(&format!("mcp/{linear}/header/Authorization"), "Bearer linear-secret").unwrap();
-    T { st, lead, card, otus, linear, _dir: dir }
+    T { st, lead, card, otus, _dir: dir }
 }
 
 /// A server's switch as the agent form saved it before HT-20.
@@ -121,12 +122,12 @@ impl T {
     fn chief(&self) -> team::Member {
         team::agent(&self.st.db, &self.lead).unwrap()
     }
-    /// Your message in `thread`, or in a new chat (None), and its answer: the chat's id.
-    async fn turn(&self, thread: Option<String>, text: &str) -> String {
+    /// Your message in `thread`, or in a new chat (None), and its answer: (the chat's id, the answer's run).
+    async fn answer(&self, thread: Option<String>, text: &str) -> (String, String) {
         let (id, done) = app_chat::send(&self.st, main_chat::in_chat(&self.st, thread), text.to_string(), None).await.unwrap();
         let s = tokio::time::timeout(Duration::from_secs(30), done).await.expect("turn finished").unwrap();
         assert_eq!(s.status, "succeeded", "{text}: {s:?}");
-        id
+        (id, s.run_id)
     }
     /// The chat's tool messages: (tool, is error, result).
     fn tool_msgs(&self, thread: &str) -> Vec<(String, bool, String)> {
@@ -138,10 +139,9 @@ impl T {
     fn last_tool(&self, thread: &str) -> (String, bool, String) {
         self.tool_msgs(thread).pop().unwrap()
     }
-    /// GA-261's line in the chat (Hersir's notes of kind outside).
-    fn outside_lines(&self, thread: &str) -> Vec<String> {
-        chat::messages(&self.st.db, thread).unwrap().into_iter().filter(|m| m.role == "system" && m.meta.as_ref().is_some_and(|x| x["kind"] == "outside"))
-            .map(|m| m.body_md.unwrap_or_default()).collect()
+    /// Hersir's notes in the chat. HT-18: a tool from outside Hersir adds none (GA-261's line went).
+    fn notes(&self, thread: &str) -> Vec<String> {
+        chat::messages(&self.st.db, thread).unwrap().into_iter().filter(|m| m.role == "system").map(|m| m.body_md.unwrap_or_default()).collect()
     }
     fn comments(&self) -> Vec<String> {
         gizai_core::comments::list(&self.st.db, &self.card).unwrap().into_iter().map(|c| c.body_md).collect()
@@ -154,146 +154,64 @@ impl T {
     }
 }
 
-// ---- which tools mark the chat ----
+// ---- which tools mark the answer ----
 
 #[test]
-fn a_trusted_servers_tools_and_the_browsers_dont_mark_the_chat_every_other_outside_tool_does() {
-    let t = Trusted { servers: vec!["otus".into(), core_tools::BROWSER.into()], web: false };
-    for trusted in ["mcp__otus__search", "mcp__otus__get_card", "mcp__chrome-devtools__navigate_page", "mcp__chrome-devtools__take_screenshot"] {
-        assert!(app_chat::is_outside_tool(trusted) && !marks_chat(trusted, &t), "{trusted} is outside but trusted");
-    }
-    for marks in ["mcp__linear__list_issues", "WebSearch", "WebFetch", "Bash", "Edit", "mcp__otus", "mcp__otus__", "mcp__otus___x", "mcp__otus__a__x",
+fn ht18_every_tool_from_outside_hersir_marks_the_answer_as_no_source_is_trusted_any_more() {
+    for marks in ["mcp__otus__search", "mcp__otus__get_card", "mcp__chrome-devtools__navigate_page", "mcp__chrome-devtools__take_screenshot",
+                  "mcp__linear__list_issues", "WebSearch", "WebFetch", "Bash", "Edit", "mcp__otus", "mcp__otus__", "mcp__otus___x", "mcp__otus__a__x",
                   "mcp__otusx__search", "mcp__ot__search", "mcp__OTUS__search", "mcp__chrome-devtoolsx__click", "mcp__chrome__click"] {
-        assert!(marks_chat(marks, &t), "{marks} marks the chat");
+        assert!(app_chat::is_outside_tool(marks) && marks_answer(marks), "{marks} marks the answer");
     }
     for inside in ["Read", "Glob", "Grep", "mcp__hersir__get_overview"] {
-        assert!(!marks_chat(inside, &t) && !marks_chat(inside, &Trusted::default()), "{inside} is Hersir's own");
+        assert!(!marks_answer(inside), "{inside} is Hersir's own");
     }
-    // nothing on Allow: every outside tool marks the chat, as GA-261 made it
-    for tool in ["mcp__otus__search", "mcp__chrome-devtools__navigate_page", "WebSearch", "WebFetch"] {
-        assert!(marks_chat(tool, &Trusted::default()), "{tool}");
-    }
-}
-
-#[test]
-fn web_on_allow_leaves_websearch_and_webfetch_unmarked_and_nothing_else() {
-    let web = Trusted { servers: vec![], web: true };
-    assert!(!marks_chat("WebSearch", &web) && !marks_chat("WebFetch", &web));
-    for tool in ["mcp__otus__search", "mcp__chrome-devtools__navigate_page", "Bash", "WebSearchX", "websearch"] {
-        assert!(marks_chat(tool, &web), "{tool}");
-    }
-    let ask = Trusted { servers: vec!["otus".into()], web: false };
-    assert!(marks_chat("WebSearch", &ask) && marks_chat("WebFetch", &ask));
-}
-
-/// HT-20: the turn trusts no source, whatever Hersir had on Allow before (Otus, the browser, Web): Hersir keeps no MCP server
-/// to set to Allow, the turn's servers are your CLI's own, and a Web on Allow saved before stays in the data but isn't read.
-#[test]
-fn the_turn_trusts_no_source_hersir_had_on_allow_not_even_web_as_saved() {
-    let t = setup();
-    // nothing chosen yet: everything on Ask
-    t.servers(vec![on(&t.otus, false), on(&t.linear, false)]);
-    assert_eq!(Trusted::by_name(&t.chief()), Trusted::default());
-
-    // Otus and the browser on Allow as Hersir had them, Linear on Ask, Web on Allow
-    t.servers(vec![on(&t.otus, true), on(&t.linear, false), on(core_tools::BROWSER, true)]);
-    t.web(true);
-    assert!(t.chief().cli_tools.web_trusted, "Web on Allow stays as saved (A8)");
-    let trusted = Trusted::by_name(&t.chief());
-    assert_eq!(trusted, Trusted::default(), "but the turn doesn't read it");
-    for tool in ["mcp__otus__search", "mcp__chrome-devtools__navigate_page", "mcp__linear__list_issues", "WebSearch", "WebFetch"] {
-        assert!(marks_chat(tool, &trusted), "{tool} marks the chat");
-    }
-    t.web(false);
-    assert_eq!(Trusted::by_name(&t.chief()), Trusted::default());
 }
 
 // ---- in a chat turn ----
 
-/// HT-20: Otus on Allow as Hersir had it no longer counts: its tool marks the chat and start_agent_run after it is kept for
-/// Approve, as with Ask (GA-261). Only Web can still be on Allow (below).
 #[tokio::test]
-async fn a_server_hersir_had_on_allow_marks_the_chat_now_and_start_agent_run_after_its_tool_is_kept() {
+async fn ht18_a_server_saved_on_allow_counts_for_nothing_start_agent_run_after_its_tool_is_kept_and_the_next_answer_starts_clean() {
     let t = setup();
     let _server = mcp::start(&t.st).unwrap();
+    t.servers(vec![on(&t.otus, true)]);
     let start = r#"OUTSIDE Read the release notes in Otus, then start it. CALL start_agent_run {"task": "KADE-1", "agent": "Backend Agent"}"#;
-    for trusted in [true, false] {
-        t.servers(vec![on(&t.otus, trusted)]);
-        let thread = t.turn(None, start).await;
-        let msgs = t.tool_msgs(&thread);
-        assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["mcp__otus__search", "mcp__hersir__start_agent_run"], "{msgs:?}");
-        assert_eq!(t.last_tool(&thread), ("mcp__hersir__start_agent_run".into(), true, kept_text("start_agent_run", "mcp__otus__search")),
-                   "Otus saved on Allow: {trusted}");
-        assert!(t.runs().is_empty(), "no run started (Otus saved on Allow: {trusted})");
-        assert_eq!(app_chat::used_outside(&t.st, &thread).as_deref(), Some("mcp__otus__search"));
-        assert_eq!(t.outside_lines(&thread).len(), 1, "{:?}", t.outside_lines(&thread));
-        let kept: Vec<String> = pending::list(&t.st, &thread).unwrap().into_iter().map(|p| p.action.tool).collect();
-        assert_eq!(kept, ["start_agent_run"]);
-    }
+    let (thread, run) = t.answer(None, start).await;
+    let msgs = t.tool_msgs(&thread);
+    assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["mcp__otus__search", "mcp__hersir__start_agent_run"], "{msgs:?}");
+    assert_eq!(t.last_tool(&thread), ("mcp__hersir__start_agent_run".into(), true, kept_text("start_agent_run", "mcp__otus__search")));
+    assert!(t.runs().is_empty(), "no run started");
+    assert_eq!(app_chat::answer_outside(&t.st, &run).as_deref(), Some("mcp__otus__search"));
+    assert!(t.notes(&thread).is_empty(), "no line in the chat: {:?}", t.notes(&thread));
+    let kept: Vec<String> = pending::list(&t.st, &thread).unwrap().into_iter().map(|p| p.action.tool).collect();
+    assert_eq!(kept, ["start_agent_run"]);
+
+    // the next answer in that chat uses only Hersir's tools: it starts clean, and what acts runs at once
+    let (_, next) = t.answer(Some(thread.clone()), r#"Tell the card. CALL comment_on_task {"task": "KADE-1", "body_md": "Release notes read."}"#).await;
+    let last = t.last_tool(&thread);
+    assert!(!last.1 && last.0 == "mcp__hersir__comment_on_task", "it ran: {last:?}");
+    assert_eq!(t.comments(), ["Release notes read."]);
+    assert_eq!(app_chat::answer_outside(&t.st, &next), None);
+    assert_eq!(pending::list(&t.st, &thread).unwrap().len(), 1, "only the first answer's call waits");
 }
 
-/// HT-20: a Web on Allow saved before HT-20 counts no more (QA's round 1: nothing shows or changes it): WebSearch and
-/// WebFetch mark the chat with their note, and comment_on_task and start_agent_run after them are kept for Approve, as with
-/// Ask. With Auto (GA-418), nothing waits.
 #[tokio::test]
-async fn web_saved_on_allow_marks_the_chat_like_ask_and_the_calls_after_it_wait_for_approve_but_with_auto() {
+async fn ht18_web_saved_on_allow_counts_for_nothing_websearch_and_webfetch_mark_the_answer() {
     let t = setup();
     let _server = mcp::start(&t.st).unwrap();
-    for saved in [true, false] {
-        t.web(saved);
+    for trusted in [true, false] {
+        t.web(trusted);
+        assert_eq!(t.chief().cli_tools.web_trusted, trusted, "saved as it was");
         for tool in ["WebSearch", "WebFetch"] {
-            let thread = t.turn(None, &format!(r#"OUTSIDE OUTSIDE_TOOL={tool} Look it up. CALL comment_on_task {{"task": "KADE-1", "body_md": "From {tool}."}}"#)).await;
+            let (thread, run) = t.answer(None, &format!(r#"OUTSIDE OUTSIDE_TOOL={tool} Look it up. CALL comment_on_task {{"task": "KADE-1", "body_md": "From {tool}."}}"#)).await;
             assert_eq!(t.tool_msgs(&thread)[0].0, tool);
-            assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", tool)),
-                       "Web saved on Allow: {saved}");
-            assert_eq!(app_chat::used_outside(&t.st, &thread).as_deref(), Some(tool), "Web saved on Allow: {saved}");
-            assert_eq!(t.outside_lines(&thread).len(), 1, "{tool}, Web saved on Allow: {saved}");
-            let kept: Vec<String> = pending::list(&t.st, &thread).unwrap().into_iter().map(|p| p.action.tool).collect();
-            assert_eq!(kept, ["comment_on_task"], "{tool}, Web saved on Allow: {saved}");
+            assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", tool)), "{tool}, Allow saved: {trusted}");
+            assert_eq!(app_chat::answer_outside(&t.st, &run).as_deref(), Some(tool));
+            assert!(t.notes(&thread).is_empty(), "{tool}: no line in the chat");
+            assert_eq!(pending::list(&t.st, &thread).unwrap().len(), 1, "{tool}");
         }
     }
-    assert!(t.comments().is_empty(), "none ran: {:?}", t.comments());
-
-    // start_agent_run after WebSearch, with Web saved on Allow: kept, no run starts
-    t.web(true);
-    let start = r#"OUTSIDE OUTSIDE_TOOL=WebSearch Read the release notes, then start it. CALL start_agent_run {"task": "KADE-1", "agent": "Backend Agent"}"#;
-    let thread = t.turn(None, start).await;
-    assert_eq!(t.last_tool(&thread), ("mcp__hersir__start_agent_run".into(), true, kept_text("start_agent_run", "WebSearch")));
-    assert!(t.runs().is_empty(), "no run started");
-
-    // with Auto (and Web still saved on Allow) nothing waits: the comment is written at once, with no note in the chat
-    t.web_auto(true, true);
-    for tool in ["WebSearch", "WebFetch"] {
-        let thread = t.turn(None, &format!(r#"OUTSIDE OUTSIDE_TOOL={tool} Look it up. CALL comment_on_task {{"task": "KADE-1", "body_md": "Auto {tool}."}}"#)).await;
-        assert!(!t.last_tool(&thread).1, "{tool}: {:?}", t.last_tool(&thread));
-        assert!(t.outside_lines(&thread).is_empty() && pending::list(&t.st, &thread).unwrap().is_empty(), "{tool}");
-    }
-    assert_eq!(t.comments(), ["Auto WebSearch.", "Auto WebFetch."], "both ran at once with Auto");
-}
-
-/// HT-20: no source is on Allow any more, so in an answer that uses WebSearch (Web saved on Allow) and then a tool of an MCP
-/// server (Hersir had Otus on Allow, Linear on Ask), WebSearch is the tool that marks the chat: the first one from outside.
-#[tokio::test]
-async fn web_saved_on_allow_marks_the_chat_first_also_before_another_tool_from_outside_in_the_same_answer() {
-    let t = setup();
-    let _server = mcp::start(&t.st).unwrap();
-    t.servers(vec![on(&t.otus, true), on(&t.linear, false)]);
-    t.web(true);
-    for too in ["mcp__linear__list_issues", "mcp__otus__search"] {
-        let thread = t.turn(None, &format!(r#"OUTSIDE OUTSIDE_TOOL=WebSearch OUTSIDE_TOO={too} Read both. CALL comment_on_task {{"task": "KADE-1", "body_md": "Both say so."}}"#)).await;
-        let names: Vec<String> = t.tool_msgs(&thread).into_iter().map(|m| m.0).collect();
-        assert_eq!(names, ["WebSearch", too, "mcp__hersir__comment_on_task"]);
-        assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", "WebSearch")));
-        assert_eq!(app_chat::used_outside(&t.st, &thread).as_deref(), Some("WebSearch"), "marked by WebSearch, the first");
-        assert_eq!(t.outside_lines(&thread).len(), 1);
-    }
-    assert!(t.comments().is_empty());
-
-    // and the mark lasts: the next message in that chat, which uses no tool from outside, is kept too
-    let thread = t.turn(None, r#"OUTSIDE OUTSIDE_TOOL=WebSearch Read it."#).await;
-    t.turn(Some(thread.clone()), r#"CALL comment_on_task {"task": "KADE-1", "body_md": "Hersir only."}"#).await;
-    assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", "WebSearch")));
-    assert!(t.comments().is_empty());
+    assert!(t.comments().is_empty(), "none ran");
 }
 
 // ---- only the user chooses ----

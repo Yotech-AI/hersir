@@ -152,8 +152,9 @@ describe("DEFAULT_TOOLS", () => {
   });
 });
 
-// GA-271: Web on Allow for the Chief. HT-20: the agent form has no Tools section and Hersir keeps no MCP servers, so the
-// draft has no MCP switches; Web's choice as saved still comes back with the form, so a save doesn't lose it.
+// GA-271: Web on Allow for the Chief. HT-18: nothing reads it any more, but it stays as saved. HT-20: the agent form has no
+// Tools section and Hersir keeps no MCP servers, so the draft has no MCP switches; Web's choice as saved still comes back
+// with the form, so a save doesn't lose it.
 import { sameCliTools } from "./cliTools";
 
 describe("an agent's Web on Allow as saved (GA-271, HT-20)", () => {

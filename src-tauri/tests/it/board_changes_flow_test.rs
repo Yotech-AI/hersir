@@ -214,8 +214,9 @@ fn the_tauri_commands_tell_the_window_through_the_one_notifier_and_it_still_send
     assert!(!commands.contains(".emit("), "no command emits to the window itself any more");
     // every command that told the window before still does (71 on main before GA-344, 72 before HT-9, which took away
     // pin_chat, unpin_chat and rename_chat with the list of chats; 69 before HT-14, which took away create_task: no form
-    // makes a card by hand, the Chief's tool does)
-    assert!(commands.matches("changed(&app, ").count() >= 68, "{}", commands.matches("changed(&app, ").count());
+    // makes a card by hand, the Chief's tool does; 68 before HT-18, which took save_agent_cli_tools' chat_threads away: no
+    // chat shows a mark of a tool from outside Hersir any more, so Auto's switch changes no chat)
+    assert!(commands.matches("changed(&app, ").count() >= 67, "{}", commands.matches("changed(&app, ").count());
     assert!(!commands.contains("pub async fn create_task"), "HT-14: no create_task command");
     let lib = src("lib.rs");
     let at = lib.find("fn ui_notifier(").expect("ui_notifier");

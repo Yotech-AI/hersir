@@ -6,11 +6,11 @@
 //   board). Up to three cards are one line: "2 cards made in shop-api · API-41, API-42". The cards are asked again after each
 //   change to a card, so a column follows the card.
 // - PullRows: a row per pull request of the cards an answer links, at most five, then "and N more": its title and number,
-//   under it the card, "branch → base" and its checks or QA's verdict, at the right the lines, files and its state as a chip.
-//   The row opens the card beside the chat; its number opens the pull request.
+//   under it the card, "branch → base", its checks or QA's verdict, the lines and files (HT-40, Figma frame 01), at the right
+//   its state as a chip and an arrow. The row opens the card beside the chat; its number opens the pull request.
 import { memo, useEffect, useMemo, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, CircleCheck, CircleX, Columns3, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, ListChecks, LoaderCircle } from "lucide-react";
+import { ArrowUpRight, Check, CircleCheck, CircleX, Columns3, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, ListChecks, LoaderCircle } from "lucide-react";
 import { getAgent, getSettings, getTask, onRowsChanged, pullRequestsFor } from "../../api";
 import {
   afterCards, filesLabel, keyOf, MADE_LINE_MAX, MADE_SHOWN, madeCounts, madeTitle, PULLS_SHOWN, pullStanding, runAtOnce, showAll, type MadeCard,
@@ -195,12 +195,13 @@ function PullRowView({ r }: { r: PullRow }) {
           <span className="id">{r.identifier}</span>
           <span className="pr-branch">{r.branch} → {r.base}</span>
           {standing && StandingIcon && <span className={`pr-standing ${standing.kind}`}><StandingIcon className={`icon sm${standing.kind === "running" ? " spin" : ""}`} aria-hidden />{standing.text}</span>}
+          {r.additions != null && r.deletions != null && <Diffstat add={r.additions} del={r.deletions} />}
+          {r.files != null && <span className="pr-files">{filesLabel(r.files)}</span>}
         </div>
       </div>
       <div className="pr-end">
-        {r.additions != null && r.deletions != null && <Diffstat add={r.additions} del={r.deletions} />}
-        {r.files != null && <span className="pr-files">{filesLabel(r.files)}</span>}
         <span className={`badge ${chip.cls}`}>{chip.text}</span>
+        <ArrowUpRight className="icon pr-go" aria-hidden />
       </div>
     </li>
   );

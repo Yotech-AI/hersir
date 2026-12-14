@@ -49,7 +49,7 @@ fn question(title: &str, cards: &[&String], run: Option<&str>) -> NewItem {
 
 impl T {
     fn ask(&self, new: NewItem) -> ChatItem {
-        chat::add_item(&self.db, &self.lead, &self.main, &new, None).unwrap().item
+        chat::add_item(&self.db, &self.lead, &self.main, &new).unwrap().item
     }
     /// The titles of what waits, the newest first.
     fn waits(&self) -> Vec<String> {
@@ -175,14 +175,13 @@ fn a_wrong_item_is_refused_with_why_and_nothing_is_saved() {
     let with = |f: &dyn Fn(&mut NewItem)| {
         let mut new = question("Which plan?", &[&t.cards[0]], None);
         f(&mut new);
-        chat::add_item(&t.db, &t.lead, &t.main, &new, Some("WebSearch")).expect_err("refused").to_string()
+        chat::add_item(&t.db, &t.lead, &t.main, &new).expect_err("refused").to_string()
     };
     assert!(with(&|n| n.kind = "fyi".into()).contains("what you ask the user is a question or an approval, not fyi"));
     assert!(with(&|n| n.body_md = " \n ".into()).contains("write what you ask (body_md)"));
     assert!(with(&|n| n.answers = vec!["a".into(), "b".into(), "c".into(), "d".into()]).contains("give at most 3 ready answers, not 4"));
     assert!(with(&|n| n.answers = vec!["é".repeat(81)]).contains("a ready answer is at most 80 characters"));
     assert_eq!((t.said(), t.waits().len()), (0, 0));
-    assert_eq!(chat::outside_tool(&t.db, &t.main).unwrap(), None, "not marked either");
     // three of 80 characters are fine
     let mut new = question("Which plan?", &[&t.cards[0]], None);
     new.answers = ["a", "b", "é"].map(|c| c.repeat(80)).to_vec();
@@ -218,7 +217,7 @@ fn asked_again_in_a_later_run_about_the_same_cards_or_more_it_takes_the_earlier_
     t.ask(question("KADE-3?", &[c], Some(&one)));
     assert_eq!(t.waits().len(), 4);
     // a later run about KADE-1: the two that are about KADE-1 only give their place, and stay in the chat to read
-    let added = chat::add_item(&t.db, &t.lead, &t.main, &question("KADE-1 again?", &[a], Some(&two)), None).unwrap();
+    let added = chat::add_item(&t.db, &t.lead, &t.main, &question("KADE-1 again?", &[a], Some(&two))).unwrap();
     let mut replaced: Vec<&str> = added.replaced.iter().map(|i| i.ask.title.as_str()).collect();
     replaced.sort();
     assert_eq!(replaced, ["KADE-1: format?", "KADE-1: who builds it?"]);
@@ -228,7 +227,7 @@ fn asked_again_in_a_later_run_about_the_same_cards_or_more_it_takes_the_earlier_
     assert_eq!(t.said(), 5);
     // one with more cards takes the place of those it covers; one you answered is none of them
     t.answer(&chat::waiting_items(&t.db).unwrap()[0].id, "JSON").unwrap();
-    let added = chat::add_item(&t.db, &t.lead, &t.main, &question("All three?", &[c, b, a], None), None).unwrap();
+    let added = chat::add_item(&t.db, &t.lead, &t.main, &question("All three?", &[c, b, a], None)).unwrap();
     assert_eq!(added.replaced.len(), 2);
     assert_eq!(t.waits(), ["All three?"]);
 }
@@ -338,7 +337,8 @@ fn each_chat_the_chief_started_that_still_waits_becomes_one_item_once_and_the_ma
     let approval = lead_chat("KADE-2: merge it?", "approval", 1, "May I merge?");
     // the first asked once more since, and its chat used a tool from outside Hersir
     lead_chat("KADE-1 still waits", "question", 0, "I recommend JSON.");
-    chat::mark_outside(&t.db, &question, "mcp__otus__search").unwrap();
+    // (as a build before HT-18 marked it, in the column that stays, A8)
+    t.db.write(None, |w| Ok(w.conn().execute("UPDATE chat_threads SET outside_tool='mcp__otus__search' WHERE id=?1", [&question])?)).unwrap();
     // one you answered and one you dismissed wait no longer: neither becomes an item
     let answered = lead_chat("KADE-3?", "question", 2, "Which one?");
     reply(&answered);
@@ -358,7 +358,9 @@ fn each_chat_the_chief_started_that_still_waits_becomes_one_item_once_and_the_ma
     assert_eq!(chat::list_threads(&t.db).unwrap().into_iter().map(|c| c.id).collect::<Vec<_>>(), order);
     assert!(chat::waiting_lead_chats(&t.db).unwrap().is_empty());
     assert_eq!(chat::messages(&t.db, &question).unwrap().len(), 2);
-    assert_eq!(chat::outside_tool(&t.db, &t.main).unwrap().as_deref(), Some("mcp__otus__search"), "the text may carry what that tool returned");
+    // HT-18: the main chat isn't marked, as a chat carries no such mark any more (a tool from outside Hersir counts per answer)
+    let main_mark: Option<String> = t.db.read(|c| Ok(c.query_row("SELECT outside_tool FROM chat_threads WHERE id=?1", [&t.main], |r| r.get(0))?)).unwrap();
+    assert_eq!(main_mark, None, "the main chat isn't marked");
     // the next start finds none, also once you answered one
     let said = t.said();
     t.answer(&items[0].id, "JSON").unwrap();

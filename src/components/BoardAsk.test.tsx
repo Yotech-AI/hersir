@@ -201,6 +201,23 @@ describe("the box", () => {
     expect(button("Send")?.props.disabled).toBe(false);
   });
 
+  // HT-40 (Figma frames 01 and 23): the chat's box, one row in it: + (36, no line), the text, a round Send in the accent;
+  // with its own placeholder and no row of tips under it.
+  it("is the chat's box: one row of +, the text and a round Send, and no row under it", async () => {
+    await show();
+    const box = one((x) => typeof x.props.className === "string" && x.props.className.split(" ").includes("board-ask-box"))!;
+    expect(box.props.className).toBe("composer-box board-ask-box");
+    const row = [box.props.children as ReactNode].flat().find((c) => (c as ReactElement<{ className?: string }> | null)?.props?.className === "composer-input") as ReactElement<{ children: ReactNode }>;
+    expect(row).toBeDefined();
+    const buttons = findAll(row.props.children, (x) => x.type === "button").map((x) => [x.props["aria-label"], x.props.className]);
+    expect(buttons).toEqual([["Link a project or a card", "btn ghost icon-only composer-plus"], ["Send", "btn primary icon-only composer-send"]]);
+    // the text between them: the Markdown editor in the composer's place (its stub draws nothing here)
+    const kids = (row.props.children as ReactNode[]).flat();
+    expect(kids).toHaveLength(3);
+    expect(editor()).toMatchObject({ className: "composer-editor", placeholder: "Ask the Chief about the board. @ names a project or a card" });
+    expect(findAll(tree, (x) => typeof x.props.className === "string" && /composer-foot|composer-hint|runs-on/.test(x.props.className))).toEqual([]);
+  });
+
   it("isn't there without a Chief, nor in the web app", async () => {
     a.lead = null;
     await show();

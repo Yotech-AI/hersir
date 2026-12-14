@@ -237,8 +237,6 @@
 /* the strip's menu: its head in t-caption text-3; Close all in danger */
 .pop .pop-head { padding: 6px 8px 4px; color: var(--text-3); font-size: var(--fs-xs); line-height: 1.45; }
 .pop .opt.danger { color: var(--danger); }
-/* the top bar's Open: its chevron after the word, in text-2 */
-.btn.chat-open > .icon:last-child { width: 14px; height: 14px; color: var(--text-2); }
 
 /* The Card tab (GA-297; design/islands-chat → Card, frames 1, 7 and 8): the card scrolls, padding 8 16 16, 16 between
    blocks; its actions sit in a foot under it (1px line above, padding 10 12), so they stay in reach. */

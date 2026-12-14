@@ -1,7 +1,7 @@
 // GA-296 QA (was GA-278's ChatTerminal.test.tsx, the terminal panel and its rail): the Chat page in islands with the side
-// island and the tool strip, rendered to HTML on the server as ChatPage.test.tsx does (the data hooks answer at once): one
-// Open button with a menu in the top bar; nothing open: no island and no strip; with terminals opened in the chat
-// (openChatTerminal, terminalOpen faked) the side island right of the conversation with its tabs (the running program,
+// island and the tool strip, rendered to HTML on the server as ChatPage.test.tsx does (the data hooks answer at once):
+// HT-39: the top bar has search, the status bar with the side-panel button and the gear; nothing open: no island and no
+// strip; with terminals opened in the chat (openChatTerminal, terminalOpen faked) the side island right of the conversation with its tabs (the running program,
 // ended), + with its menu, Own page and Hide with the notes' tooltips, the folder in mono, the left edge as a vertical
 // separator at 45%, the terminal in the chat's place, and the strip after it: Terminal with its count, selected, its
 // tooltip; hidden, the strip alone, nothing selected; another chat and Earlier chats show their own (none). The
@@ -89,27 +89,41 @@ beforeEach(() => {
 });
 
 // The chats' tabs are kept in the module while Hersir runs, so these tests follow each other: none, then two in chat 1, hidden, …
+// HT-39 changed this on purpose (Figma frame 01): no Open, no Chief's chip and no Chief's settings in the top bar. Search, the
+// status bar with the side-panel button at its end, and the gear (Settings), in that order, and nothing else.
 describe("the Chat page's top bar", () => {
-  it("has one Open button with a menu, the last in the bar (HT-9: no New chat after it): panel-right, Open, chevron-down, and its tooltip", () => {
+  const bar = (html: string) => html.slice(html.indexOf('class="topbar'), html.indexOf('<div class="chat'));
+  it("holds search, the status bar with the side-panel button at its end, and the gear: no Open, no crumb, no Chief's chip", () => {
     const html = page();
-    const bar = html.slice(html.indexOf('class="topbar"'), html.indexOf('<div class="chat"'));
-    expect(bar).not.toContain("Open terminal");
-    const button = /<button type="button" class="btn sm chat-open"([^>]*)>([^]*?)<\/button>/.exec(bar);
-    expect(button, "the Open button").not.toBeNull();
-    expect(button![1]).toBe(' aria-haspopup="menu" aria-expanded="false" title="Open a terminal, a file or the board beside the chat"');
-    const inside = button![2]!;
-    expect(inside.indexOf("lucide-panel-right"), "the panel-right icon first").toBeGreaterThan(0);
-    expect(inside.indexOf(">Open<")).toBeGreaterThan(inside.indexOf("lucide-panel-right"));
-    expect(inside.indexOf("lucide-chevron-down"), "the chevron after the word").toBeGreaterThan(inside.indexOf(">Open<"));
-    const after = bar.slice(bar.indexOf(button![0]) + button![0].length);
-    expect(after, "nothing after it but the bar's own end").toBe("</div></div>");
-    expect([...bar.matchAll(/>Open</g)], "one Open").toHaveLength(1);
+    const b = bar(html);
+    expect(b).not.toContain("chat-open");
+    expect(b).not.toMatch(/>Open</);
+    expect(b).not.toContain("lead-chip");
+    expect(b).not.toContain('class="crumbs"');
+    expect(b).not.toContain("Chief settings");
+    // the buttons in the bar, in order: their labels
+    expect([...b.matchAll(/<button [^>]*aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Search", "Side panel", "Settings"]);
+    // the side-panel button is the status bar's last child: the panel-right icon, titled Side panel
+    const sb = /<div class="status-bar" aria-label="Projects">([^]*)<\/div><\/div><button [^>]*chat-gear/.exec(b);
+    expect(sb, "the status bar, then the gear").not.toBeNull();
+    expect(sb![1]).toMatch(/<button type="button" class="sb-panel" aria-label="Side panel" title="Side panel" aria-pressed="false"><svg[^>]*lucide-panel-right[^>]*>[^]*<\/svg><\/button>$/);
+    // the gear: last in the bar, a settings icon
+    expect(b).toMatch(/<button type="button" class="btn ghost sm icon-only chat-gear" aria-label="Settings" title="Settings"><svg[^>]*lucide-settings[^>]*>[^]*<\/svg><\/button><\/div><\/div>$/);
+    expect(b, "the Chief is active: no 'Chief paused'").not.toContain("Chief paused");
   });
 
-  it("has no Open while the Chief isn't set up", () => {
+  it("says 'Chief paused' before the gear while the Chief is paused", () => {
+    answers.chatAgent = () => atOnce({ ...lead, status: "paused" });
+    const b = bar(page());
+    expect(b).toMatch(/<span class="chat-paused">Chief paused<\/span><button [^>]*chat-gear/);
+  });
+
+  it("has no side-panel button while the Chief isn't set up, but search, the status bar and the gear", () => {
     answers.chatAgent = () => atOnce(null);
-    const html = page();
-    expect(html).not.toContain("chat-open");
+    const b = bar(page());
+    expect(b).not.toContain("sb-panel");
+    expect(b).not.toContain("chat-open");
+    expect([...b.matchAll(/<button [^>]*aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Search", "Settings"]);
   });
 });
 

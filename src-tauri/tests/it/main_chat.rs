@@ -23,7 +23,7 @@ pub fn fresh(st: &AppState) -> String {
 pub fn asks(st: &AppState, chief: &str, title: &str, kind: &str, tasks: &[String], body: &str) -> String {
     let (main, _) = chat::main_thread(&st.db, &st.you_id, chief).unwrap();
     let new = chat::NewItem { title: title.into(), kind: kind.into(), task_ids: tasks.to_vec(), body_md: body.into(), ..Default::default() };
-    chat::add_item(&st.db, chief, &main, &new, None).unwrap().item.id
+    chat::add_item(&st.db, chief, &main, &new).unwrap().item.id
 }
 
 /// For a message in `thread`, or in a new chat (None): that chat, which is the one you write in from now on.

@@ -1,20 +1,21 @@
 // The conversation in one thread, the live answer, the messages queued meanwhile, and the composer. A line with the day starts
 // each day (HT-9). An earlier chat is there to read: it says so above the conversation, and has no composer. The composer is
-// one box: a Markdown editor without a toolbar (@ links an item), and under the text a row with + (add files, or link an item;
-// a drop on the Chat page adds files too, and so does an image pasted into the text), the tips, Runs on (the coding CLI the
-// chat's answers run on) and Send, or Stop while the Chief answers.
+// one box with one row (HT-40): + (add files, or link an item; a drop on the Chat page adds files too, and so does an image
+// pasted into the text), a Markdown editor without a toolbar (@ links an item), and Send, or Stop and Queue while the Chief
+// answers. Under the box a quiet row with the tips and Runs on (the coding CLI the chat's answers run on).
 // HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
 // the pill with their count and up and down (components/chat/WaitingForYou.tsx).
+// HT-39: while the Chief answers, under the last message Hersir's mark and "The Chief is answering", quiet, with no pulse.
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Paperclip, Pencil, Plus, Square, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { answerChatOn, chatClis, checkFiles, editQueuedChat, pasteClipboardImage, removeQueuedChat, sendChat, sendChatQueue, setAgentStatus, setChatCli, stopChat } from "../../api";
 import { go, href } from "../../router";
-import { chatRunsOn, dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, toolName, type Group } from "../../lib/chat";
+import { chatRunsOn, dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, type Group } from "../../lib/chat";
 import { chatSideKey, setChatCards } from "../../lib/chatSide";
 import { chatCards, chatHolds } from "../../lib/chatPages";
 import { addPaths, keepUploads } from "../../lib/files";
-import { heldCards, onItsHold, outsideLabel, placeHeld, placePending } from "../../lib/pending";
+import { heldCards, onItsHold, placeHeld, placePending } from "../../lib/pending";
 import { usePending, type Pending } from "../../lib/usePending";
 import { useDropZone } from "../../lib/useDropZone";
 import type { ChatCli, ChatMessage, ChatThread as Thread, Member, QueuedMessage } from "../../types";
@@ -36,6 +37,7 @@ import { clearTyped, peekTyped } from "../../lib/askChief";
 import { useWorkspace } from "../../lib/hosts";
 import { usePhoneLayout } from "../phone/usePhone";
 import { PhoneAttach } from "../phone/PhoneAttach";
+import mark from "../../assets/hersir-mark.svg?raw";
 
 /** Stop, Send now and Answer on <CLI>: each spins from its click until the chat shows what it did. */
 type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
@@ -43,8 +45,8 @@ type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
 /** What the thread asks of the composer's text: it reads it to send, puts a suggestion in, and empties it once sent. */
 type ComposerText = { text: () => string; set: (text: string) => void; clear: () => void };
 
-/** The text box on top; under it, in the same box, + on the left, the tips, `picker` (Runs on), and Send (Stop while the
- *  Team Lead answers) on the right. The text being typed is the composer's own state, so a keystroke redraws the composer
+/** The box: + on the left, the text, and Send (Stop, and Queue once there is text, while the Team Lead answers) on the
+ *  right; files added sit above that row. Under the box the tips on the left and `picker` (Runs on) on the right. The text being typed is the composer's own state, so a keystroke redraws the composer
  *  and not the thread (GA-190); the thread reaches it through `box`. `onNote`: a sentence for the warning banner (an image
  *  that couldn't be pasted). */
 function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop, working, disabled, busy, pending, editor, picker }: {
@@ -78,7 +80,7 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
       for (const added of (await onAddFiles([path])) ?? []) pasted.current.add(added);
     }).catch((e) => onNote(String(e)));
   };
-  // A click in the box around the text (its edges, the tips) puts the cursor in the text, as in one big text field.
+  // A click in the box around the text (its edges) or on the tips under it puts the cursor in the text, as in one big text field.
   const toText = (e: React.MouseEvent) => {
     if (disabled || (e.target as Element).closest("button, select, label, a, .md-editor, .pop")) return;
     e.preventDefault();
@@ -117,36 +119,42 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
       </>
     );
   }
+  // HT-40 (Figma frame 01): the box is one row, + on the left, the text, and Send on the right (Stop and Queue in its place
+  // while the Chief answers); files you add sit above that row in the box. The tips and Runs on are a quiet row under it.
   return (
-    <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>
-      {chips}
-      {text}
-      <div className="composer-foot">
-        <Popover up label="Add to this message" disabled={disabled} button={(open) => (
-          <button type="button" className={`btn ghost sm icon-only composer-plus${open ? " on" : ""}`} disabled={disabled}
-            aria-label="Add files or link an item" title="Add files or link an item"><Plus className="icon" /></button>
-        )}>
-          {(close) => (
-            <>
-              <button type="button" role="menuitem" className="opt" onClick={() => { close(); pickFiles().then((paths) => { void onAddFiles(paths); }).catch(() => {}); }}>
-                <Paperclip className="icon sm" />Add files</button>
-              <button type="button" role="menuitem" className="opt" onClick={() => { close(); editor.current?.startLink(); }}>
-                <AtSign className="icon sm" />Link an item</button>
-            </>
+    <>
+      <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>
+        {chips}
+        <div className="composer-input">
+          <Popover up label="Add to this message" disabled={disabled} button={(open) => (
+            <button type="button" className={`btn ghost icon-only composer-plus${open ? " on" : ""}`} disabled={disabled}
+              aria-label="Add files or link an item" title="Add files or link an item"><Plus className="icon" /></button>
+          )}>
+            {(close) => (
+              <>
+                <button type="button" role="menuitem" className="opt" onClick={() => { close(); pickFiles().then((paths) => { void onAddFiles(paths); }).catch(() => {}); }}>
+                  <Paperclip className="icon sm" />Add files</button>
+                <button type="button" role="menuitem" className="opt" onClick={() => { close(); editor.current?.startLink(); }}>
+                  <AtSign className="icon sm" />Link an item</button>
+              </>
+            )}
+          </Popover>
+          {text}
+          {working && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
+            title="Stop the answer">Stop</BusyButton>}
+          {(!working || ready) && (
+            <button className="btn primary icon-only composer-send" onClick={() => onSend()} disabled={disabled || busy || !ready} aria-label={working ? "Queue" : "Send"}
+              title={working ? "Queue: it goes when this answer is done (Enter)" : "Send (Enter)"}><ArrowUp className="icon" /></button>
           )}
-        </Popover>
+        </div>
+      </div>
+      <div className="composer-foot" onMouseDown={toText}>
         {/* The tips that don't fit the row's width are left out, the last first. */}
         <div className="composer-hint"><span><span className="kbd">Enter</span> {working ? "queues" : "sends"}</span><span><span className="kbd">Shift</span> <span className="kbd">Enter</span> new line</span>
           <span><span className="kbd">@</span> links a task, project, client or agent</span></div>
         {picker}
-        {working && <BusyButton className="btn sm stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
-          title="Stop the answer">Stop</BusyButton>}
-        {(!working || ready) && (
-          <button className="btn primary sm icon-only" onClick={() => onSend()} disabled={disabled || busy || !ready} aria-label={working ? "Queue" : "Send"}
-            title={working ? "Queue: it goes when this answer is done (Enter)" : "Send (Enter)"}><ArrowUp className="icon" /></button>
-        )}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -218,10 +226,11 @@ const LOOK_PAGE = 500;
 /** How tall the line with the day is, with the room under it (components.css .chat-day). */
 const DAY_LINE = 36;
 
-/** About how tall a group of messages draws, before it is measured: a header, and a line per 90 characters. */
+/** About how tall a group of messages draws, before it is measured: a line per 90 characters of each message, and the
+ *  room under the group; under an answer also its row with Copy and the time (HT-39: no header any more). */
 function groupHeight(g: Group): number {
   if (g.side === "system") return 52;
-  return g.items.reduce((h, m) => h + 30 + 22 * Math.ceil(Math.max(1, (m.bodyMd ?? "").length) / 90), 50);
+  return g.items.reduce((h, m) => h + 30 + 22 * Math.ceil(Math.max(1, (m.bodyMd ?? "").length) / 90), g.side === "agent" ? 46 : 18);
 }
 
 /** `youId`: you, for the folder picker of Open in terminal under the Chief's messages (GA-279). `threadId` null and
@@ -255,8 +264,6 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   // the message the chat opens at: a search hit's (HT-28), else what the Chief asked (HT-7); a Coordinator's question was
   // asked in its own thread, so the chat opens at its end, where Waiting for you is
   const target = shownAt ?? (answering && !answering.coordinator ? answering.id : null);
-  // GA-261: the chat used a tool from outside Hersir (the line above the text box says so); of this chat only.
-  const outsideTool = thread && thread.id === threadId ? thread.outsideTool ?? null : null;
   const box = useRef<ComposerText>(null);
   // Files added to the message (+ → Add files, dropped on the Chat page, or an image pasted): their paths, until it is sent.
   const [files, setFiles] = useState<string[]>([]);
@@ -270,6 +277,9 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   const [newCli, setNewCli] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  // HT-39: the conversation's height at the last scroll, follow or resize seen (-1: none yet). A scroll that comes with
+  // another height is the page's (a group measured, the box clamping), not yours: at the end, the chat stays there.
+  const seen = useRef(-1);
   const paused = agent.status !== "active";
   const ws = useWorkspace();
   // HT-12: the block of Waiting for you that up and down above the text box are at
@@ -286,12 +296,30 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
 
   // The CLIs are asked once per chat page: finding their programs asks your login shell.
   useEffect(() => { let alive = true; chatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
-  useEffect(() => { setSendError(null); setNewCli(null); pinned.current = true; }, [threadId]);
+  useEffect(() => { setSendError(null); setNewCli(null); }, [threadId]);
+  // another chat opens at its end: before the layout effect below that opens it at a message instead (HT-7, HT-28), so
+  // that one decides (HT-39: at the end, a resize keeps the chat there)
+  useLayoutEffect(() => { pinned.current = true; }, [threadId]);
   // Follow the answer while you are at the bottom; leave the view alone when you scrolled up to read.
   useLayoutEffect(() => {
     const s = scroller.current;
-    if (s && pinned.current) s.scrollTop = s.scrollHeight;
+    if (!s) return;
+    if (pinned.current) s.scrollTop = s.scrollHeight;
+    seen.current = s.scrollHeight;
   }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, waits.length]);
+  // HT-39: at the end, it stays there while what is in the chat changes height after the render, as groups are measured
+  // (the answer's row with Copy and the time, the cards and blocks that load).
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const s = scroller.current, c = content.current;
+    if (!s || !c || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => {
+      if (pinned.current) s.scrollTop = s.scrollHeight;
+      seen.current = s.scrollHeight;
+    });
+    watch.observe(c);
+    return () => watch.disconnect();
+  }, []);
   // GA-398: on the phone the conversation gets shorter when the keyboard comes up; at the bottom, it stays there.
   const phone = usePhoneLayout();
   useEffect(() => {
@@ -550,13 +578,13 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     [groups, held, heldNow]);
   // under each answer, its calls and its cards that wait for your OK, in one section
   const under = useMemo(() => new Map([...new Set([...placed.keys(), ...placedCards.keys()])].map((key) => [key,
-    <PendingActions actions={placed.get(key) ?? []} cards={(placedCards.get(key) ?? []).map((c) => heldNow.get(c.id)!)} outsideTool={outsideTool}
-      threadId={threadId} onError={setSendError} />])), [placed, placedCards, heldNow, outsideTool, threadId]);
+    <PendingActions actions={placed.get(key) ?? []} cards={(placedCards.get(key) ?? []).map((c) => heldNow.get(c.id)!)}
+      threadId={threadId} onError={setSendError} />])), [placed, placedCards, heldNow, threadId]);
   const callsUnder = (key: string) => under.get(key);
   const liveBits = working ? (
     <>
       {draft && <div className="chat-msg agent draft"><MarkdownView md={draft} /><span className="caret" aria-hidden /></div>}
-      <div className="chat-working" role="status"><span className="pulse" />{tool ? `Using ${toolName(tool).replace(/_/g, " ")}` : draft ? "Writing" : "Thinking"}…</div>
+      <div className="chat-working" role="status"><span className="chat-working-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} />The Chief is answering</div>
     </>
   ) : null;
 
@@ -596,13 +624,18 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
       <div className="chat-scroll" ref={scroller} tabIndex={readOnly ? 0 : undefined} aria-label={readOnly ? "An earlier chat" : undefined}
         role={readOnly ? "region" : undefined} onScroll={(e) => {
         const s = e.currentTarget;
-        pinned.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80;
+        const tall = s.scrollHeight, moved = seen.current >= 0 && tall !== seen.current;
+        seen.current = tall;
+        const near = tall - s.scrollTop - s.clientHeight < 80;
+        // HT-39: the chat's height changed under the view (a group measured): not your scroll, so at the end it stays there
+        if (pinned.current && moved && !near) s.scrollTop = tall;
+        else pinned.current = near;
         const up = s.scrollTop < lastTop.current;
         lastTop.current = s.scrollTop;
         keepAnchor();
         if (up && s.scrollTop < EARLIER_AT) earlier();
       }}>
-        <div className="chat-col">
+        <div className="chat-col" ref={content}>
           {error && <div className="error-banner" role="alert">{error}</div>}
           {older && <div className="chat-older"><a href={href({ page: "chats" })}>Earlier chats</a></div>}
           {/* GA-420: until its newest messages come, a chat that has some isn't shown as a new one */}
@@ -660,9 +693,6 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
             {fileNote && (
               <div className="chat-banner warn" role="alert"><span>{fileNote}</span>
                 <button className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={() => setFileNote(null)}><X className="icon sm" /></button></div>
-            )}
-            {outsideTool && (
-              <div className="chat-banner outside" role="note"><span>This chat used {outsideLabel(outsideTool)}, a tool from outside Hersir: what the Chief does here waits for your OK.</span></div>
             )}
             {answering && <Answering item={answering} disabled={paused || busy} onAnswer={(a) => { void send(undefined, a); }} onError={setSendError} />}
             <WaitingPill count={waits.length} step={waitAt} onStep={toWaiting} />

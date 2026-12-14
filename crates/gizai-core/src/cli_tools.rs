@@ -41,8 +41,8 @@ pub struct CliTools {
     /// GA-271, for an agent with Chat on (the Chief): After the Chief uses it, Allow (true) or Ask for my OK (false) for Web.
     /// With Allow, `WebSearch` and `WebFetch` didn't mark a chat as having used a tool from outside Hersir. Ask until you
     /// choose Allow, also in data saved before it. HT-20: the choice went with the agent form's Tools section: it stays as
-    /// saved (A8), but the chat no longer reads it (`chat::Trusted::by_name` in the app), so Web marks an answer like any
-    /// tool from outside Hersir.
+    /// saved (A8), and nothing reads it (HT-18 took the choice per source away), so Web marks an answer like any tool from
+    /// outside Hersir.
     pub web_trusted: bool,
     /// GA-418, for an agent with Chat on (the Chief): After the Chief uses a tool from outside Hersir, Auto (true) or Ask for
     /// my OK (false). With Auto nothing waits for your OK because of such a tool, in any chat: the chats' marks are still

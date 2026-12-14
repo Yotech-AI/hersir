@@ -53,35 +53,23 @@ fn main_chat_of(cx: &Cx) -> Result<Option<String>, String> {
 
 /// hand_to_coordinator: `request_md` (and the `files` it carries) goes to the Coordinator of `project` as a message from the
 /// Chief ("From the Chief:"), which starts its turn in its own thread or waits there while a turn runs. Returns at once with
-/// `{"handed": "<KEY>", "thread": "<id>", "queued": <bool>}` and the line for the Chief (`handed_line`). GA-319: from a
-/// chat that used a tool from outside Hersir, the Coordinator's thread is marked with that tool too, as ask_you marks the
-/// chat it writes in, so what the Coordinator does there waits for the user's Approve.
+/// `{"handed": "<KEY>", "thread": "<id>", "queued": <bool>}` and the line for the Chief (`handed_line`). HT-18: from an
+/// answer that used a tool from outside Hersir, the request carries that tool (`coordinator::HANDED_OUTSIDE`), so the
+/// Coordinator's answer to it starts marked with it, as the request may carry what the tool returned: what the Coordinator
+/// does in that answer waits for the user's Approve. Its next answer starts clean; its thread carries no mark.
 pub(crate) async fn hand_to_coordinator(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
     let main = main_chat_of(cx)?;
     let project = resolve::project(cx, &a.req("project")?)?;
     let request = a.req("request_md")?;
     let files = handed_files(cx, main.as_deref(), &a.list("files").unwrap_or_default())?;
-    // What waits for the user's OK here; with Auto nothing does, but the Coordinator's thread still gets this chat's mark.
+    // The tool from outside Hersir this answer used before this call; with Auto nothing waits for it, but the Coordinator's
+    // answer still starts marked with it, so the rest of it waits once Auto is off again.
     let outside = cx.outside(HAND_TO_COORDINATOR, a).await?;
-    let mark = if outside.is_none() && crate::chat::outside_auto(cx.st) { cx.marked() } else { outside.clone() };
+    let mark = if outside.is_none() && crate::chat::outside_auto(cx.st) { cx.marked() } else { outside };
     let body = request_text(&request, &files);
-    let meta = gizai_core::coordinator::handed_meta(&files, None);
-    // Marked before the request goes when its thread is there, so the turn it starts sees the mark from its first call.
-    let before = gizai_core::coordinator::thread_id(cx.db(), &project.id).map_err(|e| e.to_string())?;
-    let mark_it = |thread: &str| {
-        if let Some(tool) = &mark {
-            let name = crate::coordinator::of(cx.st, &project.id).ok().flatten().map(|m| m.name)
-                .unwrap_or_else(|| gizai_core::coordinator::name_for(&project.key));
-            crate::chat::mark_handed(cx.st, thread, tool, &name, outside.is_some());
-        }
-    };
-    if let Some(t) = &before {
-        mark_it(t);
-    }
+    let carried = mark.map(|tool| json!({ (gizai_core::coordinator::HANDED_OUTSIDE): tool }));
+    let meta = gizai_core::coordinator::handed_meta(&files, carried.as_ref());
     let sent = crate::coordinator::send_from_main(cx.st, &project.id, &body, cx.actor, &meta).await?;
-    if before.is_none() {
-        mark_it(&sent.thread_id);
-    }
     Ok(json!({"handed": project.key, "thread": sent.thread_id, "queued": sent.queued, "note": handed_line(&project.key)}))
 }
 

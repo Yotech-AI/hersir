@@ -246,8 +246,8 @@ describe("the window: one flat surface (HT-38, Figma hersir-slim)", () => {
     // faint text in the top bar is text-2
     expect(decl("components.css", ".crumbs .sep").get("color")).toBe("var(--text-2)");
     for (const sel of [".main .topbar .faint", ".main .topbar .sep", ".main .topbar .id"]) expect([sel, decl("app.css", sel).get("color")]).toEqual([sel, "var(--text-2)"]);
-    // the Chief's chip, coloured text, sits on island (= bg)
-    expect(decl("components.css", ".lead-chip").get("background")).toBe("var(--island)");
+    // HT-39 changed this on purpose (Figma frame 01): the Chief's chip left the Chat page's top bar, and its style with it
+    expect(all.filter((r) => /\.lead-chip\b/.test(r.selector))).toEqual([]);
     // and grows with the interface from 52px
     expect(block(css["appearance.css"] ?? "", ":root").get("--size-topbar")).toBe("calc(52px + var(--ui-box, 0px))");
   });

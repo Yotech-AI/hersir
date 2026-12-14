@@ -219,7 +219,7 @@ fn what_waits_for_you_gives_its_projects_chip() {
         ..Default::default() }).unwrap();
     let (main, _) = chat::main_thread(&st.db, &st.you_id, &lead).unwrap();
     chat::add_item(&st.db, &lead, &main, &chat::NewItem { title: "Which hero image?".into(), kind: "question".into(), task_ids: vec![site.clone()],
-        body_md: "Which hero image? I recommend the first.".into(), answers: vec![], run_id: None }, None).unwrap();
+        body_md: "Which hero image? I recommend the first.".into(), answers: vec![], run_id: None }).unwrap();
 
     let bar = status_bar(&st).unwrap();
     assert_eq!(order(&bar), [("website", "asks"), ("billing", "hold"), ("shop-api", "review"), ("blog", "idle")].iter()

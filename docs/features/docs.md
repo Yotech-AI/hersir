@@ -118,7 +118,7 @@ notes in Memory about its decisions.
 - **The Chief's records:** the Chief records a decision it makes or puts forward about a project with Docs on with its
   `record_decision` tool: a title, the decision, its context, consequences and the alternatives weighed, proposed or
   accepted, and the card it was made for. It is numbered after the project's own records, and one that replaces an older
-  record marks it superseded. After a chat used a tool from outside Hersir, a record waits for your OK, like a Memory
+  record marks it superseded. In an answer that used a tool from outside Hersir, a record waits for your OK, like a Memory
   note. A project without Docs, or with Decisions switched off, keeps its decisions in Memory.
 - **Memory notes:**
 

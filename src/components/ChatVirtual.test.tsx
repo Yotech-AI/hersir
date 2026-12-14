@@ -487,6 +487,79 @@ describe("a chat of 1,000 messages (GA-190)", () => {
   });
 });
 
+// HT-39 QA (fix round): the Chief's answer has a row with Copy and the time under it, so a group draws taller than the
+// virtualizer's estimate once it is measured. At the chat's end the chat stays there while its groups are measured; a
+// scroll that comes with a change in the chat's height isn't yours and doesn't let go of the end; one you make yourself does.
+// ChatThread watches its column with the global ResizeObserver, as a browser has it; the stand-in has one on `window`
+// only, so these tests put it there too (and take it away after, so the other tests run as before).
+describe("the chat at its end while its groups are measured (HT-39)", () => {
+  beforeEach(() => { (globalThis as { ResizeObserver?: unknown }).ResizeObserver = FakeResizeObserver; });
+  afterEach(() => { delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver; });
+  /** Every group draws `px` tall, the newest `last` (if given). */
+  const tall = (px: number, last?: number) => {
+    layout.fixed = (n) => (!cls(n).includes("chat-row") ? undefined : last !== undefined && indexOf(n) === 199 ? last : px);
+  };
+
+  it("opens at its very end when its groups draw four times their estimate, stays there as the newest is measured taller, and follows the answer", async () => {
+    tall(400);
+    h.chat = { ...h.chat, messages: conversation(200), working: true };
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    const s = scroller();
+    expect(end(s)).toBeGreaterThan(10_000);
+    expect(s.scrollTop).toBe(end(s));
+    expect(indexOf(rows().at(-1)!)).toBe(199);
+    expect(rect(rows().at(-1)!).bottom).toBeLessThanOrEqual(view(s).bottom);
+    // The newest group draws 300px taller after it showed (what is in it loads): no message changed and the box didn't
+    // scroll, and the chat still keeps to its end.
+    const before = s.scrollHeight;
+    await act(async () => { tall(400, 700); });
+    await settle();
+    expect(s.scrollHeight).toBe(before + 300);
+    expect(s.scrollTop).toBe(end(s));
+    expect(rect(rows().at(-1)!).bottom).toBeLessThanOrEqual(view(s).bottom);
+    await chat({ draft: lines(3) });
+    expect(s.scrollTop).toBe(end(s));
+    await chat({ draft: lines(9) });
+    expect(s.scrollTop).toBe(end(s));
+  });
+
+  it("a scroll that comes with a group measured taller keeps it at the end; your own scroll up lets go, and then it stays put", async () => {
+    tall(120);
+    h.chat = { ...h.chat, messages: conversation(200), working: true };
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    const s = scroller();
+    expect(s.scrollTop).toBe(end(s));
+
+    // The newest group is measured 300px taller (its row of Copy and the time comes), and the box's scroll event comes
+    // before the ResizeObservers tell: the chat is 300px taller than at the last scroll, so the scroll isn't yours.
+    const before = s.scrollHeight;
+    await act(async () => { tall(120, 420); fire(s, "scroll"); });
+    await settle();
+    expect(s.scrollHeight).toBe(before + 300);
+    expect(s.scrollTop).toBe(end(s));
+    // still at the end: it follows the answer
+    await chat({ draft: lines(4) });
+    expect(s.scrollTop).toBe(end(s));
+
+    // You scroll up 300px yourself (the chat's height unchanged): it lets go of the end, and the answer growing or a group
+    // measured taller doesn't pull it back.
+    await scrollTo(s, end(s) - 300);
+    const at = s.scrollTop;
+    const reading = rowAtTop(s);
+    const y = rect(reading).top;
+    await chat({ draft: lines(10) });
+    await act(async () => { tall(120, 620); fire(s, "scroll"); });
+    await settle();
+    expect(s.scrollTop).toBe(at);
+    expect(rect(reading).top).toBe(y);
+
+    // Back at the end, it follows again.
+    await scrollTo(s, end(s));
+    await chat({ draft: lines(12) });
+    expect(s.scrollTop).toBe(end(s));
+  });
+});
+
 // ---- a run's log of 1,000 lines ----
 const team = { id: "team", name: "Software", members: [], states: [], labels: [] } as unknown as Team;
 const task = { id: "t1", identifier: "GA-1", title: "A card", stateId: "doing", assigneeId: null, hold: null } as unknown as Task;

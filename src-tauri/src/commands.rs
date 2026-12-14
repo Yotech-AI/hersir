@@ -1220,21 +1220,14 @@ pub async fn claude_desktop_disconnect<Rt: Runtime>(app: AppHandle<Rt>, st: Stat
 }
 
 /// Saves the agent's CLI tools as the agent form sends them back, and its Take screenshots of what it built (GA-182). Only
-/// you: no Chief tool calls this. GA-418: when that turns the Chief's After the Chief uses a tool from outside Hersir to Auto
-/// or back to Ask for my OK (agent form → Permissions since HT-20), every chat's `outsideTool` changes with it, so open
-/// screens read the chats again.
+/// you: no Chief tool calls this. GA-418: the Chief's After the Chief uses a tool from outside Hersir (Auto or Ask for my OK,
+/// agent form → Permissions since HT-20) counts at the next call of an answer (`chat::outside_auto`); HT-18: no chat shows a
+/// mark, so the chats needn't be read again.
 #[tauri::command]
 pub async fn save_agent_cli_tools<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, agent_id: String, tools: crate::cli_tools::CliToolsInput)
     -> R<crate::cli_tools::SavedCliTools> {
     let st = st.inner().clone();
-    let (out, auto_changed) = blocking(move || {
-        let was = crate::chat::outside_auto(&st);
-        let out = crate::cli_tools::save_input(&st, &agent_id, tools)?;
-        Ok((out, crate::chat::outside_auto(&st) != was))
-    }).await?;
+    let out = blocking(move || crate::cli_tools::save_input(&st, &agent_id, tools)).await?;
     changed(&app, "team");
-    if auto_changed {
-        changed(&app, "chat_threads");
-    }
     Ok(out)
 }

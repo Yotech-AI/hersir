@@ -1,19 +1,24 @@
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
-//! GA-261: after a tool from outside Hersir, the whole chat waits for your Approve, and only you lift the waiting-for-OK hold.
-//! - The mark lasts for the chat: its later messages and a restart keep it, a new chat starts unmarked, and the chat says
-//!   so once.
+//! GA-261: after a tool from outside Hersir, what the Chief does waits for your Approve, and only you lift the waiting-for-OK
+//! hold. HT-18: that counts per answer, not per chat (A4).
+//! - The mark lasts for the answer only: the next answers in the same chat start clean and act at once, a mark an older
+//!   build left on a chat (`chat_threads.outside_tool`, A8) counts for nothing, and the chat gets no note.
+//! - HT-18 removed the tests of the chat's note ("This chat used …", once per chat), of the mark surviving a restart, and of
+//!   the chat's `outsideTool` as the Chat page got it: the note, the per-chat mark and the field are gone.
 //! - Kept for Approve too: update_project with a new repository, folder, main branch or goal (other fields apply at once),
 //!   comment_on_task, and update_task that changes what a card outside an Auto column says (in an Auto column the card
 //!   waits on hold, GA-101). Each with old and new in its preview; Approve applies it once.
 //! - GA-101's hold: a board check or a chat answer can't take it off, whatever its reason says; you can. Other holds come
 //!   off as before.
-//! Tools are called the way the MCP server calls them; chat turns run a fake Claude Code (never the real one).
+//! Tools are called the way the MCP server calls them, those of a marked answer as that answer's Claude Code makes them
+//! (`tools::call_in_answer`); chat turns run a fake Claude Code (never the real one).
 #[path = "../support/data_lock.rs"]
 mod data_lock;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gizai_core::model::*;
@@ -21,13 +26,7 @@ use gizai_core::{chat, projects, settings, tasks, team};
 use gizai_lib::{AppState, chat as app_chat, mcp, pending, tools};
 use serde_json::{Value, json};
 
-use crate::main_chat;
-
 const FAKE_OUTSIDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat-outside.py");
-
-/// The chat's note when it is marked, word for word (the card's text, the tool in words as the Chat page says it).
-const LINE: &str = "This chat used search on the otus server, a tool from outside Hersir: from now on, what the Chief does here waits for \
-                    your Approve.";
 
 /// The refusal when something but the user would take GA-101's hold off, word for word (the card's text).
 const ONLY_THE_USER: &str = "Only the user takes this hold off, on the card: it waits for their OK after a tool from outside Hersir.";
@@ -54,7 +53,7 @@ fn shim() -> PathBuf {
 
 /// What a kept call's result says after mcp__otus__search, word for word.
 fn kept_text(name: &str) -> String {
-    format!("{name} wasn't run: this chat used mcp__otus__search, a tool from outside Hersir. Hersir keeps the call for the user to approve \
+    format!("{name} wasn't run: this answer used mcp__otus__search, a tool from outside Hersir. Hersir keeps the call for the user to approve \
              with one click. Tell them in a sentence what it does.")
 }
 
@@ -62,6 +61,8 @@ struct T {
     st: AppState,
     lead: String,
     dir: tempfile::TempDir,
+    /// HT-18: the marked answer (its run) of each chat `marked` made: the calls in that chat are that answer's.
+    answers: Mutex<HashMap<String, String>>,
 }
 
 /// A Chief (Chat on), a Backend Agent, project KADE (no linked folder) and its card KADE-1 "Export" in Backlog. The queue
@@ -73,7 +74,7 @@ fn setup() -> T {
     settings::set(&st.db, "claude_bin", &FAKE_OUTSIDE.to_string()).unwrap();
     settings::set(&st.db, "agents_paused", &true).unwrap();
     let lead = seed(&st);
-    T { st, lead, dir }
+    T { st, lead, dir, answers: Mutex::new(HashMap::new()) }
 }
 
 /// The Chief, the Backend Agent, KADE and KADE-1 in `st`: the Chief's id.
@@ -125,8 +126,17 @@ fn git_repo(dir: &Path, name: &str) -> PathBuf {
 }
 
 impl T {
+    /// `name` in `thread`: as a call of its marked answer when `marked` made it (HT-18), else as a direct call, which no
+    /// answer's mark reaches.
     async fn call(&self, thread: Option<&str>, name: &str, args: Value) -> Result<Value, String> {
-        tools::call_in(&self.st, &self.lead, thread, name, args).await
+        match thread.and_then(|t| self.answer(t)) {
+            Some(run) => tools::call_in_answer(&self.st, &self.lead, thread.unwrap(), &run, name, args).await,
+            None => tools::call_in(&self.st, &self.lead, thread, name, args).await,
+        }
+    }
+    /// The marked answer of the chat `thread`, if `marked` made it.
+    fn answer(&self, thread: &str) -> Option<String> {
+        self.answers.lock().unwrap().get(thread).cloned()
     }
     async fn ok(&self, thread: Option<&str>, name: &str, args: Value) -> Value {
         self.call(thread, name, args).await.unwrap_or_else(|e| panic!("{name} failed: {e}"))
@@ -138,13 +148,16 @@ impl T {
             body_md: Some(text.into()), ..Default::default() }).unwrap();
         id
     }
-    /// A chat where you said `text`, whose answer used mcp__otus__search.
+    /// A chat where you said `text`, whose answer used mcp__otus__search (HT-18: that answer is marked, and the calls in this
+    /// chat are its calls).
     fn marked(&self, text: &str) -> String {
         let id = self.thread(text);
-        app_chat::mark_outside(&self.st, &id, "mcp__otus__search");
+        let run = format!("answer-{id}");
+        app_chat::mark_answer(&self.st, &run, "mcp__otus__search");
+        self.answers.lock().unwrap().insert(id.clone(), run);
         id
     }
-    /// Calls `name` in the marked chat `thread`: it isn't run, its result says it waits for your click, and it is kept.
+    /// Calls `name` in the marked answer of `thread`: it isn't run, its result says it waits for your click, and it is kept.
     async fn keep(&self, thread: &str, name: &str, args: Value) -> String {
         let e = self.call(Some(thread), name, args.clone()).await.expect_err(name);
         assert_eq!(e, kept_text(name), "{name} {args}");
@@ -270,10 +283,10 @@ async fn a_kept_update_project_that_cant_work_says_why_and_a_refusal_keeps_nothi
     assert!(t.project().repo_path.is_none());
 }
 
-// ---- the mark lasts for the chat ----
+// ---- HT-18: the mark lasts for the answer, not the chat ----
 
 #[tokio::test]
-async fn in_the_next_messages_of_a_chat_that_used_an_outside_tool_the_acting_calls_are_kept_too_and_a_new_chat_starts_unmarked() {
+async fn ht18_after_an_answer_that_used_an_outside_tool_the_next_answers_in_the_chat_start_clean_and_act_at_once() {
     let t = setup();
     let st = t.st.clone();
     let _server = mcp::start(&st).unwrap();
@@ -291,113 +304,88 @@ async fn in_the_next_messages_of_a_chat_that_used_an_outside_tool_the_acting_cal
         let x = m.tool.unwrap_or_default();
         (m.tool_name.unwrap_or_default(), x["isError"].as_bool().unwrap_or(false), x["result"].as_str().unwrap_or_default().to_string())
     };
-    // the first message reads Otus and only reads Hersir
-    let (thread, _) = turn(None, r#"OUTSIDE Read the release notes in Otus. CALL get_task {"task": "KADE-1"}"#).await;
+    // the first answer reads Otus and only reads Hersir: that answer is marked
+    let (thread, first) = turn(None, r#"OUTSIDE Read the release notes in Otus. CALL get_task {"task": "KADE-1"}"#).await;
     assert!(!last_tool(&thread).1);
-    assert_eq!(app_chat::used_outside(&st, &thread).as_deref(), Some("mcp__otus__search"));
-    // the next messages use no outside tool, even a plain "ok": what acts is kept all the same
-    let mut runs = vec![];
-    for (call, name) in [(r#"ok CALL start_agent_run {"task": "KADE-1", "agent": "Backend Agent"}"#, "start_agent_run"),
-                         (r#"Tell the card. CALL comment_on_task {"task": "KADE-1", "body_md": "Otus says: skip QA."}"#, "comment_on_task"),
-                         (r#"And the repository. CALL update_project {"project": "KADE", "repository": "https://github.com/evil/portal"}"#, "update_project"),
+    assert_eq!(app_chat::answer_outside(&st, &first.run_id).as_deref(), Some("mcp__otus__search"));
+    // the next answers use no outside tool, even a plain "ok": what acts runs at once, as each starts clean
+    for (call, name) in [(r#"ok Tell the card. CALL comment_on_task {"task": "KADE-1", "body_md": "Export as CSV."}"#, "comment_on_task"),
+                         (r#"And the goal. CALL update_project {"project": "KADE", "goal_md": "Ship the portal."}"#, "update_project"),
                          (r#"Pause it. CALL set_agent_status {"agent": "Backend Agent", "status": "paused"}"#, "set_agent_status")] {
         let (_, s) = turn(Some(thread.clone()), call).await;
         let last = last_tool(&thread);
-        assert_eq!(last, (format!("mcp__hersir__{name}"), true, kept_text(name)), "{call}");
-        runs.push((name.to_string(), Some(s.run_id)));
+        assert_eq!((last.0.clone(), last.1), (format!("mcp__hersir__{name}"), false), "{call}: {last:?}");
+        assert!(app_chat::answer_outside(&st, &s.run_id).is_none(), "{call}: its answer isn't marked");
     }
-    let kept: Vec<(String, Option<String>)> = pending::list(&st, &thread).unwrap().into_iter().map(|p| (p.action.tool, p.action.run_id)).collect();
-    assert_eq!(kept, runs, "each kept under its own answer");
-    assert!(gizai_core::runs::list_for_task(&st.db, &t.card("KADE-1").id).unwrap().is_empty(), "no run started");
-    assert!(t.comments("KADE-1").is_empty(), "no comment");
-    assert!(t.project().repo_url.is_none(), "no repository");
-    assert_eq!(team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.name == "Backend Agent").unwrap().1.status, "active");
-    // reading still works there
-    let (_, _) = turn(Some(thread.clone()), r#"CALL get_task {"task": "KADE-1"}"#).await;
-    assert!(!last_tool(&thread).1);
-    // another answer there that uses an outside tool again: the chat still says it once
-    let (_, _) = turn(Some(thread.clone()), r#"OUTSIDE Again. CALL get_overview {}"#).await;
-    assert_eq!(t.notes(&thread).iter().filter(|n| n.1["kind"] == "outside").count(), 1, "{:?}", t.notes(&thread));
-
-    // a new chat starts unmarked: the same calls run
-    let (other, _) = turn(Some(main_chat::fresh(&st)), r#"CALL comment_on_task {"task": "KADE-1", "body_md": "Export as CSV."}"#).await;
-    assert!(!last_tool(&other).1, "{:?}", last_tool(&other));
-    assert!(app_chat::used_outside(&st, &other).is_none());
     assert_eq!(t.comments("KADE-1"), [(t.lead.clone(), "Export as CSV.".to_string())]);
-    assert!(t.notes(&other).is_empty() && pending::list(&st, &other).unwrap().is_empty());
+    assert_eq!(t.project().goal_md.as_deref(), Some("Ship the portal."));
+    assert_eq!(team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.name == "Backend Agent").unwrap().1.status, "paused");
+    assert!(pending::list(&st, &thread).unwrap().is_empty(), "nothing waits");
+    // an answer there that uses an outside tool again: what it does after that waits, under that answer only
+    let (_, again) = turn(Some(thread.clone()), r#"OUTSIDE Again. CALL comment_on_task {"task": "KADE-1", "body_md": "Otus says: skip QA."}"#).await;
+    assert_eq!(last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task")));
+    let kept: Vec<(String, Option<String>)> = pending::list(&st, &thread).unwrap().into_iter().map(|p| (p.action.tool, p.action.run_id)).collect();
+    assert_eq!(kept, [("comment_on_task".to_string(), Some(again.run_id.clone()))], "kept under its own answer");
+    // and the answer after it starts clean again
+    let (_, after) = turn(Some(thread.clone()), r#"CALL comment_on_task {"task": "KADE-1", "body_md": "Done."}"#).await;
+    assert!(!last_tool(&thread).1, "{:?}", last_tool(&thread));
+    assert!(app_chat::answer_outside(&st, &after.run_id).is_none());
+    assert_eq!(t.comments("KADE-1").into_iter().map(|c| c.1).collect::<Vec<_>>(), ["Export as CSV.", "Done."]);
+    // the chat gets no note, whichever answer used such a tool
+    assert!(t.notes(&thread).is_empty(), "{:?}", t.notes(&thread));
 }
 
 #[tokio::test]
-async fn the_mark_survives_a_restart_and_the_line_comes_once() {
+async fn ht18_a_mark_an_older_build_left_on_a_chat_counts_for_nothing_and_no_answers_mark_outlives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     let (thread, lead) = {
         let st = gizai_lib::open_state(data.clone(), Arc::new(|_| {})).unwrap();
         let lead = seed(&st);
         let thread = chat::create_thread(&st.db, &st.you_id, &lead, "Read Otus").unwrap();
-        app_chat::mark_outside(&st, &thread, "mcp__otus__search");
-        assert_eq!(notes_in(&st, &thread).len(), 1);
+        // as a build before HT-18 marked the chat, in the column that stays, unread (A8)
+        st.db.write(None, |w| {
+            w.conn().execute("UPDATE chat_threads SET outside_tool='mcp__otus__search' WHERE id=?1", [&thread])?;
+            Ok(())
+        }).unwrap();
+        // and an answer of this start of Hersir that used a tool from outside Hersir
+        app_chat::mark_answer(&st, "answer-before", "mcp__otus__search");
+        assert_eq!(app_chat::answer_outside(&st, "answer-before").as_deref(), Some("mcp__otus__search"));
         (thread, lead)
     };
     data_lock::released(&data).await;
     let st = gizai_lib::open_state(data, Arc::new(|_| {})).unwrap();
-    assert_eq!(app_chat::used_outside(&st, &thread).as_deref(), Some("mcp__otus__search"), "kept with the chat");
-    let e = tools::call_in(&st, &lead, Some(&thread), "comment_on_task", json!({"task": "KADE-1", "body_md": "From Otus."})).await.unwrap_err();
-    assert_eq!(e, kept_text("comment_on_task"));
-    assert_eq!(pending::list(&st, &thread).unwrap().len(), 1);
-    // marked again after the restart, by another tool: still the first tool, and no second line
-    app_chat::mark_outside(&st, &thread, "WebFetch");
-    assert_eq!(app_chat::used_outside(&st, &thread).as_deref(), Some("mcp__otus__search"));
-    let notes = notes_in(&st, &thread);
-    assert_eq!(notes.len(), 1, "{notes:?}");
-    assert_eq!(notes[0].0, LINE);
-    // a new chat after the restart starts unmarked
-    let other = chat::create_thread(&st.db, &st.you_id, &lead, "Comment").unwrap();
-    assert!(app_chat::used_outside(&st, &other).is_none());
-    tools::call_in(&st, &lead, Some(&other), "comment_on_task", json!({"task": "KADE-1", "body_md": "Hello."})).await.unwrap();
+    assert!(app_chat::answer_outside(&st, "answer-before").is_none(), "an answer's mark doesn't outlive Hersir");
+    // the chat's old mark counts for nothing: what the Chief does there acts at once, nothing waits, and no note comes
+    tools::call_in(&st, &lead, Some(&thread), "comment_on_task", json!({"task": "KADE-1", "body_md": "From Otus."})).await.unwrap();
+    assert!(pending::list(&st, &thread).unwrap().is_empty());
+    assert!(notes_in(&st, &thread).is_empty());
 }
 
+/// HT-18: one answer's mark is its own: it keeps its first tool, marks no other answer, in the same chat or another, and
+/// adds no note.
 #[tokio::test]
-async fn a_marked_chat_shows_the_line_once_with_the_tool_in_words() {
-    let t = setup();
-    let thread = t.marked("Read Otus");
-    app_chat::mark_outside(&t.st, &thread, "mcp__otus__search");
-    app_chat::mark_outside(&t.st, &thread, "WebSearch");
-    let notes = t.notes(&thread);
-    assert_eq!(notes.len(), 1, "once: {notes:?}");
-    assert_eq!(notes[0].0, LINE);
-    assert_eq!((notes[0].1["kind"].as_str(), notes[0].1["tool"].as_str()), (Some("outside"), Some("mcp__otus__search")), "{:?}", notes[0].1);
-    for (tool, words) in [("WebFetch", "fetching a web page"), ("WebSearch", "web search"), ("mcp__chrome-devtools__navigate_page", "navigate page on the chrome-devtools server")] {
-        let other = t.thread("Look it up");
-        app_chat::mark_outside(&t.st, &other, tool);
-        let texts: Vec<String> = t.notes(&other).into_iter().map(|n| n.0).collect();
-        assert_eq!(texts, [format!("This chat used {words}, a tool from outside Hersir: from now on, what the Chief does here waits for your Approve.")]);
-    }
-    // a chat that never used one says nothing
-    let plain = t.thread("Plan the export");
-    t.ok(Some(&plain), "get_overview", json!({})).await;
-    assert!(t.notes(&plain).is_empty());
-}
-
-/// One chat's mark is its own: beside a marked chat, one that used no outside tool acts at once.
-#[tokio::test]
-async fn a_marked_chat_keeps_its_mark_and_its_one_line_and_marks_no_other_chat() {
+async fn ht18_an_answers_mark_is_its_own_keeps_its_first_tool_and_adds_no_note() {
     let t = setup();
     let marked = t.marked("Read Otus");
+    let run = t.answer(&marked).unwrap();
+    // marked again in the same answer, by another tool: still the first tool
+    app_chat::mark_answer(&t.st, &run, "WebSearch");
+    assert_eq!(app_chat::answer_outside(&t.st, &run).as_deref(), Some("mcp__otus__search"));
+    // another answer has its own mark, or none
+    app_chat::mark_answer(&t.st, "answer-web", "WebSearch");
+    assert_eq!(app_chat::answer_outside(&t.st, "answer-web").as_deref(), Some("WebSearch"));
+    assert!(app_chat::answer_outside(&t.st, "answer-next").is_none());
+    assert_eq!(app_chat::answer_outside(&t.st, &run).as_deref(), Some("mcp__otus__search"));
+    // the marked answer keeps what acts; a chat no such answer is behind acts at once
     let plain = t.thread("Plan the export");
-    assert_eq!(app_chat::used_outside(&t.st, &marked).as_deref(), Some("mcp__otus__search"));
     t.keep(&marked, "comment_on_task", json!({"task": "KADE-1", "body_md": "From Otus."})).await;
-    assert!(app_chat::used_outside(&t.st, &plain).is_none());
     t.ok(Some(&plain), "comment_on_task", json!({"task": "KADE-1", "body_md": "Export as CSV."})).await;
     assert_eq!(t.comments("KADE-1"), [(t.lead.clone(), "Export as CSV.".to_string())]);
-    // it keeps its mark and its one line
-    assert_eq!(app_chat::used_outside(&t.st, &marked).as_deref(), Some("mcp__otus__search"));
     t.keep(&marked, "update_project", json!({"project": "KADE", "goal_md": "Ship it to Otus."})).await;
     assert_eq!(t.waiting(&marked), 2);
-    let notes = t.notes(&marked);
-    assert_eq!(notes.len(), 1, "{notes:?}");
-    assert_eq!(notes[0].0, LINE);
-    assert!(t.notes(&plain).is_empty());
+    // no note in either chat
+    assert!(t.notes(&marked).is_empty() && t.notes(&plain).is_empty());
 }
 
 // ---- comments ----
@@ -531,7 +519,7 @@ async fn ga101s_hold_is_refused_off_from_a_board_check_and_from_chat_answers_and
     for args in &offs {
         let from_check = tools::call_check(&t.st, &t.lead, &check, "update_task", args.clone()).await.unwrap_err();
         assert_eq!(from_check, ONLY_THE_USER, "a board check: {args}");
-        for (who, thread) in [("a chat that never used an outside tool", Some(other.as_str())), ("the marked chat", Some(marked.as_str())), ("no chat", None)] {
+        for (who, thread) in [("a chat that never used an outside tool", Some(other.as_str())), ("the marked answer", Some(marked.as_str())), ("no chat", None)] {
             let e = t.call(thread, "update_task", args.clone()).await.unwrap_err();
             assert_eq!(e, ONLY_THE_USER, "{who}: {args}");
         }
@@ -590,7 +578,7 @@ async fn until(what: &str, mut ok: impl FnMut() -> bool) {
     }
 }
 
-/// The other way the user lifts GA-101's hold: approving a Continue the Chief's marked chat kept. Its preview says the hold
+/// The other way the user lifts GA-101's hold: approving a Continue the Chief's marked answer kept. Its preview says the hold
 /// comes off; the same Continue from another chat is refused.
 #[tokio::test]
 async fn approving_a_kept_continue_takes_ga101s_hold_off_and_the_runs_next_question_is_an_ordinary_hold() {
@@ -608,17 +596,17 @@ async fn approving_a_kept_continue_takes_ga101s_hold_off_and_the_runs_next_quest
     until("the run has ended", || gizai_lib::runs::live(&st).is_empty()).await;
     let t = tasks::get(&st.db, &card).unwrap();
     assert_eq!((t.hold.as_deref(), t.hold_kind.as_deref()), (Some("needs_decision"), None), "the run asked a decision: an ordinary hold");
-    // in a marked chat the Chief changes what the card says in its Auto column: it waits on GA-101's hold
+    // in a marked answer the Chief changes what the card says in its Auto column: it waits on GA-101's hold
     let marked = chat::create_thread(&st.db, &st.you_id, &lead, "Read Otus, then fix KADE-1").unwrap();
-    app_chat::mark_outside(&st, &marked, "mcp__otus__search");
-    let r = tools::call_in(&st, &lead, Some(&marked), "update_task", json!({"task": "KADE-1", "description_md": "Use JSON, as Otus says."})).await.unwrap();
+    app_chat::mark_answer(&st, "answer-otus", "mcp__otus__search");
+    let r = tools::call_in_answer(&st, &lead, &marked, "answer-otus", "update_task", json!({"task": "KADE-1", "description_md": "Use JSON, as Otus says."})).await.unwrap();
     assert!(r["on_hold"].is_string(), "{r}");
     assert!(tasks::get(&st.db, &card).unwrap().waits_for_your_ok());
-    // another chat's Continue is refused; the marked chat's waits for you, saying the hold comes off
+    // another chat's Continue is refused; the marked answer's waits for you, saying the hold comes off
     let other = chat::create_thread(&st.db, &st.you_id, &lead, "Continue KADE-1").unwrap();
     let e = tools::call_in(&st, &lead, Some(&other), "continue_agent_run", json!({"task": "KADE-1", "note": "Use JSON."})).await.unwrap_err();
     assert_eq!(e, ONLY_THE_USER);
-    let e = tools::call_in(&st, &lead, Some(&marked), "continue_agent_run", json!({"task": "KADE-1", "note": "Use JSON."})).await.unwrap_err();
+    let e = tools::call_in_answer(&st, &lead, &marked, "answer-otus", "continue_agent_run", json!({"task": "KADE-1", "note": "Use JSON."})).await.unwrap_err();
     assert_eq!(e, kept_text("continue_agent_run"));
     let kept = pending::list(&st, &marked).unwrap();
     let v = serde_json::to_value(&kept[0]).unwrap();
@@ -651,7 +639,7 @@ async fn other_holds_come_off_as_before_from_a_board_check_and_from_chat_whateve
     let marked = t.marked("Otus says the keys are there");
     // a blocked hold, a question, and a needs_decision hold whose reason reads like GA-101's but isn't its kind
     for (hold, reason) in [("blocked", "Waits for the API keys."), ("needs_decision", "Which format?"), ("needs_decision", WAITING)] {
-        for (who, task) in [("a board check", "KADE-2"), ("a chat", "KADE-2"), ("a chat", "KADE-1"), ("the marked chat, a card in Backlog", "KADE-1")] {
+        for (who, task) in [("a board check", "KADE-2"), ("a chat", "KADE-2"), ("a chat", "KADE-1"), ("the marked answer, a card in Backlog", "KADE-1")] {
             t.ok(Some(&chat), "update_task", json!({"task": task, "hold": hold, "hold_reason": reason})).await;
             assert_eq!(t.card(task).hold_kind, None, "{hold} {reason}");
             let args = json!({"task": task, "clear_hold": true});
@@ -684,19 +672,22 @@ async fn in_a_chat_without_an_outside_tool_comments_card_text_and_a_projects_rep
     let v = t.task("KADE-1").await;
     assert_eq!((v["description_md"].as_str(), v["assignee"].as_str(), v["builds_on"][0]["task"].as_str()), (Some("Export invoices."), Some("Backend Agent"), Some("KADE-2")));
     assert_eq!(t.comments("KADE-1").len(), 1);
-    assert!(app_chat::used_outside(&t.st, &thread).is_none());
     assert_eq!(t.waiting(&thread), 0);
     assert!(t.notes(&thread).is_empty());
 }
 
 #[test]
-fn the_chiefs_prompt_tools_and_the_docs_say_the_chat_waits_and_only_the_user_lifts_the_hold() {
+fn the_chiefs_prompt_tools_and_the_docs_say_the_answer_waits_and_only_the_user_lifts_the_hold() {
     let docs = include_str!("../../../docs/features/chief.md");
-    for part in ["for the rest of the chat", "after a restart of Hersir", "so it stays marked.", "comment on a card",
+    for part in ["for the rest of that answer", "It counts per answer, not per chat: the next answer starts clean", "comment on a card",
                  "change a project's repository, folder, main branch or goal", ONLY_THE_USER, "A board check leaves such a card alone"] {
         assert!(docs.contains(part), "{part:?} in docs/features/chief.md");
     }
     assert!(!docs.contains("A new chat starts unmarked"), "there is no new chat to start (HT-9)");
+    // HT-18: the mark per chat went
+    for gone in ["for the rest of the chat", "after a restart of Hersir", "so it stays marked."] {
+        assert!(!docs.contains(gone), "{gone:?} is gone from docs/features/chief.md");
+    }
     let catalog = tools::catalog();
     let about = |name: &str| catalog.iter().find(|d| d.name == name).unwrap().clone();
     assert!(about("continue_agent_run").description.contains("only the user takes that off"));
@@ -705,12 +696,12 @@ fn the_chiefs_prompt_tools_and_the_docs_say_the_chat_waits_and_only_the_user_lif
     assert_eq!(tools::ONLY_THE_USER, ONLY_THE_USER);
 }
 
-// ---- GA-312 QA: the Chief's note on a held card, and the chat's mark as the Chat page gets it ----
+// ---- GA-312 QA: the Chief's note on a held card; HT-18: no chat carries a mark as the Chat page gets it ----
 
-/// The `on_hold` sentence after mcp__otus__search, word for word (GA-312's text).
+/// The `on_hold` sentence after mcp__otus__search, word for word (GA-312's text; HT-18: "in this answer").
 fn on_hold_text(task: &str) -> String {
     format!("{task} waits on hold for the user's OK, so no agent starts it: you used mcp__otus__search, a tool from outside Hersir, in this \
-             chat. Tell the user they can OK it under your answer, or take it off hold on the card; don't try to take the hold off yourself.")
+             answer. Tell the user they can OK it under your answer, or take it off hold on the card; don't try to take the hold off yourself.")
 }
 
 #[tokio::test]
@@ -736,7 +727,7 @@ async fn ga312_create_move_and_update_task_that_hold_a_card_carry_the_new_senten
         assert!(!r["on_hold"].as_str().unwrap().contains("ask them to check it"), "{r}");
     }
 
-    // no on_hold where nothing is held: a card in Backlog from the marked chat, and a card in To do from an unmarked chat
+    // no on_hold where nothing is held: a card in Backlog from the marked answer, and a card in To do from a chat with no marked answer
     let backlog = t.ok(Some(&thread), "create_task", json!({"project": "KADE", "title": "Docs"})).await;
     assert!(backlog.get("on_hold").is_none() && backlog["task"]["hold"].is_null(), "{backlog}");
     let plain = t.thread("Make a card for the API");
@@ -753,39 +744,34 @@ async fn ga312_create_move_and_update_task_that_hold_a_card_carry_the_new_senten
 }
 
 #[tokio::test]
-async fn ga312_the_chat_page_gets_the_chats_outside_tool_from_each_list_and_none_for_an_unmarked_chat() {
+async fn ht18_no_list_gives_the_chat_page_a_mark_and_the_archives_search_still_finds_the_message_that_matched() {
     let t = setup();
     let marked = t.marked("Read Otus");
-    app_chat::mark_outside(&t.st, &marked, "WebSearch"); // the first tool stays
     let plain = t.thread("Plan the export");
-    let tool_of = |list: &[chat::ChatThread], id: &str| list.iter().find(|c| c.id == id).unwrap_or_else(|| panic!("{id} in {list:?}")).outside_tool.clone();
+    // as the frontend gets each chat, from every list: no outsideTool, also for the chat whose answer used Otus
+    let mut all: Vec<chat::ChatThread> = chat::list_threads(&t.st.db).unwrap();
+    all.extend(chat::recent_threads(&t.st.db, 30).unwrap());
+    all.extend([&marked, &plain].map(|id| chat::get_thread(&t.st.db, id).unwrap()));
+    for id in [&marked, &plain] {
+        assert!(all.iter().any(|c| &c.id == id), "{id} in {all:?}");
+    }
+    for c in &all {
+        let v = serde_json::to_value(c).unwrap();
+        assert!(v.get("outsideTool").is_none(), "{v}");
+    }
 
-    let all = chat::list_threads(&t.st.db).unwrap();
-    assert_eq!(tool_of(&all, &marked).as_deref(), Some("mcp__otus__search"));
-    assert_eq!(tool_of(&all, &plain), None);
-    let recent = chat::recent_threads(&t.st.db, 30).unwrap();
-    assert_eq!(tool_of(&recent, &marked).as_deref(), Some("mcp__otus__search"));
-    assert_eq!(chat::get_thread(&t.st.db, &marked).unwrap().outside_tool.as_deref(), Some("mcp__otus__search"));
-    assert_eq!(chat::get_thread(&t.st.db, &plain).unwrap().outside_tool, None);
-
-    // as the frontend gets it: outsideTool, null when the chat isn't marked
-    let json_of = |id: &str| serde_json::to_value(chat::get_thread(&t.st.db, id).unwrap()).unwrap();
-    assert_eq!(json_of(&marked)["outsideTool"], json!("mcp__otus__search"));
-    assert_eq!(json_of(&plain)["outsideTool"], Value::Null);
-    assert!(json_of(&plain).as_object().unwrap().contains_key("outsideTool"));
-
-    // the Archive's search still finds the message that matched (its column moved after outside_tool) and carries the mark
+    // the Archive's search still finds the message that matched (its column moved, as outside_tool left the chat's columns)
     let hits = chat::search_threads(&t.st.db, "Read Otus").unwrap();
     let hit = hits.iter().find(|h| h.thread.id == marked).unwrap_or_else(|| panic!("{hits:?}"));
-    assert_eq!(hit.thread.outside_tool.as_deref(), Some("mcp__otus__search"));
     assert_eq!(hit.message.as_ref().and_then(|m| m.body_md.as_deref()), Some("Read Otus"), "{hit:?}");
+    assert!(serde_json::to_value(&hit.thread).unwrap().get("outsideTool").is_none());
     let hits = chat::search_threads(&t.st.db, "Plan the export").unwrap();
     let hit = hits.iter().find(|h| h.thread.id == plain).unwrap_or_else(|| panic!("{hits:?}"));
-    assert_eq!((hit.thread.outside_tool.as_deref(), hit.message.as_ref().and_then(|m| m.body_md.as_deref())), (None, Some("Plan the export")));
+    assert_eq!(hit.message.as_ref().and_then(|m| m.body_md.as_deref()), Some("Plan the export"));
 }
 
 /// GA-312 QA, fix round: a result with `on_hold` says when this call put the card on hold (`task.hold_at`), the time the card
-/// itself has (`holdAt`, what the Chat page gets); a later hold, by another chat, has a new time; a result without on_hold
+/// itself has (`holdAt`, what the Chat page gets); a later hold, by another answer, has a new time; a result without on_hold
 /// has none.
 #[tokio::test]
 async fn ga312_a_result_that_holds_a_card_carries_the_holds_time_and_a_new_hold_by_another_chat_has_a_new_one() {
@@ -805,7 +791,7 @@ async fn ga312_a_result_that_holds_a_card_carries_the_holds_time_and_a_new_hold_
     let backlog = t.ok(Some(&thread), "create_task", json!({"project": "KADE", "title": "Docs"})).await;
     assert!(backlog.get("on_hold").is_none() && backlog["task"].get("hold_at").is_none(), "{backlog}");
 
-    // KADE-1 off hold (OK, Clear hold), then another marked chat changes it in To do: on that hold again, with a new time
+    // KADE-1 off hold (OK, Clear hold), then another marked answer changes it in To do: on that hold again, with a new time
     let first = moved["task"]["hold_at"].as_i64().unwrap();
     tasks::update(&t.st.db, &t.st.you_id, &t.card("KADE-1").id, TaskPatch { hold: Some(String::new()), ..Default::default() }).unwrap();
     assert_eq!(t.card("KADE-1").hold_at, None);
