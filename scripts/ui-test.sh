@@ -6,7 +6,8 @@
 #     project without closing the edit box; @zzqq stays a mention; the saved links show as chips and one opens its project.
 #  3. doc page: saves with Ctrl+S, then forces a conflict and keeps our text.
 #  4. team page (GA-53): Design first and one empty spot per branch; the Development spot opens the agent form with its
-#     role and no wake-up; picking a role fills in its instructions and allowed commands until the list is edited (GA-63),
+#     role and no wake-up; picking a role fills in its instructions (GA-63), and the form has no permission mode or
+#     allowed commands, nor does the saved agent (HT-21),
 #     and the agent lands on To do and In progress; its card dragged from the chart onto Testing (and
 #     not onto Review), "+ Agent" and ×; Manual and Auto; the next column
 #     and the backend's refusals (a link to itself, Auto without a next column); Review; Add column; dragging a column by
@@ -156,8 +157,8 @@
 #     bar's Export template before New team; New team with Empty as before (focus, subtitle, seven columns, no agents, opened);
 #     Export without warnings goes straight to the save dialog with "<team name>.hersir-team.json", writes the file and says
 #     "Saved …"; Software team's check (seven columns, five agents, no extra commands), renamed, made and opened; a template
-#     file (JSON only) and its check against preview_team_template: columns, agents, CLIs, modes, the extra commands under
-#     their heading in the error banner's colours, missing servers, labels, every note and the paused line above the agents,
+#     file (JSON only) and its check against preview_team_template: columns, agents, CLIs, no modes or extra commands (HT-21:
+#     a template's are left out, with a note), missing servers, labels, every note and the paused line above the agents,
 #     made with its agents paused; Export with warnings lists each, Cancel and Escape save nothing, Export anyway saves; a
 #     bad file shows the refusal and Create team stays off; the Software team exported and made again from its file has the
 #     same columns and agents, names aside.

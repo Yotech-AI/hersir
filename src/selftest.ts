@@ -395,7 +395,7 @@ async function dragOnto(handle: HTMLElement, target: () => HTMLElement | null) {
 
 type ProbeTeam = { states: { id: string; name: string; category: string; sortKey: string; auto?: boolean; nextStateId?: string | null; agentIds?: string[] }[];
   members: { actorId: string; name: string; kind: string; roleKey: string; wakeup?: string | null; heartbeatMinutes?: number | null; model?: string | null; effort?: string | null;
-    allowedTools?: string[] }[];
+    allowedTools?: string[]; permissionMode?: string | null }[];
   branches?: { key: string; name: string; roles: string[] }[] };
 
 /** GA-53, Team page against the demo data (no agents yet): the organisation chart's empty spot opens the agent form with the
@@ -425,26 +425,20 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
     wake_up: !!q("input[aria-label=Minutes]", dialog) || (dialog.textContent ?? "").includes("Wakes up"),
     // GA-39: the sections after the Work section (HT-20: no Tools section)
     sections: [...dialog.querySelectorAll("h3")].map((h) => h.textContent ?? "") };
-  // GA-63: the role fills in its allowed commands like its instructions, and another role replaces both, until you edit
-  // the list (here with a suggestion's + button); then a role change keeps it.
+  // GA-63: the role fills in its instructions, and another role replaces them. HT-21: the form asks nothing about tools: no
+  // permission mode and no allowed commands (Hersir has no tool rules of its own), so a role fills in no commands.
   const roleSel = q<HTMLSelectElement>("#a-role", dialog);
-  const hasTool = (t: string) => (q<HTMLTextAreaElement>("#a-tools", dialog)?.value ?? "").split("\n").includes(t);
   const instructions = () => q("[aria-label=Instructions]", dialog)?.textContent ?? "";
-  const isFrontend = () => hasTool("Bash(git push:*)") && !hasTool("Bash(gh pr view:*)") && instructions().includes("You are the Frontend Agent in Hersir's Software team.");
+  const isFrontend = () => instructions().includes("You are the Frontend Agent in Hersir's Software team.");
   const frontendFirst = !!(await waitFor(() => isFrontend() || null, 5000));
   if (roleSel) pickOption(roleSel, "qa");
-  const qaNext = !!(await waitFor(() => (hasTool("Bash(gh pr view:*)") && instructions().includes("You are the QA Agent in Hersir's Software team.")) || null, 5000));
+  const qaNext = !!(await waitFor(() => instructions().includes("You are the QA Agent in Hersir's Software team.") || null, 5000));
   if (roleSel) pickOption(roleSel, "frontend");
   const frontendAgain = !!(await waitFor(() => isFrontend() || null, 5000));
-  buttonByText(dialog, "+ Bash(make test:*)")?.click();
-  await sleep(100);
-  if (roleSel) pickOption(roleSel, "qa");
-  const qaInstructions = !!(await waitFor(() => instructions().includes("You are the QA Agent") || null, 5000));
-  await sleep(300);
-  const keptEdit = hasTool("Bash(make test:*)") && hasTool("Bash(git push:*)") && !hasTool("Bash(gh pr view:*)");
-  if (roleSel) pickOption(roleSel, "frontend");
-  await waitFor(() => instructions().includes("You are the Frontend Agent") || null, 5000);
-  out.role_fills = { frontend_first: frontendFirst, qa_next: qaNext, frontend_again: frontendAgain, qa_instructions: qaInstructions, kept_edit: keptEdit };
+  const fieldNames = [...dialog.querySelectorAll("label")].map((l) => l.textContent ?? "");
+  const noTools = !q("#a-tools", dialog) && !q("#a-perm", dialog) && !q(".tool-sugg", dialog)
+    && !fieldNames.some((l) => l.includes("Permission mode") || l.includes("Allowed commands"));
+  out.role_fills = { frontend_first: frontendFirst, qa_next: qaNext, frontend_again: frontendAgain, no_tools: noTools };
   const modelSel = await waitFor(() => { const el = q<HTMLSelectElement>("#a-model", dialog); return el && !el.disabled && [...el.options].some((o) => o.value === "opus") ? el : null; }, 8000);
   if (modelSel) pickOption(modelSel, "opus");
   await sleep(100);
@@ -460,8 +454,8 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
     agent_page: !!(await waitFor(() => (q(".entity-head h1")?.textContent ?? "") === "Frontend Agent" || null, 3000)),
     columns: (await getTeam()).states.filter((s) => s.agentIds?.includes(id)).map((s) => s.name),
     added_once: (await getTeam()).members.filter((m) => m.name === "Frontend Agent" && m.kind === "agent").length === 1,
-    // GA-63: saved with the frontend role's list and the command added in the form
-    tools: agent.allowedTools?.includes("Bash(git push:*)") && agent.allowedTools.includes("Bash(make test:*)") && !agent.allowedTools.includes("Bash(gh pr view:*)") };
+    // HT-21: saved without a permission mode or allowed commands: the team's agents have neither
+    tools: !("allowedTools" in agent) && !("permissionMode" in agent) };
   window.location.hash = "#/team";
   if (!(await waitFor(() => column("Testing"), 4000))) return fail("back on the Team page: no columns");
 
@@ -6855,6 +6849,10 @@ async function templatesProbe(dir: string) {
   }
 }
 
+/** HT-21: the note a template file with permission modes or allowed commands gets, once (`TOOL_RULES_LEFT_OUT` in
+ *  crates/gizai-core/src/templates.rs, word for word). */
+const TOOL_RULES_LEFT_OUT = "Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI.";
+
 async function templatesSteps(dir: string, dialog: { asked: { cmd: string; options: Record<string, unknown> }[]; answer: (path: string | null) => void }) {
   const out: Record<string, unknown> = {};
   const fail = (step: string) => ({ ok: false, failed_at: step, ...out });
@@ -7098,7 +7096,7 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
   const sw = software as { shown: boolean; description: string; name?: string; plan_name: string; plan_columns: number; plan_agents: number; first_role?: string; rows_match: boolean;
     rows: number; cards: string[]; props: string[]; heading: boolean; paused_line: boolean; on: boolean; made: { on: boolean; closed: boolean; shown: boolean; name: string; agents: unknown[][] | null; columns: string[] | null } };
   const f = file as { asked?: string; filters?: { extensions?: string[] }[]; multiple?: boolean; directory?: boolean; shown: boolean; picked: string; name?: string; plan_name: string;
-    rows_match: boolean; agents: Record<string, boolean>[]; paused_line: boolean; paused_above: boolean; extra_colours: string[] | null; banner_colours: string[] | null;
+    rows_match: boolean; agents: Record<string, boolean>[]; paused_line: boolean; paused_above: boolean;
     labels: string; plan_labels: string[]; notes: string[]; plan_notes: string[]; plan_has: Record<string, boolean | number>;
     made: { on: boolean; closed: boolean; shown: boolean; name: string; agents: string[][] | null } };
   const w = warn as { expected: number; shown: boolean; title: string; each: boolean; buttons: string[]; focus_cancel: boolean; cancel: Record<string, boolean>;
@@ -7126,9 +7124,10 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
     file_dialog: f.asked === "open" && same(f.filters?.[0]?.extensions, ["json"]) && f.multiple === false && f.directory === false,
     file_check: f.shown && f.picked === "Mobile team.gizai-team.json" && f.name === f.plan_name && f.rows_match && f.agents.length > 0
       && f.agents.every((a) => Object.values(a).every(Boolean)) && f.paused_line && f.paused_above,
-    file_extras_highlighted: !!f.extra_colours && same(f.extra_colours, f.banner_colours),
+    // HT-21: the file's permission modes and allowed commands are left out, with one note (three of its agents have them)
+    file_tool_rules_note: f.plan_notes.filter((n) => n === TOOL_RULES_LEFT_OUT).length === 1 && f.notes.includes(TOOL_RULES_LEFT_OUT),
     file_labels_notes: f.plan_labels.length > 0 && f.labels === `Labels added: ${f.plan_labels.join(", ")}` && f.plan_notes.length > 0 && same(f.notes, f.plan_notes),
-    file_brings_all: !!f.plan_has.extra && !!f.plan_has.missing && !!f.plan_has.renamed && !!f.plan_has.codex && Number(f.plan_has.notes) >= 2 && !!f.plan_has.paused,
+    file_brings_all: !!f.plan_has.missing && !!f.plan_has.renamed && !!f.plan_has.codex && Number(f.plan_has.notes) >= 2 && !!f.plan_has.paused,
     file_made: f.made.on && f.made.closed && f.made.shown && f.made.name === f.plan_name && !!f.made.agents?.length && f.made.agents.every((a) => a[1] !== "active"),
     export_question: w.expected > 0 && w.shown && w.title === "This may share private details" && w.each && same(w.buttons, ["Cancel", "Export anyway"]) && w.focus_cancel,
     export_cancel: Object.values(w.cancel).every(Boolean) && Object.values(w.escape).every(Boolean),
