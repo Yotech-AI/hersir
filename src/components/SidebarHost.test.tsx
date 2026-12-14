@@ -72,7 +72,7 @@ const status = (devices: RemoteDevice[], over: Partial<RemoteStatus> = {}): Remo
 
 const sideProps = (more: Record<string, unknown> = {}) => ({ route: { page: "tasks" } as Route, youId: "u1", onClose: vi.fn(), ...more });
 const sideHtml = (props = sideProps()) => { slot = 0; return renderToStaticMarkup(<Sidebar {...props} />); };
-const toolHtml = () => { slot = 0; return renderToStaticMarkup(<SidebarToolbar youId="u1" onShow={vi.fn()} onWidth={vi.fn()} />); };
+const toolHtml = () => { slot = 0; return renderToStaticMarkup(<SidebarToolbar onShow={vi.fn()} onWidth={vi.fn()} />); };
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
 type Props = Record<string, unknown> & { children?: ReactNode };
