@@ -17,6 +17,8 @@ use gizai_core::{board as core_board, chat, projects, settings, tasks, team};
 use gizai_lib::{AppState, chat as app_chat, pending, runs, tools};
 use serde_json::{Value, json};
 
+use crate::main_chat;
+
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
 
 /// The tool's description, word for word (the card's text).
@@ -57,12 +59,14 @@ impl T {
     async fn ok(&self, name: &str, args: Value) -> Value { self.call(name, args).await.unwrap_or_else(|e| panic!("{name} failed: {e}")) }
     /// A call in `thread`: as a call of its answer when that answer used a tool from outside Hersir (`marked`, HT-18), else
     /// directly.
+    /// HT-46: in a Coordinator's own thread (`coordinator_marked`) the call is its Coordinator's.
     async fn call_in(&self, thread: &str, name: &str, args: Value) -> Result<Value, String> {
         let run = answer_of(thread);
+        let actor = main_chat::actor_in(&self.st, thread, &self.lead);
         if app_chat::answer_outside(&self.st, &run).is_some() {
-            return tools::call_in_answer(&self.st, &self.lead, thread, &run, name, args).await;
+            return tools::call_in_answer(&self.st, &actor, thread, &run, name, args).await;
         }
-        tools::call_in(&self.st, &self.lead, Some(thread), name, args).await
+        tools::call_in(&self.st, &actor, Some(thread), name, args).await
     }
     fn team_id(&self) -> String { team::list(&self.st.db).unwrap()[0].id.clone() }
     fn team_name(&self) -> String { team::list(&self.st.db).unwrap()[0].name.clone() }
@@ -105,10 +109,9 @@ impl T {
     fn lead_name(&self) -> String { team::agent(&self.st.db, &self.lead).unwrap().name }
     /// The `rows-changed` heard since the last call, and forgets them.
     fn heard(&self) -> Vec<&'static str> { std::mem::take(&mut *self.heard.lock().unwrap()) }
-    /// A chat where you said `text`, whose answer (`answer_of`) used mcp__otus__search, a tool from outside Hersir (HT-18: the
-    /// answer is marked, not the chat).
-    fn marked(&self, text: &str) -> String {
-        let id = chat::create_thread(&self.st.db, &self.st.you_id, &self.lead, text).unwrap();
+    /// HT-46: `marked` in KADE's Coordinator's own thread, where you said `text`.
+    fn coordinator_marked(&self, text: &str) -> String {
+        let id = main_chat::coordinator_thread(&self.st, "KADE");
         chat::add_message(&self.st.db, chat::NewMessage { thread_id: id.clone(), role: "user".into(), author_id: Some(self.st.you_id.clone()),
             body_md: Some(text.into()), ..Default::default() }).unwrap();
         app_chat::mark_answer(&self.st, &answer_of(&id), "mcp__otus__search");
@@ -313,7 +316,8 @@ async fn neither_or_both_of_tasks_and_all_done_is_refused_with_why_and_nothing_i
     assert_eq!(t.column("Done"), ["KADE-1", "KADE-2", "BLOG-1"]);
     assert!(t.heard().is_empty(), "and nothing is sent");
     // refused at once in a chat that used a tool from outside Hersir too: it never waits for an Approve
-    let thread = t.marked("Read Otus and clean up Done");
+    // HT-46: archiving is a project's Coordinator's work: KADE's Coordinator's marked answer
+    let thread = t.coordinator_marked("Read Otus and clean up Done");
     let e = t.call_in(&thread, "archive_tasks", json!({"tasks": ["KADE-1"], "all_done": true})).await.unwrap_err();
     assert!(e.starts_with("Give tasks or all_done, not both"), "{e}");
     let e = t.call_in(&thread, "archive_tasks", json!({})).await.unwrap_err();
@@ -427,9 +431,11 @@ fn kept_text(name: &str) -> String {
 async fn after_an_outside_tool_archive_tasks_waits_under_the_answer_and_approve_archives_once_while_restore_runs_at_once() {
     let t = setup();
     cards(&t);
-    let thread = t.marked("Read Otus and archive Done");
+    // HT-46: archiving is a project's Coordinator's work: KADE's Coordinator's marked answer
+    let thread = t.coordinator_marked("Read Otus and archive Done");
     t.heard();
-    let args = json!({"all_done": true});
+    // HT-46: a Coordinator archives only its own project's cards: KADE's in Done, not BLOG-1
+    let args = json!({"all_done": true, "project": "KADE"});
     let e = t.call_in(&thread, "archive_tasks", args.clone()).await.unwrap_err();
     assert_eq!(e, kept_text("archive_tasks"));
     assert!(t.bin().is_empty(), "nothing archived yet");
@@ -437,21 +443,21 @@ async fn after_an_outside_tool_archive_tasks_waits_under_the_answer_and_approve_
     assert_eq!(kept.len(), 1);
     let v = serde_json::to_value(&kept[0]).unwrap();
     assert_eq!((v["tool"].as_str(), v["status"].as_str(), &v["args"]), (Some("archive_tasks"), Some("pending"), &args));
-    assert_eq!(v["preview"]["line"], "Archive 3 cards in Done", "{v}");
+    assert_eq!(v["preview"]["line"], "Archive 2 cards in Done", "{v}");
     let fields: Vec<(String, String)> = v["preview"]["fields"].as_array().unwrap().iter()
         .map(|f| (f["label"].as_str().unwrap().to_string(), f["value"].as_str().unwrap().to_string())).collect();
     let get = |label: &str| fields.iter().find(|f| f.0 == label).unwrap_or_else(|| panic!("{label} in {fields:?}")).1.clone();
-    assert_eq!((get("Column"), get("Cards")), ("Done".to_string(), "KADE-1, KADE-2 and BLOG-1".to_string()));
+    assert_eq!((get("Column"), get("Cards")), ("Done".to_string(), "KADE-1 and KADE-2".to_string()));
     assert!(v["preview"]["warning"].is_null(), "{v}");
     let id = kept[0].action.id.clone();
 
     // Approve: archived, once
     let a = pending::approve(&t.st, &id).await.unwrap();
-    assert_eq!((a.status.as_str(), a.result_md.as_deref()), ("approved", Some("Approved: archive 3 cards in Done. Archived 3 cards.")));
-    assert_eq!(t.bin(), ["BLOG-1", "KADE-1", "KADE-2"]);
+    assert_eq!((a.status.as_str(), a.result_md.as_deref()), ("approved", Some("Approved: archive 2 cards in Done. Archived 2 cards.")));
+    assert_eq!(t.bin(), ["KADE-1", "KADE-2"]);
     assert_eq!(t.heard().iter().filter(|x| **x == "tasks").count(), 1, "one rows-changed for the cards");
     assert_eq!(pending::approve(&t.st, &id).await.unwrap_err(), "It was approved already, so it doesn't run again.");
-    assert_eq!(t.bin().len(), 3);
+    assert_eq!(t.bin().len(), 2);
 
     // restore_tasks runs at once: it only undoes an archive
     let r = t.call_in(&thread, "restore_tasks", json!({"tasks": ["KADE-1"]})).await.unwrap();
@@ -472,7 +478,7 @@ async fn after_an_outside_tool_archive_tasks_waits_under_the_answer_and_approve_
     // a chat without such a tool: archive_tasks runs at once
     let plain = chat::create_thread(&t.st.db, &t.st.you_id, &t.lead, "Archive Done").unwrap();
     t.card("KADE", "Done", "Fresh");
-    assert_eq!(t.call_in(&plain, "archive_tasks", json!({"all_done": true})).await.unwrap()["archived"], 1);
+    assert_eq!(t.call_in(&plain, "archive_tasks", json!({"all_done": true, "project": "KADE"})).await.unwrap()["archived"], 1);
 }
 
 // ---- one write ----

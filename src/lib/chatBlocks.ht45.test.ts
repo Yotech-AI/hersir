@@ -1,8 +1,8 @@
 // HT-45 QA: a Coordinator's answer in the main chat, as `hand_back` in src-tauri/src/chat.rs saves it (one agent message by
 // the Coordinator with meta {kind: "coordinator", project, thread}, then copies of its create_task rows), gets the same
 // "cards made" block a Chief's answer gets: three cards made in HT fold into one block, also right after the Chief's own
-// answer (its hand_to_coordinator row and its sentence), which the chat shows in one group with it until HT-48 names the
-// Coordinator there. The Rust side (src-tauri/tests/it/ht45_hand_to_coordinator_test.rs) checks that the copies are the
+// answer (its hand_to_coordinator row and its sentence). HT-48 changed that on purpose: there the Coordinator's answer is a
+// group of its own, under its head, never part of the Chief's answer before it. The Rust side (src-tauri/tests/it/ht45_hand_to_coordinator_test.rs) checks that the copies are the
 // Coordinator's rows word for word and that nothing comes between them.
 import { describe, expect, it } from "vitest";
 import { foldCardsMade } from "./chatBlocks";
@@ -42,7 +42,7 @@ describe("a Coordinator's answer in the main chat (HT-45)", () => {
       ["Export: the button", "HT"], ["Export: the CSV writer", "HT"], ["Export: the docs", "HT"]]);
   });
 
-  it("still makes one block when it comes in right after the Chief's hand-over, in one group with it", () => {
+  it("still makes one block when it comes in right after the Chief's hand-over, in a group of its own (HT-48)", () => {
     const chief = [
       msg("user", T0, { bodyMd: "Make cards in HT for the CSV export" }),
       msg("agent", T0 + 1, { bodyMd: "Sure, on it.", authorName: "Chief" }),
@@ -51,8 +51,9 @@ describe("a Coordinator's answer in the main chat (HT-45)", () => {
       msg("agent", T0 + 3, { bodyMd: "I handed the CSV export to HT's Coordinator.", authorName: "Chief" }),
     ];
     const groups = groupMessages([...chief, ...answer(T0 + 2 * MIN)]);
-    expect(groups.map((g) => g.side)).toEqual(["user", "agent"]);
-    expect(kinds(groups[1]!.items)).toEqual(["agent", "tool", "agent", "agent", "made:HT-1,HT-2,HT-3"]);
+    expect(groups.map((g) => [g.side, g.coordinator ?? null])).toEqual([["user", null], ["agent", null], ["agent", "HT"]]);
+    expect(kinds(groups[1]!.items)).toEqual(["agent", "tool", "agent"]);
+    expect(kinds(groups[2]!.items)).toEqual(["agent", "made:HT-1,HT-2,HT-3"]);
   });
 
   it("comes in its own group when it comes later, after a quiet while", () => {

@@ -4,17 +4,17 @@ The Chief is the agent you chat with: it looks after your board for you, and ans
 
 ## What it can do
 
-The Chief manages clients, projects, cards and agents with Hersir's own tools. In a chat it can:
+The Chief talks with you and keeps you up to date; each project's Coordinator does the work ([The Coordinators](#the-coordinators)). So the Chief stays quick: it gets no copies of the code and no folders, and its prompt tells it not to research, read code or use your other MCP servers itself. In a chat it can:
 
-- make and change clients, projects, cards and docs, and comment on and move cards;
-- archive cards in Done when you ask, and restore them ([below](#archiving-cards-in-done));
-- split bigger work into cards that build on each other, so they start in order by themselves ([below](#cards-that-build-on-others));
-- start and continue agents' runs, and add or change agents and columns;
-- attach a file you gave it to a card, project or client;
-- read the files on a client, project or card, in a copy of each in its own folder: text, PDFs and images, Word, Excel, PowerPoint, OpenDocument and RTF files through a readable copy of their text, and Pages, Keynote, Numbers, .doc and .ppt files through a PDF copy when LibreOffice is installed ([below](#files-it-reads-as-text)); not a file over 100 MB;
-- read and keep notes in [memory](memory.md);
-- update a project's linked folder, after your yes;
-- merge a pull request that QA passed, in a project where you allow it ([The Chief may merge](testing.md#the-chief-may-merge)).
+- look things up with Hersir's tools: the board, what waits for you, clients, projects, cards, agents, docs, people and the columns, and how far a project is (`show_progress`);
+- hand every request about a project's work (cards, runs, code, research, MCP use, pull requests) to that project's Coordinator with `hand_to_coordinator`, with everything you said and the files you added; a request for several projects goes to each of their Coordinators, and each answer comes into the chat by itself;
+- set up what belongs to no single project: clients and their contacts, projects, agents, columns, labels and people;
+- read the files you add to a message, and the files on a client, project or card, in a copy of each in its own folder: text, PDFs and images, Word, Excel, PowerPoint, OpenDocument and RTF files through a readable copy of their text, and Pages, Keynote, Numbers, .doc and .ppt files through a PDF copy when LibreOffice is installed ([below](#files-it-reads-as-text)); not a file over 100 MB;
+- ask you for a decision, with its recommendation;
+- read and keep notes in [memory](memory.md): your preferences, and decisions with their reasons;
+- update a project's linked folder, after your yes.
+
+Any other of Hersir's tools from the Chief's chat is refused, and nothing changes: `create_task`, say, gets "create_task is the Coordinator's now: hand the request to the project's Coordinator with hand_to_coordinator." That holds whatever its instructions say: a Chief whose instructions you saved keeps them as they are, and a new Chief starts with the new ones. Claude Desktop keeps every tool it had ([Claude Desktop](claude-desktop.md)).
 
 Its chat runs on Claude Code ([Bring your own CLI](cli.md)).
 
@@ -23,7 +23,7 @@ Its chat runs on Claude Code ([Bring your own CLI](cli.md)).
 The Chief's answers run on your own Claude Code setup, as when you type `claude`: your settings, MCP servers, skills, hooks and permission mode. So do its board checks, its look at an agent's question and the answers of each project's Coordinator. Hersir sets no tools or permission rules of its own for them. It adds only its own tools (`mcp__hersir`), which never ask, and it keeps:
 
 - the model and effort from the agent form, and the limits per answer ([Limits per answer](#limits-per-answer));
-- its copies of the code and its own folders read only: it reads them, and Claude Code refuses an edit there;
+- the copies of the code and the folders a run reads read only, and Claude Code refuses an edit there: a Coordinator reads its own project's copy and its own folders, a board check and the Chief's look at an agent's question the copies and the Chief's folders, and the Chief's chat none ([Copies of your code](#copies-of-your-code));
 - Claude Code's own memory off: the Chief keeps its notes in [memory](memory.md);
 - the secrets in Hersir's own environment out of it.
 
@@ -35,9 +35,22 @@ So the Chief may now use what your Claude Code allows, like web search or a tool
 
 A line stays in the chat, such as "You allowed the Chief to run `npm test`". A question nobody answers is denied a minute before the answer's time limit, "No answer in time", so the answer can still end. A board check and a look at an agent's question have nobody watching: what they ask is denied at once, and their summary says so.
 
-Its prompt still leaves building to the agents: the Chief plans work as cards and doesn't write code itself, and neither does a Coordinator.
+Its prompt still leaves building to the agents: the Chief hands a project's work to its Coordinator, which plans it as cards and doesn't write code itself ([The Coordinators](#the-coordinators)).
 
 On a new install, the first start ends in your chat with the Chief: it welcomes you, says in a few lines what it and the team can do, and asks whether you'd like help setting up agents, clients, projects, tasks or anything else ([First start](../install.md#first-start)).
+
+## The Coordinators
+
+Each project has its own Coordinator, which runs that project's board. The Chief hands it your requests about the project, and it does the work behind them with Hersir's tools:
+
+- it reads the project's code in its own read-only copy, and uses your MCP servers and the web when a request needs them;
+- it turns a request into cards an agent can build from, with their acceptance criteria, and cards that build on each other when one needs another's code ([below](#cards-that-build-on-others));
+- it moves cards, comments on them, archives and restores them ([below](#archiving-cards-in-done)), and keeps the project's docs and decisions;
+- it starts and continues the agents' runs, answers an agent's question when it is a fact it can check, and merges a pull request that QA passed, in a project where you allow it ([The Chief may merge](testing.md#the-chief-may-merge));
+- it reads the files you added, and attaches one to a card or the project;
+- it keeps the project's notes in [memory](memory.md), under `Projects/`.
+
+A Coordinator works only on its own project: what the team or another project needs goes back to the Chief, in its answer. What it asks you waits under [Waiting for you](#what-waits-for-you), with its project. Its answer comes into your chat by itself, with the cards it made under it.
 
 ## The chat
 
@@ -49,7 +62,7 @@ On a new install, the first start ends in your chat with the Chief: it welcomes 
 - **Search:** the search icon in the chat's top bar, or Ctrl+K (Cmd+K on macOS) on any page, looks through every message you and the Chief wrote, in your chat and in earlier chats, also those the chat hasn't loaded, and through cards, pull requests and files; under Everything also your projects, clients and Memory notes. The chips narrow it to Messages, Cards, Pull requests or Files, each with how many it found, and All projects to one project. Hits come in groups, with the words that match marked: a message with who wrote it and when, a card with its column, a pull request with its state. ↑ and ↓ move, Enter on a message shows it in its chat, marked, with the messages before it loaded when it is further up, Enter on a card or a pull request opens the card in a Card tab beside the chat, and Esc closes the search.
 - **A long chat** opens and scrolls like a short one: only the messages in sight, and a few around them, are on the page. So the window's Find (Ctrl+F) only finds words in those; **Search** finds a message further up or down. It opens with its newest 100 messages: **Show earlier messages** at the top, or scrolling up to the top, adds the 100 before them, and what you were reading stays where it was. Going back to one of the last 5 chats you opened shows its messages at once, then what changed since; on another computer's workspace too ([Remote](../remote.md#a-long-chat)).
 - **A fresh start now and then:** the chat stays one chat, but the Chief doesn't keep one session for ever. A message 12 hours after its last answer, or after an answer that filled more than 60% of the model's context, starts a new session with a short hand-over: the last 20 messages, what waits for you and the cards that run. The chat shows one quiet line, "The Chief started fresh here". Today's date and the Chief's Memory go with your message only when they changed, so the Chief's rules stay the same from message to message and Claude Code's prompt cache keeps working. An answer's details (the Chief's runs) say how much of its input came from that cache, like "80% from cache".
-- **Files:** + next to the text box adds files to a message (Add files, or drop them on the Chat page) or links an item. An image on the clipboard, such as a screenshot, pasted into the text box (Ctrl+V, Cmd+V on macOS) is added as a file too, `pasted-image-<date>_<time>.png`; a paste with text pastes the text, as before. A message's files are kept with it; the Chief reads a copy of each in its own folder ([Files it reads as text](#files-it-reads-as-text)) and can attach one to a task, project or client. Word, Excel, PowerPoint, OpenDocument and RTF files also get a text copy for the Chief, with headings, lists and tables as Markdown. Pages, Keynote, Numbers, .doc and .ppt files get a PDF copy instead, when LibreOffice is installed.
+- **Files:** + next to the text box adds files to a message (Add files, or drop them on the Chat page) or links an item. An image on the clipboard, such as a screenshot, pasted into the text box (Ctrl+V, Cmd+V on macOS) is added as a file too, `pasted-image-<date>_<time>.png`; a paste with text pastes the text, as before. A message's files are kept with it; the Chief reads a copy of each in its own folder ([Files it reads as text](#files-it-reads-as-text)), also an image, and hands them on with a request, so the project's Coordinator can read them and attach one to a card or the project. Word, Excel, PowerPoint, OpenDocument and RTF files also get a text copy for the Chief, with headings, lists and tables as Markdown. Pages, Keynote, Numbers, .doc and .ppt files get a PDF copy instead, when LibreOffice is installed.
 - **A terminal beside the chat:** **New terminal**, under + in the side panel's header, starts a terminal in a folder you pick, in the side panel on the right of the conversation, so you can run the commands the Chief asks for without leaving the chat. Each chat keeps its own, and the tool strip on the window's right edge shows or hides them ([Terminals in the Chat](editor-and-terminal.md#in-the-chat)).
 - **Cards beside the chat:** a click on a card's chip in the chat (GA-259) opens the card in a Card tab in the side panel, or shows its tab when it is open already; Ctrl+click (Cmd+click on macOS) opens the card's page instead. On the Chat page the chip's hover card says **Click to open beside the chat**. An earlier chat the Chief started about cards (a board check's question, before those came in your one chat) opens them as Card tabs the first time you open it, the first one shown; once you close them or hide the side panel, the chat opens as you left it, also after a restart. See [Cards beside the chat](#cards-beside-the-chat).
 - **Open in terminal under an answer:** when the Chief asks you to run commands (in code after Run, or in a sh code block), **Open in terminal** shows under its answer, with the folder the answer names, such as `~/Herd/shop`: a project's folder or a folder in your Editor folders, also when it names a folder or a file inside one. A click opens a terminal in that folder beside the chat; a second click shows the same one while it waits for a command. An answer that names no such folder has Open in terminal…, which asks for the folder. It never types or runs anything for you: the terminal starts in the folder and waits for you.
@@ -224,13 +237,17 @@ Run this for me requests and failed pushes skip the Chief. When you answer a que
 
 More: [docs/memory.md](../memory.md#agents-ask-the-chief-first-ga-70).
 
-## It reads your code
+## Copies of your code
 
-The Chief reads its own read-only copy of each active project's code: `<data dir>/code/<KEY>`, a worktree without a branch. The copy is kept at the commit a new card starts from and refreshed before each answer. Your own checkouts are never passed to it.
+Hersir keeps a read-only copy of each active project's code: `<data dir>/code/<KEY>`, a worktree without a branch, at the commit a new card starts from. Your own checkouts are never passed to a chat.
+
+- **A Coordinator** reads its own project's copy, refreshed before each of its answers ([The Coordinators](#the-coordinators)).
+- **The Chief's chat** reads no copy and no folder: its answers get no `--add-dir`, and its prompt names neither, so it hands code questions to the project's Coordinator. Its answer doesn't wait for the copies: they are refreshed in the background.
+- **A board check** and **the Chief's look at an agent's question** still read the copies as they are.
 
 ## Files it reads as text
 
-Claude Code's Read opens text, PDFs and images, but not Word, Excel or PowerPoint files. So beside its copy of such a file (`<data dir>/lead/files/<file id>/<name>`) Hersir writes a readable copy, `<name>.md`: the file's text as Markdown, which starts with "Text of `<name>`, made by Hersir for reading: layout and pictures are left out." (GA-310). A file added to a message is named with `(to read: <path>)`, and get_client, get_project and get_task give it `readable_path`. The Chief reads that one; attach_file still takes the file's own copy.
+Claude Code's Read opens text, PDFs and images, but not Word, Excel or PowerPoint files. So beside its copy of such a file (`<data dir>/lead/files/<file id>/<name>`) Hersir writes a readable copy, `<name>.md`: the file's text as Markdown, which starts with "Text of `<name>`, made by Hersir for reading: layout and pictures are left out." (GA-310). A file added to a message is named with `(to read: <path>)`, and get_client, get_project and get_task give it `readable_path`. The Chief reads that one, and so does a Coordinator it hands the file to; attach_file, a Coordinator's tool, still takes the file's own copy.
 
 - **Word** (.docx, .docm, .dotx) and **OpenDocument text** (.odt): the headings, paragraphs, lists and tables in order, with tracked insertions and without tracked deletions, `[picture]` for a picture; then Headers and footers, Footnotes, Endnotes and Comments (`author: text`), when there are any.
 - **Excel** (.xlsx, .xlsm, .xlsb, .xls) and **OpenDocument spreadsheets** (.ods): each sheet under its name as a table, dates as dates. At most 5,000 rows a sheet; a line says how many more there are. Rows and columns without a value are left out.

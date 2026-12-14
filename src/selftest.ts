@@ -11,6 +11,7 @@ import { periodDays } from "./lib/usage";
 import { getAppearance, resetAppearance, setAppearance } from "./lib/appearance";
 import { hardwareWebgl2, probeView, setWebglAllowed, showIn } from "./lib/terminals";
 import { OPENED_AT_KEY, OPENED_KEY, TABS_KEY, forgetFolder, openedAtOf, openedOf, rememberFolder } from "./lib/editor";
+import { openProjectsTab } from "./lib/chatSide";
 import { shotUrlCount } from "./lib/shotUrls";
 import { tellMain } from "./lib/behind";
 import { boardDrawn, perfCalls, perfCount, perfFirst, perfFrames, perfHeard, perfOn } from "./lib/perf";
@@ -7137,6 +7138,104 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
     round_trip: r.opened && r.default_path === "Probe software team.hersir-team.json" && r.toast && r.starts_empty && r.shown && r.made.on && r.made.shown
       && r.made.name === "Round trip team" && r.same,
   };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  return { ok: failed.length === 0, failed, ...out };
+}
+
+/** HT-48, against prep_coordinators' data (route chat, MODE=coordinators): the Coordinators on screen. (1) In the main chat KADE's
+ * Coordinator's answer has a head, KADE's colour dot and "KADE Coordinator", and no tool rows; the Chief's answer before it has
+ * no head. (2) The side panel's Projects tab: Kade portal's block has the line "Coordinator idle" with Open. (3) A message to
+ * the Chief, who hands a request on to KADE (fake-tool-calls.json): while KADE's Coordinator works on it, "KADE Coordinator is
+ * working…" shows in the main chat and the Projects tab's line reads "Coordinator working on: FAKE_CHAT_SLOW Check the KADE
+ * board", both without a reload; once its answer comes the working line goes, the answer has its head and no tool rows, and
+ * the line is idle again. (4) A click on that head opens the tab "KADE Coordinator": its thread's messages (the hand-overs,
+ * its answers) and its tool rows. (5) A message written there that hangs (FAKE_CHAT_HANG) shows Stop, and the main chat no
+ * working line; Stop ends its turn. (6) A message written there gets its answer in the tab, and nothing new in the main chat. */
+export async function coordinatorsProbe() {
+  const out: Record<string, unknown> = {};
+  const heads = () => [...document.querySelectorAll<HTMLElement>(".chat-main .coord-head")];
+  const coordGroups = () => [...document.querySelectorAll<HTMLElement>(".chat-main .chat-group.coordinator")];
+  const toolRowsInCoordGroups = () => coordGroups().reduce((n, g) => n + g.querySelectorAll(".tool-card").length, 0);
+  // the line's own words, without Hersir's mark (an svg whose title is "Hersir", hidden from screen readers)
+  const workingLines = () => [...document.querySelectorAll(".chat-main .coord-working")]
+    .map((e) => [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join("").trim());
+  const kadeBlock = () => q('.pj-block[aria-label="Kade portal"]');
+  const kadeLine = () => textOf(kadeBlock()?.querySelector(".pj-coord .what"));
+  const mainMsgs = () => document.querySelectorAll(".chat-main .chat-msg").length;
+  const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".main")).slice(0, 400) });
+  if (!(await waitFor(() => (heads().length === 1 ? true : null), 10000))) return fail("the main chat shows no Coordinator's answer with a head");
+
+  // 1. the head over KADE's Coordinator's answer; the Chief's answer has none
+  const head = heads()[0]!;
+  const dot = head.querySelector(".coord-dot");
+  const dotColor = await waitFor(() => (dot && getComputedStyle(dot).backgroundColor === "rgb(232, 197, 71)" ? true : null), 5000);
+  const chief = [...document.querySelectorAll(".chat-main .chat-group.agent:not(.coordinator)")];
+  out.head = { text: textOf(head), dot: dot ? getComputedStyle(dot).backgroundColor : null, chief_groups: chief.length,
+    chief_heads: chief.filter((g) => g.querySelector(".coord-head")).length, tool_rows: toolRowsInCoordGroups() };
+  const headOk = textOf(head) === "KADE Coordinator" && !!dotColor && chief.length >= 1 && chief.every((g) => !g.querySelector(".coord-head"))
+    && toolRowsInCoordGroups() === 0;
+
+  // 2. the Projects tab: KADE's Coordinator's line, idle, with Open
+  openProjectsTab();
+  const idle = !!(await waitFor(() => (kadeLine() === "Coordinator idle" ? true : null), 8000));
+  const open = kadeBlock()?.querySelector<HTMLButtonElement>('.pj-coord button[aria-label="Open KADE Coordinator"]') ?? null;
+  out.projects = { idle, line: kadeLine(), open: textOf(open) };
+  const projectsOk = idle && textOf(open) === "Open";
+
+  // 3. the Chief hands a request on to KADE: the working line in the main chat and the Projects tab's line, live
+  const box = q(".chat-main .composer-box .cm-content");
+  if (!box) return fail("no text box in the main chat");
+  typeIn(box, "Hand the board check to KADE");
+  enter(box);
+  let sawWorking = false, sawLine = false;
+  const workingText = "KADE Coordinator is working…", lineText = "Coordinator working on: FAKE_CHAT_SLOW Check the KADE board";
+  await waitFor(() => {
+    sawWorking ||= workingLines().includes(workingText);
+    sawLine ||= kadeLine() === lineText;
+    return sawWorking && sawLine ? true : null;
+  }, 20000);
+  out.working = { saw_working: sawWorking, saw_line: sawLine, lines: workingLines(), line: kadeLine() };
+  const answered = !!(await waitFor(() => (heads().length === 2 && workingLines().length === 0 && kadeLine() === "Coordinator idle" ? true : null), 20000));
+  await sleep(300);
+  out.answered = { answered, heads: heads().length, lines: workingLines(), line: kadeLine(), tool_rows: toolRowsInCoordGroups(),
+    last_head: textOf(heads()[1]) };
+  const workingOk = sawWorking && sawLine && answered && toolRowsInCoordGroups() === 0 && textOf(heads()[1]) === "KADE Coordinator";
+
+  // 4. a click on the head opens the tab "KADE Coordinator" with its thread's messages and tool rows
+  heads()[heads().length - 1]?.click();
+  const tabName = () => textOf(q('.coordinator-tab[aria-selected="true"] .name'));
+  const conv = () => q(".coord-chat");
+  const opened = !!(await waitFor(() => (tabName() === "KADE Coordinator" && textOf(conv()).includes("Check the KADE board")
+    && textOf(conv()).includes("KADE has three open cards.") && (conv()?.querySelectorAll(".tool-card").length ?? 0) >= 2 ? true : null), 8000));
+  out.tab = { opened, name: tabName(), tool_rows: conv()?.querySelectorAll(".tool-card").length ?? 0, text: textOf(conv()).slice(0, 300) };
+
+  // 5. a message there that hangs: Stop shows, the main chat has no working line; Stop ends its turn
+  const before = mainMsgs();
+  const ownBox = () => q(".coord-composer .cm-content");
+  const stopBtn = () => q<HTMLButtonElement>(".coord-composer .stop-btn");
+  const ownBox1 = ownBox();
+  if (!ownBox1) return fail("no text box in the Coordinator's tab");
+  typeIn(ownBox1, "FAKE_CHAT_HANG Wait for me");
+  enter(ownBox1);
+  const stopShown = !!(await waitFor(() => (stopBtn() && textOf(stopBtn()) === "Stop" ? true : null), 10000));
+  const noMainLine = workingLines().length === 0;
+  stopBtn()?.click();
+  const stopped = !!(await waitFor(() => (!stopBtn() && !q(".coord-chat .chat-working") ? true : null), 15000));
+  out.stop = { stop_shown: stopShown, no_main_line: noMainLine, stopped };
+  const stopOk = stopShown && noMainLine && stopped;
+
+  // 6. a message there gets its answer in the tab, and nothing new in the main chat
+  const answers = () => conv()?.querySelectorAll(".chat-msg.agent:not(.draft)").length ?? 0;
+  const had = answers();
+  const ownBox2 = ownBox();
+  if (ownBox2) { typeIn(ownBox2, "Hello KADE"); enter(ownBox2); }
+  const sent = !!(await waitFor(() => (textOf(conv()).includes("Hello KADE") ? true : null), 5000));
+  const reply = !!(await waitFor(() => (answers() > had && !stopBtn() && !q(".coord-chat .chat-working") ? true : null), 20000));
+  await sleep(800);
+  out.reply = { sent, reply, answers: answers(), main_before: before, main_after: mainMsgs(), heads: heads().length };
+  const replyOk = sent && reply && mainMsgs() === before && heads().length === 2;
+
+  const checks = { head: headOk, projects: projectsOk, working: workingOk, tab: opened, stop: stopOk, reply: replyOk };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
 }

@@ -4,7 +4,8 @@
 //! (fake-claude-chat-outside.py, never the real one), in the one chat and in a Coordinator's conversation.
 //! - Answer 1 uses web search and then create_task in To do (an Auto column): the card waits on hold for your OK. Answer 2
 //!   in the same chat uses only Hersir's tools: its card isn't held. The same for a call that waits for Approve
-//!   (set_agent_status): kept after web search, run at once in the next answer.
+//!   (set_agent_status): kept after web search, run at once in the next answer. HT-46: the cards are made in HT's
+//!   Coordinator's thread, as the Chief's chat turn can't make one any more.
 //! - With Auto on, nothing waits in either answer, the Chief's nor HT's Coordinator's.
 //! - In HT's Coordinator's conversation the same two answers behave the same, and the call that waits shows in Waiting for
 //!   you with HT. A hand-over from a Chief's answer that used web search starts the Coordinator's answer marked, also one
@@ -123,11 +124,12 @@ impl T {
 #[tokio::test(flavor = "multi_thread")]
 async fn answer_1_web_search_then_create_task_holds_the_card_and_answer_2_with_only_hersirs_tools_holds_nothing() {
     let t = setup().await;
+    // HT-46: cards are made in the project's Coordinator's thread, not by the Chief in chat
     let create = |title: &str| call("create_task", json!({"project": "HT", "title": title, "column": "To do"}));
-    let main = t.say(None, &after_web(&create("From the web"))).await;
+    let main = t.tell_ht(&after_web(&create("From the web"))).await;
     assert_eq!(t.card("From the web"), ("To do".to_string(), true, Some(HELD_AFTER_WEB.to_string())), "answer 1: the card waits for your OK");
-    // answer 2, in the same chat: only Hersir's tools
-    assert_eq!(t.say(Some(main.clone()), &create("Plain")).await, main, "the one chat");
+    // answer 2, in the same thread: only Hersir's tools
+    assert_eq!(t.tell_ht(&create("Plain")).await, main, "the one thread");
     let (column, waits, reason) = t.card("Plain");
     assert_eq!((column.as_str(), waits, reason), ("To do", false, None), "answer 2 starts clean");
     assert!(t.kept(&main).is_empty());
@@ -161,16 +163,17 @@ async fn a_call_that_acts_after_web_search_waits_for_approve_and_a_call_in_the_n
 async fn with_auto_on_nothing_waits_in_either_answer() {
     let t = setup().await;
     t.auto(true);
+    // HT-46: the cards in HT's Coordinator's thread, the Chief's own call in its chat
     let create = |title: &str| call("create_task", json!({"project": "HT", "title": title, "column": "To do"}));
-    let main = t.say(None, &after_web(&create("From the web"))).await;
-    t.say(Some(main.clone()), &create("Plain")).await;
+    let ht = t.tell_ht(&after_web(&create("From the web"))).await;
+    t.tell_ht(&create("Plain")).await;
     for title in ["From the web", "Plain"] {
         let (column, waits, reason) = t.card(title);
         assert_eq!((column.as_str(), waits, reason), ("To do", false, None), "{title}");
     }
-    t.say(Some(main.clone()), &after_web(&call("set_agent_status", json!({"agent": "Backend Agent", "status": "paused"})))).await;
+    let main = t.say(None, &after_web(&call("set_agent_status", json!({"agent": "Backend Agent", "status": "paused"})))).await;
     assert_eq!(t.status("Backend Agent"), "paused", "ran at once after web search");
-    assert!(t.kept(&main).is_empty());
+    assert!(t.kept(&main).is_empty() && t.kept(&ht).is_empty());
 }
 
 // ---- HT's Coordinator, in its own conversation ----

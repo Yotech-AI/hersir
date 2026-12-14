@@ -15,6 +15,8 @@ use gizai_lib::notifications::{self, Desktop, Notice};
 use gizai_lib::{AppState, tools};
 use serde_json::{Value, json};
 
+use crate::main_chat;
+
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
 const LINK: &str = "https://github.com/acme/shop";
 
@@ -192,6 +194,10 @@ impl T {
     }
     fn gh_calls(&self) -> Vec<String> {
         std::fs::read_to_string(self.gh.join("gh-args")).unwrap_or_default().lines().map(String::from).collect()
+    }
+    /// HT-46: the comments on the card by `actor` (a Coordinator's).
+    fn comments_by(&self, actor: &str) -> Vec<String> {
+        comments::list(&self.st.db, &self.task).unwrap().into_iter().filter(|c| c.author_id == actor).map(|c| c.body_md).collect()
     }
     fn lead_comments(&self) -> Vec<String> {
         comments::list(&self.st.db, &self.task).unwrap().into_iter().filter(|c| c.author_id == self.lead).map(|c| c.body_md).collect()
@@ -545,35 +551,36 @@ async fn refused_when_the_card_is_on_hold() {
 async fn refused_after_an_outside_tool_in_the_same_answer_kept_once_and_the_next_answer_may_merge() {
     let t = setup().await;
     assert!(tools::NOT_AFTER_OUTSIDE.contains(&"merge_pull_request"));
-    let thread = gizai_core::chat::create_thread(&t.st.db, &t.st.you_id, &t.lead, "Merge KADE-1").unwrap();
+    // HT-46: merging is the project's Coordinator's work: the answer is KADE's Coordinator's, in its own thread
+    let (thread, kade) = coordinator(&t);
     gizai_core::chat::add_message(&t.st.db, gizai_core::chat::NewMessage { thread_id: thread.clone(), role: "user".into(),
         author_id: Some(t.st.you_id.clone()), body_md: Some("Look it up in Otus, then merge KADE-1".into()), ..Default::default() }).unwrap();
     // HT-18: the answer is marked, not the chat
     gizai_lib::chat::mark_answer(&t.st, "answer-1", "mcp__otus__search");
     let kept = "merge_pull_request wasn't run: this answer used mcp__otus__search, a tool from outside Hersir. Hersir keeps the call \
         for the user to approve with one click. Tell them in a sentence what it does.";
-    let e = tools::call_in_answer(&t.st, &t.lead, &thread, "answer-1", "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap_err();
+    let e = tools::call_in_answer(&t.st, &kade, &thread, "answer-1", "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap_err();
     // GA-102: not run, but kept for you to approve with one click
     assert_eq!(e, kept);
     assert_eq!(gizai_lib::pending::list(&t.st, &thread).unwrap().iter().map(|p| p.action.tool.as_str()).collect::<Vec<_>>(), ["merge_pull_request"]);
     // the same call again in that answer is kept too, once
-    let e = tools::call_in_answer(&t.st, &t.lead, &thread, "answer-1", "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap_err();
+    let e = tools::call_in_answer(&t.st, &kade, &thread, "answer-1", "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap_err();
     assert_eq!(e, kept);
     assert_eq!(gizai_lib::pending::list(&t.st, &thread).unwrap().len(), 1, "the same call that waits already: kept once");
     // and another acting call in that answer waits too
-    let e = tools::call_in_answer(&t.st, &t.lead, &thread, "answer-1", "comment_on_task", json!({"task": "KADE-1", "body_md": "Merging."}))
+    let e = tools::call_in_answer(&t.st, &kade, &thread, "answer-1", "comment_on_task", json!({"task": "KADE-1", "body_md": "Merging."}))
         .await.unwrap_err();
     assert!(e.starts_with("comment_on_task wasn't run: this answer used mcp__otus__search"), "{e}");
     assert_eq!(gizai_lib::pending::list(&t.st, &thread).unwrap().len(), 2);
     assert!(t.gh_calls().is_empty(), "gh never asked: {:?}", t.gh_calls());
     assert_eq!(t.task().state_name, "Review");
-    assert!(t.lead_comments().is_empty());
+    assert!(t.lead_comments().is_empty() && t.comments_by(&kade).is_empty());
     // HT-18: the next answer in that chat ("ok, merge it", no outside tool) starts clean and may merge (before HT-18 the chat
     // stayed marked and kept it again). Hersir calls it directly here, as no stream shows an unmarked answer's call.
     gizai_core::chat::add_message(&t.st.db, gizai_core::chat::NewMessage { thread_id: thread.clone(), role: "user".into(),
         author_id: Some(t.st.you_id.clone()), body_md: Some("ok, merge it".into()), ..Default::default() }).unwrap();
     assert_eq!(gizai_lib::chat::answer_outside(&t.st, "answer-2"), None);
-    tools::call_in(&t.st, &t.lead, Some(&thread), "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap();
+    tools::call_in(&t.st, &kade, Some(&thread), "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap();
     assert_eq!(t.task().state_name, "Deploy");
 }
 
@@ -705,10 +712,13 @@ async fn the_switch_is_off_by_default_and_only_a_person_sets_it_update_project_c
 
 #[test]
 fn the_lead_role_template_and_the_tool_describe_the_rules() {
+    // HT-46: the lean Chief hands a project's work on; merging is its Coordinator's, whose template names the tool
     let lead = gizai_core::seed::role_template("lead");
-    for part in ["merge_pull_request", "Chief may merge", "In a board check, merge each card in Review that it allows",
-                 "Never work around a refusal", "Releases and deploys stay the user's"] {
-        assert!(lead.contains(part), "{part:?} in the lead's template");
+    assert!(lead.contains("Releases and deploys stay the user's"), "{lead}");
+    assert!(!lead.contains("merge_pull_request"), "{lead}");
+    let coordinator = gizai_core::seed::role_template("coordinator");
+    for part in ["merge with merge_pull_request where the project allows it", "Never work around a refusal"] {
+        assert!(coordinator.contains(part), "{part:?} in the Coordinator's template");
     }
     let tool = tools::catalog().into_iter().find(|d| d.name == "merge_pull_request").expect("the tool is in the catalog");
     // the description is short (tools_test caps it); the rules in full are in the lead's template and the docs
@@ -726,18 +736,26 @@ fn the_lead_role_template_and_the_tool_describe_the_rules() {
 /// A chat where you asked for the merge, whose answer used mcp__otus__search and then tried merge_pull_request: the call
 /// is kept for you (HT-18: the answer is marked, not the chat). Returns the chat and the kept call.
 async fn kept_merge(t: &T) -> (String, String) {
-    let thread = gizai_core::chat::create_thread(&t.st.db, &t.st.you_id, &t.lead, "Merge KADE-1").unwrap();
+    // HT-46: merging is the project's Coordinator's work: the answer is KADE's Coordinator's, in its own thread
+    let (thread, kade) = coordinator(t);
     gizai_core::chat::add_message(&t.st.db, gizai_core::chat::NewMessage { thread_id: thread.clone(), role: "user".into(),
         author_id: Some(t.st.you_id.clone()), body_md: Some("Look it up in Otus, then merge KADE-1".into()), ..Default::default() }).unwrap();
     gizai_lib::chat::mark_answer(&t.st, "kept-merge", "mcp__otus__search");
-    tools::call_in_answer(&t.st, &t.lead, &thread, "kept-merge", "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap_err();
+    tools::call_in_answer(&t.st, &kade, &thread, "kept-merge", "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap_err();
     let kept = gizai_lib::pending::list(&t.st, &thread).unwrap();
     assert_eq!(kept.len(), 1, "{kept:?}");
     (thread, kept[0].action.id.clone())
 }
 
-/// GA-154: the last note once nothing waits for your OK any more in the chat and the Team Lead isn't answering there.
-const DONE: &str = "Nothing else waits for your OK. The Chief's answer above is done: send a message to go on.";
+/// HT-46: KADE's Coordinator's own thread, and the Coordinator. A decision on the last call that waited there may start its
+/// turn (HT-45), so Hersir runs the fake Claude Code from then on, never the real one.
+fn coordinator(t: &T) -> (String, String) {
+    settings::set(&t.st.db, "claude_bin", &FAKE.to_string()).unwrap();
+    let thread = main_chat::coordinator_thread(&t.st, "KADE");
+    let kade = main_chat::actor_in(&t.st, &thread, &t.lead);
+    (thread, kade)
+}
+
 
 /// Gizai's notes in a chat (HT-18: a tool from outside Hersir adds none any more).
 fn chat_notes(t: &T, thread: &str) -> Vec<String> {
@@ -776,7 +794,8 @@ async fn approving_a_kept_merge_without_a_qa_pass_is_refused_as_ever_and_merges_
     t.refused(&usual, "QA hasn't passed KADE-1: it has no QA verdict", "Review");
     let said = format!("Approved: merge KADE-1's pull request. It failed: {}", usual.trim_end_matches('.'));
     assert_eq!((a.status.as_str(), a.result_md.as_deref()), ("failed", Some(said.as_str())), "the usual refusal");
-    assert_eq!(chat_notes(&t, &thread), [said.as_str(), DONE], "then the closing note (GA-154)");
+    // HT-45: in a Coordinator's thread your last decision goes on to the Coordinator: no closing note of the Chief's (GA-154)
+    assert_eq!(chat_notes(&t, &thread), [said.as_str()]);
     assert!(t.gh_calls().is_empty(), "gh never asked: {:?}", t.gh_calls());
     assert_eq!(t.task().state_name, "Review");
     // it doesn't run again
@@ -794,7 +813,7 @@ async fn approving_a_kept_merge_with_the_projects_switch_off_is_refused_and_merg
     let said = a.result_md.unwrap();
     assert!(said.starts_with("Approved: merge KADE-1's pull request. It failed: ")
             && said.contains("KADE doesn't let you merge: its Chief may merge switch is off"), "{said}");
-    assert_eq!(chat_notes(&t, &thread), [said.as_str(), DONE], "then the closing note (GA-154)");
+    assert_eq!(chat_notes(&t, &thread), [said.as_str()]);
     assert!(!t.gh_calls().iter().any(|c| c.starts_with("pr merge")), "{:?}", t.gh_calls());
     assert_eq!(t.task().state_name, "Review");
 }
@@ -812,9 +831,10 @@ async fn approving_a_kept_merge_that_meets_every_rule_merges_it_once() {
     assert_eq!(ok.result_md.as_deref(), Some("Approved: merge KADE-1's pull request. Merged pull request #7. The card moved to Deploy."));
     assert_eq!(t.gh_calls().iter().filter(|c| c.starts_with("pr merge")).count(), 1, "{:?}", t.gh_calls());
     assert_eq!(t.task().state_name, "Deploy");
-    assert_eq!(t.lead_comments().len(), 1, "the Team Lead's comment, once");
-    assert_eq!(chat_notes(&t, &thread), ["Approved: merge KADE-1's pull request. Merged pull request #7. The card moved to Deploy.", DONE],
-               "one closing note for the double click (GA-154)");
+    let kade = main_chat::actor_in(&t.st, &thread, &t.lead);
+    assert_eq!(t.comments_by(&kade).len(), 1, "KADE's Coordinator's comment, once");
+    assert_eq!(chat_notes(&t, &thread), ["Approved: merge KADE-1's pull request. Merged pull request #7. The card moved to Deploy."],
+               "one note for the double click");
     // Approve all over it runs nothing more
     assert!(gizai_lib::pending::approve_all(&t.st, &[id]).await.is_err());
     assert_eq!(t.gh_calls().iter().filter(|c| c.starts_with("pr merge")).count(), 1);

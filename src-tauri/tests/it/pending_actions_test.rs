@@ -26,6 +26,8 @@ use gizai_core::{chat, projects, settings, team};
 use gizai_lib::{AppState, chat as app_chat, mcp, pending, tools};
 use serde_json::{Value, json};
 
+use crate::main_chat;
+
 const FAKE_OUTSIDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat-outside.py");
 const FAKE_CHAT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
 const FAKE_RUN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
@@ -91,12 +93,25 @@ fn lower_first(s: &str) -> String {
 impl T {
     /// Calls `name` in `thread`: as a call of its marked answer when `marked` made it (HT-18: the mark is the answer's), else
     /// directly, as no answer is behind it.
+    /// HT-46: in a Coordinator's own thread (`coordinator_marked`) the call is its Coordinator's.
     async fn call(&self, thread: Option<&str>, name: &str, args: Value) -> Result<Value, String> {
         let run = thread.and_then(|t| self.runs.lock().unwrap().get(t).cloned());
+        let actor = thread.map_or_else(|| self.lead.clone(), |t| main_chat::actor_in(&self.st, t, &self.lead));
         match (thread, run) {
-            (Some(t), Some(run)) => tools::call_in_answer(&self.st, &self.lead, t, &run, name, args).await,
-            _ => tools::call_in(&self.st, &self.lead, thread, name, args).await,
+            (Some(t), Some(run)) => tools::call_in_answer(&self.st, &actor, t, &run, name, args).await,
+            _ => tools::call_in(&self.st, &actor, thread, name, args).await,
         }
+    }
+    /// HT-46: a project's work (its runs, files, merges, cards and comments) is its Coordinator's: `marked` in KADE's
+    /// Coordinator's own thread, where you said `text`, a new answer of its there.
+    fn coordinator_marked(&self, text: &str) -> String {
+        let id = main_chat::coordinator_thread(&self.st, "KADE");
+        chat::add_message(&self.st.db, chat::NewMessage { thread_id: id.clone(), role: "user".into(), author_id: Some(self.st.you_id.clone()),
+            body_md: Some(text.into()), ..Default::default() }).unwrap();
+        let run = format!("answer-in-{id}-{}", self.runs.lock().unwrap().len());
+        app_chat::mark_answer(&self.st, &run, "mcp__otus__search");
+        self.runs.lock().unwrap().insert(id.clone(), run);
+        id
     }
     async fn ok(&self, thread: Option<&str>, name: &str, args: Value) -> Value {
         self.call(thread, name, args).await.unwrap_or_else(|e| panic!("{name} failed: {e}"))
@@ -126,7 +141,8 @@ impl T {
         assert_eq!(e, kept_text(name), "{name} {args}");
         let kept = pending::list(&self.st, thread).unwrap();
         let a = kept.iter().rev().find(|p| p.action.tool == name && p.action.args == args).unwrap_or_else(|| panic!("{name} kept: {kept:?}"));
-        assert_eq!((a.action.status.as_str(), a.action.outside_tool.as_str(), a.action.actor_id.as_str()), ("pending", "mcp__otus__search", self.lead.as_str()));
+        let actor = main_chat::actor_in(&self.st, thread, &self.lead);
+        assert_eq!((a.action.status.as_str(), a.action.outside_tool.as_str(), a.action.actor_id.as_str()), ("pending", "mcp__otus__search", actor.as_str()));
         a.action.id.clone()
     }
     /// The kept call `id` as the Chat page gets it.
@@ -452,6 +468,9 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
     let f = t.dir.path().join("brief.txt");
     std::fs::write(&f, "the brief").unwrap();
     let thread = t.marked(&format!("Look up the release notes in Otus and attach {} to KADE-1", f.display()));
+    // HT-46: the Chief's own tools are kept in its chat, a project's work in KADE's Coordinator's answer
+    let coordinator = t.coordinator_marked(&format!("Look up the release notes in Otus and attach {} to KADE-1", f.display()));
+    let th = |name: &str| if tools::chief_may(name) { thread.clone() } else { coordinator.clone() };
     let calls: [(&str, Value); 16] = [
         ("start_agent_run", json!({"task": "KADE-1", "agent": "Backend Agent"})),
         ("continue_agent_run", json!({"task": "KADE-1", "note": "Use JSON."})),
@@ -476,12 +495,14 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
     assert_eq!(calls.iter().map(|(n, _)| *n).collect::<Vec<_>>(), tools::NOT_AFTER_OUTSIDE, "every tool in the list");
     let mut ids = vec![];
     for (name, args) in &calls {
-        ids.push(t.keep(&thread, name, args.clone()).await);
+        ids.push(t.keep(&th(name), name, args.clone()).await);
     }
-    assert_eq!(t.waiting(&thread), ids, "all kept, in the order tried");
-    assert_eq!(t.inbox_item(&thread).unwrap().notice.body, "16 actions to approve or discard");
+    let of = |chief: bool| -> Vec<String> { ids.iter().zip(&calls).filter(|(_, (n, _))| tools::chief_may(n) == chief).map(|(id, _)| id.clone()).collect() };
+    assert_eq!(t.waiting(&thread), of(true), "all kept, in the order tried");
+    assert_eq!(t.waiting(&coordinator), of(false), "all kept, in the order tried");
+    assert_eq!(t.inbox_item(&thread).unwrap().notice.body, "9 actions to approve or discard");
     // each preview: a plain line (not the fallback) and what it is about
-    let v: Vec<Value> = ids.iter().map(|id| t.view(&thread, id)).collect();
+    let v: Vec<Value> = ids.iter().zip(&calls).map(|(id, (name, _))| t.view(&th(name), id)).collect();
     let lines: Vec<&str> = v.iter().map(|x| x["preview"]["line"].as_str().unwrap()).collect();
     assert_eq!(lines, [
         "Start Backend Agent on KADE-1", "Continue the run on KADE-1", "Add the agent Otus Agent (backend)", "Change Backend Agent's settings",
@@ -535,8 +556,13 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
     }
     let usual_checkout = t.call(Some(&t.thread("Update KADE")), "update_checkout", json!({"project": "KADE"})).await.unwrap_err();
     let rest: Vec<String> = ids[2..12].iter().chain(&ids[15..]).cloned().collect();
-    let done = pending::approve_all(&t.st, &rest).await.unwrap();
-    assert_eq!(done.iter().map(|a| a.id.clone()).collect::<Vec<_>>(), rest, "one after the other, in the order given");
+    // Approve all under each answer: the Chief's, then KADE's Coordinator's (attach_file and record_decision)
+    let (chiefs, coordinators): (Vec<String>, Vec<String>) = rest.iter().cloned().partition(|id| of(true).contains(id));
+    let mut done = pending::approve_all(&t.st, &chiefs).await.unwrap();
+    done.extend(pending::approve_all(&t.st, &coordinators).await.unwrap());
+    let order = |id: &String| rest.iter().position(|r| r == id).unwrap();
+    done.sort_by_key(|a| order(&a.id));
+    assert_eq!(done.iter().map(|a| a.id.clone()).collect::<Vec<_>>(), rest, "each once");
     let status: Vec<&str> = done.iter().map(|a| a.status.as_str()).collect();
     assert_eq!(status, ["approved", "approved", "approved", "approved", "approved", "approved", "failed", "approved", "approved", "approved", "approved"],
                "{done:?}");
@@ -555,10 +581,17 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
     assert_eq!(said[8], "Approved: add to the note Chief/Notes. Saved as version 2.");
     assert_eq!(said[9], "Approved: move the note Agents/Backend Agent/Cargo to Lessons/Cargo. It is at Lessons/Cargo now.");
     assert_eq!(said[10], "Approved: record the decision Release on Fridays for KADE. It is decision 0001 on the Docs page.");
-    let notes: Vec<String> = t.notes(&thread).into_iter().map(|n| n.0).collect();
+    // in the Coordinator's thread what was discarded, then what its Approve all did; in the Chief's chat what its own did
+    let notes: Vec<String> = t.notes(&coordinator).into_iter().map(|n| n.0).collect();
     assert_eq!(notes[..5], ["Discarded: start Backend Agent on KADE-1.", "Discarded: continue the run on KADE-1.", "Discarded: merge KADE-1's pull request.",
                             "Discarded: archive 0 cards in Done.", "Discarded: comment on KADE-1."]);
-    assert_eq!(notes[5..notes.len() - 1], said[..]);
+    assert_eq!(notes[5..], [said[5].clone(), said[10].clone()], "{notes:?}");
+    // HT-45: there your last decision sends the Coordinator Hersir's message to go on, instead of the Chief's note
+    let coordinator_said = || chat::messages(&t.st.db, &coordinator).unwrap().iter().any(|m| m.body_md.as_deref() == Some(pending::GO_ON));
+    until("the Coordinator hears it may go on", coordinator_said).await;
+    let notes: Vec<String> = t.notes(&thread).into_iter().map(|n| n.0).collect();
+    let chief_said: Vec<String> = said.iter().enumerate().filter(|(i, _)| *i != 5 && *i != 10).map(|(_, s)| s.clone()).collect();
+    assert_eq!(notes[..notes.len() - 1], chief_said[..]);
     assert_eq!(notes.last().unwrap(), DONE, "once, after the last call Approve all ran (GA-154)");
     // and it happened
     let be = team::agent(&t.st.db, &t.backend).unwrap();
@@ -579,6 +612,7 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
     assert!(gizai_core::runs::list_for_agent(&t.st.db, &t.backend, 10).unwrap().is_empty());
     assert!(gizai_core::comments::list(&t.st.db, &task_id).unwrap().is_empty());
     assert!(t.waiting(&thread).is_empty() && t.inbox_item(&thread).is_none());
+    assert!(t.waiting(&coordinator).is_empty() && t.inbox_item(&coordinator).is_none());
 }
 
 #[tokio::test]
@@ -589,10 +623,12 @@ async fn approve_keeps_attach_files_rule_a_file_nobody_named_in_the_chat_is_refu
     std::fs::write(&named, "the brief").unwrap();
     std::fs::write(&other, "not named").unwrap();
     let text = format!("Look it up in Otus and attach {} to KADE-1", named.display());
-    let thread = t.marked(&text);
+    // HT-46: attaching a file to a card is KADE's Coordinator's work
+    let thread = t.coordinator_marked(&text);
     let id = t.keep(&thread, "attach_file", json!({"path": other.display().to_string(), "task": "KADE-1"})).await;
-    // the usual refusal: the same call in a chat where you said the same
-    let usual = t.call(Some(&t.thread(&text)), "attach_file", json!({"path": other.display().to_string(), "task": "KADE-1"})).await.unwrap_err();
+    // the usual refusal: the same call in that thread, made directly (no answer behind it)
+    let kade = main_chat::actor_in(&t.st, &thread, &t.lead);
+    let usual = tools::call_in(&t.st, &kade, Some(&thread), "attach_file", json!({"path": other.display().to_string(), "task": "KADE-1"})).await.unwrap_err();
     let a = pending::approve(&t.st, &id).await.unwrap();
     assert_eq!((a.status.as_str(), a.result_md.unwrap()), ("failed",
         format!("Approved: attach secret.txt to KADE-1 Export. It failed: {}", usual.trim_end_matches('.'))));
@@ -600,7 +636,7 @@ async fn approve_keeps_attach_files_rule_a_file_nobody_named_in_the_chat_is_refu
     assert!(gizai_core::files::list(&t.st.db, "task", &task_id).unwrap().is_empty(), "nothing attached");
     // a file that is gone says so in the preview
     let gone = t.dir.path().join("gone.txt");
-    let thread2 = t.marked(&format!("Attach {} to KADE-1", gone.display()));
+    let thread2 = t.coordinator_marked(&format!("Attach {} to KADE-1", gone.display()));
     let id2 = t.keep(&thread2, "attach_file", json!({"path": gone.display().to_string(), "task": "KADE-1"})).await;
     assert_eq!(t.view(&thread2, &id2)["preview"]["warning"], format!("Hersir can't read {} now, so approving fails.", gone.display()));
 }
@@ -635,10 +671,12 @@ async fn approve_starts_a_kept_run_as_the_team_lead_and_continuing_a_finished_ru
     let team_id = team::list(&st.db).unwrap()[0].id.clone();
     let lead = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput { name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true),
         ..Default::default() }).unwrap();
-    let thread = chat::create_thread(&st.db, &st.you_id, &lead, "Read Otus, then start KADE-1").unwrap();
+    // HT-46: a card's runs are its project's Coordinator's work: the marked answer is in KADE's Coordinator's thread
+    let thread = main_chat::coordinator_thread(&st, "KADE");
+    let kade = main_chat::actor_in(&st, &thread, &lead);
     // HT-18: the answer that read Otus is marked, by its run
     app_chat::mark_answer(&st, "otus-answer", "mcp__otus__search");
-    let e = tools::call_in_answer(&st, &lead, &thread, "otus-answer", "start_agent_run", json!({"task": "KADE-1"})).await.unwrap_err();
+    let e = tools::call_in_answer(&st, &kade, &thread, "otus-answer", "start_agent_run", json!({"task": "KADE-1"})).await.unwrap_err();
     assert_eq!(e, kept_text("start_agent_run"));
     assert!(gizai_core::runs::list_for_task(&st.db, &card).unwrap().is_empty(), "nothing started");
     let kept = pending::list(&st, &thread).unwrap();
@@ -655,7 +693,7 @@ async fn approve_starts_a_kept_run_as_the_team_lead_and_continuing_a_finished_ru
     until("the run ends", || gizai_lib::runs::live(&st).is_empty() && gizai_core::runs::get(&st.db, &runs[0].id).unwrap().ended_at.is_some()).await;
 
     // continuing a run that finished: approving it fails with the usual rule, word for word, and starts nothing
-    let e = tools::call_in_answer(&st, &lead, &thread, "otus-answer", "continue_agent_run", json!({"task": "KADE-1"})).await.unwrap_err();
+    let e = tools::call_in_answer(&st, &kade, &thread, "otus-answer", "continue_agent_run", json!({"task": "KADE-1"})).await.unwrap_err();
     assert_eq!(e, kept_text("continue_agent_run"));
     let kept = pending::list(&st, &thread).unwrap();
     let other = chat::create_thread(&st.db, &st.you_id, &lead, "Continue KADE-1").unwrap();
@@ -694,9 +732,11 @@ async fn approve_continues_a_run_that_asked_a_decision_with_the_team_leads_note_
     tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap();
     assert_eq!(gizai_core::tasks::get(&st.db, &card).unwrap().hold.as_deref(), Some("needs_decision"), "the run asked a decision");
     gizai_core::comments::add(&st.db, &st.you_id, &card, "Use JSON, please", None).unwrap();
-    let thread = chat::create_thread(&st.db, &st.you_id, &lead, "Read Otus, then continue KADE-1").unwrap();
+    // HT-46: a card's runs are its project's Coordinator's work: the marked answer is in KADE's Coordinator's thread
+    let thread = main_chat::coordinator_thread(&st, "KADE");
+    let kade = main_chat::actor_in(&st, &thread, &lead);
     app_chat::mark_answer(&st, "otus-answer", "mcp__otus__search");
-    let e = tools::call_in_answer(&st, &lead, &thread, "otus-answer", "continue_agent_run", json!({"task": "KADE-1", "note": "Otus agrees: JSON."}))
+    let e = tools::call_in_answer(&st, &kade, &thread, "otus-answer", "continue_agent_run", json!({"task": "KADE-1", "note": "Otus agrees: JSON."}))
         .await.unwrap_err();
     assert_eq!(e, kept_text("continue_agent_run"));
     assert_eq!(gizai_core::runs::list_for_task(&st.db, &card).unwrap().len(), 1, "nothing continued yet");
@@ -717,7 +757,7 @@ async fn approve_continues_a_run_that_asked_a_decision_with_the_team_leads_note_
     assert_eq!(runs.len(), 2, "continued once");
     assert_ne!(runs[0].id, first);
     let comments = gizai_core::comments::list(&st.db, &card).unwrap();
-    assert!(comments.iter().any(|c| c.author_id == lead && c.body_md.contains("Otus agrees: JSON.")), "the note, as the Team Lead's comment: {comments:?}");
+    assert!(comments.iter().any(|c| c.author_id == kade && c.body_md.contains("Otus agrees: JSON.")), "the note, as KADE's Coordinator's comment: {comments:?}");
     assert_eq!(pending::approve(&st, &kept[0].action.id).await.unwrap_err(), "It was approved already, so it doesn't run again.");
     assert_eq!(gizai_core::runs::list_for_task(&st.db, &card).unwrap().len(), 2);
 }

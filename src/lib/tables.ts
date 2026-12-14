@@ -44,6 +44,8 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   waiting: ["chat_messages", "chat_threads", "pending_actions", "tasks", "runs", "projects"],
   // HT-25: a run's start sends "runs", its end "tasks"; what the Chief asks "chat_messages"; the agents' effort "team"
   status_bar: ["runs", "tasks", "projects", "chat_messages", "chat_threads", "actors", "team", "settings"],
+  // HT-48: a turn's messages, what a Coordinator asks and its calls kept for Approve; the projects and their Coordinators
+  coordinators: ["chat_messages", "chat_threads", "pending_actions", "projects", "actors"],
   // HT-26: a run's start sends "runs", its end "tasks"
   work_between: ["runs", "tasks"],
   list_runs: ["runs", "tasks", "actors"],

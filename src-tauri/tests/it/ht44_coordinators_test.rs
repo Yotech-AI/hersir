@@ -463,12 +463,13 @@ async fn the_prompt_of_hts_turn_names_ht_and_holds_hts_code_copy_and_no_other_pr
     let first = call["prompt"].as_str().unwrap().lines().next().unwrap_or_default().to_string();
     assert!(!first.contains("GA"), "the line on the copies names only HT's: {first}");
 
-    // the Chief's own turn still holds both copies
+    // HT-46: the Chief's own turn holds neither copy, and reads no folder
     let main = app_chat::main_chat(&t.st).unwrap().id;
     let (_, done) = app_chat::send(&t.st, Some(main), "And the others?".into(), None).await.unwrap();
     assert_eq!(tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap().status, "succeeded");
     let chief = flag(&t.last(), "--append-system-prompt").unwrap();
-    assert!(chief.contains(&ht_copy) && chief.contains(&ga_copy), "{chief}");
+    assert!(!chief.contains(&ht_copy) && !chief.contains(&ga_copy), "{chief}");
+    assert!(flags(&t.last(), "--add-dir").is_empty(), "{:?}", t.last());
 }
 
 // ---- its tools stay in its project ----

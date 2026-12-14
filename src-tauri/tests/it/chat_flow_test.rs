@@ -69,6 +69,13 @@ impl T {
         let summary = tokio::time::timeout(std::time::Duration::from_secs(30), done).await.expect("turn finished").unwrap();
         (id, summary)
     }
+    /// HT-46: a turn in KADE's Coordinator's thread (made the first time it is needed): a project's work is its Coordinator's.
+    async fn coordinator_turn(&self, text: &str) -> (String, app_chat::TurnSummary) {
+        let kade = projects::list(&self.st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap().id;
+        let sent = gizai_lib::coordinator::send(&self.st, &kade, text, &self.lead).await.unwrap();
+        let summary = tokio::time::timeout(std::time::Duration::from_secs(30), sent.done).await.expect("turn finished").unwrap();
+        (sent.thread_id, summary)
+    }
     fn calls(&self) -> Vec<Value> {
         std::fs::read_to_string(self.st.data_dir.join("chat/fake-calls.jsonl")).unwrap_or_default()
             .lines().map(|l| serde_json::from_str(l).unwrap()).collect()
@@ -84,7 +91,13 @@ impl T {
 async fn a_chat_answer_isnt_held_while_this_computer_is_busy() {
     let t = setup().await;
     t.st.run_memory.fake_cpu_reading(Some(gizai_agents::run_cpu::Reading::Pressure(95.0)));
-    let (thread, s) = t.turn(None, "create task Busy chat task in KADE").await;
+    let (main, s) = t.turn(None, "What's on the board?").await;
+    assert_eq!(s.status, "succeeded", "{s:?}");
+    let msgs = chat::messages(&t.st.db, &main).unwrap();
+    assert_eq!(msgs.last().and_then(|m| m.body_md.as_deref()), Some("Here is the overview."));
+    assert!(msgs.iter().all(|m| !m.body_md.as_deref().unwrap_or_default().contains("busy")), "nothing says it waited");
+    // HT-46: a project's work is its Coordinator's: its answer isn't held either
+    let (thread, s) = t.coordinator_turn("create task Busy chat task in KADE").await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     assert!(tasks::list(&t.st.db, &TaskFilter::default()).unwrap().iter().any(|x| x.title == "Busy chat task"));
     let msgs = chat::messages(&t.st.db, &thread).unwrap();
@@ -97,10 +110,8 @@ async fn a_chat_turn_runs_tools_and_saves_the_conversation() {
     let t = setup().await;
     let (thread, s) = t.turn(None, "create task Chat probe task in KADE").await;
     assert_eq!(s.status, "succeeded", "{s:?}");
-    // the tool really ran, as the Team Lead
-    let made = tasks::list(&t.st.db, &TaskFilter::default()).unwrap().into_iter().find(|x| x.title == "Chat probe task").expect("task created");
-    assert_eq!(made.identifier, "KADE-1");
-    assert_eq!(tasks::activity(&t.st.db, &made.id).unwrap()[0].actor_name.as_deref(), Some("Team Lead"));
+    // the tool really ran, as the Team Lead. HT-46: create_task is the Coordinator's now, so it is refused and makes no card
+    assert!(!tasks::list(&t.st.db, &TaskFilter::default()).unwrap().iter().any(|x| x.title == "Chat probe task"), "no card from the Chief's chat");
     // the conversation
     let msgs = chat::messages(&t.st.db, &thread).unwrap();
     assert_eq!(msgs.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(), ["user", "agent", "tool", "agent"]);
@@ -108,10 +119,9 @@ async fn a_chat_turn_runs_tools_and_saves_the_conversation() {
     assert_eq!(msgs[1].body_md.as_deref(), Some("Sure, on it."));
     assert_eq!(msgs[2].tool_name.as_deref(), Some("mcp__hersir__create_task"));
     let tool = msgs[2].tool.as_ref().unwrap();
-    assert_eq!(tool["isError"], false);
-    let result: Value = serde_json::from_str(tool["result"].as_str().unwrap()).unwrap();
-    assert_eq!(result["link"]["page"], "task");
-    assert_eq!(msgs[3].body_md.as_deref(), Some("Done: KADE-1."));
+    assert_eq!(tool["isError"], true);
+    assert_eq!(tool["result"], gizai_lib::tools::coordinators("create_task"));
+    assert_eq!(msgs[3].body_md.as_deref(), Some("Here is the overview."));
     // the run and the session
     let run = core_runs::get(&t.st.db, &s.run_id).unwrap();
     assert_eq!((run.trigger.as_str(), run.status.as_str(), run.task_id.as_deref(), run.cost_usd_micros), ("chat", "succeeded", None, 10_000));
@@ -140,6 +150,24 @@ async fn a_chat_turn_runs_tools_and_saves_the_conversation() {
     assert!(notes.iter().any(|n| n == "chat:delta"), "{notes:?}");
     assert!(notes.iter().any(|n| n == "chat:message"), "{notes:?}");
     assert!(notes.iter().filter(|n| *n == "chat-changed").count() >= 2, "{notes:?}");
+
+    // HT-46: in KADE's Coordinator's thread the same message makes the card, as its Coordinator
+    let (coordinator, s) = t.coordinator_turn("create task Chat probe task in KADE").await;
+    assert_eq!(s.status, "succeeded", "{s:?}");
+    let made = tasks::list(&t.st.db, &TaskFilter::default()).unwrap().into_iter().find(|x| x.title == "Chat probe task").expect("task created");
+    assert_eq!(made.identifier, "KADE-1");
+    assert_eq!(tasks::activity(&t.st.db, &made.id).unwrap()[0].actor_name.as_deref(), Some("KADE Coordinator"));
+    let msgs = chat::messages(&t.st.db, &coordinator).unwrap();
+    let tool = msgs.iter().find(|m| m.tool_name.as_deref() == Some("mcp__hersir__create_task")).and_then(|m| m.tool.clone()).expect("its call");
+    assert_eq!(tool["isError"], false, "{tool}");
+    let result: Value = serde_json::from_str(tool["result"].as_str().unwrap()).unwrap();
+    assert_eq!(result["link"]["page"], "task");
+    assert_eq!(msgs.last().and_then(|m| m.body_md.as_deref()), Some("Done: KADE-1."));
+    for _ in 0..40 {
+        if t.notes.lock().unwrap().iter().any(|n| n == "rows:tasks") { break; }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let notes = t.notes.lock().unwrap().clone();
     assert!(notes.iter().any(|n| n == "rows:tasks"), "{notes:?}");
 }
 
@@ -312,10 +340,19 @@ async fn the_agent_sees_its_instructions_and_its_copies_of_the_code_not_the_link
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
     assert!(sys.contains("Always answer in Dutch."), "{sys}");
     let copy = t.st.data_dir.join("code/KADE");
-    let dirs: Vec<&String> = argv.iter().enumerate().filter(|(_, a)| *a == "--add-dir").map(|(i, _)| &argv[i + 1]).collect();
-    assert_eq!(dirs, [&copy.display().to_string()], "the Team Lead's copy, not the linked folder");
+    let dirs = |argv: &[String]| -> Vec<String> { argv.iter().enumerate().filter(|(_, a)| *a == "--add-dir").map(|(i, _)| argv[i + 1].clone()).collect() };
+    // HT-46: the Chief's chat turn reads no copy of the code and no folder
+    assert!(dirs(&argv).is_empty(), "{argv:?}");
+    assert!(!sys.contains(&copy.display().to_string()), "{sys}");
+    for a in [&repo, &plain] {
+        assert!(!argv.iter().any(|x| x.contains(&a.display().to_string())), "{} isn't passed: {argv:?}", a.display());
+    }
+    // its project's Coordinator reads the copy, not the linked folder
+    t.coordinator_turn("hello").await;
+    let argv: Vec<String> = serde_json::from_value(t.calls().last().unwrap()["argv"].clone()).unwrap();
+    assert!(dirs(&argv).contains(&copy.display().to_string()), "KADE's copy, not the linked folder: {argv:?}");
     assert!(!argv.contains(&repo.display().to_string()), "the linked folder isn't passed");
-    assert!(!argv.contains(&plain.display().to_string()), "a folder without .git is not opened to the Team Lead");
+    assert!(!argv.contains(&plain.display().to_string()), "a folder without .git is not opened");
     assert!(copy.join("README.md").is_file() && !copy.join(".env").exists(), "tracked files only");
 }
 
@@ -335,20 +372,30 @@ async fn the_system_prompt_names_each_copy_and_stays_the_same_while_the_commit_l
         argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1].clone()
     };
     assert_eq!(sys(0), sys(1), "the same system prompt two turns in a row (the prompt cache keeps working)");
-    assert!(sys(0).contains(&format!("- KADE: {}", t.st.data_dir.join("code/KADE").display())), "{}", sys(0));
+    // HT-46: the Chief's prompt names no copy of the code
+    assert!(!sys(0).contains(&t.st.data_dir.join("code/KADE").display().to_string()) && !sys(0).contains("Your copies of the projects' code"), "{}", sys(0));
     assert!(!sys(0).contains("linked repositories"), "{}", sys(0));
     assert!(sys(0).contains("ask Jeffrey once in this chat") || sys(0).contains("once in this chat, when that project comes up"), "{}", sys(0));
     assert!(sys(0).contains("Call update_checkout only after a yes in this chat") && sys(0).contains("never update a folder without that yes"), "{}", sys(0));
     assert!(sys(0).contains("(switch only when they agreed to the switch, stash only when they agreed to the stash)"), "GA-156: {}", sys(0));
     let head = String::from_utf8(std::process::Command::new("git").args(["rev-parse", "--short=7", "main"]).current_dir(&repo).output().unwrap().stdout).unwrap();
+    // HT-46: the Chief's turn has no line on the copies
     for (i, text) in [(0, "what changed in KADE?"), (1, "and since then?")] {
         let prompt = calls[i]["prompt"].as_str().unwrap();
-        assert!(prompt.starts_with(&format!("[Hersir: Your copies of the code: KADE {} (", head.trim())), "{prompt}");
+        assert!(!prompt.contains("Your copies of the code") && !prompt.contains(head.trim()), "{prompt}");
         assert!(prompt.ends_with(text), "{prompt}");
     }
     let msgs = chat::messages(&t.st.db, &thread).unwrap();
     assert!(msgs.iter().all(|m| !m.body_md.as_deref().unwrap_or("").contains("[Hersir:")), "the line isn't saved as a chat message");
     assert_eq!(msgs.iter().filter(|m| m.role == "user").map(|m| m.body_md.clone().unwrap()).collect::<Vec<_>>(), ["what changed in KADE?", "and since then?"]);
+    // KADE's Coordinator's turn starts with the line on its copy, which isn't saved as a chat message either
+    let (coordinator, s) = t.coordinator_turn("what changed in KADE?").await;
+    assert_eq!(s.status, "succeeded", "{s:?}");
+    let calls = t.calls();
+    let prompt = calls.last().unwrap()["prompt"].as_str().unwrap();
+    assert!(prompt.starts_with(&format!("[Hersir: Your copies of the code: KADE {} (", head.trim())), "{prompt}");
+    assert!(prompt.ends_with("what changed in KADE?"), "{prompt}");
+    assert!(chat::messages(&t.st.db, &coordinator).unwrap().iter().all(|m| !m.body_md.as_deref().unwrap_or("").contains("[Hersir:")));
 }
 
 #[tokio::test]
@@ -364,7 +411,11 @@ async fn the_system_prompt_asks_for_the_folder_and_each_command_in_code_right_af
                         command in code after the word Run, or in a sh code block. Hersir then shows Open in terminal under your answer, \
                         which opens a terminal in that folder beside the chat.");
     let lines: Vec<&str> = sys.lines().collect();
-    let plan = lines.iter().position(|l| l.starts_with("- Plan work as tasks")).unwrap_or_else(|| panic!("no line on planning work: {sys}"));
+    // HT-46: the line that hands a project's work to its Coordinator took the place of the one on planning work
+    let hand_on = "- Hand every request about a project's work (cards, runs, code, research, MCP use, pull requests) to that \
+                           project's Coordinator with hand_to_coordinator. Don't do that research yourself.";
+    let plan = lines.iter().position(|l| *l == hand_on).unwrap_or_else(|| panic!("no line on handing work on: {sys}"));
+    assert!(!sys.contains("- Plan work as tasks"), "{sys}");
     // HT-17: the line on your own Claude Code setup comes between them
     assert!(lines[plan + 1].starts_with(&format!("- You run on {you}'s own Claude Code setup")), "{}", lines[plan + 1]);
     assert_eq!(lines[plan + 2], line, "right after the lines on planning work and your own setup, word for word");
@@ -507,32 +558,48 @@ async fn a_turn_after_a_crashed_first_turn_carries_the_earlier_messages() {
 }
 
 #[tokio::test]
-async fn the_team_lead_gets_its_folders_in_chat_but_only_reads_them() {
-    // GA-45: its folders from the agent form, read only in chat whatever they are set to; a missing one is left out.
+async fn the_chief_reads_none_of_its_folders_in_chat_and_a_coordinator_only_reads_its_own() {
+    // GA-45: folders from the agent form, read only in chat whatever they are set to; a missing one is left out. HT-46: the
+    // Chief's chat turn reads no folder: they are a Coordinator's, in its own turns.
     let t = setup().await;
     let (shared, out, gone) = (t._dir.path().join("shared"), t._dir.path().join("out"), t._dir.path().join("gone"));
     std::fs::create_dir_all(&shared).unwrap();
     std::fs::create_dir_all(&out).unwrap();
     let folder = |p: &std::path::Path, access: &str| gizai_core::folders::Folder { path: p.display().to_string(), access: access.into() };
+    let folders = Some(vec![folder(&shared, "read"), folder(&out, "change"), folder(&gone, "read")]);
     let m = team::agent(&t.st.db, &t.lead).unwrap();
     team::update_agent(&t.st.db, &t.st.you_id, &t.lead, AgentInput { name: m.name, role_key: m.role_key, chat_enabled: Some(true),
-        folders: Some(vec![folder(&shared, "read"), folder(&out, "change"), folder(&gone, "read")]), ..Default::default() }).unwrap();
+        folders: folders.clone(), ..Default::default() }).unwrap();
     t.turn(None, "hello").await;
     let argv: Vec<String> = serde_json::from_value(t.calls()[0]["argv"].clone()).unwrap();
     let real = |p: &std::path::Path| p.canonicalize().unwrap().display().to_string();
+    assert!(!argv.contains(&"--add-dir".to_string()), "{argv:?}");
+    assert!(!argv.iter().any(|a| a.contains(&real(&shared)) || a.contains(&real(&out))), "no rule names them either: {argv:?}");
+    let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
+    assert!(!sys.contains("## Your folders") && !sys.contains(&real(&shared)) && !sys.contains(&real(&out)), "{sys}");
+
+    // KADE's Coordinator with the same folders in its form reads them, and only reads them
+    let kade = projects::list(&t.st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap().id;
+    gizai_core::coordinator::ensure(&t.st.db, &t.st.you_id, &kade).unwrap();
+    let c = gizai_core::coordinator::of(&t.st.db, &kade).unwrap().expect("KADE's Coordinator");
+    team::update_agent(&t.st.db, &t.st.you_id, &c.actor_id, AgentInput { name: c.name.clone(), role_key: c.role_key.clone(), adapter: c.adapter.clone().unwrap_or_default(),
+        model: c.model.clone(), effort: c.effort.clone(), folders, ..Default::default() }).unwrap();
+    t.coordinator_turn("hello").await;
+    let argv: Vec<String> = serde_json::from_value(t.calls().last().unwrap()["argv"].clone()).unwrap();
     let at = argv.iter().position(|a| a == "--add-dir").expect("its folders");
     let dirs: Vec<&String> = argv[at + 1..].iter().take_while(|a| !a.starts_with("--")).collect();
-    assert_eq!(dirs, [&real(&shared), &real(&out)], "the missing folder is left out");
+    assert!(dirs.contains(&&real(&shared)) && dirs.contains(&&real(&out)), "{argv:?}");
+    assert!(!argv.iter().any(|a| a.contains(&gone.display().to_string())), "the missing folder is left out: {argv:?}");
     // HT-17: on your CLI's own setup it has no --tools: Claude Code refuses Edit and Write in each folder, the read and
     // change one too, so all of them are read only
     assert!(!argv.contains(&"--tools".to_string()), "{argv:?}");
     let refused = argv.iter().find_map(|a| a.strip_prefix("--disallowedTools=")).unwrap_or_else(|| panic!("{argv:?}"));
-    let rules: Vec<String> = [&shared, &out].iter().flat_map(|p| ["Edit", "Write"].map(|t| format!("{t}(/{}/**)", real(p)))).collect();
-    assert_eq!(refused.split(',').collect::<Vec<_>>(), rules, "{argv:?}");
-    let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
-    assert!(sys.contains("## Your folders") && sys.contains("you never change files in them"), "{sys}");
-    assert!(sys.contains(&format!("- {} (read)\n", real(&shared))) && sys.contains(&format!("- {} (read and change)\n", real(&out))), "{sys}");
-    assert!(!sys.contains(&gone.display().to_string()), "{sys}");
+    let refused: Vec<&str> = refused.split(',').collect();
+    for p in [&shared, &out] {
+        for tool in ["Edit", "Write"] {
+            assert!(refused.contains(&format!("{tool}(/{}/**)", real(p)).as_str()), "{tool} in {}: {refused:?}", p.display());
+        }
+    }
 }
 
 // GA-50: Runs on per chat, the hand-over when a chat moves to another account, the usage limit, and the queue.
@@ -577,7 +644,10 @@ async fn the_chats_prompt_says_you_are_the_chief_or_you_are_its_name_the_chief()
                ["You are Team Lead, the Chief", "You are the Chief", "You are the Chief", "You are Ada, the Chief"]);
     for sys in &prompts {
         assert!(!sys.contains("the Team Lead"), "{sys}");
-        assert!(sys.contains("You are the Chief in Hersir's Software team.") && sys.contains("Chief may merge switch"), "its instructions: {sys}");
+        // HT-46: the template is the lean Chief's: it chats, and hands a project's work to its Coordinator
+        assert!(sys.contains("## Your instructions\n\nYou are the Chief in Hersir. You talk with the user on Hersir's Chat page and keep them up to date; \
+                              each project's Coordinator does the work.\n"), "its instructions: {sys}");
+        assert!(!sys.contains("Chief may merge switch"), "{sys}");
         assert!(sys.contains("memory_append to Chief/Notes") && !sys.contains("Team Lead/"), "the Memory path is Chief/ (GA-258): {sys}");
     }
 }

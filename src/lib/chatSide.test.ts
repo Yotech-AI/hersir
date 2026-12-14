@@ -50,10 +50,11 @@ const openTerm = (id: string, chat?: string) => {
 const now = () => { const { chat, side, focus } = S.useChatSide(); return { chat, keys: side.tabs.map(S.tabKey), current: side.current, open: side.open, focus }; };
 
 describe("the kinds", () => {
-  // HT-26 changed this on purpose: the Projects tab comes first, and has no Alt key (KEY_KINDS keeps Alt+1 to Alt+4)
-  it("are Projects, Terminal, Editor, Board and Card, in the strip's order (HT-26: Projects first)", () => {
-    expect(S.SIDE_KINDS).toEqual(["projects", "terminal", "editor", "board", "card"]);
-    expect(S.SIDE_KINDS.map((k) => S.KIND_NAME[k])).toEqual(["Projects", "Terminal", "Editor", "Board", "Card"]);
+  // HT-26 changed this on purpose: the Projects tab comes first, and has no Alt key (KEY_KINDS keeps Alt+1 to Alt+4).
+  // HT-48 on purpose too: a Coordinator's conversation comes last, also without an Alt key.
+  it("are Projects, Terminal, Editor, Board, Card and Coordinator, in the strip's order (HT-26: Projects first)", () => {
+    expect(S.SIDE_KINDS).toEqual(["projects", "terminal", "editor", "board", "card", "coordinator"]);
+    expect(S.SIDE_KINDS.map((k) => S.KIND_NAME[k])).toEqual(["Projects", "Terminal", "Editor", "Board", "Card", "Coordinator"]);
     expect(S.KEY_KINDS, "Alt+1 to Alt+4 stay Terminal, Editor, Board and Card").toEqual(["terminal", "editor", "board", "card"]);
   });
 

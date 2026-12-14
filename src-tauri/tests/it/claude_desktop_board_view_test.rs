@@ -218,7 +218,9 @@ async fn claude_code_in_a_chiefs_chat_turn_sees_exactly_the_tools_it_saw_before_
     let (mut c, init) = Conn::open(&s.st, &s.chat_token(), claude_code()).await;
     assert_eq!(init["result"]["capabilities"], json!({"tools": {"listChanged": false}}), "{init}");
     let listed = c.list().await;
-    let catalog = tools::catalog();
+    // HT-46: the Chief's own tools only, in the catalog's order
+    let catalog: Vec<_> = tools::catalog().into_iter().filter(|t| tools::CHIEF_TOOLS.contains(&t.name.as_str())).collect();
+    assert_eq!(catalog.len(), tools::CHIEF_TOOLS.len());
     assert_eq!(names(&listed), catalog.iter().map(|t| t.name.clone()).collect::<Vec<_>>());
     for (got, want) in listed.iter().zip(&catalog) {
         assert_eq!(got, &json!({"name": want.name, "description": want.description, "inputSchema": want.input_schema,
@@ -244,7 +246,8 @@ async fn a_chiefs_chat_token_gets_no_board_tools_even_if_its_client_declared_the
     let s = served(None);
     let (mut c, _) = Conn::open(&s.st, &s.chat_token(), claude_desktop_apps()).await;
     let listed = names(&c.list().await);
-    assert_eq!(listed, tools::catalog().into_iter().map(|t| t.name).collect::<Vec<_>>());
+    // HT-46: the Chief's own tools only
+    assert_eq!(listed, tools::catalog().into_iter().map(|t| t.name).filter(|n| tools::CHIEF_TOOLS.contains(&n.as_str())).collect::<Vec<_>>());
     for name in [apps::SHOW, apps::VIEW_READ, tools::BOARD_CHANGES] {
         assert_eq!(c.call(name, json!({"view": "board"})).await["isError"], true, "{name}");
     }

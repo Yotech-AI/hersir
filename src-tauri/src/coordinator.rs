@@ -172,3 +172,65 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, project: &Project) ->
         name = agent.name, project_name = project.name,
     )
 }
+
+/// HT-48: what a project's Coordinator does now, for the side panel's Projects tab (its line under the project's block) and
+/// the main chat (its working line under the Chief's answer). `state`: `waits` while something of its thread waits for you
+/// (what it asked, a call kept for your Approve, a tool it asks to use), else `working` while a turn runs in its thread,
+/// else `idle`. `request`: while it works, the first line of the request its turn is on (`coordinator::request_line`).
+/// `handed`: that request came from the main chat (the Chief's hand-over, your answer there), so its answer comes there.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoordinatorState {
+    pub project_id: String,
+    pub key: String,
+    /// The project's colour, for the dot beside its Coordinator's answers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// "<KEY> Coordinator", or the name it was given.
+    pub name: String,
+    /// Its own thread; None until it got its first message.
+    pub thread_id: Option<String>,
+    /// idle | working | waits
+    pub state: String,
+    /// A turn runs in its thread now (also while something of it waits for you).
+    pub working: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+    pub handed: bool,
+}
+
+/// HT-48: the state of each Coordinator of a project that isn't done or archived (`CoordinatorState`), in the projects' order.
+pub fn states(st: &AppState) -> Result<Vec<CoordinatorState>, String> {
+    let list = projects::list(&st.db).map_err(|e| e.to_string())?;
+    let live: std::collections::HashSet<String> = crate::chat::live_threads(st).into_iter().map(|(t, _)| t).collect();
+    let mut waits: std::collections::HashSet<String> = gizai_core::chat::coordinator_items(&st.db).map_err(|e| e.to_string())?
+        .into_iter().map(|i| i.thread_id).collect();
+    waits.extend(gizai_core::chat::chats_with_pending(&st.db).map_err(|e| e.to_string())?.into_iter().map(|t| t.id));
+    waits.extend(crate::asks::open(st).into_iter().map(|a| a.thread_id));
+    let mut out = vec![];
+    for p in list.into_iter().filter(|p| p.status != "done" && p.status != "archived") {
+        let Some(agent) = of(st, &p.id)? else { continue };
+        let thread_id = coordinator::thread_id(&st.db, &p.id).map_err(|e| e.to_string())?;
+        let working = thread_id.as_ref().is_some_and(|t| live.contains(t));
+        let state = match &thread_id {
+            Some(t) if waits.contains(t) => "waits",
+            Some(_) if working => "working",
+            _ => "idle",
+        };
+        let last = match (&thread_id, working) {
+            (Some(t), true) => coordinator::last_request(&st.db, t).map_err(|e| e.to_string())?,
+            _ => None,
+        };
+        let handed = last.as_ref().is_some_and(|(_, meta)| coordinator::is_handed(meta.as_ref()));
+        let request = last.map(|(body, _)| coordinator::request_line(&body)).filter(|l| !l.is_empty());
+        out.push(CoordinatorState { project_id: p.id, key: p.key, color: p.color.filter(|c| !c.is_empty()), name: agent.name, thread_id, state: state.into(),
+                                  working, request, handed });
+    }
+    Ok(out)
+}
+
+/// HT-48: your message in the Coordinator's conversation beside the chat: it goes to the Coordinator of `project_id` (`send`,
+/// from you, not marked as from the main chat), so its answer stays in its own thread. Its thread's id.
+pub async fn send_yours(st: &AppState, project_id: &str, text: &str) -> Result<String, String> {
+    Ok(send(st, project_id, text, &st.you_id).await?.thread_id)
+}

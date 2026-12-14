@@ -341,6 +341,9 @@ remote_commands! {
     read waiting = commands::waiting [st] ();
     read status_bar = commands::status_bar [st] ();
     read work_between = commands::work_between [st] (since: i64, until: i64);
+    // HT-48: the Coordinators beside the chat: what each does, and your message in its conversation
+    read coordinators = commands::coordinators [st] ();
+    write message_coordinator = commands::message_coordinator [st] (project_id: String, text: String) @ Project(project_id);
     write dismiss_item = commands::dismiss_item [st] (id: String) @ Item(id);
     write waiting_done = commands::waiting_done [st] (card_id: String, done: String) @ Task(card_id);
     // HT-17 (HT-19): a question whether a tool may run (not for a device with *Board and chat only*, `BOARD_REFUSED`)
