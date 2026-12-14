@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 
-pub const SCHEMA_VERSION: i64 = 29;
+pub const SCHEMA_VERSION: i64 = 30;
 
 /// The read-only connections a database file gets for `read`: reads beside the writer and beside each other (a board
 /// check's long read doesn't hold up the window's lists).
@@ -131,6 +131,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/0027_hersir_result.sql")),
         M::up(include_str!("../migrations/0028_waiting_items.sql")),
         M::up_with_hook(include_str!("../migrations/0029_one_long_chat.sql"), crate::chat::fill_chat_cards),
+        M::up(include_str!("../migrations/0030_search.sql")),
     ])
 }
 

@@ -263,6 +263,11 @@ and the held cards under their answer don't need the whole chat. The window keep
 (`src/lib/chatPages.ts`), so going back to one shows them before any answer comes; it lets them go when it shows another
 workspace, or its host is back after being offline. `chat_messages`, the whole chat, stays as it was.
 
+Search (HT-27: `search`, a read on the allowlist) looks through every message of the host's chats, also those no page has
+loaded, and its cards, pull requests and files, in the host's own full-text index, and answers with the hits only: at most
+20 per group unless asked for more (200 at most). A hit opens its chat with `chat_messages_page` and `around`, the hit's
+id: that message with the 50 before it and the 50 after it.
+
 ## Files
 
 A file between a host and a device goes through Hersir Cloud's relay as a **blob** (PROTOCOL.md, *Blobs*), sealed so the

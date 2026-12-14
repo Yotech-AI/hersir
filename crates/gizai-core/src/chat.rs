@@ -344,7 +344,7 @@ pub fn main_thread_id(db: &Db) -> Result<Option<String>> {
 }
 
 /// `main_thread_id` on a connection that is open already.
-fn main_thread_in(c: &rusqlite::Connection) -> Result<Option<String>> {
+pub(crate) fn main_thread_in(c: &rusqlite::Connection) -> Result<Option<String>> {
     match kept_main_thread(c)? {
         Some(id) => Ok(Some(id)),
         None => last_written_thread(c),
@@ -1080,6 +1080,68 @@ pub fn messages_page(db: &Db, thread_id: &str, limit: Option<usize>, before: Opt
         if newest_first {
             msgs.reverse();
         }
+        Ok(MessagesPage { messages: msgs, has_earlier, has_later, linked_cards, held })
+    })
+}
+
+/// HT-27: how many messages a page opened at a message (`messages_around`) holds on each side of it when none is asked for,
+/// and at most.
+pub const AROUND: usize = 50;
+pub const AROUND_MAX: usize = PAGE_MAX / 2;
+
+/// HT-27: a page of a chat opened at the message `around` (its id), so the chat can open at a search hit: that message with
+/// the `limit` written just before it and the `limit` written just after it (50 when None, at most 250, at least 1), in the
+/// order written, deleted ones left out, each with its files (as `messages` gives them), and the chat's linked cards and holds
+/// as the newest page has them. Fewer when they would be over `PAGE_BYTES` together: the message itself always, then the
+/// nearest on each side in turn while they fit. `has_earlier` and `has_later` say whether the chat has more before and after
+/// the page. A deleted `around` opens the chat at its place, without it; one that isn't a message of the chat is refused.
+pub fn messages_around(db: &Db, thread_id: &str, around: &str, limit: Option<usize>) -> Result<MessagesPage> {
+    let n = limit.unwrap_or(AROUND).clamp(1, AROUND_MAX);
+    db.read(|c| {
+        let at: i64 = c.query_row("SELECT rowid FROM chat_messages WHERE id=?1 AND thread_id=?2", [around, thread_id], |r| r.get(0)).optional()?
+            .ok_or_else(|| Error::NotFound(format!("message {around}")))?;
+        // the messages on one side of it, nearest first, one more than asked to see whether there are more
+        let side = |op: &str, order: &str, limit: usize| -> Result<Vec<ChatMessage>> {
+            let mut st = c.prepare_cached(&format!(
+                "{MSG_SELECT} WHERE m.thread_id=?1 AND m.deleted_at IS NULL AND m.rowid {op} ?2 ORDER BY m.rowid {order} LIMIT ?3"))?;
+            Ok(st.query_map(rusqlite::params![thread_id, at, limit as i64], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?)
+        };
+        let (mut earlier, mut itself, mut later) = (side("<", "DESC", n + 1)?, side("=", "ASC", 1)?, side(">", "ASC", n + 1)?);
+        for msgs in [&mut earlier, &mut itself, &mut later] {
+            with_files(c, msgs)?;
+            with_item_tasks(c, msgs)?;
+        }
+        let (linked_cards, held) = (chat_linked_cards(c, thread_id)?, chat_holds(c, thread_id)?);
+        // the message itself, then the nearest on each side in turn, as many as fit in the page's bytes beside the chat's
+        // cards and holds; a side stops at the first that doesn't, so the page has no gaps
+        let mut room = PAGE_BYTES.saturating_sub(json_len(&linked_cards) + json_len(&held) + itself.iter().map(json_len).sum::<usize>());
+        let mut any = !itself.is_empty();
+        let (mut e, mut l) = (0, 0);
+        let (mut e_open, mut l_open) = (true, true);
+        while e_open || l_open {
+            for (msgs, taken, open) in [(&earlier, &mut e, &mut e_open), (&later, &mut l, &mut l_open)] {
+                if !*open {
+                    continue;
+                }
+                let Some(m) = msgs.get(*taken).filter(|_| *taken < n) else {
+                    *open = false;
+                    continue;
+                };
+                let len = json_len(m);
+                if any && len > room {
+                    *open = false;
+                    continue;
+                }
+                room = room.saturating_sub(len);
+                *taken += 1;
+                any = true;
+            }
+        }
+        let (has_earlier, has_later) = (earlier.len() > e, later.len() > l);
+        let mut msgs: Vec<ChatMessage> = earlier.into_iter().take(e).collect();
+        msgs.reverse();
+        msgs.extend(itself);
+        msgs.extend(later.into_iter().take(l));
         Ok(MessagesPage { messages: msgs, has_earlier, has_later, linked_cards, held })
     })
 }

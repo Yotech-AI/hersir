@@ -822,6 +822,29 @@ export type FileCheck = { ok: string[]; failed: string[] };
 /** A chat the search of Earlier chats found, with the newest of its messages (yours or the Chief's) whose text matches; none
  *  when only its title matches, or for an empty search. */
 export type ChatHit = { thread: ChatThread; message?: ChatMessage | null };
+/** HT-27: where a search looks (search, src/api.ts): everywhere, or in one group. */
+export type SearchScope = "all" | "messages" | "cards" | "pull_requests" | "files";
+/** HT-27: what a search found. `groups`: those in the scope that have hits, in this order: messages, cards, pull_requests,
+ *  files. `counts`: each group's hits, also outside the scope (the chips). `messagesSearched`: every message of yours and the
+ *  Chief's it looked through, in chats that weren't deleted, also those the chat hasn't loaded. */
+export type SearchResults = { query: string; scope: SearchScope; projectId: string | null; groups: SearchGroup[];
+  counts: { messages: number; cards: number; pullRequests: number; files: number }; messagesSearched: number };
+/** HT-27: one group: all its hits (`total`) and the first of them, at most the limit. Messages newest first; cards those that
+ *  match in their identifier or title first; pull requests by their card's last change; files newest first. */
+export type SearchGroup = { scope: Exclude<SearchScope, "all">; total: number; hits: SearchMatch[] };
+/** HT-27: one hit. `snippet`: one line of plain text, at most 160 characters and a "…" at an end it cut; `ranges`: where the
+ *  query's words are in it, [start, end] in `snippet.slice`'s terms, in order. A message is yours (`role` user) or the
+ *  Chief's (agent); `earlier`: in an earlier chat, not the main chat. Open it with chatMessagesPage(threadId, { around: id }).
+ *  A pull request's `state`: open, draft, merged or closed, null before Hersir checked. A file is on a message
+ *  (`messageId`, `threadId`) or on a card or one of its comments (`taskId`, `identifier`). */
+export type SearchMatch = { snippet: string; ranges: [number, number][] } & (
+  | { kind: "message"; id: string; threadId: string; threadTitle: string; earlier: boolean; role: "user" | "agent"; authorName: string | null;
+      createdAt: number }
+  | { kind: "card"; id: string; identifier: string; title: string; column: string; category: string; projectId: string | null; updatedAt: number }
+  | { kind: "pull_request"; taskId: string; identifier: string; title: string; number: number | null; state: string | null; url: string;
+      branch: string | null; projectId: string | null; updatedAt: number }
+  | { kind: "file"; id: string; name: string; mime: string | null; sizeBytes: number; createdAt: number; ownerType: "chat_message" | "task" | "comment";
+      messageId: string | null; threadId: string | null; earlier: boolean; taskId: string | null; identifier: string | null });
 /** kind "pending" (GA-102): what you decided on a call that waited for you, with `action` (its id), `tool`, `status` and `run`.
  *  GA-351: a message of yours that came from Claude Desktop (its ask_chief) has no kind, only `from: "claude-desktop"`.
  *  HT-7: `answers`, on a message of yours: the id of the `ChatItem` it answers. `title`, on the Chief's: the item's. */
