@@ -25,6 +25,8 @@ html.glass .side { background: transparent; --text-3: var(--text-2); }
    its own 12px before the crumbs. */
 .app.side-closed { position: relative; grid-template-columns: minmax(0, 1fr); }
 .side-tools { position: absolute; top: 0; left: 12px; z-index: 1; display: flex; align-items: center; gap: 2px; height: var(--size-topbar); }
+/* HT-41 (Figma frames 01 and 02): the closed sidebar's menu button is 32 square, radius 8, as Close sidebar in its head */
+.side-tools > .tool[data-side-toggle] { width: 32px; min-width: 32px; height: 32px; padding: 0; border-radius: 8px; }
 .app.side-closed .page-island .topbar { left: calc(12px + var(--side-tools, 0px)); }
 /* The main column, solid bg (with the glass on too): each page's top bar (size-topbar, on bg, no line under it), then the
    page under it, filling the rest. The top bar stays in the page's own markup, inside .page-island, and is placed over the
@@ -1341,5 +1343,3 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
 @media (max-width: 599px) and (hover: none) {
   .web-app.phone .phone-top .btn.ghost:hover:not(:active):not(.on), .web-app.phone .phone-top .web-chip:hover:not(:active) { background: transparent; color: var(--text-2); }
 }
-/* HT-41 (Figma frames 01 and 02): the closed sidebar's menu button is 32 square, radius 8, as Close sidebar in its head */
-.side-tools > .tool[data-side-toggle] { width: 32px; min-width: 32px; height: 32px; padding: 0; border-radius: 8px; }
