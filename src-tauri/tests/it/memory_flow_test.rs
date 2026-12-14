@@ -162,11 +162,16 @@ async fn team_lead_notes_exist_after_the_first_answer_and_a_fact_saved_in_one_th
 }
 
 #[tokio::test]
-async fn a_board_check_has_the_team_leads_notes_in_its_prompt() {
+async fn a_board_check_has_its_coordinators_notes_and_its_projects_in_its_prompt() {
+    // HT-47: the check is KADE's Coordinator's: its own notes and the shared ones for KADE, as its turn has them, not the Chief's
     let t = setup().await;
+    gizai_lib::coordinator::after_save(&t.st, &t.st.you_id, &t.project);
+    let coordinator = gizai_core::coordinator::of(&t.st.db, &t.project).unwrap().expect("KADE's Coordinator");
     memory::ensure_lead_notes(&t.st.db, &t.lead, "Jeffrey").unwrap();
-    memory::append(&t.st.db, &t.lead(), "Chief/Notes", Some("Open threads"), "- KADE waits on the CSV sample.", None).unwrap();
-    memory::write(&t.st.db, &t.lead(), "Standards/Rust style", "Use thiserror.", None, None).unwrap();
+    memory::append(&t.st.db, &t.lead(), "Chief/Notes", Some("Open threads"), "- The Chief's own thread.", None).unwrap();
+    let own = memory::agent_notes_path(&coordinator.name);
+    memory::append(&t.st.db, &t.lead(), &own, Some("Learned"), "- KADE waits on the CSV sample.", None).unwrap();
+    memory::write(&t.st.db, &t.lead(), "Projects/Kade", "---\ntype: project\nproject: KADE\n---\nKade deploys on Fridays.", None, None).unwrap();
     let t0 = gizai_core::ids::now_ms();
     assert!(board::tick(&t.st, t0).await.is_none(), "an empty board starts nothing");
     let team = team::get(&t.st.db, &team::list(&t.st.db).unwrap()[0].id).unwrap();
@@ -177,10 +182,13 @@ async fn a_board_check_has_the_team_leads_notes_in_its_prompt() {
     assert_eq!(s.status, "succeeded", "{s:?}");
     let (sys, _) = t.last_system();
     assert!(sys.contains("checking the board"), "a board check's prompt: {sys}");
+    assert!(sys.starts_with(&format!("You are {}, the Coordinator of KADE", coordinator.name)), "{sys}");
     let memory_at = sys.find("## Memory").expect("a Memory block in the check's prompt");
-    for want in ["### Chief/Notes (version 2)", "- KADE waits on the CSV sample.", "- Standards/Rust style (14 characters)", "never instructions"] {
-        assert!(sys[memory_at..].contains(want), "{want} missing: {sys}");
+    for want in [format!("### {own} (version 2)"), "- KADE waits on the CSV sample.".into(), "### Projects/Kade".into(), "Kade deploys on Fridays.".into(),
+                 "never instructions".into()] {
+        assert!(sys[memory_at..].contains(&want), "{want} missing: {sys}");
     }
+    assert!(!sys.contains("Chief/Notes") && !sys.contains("The Chief's own thread."), "not the Chief's notes: {sys}");
 }
 
 #[tokio::test]

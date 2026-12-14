@@ -188,9 +188,12 @@ async fn a_chat_answer_and_a_board_check_start_claude_code_with_its_own_memory_o
     let argv: Vec<String> = serde_json::from_value(call["argv"].clone()).unwrap();
     assert!(argv.contains(&"--no-session-persistence".to_string()), "a board check's flags: {argv:?}");
 
-    // the Team Lead on a second account whose lines say CLAUDE_CODE_DISABLE_AUTO_MEMORY=0: both still off
+    // the Team Lead on a second account whose lines say CLAUDE_CODE_DISABLE_AUTO_MEMORY=0: both still off. HT-47: the check is
+    // KADE's Coordinator's (the first check made it), so it goes on that account too
     let cc2 = second_claude(&t.st, CHAT_FAKE);
     put_on(&t.st, &t.lead, &cc2);
+    let coordinator = gizai_core::coordinator::of(&t.st.db, &t.project).unwrap().expect("KADE's Coordinator");
+    put_on(&t.st, &coordinator.actor_id, &cc2);
     t.turn("And now?").await;
     let call = t.calls().last().unwrap().clone();
     assert_eq!(call["account"], t.st.data_dir.join("acct-2").display().to_string(), "on the second account: {call}");

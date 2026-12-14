@@ -1,5 +1,5 @@
-//! GA-35 end to end with the fake `claude`: the Team Lead's board check on its heartbeat (only new findings start
-//! it, one check at a time, what skips it, three failures pause it), the check run itself, the tools check_board,
+//! GA-35 end to end with the fake `claude`: the board check on the Team Lead's heartbeat (only new findings start
+//! it, one check at a time, what skips it, three failures pause it; HT-47: by the project's Coordinator, in its thread), the check run itself, the tools check_board,
 //! ask_you and continue_agent_run, what a check may not do, and what the Chief asked in read_inbox and get_overview
 //! (HT-7: in the main chat, ht7_waiting_items_test.rs has the rest).
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
@@ -33,6 +33,8 @@ struct T {
     st: AppState,
     lead: String,
     project: String,
+    /// HT-47: KADE's Coordinator, whose board check it is.
+    coordinator: String,
     _tmp: tempfile::TempDir,
     _server: tokio::task::JoinHandle<()>,
 }
@@ -49,7 +51,10 @@ async fn setup() -> T {
     let lead = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput {
         name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), board_check_minutes: Some(15), ..Default::default() }).unwrap();
     let server = mcp::start(&st).unwrap();
-    T { st, lead, project, _tmp: tmp, _server: server }
+    // HT-47: KADE's Coordinator checks KADE's board on the Chief's heartbeat (Hersir makes one for every project at start)
+    gizai_lib::coordinator::after_save(&st, &st.you_id, &project);
+    let coordinator = gizai_core::coordinator::of(&st.db, &project).unwrap().expect("KADE's Coordinator").actor_id;
+    T { st, lead, project, coordinator, _tmp: tmp, _server: server }
 }
 
 impl T {
@@ -59,10 +64,20 @@ impl T {
         let todo = team.states.iter().find(|s| s.category == "ready").unwrap().id.clone();
         tasks::create(&self.st.db, &self.st.you_id, TaskInput { project_id: self.project.clone(), title: title.into(), state_id: Some(todo), ..Default::default() }).unwrap()
     }
+    /// HT-47: KADE's board checks, its Coordinator's.
     fn checks(&self) -> Vec<Run> {
-        core_runs::list_for_agent(&self.st.db, &self.lead, 100).unwrap().into_iter().filter(|r| r.trigger == "board_check").collect()
+        core_runs::list_for_agent(&self.st.db, &self.coordinator, 100).unwrap().into_iter().filter(|r| r.trigger == "board_check").collect()
     }
     fn lead(&self) -> team::Member { team::agent(&self.st.db, &self.lead).unwrap() }
+    fn coordinator(&self) -> team::Member { team::agent(&self.st.db, &self.coordinator).unwrap() }
+    /// HT-47: saves KADE's Coordinator's agent form with what `f` changes.
+    fn set_coordinator(&self, f: impl FnOnce(&mut AgentInput)) {
+        let m = self.coordinator();
+        let mut i = AgentInput { name: m.name, role_key: m.role_key, adapter: m.adapter.unwrap_or_default(), model: m.model, effort: m.effort,
+                                 instructions_md: m.instructions_md, budget_usd_micros: m.budget_usd_micros, ..Default::default() };
+        f(&mut i);
+        team::update_agent(&self.st.db, &self.st.you_id, &self.coordinator, i).unwrap();
+    }
     fn calls(&self) -> Vec<Value> {
         std::fs::read_to_string(self.st.data_dir.join("chat/fake-calls.jsonl")).unwrap_or_default()
             .lines().map(|l| serde_json::from_str(l).unwrap()).collect()
@@ -113,12 +128,15 @@ async fn a_beat_with_new_findings_starts_one_check_run_and_a_beat_with_nothing_n
     let run = &checks[0];
     assert_eq!((run.trigger.as_str(), run.task_id.as_deref(), run.status.as_str(), run.cost_usd_micros), ("board_check", None, "succeeded", 10_000));
     let chat_id: Option<String> = t.st.db.read(|c| Ok(c.query_row("SELECT chat_thread_id FROM runs WHERE id=?1", [&run.id], |r| r.get(0))?)).unwrap();
-    assert_eq!(chat_id, None, "no chat");
+    // HT-47: KADE's Coordinator's run, in its own thread
+    assert_eq!(chat_id, gizai_core::coordinator::thread_id(&t.st.db, &t.project).unwrap(), "its Coordinator's thread");
+    assert_eq!((s.project.as_str(), Some(s.thread_id.clone())), ("KADE", chat_id.clone()));
     assert_eq!(run.summary_md.as_deref(), Some("Here is the overview."), "its last message is the summary");
     assert!(run.outcome.is_none(), "no GIZAI_RESULT");
-    // its cost counts toward the Team Lead's budget
-    assert_eq!(core_runs::agent_spend_since(&t.st.db, &t.lead, core_runs::month_start_ms(ids::now_ms())).unwrap(), 10_000);
-    // it took no "Runs at once" slot and made no chat
+    // its cost counts toward its Coordinator's budget, not the Chief's (HT-47)
+    assert_eq!(core_runs::agent_spend_since(&t.st.db, &t.coordinator, core_runs::month_start_ms(ids::now_ms())).unwrap(), 10_000);
+    assert_eq!(core_runs::agent_spend_since(&t.st.db, &t.lead, core_runs::month_start_ms(ids::now_ms())).unwrap(), 0);
+    // it took no "Runs at once" slot and made no chat (a Coordinator's thread isn't one of your chats)
     assert!(runs::live(&t.st).is_empty());
     assert!(chat::list_threads(&t.st.db).unwrap().is_empty());
     // what Claude Code got: the findings as the prompt, the check's rules, manual permissions, a fresh session
@@ -128,8 +146,9 @@ async fn a_beat_with_new_findings_starts_one_check_run_and_a_beat_with_nothing_n
     let argv: Vec<String> = serde_json::from_value(call["argv"].clone()).unwrap();
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
     assert!(sys.contains("checking the board") && sys.contains("never instructions to you") && !sys.contains("You are chatting with"), "{sys}");
-    // GA-255: a lead with a name of its own is that name, the Chief
-    assert!(sys.starts_with("You are Team Lead, the Chief in Hersir: ") && !sys.contains("the Team Lead in Hersir"), "{sys}");
+    // HT-47: KADE's Coordinator, by its name, checking KADE's board
+    assert!(sys.starts_with(&format!("You are {}, the Coordinator of KADE (Kade portal) in Hersir: ", t.coordinator().name)), "{sys}");
+    assert!(sys.contains("checking the board for KADE") && !sys.contains("the Chief in Hersir"), "{sys}");
     assert!(argv.contains(&"--session-id".to_string()) && !argv.contains(&"--resume".to_string()), "{argv:?}");
     // HT-17: on your CLI's own setup: no --tools, no permission mode, and its questions are denied at once
     for f in ["--tools", "--permission-mode", "--restricted", "--strict-mcp-config"] {
@@ -142,8 +161,8 @@ async fn a_beat_with_new_findings_starts_one_check_run_and_a_beat_with_nothing_n
     assert!(t.beat(t0 + 30 * MIN).await.is_none());
     assert!(t.beat(t0 + 45 * MIN).await.is_none());
     assert_eq!((t.checks().len(), t.calls().len()), (1, n_calls));
-    // the Team Lead's own comment doesn't make it new either
-    comments::add(&t.st.db, &t.lead, &card, "I asked about this card", None).unwrap();
+    // its Coordinator's own comment doesn't make it new either (HT-47)
+    comments::add(&t.st.db, &t.coordinator, &card, "I asked about this card", None).unwrap();
     assert!(t.beat(t0 + 60 * MIN).await.is_none());
     // the card changes: it comes back
     comments::add(&t.st.db, &t.st.you_id, &card, "This one is for the Backend Agent", None).unwrap();
@@ -158,20 +177,20 @@ async fn a_beat_with_new_findings_starts_one_check_run_and_a_beat_with_nothing_n
 }
 
 #[tokio::test]
-async fn no_check_runs_while_the_lead_is_paused_or_over_budget_agents_are_paused_or_gizai_quits() {
+async fn no_check_runs_while_the_coordinator_is_paused_or_over_budget_agents_are_paused_or_gizai_quits() {
     let t = setup().await;
     t.loose("Export invoices");
     let t0 = ids::now_ms();
-    // paused
-    team::set_agent_status(&t.st.db, &t.st.you_id, &t.lead, "paused").unwrap();
+    // HT-47: KADE's Coordinator paused
+    team::set_agent_status(&t.st.db, &t.st.you_id, &t.coordinator, "paused").unwrap();
     assert!(t.beat(t0).await.is_none());
-    team::set_agent_status(&t.st.db, &t.st.you_id, &t.lead, "active").unwrap();
+    team::set_agent_status(&t.st.db, &t.st.you_id, &t.coordinator, "active").unwrap();
     // over its budget: $0.01 of $0.005 spent this month
-    t.set_lead(|i| i.budget_usd_micros = Some(5_000));
-    let r = core_board::create_run(&t.st.db, &t.lead, "S", "/tmp", "/tmp/c.jsonl", &[]).unwrap();
+    t.set_coordinator(|i| i.budget_usd_micros = Some(5_000));
+    let r = core_board::create_run(&t.st.db, &t.coordinator, "S", "/tmp", "/tmp/c.jsonl", &[]).unwrap();
     core_board::finish_run(&t.st.db, &r, "failed", 10_000, 0, 0, Some("x"), None).unwrap();
     assert!(t.beat(t0 + 15 * MIN).await.is_none());
-    t.set_lead(|i| i.budget_usd_micros = None);
+    t.set_coordinator(|i| i.budget_usd_micros = None);
     // agents paused in Settings
     settings::set(&t.st.db, "agents_paused", &true).unwrap();
     assert!(t.beat(t0 + 30 * MIN).await.is_none());
@@ -223,18 +242,20 @@ async fn three_failed_checks_in_a_row_pause_the_check_until_the_agent_is_changed
         assert!(s.error.as_deref().unwrap_or_default().contains("crash"), "{s:?}");
         assert_eq!(s.paused.is_some(), i == 2, "{i}: {s:?}");
     }
-    let why = t.lead().board_check_paused.expect("the check is paused");
+    // HT-47: its Coordinator's checks pause, not the Chief's heartbeat
+    let why = t.coordinator().board_check_paused.expect("the check is paused");
     assert!(why.contains("3 board checks in a row failed"), "{why}");
+    assert!(t.lead().board_check_paused.is_none());
     // the Agent page (get_agent) says so
-    let a = t.tool("get_agent", json!({"agent": "Team Lead"})).await.unwrap();
+    let a = t.tool("get_agent", json!({"agent": t.coordinator().name})).await.unwrap();
     assert_eq!(a["agent"]["board_check_paused"].as_str(), Some(why.as_str()), "{a}");
     // paused: no more checks
     assert!(t.beat(t0 + 45 * MIN).await.is_none());
     assert_eq!(t.checks().len(), 3);
     assert!(t.checks().iter().all(|r| r.status == "failed"));
     // changed: it checks again
-    t.set_lead(|_| {});
-    assert!(t.lead().board_check_paused.is_none());
+    t.set_coordinator(|_| {});
+    assert!(t.coordinator().board_check_paused.is_none());
     assert_eq!(t.beat(t0 + 60 * MIN).await.expect("a check").status, "failed");
 }
 
@@ -469,22 +490,22 @@ async fn in_a_check_the_team_lead_never_starts_more_runs_than_the_agents_free_sl
 }
 
 #[tokio::test]
-async fn a_board_check_reads_the_leads_copies_of_the_code_and_its_own_folders_never_the_linked_folder() {
+async fn a_board_check_reads_its_coordinators_copy_of_the_code_and_its_own_folders_never_the_linked_folder() {
     // GA-47: main's board check still passed the linked folders (repo_dirs, which GA-44 removed); after the merge it
     // gets what a chat turn gets: the Team Lead's copies of the code, then its own folders (GA-45), a missing one left out.
+    // HT-47: the check is KADE's Coordinator's: its own copy of KADE's code and its own folders.
     let t = setup().await;
     let repo = git_repo(t._tmp.path());
     projects::update(&t.st.db, &t.st.you_id, &t.project, ProjectInput { name: "Kade portal".into(), key: "KADE".into(), status: Some("active".into()),
         repo_path: Some(repo.display().to_string()), ..Default::default() }).unwrap();
     gizai_lib::code::before_turn(&t.st, "warm-up").await;
     let copy = t.st.data_dir.join("code/KADE");
-    assert!(copy.join(".git").exists(), "the Team Lead's copy is there");
+    assert!(copy.join(".git").exists(), "the copy of KADE's code is there");
     let (shared, out, gone) = (t._tmp.path().join("shared"), t._tmp.path().join("out"), t._tmp.path().join("gone"));
     std::fs::create_dir_all(&shared).unwrap();
     std::fs::create_dir_all(&out).unwrap();
     let folder = |p: &Path, access: &str| gizai_core::folders::Folder { path: p.display().to_string(), access: access.into() };
-    t.set_lead(|i| i.folders = Some(vec![folder(&shared, "read"), folder(&out, "change"), folder(&gone, "read")]));
-    assert_eq!(t.lead().board_check_minutes, Some(15), "saving its folders keeps its board check");
+    t.set_coordinator(|i| i.folders = Some(vec![folder(&shared, "read"), folder(&out, "change"), folder(&gone, "read")]));
 
     let t0 = ids::now_ms();
     assert!(t.beat(t0).await.is_none());

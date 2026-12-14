@@ -212,7 +212,9 @@ const LABELS: &str = "SELECT tl.task_id, l.id, l.name, l.color FROM json_each(?1
          JOIN task_labels tl ON tl.task_id = j.value AND tl.deleted_at IS NULL
          JOIN labels l ON l.id = tl.label_id ORDER BY l.name";
 const CHAT_CARDS: &str = "SELECT t.id, t.identifier FROM json_each(?1) j JOIN tasks t ON t.id = j.value AND t.deleted_at IS NULL";
-const NOT_LEAD: &str = "(?2 IS NULL OR ch.actor_id IS NULL OR ch.actor_id <> ?2)";
+// HT-47: nor a project's Coordinator's change
+const NOT_LEAD: &str = "(ch.actor_id IS NULL OR ((?2 IS NULL OR ch.actor_id <> ?2)
+        AND ch.actor_id NOT IN (SELECT actor_id FROM agent_configs WHERE coordinator_of IS NOT NULL)))";
 const STAMP_OWN: &str = "SELECT ch.seq, ch.hlc FROM changes ch WHERE ch.row_id = ?1 AND {NOT_LEAD} ORDER BY ch.seq DESC LIMIT 1";
 const STAMP_COMMENTS: &str = "SELECT ch.seq, ch.hlc FROM comments m JOIN changes ch ON ch.row_id = m.id WHERE m.task_id = ?1 AND {NOT_LEAD}
                  ORDER BY ch.seq DESC LIMIT 1";
