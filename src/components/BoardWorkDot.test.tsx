@@ -18,7 +18,8 @@ const task = (n: number, more: Partial<Task> = {}): Task => ({
 } as Task);
 
 // HT-1 an agent works on it; HT-2 held with a reason; HT-3 both; HT-4 neither; HT-5 held without a reason; HT-6 held with
-// its question at the Chief; HT-7 an urgent held card with the agent's letters (the fullest top line)
+// its question at the Chief; HT-7 an urgent held card with the agent's letters (the fullest top line); HT-8 held with its
+// question at the Chief while an agent works on it
 const tasks = [
   task(1),
   task(2, { hold: "needs_decision", holdReason: "CSV or JSON?" }),
@@ -27,8 +28,9 @@ const tasks = [
   task(5, { hold: "needs_decision", holdReason: null }),
   task(6, { hold: "needs_decision", holdReason: "Which database?", withLead: true }),
   task(7, { hold: "question", holdReason: "Which port?", priority: 1, assigneeId: "fe", assigneeName: "Frontend Agent", assigneeKind: "agent" }),
+  task(8, { hold: "question", holdReason: "Which port?", withLead: true }),
 ];
-const working = new Map([["t1", "Frontend Agent"], ["t3", "QA Agent"]]);
+const working = new Map([["t1", "Frontend Agent"], ["t3", "QA Agent"], ["t8", "Backend Agent"]]);
 
 const card = (html: string, id: string) => {
   const at = html.indexOf(`data-card="${id}"`);
@@ -86,6 +88,24 @@ describe("the dot on the board's cards (HT-74)", () => {
     expect(t).toContain('<span class="badge live" title="Its question is with the Chief">Chief</span>');
     expect(t).not.toContain("work-dot hold");
     expect(t).not.toContain("On hold");
+  });
+
+  // without a dot the id keeps its own class: "dotted" moves the id's auto margin to the dot, and a top line with neither
+  // packs everything to the right (justify-content: flex-end), the id too
+  it("keeps the id in place on a held card whose question is with the Chief: no dot, so no 'dotted' either", () => {
+    expect(top(card(html, "HT-6"))).toMatch(/^<div class="top"><span class="id">HT-6<\/span><span class="badge live"/);
+  });
+
+  it("gives the id 'dotted' only when a dot follows it, on every card", () => {
+    for (const t of tasks) {
+      const line = top(card(html, t.identifier));
+      expect(line.includes('class="id dotted"'), t.identifier).toBe(dots(line) === 1);
+      if (dots(line)) expect(line, t.identifier).toContain(`<span class="id dotted">${t.identifier}</span><span class="work-dot `);
+    }
+  });
+
+  it("is green on a held card whose question is with the Chief while an agent works on it, beside its Chief badge", () => {
+    expect(top(card(html, "HT-8"))).toContain(`<span class="id dotted">HT-8</span>${live("Backend Agent")}<span class="badge live" title="Its question is with the Chief">Chief</span>`);
   });
 });
 

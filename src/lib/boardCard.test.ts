@@ -107,6 +107,16 @@ describe("the dot after a card's id (HT-74)", () => {
     expect(workDot({ hold: "needs_decision", holdReason: "CSV or JSON?" }, "QA Agent")).toEqual({ kind: "live", label: "QA Agent is working" });
   });
 
+  it("is none on a held card whose question is with the Chief, and green while an agent works on it (GA-70)", () => {
+    expect(workDot({ hold: "needs_decision", holdReason: "Which database?", withLead: true }, undefined)).toBeNull();
+    expect(workDot({ hold: "question", holdReason: null, withLead: true }, null)).toBeNull();
+    expect(workDot({ hold: "needs_decision", holdReason: "Which database?", withLead: true }, "Frontend Agent"))
+      .toEqual({ kind: "live", label: "Frontend Agent is working" });
+    // withLead false (or not set) is an ordinary hold: orange
+    expect(workDot({ hold: "needs_decision", holdReason: "Which database?", withLead: false }, undefined))
+      .toEqual({ kind: "hold", label: "On hold: Which database?" });
+  });
+
   it("is none when nobody works on the card and it isn't held", () => {
     expect(workDot({ hold: null, holdReason: null }, undefined)).toBeNull();
     expect(workDot({}, null)).toBeNull();
