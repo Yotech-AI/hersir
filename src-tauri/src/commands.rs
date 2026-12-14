@@ -104,9 +104,16 @@ pub async fn get_project(st: State<'_, AppState>, id: String) -> R<Project> { of
 #[tauri::command]
 pub async fn save_project<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: Option<String>, input: ProjectInput) -> R<String> {
     // GA-225: another team moves the project and its cards (`runs::update_project`).
-    let (out, moved) = off(&st, move |st| match id {
-        Some(id) => crate::runs::update_project(st, &st.you_id, &id, input).map(|moved| (id, moved)),
-        None => projects::create(&st.db, &st.you_id, input).map(|id| (id, false)),
+    let (out, moved) = off(&st, move |st| {
+        let saved = match id {
+            Some(id) => crate::runs::update_project(st, &st.you_id, &id, input).map(|moved| (id, moved)),
+            None => projects::create(&st.db, &st.you_id, input).map(|id| (id, false)),
+        };
+        // HT-44: a new project, or one back from archived, gets its Coordinator; it follows the project to its team
+        if let Ok((id, _)) = &saved {
+            crate::coordinator::after_save(st, &st.you_id, id);
+        }
+        saved
     }.map_err(e)).await?;
     changed(&app, "projects");
     if moved {

@@ -10,6 +10,7 @@ pub mod clis;
 // Hersir Cloud: signing in, the keys, Cloud Backup and Restore from Hersir Cloud (GA-359).
 pub mod cloud;
 pub mod code;
+pub mod coordinator;
 pub mod devdocs;
 pub mod docs_server;
 mod commands;
@@ -370,6 +371,8 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     if let Err(e) = gizai_core::memory::ensure_agent_folders(&db) {
         eprintln!("hersir: making the agents' memory folders failed: {e}");
     }
+    // HT-44: every project that isn't archived has its own Coordinator (once on upgrade: a second start makes none).
+    coordinator::at_start(&db, &seed.you_id);
     timed.part("the seed");
     // GA-211: first, whatever a previous Gizai (one that crashed, or was killed) left running in this data folder's slice
     // for agent runs ends: its runs' CLIs and what they started, a browser started detached too. Linux with the slice; a
