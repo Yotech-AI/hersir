@@ -272,7 +272,7 @@ Deleting notes (Archive instead), Hersir editing `~/.claude/CLAUDE.md` or other 
 
 Two features, five cards for HT, in this order. None adds a migration (the archive move is a one-time step at start with a setting, as GA-258 was), so the migration chain is untouched. Cards 2 and 3 change `src-tauri/src/chat.rs`: they go after the plan's chat.rs chain (HT-23) or rebase on it.
 
-### Feature 1: an AGENTS.md per repository
+### 6.1 Feature 1: an AGENTS.md per repository
 
 **Card 1. Hersir's own AGENTS.md** — To do, backend (docs only). Builds on nothing.
 - Moves the text of `CLAUDE.md` into `AGENTS.md`, adds the "Keeping this file" section (5.1, word for word), and folds in the lines from Memory the Chief pastes into the card (`Projects/HT`, the agents' `GA` and `HT` notes, `Lessons/Never write to the real CLI settings…`), each only if still true.
@@ -291,7 +291,7 @@ Two features, five cards for HT, in this order. None adds a migration (the archi
   - The Coordinator's heading: `## AGENTS.md ({own} of 10,000 characters)`, then the file; over the limit, after it: `(AGENTS.md is over its limit of 10,000 characters: plan a card that makes it shorter.)`
 - Acceptance: [ ] a run in a worktree with AGENTS.md has the line, one without has nothing new; [ ] a Gemini run's settings file names both files and keeps yours; [ ] a Coordinator's first turn has the file, the next only when it changed; [ ] the over-limit line shows at 10,001 characters of own text and not for a Boost block; [ ] tests with the fake CLIs; `cargo test --workspace`, `npm test`, `npm run build` pass.
 
-### Feature 2: Memory for the Chief only
+### 6.2 Feature 2: Memory for the Chief only
 
 **Card 3. Agents and Coordinators work without Memory** — To do, backend. Builds on card 2. Ship it in a release only after every active project's AGENTS.md card (6.3) is merged [I].
 - Card runs, Coordinators' turns, board checks and looks at questions get no Memory block (`runs.rs:1541`, `chat.rs:1489`, `:2383-2386`, `:2838`); only the Chief's do.
