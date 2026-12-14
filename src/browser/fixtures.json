@@ -1,884 +1,6 @@
 {
   "about": "Written by crates/gizai-core/examples/fixtures.rs from the demo data: cargo run -p gizai-core --example demo -- <dir>, then cargo run -p gizai-core --example fixtures -- <dir> src/browser/fixtures.json. The browser mode (npm run browser) answers Tauri commands from it.",
   "commands": {
-    "agent_cli_tools": {
-      "$answers": {
-        "01a1b19a-2fda-749f-abb5-da4dc775f938": {
-          "browser": {
-            "disabled": null,
-            "lastRun": null,
-            "needs": {
-              "browser": "/usr/bin/chromium",
-              "browserName": "Chromium",
-              "missing": [],
-              "node": "/usr/bin/node",
-              "nodeVersion": "v24.9.0",
-              "npx": "/usr/bin/npx"
-            },
-            "risk": "unknown",
-            "summary": "Its tools aren't listed yet: List tools in Settings → MCP servers shows them.",
-            "tools": [],
-            "version": "1.10.1"
-          },
-          "builtin": {
-            "canAsk": true,
-            "slash": null,
-            "source": "Hersir's catalog: after its first run, or Ask Claude Code again, it shows the tools Claude Code itself reports.",
-            "tools": [
-              {
-                "description": "Searches the web. Results are untrusted text, and the search terms leave your computer.",
-                "group": "web",
-                "how": "web",
-                "id": "WebSearch",
-                "label": "Web search",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Reads web pages, any or only the domains you list. Pages are untrusted, and an address can carry data out.",
-                "group": "web",
-                "how": "web",
-                "id": "WebFetch",
-                "label": "Fetch web pages",
-                "note": "",
-                "reported": false,
-                "risk": "high"
-              },
-              {
-                "description": "Reads files in its worktree and its folders.",
-                "group": "files",
-                "how": "always",
-                "id": "Read",
-                "label": "Read files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Finds files by name pattern.",
-                "group": "files",
-                "how": "always",
-                "id": "Glob",
-                "label": "Find files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Searches file contents.",
-                "group": "files",
-                "how": "always",
-                "id": "Grep",
-                "label": "Search in files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Changes files in its worktree and read-and-change folders.",
-                "group": "files",
-                "how": "elsewhere",
-                "id": "Edit",
-                "label": "Edit files",
-                "note": "On through the permission mode (Permissions → Permission mode).",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Creates or overwrites files in its worktree and read-and-change folders.",
-                "group": "files",
-                "how": "elsewhere",
-                "id": "Write",
-                "label": "Write files",
-                "note": "On through the permission mode (Permissions → Permission mode).",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Runs shell commands.",
-                "group": "commands",
-                "how": "elsewhere",
-                "id": "Bash",
-                "label": "Run commands",
-                "note": "Only the commands under Permissions → Allowed commands.",
-                "reported": false,
-                "risk": "high"
-              },
-              {
-                "description": "Hands part of the work to a subagent with the same permissions. Each subagent costs more.",
-                "group": "agents",
-                "how": "always",
-                "id": "Task",
-                "label": "Subagents",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Keeps its own list of steps for the run.",
-                "group": "planning",
-                "how": "always",
-                "id": "TodoWrite",
-                "label": "To-do list",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Asks you to pick an answer.",
-                "group": "planning",
-                "how": "off",
-                "id": "AskUserQuestion",
-                "label": "Ask you a question",
-                "note": "A headless run can't ask: the agent asks in its result line (needs_decision) instead.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Lets the agent run your slash commands and skills, like /design, including those from plugins; they can steer the run.",
-                "group": "other",
-                "how": "slash",
-                "id": "SlashCommand",
-                "label": "Slash commands and skills",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Lets the agent run your slash commands and skills, like /design, including those from plugins; they can steer the run.",
-                "group": "other",
-                "how": "slash",
-                "id": "Skill",
-                "label": "Slash commands and skills",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              }
-            ]
-          },
-          "kind": "claude_code",
-          "saved": {
-            "builtin": [],
-            "fetchDomains": [],
-            "insecureCerts": false,
-            "screenshots": false,
-            "slashCommands": false,
-            "webFetch": false,
-            "webSearch": false
-          },
-          "web": {
-            "domains": null,
-            "fetch": null,
-            "search": null
-          }
-        },
-        "01a1b19a-2fdb-7054-a275-adacd0076364": {
-          "browser": {
-            "disabled": null,
-            "lastRun": {
-              "at": 1793970234454,
-              "status": "connected"
-            },
-            "needs": {
-              "browser": "/usr/bin/chromium",
-              "browserName": "Chromium",
-              "missing": [],
-              "node": "/usr/bin/node",
-              "nodeVersion": "v24.9.0",
-              "npx": "/usr/bin/npx"
-            },
-            "risk": "unknown",
-            "summary": "Its tools aren't listed yet: List tools in Settings → MCP servers shows them.",
-            "tools": [],
-            "version": "1.10.1"
-          },
-          "builtin": {
-            "canAsk": true,
-            "slash": null,
-            "source": "Hersir's catalog: after its first run, or Ask Claude Code again, it shows the tools Claude Code itself reports.",
-            "tools": [
-              {
-                "description": "Searches the web. Results are untrusted text, and the search terms leave your computer.",
-                "group": "web",
-                "how": "web",
-                "id": "WebSearch",
-                "label": "Web search",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Reads web pages, any or only the domains you list. Pages are untrusted, and an address can carry data out.",
-                "group": "web",
-                "how": "web",
-                "id": "WebFetch",
-                "label": "Fetch web pages",
-                "note": "",
-                "reported": false,
-                "risk": "high"
-              },
-              {
-                "description": "Reads files in its worktree and its folders.",
-                "group": "files",
-                "how": "always",
-                "id": "Read",
-                "label": "Read files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Finds files by name pattern.",
-                "group": "files",
-                "how": "always",
-                "id": "Glob",
-                "label": "Find files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Searches file contents.",
-                "group": "files",
-                "how": "always",
-                "id": "Grep",
-                "label": "Search in files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Changes files in its worktree and read-and-change folders.",
-                "group": "files",
-                "how": "elsewhere",
-                "id": "Edit",
-                "label": "Edit files",
-                "note": "On through the permission mode (Permissions → Permission mode).",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Creates or overwrites files in its worktree and read-and-change folders.",
-                "group": "files",
-                "how": "elsewhere",
-                "id": "Write",
-                "label": "Write files",
-                "note": "On through the permission mode (Permissions → Permission mode).",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Runs shell commands.",
-                "group": "commands",
-                "how": "elsewhere",
-                "id": "Bash",
-                "label": "Run commands",
-                "note": "Only the commands under Permissions → Allowed commands.",
-                "reported": false,
-                "risk": "high"
-              },
-              {
-                "description": "Hands part of the work to a subagent with the same permissions. Each subagent costs more.",
-                "group": "agents",
-                "how": "always",
-                "id": "Task",
-                "label": "Subagents",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Keeps its own list of steps for the run.",
-                "group": "planning",
-                "how": "always",
-                "id": "TodoWrite",
-                "label": "To-do list",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Asks you to pick an answer.",
-                "group": "planning",
-                "how": "off",
-                "id": "AskUserQuestion",
-                "label": "Ask you a question",
-                "note": "A headless run can't ask: the agent asks in its result line (needs_decision) instead.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Lets the agent run your slash commands and skills, like /design, including those from plugins; they can steer the run.",
-                "group": "other",
-                "how": "slash",
-                "id": "SlashCommand",
-                "label": "Slash commands and skills",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Lets the agent run your slash commands and skills, like /design, including those from plugins; they can steer the run.",
-                "group": "other",
-                "how": "slash",
-                "id": "Skill",
-                "label": "Slash commands and skills",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              }
-            ]
-          },
-          "kind": "claude_code",
-          "saved": {
-            "builtin": [],
-            "fetchDomains": [],
-            "insecureCerts": false,
-            "screenshots": true,
-            "slashCommands": false,
-            "webFetch": false,
-            "webSearch": false
-          },
-          "web": {
-            "domains": null,
-            "fetch": null,
-            "search": null
-          }
-        },
-        "01a1b19a-2fdc-720e-b0ee-f42375b36a34": {
-          "browser": {
-            "disabled": null,
-            "lastRun": null,
-            "needs": {
-              "browser": "/usr/bin/chromium",
-              "browserName": "Chromium",
-              "missing": [],
-              "node": "/usr/bin/node",
-              "nodeVersion": "v24.9.0",
-              "npx": "/usr/bin/npx"
-            },
-            "risk": "unknown",
-            "summary": "Its tools aren't listed yet: List tools in Settings → MCP servers shows them.",
-            "tools": [],
-            "version": "1.10.1"
-          },
-          "builtin": {
-            "canAsk": true,
-            "slash": null,
-            "source": "Hersir's catalog: after its first run, or Ask Claude Code again, it shows the tools Claude Code itself reports.",
-            "tools": [
-              {
-                "description": "Searches the web. Results are untrusted text, and the search terms leave your computer.",
-                "group": "web",
-                "how": "web",
-                "id": "WebSearch",
-                "label": "Web search",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Reads web pages, any or only the domains you list. Pages are untrusted, and an address can carry data out.",
-                "group": "web",
-                "how": "web",
-                "id": "WebFetch",
-                "label": "Fetch web pages",
-                "note": "",
-                "reported": false,
-                "risk": "high"
-              },
-              {
-                "description": "Reads files in its worktree and its folders.",
-                "group": "files",
-                "how": "always",
-                "id": "Read",
-                "label": "Read files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Finds files by name pattern.",
-                "group": "files",
-                "how": "always",
-                "id": "Glob",
-                "label": "Find files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Searches file contents.",
-                "group": "files",
-                "how": "always",
-                "id": "Grep",
-                "label": "Search in files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Changes files in its worktree and read-and-change folders.",
-                "group": "files",
-                "how": "elsewhere",
-                "id": "Edit",
-                "label": "Edit files",
-                "note": "On through the permission mode (Permissions → Permission mode).",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Creates or overwrites files in its worktree and read-and-change folders.",
-                "group": "files",
-                "how": "elsewhere",
-                "id": "Write",
-                "label": "Write files",
-                "note": "On through the permission mode (Permissions → Permission mode).",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Runs shell commands.",
-                "group": "commands",
-                "how": "elsewhere",
-                "id": "Bash",
-                "label": "Run commands",
-                "note": "Only the commands under Permissions → Allowed commands.",
-                "reported": false,
-                "risk": "high"
-              },
-              {
-                "description": "Hands part of the work to a subagent with the same permissions. Each subagent costs more.",
-                "group": "agents",
-                "how": "always",
-                "id": "Task",
-                "label": "Subagents",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Keeps its own list of steps for the run.",
-                "group": "planning",
-                "how": "always",
-                "id": "TodoWrite",
-                "label": "To-do list",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Asks you to pick an answer.",
-                "group": "planning",
-                "how": "off",
-                "id": "AskUserQuestion",
-                "label": "Ask you a question",
-                "note": "A headless run can't ask: the agent asks in its result line (needs_decision) instead.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Lets the agent run your slash commands and skills, like /design, including those from plugins; they can steer the run.",
-                "group": "other",
-                "how": "slash",
-                "id": "SlashCommand",
-                "label": "Slash commands and skills",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Lets the agent run your slash commands and skills, like /design, including those from plugins; they can steer the run.",
-                "group": "other",
-                "how": "slash",
-                "id": "Skill",
-                "label": "Slash commands and skills",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              }
-            ]
-          },
-          "kind": "claude_code",
-          "saved": {
-            "builtin": [],
-            "fetchDomains": [],
-            "insecureCerts": false,
-            "screenshots": false,
-            "slashCommands": false,
-            "webFetch": false,
-            "webSearch": false
-          },
-          "web": {
-            "domains": null,
-            "fetch": null,
-            "search": null
-          }
-        },
-        "01a1b19a-2fde-77bf-b80e-d5dcbcbc10b7": {
-          "browser": {
-            "disabled": null,
-            "lastRun": {
-              "at": 1793973834454,
-              "status": "connected"
-            },
-            "needs": {
-              "browser": "/usr/bin/chromium",
-              "browserName": "Chromium",
-              "missing": [],
-              "node": "/usr/bin/node",
-              "nodeVersion": "v24.9.0",
-              "npx": "/usr/bin/npx"
-            },
-            "risk": "unknown",
-            "summary": "Its tools aren't listed yet: List tools in Settings → MCP servers shows them.",
-            "tools": [],
-            "version": "1.10.1"
-          },
-          "builtin": {
-            "canAsk": true,
-            "slash": null,
-            "source": "Hersir's catalog: after its first run, or Ask Claude Code again, it shows the tools Claude Code itself reports.",
-            "tools": [
-              {
-                "description": "Searches the web. Results are untrusted text, and the search terms leave your computer.",
-                "group": "web",
-                "how": "web",
-                "id": "WebSearch",
-                "label": "Web search",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Reads web pages, any or only the domains you list. Pages are untrusted, and an address can carry data out.",
-                "group": "web",
-                "how": "web",
-                "id": "WebFetch",
-                "label": "Fetch web pages",
-                "note": "",
-                "reported": false,
-                "risk": "high"
-              },
-              {
-                "description": "Reads files in its worktree and its folders.",
-                "group": "files",
-                "how": "always",
-                "id": "Read",
-                "label": "Read files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Finds files by name pattern.",
-                "group": "files",
-                "how": "always",
-                "id": "Glob",
-                "label": "Find files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Searches file contents.",
-                "group": "files",
-                "how": "always",
-                "id": "Grep",
-                "label": "Search in files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Changes files in its worktree and read-and-change folders.",
-                "group": "files",
-                "how": "elsewhere",
-                "id": "Edit",
-                "label": "Edit files",
-                "note": "On through the permission mode (Permissions → Permission mode).",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Creates or overwrites files in its worktree and read-and-change folders.",
-                "group": "files",
-                "how": "elsewhere",
-                "id": "Write",
-                "label": "Write files",
-                "note": "On through the permission mode (Permissions → Permission mode).",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Runs shell commands.",
-                "group": "commands",
-                "how": "elsewhere",
-                "id": "Bash",
-                "label": "Run commands",
-                "note": "Only the commands under Permissions → Allowed commands.",
-                "reported": false,
-                "risk": "high"
-              },
-              {
-                "description": "Hands part of the work to a subagent with the same permissions. Each subagent costs more.",
-                "group": "agents",
-                "how": "always",
-                "id": "Task",
-                "label": "Subagents",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Keeps its own list of steps for the run.",
-                "group": "planning",
-                "how": "always",
-                "id": "TodoWrite",
-                "label": "To-do list",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Asks you to pick an answer.",
-                "group": "planning",
-                "how": "off",
-                "id": "AskUserQuestion",
-                "label": "Ask you a question",
-                "note": "A headless run can't ask: the agent asks in its result line (needs_decision) instead.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Lets the agent run your slash commands and skills, like /design, including those from plugins; they can steer the run.",
-                "group": "other",
-                "how": "slash",
-                "id": "SlashCommand",
-                "label": "Slash commands and skills",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Lets the agent run your slash commands and skills, like /design, including those from plugins; they can steer the run.",
-                "group": "other",
-                "how": "slash",
-                "id": "Skill",
-                "label": "Slash commands and skills",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              }
-            ]
-          },
-          "kind": "claude_code",
-          "saved": {
-            "builtin": [],
-            "fetchDomains": [],
-            "insecureCerts": false,
-            "screenshots": true,
-            "slashCommands": false,
-            "webFetch": false,
-            "webSearch": false
-          },
-          "web": {
-            "domains": null,
-            "fetch": null,
-            "search": null
-          }
-        },
-        "null": {
-          "browser": {
-            "disabled": null,
-            "lastRun": null,
-            "needs": {
-              "browser": "/usr/bin/chromium",
-              "browserName": "Chromium",
-              "missing": [],
-              "node": "/usr/bin/node",
-              "nodeVersion": "v24.9.0",
-              "npx": "/usr/bin/npx"
-            },
-            "risk": "unknown",
-            "summary": "Its tools aren't listed yet: List tools in Settings → MCP servers shows them.",
-            "tools": [],
-            "version": "1.10.1"
-          },
-          "builtin": {
-            "canAsk": true,
-            "slash": null,
-            "source": "Hersir's catalog: after its first run, or Ask Claude Code again, it shows the tools Claude Code itself reports.",
-            "tools": [
-              {
-                "description": "Searches the web. Results are untrusted text, and the search terms leave your computer.",
-                "group": "web",
-                "how": "web",
-                "id": "WebSearch",
-                "label": "Web search",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Reads web pages, any or only the domains you list. Pages are untrusted, and an address can carry data out.",
-                "group": "web",
-                "how": "web",
-                "id": "WebFetch",
-                "label": "Fetch web pages",
-                "note": "",
-                "reported": false,
-                "risk": "high"
-              },
-              {
-                "description": "Reads files in its worktree and its folders.",
-                "group": "files",
-                "how": "always",
-                "id": "Read",
-                "label": "Read files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Finds files by name pattern.",
-                "group": "files",
-                "how": "always",
-                "id": "Glob",
-                "label": "Find files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Searches file contents.",
-                "group": "files",
-                "how": "always",
-                "id": "Grep",
-                "label": "Search in files",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Changes files in its worktree and read-and-change folders.",
-                "group": "files",
-                "how": "elsewhere",
-                "id": "Edit",
-                "label": "Edit files",
-                "note": "On through the permission mode (Permissions → Permission mode).",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Creates or overwrites files in its worktree and read-and-change folders.",
-                "group": "files",
-                "how": "elsewhere",
-                "id": "Write",
-                "label": "Write files",
-                "note": "On through the permission mode (Permissions → Permission mode).",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Runs shell commands.",
-                "group": "commands",
-                "how": "elsewhere",
-                "id": "Bash",
-                "label": "Run commands",
-                "note": "Only the commands under Permissions → Allowed commands.",
-                "reported": false,
-                "risk": "high"
-              },
-              {
-                "description": "Hands part of the work to a subagent with the same permissions. Each subagent costs more.",
-                "group": "agents",
-                "how": "always",
-                "id": "Task",
-                "label": "Subagents",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Keeps its own list of steps for the run.",
-                "group": "planning",
-                "how": "always",
-                "id": "TodoWrite",
-                "label": "To-do list",
-                "note": "Claude Code uses it without asking.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Asks you to pick an answer.",
-                "group": "planning",
-                "how": "off",
-                "id": "AskUserQuestion",
-                "label": "Ask you a question",
-                "note": "A headless run can't ask: the agent asks in its result line (needs_decision) instead.",
-                "reported": false,
-                "risk": "low"
-              },
-              {
-                "description": "Lets the agent run your slash commands and skills, like /design, including those from plugins; they can steer the run.",
-                "group": "other",
-                "how": "slash",
-                "id": "SlashCommand",
-                "label": "Slash commands and skills",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              },
-              {
-                "description": "Lets the agent run your slash commands and skills, like /design, including those from plugins; they can steer the run.",
-                "group": "other",
-                "how": "slash",
-                "id": "Skill",
-                "label": "Slash commands and skills",
-                "note": "",
-                "reported": false,
-                "risk": "medium"
-              }
-            ]
-          },
-          "kind": "claude_code",
-          "saved": null,
-          "web": {
-            "domains": null,
-            "fetch": null,
-            "search": null
-          }
-        }
-      },
-      "$by": "agentId"
-    },
-    "agent_mcp": {
-      "$answers": {
-        "01a1b19a-2fda-749f-abb5-da4dc775f938": {
-          "disabled": null,
-          "servers": [],
-          "warning": null
-        },
-        "01a1b19a-2fdb-7054-a275-adacd0076364": {
-          "disabled": null,
-          "servers": [],
-          "warning": null
-        },
-        "01a1b19a-2fdc-720e-b0ee-f42375b36a34": {
-          "disabled": null,
-          "servers": [],
-          "warning": null
-        },
-        "01a1b19a-2fde-77bf-b80e-d5dcbcbc10b7": {
-          "disabled": null,
-          "servers": [],
-          "warning": null
-        }
-      },
-      "$by": "agentId"
-    },
     "agent_runs": {
       "$answers": {
         "01a1b19a-2fda-749f-abb5-da4dc775f938": [],
@@ -1500,26 +622,6 @@
       "email": null,
       "hasToken": false
     },
-    "browser_entry": {
-      "command": "npx -y chrome-devtools-mcp@1.10.1 --headless --isolated --no-usage-statistics --no-performance-crux --executablePath=/usr/bin/chromium",
-      "id": "chrome-devtools",
-      "listed": null,
-      "needs": {
-        "browser": "/usr/bin/chromium",
-        "browserName": "Chromium",
-        "missing": [],
-        "node": "/usr/bin/node",
-        "nodeVersion": "v24.9.0",
-        "npx": "/usr/bin/npx"
-      },
-      "problem": null,
-      "program": "",
-      "usedBy": [
-        "Frontend Agent",
-        "QA Agent"
-      ],
-      "version": "1.10.1"
-    },
     "card_changes": {
       "$answers": {
         "01a1b19a-2be7-7753-b1c5-51e9c36c3a66": {
@@ -1761,9 +863,6 @@
       "sharesMemoryWith": null,
       "status": "active",
       "title": null,
-      "tools": {
-        "mcp": []
-      },
       "useMemory": true,
       "wakeup": "manual"
     },
@@ -1910,9 +1009,6 @@
           "sharesMemoryWith": null,
           "status": "active",
           "title": null,
-          "tools": {
-            "mcp": []
-          },
           "useMemory": true,
           "wakeup": "manual"
         },
@@ -1991,15 +1087,6 @@
           "sharesMemoryWith": null,
           "status": "active",
           "title": null,
-          "tools": {
-            "mcp": [
-              {
-                "on": true,
-                "serverId": "chrome-devtools",
-                "toolsOff": []
-              }
-            ]
-          },
           "useMemory": true,
           "wakeup": "manual"
         },
@@ -2078,9 +1165,6 @@
           "sharesMemoryWith": null,
           "status": "active",
           "title": null,
-          "tools": {
-            "mcp": []
-          },
           "useMemory": true,
           "wakeup": "manual"
         },
@@ -2163,15 +1247,6 @@
           "sharesMemoryWith": null,
           "status": "active",
           "title": null,
-          "tools": {
-            "mcp": [
-              {
-                "on": true,
-                "serverId": "chrome-devtools",
-                "toolsOff": []
-              }
-            ]
-          },
           "useMemory": true,
           "wakeup": "manual"
         }
@@ -2887,9 +1962,6 @@
               "sharesMemoryWith": null,
               "status": "active",
               "title": null,
-              "tools": {
-                "mcp": []
-              },
               "useMemory": true,
               "wakeup": null
             },
@@ -2968,9 +2040,6 @@
               "sharesMemoryWith": null,
               "status": "active",
               "title": null,
-              "tools": {
-                "mcp": []
-              },
               "useMemory": true,
               "wakeup": "manual"
             },
@@ -3049,15 +2118,6 @@
               "sharesMemoryWith": null,
               "status": "active",
               "title": null,
-              "tools": {
-                "mcp": [
-                  {
-                    "on": true,
-                    "serverId": "chrome-devtools",
-                    "toolsOff": []
-                  }
-                ]
-              },
               "useMemory": true,
               "wakeup": "manual"
             },
@@ -3140,15 +2200,6 @@
               "sharesMemoryWith": null,
               "status": "active",
               "title": null,
-              "tools": {
-                "mcp": [
-                  {
-                    "on": true,
-                    "serverId": "chrome-devtools",
-                    "toolsOff": []
-                  }
-                ]
-              },
               "useMemory": true,
               "wakeup": "manual"
             },
@@ -3216,9 +2267,6 @@
               "sharesMemoryWith": null,
               "status": "active",
               "title": null,
-              "tools": {
-                "mcp": []
-              },
               "useMemory": true,
               "wakeup": "manual"
             }
@@ -3409,9 +2457,6 @@
               "sharesMemoryWith": null,
               "status": "active",
               "title": null,
-              "tools": {
-                "mcp": []
-              },
               "useMemory": true,
               "wakeup": null
             },
@@ -3490,9 +2535,6 @@
               "sharesMemoryWith": null,
               "status": "active",
               "title": null,
-              "tools": {
-                "mcp": []
-              },
               "useMemory": true,
               "wakeup": "manual"
             },
@@ -3571,15 +2613,6 @@
               "sharesMemoryWith": null,
               "status": "active",
               "title": null,
-              "tools": {
-                "mcp": [
-                  {
-                    "on": true,
-                    "serverId": "chrome-devtools",
-                    "toolsOff": []
-                  }
-                ]
-              },
               "useMemory": true,
               "wakeup": "manual"
             },
@@ -3662,15 +2695,6 @@
               "sharesMemoryWith": null,
               "status": "active",
               "title": null,
-              "tools": {
-                "mcp": [
-                  {
-                    "on": true,
-                    "serverId": "chrome-devtools",
-                    "toolsOff": []
-                  }
-                ]
-              },
               "useMemory": true,
               "wakeup": "manual"
             },
@@ -3738,9 +2762,6 @@
               "sharesMemoryWith": null,
               "status": "active",
               "title": null,
-              "tools": {
-                "mcp": []
-              },
               "useMemory": true,
               "wakeup": "manual"
             }
@@ -4154,7 +3175,6 @@
         "name": "qa"
       }
     ],
-    "list_mcp_servers": [],
     "list_old_worktrees": [],
     "list_projects": [
       {
