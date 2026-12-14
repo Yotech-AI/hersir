@@ -338,13 +338,18 @@ fn task_fields(cx: &Cx, t: &Task, max_run: i64, now: i64) -> Result<Value, Strin
 
 fn agent_json(cx: &Cx, m: &team::Member, live: &[crate::runs::LiveRun]) -> Value {
     let spent = runs::agent_spend_since(cx.db(), &m.actor_id, runs::month_start_ms(ids::now_ms())).unwrap_or(0);
-    json!({
+    let mut v = json!({
         "id": m.actor_id, "name": m.name, "role": m.role_key, "title": m.title, "status": m.status,
         "columns": gizai_core::columns::of_agent(cx.db(), &m.actor_id).unwrap_or_default(), "model": m.model, "effort": m.effort, "cards_at_once": m.max_runs, "chat": m.chat_enabled,
         "working": live.iter().any(|r| r.agent_id == m.actor_id),
         "spent_this_month_usd": usd(spent), "monthly_budget_usd": m.budget_usd_micros.map(usd),
         "board_check_minutes": m.board_check_minutes, "board_check_paused": m.board_check_paused,
-    })
+    });
+    // HT-44: a Coordinator, with the project it coordinates (its key)
+    if let Some(p) = m.coordinator_of.as_deref() {
+        v["coordinates"] = json!(gizai_core::projects::get(cx.db(), p).map(|p| p.key).unwrap_or_else(|_| p.to_string()));
+    }
+    v
 }
 
 /// The agents, of one team when `team` is given (GA-225); with more than one team each says its team.

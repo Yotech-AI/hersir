@@ -549,6 +549,8 @@ pub(crate) async fn create_project(cx: &Cx<'_>, a: &Args) -> Result<Value, Strin
         default_branch: a.opt("default_branch"), color: a.opt("color"), repo_url: a.opt(repository_arg(a)), team_id, ..Default::default()
     }).map_err(err)?;
     cx.changed("projects");
+    // HT-44: a new project gets its Coordinator
+    crate::coordinator::after_save(cx.st, &cx.st.you_id, &id);
     let p = projects::get(cx.db(), &id).map_err(err)?;
     let label = format!("{} ({})", p.name, p.key);
     Ok(json!({"ok": true, "project": {"id": p.id, "key": p.key, "name": p.name, "number": p.number, "team": p.team_name},
@@ -653,6 +655,8 @@ pub(crate) async fn update_project(cx: &Cx<'_>, a: &Args) -> Result<Value, Strin
         return Err(if moves { super::refused_after("update_project", &tool) } else { cx.keep("update_project", a, &tool) });
     }
     let moved = crate::runs::update_project(cx.st, cx.actor, &cur.id, input).map_err(err)?;
+    // HT-44: back from archived, it gets its Coordinator again; its Coordinator follows it to its team
+    crate::coordinator::after_save(cx.st, &cx.st.you_id, &cur.id);
     cx.changed("projects");
     if moved {
         // Its cards are in the new team's columns: that team's agents may take those in its Auto columns.
@@ -1242,7 +1246,12 @@ pub(crate) async fn ask_you(cx: &Cx<'_>, name: &str, a: &Args) -> Result<Value, 
     // What waits for the user's OK here; with Auto nothing does, but the chat it writes in still gets this chat's mark.
     let outside = cx.outside(name, a).await?;
     let mark = if outside.is_none() && crate::chat::outside_auto(cx.st) { cx.marked() } else { outside.clone() };
-    let asked = crate::chat::ask(cx.st, cx.actor, &new, mark.as_deref())?;
+    // HT-44: a Coordinator asks in its own thread: its turns post nothing in the main chat (HT-45 hands that on)
+    let own = cx.thread.filter(|t| gizai_core::coordinator::thread_project(cx.db(), t).ok().flatten().is_some());
+    let asked = match own {
+        Some(t) => crate::chat::ask_in(cx.st, cx.actor, t, &new, mark.as_deref())?,
+        None => crate::chat::ask(cx.st, cx.actor, &new, mark.as_deref())?,
+    };
     let item = &asked.item;
     if let Some(tool) = outside.as_deref().filter(|_| asked.marked) {
         crate::chat::marked_from_chat(cx.st, &item.thread_id, tool);

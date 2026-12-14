@@ -425,7 +425,7 @@ fn came_from(c: &Connection, task_id: &str, t: &TaskRow) -> Result<Option<(Strin
 fn allowed(role: &str, outcome: &str) -> bool {
     match role {
         "qa" => matches!(outcome, "qa_pass" | "qa_fail" | "needs_decision"),
-        "lead" => outcome == "needs_decision",
+        "lead" | "coordinator" => outcome == "needs_decision",
         "devops" => matches!(outcome, "ready_for_testing" | "deployed" | "needs_decision"),
         _ => matches!(outcome, "ready_for_testing" | "needs_decision"),
     }
