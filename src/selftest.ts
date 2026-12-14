@@ -813,11 +813,12 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
   const tipFocuses = pressFocuses(footEl.querySelector(".composer-hint > span")!);
   const edgeFocuses = pressFocuses(boxEl);
   const rowFocuses = !!rowEl && pressFocuses(rowEl);
-  // Back from the board: the empty box opens at the same height, and a second later it still is.
+  // Back from the board: the empty box opens at the same height, and a second later it still is. (The board's own text box
+  // is a .composer-box too, so the chat's is waited for by its own class.)
   window.location.hash = "#/board";
   const left = !!(await waitFor(() => (document.querySelector(".composer-tall") ? null : true), 4000));
   window.location.hash = "#/chat";
-  const backAgain = await waitFor(composer, 5000);
+  const backAgain = await waitFor(() => document.querySelector(".composer-tall .cm-content"), 5000);
   const back = { first: backAgain ? tallBoxHeight() : NaN, later: NaN };
   await sleep(1000);
   back.later = tallBoxHeight();
