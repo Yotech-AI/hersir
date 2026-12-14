@@ -3,6 +3,8 @@
 // one box: a Markdown editor without a toolbar (@ links an item), and under the text a row with + (add files, or link an item;
 // a drop on the Chat page adds files too, and so does an image pasted into the text), the tips, Runs on (the coding CLI the
 // chat's answers run on) and Send, or Stop while the Chief answers.
+// HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
+// the pill with their count and up and down (components/chat/WaitingForYou.tsx).
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Paperclip, Pencil, Plus, Square, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -24,7 +26,8 @@ import { MessageGroup, UserBubble } from "./ChatMessage";
 import { PendingActions } from "./PendingActions";
 import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
-import { useWaitingItems } from "../../lib/waiting";
+import { blockAttr, nextStep, useWaiting, useWaitingItems } from "../../lib/waiting";
+import { WaitingForYou, WaitingPill } from "./WaitingForYou";
 import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
 import { useChat } from "./useChat";
@@ -258,6 +261,20 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   const pinned = useRef(true);
   const paused = agent.status !== "active";
   const ws = useWorkspace();
+  // HT-12: everything that waits for you, at the end of the chat you write in (not an earlier one), and the block up and
+  // down above the text box are at
+  const waitingList = useWaiting(!readOnly && !!threadId);
+  const waits = readOnly || !threadId ? [] : waitingList ?? [];
+  const [waitStep, setWaitStep] = useState(0);
+  const waitAt = Math.min(waitStep, Math.max(0, waits.length - 1));
+  const toWaiting = (to: number) => {
+    const at = nextStep(to, 0, waits.length);
+    setWaitStep(at);
+    const block = scroller.current?.querySelector<HTMLElement>(`[${blockAttr}="${at}"]`);
+    if (!block) return;
+    pinned.current = false;
+    if (typeof block.scrollIntoView === "function") block.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
 
   // The CLIs are asked once per chat page: finding their programs asks your login shell.
   useEffect(() => { let alive = true; chatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
@@ -266,7 +283,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   useLayoutEffect(() => {
     const s = scroller.current;
     if (s && pinned.current) s.scrollTop = s.scrollHeight;
-  }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size]);
+  }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, waits.length]);
   // GA-398: on the phone the conversation gets shorter when the keyboard comes up; at the bottom, it stays there.
   const phone = usePhoneLayout();
   useEffect(() => {
@@ -331,6 +348,15 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     } finally {
       setBusy(false);
     }
+  };
+
+  // HT-12: a ready answer on a block under Waiting for you: it goes as written, as the answer to that item; what is in the
+  // box stays for a next message. Throws when it can't go, so the block says why.
+  const answerItem = async (itemId: string, text: string) => {
+    if (!threadId) return;
+    await sendChat(threadId, text, null, [], itemId);
+    if (!working) setWorking(true);
+    pinned.current = true;
   };
 
   // In an earlier chat only Claude Desktop's messages can still go: it writes in a chat of its own.
@@ -607,6 +633,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
           )}
           {callsUnder("")}
           {queueBits}
+          <WaitingForYou list={waits} step={waitAt} you={youId} onAnswer={answerItem} />
         </div>
       </div>
       {readOnly && sendError && (
@@ -628,6 +655,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
               <div className="chat-banner outside" role="note"><span>This chat used {outsideLabel(outsideTool)}, a tool from outside Hersir: what the Chief does here waits for your OK.</span></div>
             )}
             {answering && <Answering item={answering} disabled={paused || busy} onAnswer={(a) => { void send(undefined, a); }} onError={setSendError} />}
+            <WaitingPill count={waits.length} step={waitAt} onStep={toWaiting} />
             <Composer box={box} files={files} onAddFiles={addFiles} onRemoveFile={(p) => setFiles((f) => f.filter((x) => x !== p))} onNote={setFileNote}
               onSend={send} onStop={stop}
               working={working} disabled={paused} busy={busy} pending={pending} editor={editor}

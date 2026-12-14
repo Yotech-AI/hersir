@@ -130,14 +130,15 @@ pub fn card_entry(t: &Task) -> Waiting {
     }
 }
 
-/// What waits, without asking GitHub: the status bar counts these. Blocking.
-pub fn entries(st: &AppState) -> Result<Vec<Waiting>, String> {
+/// What waits, without asking GitHub. `calls`: with the calls that wait for Approve, which are of no project (the status bar
+/// counts per project, so it leaves them out). Blocking.
+pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
     let mut out = vec![];
     // the Chief's items, with the project and card of the first card they are about
     let items = core_chat::waiting_items(&st.db).map_err(|e| e.to_string())?;
     let mut cards: HashMap<String, Option<Task>> = HashMap::new();
     for i in &items {
-        let first = i.ask.task_ids.first().map(|id| cards.entry(id.clone()).or_insert_with(|| tasks::get(&st.db, id).ok()).clone()).flatten();
+        let first = i.ask.task_ids.first().and_then(|id| cards.entry(id.clone()).or_insert_with(|| tasks::get(&st.db, id).ok()).clone());
         let project = first.as_ref().and_then(|t| t.project_id.clone().map(|id| Named { id, name: t.project_name.clone().unwrap_or_default() }));
         let kind = if i.ask.kind == "approval" { "approval" } else { "question" };
         let answers: Vec<String> = i.ask.answers.iter().take(ANSWERS_SHOWN).cloned().collect();
@@ -157,7 +158,8 @@ pub fn entries(st: &AppState) -> Result<Vec<Waiting>, String> {
         });
     }
     // the calls that wait for Approve, one entry each
-    for chat in core_chat::chats_with_pending(&st.db).map_err(|e| e.to_string())? {
+    let chats = if calls { core_chat::chats_with_pending(&st.db).map_err(|e| e.to_string())? } else { vec![] };
+    for chat in chats {
         for a in core_pending::waiting(&st.db, &chat.id).map_err(|e| e.to_string())?.into_iter().filter(|a| a.status == "pending") {
             let line = crate::tools::preview::preview(st, &a.actor_id, &a.thread_id, &a.tool, &a.args).line;
             out.push(Waiting {
@@ -187,7 +189,7 @@ pub fn entries(st: &AppState) -> Result<Vec<Waiting>, String> {
 /// the rows under a Chief answer ask it, `pulls::rows_for`) and the screenshots of its newest round.
 pub async fn waiting(st: &AppState) -> Result<Vec<Waiting>, String> {
     let s = st.clone();
-    let mut list = tokio::task::spawn_blocking(move || entries(&s)).await.map_err(|e| e.to_string())??;
+    let mut list = tokio::task::spawn_blocking(move || entries(&s, true)).await.map_err(|e| e.to_string())??;
     let ids: Vec<String> = list.iter().filter(|w| w.kind == "review" || w.kind == "deploy").filter_map(card_id).collect();
     if ids.is_empty() {
         return Ok(list);
@@ -202,10 +204,10 @@ pub async fn waiting(st: &AppState) -> Result<Vec<Waiting>, String> {
         if w.kind != "review" && w.kind != "deploy" {
             continue;
         }
-        if let Some(r) = rows.iter().find(|r| r.task_id == id) {
-            if let (Some(number), Some(added), Some(removed), Some(files)) = (r.number, r.additions, r.deletions, r.files) {
-                w.pull_request = Some(PullRequest { number, title: r.title.clone(), added, removed, files, qa: r.qa.clone() });
-            }
+        // the pull request when GitHub said its number, lines and files
+        if let Some(r) = rows.iter().find(|r| r.task_id == id)
+            && let (Some(number), Some(added), Some(removed), Some(files)) = (r.number, r.additions, r.deletions, r.files) {
+            w.pull_request = Some(PullRequest { number, title: r.title.clone(), added, removed, files, qa: r.qa.clone() });
         }
         w.screenshots = shots.get(&id).copied().filter(|n| *n > 0);
     }
@@ -244,4 +246,26 @@ pub fn per_project(list: &[Waiting]) -> HashMap<String, Waits> {
         }
     }
     out
+}
+
+/// What you did with a card's block (`waiting_done`), and the line that stays in the main chat once the block has left.
+pub fn done_line(done: &str, identifier: &str) -> Option<String> {
+    Some(match done {
+        "merged" => format!("You merged {identifier}"),
+        "sent_back" => format!("You sent {identifier} back"),
+        "continued" => format!("You ran the command for {identifier}, and its run goes on"),
+        "cleared" => format!("You cleared the hold on {identifier}"),
+        _ => return None,
+    })
+}
+
+/// HT-12: a block of a card under Waiting for you was dealt with (`done`: merged, sent_back, continued or cleared): a note
+/// line in the main chat says so ("You merged API-41"). Only you see it: the Chief's next answer doesn't hear it. Without
+/// a main chat (no Chief yet) nothing is written.
+pub fn done(st: &AppState, card_id: &str, done: &str) -> Result<(), String> {
+    let card = tasks::get(&st.db, card_id).map_err(|e| e.to_string())?;
+    let line = done_line(done, &card.identifier).ok_or_else(|| format!("{done} isn't something done with a card that waits"))?;
+    let Some(main) = core_chat::main_thread_id(&st.db).map_err(|e| e.to_string())? else { return Ok(()) };
+    crate::chat::note(st, &main, &line, serde_json::json!({"kind": "waiting_done", "done": done, "card": card.id}));
+    Ok(())
 }

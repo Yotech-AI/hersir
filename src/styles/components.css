@@ -680,6 +680,41 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .pg-foot-text { flex: 1 1 auto; min-width: 0; color: var(--text-3); font-size: var(--fs-xs); }
 .pg-foot .btn { flex: none; }
 
+/* HT-12: Waiting for you at the end of the main chat (Figma frames 25 and 12): a block per entry of waiting(), a line around
+   it as the progress block has; its head, its card, its text and a row of buttons on the right. The block up and down are at
+   has the accent's line. Above the text box the pill: the count, where you are, up and down. */
+.waiting-for-you { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 18px; }
+.wf-title { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.waiting-block { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--bg);
+  font-size: var(--fs-sm); scroll-margin: 24px; }
+.waiting-block.current { border-color: var(--accent); }
+.wf-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.wf-head > b { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.wf-head .btn { flex: none; }
+.waiting-block .wf-card { align-self: flex-start; max-width: 100%; color: var(--text-2); text-align: left; overflow-wrap: anywhere; }
+.waiting-block p { margin: 0; }
+.wf-text { color: var(--text); overflow-wrap: anywhere; }
+.wf-text .md > :first-child { margin-top: 0; }
+.wf-text .md > :last-child { margin-bottom: 0; }
+.wf-line { color: var(--text-3); }
+.wf-card-title { font-weight: 600; overflow-wrap: anywhere; }
+.wf-quiet { color: var(--text-3); font-size: var(--fs-xs); }
+.wf-commands { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wf-commands li { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.wf-commands code, .wf-command { flex: 1 1 auto; min-width: 0; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wf-command { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.wf-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wf-buttons .grow { flex: 1 1 auto; }
+.wf-back { display: flex; flex-direction: column; gap: 6px; }
+.wf-back textarea { resize: vertical; }
+.wf-error { color: var(--danger); }
+.waiting-pill { display: flex; align-items: center; gap: 6px; align-self: flex-start; width: fit-content; height: 30px; margin-bottom: 8px; padding: 0 4px 0 12px;
+  border: 1px solid var(--line-2); border-radius: var(--radius-pill); background: var(--raised); font-size: var(--fs-sm); }
+.waiting-pill .wf-count { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.waiting-pill .wf-count:hover { text-decoration: underline; }
+.waiting-pill .wf-step { color: var(--text-3); }
+.waiting-pill .wf-step::before { content: "·"; margin-right: 6px; }
+
 /* The composer: one box with the text on top and, under it, a row with + on the left, the tips, Runs on and Send (or
    Stop) on the right. A click in the box around the text puts the cursor in the text. */
 .composer-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line-2); border-radius: 20px; background: var(--raised); cursor: text; }

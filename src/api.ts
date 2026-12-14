@@ -574,6 +574,8 @@ export const waitingItems = () => invoke<T.ChatItem[]>("waiting_items");
 /** HT-12: everything that waits for you, the oldest first: what the Chief asks, the calls that wait for Approve, and the cards
  *  on hold, to review or to deploy. The blocks under Waiting for you at the end of the main chat. */
 export const waiting = () => invoke<T.Waiting[]>("waiting");
+/** HT-12: you dealt with a card's block under Waiting for you: a note line in the main chat says so ("You merged API-41"). */
+export const waitingDone = (cardId: string, done: "merged" | "sent_back" | "continued" | "cleared") => invoke<void>("waiting_done", { cardId, done });
 /** HT-25: the chat's status bar: one chip per project, in the bar's order (asks, hold, working and testing, review, idle). */
 export const statusBar = () => invoke<T.ProjectStatus[]>("status_bar");
 /** HT-26: Merge on a card in Review beside the chat: merges its pull request by the Chief's merge rules but its Chief may

@@ -135,7 +135,7 @@ pub fn build(projects: &[Project], runs: &[RunLine], waits: &HashMap<String, Wai
 /// What waits for you per project (HT-12): the project's entries of `waiting()` (`waiting::entries`; an item of the
 /// Chief's counts in the project of the first card it is about).
 fn waits(st: &AppState) -> Result<HashMap<String, Waits>, String> {
-    Ok(crate::waiting::per_project(&crate::waiting::entries(st)?))
+    Ok(crate::waiting::per_project(&crate::waiting::entries(st, false)?))
 }
 
 /// The live runs (`runs::live`) and the starting ones (`runs::starting_runs`) with their project, role, CLI, model and effort.

@@ -1,10 +1,12 @@
 // HT-7: what the Chief asks you in the main chat that still waits for you (waiting_items): the Inbox, its count and the bar
 // above the chat's text box read it here. The fetches only chain `then` and `catch` on their reads, so a kept answer shows
 // at once (peekFetch in lib/share.ts).
+// HT-12: everything that waits for you (waiting()), the blocks under Waiting for you at the end of the main chat, and what
+// their buttons read.
 import { useRef } from "react";
-import { mainChat, waitingItems } from "../api";
+import { mainChat, waiting, waitingItems } from "../api";
 import { useData } from "./useData";
-import type { ChatItem } from "../types";
+import type { ChatItem, Waiting } from "../types";
 
 /** What waits, the newest first; nothing from a computer whose Hersir is older than HT-7, which has no such items. */
 const waits = (): Promise<ChatItem[]> => waitingItems().catch(() => []);
@@ -27,3 +29,66 @@ export function useItemChat(id: string | undefined, item: string | undefined): {
   before.current = at;
   return { id: at?.id, finding: !at && !error };
 }
+
+// ---------- HT-12: Waiting for you at the end of the main chat ----------
+
+/** Everything that waits for you (`waiting()`), the oldest first; nothing from a computer whose Hersir is older than HT-12.
+ *  Null until it is known. `on` false: not asked for. */
+export function useWaiting(on = true): Waiting[] | null {
+  return useData(() => (on ? waiting().catch(() => [] as Waiting[]) : Promise.resolve([] as Waiting[])), [on]).data;
+}
+
+const CARD_KINDS: readonly string[] = ["run_for_me", "hold", "review", "deploy"];
+
+/** The card id of a card's entry (its id is `<kind>:<card id>`); null for the others. */
+export function cardIdOf(w: Pick<Waiting, "id" | "kind">): string | null {
+  if (!CARD_KINDS.includes(w.kind)) return null;
+  const at = w.id.indexOf(":");
+  return at < 0 ? null : w.id.slice(at + 1) || null;
+}
+
+/** The pending action of a call that waits for Approve (its id is `call:<pending action id>`); null for the others. */
+export function callIdOf(w: Pick<Waiting, "id">): string | null {
+  return w.id.startsWith("call:") ? w.id.slice(5) || null : null;
+}
+
+/** A Chief item (question or approval) answered with a message, as HT-7's: not a call that waits. */
+export const isChiefItem = (w: Pick<Waiting, "id" | "kind">): boolean => (w.kind === "question" || w.kind === "approval") && !callIdOf(w);
+
+/** The pill above the text box: "3 waiting for you". */
+export const waitingCount = (n: number): string => `${n} waiting for you`;
+
+/** And where you are in them: "1 of 3". */
+export const waitingStep = (at: number, n: number): string => `${Math.min(n, Math.max(1, at + 1))} of ${n}`;
+
+/** The step after `at` (by `by`, 1 or -1), within the `n` blocks. */
+export const nextStep = (at: number, by: number, n: number): number => (n <= 0 ? 0 : Math.min(n - 1, Math.max(0, at + by)));
+
+/** A card to review: "API-41 · QA passed · 38 min" (how long it has waited). */
+export function reviewLine(w: Pick<Waiting, "card" | "pullRequest" | "since">, now = Date.now()): string {
+  const qa = w.pullRequest?.qa === "passed" ? "QA passed" : w.pullRequest?.qa === "failed" ? "QA failed" : null;
+  return [w.card?.id, qa, waitedFor(w.since, now)].filter(Boolean).join(" · ");
+}
+
+/** How long something has waited: "just now", "38 min", "3 h", "2 days". */
+export function waitedFor(since: number, now = Date.now()): string {
+  const m = Math.floor(Math.max(0, now - since) / 60_000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} h`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? "1 day" : `${d} days`;
+}
+
+/** A pull request's line: "#212 · +182 −40 · 6 files". */
+export function pullLine(p: NonNullable<Waiting["pullRequest"]>): string {
+  return `#${p.number} · +${p.added} −${p.removed} · ${p.files === 1 ? "1 file" : `${p.files} files`}`;
+}
+
+/** The quiet line under the commands of Run this for me. */
+export const runForMeNote = (commands: readonly string[]): string =>
+  commands.some((c) => /(^|[\s;&|(])sudo\s/.test(c)) ? "Agents can't run sudo. Hersir never runs it for you." : "Hersir never runs it for you.";
+
+/** The attribute with a block's place in the list (0: the oldest), which up and down above the text box scroll to. */
+export const blockAttr = "data-waiting";
