@@ -1,7 +1,8 @@
 //! HT-20: Hersir keeps no list of MCP servers any more: the Chief and the agents use your coding CLI's own. At the first
 //! start after the update, once (`gizai_core::servers_gone`): the secrets Hersir kept for its servers leave the keychain,
 //! the list's settings go, and when there were servers, the chat you write in gets one note that names them and says to
-//! add the ones you still want to your CLI.
+//! add the ones you still want to your CLI. Without a list (you never added a server) the settings every run and chat turn
+//! kept before HT-20 go all the same, with no note.
 use crate::AppState;
 use crate::runs::Note;
 
@@ -18,15 +19,16 @@ pub struct Gone {
 
 /// Once, when Hersir starts (the app's setup, after `open_state`): deletes the secrets of the servers Hersir had from
 /// `st.keychain` (their keys only: `Had::secrets`), then in one write puts the note in the main chat (`chat::main_chat`,
-/// made for the Chief when you wrote in none yet) and deletes the list's settings. None when the list was gone already, so
-/// nothing happened, or when it can't be read (why goes to stderr, and the next start tries again).
+/// made for the Chief when you wrote in none yet) and deletes the list's settings. Without the list, the other settings it
+/// names that are still there go too (`leftovers`). None when nothing was left, so nothing happened, or when it can't be
+/// read (why goes to stderr, and the next start tries again).
 ///
 /// Tests give their state a keychain in memory (`test_state`) before they call this: never call it with the system's
 /// keychain on a data folder that isn't the one Hersir runs on.
 pub fn at_start(st: &AppState) -> Option<Gone> {
     let had = match gizai_core::servers_gone::had(&st.db) {
         Ok(Some(had)) => had,
-        Ok(None) => return None,
+        Ok(None) => return leftovers(st),
         Err(e) => {
             eprintln!("hersir: reading the MCP servers Hersir kept failed, so they stay until the next start: {e}");
             return None;
@@ -66,4 +68,25 @@ pub fn at_start(st: &AppState) -> Option<Gone> {
         eprintln!("hersir: {} secrets of the MCP servers Hersir kept stay in the keychain, unused", secrets_left.len());
     }
     Some(Gone { servers, note, secrets_left })
+}
+
+/// No list of servers (you never added one, or it went at an earlier start): before HT-20 every run and chat turn still
+/// kept `cli_tools_seen` and `mcp_last_run`, so those settings, and any other of `KEYS` left, go now, with no note and no
+/// secret to delete. `Gone::default()` when some went; None when none was left, or when that can't be read or written
+/// (why goes to stderr, and the next start tries again).
+fn leftovers(st: &AppState) -> Option<Gone> {
+    match gizai_core::servers_gone::left(&st.db) {
+        Ok(true) => {}
+        Ok(false) => return None,
+        Err(e) => {
+            eprintln!("hersir: reading the settings Hersir kept for MCP servers failed, so they stay until the next start: {e}");
+            return None;
+        }
+    }
+    if let Err(e) = gizai_core::servers_gone::finish(&st.db, None, &[]) {
+        eprintln!("hersir: removing the settings Hersir kept for MCP servers failed, so they stay until the next start: {e}");
+        return None;
+    }
+    (st.notify)(Note::RowsChanged("settings"));
+    Some(Gone::default())
 }

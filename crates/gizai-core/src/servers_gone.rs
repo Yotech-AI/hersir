@@ -3,8 +3,10 @@
 //! the keys `Had::secrets` gives), the settings `KEYS`, and then, when there were servers, one note in the chat names them
 //! and says how to add the ones you still want to your CLI (`note`).
 //!
-//! The setting `mcp_servers` being there is what makes it happen: `finish` deletes it with the others in the same write
-//! as the note, so the note comes once. `mcp_browser` stays: the browser is Hersir's own (`cli_tools::BROWSER`).
+//! The setting `mcp_servers` being there is what makes the note happen: `finish` deletes it with the others in the same
+//! write as the note, so the note comes once. Without that setting (you never added a server) the other `KEYS` can still
+//! be there, as every run and chat turn kept `cli_tools_seen` and `mcp_last_run`: `left` says so, and `finish` without
+//! names deletes them, with no note. `mcp_browser` stays: the browser is Hersir's own (`cli_tools::BROWSER`).
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -56,6 +58,20 @@ pub fn had(db: &Db) -> Result<Option<Vec<Had>>> {
     let Some(raw) = raw else { return Ok(None) };
     let list = serde_json::from_str::<Value>(&raw).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
     Ok(Some(list.into_iter().filter_map(|v| serde_json::from_value::<Had>(v).ok()).collect()))
+}
+
+/// Whether any of the settings `KEYS` is still there (app-wide, not an org's own). Before HT-20 every run and chat turn
+/// kept `cli_tools_seen` and `mcp_last_run`, also when you never added a server, so `had` alone doesn't say whether there
+/// is something to delete.
+pub fn left(db: &Db) -> Result<bool> {
+    db.read(|c| {
+        let n: i64 = c.query_row(
+            "SELECT COUNT(*) FROM settings WHERE org_id='' AND key IN (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![KEYS[0], KEYS[1], KEYS[2], KEYS[3], KEYS[4]],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
+    })
 }
 
 /// The servers' names for the note: each once, in the list's order, without empty ones.
