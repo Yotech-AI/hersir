@@ -1,4 +1,4 @@
-# Hersir in islands (1 of 4): the look, the window and a sidebar that closes (GA-284)
+# Hersir's window: one flat window (HT-38), after the islands (GA-284)
 
 The design is in Figma, in the file **Giz-AI**, on the page **Hersir Islands 1: look and window** (node `268:2`):
 https://www.figma.com/design/Q2dp2xiv8MMm90Xwj3ToCI/Giz-AI?node-id=268-2
@@ -6,6 +6,53 @@ https://www.figma.com/design/Q2dp2xiv8MMm90Xwj3ToCI/Giz-AI?node-id=268-2
 These are the notes for the builders. Nothing in the app changes in this card. GA-287 builds the chip's hover card; the
 rest is built after cards 2 to 4 (GA-285, GA-286 and GA-288), which draw the rest of the app on this look. What a page
 holds and does stays as it is: only how it is laid out and drawn changes.
+
+## Now: one flat window (Figma's round, HT-38)
+
+Since HT-38 the window follows Figma's **hersir-slim** (file key `uStrIKa2bSfsop3c9hX3dG`, page "chat"; frames 01
+`15:162`, 20 `41:2` and 21 `42:12`), not the islands below. GA-290 to GA-300 built the islands: rounded panels with
+6px gaps on a gradient background. HT-38 takes them away; the rest of these notes is the islands' round, kept for its
+history and for what still holds (the colours as HT-37 left them, the glass, what floats, the headers and tabs, the
+scrollbars, the hover card). Where they differ, this section holds.
+
+- **The window** is one flat surface in `bg` (`#1a1b1e` in dark, `#fcfcfd` in light): no gradient, no glow
+  (`canvas-from`, `canvas-to` and `canvas-glow` are no longer painted). There is **no island gap and no island radius**
+  in the window's frame: the sidebar, each page and the side panel fill their room edge to edge, from the window's
+  edges in. `island-gap` and `island-radius` stay as tokens for a drawer, which still floats 6px in from the edges with
+  round corners.
+- **The sidebar** is `size-side` (248) wide, the window's full height, in `side`, with a **1px `line` on its right**
+  and square corners.
+- **The top bar** is `size-topbar`, **52** high (was 44), on every page, on `bg` like the page under it, with no line
+  under it. Its buttons stay without fill until hovered (`canvas-hover`); its faint text stays `text-2`. Closed, the
+  sidebar's toolbar sits in the top bar's row, 12px from the window's left edge.
+- **Panes side by side** are one surface, split by **one 1px `line`**: the chat and the side panel (the line on the
+  panel's left, which is its drag handle: a `size-handle` grab area centred on it, 2px of `accent` on hover and while
+  dragging, `focus` with the keyboard), and the tool strip after it (a line on its left); a card and its Properties
+  (the line on Properties' left); a doc and its History; Memory's panes (Notes, the note, About this note, the local
+  graph); the Editor's files (a line on their right), code and terminal panel (the panel's drag handle is the line above
+  it); the Terminal page's panes. The Settings window floats and keeps its own line between its sidebar and its content.
+- **The glass** (Settings → Appearance) stays a choice. With it on, **the sidebar is the see-through part**: the body
+  paints the glass's tint (`glass-from`, `glass-to`, `glass-glow`, 92% in dark and 94% in light) and the sidebar has no
+  fill of its own over it; the main column, the pages and the first start's onboarding keep their solid `bg`. With it
+  off everything is solid: the sidebar `side`, the rest `bg`.
+- **Light** is the same layout in its own colours: `bg` `#fcfcfd`, the sidebar `side` `#f3f4f7`, the lines `line`
+  `#e5e7eb`.
+- **The first start's onboarding** is flat too: its top row and its step on `bg`, with no gap and no round corners.
+- The phone (`design/hersir-phone.md`) keeps its own layout: this card doesn't change it.
+
+```css
+/* HT-38: one flat window. Without the glass everything is solid. */
+.app { background: var(--bg); }
+.side { border-right: 1px solid var(--line); background: var(--side); }
+.main { background: var(--bg); }
+/* With the glass, the sidebar is the see-through part; the pages stay solid. */
+html.glass, html.glass .app, html.glass .side { background: transparent; }
+html.glass body {
+  background:
+    radial-gradient(ellipse 60% 75% at 0 0, var(--glass-glow) 45%, transparent),
+    linear-gradient(180deg, var(--glass-from), var(--glass-to));
+}
+```
 
 ## Round 3 (Jefsev's review of 16 Nov)
 
@@ -166,11 +213,11 @@ and `bubble` (`#2a2c32` / `#eef0f4`, your message in the chat), which are not is
 | `term-selection` | `#374260` | `#dae1f9` | A terminal's selection. |
 | `scroll-thumb` | `#414348` | `#caced3` | A scrollbar's thumb at rest. |
 | `scroll-thumb-hover` | `#696c72` | `#9b9fa5` | The thumb under the pointer and while dragged. |
-| `island-radius` | `10px` (= `radius-l`) | | An island's corners. |
-| `island-gap` | `6px` (= `size-handle`) | | Between islands, and between an island and the window's edge. |
+| `island-radius` | `10px` (= `radius-l`) | | An island's corners. Since HT-38 only a drawer's: the window has no islands. |
+| `island-gap` | `6px` (= `size-handle`) | | Between islands, and between an island and the window's edge. Since HT-38 only a drawer's room from the window's edges. |
 | `size-island-head` | `40px` | | An island's header. |
 | `size-island-tab` | `28px` | | A tab in an island's header. |
-| `size-topbar` | `44px` (was `52px`) | | The top bar, on the background with no border. |
+| `size-topbar` | `52px` (44 in the islands, 52 again since HT-38) | | The top bar, on `bg` like the page, with no line under it. |
 | `size-tool` | `28px` | | A button of the closed sidebar's toolbar, and Close sidebar. |
 | `size-scroll` | `6px` | | A scrollbar's thumb. |
 
@@ -222,6 +269,8 @@ which the system blurs and Hersir tints. The islands stay solid.
   the system's own (below); Hersir sets no blur in CSS: `backdrop-filter` can't reach the desktop behind a window.
 - In Figma, `Islands/Window background` holds the wallpaper and the glass; the wallpapers are stand-ins for the desktop
   (abstract blurred shapes, `wallpaper/*`).
+
+The islands' round, before HT-38 (see [Now: one flat window](#now-one-flat-window-figmas-round-ht-38) for today's):
 
 ```css
 /* The window is transparent; the system blurs what is behind it. */
@@ -348,6 +397,9 @@ That is enough to tell where the keys go when the chat and a terminal sit side b
 
 ### The gap as a resize handle
 
+Since HT-38 there is no gap: the handle is the 1px `line` between the two panes, with a `size-handle` grab area
+centred on it; hover and dragging show 2px of `accent`, the keyboard 2px of `focus`. The islands' handle was:
+
 Between two islands that resize (the Chat's terminal panel and the conversation; the Editor's code and its terminal
 panel) the 6px gap is the handle (`size-handle` = `island-gap`; `role="separator"` as now).
 
@@ -387,6 +439,8 @@ over the islands and the background:
 
 ## The window in islands
 
+The islands' layout, before HT-38. Today the window is flat: see [Now: one flat window](#now-one-flat-window-figmas-round-ht-38).
+
 - **The window:** `island-gap` (6) padding all round, islands 6 apart, on the glass. Hersir has the system's title bar:
   the frames draw only what is inside it.
 - **The sidebar island** (`size-side`, 248) runs the window's full height on the left. Inside it is today's sidebar:
@@ -424,9 +478,9 @@ button that carries the Inbox's count. The Inbox row stays until HT-13. The note
   are Ctrl+B, I, E, K, S and Enter. Read it by `e.code === "Backslash"` (or `e.key === "\\"`), with Ctrl (Cmd on macOS)
   and no Shift or Alt, in App.tsx's window key handler, with `preventDefault`. It toggles: closes an open sidebar,
   shows a closed one. In a terminal the key stays the shell's (Ctrl+\\ is its quit signal), as Ctrl+B is there.
-- **Closed:** the sidebar island goes and the main column takes its width (6px from the window's left edge). At the top
-  left, on the background, in the top bar's row, **the toolbar** (`Islands/Sidebar toolbar`): 6px from the window's edge,
-  centred in the 44px row, buttons 2px apart, then 12px to the crumbs (the top bar's left padding goes while it shows).
+- **Closed:** the sidebar goes and the main column takes its width, from the window's left edge (HT-38). At the top
+  left, in the top bar's row, **the toolbar** (`Islands/Sidebar toolbar`): 12px from the window's edge,
+  centred in the 52px row, buttons 2px apart, then 12px to the crumbs (the top bar's left padding goes while it shows).
   One button, the menu button **Show sidebar**, `size-tool` (28 × 28), radius 6, `panel-left` 16 in `text-2`. Tooltip
   **Show sidebar (Ctrl+\\)**, `aria-expanded="false"`. While the Inbox has something for you it carries the Inbox's
   count: the sidebar's pill (`App/t-count`, `needs` on `needs-soft` over `island`, at least 18 wide, padding `0 5px`,
