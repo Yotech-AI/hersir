@@ -75,7 +75,7 @@ const SETTINGS: Settings = {
 };
 const AGENTS: CardAgent[] = [{ name: "Backend Agent", cardsAtOnce: 3 }, { name: "QA Agent", cardsAtOnce: 1 }, { name: "Frontend Agent", cardsAtOnce: 2 }];
 const run = (n: number): LiveRun => ({ runId: `r${n}`, taskId: `t${n}`, agentId: "be" });
-const answer = (n: number): ChatStatus => ({ threadId: `c${n}`, runId: `cr${n}`, draft: "", seq: 0 });
+const answer = (n: number): ChatStatus => ({ threadId: `c${n}`, runId: `cr${n}`, draft: "", seq: 0, startedAt: 0, step: "thinking", stepSince: 0 });
 const LABELS = [
   "A card goes on hold",
   "A card waits for your review or deploy",

@@ -2,7 +2,6 @@
 // mocked (lib/windowFocus's useClock): the step and its time, counting every second; once the answer had more than one step
 // the whole answer's time in a span of its own, which the line shows quieter (.chat-working-total, opacity, no live colour);
 // "Working" and the time since the line showed while the chat doesn't know the step.
-import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LiveStep } from "../../lib/chatSteps";
@@ -14,7 +13,10 @@ const { StepWords } = await import("./StepWords");
 const T0 = 1_797_069_600_000;
 const draw = (live: LiveStep | null, now: number) => { h.now = now; return renderToStaticMarkup(<StepWords live={live} />).replace(/<!-- -->/g, ""); };
 const words = (html: string) => html.replace(/<[^>]+>/g, "");
-const css = readFileSync(new URL("../../styles/components.css", import.meta.url), "utf8");
+// the styles are read from disk (vitest hands a .css import back empty); node:fs through a computed specifier, as
+// ChatFigmaLook.test.tsx does, so the app's type check doesn't need Node's types
+const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
+const css: string = fs.readFileSync(new URL("../../styles/components.css", import.meta.url), "utf8");
 
 afterEach(() => { vi.useRealTimers(); });
 
