@@ -137,11 +137,9 @@ A repository's own files and git settings never start a program outside an agent
 
 ## Safety
 
-Once a chat used an outside tool (an MCP server, the web, the browser), for the rest of that chat the Chief's calls that start runs, change agents or columns, save to memory, merge, comment, change a card's text or a project's repository, folder, branch or goal wait under its answer for your Approve, each with a preview. See [Approve with one click](chief.md#approve-with-one-click).
+Once an answer of the Chief's or a Coordinator's used an outside tool (an MCP server, the web, the browser), for the rest of that answer its calls that start runs, change agents or columns, save to memory, merge, comment, change a card's text or a project's repository, folder, branch or goal wait for your Approve under Waiting for you, each with a preview. The next answer starts clean. See [Approve with one click](chief.md#approve-with-one-click).
 
-In the Chief's form, each MCP server, the browser and Web have **After the Chief uses it:** with **Ask for my OK** (the default) or **Allow**. A source on Allow doesn't mark the chat, so what the Chief does after using it runs without your OK. See [Sources you trust](chief.md#sources-you-trust).
-
-One switch above them, **After the Chief uses a tool from outside Hersir:**, has **Ask for my OK** (the default) or **Auto**: with Auto nothing waits for your OK after such a tool, in any chat, and the choices per source say **Auto is on**. See [Auto](chief.md#auto).
+The sources have no choice of their own any more ([Sources you trust](chief.md#sources-you-trust)). In the Chief's form, one switch, **After the Chief uses a tool from outside Hersir:**, has **Ask for my OK** (the default) or **Auto**: with Auto nothing waits for your OK after such a tool, in any answer. See [Auto](chief.md#auto).
 
 ## Read more
 
