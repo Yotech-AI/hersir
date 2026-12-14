@@ -26,6 +26,22 @@ pub enum RunEvent {
     /// Claude Code's `rate_limit_event`: what it last heard of the account's subscription limits (`rate_limit_info`, as it
     /// wrote it). Gizai keeps it for the run's coding CLI (`gizai_core::limits`); the Run panel doesn't show it.
     Limits { info: Value },
+    /// HT-16: Claude Code asks whether a tool may run (a `control_request` with subtype `can_use_tool`, only with
+    /// `ClaudeArgs::permission_prompt`): the question's id, the tool, its input and Claude Code's own suggestions for
+    /// "Always allow" (`permission_suggestions`, as it wrote them). The run waits until `process::Answers::answer` replies.
+    PermissionAsk { request_id: String, tool: String, input: Value, suggestions: Vec<Value> },
+}
+
+/// HT-16: a `control_request` line that asks whether a tool may run (subtype `can_use_tool`): its request id, the tool,
+/// its input and the CLI's suggestions (none when it gave none).
+pub(crate) fn permission_ask(v: &Value) -> Option<(String, String, Value, Vec<Value>)> {
+    let r = v.get("request")?;
+    if v.get("type")?.as_str()? != "control_request" || r.get("subtype")?.as_str()? != "can_use_tool" {
+        return None;
+    }
+    let id = v.get("request_id")?.as_str()?.to_string();
+    let suggestions = r.get("permission_suggestions").and_then(Value::as_array).cloned().unwrap_or_default();
+    Some((id, s(&r["tool_name"]), r.get("input").cloned().unwrap_or(Value::Null), suggestions))
 }
 
 /// One MCP server in a run's init line.
@@ -134,6 +150,10 @@ pub fn parse_line(line: &str) -> Vec<RunEvent> {
             out
         }
         "gizai_note" => vec![RunEvent::Note { text: s(&v["text"]) }],
+        "control_request" => match permission_ask(&v) {
+            Some((request_id, tool, input, suggestions)) => vec![RunEvent::PermissionAsk { request_id, tool, input, suggestions }],
+            None => vec![RunEvent::Other { raw_type: "control_request".into() }],
+        },
         "rate_limit_event" if v.get("rate_limit_info").is_some_and(Value::is_object) => vec![RunEvent::Limits { info: v["rate_limit_info"].clone() }],
         other => vec![RunEvent::Other { raw_type: other.into() }],
     }
