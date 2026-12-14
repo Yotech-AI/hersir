@@ -56,6 +56,7 @@ mod run_temp_test;
 mod screenshots_collect_test;
 mod signal_log_test;
 mod terminal_test;
+mod typed_test;
 mod update_test;
 mod web_check_test;
 mod worktree_test;
