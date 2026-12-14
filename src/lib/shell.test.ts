@@ -106,6 +106,14 @@ describe("bashWrap", () => {
     expect(bashWrap("'")).toBe(String.raw`bash -c ''\'''`);
   });
 
+  it("writes each \\ as '\\\\' outside the quotes, so fish reads no escape in them; a command without one wraps as before", () => {
+    expect(bashWrap(String.raw`printf 'a\\b'`)).toBe(String.raw`bash -c 'printf '\''a'\\''\\'b'\'''`);
+    expect(bashWrap(String.raw`echo it\'s`)).toBe(String.raw`bash -c 'echo it'\\''\''s'`);
+    expect(bashWrap("\\")).toBe(String.raw`bash -c ''\\''`);
+    const plain = "cd /srv && echo 'done' $HOME";
+    expect(bashWrap(plain)).toBe(`bash -c '${plain.replace(/'/g, String.raw`'\''`)}'`);
+  });
+
   it("leaves $, $(…), &&, export and a heredoc as they are", () => {
     const text = "export X=1 && echo \"$X $(pwd)\"";
     expect(bashWrap(text)).toBe(`bash -c '${text}'`);
