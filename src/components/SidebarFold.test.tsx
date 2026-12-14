@@ -157,11 +157,11 @@ describe("the carets on Agents and Memory (GA-90)", () => {
   });
   it("are only on Terminal (GA-136), Editor (GA-113), Agents, Docs and Memory: Work and Projects have none, and Company is gone (GA-391)", () => {
     const page = html();
-    // GA-291: Close sidebar has aria-expanded too (it controls the whole sidebar, #sidebar), and GA-391's button with your
-    // name at the foot (it opens a menu); the carets are the rest
-    expect(page.match(/aria-expanded=/g)).toHaveLength(7);
+    // GA-291: Close sidebar has aria-expanded too (it controls the whole sidebar, #sidebar); since HT-41 the foot has no
+    // button with your name (it opened a menu) any more; the carets are the rest
+    expect(page.match(/aria-expanded=/g)).toHaveLength(6);
     expect(page.match(/aria-expanded="true" aria-controls="sidebar"/g)).toHaveLength(1);
-    expect(page.match(/aria-haspopup="menu" aria-expanded="false"/g)).toHaveLength(1);
+    expect(page).not.toContain("aria-haspopup");
     expect(page.match(/aria-expanded="(true|false)" aria-controls="side-/g)).toHaveLength(5);
     expect(page.match(/lucide-chevron-(down|up)/g)).toHaveLength(5);
     expect([...page.matchAll(/aria-controls="side-(\w+)"/g)].map((m) => m[1])).toEqual(["terminal", "editor", "agents", "docs", "memory"]);
@@ -275,25 +275,30 @@ describe("kept on this computer (GA-90)", () => {
   });
 });
 
-describe("the live tag on folded Agents (GA-90)", () => {
-  const tag = (n: number) => `<span class="live-tag"><span class="pulse"></span>${n} live</span>`;
+// HT-41 (Figma frame 20): "3 working" in accent (side-working, no pulse) beside Agents, folded or not; an agent's row says
+// "working", or "2 working" with two runs.
+describe("the working tag on Agents (GA-90, HT-41)", () => {
+  const tag = (n: number) => `<span class="side-working">${n} working</span>`;
   it("shows the total of live runs while folded", () => {
     state.live = [run("be", 1), run("be", 2), run("qa", 3)];
     caret("agents").onClick();
     expect(head(html(), "Agents")).toContain(`<span class="fold">Agents${tag(3)}</span><button aria-expanded="false"`);
+    expect(head(html(), "Agents")).not.toContain("live-tag");
   });
-  it("isn't on the heading while open: each agent shows its own", () => {
+  it("shows it on the heading while open too, and each agent shows its own", () => {
     state.live = [run("be", 1), run("be", 2), run("qa", 3)];
     const agents = section(html(), "Agents");
-    expect(head(html(), "Agents")).not.toContain("live-tag");
+    expect(head(html(), "Agents")).toContain(`<span class="fold">Agents${tag(3)}</span><button aria-expanded="true"`);
     expect(agents).toMatch(new RegExp(`Backend Agent</span><span class="meta">${tag(2)}</span>`));
-    expect(agents).toMatch(new RegExp(`QA Agent</span><span class="meta">${tag(1)}</span>`));
+    expect(agents).toMatch(new RegExp(`QA Agent</span><span class="meta"><span class="side-working">working</span></span>`));
+    expect(agents).not.toContain("pulse");
   });
   it("shows no tag when folded with nothing running", () => {
     caret("agents").onClick();
     const agents = section(html(), "Agents");
     expect(agents).toContain('aria-label="Show Agents"');
     expect(agents).not.toContain("live-tag");
+    expect(agents).not.toContain("side-working");
     expect(agents).not.toContain("pulse");
   });
   it("counts only the agents the sidebar lists, like their tags, and never shows on Memory", () => {
@@ -302,7 +307,7 @@ describe("the live tag on folded Agents (GA-90)", () => {
     caret("memory").onClick();
     const page = html();
     expect(head(page, "Agents")).toContain(tag(1));
-    expect(head(page, "Memory")).not.toContain("live-tag");
+    expect(head(page, "Memory")).not.toContain("side-working");
   });
 });
 
@@ -311,7 +316,7 @@ describe("nothing else changes (GA-90)", () => {
     state.live = [run("be", 1)];
     const agents = section(html(), "Agents");
     expect(agents).toMatch(/<a class="nav-item" href="#\/agent\/lead"><svg[^>]*class="lucide lucide-crown icon"[^>]*>.*?<\/svg><span>Team Lead<\/span><span class="meta"><\/span><\/a>/);
-    expect(agents).toMatch(/<a class="nav-item" href="#\/agent\/be"><svg[^>]*class="lucide lucide-server icon"[^>]*>.*?<\/svg><span>Backend Agent<\/span><span class="meta"><span class="live-tag"><span class="pulse"><\/span>1 live<\/span><\/span><\/a>/);
+    expect(agents).toMatch(/<a class="nav-item" href="#\/agent\/be"><svg[^>]*class="lucide lucide-server icon"[^>]*>.*?<\/svg><span>Backend Agent<\/span><span class="meta"><span class="side-working">working<\/span><\/span><\/a>/);
     expect(agents).toMatch(/<a class="nav-item" href="#\/agent\/fe">.*?<span>Frontend Agent<\/span><span class="meta"><span class="faint">paused<\/span><\/span><\/a>/);
     expect(agents).toContain("QA Agent");
     expect(agents).not.toContain("Jeffrey");
@@ -349,11 +354,11 @@ describe("nothing else changes (GA-90)", () => {
     caret("memory").onClick();
     expect(html()).toContain('<div class="nav-section" aria-label="Memory">');
   });
-  it("keeps Projects and Work as they were; the foot has your name instead of Company (GA-391)", () => {
+  it("keeps Projects and Work as they were; the foot has Usage, Users and Settings instead of Company (GA-391, HT-41)", () => {
     const page = html();
     expect(section(page, "Projects")).toMatch(/<a class="nav-item" href="#\/project\/kade"><span class="dot" style="background:var\(--c-yellow\)"><\/span><span>Kade portal<\/span><\/a>/);
     expect(section(page, "Work")).toContain('href="#/tasks"');
-    expect(page).toMatch(/<div class="side-foot"><div class="you-wrap"><button type="button" class="nav-item you-btn"/);
+    expect(page).toMatch(/<div class="side-foot"><div class="side-foot-rows"><a class="nav-item" href="#\/usage">/);
     expect(page).not.toContain(">Company<");
   });
 });
@@ -539,7 +544,7 @@ describe("Tasks in the sidebar on a project's tasks (GA-372)", () => {
 // yet", marked while the Team page is open. The foot has no Company section any more: your name (YouMenu) is its last row,
 // under the test-data tag (and the notices, UpdateNotice.test.tsx and restoreContract.test.ts; the connected line,
 // SidebarHost.test.tsx). Your name is the users list's name for youId, else You.
-describe("Team under Agents and your name at the foot (GA-391)", () => {
+describe("Team under Agents, and the foot's rows (GA-391, HT-41)", () => {
   const JEFFREY = { id: "u1", name: "Jeffrey Sevinga", handle: "jeffrey", email: "jeffrey@example.com", openTasks: 0 };
   const render = (route: Record<string, string> = { page: "tasks" }, more: Record<string, unknown> = {}) => {
     slot = 0;
@@ -583,25 +588,40 @@ describe("Team under Agents and your name at the foot (GA-391)", () => {
     caret("agents").onClick();
     expect(agentRows(html())[0]!.text).toBe("Team");
   });
-  it("has no Company section, and no Usage, Users or Settings link left in the sidebar", () => {
+  // HT-41 (Figma frame 20): the foot is Usage, Users and Settings under a line, as the sidebar's rows, in place of the menu
+  // your name opened (GA-391); your name and email no longer show in the sidebar
+  /** The foot's rows: their link, whether marked, their icon, their text and their tooltip. */
+  const footRows = (page: string) => {
+    const foot = page.slice(page.indexOf('<div class="side-foot-rows">'));
+    return (foot.match(/<a [^>]*>[\s\S]*?<\/a>/g) ?? []).map((l) => ({
+      href: /href="([^"]*)"/.exec(l)![1], on: /class="nav-item on"/.test(l), current: l.includes('aria-current="page"'),
+      icon: /class="lucide (lucide-[\w-]+)/.exec(l)?.[1] ?? null, text: l.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+      title: /title="([^"]*)"/.exec(l)?.[1] ?? null,
+    }));
+  };
+  it("has no Company section; Usage, Users and Settings are the foot's rows, and nowhere else in the sidebar", () => {
     const page = render();
     expect(page).not.toContain("Company");
-    for (const h of ["#/usage", "#/users", "#/settings"]) expect(page).not.toContain(`href="${h}"`);
+    expect(footRows(page)).toEqual([
+      { href: "#/usage", on: false, current: false, icon: "lucide-chart-column", text: "Usage", title: null },
+      { href: "#/users", on: false, current: false, icon: "lucide-users", text: "Users", title: null },
+      { href: "#/settings", on: false, current: false, icon: "lucide-settings", text: "Settings", title: "Settings (Ctrl ,)" },
+    ]);
+    for (const h of ["#/usage", "#/users", "#/settings"]) expect(page.match(new RegExp(`href="${h}"`, "g"))).toHaveLength(1);
   });
-  it("ends the foot with your name: the test-data tag first, then the button", () => {
+  it.each([["usage", "#/usage"], ["users", "#/users"], ["settings", "#/settings"]])("marks the foot's row of the page you are on (on, aria-current): %s", (p, h) => {
+    const rows = footRows(render({ page: p }));
+    expect(rows.filter((r) => r.on && r.current).map((r) => r.href)).toEqual([h]);
+    expect(agentRows(render({ page: p }))[0]).toMatchObject({ on: false });
+  });
+  it("ends the foot with its rows: the test-data tag first, then Usage, Users and Settings", () => {
     const page = render({ page: "tasks" }, { dataLabel: "qa", dataDir: "/tmp/qa" });
     const foot = page.slice(page.indexOf('<div class="side-foot">'));
-    expect(foot).toMatch(/^<div class="side-foot"><div class="data-tag" title="\/tmp\/qa"><svg[^>]*lucide-flask-conical[^>]*>.*?<\/svg>Test data: qa<\/div><div class="you-wrap"><button [^>]*class="nav-item you-btn"[^>]*>.*<\/button><\/div><\/div><\/aside>$/);
+    expect(foot).toMatch(/^<div class="side-foot"><div class="data-tag" title="\/tmp\/qa"><svg[^>]*lucide-flask-conical[^>]*>.*?<\/svg>Test data: qa<\/div><div class="side-foot-rows"><a class="nav-item" href="#\/usage">.*<\/a><\/div><\/div><\/aside>$/);
   });
-  it("names you as the users list does (the person whose id is youId), with your initials in the avatar", () => {
+  it("shows neither your name nor your email any more, and no menu", () => {
     state.data.users = [{ ...JEFFREY, id: "u2", name: "Someone Else" }, JEFFREY];
     const page = render();
-    expect(page).toMatch(/<button type="button" class="nav-item you-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Jeffrey Sevinga" title="Jeffrey Sevinga, jeffrey@example.com"><span class="avatar" title="Jeffrey Sevinga">JS<\/span><span class="you-name">Jeffrey Sevinga<\/span><svg[^>]*lucide-chevrons-up-down[^>]*>/);
-  });
-  it("says You without a name for you yet, and on another computer's workspace before it answers (youId empty)", () => {
-    state.data.users = null;
-    expect(render()).toMatch(/aria-label="You" title="You"><span class="avatar" title="You">[^<]*<\/span><span class="you-name">You<\/span>/);
-    state.data.users = [JEFFREY];
-    expect(render({ page: "tasks" }, { youId: "" })).toContain('<span class="you-name">You</span>');
+    for (const gone of ["Jeffrey Sevinga", "jeffrey@example.com", "you-wrap", "you-btn", "you-name", "you-menu", "aria-haspopup"]) expect(page).not.toContain(gone);
   });
 });

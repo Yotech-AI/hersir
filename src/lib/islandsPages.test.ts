@@ -91,7 +91,8 @@ describe("a page's toolbar is its island's header", () => {
 // HT-38 (Figma hersir-slim): the card and Properties are one surface on bg, split by one 1px line on Properties' left
 describe("a card's page: the card and Properties on one surface, one 1px line between them (HT-38)", () => {
   it("the page keeps its own fill (no rule makes it give way), and the card and Properties sit edge to edge, no gap", () => {
-    expect(all.filter((r) => r.selector.startsWith(".page-island:has(")).map((r) => r.selector)).toEqual([]);
+    // HT-41: the one :has rule left is the chat's top bar (it ends where the side panel starts), not the page (islands.test.ts)
+    expect(all.filter((r) => r.selector.startsWith(".page-island:has(") && !r.selector.endsWith("> .topbar.chat-topbar")).map((r) => r.selector)).toEqual([]);
     const row = decl("app.css", ".task-page");
     expect([row.get("display"), row.get("gap"), row.get("flex"), row.get("min-height")]).toEqual(["flex", undefined, "1", "0"]);
   });
@@ -386,7 +387,7 @@ describe("design/README.md says how the pages and the drawer sit now", () => {
   // of each pane after the first
   describe("panes side by side, one surface split by 1px lines: a doc and Memory with its notes (app.css, HT-38)", () => {
     it("no page gives way any more (no :has rule), and the panes sit edge to edge, with no gap", () => {
-      const own = rules(css["app.css"]).filter((r) => r.selector.startsWith(".page-island:has("));
+      const own = rules(css["app.css"]).filter((r) => r.selector.startsWith(".page-island:has(") && !r.selector.endsWith("> .topbar.chat-topbar"));
       expect(own.map((r) => r.selector)).toEqual([]);
       for (const sel of [".split.doc-split", ".split.memory.islands"]) {
         for (const r of rules(css["app.css"]).filter((x) => x.selector === sel)) expect([sel, r.decl.get("gap")]).toEqual([sel, undefined]);

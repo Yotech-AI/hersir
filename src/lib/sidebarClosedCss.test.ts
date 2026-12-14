@@ -162,11 +162,18 @@ describe("the sidebar's head, with Close sidebar (GA-291, HT-24)", () => {
     expect(name.get("display")).toBe("flex");
     expect(name.get("align-items")).toBe("center");
   });
-  it("is as tall as a sidebar row, with a row's padding, the name in text", () => {
-    const name = decl(css.components, ".side-name"), row = decl(css.components, ".nav-item");
-    expect(name.get("height")).toBe(row.get("height"));
+  // HT-41 (Figma frame 20): the head is 52 high; "Hersir" 14 semibold in a 32px box (as Close sidebar), a row's padding;
+  // Close sidebar 32 square, radius 8
+  it("is 52 high, the name 14 semibold in text with a row's padding, Close sidebar 32 square with radius 8", () => {
+    const head = decl(css.components, ".side-top"), name = decl(css.components, ".side-name"), row = decl(css.components, ".nav-item");
+    expect(head.get("height")).toBe("calc(52px + var(--ui-box, 0px))");
+    expect(name.get("height")).toBe("32px");
     expect(name.get("padding")).toBe(row.get("padding"));
     expect(name.get("color")).toBe("var(--text)");
+    expect([name.get("font-size"), name.get("font-weight")]).toEqual(["calc(var(--fs) + .5px)", "600"]);
+    expect(css.tokens).toMatch(/--fs: 13\.5px;/);
+    const close = decl(css.components, ".side-top > .tool[data-side-toggle]");
+    expect([close.get("width"), close.get("height"), close.get("border-radius"), close.get("padding")]).toEqual(["32px", "32px", "8px", "0"]);
   });
   it("draws the mark 16px in text-2, never gold (gold is only 'needs you')", () => {
     expect(decl(css.components, ".side-mark").get("color")).toBe("var(--text-2)");

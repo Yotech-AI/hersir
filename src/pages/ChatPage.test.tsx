@@ -86,7 +86,15 @@ let webApp = false;
 vi.mock("../lib/webApp", async (orig) => ({ ...(await orig<typeof import("../lib/webApp")>()), isWebApp: () => webApp }));
 // HT-25: what the Chat page has right of the conversation (the side panel's island, its strip, or nothing).
 let sideShows: "island" | "strip" | null = null;
-vi.mock("../lib/chatSide", async (orig) => ({ ...(await orig<typeof import("../lib/chatSide")>()), useSideShows: () => sideShows }));
+// HT-41: the side panel's tab on show (a tab key such as "projects:projects"), or null for what the store says
+let sideCurrent: string | null = null;
+vi.mock("../lib/chatSide", async (orig) => {
+  const real = await orig<typeof import("../lib/chatSide")>();
+  return {
+    ...real, useSideShows: () => sideShows,
+    useChatSide: () => { const snap = real.useChatSide(); return sideCurrent === null ? snap : { ...snap, side: { ...snap.side, current: sideCurrent } }; },
+  };
+});
 // The search's results: its first null-initialised states (what was found, the error) take these values.
 const states: unknown[] = [];
 vi.mock("react", async (orig) => {
@@ -125,6 +133,7 @@ beforeEach(() => {
   live = [];
   handed = [];
   sideShows = null;
+  sideCurrent = null;
   barOpens = [];
   webApp = false;
   answers.chatAgent = () => atOnce(lead);
@@ -472,6 +481,49 @@ describe("the status bar in the top bar (HT-25)", () => {
     for (const [shows, compact] of [[null, "false"], ["strip", "false"], ["island", "true"]] as const) {
       sideShows = shows;
       expect(page(), String(shows)).toContain(`<div class="status-bar" data-compact="${compact}">`);
+    }
+  });
+});
+
+// HT-41 QA (Figma frames 02, 21 and 22): while the side panel shows, the gear sits in its head (ChatSide.test.tsx) and not in
+// the chat's top bar; while its Projects tab shows, the top bar has no status bar (the tab shows the same), and on the Board
+// tab and a card's tab the status bar is compact. With the panel hidden (only its strip) or closed, the top bar is as HT-39 left
+// it: the status bar, not compact, and the gear.
+describe("the top bar beside the side panel (HT-41)", () => {
+  // up to the conversation's column, which has has-side while the panel shows
+  const actions = (html: string) => html.slice(html.indexOf('class="actions chat-actions"'), html.indexOf('<div class="chat'));
+  const shown = (shows: typeof sideShows, current: string | null) => { sideShows = shows; sideCurrent = current; return actions(page()); };
+
+  it("on the Projects tab: no status bar (and so no side-panel button) and no gear; the search icon stays", () => {
+    const html = shown("island", "projects:projects");
+    expect(html).not.toContain('class="status-bar"');
+    expect(html).not.toContain("sb-panel");
+    expect(html).not.toContain("chat-gear");
+    expect(html).toContain("chat-search");
+    expect(html).toMatch(/^class="actions chat-actions"><button [^>]*chat-search[^>]*>.*?<\/button><\/div><\/div>$/);
+  });
+
+  it.each([["the Board tab", "board:board"], ["a card's tab", "card:KADE-1"], ["a terminal's tab", "terminal:t1"]])("on %s: the status bar compact, with the side-panel button, and no gear", (_name, key) => {
+    const html = shown("island", key);
+    expect(html).toContain('<div class="status-bar" data-compact="true"><button type="button" class="sb-panel" aria-label="Side panel"></button></div>');
+    expect(html).not.toContain("chat-gear");
+  });
+
+  it("with the panel hidden (its strip) or closed: the status bar, not compact, and the gear, whatever tab was last", () => {
+    for (const shows of ["strip", null] as const) {
+      for (const key of ["projects:projects", "card:KADE-1", null]) {
+        const html = shown(shows, key);
+        expect(html, `${shows} ${key}`).toContain('<div class="status-bar" data-compact="false">');
+        expect(html, `${shows} ${key}`).toMatch(/<button type="button" class="btn ghost sm icon-only chat-gear" aria-label="Settings" title="Settings">/);
+      }
+    }
+  });
+
+  it("while the Chief is paused and the panel shows: 'Chief paused' stays, with no gear after it", () => {
+    answers.chatAgent = () => atOnce({ ...lead, status: "paused" });
+    for (const key of ["projects:projects", "card:KADE-1"]) {
+      const html = shown("island", key);
+      expect(html, key).toMatch(/<span class="chat-paused">Chief paused<\/span><\/div><\/div>$/);
     }
   });
 });
