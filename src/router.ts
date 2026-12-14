@@ -13,9 +13,11 @@ export type Page = (typeof PAGES)[number];
  *  On a task, `view` "changes" is its Changes tab, and `run` one run's changes there (GA-112); "screenshots" its
  *  Screenshots tab, and `run` one run's set there (GA-185). On a project, `view` "time" is its Time tracking tab (GA-331).
  *  On a project's Docs page, `docs` is the page's own address after #/devdocs/<project id>/ (src/docs/route.ts).
- *  On the chat, `item` is what the Chief asked that it opens at (HT-7): #/chat?item=<id>, what a notification links to. */
+ *  On the chat, `item` is what the Chief asked that it opens at (HT-7): #/chat?item=<id>, what a notification links to.
+ *  HT-28: `at`, a message the chat opens at, marked (a search hit): #/chat?at=<message id> in the chat you write in,
+ *  #/chat/<chat id>?at=<message id> in an earlier chat. */
 export type Route = { page: Page; id?: string; scope?: string; view?: "graph" | "changes" | "screenshots" | "time"; run?: string; docs?: string; project?: string;
-  item?: string };
+  item?: string; at?: string };
 // One project's tasks (GA-372): #/tasks/project/<project id>, and so on the board and in the Inbox; #/tasks, #/board and
 // #/inbox are every project's. The project is in the address only, never kept on the device, so Tasks in the sidebar
 // always shows every project and Back goes to the project's tasks again.
@@ -48,14 +50,16 @@ function memoryRoute(rest: string[]): Route {
 }
 
 // HT-7: #/chat?item=<id> is the chat with the Chief at what it asked there. Only the chat's address has a "?" of Hersir's.
-const CHAT_ITEM = /^#\/?chat\/?\?(.*)$/;
+// HT-28: ?at=<message id> opens a chat at a message, also an earlier chat's: #/chat/<chat id>?at=<message id>.
+const CHAT_QUERY = /^#\/?chat(?:\/([^/?]+))?\/?\?(.*)$/;
 const decoded = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 
 export function parseHash(hash: string): Route {
-  const asked = CHAT_ITEM.exec(hash);
+  const asked = CHAT_QUERY.exec(hash);
   if (asked) {
-    const item = asked[1].split("&").find((p) => p.startsWith("item="))?.slice("item=".length);
-    return item ? { page: "chat", item: decoded(item) } : { page: "chat" };
+    const param = (name: string) => asked[2].split("&").find((p) => p.startsWith(`${name}=`))?.slice(name.length + 1);
+    const id = asked[1] ? decoded(asked[1]) : undefined, item = id ? undefined : param("item"), at = param("at");
+    return { page: "chat", ...(id ? { id } : {}), ...(item ? { item: decoded(item) } : {}), ...(at ? { at: decoded(at) } : {}) };
   }
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const page = parts[0] as Page;
@@ -103,6 +107,7 @@ export function href(r: Route): string {
   if (r.page === "project" && r.id && r.view === "time") return `#/project/${encodeURIComponent(r.id)}/time`;
   if (r.page === "devdocs" && r.id && r.docs) return `#/devdocs/${encodeURIComponent(r.id)}/${r.docs}`;
   if (r.page === "chat" && !r.id && r.item) return `#/chat?item=${encodeURIComponent(r.item)}`;
+  if (r.page === "chat" && r.at) return `#/chat${r.id ? "/" + encodeURIComponent(r.id) : ""}?at=${encodeURIComponent(r.at)}`;
   return `#/${r.page}${r.id ? "/" + encodeURIComponent(r.id) : ""}`;
 }
 

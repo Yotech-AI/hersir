@@ -138,14 +138,15 @@ export function useChat(threadId: string | null) {
     });
   }, [update]);
 
-  /** Show earlier messages: the page written just before the first message the chat holds goes above it. */
+  /** Show earlier messages: the page written just before the first message the chat holds goes above it. `limit`: how many
+   *  (100 when not given, at most 500), more when the chat looks for a message further up (HT-28, a search hit). */
   const asked = useRef<string | null>(null);
-  const showEarlier = useCallback(() => {
+  const showEarlier = useCallback((limit?: number) => {
     const v = latest.current, id = v.id, at = v.workspace, first = v.messages[0];
     if (!id || !v.loaded || !v.hasEarlier || !first || asked.current === id) return;
     asked.current = id;
     setEarlier(id);
-    chatMessagesPage(id, { before: first.id }).then((answer) => {
+    chatMessagesPage(id, limit ? { before: first.id, limit } : { before: first.id }).then((answer) => {
       const page = pageOf(answer);
       // the chat opened anew meanwhile (its newest page in place of what it held): this page may not fit above it
       update(id, at, (now) => (now.messages[0]?.id === first.id ? { ...now, messages: withEarlier(now.messages, page), hasEarlier: page.hasEarlier } : now));

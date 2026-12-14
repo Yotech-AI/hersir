@@ -204,6 +204,9 @@ const EARLIER_AT = 300;
  *  were seen on their way. `trimmed`: they are in, and the line with the day went out of the first group's height (HT-9). */
 type Sight = { first: string; id: string; from: number; end: boolean; waited: boolean; trimmed?: boolean };
 
+/** HT-28: how many earlier messages a page holds while the chat looks for a search hit's message (the most it can). */
+const LOOK_PAGE = 500;
+
 /** How tall the line with the day is, with the room under it (components.css .chat-day). */
 const DAY_LINE = 36;
 
@@ -217,9 +220,11 @@ function groupHeight(g: Group): number {
  *  `onCreated`: the phone's New chat, and where it goes once its first message is sent (GA-398). `item`: what the Chief asked
  *  that the address names (#/chat?item=<id>, HT-7): while it waits, the next message answers it. HT-9: `readOnly`, an earlier
  *  chat: it says so, with the way back, and has no text box; what waits for your OK there still can be approved. `earlier`:
- *  there are earlier chats, so a link to them is above the first message. */
-export function ChatThread({ threadId, thread, agent, youId, onCreated, item, readOnly = false, earlier: older = false }: {
-  threadId: string | null; thread?: Thread; agent: Member; youId?: string; onCreated?: (id: string) => void; item?: string;
+ *  there are earlier chats, so a link to them is above the first message. HT-28: `at`, a message the address names (a search
+ *  hit, #/chat?at=<id>): the chat opens at it, loading the messages before the ones shown until it is among them, and marks
+ *  it while the address names it. */
+export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at: shownAt, readOnly = false, earlier: older = false }: {
+  threadId: string | null; thread?: Thread; agent: Member; youId?: string; onCreated?: (id: string) => void; item?: string; at?: string;
   readOnly?: boolean; earlier?: boolean;
 }) {
   const { messages, draft, tool, working, queue, error, setWorking, pending: calls, hasEarlier, showEarlier, loadingEarlier, linkedCards: linked,
@@ -233,6 +238,8 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, re
   // HT-7: what the next message answers. Once it has its answer (from here or another device) or is dismissed, it is gone.
   const asked = useWaitingItems(!!item);
   const answering = (item && asked?.find((i) => i.id === item && i.threadId === threadId)) || null;
+  // the message the chat opens at: a search hit's (HT-28), else what the Chief asked (HT-7)
+  const target = shownAt ?? answering?.id ?? null;
   // GA-261: the chat used a tool from outside Hersir (the line above the text box says so); of this chat only.
   const outsideTool = thread && thread.id === threadId ? thread.outsideTool ?? null : null;
   const box = useRef<ComposerText>(null);
@@ -388,28 +395,30 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, re
     if (at !== above) setAbove(at);
   });
   // HT-7: the chat opens at what the Chief asked that the address names, when that is among the messages shown: once, so
-  // scrolling on from there stays yours.
+  // scrolling on from there stays yours. HT-28: and at a search hit's message, the same way; a search hit isn't left at the
+  // chat's end, so it shows at the top with what came after it under it.
   const openedAt = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (!answering || openedAt.current === answering.id) return;
-    const at = groups.findIndex((g) => g.items.some((m) => m.id === answering.id));
+    if (!target || openedAt.current === target) return;
+    const at = groups.findIndex((g) => g.items.some((m) => m.id === target));
     if (at < 0) return;
-    openedAt.current = answering.id;
-    if (at === groups.length - 1) return; // the chat opens at its end
+    openedAt.current = target;
+    if (at === groups.length - 1 && !shownAt) return; // the chat opens at its end
     anchor.current = null;
     pinned.current = false;
     virt.scrollToIndex(at, { align: "start" });
-  }, [answering, groups]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [target, groups]); // eslint-disable-line react-hooks/exhaustive-deps
   // HT-9: asked before the messages shown, in a long chat: the ones before them come, a page at a time, until it is among
-  // them. Once for each first message shown, so a page that couldn't come isn't asked for over and over.
+  // them. Once for each first message shown, so a page that couldn't come isn't asked for over and over. HT-28: a search
+  // hit can be months back, so it asks for the most a page holds (500) at a time.
   const lookedFrom = useRef<string | null>(null);
   const firstId = messages[0]?.id;
   useEffect(() => {
-    if (!answering || openedAt.current === answering.id || !firstId || !hasEarlier || loadingEarlier || !showEarlier || lookedFrom.current === firstId) return;
-    if (messages.some((m) => m.id === answering.id)) return;
+    if (!target || openedAt.current === target || !firstId || !hasEarlier || loadingEarlier || !showEarlier || lookedFrom.current === firstId) return;
+    if (messages.some((m) => m.id === target)) return;
     lookedFrom.current = firstId;
-    showEarlier();
-  }, [answering, firstId, hasEarlier, loadingEarlier]); // eslint-disable-line react-hooks/exhaustive-deps
+    showEarlier(shownAt ? LOOK_PAGE : undefined);
+  }, [target, firstId, hasEarlier, loadingEarlier]); // eslint-disable-line react-hooks/exhaustive-deps
   // HT-9: an earlier chat has no text box to take the focus: its conversation does, so the keys scroll it
   useEffect(() => { if (readOnly && !phone) scroller.current?.focus({ preventScroll: true }); }, [readOnly, phone, threadId]);
   // GA-420: a long chat shows its newest messages; Show earlier messages, or scrolling up to the top, puts the ones before
@@ -568,8 +577,10 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, re
             {rows.length > 0 && rows[0]!.start > above && <div aria-hidden style={{ height: rows[0]!.start - above }} />}
             {rows.map((r) => {
               const g = groups[r.index]!;
+              // HT-28: the group with the search hit's message, marked while the address names it
+              const marked = !!shownAt && g.items.some((m) => m.id === shownAt);
               return (
-                <div key={r.key} className="chat-row" data-index={r.index} ref={virt.measureElement}>
+                <div key={r.key} className={`chat-row${marked ? " marked" : ""}`} data-index={r.index} ref={virt.measureElement}>
                   {startsDay(groups, r.index) && <div className="chat-day">{dayLabel(g.at)}</div>}
                   <MessageGroup g={g} agentRole={agent.roleKey} noteActions={noteActions} youId={youId}
                     live={r.index === groups.length - 1 && g.side === "agent" ? liveBits : undefined} after={g.side === "agent" ? callsUnder(g.key) : undefined} />
