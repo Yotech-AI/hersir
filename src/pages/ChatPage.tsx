@@ -14,7 +14,7 @@ import { useData } from "../lib/useData";
 import { useItemChat } from "../lib/waiting";
 import { useDrawer } from "../lib/drawers";
 import { useCurrentTeam } from "../lib/team";
-import { chatSideKey, openCardTab, setChatCards, useSideShows } from "../lib/chatSide";
+import { chatSideKey, openCardTab, openProjectsTab, setChatCards, useSideShows } from "../lib/chatSide";
 import { openChatCardsOnce } from "../lib/chatCard";
 import { BesideChat } from "../lib/besideChat";
 import { Avatar } from "../components/Avatar";
@@ -104,7 +104,7 @@ export function ChatPage({ id: named, item, archive = false, youId = "" }: { id?
           {archive && <><span className="sep">/</span><span>Earlier chats</span></>}
           {readOnly && <><span className="sep">/</span><a href={href({ page: "chats" })}>Earlier chats</a></>}</div>
         <div className="actions chat-actions">
-          <StatusBar compact={sideOpen} />
+          <StatusBar compact={sideOpen} onOpen={lead && !web ? openProjectsTab : undefined} />
           {lead && (<>
             <a className="lead-chip" href={href({ page: "agent", id: lead.actorId })} title={`${lead.name}: open its page`}>
               <Avatar name={lead.name} kind="agent" size="sm" role={lead.roleKey} /><span>{chiefOn(lead.name)}</span>

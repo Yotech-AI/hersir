@@ -329,6 +329,8 @@ export type Run = {
   questionTaskId?: string | null;
   /** HT-11: how many of its input tokens the CLI read from its prompt cache (part of inputTokens; 0 when it didn't say). */
   cacheReadTokens?: number;
+  /** HT-26: the model it ran with (null: the CLI's own default). */
+  model?: string | null;
 };
 /** What the Team Lead did with a run's question (GA-70). state: asking (it looks at it now), answering (it answered and Gizai
  *  continues the agent), answered, escalated (it asked you: the Inbox), dropped (the card moved on before it was done),
@@ -789,6 +791,8 @@ export type ChatAsk = { kind: "question" | "approval"; title: string; taskIds: s
  *  `hold`: a card is on hold for you; `working`: a builder runs; `testing`: only QA runs; `review`: cards wait for your
  *  review. Model and effort are those of the live runs (those most runs use when they differ). The list comes in the bar's
  *  order: asks, hold, working and testing by time, review, idle. */
+/** HT-26: what the runs in a stretch of time did (workBetween): their time (a running run up to now) and tokens. */
+export type WorkTotals = { runs: number; timeMs: number; inputTokens: number; outputTokens: number };
 export type ProjectStatus = {
   project: { id: string; name: string; color?: string };
   state: "asks" | "hold" | "working" | "testing" | "review" | "idle";

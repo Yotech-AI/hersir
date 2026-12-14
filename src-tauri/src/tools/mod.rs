@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::AppState;
 use crate::runs::Note;
 pub use gizai_mcp::ToolDef;
+pub(crate) use merge::merge_card;
 
 /// The MCP server's view of the tools for one agent (the token's owner), in one chat thread or one board check (the
 /// token's scope); for Claude Desktop (GA-338) the owner is you, and it gets the Chief's tools with the Chief's rules

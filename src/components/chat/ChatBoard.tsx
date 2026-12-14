@@ -8,6 +8,9 @@
 // (or shows its tab), Ctrl+click (Cmd+click on macOS) its page; dragging moves a card between columns as on the Tasks page
 // (the same drop rules, saved with moveTask; a move that fails goes back and says why). Archived cards aren't listed, and
 // Backlog, Done and Cancelled are rails, as on the board.
+// HT-26 (Figma frame 21): the row is the Board tab's head: a project select (All projects: the team's board; picking one
+// keeps the tab on it, as the Tasks page's message does, HT-31), "9 cards open · 3 running", the legend, and the link
+// Open the board (Own page).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, Columns3, X } from "lucide-react";
 import { getTeam, listTasks, listTeams, moveTask } from "../../api";
@@ -18,7 +21,7 @@ import { useLiveRuns } from "../../lib/useLiveRuns";
 import { cardsOfTeam, pickTeam, shownTeam, useCurrentTeam } from "../../lib/team";
 import { modClick } from "../../lib/keys";
 import { stepTab } from "../../lib/editor";
-import { allChatCards, BOARD_TAB, closeSideTabs, openCardTab, showSideTab, tabKey } from "../../lib/chatSide";
+import { allChatCards, BOARD_TAB, chatNow, closeSideTabs, openBoardOn, openCardTab, showSideTab, tabKey } from "../../lib/chatSide";
 import { Board } from "../Board";
 import { useChatBoardProject } from "./useChatProject";
 
@@ -124,15 +127,22 @@ export function ChatBoardBody() {
   }, [states.length, shown.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = project !== undefined && !!team && !!fetched;
+  const open = shown.filter((t) => t.stateCategory !== "done" && t.stateCategory !== "cancelled").length;
+  const running = new Set(live.map((r) => r.taskId).filter((id) => shown.some((t) => t.id === id))).size;
+  const choices = (projects ?? []).filter((p) => p.status !== "archived" || p.id === project?.id);
   return (
     <div className="chat-board" ref={box}>
       <div className="chat-board-head">
-        {project ? <>
-          <span className="dot" style={{ background: project.color ?? "var(--text-3)" }} aria-hidden />
-          <b className="t-label">{project.name}</b>
-          {!pinned && <span className="t-small faint-2">the chat's project</span>}
-        </> : <b className="t-label">{team?.name ?? "Board"}</b>}
+        {project && <span className="dot" style={{ background: project.color ?? "var(--text-3)" }} aria-hidden />}
+        <select className="board-pick t-label" aria-label="Project" value={project?.id ?? ""} title={project ? project.name : team?.name ?? "Board"}
+          onChange={(e) => openBoardOn(chatNow(), e.target.value || null)}>
+          <option value="">{team ? `All projects of ${team.name}` : "All projects"}</option>
+          {choices.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        {project && !pinned && <span className="t-small faint-2">the chat's project</span>}
+        {ready && <span className="t-small faint-2">{open === 1 ? "1 card open" : `${open} cards open`}{running > 0 ? ` · ${running} running` : ""}</span>}
         {marked.size > 0 && <span className="legend t-small"><span className="mark" aria-hidden />In this chat</span>}
+        <a className="link t-small open-board" href="#/board" onClick={(e) => { e.preventDefault(); boardOwnPage(project); }}>Open the board</a>
       </div>
       {ready && states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={onOpen} working={working} members={members} compact marked={marked} />}
       {ready && states.length === 0 && <div className="chat-board-empty t-body faint">This board has no columns yet.</div>}
