@@ -7,14 +7,17 @@
 //!   way a note of Gizai's in the chat says what happened, and the Team Lead's next answer starts with it, once.
 //! - Only you decide: no Gizai tool lists, approves or discards one, and a board check never makes one.
 //! - They survive a restart; one approved while Gizai closed counts as failed. The Inbox shows a chat with one.
+//! - HT-18: the mark is the answer's (its run), not the chat's: a later answer without an outside tool runs its calls at
+//!   once, and a call kept before still waits for you. The chat gets no note when an answer is marked.
 //! - GA-154: after the last decision in a chat, when the Team Lead isn't answering there, one more note says its answer is
 //!   done. It is for you only: the Team Lead's next answer and a hand-over leave it out.
 //! Tools are called the way the MCP server calls them; chat turns run fake Claude Codes (never the real one).
 #[path = "../support/data_lock.rs"]
 mod data_lock;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gizai_core::memory::{self, Who};
@@ -48,6 +51,8 @@ struct T {
     lead: String,
     backend: String,
     dir: tempfile::TempDir,
+    /// HT-18: the run of the answer that used mcp__otus__search, per chat made with `marked`.
+    runs: Mutex<HashMap<String, String>>,
 }
 
 /// A Team Lead (Chat on), a Backend Agent, project KADE (no linked folder) and its card KADE-1 "Export". The queue is
@@ -65,12 +70,12 @@ fn setup() -> T {
     projects::create(&st.db, &st.you_id, ProjectInput { name: "Kade portal".into(), key: "KADE".into(), dev_docs: Some(true), ..Default::default() }).unwrap();
     let project = projects::list(&st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap().id;
     gizai_core::tasks::create(&st.db, &st.you_id, TaskInput { project_id: project, title: "Export".into(), ..Default::default() }).unwrap();
-    T { st, lead, backend, dir }
+    T { st, lead, backend, dir, runs: Mutex::new(HashMap::new()) }
 }
 
 /// The refusal a tool in `NOT_AFTER_OUTSIDE` gets after mcp__otus__search, word for word (the card's text).
 fn kept_text(name: &str) -> String {
-    format!("{name} wasn't run: this chat used mcp__otus__search, a tool from outside Hersir. Hersir keeps the call for the user to approve \
+    format!("{name} wasn't run: this answer used mcp__otus__search, a tool from outside Hersir. Hersir keeps the call for the user to approve \
              with one click. Tell them in a sentence what it does.")
 }
 
@@ -84,8 +89,14 @@ fn lower_first(s: &str) -> String {
 }
 
 impl T {
+    /// Calls `name` in `thread`: as a call of its marked answer when `marked` made it (HT-18: the mark is the answer's), else
+    /// directly, as no answer is behind it.
     async fn call(&self, thread: Option<&str>, name: &str, args: Value) -> Result<Value, String> {
-        tools::call_in(&self.st, &self.lead, thread, name, args).await
+        let run = thread.and_then(|t| self.runs.lock().unwrap().get(t).cloned());
+        match (thread, run) {
+            (Some(t), Some(run)) => tools::call_in_answer(&self.st, &self.lead, t, &run, name, args).await,
+            _ => tools::call_in(&self.st, &self.lead, thread, name, args).await,
+        }
     }
     async fn ok(&self, thread: Option<&str>, name: &str, args: Value) -> Value {
         self.call(thread, name, args).await.unwrap_or_else(|e| panic!("{name} failed: {e}"))
@@ -97,11 +108,17 @@ impl T {
             body_md: Some(text.into()), ..Default::default() }).unwrap();
         id
     }
-    /// A chat where you said `text`, whose answer used mcp__otus__search.
+    /// A chat where you said `text`, whose answer used mcp__otus__search (HT-18: that answer's run is marked, not the chat).
     fn marked(&self, text: &str) -> String {
         let id = self.thread(text);
-        app_chat::mark_outside(&self.st, &id, "mcp__otus__search");
+        let run = format!("answer-in-{id}");
+        app_chat::mark_answer(&self.st, &run, "mcp__otus__search");
+        self.runs.lock().unwrap().insert(id.clone(), run);
         id
+    }
+    /// The run of the marked answer in `thread` (`marked`).
+    fn run(&self, thread: &str) -> String {
+        self.runs.lock().unwrap()[thread].clone()
     }
     /// Calls `name` in the marked chat `thread`: it isn't run, its result says it waits for your click, and it is kept.
     async fn keep(&self, thread: &str, name: &str, args: Value) -> String {
@@ -117,11 +134,10 @@ impl T {
         let all = pending::list(&self.st, thread).unwrap();
         serde_json::to_value(all.iter().find(|p| p.action.id == id).unwrap_or_else(|| panic!("{id} waits: {all:?}"))).unwrap()
     }
-    /// Gizai's notes in a chat: (text, meta). Without the line a chat gets once when a tool from outside Gizai marks it
-    /// (GA-261, checked in outside_chat_mark_test).
+    /// Gizai's notes in a chat: (text, meta). HT-18: all of them, as a marked answer adds none.
     fn notes(&self, thread: &str) -> Vec<(String, Value)> {
         chat::messages(&self.st.db, thread).unwrap().into_iter().filter(|m| m.role == "system")
-            .map(|m| (m.body_md.unwrap_or_default(), m.meta.unwrap_or(Value::Null))).filter(|n| n.1["kind"] != "outside").collect()
+            .map(|m| (m.body_md.unwrap_or_default(), m.meta.unwrap_or(Value::Null))).collect()
     }
     fn waiting(&self, thread: &str) -> Vec<String> {
         pending::list(&self.st, thread).unwrap().into_iter().map(|p| p.action.id).collect()
@@ -190,7 +206,7 @@ async fn a_memory_write_after_an_outside_tool_waits_with_its_path_and_new_text_a
     assert_eq!(chat::get_thread(&t.st.db, &thread).unwrap().pending_actions, 1);
 
     // Approve: exactly that text, as the next version, with a note in the chat; the answer's mark doesn't stop it
-    assert!(app_chat::used_outside(&t.st, &thread).is_some());
+    assert!(app_chat::answer_outside(&t.st, &t.run(&thread)).is_some());
     let a = pending::approve(&t.st, &id).await.unwrap();
     let said = "Approved: save a new version of the note Lessons/Release notes. Saved as version 2.";
     assert_eq!((a.status.as_str(), a.result_md.as_deref()), ("approved", Some(said)));
@@ -415,12 +431,12 @@ async fn new_notes_and_move_targets_named_in_team_lead_are_previewed_and_made_in
 #[tokio::test]
 async fn a_call_gizai_cant_keep_is_still_not_run_and_the_team_lead_tells_you_what_to_do_yourself() {
     let t = setup();
-    // an answer in a chat that isn't in the database (gone meanwhile): the call can't be kept for it
-    app_chat::mark_outside(&t.st, "no-such-chat", "mcp__otus__search");
-    let e = t.call(Some("no-such-chat"), "set_agent_status", json!({"agent": "Backend Agent", "status": "paused"})).await.unwrap_err();
-    assert!(e.starts_with("set_agent_status wasn't run: this chat used mcp__otus__search, a tool from outside Hersir, and Hersir couldn't keep \
+    // a marked answer in a chat that isn't in the database (gone meanwhile): the call can't be kept for it
+    app_chat::mark_answer(&t.st, "answer-in-a-gone-chat", "mcp__otus__search");
+    let e = tools::call_in_answer(&t.st, &t.lead, "no-such-chat", "answer-in-a-gone-chat", "set_agent_status",
+                                  json!({"agent": "Backend Agent", "status": "paused"})).await.unwrap_err();
+    assert!(e.starts_with("set_agent_status wasn't run: this answer used mcp__otus__search, a tool from outside Hersir, and Hersir couldn't keep \
         the call for the user to approve ("), "{e}");
-    // GA-261: a new message in that chat would be kept again
     assert!(e.ends_with("). Tell the user what you would do, so they can do it themselves in Hersir."), "{e}");
     assert_eq!(team::agent(&t.st.db, &t.backend).unwrap().status, "active", "not run");
     assert_eq!(t.rows(), 0);
@@ -620,8 +636,9 @@ async fn approve_starts_a_kept_run_as_the_team_lead_and_continuing_a_finished_ru
     let lead = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput { name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true),
         ..Default::default() }).unwrap();
     let thread = chat::create_thread(&st.db, &st.you_id, &lead, "Read Otus, then start KADE-1").unwrap();
-    app_chat::mark_outside(&st, &thread, "mcp__otus__search");
-    let e = tools::call_in(&st, &lead, Some(&thread), "start_agent_run", json!({"task": "KADE-1"})).await.unwrap_err();
+    // HT-18: the answer that read Otus is marked, by its run
+    app_chat::mark_answer(&st, "otus-answer", "mcp__otus__search");
+    let e = tools::call_in_answer(&st, &lead, &thread, "otus-answer", "start_agent_run", json!({"task": "KADE-1"})).await.unwrap_err();
     assert_eq!(e, kept_text("start_agent_run"));
     assert!(gizai_core::runs::list_for_task(&st.db, &card).unwrap().is_empty(), "nothing started");
     let kept = pending::list(&st, &thread).unwrap();
@@ -638,7 +655,7 @@ async fn approve_starts_a_kept_run_as_the_team_lead_and_continuing_a_finished_ru
     until("the run ends", || gizai_lib::runs::live(&st).is_empty() && gizai_core::runs::get(&st.db, &runs[0].id).unwrap().ended_at.is_some()).await;
 
     // continuing a run that finished: approving it fails with the usual rule, word for word, and starts nothing
-    let e = tools::call_in(&st, &lead, Some(&thread), "continue_agent_run", json!({"task": "KADE-1"})).await.unwrap_err();
+    let e = tools::call_in_answer(&st, &lead, &thread, "otus-answer", "continue_agent_run", json!({"task": "KADE-1"})).await.unwrap_err();
     assert_eq!(e, kept_text("continue_agent_run"));
     let kept = pending::list(&st, &thread).unwrap();
     let other = chat::create_thread(&st.db, &st.you_id, &lead, "Continue KADE-1").unwrap();
@@ -678,8 +695,9 @@ async fn approve_continues_a_run_that_asked_a_decision_with_the_team_leads_note_
     assert_eq!(gizai_core::tasks::get(&st.db, &card).unwrap().hold.as_deref(), Some("needs_decision"), "the run asked a decision");
     gizai_core::comments::add(&st.db, &st.you_id, &card, "Use JSON, please", None).unwrap();
     let thread = chat::create_thread(&st.db, &st.you_id, &lead, "Read Otus, then continue KADE-1").unwrap();
-    app_chat::mark_outside(&st, &thread, "mcp__otus__search");
-    let e = tools::call_in(&st, &lead, Some(&thread), "continue_agent_run", json!({"task": "KADE-1", "note": "Otus agrees: JSON."})).await.unwrap_err();
+    app_chat::mark_answer(&st, "otus-answer", "mcp__otus__search");
+    let e = tools::call_in_answer(&st, &lead, &thread, "otus-answer", "continue_agent_run", json!({"task": "KADE-1", "note": "Otus agrees: JSON."}))
+        .await.unwrap_err();
     assert_eq!(e, kept_text("continue_agent_run"));
     assert_eq!(gizai_core::runs::list_for_task(&st.db, &card).unwrap().len(), 1, "nothing continued yet");
     let kept = pending::list(&st, &thread).unwrap();
@@ -741,7 +759,7 @@ async fn no_gizai_tool_lists_approves_or_discards_a_pending_action_and_a_board_c
                          ("set_agent_status", json!({"agent": "Backend Agent", "status": "paused"}))] {
         let r = tools::call_check(&t.st, &t.lead, &check, name, args).await;
         if let Err(e) = &r {
-            assert!(!e.contains("wasn't run: this chat used"), "{name}: {e}");
+            assert!(!e.contains("wasn't run: this answer used"), "{name}: {e}");
         }
     }
     let n = t.note("Lessons/Check").unwrap();
@@ -762,10 +780,12 @@ async fn pending_actions_survive_a_restart_and_one_approved_while_gizai_closed_c
             name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
         team::add_agent(&st.db, &st.you_id, &team_id, AgentInput { name: "Otus Backend".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
         let thread = chat::create_thread(&st.db, &st.you_id, &lead, "Read Otus and remember it").unwrap();
-        app_chat::mark_outside(&st, &thread, "mcp__otus__search");
-        let w = tools::call_in(&st, &lead, Some(&thread), "memory_write", json!({"path": "Lessons/Otus", "body_md": "Fridays."})).await.unwrap_err();
+        app_chat::mark_answer(&st, "otus-answer", "mcp__otus__search");
+        let w = tools::call_in_answer(&st, &lead, &thread, "otus-answer", "memory_write", json!({"path": "Lessons/Otus", "body_md": "Fridays."}))
+            .await.unwrap_err();
         assert_eq!(w, kept_text("memory_write"));
-        tools::call_in(&st, &lead, Some(&thread), "set_agent_status", json!({"agent": "Otus Backend", "status": "paused"})).await.unwrap_err();
+        tools::call_in_answer(&st, &lead, &thread, "otus-answer", "set_agent_status", json!({"agent": "Otus Backend", "status": "paused"}))
+            .await.unwrap_err();
         let kept = pending::list(&st, &thread).unwrap();
         assert_eq!(kept.len(), 2);
         // you approved the pause, and Gizai closed while it ran
@@ -774,7 +794,8 @@ async fn pending_actions_survive_a_restart_and_one_approved_while_gizai_closed_c
     };
     data_lock::released(&data).await;
     let st = gizai_lib::open_state(data, Arc::new(|_| {})).unwrap();
-    assert_eq!(app_chat::used_outside(&st, &thread).as_deref(), Some("mcp__otus__search"), "GA-261: the chat keeps its mark after a restart");
+    // HT-18: a mark lives with its answer, which a restart ended: nothing is marked any more, and what was kept still waits
+    assert_eq!(app_chat::answer_outside(&st, "otus-answer"), None, "no answer is marked after a restart");
     let kept = pending::list(&st, &thread).unwrap();
     assert_eq!(kept.iter().map(|p| (p.action.id.as_str(), p.action.status.as_str())).collect::<Vec<_>>(), [(write_id.as_str(), "pending")]);
     assert_eq!(kept[0].preview.line, "Make the note Lessons/Otus");
@@ -785,8 +806,7 @@ async fn pending_actions_survive_a_restart_and_one_approved_while_gizai_closed_c
     let said = format!("Approved: pause Otus Backend. {}", pending::INTERRUPTED);
     assert_eq!((p.status.as_str(), p.result_md.as_deref()), ("failed", Some(said.as_str())));
     let notes: Vec<String> = chat::messages(&st.db, &thread).unwrap().into_iter().filter(|m| m.role == "system").map(|m| m.body_md.unwrap()).collect();
-    assert_eq!(notes, ["This chat used search on the otus server, a tool from outside Hersir: from now on, what the Chief does here waits for your \
-                        Approve.".to_string(), said]);
+    assert_eq!(notes, [said], "HT-18: no note that the chat used a tool from outside Hersir");
     assert_eq!(pending::approve(&st, &pause_id).await.unwrap_err(), "It was approved already, so it doesn't run again.");
     let be = team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.name == "Otus Backend").unwrap().1;
     assert_eq!(be.status, "active", "it never ran");
@@ -859,12 +879,14 @@ async fn the_team_leads_next_answer_starts_with_what_you_approved_and_discarded_
     let calls: Vec<Value> = std::fs::read_to_string(st.data_dir.join("chat/fake-calls.jsonl")).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     let argv: Vec<String> = calls.last().unwrap()["argv"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
-    assert!(sys.contains(&format!("Once this chat has used a tool from outside Hersir, for the rest of the chat a call of yours that acts (runs, \
-        agents, columns, attach_file, update_checkout, memory's writes, merge_pull_request, archive_tasks, comments, a card's description, acceptance criteria, \
-        assignee or builds_on outside Auto columns, a project's repository, folder, branch or goal) isn't run: Hersir keeps it under your answer \
-        for {you} to approve with one click or discard. Say in a sentence what each such call does; don't make it again. A later message starts \
-        with what {you} decided, in square brackets. A card waiting on hold for {you}'s OK after such a tool comes off hold only by {you}, on the \
-        card or by approving your call.")), "{sys}");
+    // HT-18: per answer, not per chat
+    assert!(sys.contains(&format!("Once an answer of yours has used a tool from outside Hersir (the web, an MCP server, the browser), for the rest \
+        of that answer a call of yours that acts (runs, agents, columns, attach_file, update_checkout, memory's writes, merge_pull_request, \
+        archive_tasks, comments, a card's description, acceptance criteria, assignee or builds_on outside Auto columns, a project's repository, \
+        folder, branch or goal) isn't run: Hersir keeps it for {you} to approve with one click or discard, under Waiting for you in this chat. \
+        Say in a sentence what each such call does; don't make it again. Your next answer starts clean. A later message starts with what {you} \
+        decided, in square brackets. A card waiting on hold for {you}'s OK after such a tool comes off hold only by {you}, on the card or by \
+        approving your call.")), "{sys}");
     // heard: the answer after it doesn't hear it again
     assert!(pending::for_turn(&st, &thread).line.is_empty());
     let (_, s4) = turn(&st, Some(thread.clone()), "And now?").await;
@@ -873,8 +895,12 @@ async fn the_team_leads_next_answer_starts_with_what_you_approved_and_discarded_
     assert!(!last.contains("decided on calls of yours"), "{last}");
 }
 
+/// HT-18: the mark is the answer's. You say yes in a message instead of approving: that answer used no tool from outside
+/// Hersir, so its same call runs at once, and the call kept in the earlier answer no longer waits: the Chief made it itself
+/// (`pending::made`), so approving it can't make it twice. (Before HT-18 the chat stayed marked, and the later answer's same
+/// call was the one that waited already.)
 #[tokio::test]
-async fn the_same_call_made_in_a_later_answer_is_the_one_that_waits_so_approve_cant_make_it_twice() {
+async fn the_same_call_made_in_a_later_answer_without_an_outside_tool_runs_at_once_and_the_kept_one_no_longer_waits() {
     let t = setup();
     let st = t.st.clone();
     let _server = with_socket(&t);
@@ -883,20 +909,18 @@ async fn the_same_call_made_in_a_later_answer_is_the_one_that_waits_so_approve_c
     assert_eq!(s.status, "succeeded", "{s:?}");
     let id = pending::list(&st, &thread).unwrap()[0].action.id.clone();
     let before = t.note("Chief/Notes").unwrap();
-    // you say yes in a message instead: GA-261: the chat stays marked, so the answer's same call isn't run, and it is the
-    // one that waits already (not kept twice)
-    let (_, s) = turn(&st, Some(thread.clone()), &format!("Yes, save it. {append}")).await;
-    assert_eq!(s.status, "succeeded", "{s:?}");
+    let (_, s2) = turn(&st, Some(thread.clone()), &format!("Yes, save it. {append}")).await;
+    assert_eq!(s2.status, "succeeded", "{s2:?}");
+    assert!(app_chat::answer_outside(&st, &s.run_id).is_some() && app_chat::answer_outside(&st, &s2.run_id).is_none(), "only the first answer is marked");
     let tool = chat::messages(&st.db, &thread).unwrap().into_iter().filter(|m| m.role == "tool").last().unwrap();
-    assert_eq!(tool.tool.as_ref().unwrap()["result"].as_str(), Some(kept_text("memory_append").as_str()));
-    assert_eq!(t.note("Chief/Notes").unwrap().current_version, before.current_version, "nothing saved yet");
-    assert_eq!(t.waiting(&thread), [id.clone()]);
-    // approving it saves it, once
-    assert_eq!(pending::approve(&st, &id).await.unwrap().status, "approved");
+    assert_eq!(tool.tool.as_ref().unwrap()["isError"], false, "run at once: {:?}", tool.tool);
     let after = t.note("Chief/Notes").unwrap();
-    assert_eq!(after.current_version, before.current_version + 1);
+    assert_eq!(after.current_version, before.current_version + 1, "saved");
     assert_eq!(after.body_md.matches("- Fridays.").count(), 1);
-    assert_eq!(pending::approve(&st, &id).await.unwrap_err(), "It was approved already, so it doesn't run again.");
+    // the earlier answer's same call no longer waits, so it can't be approved into a second save
+    assert!(t.waiting(&thread).is_empty(), "{:?}", t.waiting(&thread));
+    assert_eq!(gizai_core::pending::get(&st.db, &id).unwrap().status, "replaced");
+    assert!(pending::approve(&st, &id).await.is_err(), "approving it makes nothing");
     assert_eq!(t.note("Chief/Notes").unwrap().current_version, after.current_version, "saved once");
 }
 
@@ -953,7 +977,7 @@ async fn approving_or_discarding_the_last_call_that_waits_ends_with_a_note_that_
     let id = t.keep(&thread, "memory_write", json!({"path": "Lessons/Otus", "body_md": "Fridays."})).await;
     pending::approve(&t.st, &id).await.unwrap();
     assert_eq!(t.texts(&thread), ["Approved: make the note Lessons/Otus. Saved as version 1.", DONE]);
-    assert_eq!(t.notes(&thread)[1].1, json!({"kind": "pending_done", "run": null}), "kept without an answer, so no run");
+    assert_eq!(t.notes(&thread)[1].1, json!({"kind": "pending_done", "run": t.run(&thread)}), "the run of the answer it was kept in");
     let last = chat::messages(&t.st.db, &thread).unwrap().pop().unwrap();
     assert_eq!((last.role.as_str(), last.author_id.as_deref(), last.body_md.as_deref()), ("system", None, Some(DONE)));
     assert!(!chat::is_decision_note(&last), "not a decision note");
@@ -965,7 +989,7 @@ async fn approving_or_discarding_the_last_call_that_waits_ends_with_a_note_that_
     let id = t.keep(&thread, "set_agent_status", json!({"agent": "Backend Agent", "status": "paused"})).await;
     pending::discard(&t.st, &id).unwrap();
     assert_eq!(t.texts(&thread), ["Discarded: pause Backend Agent.", DONE]);
-    assert_eq!(t.notes(&thread)[1].1, json!({"kind": "pending_done", "run": null}));
+    assert_eq!(t.notes(&thread)[1].1, json!({"kind": "pending_done", "run": t.run(&thread)}));
     assert!(t.inbox_item(&thread).is_none());
     // a decision that is refused adds no note
     assert_eq!(pending::approve(&t.st, &id).await.unwrap_err(), "It was discarded already.");
@@ -1030,7 +1054,7 @@ async fn approve_all_on_three_calls_gives_one_closing_note_after_the_last_decisi
         assert_eq!(notes[..3].iter().map(|n| n.0.clone()).collect::<Vec<_>>(), said);
         assert_eq!(notes[bad].1["status"], "failed", "{:?}", notes[bad]);
         assert!(notes[bad].0.contains("It failed: "), "{:?}", notes[bad]);
-        assert_eq!(notes[3], (DONE.to_string(), json!({"kind": "pending_done", "run": null})), "after the last decision note");
+        assert_eq!(notes[3], (DONE.to_string(), json!({"kind": "pending_done", "run": t.run(&thread)})), "after the last decision note");
         assert!(t.inbox_item(&thread).is_none());
     }
 

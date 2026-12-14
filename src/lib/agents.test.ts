@@ -152,14 +152,14 @@ describe("DEFAULT_TOOLS", () => {
   });
 });
 
-// GA-271: After the Chief uses it (Ask for my OK or Allow), per MCP server, the browser and Web. The form opens from the
-// saved agent, so a choice of Allow is still there when it opens again (after a restart too), and choosing Ask again is a
-// change the form saves.
-import { cleanSwitches, sameSwitches, switchServer, switchTool, trustServer } from "./mcp";
+// GA-271: After the Chief uses it (Ask for my OK or Allow), per MCP server, the browser and Web. HT-18: the form no longer
+// shows that choice and nothing reads it (one switch, After the Chief uses a tool from outside Hersir, decides for all
+// sources), but what was saved stays as saved: the form opens with it and saves it back unchanged.
+import { cleanSwitches, sameSwitches, switchServer, switchTool } from "./mcp";
 import { sameCliTools, switchBrowser } from "./cliTools";
 import type { AgentDraft } from "./agents";
 
-describe("an agent's sources on Allow (GA-271)", () => {
+describe("an agent's sources saved on Allow (GA-271), kept as saved (HT-18)", () => {
   const chief = (mcp: { serverId: string; on: boolean; toolsOff: string[]; trusted?: boolean }[], webTrusted?: boolean) => ({
     actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "chief", status: "active", isLead: true, allowedTools: [], chatEnabled: true,
     tools: { mcp },
@@ -182,16 +182,13 @@ describe("an agent's sources on Allow (GA-271)", () => {
     expect(d.mcp[0]!.toolsOff).toEqual(["delete_note"]);
   });
 
-  it("are left as they are when the form is saved without touching them, and choosing Ask again is saved", () => {
+  it("are left as they are when the form is saved without touching them", () => {
     const initial = draftFrom(saved);
     // nothing touched: nothing to save, and a save of the servers anyway keeps Allow
     expect(sameSwitches(draftFrom(saved).mcp, initial.mcp)).toBe(true);
     expect(cleanSwitches(draftFrom(saved).mcp).filter((s) => s.trusted).map((s) => s.serverId)).toEqual(["s-otus", "chrome-devtools"]);
-    // Ask for my OK again for Otus, and for Web: each is a change to save, and what is saved says Ask
-    const asked = trustServer(initial.mcp, "s-otus", false);
-    expect(sameSwitches(asked, initial.mcp)).toBe(false);
-    expect(cleanSwitches(asked).find((s) => s.serverId === "s-otus")?.trusted).toBe(false);
-    expect(sameCliTools({ ...initial.cliTools, webTrusted: false }, initial.cliTools)).toBe(false);
+    expect(sameCliTools(draftFrom(saved).cliTools, initial.cliTools)).toBe(true);
+    expect(draftFrom(saved).cliTools.webTrusted).toBe(true);
   });
 
   it("stay on Allow when another switch in the form changes: a server, a tool, the browser or a new server", () => {

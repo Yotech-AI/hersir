@@ -23,6 +23,11 @@ const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/
 const RULE: &str = "From chat, an agent gets a CLI that doesn't keep it to its allowed commands, or a permission mode that isn't stricter \
                     than the one it has, only with the user's OK.";
 
+/// The run of the Chief's answer in `thread` that these tests call from (HT-18: a mark is the answer's).
+fn answer_of(thread: &str) -> String {
+    format!("answer-in-{thread}")
+}
+
 /// What a call kept for its CLI or its mode returns, word for word: `what` names each change.
 fn kept_for(tool: &str, what: &str) -> String {
     format!("{tool} wasn't run: {what}. {RULE} Hersir keeps the call for the user to approve with one click. Tell them in a sentence what \
@@ -80,7 +85,12 @@ fn setup() -> T {
 }
 
 impl T {
+    /// A call in `thread`: as a call of its answer (`answer_of`) when that answer used a tool from outside Hersir (HT-18: the
+    /// answer is marked, not the chat), else directly.
     async fn call(&self, thread: Option<&str>, name: &str, args: Value) -> Result<Value, String> {
+        if let Some(t) = thread && app_chat::answer_outside(&self.st, &answer_of(t)).is_some() {
+            return tools::call_in_answer(&self.st, &self.lead, t, &answer_of(t), name, args).await;
+        }
         tools::call_in(&self.st, &self.lead, thread, name, args).await
     }
     async fn ok(&self, thread: Option<&str>, name: &str, args: Value) -> Value {
@@ -159,8 +169,6 @@ async fn moving_a_claude_code_agent_to_codex_or_gemini_from_chat_waits_and_appro
     assert!(f.contains(&change("Permission mode", "acceptEdits", "workspace-write")), "{f:?}");
     assert!(f.contains(&ok_field("Runs on: Claude Code → Codex, which doesn't keep the agent to its allowed commands")), "{f:?}");
     assert_eq!(f.iter().filter(|(l, _, _)| l == "Needs your OK").count(), 1, "only the CLI needs an OK: {f:?}");
-    // the chat isn't marked by it: the call waited for the CLI, not for a tool from outside Hersir
-    assert_eq!(app_chat::used_outside(&t.st, &thread), None);
 
     // Gemini, by its id, too
     let to_gemini = json!({"agent": "Backend Agent", "runs_on": t.cli("Gemini")});
@@ -326,7 +334,6 @@ async fn create_agent_from_chat_on_codex_or_gemini_or_with_a_loose_mode_waits_an
         assert_eq!(f.iter().filter(|(l, _, _)| l == "Needs your OK").count(), 1, "{name}: {f:?}");
     }
     assert_eq!(t.pending(&thread).len(), cases.len());
-    assert_eq!(app_chat::used_outside(&t.st, &thread), None);
 
     // Approve makes the agent as kept, once
     let codex = t.kept(&thread, "create_agent", &cases[0].0);
@@ -500,10 +507,10 @@ async fn a_cli_a_mode_and_a_new_command_in_one_call_are_each_named_and_wait_once
 async fn after_a_tool_from_outside_the_move_is_kept_once_and_approve_saves_it() {
     let t = setup();
     let thread = t.thread("Read Otus, then move the agent");
-    app_chat::mark_outside(&t.st, &thread, "mcp__otus__search");
+    app_chat::mark_answer(&t.st, &answer_of(&thread), "mcp__otus__search");
     let args = json!({"agent": "Backend Agent", "runs_on": "Codex"});
     let e = t.call(Some(&thread), "update_agent", args).await.unwrap_err();
-    assert!(e.starts_with("update_agent wasn't run: this chat used mcp__otus__search, a tool from outside Hersir."), "{e}");
+    assert!(e.starts_with("update_agent wasn't run: this answer used mcp__otus__search, a tool from outside Hersir."), "{e}");
     let kept = t.pending(&thread);
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].action.outside_tool, "mcp__otus__search");

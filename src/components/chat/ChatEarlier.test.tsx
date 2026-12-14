@@ -67,10 +67,13 @@ describe("an earlier chat", () => {
     expect(drop.on.every((on) => on === true)).toBe(true);
   });
 
-  it("has no line about a tool from outside, which is about what you write next", () => {
-    const outside = thread({ outsideTool: "mcp__otus__search" });
-    expect(draw({ thread: outside })).toContain("chat-banner outside");
-    expect(draw({ thread: outside, readOnly: true })).not.toContain("a tool from outside Hersir");
+  it("has no line about a tool from outside, read-only or not (HT-18: it counts per answer, and the banner went)", () => {
+    // a thread as a host from before HT-18 may still send it, with outsideTool
+    const outside = { ...thread(), outsideTool: "mcp__otus__search" } as unknown as Thread;
+    for (const readOnly of [false, true]) {
+      expect(draw({ thread: outside, readOnly })).not.toContain("chat-banner outside");
+      expect(draw({ thread: outside, readOnly })).not.toContain("a tool from outside Hersir");
+    }
   });
 
   it("without messages it says so, with nothing to ask", () => {

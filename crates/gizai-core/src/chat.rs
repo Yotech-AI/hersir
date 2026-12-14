@@ -48,11 +48,6 @@ pub struct ChatThread {
     /// GA-102: the Chief's calls that wait for your approval in it (`pending`). While there are any, the chat waits
     /// for you in the Inbox, whoever started it.
     pub pending_actions: i64,
-    /// GA-261: the first tool from outside Hersir the chat used (`outside_tool`), like `mcp__otus__search`: from then on what
-    /// the Chief does there waits for your OK. None: the chat isn't marked. GA-312: the Chat page says so above the text box.
-    /// GA-418: None for every chat while the Chief has After the Chief uses a tool from outside Hersir on Auto (`as_shown`),
-    /// as nothing waits then; `outside_tool()` still reads the mark.
-    pub outside_tool: Option<String>,
     /// GA-398: the newest of your messages and the Chief's that has text, `user` or `agent`, and its first
     /// 300 characters as written (Markdown for the Chief's): the phone's chats list shows it under the title.
     /// None: no message with text yet.
@@ -214,17 +209,17 @@ pub fn title_from(text: &str) -> String {
 
 const THREAD_COLS: &str = "id, agent_actor_id, COALESCE(title, 'New chat'), session_id, created_at, updated_at, cost_usd_micros, input_tokens, output_tokens,
     created_by, kind, task_ids_json, answered_at, dismissed_at, cli, session_cli,
-    (SELECT count(*) FROM pending_actions p WHERE p.thread_id = chat_threads.id AND p.status = 'pending'), chat_threads.outside_tool,
+    (SELECT count(*) FROM pending_actions p WHERE p.thread_id = chat_threads.id AND p.status = 'pending'),
     (SELECT lm.role || ':' || substr(lm.body_md, 1, 300) FROM chat_messages lm
        WHERE lm.thread_id = chat_threads.id AND lm.deleted_at IS NULL AND lm.role IN ('user', 'agent') AND trim(COALESCE(lm.body_md, '')) <> ''
        ORDER BY lm.rowid DESC LIMIT 1)";
 /// How many columns `THREAD_COLS` has: a query's own columns come after them.
-const THREAD_COL_COUNT: usize = 19;
+const THREAD_COL_COUNT: usize = 18;
 
 fn thread_row(r: &rusqlite::Row) -> rusqlite::Result<ChatThread> {
     let task_ids: Vec<String> = serde_json::from_str(&r.get::<_, String>(11)?).unwrap_or_default();
     let (kind, answered_at, dismissed_at): (Option<String>, Option<i64>, Option<i64>) = (r.get(10)?, r.get(12)?, r.get(13)?);
-    let last: Option<String> = r.get(18)?;
+    let last: Option<String> = r.get(17)?;
     let (last_role, last_text) = match last.as_deref().and_then(|l| l.split_once(':')) {
         Some((role, text)) => (Some(role.to_string()), Some(text.to_string())),
         None => (None, None),
@@ -232,7 +227,7 @@ fn thread_row(r: &rusqlite::Row) -> rusqlite::Result<ChatThread> {
     Ok(ChatThread { id: r.get(0)?, agent_id: r.get(1)?, title: r.get(2)?, session_id: r.get(3)?, created_at: r.get(4)?, updated_at: r.get(5)?,
                     cost_usd_micros: r.get(6)?, input_tokens: r.get(7)?, output_tokens: r.get(8)?, created_by: r.get(9)?,
                     waiting: kind.is_some() && answered_at.is_none() && dismissed_at.is_none(), kind, task_ids, tasks: vec![], answered_at, dismissed_at,
-                    cli: r.get(14)?, session_cli: r.get(15)?, pending_actions: r.get(16)?, outside_tool: r.get(17)?,
+                    cli: r.get(14)?, session_cli: r.get(15)?, pending_actions: r.get(16)?,
                     last_role, last_text })
 }
 
@@ -242,17 +237,10 @@ pub fn chats_with_pending(db: &Db) -> Result<Vec<ChatThread>> {
     threads_where(db, "id IN (SELECT thread_id FROM pending_actions WHERE status = 'pending')", None)
 }
 
-/// The chats read with `thread_row` as Hersir shows them, with the identifiers of their cards (`with_tasks`). GA-418: while
-/// the Chief has After the Chief uses a tool from outside Hersir on Auto (`team::outside_auto`), nothing waits for your OK
-/// because of such a tool, so `outside_tool` is None for every chat: the window, Remote and the phone show
-/// no chat as marked. Each chat keeps its mark in the database (`outside_tool()`), and shows it again once that is back on
-/// Ask for my OK.
-fn as_shown(c: &rusqlite::Connection, mut threads: Vec<ChatThread>) -> Result<Vec<ChatThread>> {
-    if threads.iter().any(|t| t.outside_tool.is_some()) && crate::team::outside_auto_in(c)? {
-        for t in &mut threads {
-            t.outside_tool = None;
-        }
-    }
+/// The chats read with `thread_row` as Hersir shows them, with the identifiers of their cards (`with_tasks`). HT-18: a chat
+/// carries no mark of a tool from outside Hersir any more: an answer does, while it runs (the app's `chat::mark_answer`). The
+/// column `chat_threads.outside_tool` stays, unread (A8: no column is dropped).
+fn as_shown(c: &rusqlite::Connection, threads: Vec<ChatThread>) -> Result<Vec<ChatThread>> {
     with_tasks(c, threads)
 }
 
@@ -572,30 +560,6 @@ pub fn get_thread(db: &Db, id: &str) -> Result<ChatThread> {
     })
 }
 
-/// GA-261: the first tool from outside Hersir the chat used (an MCP server of the Chief's own, the web, the browser), like
-/// `mcp__otus__search`, if any (`mark_outside`): from then on what the Chief does there waits for your Approve. A new chat
-/// has none, and a chat that has one keeps it. GA-418: the mark as kept, also while the Chief's After the Chief uses a tool
-/// from outside Hersir is on Auto, when nothing waits for it and the chats as shown have none (`as_shown`).
-pub fn outside_tool(db: &Db, thread_id: &str) -> Result<Option<String>> {
-    db.read(|c| Ok(c.query_row("SELECT outside_tool FROM chat_threads WHERE id=?1", [thread_id], |r| r.get::<_, Option<String>>(0))
-        .optional()?.flatten()))
-}
-
-/// GA-261: the chat used `tool`, a tool from outside Hersir: it is marked for good, with the first such tool it used. True
-/// when this marked it (it wasn't marked before).
-pub fn mark_outside(db: &Db, thread_id: &str, tool: &str) -> Result<bool> {
-    db.write(None, |w| mark_in(w, thread_id, tool))
-}
-
-/// `mark_outside` inside an open write.
-fn mark_in(w: &Writer, thread_id: &str, tool: &str) -> Result<bool> {
-    let n = w.conn().execute("UPDATE chat_threads SET outside_tool=?2 WHERE id=?1 AND outside_tool IS NULL", rusqlite::params![thread_id, tool])?;
-    if n > 0 {
-        w.update("chat_threads", thread_id, serde_json::json!({"outsideTool": tool}))?;
-    }
-    Ok(n > 0)
-}
-
 /// The chats the Chief started that still wait for you, newest activity first. The database picks them (GA-191), as
 /// `thread_row` tells `waiting`. HT-7: Hersir makes no such chats any more (`add_item`), and those from before that still wait
 /// become items when it starts (`lead_chats_to_items`).
@@ -611,16 +575,6 @@ pub const LEAD_KINDS: [&str; 2] = ["question", "approval"];
 /// with this any more, as what the Chief asks lands in the main chat (`add_item`); tests and examples do.
 pub fn start_lead_chat(db: &Db, agent_id: &str, title: &str, kind: &str, task_ids: &[String], body_md: &str, run_id: Option<&str>)
     -> Result<(String, bool)> {
-    start_lead_chat_from(db, agent_id, title, kind, task_ids, body_md, run_id, None).map(|(id, new, _)| (id, new))
-}
-
-/// `start_lead_chat` from a chat that used `outside`, a tool from outside Hersir (GA-319): the chat it starts, or the waiting
-/// chat its message goes to, is marked with that tool (`mark_outside`) in the same write that makes it or adds the card, so
-/// before the message is in it: what the Chief does there waits for your Approve too, from its first answer on. A chat
-/// marked already keeps its own first tool. Also returns whether this marked the chat.
-#[allow(clippy::too_many_arguments)]
-pub fn start_lead_chat_from(db: &Db, agent_id: &str, title: &str, kind: &str, task_ids: &[String], body_md: &str, run_id: Option<&str>,
-                            outside: Option<&str>) -> Result<(String, bool, bool)> {
     if !LEAD_KINDS.contains(&kind) {
         return Err(Error::Invalid(format!("a chat the Chief starts is a question or an approval, not {kind}")));
     }
@@ -629,22 +583,18 @@ pub fn start_lead_chat_from(db: &Db, agent_id: &str, title: &str, kind: &str, ta
     }
     let title = title_from(title);
     let existing = waiting_lead_chats(db)?.into_iter().find(|t| t.agent_id == agent_id && t.task_ids.iter().any(|id| task_ids.contains(id)));
-    let mark = |w: &Writer, id: &str| match outside {
-        Some(tool) => mark_in(w, id, tool),
-        None => Ok(false),
-    };
-    let (id, new, marked) = match existing {
+    let (id, new) = match existing {
         Some(t) => {
             let mut ids = t.task_ids.clone();
             ids.extend(task_ids.iter().filter(|id| !t.task_ids.contains(id)).cloned());
-            let marked = db.write(Some(agent_id), |w| {
+            db.write(Some(agent_id), |w| {
                 w.conn().execute("UPDATE chat_threads SET task_ids_json=?2 WHERE id=?1", rusqlite::params![t.id, serde_json::to_string(&ids)?])?;
-                mark(w, &t.id)
+                Ok(())
             })?;
-            (t.id, false, marked)
+            (t.id, false)
         }
         None => {
-            let (id, marked) = db.write(Some(agent_id), |w| {
+            let id = db.write(Some(agent_id), |w| {
                 let c = w.conn();
                 let now = ids::now_ms();
                 let id = ids::new_id();
@@ -654,15 +604,14 @@ pub fn start_lead_chat_from(db: &Db, agent_id: &str, title: &str, kind: &str, ta
                     rusqlite::params![id, now, agent_id, util::org_id(c)?, title, kind, serde_json::to_string(task_ids)?],
                 )?;
                 w.insert("chat_threads", &id, serde_json::json!({"agent": agent_id, "title": title, "kind": kind, "tasks": task_ids}))?;
-                let marked = mark(w, &id)?;
-                Ok((id, marked))
+                Ok(id)
             })?;
-            (id, true, marked)
+            (id, true)
         }
     };
     add_message(db, NewMessage { thread_id: id.clone(), role: "agent".into(), author_id: Some(agent_id.to_string()), body_md: Some(body_md.trim().to_string()),
                                  run_id: run_id.map(str::to_string), ..Default::default() })?;
-    Ok((id, new, marked))
+    Ok((id, new))
 }
 
 /// You dismissed a Chief chat: it stays, no longer waiting.
@@ -705,8 +654,6 @@ pub struct AddedItem {
     pub item: ChatItem,
     /// The items that waited for the same cards, whose place it took: they no longer wait.
     pub replaced: Vec<ChatItem>,
-    /// This marked the chat as having used a tool from outside Hersir (`mark_outside`).
-    pub marked: bool,
 }
 
 /// HT-7: an item's ready answers as they are kept: each on one line and trimmed, so what its button says is what it sends, and
@@ -731,10 +678,9 @@ fn ready_answers(answers: &[String]) -> Result<Vec<String>> {
 /// HT-7: the Chief asks you something in the main chat `thread_id` (`main_thread`): a message of its with what it asks (`Ask`),
 /// which waits for you until you answer it (`answer_meta`) or dismiss it (`dismiss_item`). One item per card waits: an item
 /// from an earlier run whose cards are all among the new one's gives its place to it, so asking again about a card doesn't
-/// leave two questions about it (it stays in the chat to read); two that one run asks both wait. `outside` (GA-319): the tool
-/// from outside Hersir the chat the Chief asks from used: this chat is marked with it (`mark_outside`) in the same write, as the
-/// message may carry what that tool returned.
-pub fn add_item(db: &Db, agent_id: &str, thread_id: &str, new: &NewItem, outside: Option<&str>) -> Result<AddedItem> {
+/// leave two questions about it (it stays in the chat to read); two that one run asks both wait. HT-18: it marks no chat, as a
+/// chat carries no mark of a tool from outside Hersir any more (GA-319's mark went): the answer the Chief asks from does.
+pub fn add_item(db: &Db, agent_id: &str, thread_id: &str, new: &NewItem) -> Result<AddedItem> {
     if !LEAD_KINDS.contains(&new.kind.as_str()) {
         return Err(Error::Invalid(format!("what you ask the user is a question or an approval, not {}", new.kind)));
     }
@@ -743,10 +689,6 @@ pub fn add_item(db: &Db, agent_id: &str, thread_id: &str, new: &NewItem, outside
     }
     let answers = ready_answers(&new.answers)?;
     db.write(Some(agent_id), |w| {
-        let marked = match outside {
-            Some(tool) => mark_in(w, thread_id, tool)?,
-            None => false,
-        };
         let earlier = items_in(w.conn(), &format!("m.thread_id = ?1 AND m.author_actor_id = ?2 AND {ITEM_WAITS}"), &[&thread_id, &agent_id])?;
         let id = insert_item(w, agent_id, thread_id, new, &answers, None)?;
         let mut replaced = vec![];
@@ -755,7 +697,7 @@ pub fn add_item(db: &Db, agent_id: &str, thread_id: &str, new: &NewItem, outside
             w.update("chat_messages", &m.id, serde_json::json!({"replacedBy": id}))?;
             replaced.extend(get_message(w.conn(), &m.id)?.as_item());
         }
-        Ok(AddedItem { item: get_item(w.conn(), &id)?, replaced, marked })
+        Ok(AddedItem { item: get_item(w.conn(), &id)?, replaced })
     })
 }
 
@@ -871,8 +813,8 @@ fn mark_answered(w: &Writer, thread_id: &str, meta: Option<&Value>) -> Result<()
 /// HT-7, when Hersir starts: each chat the Chief started before it asked you in the main chat, and that still waits for you,
 /// becomes one item there, with its title, kind and cards, the Chief's messages in it as its text, and when it last asked. The
 /// main chat is the one `main_thread` gives; it keeps its place in the list, as nothing new was asked. The old chat no longer
-/// waits and stays to read; when it used a tool from outside Hersir, the main chat is marked with that tool, as the text may
-/// carry what it returned. Returns how many there were; none the next time, as none waits any more.
+/// waits and stays to read. HT-18: the main chat isn't marked when the old chat used a tool from outside Hersir, as a chat carries
+/// no such mark any more. Returns how many there were; none the next time, as none waits any more.
 pub fn lead_chats_to_items(db: &Db, you: &str) -> Result<usize> {
     let mut chats = waiting_lead_chats(db)?;
     chats.sort_by_key(|t| t.updated_at);
@@ -882,12 +824,8 @@ pub fn lead_chats_to_items(db: &Db, you: &str) -> Result<usize> {
             .map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).collect();
         let new = NewItem { title: t.title.clone(), kind: t.kind.clone().unwrap_or_default(), task_ids: t.task_ids.clone(),
                             body_md: if said.is_empty() { t.title.clone() } else { said.join("\n\n") }, ..Default::default() };
-        let outside = outside_tool(db, &t.id)?;
         db.write(Some(&t.agent_id), |w| {
             let at: i64 = w.conn().query_row("SELECT updated_at FROM chat_threads WHERE id=?1", [&main], |r| r.get(0))?;
-            if let Some(tool) = &outside {
-                mark_in(w, &main, tool)?;
-            }
             insert_item(w, &t.agent_id, &main, &new, &[], Some((&t.id, t.updated_at)))?;
             w.conn().execute("UPDATE chat_threads SET updated_at=?2 WHERE id=?1", rusqlite::params![main, at])?;
             w.conn().execute("UPDATE chat_threads SET dismissed_at=?2 WHERE id=?1", rusqlite::params![t.id, ids::now_ms()])?;

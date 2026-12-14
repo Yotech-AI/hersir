@@ -1,7 +1,7 @@
 //! GA-86: the Team Lead's merge_pull_request, end to end with a fake gh and "GitHub" as local bare repositories. A pull
 //! request that meets every rule is merged with a merge commit, the card gets the Team Lead's comment, moves to Deploy
 //! and its worktree is cleaned up, and a notification and the activity say the Team Lead merged it. Each rule that fails
-//! refuses with its reason and merges nothing. A board check may merge; a chat answer after an outside tool may not.
+//! refuses with its reason and merges nothing. A board check may merge; a chat answer after an outside tool may not (HT-18: the next answer may).
 //! Only a person switches a project's Team Lead may merge.
 // Linux and macOS only: these tests run shell scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
@@ -542,35 +542,38 @@ async fn refused_when_the_card_is_on_hold() {
 // ---- chat answers and board checks ----
 
 #[tokio::test]
-async fn refused_after_an_outside_tool_in_the_same_chat_answer_and_kept_in_the_next_message_too() {
+async fn refused_after_an_outside_tool_in_the_same_answer_kept_once_and_the_next_answer_may_merge() {
     let t = setup().await;
     assert!(tools::NOT_AFTER_OUTSIDE.contains(&"merge_pull_request"));
     let thread = gizai_core::chat::create_thread(&t.st.db, &t.st.you_id, &t.lead, "Merge KADE-1").unwrap();
     gizai_core::chat::add_message(&t.st.db, gizai_core::chat::NewMessage { thread_id: thread.clone(), role: "user".into(),
         author_id: Some(t.st.you_id.clone()), body_md: Some("Look it up in Otus, then merge KADE-1".into()), ..Default::default() }).unwrap();
-    gizai_lib::chat::mark_outside(&t.st, &thread, "mcp__otus__search");
-    let kept = "merge_pull_request wasn't run: this chat used mcp__otus__search, a tool from outside Hersir. Hersir keeps the call \
+    // HT-18: the answer is marked, not the chat
+    gizai_lib::chat::mark_answer(&t.st, "answer-1", "mcp__otus__search");
+    let kept = "merge_pull_request wasn't run: this answer used mcp__otus__search, a tool from outside Hersir. Hersir keeps the call \
         for the user to approve with one click. Tell them in a sentence what it does.";
-    let e = tools::call_in(&t.st, &t.lead, Some(&thread), "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap_err();
+    let e = tools::call_in_answer(&t.st, &t.lead, &thread, "answer-1", "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap_err();
     // GA-102: not run, but kept for you to approve with one click
     assert_eq!(e, kept);
     assert_eq!(gizai_lib::pending::list(&t.st, &thread).unwrap().iter().map(|p| p.action.tool.as_str()).collect::<Vec<_>>(), ["merge_pull_request"]);
-    // GA-261: the next message in that chat ("ok, merge it", no outside tool) is kept too, not run: the chat stays marked
-    gizai_core::chat::add_message(&t.st.db, gizai_core::chat::NewMessage { thread_id: thread.clone(), role: "user".into(),
-        author_id: Some(t.st.you_id.clone()), body_md: Some("ok, merge it".into()), ..Default::default() }).unwrap();
-    let e = tools::call_in(&t.st, &t.lead, Some(&thread), "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap_err();
+    // the same call again in that answer is kept too, once
+    let e = tools::call_in_answer(&t.st, &t.lead, &thread, "answer-1", "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap_err();
     assert_eq!(e, kept);
     assert_eq!(gizai_lib::pending::list(&t.st, &thread).unwrap().len(), 1, "the same call that waits already: kept once");
-    // and another acting call there waits too
-    let e = tools::call_in(&t.st, &t.lead, Some(&thread), "comment_on_task", json!({"task": "KADE-1", "body_md": "Merging."})).await.unwrap_err();
-    assert!(e.starts_with("comment_on_task wasn't run: this chat used mcp__otus__search"), "{e}");
+    // and another acting call in that answer waits too
+    let e = tools::call_in_answer(&t.st, &t.lead, &thread, "answer-1", "comment_on_task", json!({"task": "KADE-1", "body_md": "Merging."}))
+        .await.unwrap_err();
+    assert!(e.starts_with("comment_on_task wasn't run: this answer used mcp__otus__search"), "{e}");
     assert_eq!(gizai_lib::pending::list(&t.st, &thread).unwrap().len(), 2);
     assert!(t.gh_calls().is_empty(), "gh never asked: {:?}", t.gh_calls());
     assert_eq!(t.task().state_name, "Review");
     assert!(t.lead_comments().is_empty());
-    // another chat's answer, without an outside tool, may merge
-    let other = gizai_core::chat::create_thread(&t.st.db, &t.st.you_id, &t.lead, "Merge KADE-1 please").unwrap();
-    tools::call_in(&t.st, &t.lead, Some(&other), "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap();
+    // HT-18: the next answer in that chat ("ok, merge it", no outside tool) starts clean and may merge (before HT-18 the chat
+    // stayed marked and kept it again). Hersir calls it directly here, as no stream shows an unmarked answer's call.
+    gizai_core::chat::add_message(&t.st.db, gizai_core::chat::NewMessage { thread_id: thread.clone(), role: "user".into(),
+        author_id: Some(t.st.you_id.clone()), body_md: Some("ok, merge it".into()), ..Default::default() }).unwrap();
+    assert_eq!(gizai_lib::chat::answer_outside(&t.st, "answer-2"), None);
+    tools::call_in(&t.st, &t.lead, Some(&thread), "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap();
     assert_eq!(t.task().state_name, "Deploy");
 }
 
@@ -721,13 +724,13 @@ fn the_lead_role_template_and_the_tool_describe_the_rules() {
 // ---- GA-102: a merge kept after an outside tool, approved with one click ----
 
 /// A chat where you asked for the merge, whose answer used mcp__otus__search and then tried merge_pull_request: the call
-/// is kept for you. Returns the chat and the kept call.
+/// is kept for you (HT-18: the answer is marked, not the chat). Returns the chat and the kept call.
 async fn kept_merge(t: &T) -> (String, String) {
     let thread = gizai_core::chat::create_thread(&t.st.db, &t.st.you_id, &t.lead, "Merge KADE-1").unwrap();
     gizai_core::chat::add_message(&t.st.db, gizai_core::chat::NewMessage { thread_id: thread.clone(), role: "user".into(),
         author_id: Some(t.st.you_id.clone()), body_md: Some("Look it up in Otus, then merge KADE-1".into()), ..Default::default() }).unwrap();
-    gizai_lib::chat::mark_outside(&t.st, &thread, "mcp__otus__search");
-    tools::call_in(&t.st, &t.lead, Some(&thread), "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap_err();
+    gizai_lib::chat::mark_answer(&t.st, "kept-merge", "mcp__otus__search");
+    tools::call_in_answer(&t.st, &t.lead, &thread, "kept-merge", "merge_pull_request", json!({"task": "KADE-1"})).await.unwrap_err();
     let kept = gizai_lib::pending::list(&t.st, &thread).unwrap();
     assert_eq!(kept.len(), 1, "{kept:?}");
     (thread, kept[0].action.id.clone())
@@ -736,10 +739,9 @@ async fn kept_merge(t: &T) -> (String, String) {
 /// GA-154: the last note once nothing waits for your OK any more in the chat and the Team Lead isn't answering there.
 const DONE: &str = "Nothing else waits for your OK. The Chief's answer above is done: send a message to go on.";
 
-/// Gizai's notes in a chat.
+/// Gizai's notes in a chat (HT-18: a tool from outside Hersir adds none any more).
 fn chat_notes(t: &T, thread: &str) -> Vec<String> {
-    // GA-261: the line a chat gets once when a tool from outside Hersir marks it is checked in outside_chat_mark_test
-    gizai_core::chat::messages(&t.st.db, thread).unwrap().into_iter().filter(|m| m.role == "system" && m.meta.as_ref().is_none_or(|x| x["kind"] != "outside"))
+    gizai_core::chat::messages(&t.st.db, thread).unwrap().into_iter().filter(|m| m.role == "system")
         .map(|m| m.body_md.unwrap_or_default()).collect()
 }
 

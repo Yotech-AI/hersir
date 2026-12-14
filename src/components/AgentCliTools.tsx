@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { agentCliTools, askCliTools } from "../api";
 import { BROWSER, browserOn, GROUPS, HOW_LABEL, parseDomains, switchBrowser, switchBuiltin } from "../lib/cliTools";
-import { lastRunLabel, npmWebWarning, RISK_BADGE, RISK_LABEL, switchTool, trustServer } from "../lib/mcp";
+import { lastRunLabel, npmWebWarning, RISK_BADGE, RISK_LABEL, switchTool } from "../lib/mcp";
 import type { AgentServer, CatalogTool, CliTools, ToolsView } from "../types";
 import { Field } from "./Form";
 import { McpToolList } from "./McpTools";
-import { TrustChoice } from "./TrustChoice";
 
 const RISK_TEXT: Record<string, string> = { ...RISK_LABEL, unknown: "Risk unknown" };
 
@@ -30,8 +29,8 @@ function ToolRow({ t, on, onSwitch }: { t: CatalogTool; on: boolean; onSwitch?: 
 
 /** The agent form's Web, Browser and Built-in tools: the CLI's own tools and the hidden browser, for the CLI picked in the
  * form. Everything is off until you switch it on; what the CLI can't take is shown disabled, with why. For an agent with
- * Chat on (`lead`, the Chief), Web and the browser have After the Chief uses it: Ask for my OK (the default) or Allow
- * (GA-271), disabled with "Auto is on" while its tools from outside Hersir are on Auto (`auto`, GA-418). */
+ * Chat on (`lead`, the Chief), Web's hint says what its chat answers get, by whether its tools from outside Hersir are on
+ * Auto (`auto`, GA-418). HT-18: Web and the browser have no choice of their own any more (GA-271's Allow went). */
 export function AgentCliToolsFields({ agentId, cliId, allowedTools, value, onChange, mcp, onMcp, lead, auto }: {
   agentId?: string; cliId: string; allowedTools: string[]; value: CliTools; onChange: (v: CliTools) => void;
   mcp: AgentServer[]; onMcp: (v: AgentServer[]) => void; lead: boolean; auto?: boolean;
@@ -105,12 +104,6 @@ export function AgentCliToolsFields({ agentId, cliId, allowedTools, value, onCha
             ))}
           </li>
         </ul>
-        {lead && (
-          <div className="ma-trust-web">
-            <TrustChoice id="trust-web" source="the web" name="the web" trusted={!!value.webTrusted} disabled={!!web.search && !!web.fetch} auto={auto}
-              onChange={(t) => onChange({ ...value, webTrusted: t })} />
-          </div>
-        )}
       </Field>
       <Field id="agent-browser" label="Browser" wide warn={view.browser.disabled ?? null}
         hint="Chrome DevTools: a hidden Chrome with a throwaway profile, never on your screen and never your own browser, profile or logins. Every click is a tool call, and the cap per run is in Settings → Runs. Suggested for QA, Frontend and Design agents, never switched on by Hersir.">
@@ -127,10 +120,6 @@ export function AgentCliToolsFields({ agentId, cliId, allowedTools, value, onCha
             {needs.missing.length === 0 ? (
               <span className="hint">Found: Node {needs.nodeVersion ?? ""}, npx, {needs.browserName ?? "a browser"} ({needs.browser}).</span>
             ) : needs.missing.map((m) => <span key={m} className="warn">{m}</span>)}
-            {lead && (
-              <TrustChoice id="trust-browser" source="the browser" name="pages in the browser" trusted={!!bSwitch?.trusted}
-                disabled={!!view.browser.disabled} auto={auto} onChange={(t) => onMcp(trustServer(mcp, BROWSER, t))} />
-            )}
             {bOn && (
               <label className="check"><input type="checkbox" aria-label="Accept self-signed certificates" checked={value.insecureCerts}
                 onChange={(e) => onChange({ ...value, insecureCerts: e.target.checked })} /> Accept self-signed certificates, for local .test sites (off: such a page doesn't load)</label>

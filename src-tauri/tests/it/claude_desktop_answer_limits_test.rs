@@ -8,7 +8,7 @@
 //!   copy); a file inside the copies is still attached at once.
 //! - In such a turn update_checkout and start_chat answer with Claude Desktop's texts and change nothing; the turn's token
 //!   says `{"answers": "claude-desktop"}`, and a chat token with it refuses them (and attach_file outside the copies, also
-//!   a file you named, also in a chat marked by a tool from outside Hersir) with nothing changed. Without it, they run.
+//!   a file you named, also in an answer marked by a tool from outside Hersir, HT-18) with nothing changed. Without it, they run.
 //! - A message you type in the same thread gets the normal rules again: attach_file of a file you named works, and
 //!   start_chat runs; a path that only Claude Desktop's message named is never one you named.
 //! - A message from Claude Desktop that waited in the queue keeps its mark (also after Send now), and its turn has Claude
@@ -393,8 +393,9 @@ async fn a_chat_token_that_answers_claude_desktop_refuses_what_claude_desktop_ma
         assert_eq!(c.refused("attach_file", json!({"path": raw, "task": "KADE-1"})).await, not_in_copies(&raw), "{raw}");
     }
     assert_eq!(dump(&s.st), before, "nothing changed");
-    // in a chat that used a tool from outside Hersir: refused at once all the same, not kept for your Approve
-    app_chat::mark_outside(&s.st, &thread, "mcp__otus__search");
+    // in an answer that used a tool from outside Hersir: refused at once all the same, not kept for your Approve. HT-18: the
+    // answer is marked, not the chat; this token names no run, so its calls come from the answer with the empty run
+    app_chat::mark_answer(&s.st, "", "mcp__otus__search");
     let before = dump(&s.st);
     assert_eq!(c.refused("start_chat", start_chat_args()).await, START_CHAT);
     assert_eq!(c.refused("update_checkout", json!({"project": "KADE"})).await, UPDATE_CHECKOUT);

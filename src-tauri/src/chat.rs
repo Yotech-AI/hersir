@@ -144,11 +144,10 @@ pub struct ChatManager {
     /// A board check is running (one at a time), with its Claude Code once it has started.
     checking: AtomicBool,
     check: Mutex<Option<StopHandle>>,
-    /// Threads that used a tool from outside Gizai (an MCP server of its own, the web, the browser), with the first one:
-    /// from then on Gizai's tools that act keep their calls for your Approve (`tools::NOT_AFTER_OUTSIDE`). GA-261: the
-    /// chat keeps its mark (`chat_threads.outside_tool`); this holds the marks read or made since Gizai started, as a mark
-    /// never comes off.
-    outside: Mutex<HashMap<String, String>>,
+    /// HT-18: the answers (by run) that used a tool from outside Hersir (an MCP server, the web, the browser), with the first
+    /// one: from then on in that answer Hersir's tools that act keep their calls for your Approve (`tools::NOT_AFTER_OUTSIDE`).
+    /// The next answer starts clean, as it is another run. A mark stays a while after its answer ended (`OutsideMark`).
+    outside: Mutex<HashMap<String, OutsideMark>>,
     /// Per chat answer under way (its run): the uses of Gizai's own tools its stream has shown so far, which those tools
     /// wait for (`wait_shown`). There from just before Claude Code starts until its stream has ended.
     shown: Mutex<HashMap<String, Vec<ShownUse>>>,
@@ -226,7 +225,7 @@ pub(crate) enum Shown {
 /// Waits, at most `limit`, until the stream of the chat answer `run_id` shows the use of Gizai's tool `tool` that a call
 /// comes from: the one with the id Claude Code gave the call (`tool_use`), else the first one with these arguments that
 /// no other call was matched to. Claude Code can start a call before Gizai has read its tool use in the stream; once
-/// Gizai has, every tool before it in the answer is marked (`mark_outside`), also one in the same message.
+/// Gizai has, every tool before it in the answer is marked (`mark_answer`), also one in the same message.
 pub(crate) async fn wait_shown(st: &AppState, run_id: &str, tool_use: Option<&str>, tool: &str, args: &serde_json::Map<String, serde_json::Value>,
                                limit: Duration) -> Shown {
     let deadline = tokio::time::Instant::now() + limit;
@@ -275,46 +274,14 @@ fn server_tool<'a>(tool: &'a str, server: &str) -> Option<&'a str> {
     tool.strip_prefix("mcp__")?.strip_prefix(server)?.strip_prefix("__")
 }
 
-/// GA-271: the sources the Chief that answers trusts (agent form → Tools → After the Chief uses it: Allow), read once per
-/// turn: its MCP servers on Allow, by the names the turn's MCP config gives them (the browser's `chrome-devtools` too), and
-/// whether Web is on Allow. A tool of theirs doesn't mark the chat (`marks_chat`).
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Trusted {
-    pub servers: Vec<String>,
-    pub web: bool,
-}
-
-impl Trusted {
-    /// What `agent` trusts among the turn's `servers`.
-    pub fn of(st: &AppState, agent: &Member, servers: &[gizai_agents::mcp_run::RunServer]) -> Trusted {
-        Trusted { servers: crate::mcp_servers::trusted_names(st, agent, servers), web: agent.cli_tools.web_trusted }
-    }
-
-    /// HT-17: what `agent` trusts in an answer on your CLI's own setup, whose MCP servers are your settings': its servers on
-    /// Allow by their names (`mcp_servers::trusted_by_name`), and Web.
-    pub fn by_name(st: &AppState, agent: &Member) -> Trusted {
-        Trusted { servers: crate::mcp_servers::trusted_by_name(st, agent), web: agent.cli_tools.web_trusted }
-    }
-
-    /// Whether `tool` is a trusted source's: `WebSearch` or `WebFetch` with Web on Allow, or `mcp__<name>__<tool>` of a
-    /// server on Allow. As in `is_outside_tool`, a name that only looks like one of its tools (`mcp__otus___x`,
-    /// `mcp__otus__a__x`) isn't.
-    pub fn trusts(&self, tool: &str) -> bool {
-        match tool {
-            "WebSearch" | "WebFetch" => self.web,
-            _ => self.servers.iter().any(|s| server_tool(tool, s).is_some_and(|t| !t.is_empty() && !t.starts_with('_') && !t.contains("__"))),
-        }
-    }
-}
-
-/// Whether using `tool` marks the chat (GA-261), for a tool the turn has: a tool from outside Gizai (`is_outside_tool`)
-/// that isn't a trusted source's (GA-271, `Trusted`). After a trusted one, an untrusted tool still marks it.
+/// Whether using `tool` marks the answer (HT-18, `mark_answer`), for a tool the answer has: any tool from outside Hersir
+/// (`is_outside_tool`). HT-18: no source is trusted any more (GA-271's Allow per source went): one switch, Auto, decides for
+/// all of them (`outside_auto`).
 ///
-/// GA-289: it doesn't ask whether the turn has `tool`. A chat answer asks `TurnTools::marks`, which also needs that: a
-/// tool the turn doesn't have, like Bash, Edit, Write, Task, WebFetch with Web off or a tool of a server that isn't in
-/// the turn, marks nothing.
-pub fn marks_chat(tool: &str, trusted: &Trusted) -> bool {
-    is_outside_tool(tool) && !trusted.trusts(tool)
+/// GA-289: it doesn't ask whether the answer has `tool`. A chat answer asks `TurnTools::marks`, which also needs that: a
+/// tool the answer doesn't have, which Claude Code refuses without running it, marks nothing.
+pub fn marks_answer(tool: &str) -> bool {
+    is_outside_tool(tool)
 }
 
 /// GA-289: the tools a chat turn has. A tool use of any other name is refused by Claude Code without running ("No such
@@ -339,94 +306,66 @@ impl TurnTools {
     }
 
     /// Whether the turn has `tool`: one of its built-in tools or one its init line lists, by the exact name; or
-    /// `mcp__<server>__<tool>` of a server in its config, matched by the exact server name as `Trusted::trusts` matches
-    /// one. Any tool name after the server's counts, as a server may name its tools as it likes (`_x`, `a__b`).
+    /// `mcp__<server>__<tool>` of a server in its config, matched by the exact server name. Any tool name after the server's
+    /// counts, as a server may name its tools as it likes (`_x`, `a__b`).
     pub fn has(&self, tool: &str) -> bool {
         self.tools.iter().chain(&self.listed).any(|t| t == tool)
             || self.servers.iter().any(|s| server_tool(tool, s).is_some_and(|t| !t.is_empty()))
     }
 
-    /// Whether using `tool` in this turn marks the chat: a tool the turn has (`has`) that marks it (`marks_chat`).
-    pub fn marks(&self, tool: &str, trusted: &Trusted) -> bool {
-        self.has(tool) && marks_chat(tool, trusted)
+    /// Whether using `tool` in this turn marks the answer: a tool the turn has (`has`) that marks it (`marks_answer`).
+    pub fn marks(&self, tool: &str) -> bool {
+        self.has(tool) && marks_answer(tool)
     }
 }
 
-/// The tool from outside Gizai this chat used first, if any (GA-261: for good, also in its later messages, in a new session
-/// with a hand-over and after a restart). A new chat has none.
-pub fn used_outside(st: &AppState, thread_id: &str) -> Option<String> {
-    if let Some(tool) = st.chat.outside.lock().unwrap().get(thread_id) {
-        return Some(tool.clone());
+/// HT-18: an answer's mark: the first tool from outside Hersir it used, and when the answer ended (None while it runs).
+#[derive(Debug, Clone)]
+struct OutsideMark {
+    tool: String,
+    ended: Option<Instant>,
+}
+
+/// HT-18: how long an answer's mark stays after its answer ended: a call of its that was under way as its stream ended still
+/// finds it. Marks older than that go when another answer is marked.
+const MARK_KEPT: Duration = Duration::from_secs(10 * 60);
+
+/// HT-18: the tool from outside Hersir the answer `run_id` (a chat answer's run, the Chief's or a Coordinator's) used first, if
+/// any: from then on in that answer the calls of `tools::NOT_AFTER_OUTSIDE` and some of `tools::KEPT_SOMETIMES` wait for your
+/// Approve. Per answer, not per chat (A4): the next answer starts clean, also in the one chat.
+pub fn answer_outside(st: &AppState, run_id: &str) -> Option<String> {
+    st.chat.outside.lock().unwrap().get(run_id).map(|m| m.tool.clone())
+}
+
+/// HT-18: the answer `run_id` used `tool`, a tool from outside Hersir: it is marked for the rest of that answer, with the first
+/// such tool it used. No note in the chat: a call that waits shows under Waiting for you, saying why. GA-418: with Auto
+/// (`outside_auto`) it is marked too, and nothing waits for it (`tools::Cx::outside`); back on Ask for my OK, the rest of the
+/// answer waits.
+pub fn mark_answer(st: &AppState, run_id: &str, tool: &str) {
+    let mut marks = st.chat.outside.lock().unwrap();
+    marks.retain(|_, m| m.ended.is_none_or(|e| e.elapsed() < MARK_KEPT));
+    marks.entry(run_id.to_string()).or_insert_with(|| OutsideMark { tool: tool.to_string(), ended: None });
+}
+
+/// HT-18: the answer `run_id` has ended: its mark goes once `MARK_KEPT` has passed.
+fn answer_ended(st: &AppState, run_id: &str) {
+    if let Some(m) = st.chat.outside.lock().unwrap().get_mut(run_id) {
+        m.ended = Some(Instant::now());
     }
-    let tool = chat::outside_tool(&st.db, thread_id).unwrap_or_else(|e| {
-        eprintln!("hersir: reading whether chat {thread_id} used a tool from outside Hersir failed: {e}");
-        None
-    })?;
-    Some(st.chat.outside.lock().unwrap().entry(thread_id.to_string()).or_insert(tool).clone())
 }
 
 /// GA-418: whether the Chief has After the Chief uses a tool from outside Hersir on Auto (agent form → Tools,
-/// `team::outside_auto`). Then nothing waits for the user's OK because of such a tool, in any chat: `tools::Cx::outside`
-/// finds none, so the Chief's calls run at once and no card goes on the hold that waits for the user's OK; a chat that uses
-/// one is still marked, without a note (`mark_outside`), and every chat shows as unmarked (`outside_tool` None); the
-/// Chief's prompt leaves out its line on such tools (`system_prompt`). Read at each call, so a change counts at once: back on Ask for my OK, the chats marked before or meanwhile wait again. Ask when it
-/// can't be read.
+/// `team::outside_auto`). Then nothing waits for the user's OK because of such a tool, in any answer, the Chief's or a
+/// Coordinator's: `tools::Cx::outside` finds none, so the calls run at once and no card goes on the hold that waits for the
+/// user's OK; an answer that uses one is still marked (`mark_answer`); the prompts leave out their line on such tools
+/// (`system_prompt`). Read at each call, so a change counts at once: back on Ask for my OK, the rest of a marked answer waits
+/// again. Ask when it can't be read.
 pub fn outside_auto(st: &AppState) -> bool {
     team::outside_auto(&st.db).unwrap_or_else(|e| {
         eprintln!("hersir: reading whether the Chief's tools from outside Hersir are on Auto failed: {e}");
         false
     })
 }
-
-/// Marks the chat as having used `tool` from outside Gizai, for good (GA-261): its first such tool stays. The first time, a
-/// note in the chat says so (`OUTSIDE_NOTE`). GA-418: with Auto (`outside_auto`) the chat is marked without a note, as
-/// nothing waits for it; back on Ask for my OK the mark counts, and the Chat page shows it above the text box.
-pub fn mark_outside(st: &AppState, thread_id: &str, tool: &str) {
-    if st.chat.outside.lock().unwrap().contains_key(thread_id) {
-        return;
-    }
-    match chat::mark_outside(&st.db, thread_id, tool) {
-        Ok(true) if !outside_auto(st) => note(st, thread_id, &outside_note(tool), json!({"kind": OUTSIDE_NOTE, "tool": tool})),
-        Ok(_) => {}
-        Err(e) => eprintln!("hersir: marking chat {thread_id} as having used {tool}, a tool from outside Hersir, failed: {e}"),
-    }
-    // The chat's first such tool, as it keeps it (this one, unless it had one already).
-    let first = chat::outside_tool(&st.db, thread_id).ok().flatten().unwrap_or_else(|| tool.to_string());
-    st.chat.outside.lock().unwrap().entry(thread_id.to_string()).or_insert(first);
-}
-
-/// The note a chat gets when it is marked as having used `tool`, a tool from outside Hersir (`mark_outside`).
-pub(crate) fn outside_note(tool: &str) -> String {
-    format!("This chat used {}, a tool from outside Hersir: from now on, what the Chief does here waits for your Approve.", outside_label(tool))
-}
-
-/// GA-319: the Chief's message from a chat that used `tool`, a tool from outside Gizai, marked the chat `thread_id` (the main
-/// chat, where what it asks with ask_you lands, `chat::add_item`): the note there says so, once, as `mark_outside`'s does when
-/// a chat uses such a tool itself.
-pub(crate) fn marked_from_chat(st: &AppState, thread_id: &str, tool: &str) {
-    note(st, thread_id, &format!("The Chief wrote here from a chat that used {}, a tool from outside Hersir: from now on, what the Chief \
-                                 does here waits for your Approve.", outside_label(tool)), json!({"kind": OUTSIDE_NOTE, "tool": tool}));
-}
-
-/// HT-45: the Chief handed work to a Coordinator (hand_to_coordinator) from a chat marked with `tool`, a tool from outside
-/// Hersir: the Coordinator's thread `thread_id` is marked with it for good too (as ask_you marks the chat it writes in,
-/// GA-319), so what the Coordinator `coordinator` (its name) does there waits for your Approve. `say`: the first time, a note in
-/// its thread says so (not with Auto on, GA-418, when nothing waits for it).
-pub(crate) fn mark_handed(st: &AppState, thread_id: &str, tool: &str, coordinator: &str, say: bool) {
-    match chat::mark_outside(&st.db, thread_id, tool) {
-        Ok(true) if say => note(st, thread_id, &format!("The Chief handed this on from a chat that used {}, a tool from outside Hersir: from now \
-                                                         on, what {coordinator} does here waits for your Approve.", outside_label(tool)),
-                                json!({"kind": OUTSIDE_NOTE, "tool": tool})),
-        Ok(_) => {}
-        Err(e) => eprintln!("hersir: marking chat {thread_id} as handed on from a chat that used {tool} failed: {e}"),
-    }
-    let first = chat::outside_tool(&st.db, thread_id).ok().flatten().unwrap_or_else(|| tool.to_string());
-    st.chat.outside.lock().unwrap().entry(thread_id.to_string()).or_insert(first);
-}
-
-/// What a chat's note says it is about (`meta.kind`) when it says the chat used a tool from outside Gizai (GA-261), or that
-/// the Chief wrote there from a chat that did (GA-319): once, when that marked it.
-pub const OUTSIDE_NOTE: &str = "outside";
 
 /// A tool from outside Gizai in words, as the Chat page says it (`outsideLabel`): "search on the otus server", "web
 /// search", "fetching a web page".
@@ -560,16 +499,16 @@ fn show_again(st: &AppState, message_id: &str) {
 }
 
 /// HT-7: the Chief `chief` asks you something (its ask_you tool, in an answer or a board check): `new` lands in the main chat
-/// (`main_chat`, made when you wrote in no chat yet) as a message of its that waits for you (`chat::add_item`). `outside`: the
-/// tool from outside Hersir the chat it asks from used (GA-319).
-pub(crate) fn ask(st: &AppState, chief: &str, new: &chat::NewItem, outside: Option<&str>) -> Result<chat::AddedItem, String> {
+/// (`main_chat`, made when you wrote in no chat yet) as a message of its that waits for you (`chat::add_item`). HT-18: it marks
+/// no chat (GA-319's mark went): your answer to it starts a new answer, which starts clean.
+pub(crate) fn ask(st: &AppState, chief: &str, new: &chat::NewItem) -> Result<chat::AddedItem, String> {
     let thread = keep_main(st, chief)?;
-    ask_in(st, chief, &thread, new, outside)
+    ask_in(st, chief, &thread, new)
 }
 
 /// `ask` in the chat `thread`. HT-44: a Coordinator asks in its own thread, never in the main chat.
-pub(crate) fn ask_in(st: &AppState, chief: &str, thread: &str, new: &chat::NewItem, outside: Option<&str>) -> Result<chat::AddedItem, String> {
-    let added = chat::add_item(&st.db, chief, thread, new, outside).map_err(|e| e.to_string())?;
+pub(crate) fn ask_in(st: &AppState, chief: &str, thread: &str, new: &chat::NewItem) -> Result<chat::AddedItem, String> {
+    let added = chat::add_item(&st.db, chief, thread, new).map_err(|e| e.to_string())?;
     for before in &added.replaced {
         show_again(st, &before.id);
     }
@@ -1507,6 +1446,9 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
     // your decisions) posts its answer there (`hand_back`); one on your own messages in its thread posts nothing there. It
     // reads the copies of its messages' files, and the files a hand-over carries, where the Chief does (`lead_files_dir`).
     let handed = plan.project.is_some() && own.iter().any(|m| gizai_core::coordinator::is_handed(m.meta.as_ref()));
+    // HT-18: the tool from outside Hersir the Chief's answer used before it handed this on (hand_to_coordinator): the
+    // Coordinator's answer starts marked with it, as the request may carry what that tool returned
+    let carried = plan.project.as_ref().and_then(|_| own.iter().find_map(|m| gizai_core::coordinator::handed_outside(m.meta.as_ref())));
     let file_dirs = if plan.project.is_some() { coordinator_file_dirs(st, &own, &files) } else { vec![] };
     let text = with_files(&new.text, &files_text(st, &files, &copies));
     let new = &NewTurn { ids: new.ids.clone(), text, desktop: answers_desktop };
@@ -1561,7 +1503,7 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
     let who = if plan.project.is_some() { plan.agent.name.clone() } else { "The Chief".to_string() };
     for attempt in 0..2 {
         let fresh = attempt == 1 || !resumable;
-        let a = attempt_once(st, &thread, plan, &prompt, fresh, &dirs, caps, answers_desktop, &told).await;
+        let a = attempt_once(st, &thread, plan, &prompt, fresh, &dirs, caps, answers_desktop, &told, carried.as_deref()).await;
         if !fresh && !a.saw_init && a.summary.status == "failed" {
             // The session can't be resumed (its file is gone, or Claude Code refused to start): try once in a new
             // session that knows the conversation. The old session stays recorded until a new one starts.
@@ -1829,10 +1771,10 @@ fn you_are(name: &str) -> String {
     if name.trim().eq_ignore_ascii_case(gizai_core::seed::CHIEF) { "You are the Chief".into() } else { format!("You are {name}, the Chief") }
 }
 
-/// `trusted`: the sources the Chief has on Allow in this turn (GA-271), named after the line on tools from outside Hersir.
-/// GA-418: with After the Chief uses a tool from outside Hersir on Auto (`CliTools::outside_auto`) that line is left out,
-/// with the sources on Allow: nothing the Chief does waits for the user's OK because of such a tool.
-pub(crate) fn system_prompt(st: &AppState, agent: &Member, trusted: &Trusted) -> String {
+/// HT-18: its line on tools from outside Hersir counts per answer (`mark_answer`). GA-418: with After the Chief uses a tool from
+/// outside Hersir on Auto (`CliTools::outside_auto`) that line is left out: nothing the Chief does waits for the user's OK
+/// because of such a tool.
+pub(crate) fn system_prompt(st: &AppState, agent: &Member) -> String {
     let you = gizai_core::users::list(&st.db).ok().and_then(|l| l.into_iter().find(|p| p.id == st.you_id)).map(|p| p.name).unwrap_or_else(|| "the user".into());
     let instructions = agent.instructions_md.clone().filter(|i| !i.trim().is_empty()).unwrap_or_else(|| gizai_core::seed::role_template("lead"));
     // The same from turn to turn (only the projects change it), so the prompt cache keeps working.
@@ -1854,8 +1796,7 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, trusted: &Trusted) ->
                  whatever they are set to; you never change files in them.\n{folders}\n")
     };
     let outside = if agent.cli_tools.outside_auto { String::new() } else {
-        format!("- Once this chat has used a tool from outside Hersir, for the rest of the chat a call of yours that acts (runs, agents, columns, attach_file, update_checkout, memory's writes, merge_pull_request, archive_tasks, comments, a card's description, acceptance criteria, assignee or builds_on outside Auto columns, a project's repository, folder, branch or goal) isn't run: Hersir keeps it under your answer for {you} to approve with one click or discard. Say in a sentence what each such call does; don't make it again. A later message starts with what {you} decided, in square brackets. A card waiting on hold for {you}'s OK after such a tool comes off hold only by {you}, on the card or by approving your call.{allowed}\n",
-                allowed = allowed_line(&you, trusted))
+        format!("- Once an answer of yours has used a tool from outside Hersir (the web, an MCP server, the browser), for the rest of that answer a call of yours that acts (runs, agents, columns, attach_file, update_checkout, memory's writes, merge_pull_request, archive_tasks, comments, a card's description, acceptance criteria, assignee or builds_on outside Auto columns, a project's repository, folder, branch or goal) isn't run: Hersir keeps it for {you} to approve with one click or discard, under Waiting for you in this chat. Say in a sentence what each such call does; don't make it again. Your next answer starts clean. A later message starts with what {you} decided, in square brackets. A card waiting on hold for {you}'s OK after such a tool comes off hold only by {you}, on the card or by approving your call.\n")
     };
     format!(
         "{you_are} in Hersir: {you}'s desktop app for clients, projects, tasks and the AI agents that work on them.\n\
@@ -1883,19 +1824,6 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, trusted: &Trusted) ->
          ## Your instructions\n\n{instructions}",
         you_are = you_are(&agent.name),
     )
-}
-
-/// GA-271: the prompt's words for the Chief's sources on Allow, after its line on tools from outside Hersir; empty with none.
-pub(crate) fn allowed_line(you: &str, t: &Trusted) -> String {
-    let mut parts: Vec<String> = t.servers.iter()
-        .map(|s| if s == gizai_core::mcp_servers::BROWSER { "the browser".to_string() } else { format!("the {s} server") }).collect();
-    if t.web {
-        parts.push("web search and fetching pages".into());
-    }
-    if parts.is_empty() {
-        return String::new();
-    }
-    format!(" {you} set these to Allow, so using them doesn't count as such a tool: {}.", parts.join(", "))
 }
 
 /// The Chief's Memory block (GA-19) at the end of its board-check prompts and its look at a question, so every one has its
@@ -2102,7 +2030,7 @@ fn own_setup(st: &AppState, bin: &crate::clis::Launch, agent: &Member, prompt: &
 /// the date and Memory the prompt told the session, or that it knew; kept with how full its context is once it has started.
 #[allow(clippy::too_many_arguments)]
 async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &str, fresh: bool, add_dirs: &[String], caps: Caps,
-                      answers_desktop: bool, told: &Told) -> Attempt {
+                      answers_desktop: bool, told: &Told, carried: Option<&str>) -> Attempt {
     let (agent, bin, shim) = (&plan.agent, &plan.bin, plan.shim.as_path());
     let fail = |run_id: &str, msg: String| Attempt { summary: TurnSummary { run_id: run_id.into(), status: "failed".into(), error: Some(msg) },
                                                      saw_init: false, limit: None };
@@ -2142,8 +2070,6 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     crate::mcp::expect_turn(st, &run_id);
     let config_path = chat_dir.join(format!("{run_id}.mcp.json"));
     // HT-17: only Hersir's own server: the Chief's other MCP servers are your CLI's own settings', which it loads itself.
-    // GA-271: the sources this Chief trusts, read once for the turn: a tool of theirs doesn't mark the chat.
-    let trusted = Trusted::by_name(st, agent);
     let config = gizai_agents::mcp_run::config(vec![hersir_server(st, shim, &token)], &[]);
     let cleanup = |token: &str| {
         let _ = tokens::revoke(&st.db, token);
@@ -2164,8 +2090,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         append_system_prompt: Some({
             // HT-44: a Coordinator's prompt names its project
             let prompt = match &plan.project {
-                Some(p) => crate::coordinator::system_prompt(st, agent, p, &trusted),
-                None => system_prompt(st, agent, &trusted),
+                Some(p) => crate::coordinator::system_prompt(st, agent, p),
+                None => system_prompt(st, agent),
             };
             // HT-17: your own MCP servers and web tools may be among its tools: what they return is data
             format!("{prompt}\n\n{}", gizai_agents::mcp_run::UNTRUSTED)
@@ -2174,12 +2100,18 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         no_session_persistence: gizai_agents::env::var("HERSIR_CHAT_NO_PERSIST").is_some_and(|v| v == "1"),
         ..own_setup(st, bin, agent, prompt, &session, &config_path, lead_dirs(st, agent, add_dirs))
     };
+    // HT-18: the Chief handed this work on from an answer that used a tool from outside Hersir: this answer starts marked with
+    // it, before its Claude Code can make a call. Not earlier, so an answer that fails before it starts leaves no mark behind.
+    if let Some(tool) = carried {
+        mark_answer(st, &run_id, tool);
+    }
     let showing = Showing::open(st, &run_id);
     // HT-17: when the answer's CLI starts, for the deadline of its questions
     let started = tokio::time::Instant::now();
     let mut handle = match spawn_answer(st, &args, &cwd, &log_path, caps, AnswerLines(listed.clone())) {
         Ok(h) => h,
         Err(e) => {
+            answer_ended(st, &run_id);
             cleanup(&token);
             let _ = core_runs::finish_chat(&st.db, &run_id, "failed", 0, 0, 0, Some(&e.to_string()));
             return fail(&run_id, e.to_string());
@@ -2254,13 +2186,11 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
                 if let Some(m) = save(st, NewMessage { tool_name: Some(name.clone()), tool: Some(json!({"id": id, "input": input})), ..base("tool") }) {
                     tool_msgs.insert(id, m.id);
                 }
-                // Marked for good before the stream is read on (GA-261), so every call of Gizai's tools after it in the
-                // answer sees the mark (`wait_shown`); the note the first one gets comes under this call. A tool of a
-                // source the Chief trusts marks nothing (GA-271); an untrusted one after it still does. GA-289: neither
-                // does a tool the turn doesn't have (Bash, Edit, WebFetch with Web off, a server not in the turn), which
-                // Claude Code refuses without running it; a tool the turn has after it still marks.
-                if turn.marks(&name, &trusted) {
-                    mark_outside(st, &thread.id, &name);
+                // HT-18: the answer is marked before the stream is read on, so every call of Hersir's tools after it in this
+                // answer sees the mark (`wait_shown`). GA-289: a tool the turn doesn't have, which Claude Code refuses
+                // without running it, marks nothing; a tool the turn has after it still marks.
+                if turn.marks(&name) {
+                    mark_answer(st, &run_id, &name);
                 }
             }
             ChatEvent::ToolResult { tool_use_id, is_error, text } => {
@@ -2293,6 +2223,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     crate::asks::end(st, &run_id);
     // The stream has ended: nothing more will show, so a call still waiting for its tool use is refused.
     drop(showing);
+    // HT-18: the answer is over: its mark goes after a while, and the next answer starts clean
+    answer_ended(st, &run_id);
     // Text that was being written when the turn ended (stopped, crashed) is kept as it stands.
     if !draft.trim().is_empty() {
         save(st, NewMessage { body_md: Some(draft.trim().to_string()), ..base("agent") });
