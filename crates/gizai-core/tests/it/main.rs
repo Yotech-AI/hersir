@@ -43,6 +43,7 @@ mod ga49_core_test;
 mod ga49_migration_test;
 mod ht11_chat_cards_migration_test;
 mod ht26_work_between_test;
+mod ht27_search_test;
 mod housekeeping_test;
 mod indexes_test;
 mod lasting_tokens_test;

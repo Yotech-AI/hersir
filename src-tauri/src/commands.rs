@@ -809,11 +809,28 @@ pub async fn chat_messages(st: State<'_, AppState>, thread_id: String) -> R<Vec<
 /// GA-420: a page of a chat's messages (`chat::messages_page`), so a long chat opens at once, also from another computer:
 /// the newest `limit` (100 when None, at most 500), the `limit` just `before` a message, or those `after` one; whether
 /// there are more before and after it; and, without `before`, the cards the Chief's messages link and the calls that put
-/// cards on hold anywhere in the chat.
+/// cards on hold anywhere in the chat. HT-27: with `around` (a message's id, such as a search hit), the chat opened at that
+/// message: it with the `limit` before it and the `limit` after it (50 when None, at most 250; `chat::messages_around`), and
+/// the chat's cards and holds. `around` with `before` or `after` is refused.
 #[tauri::command]
-pub async fn chat_messages_page(st: State<'_, AppState>, thread_id: String, limit: Option<usize>, before: Option<String>, after: Option<String>)
-    -> R<gizai_core::chat::MessagesPage> {
-    off(&st, move |st| gizai_core::chat::messages_page(&st.db, &thread_id, limit, before.as_deref(), after.as_deref()).map_err(e)).await
+pub async fn chat_messages_page(st: State<'_, AppState>, thread_id: String, limit: Option<usize>, before: Option<String>, after: Option<String>,
+                                around: Option<String>) -> R<gizai_core::chat::MessagesPage> {
+    off(&st, move |st| match around {
+        Some(_) if before.is_some() || after.is_some() => Err(e(gizai_core::Error::Invalid(AROUND_ALONE.into()))),
+        Some(at) => gizai_core::chat::messages_around(&st.db, &thread_id, &at, limit).map_err(e),
+        None => gizai_core::chat::messages_page(&st.db, &thread_id, limit, before.as_deref(), after.as_deref()).map_err(e),
+    }).await
+}
+/// HT-27: `chat_messages_page` with `around` and `before` or `after` at once.
+pub const AROUND_ALONE: &str = "A page of a chat opens at one message, or is the messages before or after one: one of them at a time.";
+/// HT-27: search over every message (yours and the Chief's, in the main chat and in earlier chats), cards, pull requests and
+/// files (`search::search`): hits in groups, each with a snippet and the ranges that match, and each group's count. `scope`:
+/// all (when None), messages, cards, pull_requests or files; `project_id` narrows it to a project; `limit`: hits per group
+/// (20 when None, at most 200).
+#[tauri::command]
+pub async fn search(st: State<'_, AppState>, query: String, scope: Option<String>, project_id: Option<String>, limit: Option<usize>)
+    -> R<gizai_core::search::Results> {
+    off(&st, move |st| gizai_core::search::search(&st.db, &query, scope.as_deref().unwrap_or("all"), project_id.as_deref(), limit).map_err(e)).await
 }
 /// Sends a message in the main chat (`main_chat`), which `thread_id` names or leaves out (None; then `cli` is the Runs on
 /// picked with it), with the `files` added to it (paths; the text may be empty then) and starts the Chief's answer; while it

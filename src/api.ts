@@ -546,9 +546,21 @@ export const chatMessages = (threadId: string) => invoke<T.ChatMessage[]>("chat_
  *  `limit` (100 when not given, at most 500), the `limit` written just `before` a message, or those `after` one, oldest
  *  first; fewer when they are over 768 KiB of JSON together (at least one), and `hasEarlier` (`hasLater` with `after`)
  *  says there are more. Without `before` it also has the cards the Chief's messages link and the calls that put cards on
- *  hold anywhere in the chat. Not in lib/tables' READS: useChat asks for it itself and keeps what it has. */
-export const chatMessagesPage = (threadId: string, at: { limit?: number; before?: string; after?: string } = {}) =>
-  invoke<T.ChatPage>("chat_messages_page", { threadId, limit: at.limit ?? null, before: at.before ?? null, after: at.after ?? null });
+ *  hold anywhere in the chat. Not in lib/tables' READS: useChat asks for it itself and keeps what it has.
+ *  HT-27: `around` (a message's id, such as a search hit) opens the chat at that message: it with the `limit` before it and
+ *  the `limit` after it (50 when not given, at most 250), `hasEarlier` and `hasLater`, and the chat's cards and holds. Not
+ *  with `before` or `after`. */
+export const chatMessagesPage = (threadId: string, at: { limit?: number; before?: string; after?: string; around?: string } = {}) =>
+  invoke<T.ChatPage>("chat_messages_page", { threadId, limit: at.limit ?? null, before: at.before ?? null, after: at.after ?? null,
+    ...(at.around ? { around: at.around } : {}) });
+/** HT-27: search over every message (yours and the Chief's, in the main chat and in earlier chats, also those not loaded),
+ *  cards, pull requests and files: hits in groups, each with a snippet and the ranges that match, and each group's count.
+ *  Every word of `query` must be there, each as the start of a word (`webh` finds "webhook"); words joined by a sign go
+ *  together (`API-41`), and so does a "phrase in quotes"; case and accents don't count. `projectId` narrows it to a project:
+ *  its cards, their pull requests and files, and the messages that link it or one of its cards. `limit`: hits per group (20
+ *  when not given, at most 200). */
+export const search = (query: string, scope: T.SearchScope = "all", projectId?: string | null, limit?: number) =>
+  invoke<T.SearchResults>("search", { query, scope, projectId: projectId ?? null, limit: limit ?? null });
 /** Sends a message in the chat with the Chief (`mainChat`) and starts the answer (queued while the Chief answers there);
  *  resolves with the thread id. `threadId` names that chat or is null; with null it runs on `cli` from now on when one was
  *  picked. An earlier chat is refused: "This is an earlier chat. Write in the chat with the Chief." `files`: paths of files
