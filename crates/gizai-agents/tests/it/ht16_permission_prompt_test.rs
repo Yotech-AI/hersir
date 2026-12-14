@@ -102,6 +102,15 @@ fn both_parsers_give_the_question_with_its_suggestions_as_they_came() {
 }
 
 #[test]
+fn a_task_runs_parser_lets_the_question_through() {
+    // Task runs read Claude Code with `cli::Parser`, not `ClaudeLines` (HT-19 builds on this).
+    let mut p = gizai_agents::cli::Parser::new(gizai_agents::cli::Kind::ClaudeCode);
+    let evs = p.line(&ask_line(Some(write_suggestions())));
+    assert!(matches!(&evs[..], [RunEvent::PermissionAsk { request_id, tool, suggestions, .. }]
+        if request_id == "req-1" && tool == "Write" && Value::Array(suggestions.clone()) == write_suggestions()), "{evs:?}");
+}
+
+#[test]
 fn a_question_without_suggestions_has_none() {
     let line = ask_line(None);
     assert!(matches!(&stream::parse_line(&line)[..], [RunEvent::PermissionAsk { suggestions, .. }] if suggestions.is_empty()));
