@@ -1,6 +1,6 @@
 # Tools per agent
 
-Each agent gets the commands its role allows, the folders you give it, and the tools you switch on for it. An agent on Claude Code runs on your CLI's own setup instead.
+Each agent gets the commands its role allows and the folders you give it. Its tools and MCP servers are your CLI's own: Hersir keeps no list of them, and the agent form has no Tools section (HT-20). An agent on Claude Code runs on your CLI's own setup.
 
 ## Claude Code runs on your own setup
 
@@ -12,49 +12,33 @@ A card's run on Claude Code loads your own Claude Code settings and the project'
 - **QA needs `gh pr view` and `gh pr list` allowed in your CLI, or it asks.** For example, in `~/.claude/settings.json`: `"permissions": {"allow": ["Bash(gh pr view:*)", "Bash(gh pr list:*)"]}`.
 - Claude Code's own memory stays off: agents keep their notes in Hersir's Memory.
 
-The agent form's allowed commands and Tools (MCP servers, Web, the browser, built-in tools, slash commands) no longer reach a Claude Code run. Codex and Gemini runs are as before, as the sections below say.
-
-## Off until you switch it on
-
-The agent form → Tools has MCP servers, web search, fetching pages, a hidden browser for testing web pages, and the CLI's own built-in tools. Everything is off until you switch it on per agent, with a switch per server and per tool.
-
-Hersir builds no tools of its own: each one is the CLI's own or comes from an MCP server. A web or built-in tool named in an agent's allowed commands is left out of its runs.
+The agent form's allowed commands no longer reach a Claude Code run. Codex and Gemini runs are as before, as the sections below say.
 
 ## MCP servers
 
-Agents can use outside services through MCP servers, like Otus OS. Settings → MCP servers holds one list for all agents.
+Add the MCP servers you want to your CLI, the way it adds them, for example with `claude mcp add`. A Claude Code run loads them with your settings, and Claude Code starts them and signs in to them itself. When one didn't connect, the run's output says so, with where to see why: in a terminal, run `claude` and type `/mcp`.
 
-- Add a server by hand (a command, or an address), or **Import from Claude Code**, which reads the servers your Claude Code accounts already have: read only, with the values going into the keychain.
-- **List tools** shows what each tool does, its parameters and its risk, before you switch anything on.
-- A tool whose name isn't a plain tool name (letters, digits, `_` and `-`, at most 64 characters, not starting with `mcp__`) is never allowed: it shows as "left out: its name isn't a plain tool name".
-- A server that asks for it gets **Sign in**: Hersir signs in as a device of its own, in your default browser.
-- Environment values, headers and sign-in tokens stay in the OS keychain, never in Hersir's database.
+Hersir keeps no list of MCP servers and no secrets for them (HT-20). Its only server is its own, `hersir`, which the Chief and the Coordinators reach its tools through ([docs/agent-tools.md](../agent-tools.md#mcp-servers)).
+
+**The servers Hersir had.** Before HT-20 Settings had an MCP servers tab with a list of its own. The first start after the update deletes that list and the servers' secrets in your keychain, once, and when there were servers your chat with the Chief gets one note with their names: "Hersir no longer keeps a list of MCP servers. It had: otus, figma. Add the ones you still want to your CLI, for example with claude mcp add."
 
 ## The web
 
-**Web** has two switches: search the web, and fetch pages (any, or only the domains you list).
+A Claude Code run uses web search and fetching pages as your Claude Code settings allow them. Codex and Gemini agents keep the Web switches they had saved before HT-20:
 
-- Claude Code gets `WebSearch` and `WebFetch`.
 - Codex gets its own web search.
 - Gemini fetches pages; its web search is on by its own policy.
 
-## A hidden browser
+## The browser and screenshots
 
-**Browser** is a hidden Chrome for testing web pages, through Chrome DevTools MCP, the built-in entry at the top of Settings → MCP servers.
-
-- It always runs headless with a throwaway profile: never on your screen, never your own browser, profile or logins.
-- It needs Node 20.19 or newer with npx, and Google Chrome or Chromium (never Brave). The form says what is missing.
-- Hersir installs none of it: `npx` fetches the pinned server, and the server starts the browser.
-
-A Claude Code run has the MCP servers of your own settings, not the agent's, so it has no hidden browser of Hersir's and takes no screenshots before Review. Codex and Gemini agents show MCP servers and the browser disabled, with why. A Gemini run starts no MCP server at all, not even one from your own Gemini settings.
+Hersir's hidden browser (Chrome DevTools MCP, always headless with a throwaway profile, never Brave) and the screenshots before Review are Hersir's own tools. A Claude Code run has the MCP servers of your own settings, not the agent's, so it has no hidden browser of Hersir's and takes no screenshots before Review. A Gemini run starts no MCP server at all, not even one from your own Gemini settings.
 
 ## Built-in tools
 
-**Built-in tools** lists what the agent's CLI offers: Hersir's catalog merged with what the CLI itself reports. For Claude Code that is its list from the agent's last run, or **Ask Claude Code again**, which starts it without a login. Each tool says what it allows and how risky it is; a few, like Read and Grep, are always on.
+A Claude Code run has the built-in tools, slash commands, skills and hooks of your own settings ([Claude Code runs on your own setup](#claude-code-runs-on-your-own-setup)).
 
-**Slash commands and skills**, in Built-in tools, no longer changes a run: a Claude Code run has your slash commands, skills and hooks from your own settings ([Claude Code runs on your own setup](#claude-code-runs-on-your-own-setup)).
-
-- The Chief's chat has yours anyway, as it runs on your own Claude Code setup ([Your own Claude Code setup](chief.md#your-own-claude-code-setup)). Codex and Gemini agents show the switch disabled, with why.
+- The Chief's chat has yours anyway, as it runs on your own Claude Code setup ([Your own Claude Code setup](chief.md#your-own-claude-code-setup)).
+- Codex and Gemini agents keep the built-in tools they had saved before HT-20, as far as their CLI takes them.
 
 ## Allowed commands
 
@@ -143,12 +127,10 @@ A repository's own files and git settings never start a program outside an agent
 
 Once a chat used an outside tool (an MCP server, the web, the browser), for the rest of that chat the Chief's calls that start runs, change agents or columns, save to memory, merge, comment, change a card's text or a project's repository, folder, branch or goal wait under its answer for your Approve, each with a preview. See [Approve with one click](chief.md#approve-with-one-click).
 
-In the Chief's form, each MCP server, the browser and Web have **After the Chief uses it:** with **Ask for my OK** (the default) or **Allow**. A source on Allow doesn't mark the chat, so what the Chief does after using it runs without your OK. See [Sources you trust](chief.md#sources-you-trust).
-
-One switch above them, **After the Chief uses a tool from outside Hersir:**, has **Ask for my OK** (the default) or **Auto**: with Auto nothing waits for your OK after such a tool, in any chat, and the choices per source say **Auto is on**. See [Auto](chief.md#auto).
+The Chief's form → Permissions has one switch for this, **After the Chief uses a tool from outside Hersir:**, with **Ask for my OK** (the default) or **Auto**: with Auto nothing waits for your OK after such a tool, in any chat. See [Auto](chief.md#auto).
 
 ## Read more
 
-- [docs/agent-tools.md](../agent-tools.md): MCP servers, signing in, the web, the browser, built-in tools and every safety rule, in full.
+- [docs/agent-tools.md](../agent-tools.md): MCP servers, the web, the browser, built-in tools and every safety rule, in full.
 - [Bring your own CLI](cli.md): what each coding CLI gets.
 - [docs/PLATFORMS.md](../PLATFORMS.md): how the browser and the agents' folders differ on Linux, macOS and Windows.

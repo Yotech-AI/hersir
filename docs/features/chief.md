@@ -131,24 +131,18 @@ Some changes to an agent wait for your Approve in any chat, also one that never 
 
 ### Sources you trust
 
-Like Claude's connectors, each source the Chief has gets a choice in its agent form → Tools: each MCP server, the browser and Web show **After the Chief uses it:** with **Ask for my OK** or **Allow**. One switch above them sets all of them at once to Auto ([Auto](#auto)). Every source starts on Ask for my OK, also one saved before this choice existed, and only the agent form changes it: the Chief can't, from chat (`update_agent` with `trusted` or `webTrusted` is refused, and nothing changes). Other agents' forms don't show it.
-
-- **Ask for my OK** (the default): after the Chief uses the source, the chat is marked and its calls wait for your Approve, as above.
-- **Allow**: its tools don't mark the chat, so what the Chief does after using them runs at once, and the chat shows no line about them. For Web, that is web search and fetching pages; for the browser, its tools; for an MCP server, its tools. The form warns under it: "What `<name>` returns can steer the Chief: with Allow, what the Chief does after using it runs without your OK." Choose it only for a source you trust, like your own OTUS.
-
-A source on Ask still marks the chat when the Chief uses it, also after one on Allow in the same answer.
+Before HT-20 each source the Chief had (each MCP server, the browser and Web) had its own choice in the agent form → Tools: **Ask for my OK** or **Allow**. Those choices went with the Tools section: the Chief's MCP servers and web tools are your CLI's own now. One switch stays for all of them: Auto ([Auto](#auto)).
 
 #### Auto
 
-Above the choices per source, the Chief's agent form → Tools has one switch for all of them (GA-418): **After the Chief uses a tool from outside Hersir:** with **Ask for my OK** or **Auto**. Ask for my OK is the default, also for a Chief saved before this switch existed: everything works as above, with a choice per source. Only the agent form changes it: the Chief can't, from chat (`update_agent` or `create_agent` with `outside_auto` or `outsideAuto` is refused, and nothing changes). Other agents' forms don't show it.
+The Chief's agent form → Permissions has one switch for every tool from outside Hersir (GA-418): **After the Chief uses a tool from outside Hersir:** with **Ask for my OK** or **Auto**. Ask for my OK is the default, also for a Chief saved before this switch existed: everything works as above. Only the agent form changes it: the Chief can't, from chat (`update_agent` or `create_agent` with `outside_auto` or `outsideAuto` is refused, and nothing changes). Other agents' forms don't show it.
 
 Under **Auto** the form warns: "Nothing waits for your OK: what the Chief does runs at once in every chat, also after it used the web, the browser or an MCP server. What they return could steer the Chief." Choose it only when you trust every source the Chief has, like MCP servers you picked yourself. With Auto:
 
 - No chat waits for your OK because of a tool from outside Hersir. The Chief's calls that would wait (above) run at once, with every other rule in force, and no card goes on the hold "Waiting for your OK" ([below](#cards-that-wait-for-your-ok)).
 - No chat shows the line above the text box, also one that used such a tool before you chose Auto, and none gets a note when it uses one now, nor when the Chief asks you something from there. Hersir gives every chat `outsideTool` null, so the window, Remote and the phone show nothing. A note a chat got before you chose Auto stays where it is in the chat. Hersir still keeps which tool marked each chat, without a note.
-- The Chief's prompt leaves out its line on tools from outside Hersir and on the sources on Allow, and the tools' answers no longer say a new card waits on hold for your OK.
+- The Chief's prompt leaves out its line on tools from outside Hersir, and the tools' answers no longer say a new card waits on hold for your OK.
 - No "The Chief waits for your OK" comes for these, on the desktop or on your phone: nothing waits.
-- The choices per source are disabled and say **Auto is on**. They keep their values.
 
 What stays the same with Auto:
 
@@ -157,7 +151,7 @@ What stays the same with Auto:
 - Claude Desktop works as before (its own Allow prompt is the check), and so do board checks, which use no tool from outside Hersir.
 - Every other rule.
 
-**Back to Ask for my OK**, the chats marked before or during Auto wait again and show their line above the text box, and the choices per source are as they were.
+**Back to Ask for my OK**, the chats marked before or during Auto wait again and show their line above the text box.
 
 ### Cards that wait for your OK
 

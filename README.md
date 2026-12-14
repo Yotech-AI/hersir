@@ -57,7 +57,7 @@ that researches a feature before it's built.
 - **Tested before you see it.** A QA agent tests a card before it reaches your Review, and Hersir opens its pull request on GitHub or Bitbucket. [Read more](docs/features/testing.md)
 - **The Editor and Terminal, built in.** Open a project or a card's worktree, see its git status and edit it, with your own shell in a panel under the code or on its own page. [Read more](docs/features/editor-and-terminal.md)
 - **Memory.** The Chief, the agents and you keep notes for later, and each run gets the notes for its card. [Read more](docs/features/memory.md)
-- **Tools per agent.** Give each agent only the commands, folders, MCP servers, web access and hidden browser it needs. [Read more](docs/features/tools.md)
+- **Tools per agent.** Give each agent only the commands and folders it needs; its MCP servers and tools are your CLI's own. [Read more](docs/features/tools.md)
 - **What waits for you.** Questions, approvals, commands to run and cards to review wait for you at the end of the chat. [Read more](docs/features/chief.md#what-waits-for-you)
 
 ## Install
@@ -128,7 +128,7 @@ Please send us the file of the start that crashed, and say roughly when it happe
 - [Settings](docs/settings.md): what each tab holds, how Hersir looks, the tray, and the screenshot settings.
 - Features: [Board](docs/features/board.md) · [Chief](docs/features/chief.md) · [CLIs](docs/features/cli.md) · [Testing](docs/features/testing.md) · [Editor and Terminal](docs/features/editor-and-terminal.md) · [Memory](docs/features/memory.md) · [Tools](docs/features/tools.md) · [Screenshots](docs/features/screenshots.md) · [Claude Desktop](docs/features/claude-desktop.md)
 - [Memory in depth](docs/memory.md): folders, properties, links, search, and how runs get notes.
-- [Agent tools in depth](docs/agent-tools.md): MCP servers, signing in, the web, the browser and the safety rules.
+- [Agent tools in depth](docs/agent-tools.md): MCP servers, the web, the browser and the safety rules.
 - [Linux, macOS and Windows](docs/PLATFORMS.md): what differs on each system.
 - [Releasing](docs/RELEASING.md): how a release is made, and how Hersir updates itself.
 - [Paid features](docs/PAID-FEATURES.md): the plan for paid hosted services; the app stays free.
