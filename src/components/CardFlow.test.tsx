@@ -1,9 +1,10 @@
 // GA-32: the Testing switch in Properties, and how a Deploy card and a deployed run show. HT-14: no New task drawer any
-// more (the Chief makes cards), so the switch is only in Properties. Rendered to HTML on the server, so no data loads.
+// more (the Chief makes cards), so the switch is only in Properties. Nor a + on a column's or a list group's head. Rendered to HTML on the server, so no data loads.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Properties } from "./Properties";
 import { Board } from "./Board";
+import { TaskList } from "./TaskList";
 import { CATEGORIES, CATEGORY_NAMES, StatusIcon } from "./StatusIcon";
 import { badgeOf } from "../lib/runs";
 import type { Run, Task, Team } from "../types";
@@ -68,5 +69,25 @@ describe("Deploy", () => {
     const run = { id: "r1", agentId: "a", agentName: "DevOps Agent", trigger: "manual", status: "succeeded", outcome: "deployed",
       createdAt: 0, costUsdMicros: 0, inputTokens: 0, outputTokens: 0, logPath: "" } as Run;
     expect(badgeOf(run)).toEqual({ cls: "ok", text: "Deployed" });
+  });
+});
+
+// HT-14: no form makes a card by hand: a column's head and a list group's head have no + (New task in <column>) any more,
+// also when a caller still hands the old onAdd
+describe("no + on a column's or a list group's head (HT-14)", () => {
+  const plus = /New task|aria-label="New task in|lucide-plus/;
+  it("the board's columns", () => {
+    const html = renderToStaticMarkup(<Board tasks={[task({})]} states={team.states} onMove={() => {}} onOpen={() => {}} {...({ onAdd: () => {} } as object)} />);
+    expect(html).toContain('data-col="Deploy"');
+    expect(html).not.toMatch(plus);
+  });
+
+  it("the list's group heads", () => {
+    const groups = team.states.map((s) => ({ key: s.id, label: s.name, category: s.category, tasks: s.id === "s-deploy" ? [task({})] : [] }));
+    const html = renderToStaticMarkup(<TaskList groups={groups} showHeads live={new Map()} {...({ onAdd: () => {} } as object)} />);
+    expect(html).toContain("Deploy");
+    expect(html).toContain("KADE-1");
+    expect(html).not.toMatch(plus);
+    expect(html).not.toContain('class="add"');
   });
 });

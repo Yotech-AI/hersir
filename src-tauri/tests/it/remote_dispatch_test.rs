@@ -291,6 +291,26 @@ fn create_task_is_no_command_any_more_and_a_device_making_a_card_is_refused_as_u
     assert!(dispatch::device_log(&h.st, MAC).unwrap().is_empty(), "a refusal isn't a write");
 }
 
+/// HT-14: the Chief still makes cards with its create_task tool, and the board shows them: the window's `list_tasks`
+/// (run here as the app runs it, through Tauri) lists the card in its column, and so does a device's.
+#[test]
+fn the_chiefs_create_task_tool_still_makes_a_card_and_the_board_lists_it() {
+    let h = host();
+    let p = project(&h);
+    let team_id = gizai_core::team::list(&h.st.db).unwrap()[0].id.clone();
+    let lead = gizai_core::team::add_agent(&h.st.db, &h.st.you_id, &team_id, gizai_core::model::AgentInput {
+        name: "Chief".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let made = rt.block_on(gizai_lib::tools::call(&h.st, &lead, "create_task",
+        json!({ "project": "KADE", "title": "Export invoices as CSV", "column": "To do" }))).unwrap();
+    assert_eq!(made["task"]["identifier"], "KADE-1", "{made}");
+    for scope in ["full", "board"] {
+        let cards = call(&h, scope, "list_tasks", json!({ "filter": { "projectId": p } })).unwrap();
+        let card = cards.as_array().unwrap().iter().find(|t| t["identifier"] == "KADE-1").unwrap_or_else(|| panic!("{scope}: {cards}"));
+        assert_eq!((card["title"].as_str(), card["stateName"].as_str()), (Some("Export invoices as CSV"), Some("To do")), "{scope}");
+    }
+}
+
 #[test]
 fn every_host_only_command_is_refused_with_its_sentence_before_its_arguments_are_read() {
     let h = host();
