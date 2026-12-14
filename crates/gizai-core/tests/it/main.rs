@@ -77,6 +77,7 @@ mod run_for_me_test;
 mod run_support_test;
 mod screenshots_test;
 mod seed_agents_test;
+mod servers_gone_test;
 mod sortkey_test;
 mod tasks_test;
 mod team_test;

@@ -68,7 +68,7 @@ fn assert_ready(t: &Team, name: &str, role: &str, cols: &[&str]) {
     assert_eq!(m.max_runs, 1, "{name}");
     assert_eq!(m.budget_usd_micros, None, "{name}: no budget");
     assert_eq!(m.board_check_minutes, None, "{name}: no board check");
-    assert!(m.tools.mcp.is_empty(), "{name}: no MCP servers");
+    assert_eq!(m.cli_tools.tools, gizai_core::cli_tools::CliTools::default(), "{name}: no CLI tools switched on");
     assert!(m.folders.is_empty(), "{name}: no folders");
     assert_eq!(m.status, "active", "{name}");
     assert_eq!((m.chat_enabled, m.is_lead), (role == "lead", role == "lead"), "{name}: only the Chief has Chat");

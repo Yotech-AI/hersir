@@ -7,7 +7,7 @@ use std::path::Path;
 
 use gizai_core::db::{self, Db};
 use gizai_core::housekeeping::{self, Cleared};
-use gizai_core::mcp_servers::{self as m, AgentServer, AgentTools, CliTools};
+use gizai_core::cli_tools::{self as m, CliTools};
 use gizai_core::model::*;
 use gizai_core::screenshots::{self as shots, Limits, ProjectScreenshots, Pruned, ShotSize};
 use gizai_core::{files, ids, projects, seed, tasks, team};
@@ -717,14 +717,11 @@ fn an_agent_takes_screenshots_by_its_roles_default_until_its_own_switch_is_saved
     let backend = team::add_agent(&b.db, &b.you, &b.team, AgentInput { name: "Backend".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
     assert_eq!(m::agent_screenshots(&b.db, &b.agent).unwrap(), None, "never set");
     let cli = m::set_cli_tools(&b.db, &b.you, &b.agent, CliTools { web_search: true, builtin: vec!["Bash".into()], ..Default::default() }).unwrap();
-    let tools = m::set_agent_tools(&b.db, &b.you, &b.agent, AgentTools { mcp: vec![AgentServer { server_id: m::BROWSER.into(), on: true,
-        tools_off: vec![], trusted: false }] }).unwrap();
 
     m::set_agent_screenshots(&b.db, &b.you, &b.agent, false).unwrap();
     assert_eq!(m::agent_screenshots(&b.db, &b.agent).unwrap(), Some(false));
     assert!(!m::takes_screenshots(m::agent_screenshots(&b.db, &b.agent).unwrap(), "frontend"));
     assert_eq!(m::agent_cli_tools(&b.db, &b.agent).unwrap(), cli, "its CLI tools stay");
-    assert_eq!(m::agent_tools(&b.db, &b.agent).unwrap(), tools, "its browser stays on");
     m::set_agent_screenshots(&b.db, &b.you, &b.agent, true).unwrap();
     assert_eq!(m::agent_screenshots(&b.db, &b.agent).unwrap(), Some(true));
     // and saving the other tools afterwards keeps the switch

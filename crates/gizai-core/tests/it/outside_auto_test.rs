@@ -5,7 +5,7 @@
 // - With Auto every chat as Hersir shows it has `outside_tool` None, in every list the window, Remote, the phone and the
 //   terminal app read; `chat::outside_tool` still gives the mark, which shows again back on Ask.
 use gizai_core::db::Db;
-use gizai_core::mcp_servers::{self as m, CliTools};
+use gizai_core::cli_tools::{self as m, CliTools};
 use gizai_core::model::AgentInput;
 use gizai_core::{chat, pending, seed, team};
 
