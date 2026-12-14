@@ -1,6 +1,6 @@
-//! First start (GA-162): the onboarding a new install shows. It asks your name and your team's name, which coding CLIs
-//! to use (Settings → Coding CLIs: `find_clis`, `save_clis`) and whether to import MCP servers (`scan_claude_code_mcp`,
-//! `import_mcp_servers`), then opens the main chat with a welcome message (HT-8). The rest is `gizai_core::onboarding`.
+//! First start (GA-162): the onboarding a new install shows. It asks your name and your team's name and which coding CLIs
+//! to use (Settings → Coding CLIs: `find_clis`, `save_clis`), then opens the main chat with a welcome message (HT-8).
+//! HT-20: it no longer offers to import MCP servers: Hersir keeps none. The rest is `gizai_core::onboarding`.
 use std::path::PathBuf;
 
 use gizai_core::folders::{self, Places};

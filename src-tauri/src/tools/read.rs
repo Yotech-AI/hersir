@@ -379,17 +379,12 @@ pub(crate) fn get_agent(cx: &Cx, a: &Args) -> Result<Value, String> {
     let mut v = agent_json(cx, &m, &live);
     v["permission_mode"] = json!(m.permission_mode);
     v["allowed_tools"] = json!(m.allowed_tools);
-    // Its MCP servers' switches, to show: only the user changes them (agent form → Tools).
-    let servers = gizai_core::mcp_servers::list(cx.db()).unwrap_or_default();
-    v["mcp_servers"] = json!(m.tools.mcp.iter().filter_map(|o| servers.iter().find(|s| s.id == o.server_id).map(|s| json!({
-        "name": s.name, "on": o.on, "tools_off": o.tools_off,
-    }))).collect::<Vec<_>>());
-    // Its web tools, browser and built-in tools, to show: only the user switches them (agent form → Tools).
+    // Its web tools and built-in tools as saved, to show: they can't be switched from chat. HT-20: Hersir keeps no MCP
+    // servers (an agent has your CLI's own), and no run gets its browser (HT-19), so neither is here.
     let c = &m.cli_tools;
     v["web_search"] = json!(c.web_search);
     v["web_fetch"] = json!(c.web_fetch);
     v["fetch_domains"] = json!(c.fetch_domains);
-    v["browser"] = json!(m.tools.browser_on());
     v["builtin_tools_on"] = json!(c.builtin);
     v["slash_commands"] = json!(c.slash_commands);
     // Memory: its switch, and the folder its notes are in (GA-96): its own, or the one it shares with another agent.

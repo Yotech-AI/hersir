@@ -1540,12 +1540,9 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         kind: spec.kind, mode: permission_mode.clone(), allowed_tools: allowed_tools.clone(),
         folders: folders.iter().map(|f| f.path.clone()).collect(), temp_dir: temp_dir.clone(),
     };
-    // HT-19: no run gets the agent's MCP servers (agent form → Tools) any more: a Claude Code run has the ones of your own
-    // settings, and Codex and Gemini runs never had them.
+    // HT-19: no run gets MCP servers from Hersir: a Claude Code run has the ones of your own settings, and Codex and Gemini
+    // runs never had them. HT-20: Hersir keeps no list of MCP servers any more.
     let mcp_config: Option<PathBuf> = None;
-    if !claude && agent.tools.servers_on().next().is_some() {
-        notes.push(format!("{} runs on {}: MCP servers work on Claude Code for now, so this run goes without them.", agent.name, cli.name));
-    }
     // GA-182: the agent's browser (with its take_screenshot on) came with its MCP servers, on Claude Code only. HT-19: so no
     // run has Hersir's browser now, and no run gets the Screenshots section.
     let browser_in_run = false;
@@ -1652,9 +1649,8 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
             return Err(StartError::Other(e.to_string()));
         }
     }
-    let mut parser = agent_cli::Parser::new(spec.kind);
-    // HT-19: every MCP server of a Claude Code run is one of your own settings
-    parser.own_setup();
+    // HT-19, HT-20: every MCP server of a Claude Code run is one of your own settings (`mcp_run::own_not_connected`)
+    let parser = agent_cli::Parser::new(spec.kind);
     let mut handle = match process::spawn_exec::<RunEvent, _>(&exec, &wt.path, &log_path,
         Caps { max_time: std::time::Duration::from_secs(limits.minutes * 60), max_tool_calls: limits.tool_calls, after_result: st.runs.after_result() },
         parser) {
@@ -1698,9 +1694,8 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     let cli_name = cli.name.clone();
     let kind = spec.kind;
     let dir = wt.path.clone();
-    let (run_agent, run_config) = (agent_id.clone(), mcp_config.clone());
+    let run_config = mcp_config.clone();
     let run_settings = gemini_settings.clone();
-    let (seen_log, seen_cli) = (log_path.clone(), cli.id.clone());
     let agent_name = agent.name.clone();
     let shots_agent = agent_id.clone();
     let done = tokio::spawn(async move {
@@ -1767,7 +1762,6 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
                     let _ = core_runs::set_session(&st2.db, &rid, session_id);
                 }
                 RunEvent::Result { .. } => result = Some(ev.clone()),
-                RunEvent::McpServers { servers } => crate::mcp_servers::record_states(&st2, &run_agent, servers),
                 // A cap, or Gizai's end once the agent was done: whichever came first says how the run ended.
                 RunEvent::Other { raw_type } if raw_type.starts_with("cap_exceeded") && capped.is_none() && !after_result => capped = Some(raw_type.clone()),
                 RunEvent::Other { raw_type } if raw_type == process::ENDED_AFTER_RESULT && capped.is_none() => after_result = true,
@@ -1795,10 +1789,6 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         // last check.
         for p in run_config.iter().chain(&run_settings) {
             let _ = std::fs::remove_file(p);
-        }
-        // The tools Claude Code's init line named: the agent's "seen in the last run" (agent form → Tools → Built-in tools).
-        if kind == Kind::ClaudeCode {
-            crate::mcp_servers::record_seen_tools(&st2, &run_agent, &seen_cli, &seen_log);
         }
         // GA-182: its preview's whole tree ends, then its screenshots go onto the card, before its .gizai-tmp is emptied.
         // A run Gizai's quitting stopped collects nothing (as `finish_run` tells such a run).

@@ -60,7 +60,7 @@ pub(crate) struct RunShots {
 /// the card's Screenshots before Review is on (else its project's Screenshots), and the project has a Preview command.
 /// Otherwise the prompt has no Screenshots section and the run starts as before.
 pub(crate) fn gets_section(st: &AppState, browser: bool, agent_id: &str, role: &str, task: &Task, project: &Project) -> bool {
-    browser && gizai_core::mcp_servers::takes_screenshots(gizai_core::mcp_servers::agent_screenshots(&st.db, agent_id).ok().flatten(), role)
+    browser && gizai_core::cli_tools::takes_screenshots(gizai_core::cli_tools::agent_screenshots(&st.db, agent_id).ok().flatten(), role)
         && core_shots::card_on(task, project) && project.preview_command.as_deref().is_some_and(|c| !c.trim().is_empty())
 }
 

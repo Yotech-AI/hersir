@@ -144,35 +144,35 @@ fn guard_agent_powers(a: &Args) -> Result<(), String> {
             return Err("an agent can't be allowed to run any command from chat; name the commands, like Bash(npm test:*) or Bash(git commit:*)".into());
         }
     }
-    // Only commands: web search, fetching pages and the CLI's other tools are the user's switches (agent form → Tools), and a
-    // rule for another tool, like Read(//…), could reach past the worktree.
+    // Only commands: web search, fetching pages and the CLI's other tools are never switched from chat, and a rule for
+    // another tool, like Read(//…), could reach past the worktree.
     if let Some(t) = allowed.iter().find(|t| !is_command(t)) {
         return Err(format!("allowed_tools takes only commands, like Bash(npm test:*); {t} isn't one. Web search, fetching pages, the browser, \
-                            MCP servers and the CLI's other tools can't be switched on from chat: only the user does that, in the agent form → \
-                            Tools. Nothing changed."));
+                            MCP servers and the CLI's other tools can't be switched on from chat. Nothing changed."));
     }
-    // MCP servers and their tools: only the user switches them, in the agent form → Tools. GA-271: so is After the Chief uses
-    // it (`trusted`, Ask for my OK or Allow), for a server and the browser.
+    // MCP servers and their tools: HT-20: Hersir keeps none; an agent has the ones of your own CLI settings. GA-271: so no
+    // After the Chief uses it (`trusted`) either.
     for k in ["mcp_servers", "mcp", "tools", "mcp_tools", "trusted"] {
         if a.0.get(k).is_some_and(|v| !v.is_null()) {
-            return Err("an agent's MCP servers and their tools can't be switched from chat: only the user does that, in the agent form → Tools".into());
+            return Err("Hersir keeps no MCP servers: the agents and the Chief use the ones of the user's own CLI, which the user adds there, \
+                        for example with claude mcp add. Nothing changed.".into());
         }
     }
-    // Web search, fetching pages, the browser and the CLI's built-in tools (slash commands and skills among them): the
-    // same, only the user (agent form → Tools). GA-271: Web's After the Chief uses it too (`web_trusted`).
+    // Web search, fetching pages, the browser and the CLI's built-in tools (slash commands and skills among them): never
+    // from chat. GA-271: Web's After the Chief uses it too (`web_trusted`).
     for k in ["web_search", "web_fetch", "fetch_domains", "web", "browser", "insecure_certs", "builtin_tools", "builtin", "cli_tools",
               "slash_commands", "slash_commands_and_skills", "skills", "web_trusted", "webTrusted"] {
         if a.0.get(k).is_some_and(|v| !v.is_null()) {
             return Err("an agent's web search, fetching pages, browser and built-in tools (slash commands and skills among them) can't be \
-                        switched from chat: only the user does that, in the agent form → Tools. Nothing changed.".into());
+                        switched from chat. Nothing changed.".into());
         }
     }
     // GA-418: After the Chief uses a tool from outside Hersir (Ask for my OK or Auto) is the user's choice too, in the agent
-    // form → Tools: Auto would let a chat skip their OK.
+    // form → Permissions (HT-20): Auto would let a chat skip their OK.
     for k in ["outside_auto", "outsideAuto"] {
         if a.0.get(k).is_some_and(|v| !v.is_null()) {
             return Err("After the Chief uses a tool from outside Hersir (Ask for my OK or Auto) can't be switched from chat: only the user \
-                        does that, in the Chief's agent form → Tools. Nothing changed.".into());
+                        does that, in the Chief's agent form → Permissions. Nothing changed.".into());
         }
     }
     // The folders an agent may read or change: only the user sets them, in the agent form.
