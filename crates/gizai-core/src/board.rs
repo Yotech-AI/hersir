@@ -7,6 +7,10 @@
 //!
 //! What each check saw is kept on its run (`runs.findings_json`): a finding is new when the Chief hasn't seen it
 //! yet, or its card changed since (a comment, a run, a move, the hold), not counting the Chief's own changes.
+//!
+//! HT-47: on the heartbeat each project's Coordinator checks its own project's findings (`Finding::project_id`), in its own
+//! thread (`create_run_in`): what it saw is kept on its own check runs, so a finding is new per project, and no Coordinator's
+//! own changes count either.
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension};
@@ -99,6 +103,9 @@ pub struct Finding {
     /// runs them and presses Done, continue in the Inbox.
     #[serde(default)]
     pub run_for_me: Vec<String>,
+    /// HT-47: the card's project, whose Coordinator checks it; None for a card in no project.
+    #[serde(default)]
+    pub project_id: Option<String>,
 }
 
 impl Finding {
@@ -247,7 +254,7 @@ pub fn check(db: &Db, cx: &Context) -> Result<Vec<Finding>> {
                 kind: kind.into(), code: code.into(), task_id: card.id.clone(), task: card.identifier.clone(), title: card.title.clone(),
                 column: card.column.clone(), since, agent_id: agent.as_ref().map(|a| a.0.clone()), agent: agent.map(|a| a.1), reason,
                 hold: card.hold.clone(), hold_reason: card.hold_reason.clone(), answer: None,
-                last_run: last.as_ref().map(|(r, _)| r.clone()), stamp, run_for_me: card.run_for_me.clone(),
+                last_run: last.as_ref().map(|(r, _)| r.clone()), stamp, run_for_me: card.run_for_me.clone(), project_id: card.project_id.clone(),
             };
             let last_agent = last.as_ref().map(|(r, a)| (a.clone(), r.agent.clone()));
 
@@ -475,6 +482,7 @@ fn may_merge(c: &Connection, cx: &Context) -> Result<Vec<Finding>> {
             agent_id: Some(agent_id), agent: Some(agent),
             reason: "QA passed it and its project lets you merge: merge_pull_request merges its pull request once every check on it succeeded".into(),
             hold: None, hold_reason: None, answer: None, last_run: last_run(c, &id)?.map(|(r, _)| r), stamp, run_for_me: vec![],
+            project_id: Some(project),
         });
     }
     Ok(out)
@@ -500,9 +508,11 @@ pub fn unsee(db: &Db, run_id: &str, key: &str) -> Result<()> {
 
 /// The card's last change not made by `lead` (its own row, its comments and its runs): (`changes.seq`, Unix ms). The
 /// newest of three lookups by index (GA-191): the card's own changes (`changes_row`), its comments' (`comments_task`) and
-/// its runs' (`runs_task`), each newest first.
+/// its runs' (`runs_task`), each newest first. HT-47: nor by a project's Coordinator, which checks its project's board now:
+/// what it does in a check, a look at a question or a chat turn doesn't make its own finding new.
 fn stamp(c: &Connection, task_id: &str, lead: Option<&str>) -> Result<(i64, i64)> {
-    const NOT_LEAD: &str = "(?2 IS NULL OR ch.actor_id IS NULL OR ch.actor_id <> ?2)";
+    const NOT_LEAD: &str = "(ch.actor_id IS NULL OR ((?2 IS NULL OR ch.actor_id <> ?2)
+        AND ch.actor_id NOT IN (SELECT actor_id FROM agent_configs WHERE coordinator_of IS NOT NULL)))";
     let lookups = [
         format!("SELECT ch.seq, ch.hlc FROM changes ch WHERE ch.row_id = ?1 AND {NOT_LEAD} ORDER BY ch.seq DESC LIMIT 1"),
         format!("SELECT ch.seq, ch.hlc FROM comments m JOIN changes ch ON ch.row_id = m.id WHERE m.task_id = ?1 AND {NOT_LEAD}
@@ -555,6 +565,13 @@ pub fn new_findings(db: &Db, agent_id: &str, findings: &[Finding]) -> Result<Vec
 
 /// Records a queued check of the Chief: no card and no chat, and every finding it sees.
 pub fn create_run(db: &Db, agent_id: &str, session_id: &str, cwd: &str, log_path: &str, saw: &[Seen]) -> Result<String> {
+    create_run_in(db, agent_id, None, session_id, cwd, log_path, saw)
+}
+
+/// HT-47: `create_run` for a check in the chat thread `thread_id`: a project's Coordinator's, in its own thread. The run is
+/// in that thread (`chat_thread_id`), with no card, and with its agent's role: `coordinator` for a Coordinator, else `lead`.
+pub fn create_run_in(db: &Db, agent_id: &str, thread_id: Option<&str>, session_id: &str, cwd: &str, log_path: &str, saw: &[Seen])
+    -> Result<String> {
     let json = serde_json::to_string(saw)?;
     db.write(Some(agent_id), |w| {
         let c = w.conn();
@@ -562,14 +579,15 @@ pub fn create_run(db: &Db, agent_id: &str, session_id: &str, cwd: &str, log_path
         let (adapter, model): (String, Option<String>) = c.query_row(
             "SELECT adapter, model FROM agent_configs WHERE actor_id=?1", [agent_id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?.ok_or_else(|| Error::NotFound(format!("agent {agent_id}")))?;
+        let role = if crate::coordinator::project_of_in(c, agent_id)?.is_some() { crate::coordinator::ROLE } else { "lead" };
         let id = ids::new_id();
         c.execute(
-            "INSERT INTO runs(id, created_at, updated_at, created_by, updated_by, org_id, agent_actor_id, trigger, role_key, adapter, model,
-                              status, cwd, worktree_path, session_id, log_path, findings_json)
-             VALUES (?1, ?2, ?2, ?3, ?3, ?4, ?3, 'board_check', 'lead', ?5, ?6, 'queued', ?7, ?7, ?8, ?9, ?10)",
-            rusqlite::params![id, now, agent_id, crate::util::org_id(c)?, adapter, model, cwd, session_id, log_path, json],
+            "INSERT INTO runs(id, created_at, updated_at, created_by, updated_by, org_id, agent_actor_id, chat_thread_id, trigger, role_key, adapter,
+                              model, status, cwd, worktree_path, session_id, log_path, findings_json)
+             VALUES (?1, ?2, ?2, ?3, ?3, ?4, ?3, ?5, 'board_check', ?6, ?7, ?8, 'queued', ?9, ?9, ?10, ?11, ?12)",
+            rusqlite::params![id, now, agent_id, crate::util::org_id(c)?, thread_id, role, adapter, model, cwd, session_id, log_path, json],
         )?;
-        w.insert("runs", &id, serde_json::json!({"agent": agent_id, "trigger": "board_check", "findings": saw.len()}))?;
+        w.insert("runs", &id, serde_json::json!({"agent": agent_id, "trigger": "board_check", "findings": saw.len(), "chat": thread_id}))?;
         Ok(id)
     })
 }

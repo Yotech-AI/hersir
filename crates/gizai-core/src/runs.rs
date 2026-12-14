@@ -274,6 +274,12 @@ pub(crate) fn release_claim(w: &Writer, run_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// HT-47: the chat thread the run `run_id` is in: a chat answer's, or a Coordinator's board check's or look at a question's, in
+/// its own thread. None for any other run, and for a run that isn't there.
+pub fn thread_of(db: &Db, run_id: &str) -> Result<Option<String>> {
+    db.read(|c| Ok(c.query_row("SELECT chat_thread_id FROM runs WHERE id=?1", [run_id], |r| r.get::<_, Option<String>>(0)).optional()?.flatten()))
+}
+
 pub fn get(db: &Db, run_id: &str) -> Result<Run> {
     db.read(|c| {
         c.query_row(&format!("SELECT {COLS} FROM runs r JOIN actors a ON a.id = r.agent_actor_id WHERE r.id=?1"), [run_id], row)

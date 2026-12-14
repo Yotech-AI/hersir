@@ -365,7 +365,7 @@ async fn a_board_check_denies_what_its_cli_asks_at_once_and_its_summary_says_so(
     let t0 = gizai_core::ids::now_ms();
     assert!(gizai_lib::board::tick(&st, t0).await.is_none(), "an empty board");
     let todo = team::get(&st.db, &team_id).unwrap().states.into_iter().find(|s| s.category == "ready").unwrap().id;
-    tasks::create(&st.db, &st.you_id, TaskInput { project_id: project, title: "Export invoices".into(), state_id: Some(todo), ..Default::default() }).unwrap();
+    tasks::create(&st.db, &st.you_id, TaskInput { project_id: project.clone(), title: "Export invoices".into(), state_id: Some(todo), ..Default::default() }).unwrap();
     let h = gizai_lib::board::tick(&st, t0 + 15 * MIN).await.expect("a check started");
     let s = tokio::time::timeout(Duration::from_secs(30), h).await.expect("the check finished").unwrap();
     assert_eq!(s.status, "succeeded", "{s:?}");
@@ -374,7 +374,10 @@ async fn a_board_check_denies_what_its_cli_asks_at_once_and_its_summary_says_so(
     assert!(summary.starts_with(&format!("Write: denied ({})", asks::UNWATCHED)), "{summary}");
     let note = summary.rsplit("\n\n").next().unwrap();
     assert!(note.starts_with("Denied at once, as nobody watches this run: use Write ") && note.ends_with("fake-ask.txt."), "{summary}");
-    let run = core_runs::list_for_agent(&st.db, &lead, 10).unwrap().into_iter().find(|r| r.trigger == "board_check").unwrap();
+    // HT-47: the check is KADE's Coordinator's (the check made it), not the Chief's
+    let coordinator = gizai_core::coordinator::of(&st.db, &project).unwrap().expect("KADE's Coordinator");
+    assert!(core_runs::list_for_agent(&st.db, &lead, 10).unwrap().iter().all(|r| r.trigger != "board_check"));
+    let run = core_runs::list_for_agent(&st.db, &coordinator.actor_id, 10).unwrap().into_iter().find(|r| r.trigger == "board_check").unwrap();
     assert_eq!(run.summary_md.as_deref(), Some(summary.as_str()), "the run keeps it");
     assert!(waiting::entries(&st, true).unwrap().iter().all(|w| w.kind != "permission"), "nothing waits for you");
     let file = note.strip_prefix("Denied at once, as nobody watches this run: use Write ").and_then(|p| p.strip_suffix('.')).unwrap();

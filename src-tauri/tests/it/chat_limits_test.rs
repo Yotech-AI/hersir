@@ -145,8 +145,10 @@ impl T {
     fn notes(&self, thread: &str) -> Vec<String> {
         chat::messages(&self.st.db, thread).unwrap().into_iter().filter(|m| m.role == "system").map(|m| m.body_md.unwrap_or_default()).collect()
     }
+    /// HT-47: KADE's board checks, its Coordinator's (made by the first check, when it had none).
     fn checks(&self) -> Vec<Run> {
-        core_runs::list_for_agent(&self.st.db, &self.lead, 100).unwrap().into_iter().filter(|r| r.trigger == "board_check").collect()
+        let Some(coordinator) = gizai_core::coordinator::of(&self.st.db, &self.project).unwrap() else { return vec![] };
+        core_runs::list_for_agent(&self.st.db, &coordinator.actor_id, 100).unwrap().into_iter().filter(|r| r.trigger == "board_check").collect()
     }
 }
 
@@ -339,6 +341,8 @@ async fn a_board_check_stops_at_the_chat_answer_limits_in_settings() {
     assert_eq!(s.error.as_deref(), Some(tool_limit(15, 20).as_str()));
     let run = t.checks().remove(0);
     assert_eq!((run.status.as_str(), run.error.as_deref()), ("timed_out", Some(tool_limit(15, 20).as_str())));
+    // HT-47: KADE's Coordinator's check, not the Chief's
+    assert!(core_runs::list_for_agent(&t.st.db, &t.lead, 100).unwrap().iter().all(|r| r.trigger != "board_check"));
 }
 
 // ---- Task runs ----

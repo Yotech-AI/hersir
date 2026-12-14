@@ -126,7 +126,22 @@ pub(crate) fn hand_over_in(w: &Writer, run_id: &str, task_id: &str, agent_id: &s
     if !settings::get_in::<bool>(c, SETTING)?.unwrap_or(true) || settings::get_in::<bool>(c, "agents_paused")?.unwrap_or(false) {
         return Ok(None);
     }
-    let Some(lead) = team::chat_agent_in(c)? else { return Ok(None) };
+    // HT-47: the card's project's Coordinator takes it, in its own thread; the Chief only for a card whose project has none
+    // (Hersir makes one for every project that isn't archived, so only when that failed). An archived project's Coordinator
+    // takes no more work: its question goes to you.
+    let project: Option<(String, String)> = c.query_row(
+        "SELECT p.id, p.status FROM tasks t JOIN projects p ON p.id = t.project_id WHERE t.id=?1", [task_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    if project.as_ref().is_some_and(|(_, status)| status == "archived") {
+        return Ok(None);
+    }
+    let coordinator = match &project {
+        Some((id, _)) => crate::coordinator::member_in(c, id)?,
+        None => None,
+    };
+    // Who the limits below name: "HT Coordinator", or the Chief.
+    let who = coordinator.as_ref().map_or_else(|| "the Chief".to_string(), |m| m.name.clone());
+    let Some(lead) = coordinator.map_or_else(|| team::chat_agent_in(c), |m| Ok(Some(m)))? else { return Ok(None) };
     if lead.actor_id == agent_id || lead.status != "active" {
         return Ok(None);
     }
@@ -155,14 +170,14 @@ pub(crate) fn hand_over_in(w: &Writer, run_id: &str, task_id: &str, agent_id: &s
            AND json_extract(outcome_json, '$.lead.state') <> 'skipped'",
         rusqlite::params![task_id, run_id], |r| r.get(0))?;
     if tries >= MAX_PER_CARD {
-        return limit("the Chief already took two questions on this card");
+        return limit(&format!("{who} already took two questions on this card"));
     }
     // The question right after a Chief answer goes to the person: no loops.
     let before: Option<Option<String>> = c.query_row(
         "SELECT json_extract(outcome_json, '$.lead.state') FROM runs WHERE task_id=?1 AND id<>?2 AND outcome='needs_decision' AND deleted_at IS NULL
          ORDER BY created_at DESC, id DESC LIMIT 1", rusqlite::params![task_id, run_id], |r| r.get(0)).optional()?;
     if matches!(before.flatten().as_deref(), Some("answering" | "answered")) {
-        return limit("the Chief answered this card's last question");
+        return limit(&format!("{who} answered this card's last question"));
     }
     save_stored(w, run_id, &Stored { state: "asking".into(), lead: Some(lead.actor_id.clone()), at: ids::now_ms(), ..Default::default() })?;
     Ok(Some(lead.actor_id))
@@ -224,6 +239,13 @@ pub fn question(db: &Db, run_id: &str) -> Result<Question> {
 /// stays the one that asked, which the answer continues), trigger `question`, role lead, on the Chief's own CLI. The
 /// question remembers it.
 pub fn create_run(db: &Db, lead_id: &str, asked_run_id: &str, session_id: &str, cwd: &str, log_path: &str) -> Result<String> {
+    create_run_in(db, lead_id, asked_run_id, None, session_id, cwd, log_path)
+}
+
+/// HT-47: `create_run` in the chat thread `thread_id`: a project's Coordinator's look at a question, in its own thread. Still no
+/// card; the run is in that thread (`chat_thread_id`), with its agent's role: `coordinator` for a Coordinator, else `lead`.
+pub fn create_run_in(db: &Db, lead_id: &str, asked_run_id: &str, thread_id: Option<&str>, session_id: &str, cwd: &str, log_path: &str)
+    -> Result<String> {
     db.write(Some(lead_id), |w| {
         let c = w.conn();
         let now = ids::now_ms();
@@ -232,15 +254,16 @@ pub fn create_run(db: &Db, lead_id: &str, asked_run_id: &str, session_id: &str, 
         let (adapter, model): (String, Option<String>) = c.query_row(
             "SELECT adapter, model FROM agent_configs WHERE actor_id=?1", [lead_id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?.ok_or_else(|| Error::NotFound(format!("agent {lead_id}")))?;
+        let role = if crate::coordinator::project_of_in(c, lead_id)?.is_some() { crate::coordinator::ROLE } else { "lead" };
         let id = ids::new_id();
         c.execute(
-            "INSERT INTO runs(id, created_at, updated_at, created_by, updated_by, org_id, agent_actor_id, trigger, role_key, adapter, model,
-                              status, cwd, worktree_path, session_id, log_path, outcome_json)
-             VALUES (?1, ?2, ?2, ?3, ?3, ?4, ?3, ?5, 'lead', ?6, ?7, 'queued', ?8, ?8, ?9, ?10, ?11)",
-            rusqlite::params![id, now, lead_id, util::org_id(c)?, STORED_TRIGGER, adapter, model, cwd, session_id, log_path,
+            "INSERT INTO runs(id, created_at, updated_at, created_by, updated_by, org_id, agent_actor_id, chat_thread_id, trigger, role_key, adapter,
+                              model, status, cwd, worktree_path, session_id, log_path, outcome_json)
+             VALUES (?1, ?2, ?2, ?3, ?3, ?4, ?3, ?5, ?6, ?7, ?8, ?9, 'queued', ?10, ?10, ?11, ?12, ?13)",
+            rusqlite::params![id, now, lead_id, util::org_id(c)?, thread_id, STORED_TRIGGER, role, adapter, model, cwd, session_id, log_path,
                               serde_json::json!({"asked": asked_run_id, "task": task}).to_string()],
         )?;
-        w.insert("runs", &id, serde_json::json!({"agent": lead_id, "trigger": TRIGGER, "asked": asked_run_id}))?;
+        w.insert("runs", &id, serde_json::json!({"agent": lead_id, "trigger": TRIGGER, "asked": asked_run_id, "chat": thread_id}))?;
         if let Some(mut s) = stored_in(c, asked_run_id)? {
             s.run = Some(id.clone());
             save_stored(w, asked_run_id, &s)?;

@@ -2,8 +2,9 @@
 #![cfg(unix)]
 //! HT-7 QA: what the Chief starts itself lands in the main chat. The commands run as a device runs them (`dispatch::handler`
 //! over Tauri's mock app calls the same `commands::…` as the window's `generate_handler!`).
-//! - A board check with two cards that need you adds two items to the main chat and no chat, whether the Chief calls ask_you or
-//!   start_chat. The window hears of them, and `waiting_items` gives them.
+//! - A board check with two cards that need you adds two items and no chat, whether it calls ask_you or start_chat. The window
+//!   hears of them. HT-47: the check is the project's Coordinator's, so they wait in its thread, under Waiting for you with the
+//!   project (`waiting`), not in `waiting_items`.
 //! - An answer sent with `answersItem` reaches the Chief with the item and its cards named, as they are now, and the item stops
 //!   waiting; a ready answer is sent as written. Answered already, or asked elsewhere: refused, and nothing changes.
 //! - Queued while the Chief answers, it answers too; taken out of the queue, the item waits again.
@@ -181,7 +182,7 @@ fn ask(title: &str, card: &str, answers: Value) -> Value {
 // ---- criterion 1: a board check ----
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_board_check_with_two_cards_that_need_you_adds_two_items_to_the_main_chat_and_no_chat() {
+async fn a_board_check_with_two_cards_that_need_you_adds_two_items_under_waiting_for_you_with_its_project_and_no_chat() {
     let dir = tempfile::tempdir().unwrap();
     let h = start(dir.path());
     seed(&h.st);
@@ -192,39 +193,50 @@ async fn a_board_check_with_two_cards_that_need_you_adds_two_items_to_the_main_c
                        ["start_chat", {"title": "May I assign it?", "kind": "approval", "tasks": ["KADE-2"], "body_md": "Nobody is on KADE-2."}]]));
     h.heard.lock().unwrap().clear();
     let s = h.check(0).await;
-    assert_eq!(s.status, "succeeded", "{s:?}");
+    assert_eq!((s.status.as_str(), s.project.as_str()), ("succeeded", "KADE"), "{s:?}");
 
+    // HT-47: the check is KADE's Coordinator's, in its own thread: what it asks waits there, under Waiting for you with KADE,
+    // and nothing waits in the main chat itself
     assert_eq!(h.chats(), [main.clone()], "no chat was made");
-    let waits = c.waits().await;
-    assert_eq!(waits.iter().map(|i| (i["title"].as_str().unwrap(), i["kind"].as_str().unwrap(), i["tasks"].clone(), i["answers"].clone(), i["threadId"].as_str().unwrap()))
-        .collect::<Vec<_>>(), [("May I assign it?", "approval", json!(["KADE-2"]), json!([]), main.as_str()),
-                               ("CSV or JSON?", "question", json!(["KADE-1"]), json!(["CSV", "JSON"]), main.as_str())], "the newest first");
-    assert!(waits.iter().all(|i| i["waiting"] == true && i["answeredAt"].is_null() && i["dismissedAt"].is_null()));
-    // they are messages of the Chief's in the main chat, from the check's run; a Board and chat only device reads the same
-    for i in &waits {
-        let m = chat::message(&h.st.db, i["id"].as_str().unwrap()).unwrap();
-        assert_eq!((m.role.as_str(), m.run_id.as_deref(), m.body_md.as_deref()), ("agent", Some(s.run_id.as_str()), i["bodyMd"].as_str()));
+    assert!(c.waits().await.is_empty(), "the Chief asked nothing");
+    let items = chat::coordinator_items(&h.st.db).unwrap();
+    assert_eq!(items.iter().map(|i| (i.ask.title.as_str(), i.ask.kind.as_str(), i.ask.tasks.clone(), i.ask.answers.clone(), i.thread_id.as_str()))
+        .collect::<Vec<_>>(), [("May I assign it?", "approval", vec!["KADE-2".to_string()], vec![], s.thread_id.as_str()),
+                               ("CSV or JSON?", "question", vec!["KADE-1".to_string()], vec!["CSV".to_string(), "JSON".to_string()], s.thread_id.as_str())],
+               "the newest first");
+    assert!(items.iter().all(|i| i.ask.waiting && i.ask.answered_at.is_none() && i.ask.dismissed_at.is_none()));
+    // they are messages of the Coordinator's in its thread, from the check's run
+    let kade = gizai_core::coordinator::of(&h.st.db, &projects::list(&h.st.db).unwrap()[0].id).unwrap().unwrap();
+    for i in &items {
+        let m = chat::message(&h.st.db, &i.id).unwrap();
+        assert_eq!((m.role.as_str(), m.run_id.as_deref(), m.author_id.as_deref()), ("agent", Some(s.run_id.as_str()), Some(kade.actor_id.as_str())));
     }
-    assert_eq!(c.call("board", "waiting_items", json!({})).await.unwrap(), json!(waits));
+    // a Board and chat only device reads them under Waiting for you, with KADE
+    let waits = c.call("board", "waiting", json!({})).await.unwrap();
+    for i in &items {
+        let w = waits.as_array().unwrap().iter().find(|w| w["id"] == i.id).unwrap_or_else(|| panic!("{} in {waits}", i.ask.title));
+        assert_eq!(w["project"]["name"], "Kade portal", "{w}");
+    }
     let heard = h.heard.lock().unwrap().clone();
     assert!(heard.iter().any(|t| t == "chat_messages") && heard.iter().any(|t| t == "chat_threads"), "the window hears of them: {heard:?}");
 
-    // the check is told to ask in the chat, with ask_you
+    // the check is told to ask with ask_you, under Waiting for you
     let argv: Vec<String> = serde_json::from_value(h.calls().last().unwrap()["argv"].clone()).unwrap();
     let rules = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
-    assert!(rules.contains("checking the board") && rules.contains("in the chat (ask_you)") && rules.contains("three ready answers"), "{rules}");
+    assert!(rules.contains("checking the board for KADE") && rules.contains("(ask_you)") && rules.contains("under Waiting for you, with KADE")
+            && rules.contains("three ready answers"), "{rules}");
     for gone in ["start_chat", "in a chat", "one chat", "Inbox"] {
         assert!(!rules.contains(gone), "{gone:?} in {rules}");
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_check_before_you_wrote_anything_asks_in_the_chat_you_write_in_first_and_your_first_message_hears_it() {
+async fn what_is_asked_from_elsewhere_before_you_wrote_anything_is_in_the_chat_you_write_in_first_and_your_first_message_hears_it() {
     let dir = tempfile::tempdir().unwrap();
     let h = start(dir.path());
-    seed(&h.st);
-    h.will_call(json!([["ask_you", ask("CSV or JSON?", "KADE-1", json!([]))]]));
-    assert_eq!(h.check(0).await.status, "succeeded");
+    let (chief, _) = seed(&h.st);
+    // HT-47: a board check asks in its Coordinator's thread now; the Chief's ask_you with no chat in its token still asks here
+    tools::call(&h.st, &chief, "ask_you", ask("CSV or JSON?", "KADE-1", json!([]))).await.unwrap();
     let main = h.main();
     assert_eq!(h.chats(), [main.clone()], "the main chat, and no other");
     assert_eq!(chat::waiting_items(&h.st.db).unwrap()[0].thread_id, main);
@@ -351,13 +363,15 @@ async fn an_answer_that_waits_in_the_queue_answers_at_once_and_taken_out_the_ite
 // ---- a message that answers nothing ----
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_resumed_session_hears_once_what_a_board_check_asked_since_its_last_answer() {
+async fn the_resumed_session_hears_once_what_was_asked_from_elsewhere_since_its_last_answer() {
     let dir = tempfile::tempdir().unwrap();
     let h = start(dir.path());
-    let (_, cards) = seed(&h.st);
+    let (chief, cards) = seed(&h.st);
     h.turn("Good morning").await;
-    h.will_call(json!([["ask_you", ask("CSV or JSON?", "KADE-1", json!([]))], ["ask_you", ask("Who builds it?", "KADE-2", json!([]))]]));
-    assert_eq!(h.check(0).await.status, "succeeded");
+    // HT-47: a board check asks in its Coordinator's thread now; the Chief's ask_you with no chat in its token still asks here
+    for (title, card) in [("CSV or JSON?", "KADE-1"), ("Who builds it?", "KADE-2")] {
+        tools::call(&h.st, &chief, "ask_you", ask(title, card, json!([]))).await.unwrap();
+    }
     let items = chat::waiting_items(&h.st.db).unwrap();
     app_chat::dismiss_item(&h.st, &items[0].id).unwrap();
     h.turn("Anything new?").await;
@@ -378,8 +392,7 @@ async fn the_resumed_session_hears_once_what_a_board_check_asked_since_its_last_
     assert!(!h.prompt().contains("from elsewhere") && !h.prompt().contains("Which plan?"), "{}", h.prompt());
     // one answered with its own line isn't told twice
     comments::add(&h.st.db, &h.st.you_id, &cards[1], "Look again", None).unwrap();
-    h.will_call(json!([["ask_you", ask("Is it done?", "KADE-2", json!([]))]]));
-    assert_eq!(h.check(30).await.status, "succeeded");
+    tools::call(&h.st, &chief, "ask_you", ask("Is it done?", "KADE-2", json!([]))).await.unwrap();
     let id = chat::waiting_items(&h.st.db).unwrap()[0].id.clone();
     let sent = app_chat::send_answer(&h.st, None, "Yes".into(), None, vec![], Some(id), None).await.unwrap();
     tokio::time::timeout(Duration::from_secs(30), sent.done).await.expect("turn finished").unwrap();

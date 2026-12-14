@@ -4,7 +4,9 @@
 //! (`system_prompt`); its tool token carries the project, so a tool that changes another project, or one that is the
 //! Chief's, is refused (`tools::coordinated`); and it posts nothing in the main chat as it runs. HT-45: a turn on a message
 //! from the main chat (the Chief's hand_to_coordinator, `send_from_main`; your answer to what it asked there) posts its
-//! answer there when it ends (`chat::hand_back`); one on your own messages in its thread posts nothing there.
+//! answer there when it ends (`chat::hand_back`); one on your own messages in its thread posts nothing there. HT-47: the board
+//! check of its project on the heartbeat (`board::tick`, `chat::start_check`) and its look at an agent's question on one of its
+//! cards (`chat::question_once`) run in its thread too, as runs of Hersir's that take the thread while they run.
 use std::path::PathBuf;
 
 use gizai_core::chat::ChatThread;
