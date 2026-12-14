@@ -1028,36 +1028,32 @@ const cellsOf = (tr: Element) => [...tr.querySelectorAll("td")].map((td) => text
 const windowGroup = (page: string) => [...document.querySelectorAll(".sw-side .sw-group")].find((g) => textOf(g.querySelector(".sw-group-row")) === page) ?? null;
 const windowItemLink = (page: string, item: string) => [...(windowGroup(page)?.querySelectorAll<HTMLAnchorElement>(".sw-item") ?? [])].find((a) => textOf(a) === item) ?? null;
 
-/** GA-391: opens the menu of your name at the sidebar's foot and chooses `item` in it. Says what the menu listed, whether
- *  it had `item` and whether it closed. A Settings window open already goes first (back to the page under it), so what
- *  opens after is the menu's doing. */
-async function viaYouMenu(item: string) {
+/** GA-391, HT-41: chooses `item` among the rows at the sidebar's foot (Usage, Users and Settings since HT-41, Figma frame
+ *  20; they replace the menu of your name). Says which rows the foot lists and whether it had `item`. A Settings window open
+ *  already goes first (back to the page under it), so what opens after is the row's doing. */
+async function viaSideFoot(item: string) {
   if (q(".sw-scrim")) {
     window.location.hash = "#/tasks";
     await waitFor(() => (q(".sw-scrim") ? null : true), 4000);
   }
-  const button = await waitFor(() => q<HTMLButtonElement>(".side .you-wrap > .you-btn"), 4000);
-  if (!button) return { items: [] as string[], chose: false, closed: false, error: "no button with your name at the sidebar's foot" };
-  button.click();
-  const menu = await waitFor(() => q('.side .you-menu[role="menu"]'), 2000);
-  const options = [...(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
-  const labelOf = (o: Element) => textOf(o.querySelector("span:not(.kbd)"));
-  const items = options.map(labelOf);
-  const option = options.find((o) => labelOf(o) === item);
-  option?.click();
-  const closed = !!(await waitFor(() => (q(".side .you-menu") ? null : true), 2000));
-  return { items, chose: !!option, closed, error: option ? null : `no ${item} in the menu` };
+  const foot = await waitFor(() => q(".side .side-foot-rows"), 4000);
+  if (!foot) return { items: [] as string[], chose: false, error: "no rows at the sidebar's foot" };
+  const rows = [...foot.querySelectorAll<HTMLAnchorElement>("a.nav-item")];
+  const items = rows.map((a) => textOf(a));
+  const row = rows.find((a) => textOf(a) === item);
+  row?.click();
+  return { items, chose: !!row, error: row ? null : `no ${item} at the sidebar's foot` };
 }
 
 /** GA-33, against prep_usage's runs (today: $0.57 of the Backend Agent on KADE and GFW, a Codex run on KADE with tokens but
- * no cost, a Team Lead chat turn of $0.03; 20 days ago: $1.00 on KADE). GA-391: the menu of your name at the sidebar's foot
- * lists Usage, Team, Users and Settings, and its Usage opens the Settings window at Usage. GA-62: it opens on
+ * no cost, a Team Lead chat turn of $0.03; 20 days ago: $1.00 on KADE). GA-391, HT-41: the sidebar's foot
+ * lists Usage, Users and Settings, and its Usage opens the Settings window at Usage. GA-62: it opens on
  * Subscription, the first tab, with a block per coding CLI entry and the limits prep_usage kept (Claude Code, Claude Code 2,
  * Codex, and Gemini, which can't be read) and the agents on each, no period switch and no table cut off. Then Total: the
  * period switch and the labels; today's numbers on each tab, which agree with each other; 30 days takes in the older run;
  * then the Projects list's AI usage column, sorted by a click on its header. */
 export async function usageProbe() {
-  const viaMenu = await viaYouMenu("Usage");
+  const viaMenu = await viaSideFoot("Usage");
   if (!(await waitFor(() => q(".usage-tab"), 6000))) return { ok: false, error: "the Usage page shows no tab", menu: viaMenu, page: textOf(q(".main")).slice(0, 300) };
   // GA-389: Usage is in the Settings window, its tabs the items under Usage in the window's sidebar, the open one highlighted
   // and its row open; the period's days follow the item's name in the content's header
@@ -1186,7 +1182,7 @@ export async function usageProbe() {
   const sort1 = await sorted(), sort2 = await sorted();
   const sortOk = sort1.ok && sort2.ok && sort1.arrow !== sort2.arrow;
 
-  const menuOk = same(viaMenu.items, ["Usage", "Team", "Users", "Settings"]) && viaMenu.chose && viaMenu.closed && usageOn;
+  const menuOk = same(viaMenu.items, ["Usage", "Users", "Settings"]) && viaMenu.chose && usageOn;
   const firstOk = same(tabs, ["Subscription", "Total", "Agents", "Projects"]) && same(chips, ["Today", "7 days", "30 days", "This month"])
     && toTotal && first.tab === "Total" && first.period === "This month" && first.days === first.want_days && first.bars === first.want_bars;
   const ok = menuOk && subscriptionOk && firstOk && labelled && totalOk && agentsOk && projectsOk && periodsOk && thirtyOk && columnOk && sortOk;
@@ -1551,10 +1547,10 @@ const sideOpenState = () => {
 };
 const sideOpenOk = (s: ReturnType<typeof sideOpenState>) => !!s.side && !!s.close && !!s.name && !!s.mark && s.side_id === "sidebar" && s.first_row && s.name_text === "Hersir"
   && s.mark.w === 16 && s.mark.h === 16 && s.next === "#/chat" && s.gone.length === 0 && !s.inbox_row
-  && s.close.w === 28 && s.close.h === 28 && s.close.l - s.name.r === 4 && Math.abs((s.close.t + s.close.b) - (s.name.t + s.name.b)) <= 2
-  // HT-38: the sidebar's 1px line on its right is inside its box, so Close sidebar sits 10px and the scrollbar's room from it
-  && s.scrollbar !== null && s.side.r - 1 - s.close.r === 10 + s.scrollbar && s.close.title === "Close sidebar (Ctrl+\\)" && s.close.expanded === "true" && s.close.controls === "sidebar"
-  && s.close.icon.includes("lucide-panel-left-close") && s.close.toggle && s.close.fill === "rgba(0, 0, 0, 0)" && !s.tools && s.app === "app" && s.kept === "1";
+  && s.close.w === 32 && s.close.h === 32 && s.close.l - s.name.r === 4 && Math.abs((s.close.t + s.close.b) - (s.name.t + s.name.b)) <= 2
+  // HT-38: the sidebar's 1px line on its right is inside its box, so Close sidebar sits 8px (HT-41) and the scrollbar's room from it
+  && s.scrollbar !== null && s.side.r - 1 - s.close.r === 8 + s.scrollbar && s.close.title === "Close sidebar (Ctrl+\\)" && s.close.expanded === "true" && s.close.controls === "sidebar"
+  && /\blucide-panel-left(\s|$)/.test(s.close.icon) && s.close.toggle && s.close.fill === "rgba(0, 0, 0, 0)" && !s.tools && s.app === "app" && s.kept === "1";
 /** The sidebar closed: the toolbar at the top left, the page's top bar after it, the page the width of the window. */
 const sideClosedState = () => {
   const app = q(".app"), tools = q(".side-tools"), bar = q(".page-island .topbar"), page = q(".main > .page-island");
@@ -1584,10 +1580,10 @@ const sideClosedOk = (s: SideClosed | null, row = 52) => {
     && JSON.stringify(s.group) === '["group","Sidebar actions"]' && s.tools_bg === "rgba(0, 0, 0, 0)"
     && show.tag === "button" && show.label === "Show sidebar" && show.title === "Show sidebar (Ctrl+\\)"
     && show.icon === "lucide-panel-left" && show.toggle && show.expanded === "false" && s.count === ""
-    // HT-38: 12px from the window's left edge, at its top, as tall as the top bar's row and in it; the button 28px high,
-    // centred, 28 wide, the toolbar no wider than it
+    // HT-38: 12px from the window's left edge, at its top, as tall as the top bar's row and in it; the button 32px high,
+    // centred, 32 wide (HT-41), the toolbar no wider than it
     && s.tools.l === s.app.l + 12 && s.tools.t === s.app.t && s.tools.h === row && s.bar.t === s.tools.t && s.bar.h === row
-    && show.h === 28 && show.w === 28 && Math.abs(mid(show) - mid(s.tools)) <= 1 && show.fill === "rgba(0, 0, 0, 0)"
+    && show.h === 32 && show.w === 32 && Math.abs(mid(show) - mid(s.tools)) <= 1 && show.fill === "rgba(0, 0, 0, 0)"
     && show.l === s.tools.l && show.r === s.tools.r
     // the top bar starts where the toolbar ends, and its crumbs 12px after it; nothing of it runs under the toolbar or out
     && s.bar.l - s.tools.r >= 0 && s.bar.l - s.tools.r <= 1 && s.bar_pad === "12px" && s.first.l - s.tools.r >= 12 && s.first.l - s.tools.r <= 13 && s.under.length === 0 && s.outside.length === 0 && (s.bar_over ?? 9) <= 1
@@ -1598,11 +1594,11 @@ const sideClosedOk = (s: SideClosed | null, row = 52) => {
 
 /** GA-291 at the defaults (dark), in the "set" phase of the appearance probe; it leaves the sidebar open on Settings →
  *  Appearance. The sidebar open (App opens it at a self-test start, HT-24) has its head: the mark (16px) and "Hersir", and
- *  Close sidebar at the top right, 4px after the name (28px, panel-left-close, its tooltip, aria-expanded, aria-controls
+ *  Close sidebar at the top right, 4px after the name (32px, panel-left since HT-41, its tooltip, aria-expanded, aria-controls
  *  #sidebar); the Work section with the Chat row right after it, no New task, Search or Inbox row; kept as "1". A click on Close sidebar (with the
  *  keyboard focus on it) closes it, kept at once (nothing kept), and the focus moves to the menu button. Closed, on every
  *  page (but #/terminal: it starts a shell) and again at 900 × 600: no sidebar, the toolbar 12px from the window's left
- *  edge at its top (HT-38), in the top bar's 52px row, one menu button (Show sidebar, panel-left, 28px) with no count on it
+ *  edge at its top (HT-38), in the top bar's 52px row, one menu button (Show sidebar, panel-left, 32px since HT-41) with no count on it
  *  (HT-13); the top bar from its right edge, the crumbs 12px after it, nothing under it or cut off; the page
  *  the window's width, edge to edge. Ctrl+K opens Search with it closed, and N opens nothing (HT-14). Ctrl+\ opens and closes it, also from a
  *  text field; not Ctrl+Shift+\ or Ctrl+Alt+\; in a terminal (xterm.js with the app's key filter, no shell) the key goes to the terminal
@@ -1768,7 +1764,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     && controls.reset_disabled === true && controls.reset_text === "Reset to defaults";
   // tab: an item's name in the Settings window's sidebar (GA-389), the size of the app's sidebar rows
   const defaultsOk = Object.keys(defaults.html_vars).length === 0 && defaults.font_attr === null && defaults.theme === "dark" && defaults.density === null
-    && Object.keys(defaults.kept).length === 0 && defaults.nav.fs === 13.5 && defaults.nav.h === 32 && defaults.side === 248 && defaults.topbar === 52
+    && Object.keys(defaults.kept).length === 0 && defaults.nav.fs === 13.5 && defaults.nav.h === 30 && defaults.side === 248 && defaults.topbar === 52
     && defaults.save === 30 && defaults.tab === 13.5 && defaults.bubble === 16 && defaults.agent === 16 && defaults.docs === 15 && defaults.docs_h3 === 15.5
     && JSON.stringify(defaults.pressed) === JSON.stringify({ chat: ["16"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
     && defaults.nav.family === "Atkinson Hyperlegible Next";
@@ -1894,7 +1890,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
   // HT-39: the chat's default is 16, so its largest size (20) grows it 4px, your message and the Chief's answer alike
   const bigOk = clicked.every(Boolean) && big.html_vars["--chat-grow"] === "4px" && big.html_vars["--ui-grow"] === "3px" && big.html_vars["--docs-grow"] === "5px"
     && JSON.stringify(big.kept) === JSON.stringify({ "gizai-size-chat": "20", "gizai-size-ui": "16.5", "gizai-size-docs": "20" }) && big.reset_disabled === false
-    && big.nav.fs === 16.5 && big.nav.h === 37 && big.side === 266 && big.topbar === 57 && big.save === 35 && big.tab === 16.5
+    && big.nav.fs === 16.5 && big.nav.h === 35 && big.side === 266 && big.topbar === 57 && big.save === 35 && big.tab === 16.5
     && big.bubble === 20 && big.agent === 20 && big.docs === 20 && big.docs_h3 === 18 && near(big.section, 16.5, 0.01)
     && big.settings_cut.length === 0 && big.settings_wide.length === 0 && islandsOn(big.islands, "dark", 57);
 
@@ -1987,7 +1983,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
   await goTo("#/settings/appearance", '.settings-panel[aria-label="Appearance"]');
   await pick("Density", "Compact");
   const compact = { density: document.documentElement.dataset.density, nav_h: box(q(".side .nav-item")).h, box: htmlVars()["--ui-box"], kept: localStorage.getItem("gizai-density") };
-  const compactOk = compact.density === "compact" && compact.nav_h === 33 && compact.box === "1px" && compact.kept === "compact";
+  const compactOk = compact.density === "compact" && compact.nav_h === 31 && compact.box === "1px" && compact.kept === "compact";
   const fonts: Record<string, unknown> = {};
   for (const key of ["jetbrains-mono", "inter", "hack", "atkinson", "geist"]) {
     q<HTMLInputElement>(`.font-choice[data-font="${key}"] input`, appearancePanel() ?? document)?.click();
@@ -2021,7 +2017,7 @@ async function appearanceKeptProbe() {
   const startOk = start.font === "geist" && start.theme === "light" && start.density === "compact" && start.vars["--chat-grow"] === "4px"
     && start.vars["--ui-grow"] === "3px" && start.vars["--docs-grow"] === "5px" && start.vars["--ui-box"] === "1px"
     && JSON.stringify(start.pressed) === JSON.stringify({ chat: ["20"], ui: ["16.5"], docs: ["20"], theme: ["Light"], density: ["Compact"] })
-    && start.checked === "geist" && JSON.stringify(start.fams) === JSON.stringify(FAMILIES.geist) && start.nav.fs === 16.5 && start.nav.h === 33
+    && start.checked === "geist" && JSON.stringify(start.fams) === JSON.stringify(FAMILIES.geist) && start.nav.fs === 16.5 && start.nav.h === 31
     && islandsOn(start.islands, "light", 53); // GA-290: the gizai-band the "set" phase left is gone; HT-38: the flat window in light (compact: the top bar 52 + 5 - 4)
   const reset = q<HTMLButtonElement>("button.link", appearancePanel() ?? document);
   const resetEnabled = !!reset && !reset.disabled;
@@ -2033,7 +2029,7 @@ async function appearanceKeptProbe() {
     islands: islandsState() };
   const afterOk = after.font === null && after.theme === "dark" && after.density === null && Object.keys(after.vars).length === 0 && Object.keys(after.kept).length === 0
     && JSON.stringify(after.pressed) === JSON.stringify({ chat: ["16"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
-    && after.reset_disabled === true && JSON.stringify(after.fams) === JSON.stringify(FAMILIES.atkinson) && after.nav.fs === 13.5 && after.nav.h === 32
+    && after.reset_disabled === true && JSON.stringify(after.fams) === JSON.stringify(FAMILIES.atkinson) && after.nav.fs === 13.5 && after.nav.h === 30
     && after.bg === ISLANDS.dark.island && islandsOn(after.islands, "dark", 52); // Reset to defaults: the flat window in dark, the top bar 52 (HT-38)
   // whatever happened, leave the defaults for the next test's start
   if (Object.keys(kept()).length) resetAppearance();
