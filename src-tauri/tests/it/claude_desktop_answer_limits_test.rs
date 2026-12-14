@@ -3,16 +3,19 @@
 //! GA-351 QA: a message from Claude Desktop (ask_chief) brings Claude Desktop's limits into the Chief's turn. Over the
 //! socket with the token Connect makes, as the hersir-mcp shim talks; the Chief's turns run a fake Claude Code
 //! (fake-claude-chat.py, fake-claude-chat-outside.py) with the real gizai-mcp shim, never the real one.
-//! - ask_chief "attach <a file outside the Chief's copies> to KADE-1": the Chief's attach_file is refused with Claude
-//!   Desktop's sentence and nothing is attached (a file elsewhere, the linked folder's .env and its tracked file, not the
-//!   copy); a file inside the copies is still attached at once.
+//! - ask_chief "attach <a file> to KADE-1": HT-46: attach_file is the Coordinator's now, so the Chief's attach_file is
+//!   refused with the Coordinator's sentence before GA-351's check of the path, and nothing is attached (a file elsewhere,
+//!   the linked folder's .env and its tracked file, and the Chief's own copy too).
 //! - In such a turn update_checkout and start_chat answer with Claude Desktop's texts and change nothing; the turn's token
-//!   says `{"answers": "claude-desktop"}`, and a chat token with it refuses them (and attach_file outside the copies, also
-//!   a file you named, also in an answer marked by a tool from outside Hersir, HT-18) with nothing changed. Without it, they run.
-//! - A message you type in the same thread gets the normal rules again: attach_file of a file you named works, and
-//!   start_chat runs; a path that only Claude Desktop's message named is never one you named.
+//!   says `{"answers": "claude-desktop"}`, and a chat token with it refuses them (attach_file with the Coordinator's sentence,
+//!   also a file you named, also in an answer marked by a tool from outside Hersir, HT-18) with nothing changed. Without it,
+//!   they run.
+//! - A message you type in the same thread gets the normal rules again: start_chat runs, and a file you named is attached
+//!   (a call Hersir makes, as the Chief's turn can't attach any more); a path that only Claude Desktop's message named is never
+//!   one you named.
 //! - A message from Claude Desktop that waited in the queue keeps its mark (also after Send now), and its turn has Claude
-//!   Desktop's limits, also together with one you typed; your message that waited behind Claude Desktop's turn doesn't.
+//!   Desktop's limits (its start_chat answers with Claude Desktop's text), also together with one you typed; your message
+//!   that waited behind Claude Desktop's turn doesn't (its start_chat asks you).
 //! - The message from Claude Desktop is marked `{"from": "claude-desktop"}` in its meta (what Hersir's chat shows); yours isn't.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -52,6 +55,17 @@ fn not_named(raw: &str) -> String {
 /// start_chat's arguments that work in a turn with the normal rules.
 fn start_chat_args() -> Value {
     json!({"title": "KADE-1: start it?", "kind": "question", "body_md": "Shall I start KADE-1?", "tasks": ["KADE-1"]})
+}
+
+/// HT-46: attach_file's refusal from the Chief's own turn, also one that answers Claude Desktop: the Coordinator's tool now.
+fn coordinators() -> String {
+    tools::coordinators("attach_file")
+}
+
+/// A message that has the Chief's turn call start_chat (fake-claude-chat-outside.py reads it): Claude Desktop's limits answer
+/// with its text, the normal rules ask you in the chat (HT-46: the probe of the queue's tests, as the Chief's turn can't attach).
+fn ask_message() -> String {
+    format!("CALL start_chat {}", start_chat_args())
 }
 
 /// The shim binary: target/debug/hersir-mcp, which the crate gizai-mcp builds (built here when missing).
@@ -305,17 +319,18 @@ fn attach_message(path: &Path) -> String {
 // ---- attach_file ----
 
 #[tokio::test]
-async fn ask_chief_to_attach_a_file_outside_the_copies_is_refused_with_claude_desktops_sentence_and_nothing_is_attached() {
+async fn ask_chief_to_attach_a_file_outside_the_copies_is_refused_as_the_coordinators_and_nothing_is_attached() {
     let s = served().await;
     let mut c = s.conn().await;
     let mut thread = String::new();
-    // a key elsewhere on the disk, the linked folder's .env (not tracked), and its tracked file in the linked folder, not the copy
+    // a key elsewhere on the disk, the linked folder's .env (not tracked), and its tracked file in the linked folder, not the
+    // copy. HT-46: refused as the Coordinator's tool, before GA-351's check of the path
     for f in [s.secret.clone(), s.repo.join(".env"), s.repo.join("docs/spec.md")] {
         let raw = f.display().to_string();
         let (t, m) = c.ask_chief(json!({"message": attach_message(&f)})).await;
         thread = t;
         s.idle(&thread).await;
-        assert_eq!(s.last_result(&thread, "attach_file"), (true, not_in_copies(&raw)), "{raw}");
+        assert_eq!(s.last_result(&thread, "attach_file"), (true, coordinators()), "{raw}");
         // the message is yours, marked as from Claude Desktop
         let msg = s.message(&thread, &m);
         assert_eq!((msg.role.as_str(), msg.author_id.as_deref()), ("user", Some(s.st.you_id.as_str())));
@@ -331,18 +346,16 @@ async fn ask_chief_to_attach_a_file_outside_the_copies_is_refused_with_claude_de
                "every turn's token says it answers Claude Desktop");
 }
 
+/// HT-46 changes GA-351's "a file inside the copies is still attached at once": the Chief's turn attaches nothing now.
 #[tokio::test]
-async fn from_such_a_turn_a_file_inside_the_chiefs_copies_is_still_attached_at_once() {
+async fn from_such_a_turn_a_file_inside_the_chiefs_copies_is_refused_too_as_attach_file_is_the_coordinators_now() {
     let s = served().await;
     let mut c = s.conn().await;
     let (thread, _) = c.ask_chief(json!({"message": attach_message(&s.copy_spec())})).await;
     s.idle(&thread).await;
-    let (is_error, result) = s.last_result(&thread, "attach_file");
-    assert!(!is_error, "{result}");
-    assert_eq!(s.attached(), ["spec.md"]);
-    let on: String = s.st.db.read(|db| Ok(db.query_row("SELECT owner_id FROM files WHERE name='spec.md'", [], |r| r.get(0))?)).unwrap();
-    assert_eq!(on, tasks::id_of(&s.st.db, "KADE-1").unwrap(), "on KADE-1");
-    assert_eq!(s.pending(), 0, "at once");
+    assert_eq!(s.last_result(&thread, "attach_file"), (true, coordinators()));
+    assert!(s.attached().is_empty(), "nothing attached: {:?}", s.attached());
+    assert_eq!(s.pending(), 0, "refused at once, not kept for your Approve");
     assert_eq!(s.turns_answer(&thread), [Some("claude-desktop".to_string())]);
 }
 
@@ -390,7 +403,7 @@ async fn a_chat_token_that_answers_claude_desktop_refuses_what_claude_desktop_ma
     }
     for f in [s.brief.clone(), s.secret.clone(), s.repo.join(".env")] {
         let raw = f.display().to_string();
-        assert_eq!(c.refused("attach_file", json!({"path": raw, "task": "KADE-1"})).await, not_in_copies(&raw), "{raw}");
+        assert_eq!(c.refused("attach_file", json!({"path": raw, "task": "KADE-1"})).await, coordinators(), "{raw}");
     }
     assert_eq!(dump(&s.st), before, "nothing changed");
     // in an answer that used a tool from outside Hersir: refused at once all the same, not kept for your Approve. HT-18: the
@@ -400,11 +413,11 @@ async fn a_chat_token_that_answers_claude_desktop_refuses_what_claude_desktop_ma
     assert_eq!(c.refused("start_chat", start_chat_args()).await, START_CHAT);
     assert_eq!(c.refused("update_checkout", json!({"project": "KADE"})).await, UPDATE_CHECKOUT);
     let raw = s.secret.display().to_string();
-    assert_eq!(c.refused("attach_file", json!({"path": raw, "task": "KADE-1"})).await, not_in_copies(&raw));
+    assert_eq!(c.refused("attach_file", json!({"path": raw, "task": "KADE-1"})).await, coordinators());
     assert_eq!(dump(&s.st), before, "nothing kept, nothing changed");
     assert_eq!(s.pending(), 0);
-    // (a call that passes these, like a file inside the copies, then goes on to the rules of any Chief's turn, which need
-    // the answer's stream: from_such_a_turn_a_file_inside_the_chiefs_copies_is_still_attached_at_once has it in a real turn)
+    // (HT-46: attach_file is refused as the Coordinator's before GA-351's check of the path, also for a file inside the copies:
+    // from_such_a_turn_a_file_inside_the_chiefs_copies_is_refused_too_as_attach_file_is_the_coordinators_now has it in a real turn)
 
     // the same chat's token without `answers`: none of Claude Desktop's answers, whatever else it may say
     let thread = chat::create_thread(&s.st.db, &s.st.you_id, &s.lead, "Typed in Hersir").unwrap();
@@ -434,12 +447,15 @@ async fn a_message_you_type_in_the_same_thread_gets_the_normal_rules_again() {
     let (thread, m) = c.ask_chief(json!({"message": attach_message(&s.secret), "thread": mine})).await;
     assert_eq!(thread, mine);
     s.idle(&thread).await;
-    assert_eq!(s.last_result(&thread, "attach_file"), (true, not_in_copies(&secret)));
-    // you type in Hersir's chat in the same thread, naming a file yourself: attached, as before
+    assert_eq!(s.last_result(&thread, "attach_file"), (true, coordinators()));
+    // you type in Hersir's chat in the same thread, naming a file yourself. HT-46: the Chief's own turn can't attach it any
+    // more (the Coordinator's tool), but the file is one you named: a call Hersir makes attaches it
     let (same, yours) = s.type_in(Some(&thread), &format!("FAKE_ATTACH_TO KADE-1 Yes, and attach my brief.\n- brief: {}", s.brief.display())).await;
     assert_eq!(same, thread);
-    let (is_error, result) = s.last_result(&thread, "attach_file");
-    assert!(!is_error, "{result}");
+    assert_eq!(s.last_result(&thread, "attach_file"), (true, coordinators()));
+    assert!(s.attached().is_empty());
+    let brief = s.brief.display().to_string();
+    tools::call_in(&s.st, &s.lead, Some(&thread), "attach_file", json!({"path": brief, "task": "KADE-1"})).await.unwrap();
     assert_eq!(s.attached(), ["brief.txt"]);
     assert_eq!(s.turns_answer(&thread), [Some("claude-desktop".to_string()), None], "your turn's token answers you");
     // only Claude Desktop's message is marked: Hersir's chat shows it as from Claude Desktop, yours not
@@ -472,13 +488,14 @@ async fn a_message_you_type_in_the_same_thread_gets_the_normal_rules_again() {
 async fn a_message_from_claude_desktop_that_waited_in_the_queue_keeps_its_mark_and_its_turn_has_claude_desktops_limits() {
     let s = served().await;
     let mut c = s.conn().await;
-    let secret = s.secret.display().to_string();
     // you type a message; while the Chief answers it, Claude Desktop's message waits in the queue
     s.ready_to_wait();
     let sent = app_chat::send_message(&s.st, None, "FAKE_CHAT_WAIT How are things?".into(), None, vec![], None).await.unwrap();
     let thread = sent.thread_id.clone();
     s.fake_waits().await;
-    let (same, q) = c.ask_chief(json!({"message": attach_message(&s.secret), "thread": thread})).await;
+    // the next turn runs the fake that calls start_chat
+    settings::set(&s.st.db, "claude_bin", &FAKE_OUTSIDE.to_string()).unwrap();
+    let (same, q) = c.ask_chief(json!({"message": ask_message(), "thread": thread})).await;
     assert_eq!(same, thread);
     let queue = chat::queue(&s.st.db, &thread).unwrap();
     assert_eq!(queue.iter().map(|x| (x.id.as_str(), x.meta.clone())).collect::<Vec<_>>(), [(q.as_str(), Some(json!({"from": "claude-desktop"})))],
@@ -486,8 +503,8 @@ async fn a_message_from_claude_desktop_that_waited_in_the_queue_keeps_its_mark_a
     s.go();
     s.idle(&thread).await;
     assert!(s.message(&thread, &q).from_desktop(), "it keeps its mark when it goes");
-    assert_eq!(s.last_result(&thread, "attach_file"), (true, not_in_copies(&secret)));
-    assert!(s.attached().is_empty());
+    assert_eq!(s.last_result(&thread, "start_chat"), (true, START_CHAT.to_string()));
+    assert!(chat::waiting_items(&s.st.db).unwrap().is_empty(), "nothing asked");
     assert_eq!(s.turns_answer(&thread), [None, Some("claude-desktop".to_string())]);
 }
 
@@ -499,18 +516,17 @@ async fn your_message_and_one_from_claude_desktop_that_go_together_have_claude_d
     let sent = app_chat::send_message(&s.st, None, "FAKE_CHAT_WAIT How are things?".into(), None, vec![], None).await.unwrap();
     let thread = sent.thread_id.clone();
     s.fake_waits().await;
-    // yours first, naming a file; then Claude Desktop's: they go as one turn
-    let brief = s.brief.display().to_string();
-    let yours = app_chat::send_message(&s.st, Some(thread.clone()), format!("FAKE_ATTACH_TO KADE-1 Attach my brief.\n- brief: {brief}"), None,
-                                       vec![], None).await.unwrap();
+    // yours first, asking for a question; then Claude Desktop's: they go as one turn
+    settings::set(&s.st.db, "claude_bin", &FAKE_OUTSIDE.to_string()).unwrap();
+    let yours = app_chat::send_message(&s.st, Some(thread.clone()), ask_message(), None, vec![], None).await.unwrap();
     let (_, q) = c.ask_chief(json!({"message": "And tell me how KADE-1 is doing.", "thread": thread})).await;
     let queue = chat::queue(&s.st.db, &thread).unwrap();
     assert_eq!(queue.iter().map(|x| (x.id.clone(), x.meta.clone())).collect::<Vec<_>>(),
                [(yours.message_id.clone(), None), (q.clone(), Some(json!({"from": "claude-desktop"})))]);
     s.go();
     s.idle(&thread).await;
-    assert_eq!(s.last_result(&thread, "attach_file"), (true, not_in_copies(&brief)), "Claude Desktop's limits, also for the file you named");
-    assert!(s.attached().is_empty());
+    assert_eq!(s.last_result(&thread, "start_chat"), (true, START_CHAT.to_string()), "Claude Desktop's limits, also for what you asked");
+    assert!(chat::waiting_items(&s.st.db).unwrap().is_empty(), "nothing asked");
     assert_eq!(s.turns_answer(&thread), [None, Some("claude-desktop".to_string())]);
     assert!(!s.message(&thread, &yours.message_id).from_desktop());
     assert!(s.message(&thread, &q).from_desktop());
@@ -524,15 +540,15 @@ async fn your_message_that_waited_behind_claude_desktops_turn_gets_the_normal_ru
     let mine = main_chat::fresh(&s.st);
     let (thread, _) = c.ask_chief(json!({"message": "FAKE_CHAT_WAIT How are things?", "thread": mine})).await;
     s.fake_waits().await;
-    let brief = s.brief.display().to_string();
-    let yours = app_chat::send_message(&s.st, Some(thread.clone()), format!("FAKE_ATTACH_TO KADE-1 Attach my brief.\n- brief: {brief}"), None,
-                                       vec![], None).await.unwrap();
+    settings::set(&s.st.db, "claude_bin", &FAKE_OUTSIDE.to_string()).unwrap();
+    let yours = app_chat::send_message(&s.st, Some(thread.clone()), ask_message(), None, vec![], None).await.unwrap();
     assert_eq!(chat::queue(&s.st.db, &thread).unwrap().iter().map(|x| x.meta.clone()).collect::<Vec<_>>(), [None], "yours isn't marked");
     s.go();
     s.idle(&thread).await;
-    let (is_error, result) = s.last_result(&thread, "attach_file");
+    let (is_error, result) = s.last_result(&thread, "start_chat");
     assert!(!is_error, "{result}");
-    assert_eq!(s.attached(), ["brief.txt"]);
+    let asked: Vec<String> = chat::waiting_items(&s.st.db).unwrap().into_iter().map(|i| i.thread_id).collect();
+    assert_eq!(asked, [mine.clone()], "asked you in the chat you write in");
     assert_eq!(s.turns_answer(&thread), [Some("claude-desktop".to_string()), None]);
     assert!(!s.message(&thread, &yours.message_id).from_desktop());
 }
@@ -541,23 +557,24 @@ async fn your_message_that_waited_behind_claude_desktops_turn_gets_the_normal_ru
 async fn a_message_from_claude_desktop_sent_with_send_now_after_a_stop_keeps_claude_desktops_limits() {
     let s = served().await;
     let mut c = s.conn().await;
-    let secret = s.secret.display().to_string();
     s.ready_to_wait();
     let (thread, _) = c.ask_chief(json!({"message": "FAKE_CHAT_WAIT How are things?"})).await;
     s.fake_waits().await;
-    let (_, q) = c.ask_chief(json!({"message": attach_message(&s.secret), "thread": thread})).await;
+    let (_, q) = c.ask_chief(json!({"message": ask_message(), "thread": thread})).await;
     app_chat::stop(&s.st, &thread);
     s.idle(&thread).await;
     let queue = chat::queue(&s.st.db, &thread).unwrap();
     assert_eq!(queue.iter().map(|x| (x.id.as_str(), x.held, x.meta.clone())).collect::<Vec<_>>(),
                [(q.as_str(), true, Some(json!({"from": "claude-desktop"})))], "it waits for Send now, still marked");
-    // you press Send now in Hersir (fake-go: a new session that is told the stopped message doesn't wait again)
+    // you press Send now in Hersir (fake-go: a new session that is told the stopped message doesn't wait again), with the fake
+    // that calls start_chat
     s.go();
+    settings::set(&s.st.db, "claude_bin", &FAKE_OUTSIDE.to_string()).unwrap();
     let done = app_chat::send_queue(&s.st, &thread, None).await.unwrap();
     tokio::time::timeout(Duration::from_secs(30), done).await.expect("the answer ended").unwrap();
     s.idle(&thread).await;
     assert!(s.message(&thread, &q).from_desktop());
-    assert_eq!(s.last_result(&thread, "attach_file"), (true, not_in_copies(&secret)));
-    assert!(s.attached().is_empty());
+    assert_eq!(s.last_result(&thread, "start_chat"), (true, START_CHAT.to_string()));
+    assert!(chat::waiting_items(&s.st.db).unwrap().is_empty(), "nothing asked");
     assert_eq!(s.turns_answer(&thread).last(), Some(&Some("claude-desktop".to_string())));
 }

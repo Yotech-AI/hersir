@@ -17,6 +17,8 @@
 //! - Back on Ask, the rest of an answer marked during Auto waits again, and the next answer starts clean. A source saved on
 //!   Allow before counts like any other; the saved choices stay as they were, unread.
 //! - Over Remote (and so on the phone, whose calls the host runs the same way), no chat carries `outsideTool`, Auto or Ask.
+//! HT-46: a card's work (create_task, comment_on_task, update_task) is done in KADE's Coordinator's thread, as the Chief's
+//! own chat turn can't do it any more; the Chief's switch holds there too.
 //! Tools are called the way the MCP server calls them, those of a marked answer as that answer's Claude Code makes them
 //! (`tools::call_in_answer`); chat turns run a fake Claude Code (never the real one).
 use std::collections::HashMap;
@@ -133,10 +135,12 @@ impl T {
     }
     /// `name` in `thread`: as a call of its marked answer when `marked` made it (HT-18), else as a direct call, which no
     /// answer's mark reaches.
+    /// HT-46: made by the thread's own agent: KADE's Coordinator in its thread, else the Chief.
     async fn call(&self, thread: Option<&str>, name: &str, args: Value) -> Result<Value, String> {
+        let actor = thread.map_or_else(|| self.lead.clone(), |t| main_chat::actor_in(&self.st, t, &self.lead));
         match thread.and_then(|t| self.answers.lock().unwrap().get(t).cloned()) {
-            Some(run) => tools::call_in_answer(&self.st, &self.lead, thread.unwrap(), &run, name, args).await,
-            None => tools::call_in(&self.st, &self.lead, thread, name, args).await,
+            Some(run) => tools::call_in_answer(&self.st, &actor, thread.unwrap(), &run, name, args).await,
+            None => tools::call_in(&self.st, &actor, thread, name, args).await,
         }
     }
     async fn ok(&self, thread: Option<&str>, name: &str, args: Value) -> Value {
@@ -158,6 +162,24 @@ impl T {
         app_chat::mark_answer(&self.st, &run, OTUS);
         self.answers.lock().unwrap().insert(id.clone(), run);
         id
+    }
+    /// HT-46: `marked` in KADE's Coordinator's thread, where a project's cards and comments are made now: a new answer of the
+    /// Coordinator's there, which used mcp__otus__search, and whose calls the calls in that thread are from now on.
+    fn coordinator_marked(&self, text: &str) -> String {
+        let id = main_chat::coordinator_thread(&self.st, "KADE");
+        chat::add_message(&self.st.db, chat::NewMessage { thread_id: id.clone(), role: "user".into(), author_id: Some(self.st.you_id.clone()),
+            body_md: Some(text.into()), ..Default::default() }).unwrap();
+        // no run of its own: a turn started in the thread later isn't held up by it
+        let run = format!("answer-{id}-{}", self.answers.lock().unwrap().len());
+        app_chat::mark_answer(&self.st, &run, OTUS);
+        self.answers.lock().unwrap().insert(id.clone(), run);
+        id
+    }
+    /// HT-46: your message to KADE's Coordinator, and its answer in its thread: (the thread's id, the answer's run).
+    async fn coordinator_turn(&self, text: &str) -> (String, String) {
+        let (id, s) = main_chat::coordinator_turn(&self.st, "KADE", text).await;
+        assert_eq!(s.status, "succeeded", "{text}: {s:?}");
+        (id, s.run_id)
     }
     /// Your message in `thread`, or in a new chat (None), and its answer: (the chat's id, the answer's run).
     async fn turn(&self, thread: Option<String>, text: &str) -> (String, String) {
@@ -214,8 +236,9 @@ async fn with_auto_an_answer_that_fetches_a_page_and_uses_an_mcp_server_gets_no_
     let t = setup();
     let _server = mcp::start(&t.st).unwrap();
     t.auto(true);
-    // the answer fetches a page, then uses Otus, then makes a card in To do (an Auto column)
-    let (thread, run) = t.turn(None, &format!(r#"OUTSIDE OUTSIDE_TOOL=WebFetch OUTSIDE_TOO={OTUS} Read both. CALL create_task {{"project": "KADE", "title": "Import invoices", "column": "To do"}}"#)).await;
+    // the answer fetches a page, then uses Otus, then makes a card in To do (an Auto column). HT-46: a card is made in its
+    // project's Coordinator's thread; Auto is the Chief's switch, and holds for a Coordinator's answer too.
+    let (thread, run) = t.coordinator_turn(&format!(r#"OUTSIDE OUTSIDE_TOOL=WebFetch OUTSIDE_TOO={OTUS} Read both. CALL create_task {{"project": "KADE", "title": "Import invoices", "column": "To do"}}"#)).await;
     let names: Vec<String> = t.tool_msgs(&thread).into_iter().map(|m| m.0).collect();
     assert_eq!(names, ["WebFetch", OTUS, "mcp__hersir__create_task"]);
     let (_, err, result) = t.last_tool(&thread);
@@ -225,39 +248,48 @@ async fn with_auto_an_answer_that_fetches_a_page_and_uses_an_mcp_server_gets_no_
     assert_eq!(t.mark(&run).as_deref(), Some("WebFetch"), "the answer is still marked, with its first tool");
     assert!(t.outside_notes(&thread).is_empty(), "no note");
 
-    // the same chat's next acting calls run at once, each after another outside tool in its own answer
-    for (text, tool) in [(r#"OUTSIDE Rename it. CALL update_agent {"agent": "Backend Agent", "name": "Rust Agent"}"#, OTUS),
-                         (r#"OUTSIDE Remember it. CALL memory_append {"note": "Team Lead/Notes", "heading": "Open threads", "text": "- KADE waits."}"#, OTUS),
-                         (r#"OUTSIDE OUTSIDE_TOOL=WebSearch Tell them. CALL comment_on_task {"task": "KADE-1", "body_md": "From Otus."}"#, "WebSearch")] {
-        let (_, run) = t.turn(Some(thread.clone()), text).await;
-        assert!(!t.last_tool(&thread).1, "{text}: {:?}", t.last_tool(&thread));
+    // the next acting calls run at once, each after another outside tool in its own answer: the Chief's own in its chat, a
+    // comment on a card in the Coordinator's thread
+    let mut chief: Option<String> = None;
+    for (text, tool, coordinator) in [(r#"OUTSIDE Rename it. CALL update_agent {"agent": "Backend Agent", "name": "Rust Agent"}"#, OTUS, false),
+                         (r#"OUTSIDE Remember it. CALL memory_append {"note": "Team Lead/Notes", "heading": "Open threads", "text": "- KADE waits."}"#, OTUS, false),
+                         (r#"OUTSIDE OUTSIDE_TOOL=WebSearch Tell them. CALL comment_on_task {"task": "KADE-1", "body_md": "From Otus."}"#, "WebSearch", true)] {
+        let (id, run) = if coordinator { t.coordinator_turn(text).await } else { t.turn(chief.clone(), text).await };
+        if !coordinator {
+            chief = Some(id.clone());
+        }
+        assert!(!t.last_tool(&id).1, "{text}: {:?}", t.last_tool(&id));
         assert_eq!(t.mark(&run).as_deref(), Some(tool), "{text}");
     }
     t.agent("Rust Agent");
     assert_eq!(t.comments("KADE-1"), ["From Otus."]);
 
-    assert!(t.waiting(&thread).is_empty(), "nothing waits for Approve");
-    assert!(t.outside_notes(&thread).is_empty(), "still no note");
-    assert!(t.notice(&thread).is_none(), "no 'waiting for your OK' notification");
+    for thread in [thread, chief.unwrap()] {
+        assert!(t.waiting(&thread).is_empty(), "nothing waits for Approve");
+        assert!(t.outside_notes(&thread).is_empty(), "still no note");
+        assert!(t.notice(&thread).is_none(), "no 'waiting for your OK' notification");
+    }
 }
 
 #[tokio::test]
 async fn with_auto_the_answer_after_one_whose_call_was_kept_runs_at_once_and_the_kept_call_still_waits() {
     let t = setup();
     let _server = mcp::start(&t.st).unwrap();
-    // on Ask: the answer is marked, its call kept, and the chat gets no note (HT-18)
-    let (thread, first) = t.turn(None, r#"OUTSIDE Read Otus. CALL comment_on_task {"task": "KADE-1", "body_md": "Kept."}"#).await;
+    // on Ask: the answer is marked, its call kept, and the chat gets no note (HT-18). HT-46: a card's work is done in its
+    // project's Coordinator's thread.
+    let (thread, first) = t.coordinator_turn(r#"OUTSIDE Read Otus. CALL comment_on_task {"task": "KADE-1", "body_md": "Kept."}"#).await;
     assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", OTUS)));
     assert_eq!(t.mark(&first).as_deref(), Some(OTUS));
     assert!(t.outside_notes(&thread).is_empty());
 
     t.auto(true);
     // the next acting calls run at once, in an answer with an outside tool or without one
-    let (_, plain) = t.turn(Some(thread.clone()), r#"Go on. CALL comment_on_task {"task": "KADE-1", "body_md": "At once."}"#).await;
+    let (_, plain) = t.coordinator_turn(r#"Go on. CALL comment_on_task {"task": "KADE-1", "body_md": "At once."}"#).await;
     assert!(!t.last_tool(&thread).1, "{:?}", t.last_tool(&thread));
     assert_eq!(t.mark(&plain), None, "that answer starts clean");
-    let (_, again) = t.turn(Some(thread.clone()), r#"OUTSIDE Again. CALL set_agent_status {"agent": "Backend Agent", "status": "paused"}"#).await;
+    let (_, again) = t.coordinator_turn(r#"OUTSIDE Again. CALL update_task {"task": "KADE-1", "priority": 1}"#).await;
     assert!(!t.last_tool(&thread).1, "{:?}", t.last_tool(&thread));
+    assert_eq!(t.card("KADE-1").priority, 1);
     assert_eq!(t.mark(&again).as_deref(), Some(OTUS), "marked, and nothing waits for it");
     assert_eq!(t.comments("KADE-1"), ["At once."], "the kept one still waits; the new one ran");
     assert_eq!(t.waiting(&thread).len(), 1, "only the call kept before");
@@ -267,8 +299,9 @@ async fn with_auto_the_answer_after_one_whose_call_was_kept_runs_at_once_and_the
 #[tokio::test]
 async fn with_auto_calls_that_already_wait_and_cards_on_hold_stay_until_the_user_decides() {
     let t = setup();
-    // on Ask, in a marked chat: two comments kept, a card made in To do held, and a call kept for its card
-    let marked = t.marked("Otus has the import plan");
+    // on Ask, in a marked answer (HT-46: KADE's Coordinator's, where its cards are made): two comments kept, a card made in To
+    // do held, and a call kept for its card
+    let marked = t.coordinator_marked("Otus has the import plan");
     for body in ["First.", "Second."] {
         let e = t.call(Some(&marked), "comment_on_task", json!({"task": "KADE-1", "body_md": body})).await.unwrap_err();
         assert_eq!(e, kept_text("comment_on_task", OTUS));
@@ -352,8 +385,9 @@ async fn ht18_ask_you_from_a_marked_answer_marks_no_chat_with_auto_or_ask_and_ba
 
     // back on Ask: the rest of the marked answer waits again; the question it asks still runs, and marks no chat either
     t.auto(false);
-    let e = t.call(Some(&from), "comment_on_task", json!({"task": "KADE-1", "body_md": "Again."})).await.unwrap_err();
-    assert_eq!(e, kept_text("comment_on_task", OTUS));
+    // HT-46: one of the Chief's own acting calls (a comment on a card is the Coordinator's now)
+    let e = t.call(Some(&from), "memory_append", json!({"note": "Team Lead/Notes", "heading": "Open threads", "text": "- Again."})).await.unwrap_err();
+    assert_eq!(e, kept_text("memory_append", OTUS));
     let r = t.ok(Some(&from), "start_chat", ask("KADE-1: export format, again")).await;
     assert!(r.get("waits_for_approve").is_none(), "{r}");
     assert_eq!(r["link"]["id"].as_str(), Some(to.as_str()), "{r}");
@@ -376,23 +410,24 @@ async fn ht18_back_on_ask_the_rest_of_a_marked_answer_waits_again_the_next_answe
     gizai_lib::mcp_servers::save_cli_tools(&t.st, &t.lead, web).unwrap();
     let sources = (t.chief().tools.mcp.clone(), t.chief().cli_tools.web_trusted);
     assert!(sources.0.iter().all(|s| s.trusted) && sources.1, "{sources:?}");
-    // on Ask, Otus marks the answer like any other source: what the answer does after it waits
-    let (thread, first) = t.turn(None, r#"OUTSIDE Read Otus. CALL comment_on_task {"task": "KADE-1", "body_md": "Trusted."}"#).await;
+    // on Ask, Otus marks the answer like any other source: what the answer does after it waits. HT-46: a card's comments are
+    // made in its project's Coordinator's thread; the Chief's switch holds there too.
+    let (thread, first) = t.coordinator_turn(r#"OUTSIDE Read Otus. CALL comment_on_task {"task": "KADE-1", "body_md": "Trusted."}"#).await;
     assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", OTUS)));
     assert_eq!(t.mark(&first).as_deref(), Some(OTUS));
     // and so does web search
-    let (_, web) = t.turn(Some(thread.clone()), r#"OUTSIDE OUTSIDE_TOOL=WebSearch Look it up. CALL comment_on_task {"task": "KADE-1", "body_md": "Web."}"#).await;
+    let (_, web) = t.coordinator_turn(r#"OUTSIDE OUTSIDE_TOOL=WebSearch Look it up. CALL comment_on_task {"task": "KADE-1", "body_md": "Web."}"#).await;
     assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", "WebSearch")));
     assert_eq!(t.mark(&web).as_deref(), Some("WebSearch"));
 
     t.auto(true);
     assert_eq!((t.chief().tools.mcp.clone(), t.chief().cli_tools.web_trusted), sources, "Auto keeps the saved choices");
     // an answer during Auto that used web search is marked, with no note, and its call runs
-    let (_, during) = t.turn(Some(thread.clone()), r#"OUTSIDE OUTSIDE_TOOL=WebSearch Look it up. CALL comment_on_task {"task": "KADE-1", "body_md": "During."}"#).await;
+    let (_, during) = t.coordinator_turn(r#"OUTSIDE OUTSIDE_TOOL=WebSearch Look it up. CALL comment_on_task {"task": "KADE-1", "body_md": "During."}"#).await;
     assert!(!t.last_tool(&thread).1, "{:?}", t.last_tool(&thread));
     assert_eq!(t.mark(&during).as_deref(), Some("WebSearch"));
     // an answer under way when the switch goes back: during Auto its call runs
-    let live = t.marked("Read Otus, then tell KADE-1");
+    let live = t.coordinator_marked("Read Otus, then tell KADE-1");
     t.ok(Some(&live), "comment_on_task", json!({"task": "KADE-1", "body_md": "Live, during Auto."})).await;
 
     t.auto(false);
@@ -401,11 +436,12 @@ async fn ht18_back_on_ask_the_rest_of_a_marked_answer_waits_again_the_next_answe
     let e = t.call(Some(&live), "comment_on_task", json!({"task": "KADE-1", "body_md": "Waits."})).await.unwrap_err();
     assert_eq!(e, kept_text("comment_on_task", OTUS));
     // the next answer in the chat starts clean: its call runs
-    let (_, next) = t.turn(Some(thread.clone()), r#"Go on. CALL comment_on_task {"task": "KADE-1", "body_md": "Next."}"#).await;
+    let (_, next) = t.coordinator_turn(r#"Go on. CALL comment_on_task {"task": "KADE-1", "body_md": "Next."}"#).await;
     assert!(!t.last_tool(&thread).1, "{:?}", t.last_tool(&thread));
     assert_eq!(t.mark(&next), None);
     assert_eq!(t.comments("KADE-1"), ["During.", "Live, during Auto.", "Next."]);
-    assert_eq!(t.waiting(&thread).len(), 2, "the two kept on Ask still wait");
+    assert_eq!(live, thread, "one thread for KADE's Coordinator");
+    assert_eq!(t.waiting(&thread).len(), 3, "the two kept on Ask still wait, and so does the one kept back on Ask");
     assert!(t.outside_notes(&thread).is_empty(), "no note, ever");
 }
 

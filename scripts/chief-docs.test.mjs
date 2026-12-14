@@ -36,6 +36,8 @@ const GA258_NAMES = /(hersir|gizai)-before-chief-folder|lead_folder_chief/;
 const GA341_NAMES = /^`get_chief_brief`$/;
 // GA-342: so are Claude Desktop's ask_chief and chief_reply, by that card's own choice.
 const GA342_NAMES = /^`(ask_chief|chief_reply)`$/;
+// HT-46: and the Chief's own tool list, `CHIEF_TOOLS` in the code, which docs/agent-tools.md names.
+const HT46_NAMES = /^`CHIEF_TOOLS`$/;
 // HT-4: the Chief in a terminal is gone, and with it the docs' code names that said chief for it (GA-407's `hersir chief`,
 // GA-408's `chief_terminal::hook`, `chief_terminal::each` and `chief_terminal_marks`, GA-431's `hersir chief <name>`): none
 // is let through any more.
@@ -139,7 +141,7 @@ describe("what stays", () => {
 
   it("no code name in the docs became Chief: their code spans and code blocks don't say it", () => {
     // but the Memory folder's paths (`Chief/Notes`, `[[Chief/Notes]]`, `path:"Chief"`) and GA-258's own names
-    const memoryPath = (c) => /^`(\[\[)?Chief\/|^`path:"Chief"`$/.test(c) || GA258_NAMES.test(c) || GA341_NAMES.test(c) || GA342_NAMES.test(c);
+    const memoryPath = (c) => /^`(\[\[)?Chief\/|^`path:"Chief"`$/.test(c) || GA258_NAMES.test(c) || GA341_NAMES.test(c) || GA342_NAMES.test(c) || HT46_NAMES.test(c);
     const left = DOCS.filter((doc) => doc.endsWith(".md")).flatMap((doc) => codeParts(read(doc)).filter((c) => /chief/i.test(c) && !memoryPath(c)).map((c) => `${doc}: ${c}`));
     expect(left).toEqual([]);
   });

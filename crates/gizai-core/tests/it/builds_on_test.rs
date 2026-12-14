@@ -482,8 +482,11 @@ fn the_cards_activity_notes_the_new_list_by_number() {
     assert_eq!(diffs, [serde_json::json!({"buildsOn": ["GA-1", "GA-2"]}), serde_json::json!({"buildsOn": []})]);
 }
 
+/// HT-46: the Coordinator plans a project's cards now, so the builds_on line is in its instructions, and no longer in the Chief's.
 #[test]
-fn the_team_leads_instructions_have_the_new_line_word_for_word() {
+fn the_coordinators_instructions_have_the_builds_on_line_and_the_chiefs_no_longer() {
+    let coordinator = seed::role_template("coordinator");
+    assert!(coordinator.contains(" One card is one pull request that fits in one run. When a card needs another card's code, set builds_on.\n"), "{coordinator}");
     let lead = seed::role_template("lead");
-    assert!(lead.contains("\n- When a card needs another card's code, set builds_on: it then starts by itself once that card is merged.\n"), "{lead}");
+    assert!(!lead.contains("builds_on"), "{lead}");
 }

@@ -15,7 +15,6 @@
 //! starts the real gizai-mcp shim. HT-17: a chat turn runs on your CLI's own setup, without --tools and with only Hersir's
 //! server in its config, so what it has beside Read, Glob, Grep and Hersir's tools is what the init line lists.
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use gizai_agents::mcp_run::RunServer;
 use gizai_agents::tool_catalog::claude_web_names;
@@ -145,6 +144,8 @@ struct T {
     lead: String,
     otus: String,
     _dir: tempfile::TempDir,
+    /// HT-46: where each chat these tests start begins in KADE's Coordinator's thread, by its key (`answer`).
+    chats: std::sync::Mutex<std::collections::HashMap<String, usize>>,
 }
 
 fn git_repo(dir: &Path) -> PathBuf {
@@ -179,7 +180,7 @@ async fn setup() -> T {
         env: vec![], headers: vec![SecretLine { name: "Authorization".into(), value: Some("Bearer linear-secret".into()) }],
     }).unwrap();
     gizai_lib::mcp_servers::save_cli_tools(&st, &lead, CliTools::default()).unwrap();
-    let t = T { st, lead, otus, _dir: dir };
+    let t = T { st, lead, otus, _dir: dir, chats: Default::default() };
     t.call("create_task", json!({"project": "KADE", "title": "Import invoices"})).await.unwrap();
     assert_eq!((t.task("KADE-1").await["column"].as_str(), t.task("KADE-2").await["column"].as_str()), (Some("To do"), Some("Backlog")));
     t
@@ -198,12 +199,29 @@ impl T {
     fn web_on(&self) {
         gizai_lib::mcp_servers::save_cli_tools(&self.st, &self.lead, CliTools { web_search: true, web_fetch: true, ..Default::default() }).unwrap();
     }
-    /// Your message in `thread`, or in a new chat (None), and its answer: (the chat's id, the answer's run).
+    /// Your message in `thread`, or in a new chat (None), and its answer: (the chat's key, the answer's run). HT-46: the cards'
+    /// work these answers do is KADE's Coordinator's, so each answer is its, in its own thread; a "new chat" is the part of that
+    /// thread from its first message on (`real`, `msgs`).
     async fn answer(&self, thread: Option<String>, text: &str) -> (String, String) {
-        let (id, done) = app_chat::send(&self.st, main_chat::in_chat(&self.st, thread), text.to_string(), None).await.unwrap();
-        let s = tokio::time::timeout(Duration::from_secs(30), done).await.expect("turn finished").unwrap();
+        let key = thread.unwrap_or_else(|| {
+            let from = chat::messages(&self.st.db, &self.real()).unwrap().len();
+            let mut chats = self.chats.lock().unwrap();
+            let key = format!("chat-{}", chats.len());
+            chats.insert(key.clone(), from);
+            key
+        });
+        let (_, s) = main_chat::coordinator_turn(&self.st, "KADE", text).await;
         assert_eq!(s.status, "succeeded", "{text}: {s:?}");
-        (id, s.run_id)
+        (key, s.run_id)
+    }
+    /// HT-46: KADE's Coordinator's own thread, where the chats of `answer` are.
+    fn real(&self) -> String {
+        main_chat::coordinator_thread(&self.st, "KADE")
+    }
+    /// HT-46: the messages of the chat `key` (`answer`).
+    fn msgs(&self, key: &str) -> Vec<chat::ChatMessage> {
+        let from = self.chats.lock().unwrap()[key];
+        chat::messages(&self.st.db, &self.real()).unwrap().into_iter().skip(from).collect()
     }
     /// Your message in `thread`, or in a new chat (None), and its answer: the chat's id.
     async fn turn(&self, thread: Option<String>, text: &str) -> String {
@@ -211,7 +229,7 @@ impl T {
     }
     /// The chat's tool messages: (tool, is error, result).
     fn tool_msgs(&self, thread: &str) -> Vec<(String, bool, String)> {
-        chat::messages(&self.st.db, thread).unwrap().into_iter().filter(|m| m.role == "tool").map(|m| {
+        self.msgs(thread).into_iter().filter(|m| m.role == "tool").map(|m| {
             let x = m.tool.unwrap_or_default();
             (m.tool_name.unwrap_or_default(), x["isError"].as_bool().unwrap_or(false), x["result"].as_str().unwrap_or_default().to_string())
         }).collect()
@@ -224,13 +242,13 @@ impl T {
     }
     /// Hersir's notes in the chat. HT-18: a tool from outside Hersir adds none (GA-261's line went).
     fn notes(&self, thread: &str) -> Vec<String> {
-        chat::messages(&self.st.db, thread).unwrap().into_iter().filter(|m| m.role == "system").map(|m| m.body_md.unwrap_or_default()).collect()
+        self.msgs(thread).into_iter().filter(|m| m.role == "system").map(|m| m.body_md.unwrap_or_default()).collect()
     }
     /// The answer `run` in `thread` isn't marked, the chat says nothing about a tool from outside, and nothing waits for Approve.
     fn unmarked(&self, thread: &str, run: &str, what: &str) {
         assert_eq!(app_chat::answer_outside(&self.st, run), None, "{what}: the answer isn't marked");
         assert!(self.notes(thread).is_empty(), "{what}: no line about it: {:?}", self.notes(thread));
-        assert!(pending::list(&self.st, thread).unwrap().is_empty(), "{what}: nothing waits for Approve");
+        assert!(pending::list(&self.st, &self.real()).unwrap().iter().all(|p| p.action.run_id.as_deref() != Some(run)), "{what}: nothing waits for Approve");
     }
     async fn call(&self, name: &str, args: Value) -> Result<Value, String> {
         tools::call_in(&self.st, &self.lead, None, name, args).await
@@ -319,7 +337,7 @@ async fn webfetch_with_web_on_and_a_tool_of_a_server_in_the_turn_still_mark_the_
     assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", "WebFetch")));
     assert_eq!(app_chat::answer_outside(&t.st, &run).as_deref(), Some("WebFetch"), "marked by WebFetch, not by Bash");
     assert!(t.notes(&thread).is_empty(), "HT-18: no line in the chat: {:?}", t.notes(&thread));
-    assert_eq!(pending::list(&t.st, &thread).unwrap().len(), 1);
+    assert_eq!(pending::list(&t.st, &t.real()).unwrap().len(), 1);
 
     let (thread, run) = t.answer(None, r#"REFUSED=Edit,mcp__linear__list_issues OUTSIDERead Otus. CALL comment_on_task {"task": "KADE-1", "body_md": "From Otus."}"#).await;
     assert_eq!(t.tool_names(&thread), ["Edit", "mcp__linear__list_issues", "mcp__otus__search", "mcp__hersir__comment_on_task"]);

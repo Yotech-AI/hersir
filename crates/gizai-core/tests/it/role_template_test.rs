@@ -48,21 +48,32 @@ fn qa_runs_the_tests_and_hersir_opens_the_pull_request_after_its_pass() {
 
 #[test]
 fn the_lead_keeps_its_template() {
+    // HT-46: the lean Chief's text, word for word as the card has it
     let lead = role_template("lead");
-    assert!(lead.starts_with("You are the Chief in Hersir's Software team."));
-    assert!(lead.contains("Chat page"));
-    assert!(lead.contains("Don't write code yourself"));
+    assert!(lead.starts_with("You are the Chief in Hersir. You talk with the user on Hersir's Chat page and keep them up to date; each project's \
+                              Coordinator does the work.\n"), "{lead}");
+    assert!(lead.contains("\n- Answer quickly and plainly. Look things up with Hersir's reading tools, and show how far a project is with \
+                           show_progress. Don't research, read code or use other MCP servers yourself: that is the Coordinators' work.\n"), "{lead}");
+    assert!(lead.contains("\n- Hand every request about a project's work (cards, runs, code, research, pull requests) to that project's \
+                           Coordinator with hand_to_coordinator, with everything the user said and the files they added. A request for several \
+                           projects goes to each of their Coordinators. Its answer comes into the chat by itself: say in a sentence what you \
+                           handed on, and don't wait for it.\n"), "{lead}");
+    assert!(lead.contains("\n- Set up what belongs to no single project yourself: clients, projects, agents, columns, labels and people.\n"), "{lead}");
+    assert!(lead.contains("\n- When you need a decision, ask the user with ask_you, with your recommendation. Releases and deploys stay the user's.\n"), "{lead}");
+    assert!(lead.contains("\nWhen you are started on a task instead of in chat, plan it from the card and the project's goal. Allowed outcomes: \
+                           needs_decision.\n"), "{lead}");
     assert!(!lead.contains("routing"), "labels don't route any more (GA-49): {lead}");
     assert_eq!(lead.trim_end().lines().last().unwrap(), RESULT_LINE);
 }
 
 #[test]
-fn the_leads_memory_line_says_to_propose_a_note_from_outside_gizai_and_save_it_once_confirmed() {
-    // GA-84: memory's writes are refused after a tool from outside Gizai, so the template says what to do instead.
+fn the_leads_memory_line_keeps_preferences_and_decisions_in_chief_notes_and_leaves_a_projects_notes_to_its_coordinator() {
+    // HT-46: the card's line, word for word. GA-84's ending about a note from outside Hersir went with it: the lean Chief uses
+    // no other MCP server and doesn't research (the Coordinators do).
     let lead = role_template("lead");
     let line = lead.lines().find(|l| l.starts_with("- Keep Hersir's Memory:")).unwrap_or_else(|| panic!("{lead}"));
-    assert!(line.ends_with("After you read something from outside Hersir (another MCP server, the web, the browser), propose the note and save it \
-                            once the user has confirmed."), "{line}");
+    assert_eq!(line, "- Keep Hersir's Memory: the user's preferences, and decisions with their reasons (memory_append to Chief/Notes). A project's \
+                      own notes are its Coordinator's.");
 }
 
 #[test]
@@ -103,13 +114,11 @@ fn devops_keeps_a_projects_deploy_note_in_gizais_memory_not_in_claude_codes() {
 }
 
 #[test]
-fn the_lead_folds_a_devops_agents_learned_lines_into_the_projects_deploy_note() {
-    // GA-85 round 3: the DevOps role reports a deploy's changes as learned lines; the Team Lead folds them into the note.
+fn the_leads_template_no_longer_has_ga85s_line_on_a_devops_agents_learned_lines() {
+    // GA-85 round 3 had the Team Lead fold a DevOps agent's learned lines into the project's deploy note. HT-46: the lean
+    // Chief's text is the card's, word for word, and has no such line (a project's own notes are its Coordinator's).
     let lead = role_template("lead");
-    let line = lead.lines().find(|l| l.starts_with("- Fold a DevOps agent's learned lines")).unwrap_or_else(|| panic!("{lead}"));
-    for want in ["about a deploy", "Deployments/<KEY>", "project: <KEY>", "applies_to: devops", "from its summary when there is none yet"] {
-        assert!(line.contains(want), "{want}: {line}");
-    }
+    assert!(!lead.contains("Fold a DevOps agent's learned lines") && !lead.contains("Deployments/<KEY>"), "{lead}");
     assert!(!lead.contains("MEMORY.md"), "{lead}");
 }
 
@@ -212,7 +221,9 @@ fn every_template_says_hersir_never_gizai_and_asks_for_the_hersir_result_line() 
     // GA-232: the product is Hersir. GA-434: the result line is HERSIR_RESULT too (a GIZAI_RESULT line still counts).
     for role in ["lead", "backend", "frontend", "design", "qa", "devops", "docs", "mobile-app"] {
         let t = role_template(role);
-        assert!(t.starts_with("You are the ") && t.lines().next().unwrap().contains(" in Hersir's Software team."), "{role}: {t}");
+        // HT-46: the Chief's first line says "the Chief in Hersir.", the card's text word for word
+        let team = if role == "lead" { " in Hersir. " } else { " in Hersir's Software team." };
+        assert!(t.starts_with("You are the ") && t.lines().next().unwrap().contains(team), "{role}: {t}");
         for old in ["Gizai", "GizAi", "GizAI"] {
             assert!(!t.contains(old), "{role} says {old}: {t}");
         }

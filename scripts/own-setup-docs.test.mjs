@@ -6,7 +6,8 @@
 // HT-19 QA: Tools per agent says, word for word, that a Claude Code card's run goes on your CLI's own setup: the settings
 // it loads, where its permission mode comes from, the linked folder's local settings in the worktree, the question in the
 // chat, and that QA needs `gh pr view` and `gh pr list` allowed in your CLI, or it asks. The words match what Hersir does.
-// HT-46 QA: the section's last line says the Chief hands a project's work to its Coordinator, which plans it as cards.
+// HT-46 QA: the section's last line says the Chief hands a project's work to its Coordinator, which plans it as cards; and
+// its read-only line names which run reads which copies and folders: the Chief's chat none.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +24,7 @@ const SECTION = `## Your own Claude Code setup
 The Chief's answers run on your own Claude Code setup, as when you type \`claude\`: your settings, MCP servers, skills, hooks and permission mode. So do its board checks, its look at an agent's question and the answers of each project's Coordinator. Hersir sets no tools or permission rules of its own for them. It adds only its own tools (\`mcp__hersir\`), which never ask, and it keeps:
 
 - the model and effort from the agent form, and the limits per answer ([Limits per answer](#limits-per-answer));
-- its copies of the code and its own folders read only: it reads them, and Claude Code refuses an edit there;
+- the copies of the code and the folders a run reads read only, and Claude Code refuses an edit there: a Coordinator reads its own project's copy and its own folders, a board check and the Chief's look at an agent's question the copies and the Chief's folders, and the Chief's chat none ([Copies of your code](#copies-of-your-code));
 - Claude Code's own memory off: the Chief keeps its notes in [memory](memory.md);
 - the secrets in Hersir's own environment out of it.
 

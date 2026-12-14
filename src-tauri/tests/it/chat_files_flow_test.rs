@@ -451,7 +451,17 @@ async fn attach_file_still_attaches_a_docx_by_its_own_copys_path() {
     assert_eq!(names(&on_task), ["contract.docx"], "{handed}");
     assert_eq!(std::fs::read(files::blob_path(&t.st.data_dir, &on_task[0].sha256)).unwrap(), body, "the document itself, not its text");
     let coordinator = gizai_core::coordinator::thread_id(&t.st.db, &tasks::get(&t.st.db, &t.task).unwrap().project_id.unwrap()).unwrap().expect("KADE's thread");
-    let tool = chat::messages(&t.st.db, &coordinator).unwrap().into_iter().find(|m| m.role == "tool").expect("its call");
+    // the file can be on the card before the Coordinator's stream shows the call's result: wait for that
+    let result = |m: &chat::ChatMessage| m.role == "tool" && m.tool.as_ref().is_some_and(|c| c["isError"].is_boolean());
+    let mut tool = None;
+    for _ in 0..200 {
+        tool = chat::messages(&t.st.db, &coordinator).unwrap().into_iter().find(result);
+        if tool.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let tool = tool.unwrap_or_else(|| panic!("its call's result: {:?}", chat::messages(&t.st.db, &coordinator).unwrap()));
     assert_eq!((tool.tool_name.as_deref(), tool.tool.as_ref().map(|c| c["isError"].clone())), (Some("mcp__hersir__attach_file"), Some(Value::Bool(false))));
 }
 
