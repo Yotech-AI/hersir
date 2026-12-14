@@ -14,7 +14,7 @@ import { chatRunsOn, dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGG
 import { chatSideKey, setChatCards } from "../../lib/chatSide";
 import { chatCards, chatHolds } from "../../lib/chatPages";
 import { addPaths, keepUploads } from "../../lib/files";
-import { heldCards, onItsHold, outsideLabel, placeHeld, placePending } from "../../lib/pending";
+import { heldCards, onItsHold, placeHeld, placePending } from "../../lib/pending";
 import { usePending, type Pending } from "../../lib/usePending";
 import { useDropZone } from "../../lib/useDropZone";
 import type { ChatCli, ChatMessage, ChatThread as Thread, Member, QueuedMessage } from "../../types";
@@ -251,8 +251,6 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   // the message the chat opens at: a search hit's (HT-28), else what the Chief asked (HT-7); a Coordinator's question was
   // asked in its own thread, so the chat opens at its end, where Waiting for you is
   const target = shownAt ?? (answering && !answering.coordinator ? answering.id : null);
-  // GA-261: the chat used a tool from outside Hersir (the line above the text box says so); of this chat only.
-  const outsideTool = thread && thread.id === threadId ? thread.outsideTool ?? null : null;
   const box = useRef<ComposerText>(null);
   // Files added to the message (+ → Add files, dropped on the Chat page, or an image pasted): their paths, until it is sent.
   const [files, setFiles] = useState<string[]>([]);
@@ -546,8 +544,8 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     [groups, held, heldNow]);
   // under each answer, its calls and its cards that wait for your OK, in one section
   const under = useMemo(() => new Map([...new Set([...placed.keys(), ...placedCards.keys()])].map((key) => [key,
-    <PendingActions actions={placed.get(key) ?? []} cards={(placedCards.get(key) ?? []).map((c) => heldNow.get(c.id)!)} outsideTool={outsideTool}
-      threadId={threadId} onError={setSendError} />])), [placed, placedCards, heldNow, outsideTool, threadId]);
+    <PendingActions actions={placed.get(key) ?? []} cards={(placedCards.get(key) ?? []).map((c) => heldNow.get(c.id)!)}
+      threadId={threadId} onError={setSendError} />])), [placed, placedCards, heldNow, threadId]);
   const callsUnder = (key: string) => under.get(key);
   const liveBits = working ? (
     <>
@@ -656,9 +654,6 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
             {fileNote && (
               <div className="chat-banner warn" role="alert"><span>{fileNote}</span>
                 <button className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={() => setFileNote(null)}><X className="icon sm" /></button></div>
-            )}
-            {outsideTool && (
-              <div className="chat-banner outside" role="note"><span>This chat used {outsideLabel(outsideTool)}, a tool from outside Hersir: what the Chief does here waits for your OK.</span></div>
             )}
             {answering && <Answering item={answering} disabled={paused || busy} onAnswer={(a) => { void send(undefined, a); }} onError={setSendError} />}
             <WaitingPill count={waits.length} step={waitAt} onStep={toWaiting} />

@@ -47,14 +47,8 @@ export function switchTool(list: AgentServer[], serverId: string, tool: string, 
   return list.some((s) => s.serverId === serverId) ? list.map((s) => (s.serverId === serverId ? next : s)) : [...list, next];
 }
 
-/** GA-271: the switches with After the Chief uses it on Allow (`trusted`) or Ask for my OK for one server (the browser too). */
-export function trustServer(list: AgentServer[], serverId: string, trusted: boolean): AgentServer[] {
-  return list.some((s) => s.serverId === serverId)
-    ? list.map((s) => (s.serverId === serverId ? { ...s, trusted } : s))
-    : [...list, { serverId, on: false, toolsOff: [], trusted }];
-}
-
-/** The switches as saved: servers that are off, have no tools off and are on Ask for my OK say nothing, so they are left out. */
+/** The switches as saved: servers that are off and have no tools off say nothing, so they are left out. HT-18: `trusted`, which
+ *  the form no longer shows (GA-271's Allow went), is kept as it was saved. */
 export function cleanSwitches(list: AgentServer[]): AgentServer[] {
   return list.filter((s) => s.on || s.toolsOff.length > 0 || s.trusted).map((s) => ({ ...s, toolsOff: [...s.toolsOff].sort() }));
 }
@@ -65,25 +59,14 @@ export function sameSwitches(a: AgentServer[], b: AgentServer[]): boolean {
   return key(a) === key(b);
 }
 
-/** GA-271: the Chief's choice per source (an MCP server, the browser, the web), as the agent form says it. Ask for my OK is
- * the default: after such a tool, what the Chief does in that chat waits for your Approve (GA-261). */
-export const TRUST_LABEL = "After the Chief uses it:";
-export const TRUST_ASK = "Ask for my OK";
-export const TRUST_ALLOW = "Allow";
-
-/** The warning under Allow; `name` is the server's name, "the web" or "pages in the browser". */
-export const trustWarning = (name: string) =>
-  `What ${name} returns can steer the Chief: with Allow, what the Chief does after using it runs without your OK.`;
-
-/** GA-418: the Chief's one switch for all its tools from outside Hersir, above the choices per source. Ask for my OK is the
- * default, also for an agent saved before: the choices per source count. Auto: nothing waits for your OK because of such a
- * tool, in any chat; the choices per source keep their values for when Ask comes back. */
+/** GA-418: the Chief's one switch for all its tools from outside Hersir (HT-18: GA-271's choice per source went). Ask for my
+ * OK is the default, also for an agent saved before: after such a tool, what the Chief does in the rest of that answer waits
+ * for your Approve, and its next answer starts clean. Auto: nothing waits for your OK because of such a tool. */
 export const OUTSIDE_LABEL = "After the Chief uses a tool from outside Hersir:";
+export const OUTSIDE_ASK = "Ask for my OK";
 export const OUTSIDE_AUTO = "Auto";
-export const OUTSIDE_ASK_TEXT = "What the Chief does after such a tool waits for your OK, unless you set its source to Allow below.";
+export const OUTSIDE_ASK_TEXT = "What the Chief does after such a tool waits for your OK, until its answer ends.";
 export const OUTSIDE_AUTO_TEXT = "Nothing waits for your OK: what the Chief does runs at once in every chat, also after it used the web, the browser or an MCP server. What they return could steer the Chief.";
-/** What a choice per source says while Auto is on. */
-export const AUTO_IS_ON = "Auto is on";
 
 /** Its state in the agent's last run, in a few words, and its badge. */
 export function lastRunLabel(status: string): { text: string; badge: string } {

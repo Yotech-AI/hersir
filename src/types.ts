@@ -771,9 +771,6 @@ export type ChatThread = { id: string; agentId: string; title: string; sessionId
   sessionCli?: string | null;
   /** GA-102: the Team Lead's calls that wait for your approval in it; while there are any, the chat waits for you. */
   pendingActions?: number;
-  /** GA-261: the first tool from outside Hersir the chat used, like `mcp__otus__search`: from then on what the Chief does in it
-   *  waits for your OK (the Chat page says so above the text box, GA-312). Null: the chat isn't marked. */
-  outsideTool?: string | null;
   /** GA-398: the newest of your messages (user) and the Chief's (agent) that has text, and its first 300 characters as
    *  written (Markdown for the Chief's): the phone's chats list shows it under the title. Null: no message with text yet. */
   lastRole?: "user" | "agent" | null; lastText?: string | null };
@@ -784,10 +781,11 @@ export type PreviewField = { label: string; value: string; from?: string | null 
 /** What a pending call does, as things are now: one plain line, what it is about and what changes, the text it saves or adds,
  *  what changes against the current version (a note, an agent's instructions), and why approving fails, when Gizai can tell. */
 export type PendingPreview = { line: string; fields: PreviewField[]; text?: string | null; diff?: DiffLine[] | null; warning?: string | null };
-/** GA-102: a call of the Team Lead's that wasn't run because its answer (`runId`) used a tool from outside Gizai (`outsideTool`), or
- *  (GA-323, `outsideTool` is `NEW_COMMANDS` of lib/pending) because it gives an agent commands the Chief may only add with your OK. It
- *  waits under that answer until you approve it (it runs exactly as called, once) or discard it. status: pending, or running while
- *  an approval runs it. */
+/** GA-102: a call of the Chief's or a Coordinator's that wasn't run because its answer (`runId`) used a tool from outside Hersir
+ *  before it (`outsideTool`; HT-18: in that answer, not earlier in the chat), or (GA-323, `outsideTool` is `NEW_COMMANDS` of
+ *  lib/pending) because it gives an agent commands the Chief may only add with your OK. It waits under that answer and under
+ *  Waiting for you until you approve it (it runs exactly as called, once) or discard it. status: pending, or running while an
+ *  approval runs it. */
 export type PendingAction = { id: string; threadId: string; runId?: string | null; actorId: string; tool: string; args: Record<string, unknown>;
   outsideTool: string; status: "pending" | "running" | "approved" | "failed" | "discarded" | "replaced"; createdAt: number;
   decidedAt?: number | null; resultMd?: string | null; preview?: PendingPreview };
@@ -930,8 +928,8 @@ export type McpScan = { servers: McpCandidate[]; problems: string[] };
 export type McpPick = { key: string; name: string };
 export type AgentServer = {
   serverId: string; on: boolean; toolsOff: string[];
-  /** GA-271, for an agent with Chat on (the Chief): After the Chief uses it, Allow (true) or Ask for my OK (false or left out,
-   *  as in data saved before). With Allow, its tools don't mark a chat as having used a tool from outside Hersir. */
+  /** GA-271's After the Chief uses it, Allow (true), as saved before. HT-18: the form no longer shows it and nothing reads it:
+   *  one switch decides for all sources (`CliTools.outsideAuto`). Kept as saved. */
   trusted?: boolean;
 };
 export type AgentTools = { mcp: AgentServer[] };
@@ -952,12 +950,13 @@ export type CliTools = {
   builtin: string[];
   /** Slash commands and skills (Claude Code's SlashCommand and Skill, one switch): on, its task runs may use them. */
   slashCommands: boolean;
-  /** GA-271, for an agent with Chat on (the Chief): After the Chief uses it, Allow (true) or Ask for my OK (false or left out,
-   *  as in data saved before) for Web. With Allow, WebSearch and WebFetch don't mark a chat. */
+  /** GA-271's After the Chief uses it for Web, Allow (true), as saved before. HT-18: the form no longer shows it and nothing
+   *  reads it: one switch decides for all sources (`outsideAuto`). Kept as saved. */
   webTrusted?: boolean;
   /** GA-418, for an agent with Chat on (the Chief): After the Chief uses a tool from outside Hersir, Auto (true) or Ask for my
-   *  OK (false or left out, as in data saved before), above the choices per source. With Auto nothing waits for your OK
-   *  because of such a tool, in any chat, and every chat's `outsideTool` is null; the choices per source keep their values. */
+   *  OK (false or left out, as in data saved before), for all its sources. Ask for my OK: after such a tool, what the Chief or a
+   *  Coordinator does in the rest of that answer waits for your OK (HT-18: per answer, not per chat). With Auto nothing waits
+   *  for your OK because of such a tool. */
   outsideAuto?: boolean;
   /** Take screenshots of what it built (GA-182, contract CP; agent form → Tools, under the browser). An agent's saved
    *  tools carry it (its role's default until set). */

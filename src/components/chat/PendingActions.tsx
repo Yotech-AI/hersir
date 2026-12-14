@@ -48,26 +48,33 @@ function Preview({ p }: { p: PendingPreview }) {
 /** What Approve all did: the calls it ran, and the cards whose holds it took off. */
 type AllDone = { ran: PendingAction[]; cards: string[] };
 
-/** Why these wait: the chat used a tool from outside Hersir, so Hersir didn't run the calls, and no agent starts the cards.
- *  GA-323: `commands` of the calls wait instead because they give an agent commands the Chief may only add with your OK
- *  (their preview names them, under Needs your OK). */
+/** Why these wait: HT-18: the answer used a tool from outside Hersir (that counts per answer, not per chat), so Hersir didn't
+ *  run the calls, and no agent starts the cards. GA-323: `commands` of the calls wait instead because they give an agent
+ *  commands the Chief may only add with your OK (their preview names them, under Needs your OK). */
 function why(outside: string, calls: number, cards: number, commands = 0): string {
   if (commands > 0 && commands === calls && cards === 0) {
     return calls === 1 ? "Hersir didn't run this: it gives an agent commands the Chief may only add with your OK."
       : "Hersir didn't run these: each gives an agent commands the Chief may only add with your OK.";
   }
-  const used = `This chat used ${outside ? `${outsideLabel(outside)}, a tool` : "a tool"} from outside Hersir`;
+  const used = `This answer used ${outside ? `${outsideLabel(outside)}, a tool` : "a tool"} from outside Hersir`;
   const held = `no agent starts ${cards === 1 ? "this card until you OK it" : "these cards until you OK them"}`;
   if (cards === 0) return `${used}, so Hersir didn't run ${calls === 1 ? "this" : "these"}.`;
   if (calls === 0) return `${used}, so ${held}.`;
   return `${used}, so Hersir didn't run ${calls === 1 ? "this call" : "these calls"}, and ${held}.`;
 }
 
+/** The tool from outside Hersir a card's waiting-for-OK hold names: "Waiting for your OK: the Chief put this card here after
+ *  using `<tool>`, a tool from outside Hersir. …" (GA-101, Hersir's own words). */
+function heldAfter(card: Task): string {
+  return /after using (\S+), a tool from outside Hersir/.exec(card.holdReason ?? "")?.[1] ?? "";
+}
+
 /** The calls one answer couldn't make, in the order it tried them, and (GA-312) `cards`: those it put on the waiting-for-OK
- *  hold that are on it now, in the order it did. `outsideTool`: the tool from outside Hersir the chat used, for when only
- *  cards wait. `threadId`: the chat; switching to another ends a wait. `onError`: why an Approve, Discard or OK didn't go through. */
-export function PendingActions({ actions, cards = [], outsideTool, threadId, onError }: {
-  actions: PendingAction[]; cards?: Task[]; outsideTool?: string | null; threadId?: string | null; onError: (e: string) => void;
+ *  hold that are on it now, in the order it did. HT-18: the tool from outside Hersir the answer used comes from its calls, else
+ *  from its cards' holds (a chat carries no mark any more). `threadId`: the chat; switching to another ends a wait. `onError`:
+ *  why an Approve, Discard or OK didn't go through. */
+export function PendingActions({ actions, cards = [], threadId, onError }: {
+  actions: PendingAction[]; cards?: Task[]; threadId?: string | null; onError: (e: string) => void;
 }) {
   // Busy from a click until the call or card has left the list (approved, discarded, off hold), and for Approve all until it
   // has run them all and they have all left it, so nothing is clicked twice.
@@ -81,7 +88,7 @@ export function PendingActions({ actions, cards = [], outsideTool, threadId, onE
   const fail = (e: unknown) => onError(String(e));
   const waiting = actions.filter((a) => a.status === "pending");
   // GA-323: a call kept for its new commands names no tool from outside Hersir
-  const outside = actions.find((a) => a.outsideTool && a.outsideTool !== NEW_COMMANDS)?.outsideTool || outsideTool || "";
+  const outside = actions.find((a) => a.outsideTool && a.outsideTool !== NEW_COMMANDS)?.outsideTool || cards.map(heldAfter).find(Boolean) || "";
   const forCommands = actions.filter((a) => a.outsideTool === NEW_COMMANDS).length;
   // the calls first, in their order, then the cards' holds
   const approveAll = async (): Promise<AllDone> => {
