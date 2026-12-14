@@ -51,6 +51,7 @@ const VERBS: Record<string, [done: string, base: string]> = {
   memory_list: ["Listed notes", "list notes"], memory_search: ["Searched notes for", "search notes for"], memory_read: ["Read note", "read note"],
   memory_write: ["Saved note", "save note"], memory_append: ["Added to note", "add to note"], memory_move: ["Moved note", "move note"],
   record_decision: ["Recorded the decision", "record the decision"],
+  hand_to_coordinator: ["Handed work to the Coordinator of", "hand work to the Coordinator of"],
 };
 /** Claude Code's own (read-only) tools in chat. */
 const BUILTIN: Record<string, [done: string, base: string]> = {
@@ -106,6 +107,8 @@ export function toolCard(m: ChatMessage): ToolCard {
   if (link?.page === "chat" && link.item) return { verb: done, label: link.label ?? fromInput, href: href({ page: "chat", item: link.item }), state: "ok" };
   if (link?.page && link.id) return { verb: done, label: link.label ?? fromInput, href: href({ page: link.page as Page, id: link.id }), state: "ok" };
   if (typeof r?.count === "number") return { verb: done, label: `${r.count} ${r.count === 1 ? "item" : "items"}`, state: "ok" };
+  // HT-45: hand_to_coordinator names the project by its key ("Handed work to the Coordinator of HT"), however the Chief named it
+  if (typeof r?.handed === "string" && r.handed) return { verb: done, label: r.handed, state: "ok" };
   return { verb: done, label: fromInput, state: "ok" };
 }
 
