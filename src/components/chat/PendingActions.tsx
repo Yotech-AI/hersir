@@ -1,7 +1,8 @@
 // GA-102: what the Team Lead couldn't do after a tool from outside Gizai, under the answer that tried it: each call with one
 // plain line about what it does, a preview, and Approve and Discard; Approve all when there are several. Approve runs exactly
 // that call, once, with every other rule in force; Discard runs nothing. Either way a note in the chat says what happened.
-// GA-261: a chat stays marked once it used such a tool, so a later answer's calls wait too: the line says "This chat used".
+// HT-18: such a tool counts per answer, not per chat (GA-261's mark per chat went): the next answer starts clean, and the
+// line says "This answer used".
 // GA-312: also the cards that answer put on the waiting-for-OK hold (GA-101), while they are on it: each with its column and
 // OK, which takes the hold off as Clear hold on the card does. Approve all runs the calls, then takes the cards' holds off.
 import { useState } from "react";

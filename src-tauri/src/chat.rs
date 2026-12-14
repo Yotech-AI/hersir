@@ -2054,10 +2054,6 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         Ok(r) => r,
         Err(e) => return fail("", e.to_string()),
     };
-    // HT-18: the Chief handed this work on from an answer that used a tool from outside Hersir: this answer starts marked with it
-    if let Some(tool) = carried {
-        mark_answer(st, &run_id, tool);
-    }
     let mut scope = json!({"chat": thread.id, "run": run_id});
     // HT-44: a Coordinator's token carries its project (`tools::GizaiTools::project`)
     if let Some(p) = &plan.project {
@@ -2104,12 +2100,18 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         no_session_persistence: gizai_agents::env::var("HERSIR_CHAT_NO_PERSIST").is_some_and(|v| v == "1"),
         ..own_setup(st, bin, agent, prompt, &session, &config_path, lead_dirs(st, agent, add_dirs))
     };
+    // HT-18: the Chief handed this work on from an answer that used a tool from outside Hersir: this answer starts marked with
+    // it, before its Claude Code can make a call. Not earlier, so an answer that fails before it starts leaves no mark behind.
+    if let Some(tool) = carried {
+        mark_answer(st, &run_id, tool);
+    }
     let showing = Showing::open(st, &run_id);
     // HT-17: when the answer's CLI starts, for the deadline of its questions
     let started = tokio::time::Instant::now();
     let mut handle = match spawn_answer(st, &args, &cwd, &log_path, caps, AnswerLines(listed.clone())) {
         Ok(h) => h,
         Err(e) => {
+            answer_ended(st, &run_id);
             cleanup(&token);
             let _ = core_runs::finish_chat(&st.db, &run_id, "failed", 0, 0, 0, Some(&e.to_string()));
             return fail(&run_id, e.to_string());
