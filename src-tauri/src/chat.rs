@@ -2419,8 +2419,9 @@ fn check_system_prompt(st: &AppState, agent: &Member) -> String {
 }
 
 /// Starts a board check of the Chief (`board::tick`) with `prompt` (its new findings) in a fresh session: like a
-/// chat turn (Hersir's tools with a token of its own, `manual` permissions, Read, Glob and Grep in its copies of the
-/// code and its own folders, a chat answer's limits from Settings), recorded as a `board_check` run with no card and no
+/// chat turn (Hersir's tools with a token of its own, your CLI's own setup (HT-17, `own_setup`) with what it asks denied at
+/// once, its copies of the code and its own folders read only, a chat answer's limits from Settings), recorded as a
+/// `board_check` run with no card and no
 /// chat that remembers `saw`. It takes no "Runs at once" slot and doesn't block chat. One check at a time.
 pub fn start_check(st: &AppState, agent: Member, prompt: String, saw: Vec<gizai_core::board::Seen>)
     -> Result<tokio::task::JoinHandle<CheckSummary>, String> {
@@ -2633,8 +2634,8 @@ pub fn question_ready(st: &AppState, agent: &Member) -> Result<(), String> {
 
 /// The Chief's run on the question the run `asked_run_id` ended with (GA-70), with `prompt` (the question and its
 /// card) in a fresh session: like a board check (Hersir's tools with a token of its own, here only the ones that read,
-/// `manual` permissions, Read, Glob and Grep in its copies of the code and its own folders, a chat answer's limits from
-/// Settings),
+/// your CLI's own setup (HT-17, `own_setup`) with what it asks denied at once, its copies of the code and its own folders
+/// read only, a chat answer's limits from Settings),
 /// recorded as a run of trigger `question` without a card that names the question. It takes no "Runs at once" slot.
 /// Waits until it has ended.
 pub async fn question_once(st: &AppState, agent: &Member, asked_run_id: &str, prompt: &str) -> QuestionRun {
