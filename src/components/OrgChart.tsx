@@ -1,6 +1,7 @@
-// The team as an org chart (design system: OrgChart): the Team Lead on top, the team's branches below, each with its
-// agents and one dashed empty spot that opens the agent form with the branch's role. An agent working right now gets
-// the teal ring. The agent cards are what you drag onto a column in Team → Workflow (the Team page's DndContext).
+// The team as an org chart (design system: OrgChart): the Team Lead on top, the projects' Coordinators as one node under it
+// (HT-54), the team's branches below, each with its agents and one dashed empty spot that opens the agent form with the
+// branch's role. An agent working right now gets the teal ring. The agent cards are what you drag onto a column in
+// Team → Workflow (the Team page's DndContext).
 import { useEffect, useRef, useState } from "react";
 import { useDraggable } from "@dnd-kit/core";
 import { Plus, X } from "lucide-react";
@@ -51,6 +52,24 @@ function AgentNode({ m, working, clis }: { m: Member; working: (id: string) => b
       <span className="org-text"><b>{m.name}</b>
         <span><i className={`org-dot${paused ? " paused" : busy ? " live" : ""}`} />{paused ? "Paused" : `${m.chatEnabled ? "Chat · " : ""}${cliName(m.adapter, clis)}`}</span></span>
     </a>
+  );
+}
+
+/** HT-54: the projects' Coordinators (one per project) as one node under the Chief, with how many and how many work now.
+ *  It opens nothing of its own: a click or Enter shows the Coordinators section under the chart. Coordinators work on no
+ *  column, so it can't be dragged. */
+export type CoordinatorsSummary = { count: number; working: number; onShow: () => void };
+
+function CoordinatorsNode({ count, working, onShow }: CoordinatorsSummary) {
+  const Icon = roleIcon("coordinator");
+  const busy = working > 0;
+  return (
+    <button type="button" className={`org-node org-coordinators${busy ? " live" : ""}`} onClick={onShow} title="Show the Coordinators">
+      {busy && <span className="badge live org-badge"><span className="pulse" />Working</span>}
+      <span className="org-icon"><Icon className="icon" /></span>
+      <span className="org-text"><b>Coordinators</b>
+        <span><i className={`org-dot${busy ? " live" : ""}`} />{busy ? `${count} · ${working} working` : `${count} · one per project`}</span></span>
+    </button>
   );
 }
 
@@ -108,8 +127,9 @@ function AddBranch({ teamId }: { teamId: string }) {
   );
 }
 
-export function OrgChart({ members, teamId, branches, working, onError = () => {} }: {
-  members: Member[]; teamId: string; branches?: Branch[]; working: (id: string) => boolean; onError?: (m: string) => void;
+export function OrgChart({ members, teamId, branches, working, coordinators, onError = () => {} }: {
+  members: Member[]; teamId: string; branches?: Branch[]; working: (id: string) => boolean; coordinators?: CoordinatorsSummary;
+  onError?: (m: string) => void;
 }) {
   const org = buildOrg(members, branches);
   const clis = useClis();
@@ -118,6 +138,10 @@ export function OrgChart({ members, teamId, branches, working, onError = () => {
       <div className="org">
         <div className="org-top">{org.leads.map((n, i) => <Node key={n.kind === "agent" ? n.member.actorId : `lead-${i}`} node={n} working={working} teamId={teamId} clis={clis} />)}</div>
         <div className="org-stem" />
+        {coordinators && coordinators.count > 0 && <>
+          <CoordinatorsNode {...coordinators} />
+          <div className="org-stem" />
+        </>}
         <div className="org-depts">
           {org.departments.map((d) => (
             <div key={d.key} className="org-dept" data-branch={d.name}>
