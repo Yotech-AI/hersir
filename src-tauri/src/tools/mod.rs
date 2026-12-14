@@ -111,9 +111,11 @@ impl gizai_mcp::Tools for GizaiTools {
             return desktop_catalog();
         }
         // A run on a question only reads: it isn't offered the rest. HT-45: only the Chief's own chat turns are offered
-        // hand_to_coordinator.
+        // hand_to_coordinator. HT-46: and they are offered only the Chief's own tools (`CHIEF_TOOLS`).
+        let chief = self.chiefs_turn();
         catalog().into_iter().filter(|t| t.read_only || self.question.is_none())
-            .filter(|t| t.name != HAND_TO_COORDINATOR || self.chiefs_turn()).collect()
+            .filter(|t| t.name != HAND_TO_COORDINATOR || chief)
+            .filter(|t| !chief || CHIEF_TOOLS.contains(&t.name.as_str())).collect()
     }
     async fn call(&self, name: &str, args: Value) -> Result<Value, String> {
         self.call_with_meta(name, args, &Value::Null).await
@@ -204,6 +206,37 @@ pub const START_CHAT: &str = "start_chat";
 
 /// HT-13: the tool that lists what waits for the user. It was read_inbox, which still works but isn't offered.
 pub const READ_WAITING: &str = "read_waiting";
+
+/// HT-46: the only tools of Hersir's that the Chief's own chat turns are offered (`GizaiTools::list`) and may call
+/// (`call_scoped`): reading (read_waiting is the card's read_inbox, HT-13), working with the user (ask_you, the memory tools,
+/// hand_to_coordinator) and what belongs to no single project. A project's work (its cards, runs, docs, files and merges) is its
+/// Coordinator's: any other of Hersir's tools from such a turn is refused with `coordinators` and nothing changes. A board check,
+/// a look at an agent's question, a Coordinator and Claude Desktop (GA-341: `desktop_catalog`, `call_desktop`) keep theirs.
+pub const CHIEF_TOOLS: [&str; 37] = [
+    // reading
+    "get_overview", READ_WAITING, "check_board", SHOW_PROGRESS, "list_clients", "get_client", "list_projects", "get_project", "list_tasks",
+    "get_task", "list_agents", "get_agent", "list_docs", "read_doc", "list_people", "get_workflow",
+    // working with the user
+    ASK_YOU, "memory_list", "memory_search", "memory_read", "memory_write", "memory_append", "memory_move", HAND_TO_COORDINATOR,
+    // what belongs to no single project
+    "create_client", "update_client", "save_contact", "create_project", "update_project", "create_agent", "update_agent", "set_agent_status",
+    "add_column", "set_column", "save_label", "add_person", "update_checkout",
+];
+
+/// HT-46: the other names of `CHIEF_TOOLS` a call may still use (not offered): ask_you's (`START_CHAT`) and read_waiting's
+/// (read_inbox).
+const CHIEF_TOOLS_TOO: [&str; 2] = [START_CHAT, "read_inbox"];
+
+/// HT-46: whether the Chief's own chat turn may call `name` (`CHIEF_TOOLS`, or one of their other names).
+pub fn chief_may(name: &str) -> bool {
+    CHIEF_TOOLS.contains(&name) || CHIEF_TOOLS_TOO.contains(&name)
+}
+
+/// HT-46: why the Chief's own chat turn can't call `tool`, one of Hersir's tools that is a project's work now, word for word as
+/// the card has it.
+pub fn coordinators(tool: &str) -> String {
+    format!("{tool} is the Coordinator's now: hand the request to the project's Coordinator with hand_to_coordinator.")
+}
 
 /// GA-341: why Claude Desktop can't ask the user in Hersir's chat (HT-7: by the tool's name now, and by the one before): it asks
 /// them in its own chat.
@@ -467,7 +500,6 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     if from.is_some() && thread.is_none() && check.is_none() && desktop != Desktop::Itself && !reads_only(name) {
         return Err(ONLY_READS.replace("{tool}", name));
     }
-    let a = args_of(args)?;
     // HT-44: a Coordinator changes only its own project, and the Chief's tools are the Chief's: refused at once, before a
     // call could be kept for the user's Approve, and nothing changes.
     let project = match (project, thread) {
@@ -475,6 +507,14 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
         (None, Some(t)) => gizai_core::coordinator::thread_project(&st.db, t).map_err(err)?,
         (None, None) => None,
     };
+    // HT-46: a call from the Chief's own chat turn (an answer's, in a chat that is no Coordinator's) of one of Hersir's tools that
+    // isn't the Chief's any more: refused at once, before a call could be kept for the user's Approve, and nothing changes. A
+    // call the user approved, and one Hersir makes itself, have no answer behind them; an unknown tool is answered below.
+    if from.is_some() && thread.is_some() && project.is_none() && check.is_none() && !approved && desktop != Desktop::Itself
+        && !chief_may(name) && catalog().iter().any(|t| t.name == name) {
+        return Err(coordinators(name));
+    }
+    let a = args_of(args)?;
     if let Some(p) = &project {
         let cx = Cx { st, actor, thread, check, from, approved, desktop };
         coordinated::check(&cx, p, name, &a)?;
@@ -823,7 +863,8 @@ pub fn desktop_catalog() -> Vec<ToolDef> {
         .collect()
 }
 
-/// Every tool with its description and argument schema: what the Chief's chat turns are offered.
+/// Every tool with its description and argument schema: what a Coordinator's turns and a board check are offered (a question's
+/// run only the ones that read). HT-46: the Chief's own chat turns only those in `CHIEF_TOOLS`.
 pub fn catalog() -> Vec<ToolDef> {
     vec![
         tool("get_overview", "A summary of the organisation: clients, active projects, tasks per column, how many items wait for the user (waiting), the agents and who is working now. Start here.", &[], &[]),
