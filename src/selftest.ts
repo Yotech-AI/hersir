@@ -12,6 +12,7 @@ import { getAppearance, resetAppearance, setAppearance } from "./lib/appearance"
 import { hardwareWebgl2, probeView, setWebglAllowed, showIn } from "./lib/terminals";
 import { OPENED_AT_KEY, OPENED_KEY, TABS_KEY, forgetFolder, openedAtOf, openedOf, rememberFolder } from "./lib/editor";
 import { openProjectsTab } from "./lib/chatSide";
+import { FOLLOW_NEAR } from "./components/chat/useFollow";
 import { shotUrlCount } from "./lib/shotUrls";
 import { tellMain } from "./lib/behind";
 import { boardDrawn, perfCalls, perfCount, perfFirst, perfFrames, perfHeard, perfOn } from "./lib/perf";
@@ -7142,6 +7143,55 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
   return { ok: failed.length === 0, failed, ...out };
 }
 
+/** HT-60: in a conversation (`root`: its scroller `scroll`, its text box and Stop under `composer`), a message the fake
+ *  answers after 3 s with about 20 KB in small pieces (FAKE_CHAT_SLOW, FAKE_CHAT_STREAM). Once the answer is well taller than
+ *  the view, a scroll up of yours (the wheel, then the scroll bar's place) while it streams: after a wait, what you read is
+ *  where you put it, more of the answer has come below it, and Jump to the latest shows; a click on it brings the end, the
+ *  button goes, and the chat follows the answer again. */
+async function scrollUpWhileStreamingProbe(root: string, scroll: string, composerSel: string) {
+  const out: Record<string, unknown> = {};
+  const s = q<HTMLElement>(`${root} ${scroll}`);
+  const box = q(`${root} ${composerSel} .cm-content`);
+  if (!s || !box) return { ok: false, error: `no conversation or text box in ${root}` };
+  const stop = () => q(`${root} ${composerSel} .stop-btn`);
+  const jump = () => q<HTMLButtonElement>(`${root} .btn.jump-latest`);
+  const below = () => s.scrollHeight - s.scrollTop - s.clientHeight;
+  typeIn(box, "FAKE_CHAT_SLOW FAKE_CHAT_STREAM Please write out the whole plan.");
+  await sleep(50);
+  enter(box);
+  // it streams, and the answer is well taller than the view; the chat follows it until you scroll
+  const tall = !!(await waitFor(() => (stop() && s.scrollHeight - s.clientHeight > s.clientHeight + 1500 ? true : null), 20000));
+  const followed = tall && below() < FOLLOW_NEAR;
+  out.streaming = { tall, followed, below: Math.round(below()), no_jump_yet: !jump() };
+  if (!tall) return { ok: false, failed_at: "the answer did not stream taller than the view", ...out };
+  // your scroll up: the wheel's event comes first, then the view moves up by more than a screen
+  s.dispatchEvent(new WheelEvent("wheel", { deltaY: -600, bubbles: true, cancelable: true }));
+  s.scrollTop = Math.max(0, s.scrollTop - (s.clientHeight + 400));
+  const box0 = s.getBoundingClientRect();
+  const atTop = () => document.elementFromPoint(box0.left + box0.width / 2, box0.top + 24);
+  await nextFrame();
+  const read = atTop();
+  const readY = read?.getBoundingClientRect().top;
+  const heightThen = s.scrollHeight;
+  await sleep(1500);
+  const holds = !!read && read.isConnected && Math.abs((read.getBoundingClientRect().top ?? 0) - (readY ?? 0)) <= 4 && below() > s.clientHeight;
+  const grew = s.scrollHeight > heightThen;
+  const shows = !!jump() && jump()!.title === "Jump to the latest" && jump()!.getAttribute("aria-label") === "Jump to the latest";
+  out.scrolled_up = { holds, more_came_below: grew, jump_shows: shows, still_streaming: !!stop(), below: Math.round(below()),
+    moved: read ? Math.round((read.getBoundingClientRect().top ?? 0) - (readY ?? 0)) : null };
+  // Jump to the latest: to the end, the button goes, and it follows the answer again while it streams
+  jump()?.click();
+  const atEnd = !!(await waitFor(() => (below() < 2 && !jump() ? true : null), 2000));
+  const samples: number[] = [];
+  for (let i = 0; i < 4 && stop(); i++) { await sleep(200); samples.push(Math.round(below())); }
+  const follows = samples.every((b) => b < FOLLOW_NEAR) && !jump();
+  out.jumped = { at_end: atEnd, follows, samples };
+  const done = !!(await waitFor(() => (!stop() ? true : null), 30000));
+  out.done = done;
+  const ok = followed && holds && grew && shows && atEnd && follows && done;
+  return { ok, ...out };
+}
+
 /** HT-48, against prep_coordinators' data (route chat, MODE=coordinators): the Coordinators on screen. (1) In the main chat KADE's
  * Coordinator's answer has a head, KADE's colour dot and "KADE Coordinator", and no tool rows; the Chief's answer before it has
  * no head. (2) The side panel's Projects tab: Kade portal's block has the line "Coordinator idle" with Open. (3) A message to
@@ -7151,7 +7201,9 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
  * no tool rows, and the line is idle again. (4) A click on that head opens the tab "KADE Coordinator": its thread's messages
  * (the hand-overs, its answers) and its tool rows. (5) A message written there that hangs (FAKE_CHAT_HANG) shows Stop and
  * "KADE Coordinator is working…" in its own conversation, and the main chat no working line; Stop ends its turn. (6) A message
- * written there gets its answer in the tab, and nothing new in the main chat. */
+ * written there gets its answer in the tab, and nothing new in the main chat. HT-60: (7) in the main chat and (8) in KADE
+ * Coordinator's tab, a scroll up while a long answer streams holds, and Jump to the latest brings the end back
+ * (scrollUpWhileStreamingProbe). */
 export async function coordinatorsProbe() {
   const out: Record<string, unknown> = {};
   const heads = () => [...document.querySelectorAll<HTMLElement>(".chat-main .coord-head")];
@@ -7248,7 +7300,13 @@ export async function coordinatorsProbe() {
   out.reply = { sent, reply, answers: answers(), main_before: before, main_after: mainMsgs(), heads: heads().length };
   const replyOk = sent && reply && mainMsgs() === before && heads().length === 2;
 
-  const checks = { head: headOk, projects: projectsOk, working: workingOk, tab: opened, stop: stopOk, reply: replyOk };
+  // 7, 8. HT-60: a scroll up while the answer streams, in the main chat and in the Coordinator's conversation
+  const mainFollow = await scrollUpWhileStreamingProbe(".chat-main", ".chat-scroll", ".composer-box");
+  const coordFollow = await scrollUpWhileStreamingProbe(".coord-chat", ".coord-scroll", ".coord-composer");
+  out.scroll_up = { main: mainFollow, coordinator: coordFollow };
+
+  const checks = { head: headOk, projects: projectsOk, working: workingOk, tab: opened, stop: stopOk, reply: replyOk,
+    main_scroll_up: mainFollow.ok, coordinator_scroll_up: coordFollow.ok };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
 }

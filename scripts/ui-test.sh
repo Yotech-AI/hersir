@@ -400,7 +400,8 @@ rm -rf .devdata/uitest-home && mkdir -p .devdata/uitest-home
 DATA=$PWD/.devdata/uitest ROUTE=terminal MODE=terminal:chat-cards-a GZ_SHELL=/bin/sh GZ_HOME=$PWD/.devdata/uitest-home TIMEOUT=120 scripts/smoke-cage.sh || fail=1
 DATA=$PWD/.devdata/uitest ROUTE=terminal MODE=terminal:chat-cards-b GZ_SHELL=/bin/sh GZ_HOME=$PWD/.devdata/uitest-home TIMEOUT=60 scripts/smoke-cage.sh || fail=1
 fresh
-# HT-48: the Coordinators on screen, with prep_coordinators' Chief and KADE's Coordinator (the fake chat Claude answers both)
+# HT-48: the Coordinators on screen, with prep_coordinators' Chief and KADE's Coordinator (the fake chat Claude answers both);
+# HT-60: then in both conversations a scroll up while a long answer streams (FAKE_CHAT_SLOW, FAKE_CHAT_STREAM) holds
 (source scripts/env.sh && cargo run -q -p gizai-core --example prep_coordinators -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude-chat.py")
-DATA=$PWD/.devdata/uitest ROUTE=chat MODE=coordinators TIMEOUT=120 scripts/smoke-cage.sh || fail=1
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=coordinators TIMEOUT=180 scripts/smoke-cage.sh || fail=1
 exit $fail
