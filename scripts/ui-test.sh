@@ -51,17 +51,18 @@
 #     the sizes are still there, and Reset to defaults brings everything back (so later starts begin at the defaults).
 #     GA-294 (islandsPagesState), at the defaults in dark and at the largest sizes in light: the Inbox's, the task list's,
 #     Projects' and Clients' toolbars are their island's header (at its top, 44px + --ui-box, no fill or line); a card's
-#     page is the card island (its 40px header with Card, Changes and Screenshots as 28px tabs, the selected one in
-#     `selected`) and Properties' island (320 wide, 6px to its right, its 40px header); the New task drawer floats 6px in
+#     page is the card (its 40px header with Card, Changes and Screenshots as 28px tabs, the selected one in `selected`)
+#     and Properties (320 wide, right after it with one 1px line on its left, its 40px header; HT-38: bg, square corners,
+#     no gap); the New task drawer floats 6px in
 #     from the window's top, right and bottom edges, 1024 wide, 10px corners, float with a line-2 border all round, over a
 #     scrim covering the window, nothing under it moving; the palette and the Filters popover are float with a line-2 border.
 #     GA-291, first, at the defaults (HT-24: a self-test start opens the sidebar, kept as hersir.sidebar.open): the
 #     sidebar's head is the mark and "Hersir" with Close sidebar at its top right (28px, its tooltip with Ctrl+\,
 #     aria-expanded, aria-controls #sidebar), the Inbox row right after it, no New task or Search row; a click closes the
 #     sidebar and the focus moves to the menu button. Closed, on every page but #/terminal and again at 900 x 600: the
-#     toolbar 6px from the window's top left in the top bar's 44px row is one menu button (Show sidebar, panel-left, 28px)
+#     toolbar 12px from the window's left edge in the top bar's 52px row (HT-38) is one menu button (Show sidebar, panel-left, 28px)
 #     with the sidebar's Inbox count on it and in its tooltip, the top bar from its right edge with the crumbs 12px after it
-#     and nothing under it or cut off, the page's island the window's width. Ctrl+K opens Search and N New task with it
+#     and nothing under it or cut off, the page the window's width, edge to edge. Ctrl+K opens Search and N New task with it
 #     closed; Ctrl+\ opens and closes it, from a text field too, not with Shift or Alt; in xterm.js with the app's key
 #     filter it is the shell's \x1c and the sidebar stays; Show sidebar opens it and the focus moves to Close sidebar.
 # 12. memory (GA-68), against prep_memory's notes: the sidebar's Memory lists the Team Lead first with every note (8) and the
@@ -162,17 +163,18 @@
 #     same columns and agents, names aside.
 # 23. chat side island (GA-296; GA-278's terminal panel before it), against prep_chats' Chief and chats, with /bin/sh in a
 #     scratch home folder with ~/Herd/chat-site and ~/Herd/chat-other, in two starts on the same WebKit storage: (a) in chat
-#     A, the one you write in, the conversation is an island over the page's width (no list of chats, no line above the text
+#     A, the one you write in, the conversation is flat on bg (HT-38) over the page's width (no list of chats, no line above the text
 #     box); one Open (panel-right, a chevron, a menu) ends the top bar, no New chat and no Open terminal; its New terminal
 #     opens the picker titled "Open terminal in" under it while the chat has no terminal; a pick starts a terminal in the
 #     side island right of the conversation at 45% of the page's room, with the focus, its folder in mono (pwd prints it) and
-#     its sidebar row, and the tool strip 28px wide at the window's right edge, 6px in: the Terminal icon, 1, selected (a pill in the island's fill), its
+#     its sidebar row, and the tool strip 41px wide (a 1px line on its left, 6px either side of its button) at the window's
+#     right edge, the conversation, the panel and the strip edge to edge: the Terminal icon, 1, selected (a pill in selected), its
 #     tooltip "Terminal, 1 open (Ctrl+`)"; New terminal in… adds a tab, the island's + (a menu) and Ctrl+Shift+` start one
 #     in the shown terminal's folder; × on sleep asks first, a middle click closes a waiting one, Ctrl+PgUp, Ctrl+PgDn, ← →
 #     and F2; Hide keeps sleep 600 running and the strip stays (none selected), a click on the icon shows the island, on the
 #     selected icon hides it, Ctrl+` (also from inside the terminal) and Alt+1 do the same, Alt+1 inside the terminal
 #     reaches the shell, Alt+2, Alt+3 and Alt+4 do nothing yet; the icon's right-click menu (and the context menu key):
-#     Terminal · 2 open, Hide or Show, Close all; the handle in the gap between 360px of island and 400px of conversation, a
+#     Terminal · 2 open, Hide or Show, Close all; the handle, the 1px line left of the panel, between 360px of panel and 400px of conversation, a
 #     double click and ← →; chat B (an earlier one) and Earlier chats show none of A's tabs, B its own; back in A (also from
 #     another page, at its own address and after a message sent there) its tabs and width, sleep still running; Own page closes
 #     the tab here; the app drawn 1100, 1000 and 900px wide keeps the island and the strip; the largest text size and light;
