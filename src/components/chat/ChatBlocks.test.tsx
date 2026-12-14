@@ -4,7 +4,7 @@
 // the agent's badge while it runs, "after …", its column now as a chip), Show all 24, "3 run at once" and Open on the board;
 // a card's column follows the card after a change to the tasks; two or three cards are one line whose ids open the card.
 // Pull requests: a row per pull request of the cards the answer links, asked with pullRequestsFor in the answer's order:
-// title and #number, the card, "branch → base", the checks or QA's verdict, +lines −lines, files and the state as a chip
+// title and #number, under it the card, "branch → base", the checks or QA's verdict, +lines −lines and files (HT-40), at the right the state as a chip and an arrow
 // (a merged one shows Merged, also once it merges while the chat is open), at most five, then "and N more". The row opens
 // the card beside the chat, its number the pull request. There is no DOM here, so the small hook runtime of
 // AnswerRow.test.tsx stands in for React; the api, the side island and the opener are recorded.
@@ -360,18 +360,42 @@ describe("pull request rows", () => {
     expect(tree).toBeNull();
   });
 
-  it("show the title and #number, the card, 'branch → base · QA passed', +lines −lines, files and the state as a chip", async () => {
+  // HT-40 (Figma frame 01): the lines and files moved from the right into the facts under the title; at the right the state's
+  // chip and an arrow.
+  it("show the title and #number, under it the card, 'branch → base', QA passed, +lines −lines and files, then the state as a chip and an arrow", async () => {
     a.pulls = [pull("API-12", { title: "Retry webhook deliveries with back-off", number: 212, url: "https://github.com/acme/shop/pull/212",
       branch: "hersir/retry-webhooks", additions: 182, deletions: 40, files: 6 })];
     await show(() => <B.PullRows cards={["API-12"]} />);
     const row = one("pr-row")!;
     expect(text(one("pr-title", kids(row)))).toBe("Retry webhook deliveries with back-off");
     expect(text(one("pr-num", kids(row)))).toBe("#212");
-    expect(text(one("pr-sub", kids(row)))).toBe("API-12hersir/retry-webhooks → mainQA passed");
-    expect(text(one("diffstat", kids(row)))).toBe("+182−40");
-    expect(text(one("pr-files", kids(row)))).toBe("6 files");
-    expect(one("badge", kids(row))!.props.className).toBe("badge info");
+    const sub = one("pr-sub", kids(row))!;
+    expect(text(sub)).toBe("API-12hersir/retry-webhooks → mainQA passed+182−406 files");
+    const firstClass = (f: Found) => String(f.props.className).split(" ")[0];
+    const facts = findAll(kids(sub), (f) => typeof f.props.className === "string").map(firstClass)
+      .filter((c) => ["id", "pr-branch", "pr-standing", "diffstat", "pr-files"].includes(c));
+    expect(facts).toEqual(["id", "pr-branch", "pr-standing", "diffstat", "pr-files"]);
+    expect(text(one("diffstat", kids(sub)))).toBe("+182−40");
+    expect(text(one("pr-files", kids(sub)))).toBe("6 files");
+    // at the right: the chip, then the arrow, and nothing else
+    const end = one("pr-end", kids(row))!;
+    expect(findAll(kids(end), (f) => typeof f.props.className === "string").map(firstClass)).toEqual(["badge", "icon"]);
+    expect(one("badge", kids(end))!.props.className).toBe("badge info");
+    expect(text(one("badge", kids(end)))).toBe("Open");
+    expect(one("pr-go", kids(end))!.props.className).toBe("icon pr-go");
+    expect(one("pr-go", kids(end))!.props["aria-hidden"]).toBe(true);
+    expect(one("diffstat", kids(end))).toBeUndefined();
+    expect(one("pr-files", kids(end))).toBeUndefined();
+  });
+
+  it("leave out the lines and files they don't know, and keep the chip and the arrow", async () => {
+    a.pulls = [pull("API-13", { additions: null, deletions: null, files: null })];
+    await show(() => <B.PullRows cards={["API-13"]} />);
+    const row = one("pr-row")!;
+    expect(one("diffstat", kids(row))).toBeUndefined();
+    expect(one("pr-files", kids(row))).toBeUndefined();
     expect(text(one("badge", kids(row)))).toBe("Open");
+    expect(one("pr-go", kids(row))).toBeDefined();
   });
 
   it("show each state of the sheet: Open, Checks running, Checks failed, Merged, Draft (and Closed)", async () => {
@@ -442,5 +466,74 @@ describe("pull request rows", () => {
     await show(() => <M.MessageGroup g={g([said("Nothing linked here, only API-12 in words.")])} />);
     expect(a.pullAsks).toEqual([]);
     expect(all("pr-rows")).toHaveLength(0);
+  });
+});
+
+// HT-40 QA (Figma frame 01): the chat's blocks are quiet cards: --raised, a 1px --line-2 around, radius 14, rows split by a
+// 1px --line. A pull request row: the icon in a 32 square (radius 8, --success on --success-soft), the title in --text with
+// its number in --text-3, the branch in mono --text-3, QA's verdict with its check in --text-2, +lines in --success and
+// −lines in --danger, the Open chip (--success on --success-soft, radius 999) and the arrow in --text-3. The style sheet is
+// read from disk (vitest hands a .css import back empty); node:fs comes in through a computed specifier.
+describe("the blocks' look (HT-40)", async () => {
+  const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
+  const css: string = fs.readFileSync(new URL("../../styles/components.css", import.meta.url), "utf8");
+  const tokens: string = fs.readFileSync(new URL("../../styles/tokens.css", import.meta.url), "utf8");
+  /** The declarations for exactly `selector` (also in a list of selectors), merged in the sheet's order. */
+  const decl = (selector: string): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const m of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!(m[1] ?? "").split(",").some((s) => s.trim().replace(/\s+/g, " ") === selector)) continue;
+      for (const d of (m[2] ?? "").split(";")) {
+        const [k, ...v] = d.split(":");
+        if (v.length) out.set((k ?? "").trim(), v.join(":").trim().replace(/\s+/g, " "));
+      }
+    }
+    if (!out.size) throw new Error(`no ${selector} in components.css`);
+    return out;
+  };
+
+  it("make each block --raised with a 1px --line-2 around it and radius 14", () => {
+    expect(tokens).toMatch(/--radius-xl: 14px;/);
+    for (const block of [".made-block", ".pr-rows ul", ".progress-block", ".waiting-block"]) {
+      const d = decl(block);
+      expect([block, d.get("border"), d.get("border-radius"), d.get("background")]).toEqual([block, "1px solid var(--line-2)", "var(--radius-xl)", "var(--raised)"]);
+    }
+  });
+
+  it("split the rows by a 1px --line", () => {
+    expect(decl(".pr-row + .pr-row").get("border-top")).toBe("1px solid var(--line)");
+    expect(decl(".made-head").get("border-bottom")).toBe("1px solid var(--line)");
+    expect(decl(".made-rows li + li").get("border-top")).toBe("1px solid var(--line)");
+    expect(decl(".made-foot").get("border-top")).toBe("1px solid var(--line)");
+    expect(decl(".pg-rows").get("border-top")).toBe("1px solid var(--line)");
+    expect(decl(".pg-foot").get("border-top")).toBe("1px solid var(--line)");
+  });
+
+  it("give a pull request row Figma's parts in their colours", () => {
+    const icon = decl(".pr-icon");
+    expect([icon.get("width"), icon.get("height"), icon.get("border-radius"), icon.get("background"), icon.get("color")])
+      .toEqual(["32px", "32px", "8px", "var(--success-soft)", "var(--success)"]);
+    expect(decl(".pr-title").get("color")).toBe("var(--text)");
+    expect(decl(".pr-num").get("color")).toBe("var(--text-3)");
+    expect(decl(".pr-sub").get("color")).toBe("var(--text-3)");
+    expect(decl(".pr-branch").get("font-family")).toBe("var(--font-mono)");
+    expect(decl(".pr-branch").has("color")).toBe(false);
+    // QA passed and its check in --text-2 (no colour of the check's own); a failed check stays red
+    expect(decl(".pr-standing").get("color")).toBe("var(--text-2)");
+    expect(css).not.toMatch(/\n\.pr-standing\.passed \.icon/);
+    expect(decl(".pr-standing.failed").get("color")).toBe("var(--danger)");
+    expect(decl(".pr-sub > .diffstat .add").get("color")).toBe("var(--success)");
+    expect(decl(".pr-sub > .diffstat .del").get("color")).toBe("var(--danger)");
+    const chip = decl(".pr-row.open .pr-end .badge");
+    expect([chip.get("background"), chip.get("color")]).toEqual(["var(--success-soft)", "var(--success)"]);
+    expect(decl(".badge").get("border-radius")).toBe("var(--radius-pill)");
+    expect(tokens).toMatch(/--radius-pill: 999px;/);
+    expect(decl(".pr-go").get("color")).toBe("var(--text-3)");
+  });
+
+  it("have the colours they use in the light theme too, in its own values", () => {
+    const light = tokens.slice(tokens.indexOf('[data-theme="light"]'));
+    const block = light.slice(0, light.indexOf("}"));
+    for (const v of ["--raised", "--line", "--line-2", "--text", "--text-2", "--text-3", "--success", "--success-soft", "--danger"]) expect(block).toMatch(new RegExp(`\\n\\s*${v}:`));
   });
 });
