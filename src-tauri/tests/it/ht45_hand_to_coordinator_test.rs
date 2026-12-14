@@ -337,6 +337,67 @@ async fn what_hts_coordinator_asks_waits_in_the_main_chat_with_ht_and_your_answe
     assert!(again.is_err());
 }
 
+// ---- round 2: what you type, with a file, answers a question that has no ready answers ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_typed_answer_with_a_file_to_hts_question_without_ready_answers_goes_to_its_thread_and_starts_its_next_turn_there() {
+    let t = setup().await;
+    tools::call(&t.st, &t.chief, "create_task", json!({"project": "HT", "title": "Export"})).await.unwrap();
+    t.will_call(json!([["ask_you", {"title": "Which columns?", "kind": "question", "tasks": ["HT-1"],
+                                    "body_md": "Which columns should the export have?"}]]));
+    t.hand("Ask the user which columns the export needs").await;
+    t.until("HT's Coordinator's answer", || !t.answers().is_empty()).await;
+    t.idle().await;
+    let thread = t.thread();
+    let item = chat::messages(&t.st.db, &thread).unwrap().iter().find_map(ChatMessage::as_item).expect("its question");
+    // Waiting for you lists it with HT, with no ready answers: only what you type can answer it
+    let e = waiting::entries(&t.st, true).unwrap().into_iter().find(|e| e.id == item.id).expect("it waits in the main chat");
+    assert_eq!((e.kind.as_str(), e.title.as_str()), ("question", "HT's Coordinator asks"));
+    assert_eq!(e.project.as_ref().map(|p| p.id.as_str()), Some(t.ht.as_str()));
+    assert!(e.answers.as_ref().is_none_or(|a| a.is_empty()), "{:?}", e.answers);
+    // the Chief asked nothing: what the main chat's next message answers is only in Waiting for you (the front end's answeringItem)
+    assert!(chat::waiting_items(&t.st.db).unwrap().iter().all(|i| i.id != item.id));
+    let calls = t.calls().len();
+
+    // you type an answer in the main chat, with a file added
+    let file = t._dir.path().join("columns.txt");
+    std::fs::write(&file, "id, name, total").unwrap();
+    let before = t.main_msgs().len();
+    let sent = app_chat::send_answer(&t.st, Some(t.main.clone()), "These three, see the file".into(), None,
+                                     vec![file.to_string_lossy().into()], Some(item.id.clone()), None).await.unwrap();
+    assert_eq!(sent.thread_id, t.main, "you wrote in the main chat");
+    // the main chat doesn't answer it: no turn of its own there, only HT's Coordinator's in its thread
+    assert!(app_chat::live(&t.st).iter().all(|l| l.thread_id != t.main), "the main chat has no turn of its own");
+    t.until("its next answer in the main chat", || t.answers().len() == 2).await;
+    t.idle().await;
+    assert!(app_chat::live(&t.st).iter().all(|l| l.thread_id != t.main));
+
+    // one more turn, HT's Coordinator's, on your answer and the file
+    assert_eq!(t.calls().len(), calls + 1, "one more turn");
+    assert!(t.calls().iter().all(|c| PathBuf::from(c["cwd"].as_str().unwrap()).ends_with("coordinators/HT")), "the Chief never ran");
+    let last = t.calls().last().unwrap().clone();
+    let prompt = last["prompt"].as_str().unwrap();
+    assert!(prompt.contains("These three, see the file"), "{prompt}");
+    let copy = prompt.lines().find_map(|l| l.strip_prefix("- columns.txt: ")).unwrap_or_else(|| panic!("the file is named: {prompt}"));
+    assert_eq!(std::fs::read_to_string(copy).unwrap(), "id, name, total", "its copy is there to read");
+    let folder = PathBuf::from(copy).parent().unwrap().to_string_lossy().to_string();
+    assert!(last["argv"].as_array().unwrap().iter().any(|a| a.as_str() == Some(folder.as_str())), "it may read the file's folder: {}", last["argv"]);
+
+    // your answer is a message in its thread, answering the question, with the file; the question no longer waits
+    let yours = chat::messages(&t.st.db, &thread).unwrap().into_iter().find(|m| m.id == sent.message_id).expect("your answer in its thread");
+    assert_eq!((yours.role.as_str(), yours.body_md.as_deref()), ("user", Some("These three, see the file")));
+    assert_eq!(chat::answers(yours.meta.as_ref()), Some(item.id.as_str()));
+    assert_eq!(yours.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["columns.txt"]);
+    assert!(chat::coordinator_items(&t.st.db).unwrap().is_empty());
+    assert!(waiting::entries(&t.st, true).unwrap().iter().all(|e| e.id != item.id));
+    // the main chat got only HT's Coordinator's answer: not your message, nor a turn of the Chief's
+    let added: Vec<ChatMessage> = t.main_msgs().into_iter().skip(before).collect();
+    assert_eq!(added.iter().map(|m| (m.role.as_str(), meta_kind(m))).collect::<Vec<_>>(), vec![("agent", Some("coordinator"))],
+               "{:?}", added.iter().map(|m| (&m.role, &m.body_md)).collect::<Vec<_>>());
+    assert_eq!(added[0].meta, Some(coordinator_meta(&thread)));
+    assert_eq!(t.ht_state(), "idle");
+}
+
 // ---- Approve of a call it kept for your OK ----
 
 #[tokio::test(flavor = "multi_thread")]
