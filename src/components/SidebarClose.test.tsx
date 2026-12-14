@@ -34,7 +34,9 @@ const state = vi.hoisted(() => ({ data: {} as Record<string, unknown>, open: vi.
 vi.mock("../api", async (orig) => {
   // Each list the sidebar and the toolbar load names itself, so the replaced useData hands back its fixture at once.
   const as = (key: string) => () => { const p = { key, catch: () => p }; return p; };
-  return { ...(await orig<object>()), listProjects: as("projects"), listTasks: as("tasks"), getTeam: as("team"), memoryNotes: as("notes"), listChatThreads: as("threads") };
+  return { ...(await orig<object>()), listProjects: as("projects"), listTasks: as("tasks"), getTeam: as("team"), memoryNotes: as("notes"), listChatThreads: as("threads"),
+    // HT-52: the Coordinators' states, which Agents reads (lib/coordinators' useCoordinators); none here
+    coordinators: as("coordinators") };
 });
 vi.mock("../lib/useData", () => ({
   useData: (fetch: () => { key: string }) => ({ data: state.data[fetch().key] ?? null, error: null, reload: () => {}, setData: () => {} }),

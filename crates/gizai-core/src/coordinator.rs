@@ -109,9 +109,9 @@ pub fn ensure_all(db: &Db, actor: &str) -> Result<usize> {
 
 /// `ensure` inside a write. A project that has a Coordinator keeps it, and it moves along to the project's team when the
 /// project moved. One that is archived, deleted or has no team gets none. A new Coordinator is "<KEY> Coordinator", with
-/// role coordinator and its role's instructions, in the project's team (else the first team), on no column, on the
-/// Chief's Runs on, model and effort (the built-in Claude Code without a Chief), with no permission mode or allowed
-/// commands (HT-21), one card at once, with Chat off.
+/// role coordinator and its role's instructions, in the project's team (else the first team), on no column, HT-22: on Default
+/// (the coordinators line of Settings → Defaults, which its own Runs on, model and effort start as), with no permission
+/// mode or allowed commands (HT-21), one card at once, with Chat off.
 pub(crate) fn ensure_in(w: &Writer, actor: &str, project_id: &str) -> Result<Option<String>> {
     let c = w.conn();
     let project: Option<(String, Option<String>, String)> = c.query_row(
@@ -125,19 +125,18 @@ pub(crate) fn ensure_in(w: &Writer, actor: &str, project_id: &str) -> Result<Opt
         return Ok(None);
     }
     let Some(team) = team.filter(|_| status != "archived") else { return Ok(None) };
-    let chief = crate::team::chat_agent_in(c)?;
-    let cli = match chief.as_ref().and_then(|m| m.adapter.clone()) {
-        Some(id) => crate::clis::list_in(c)?.into_iter().find(|x| x.id == id).unwrap_or_else(crate::clis::claude_code),
-        None => crate::clis::claude_code(),
-    };
-    let same_cli = chief.as_ref().is_some_and(|m| m.adapter.as_deref() == Some(cli.id.as_str()));
+    // HT-22: on Default, the coordinators line (Settings → Defaults), which its own Runs on, model and effort start as too
+    let line = crate::runs_on::defaults_in(c)?.coordinators;
+    let found = crate::clis::list_in(c)?.into_iter().find(|x| x.id == line.cli);
+    let same_cli = found.is_some();
+    let cli = found.unwrap_or_else(crate::clis::claude_code);
     // HT-21: no permission mode and no allowed commands: Hersir has no tool rules of its own
     let input = AgentInput {
         name: name_for(&key), role_key: ROLE.into(), adapter: cli.id.clone(),
         instructions_md: Some(crate::seed::role_template(ROLE)),
-        model: chief.as_ref().filter(|_| same_cli).and_then(|m| m.model.clone()),
-        effort: chief.as_ref().filter(|_| same_cli).and_then(|m| m.effort.clone()),
-        chat_enabled: Some(false), max_runs: Some(1),
+        model: line.model.clone().filter(|_| same_cli),
+        effort: line.effort.clone().filter(|_| same_cli && crate::clis::efforts(&cli.kind).contains(&line.effort.as_deref().unwrap_or_default())),
+        chat_enabled: Some(false), max_runs: Some(1), runs_on_default: Some(true),
         ..Default::default()
     };
     let id = crate::team::add_coordinator_in(w, actor, &team, cli, &input)?;

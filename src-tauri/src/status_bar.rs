@@ -9,7 +9,9 @@
 //! - `idle`: none of these.
 //!
 //! In that order: asks, hold, working and testing (the longest running first), review, idle. The CLI and model are those
-//! of the live runs (`runs.adapter`, `runs.model`), the effort their agents'; when they differ, those most runs use.
+//! of the live runs (`runs.adapter`, `runs.model`), the effort that of the line they run on (HT-22, `runs_on::resolve`);
+//! when they differ, those most runs use. HT-22: a project without a live run shows its own line (Settings → Defaults →
+//! Per project), else the agents' default.
 //! `waiting` counts the project's entries of `waiting()` (HT-12, `waiting.rs`): what the Chief asks about its cards and
 //! its cards in `tasks::needs_you`. The UI reads it again on the notices the board uses ("runs", "tasks", …).
 use std::collections::{HashMap, HashSet};
@@ -103,8 +105,17 @@ fn most<'a>(values: impl Iterator<Item = Option<&'a str>>) -> Option<String> {
 }
 
 /// The bar from its parts: the projects, the live and starting runs, what waits per project, and the CLIs (id → kind and
-/// name). Pure, so tests can give it any state.
+/// name). Pure, so tests can give it any state. A project without a live run shows its own line (`Project::runs_on`), else
+/// none: `build_with` gives the agents' default too.
 pub fn build(projects: &[Project], runs: &[RunLine], waits: &HashMap<String, Waits>, clis: &[clis::Cli]) -> Vec<ProjectStatus> {
+    build_with(projects, runs, waits, clis, None)
+}
+
+/// `build`, with `agents` (the agents' default of Settings → Defaults) for a project without a live run or a line of its own.
+pub fn build_with(projects: &[Project], runs: &[RunLine], waits: &HashMap<String, Waits>, clis: &[clis::Cli],
+                  agents: Option<&gizai_core::runs_on::RunsOn>) -> Vec<ProjectStatus> {
+    let cli_of = |a: &str| clis.iter().find(|c| c.id == a).cloned()
+        .unwrap_or_else(|| clis::Cli { id: a.into(), name: a.into(), kind: "other".into(), ..Default::default() });
     let mut out: Vec<ProjectStatus> = projects.iter().filter(|p| p.status != "done" && p.status != "archived").map(|p| {
         let mine: Vec<&RunLine> = runs.iter().filter(|r| r.project_id == p.id).collect();
         let w = waits.get(&p.id).cloned().unwrap_or_default();
@@ -114,15 +125,22 @@ pub fn build(projects: &[Project], runs: &[RunLine], waits: &HashMap<String, Wai
         let state = if w.asks > 0 { "asks" } else if w.held > 0 { "hold" } else if builder { "working" }
             else if !mine.is_empty() { "testing" } else if w.review > 0 { "review" } else { "idle" };
         let adapter = most(mine.iter().map(|r| Some(r.adapter.as_deref().filter(|a| !a.is_empty()).unwrap_or(clis::CLAUDE_CODE))));
-        let cli = adapter.as_deref().map(|a| clis.iter().find(|c| c.id == a).cloned()
-            .unwrap_or_else(|| clis::Cli { id: a.into(), name: a.into(), kind: "other".into(), ..Default::default() }));
+        let (cli, model, effort) = if mine.is_empty() {
+            // HT-22: no live run: the project's own line, else the agents' default
+            match p.runs_on.as_ref().or(agents) {
+                Some(line) => (Some(cli_of(&line.cli)), line.model.clone(), line.effort.clone()),
+                None => (None, None, None),
+            }
+        } else {
+            (adapter.as_deref().map(cli_of), most(mine.iter().map(|r| r.model.as_deref())), most(mine.iter().map(|r| r.effort.as_deref())))
+        };
         ProjectStatus {
             project: ProjectRef { id: p.id.clone(), name: p.name.clone(), color: p.color.clone().filter(|c| !c.is_empty()) },
             state: state.into(),
             cli_kind: cli.as_ref().map(|c| c.kind.clone()),
             account: cli.as_ref().map(|c| c.name.clone()),
-            model: most(mine.iter().map(|r| r.model.as_deref())),
-            effort: most(mine.iter().map(|r| r.effort.as_deref())),
+            model,
+            effort,
             since_ms: mine.iter().filter_map(|r| r.since_ms).min(),
             active_cards: cards.len() as i64,
             waiting: w.asks + w.held + w.review,
@@ -159,6 +177,8 @@ fn run_lines(st: &AppState) -> Result<Vec<RunLine>, String> {
                                                        r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, i64>(4)?)));
             let Ok((Some(project), role, adapter, model, since)) = row else { continue };
             let (agent_role, effort) = roles.get(&l.agent_id).cloned().unwrap_or_default();
+            // HT-22: the effort of the line the run is on
+            let effort = gizai_core::runs_on::resolve_in(c, &l.task_id, Some(&l.agent_id)).ok().map(|r| r.effort).unwrap_or(effort);
             out.push(RunLine { project_id: project, task_id: l.task_id.clone(), role: role.unwrap_or(agent_role), adapter, model, effort,
                                since_ms: Some(since) });
         }
@@ -171,6 +191,11 @@ fn run_lines(st: &AppState) -> Result<Vec<RunLine>, String> {
             let row = card.query_row([task, agent], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?)));
             let Ok((Some(project), adapter, model)) = row else { continue };
             let (role, effort) = roles.get(agent).cloned().unwrap_or_default();
+            // HT-22: the line it starts on (`runs_on::resolve`)
+            let (adapter, model, effort) = match gizai_core::runs_on::resolve_in(c, task, Some(agent)) {
+                Ok(r) => (Some(r.cli), r.model, r.effort),
+                Err(_) => (adapter, model, effort),
+            };
             out.push(RunLine { project_id: project, task_id: task.clone(), role, adapter, model, effort, since_ms: None });
         }
         Ok(())
@@ -185,7 +210,8 @@ fn coordinator_lines(st: &AppState) -> Vec<RunLine> {
     let mut out = vec![];
     for (thread, run) in crate::chat::live_threads(st) {
         let Ok(Some(project)) = gizai_core::coordinator::thread_project(&st.db, &thread) else { continue };
-        let agent = gizai_core::coordinator::of(&st.db, &project).ok().flatten();
+        // HT-22: on its line (`runs_on::effective`: on Default the coordinators line)
+        let agent = gizai_core::coordinator::of(&st.db, &project).ok().flatten().and_then(|a| gizai_core::runs_on::effective(&st.db, a).ok());
         let row: Option<(Option<String>, Option<String>, i64)> = (!run.is_empty()).then(|| st.db.read(|c| Ok(c.query_row(
             "SELECT adapter, model, COALESCE(started_at, created_at) FROM runs WHERE id = ?1", [&run],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok())).ok().flatten()).flatten();
@@ -213,5 +239,6 @@ pub fn status_bar(st: &AppState) -> Result<Vec<ProjectStatus>, String> {
     runs.extend(coordinator_lines(st));
     let waits = waits(st)?;
     let clis = clis::list(&st.db).map_err(|e| e.to_string())?;
-    Ok(build(&list, &runs, &waits, &clis))
+    let agents = gizai_core::runs_on::defaults(&st.db).map_err(|e| e.to_string())?.agents;
+    Ok(build_with(&list, &runs, &waits, &clis, Some(&agents)))
 }

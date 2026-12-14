@@ -6,9 +6,26 @@ Each agent runs on the coding CLI you pick, like Claude Code, Codex or Gemini, o
 
 - **Claude Code, Codex, Gemini**, or any other coding CLI, whose output Hersir reads as text.
 - **Another account** of one: the command you type to start it, such as `claude2` ([Another account](#another-account)).
-- **Settings → Coding CLIs** shows a group per CLI with its accounts, and the CLIs found on this computer, with Connect. Each agent picks its CLI under Runs on, in its form.
+- **Settings → Coding CLIs** shows a group per CLI with its accounts, and the CLIs found on this computer, with Connect. Each agent picks its CLI under Runs on, in its form, or Default ([Defaults](#defaults)).
 
 With only Codex installed, Hersir adds it under Settings → Coding CLIs and runs every agent but the Chief on it.
+
+## Defaults
+
+**Settings → Defaults** says what the Chief and the agents start on: an account, a model and an effort, a line per row. They use your coding CLI's own settings, MCP servers and logins; Hersir only picks these three.
+
+- **The Chief:** answers you and hands out the work. Its line is a Claude Code account.
+- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. A Claude Code account too.
+- **Agents:** the agents that work the cards on the board.
+- **Per project:** a project can have its own line. Default follows the agents' line.
+
+An agent's Runs on, Model and Effort have the choice **Default**, which new agents start with. On Default the Chief follows the Chief's line, a Coordinator the Coordinators' line, and any other agent its card's project's line, else the agents' line. Picking an account, model or effort of its own takes it off Default.
+
+A card's run uses, in this order: the card's own pick, the agent's own line, the project's, the agents' default. After a usage limit, **Answer on** another account moves the Chief's line to that account.
+
+The upgrade to this keeps every agent on what it ran on: the lines start as the Chief's and as most agents' were, and only an agent on the same line as its row goes on Default.
+
+For a project where nothing runs, the status bar and the Projects panel beside the chat show its own line, else the agents' default.
 
 ## Another account
 

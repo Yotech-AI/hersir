@@ -65,6 +65,17 @@ describe("the sidebar (frame 20)", () => {
   it("'working' beside Chat and Agents and on an agent's row is accent, 12, and not upper case on the heading", () => {
     expect(pick(decl("components", ".side-working"), "color", "font-size", "text-transform", "letter-spacing")).toEqual({ color: "var(--accent)", "font-size": "calc(var(--fs-sm) - .5px)", "text-transform": "none", "letter-spacing": "normal" });
   });
+  // HT-52: an agent's row under Agents says "waits for you" while something of it waits for you: in --needs (the status bar's
+  // and the Projects tab's "asks"), at the size of "working"
+  it("'waits for you' on an agent's row is --needs, at the size and in the case of 'working'", () => {
+    const waits = decl("components", ".side-waits"), work = decl("components", ".side-working");
+    expect(waits.get("color")).toBe("var(--needs)");
+    for (const k of ["font-size", "font-weight", "text-transform", "letter-spacing", "white-space"]) expect([k, waits.get(k)]).toEqual([k, work.get(k)]);
+    expect(decl("terminal", ".pj-block.asks .pj-state").get("color")).toBe("var(--needs)");
+    expect(themes("--needs").length).toBeGreaterThanOrEqual(2);
+    // gold only for what needs you: "working" stays in accent
+    expect(work.get("color")).toBe("var(--accent)");
+  });
   it("a project's dot is 8 across", () => {
     expect(pick(decl("components", ".nav-item .dot"), "width", "height", "border-radius")).toEqual({ width: "8px", height: "8px", "border-radius": "50%" });
   });

@@ -28,7 +28,7 @@ import { isWebApp } from "../../lib/webApp";
 import { pullNumber } from "../../lib/pulls";
 import { stepTab } from "../../lib/editor";
 import { runNumber } from "../../lib/chatCard";
-import { cliLetter, isRunning, modelText } from "../../lib/statusBar";
+import { cliLetter, modelText } from "../../lib/statusBar";
 import {
   blockCards, blockState, boardColumnOrder, idleLine, newestLine, rowAgent, runFoot, stepTime, todayRange, todayText, type Step,
 } from "../../lib/chatProjects";
@@ -120,7 +120,6 @@ type LiveOf = Map<string, { runId: string; taskId: string; agentId: string }>;
 function ProjectBlock({ s, cards, tasks, now, open, liveOf, agents, coordinator }: {
   s: ProjectStatus; cards: Task[]; tasks: Task[]; now: number; open: boolean; liveOf: LiveOf; agents: Map<string, Member>; coordinator: CoordinatorState | null;
 }) {
-  const running = isRunning(s);
   const model = modelText(s);
   const [picked, setPicked] = useState<string | null>(null);
   // the card whose log shows: the one picked, else the first at work now, else the first row
@@ -149,8 +148,9 @@ function ProjectBlock({ s, cards, tasks, now, open, liveOf, agents, coordinator 
         <b className="pj-name">{s.project.name}</b>
         <span className="pj-state">{blockState(s, now)}</span>
         <span className="grow" />
-        {running && s.cliKind && <span className="sb-cli" title={s.account}>{cliLetter(s.cliKind, s.account)}</span>}
-        {running && model && <span className="pj-model">{model}</span>}
+        {/* HT-22: while it runs, the live runs' line; else the project's own line, or the agents' default */}
+        {s.cliKind && <span className="sb-cli" title={s.account}>{cliLetter(s.cliKind, s.account)}</span>}
+        {model && <span className="pj-model">{model}</span>}
         {open ? <ChevronDown className="icon" /> : <ChevronRight className="icon" />}
       </button>
       {coordinator && <CoordinatorRow c={coordinator} />}

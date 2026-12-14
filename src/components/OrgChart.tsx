@@ -49,7 +49,7 @@ function AgentNode({ m, working, clis }: { m: Member; working: (id: string) => b
       {busy && <span className="badge live org-badge"><span className="pulse" />Working</span>}
       <span className="org-icon"><Icon className="icon" /></span>
       <span className="org-text"><b>{m.name}</b>
-        <span><i className={`org-dot${paused ? " paused" : busy ? " live" : ""}`} />{paused ? "Paused" : `${m.chatEnabled ? "Chat · " : ""}${cliName(m.adapter, clis)}`}</span></span>
+        <span><i className={`org-dot${paused ? " paused" : busy ? " live" : ""}`} />{paused ? "Paused" : `${m.chatEnabled ? "Chat · " : ""}${m.runsOnDefault ? "Default" : cliName(m.adapter, clis)}`}</span></span>
     </a>
   );
 }

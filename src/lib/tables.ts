@@ -25,7 +25,11 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   list_teams: ["teams"],
   get_team: ["teams", "team", "actors", "workflow_states", "labels"],
   get_agent: MEMBERS,
-  chat_agent: MEMBERS,
+  // HT-22: the Chief on its line, which Settings → Defaults may give it
+  chat_agent: [...MEMBERS, "settings"],
+  // HT-22: Settings → Defaults; what a card's next run runs on (its pick, its agent, its project's line, the defaults)
+  runs_on_defaults: ["settings"],
+  resolve_runs_on: ["tasks", "actors", "projects", "settings", "workflow_states"],
   list_projects: ["projects", "clients", "tasks", "runs"],
   get_project: ["projects", "clients", "tasks", "runs"],
   list_users: ["actors", "tasks"],

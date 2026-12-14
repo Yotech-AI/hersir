@@ -22,7 +22,8 @@ fn select() -> String {
     p.updated_at, NULLIF(r.remote_url, ''), p.worktree_copy_json, p.worktree_install, p.worktree_setup,
     (SELECT COALESCE(SUM(u.cost_usd_micros), 0) FROM runs u JOIN tasks ut ON ut.id = u.task_id WHERE ut.project_id = p.id AND u.created_at >= ?1),
     (SELECT count(*) FROM runs u JOIN tasks ut ON ut.id = u.task_id WHERE ut.project_id = p.id AND u.created_at >= ?1 AND {unknown}),
-    p.lead_may_merge, p.screenshots_json, p.preview_command, p.preview_start_secs, p.test_runs_at_once, p.dev_docs, p.docs_off
+    p.lead_may_merge, p.screenshots_json, p.preview_command, p.preview_start_secs, p.test_runs_at_once, p.dev_docs, p.docs_off,
+    p.runs_on_json
   FROM projects p
   LEFT JOIN clients c ON c.id = p.client_id
   LEFT JOIN repos r ON r.project_id = p.id AND r.deleted_at IS NULL")
@@ -59,6 +60,7 @@ fn row(r: &Row) -> rusqlite::Result<Project> {
         test_runs_at_once: r.get::<_, Option<i64>>(27)?.and_then(|n| u32::try_from(n).ok()).filter(|n| *n >= 1),
         dev_docs: r.get::<_, i64>(28)? != 0,
         docs_off: r.get::<_, String>(29)?.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
+        runs_on: r.get::<_, Option<String>>(30)?.and_then(|j| serde_json::from_str::<crate::runs_on::RunsOn>(&j).ok()).map(crate::runs_on::RunsOn::tidy),
         team_name: None,
     })
 }

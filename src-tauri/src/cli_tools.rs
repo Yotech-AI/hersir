@@ -44,6 +44,8 @@ pub fn save_input(st: &AppState, agent_id: &str, input: CliToolsInput) -> Result
 pub fn save(st: &AppState, agent_id: &str, tools: CliTools) -> Result<CliTools, String> {
     use gizai_agents::tool_catalog;
     let agent = gizai_core::team::agent(&st.db, agent_id).map_err(|e| e.to_string())?;
+    // HT-22: an agent on Default on its default line's CLI
+    let agent = gizai_core::runs_on::effective(&st.db, agent).map_err(|e| e.to_string())?;
     let cli = crate::clis::of_agent(st, agent.adapter.as_deref())?;
     let kind = gizai_agents::cli::Kind::parse(&cli.kind).unwrap_or(gizai_agents::cli::Kind::Other);
     let (search, fetch, domains) = tool_catalog::web_support(kind);

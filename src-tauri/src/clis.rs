@@ -85,7 +85,8 @@ struct RunsOn {
 
 impl RunsOn {
     fn read(st: &AppState) -> RunsOn {
-        let lead = gizai_core::team::chat_agent(&st.db).ok().flatten();
+        // HT-22: the Chief on its line (`runs_on::effective`)
+        let lead = gizai_core::team::chat_agent(&st.db).ok().flatten().and_then(|a| gizai_core::runs_on::effective(&st.db, a).ok());
         let chief = lead.as_ref().and_then(|a| {
             let thread = gizai_core::chat::main_thread_id(&st.db).ok().flatten().and_then(|id| gizai_core::chat::get_thread(&st.db, &id).ok());
             match thread {
