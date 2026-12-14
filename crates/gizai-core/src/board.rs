@@ -643,7 +643,8 @@ pub fn finish_run(db: &Db, run_id: &str, status: &str, cost_usd_micros: i64, inp
     })
 }
 
-/// When the Chief last looked at the board (the interval counts from here).
+/// When the Chief last looked at the board (the interval counts from here). HT-64: the Coordinators' checks don't wait for
+/// the Chief's interval, so nothing calls this now; it stays for the Chief's heartbeat (HT-72).
 pub fn touch(db: &Db, agent_id: &str, at: i64) -> Result<()> {
     db.write(None, |w| {
         w.conn().execute("UPDATE agent_configs SET board_checked_at=?2 WHERE actor_id=?1", rusqlite::params![agent_id, at])?;

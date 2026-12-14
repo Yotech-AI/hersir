@@ -215,16 +215,19 @@ pub fn merge_pull(gh: &Path, dir: &Path, repo: &str, number: u64, head: &str) ->
 
 /// HT-64: what a failed `merge_pull` means for its card, from gh's words: GitHub refused the merge because of a conflict
 /// (`merge_conflict`), or for any other reason, like a rule of the branch or a commit pushed since (`blocked`). None when
-/// GitHub gave no answer (gh missing or not logged in, no answer in time, no connection, an error on GitHub's side), which
-/// is no refusal.
+/// GitHub didn't look at the merge (gh missing or not logged in, no answer in time, no connection, an error on GitHub's
+/// side, the account's rate limit, gh failing without words), which is no refusal.
 pub fn merge_refusal(msg: &str) -> Option<&'static str> {
     let m = msg.to_lowercase();
-    const NO_ANSWER: [&str; 20] = [
+    const NO_ANSWER: [&str; 22] = [
         "github cli not found", "isn't logged in", "gh auth login", "gh gave no answer", "can't run gh", "error connecting to",
         "could not resolve host", "no such host", "dial tcp", "connection refused", "connection reset", "i/o timeout", "timed out",
         "tls handshake", "http 500", "http 502", "http 503", "http 504", "something went wrong", "network is unreachable",
+        // the account made too many calls (a shared account does): GitHub refused the call, not the merge
+        "rate limit", "http 429",
     ];
-    if m.trim().is_empty() || NO_ANSWER.iter().any(|w| m.contains(w)) {
+    // run_gh's words when gh failed and said nothing
+    if m.trim().is_empty() || m.trim() == "gh failed" || NO_ANSWER.iter().any(|w| m.contains(w)) {
         return None;
     }
     if m.contains("conflict") || m.contains("cannot be cleanly created") {

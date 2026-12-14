@@ -4,7 +4,7 @@
 //! its findings yet gets a check in that Coordinator's own thread (`chat::start_check`), which posts in the main chat only when it
 //! did something or asked you something. HT-64: once the project's new findings have settled (`core_board::Burst`), so a burst
 //! of changes goes in one check. Settings → Runs → watch the boards (`runs::watch_boards`) off: no checks at all. The Chief's
-//! own chat turns run no check, and the Chief's board check interval (`board_check_minutes`) isn't read any more.
+//! own chat turns run no check, and the Coordinators' checks don't wait for the Chief's interval (`board_check_minutes`).
 use std::collections::HashSet;
 
 use gizai_core::board::{self as core_board, Context, Finding, Reached};
@@ -161,7 +161,8 @@ fn blocked(st: &AppState) -> Option<String> {
     None
 }
 
-/// One beat (`tick_all`), once a minute (HT-64: always, no longer on the Chief's interval). Hersir looks at the boards in code.
+/// One beat (`tick_all`), once a minute: Hersir looks at the boards in code (HT-64: the Coordinators' checks don't wait for
+/// the Chief's interval).
 /// HT-47: per project, its findings go to its Coordinator: a project with findings its Coordinator hasn't seen yet (or whose card
 /// changed since) gets one check, in that Coordinator's own thread (`chat::start_check`); a project with nothing new gets none,
 /// and costs nothing. HT-64: the check starts once the project has had no new finding for two minutes, or ten minutes after the
