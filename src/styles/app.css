@@ -526,6 +526,14 @@ a.member:hover { border-color: var(--line-2); }
 .chat.has-side { --chat-room: calc(100% - var(--chat-strip));
   --chat-side-w: clamp(360px, calc(var(--chat-room) * var(--chat-side-share, .45)), calc(var(--chat-room) - 400px));
   grid-template-columns: minmax(0, 1fr) var(--chat-side-w) var(--chat-strip); }
+/* HT-41 (Figma frames 02, 21 and 22): while the side panel shows it takes the window's full height, its head in the top
+   bar's row; the chat's top bar ends where the panel starts (the same widths, from the page: ChatSide sets the share there
+   too), and the conversation keeps the top bar's room at its top. */
+.main:has(> .page-island > .chat.has-side) { padding-top: 0; }
+.chat.has-side > .chat-main { padding-top: var(--size-topbar); }
+.page-island:has(> .chat.has-side) > .topbar.chat-topbar { --chat-strip: calc(var(--size-tool) + 13px); --chat-room: calc(100% - var(--chat-strip));
+  --chat-side-w: clamp(360px, calc(var(--chat-room) * var(--chat-side-share, .45)), calc(var(--chat-room) - 400px));
+  right: calc(var(--chat-side-w) + var(--chat-strip)); z-index: 2; }
 /* Earlier chats (#/chats): the search on top, the chats under it; a row's snippet shows where the search matched */
 .archive-head { border-bottom: 1px solid var(--line); background: var(--bg); }
 .archive-head .chat-col { padding-top: 14px; padding-bottom: 14px; }
@@ -1333,3 +1341,5 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
 @media (max-width: 599px) and (hover: none) {
   .web-app.phone .phone-top .btn.ghost:hover:not(:active):not(.on), .web-app.phone .phone-top .web-chip:hover:not(:active) { background: transparent; color: var(--text-2); }
 }
+/* HT-41 (Figma frames 01 and 02): the closed sidebar's menu button is 32 square, radius 8, as Close sidebar in its head */
+.side-tools > .tool[data-side-toggle] { width: 32px; min-width: 32px; height: 32px; padding: 0; border-radius: 8px; }

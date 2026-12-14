@@ -132,11 +132,13 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 /* the window's left column (HT-38, Figma hersir-slim): size-side wide, the full height, side with a 1px line on its right,
    square corners; with the glass on it is the see-through part (app.css) */
 .side { display: flex; flex-direction: column; width: var(--size-side); height: 100%; border-right: 1px solid var(--line); background: var(--side); overflow: hidden; }
-.side-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; padding: 6px 10px 14px; overflow-y: auto; }
-.side-foot { display: flex; flex-direction: column; flex-shrink: 0; gap: 8px; padding: 0 10px 12px; border-top: 1px solid var(--line); }
+.side-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; padding: 0 8px 14px; overflow-y: auto; }
+.side-foot { display: flex; flex-direction: column; flex-shrink: 0; gap: 8px; padding: 0 8px 10px; border-top: 1px solid var(--line); }
 /* what can come first in the foot keeps clear of its line: the test-data tag or your name 8px under it; "MacBook is
    connected" draws its own line, so the foot's is enough */
-.side-foot > .data-tag:first-child, .side-foot > .you-wrap:first-child { margin-top: 8px; }
+.side-foot > .data-tag:first-child, .side-foot > .you-wrap:first-child, .side-foot > .side-foot-rows:first-child { margin-top: 8px; }
+/* HT-41 (Figma frame 20): the foot's rows, Usage, Users and Settings, as the sidebar's rows */
+.side-foot-rows { display: flex; flex-direction: column; flex-shrink: 0; gap: 0; }
 .side-foot > .host-connected:first-child { border-top: 0; }
 /* Your name at the very bottom (GA-391, YouMenu), as in Claude Desktop: your avatar, your name, the chevron at the right.
    Its menu opens just above it, as wide as it, with your name and email faint at its top. */
@@ -152,8 +154,10 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 .you-menu .opt:hover > .icon, .you-menu .opt:focus-visible > .icon { color: var(--text); }
 /* The sidebar's head (HT-24, Figma hersir-slim frame 20): the mark and "Hersir", as tall as a row, then Close sidebar at
    the right, 4px after it. The mark in text-2 (gold is only "needs you"), the name in text. */
-.side-top { display: flex; flex-shrink: 0; align-items: center; gap: 4px; margin-bottom: 6px; }
-.side-name { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: calc(32px + var(--ui-box, 0px)); padding: 0 8px; color: var(--text); font-size: var(--fs); font-weight: 650; }
+/* HT-41: the head is 52 high; "Hersir" 14 semibold; Close sidebar 32 square, radius 8. */
+.side-top { display: flex; flex-shrink: 0; align-items: center; gap: 4px; height: calc(52px + var(--ui-box, 0px)); }
+.side-name { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 32px; padding: 0 8px; color: var(--text); font-size: calc(var(--fs) + .5px); font-weight: 600; }
+.side-top > .tool[data-side-toggle] { width: 32px; min-width: 32px; height: 32px; padding: 0; border-radius: 8px; }
 .side-mark { display: flex; flex: none; color: var(--text-2); }
 .side-mark svg { display: block; width: 16px; height: 16px; }
 /* A tool button (Figma Islands/Tool button): size-tool square, radius 6, a 16px icon in text-2, no fill until hovered. On
@@ -166,16 +170,21 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 .side-org { display: flex; align-items: center; gap: 10px; height: calc(40px + var(--ui-box, 0px)); padding: 0 8px; margin-bottom: 6px; border-radius: var(--radius); font-weight: 650; cursor: pointer; }
 .side-org:hover { background: var(--hover); }
 .org-tile { display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--radius); background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; flex: none; }
-.nav-item { display: flex; flex-shrink: 0; align-items: center; gap: 10px; height: calc(32px + var(--ui-box, 0px)); padding: 0 8px; border-radius: var(--radius); color: var(--text-2); font-size: var(--fs); font-weight: 500; text-decoration: none; cursor: pointer; border: 0; background: none; width: 100%; text-align: left; font-family: inherit; }
+/* HT-41 (Figma frame 20): a row is 30 high, a 16px icon in text-2, then the name, 13.5, in text; the shown page's row in
+   hover, radius 6 */
+.nav-item { display: flex; flex-shrink: 0; align-items: center; gap: 9px; height: calc(30px + var(--ui-box, 0px)); padding: 0 8px; border-radius: var(--radius); color: var(--text); font-size: var(--fs); font-weight: 400; text-decoration: none; cursor: pointer; border: 0; background: none; width: 100%; text-align: left; font-family: inherit; }
 .nav-item:hover { background: var(--hover); color: var(--text); }
-.nav-item.on, .nav-item[aria-current="page"] { background: var(--selected); color: var(--text); }
-.nav-item .icon { color: var(--text-3); }
-.nav-item.on .icon, .nav-item:hover .icon { color: var(--text); }
+.nav-item.on, .nav-item[aria-current="page"] { background: var(--hover); color: var(--text); }
+.nav-item > .icon { flex: none; width: 16px; height: 16px; }
+.nav-item .icon { color: var(--text-2); }
+.nav-item.on > .icon, .nav-item:hover > .icon { color: var(--text); }
+.nav-item > span:not(.meta):not(.dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-item .meta { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .nav-item .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--selected); color: var(--text-2); font-size: 11px; font-weight: 600; display: inline-grid; place-items: center; }
-.nav-item .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
-.nav-section { display: flex; flex-direction: column; flex-shrink: 0; gap: 2px; margin-top: 14px; }
-.nav-label { display: flex; align-items: center; height: 26px; padding: 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
+/* a project's dot, 8 across, centred in the icon's 16px */
+.nav-item .dot { width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; flex: none; }
+.nav-section { display: flex; flex-direction: column; flex-shrink: 0; gap: 0; margin-top: 12px; }
+.nav-label { display: flex; align-items: center; height: 26px; padding: 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
 /* the + and the caret: no padding, or the browser's own button padding pushes the icon 3px right of its hover background's centre (GA-158) */
 .nav-label button { margin-left: auto; width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--radius-s); background: none; color: var(--text-3); cursor: pointer; }
 .nav-label button:hover { background: var(--hover); color: var(--text); }
@@ -183,7 +192,11 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 .nav-label .fold { display: flex; align-items: center; flex: 1; min-width: 0; align-self: stretch; cursor: pointer; user-select: none; }
 .nav-label .fold:hover { color: var(--text-2); }
 .nav-label .live-tag { margin: 0 6px 0 auto; text-transform: none; letter-spacing: normal; }
-.nav-list { display: flex; flex-direction: column; gap: 2px; }
+.nav-list { display: flex; flex-direction: column; gap: 0; }
+/* HT-41: "working" beside Chat and on an agent's row, "3 working" beside Agents: accent, 12 */
+.side-working { color: var(--accent); font-size: calc(var(--fs-sm) - .5px); font-weight: 400; letter-spacing: normal; text-transform: none; white-space: nowrap; }
+.nav-label .side-working { margin: 0 6px 0 auto; }
+.nav-label .side-working ~ .fold-tag, .nav-label .side-working ~ .live-tag { margin-left: 0; }
 .nav-list[hidden] { display: none; }
 .live-tag { display: inline-flex; align-items: center; gap: 5px; color: var(--live); font-size: 11.5px; font-weight: 600; }
 
@@ -914,7 +927,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
    width; chips that don't fit fold (components/chat/StatusBar.tsx). The dots: --live for a builder at work, the board's
    testing and review colours, --needs for a project that asks you (its chip on --needs-soft, first), --danger for a card
    on hold. */
-.topbar .actions.chat-actions { flex: 1; min-width: 0; }
+.topbar .actions.chat-actions { flex: 1; min-width: 0; justify-content: flex-end; }
 .sb-room { position: relative; flex: 1 1 auto; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
 .status-bar { display: inline-flex; align-items: stretch; flex: none; height: 30px; max-width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--island); }
 .sb-chip { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 0 10px; border-left: 1px solid var(--line); color: var(--text); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; }

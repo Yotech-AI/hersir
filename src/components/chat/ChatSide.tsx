@@ -19,12 +19,16 @@
 //   Ctrl+` and Ctrl+Shift+` are Hersir's: Alt with a digit reaches the shell.
 // - HT-26: the Projects tab (ChatProjects.tsx), always the first: + lists it first, and a click on
 //   the status bar opens it. Its Own page is the Projects page.
+// - HT-41 (Figma frames 02, 21 and 22): the header is 52 high; its tabs are buttons 28 high, radius 8, each with its icon,
+//   the shown one in hover. On its right: +, Own page, Hide (the panel-right icon, same title and key) and the gear
+//   (Settings), which sits here and not in the chat's top bar while the panel shows. With no status bar in the top bar (the
+//   Projects tab shows), New terminal's folder picker opens under + instead of under the side-panel button.
 // The page itself only follows whether the island or the strip shows (useChatSideLayout), so the conversation isn't drawn
 // again when a terminal changes or the island is dragged.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
-  ChevronDown, ChevronRight, CircleAlert, Columns3, FileCode, FolderKanban, Maximize2, PanelRight, Plus, SquareKanban, Terminal as TerminalIcon, X,
+  ChevronDown, CircleAlert, Columns3, FileCode, Folder, Maximize2, PanelRight, Plus, Settings, SquareKanban, Terminal as TerminalIcon, X,
   type LucideIcon,
 } from "lucide-react";
 import { terminalClose } from "../../api";
@@ -55,7 +59,7 @@ import { ChatEditorBody, closeEditorTabs, EditorCloseAsk, EditorTab, editorOwnPa
 import { useEditorFolders } from "./OpenInTerminal";
 import { useChatBoardProject, useChatProject } from "./useChatProject";
 
-const KIND_ICON: Record<SideKind, LucideIcon> = { projects: FolderKanban, terminal: TerminalIcon, editor: FileCode, board: Columns3, card: SquareKanban };
+const KIND_ICON: Record<SideKind, LucideIcon> = { projects: Folder, terminal: TerminalIcon, editor: FileCode, board: Columns3, card: SquareKanban };
 const why = (e: unknown) => String(e).replace(/^Error:\s*/, "");
 /** Under a button, for what opens from it (a menu, a picker). */
 const under = (el: Element | null | undefined) => { const r = el?.getBoundingClientRect(); return r ? { x: r.left, y: r.bottom + 6 } : null; };
@@ -152,6 +156,8 @@ const useFailed = () => useSyncExternalStore(subFailed, () => failed, () => fail
 let starting = false;
 /** Opens the folder picker under the side-panel button (New terminal with no terminal in the chat, Ctrl+Shift+`). */
 let pickUnderOpen: (() => void) | null = null;
+/** HT-41: the same under the side panel's +, for when the top bar has no status bar (the Projects tab shows). */
+let pickUnderPlus: (() => void) | null = null;
 
 /** The terminal whose folder New terminal starts in: the chat's last shown terminal (the shown one while the island shows
  *  a terminal), or null with none; and why a terminal can't start there now. */
@@ -165,7 +171,7 @@ function useNewTerminal(side: ChatSide): { s: TerminalSession | null; off: strin
 /** New terminal: in that terminal's folder, else the folder picker; while none can start there, the island with the
  *  terminals it has. */
 function newTerminal(s: TerminalSession | null, off: string | null) {
-  if (!s) { pickUnderOpen?.(); return; }
+  if (!s) { (pickUnderOpen ?? pickUnderPlus)?.(); return; }
   if (off) { showSide(); return; }
   if (starting) return;
   starting = true;
@@ -331,11 +337,14 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
   }, [side.tabs]);
 
   // the grid's third column (app.css .chat.has-side) is as wide as the share says; set here, so a drag draws the island and
-  // the conversation's column again, not the page
+  // the conversation's column again, not the page. HT-41: also on the page around it, so the chat's top bar ends where the
+  // panel, the window's full height, starts.
   useLayoutEffect(() => {
     const chat = islandRef.current?.parentElement;
+    const page = chat?.parentElement;
     chat?.style.setProperty("--chat-side-share", String(share / 100));
-    return () => { chat?.style.removeProperty("--chat-side-share"); };
+    page?.style.setProperty("--chat-side-share", String(share / 100));
+    return () => { chat?.style.removeProperty("--chat-side-share"); page?.style.removeProperty("--chat-side-share"); };
   }, [share]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a terminal opened or picked again while its view is in the island takes the focus now (a view that comes in takes it
@@ -385,6 +394,11 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
     go({ page: "terminal", id: shownTerm.id });
   };
   const pickBelow = (el: HTMLElement | null) => { const r = el?.getBoundingClientRect(); setPicker({ x: r?.left ?? 200, y: (r?.bottom ?? 100) + 6 }); };
+  useEffect(() => {
+    const pick = () => { const r = plusRef.current?.getBoundingClientRect(); setPicker({ x: Math.max(8, Math.min(r?.left ?? 200, window.innerWidth - 420)), y: (r?.bottom ?? 50) + 6 }); };
+    pickUnderPlus = pick;
+    return () => { if (pickUnderPlus === pick) pickUnderPlus = null; };
+  });
 
   // Tabs that don't fit (GA-300): measured before the header is drawn, after each change here, and when the header or a
   // tab changes size (the island dragged, a terminal's program, a card's tab coming in); fitTabs says how.
@@ -493,7 +507,10 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
               <Maximize2 className="icon" />
             </button>
             <button type="button" className="btn ghost sm icon-only" aria-label="Hide" title="Hide (Ctrl+`): terminals keep running" onClick={hide}>
-              <ChevronRight className="icon" />
+              <PanelRight className="icon" />
+            </button>
+            <button type="button" className="btn ghost sm icon-only chat-gear" aria-label="Settings" title="Settings" onClick={() => go({ page: "settings" })}>
+              <Settings className="icon" />
             </button>
           </span>
         </div>
