@@ -817,7 +817,8 @@ pub struct SentToCoordinator {
 
 /// HT-44: `text` from `author` (the Chief, you, Hersir) in a Coordinator's own thread `thread_id`, as `send_message` sends
 /// yours in the main chat: saved, it starts the Coordinator's turn there at once, or, while a turn runs there, it waits in
-/// the thread's queue (`chat_queue`) and goes when that turn is done. Returns at once.
+/// the thread's queue (`chat_queue`) and goes when that turn is done. Messages the queue held (after a turn that failed or
+/// was stopped, or from before a restart) go with it, before it. Returns at once.
 pub(crate) fn send_to_coordinator(st: &AppState, thread_id: &str, text: &str, author: &str) -> Result<SentToCoordinator, String> {
     let enqueue = |live: std::sync::MutexGuard<'_, HashMap<String, LiveTurn>>| -> Result<SentToCoordinator, String> {
         let q = chat::enqueue_with_meta(&st.db, author, thread_id, text, &[], None).map_err(|e| e.to_string())?;
@@ -842,16 +843,21 @@ pub(crate) fn send_to_coordinator(st: &AppState, thread_id: &str, text: &str, au
     }
     st.chat.stopped.lock().unwrap().remove(thread_id);
     switch_note(st, &thread, &plan, false);
-    let Some(msg) = save(st, NewMessage { thread_id: thread_id.into(), role: "user".into(), author_id: Some(author.into()), body_md: Some(text.into()),
-                                          ..Default::default() }) else {
-        end_live(st, thread_id);
-        return Err("The message couldn't be saved".into());
+    // Through the queue, so messages it held (after a turn that failed or was stopped, or from before a restart: nobody
+    // presses Send now here) go first, in the order written, in this turn.
+    let q = match chat::enqueue_with_meta(&st.db, author, thread_id, text, &[], None) {
+        Ok(q) => q,
+        Err(e) => { end_live(st, thread_id); return Err(e.to_string()); }
     };
+    let msgs = match chat::send_queued(&st.db, thread_id, true) {
+        Ok(m) if !m.is_empty() => m,
+        Ok(_) => { end_live(st, thread_id); return Err("The message couldn't be saved".into()); }
+        Err(e) => { end_live(st, thread_id); return Err(e.to_string()); }
+    };
+    let new = sent(st, thread_id, msgs);
     (st.notify)(Note::ChatChanged);
-    let message_id = msg.id.clone();
-    let text = joined_text(st, std::slice::from_ref(&msg));
-    let done = start_chain(st, thread_id, plan, NewTurn { ids: vec![msg.id], text, desktop: false }, None);
-    Ok(SentToCoordinator { thread_id: thread_id.into(), message_id, queued: false, done })
+    let done = start_chain(st, thread_id, plan, new, None);
+    Ok(SentToCoordinator { thread_id: thread_id.into(), message_id: q.id, queued: false, done })
 }
 
 /// Sends `text` in the main chat (`main_chat`), which `thread_id` names or leaves out (None), and starts the Chief's answer.
