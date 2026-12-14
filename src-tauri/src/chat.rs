@@ -1882,6 +1882,7 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, trusted: &Trusted) ->
 }
 
 /// GA-271: the prompt's words for the Chief's sources on Allow, after its line on tools from outside Hersir; empty with none.
+/// HT-20: `Trusted::by_name` gives no source, so a turn's prompt has no such words.
 pub(crate) fn allowed_line(you: &str, t: &Trusted) -> String {
     let mut parts: Vec<String> = t.servers.iter()
         .map(|s| if s == gizai_core::cli_tools::BROWSER { "the browser".to_string() } else { format!("the {s} server") }).collect();
