@@ -275,6 +275,18 @@ select.chip { appearance: none; padding-right: 26px; background-image: url("data
 .cli-list .cli-edit label { display: grid; gap: 4px; color: var(--text-2); }
 .cli-list .cli-edit .wide { grid-column: 1 / -1; }
 .cli-list .cli-edit .cl-actions { grid-column: 1 / -1; justify-content: flex-end; }
+/* Settings → Coding CLIs (HT-15, Figma frames 05 and 06): a group per CLI, its accounts as rows, and Add another account */
+.cli-list .cli-group { display: grid; border: 1px solid var(--line); border-radius: var(--radius-l); overflow: hidden; }
+.cli-list .cli-head { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; }
+.cli-list .cli-head .badge.ok, .cli-list .cli-head .cl-connect { margin-left: auto; }
+.cli-list .cli-group ul { border-top: 1px solid var(--line); }
+.cli-list .cli-group li { padding: 8px 12px 8px 36px; }
+.cli-list .cli-group li:last-child { border-bottom: 0; }
+.cli-list .cli-group li.cli-found { padding-left: 12px; }
+.cli-list .cl-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cli-list .cl-on { font-size: var(--fs-xs); white-space: nowrap; }
+.cli-list .cl-add { justify-self: start; margin: 4px 12px 8px 28px; }
+.cli-list .cli-group .cli-edit { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 12px 12px 36px; }
 .file { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); color: var(--text); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .file:hover { border-color: var(--line-2); }
 .file .ext { display: grid; place-items: center; width: 32px; height: 34px; flex: none; border-radius: var(--radius-s); background: var(--selected); font-size: 9.5px; font-weight: 700; color: var(--text-2); }

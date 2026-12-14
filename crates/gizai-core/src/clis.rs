@@ -1,6 +1,8 @@
-//! The coding CLIs agents run on (Settings → Coding CLIs): Claude Code, and the ones you add, such as Codex, Gemini,
-//! any other program, or a second account of one with its own environment (CLAUDE_CONFIG_DIR, CODEX_HOME). An agent's
-//! `adapter` is the id of its CLI.
+//! The coding CLIs agents run on (Settings → Coding CLIs): Claude Code, and the ones you add, such as Codex, Gemini or
+//! any other program, and more accounts of one. An account added since HT-15 is the command you type to start it
+//! (`claude2`: an alias, a function or a script), run through your own shell (`shell`); one added before keeps its
+//! program and its environment lines (CLAUDE_CONFIG_DIR, CODEX_HOME) and runs as it did. An agent's `adapter` is the
+//! id of its CLI.
 use serde::{Deserialize, Serialize};
 
 use crate::db::Db;
@@ -27,11 +29,16 @@ pub struct Cli {
     /// claude_code | codex | gemini | other
     pub kind: String,
     /// The program: a path, or a name found in your login shell's PATH. For the built-in Claude Code, empty = found when needed.
+    /// With `shell`: the command you type, as you type it (`claude2`, `~/bin/claude-work`), one line.
     pub command: String,
     /// NAME=value, e.g. CLAUDE_CONFIG_DIR=~/.claude-2; `~` and `$HOME` are expanded when it runs.
     pub env: Vec<String>,
     /// Other only: its arguments. `{prompt}` is the prompt (without it, the prompt goes in on stdin), `{model}` the agent's model.
     pub args: String,
+    /// HT-15: `command` is what you type, started through your own shell, so an alias, a function or a script works
+    /// (`gizai_agents::typed`). Settings tries it once before it saves it. False: `command` is a program, started
+    /// directly, as before HT-15.
+    pub shell: bool,
 }
 
 /// The built-in Claude Code.
@@ -91,7 +98,11 @@ fn clean(c: Cli) -> Result<Cli> {
         return Err(Error::Invalid(format!("a CLI is Claude Code, Codex, Gemini or Other, not {kind}")));
     }
     let command = c.command.trim().to_string();
-    if command.is_empty() {
+    if c.shell {
+        if let Some(why) = typed_command_problem(&command) {
+            return Err(Error::Invalid(format!("{name}: {why}")));
+        }
+    } else if command.is_empty() {
         return Err(Error::Invalid(format!("give {name} its program, like codex or /usr/local/bin/codex")));
     }
     let mut env = vec![];
@@ -103,7 +114,32 @@ fn clean(c: Cli) -> Result<Cli> {
     }
     let args = if kind == "other" { c.args.trim().to_string() } else { String::new() };
     let id = if c.id.trim().is_empty() { ids::new_id() } else { c.id.trim().to_string() };
-    Ok(Cli { id, name, kind, command, env, args })
+    Ok(Cli { id, name, kind, command, env, args, shell: c.shell })
+}
+
+/// The longest command you type that an account takes.
+pub const MAX_TYPED: usize = 500;
+
+/// Why a command you type can't be an account's: empty, more than one line, or longer than `MAX_TYPED` (the same rule as
+/// `gizai_agents::typed::command_problem`; gizai-core doesn't depend on gizai-agents).
+pub fn typed_command_problem(command: &str) -> Option<String> {
+    if command.is_empty() {
+        return Some("give the command you type to start it, like claude2".into());
+    }
+    if command.contains(['\n', '\r', '\0']) {
+        return Some("the command you type is one line".into());
+    }
+    (command.chars().count() > MAX_TYPED).then(|| format!("the command you type is at most {MAX_TYPED} characters"))
+}
+
+/// What runs on each CLI (Settings → Coding CLIs): (the CLI's id, an agent's actor id and name) for every agent, an agent
+/// without its own CLI on the built-in Claude Code, by name.
+pub fn agents_on(db: &Db) -> Result<Vec<(String, String, String)>> {
+    db.read(|c| {
+        let mut st = c.prepare("SELECT g.adapter, a.id, a.name FROM agent_configs g JOIN actors a ON a.id = g.actor_id WHERE a.deleted_at IS NULL ORDER BY a.name")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, Option<String>>(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows.into_iter().map(|(cli, id, name)| (cli.filter(|c| !c.trim().is_empty()).unwrap_or_else(|| CLAUDE_CODE.into()), id, name)).collect())
+    })
 }
 
 /// Saves the CLIs added in Settings (the built-in Claude Code is left out: its program is a setting of its own). New ones
@@ -132,6 +168,12 @@ pub(crate) fn save_in(w: &crate::db::Writer, clis: Vec<Cli>) -> Result<Vec<Cli>>
     let out = clean_all(clis)?;
     settings::set_in(w, KEY, &out)?;
     Ok(out)
+}
+
+/// Whether `save` would take these CLIs as they are (names, kinds, commands, environment lines), without saving them or
+/// asking which agents run on the ones that go.
+pub fn check(clis: &[Cli]) -> Result<()> {
+    clean_all(clis.to_vec()).map(|_| ())
 }
 
 /// The CLIs added in Settings, cleaned, the built-in Claude Code left out; two with one name are refused.

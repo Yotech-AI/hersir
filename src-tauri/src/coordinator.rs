@@ -79,7 +79,7 @@ pub(crate) fn prepare(st: &AppState, thread: &ChatThread, project_id: &str, bin_
     if core_clis::chat_problem(&cli).is_some() {
         return Err(format!("{} runs on {}: a Coordinator needs a Claude Code CLI (agent settings → Runs on)", agent.name, cli.name));
     }
-    let bin = crate::clis::spec(st, &cli, bin_override)?;
+    let bin = crate::clis::launch(st, &cli, bin_override)?;
     let shim = st.mcp_shim.clone().filter(|p| p.is_file())
         .ok_or("The hersir-mcp helper is missing next to Hersir: rebuild with scripts/run.sh")?;
     Ok(Plan { agent, cli, bin, shim, project: Some(project) })

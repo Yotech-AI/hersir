@@ -1,8 +1,14 @@
 //! Settings → Coding CLIs: the programs agents run on (Claude Code, Codex, Gemini, others, more accounts of one), whether
-//! each is found, finding the ones installed, and what a run of an agent starts (`spec`).
+//! each is found, finding the ones installed, and what a run of an agent starts (`spec`, `launch`). HT-15: an account
+//! that is the command you type (`Cli::shell`) starts through your own shell (`gizai_agents::typed`), and is tried once
+//! with `--version` before it is saved (`save`); Settings shows what that try found (`CliStatus::version`, `problem`).
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use gizai_agents::cli::{CliSpec, Kind};
+use gizai_agents::typed::Typed;
 use gizai_core::clis::{self as core_clis, Cli};
 use serde::Serialize;
 
@@ -17,6 +23,13 @@ pub struct CliStatus {
     /// As Settings shows it: `~/…` (on Windows `~\…`) in your home folder.
     pub path: Option<String>,
     pub problem: Option<String>,
+    /// HT-15: what the CLI printed for `--version` when an account that is the command you type was tried (`try_typed`);
+    /// None for one that is a program, or that didn't start (then `problem` says what the shell said).
+    pub version: Option<String>,
+    /// What runs on it: the chat with the Chief (its Runs on, else the Chief's own CLI) ...
+    pub chief: bool,
+    /// ... and the other agents, by name.
+    pub agents: Vec<String>,
 }
 
 fn home() -> String {
@@ -41,7 +54,15 @@ pub fn resolve_program(command: &str, path: &std::ffi::OsStr) -> Option<PathBuf>
     std::env::split_paths(path).map(|d| d.join(&c)).find(|p| crate::runs::executable(p))
 }
 
-fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr) -> CliStatus {
+fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliStatus {
+    let (chief, agents) = on.of(&cli.id);
+    if cli.shell {
+        let (version, problem) = match try_typed(&cli, path, false) {
+            Ok(v) => (Some(v).filter(|v| !v.is_empty()), git_bash_problem(&cli, path)),
+            Err(said) => (None, Some(format!("`{}` didn't start: {said}", cli.command.trim()))),
+        };
+        return CliStatus { path: None, problem, version, chief, agents, cli };
+    }
     let found = if cli.id == core_clis::CLAUDE_CODE {
         crate::runs::claude_bin(st, None).ok()
     } else {
@@ -52,7 +73,80 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr) -> CliStatus {
         None if cli.command.trim().is_empty() => Some(format!("{} not found: set its program", cli.name)),
         None => Some(format!("{} not found", cli.command.trim())),
     };
-    CliStatus { path: found.map(|p| shown(&p, &home())), problem, cli }
+    CliStatus { path: found.map(|p| shown(&p, &home())), problem, version: None, chief, agents, cli }
+}
+
+/// What runs on each CLI: the chat with the Chief and the other agents (`CliStatus::chief`, `agents`).
+#[derive(Default)]
+struct RunsOn {
+    chief: Option<String>,
+    agents: Vec<(String, String)>,
+}
+
+impl RunsOn {
+    fn read(st: &AppState) -> RunsOn {
+        let lead = gizai_core::team::chat_agent(&st.db).ok().flatten();
+        let chief = lead.as_ref().and_then(|a| {
+            let thread = gizai_core::chat::main_thread_id(&st.db).ok().flatten().and_then(|id| gizai_core::chat::get_thread(&st.db, &id).ok());
+            match thread {
+                Some(t) => gizai_core::chat::runs_on(&st.db, &t, a.adapter.as_deref()).ok(),
+                None => core_clis::get(&st.db, a.adapter.as_deref().unwrap_or_default()).ok(),
+            }.map(|c| c.id)
+        });
+        let lead_id = lead.map(|a| a.actor_id);
+        let agents = core_clis::agents_on(&st.db).unwrap_or_default().into_iter()
+            .filter(|(_, id, _)| Some(id) != lead_id.as_ref()).map(|(cli, _, name)| (cli, name)).collect();
+        RunsOn { chief, agents }
+    }
+
+    fn of(&self, cli: &str) -> (bool, Vec<String>) {
+        (self.chief.as_deref() == Some(cli), self.agents.iter().filter(|(c, _)| c == cli).map(|(_, n)| n.clone()).collect())
+    }
+}
+
+/// How long a try's result is kept: one that started for `TRIED_OK`, one that didn't for `TRIED_FAILED` (you may be fixing
+/// your startup file just then). Saving an account tries it again in any case.
+const TRIED_OK: Duration = Duration::from_secs(10 * 60);
+const TRIED_FAILED: Duration = Duration::from_secs(30);
+
+/// The tries of the last while, by the shell, command and environment they ran with.
+static TRIED: Mutex<Option<HashMap<String, (Instant, Result<String, String>)>>> = Mutex::new(None);
+
+/// An account that is the command you type, with the shell it runs in (`typed::shell_for`, with `path`); None for one that
+/// is a program.
+pub fn typed(cli: &Cli, path: &std::ffi::OsStr) -> Option<Typed> {
+    cli.shell.then(|| {
+        let (shell, shell_args) = gizai_agents::typed::shell_for(path);
+        Typed { shell, shell_args, command: cli.command.trim().to_string() }
+    })
+}
+
+/// What an account that is the command you type gets on top of Hersir's environment: its own lines, then your login
+/// shell's PATH (`path`) when they set none, as a CLI other than Claude Code gets (`spec`).
+fn typed_env(cli: &Cli, path: &std::ffi::OsStr) -> Vec<(String, String)> {
+    let mut env = core_clis::env_pairs(cli, &home());
+    if !env.iter().any(|(k, _)| k == "PATH") {
+        env.push(("PATH".into(), path.to_string_lossy().into_owned()));
+    }
+    env
+}
+
+/// Tries an account that is the command you type once with `--version` (`Typed::try_once`), in your home folder: Ok with
+/// what it printed, else Err with what the shell said. A try of the last while (`TRIED_OK`, `TRIED_FAILED`) counts, unless
+/// `fresh`. Blocks for as long as the shell and the CLI take: call it off the async threads.
+pub fn try_typed(cli: &Cli, path: &std::ffi::OsStr, fresh: bool) -> Result<String, String> {
+    let Some(t) = typed(cli, path) else { return Ok(String::new()) };
+    let env = typed_env(cli, path);
+    let key = format!("{}\n{}\n{}\n{}", t.shell.display(), t.command, cli.kind, cli.env.join("\n"));
+    if !fresh && let Some((at, got)) = TRIED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().get(&key)
+        && at.elapsed() < if got.is_ok() { TRIED_OK } else { TRIED_FAILED } {
+        return got.clone();
+    }
+    let home = PathBuf::from(home());
+    let cwd = if home.is_dir() { home } else { std::env::temp_dir() };
+    let got = t.try_once(&env, Kind::parse(&cli.kind), &cwd);
+    TRIED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(key, (Instant::now(), got.clone()));
+    got
 }
 
 /// `p` with your home folder as `~`, as the app shows paths elsewhere (`gizai_core::folders::Places::show`).
@@ -86,15 +180,43 @@ pub fn list(st: &AppState) -> Result<Vec<CliStatus>, String> {
     list_in(st, &crate::runs::command_path())
 }
 
-/// `list` with the programs looked up in `path`.
+/// `list` with the programs looked up in `path`. The accounts that are the command you type and weren't tried in the last
+/// while are tried side by side first.
 fn list_in(st: &AppState, path: &std::ffi::OsStr) -> Result<Vec<CliStatus>, String> {
     let all = core_clis::list(&st.db).map_err(|e| e.to_string())?;
-    Ok(all.into_iter().map(|c| status(st, c, path)).collect())
+    std::thread::scope(|s| {
+        for c in all.iter().filter(|c| c.shell) {
+            s.spawn(move || { let _ = try_typed(c, path, false); });
+        }
+    });
+    let on = RunsOn::read(st);
+    Ok(all.into_iter().map(|c| status(st, c, path, &on)).collect())
 }
 
 /// Saves the CLIs added in Settings; returns the full list as `list` does, with your login shell's PATH read again, so
 /// a CLI installed a moment ago is found.
+///
+/// HT-15: an account that is the command you type and is new, or has another command, kind or environment lines than
+/// before, is tried first (`try_typed`, side by side): one that doesn't start is refused with what the shell said, and
+/// nothing is saved.
 pub fn save(st: &AppState, clis: Vec<Cli>) -> Result<Vec<CliStatus>, String> {
+    let old = core_clis::list(&st.db).map_err(|e| e.to_string())?;
+    let changed: Vec<&Cli> = clis.iter().filter(|c| c.shell).filter(|c| {
+        !old.iter().any(|o| !c.id.trim().is_empty() && o.id == c.id.trim() && o.shell && o.command.trim() == c.command.trim()
+                           && o.kind == c.kind.trim() && o.env == c.env)
+    }).collect();
+    if !changed.is_empty() {
+        // the command and the name as they would be saved; an empty one is refused there with its own words
+        core_clis::check(&clis).map_err(|e| e.to_string())?;
+        let path = crate::runs::fresh_command_path();
+        let tried: Vec<(&Cli, Result<String, String>)> = std::thread::scope(|s| {
+            let all: Vec<_> = changed.iter().map(|c| (*c, s.spawn(|| try_typed(c, &path, true)))).collect();
+            all.into_iter().map(|(c, h)| (c, h.join().unwrap_or_else(|_| Err("the try stopped".into())))).collect()
+        });
+        if let Some((c, Err(said))) = tried.into_iter().find(|(_, r)| r.is_err()) {
+            return Err(format!("{}: `{}` didn't start, so it isn't saved. {said}", c.name.trim(), c.command.trim()));
+        }
+    }
     core_clis::save(&st.db, clis).map_err(|e| e.to_string())?;
     st.runs.forget_models();
     list_in(st, &crate::runs::fresh_command_path())
@@ -133,7 +255,7 @@ fn find_in(have: &[Cli], path: &std::ffi::OsStr) -> Vec<Cli> {
         .filter_map(|(program, kind, name, args)| {
             let found = resolve_program(program, path)?;
             Some(Cli { id: String::new(), name: name.to_string(), kind: kind.to_string(), command: found.display().to_string(),
-                       env: vec![], args: args.to_string() })
+                       env: vec![], args: args.to_string(), shell: false })
         })
         .collect()
 }
@@ -150,8 +272,26 @@ pub fn codex_at_first_start() -> Option<Cli> {
 
 /// What a run on `cli` starts: its kind, program, environment and arguments. `bin_override` replaces the program (tests).
 /// A CLI other than Claude Code also gets your login shell's PATH, since many are Node programs that need `node` on it.
+/// For an account that is the command you type, `bin` is your shell, and what starts is `launch`'s `typed`.
 pub fn spec(st: &AppState, cli: &Cli, bin_override: Option<String>) -> Result<CliSpec, String> {
+    Ok(launch(st, cli, bin_override)?.spec)
+}
+
+/// What a run on `cli` starts (`spec`), and for an account that is the command you type, that command with the shell it
+/// runs in, to set as the run's `Exec::typed` (`ClaudeArgs::typed`). With `bin_override` (tests) the program starts
+/// directly, as before.
+pub struct Launch {
+    pub spec: CliSpec,
+    pub typed: Option<Typed>,
+}
+
+pub fn launch(st: &AppState, cli: &Cli, bin_override: Option<String>) -> Result<Launch, String> {
     let kind = Kind::parse(&cli.kind).ok_or_else(|| format!("{} is of an unknown kind {}", cli.name, cli.kind))?;
+    if cli.shell && bin_override.is_none() {
+        let path = crate::runs::command_path();
+        let typed = typed(cli, &path).ok_or("not an account that is the command you type")?;
+        return Ok(Launch { spec: CliSpec { kind, bin: typed.shell.clone(), env: typed_env(cli, &path), args: cli.args.clone() }, typed: Some(typed) });
+    }
     let mut env = core_clis::env_pairs(cli, &home());
     let bin = if cli.id == core_clis::CLAUDE_CODE {
         crate::runs::claude_bin(st, bin_override)?
@@ -166,7 +306,7 @@ pub fn spec(st: &AppState, cli: &Cli, bin_override: Option<String>) -> Result<Cl
         }
         bin.ok_or_else(|| format!("{} not found ({}): set its program in Settings → Coding CLIs", cli.name, cli.command))?
     };
-    Ok(CliSpec { kind, bin, env, args: cli.args.clone() })
+    Ok(Launch { spec: CliSpec { kind, bin, env, args: cli.args.clone() }, typed: None })
 }
 
 /// The CLI an agent runs on (its `adapter`; none = Claude Code).
