@@ -231,7 +231,8 @@ mod running {
     }
 
     /// A fake Claude Code: its init line, one Edit of `file`, then it waits until it is stopped. The model list comes from
-    /// the fixtures, as fake-claude.sh gives it.
+    /// the fixtures, as fake-claude.sh gives it. HT-19: a card's run sends its prompt as one stream-json line and keeps stdin
+    /// open (`--permission-prompt-tool stdio`), so it reads only that line.
     fn fake_cli(dir: &Path, name: &str, file: &str) -> String {
         let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fixtures");
         let init = json!({"type": "system", "subtype": "init", "session_id": "S1", "model": "claude-opus-5-5", "tools": ["Edit"]});
@@ -239,8 +240,9 @@ mod running {
             "input": {"file_path": file}}]}, "session_id": "S1"});
         let path = dir.join(name);
         write_script(&path, &format!(
-            "#!/bin/sh\ncase \" $* \" in *\" --input-format stream-json \"*) read -r _; cat '{fixtures}/models-init.jsonl'; cat > /dev/null; exit 0 ;; esac\n\
-             cat > /dev/null\nprintf '%s\\n' '{init}' '{edit}'\nexec perl -e 'sleep 600'\n"));
+            "#!/bin/sh\ncase \" $* \" in *\" --permission-prompt-tool stdio \"*) read -r _ ;;\n\
+             *\" --input-format stream-json \"*) read -r _; cat '{fixtures}/models-init.jsonl'; cat > /dev/null; exit 0 ;;\n\
+             *) cat > /dev/null ;; esac\nprintf '%s\\n' '{init}' '{edit}'\nexec perl -e 'sleep 600'\n"));
         path.to_str().unwrap().to_string()
     }
 

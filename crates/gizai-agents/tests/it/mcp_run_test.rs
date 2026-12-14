@@ -265,8 +265,11 @@ fn claude() -> CliSpec {
     CliSpec { kind: Kind::ClaudeCode, bin: "/bin/fake".into(), env: vec![], args: String::new() }
 }
 
+// HT-19: a Claude Code task run goes on your CLI's own setup: the MCP servers of your settings and the project's, so no
+// --strict-mcp-config, no run config of the agent's servers, no allowed tools of Hersir's and no MCP tools refused. Only the
+// read folder's deny rules stay. (Before HT-19 this test checked --strict-mcp-config, the config and the tools off.)
 #[test]
-fn a_claude_code_task_run_gets_strict_mcp_config_its_config_and_the_tools_off_refused() {
+fn a_claude_code_task_run_gets_no_strict_mcp_config_no_config_and_no_mcp_tool_rules() {
     let run = TaskRun {
         prompt: "Do the card".into(), session_id: "S-1".into(),
         allowed_tools: strings(&["Bash(git status:*)", "mcp__otus", "mcp__docs__search"]),
@@ -274,19 +277,21 @@ fn a_claude_code_task_run_gets_strict_mcp_config_its_config_and_the_tools_off_re
         folders: vec![RunFolder { path: "/home/me/shared".into(), change: false }],
         ..Default::default()
     };
-    let argv = cli::task_exec(&claude(), &run).args;
-    assert!(argv.contains(&"--strict-mcp-config".to_string()), "{argv:?}");
-    assert_eq!(values(&argv, "--mcp-config"), ["/data/runs/r1.mcp.json"], "{argv:?}");
-    assert_eq!(values(&argv, "--allowedTools"), ["Bash(git status:*)", "mcp__otus", "mcp__docs__search"]);
-    assert_eq!(values(&argv, "--disallowedTools"), ["Edit(//home/me/shared/**)", "Write(//home/me/shared/**)", "mcp__docs__delete_page"],
-               "the read folder's deny rules, then the MCP tools switched off");
+    let exec = cli::task_exec(&claude(), &run);
+    let argv = &exec.args;
+    assert!(!argv.contains(&"--strict-mcp-config".to_string()), "{argv:?}");
+    assert!(!argv.contains(&"--mcp-config".to_string()) && !argv.iter().any(|a| a.contains("r1.mcp.json")), "{argv:?}");
+    assert_eq!(exec.mcp_config, None, "no run config to clean up");
+    assert!(!argv.iter().any(|a| a.starts_with("--allowedTools")), "{argv:?}");
+    assert_eq!(values(argv, "--disallowedTools"), ["Edit(//home/me/shared/**)", "Write(//home/me/shared/**)"],
+               "the read folder's deny rules only, no MCP tools switched off");
     assert!(!argv.iter().any(|a| a.contains("Do the card")), "the prompt goes on stdin");
 }
 
 #[test]
-fn a_claude_code_task_run_without_servers_gets_strict_mcp_config_and_no_config() {
+fn a_claude_code_task_run_without_servers_gets_no_strict_mcp_config_and_no_config() {
     let argv = cli::task_exec(&claude(), &TaskRun { prompt: "p".into(), session_id: "S-1".into(), ..Default::default() }).args;
-    assert!(argv.contains(&"--strict-mcp-config".to_string()), "no MCP servers from the user's or the repo's settings: {argv:?}");
+    assert!(!argv.contains(&"--strict-mcp-config".to_string()), "the MCP servers of your settings and the project's: {argv:?}");
     assert!(!argv.contains(&"--mcp-config".to_string()), "{argv:?}");
     assert!(!argv.iter().any(|a| a.starts_with("--disallowedTools")), "{argv:?}");
 }

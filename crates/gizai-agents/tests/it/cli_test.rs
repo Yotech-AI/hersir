@@ -51,10 +51,17 @@ fn claude_code_runs_as_before_with_its_accounts_environment() {
     // GA-85: then Claude Code's own memory off, after the account's lines
     assert_eq!(e.env, vec![("CLAUDE_CONFIG_DIR".to_string(), "/home/u/.claude-2".to_string()),
                            ("CLAUDE_CODE_DISABLE_AUTO_MEMORY".to_string(), "1".to_string())]);
-    assert_eq!(e.stdin, "Do the card", "the prompt goes in on stdin");
+    // HT-19: it asks before a tool its settings don't allow, so the prompt goes in on stdin as Claude Code's stream-json input
+    assert_eq!(e.stdin, gizai_agents::claude::user_message("Do the card"), "the prompt goes in on stdin");
+    assert!(e.answers, "stdin stays open for the answers");
     let a = e.args.join(" ");
-    for want in ["-p", "--session-id S-1", "--permission-mode acceptEdits", "--disable-slash-commands", r#"{"disableAllHooks":true}"#, "--model opus", "--effort max"] {
+    for want in ["-p", "--session-id S-1", "--permission-mode acceptEdits", "--setting-sources user,project,local", "--model opus", "--effort max",
+                 "--input-format stream-json --permission-prompt-tool stdio"] {
         assert!(a.contains(want), "{want} missing in {a}");
+    }
+    // HT-19: on your CLI's own setup, so your hooks, skills and slash commands come with it
+    for gone in ["--disable-slash-commands", "disableAllHooks", "--strict-mcp-config"] {
+        assert!(!a.contains(gone), "{gone} in {a}");
     }
 }
 

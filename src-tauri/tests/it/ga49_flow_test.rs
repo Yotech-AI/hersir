@@ -48,10 +48,13 @@ fn answering_fake(dir: &Path) -> String {
     let path = dir.join("answering-claude.sh");
     write_script(&path, &format!(r#"#!/usr/bin/env bash
 fx='{FIXTURES}'
-case " $* " in *" --input-format stream-json "*)
+# HT-19: a card's run sends its prompt as one stream-json line and keeps stdin open (--permission-prompt-tool stdio); the
+# markers below read the same in that line
+case " $* " in *" --permission-prompt-tool stdio "*) IFS= read -r prompt ;;
+*" --input-format stream-json "*)
   IFS= read -r _r; cat "$fx/models-init.jsonl"; cat > /dev/null; exit 0 ;;
+*) prompt="$(cat)" ;;
 esac
-prompt="$(cat)"
 out=ready_for_testing
 case "$prompt" in
   *FAKE_ANSWER=qa_pass*) out=qa_pass ;;

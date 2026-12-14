@@ -5,7 +5,9 @@
 // preview served on a free block of ports, the Screenshots section in its prompt and GIZAI_PREVIEW_* in its environment;
 // at its end the preview's whole tree ends and the pictures it saved go onto the card. With fake Claude Codes
 // (fake-claude-shots.sh), a fake npx and a stand-in browser program that never runs, and a small node server as the
-// project's preview: never the real Claude Code, npx, Chrome DevTools MCP or a browser.
+// project's preview: never the real Claude Code, npx, Chrome DevTools MCP or a browser. HT-19: no run has Hersir's browser
+// any more, so none gets the preview or its screenshots (`ht19_no_run_gets_a_preview_or_screenshots`); the tests of that
+// path are ignored until its code goes.
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -363,7 +365,22 @@ fn two_shots(set: &ScreenshotSet) {
     assert!(set.left_out.is_empty(), "{:?}", set.left_out);
 }
 
+/// HT-19: a Claude Code card run goes on your CLI's own setup and has no browser of Hersir's (Jefsev, 14 Dec: Claude Code
+/// runs take no screenshots before Review), and Codex and Gemini never had it. So an agent with the browser and Take
+/// screenshots on, in a project with a Preview command and screenshots on, gets no preview, no Screenshots section and no
+/// GIZAI_PREVIEW_*, and nothing goes onto the card. The tests of the preview and its screenshots above and below are
+/// ignored until the code goes.
 #[tokio::test]
+async fn ht19_no_run_gets_a_preview_or_screenshots() {
+    let t = setup(None);
+    t.project(&t.node_preview("shots"), None, Some(true));
+    t.run_without_section("the browser, Take screenshots, a Preview command and screenshots on").await;
+    t.project(&t.node_preview(""), Some(10), Some(true));
+    t.run_without_section("again, with a Start time").await;
+}
+
+#[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn a_run_with_the_browser_and_a_preview_command_gets_its_preview_and_its_screenshots_go_onto_the_card() {
     let t = setup(None);
     t.project(&t.node_preview(""), None, None);
@@ -478,6 +495,7 @@ async fn an_agent_without_the_browser_or_its_take_screenshot_gets_no_screenshots
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn a_card_or_project_with_screenshots_off_gets_no_screenshots_section_and_the_cards_switch_wins() {
     let t = setup(Some((48900, 48999)));
     t.project(&t.node_preview(""), None, None);
@@ -505,6 +523,7 @@ async fn a_card_or_project_with_screenshots_off_gets_no_screenshots_section_and_
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn a_preview_that_never_answers_lets_the_run_start_without_screenshots_and_is_ended() {
     let t = setup(Some((48000, 48099)));
     let pidfile = t.tmp.path().join("sleep.pid");
@@ -547,6 +566,7 @@ async fn a_preview_that_never_answers_lets_the_run_start_without_screenshots_and
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn a_preview_that_ends_before_it_answers_lets_the_run_start_without_screenshots() {
     let t = setup(Some((49000, 49099)));
     t.project("echo 'cannot find module vite'; exit 3", Some(60), None);
@@ -566,6 +586,7 @@ async fn a_preview_that_ends_before_it_answers_lets_the_run_start_without_screen
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn three_runs_at_once_each_get_a_block_of_ports_of_their_own() {
     let t = setup(Some((48100, 48299)));
     t.project(&t.node_preview(""), None, None);
@@ -608,6 +629,7 @@ async fn three_runs_at_once_each_get_a_block_of_ports_of_their_own() {
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn a_run_stopped_at_its_time_limit_keeps_its_screenshots_and_its_preview_ends() {
     let t = setup(Some((48300, 48399)));
     // the preview saves the pictures itself: a run stopped at once can't
@@ -633,6 +655,7 @@ async fn a_run_stopped_at_its_time_limit_keeps_its_screenshots_and_its_preview_e
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn a_run_stopped_by_stop_keeps_the_screenshots_it_saved_and_its_preview_ends() {
     let t = setup(Some((48400, 48499)));
     t.project(&t.node_preview(""), None, None);
@@ -656,6 +679,7 @@ async fn a_run_stopped_by_stop_keeps_the_screenshots_it_saved_and_its_preview_en
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn a_run_stopped_because_gizai_quits_keeps_no_screenshots_but_its_preview_still_ends() {
     let t = setup(Some((48500, 48599)));
     t.project(&t.node_preview(""), None, None);
@@ -673,6 +697,7 @@ async fn a_run_stopped_because_gizai_quits_keeps_no_screenshots_but_its_preview_
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn as_gizai_exits_kill_all_ends_a_live_runs_preview_at_once() {
     let t = setup(Some((49700, 49799)));
     // a preview that ignores SIGTERM: the run's own end would take 3 s to kill it, kill_all doesn't wait
@@ -696,6 +721,7 @@ async fn as_gizai_exits_kill_all_ends_a_live_runs_preview_at_once() {
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn a_preview_that_ignores_sigterm_is_killed_three_seconds_later() {
     let t = setup(Some((49600, 49699)));
     t.project(&t.node_preview("stubborn"), None, None);
@@ -714,6 +740,7 @@ async fn a_preview_that_ignores_sigterm_is_killed_three_seconds_later() {
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn a_port_something_else_listens_on_is_skipped_for_the_next_block_of_ten() {
     let t = setup(Some((49100, 49199)));
     // something else already listens on the range's first port (bound by this test, or by whatever holds it)
@@ -730,6 +757,7 @@ async fn a_port_something_else_listens_on_is_skipped_for_the_next_block_of_ten()
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn without_a_free_block_of_ports_the_run_starts_without_a_preview_and_says_why() {
     let t = setup(Some((49200, 49229)));
     // each block's first port is taken
@@ -753,6 +781,7 @@ async fn without_a_free_block_of_ports_the_run_starts_without_a_preview_and_says
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn a_continued_run_gets_its_preview_and_its_own_set_too() {
     let t = setup(Some((49300, 49399)));
     t.project(&t.node_preview(""), None, None);
@@ -812,6 +841,7 @@ async fn hanging_run(t: &T) -> (String, tokio::task::JoinHandle<RunSummary>, u16
 }
 
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn after_a_crash_gizai_starting_again_ends_the_preview_a_run_left_running() {
     let t = setup(Some((49400, 49499)));
     t.project(&t.node_preview(""), None, None);
@@ -831,6 +861,7 @@ async fn after_a_crash_gizai_starting_again_ends_the_preview_a_run_left_running(
 // that leads its group (bash) into <worktree>/web (`end_orphan_group` compares that process's folder with the worktree:
 // src-tauri/src/lib.rs:280 → crates/gizai-agents/src/process.rs:120).
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn after_a_crash_a_preview_whose_command_changed_folder_is_ended() {
     let t = setup(Some((49500, 49599)));
     t.commit_folder("web");
@@ -859,6 +890,7 @@ its group's leader {leader} works in {leader_cwd:?}, not in the worktree {}", wt
 /// preview's scope, ends with the run, and the run's log names it once. Without a user session it says so and passes.
 #[cfg(target_os = "linux")]
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn in_the_slice_what_the_preview_left_in_a_group_of_its_own_ends_with_the_run_and_its_log_names_it() {
     use gizai_agents::run_memory::{GB, Slice, slice_name};
     struct Own(Slice);
@@ -898,6 +930,7 @@ async fn in_the_slice_what_the_preview_left_in_a_group_of_its_own_ends_with_the_
 /// so and passes.
 #[cfg(target_os = "linux")]
 #[tokio::test]
+#[ignore = "HT-19: no run has Hersir's browser, so none starts a preview or takes screenshots before Review (Jefsev, 14 Dec); see ht19_no_run_gets_a_preview_or_screenshots"]
 async fn in_the_slice_the_preview_starts_in_a_scope_with_memory_per_run_and_no_memory_high() {
     use gizai_agents::run_memory::{GB, Slice, slice_name};
     struct Own(Slice);

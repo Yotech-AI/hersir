@@ -150,6 +150,17 @@ pub fn not_connected(name: &str, status: &str) -> Option<String> {
     }
 }
 
+/// HT-19: the same for a server of your own Claude Code settings, which a card's run loads (`ClaudeArgs::own_setup`):
+/// Claude Code starts it and signs in to it, so the note says where Claude Code shows why.
+pub fn own_not_connected(name: &str, status: &str) -> Option<String> {
+    match status {
+        "connected" => None,
+        "needs-auth" | "pending" => claude_code_not_connected(name, status),
+        "" | "failed" => Some(format!("{name}: failed to connect, so this run goes without it. In a terminal, run claude and type /mcp to see why.")),
+        other => Some(format!("{name}: {other}, so this run goes without it. In a terminal, run claude and type /mcp to see why.")),
+    }
+}
+
 /// The same for a server Claude Code signs in to (Settings → MCP servers → Who signs in): needs-auth means Claude Code isn't
 /// signed in to it in this run's account, so the note says how to sign Claude Code in, not Gizai.
 pub fn claude_code_not_connected(name: &str, status: &str) -> Option<String> {

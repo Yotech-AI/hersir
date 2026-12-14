@@ -23,6 +23,10 @@ const EVENT_1: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":
 /// And account 2 (session 91% with a warning, weekly 35%, no Fable window).
 const EVENT_2: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1791561600,"rateLimitType":"five_hour","utilization":0.91,"unifiedWindows":{"five_hour":{"utilization":0.91,"resetsAt":1791561600},"seven_day":{"utilization":0.35,"resetsAt":1792054800}}},"session_id":"S"}"#;
 
+/// HT-19: how a fake Claude Code reads its prompt: a card's run sends it as one stream-json line and keeps stdin open
+/// (`--permission-prompt-tool stdio`), so only that line is read; any other run's stdin is read to its end.
+const READ_PROMPT: &str = "case \" $* \" in *\" --permission-prompt-tool stdio \"*) IFS= read -r _ ;; *) cat > /dev/null ;; esac\n";
+
 /// An executable script, written through a child `sh`, so this process never holds it open for writing: a program
 /// another test starts meanwhile would keep a copy of that, and running the script would fail with "Text file busy".
 fn script(dir: &Path, name: &str, body: &str) -> String {
@@ -155,8 +159,9 @@ async fn a_claude_code_run_that_hit_a_limit_is_a_reading_and_a_successful_runs_t
     let tmp = tempfile::tempdir().unwrap();
     let st = state(tmp.path());
     let repo = git_repo(tmp.path());
-    // Claude Code's answer when the account hit its weekly limit (GA-50's fixture), as a task run.
-    let hit = script(tmp.path(), "claude-hit", &format!("cat > /dev/null\ncat '{AGENTS}/fixtures/chat-limit.jsonl'\nexit 1"));
+    // Claude Code's answer when the account hit its weekly limit (GA-50's fixture), as a task run. HT-19: a card's run sends
+    // its prompt as one stream-json line and keeps stdin open (--permission-prompt-tool stdio), so each fake reads that line.
+    let hit = script(tmp.path(), "claude-hit", &format!("{READ_PROMPT}cat '{AGENTS}/fixtures/chat-limit.jsonl'\nexit 1"));
     gizai_core::settings::set(&st.db, "claude_bin", &hit).unwrap();
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
@@ -166,10 +171,9 @@ async fn a_claude_code_run_that_hit_a_limit_is_a_reading_and_a_successful_runs_t
                (None, Some("rejected"), Some("Oct 9, 5pm (Europe/Amsterdam)"), Some(s.run_id.as_str())), "reached, no number made up");
 
     // An agent that quotes a limit in a successful answer hit nothing.
-    let quote = script(tmp.path(), "claude-quote", concat!(
-        "cat > /dev/null\n",
+    let quote = script(tmp.path(), "claude-quote", &[READ_PROMPT,
         "echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"S-q\",\"model\":\"m\",\"tools\":[],\"mcp_servers\":[]}'\n",
-        "echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"The log said: You have hit your session limit · resets 3pm\\nGIZAI_RESULT: {\\\"outcome\\\":\\\"ready_for_testing\\\",\\\"summary\\\":\\\"s\\\",\\\"issues\\\":[]}\",\"total_cost_usd\":0.01,\"usage\":{\"input_tokens\":10,\"output_tokens\":2},\"num_turns\":1,\"session_id\":\"S-q\"}'"));
+        "echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"The log said: You have hit your session limit · resets 3pm\\nGIZAI_RESULT: {\\\"outcome\\\":\\\"ready_for_testing\\\",\\\"summary\\\":\\\"s\\\",\\\"issues\\\":[]}\",\"total_cost_usd\":0.01,\"usage\":{\"input_tokens\":10,\"output_tokens\":2},\"num_turns\":1,\"session_id\":\"S-q\"}'"].concat());
     gizai_core::settings::set(&st.db, "claude_bin", &quote).unwrap();
     let task2 = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let s2 = gizai_lib::runs::run_once(&st, &task2, None, None).await.unwrap();

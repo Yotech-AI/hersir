@@ -867,7 +867,8 @@ pub async fn waiting_done(st: State<'_, AppState>, card_id: String, done: String
     off(&st, move |st| crate::waiting::done(st, &card_id, &done)).await
 }
 /// HT-17 (HT-19): your answer to a question whether a tool may run under Waiting for you (`permission:<run id>:<request
-/// id>`): allow, always or deny (`waiting::answer_permission`).
+/// id>`): allow, always or deny, to the Chief's or a Coordinator's answer or an agent's run on a card
+/// (`waiting::answer_permission`).
 #[tauri::command]
 pub async fn answer_permission(st: State<'_, AppState>, run_id: String, request_id: String, answer: String) -> R<()> {
     off(&st, move |st| crate::waiting::answer_permission(st, &run_id, &request_id, &answer)).await

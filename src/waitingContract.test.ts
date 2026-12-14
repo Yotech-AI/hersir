@@ -81,3 +81,42 @@ describe("waiting()", () => {
     for (const t of ["chat_messages", "chat_threads", "pending_actions", "tasks", "runs", "projects"]) expect(READS.waiting).toContain(t);
   });
 });
+
+// HT-19 QA: answerPermission(runId, requestId, answer) calls answer_permission, registered with Tauri, that another device
+// may call as a write about its run, unless it has Board and chat only (an answer lets a run go on, as Continue does).
+describe("answerPermission (HT-19)", () => {
+  it("calls answer_permission with the run, the question and the answer", async () => {
+    invoked.length = 0;
+    for (const a of ["allow", "always", "deny"] as const) await api.answerPermission("run-1", "toolu_9", a);
+    expect(invoked).toEqual(["allow", "always", "deny"].map((answer) => ["answer_permission", { runId: "run-1", requestId: "toolu_9", answer }]));
+    expect(typesTs).toContain('export type PermissionAnswer = "allow" | "always" | "deny";');
+  });
+
+  // With HT-17 (#432) one command answers both: the Chief's or a Coordinator's question first (asks::has), otherwise
+  // the agent's run on a card (runs::answer).
+  it("is registered with Tauri, takes what api.ts sends, and goes to the Chief's answer that asks, else through runs::answer", () => {
+    const handler = /generate_handler!\[([\s\S]*?)\]\)/.exec(libRs)?.[1] ?? "";
+    expect(handler).toMatch(/commands::answer_permission\b/);
+    expect(handler.match(/commands::answer_permission\b/g)).toHaveLength(1);
+    expect(commandsRs).toContain("pub async fn answer_permission(st: State<'_, AppState>, run_id: String, request_id: String, answer: String) -> R<()>");
+    expect(commandsRs).toContain("crate::waiting::answer_permission(st, &run_id, &request_id, &answer)");
+    expect(waitingRs).toContain(
+      "    if crate::asks::has(st, run_id) {\n" +
+      "        crate::asks::answer(st, run_id, request_id, answer)\n" +
+      "    } else {\n" +
+      "        crate::runs::answer(st, run_id, request_id, answer)\n" +
+      "    }");
+  });
+
+  it("another device may call it as a write about its run, but not one with Board and chat only", () => {
+    expect(dispatchRs).toContain("write answer_permission = commands::answer_permission [st] (run_id: String, request_id: String, answer: String) @ Run(run_id);");
+    const refused = /pub const BOARD_REFUSED: &\[&str\] = &\[([\s\S]*?)\];/.exec(dispatchRs)?.[1] ?? "";
+    expect(refused).toContain('"answer_permission"');
+  });
+
+  it("a run's question is a permission entry, its id permission:<run id>:<request id>", () => {
+    expect(waitingRs).toContain('id: format!("permission:{}:{}", a.run_id, a.ask.request_id),');
+    expect(waitingRs).toContain('kind: "permission".into(),');
+    expect(waitingRs).toContain("for a in crate::runs::open_asks(st) {");
+  });
+});

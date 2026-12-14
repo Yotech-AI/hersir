@@ -8,11 +8,16 @@ itself, so only Gizai's signals to the run's process group reach them.
 Its environment holds FAKE_BROWSER_PIDS=<folder>: claude.pid goes there once the servers wait (so a test that has all three
 PIDs can Stop the run), and the servers get it too (fake-npx-browser.sh writes server.pid, helper.pid and server.ready
 there). TOOLCALLS=<n> in the prompt: once the servers are up it makes n browser tool calls (assistant tool_use lines), for
-the cap on tool calls per run."""
+the cap on tool calls per run.
+
+HT-19: a card's run goes on your CLI's own setup, without an MCP config of Hersir's, and sends its prompt as one stream-json
+line on stdin, which stays open (`--permission-prompt-tool stdio`). Without --mcp-config it starts the command servers of
+the file FAKE_BROWSER_SETTINGS names (`mcpServers`, as in your own Claude Code settings), if any."""
 import json, os, re, signal, subprocess, sys, time
 
 argv = sys.argv[1:]
-if "--input-format" in argv:
+own_setup = "--permission-prompt-tool" in argv
+if "--input-format" in argv and not own_setup:
     # Asked for the model list: answer the initialize request, then exit when stdin closes.
     sys.stdin.readline()
     sys.stdout.write(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "models-init.jsonl")).read())
@@ -20,14 +25,19 @@ if "--input-format" in argv:
     sys.stdin.read()
     sys.exit(0)
 
-prompt = sys.stdin.read()
+if own_setup:
+    first = json.loads(sys.stdin.readline())
+    content = first["message"]["content"]
+    prompt = content if isinstance(content, str) else "\n".join(c.get("text", "") for c in content if c.get("type") == "text")
+else:
+    prompt = sys.stdin.read()
 pids = os.environ.get("FAKE_BROWSER_PIDS")
 if not pids:
     print("fake-claude-browser: no FAKE_BROWSER_PIDS in the environment", file=sys.stderr)
     sys.exit(2)
 os.makedirs(pids, exist_ok=True)
 signal.signal(signal.SIGINT, lambda *_: os._exit(130))
-config = argv[argv.index("--mcp-config") + 1] if "--mcp-config" in argv else None
+config = argv[argv.index("--mcp-config") + 1] if "--mcp-config" in argv else os.environ.get("FAKE_BROWSER_SETTINGS") or None
 servers = json.load(open(config)).get("mcpServers", {}) if config else {}
 children = []
 for name, s in servers.items():

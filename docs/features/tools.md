@@ -1,6 +1,18 @@
 # Tools per agent
 
-Each agent gets the commands its role allows, the folders you give it, and the tools you switch on for it.
+Each agent gets the commands its role allows, the folders you give it, and the tools you switch on for it. An agent on Claude Code runs on your CLI's own setup instead.
+
+## Claude Code runs on your own setup
+
+A card's run on Claude Code loads your own Claude Code settings and the project's (`--setting-sources user,project,local`). Your MCP servers, hooks, skills, slash commands and allowed tools come with them. Hersir adds no tool rules of its own: only the rules that keep an agent's read folders read only.
+
+- **The permission mode.** The run gets the first `permissions.defaultMode` it finds: in the linked folder's `.claude/settings.local.json`, then its `.claude/settings.json`, then the same two in each folder above it up to your home folder, then your user settings (`~/.claude/settings.json`). With none set, it gets `acceptEdits`, so a file edit never asks.
+- **The project's local settings.** A new card's worktree gets the linked folder's `.claude/settings.local.json`, like its `vendor/` and `node_modules/`. Hersir adds `/.claude/settings.local.json` to the repository's `.git/info/exclude`, so the file is in none of the card's commits.
+- **What your settings don't allow asks.** The question waits in the chat under Waiting for you, with the agent, the card and the command: **Allow** lets the run go on, **Always allow** also asks no more for what Claude Code suggests, and **Deny** makes the agent go on without it. With no answer by the run's time limit, the run ends with `needs_decision` and the question in its summary, and the card goes on hold.
+- **QA needs `gh pr view` and `gh pr list` allowed in your CLI, or it asks.** For example, in `~/.claude/settings.json`: `"permissions": {"allow": ["Bash(gh pr view:*)", "Bash(gh pr list:*)"]}`.
+- Claude Code's own memory stays off: agents keep their notes in Hersir's Memory.
+
+The agent form's allowed commands and Tools (MCP servers, Web, the browser, built-in tools, slash commands) no longer reach a Claude Code run. Codex and Gemini runs are as before, as the sections below say.
 
 ## Off until you switch it on
 
@@ -34,21 +46,19 @@ Agents can use outside services through MCP servers, like Otus OS. Settings → 
 - It needs Node 20.19 or newer with npx, and Google Chrome or Chromium (never Brave). The form says what is missing.
 - Hersir installs none of it: `npx` fetches the pinned server, and the server starts the browser.
 
-MCP servers and the browser work on Claude Code. Codex and Gemini agents show them disabled, with why. A Gemini run starts no MCP server at all, not even one from your own Gemini settings.
+A Claude Code run has the MCP servers of your own settings, not the agent's, so it has no hidden browser of Hersir's and takes no screenshots before Review. Codex and Gemini agents show MCP servers and the browser disabled, with why. A Gemini run starts no MCP server at all, not even one from your own Gemini settings.
 
 ## Built-in tools
 
 **Built-in tools** lists what the agent's CLI offers: Hersir's catalog merged with what the CLI itself reports. For Claude Code that is its list from the agent's last run, or **Ask Claude Code again**, which starts it without a login. Each tool says what it allows and how risky it is; a few, like Read and Grep, are always on.
 
-**Slash commands and skills**, in Built-in tools, lets a Claude Code agent's task runs use your slash commands and skills, like `/design`, plugins' too.
+**Slash commands and skills**, in Built-in tools, no longer changes a run: a Claude Code run has your slash commands, skills and hooks from your own settings ([Claude Code runs on your own setup](#claude-code-runs-on-your-own-setup)).
 
-- Medium risk: they can steer the run, so switch it on only for an agent that needs one.
-- On, its runs go without `--disable-slash-commands` and get `SlashCommand` and `Skill`. Hooks stay off, and settings still come only from your user settings.
 - The Chief's chat has yours anyway, as it runs on your own Claude Code setup ([Your own Claude Code setup](chief.md#your-own-claude-code-setup)). Codex and Gemini agents show the switch disabled, with why.
 
 ## Allowed commands
 
-A new agent starts with its role's allowed commands.
+A new agent starts with its role's allowed commands. They reach Gemini runs; a Claude Code run goes by your own settings, and Codex by its sandbox.
 
 - Hersir's default list has the usual git, package manager and test commands, the read-only helpers agents use in pipes (`head`, `tail`, `wc`, `sort`, `uniq`, `cut`, `diff`, `grep`, `jq`, `pwd`, `which` and `tree`), and `sleep`, to wait between checks. The Chief gets that list.
 - Builders (Backend, Frontend, Design and your own roles) also get `git push`, `git pull`, `git fetch`, a few read-only git commands, `node`, `echo` and `printf`.
@@ -73,7 +83,7 @@ Besides its worktree, an agent can have folders of its own, each set to read or 
 
 ## The rules of a run
 
-Agent runs are headless: nobody is there to approve anything while one runs, so a command or tool call that needs approval is refused.
+A Claude Code run asks you in the chat for what your settings don't allow, and waits for your answer ([Claude Code runs on your own setup](#claude-code-runs-on-your-own-setup)). Codex and Gemini runs are headless: nobody is there to approve anything while one runs, so a command or tool call that needs approval is refused.
 
 ### A temp folder per card
 
@@ -94,15 +104,9 @@ The worktree's own `.gizai-tmp/` stays for the screenshots and the preview:
 
 ### How this run works
 
-Every task prompt, new or continued, ends with "How this run works": nobody can approve anything, the commands the agent may run (its allowed list), the shell rules of its CLI, the temp folder's path, and that Hersir pushes the branch when the run ends.
+Every task prompt, new or continued, ends with "How this run works": what the agent may run, the temp folder's path, and that Hersir pushes the branch when the run ends.
 
-For Claude Code in acceptEdits mode (the default), checked against Claude Code 2.1.289:
-
-- the command lines and file tools it allows reach only the worktree, the agent's folders and the run's temp folder: `ls /tmp`, `ls ..`, a redirect to `/tmp` and the Write tool on `/tmp` are refused, also for an allowed command. That is the command line only: a command that runs code, like `npm test`, runs the project's scripts, which can read and change anything your user can ([Commands that run code](#commands-that-run-code));
-- `$(…)`, backticks, variables such as `$TMPDIR` and heredocs with an unquoted delimiter (`<<EOF`) are refused;
-- pipes, `2>&1`, `&&` and `;` between allowed commands work, and so does a redirect to a file in the worktree.
-
-Codex and Gemini hear only what holds for them. Codex asks for nothing and its sandbox blocks what it doesn't allow; Gemini hears its allowed commands.
+Each CLI hears what holds for it. Claude Code hears that your settings and the project's decide what it may run, and that what they don't allow asks you in Hersir's chat, where the run waits for the answer. Codex hears that nobody can approve anything and that its sandbox blocks what it doesn't allow. Gemini hears that nobody can approve anything, and its allowed commands.
 
 ### Waiting in a run
 

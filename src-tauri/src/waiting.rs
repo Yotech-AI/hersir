@@ -10,7 +10,10 @@
 //!
 //! - HT-17: what the CLI of the Chief's or a Coordinator's answer asks before a tool runs that your own CLI settings don't
 //!   allow (`asks::open`): `permission`, "The Chief asks to run a command" with the command (`commands`), or "HT's
-//!   Coordinator asks to use WebFetch" with what for (`text`) and its project. HT-19 adds the agents' runs' own.
+//!   Coordinator asks to use WebFetch" with what for (`text`) and its project.
+//! - HT-19: the questions of the agents' runs whether a tool may run, which their CLI's own settings don't allow
+//!   (`runs::open_asks`): `permission`, naming the agent and the card, with the command (`commands`) or what the tool is
+//!   for (`text`).
 //!
 //! An entry's `id` says what it is, so its buttons can act on it: a Chief item is its message's id; a call that waits is
 //! `call:<pending action id>`; a card's entry is `<kind>:<card id>`; a question whether a tool may run is
@@ -169,6 +172,25 @@ pub fn ask_entry(a: &crate::asks::OpenAsk) -> Waiting {
     }
 }
 
+/// HT-19: the entry of a run's question whether a tool may run, on the card `card` (None: it is gone): "Backend Agent asks
+/// to run a command" with the command, or "QA Agent asks to use Write" with what for.
+pub fn permission_entry(a: &crate::runs::OpenAsk, card: Option<&Task>) -> Waiting {
+    let command = a.ask.command();
+    Waiting {
+        id: format!("permission:{}:{}", a.run_id, a.ask.request_id),
+        kind: "permission".into(),
+        project: card.and_then(|t| t.project_id.clone().map(|id| Named { id, name: t.project_name.clone().unwrap_or_default() })),
+        card: card.map(|t| CardRef { id: t.identifier.clone(), title: t.title.clone() }),
+        title: a.ask.title(&a.agent_name),
+        text: if command.is_some() { None } else { Some(a.ask.what()) },
+        answers: None,
+        commands: command.map(|c| vec![c]),
+        pull_request: None,
+        screenshots: None,
+        since: a.ask.since,
+    }
+}
+
 /// What waits, without asking GitHub. `calls`: with the calls that wait for Approve, which are of no project (the status bar
 /// counts per project, so it leaves them out). Blocking.
 pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
@@ -246,6 +268,11 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
     for a in crate::asks::open(st) {
         out.push(ask_entry(&a));
     }
+    // HT-19: what the agents' runs ask before a tool runs, with the card each run is on
+    for a in crate::runs::open_asks(st) {
+        let card = cards.entry(a.task_id.clone()).or_insert_with(|| tasks::get(&st.db, &a.task_id).ok()).clone();
+        out.push(permission_entry(&a, card.as_ref()));
+    }
     // the cards that need you
     for t in tasks::needs_you(&st.db, &st.you_id).map_err(|e| e.to_string())? {
         out.push(card_entry(&t));
@@ -313,9 +340,14 @@ fn round_count(sets: &[gizai_core::screenshots::ScreenshotSet]) -> u64 {
 }
 
 /// HT-17 (HT-19): your answer to a question whether a tool may run under Waiting for you (`permission:<run id>:<request
-/// id>`): `allow`, `always` or `deny`, to the live answer of the Chief's or a Coordinator's that asked (`asks::answer`).
+/// id>`): `allow`, `always` or `deny`, to the live answer of the Chief's or a Coordinator's that asked (`asks::answer`),
+/// otherwise to the agent's run on a card that asked (`runs::answer`).
 pub fn answer_permission(st: &AppState, run_id: &str, request_id: &str, answer: &str) -> Result<(), String> {
-    crate::asks::answer(st, run_id, request_id, answer)
+    if crate::asks::has(st, run_id) {
+        crate::asks::answer(st, run_id, request_id, answer)
+    } else {
+        crate::runs::answer(st, run_id, request_id, answer)
+    }
 }
 
 /// The status bar's count per project (HT-12): the entries of `waiting()` of each project, as asks (question, approval,

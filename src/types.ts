@@ -307,7 +307,9 @@ export type RunEvent =
   /** The MCP servers Claude Code's init line names, with their state (connected, failed, needs-auth). */
   | { kind: "mcp_servers"; servers: { name: string; status: string }[] }
   /** A tool call the CLI refused: it needed an approval nobody can give in a headless run. */
-  | { kind: "refused"; tool: string; input: string; reason: string };
+  | { kind: "refused"; tool: string; input: string; reason: string }
+  /** HT-19: the run asks whether a tool may run; the question waits under Waiting for you in the chat (answerPermission). */
+  | { kind: "permission_ask"; request_id: string; tool: string; input: unknown; suggestions: unknown[] };
 export type SeqEvent = { seq: number; event: RunEvent };
 /** How a run ended, from its HERSIR_RESULT line (GIZAI_RESULT before GA-434); `deployed` is the DevOps Agent's. */
 export type RunOutcome = "ready_for_testing" | "qa_pass" | "qa_fail" | "needs_decision" | "deployed" | "no_result" | "error";

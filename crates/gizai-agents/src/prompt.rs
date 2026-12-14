@@ -458,28 +458,11 @@ pub fn rules_section(r: &RunRules) -> String {
     let refused = "Nobody can approve anything during this run: a command or tool that needs approval is refused.".to_string();
     let mut lines: Vec<String> = vec![];
     match r.kind {
+        // HT-19: a Claude Code run goes on your CLI's own setup (`cli::task_exec`): your settings and the project's decide
+        // what it may run, and what they don't allow asks you in Hersir's chat, where the run waits for your answer.
         Kind::ClaudeCode => {
-            let mode = if mode.is_empty() { "acceptEdits" } else { mode };
-            lines.push(refused);
-            if mode != "bypassPermissions" {
-                lines.push(commands_line(&r.allowed_tools, true));
-            }
-            // Checked in acceptEdits only; stricter modes refuse more (a redirect too), looser ones less.
-            if mode == "acceptEdits" {
-                let reach = if r.folders.is_empty() { "this worktree".to_string() } else {
-                    format!("this worktree and your folders ({})", r.folders.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", "))
-                };
-                // GA-210: the temp folder is outside the worktree, and Claude Code gets it with --add-dir
-                let temp_too = match (temp.is_some(), r.folders.is_empty()) {
-                    (false, _) => "",
-                    (true, true) => " and this run's temp folder",
-                    (true, false) => ", and this run's temp folder",
-                };
-                lines.push(format!("Commands and file tools reach only {reach}{temp_too}: reading or writing anywhere else (`/tmp`, `..`) is \
-refused, also with an allowed command."));
-                lines.push("In a command, `$(…)`, backticks, variables such as `$TMPDIR` and heredocs with an unquoted delimiter (`<<EOF`) are \
-refused. Pipes, `2>&1`, `&&` and `;` between allowed commands are fine, and so is a redirect (`>`, `>>`, `2>`) to a file in this worktree.".into());
-            }
+            let mode = if mode.is_empty() { crate::claude_settings::NO_MODE } else { mode };
+            lines.push(CLAUDE_ASKS.into());
             let writes = matches!(mode, "acceptEdits" | "auto" | "bypassPermissions")
                 || r.allowed_tools.iter().any(|t| t.trim().starts_with("Write") || t.trim().starts_with("Edit"));
             lines.push(temp_line(temp, writes.then_some("Make files with the Write tool."), mode == "acceptEdits"));
@@ -514,6 +497,11 @@ under what you could not check.".into());
     }
     s
 }
+
+/// HT-19: what a Claude Code run may do, in "How this run works": its CLI's own settings decide, and a question goes to the
+/// user in Hersir's chat (`cli::task_exec`, `ClaudeArgs::permission_prompt`), where the run waits for the answer.
+pub const CLAUDE_ASKS: &str = "Your CLI's own settings and this project's decide what you may run. Something they don't allow asks \
+the user in Hersir's chat, and the run waits for the answer: if it is no, go on without it.";
 
 /// Gizai pushes the card's branch itself when a run ends (GA-56), so a CLI that refuses the agent's `git push` no longer
 /// holds a card up: told to every CLI in every mode. Agents keep `git push` in their list.

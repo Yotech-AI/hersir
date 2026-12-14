@@ -21,6 +21,12 @@ export function outcomeBadge(r: Run) {
   return <span className={`badge ${b.cls}`}>{b.text}</span>;
 }
 
+/** HT-19: the command a Bash question asks to run, if any. */
+const askedCommand = (input: unknown): string | null => {
+  const c = input && typeof input === "object" ? (input as { command?: unknown }).command : null;
+  return typeof c === "string" && c.trim() ? c.trim() : null;
+};
+
 /** The line an event makes in a run's log; null for one the log doesn't show. */
 function lineOf(e: RunEvent) {
   switch (e.kind) {
@@ -31,6 +37,10 @@ function lineOf(e: RunEvent) {
     case "result": return <div className={e.is_error ? "err" : "ok"}>{e.is_error ? `Ended with ${e.subtype}` : "Done"} · {e.num_turns} turns</div>;
     case "note": return noteIsGood(e.text) ? <div className="ok">{e.text}</div> : <div style={{ color: "var(--warning)" }}>{e.text}</div>;
     case "refused": return <div className="err">Refused: <b>{e.tool}</b> {e.input}{e.reason ? ` (${e.reason})` : ""}</div>;
+    case "permission_ask": {
+      const cmd = e.tool === "Bash" ? askedCommand(e.input) : null;
+      return <div style={{ color: "var(--needs)" }}>Asked you in the chat: may it {cmd ? <>run <code>{cmd}</code></> : <>use <b>{e.tool}</b></>}?</div>;
+    }
     case "mcp_servers": return <div className="faint">MCP servers: {e.servers.map((s) => `${s.name} (${s.status === "connected" ? "connected" : s.status || "failed"})`).join(", ")}</div>;
     default: return e.raw_type?.startsWith("cap_exceeded") ? <div className="err">{e.raw_type.endsWith(":time") ? "Stopped at the time limit" : e.raw_type.endsWith(":tools") ? "Stopped at the tool-call limit" : "Stopped at the time or tool-call limit"}</div> : null;
   }
