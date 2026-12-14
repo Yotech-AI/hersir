@@ -1,13 +1,15 @@
-//! Signing in to MCP servers that ask for it, the way the MCP authorization spec (2025-06-18) has it, and keeping those
-//! sign-ins fresh.
-//! - `discover`: the MCP server's protected resource metadata (RFC 9728) names its authorization server, whose metadata
+//! Signing in through your browser the way the MCP authorization spec (2025-06-18) has it: Hersir Cloud's sign-in
+//! (`cloud.rs` in the app) goes this way.
+//! - `discover`: the server's protected resource metadata (RFC 9728) names its authorization server, whose metadata
 //!   (RFC 8414, else OpenID discovery) gives the addresses to sign in with.
 //! - `begin` and `finish`: Gizai registers itself where the server lets it (RFC 7591, as a public client without a secret),
 //!   your browser opens the server's sign-in page (authorization code flow with PKCE S256 and a random state), and the
-//!   answer comes back to a listener on 127.0.0.1. Every request names the MCP server as the resource (RFC 8707), so its
+//!   answer comes back to a listener on 127.0.0.1. Every request names the server as the resource (RFC 8707), so its
 //!   tokens only work there.
-//! - `TokenStore`: the tokens in your keychain, renewed by one caller at a time per server (a server may replace the
-//!   refresh token on every use), and withdrawn on sign-out where the server offers that (RFC 7009).
+//! - `refresh`: a new access token for a sign-in.
+//!
+//! HT-20: Hersir signs in to no MCP server any more (it keeps no list of them), so it keeps no MCP sign-ins in your
+//! keychain either.
 //!
 //! Only https is used, except for addresses on this computer (127.0.0.1, localhost, [::1]). Tokens and codes never appear
 //! in errors, Debug output or logs. Everything here blocks: call it from `spawn_blocking`.
@@ -15,15 +17,13 @@ use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use ureq::ResponseExt;
-
-use crate::secrets::Keychain;
 
 /// How long one request to a server may take.
 const HTTP_LIMIT: Duration = Duration::from_secs(30);
@@ -33,8 +33,7 @@ const MCP_VERSION: &str = "2025-06-18";
 const BODY_LIMIT: u64 = 1 << 20;
 
 /// What a server without dynamic client registration needs from you.
-pub const NO_REGISTRATION: &str = "This server doesn't let Hersir register itself: set Who signs in to Claude Code (Edit), or enter a client id \
-                                   for Hersir from the service's settings";
+pub const NO_REGISTRATION: &str = "This server doesn't let Hersir register itself: Hersir needs a client id from the service's settings";
 
 /// What a `WWW-Authenticate: Bearer …` header (on an MCP server's 401 or 403) says about signing in.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -567,149 +566,6 @@ pub fn refresh(s: &Saved) -> Result<Saved, RefreshError> {
 /// OAuth errors that mean the sign-in itself is no good any more.
 fn sign_in_again(code: &str) -> bool {
     matches!(code, "invalid_grant" | "invalid_client" | "unauthorized_client" | "invalid_scope" | "invalid_target" | "access_denied")
-}
-
-/// RFC 7009 revocation of the refresh token (else the access token) when the server offers it; Ok(false) when it has none.
-pub fn revoke(s: &Saved) -> Result<bool, String> {
-    let Some(url) = s.revocation_endpoint.as_deref().filter(|url| !url.trim().is_empty()) else { return Ok(false) };
-    let (token, hint) = match s.refresh_token.as_deref().filter(|t| !t.is_empty()) {
-        Some(refresh_token) => (refresh_token, "refresh_token"),
-        None => (s.access_token.as_str(), "access_token"),
-    };
-    let answer = post_form(url, &[("token", token), ("token_type_hint", hint), ("client_id", s.client_id.as_str())])?;
-    if answer.ok() {
-        Ok(true)
-    } else {
-        Err(format!("{} didn't withdraw the sign-in: {}", host_of(url), refusal(&answer)))
-    }
-}
-
-/// Why `TokenStore` has no access token to give.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TokenProblem {
-    /// Never signed in, or signed out.
-    SignedOut,
-    /// The server refused the refresh: sign in again.
-    SignInAgain(String),
-    /// Keychain or network trouble.
-    Failed(String),
-}
-
-impl std::fmt::Display for TokenProblem {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            TokenProblem::SignedOut => f.write_str("Not signed in to this server: sign in first"),
-            TokenProblem::SignInAgain(why) | TokenProblem::Failed(why) => f.write_str(why),
-        }
-    }
-}
-
-/// Tokens per server in the keychain (key `mcp/<server id>/oauth`), with one refresh at a time per server.
-pub struct TokenStore {
-    keychain: Arc<dyn Keychain>,
-    /// One lock per server id.
-    locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
-}
-
-impl std::fmt::Debug for TokenStore {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TokenStore").finish_non_exhaustive()
-    }
-}
-
-impl TokenStore {
-    pub fn new(keychain: Arc<dyn Keychain>) -> Self {
-        TokenStore { keychain, locks: Mutex::new(HashMap::new()) }
-    }
-
-    /// "mcp/<server id>/oauth"
-    pub fn key(server_id: &str) -> String {
-        format!("mcp/{server_id}/oauth")
-    }
-
-    /// The server's sign-in; None when there is none.
-    pub fn load(&self, server_id: &str) -> Result<Option<Saved>, String> {
-        self.read(server_id).map_err(|p| p.to_string())
-    }
-
-    pub fn save(&self, server_id: &str, s: &Saved) -> Result<(), String> {
-        let text = serde_json::to_string(s).map_err(|_| "Couldn't write the sign-in down for the keychain".to_string())?;
-        self.keychain.set(&Self::key(server_id), &text)
-    }
-
-    pub fn forget(&self, server_id: &str) -> Result<(), String> {
-        self.keychain.delete(&Self::key(server_id))
-    }
-
-    /// A valid access token for at least `min_valid`: the stored one, else refreshed. Under the server's lock: reads the
-    /// stored sign-in again after taking the lock (another caller may have just refreshed it); refreshes; SAVES the new
-    /// sign-in in the keychain BEFORE returning the new access token; when the refresh is refused, reads the stored sign-in
-    /// once more and uses it if it changed meanwhile and is valid, else SignInAgain.
-    pub fn access_token(&self, server_id: &str, min_valid: Duration) -> Result<String, TokenProblem> {
-        let saved = self.read(server_id)?.ok_or(TokenProblem::SignedOut)?;
-        if saved.lasts(min_valid) {
-            return Ok(saved.access_token);
-        }
-        self.renew(server_id, min_valid, None)
-    }
-
-    /// For when the MCP server refused `rejected` (a 401 with `invalid_token`) though it looked valid: a refreshed access
-    /// token for at least `min_valid`, or the one another caller got meanwhile. As `access_token` otherwise.
-    pub fn renewed_token(&self, server_id: &str, rejected: &str, min_valid: Duration) -> Result<String, TokenProblem> {
-        self.renew(server_id, min_valid, Some(rejected))
-    }
-
-    /// Revokes where the server offers it (a failed revocation doesn't stop the sign-out) and forgets the tokens.
-    pub fn sign_out(&self, server_id: &str) -> Result<(), String> {
-        let lock = self.lock(server_id);
-        let _one_at_a_time = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Ok(Some(saved)) = self.read(server_id) {
-            let _ = revoke(&saved);
-        }
-        self.forget(server_id)
-    }
-
-    fn lock(&self, server_id: &str) -> Arc<Mutex<()>> {
-        let mut all = self.locks.lock().unwrap_or_else(PoisonError::into_inner);
-        all.entry(server_id.to_string()).or_default().clone()
-    }
-
-    /// The stored sign-in. One that can't be read (never shown: it holds tokens) means signing in again.
-    fn read(&self, server_id: &str) -> Result<Option<Saved>, TokenProblem> {
-        match self.keychain.get(&Self::key(server_id)).map_err(TokenProblem::Failed)? {
-            None => Ok(None),
-            Some(text) => serde_json::from_str(&text).map(Some)
-                .map_err(|_| TokenProblem::SignInAgain("The saved sign-in for this server can't be read: sign in again".to_string())),
-        }
-    }
-
-    /// The refresh, one caller at a time per server. `rejected`: a token the server refused, refreshed even when it
-    /// looks valid.
-    fn renew(&self, server_id: &str, min_valid: Duration, rejected: Option<&str>) -> Result<String, TokenProblem> {
-        let lock = self.lock(server_id);
-        let _one_at_a_time = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        let usable = |s: &Saved| s.lasts(min_valid) && rejected != Some(s.access_token.as_str());
-        // Another caller may have refreshed it while this one waited for the lock.
-        let saved = self.read(server_id)?.ok_or(TokenProblem::SignedOut)?;
-        if usable(&saved) {
-            return Ok(saved.access_token);
-        }
-        match refresh(&saved) {
-            Ok(new) => {
-                // Saved before it is used: the server may already have replaced the refresh token this one had.
-                self.save(server_id, &new).map_err(TokenProblem::Failed)?;
-                Ok(new.access_token)
-            }
-            Err(RefreshError::Failed(why)) => Err(TokenProblem::Failed(why)),
-            Err(RefreshError::Refused(why)) => match self.read(server_id)? {
-                // Refreshed meanwhile outside this store (another Gizai process), using up the refresh token this one had.
-                Some(now) if (now.access_token != saved.access_token || now.refresh_token != saved.refresh_token) && usable(&now) => {
-                    Ok(now.access_token)
-                }
-                _ => Err(TokenProblem::SignInAgain(why)),
-            },
-        }
-    }
 }
 
 /// The tokens in a token endpoint's answer.
