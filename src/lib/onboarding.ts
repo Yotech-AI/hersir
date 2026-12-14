@@ -26,7 +26,8 @@ export const SEED_TEMPLATE = "software";
 /** A CLI's key: its name in lower case (Settings → Coding CLIs gives each its own name). */
 const cliKey = (c: { name: string }) => c.name.trim().toLowerCase();
 
-const bare = (c: CliStatus): Cli => ({ id: c.id, name: c.name, kind: c.kind, command: c.command, env: c.env, args: c.args });
+// HT-15: `shell` goes along, so saving the list again keeps an account that is the command you type as it is
+const bare = (c: CliStatus): Cli => ({ id: c.id, name: c.name, kind: c.kind, command: c.command, env: c.env, args: c.args, ...(c.shell ? { shell: true } : {}) });
 
 /** A CLI found on this computer. */
 export type CliRow = {
@@ -38,10 +39,10 @@ export type CliRow = {
   problem?: string | null;
 };
 
-/** The CLIs in Settings → Coding CLIs whose program is found (`listed`: list_clis) and the ones found but not listed
- *  yet (`found`: find_clis). Claude Code first, then the others in `KNOWN_CLIS`' order. */
+/** The CLIs in Settings → Coding CLIs whose program is found, or (HT-15) whose command you type started when it was tried
+ *  (`listed`: list_clis), and the ones found but not listed yet (`found`: find_clis). Claude Code first, then the others in `KNOWN_CLIS`' order. */
 export function cliRows(listed: CliStatus[], found: Cli[]): CliRow[] {
-  const rows: CliRow[] = listed.filter((c) => !!c.path).map((c) => ({ key: cliKey(c), cli: bare(c), builtIn: c.id === CLAUDE_CODE, problem: c.problem }));
+  const rows: CliRow[] = listed.filter((c) => !!c.path || (!!c.shell && !c.problem)).map((c) => ({ key: cliKey(c), cli: bare(c), builtIn: c.id === CLAUDE_CODE, problem: c.problem }));
   for (const c of found) if (!rows.some((r) => r.key === cliKey(c))) rows.push({ key: cliKey(c), cli: c, builtIn: false });
   const order = (r: CliRow) => (r.builtIn ? -1 : KNOWN_CLIS.findIndex((n) => n.toLowerCase() === r.key) + 1 || KNOWN_CLIS.length + 1);
   return rows.sort((a, b) => order(a) - order(b));
