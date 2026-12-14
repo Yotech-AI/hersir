@@ -25,7 +25,8 @@ export function toolName(raw: string): string {
 /** Each Hersir tool's line: what it did ("Changed task") and its base form ("change task"), for a call that was refused
  *  ("Couldn't change task DU-37") or kept for your OK ("Waiting for your OK: change task DU-37"). */
 const VERBS: Record<string, [done: string, base: string]> = {
-  get_overview: ["Looked at the overview", "look at the overview"], read_inbox: ["Read the inbox", "read the inbox"],
+  get_overview: ["Looked at the overview", "look at the overview"], read_waiting: ["Read what waits for you", "read what waits for you"],
+  read_inbox: ["Read what waits for you", "read what waits for you"],
   check_board: ["Checked the board", "check the board"], ask_you: ["Asked you", "ask you"], start_chat: ["Started a chat", "start a chat"],
   list_clients: ["Listed clients", "list clients"], get_client: ["Opened client", "open client"],
   list_projects: ["Listed projects", "list projects"], get_project: ["Opened project", "open project"],

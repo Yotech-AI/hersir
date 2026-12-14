@@ -59,12 +59,10 @@ export function isSidebarKey(e: { key: string; code: string; ctrlKey: boolean; m
 /** The key as a tooltip names it: "Ctrl+\" (or "Cmd+\" on macOS, `mod` from lib/keys' modKey). */
 export const sidebarKeyName = (mod: "Cmd" | "Ctrl") => `${mod}+\\`;
 
-/** The menu button's tooltip and its name for screen readers, with the sidebar closed (HT-24): "Show sidebar (Ctrl+\)",
- *  and while the Inbox has something for you its count too: "Show sidebar (Ctrl+\), 2 need you" and "Show sidebar, 2 need
- *  you". The badge on the button shows the count. */
-export function menuTip(count: number, mod: "Cmd" | "Ctrl"): { title: string; label: string } {
-  const title = `Show sidebar (${sidebarKeyName(mod)})`;
-  return count > 0 ? { title: `${title}, ${count} need you`, label: `Show sidebar, ${count} need you` } : { title, label: "Show sidebar" };
+/** The menu button's tooltip and its name for screen readers, with the sidebar closed (HT-24): "Show sidebar (Ctrl+\)"
+ *  and "Show sidebar". HT-13: no count; what waits for you is in the chat. */
+export function menuTip(mod: "Cmd" | "Ctrl"): { title: string; label: string } {
+  return { title: `Show sidebar (${sidebarKeyName(mod)})`, label: "Show sidebar" };
 }
 
 function readClosed(): boolean {

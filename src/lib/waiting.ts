@@ -1,5 +1,5 @@
-// HT-7: what the Chief asks you in the main chat that still waits for you (waiting_items): the Inbox, its count and the bar
-// above the chat's text box read it here. The fetches only chain `then` and `catch` on their reads, so a kept answer shows
+// HT-7: what the Chief asks you in the main chat that still waits for you (waiting_items): the bar above the chat's text
+// box reads it here. The fetches only chain `then` and `catch` on their reads, so a kept answer shows
 // at once (peekFetch in lib/share.ts).
 // HT-12: everything that waits for you (waiting()), the blocks under Waiting for you at the end of the main chat, and what
 // their buttons read.

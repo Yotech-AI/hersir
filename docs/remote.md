@@ -246,7 +246,7 @@ isn't stable across Tauri's minor versions, so Tauri is pinned to 2.12 (`~2.12`)
 `app_info` stays the window's own, so its `you_id` is this computer's person. "You" are a person on each host (research
 3.11), so the window asks the computer it shows: `you_id` (on the allowlist for every scope) answers that host's own
 person. `App.tsx` reads it each time the workspace changes (once `host_select` answered, and when the host is back) and
-gives it to the sidebar, the Inbox (`TasksPage inboxFor`), the chat, a card, Memory, the Editor and the Terminal; on this
+gives it to the sidebar, the chat (and its Waiting for you), a card, Memory, the Editor and the Terminal; on this
 computer's workspace it is this computer's own again. So the PC's workspace on the MacBook shows the PC's cards in
 Review and Deploy that wait for you on the PC, and counts them.
 
@@ -382,13 +382,13 @@ that is removed gets "This device was removed from PC." (`refused`); without a b
 
 | `kind` | When | Under | Title (PC is the host's name) | Body |
 |---|---|---|---|---|
-| `leadAsks` | the Chief asks you something in your chat with it, a question or an approval (the Inbox's look) | Settings → Notifications, *The Chief asks you something in the chat* | PC: The Chief asks: *what it asks* | Question about *GA-321* / Approval for *GA-321* (no cards: Question / Approval) |
+| `leadAsks` | the Chief asks you something in your chat with it, a question or an approval (as under Waiting for you) | Settings → Notifications, *The Chief asks you something in the chat* | PC: The Chief asks: *what it asks* | Question about *GA-321* / Approval for *GA-321* (no cards: Question / Approval) |
 | `leadAnswered` | an answer in a chat ended, while Hersir's window on the host is hidden, minimised or not focused (as the desktop's) | *The Chief answers in a chat…* | PC: The Chief answered: *chat* (failed: PC: The Chief couldn't answer: *chat*) | the answer's start, about 160 characters (failed: why) |
 | `approval` | an answer in a chat ended and the chat has calls waiting for your OK (GA-102), or cards its answers put on hold for your OK (GA-101) still on that hold, that it didn't have when its last answer ended | no switch | PC: The Chief waits for your OK: *chat* | 1 action to approve or discard / *n* actions to approve or discard; for cards GA-12 waits on hold for your OK (GA-12, GA-14 wait on hold for your OK); both with " · " between them |
 
 The texts are the desktop's with the host's name first (GA-321's frame N); `url` is `#/chat/<chat id>`, and for
 `leadAsks` `#/chat?item=<item id>`, the chat at what the Chief asked (HT-7). What it asks, each call and each card's hold
-is told once. Cards, the board and the Inbox send no pushes, and neither does *PC is back*.
+is told once. Cards, the board and Waiting for you send no pushes, and neither does *PC is back*.
 
 **Who gets one**: each paired device of kind `web` with push on that isn't removed and isn't connected now (a session
 here, and in presence): a connected device has the session. Nothing while *Use from other devices* is off, while the

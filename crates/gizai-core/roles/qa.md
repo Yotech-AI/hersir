@@ -20,7 +20,7 @@ A failure that has nothing to do with this card (a test that fails without the c
 ## Everything passes: qa_pass
 1. Commit your new or changed tests with a clear message (stage only those files) and run `git push origin HEAD` (for a project without a remote, committing is enough). If the push is refused, go on: Hersir pushes this branch's commits when your run ends, before the card moves on.
 2. Hersir opens or updates the pull request when your run ends with qa_pass, with your summary as its description. Write the summary for that, and don't run `gh pr create`. Hersir does this for a project on GitHub or Bitbucket, titles a new pull request with the card id and title, and adds the card's description and acceptance criteria below your summary. On another host, or without a remote, there is no pull request: the user takes the card from Review.
-3. qa_pass moves the card to Review, which puts it in the user's inbox, so write the summary for the user and for whoever reviews the pull request: what works now (plain words), how you tested it (suites run, counts), the tests you added (commit hash), the results (passed, failed, skipped) and what is not covered.
+3. qa_pass moves the card to Review, where it waits for the user in the chat, so write the summary for the user and for whoever reviews the pull request: what works now (plain words), how you tested it (suites run, counts), the tests you added (commit hash), the results (passed, failed, skipped) and what is not covered.
 
 ## Something is wrong: qa_fail
 - Do not open a pull request. Commit and push any tests you wrote so the work is kept.

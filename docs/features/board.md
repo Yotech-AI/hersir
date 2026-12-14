@@ -5,7 +5,7 @@ Each column on your board holds the agents that work its cards, so a card moves 
 ## Clients, projects and cards
 
 - **Clients** with contacts, and **projects** with docs and files.
-- **Cards** with labels, priorities and acceptance criteria, on a board or in a list (Ctrl+B switches). What needs you collects in [the Inbox](inbox.md).
+- **Cards** with labels, priorities and acceptance criteria, on a board or in a list (Ctrl+B switches). What needs you waits for you in the chat ([What waits for you](chief.md#what-waits-for-you)).
 - **A project's tasks:** Open tasks on a project shows only its cards, with the project's name in the crumbs; × beside it shows every project's again. Tasks in the sidebar always shows every project's. Back returns to a project's tasks, and New task there picks that project. The Tasks page keeps your view, sort, group, people and labels on this computer, but not the project.
 - **A card's title** is one line of at most 200 characters, as it is the agent's task line: a longer title, or one with a line break, is refused with why, from the New task form, the card and the Chief alike.
 - **Labels** are tags for people, such as Must have and Could have: create, rename, recolour and remove them on the Team page.
@@ -43,7 +43,7 @@ Team → New team adds a team with the seven usual columns and no agents. Each t
 - **A project's team.** A project's cards are on its team's board. With more than one team, the project form has a Team select, and the project page shows the team. A new project starts in the team the board shows; without a pick, in the first team.
 - **Moving a project** to another team (its form → Team) asks first: "Move Hersir to Research team? Its 31 cards go to the columns of the same kind, and My team's agents are taken off them." Then all its cards move, archived ones too: each to the new team's first column of the same kind, in board order, else to its first Backlog column. Agents that aren't on the new team come off a card as its assignee, pin or implementer; people stay. The new team's agents pick up the cards in its Auto columns.
 - **Refused while a run is under way:** while one of the project's cards has a run live or starting, the move is refused and nothing changes: "Wait for GA-12's run to end, or stop it, before you move Hersir to another team."
-- **The board's Team select.** With more than one team, the Tasks page's toolbar has a Team select. The board and the list show that team's columns and the cards of its projects; cards without a project go with the first team. The Team page and the sidebar's agents follow the same pick. The Inbox still shows every team's cards that need you.
+- **The board's Team select.** With more than one team, the Tasks page's toolbar has a Team select. The board and the list show that team's columns and the cards of its projects; cards without a project go with the first team. The Team page and the sidebar's agents follow the same pick. The chat's Waiting for you still shows every team's cards that need you.
 
 With one team there is no Team select anywhere, and everything works as before. The Chief's tools name the team when there is more than one: [Teams](chief.md#teams).
 
@@ -118,7 +118,7 @@ A run that ends normally without its `HERSIR_RESULT` line is continued once by i
 
 - It never happens after Stop, a time or tool-call limit, a failed run or Hersir quitting.
 - It happens only when a start is allowed now: agents not paused, the agent active, within its budget and cards at once, and room in Runs at once. Otherwise nothing changes.
-- If the nudged run also ends without a result, the card goes on hold "stalled" and shows in [the Inbox](inbox.md).
+- If the nudged run also ends without a result, the card goes on hold "stalled" and waits for you in the chat ([What waits for you](chief.md#what-waits-for-you)).
 
 How an agent waits, during its run, for something outside it, like a CI run: [Waiting in a run](tools.md#waiting-in-a-run).
 
@@ -145,6 +145,6 @@ The Chat's Board tab and the list (Ctrl+B) have neither. The Chief archives card
 ## Read more
 
 - [Tested before you see it](testing.md): Testing, pushes and pull requests.
-- [The Inbox](inbox.md): cards on hold and everything else that needs you.
+- [What waits for you](chief.md#what-waits-for-you): cards on hold and everything else that needs you.
 - [Tools per agent](tools.md): what an agent may do in its run.
 - [docs/PLATFORMS.md](../PLATFORMS.md): how a worktree's copies differ on Linux, macOS and Windows.

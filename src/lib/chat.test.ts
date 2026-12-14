@@ -30,8 +30,11 @@ describe("toolCard", () => {
     expect(c).toMatchObject({ verb: "Couldn't move task", label: "KADE-3", state: "error", detail: "No column called \"Nope\"." });
   });
   it("counts what a read found", () => {
+    // HT-13: read_waiting, and read_inbox (its old name, in an older chat), read what waits for you
+    expect(toolCard(tool("mcp__hersir__read_waiting", { input: {}, result: JSON.stringify({ count: 3, items: [] }), isError: false })))
+      .toMatchObject({ verb: "Read what waits for you", label: "3 items", state: "ok" });
     expect(toolCard(tool("mcp__hersir__read_inbox", { input: {}, result: JSON.stringify({ count: 3, items: [] }), isError: false })))
-      .toMatchObject({ verb: "Read the inbox", label: "3 items", state: "ok" });
+      .toMatchObject({ verb: "Read what waits for you", label: "3 items", state: "ok" });
     expect(toolCard(tool("mcp__hersir__list_tasks", { input: {}, result: JSON.stringify({ count: 1, tasks: [] }), isError: false })).label).toBe("1 item");
     expect(toolCard(tool("mcp__hersir__get_overview", { input: {}, result: "{}", isError: false })).verb).toBe("Looked at the overview");
   });

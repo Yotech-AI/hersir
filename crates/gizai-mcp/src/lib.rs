@@ -30,7 +30,7 @@ pub use paths::{data_dir, data_dir_key, data_dir_names, default_data_dir, socket
 /// client's version: the four methods served here are the same in every version so far.
 pub const DEFAULT_PROTOCOL: &str = "2025-06-18";
 
-const INSTRUCTIONS: &str = "Hersir's tools: clients, projects, tasks, agents, docs, files and the inbox. \
+const INSTRUCTIONS: &str = "Hersir's tools: clients, projects, tasks, agents, docs, files and what waits for the user. \
 Look items up before changing them; refer to tasks by identifier (KADE-12), projects by key or name.";
 
 /// GA-343: MCP Apps' extension, as a client declares it at `initialize` (`capabilities.extensions`) and the server

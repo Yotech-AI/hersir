@@ -23,8 +23,8 @@ import { isSettingsKey } from "./lib/settingsWindow";
 // its own)
 const AddComputer = lazy(() => import("./components/AddComputer").then((m) => ({ default: m.AddComputer })));
 
-// GA-178, HT-35: Hersir opens on the chat (ChatPage, imported above, so it draws at once); every other page, the board and
-// the Inbox (TasksPage) too, loads when it is first opened.
+// GA-178, HT-35: Hersir opens on the chat (ChatPage, imported above, so it draws at once); every other page, the board
+// (TasksPage) too, loads when it is first opened.
 const TasksPage = lazy(() => import("./pages/TasksPage").then((m) => ({ default: m.TasksPage })));
 const Placeholder = lazy(() => import("./pages/Placeholder").then((m) => ({ default: m.Placeholder })));
 const ClientsPage = lazy(() => import("./pages/ClientsPage").then((m) => ({ default: m.ClientsPage })));
@@ -104,8 +104,8 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
     lastHost.current = ws.selected;
   }, [ws.selected]);
   // GA-374: you on the computer the window shows. app_info stays this computer's (forward.rs), so on another computer's
-  // workspace its you_id is this computer's person, and that computer's Inbox would miss its cards in Review and Deploy
-  // that wait for you there. you_id goes to the computer the window shows: it is read again each time the workspace
+  // workspace its you_id is this computer's person, and what waits for you would miss its cards in Review and
+  // Deploy that wait for you there. you_id goes to the computer the window shows: it is read again each time the workspace
   // changes (once host_select has answered, and when that computer is back), for that computer only.
   const [shownYou, setShownYou] = useState<{ host: string | null; id: string } | null>(null);
   useEffect(() => {
@@ -330,7 +330,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
       {/* closed (GA-291), the sidebar island goes and the toolbar sits at the top left, in the top bar's row (app.css) */}
       <div className={`app${sideClosed ? " side-closed" : ""}`} style={sideClosed ? { "--side-tools": `${toolsWidth}px` } as CSSProperties : undefined}>
         {sideClosed
-          ? <SidebarToolbar youId={you} onShow={() => sideTo(false)} onWidth={setToolsWidth} />
+          ? <SidebarToolbar onShow={() => sideTo(false)} onWidth={setToolsWidth} />
           : <Sidebar youId={you} dataLabel={info?.data_label} dataDir={info?.data_dir} route={page} onClose={() => sideTo(true)} />}
         {/* the page's top bar sits on the background over the island (app.css: .page-island .topbar) */}
         <main className="main">{band && shown && <HostBand host={shown} at={band.at} />}<div className={`page-island${band ? " host-gone" : ""}`} inert={band ? true : undefined}>
@@ -352,7 +352,6 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
           ) : (
           <Suspense fallback={null}>
             {page.page === "chat" || page.page === "chats" ? <ChatPage id={page.id} item={page.item} at={page.at} archive={page.page === "chats"} youId={you} />
-              : page.page === "inbox" ? <TasksPage key="inbox" inboxFor={you} project={page.project} onNewTask={newTask} />
               : page.page === "tasks" || page.page === "board" ? <TasksPage key={page.page} initialView={page.page === "board" ? "board" : undefined} project={page.project} onNewTask={newTask} />
               : page.page === "task" && page.id ? <TaskPage key={page.id} id={page.id} view={page.view === "changes" || page.view === "screenshots" ? page.view : "card"} run={page.run} youId={you} />
               : page.page === "doc" && page.id ? <DocPage key={page.id} id={page.id} />

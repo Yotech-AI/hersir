@@ -92,7 +92,7 @@ export type Task = {
   archivedAt?: number | null; archivedBy?: string | null;
   /** Run this for me: while the card is on hold, the commands its latest run asks you to run; Done, continue resumes that run. */
   runForMe?: string[];
-  /** On hold for a decision, and the question is with the Team Lead (GA-70): it answers, or asks you. Not in the Inbox meanwhile. */
+  /** On hold for a decision, and the question is with the Team Lead (GA-70): it answers, or asks you. It doesn't wait for you meanwhile. */
   withLead?: boolean;
   byHand: boolean;         // pinned to a person: agents leave it alone
   /** Screenshots before Review (GA-182, contract CP; the card's Properties). */
@@ -340,7 +340,7 @@ export type Run = {
   model?: string | null;
 };
 /** What the Team Lead did with a run's question (GA-70). state: asking (it looks at it now), answering (it answered and Gizai
- *  continues the agent), answered, escalated (it asked you: the Inbox), dropped (the card moved on before it was done),
+ *  continues the agent), answered, escalated (it asked you in the chat), dropped (the card moved on before it was done),
  *  skipped (it can't run here, reason says why: the question went to you as before) or limit (the limits sent it to you,
  *  reason says which). */
 export type LeadAnswer = {
@@ -700,6 +700,8 @@ export type Pairing = { pairingId: string; qr: string; code: string; expiresAt: 
 export type RemoteAction = { at: number; cmd: string; target: string | null };
 export type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed";
 export type HostProject = { id: string; key: string; name: string; color: string | null; repoUrl: string | null };
+// `inbox`: how many things wait for you on that computer (HT-13: its waiting(); the field keeps its old name, which other
+// computers send)
 export type Host = { id: string; name: string; state: HostState; offlineSince: number | null; inbox: number;
   projects: HostProject[];                       // the directory
   message: string | null };                      // the offline page's sentence
@@ -761,13 +763,13 @@ export type ChatThread = { id: string; agentId: string; title: string; sessionId
   /** The identifiers of the cards a Team Lead chat is about. */
   tasks?: string[];
   answeredAt?: number | null; dismissedAt?: number | null;
-  /** A Team Lead chat that still waits for you (it is in the Inbox). */
+  /** A Team Lead chat that still waits for you. */
   waiting?: boolean;
   /** The chat's own Runs on (a coding CLI's id); null: it follows the Team Lead's. */
   cli?: string | null;
   /** The coding CLI whose account holds the chat's session. */
   sessionCli?: string | null;
-  /** GA-102: the Team Lead's calls that wait for your approval in it; while there are any, the chat waits for you in the Inbox. */
+  /** GA-102: the Team Lead's calls that wait for your approval in it; while there are any, the chat waits for you. */
   pendingActions?: number;
   /** GA-261: the first tool from outside Hersir the chat used, like `mcp__otus__search`: from then on what the Chief does in it
    *  waits for your OK (the Chat page says so above the text box, GA-312). Null: the chat isn't marked. */

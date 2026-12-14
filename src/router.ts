@@ -4,7 +4,7 @@ import { startTransition, useEffect, useState } from "react";
 export const PAGES_WITH_ID = ["task", "project", "client", "doc", "devdocs", "team", "agent", "chat"] as const;
 // chat: the one chat you write in; chat/<id>: an earlier chat, to read. chats: Earlier chats, with a search.
 // devdocs: a project's page in the sidebar's Docs section, #/devdocs/<project id>; doc is one of a project's documents.
-export const PAGES = ["chat", "chats", "inbox", "tasks", "board", "task", "projects", "project", "clients", "client", "doc", "devdocs", "team", "agent", "users", "settings", "usage", "memory", "editor", "terminal"] as const;
+export const PAGES = ["chat", "chats", "tasks", "board", "task", "projects", "project", "clients", "client", "doc", "devdocs", "team", "agent", "users", "settings", "usage", "memory", "editor", "terminal"] as const;
 export type Page = (typeof PAGES)[number];
 // The Editor (GA-113): #/editor is the Editor with no folder open, #/editor/<folder> a folder (an EditorFolder id, its
 // path, encoded as one part).
@@ -18,10 +18,10 @@ export type Page = (typeof PAGES)[number];
  *  #/chat/<chat id>?at=<message id> in an earlier chat. */
 export type Route = { page: Page; id?: string; scope?: string; view?: "graph" | "changes" | "screenshots" | "time"; run?: string; docs?: string; project?: string;
   item?: string; at?: string };
-// One project's tasks (GA-372): #/tasks/project/<project id>, and so on the board and in the Inbox; #/tasks, #/board and
-// #/inbox are every project's. The project is in the address only, never kept on the device, so Tasks in the sidebar
+// One project's tasks (GA-372): #/tasks/project/<project id>, and so on the board; #/tasks and #/board are every
+// project's. The project is in the address only, never kept on the device, so Tasks in the sidebar
 // always shows every project and Back goes to the project's tasks again.
-export const PROJECT_PAGES = ["tasks", "board", "inbox"] as const;
+export const PROJECT_PAGES = ["tasks", "board"] as const;
 const scoped = (page: Page) => (PROJECT_PAGES as readonly string[]).includes(page);
 // Settings' tabs (GA-42): #/settings/<tab> opens one; #/settings, or a tab it doesn't know, opens General. Hersir Cloud
 // (GA-360) is #/settings/cloud.
@@ -64,7 +64,8 @@ export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const page = parts[0] as Page;
   // HT-35: Hersir opens on the chat. An empty address (how Hersir starts), #/ and an address that isn't a page show the one
-  // chat; #/tasks and #/board are the board.
+  // chat; #/tasks and #/board are the board. HT-13: the Inbox is gone, and #/inbox (an old link, a bookmark) opens the chat,
+  // where what waits for you is now.
   if (!PAGES.includes(page)) return { page: "chat" };
   if (page === "settings") return (SETTINGS_TABS as readonly string[]).includes(parts[1] ?? "") ? { page, id: parts[1] } : { page };
   if (page === "usage") return (USAGE_TABS as readonly string[]).includes(parts[1] ?? "") ? { page, id: parts[1] } : { page };

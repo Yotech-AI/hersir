@@ -5,15 +5,15 @@
 // Terminal (GA-136), Editor (GA-113), Agents, Docs and Memory fold with the caret at the end of their heading (GA-90).
 // Docs, below Agents, lists the projects whose Docs is on (project form → Docs), each linking to its Docs page.
 // HT-24 (Figma hersir-slim frame 20): its head is the mark, "Hersir" and Close sidebar (GA-291) at the right; closed, App.tsx
-// shows the toolbar (SidebarToolbar) instead. New task and Search have no row (N and Ctrl/Cmd K stay); the Inbox row stays
-// until HT-13.
+// shows the toolbar (SidebarToolbar) instead. New task and Search have no row (N and Ctrl/Cmd K stay). HT-13: no Inbox row;
+// what waits for you is in the chat (Waiting for you).
 // GA-328, HT-43: on another computer's workspace the sidebar's head says which (HostChip: "On PC", beside Close sidebar;
 // a click opens Settings → Hersir Cloud at Computers); its Terminal and
 // Editor are links to their pages, which say they work on that computer itself. A host that can't be used shows only its
 // projects from its directory, grayed with the offline icon; each opens its offline page. On this computer, while devices
 // use it, the sidebar's foot says which, with Disconnect.
 import {
-  Building2, ChevronDown, ChevronUp, Crown, FlaskConical, FolderCode, FolderKanban, Inbox, Keyboard, Library, ListTodo, LoaderCircle, MessagesSquare,
+  Building2, ChevronDown, ChevronUp, Crown, FlaskConical, FolderCode, FolderKanban, Keyboard, Library, ListTodo, LoaderCircle, MessagesSquare,
   MonitorOff, Network, PanelLeftClose, Plus, Terminal as TerminalIcon, Unplug, type LucideIcon,
 } from "lucide-react";
 import { remoteDisconnectAll } from "../api";
@@ -24,15 +24,13 @@ import type { Host } from "../types";
 import { HostChip } from "./HostChip";
 import mark from "../assets/hersir-mark.svg?raw";
 import { Fragment, useEffect, useState } from "react";
-import { editorFolders, editorGit, editorMain, getTeam, listChatThreads, listProjects, listTasks, memoryNotes, onEditorUpdated } from "../api";
+import { editorFolders, editorGit, editorMain, getTeam, listProjects, listTasks, memoryNotes, onEditorUpdated } from "../api";
 import { go, href, type Route } from "../router";
 import { leadOf, memoryHome, memoryScope, noteCount, sharersOf } from "../lib/memory";
 import type { EditorFolder, FolderGit, FolderMain, Member, MemoryNote, Task, TerminalSession } from "../types";
 import { useData } from "../lib/useData";
 import { useCurrentTeam } from "../lib/team";
 import { useLiveRuns } from "../lib/useLiveRuns";
-import { inboxCount } from "../lib/inbox";
-import { useWaitingItems } from "../lib/waiting";
 import { useDrawer } from "../lib/drawers";
 import { modKey } from "../lib/keys";
 import { liveTotal, sidebarKeyName, useFolded, type Fold } from "../lib/sidebar";
@@ -74,9 +72,6 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
   const agents = (team.data?.members ?? []).filter((m) => m.kind === "agent");
   const notes = useData(() => memoryNotes().catch(() => []));
   const lead = leadOf(agents);
-  const threads = useData(() => listChatThreads().catch(() => []));
-  const asked = useWaitingItems();
-  const inbox = inboxCount(allTasks.data ?? [], threads.data ?? [], youId, asked);
   const [folded, fold] = useFolded();
   const is = (...pages: Route["page"][]) => pages.includes(route.page);
   const liveFor = (id: string) => live.filter((r) => r.agentId === id).length;
@@ -89,8 +84,6 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
     <aside className="side" id="sidebar" aria-label="Navigation">
       <div className="side-main">
       <SideHead onClose={onClose} />
-      <Item to={{ page: "inbox" }} icon={Inbox} label="Inbox" active={is("inbox")} meta={inbox > 0 ? <span className="count alert">{inbox}</span> : undefined} />
-
       <div className="nav-section">
         <div className="nav-label">Work</div>
         <Item to={{ page: "chat" }} icon={MessagesSquare} label="Chat" active={is("chat", "chats")}
@@ -202,7 +195,6 @@ function HostCutSidebar({ host, route, onClose }: { host: Host; route: Route; on
     <aside className="side host-cut" id="sidebar" aria-label="Navigation">
       <div className="side-main">
         <SideHead onClose={onClose} />
-        <Item to={{ page: "inbox" }} icon={Inbox} label="Inbox" active={is("inbox")} />
         <div className="nav-section">
           <div className="nav-label">Work</div>
           <Item to={{ page: "chat" }} icon={MessagesSquare} label="Chat" active={is("chat", "chats")} />

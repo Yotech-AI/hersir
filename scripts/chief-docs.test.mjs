@@ -91,7 +91,9 @@ describe("the README leads with the Chief", () => {
 describe("the docs say Chief", () => {
   it("the card's list is all there", () => {
     for (const doc of DOCS) expect(existsSync(join(ROOT, doc)), doc).toBe(true);
-    expect(FEATURES).toEqual(expect.arrayContaining(["docs/features/board.md", "docs/features/chief.md", "docs/features/inbox.md", "docs/features/testing.md"]));
+    expect(FEATURES).toEqual(expect.arrayContaining(["docs/features/board.md", "docs/features/chief.md", "docs/features/testing.md"]));
+    // HT-13: the Inbox's page went; its content is What waits for you in chief.md
+    expect(FEATURES).not.toContain("docs/features/inbox.md");
   });
 
   it("no doc in the list says Team Lead, but for docs/memory.md on the Memory folder's old path", () => {
@@ -174,8 +176,9 @@ describe("the feature doc is docs/features/chief.md", () => {
     expect(read("README.md")).toContain("[Read more](docs/features/chief.md)");
     expect(read("SECURITY.md")).toContain("(docs/features/chief.md#approve-with-one-click)");
     for (const [doc, link] of [["docs/features/board.md", "(chief.md#teams)"], ["docs/features/cli.md", "(chief.md#the-chat)"],
-      ["docs/features/inbox.md", "(chief.md#agents-ask-the-chief-first)"], ["docs/features/memory.md", "(chief.md#agents-ask-the-chief-first)"],
-      ["docs/features/tools.md", "(chief.md#approve-with-one-click)"], ["docs/features/inbox.md", "(../memory.md#agents-ask-the-chief-first-ga-70)"],
+      // HT-13: inbox.md's two links moved with its content into chief.md (What waits for you), the first one in the same doc
+      ["docs/features/chief.md", "([Agents ask the Chief first](#agents-ask-the-chief-first))"], ["docs/features/memory.md", "(chief.md#agents-ask-the-chief-first)"],
+      ["docs/features/tools.md", "(chief.md#approve-with-one-click)"], ["docs/features/chief.md", "(../memory.md#agents-ask-the-chief-first-ga-70)"],
       ["docs/features/testing.md", "(../agent-tools.md#the-chief-merges-pull-requests)"], ["docs/features/chief.md", "(testing.md#the-chief-may-merge)"]]) {
       expect(read(doc), `${link} in ${doc}`).toContain(link);
     }

@@ -9,7 +9,7 @@ import { Avatar } from "../Avatar";
 import { fileExt } from "../../lib/files";
 import { formatBytes } from "../../lib/format";
 import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, type Group } from "../../lib/chat";
-import { askLabel } from "../../lib/inbox";
+import { askLabel } from "../../lib/chatLabels";
 import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
 import { foldCardsMade } from "../../lib/chatBlocks";
 import { progressOf } from "../../lib/chatProgress";

@@ -68,10 +68,10 @@ A click on a thumbnail opens it over the page, fitted, with its caption in its f
 - **Open** opens the picture in the system's image viewer.
 - **Compare** (key C) shows it with the run before's picture of the same file name: **Side by side**, or one picture with a **Slider** to drag. On an Unchanged picture it says so and shows one picture; on a New one Compare is off. In Compare, ← and → go to the set's next pair, and C goes back to one picture.
 
-## On the board and in the Inbox
+## On the board and in the chat
 
 - **The board:** a card in Review whose newest round has screenshots shows a sign with their count after its pull request sign; cards in other columns show none. A click on the sign opens the Screenshots tab.
-- **The Inbox:** the card's row says "6 screenshots" and opens the tab.
+- **Waiting for you:** a card to review says "6 screenshots" on its block in the chat ([What waits for you](chief.md#what-waits-for-you)).
 
 ## When the tab is empty
 
@@ -103,8 +103,8 @@ What you attached to a card is never removed. [Your data](../install.md#your-dat
 For Hersir's developers, and the agents that work on it: `npm run browser` serves Hersir's screens in a plain browser with a fake backend. It is the Preview command of the project for Hersir's own repository, best with the sizes Window 1440 × 900 and Small 900 × 600 (the window's default and smallest size) and both themes on.
 
 - It serves them at `http://127.0.0.1:$HERSIR_PREVIEW_PORT/` (or `$GIZAI_PREVIEW_PORT`; port 1430 without either), so a card opens at `/#/task/<id>`. The page is `browser.html` with `src/browser/`, where Tauri's `mockIPC` stands in for the backend.
-- Commands answer from `src/browser/fixtures.json`. To write it again from the demo data: `cargo run -p gizai-core --example demo -- <dir>`, then `cargo run -p gizai-core --example fixtures -- <dir> src/browser/fixtures.json`. The demo's GFW-2, in Review and in the Inbox, has six runs' screenshot sets; their pictures are drawn from each one's size and caption, as the fixtures hold no images. KADE-1, GFW-1, GFW-3 and GFW-5 show the empty tab's four reasons.
-- The app's own UI test has the same six sets, with real pictures: `cargo run -p gizai-core --example prep_screenshots -- <dir>` gives them to the demo data's GFW-2, and `scripts/ui-test.sh` opens its Screenshots tab with `screenshotsProbe` (`src/selftest.ts`): the sets, the larger view, Compare, Esc, the board's sign and the Inbox row.
+- Commands answer from `src/browser/fixtures.json`. To write it again from the demo data: `cargo run -p gizai-core --example demo -- <dir>`, then `cargo run -p gizai-core --example fixtures -- <dir> src/browser/fixtures.json`. The demo's GFW-2, in Review and waiting for you, has six runs' screenshot sets; their pictures are drawn from each one's size and caption, as the fixtures hold no images. KADE-1, GFW-1, GFW-3 and GFW-5 show the empty tab's four reasons.
+- The app's own UI test has the same six sets, with real pictures: `cargo run -p gizai-core --example prep_screenshots -- <dir>` gives them to the demo data's GFW-2, and `scripts/ui-test.sh` opens its Screenshots tab with `screenshotsProbe` (`src/selftest.ts`): the sets, the larger view, Compare, Esc and the board's sign.
 - A command without a fixture answers empty and logs its name in the browser's console. `gizaiBlobUrls()` in the console lists the pictures' `blob:` URLs that are alive, so you can see them freed when the pictures leave the screen.
 - `t` switches the theme, as in the app (or set `gizai-theme` in localStorage).
 - What differs from the app: Chrome draws it, not the app's webview, and native dialogs, file drops and the tray don't exist there. Restore from another folder… finds a made-up USB disk instead, whose backups show what a restore can do: one restores, one is refused when it is checked, and one fails at the start. The app's own build (`npm run build`, `npm run tauri build`) contains none of it.

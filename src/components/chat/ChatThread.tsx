@@ -606,7 +606,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
             <div className="chat-start">
               <Avatar name={agent.name} kind="agent" size="xl" role={agent.roleKey} />
               <h2>Ask {agent.name}</h2>
-              <p className="muted">It can add clients, projects and tasks, set up agents, write docs and read your inbox. It looks things up before it changes them, and links what it made.</p>
+              <p className="muted">It can add clients, projects and tasks, set up agents, write docs and tell you what waits for you. It looks things up before it changes them, and links what it made.</p>
               <div className="suggestions">
                 {SUGGESTIONS.map((s) => <button key={s.label} className="btn" onClick={() => box.current?.set(s.text)}>{s.label}</button>)}
               </div>

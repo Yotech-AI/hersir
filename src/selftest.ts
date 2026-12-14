@@ -1207,8 +1207,8 @@ export async function usageProbe() {
  * focused) over the 35 other chats, the newest first. A word from the Chief's message in the oldest chat finds that chat alone
  * (the same word in Chat 33's tool call and note doesn't), with the word marked; "0%" finds only "50% done"; a word nowhere
  * says so. The hit opens to read: "An earlier chat. Read only.", its messages, the crumb back to Earlier chats, no text box;
- * Back to the chat goes to #/chat. The Inbox lists the question, and a click opens the chat at it, the text box saying that the
- * next message answers it. */
+ * Back to the chat goes to #/chat. Waiting for you, at the end of the chat, lists the question (HT-12); its Answer opens the chat
+ * at it, the text box saying that the next message answers it. #/inbox, gone with HT-13, opens the chat. */
 export async function chatArchiveProbe() {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const says = (text: string) => [...document.querySelectorAll(".chat-msg")].some((m) => textOf(m).includes(text));
@@ -1281,22 +1281,27 @@ export async function chatArchiveProbe() {
   q<HTMLAnchorElement>(".chat-read-only a")?.click();
   const back = !!(await waitFor(() => (location.hash === "#/chat" && says("Hello from chat 1") && q(".composer-box") && !q(".chat-read-only") ? true : null), 5000));
 
-  // 4. the question from the Inbox
+  // 4. the question under Waiting for you (HT-12), and #/inbox (HT-13) opens the chat: from Projects, so the chat is drawn anew
+  await goTo("#/projects", ".page-island .topbar");
   location.hash = "#/inbox";
-  const row = await waitFor(() => [...document.querySelectorAll<HTMLAnchorElement>('.inbox-list a[href^="#/chat"]')].find((a) => textOf(a).includes("Which database?")) ?? null, 5000);
-  const inbox = { text: textOf(row), href: row?.getAttribute("href") ?? null, rows: document.querySelectorAll('.inbox-list a[href^="#/chat"]').length };
-  row?.click();
-  const atIt = !!(await waitFor(() => (location.hash === inbox.href && asked() && q(".answering") ? true : null), 5000));
+  const inboxGone = !!(await waitFor(() => (location.hash === "#/inbox" && q(".chat-main") && says("Hello from chat 1") && q(".composer-box") ? true : null), 5000));
+  const blocks = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block")];
+  const block = await waitFor(() => blocks().find((b) => textOf(b).includes("Postgres or SQLite for the portal?")) ?? null, 5000);
+  const answer = block ? [...block.querySelectorAll<HTMLButtonElement>(".wf-buttons button")].find((b) => textOf(b) === "Answer") ?? null : null;
+  const waiting = { head: textOf(block?.querySelector(".wf-head b")), text: textOf(block?.querySelector(".wf-text")), blocks: blocks().length, answer: !!answer,
+    title: textOf(q(".waiting-for-you .wf-title")), inbox_gone: inboxGone };
+  answer?.click();
+  const atIt = !!(await waitFor(() => (/^#\/chat\?item=./.test(location.hash) && asked() && q(".answering") ? true : null), 5000));
   await sleep(300);
   const item = { hash: location.hash, in_view: inView(asked()), answering: textOf(q(".answering .answering-what")), read_only: !!q(".chat-read-only"), says_main: says("Hello from chat 1") };
-  const itemOk = atIt && /^#\/chat\?item=./.test(inbox.href ?? "") && inbox.rows === 1 && inbox.text === "Question Which database?" && item.in_view
-    && item.answering === "Which database?" && !item.read_only && item.says_main;
+  const itemOk = inboxGone && atIt && waiting.title === "Waiting for you" && waiting.blocks === 1 && waiting.head === "The Chief asks"
+    && waiting.text === "Postgres or SQLite for the portal?" && waiting.answer && item.in_view && item.answering === "Which database?" && !item.read_only && item.says_main;
 
   const ok = mainOk && opened && allOk && rowOk && listCrumbs === "Chat/Earlier chats" && focused && chatNavOn && listNoBox && searchOnTop && hitOk && percentOk && none
     && earlierOk && back && itemOk;
   return { ok, main_ok: mainOk, main: one, opened, all: all.length, all_ok: allOk, row_ok: rowOk, row: textOf(firstRow), crumbs: listCrumbs, focused, focused_el: focusedEl,
     chat_nav_on: chatNavOn, list_no_box: listNoBox, search_on_top: searchOnTop, found, hit_ok: hitOk, percent_ok: percentOk, no_match: none,
-    earlier_ok: earlierOk, earlier, back, inbox, item_ok: itemOk, item };
+    earlier_ok: earlierOk, earlier, back, waiting, item_ok: itemOk, item };
 }
 
 // ---------- GA-42: Settings → Appearance ----------
@@ -1379,7 +1384,7 @@ const islandsOn = (s: IslandsState, theme: "dark" | "light", bar: number) => {
     && !!s.bar_look && s.bar_look.bg === "rgba(0, 0, 0, 0)" && s.bar_look.border === none4;
 };
 /** GA-294 QA (design/islands-pages): the work pages and what floats over them, measured in the window. `ui` is what the
- *  interface size adds to rows and controls (--ui-box: 0 at the defaults, 5 at the largest). The Inbox's, the task list's,
+ *  interface size adds to rows and controls (--ui-box: 0 at the defaults, 5 at the largest). The task list's,
  *  Projects' and Clients' toolbars are their island's header: at the island's top, its width, 44 + ui high, no fill and no
  *  line under it. A card's page (flat since HT-38) is one surface on bg: the card (bg, square corners, no border; its
  *  header 40 + ui with Card, Changes (and Screenshots) as 28 + ui tabs, the selected one in `selected`, no underline) and
@@ -1406,7 +1411,7 @@ async function islandsPagesState(taskId: string, ui: number) {
 
   // the toolbars
   const bars: Record<string, any> = {};
-  for (const hash of ["#/inbox", "#/tasks", "#/projects", "#/clients"]) {
+  for (const hash of ["#/tasks", "#/projects", "#/clients"]) {
     if (hash === "#/tasks") await showTasks("list"); else await goTo(hash, ".main > .page-island .toolbar");
     await sleep(150);
     const bar = q(".main > .page-island .toolbar"), page = q(".main > .page-island");
@@ -1458,7 +1463,7 @@ async function islandsPagesState(taskId: string, ui: number) {
   const palette = { look: look(pal), radii: pal ? getComputedStyle(pal).borderTopLeftRadius : null };
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
   const palClosed = !!(await waitFor(() => (q(".pal") ? null : true), 2000)) || (q<HTMLElement>(".pal-backdrop")?.click(), !!(await waitFor(() => (q(".pal") ? null : true), 2000)));
-  await goTo("#/inbox", ".main > .page-island .toolbar");
+  await showTasks("list");
   const filtersBtn = [...document.querySelectorAll<HTMLElement>(".toolbar .pop-wrap > span")].find((s) => textOf(s).startsWith("Filters"));
   filtersBtn?.click();
   const pop = await waitFor(() => q('.toolbar .pop[aria-label="Filters"]'), 2000);
@@ -1524,22 +1529,23 @@ const sideKey = (target: EventTarget, more: KeyboardEventInit = {}) => {
   target.dispatchEvent(e);
   return e.defaultPrevented;
 };
-/** The sidebar open: its head (the mark and "Hersir") with Close sidebar at the top right of the island, the Inbox row
- *  right after it; no New task or Search row (HT-24). */
+/** The sidebar open: its head (the mark and "Hersir") with Close sidebar at the top right of the island, the Work section
+ *  with the Chat row right after it; no New task or Search row (HT-24), no Inbox row (HT-13). */
 const sideOpenState = () => {
   const side = q(".side"), top = q(".side .side-main > .side-top"), close = q<HTMLElement>('.side .side-top > button.tool[aria-label="Close sidebar"]'), name = q(".side .side-top > .side-name");
   const list = q(".side .side-main");
   // the name's own text, without the mark's <title>
   const nameText = name ? [...name.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join("").trim() : null;
   return { side: sideRect(side), side_id: side?.id ?? null, scrollbar: list ? list.offsetWidth - list.clientWidth : null, first_row: !!top && q(".side .side-main")?.firstElementChild === top,
-    name: sideRect(name), name_text: nameText, mark: sideRect(q(".side .side-top .side-mark svg")), next: top?.nextElementSibling?.getAttribute("href") ?? null,
-    gone: [...document.querySelectorAll(".side .nav-item")].map((r) => textOf(r)).filter((t) => /^(New task|Search)/.test(t)),
+    name: sideRect(name), name_text: nameText, mark: sideRect(q(".side .side-top .side-mark svg")), next: top?.nextElementSibling?.querySelector("a.nav-item")?.getAttribute("href") ?? null,
+    gone: [...document.querySelectorAll(".side .nav-item")].map((r) => textOf(r)).filter((t) => /^(New task|Search|Inbox)/.test(t) || /\binbox\b/i.test(t)),
+    inbox_row: !!q('.side a[href^="#/inbox"]'),
     close: close ? { ...sideRect(close)!, title: close.title, expanded: close.getAttribute("aria-expanded"), controls: close.getAttribute("aria-controls"),
       icon: close.querySelector("svg")?.getAttribute("class") ?? "", toggle: close.hasAttribute("data-side-toggle"), fill: getComputedStyle(close).backgroundColor } : null,
-    inbox: textOf(q('.side a.nav-item[href="#/inbox"] .count')), tools: !!q(".side-tools"), app: q(".app")?.className ?? null, kept: localStorage.getItem(SIDE_KEPT) };
+    tools: !!q(".side-tools"), app: q(".app")?.className ?? null, kept: localStorage.getItem(SIDE_KEPT) };
 };
 const sideOpenOk = (s: ReturnType<typeof sideOpenState>) => !!s.side && !!s.close && !!s.name && !!s.mark && s.side_id === "sidebar" && s.first_row && s.name_text === "Hersir"
-  && s.mark.w === 16 && s.mark.h === 16 && s.next === "#/inbox" && s.gone.length === 0
+  && s.mark.w === 16 && s.mark.h === 16 && s.next === "#/chat" && s.gone.length === 0 && !s.inbox_row
   && s.close.w === 28 && s.close.h === 28 && s.close.l - s.name.r === 4 && Math.abs((s.close.t + s.close.b) - (s.name.t + s.name.b)) <= 2
   // HT-38: the sidebar's 1px line on its right is inside its box, so Close sidebar sits 10px and the scrollbar's room from it
   && s.scrollbar !== null && s.side.r - 1 - s.close.r === 10 + s.scrollbar && s.close.title === "Close sidebar (Ctrl+\\)" && s.close.expanded === "true" && s.close.controls === "sidebar"
@@ -1563,21 +1569,20 @@ const sideClosedState = () => {
     kept: localStorage.getItem(SIDE_KEPT) };
 };
 type SideClosed = ReturnType<typeof sideClosedState>;
-/** Closed as the notes draw it (HT-24: one menu button), carrying the Inbox's count `inbox` (the sidebar's), in a top bar
- *  row `row` px high (52 since HT-38). */
-const sideClosedOk = (s: SideClosed | null, inbox: string, row = 52) => {
+/** Closed as the notes draw it (HT-24: one menu button, with no count on it since HT-13), in a top bar row `row` px high
+ *  (52 since HT-38). */
+const sideClosedOk = (s: SideClosed | null, row = 52) => {
   if (!s || s.side || s.app_class !== "app side-closed" || !s.app || !s.tools || !s.bar || !s.first || !s.page) return false;
   const [show] = s.items;
   const mid = (r: Rect) => r.t + r.b;
   return s.items.length === 1 && !!show
     && JSON.stringify(s.group) === '["group","Sidebar actions"]' && s.tools_bg === "rgba(0, 0, 0, 0)"
-    && show.tag === "button" && show.label === (inbox ? `Show sidebar, ${inbox} need you` : "Show sidebar")
-    && show.title === (inbox ? `Show sidebar (Ctrl+\\), ${inbox} need you` : "Show sidebar (Ctrl+\\)")
-    && show.icon === "lucide-panel-left" && show.toggle && show.expanded === "false" && s.count === inbox
+    && show.tag === "button" && show.label === "Show sidebar" && show.title === "Show sidebar (Ctrl+\\)"
+    && show.icon === "lucide-panel-left" && show.toggle && show.expanded === "false" && s.count === ""
     // HT-38: 12px from the window's left edge, at its top, as tall as the top bar's row and in it; the button 28px high,
-    // centred, 28 wide (wider by the count), the toolbar no wider than it
+    // centred, 28 wide, the toolbar no wider than it
     && s.tools.l === s.app.l + 12 && s.tools.t === s.app.t && s.tools.h === row && s.bar.t === s.tools.t && s.bar.h === row
-    && show.h === 28 && (inbox ? show.w > 28 : show.w === 28) && Math.abs(mid(show) - mid(s.tools)) <= 1 && show.fill === "rgba(0, 0, 0, 0)"
+    && show.h === 28 && show.w === 28 && Math.abs(mid(show) - mid(s.tools)) <= 1 && show.fill === "rgba(0, 0, 0, 0)"
     && show.l === s.tools.l && show.r === s.tools.r
     // the top bar starts where the toolbar ends, and its crumbs 12px after it; nothing of it runs under the toolbar or out
     && s.bar.l - s.tools.r >= 0 && s.bar.l - s.tools.r <= 1 && s.bar_pad === "12px" && s.first.l - s.tools.r >= 12 && s.first.l - s.tools.r <= 13 && s.under.length === 0 && s.outside.length === 0 && (s.bar_over ?? 9) <= 1
@@ -1589,11 +1594,11 @@ const sideClosedOk = (s: SideClosed | null, inbox: string, row = 52) => {
 /** GA-291 at the defaults (dark), in the "set" phase of the appearance probe; it leaves the sidebar open on Settings →
  *  Appearance. The sidebar open (App opens it at a self-test start, HT-24) has its head: the mark (16px) and "Hersir", and
  *  Close sidebar at the top right, 4px after the name (28px, panel-left-close, its tooltip, aria-expanded, aria-controls
- *  #sidebar); the Inbox row right after it, no New task or Search row; kept as "1". A click on Close sidebar (with the
+ *  #sidebar); the Work section with the Chat row right after it, no New task, Search or Inbox row; kept as "1". A click on Close sidebar (with the
  *  keyboard focus on it) closes it, kept at once (nothing kept), and the focus moves to the menu button. Closed, on every
  *  page (but #/terminal: it starts a shell) and again at 900 × 600: no sidebar, the toolbar 12px from the window's left
- *  edge at its top (HT-38), in the top bar's 52px row, one menu button (Show sidebar, panel-left, 28px) with the sidebar's Inbox count on it and in
- *  its name and tooltip; the top bar from its right edge, the crumbs 12px after it, nothing under it or cut off; the page
+ *  edge at its top (HT-38), in the top bar's 52px row, one menu button (Show sidebar, panel-left, 28px) with no count on it
+ *  (HT-13); the top bar from its right edge, the crumbs 12px after it, nothing under it or cut off; the page
  *  the window's width, edge to edge. Ctrl+K opens Search and N New task with it closed. Ctrl+\ opens and closes it, also from a
  *  text field; not Ctrl+Shift+\ or Ctrl+Alt+\; in a terminal (xterm.js with the app's key filter, no shell) the key goes to the terminal
  *  as its quit signal (\x1c) and the sidebar stays. Show sidebar, with the focus on it, opens it and the focus moves to
@@ -1602,10 +1607,9 @@ const sideClosedOk = (s: SideClosed | null, inbox: string, row = 52) => {
 async function sidebarCloseProbe() {
   const tasks = await listTasks().catch(() => []);
   const task = tasks.find((t) => t.identifier === "KADE-1") ?? tasks[0];
-  await goTo("#/inbox", ".page-island .topbar");
+  await goTo("#/chat", ".page-island .topbar");
   await sleep(600);
   const open = sideOpenState();
-  const inbox = open.inbox;
   // 1. Close sidebar, from the keyboard focus
   const closeBtn = q<HTMLElement>('.side [aria-label="Close sidebar"]');
   closeBtn?.focus();
@@ -1614,7 +1618,7 @@ async function sidebarCloseProbe() {
   const closed = { ...sideClosedState(), focus: document.activeElement?.getAttribute("aria-label") ?? null };
   // 2. every page, at the window's size, then at 900 × 600
   // GA-389: Users, Usage and Settings are in the Settings window, over one of these, no longer pages of their own
-  const PAGES = ["#/inbox", "#/tasks", "#/board", ...(task ? [`#/task/${task.id}`] : []), "#/chat", "#/chats", "#/projects", "#/clients", "#/team",
+  const PAGES = ["#/tasks", "#/board", ...(task ? [`#/task/${task.id}`] : []), "#/chat", "#/chats", "#/projects", "#/clients", "#/team",
     "#/memory/shared", "#/editor"];
   const visit = async (hash: string) => {
     if (hash === "#/tasks" || hash === "#/board") await showTasks(hash === "#/tasks" ? "list" : "board"); else await goTo(hash, ".page-island .topbar .crumbs, .page-island .topbar");
@@ -1691,7 +1695,7 @@ async function sidebarCloseProbe() {
   } catch (e) { term.error = String(e); }
   host.remove();
   keys.term = term;
-  // 5. Show sidebar, from the keyboard focus (close it first with the key); its name has the Inbox's count in it
+  // 5. Show sidebar, from the keyboard focus (close it first with the key)
   if (q(".side")) sideKey(document.body);
   await sleep(150);
   const showBtn = q<HTMLElement>(".side-tools button[data-side-toggle]");
@@ -1704,9 +1708,9 @@ async function sidebarCloseProbe() {
 
   const k = keys as Record<string, Record<string, unknown>>;
   const openOk = sideOpenOk(open);
-  const closedOk = sideClosedOk(closed, inbox) && !!closed.focus?.startsWith("Show sidebar");
-  const pagesFailing = PAGES.filter((h) => !sideClosedOk(pages[h] ?? null, inbox));
-  const smallFailing = PAGES.filter((h) => !sideClosedOk(small[h] ?? null, inbox) || small[h]!.app!.w !== 900 || small[h]!.app!.h !== 600);
+  const closedOk = sideClosedOk(closed) && !!closed.focus?.startsWith("Show sidebar");
+  const pagesFailing = PAGES.filter((h) => !sideClosedOk(pages[h] ?? null));
+  const smallFailing = PAGES.filter((h) => !sideClosedOk(small[h] ?? null) || small[h]!.app!.w !== 900 || small[h]!.app!.h !== 600);
   const buttonsOk = buttons.palette && buttons.palette_gone && buttons.drawer === "New task" && buttons.drawer_gone && buttons.still_closed;
   const keysOk = k.open!.took === true && k.open!.side === true && k.open!.tools === false && k.open!.kept === "1"
     && k.close!.took === true && k.close!.side === false && k.close!.tools === true && k.close!.kept === null
@@ -1719,7 +1723,7 @@ async function sidebarCloseProbe() {
   const ok = openOk && closedOk && pagesFailing.length === 0 && smallFailing.length === 0 && buttonsOk && keysOk && termOk && shownOk;
   return { ok, open_ok: openOk, closed_ok: closedOk, pages_failing: pagesFailing, small_failing: smallFailing, buttons_ok: buttonsOk, keys_ok: keysOk, term_ok: termOk, shown_ok: shownOk,
     open, closed, buttons, keys, shown, pages: Object.fromEntries(pagesFailing.map((h) => [h, pages[h]])), small: Object.fromEntries(smallFailing.map((h) => [h, small[h]])),
-    sample: { inbox: pages["#/inbox"], small_tasks: small["#/tasks"], small_chat: small["#/chat"] } };
+    sample: { chat: pages["#/chat"], small_tasks: small["#/tasks"], small_chat: small["#/chat"] } };
 }
 
 /** GA-42, against prep_chats' data (the demo plus a paused Team Lead and 36 chats). Phase "set": Settings → Appearance opens
@@ -1846,7 +1850,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
           need: Math.round(x.parentElement ? x.parentElement.scrollWidth : r.width), text: textOf(x).slice(0, 30) }; }) : [] };
   };
   // GA-389: Users, Usage and Settings are in the Settings window, no longer pages with a top bar
-  const BAR_PAGES = ["#/inbox", "#/tasks", "#/board", "#/chat", "#/chats", "#/projects", "#/clients", "#/team", "#/memory/shared", "#/editor"];
+  const BAR_PAGES = ["#/tasks", "#/board", "#/chat", "#/chats", "#/projects", "#/clients", "#/team", "#/memory/shared", "#/editor"];
   const bars: Record<string, unknown> = {}, small: Record<string, unknown> = {};
   for (const hash of BAR_PAGES) {
     if (hash === "#/tasks" || hash === "#/board") await showTasks(hash === "#/tasks" ? "list" : "board"); else await goTo(hash, ".page-island .topbar .crumbs, .page-island .topbar");
@@ -1940,7 +1944,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     };
     const description = await edit(0);
     const acceptance = await edit(1);
-    location.hash = "#/inbox";
+    location.hash = "#/projects";
     await waitFor(() => q(".topbar"), 4000);
     await sleep(300);
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", bubbles: true, cancelable: true }));
@@ -3442,7 +3446,7 @@ export async function changesProbe(part: "a" | "b", ids: string[]) {
 // run's set at …/screenshots/<run>. The larger view from the fix's first picture: Fit | 100% (also 1), Previous and Next
 // (also ← →), Compare (C) side by side and with the slider, paired by file name (Unchanged, New), and Open; Esc closes it
 // and gives the focus back to the picture. Leaving the tab frees every blob: URL. Then the board's sign, only on the card
-// in Review, which opens the tab, and its Inbox row's "6 screenshots", which does too.
+// in Review, which opens the tab. (The Inbox row's "6 screenshots" went with the Inbox, HT-13.)
 
 /** The newest set's pictures (QA's pass), and the fix's under it: name, caption, format · size · theme, and its pairing
  *  with the build before it. */
@@ -3635,13 +3639,6 @@ export async function screenshotsProbe(ids: string[]) {
   sign?.click();
   check(await tabOpen(), `the board's sign opens the Screenshots tab: ${location.hash}`);
   restoreView();
-  // its Inbox row: "6 screenshots", and it opens the tab
-  await goTo("#/inbox", ".task-row");
-  const row = await waitFor(() => { const r = document.getElementById(`row-${card}`); return r?.querySelector(".shot-sign") ? r : null; }, 5000);
-  out.inbox = textOf(row?.querySelector(".shot-sign"));
-  check(row && out.inbox === "6 screenshots" && row.getAttribute("href") === `#/task/${card}/screenshots`, `the Inbox row: ${out.inbox}, ${row?.getAttribute("href")}`);
-  row?.click();
-  check(await tabOpen(), `the Inbox row opens the Screenshots tab: ${location.hash}`);
   return { ok: errors.length === 0, errors, ...out };
 }
 

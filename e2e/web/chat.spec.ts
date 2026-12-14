@@ -344,7 +344,11 @@ test("every address but the chat's says Open this on a computer, a card link in 
   await expect(page).not.toHaveURL(/#\/chat/);
   await expect(page.locator(".composer-editor")).toHaveCount(0);
 
-  for (const at of ["#/board", "#/inbox", "#/task/KADE-1", "#/project/KADE", "#/memory", "#/team", "#/docs", "#/no-such-page"]) {
+  // HT-13: the Inbox is gone; #/inbox, an old link, is the chat
+  await page.goto("/#/inbox");
+  await expect(page.locator(".composer-editor")).toHaveCount(1);
+  await expect(page.getByText(ON_A_COMPUTER)).toHaveCount(0);
+  for (const at of ["#/board", "#/task/KADE-1", "#/project/KADE", "#/memory", "#/team", "#/docs", "#/no-such-page"]) {
     await page.goto(`/${at}`);
     await expect(page.getByText(ON_A_COMPUTER), at).toBeVisible();
     await expect(page.locator(".composer-editor"), at).toHaveCount(0);

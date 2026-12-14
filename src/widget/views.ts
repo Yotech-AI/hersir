@@ -20,7 +20,7 @@ export type Hold = "needs_decision" | "blocked" | "stalled";
 /** A label, with its colour as the board shows it (null: none). */
 export type ViewLabel = { name: string; color: string | null };
 
-/** A card on the board. `running`: an agent works on it now. `needs_you`: it is in the Inbox (on hold, or waiting for you
+/** A card on the board. `running`: an agent works on it now. `needs_you`: it waits for you (on hold, or waiting for you
  *  in Review or Deploy). `project`: the project's name. */
 export type BoardCard = {
   identifier: string; title: string; project: string | null; assignee: string | null; labels: ViewLabel[]; priority: number;

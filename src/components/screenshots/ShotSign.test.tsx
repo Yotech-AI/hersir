@@ -1,6 +1,6 @@
 // GA-185 QA: the screenshots sign. On the board only a card in Review whose newest round has screenshots shows the images
 // sign with the count, right after its pull request's (GA-181's 174:3626); a card elsewhere shows none, also with a count.
-// In the Inbox its row says "6 screenshots" and opens the card's Screenshots tab (174:4544). Rendered on the server;
+// HT-13: the Inbox, whose row said "6 screenshots", is gone; the task list has no sign. Rendered on the server;
 // Done and the other rails start open, as in BoardArchive.test.tsx.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -55,18 +55,27 @@ describe("the sign on the board", () => {
   });
 });
 
-describe("the sign in the Inbox", () => {
+// HT-13: the Inbox's row said "6 screenshots" and opened the Screenshots tab (174:4544). The Inbox is gone, and the task
+// list (Tasks → List) never had the sign: a Review card's row opens the card, with no sign, and the list takes no counts.
+describe("no sign in the task list (HT-13)", () => {
   // without group heads: the open-rails stand-in above would fold every group
   const groups = [{ key: "review", label: "Review", tasks: [review, reviewNone] }];
-  const html = renderToStaticMarkup(<TaskList groups={groups as never} showHeads={false} live={new Map()} shots={new Map([["gw-8", 6]])} />);
+  const html = renderToStaticMarkup(<TaskList groups={groups as never} showHeads={false} live={new Map()} {...({ shots: new Map([["gw-8", 6]]) } as object)} />);
   const row = (id: string) => html.match(new RegExp(`<a id="row-${id}"[^>]*>[\\s\\S]*?</a>`))?.[0] ?? "";
 
-  it("says 6 screenshots in the row, after the title, and the row opens the Screenshots tab", () => {
-    expect(row("gw-8")).toContain('href="#/task/gw-8/screenshots"');
-    expect(row("gw-8")).toMatch(/<span class="title"><span>Card gw-8<\/span><span class="shot-sign" title="6 screenshots: open the Screenshots tab"><svg[^>]*lucide-images[^>]*>.*?<\/svg>6 screenshots<\/span><\/span>/);
+  it("a Review card with screenshots has no sign in its row, and the row opens the card", () => {
+    expect(row("gw-8")).toContain('href="#/task/gw-8"');
+    expect(row("gw-8")).not.toContain("/screenshots");
+    expect(html).not.toContain("shot-sign");
+    expect(html).not.toContain("screenshots");
   });
-  it("a row without screenshots has no sign and opens the card as before", () => {
+  it("a row without screenshots opens the card as before", () => {
     expect(row("ga-176")).toContain('href="#/task/ga-176"');
     expect(row("ga-176")).not.toContain("shot-sign");
+  });
+  it("the module no longer has the row's sign", async () => {
+    const mod = await import("./ShotSign");
+    expect(Object.keys(mod)).not.toContain("RowShotSign");
+    expect(Object.keys(mod)).not.toContain("shotsHref");
   });
 });

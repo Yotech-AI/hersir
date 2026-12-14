@@ -23,7 +23,7 @@ On a new install, the first start ends in your chat with the Chief: it welcomes 
 ## The chat
 
 - **One chat:** you write in one chat with the Chief, and it goes on where you left it, also after a restart. The first time, that is the chat you wrote in last; when there is none, Hersir makes one, **Chat with the Chief**. The Chat page shows that chat, with a line where each day starts (**Today**, **Yesterday**, **3 Dec**) and the time with each message. What Claude hands the Chief from Claude Desktop goes in it too, with a small "From Claude Desktop" line over it ([Ask the Chief](claude-desktop.md#ask-the-chief)). Every other chat is an earlier chat, there to read. So are the chats of the Chief in a terminal, "Chief in the terminal", from the terminal app of 0.23.0 and 0.24.0.
-- **What the Chief asks you** lands in that chat too: a question or an approval about one or more cards, from a board check for example, as a message of the Chief's labelled Question or Approval. It waits for you until you answer or dismiss it. Its notification, and its line at the top of your Inbox, open the chat at it. There a bar above the text box says what your next message answers, with up to three ready answers from the Chief: a click sends one as written. The Chief gets your answer together with what it asked and how those cards are now. × in the bar or in the Inbox dismisses it, and the message stays in the chat. Asked again about the same cards, the new question takes the old one's place. A question that waited in a chat of its own, from before this, is moved to your one chat when Hersir starts.
+- **What the Chief asks you** lands in that chat too: a question or an approval about one or more cards, from a board check for example, as a message of the Chief's labelled Question or Approval. It waits for you until you answer or dismiss it. Its notification, and its block under [Waiting for you](#what-waits-for-you), open the chat at it. There a bar above the text box says what your next message answers, with up to three ready answers from the Chief: a click sends one as written. The Chief gets your answer together with what it asked and how those cards are now. × in the bar or on its block dismisses it, and the message stays in the chat. Asked again about the same cards, the new question takes the old one's place. A question that waited in a chat of its own, from before this, is moved to your one chat when Hersir starts.
 - **Runs on**, under the text box, moves one chat to another Claude Code account (Settings → Coding CLIs), for example when one is near its weekly limit. The new account gets the conversation handed over, and the chat notes the switch. An answer that hits a usage limit offers Answer on another account.
 - **A queue:** messages you send while the Chief answers wait in a queue and go together when the answer is done. After a stopped or failed answer they wait for Send now.
 - **Earlier chats:** every chat besides your one chat is an earlier chat, and **Search**, below, finds what was written in them. A message found there opens its chat to read, at that message, under the line "An earlier chat. Read only.", with **Back to the chat** beside it: it has no text box, and calls of the Chief that wait for your OK there still have Approve and Discard. No chat is hidden or deleted.
@@ -34,6 +34,54 @@ On a new install, the first start ends in your chat with the Chief: it welcomes 
 - **A terminal beside the chat:** Open, in the top bar, starts a terminal in a folder you pick, in the side panel on the right of the conversation, so you can run the commands the Chief asks for without leaving the chat. Each chat keeps its own, and the tool strip on the window's right edge shows or hides them ([Terminals in the Chat](editor-and-terminal.md#in-the-chat)).
 - **Cards beside the chat:** a click on a card's chip in the chat (GA-259) opens the card in a Card tab in the side panel, or shows its tab when it is open already; Ctrl+click (Cmd+click on macOS) opens the card's page instead. On the Chat page the chip's hover card says **Click to open beside the chat**. An earlier chat the Chief started about cards (a board check's question, before those came in your one chat) opens them as Card tabs the first time you open it, the first one shown; once you close them or hide the side panel, the chat opens as you left it, also after a restart. See [Cards beside the chat](#cards-beside-the-chat).
 - **Open in terminal under an answer:** when the Chief asks you to run commands (in code after Run, or in a sh code block), **Open in terminal** shows under its answer, with the folder the answer names, such as `~/Herd/shop`: a project's folder or a folder in your Editor folders, also when it names a folder or a file inside one. A click opens a terminal in that folder beside the chat; a second click shows the same one while it waits for a command. An answer that names no such folder has Open in terminal…, which asks for the folder. It never types or runs anything for you: the terminal starts in the folder and waits for you.
+
+## What waits for you
+
+Everything that needs you waits at the end of your chat with the Chief, under **Waiting for you**, the oldest first: the Chief's questions, calls that wait for your OK, commands to run, held cards and cards to review or deploy. Each is a block with its buttons, and a pill above the text box says how many wait ("3 waiting for you"), with up and down to go through them.
+
+1. **From the Chief:** what it asks you in your chat with it, labelled Question or Approval, with its ready answers, Answer and × to dismiss it ([The chat](#the-chat)). And each call that waits for your OK, with Discard and Approve ([Approve with one click](#approve-with-one-click)).
+2. **Run this for me:** a card whose agent asks you to run commands for it, with the commands, Copy, Open in terminal and Done, continue.
+3. **Cards that need you:** a card on hold, with why, Open card and Clear hold; a card waiting for your review, with its pull request, Open card, Send back and Merge; a card waiting for your deploy, with Open card.
+
+A block you dealt with leaves; for a card a line stays in the chat, such as "You merged API-41".
+
+### Why a card is on hold
+
+- **Blocked:** a start that couldn't work ([When agents start](board.md#when-agents-start)), or a push that failed ([Hersir pushes after every run](testing.md#hersir-pushes-after-every-run)).
+- **Stalled:** a run that ended twice without its result line ([One nudge](board.md#one-nudge)), or three runs that ended without a result, for example ones that failed or hit a limit.
+- **Needs a decision:** an agent asked a question, or QA sent the card back three times. When it can, the Chief looks at an agent's question before you and brings you only what it can't answer; otherwise the question comes straight to you ([Agents ask the Chief first](#agents-ask-the-chief-first)).
+- **Waiting for your OK:** the Chief put the card in an Auto column, or changed it there, after it used a tool from outside Hersir ([docs/agent-tools.md](../agent-tools.md#safety-rules)).
+
+Dragging a held card back to To do or In progress takes the hold off.
+
+### Run this for me
+
+An agent that needs a command it may not run (sudo, an install, a command its list refuses) asks you for it. It ends with `needs_decision` and names the commands in `run_for_me` on its result line:
+
+```
+HERSIR_RESULT: {"outcome":"needs_decision","summary":"…","issues":[],"run_for_me":["sudo pacman -S libayatana-appindicator"]}
+```
+
+Older result lines still work, also ones that start with `GIZAI_RESULT:`, the line's name before. "How this run works" and the role instructions tell agents how to ask.
+
+An agent starts a command that needs a folder with a `cd` to its full path, and sends output it must read afterwards to a file in its worktree outside `.gizai-tmp`, because Hersir empties that folder when a run starts and when it ends.
+
+1. The card goes on hold and waits for you in the chat, and on its Run panel: each command exactly as written, with a copy button.
+2. Run the commands in a terminal and press **Done, continue**.
+3. The run continues with your note that the commands were run, also saved on the card, so the agent checks that they worked and carries on.
+
+The commands still show when Hersir's push after that run failed.
+
+### Notifications
+
+Hersir sends a desktop notification when:
+
+- a card goes on hold;
+- a card waits for your review or deploy;
+- the Chief asks you something in your chat with it (a question or an approval), or waits for your OK on a call it couldn't make after a tool from outside Hersir;
+- the Chief answered while the Hersir window was hidden or in the background.
+
+Each kind has a switch in Settings → Notifications, all on by default. Clicking a notification while it shows opens the card or the chat, where the desktop's notifications support it (Omarchy's do). Otherwise Open Hersir in the tray brings the window back ([The window and the tray](../settings.md#the-window-and-the-tray)).
 
 ## Link anything with @
 
@@ -56,7 +104,7 @@ The Chief's calls that wait start or continue runs, change agents or columns, at
 
 The Chief's tool line says what happened to each call: one that worked reads as before, like "Changed task DU-37"; one that waits for you reads "Waiting for your OK: add to note Chief/Notes"; one that was refused reads "Couldn't change task DU-37", with the reason under it.
 
-Approve runs exactly that call once, with every other rule in force; it isn't kept again, and a card it changes doesn't go on hold. Discard runs nothing. The chat notes what happened and the Chief hears it in its next answer. Approving doesn't start a new answer: once nothing waits and the Chief isn't answering, a last note says its answer is done, so send a message to go on. Until you decide, the chat waits for you at the top of [the Inbox](inbox.md), also after a restart.
+Approve runs exactly that call once, with every other rule in force; it isn't kept again, and a card it changes doesn't go on hold. Discard runs nothing. The chat notes what happened and the Chief hears it in its next answer. Approving doesn't start a new answer: once nothing waits and the Chief isn't answering, a last note says its answer is done, so send a message to go on. Until you decide, the chat waits for you under [Waiting for you](#what-waits-for-you), also after a restart.
 
 Tools that only read never wait, and a chat that never used a tool from outside Hersir works as before. With the Chief's tools from outside Hersir on Auto, nothing waits for such a tool in any chat ([Auto](#auto)).
 
@@ -146,16 +194,16 @@ Minutes are whole minutes, rounded. Input tokens include the cache.
 
 Agent settings → Chat → Check the board every 15 min, off until you turn it on; the minutes go from 5 to 1440. It looks for answered questions, held and stuck cards, and cards no agent will start.
 
-Only something new starts it. It gets agents going again (Continue or Run), and asks you what it can't decide in your chat with it, labelled Question or Approval: one for each card that needs you ([The chat](#the-chat)). Each is at the top of your Inbox too, until you answer or dismiss it. You can also answer on the card.
+Only something new starts it. It gets agents going again (Continue or Run), and asks you what it can't decide in your chat with it, labelled Question or Approval: one for each card that needs you ([The chat](#the-chat)). Each waits for you at the end of the chat too ([What waits for you](#what-waits-for-you)), until you answer or dismiss it. You can also answer on the card.
 
 ## Agents ask the Chief first
 
 An agent that ends its run asking for a decision (`needs_decision`) asks the Chief before you. Settings → Runs → Ask the Chief first switches this; it is on by default.
 
-- The card stays on hold but out of your Inbox ("With the Chief").
+- The card stays on hold but doesn't wait for you yet ("With the Chief").
 - A short run of the Chief reads the question, and looks in memory, the card, the docs and its copies of the code.
 - It answers with a comment on the card. The agent's session continues with that answer as its Continue note, and the answer is kept in memory, linked to the card.
-- Or it asks you: a comment "Needs `<you>`: why, the options, my advice", and the card lands in the Inbox with "Chief escalated to you: why".
+- Or it asks you: a comment "Needs `<you>`: why, the options, my advice", and the card waits for you in the chat with "Chief escalated to you: why".
 
 Money, scope, deadlines, client messages, security, deleting and anything it can't find always come to you. So does any error, timeout or run without an answer. At most one try per question and two per card, and the question right after the Chief's answer comes to you.
 
@@ -213,7 +261,6 @@ The tool strip shows the Card icon with how many cards are open; a click or Alt+
 
 ## Read more
 
-- [The Inbox](inbox.md): the Chief's questions and the calls that wait for your OK.
 - [Memory](memory.md): the notes the Chief keeps.
 - [docs/agent-tools.md](../agent-tools.md): the Chief's safety rules and how it merges pull requests.
 - [docs/memory.md](../memory.md): the Chief's memory tools.

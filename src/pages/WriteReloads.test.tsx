@@ -2,8 +2,9 @@
 // with table "tasks" (src-tauri/src/commands.rs). Before GA-190 every data hook on screen read again after it: the board
 // with the sidebar made 9 backend calls, the Inbox 10. Now a hook reads again only when the notice names a table it shows
 // (lib/tables.ts), and two hooks that ask the same read at the same time share one call (lib/share.ts): at most 2 each.
+// HT-13: the Inbox, and the sidebar's Inbox count with its read of the chats (list_chat_threads), are gone: one call now.
 //
-// The real Sidebar and the real TasksPage (the board, and the Inbox through its inboxFor) render here with React itself
+// The real Sidebar and the real TasksPage (the board) render here with React itself
 // (react-dom/client) into a small stand-in DOM, as in components/StreamParses.test.tsx: there is no DOM library in the
 // project. Only Tauri is faked: `invoke` of @tauri-apps/api/core records each backend call and answers it, `listen` of
 // @tauri-apps/api/event keeps the listeners so the test sends `rows-changed` as the backend does. src/api.ts, lib/share.ts
@@ -226,12 +227,6 @@ const Board = () => (
     <TasksPage initialView="board" onNewTask={() => {}} />
   </>
 );
-const Inbox = () => (
-  <>
-    <Sidebar route={{ page: "inbox" }} youId={YOU} />
-    <TasksPage onNewTask={() => {}} inboxFor={YOU} />
-  </>
-);
 const shown = () => container.textContent;
 const sorted = (xs: string[]) => [...xs].sort();
 
@@ -253,26 +248,14 @@ afterEach(async () => {
 });
 
 describe("one write to the cards (rows-changed \"tasks\", as move_task and update_task send) with the sidebar beside", () => {
-  it("on the board: 2 backend calls (was 9), list_tasks once and the sidebar's list_chat_threads, and the board shows the change", async () => {
+  it("on the board: 1 backend call (was 9; 2 before HT-13), list_tasks once, shared by the sidebar and the page, and the board shows the change", async () => {
     await mount(<Board />);
     expect(shown()).toContain("Card 1");
     // the backend moved and renamed card 1, then sent its notice
     tasks = tasks.map((t) => (t.id === "t1" ? { ...t, title: "Card 1 renamed", stateId: "doing", stateName: "In Progress", stateCategory: "started" } : t));
     const cmds = await callsAfterWrite("tasks");
-    expect(cmds.length).toBeLessThanOrEqual(2);
-    expect(sorted(cmds)).toEqual(["list_chat_threads", "list_tasks"]);
+    expect(cmds).toEqual(["list_tasks"]);
     expect(shown()).toContain("Card 1 renamed");
-  });
-
-  it("on the Inbox: 2 backend calls (was 10), list_tasks and list_chat_threads once each, shared by the sidebar and the page", async () => {
-    await mount(<Inbox />);
-    expect(shown()).toContain("Card 4");
-    // card 4 decided: off hold, so it leaves the Inbox
-    tasks = tasks.map((t) => (t.id === "t4" ? { ...t, hold: null, holdReason: null } : t));
-    const cmds = await callsAfterWrite("tasks");
-    expect(cmds.length).toBeLessThanOrEqual(2);
-    expect(sorted(cmds)).toEqual(["list_chat_threads", "list_tasks"]);
-    expect(shown()).not.toContain("Card 4");
   });
 
   it("two writes' notices before the next frame: still one call per read", async () => {
@@ -282,18 +265,19 @@ describe("one write to the cards (rows-changed \"tasks\", as move_task and updat
     await act(async () => { rowsChanged("tasks"); rowsChanged("tasks"); });
     await act(async () => { runFrame(); });
     await settle();
-    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_chat_threads", "list_tasks"]);
+    expect(h.calls.slice(from).map((c) => c.cmd)).toEqual(["list_tasks"]);
   });
 });
 
 describe("writes the board doesn't show", () => {
-  it("a contact's write: no backend call on the board or the Inbox", async () => {
+  it("a contact's write: no backend call on the board", async () => {
     await mount(<Board />);
     expect(await callsAfterWrite("contacts")).toEqual([]);
-    await act(async () => { root?.unmount(); });
-    root = null;
-    await mount(<Inbox />);
-    expect(await callsAfterWrite("contacts")).toEqual([]);
+  });
+  // HT-13: a chat's write no longer reads anything for the sidebar: its Inbox count is gone
+  it("a chat's write: no backend call on the board", async () => {
+    await mount(<Board />);
+    expect(await callsAfterWrite("chat_threads")).toEqual([]);
   });
 
   it("a doc's write: only the sidebar's memory notes", async () => {
@@ -323,6 +307,6 @@ describe("a window out of sight", () => {
     // at once: the reads started in the visibilitychange itself, before any frame
     expect(cmds).toContain("list_tasks");
     await settle();
-    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_chat_threads", "list_tasks", "memory_notes"]);
+    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_tasks", "memory_notes"]);
   });
 });

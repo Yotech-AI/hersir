@@ -291,7 +291,10 @@ describe("the README's first screen (the research's section 3.3)", () => {
   it("Features keeps its eight lines, each with its Read more, and the third names Codex CLI and Gemini CLI", () => {
     const features = section("Features").split("\n").filter((l) => l.startsWith("- **"));
     expect(features).toHaveLength(8);
-    for (const f of features) expect(f).toMatch(/\[Read more\]\(docs\/features\/[a-z-]+\.md\)$/);
+    // HT-13: What waits for you reads more in a section of chief.md, so a Read more may end in a section's anchor
+    for (const f of features) expect(f).toMatch(/\[Read more\]\(docs\/features\/[a-z-]+\.md(#[a-z-]+)?\)$/);
+    expect(features.at(-1)).toBe("- **What waits for you.** Questions, approvals, commands to run and cards to review wait for you at the end of the chat. [Read more](docs/features/chief.md#what-waits-for-you)");
+    expect(section("Features")).not.toContain("Inbox");
     expect(features[2]).toMatch(/^- \*\*Bring your own CLI\.\*\* .*like Claude Code, Codex CLI or Gemini CLI,/);
   });
 

@@ -24,7 +24,7 @@ const invoke = <R>(cmd: string, args?: Record<string, unknown>): Promise<R> =>
 
 export const appInfo = () => invoke<T.AppInfo>("app_info");
 /** GA-374: you on the computer the window shows (`appInfo`'s `you_id` is this computer's): on another computer's
- *  workspace it is that computer's own person, so its Inbox and the views for you are yours there. */
+ *  workspace it is that computer's own person, so what waits for you and the views for you are yours there. */
 export const youId = () => invoke<string>("you_id");
 export const selftestReport = (json: unknown) => invoke<void>("selftest_report", { json: JSON.stringify(json) });
 export const exitApp = (code = 0) => invoke<void>("exit_app", { code });
@@ -603,7 +603,7 @@ export const setChatCli = (threadId: string, cli: string | null) => invoke<T.Cha
 export const answerChatOn = (threadId: string, cli: string, noteId: string) => invoke<void>("answer_chat_on", { threadId, cli, noteId });
 export const chatClis = () => invoke<T.ChatCli[]>("chat_clis");
 export const stopChat = (threadId: string) => invoke<void>("stop_chat", { threadId });
-/** × on a Team Lead chat in the Inbox: it no longer waits for you. */
+/** A Team Lead chat no longer waits for you. */
 export const dismissChat = (threadId: string) => invoke<void>("dismiss_chat", { threadId });
 /** GA-102: the Team Lead's calls that wait for your approval in a chat (after a tool from outside Gizai), each with its preview. */
 export const pendingActions = (threadId: string) => invoke<T.PendingAction[]>("pending_actions", { threadId });

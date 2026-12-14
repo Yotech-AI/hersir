@@ -1,5 +1,5 @@
-// GA-372 QA: App and a project's tasks. App hands the address's project (#/tasks/project/<id>, #/board/project/<id>,
-// #/inbox/project/<id>) to the Tasks page, which stays the same page (keyed by page) as the project changes. New task
+// GA-372 QA: App and a project's tasks. App hands the address's project (#/tasks/project/<id>, #/board/project/<id>;
+// HT-13: #/inbox/project/<id> opens the chat now) to the Tasks page, which stays the same page (keyed by page) as the project changes. New task
 // (the page's button, a column's +, the N key and Search; HT-24 took it out of the sidebar) opens the drawer with that project on a
 // project's tasks, and without one elsewhere (the drawer then picks its own, NewTaskDrawerProject.test.tsx). Nothing in the
 // app writes the old kept project (gizai-task-project) any more. A small hook runtime stands in for React (App runs as a
@@ -148,7 +148,7 @@ const openers: [string, () => void][] = [
   ["Search's New task", () => { (named("CommandPalette")[0]!.props.onNewTask as () => void)(); render(); }],
 ];
 
-// HT-35: the board and the Inbox (TasksPage) are lazy now: their code is there before the tests, so page() finds them
+// HT-35: the board (TasksPage) is lazy now: its code is there before the tests, so page() finds it
 start("#/tasks");
 await (async (t: Lazy) => { try { t._init(t._payload); } catch (thrown) { await thrown; } })(all().find((e) => isLazy(e.type))!.type as unknown as Lazy);
 
@@ -163,13 +163,16 @@ describe("App hands the address's project to the Tasks page (GA-372)", () => {
     expect(page().props.project).toBeUndefined();
     expect(page().key).toBe("tasks");
   });
-  it("on the board and in the Inbox as well, each its own page", () => {
+  it("on the board as well, its own page", () => {
     start("#/board/project/p2");
     expect([page().key, page().props.project, page().props.initialView]).toEqual(["board", "p2", "board"]);
-    start("#/inbox/project/p2");
-    expect([page().key, page().props.project, page().props.inboxFor !== undefined]).toEqual(["inbox", "p2", true]);
-    start("#/inbox");
-    expect(page().props.project).toBeUndefined();
+  });
+  it("#/inbox and #/inbox/project/<id> open the chat, not the Tasks page (HT-13)", () => {
+    for (const at of ["#/inbox", "#/inbox/project/p2"]) {
+      start(at);
+      expect(named("TasksPage"), at).toHaveLength(0);
+      expect(named("ChatPage"), at).toHaveLength(1);
+    }
   });
   it("from a project's tasks to the sidebar's Tasks and Back again: the same page (its key), first without the project, then with it", () => {
     start("#/tasks/project/p1");
@@ -215,10 +218,10 @@ describe("New task on a project's tasks picks that project (GA-372)", () => {
     pressN();
     expect(request()).toMatchObject({ projectId: "p2" });
     close();
-    // in the Inbox of one project, that project; on a project's own page the drawer isn't given one by App
+    // HT-13: #/inbox/project/<id> is the chat now, which picks no project; nor is one given on a project's own page by App
     goTo("#/inbox/project/p1");
     pressN();
-    expect(request()).toMatchObject({ projectId: "p1" });
+    expect(request()).not.toHaveProperty("projectId");
     close();
     goTo("#/project/p1");
     pressN();

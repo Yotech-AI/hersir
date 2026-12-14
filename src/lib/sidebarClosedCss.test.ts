@@ -3,9 +3,8 @@
 // on the background, 6px from the window's edges, centred in the 44px top bar row, its buttons 2px apart, and the page's
 // top bar starts after it, so its crumbs come 12px after the toolbar (its left padding) and never under it. Tool buttons
 // are size-tool (28) squares, radius 6, icon in text-2 with no fill until hovered: canvas-hover on the background, hover
-// in the sidebar island, the icon then text; keyboard focus is the 2px focus ring outside. The Inbox count is the pill in
-// needs on needs-soft over island, at least 18 wide, padding 0 5px, 4px after the icon. HT-24: the closed toolbar is one
-// menu button, the count on it; the sidebar's head is the mark and "Hersir", as tall as a row, getting the rest of the row,
+// in the sidebar island, the icon then text; keyboard focus is the 2px focus ring outside. HT-24: the closed toolbar is one
+// menu button (HT-13: with no count on it, and no pill for one); the sidebar's head is the mark and "Hersir", as tall as a row, getting the rest of the row,
 // then Close sidebar 4px after it (New task has no row any more). Files are read from disk (Vitest hands .css back empty);
 // node:fs comes in through a computed specifier, as in islands.test.ts. HT-38 (Figma hersir-slim, the flat window): the
 // main column runs from the window's left edge (no island gap), the toolbar sits 12px from the window's left edge in the
@@ -137,20 +136,17 @@ describe("a tool button (GA-291; Figma Islands/Tool button)", () => {
     expect(decl(css.components, ":focus-visible").get("outline-offset")).toBe("1px");
     expect(tool.get("outline")).toBeUndefined();
   });
-  it("is wider by the Inbox count, 4px after the icon", () => {
+  it("keeps its 4px gap and no fixed width", () => {
     expect(tool.get("gap")).toBe("4px");
     expect(tool.get("width")).toBeUndefined();
   });
 });
 
-describe("the Inbox count on the background (GA-291)", () => {
-  const count = decl(css.components, ".tool .count");
-  it("is the sidebar's pill: needs on needs-soft over island, at least 18 wide, padding 0 5px", () => {
-    expect(count.get("color")).toBe("var(--needs)");
-    expect(count.get("background")).toBe("linear-gradient(var(--needs-soft), var(--needs-soft)), var(--island)");
-    expect(count.get("min-width")).toBe("18px");
-    expect(count.get("padding")).toBe("0 5px");
-    expect(count.get("border-radius")).toBe("var(--radius-pill)");
+// HT-13: the Inbox and its count are gone, on the menu button and in the sidebar: what waits for you is in the chat
+describe("no Inbox count (HT-13)", () => {
+  it("has no rule for a count on a tool button, nor for the sidebar's gold Inbox count", () => {
+    expect(() => decl(css.components, ".tool .count")).toThrow(/no \.tool \.count rule/);
+    expect(() => decl(css.components, ".nav-item .count.alert")).toThrow(/no \.nav-item \.count\.alert rule/);
   });
 });
 

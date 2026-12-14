@@ -7,7 +7,6 @@ import { Properties } from "./Properties";
 import { Board } from "./Board";
 import { CATEGORIES, CATEGORY_NAMES, StatusIcon } from "./StatusIcon";
 import { badgeOf } from "../lib/runs";
-import { needsYou } from "../lib/inbox";
 import type { Run, Task, Team } from "../types";
 
 const team: Team = {
@@ -70,11 +69,8 @@ describe("Deploy", () => {
     expect(bareDeploy).not.toContain("col-note");
   });
 
-  it("puts a Deploy card assigned to you in the inbox, like a Review card", () => {
-    expect(needsYou({ stateCategory: "deploy", assigneeId: "me", hold: null }, "me")).toBe(true);
-    expect(needsYou({ stateCategory: "deploy", assigneeId: "devops", hold: null }, "me")).toBe(false);
-    expect(needsYou({ stateCategory: "deploy", assigneeId: null, hold: "needs_decision" }, "me")).toBe(true);
-  });
+  // A Deploy card assigned to you waits for you, like a Review card: HT-13 took lib/inbox.ts' needsYou away with the Inbox;
+  // the rule is gizai-core's tasks::needs_you (ga191_core_test.rs) and Waiting for you shows it (ht12_waiting_test.rs).
 
   it("shows a deployed run as Deployed", () => {
     const run = { id: "r1", agentId: "a", agentName: "DevOps Agent", trigger: "manual", status: "succeeded", outcome: "deployed",

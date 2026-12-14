@@ -1,9 +1,9 @@
 // HT-7: above the chat's text box, what the Chief asked that your next message answers (#/chat?item=<id>, where a notification
-// and the Inbox go), while it waits: what it is, the cards it is about and its ready answers.
+// goes), while it waits: what it is, the cards it is about and its ready answers.
 import { useState } from "react";
 import { X } from "lucide-react";
 import { dismissItem } from "../../api";
-import { askLabel } from "../../lib/inbox";
+import { askLabel } from "../../lib/chatLabels";
 import type { ChatItem } from "../../types";
 
 /** `onAnswer`: a ready answer was clicked, as the Chief wrote it. ×: it no longer waits for you, and stays in the chat. */

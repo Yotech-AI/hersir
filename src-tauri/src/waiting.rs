@@ -228,6 +228,16 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
     Ok(out)
 }
 
+/// HT-13: how many things wait for you, as `waiting()` lists them, without reading them in full: the count beside this
+/// computer in Settings → Hersir Cloud → Computers, and get_overview's `waiting`. Blocking.
+pub fn count(st: &AppState) -> Result<usize, String> {
+    let items = core_chat::waiting_items(&st.db).map_err(|e| e.to_string())?.len();
+    let calls: usize = core_chat::chats_with_pending(&st.db).map_err(|e| e.to_string())?.iter()
+        .map(|c| c.pending_actions.max(0) as usize).sum();
+    let cards = tasks::needs_you(&st.db, &st.you_id).map_err(|e| e.to_string())?.len();
+    Ok(items + calls + cards)
+}
+
 /// HT-12: `waiting()`, the oldest first: `entries` with the pull request of each card to review or deploy (GitHub asked as
 /// the rows under a Chief answer ask it, `pulls::rows_for`) and the screenshots of its newest round.
 pub async fn waiting(st: &AppState) -> Result<Vec<Waiting>, String> {

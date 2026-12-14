@@ -1,7 +1,7 @@
 // GA-178 QA: how Gizai starts. A normal start never loads the self-test (src/selftest.ts); a test run loads it before its
 // first step (GIZAI_SELFTEST_MODE=steps: and appearance:, the tour's capture) or probe (GIZAI_SELFTEST, each mode
 // scripts/ui-test.sh and close-save-test.sh use), and the probes run and report as before. Every route shows its page as
-// before: the chat (ChatPage, HT-35; the board and the Inbox before) at once, every other page, TasksPage too, through React.lazy, in one Suspense whose
+// before: the chat (ChatPage, HT-35; the board before) at once, every other page, TasksPage too, through React.lazy, in one Suspense whose
 // fallback is nothing (no spinner). A hash change sets the route in a transition, so React keeps the page you came from
 // on screen while the next one loads. A small hook runtime stands in for React (App runs as a function, its effects by
 // hand); the api, the components, the pages and the self-test are fakes, and the fake self-test notes when it is loaded.
@@ -239,6 +239,9 @@ describe("the page area", () => {
     ["#/chat", { archive: false }],
     ["#/chat/c1", { id: "c1", archive: false }],
     ["#/chats", { archive: true }],
+    // HT-13: the Inbox is gone; an old link to it opens the chat, where what waits for you is
+    ["#/inbox", { archive: false }],
+    ["#/inbox/project/p1", { archive: false }],
   ])("shows the chat at once on '%s'", async (hash, props) => {
     const { page } = pageArea(await start({}, hash));
     expect((page.type as { name?: string }).name).toBe("ChatPage");
@@ -251,17 +254,18 @@ describe("the page area", () => {
     expect(fakeWindow.location.hash).toBe(hash);
   });
 
-  // HT-35: the board and the Inbox (TasksPage) load like every other page now, the board on #/tasks and #/board
+  // HT-35: the board (TasksPage) loads like every other page now, on #/tasks and #/board
   it.each([
     ["#/board", { initialView: "board" }],
     ["#/tasks", { initialView: undefined }],
     ["#/tasks/project/p1", { project: "p1" }],
-    ["#/inbox", { inboxFor: "" }], // you on this computer, "" until App knows it
   ])("opens %s as the lazy TasksPage with its props", async (hash, props) => {
     const { page } = pageArea(await start({}, hash));
     expect((page.type as { $$typeof?: symbol }).$$typeof).toBe(LAZY);
     expect(await resolveLazy(page.type)).toBe("TasksPage");
     expect(page.props).toMatchObject(props);
+    // HT-13: no Inbox mode any more
+    expect(page.props).not.toHaveProperty("inboxFor");
   });
 
   // HT-35: HERSIR_ROUTE (start_route) still decides the first page of a start without a self-test
@@ -395,7 +399,7 @@ describe("a route change", () => {
 // and warn banners and right before the page area's Suspense, not inside it, so it shows on every page and stays while a
 // page's code loads. It has no key and no props, so a page change doesn't mount it again (it reads getLogsInfo once).
 describe("the notice after an unexpected end (GA-282)", () => {
-  it.each(["#/board", "#/inbox", "#/chat/c1", "#/task/t1", "#/settings", "#/memory/graph", "#/terminal/s1"])("sits in the page island right above the page area on '%s'", async (hash) => {
+  it.each(["#/board", "#/tasks", "#/chat/c1", "#/task/t1", "#/settings", "#/memory/graph", "#/terminal/s1"])("sits in the page island right above the page area on '%s'", async (hash) => {
     const tree = await start({}, hash);
     const islands: ReactElement<{ children?: ReactNode }>[] = [];
     const walk = (n: ReactNode) => {
