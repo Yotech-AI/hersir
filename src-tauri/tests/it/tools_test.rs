@@ -4,6 +4,9 @@ use gizai_core::{projects, tasks, team};
 use gizai_lib::{AppState, tools};
 use serde_json::{Value, json};
 
+/// HT-21: what create_agent and update_agent answer to a permission mode or allowed commands, word for word.
+const NO_TOOL_RULES: &str = "Hersir has no tool rules of its own. Set them in your CLI.";
+
 struct T {
     st: AppState,
     lead: String,
@@ -30,18 +33,10 @@ impl T {
     async fn ok(&self, name: &str, args: Value) -> Value {
         self.call(name, args).await.unwrap_or_else(|e| panic!("{name} failed: {e}"))
     }
-    /// GA-352: a call chat makes only with the user's Approve (a CLI that doesn't keep the agent to its allowed commands, a
-    /// looser permission mode): outside a chat it is refused, in a chat it waits, and Approve runs it as kept.
-    async fn approved(&self, name: &str, args: Value) {
-        let e = self.call(name, args.clone()).await.expect_err("outside a chat it is refused");
-        assert!(e.starts_with(&format!("{name} wasn't run: ")) && e.contains("nothing changed"), "{e}");
-        let thread = gizai_core::chat::create_thread(&self.st.db, &self.st.you_id, &self.lead, "Approve it").unwrap();
-        let e = tools::call_in(&self.st, &self.lead, Some(&thread), name, args).await.expect_err("in a chat it waits for Approve");
-        assert!(e.starts_with(&format!("{name} wasn't run: ")) && e.contains("Hersir keeps the call"), "{e}");
-        let kept = gizai_lib::pending::list(&self.st, &thread).unwrap();
-        assert_eq!(kept.len(), 1);
-        let done = gizai_lib::pending::approve(&self.st, &kept[0].action.id).await.unwrap();
-        assert_eq!(done.status, "approved", "{:?}", done.result_md);
+    /// HT-21: a tool rule (a permission mode, allowed commands) is refused with the card's sentence, and nothing changes.
+    async fn no_tool_rules(&self, name: &str, args: Value) {
+        let e = self.call(name, args.clone()).await.expect_err("a tool rule is refused");
+        assert_eq!(e, NO_TOOL_RULES, "{name} {args}");
     }
     fn project(&self, name: &str, key: &str) -> String {
         projects::create(&self.st.db, &self.st.you_id, ProjectInput { name: name.into(), key: key.into(), ..Default::default() }).unwrap()
@@ -442,19 +437,20 @@ async fn people_can_be_listed_and_added() {
 
 #[tokio::test]
 async fn the_chat_cannot_make_an_agent_that_skips_permissions() {
+    // HT-21: no permission mode and no allowed commands at all from chat: the sentence, whatever the value
     let t = setup();
-    let e = t.call("create_agent", json!({"name": "Root Agent", "role": "backend", "permission_mode": "bypassPermissions"})).await.unwrap_err();
-    assert!(e.contains("bypassPermissions") && e.contains("agent form"), "{e}");
-    for tools in [json!(["Bash"]), json!(["Bash(*)"]), json!(["Bash(:*)"]), json!(["Read", " bash "])] {
-        let e = t.call("create_agent", json!({"name": "Shell Agent", "role": "backend", "allowed_tools": tools})).await.unwrap_err();
-        assert!(e.contains("any command"), "{e}");
+    t.no_tool_rules("create_agent", json!({"name": "Root Agent", "role": "backend", "permission_mode": "bypassPermissions"})).await;
+    for tools in [json!(["Bash"]), json!(["Bash(*)"]), json!(["Bash(:*)"]), json!(["Read", " bash "]), json!(["Bash(git status:*)"])] {
+        t.no_tool_rules("create_agent", json!({"name": "Shell Agent", "role": "backend", "allowed_tools": tools})).await;
     }
-    // GA-323: entries chat gives a new agent at once
-    t.ok("create_agent", json!({"name": "Backend Agent", "role": "backend", "allowed_tools": ["Bash(git status:*)", "Bash(grep:*)"]})).await;
-    let e = t.call("update_agent", json!({"agent": "Backend Agent", "permission_mode": "bypassPermissions"})).await.unwrap_err();
-    assert!(e.contains("bypassPermissions"), "{e}");
-    assert!(t.call("update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash"]})).await.is_err());
-    assert_eq!(team::agent(&t.st.db, &resolve_agent(&t, "Backend Agent")).unwrap().permission_mode.as_deref(), Some("acceptEdits"));
+    assert!(!team::all_agents(&t.st.db).unwrap().iter().any(|(_, m)| m.name == "Root Agent" || m.name == "Shell Agent"), "no agent made");
+    t.ok("create_agent", json!({"name": "Backend Agent", "role": "backend"})).await;
+    t.no_tool_rules("update_agent", json!({"agent": "Backend Agent", "permission_mode": "bypassPermissions"})).await;
+    t.no_tool_rules("update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash"]})).await;
+    let saved: Option<String> = t.st.db.read(|c| Ok(c.query_row("SELECT permission_mode FROM agent_configs WHERE actor_id=?1",
+        [resolve_agent(&t, "Backend Agent")], |r| r.get(0))?)).unwrap();
+    // none written: the column keeps its default (0001_init.sql's 'ask'), which nothing reads
+    assert!(matches!(saved.as_deref(), None | Some("") | Some("ask")), "no permission mode saved: {saved:?}");
 }
 
 fn resolve_agent(t: &T, name: &str) -> String {
@@ -506,37 +502,36 @@ fn add_clis(t: &T, list: &[(&str, &str)]) -> std::collections::HashMap<String, S
 async fn the_team_lead_can_put_agents_on_codex_or_gemini_by_name() {
     let t = setup();
     let ids = add_clis(&t, &[("Codex", "codex"), ("Gemini", "gemini"), ("Crush", "other")]);
-    // Codex takes its own model names and efforts; Claude Code's list isn't asked. GA-352: Codex and Gemini don't keep an agent
-    // to its allowed commands, so putting one there waits for the user's Approve
-    t.approved("create_agent", json!({"name": "Codex Agent", "role": "backend", "runs_on": "codex", "model": "gpt-5-codex", "effort": "minimal"})).await;
+    // Codex takes its own model names and efforts; Claude Code's list isn't asked. HT-21: putting an agent on Codex or Gemini
+    // saves at once (GA-352's Approve went with the tool rules)
+    t.ok("create_agent", json!({"name": "Codex Agent", "role": "backend", "runs_on": "codex", "model": "gpt-5-codex", "effort": "minimal"})).await;
     let m = team::agent(&t.st.db, &resolve_agent(&t, "Codex Agent")).unwrap();
-    assert_eq!((m.adapter.as_deref(), m.model.as_deref(), m.effort.as_deref(), m.permission_mode.as_deref()),
-               (Some(ids["Codex"].as_str()), Some("gpt-5-codex"), Some("minimal"), Some("workspace-write")));
+    assert_eq!((m.adapter.as_deref(), m.model.as_deref(), m.effort.as_deref()),
+               (Some(ids["Codex"].as_str()), Some("gpt-5-codex"), Some("minimal")));
     // by id works too
-    t.approved("create_agent", json!({"name": "Gemini Agent", "role": "qa", "runs_on": ids["Gemini"], "permission_mode": "plan"})).await;
-    assert_eq!(team::agent(&t.st.db, &resolve_agent(&t, "Gemini Agent")).unwrap().permission_mode.as_deref(), Some("plan"));
+    t.ok("create_agent", json!({"name": "Gemini Agent", "role": "qa", "runs_on": ids["Gemini"]})).await;
+    assert_eq!(team::agent(&t.st.db, &resolve_agent(&t, "Gemini Agent")).unwrap().adapter.as_deref(), Some(ids["Gemini"].as_str()));
     let e = t.call("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Cursor"})).await.unwrap_err();
     assert!(e.contains("no coding CLI called \"Cursor\"") && e.contains("Claude Code, Codex, Gemini, Crush"), "{e}");
     let e = t.call("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Crush"})).await.unwrap_err();
     assert!(e.contains("Crush runs with its own permissions"), "{e}");
     let e = t.call("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Gemini", "effort": "high"})).await.unwrap_err();
     assert!(e.contains("Gemini takes no effort level"), "{e}");
-    let e = t.call("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Codex", "permission_mode": "acceptEdits"})).await.unwrap_err();
-    assert!(e.contains("unknown permission mode acceptEdits for Codex"), "{e}");
+    t.no_tool_rules("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Codex", "permission_mode": "acceptEdits"})).await;
 }
 
 #[tokio::test]
 async fn the_chat_cannot_unlock_codex_or_gemini_either() {
     let t = setup();
-    add_clis(&t, &[("Codex", "codex"), ("Gemini", "gemini")]);
-    for (cli, mode) in [("Codex", "danger-full-access"), ("Gemini", "yolo")] {
-        let e = t.call("create_agent", json!({"name": "Root Agent", "role": "backend", "runs_on": cli, "permission_mode": mode})).await.unwrap_err();
-        assert!(e.contains(mode) && e.contains("agent form"), "{e}");
+    let ids = add_clis(&t, &[("Codex", "codex"), ("Gemini", "gemini")]);
+    for (cli, mode) in [("Codex", "danger-full-access"), ("Gemini", "yolo"), ("Codex", "workspace-write"), ("Gemini", "auto_edit")] {
+        t.no_tool_rules("create_agent", json!({"name": "Root Agent", "role": "backend", "runs_on": cli, "permission_mode": mode})).await;
     }
-    t.approved("create_agent", json!({"name": "Codex Agent", "role": "backend", "runs_on": "Codex"})).await;
-    let e = t.call("update_agent", json!({"agent": "Codex Agent", "permission_mode": "danger-full-access"})).await.unwrap_err();
-    assert!(e.contains("danger-full-access"), "{e}");
-    assert_eq!(team::agent(&t.st.db, &resolve_agent(&t, "Codex Agent")).unwrap().permission_mode.as_deref(), Some("workspace-write"));
+    t.ok("create_agent", json!({"name": "Codex Agent", "role": "backend", "runs_on": "Codex"})).await;
+    t.no_tool_rules("update_agent", json!({"agent": "Codex Agent", "permission_mode": "danger-full-access"})).await;
+    t.no_tool_rules("update_agent", json!({"agent": "Codex Agent", "runs_on": "Gemini", "permission_mode": "yolo"})).await;
+    assert_eq!(team::agent(&t.st.db, &resolve_agent(&t, "Codex Agent")).unwrap().adapter.as_deref(), Some(ids["Codex"].as_str()));
+    assert!(!team::all_agents(&t.st.db).unwrap().iter().any(|(_, m)| m.name == "Root Agent"));
 }
 
 // Linux and macOS only: Claude Code's model list comes from the fake Claude Code, a shell script.
@@ -545,19 +540,19 @@ async fn the_chat_cannot_unlock_codex_or_gemini_either() {
 async fn moving_an_agent_to_another_kind_of_cli_starts_from_that_clis_defaults() {
     let t = setup();
     let ids = add_clis(&t, &[("Codex", "codex"), ("Claude 2", "claude_code")]);
-    // GA-352: dontAsk isn't stricter than Claude Code's usual acceptEdits, so it waits for the user's Approve
-    t.approved("create_agent", json!({"name": "Backend Agent", "role": "backend", "model": "opus", "effort": "max", "permission_mode": "dontAsk"})).await;
+    // HT-21: no permission mode
+    t.ok("create_agent", json!({"name": "Backend Agent", "role": "backend", "model": "opus", "effort": "max"})).await;
     let id = resolve_agent(&t, "Backend Agent");
-    // another Claude Code account keeps model, effort and mode
+    // another Claude Code account keeps model and effort
     t.ok("update_agent", json!({"agent": "Backend Agent", "runs_on": "Claude 2"})).await;
     let m = team::agent(&t.st.db, &id).unwrap();
-    assert_eq!((m.adapter.as_deref(), m.model.as_deref(), m.effort.as_deref(), m.permission_mode.as_deref()),
-               (Some(ids["Claude 2"].as_str()), Some("opus"), Some("max"), Some("dontAsk")));
-    // Codex: Claude Code's model, effort and mode don't carry over (GA-352: the move waits for the user's Approve)
-    t.approved("update_agent", json!({"agent": "Backend Agent", "runs_on": "Codex"})).await;
+    assert_eq!((m.adapter.as_deref(), m.model.as_deref(), m.effort.as_deref()),
+               (Some(ids["Claude 2"].as_str()), Some("opus"), Some("max")));
+    // Codex: Claude Code's model and effort don't carry over (HT-21: the move saves at once)
+    t.ok("update_agent", json!({"agent": "Backend Agent", "runs_on": "Codex"})).await;
     let m = team::agent(&t.st.db, &id).unwrap();
-    assert_eq!((m.adapter.as_deref(), m.model.as_deref(), m.effort.as_deref(), m.permission_mode.as_deref()),
-               (Some(ids["Codex"].as_str()), None, None, Some("workspace-write")));
+    assert_eq!((m.adapter.as_deref(), m.model.as_deref(), m.effort.as_deref()),
+               (Some(ids["Codex"].as_str()), None, None));
     // other changes keep it on Codex
     t.ok("update_agent", json!({"agent": "Backend Agent", "effort": "high", "title": "Backend"})).await;
     let m = team::agent(&t.st.db, &id).unwrap();
@@ -567,7 +562,7 @@ async fn moving_an_agent_to_another_kind_of_cli_starts_from_that_clis_defaults()
     assert!(e.contains("opus 5.5"), "{e}");
     t.ok("update_agent", json!({"agent": "Backend Agent", "runs_on": "Claude Code"})).await;
     let m = team::agent(&t.st.db, &id).unwrap();
-    assert_eq!((m.adapter.as_deref(), m.permission_mode.as_deref(), m.effort.as_deref()), (Some("claude_code"), Some("acceptEdits"), None));
+    assert_eq!((m.adapter.as_deref(), m.effort.as_deref()), (Some("claude_code"), None));
 }
 
 #[tokio::test]
@@ -659,127 +654,67 @@ async fn the_team_lead_adds_a_deploy_column_after_review_and_it_comes_in_manual_
 }
 
 #[tokio::test]
-async fn create_agent_without_a_list_gives_the_roles_allowed_commands_and_update_never_changes_a_saved_list() {
-    // GA-63: as the agent form starts a new agent; a list that is given is kept as given.
-    use gizai_core::seed::role_tools;
+async fn create_agent_gives_no_allowed_commands_and_starts_from_the_roles_instructions() {
+    // HT-21: no role has a list of commands any more (GA-63's role lists went with Hersir's tool rules), and an agent's
+    // permission mode and allowed commands as saved are never read or changed.
     let t = setup();
-    let tools_of = |name: &str| team::agent(&t.st.db, &resolve_agent(&t, name)).unwrap().allowed_tools;
-    t.ok("create_agent", json!({"name": "Backend Agent", "role": "backend"})).await;
-    t.ok("create_agent", json!({"name": "QA Agent", "role": " QA "})).await;
-    t.ok("create_agent", json!({"name": "DevOps Agent", "role": "devops", "allowed_tools": []})).await;
-    t.ok("create_agent", json!({"name": "Second Lead", "role": "lead"})).await;
-    t.ok("create_agent", json!({"name": "Docs Agent", "role": "docs"})).await;
-    // GA-323: a list chat gives a new agent at once (a command like Bash(make:*) waits for the user's Approve)
-    t.ok("create_agent", json!({"name": "Reader Agent", "role": "backend", "allowed_tools": ["Bash(ls:*)", "Bash(git status:*)"]})).await;
-    assert_eq!(tools_of("Backend Agent"), role_tools("backend"));
-    assert!(tools_of("Backend Agent").contains(&"Bash(git push:*)".to_string()));
-    assert_eq!(tools_of("QA Agent"), role_tools("qa"), "the role key is cleaned first");
-    assert!(tools_of("QA Agent").contains(&"Bash(gh pr view:*)".to_string()));
-    // GA-368: Hersir opens the pull request after QA's pass, so a new QA agent gets no gh pr create or gh pr edit
-    assert!(!tools_of("QA Agent").iter().any(|t| t.contains("gh pr create") || t.contains("gh pr edit")), "{:?}", tools_of("QA Agent"));
-    assert_eq!(tools_of("DevOps Agent"), role_tools("devops"), "an empty list is no list");
-    assert_eq!(tools_of("Second Lead"), gizai_lib::runs::DEFAULT_TOOLS.map(String::from).to_vec());
-    assert_eq!(tools_of("Docs Agent"), role_tools("backend"), "your own roles are builders");
-    assert_eq!(tools_of("Reader Agent"), ["Bash(ls:*)", "Bash(git status:*)"]);
-    // Its instructions are the role's too, unless given.
+    let saved = |name: &str| -> (Option<String>, Option<String>) {
+        t.st.db.read(|c| Ok(c.query_row("SELECT permission_mode, allowed_tools_json FROM agent_configs WHERE actor_id=?1",
+            [resolve_agent(&t, name)], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap()
+    };
+    // none written: the columns keep their defaults (0001_init.sql's 'ask', 0002_agents.sql's '[]'), which nothing reads
+    let none = |(mode, tools): (Option<String>, Option<String>)| matches!(mode.as_deref(), None | Some("") | Some("ask"))
+        && matches!(tools.as_deref(), None | Some("") | Some("[]"));
+    for (name, role) in [("Backend Agent", "backend"), ("QA Agent", " QA "), ("DevOps Agent", "devops"), ("Second Lead", "lead"), ("Docs Agent", "docs")] {
+        t.ok("create_agent", json!({"name": name, "role": role})).await;
+        assert!(none(saved(name)), "{name}: {:?}", saved(name));
+    }
+    // an empty list is a tool rule too
+    t.no_tool_rules("create_agent", json!({"name": "Reader Agent", "role": "backend", "allowed_tools": []})).await;
+    // Its instructions are the role's, unless given.
     let qa = team::agent(&t.st.db, &resolve_agent(&t, "QA Agent")).unwrap();
     assert_eq!(qa.instructions_md.as_deref(), Some(gizai_core::seed::role_template("qa").as_str()));
-    // A saved list is never changed: not by another field, not by a role change.
-    t.ok("update_agent", json!({"agent": "Reader Agent", "model": "sonnet"})).await;
-    t.ok("update_agent", json!({"agent": "Reader Agent", "role": "qa"})).await;
-    assert_eq!(tools_of("Reader Agent"), ["Bash(ls:*)", "Bash(git status:*)"]);
-    // The tool says so.
+    // A list saved before HT-21 is never changed: not by another field, not by a role change.
+    let id = resolve_agent(&t, "Backend Agent");
+    t.st.db.write(None, |w| {
+        w.conn().execute("UPDATE agent_configs SET permission_mode='plan', allowed_tools_json='[\"Bash(ls:*)\"]' WHERE actor_id=?1", [&id])?;
+        Ok(())
+    }).unwrap();
+    t.ok("update_agent", json!({"agent": "Backend Agent", "model": "sonnet"})).await;
+    t.ok("update_agent", json!({"agent": "Backend Agent", "role": "qa"})).await;
+    assert_eq!(saved("Backend Agent"), (Some("plan".into()), Some("[\"Bash(ls:*)\"]".into())), "the columns stay as they were");
+    // The tools say so.
     let cat = tools::catalog();
     let create = cat.iter().find(|d| d.name == "create_agent").unwrap();
-    assert!(create.description.contains("role's instructions and allowed commands"), "{}", create.description);
-    let field = create.input_schema["properties"]["allowed_tools"]["description"].as_str().unwrap();
-    assert!(field.contains("Omit on create for its role's list") && !field.starts_with("Commands it may run without asking, like Bash(npm test:*); empty"), "{field}");
+    assert!(create.description.contains("Hersir has no tool rules of its own") && !create.description.contains("allowed commands"), "{}", create.description);
+    assert!(create.input_schema["properties"].get("allowed_tools").is_none(), "{}", create.input_schema);
 }
 
-// ---- GA-262: one rule per allowed command, and no shells or interpreters from chat ----
+// ---- GA-262's one rule per allowed command, and no shells or interpreters from chat: HT-21 refuses every entry ----
 
-const SENTENCE: &str = "isn't one rule: write each command as its own entry, like Bash(npm test:*).";
-
-/// A builder the user made in the agent form (`team::add_agent`, what the form's command calls) with these allowed
-/// commands. GA-323: the form saves any entry, while chat gives an agent a command it doesn't have only with the user's Approve.
-fn form_agent(t: &T, name: &str, tools: &[&str]) -> String {
+/// A builder the user made in the agent form (`team::add_agent`, what the form's command calls).
+fn form_agent(t: &T, name: &str) -> String {
     let team_id = team::list(&t.st.db).unwrap()[0].id.clone();
-    team::add_agent(&t.st.db, &t.st.you_id, &team_id, AgentInput { name: name.into(), role_key: "backend".into(),
-        allowed_tools: tools.iter().map(|s| s.to_string()).collect(), ..Default::default() }).unwrap()
+    team::add_agent(&t.st.db, &t.st.you_id, &team_id, AgentInput { name: name.into(), role_key: "backend".into(), ..Default::default() }).unwrap()
 }
 
-#[tokio::test]
-async fn the_chat_saves_an_allowed_command_only_as_one_rule() {
-    let t = setup();
-    let id = form_agent(&t, "Backend Agent", &["Bash(git status:*)", "Bash(node:*)"]);
-    let before = team::agent(&t.st.db, &id).unwrap();
-    for bad in ["Bash(ls:*) Bash(*)", "Bash(a) b", "Bash(a,b)", "Bash(a(b))", "Bash(git status:*) Bash(git push:*)"] {
-        let e = t.call("create_agent", json!({"name": "Other Agent", "role": "backend", "allowed_tools": ["Bash(npm test:*)", bad]})).await.unwrap_err();
-        assert_eq!(e, format!("{bad} {SENTENCE}"));
-        let e = t.call("update_agent", json!({"agent": "Backend Agent", "title": "Changed", "allowed_tools": ["Bash(git status:*)", bad]})).await
-            .unwrap_err();
-        assert_eq!(e, format!("{bad} {SENTENCE}"));
-    }
-    assert!(!team::all_agents(&t.st.db).unwrap().iter().any(|(_, m)| m.name == "Other Agent"), "a refused agent isn't made");
-    let m = team::agent(&t.st.db, &id).unwrap();
-    assert_eq!((&m.allowed_tools, &m.title), (&before.allowed_tools, &before.title), "nothing changed");
-    assert_eq!(m.allowed_tools, ["Bash(git status:*)", "Bash(node:*)"]);
-    t.ok("update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash(git status:*)", "Bash(grep:*)"]})).await;
-    assert_eq!(team::agent(&t.st.db, &id).unwrap().allowed_tools, ["Bash(git status:*)", "Bash(grep:*)"]);
-    // an entry without its closing parenthesis keeps the "only commands" refusal
-    let e = t.call("update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash(git status:*"]})).await.unwrap_err();
-    assert!(e.contains("takes only commands"), "{e}");
-}
-
-/// What the card names: shells, interpreters and commands that run the command after them.
+/// What the card of GA-262 names: shells, interpreters and commands that run the command after them.
 const SHELLS: [&str; 28] = ["bash", "sh", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "pwsh", "powershell", "cmd", "env", "sudo", "doas", "su",
                             "eval", "exec", "xargs", "nohup", "timeout", "nice", "python", "python3", "perl", "ruby", "deno", "bun", "osascript"];
 
 #[tokio::test]
-async fn the_chat_gives_no_agent_a_shell_an_interpreter_or_a_path_and_changes_nothing() {
+async fn the_chat_gives_no_agent_any_allowed_command_one_rule_or_not_a_shell_or_not() {
     let t = setup();
-    let mine = ["Bash(git status:*)", "Bash(node:*)"];
-    let id = form_agent(&t, "Backend Agent", &mine);
+    let id = form_agent(&t, "Backend Agent");
     let before = team::agent(&t.st.db, &id).unwrap();
-    let card = ["Bash(bash:*)", "Bash(sh -c:*)", "Bash(python3:*)", "Bash(env:*)", "Bash(sudo:*)", "Bash(/bin/sh:*)"];
+    let not_one = ["Bash(ls:*) Bash(*)", "Bash(a) b", "Bash(a,b)", "Bash(a(b))", "Bash(git status:*) Bash(git push:*)", "Bash(git status:*"];
+    let card = ["Bash(bash:*)", "Bash(sh -c:*)", "Bash(python3:*)", "Bash(env:*)", "Bash(sudo:*)", "Bash(/bin/sh:*)", "Bash(./vendor/bin/*)",
+                "Bash(composer:*)", "Bash(git status:*)", "Bash(grep:*)"];
     let listed: Vec<String> = SHELLS.iter().map(|w| format!("Bash({w}:*)")).collect();
-    let more = ["Bash(sh)", "Bash(bash -c 'id':*)", "Bash(BASH:*)", "Bash(python3.12:*)", "Bash(bash.exe:*)", "Bash(*sh:*)", "Bash(./run.sh:*)",
-                "Bash(~/bin/x:*)", "Bash(\"bash\":*)", "Bash(FOO=1 bash:*)", "Bash($SHELL:*)", "Bash(sudo npm test:*)"];
-    for bad in card.iter().copied().chain(listed.iter().map(String::as_str)).chain(more) {
-        let tools: Vec<&str> = mine.iter().copied().chain([bad]).collect();
-        let e = t.call("update_agent", json!({"agent": "Backend Agent", "title": "Changed", "allowed_tools": tools})).await.unwrap_err();
-        assert!(e.starts_with(&format!("{bad} can't be given from chat: ")) && e.contains("agent form") && e.ends_with("Nothing changed."), "{bad}: {e}");
-        let e = t.call("create_agent", json!({"name": "Shell Agent", "role": "backend", "allowed_tools": [bad]})).await.unwrap_err();
-        assert!(e.contains("can't be given from chat") && e.contains("agent form"), "{bad}: {e}");
+    for bad in not_one.iter().copied().chain(card).chain(listed.iter().map(String::as_str)) {
+        t.no_tool_rules("update_agent", json!({"agent": "Backend Agent", "title": "Changed", "allowed_tools": ["Bash(git status:*)", bad]})).await;
+        t.no_tool_rules("create_agent", json!({"name": "Shell Agent", "role": "backend", "allowed_tools": [bad]})).await;
     }
     assert!(!team::all_agents(&t.st.db).unwrap().iter().any(|(_, m)| m.name == "Shell Agent"), "a refused agent isn't made");
-    let m = team::agent(&t.st.db, &id).unwrap();
-    assert_eq!((&m.allowed_tools, &m.title), (&before.allowed_tools, &before.title), "nothing changed");
-    assert_eq!(m.allowed_tools, mine);
-
-    // its current list (which has Bash(node:*)) plus Bash(grep:*), which chat gives at once (GA-323), saves
-    t.ok("update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash(git status:*)", "Bash(node:*)", "Bash(grep:*)"]})).await;
-    assert_eq!(team::agent(&t.st.db, &id).unwrap().allowed_tools, ["Bash(git status:*)", "Bash(node:*)", "Bash(grep:*)"]);
-
-    // the agent form is unchanged: the user adds a shell there, and then the chat may keep it in the list
-    let input = AgentInput { name: m.name.clone(), role_key: "backend".into(), adapter: m.adapter.clone().unwrap_or_default(),
-                             allowed_tools: vec!["Bash(git status:*)".into(), "Bash(python3:*)".into()], ..Default::default() };
-    team::update_agent(&t.st.db, &t.st.you_id, &id, input).unwrap();
-    t.ok("update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash(git status:*)", "Bash(python3:*)", "Bash(jq:*)"]})).await;
-    assert_eq!(team::agent(&t.st.db, &id).unwrap().allowed_tools, ["Bash(git status:*)", "Bash(python3:*)", "Bash(jq:*)"]);
-    // but not another one it doesn't have
-    let e = t.call("update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash(python3:*)", "Bash(perl:*)"]})).await.unwrap_err();
-    assert!(e.starts_with("Bash(perl:*) can't be given from chat"), "{e}");
-
-    // its role's default list has it: Bash(./vendor/bin/*) is a path, and on a builder's list, so it isn't refused as a path;
-    // GA-323: but the agent doesn't have it, so the call waits for the user's Approve (outside a chat it can't wait, and
-    // nothing changes)
-    let e = t.call("create_agent", json!({"name": "PHP Agent", "role": "backend", "allowed_tools": ["Bash(./vendor/bin/*)", "Bash(composer:*)"]}))
-        .await.unwrap_err();
-    assert!(e.starts_with("create_agent wasn't run: Bash(./vendor/bin/*) and Bash(composer:*) are new for PHP Agent"), "{e}");
-    let e = t.call("update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash(git status:*)", "Bash(./vendor/bin/*)"]})).await
-        .unwrap_err();
-    assert!(e.starts_with("update_agent wasn't run: Bash(./vendor/bin/*) is new for Backend Agent"), "{e}");
-    assert!(!team::all_agents(&t.st.db).unwrap().iter().any(|(_, m)| m.name == "PHP Agent"));
-    assert_eq!(team::agent(&t.st.db, &id).unwrap().allowed_tools, ["Bash(git status:*)", "Bash(python3:*)", "Bash(jq:*)"]);
+    assert_eq!(team::agent(&t.st.db, &id).unwrap().title, before.title, "nothing changed");
 }

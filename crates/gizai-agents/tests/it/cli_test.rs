@@ -84,17 +84,24 @@ fn codex_runs_exec_json_with_the_prompt_on_stdin_in_its_workspace_sandbox() {
     assert!(!e.args.contains(&"S-1".to_string()), "a new run doesn't name a session: Codex picks its thread id");
 }
 
+/// HT-21: Hersir has no tool rules of its own, so a Codex run always works in its workspace-write sandbox, with approval
+/// never: a read-only or danger-full-access saved before HT-21 is no longer read.
 #[test]
-fn codex_takes_model_effort_and_the_other_sandboxes() {
+fn codex_takes_model_and_effort_and_always_runs_in_its_workspace_write_sandbox() {
     let e = cli::task_exec(&spec(Kind::Codex, ""), &TaskRun { model: Some("gpt-5-codex".into()), effort: Some("high".into()),
         permission_mode: "read-only".into(), ..run() });
     let i = e.args.iter().position(|a| a == "-m").expect("-m");
     assert_eq!(e.args[i + 1], "gpt-5-codex");
-    assert_eq!(configs(&e.args), [r#"model_reasoning_effort="high""#, r#"approval_policy="never""#, r#"web_search="disabled""#, r#"sandbox_mode="read-only""#]);
+    assert_eq!(configs(&e.args), [r#"model_reasoning_effort="high""#, r#"approval_policy="never""#, r#"web_search="disabled""#,
+                                  r#"sandbox_mode="workspace-write""#, "sandbox_workspace_write.network_access=true"]);
 
-    let e = cli::task_exec(&spec(Kind::Codex, ""), &TaskRun { permission_mode: "danger-full-access".into(), writable_dirs: vec!["/r/.git".into()], ..run() });
-    assert!(e.args.contains(&"--dangerously-bypass-approvals-and-sandbox".to_string()), "{:?}", e.args);
-    assert!(!configs(&e.args).iter().any(|c| c.starts_with("sandbox")), "no sandbox settings without a sandbox: {:?}", e.args);
+    for mode in ["danger-full-access", "read-only", "workspace-write", "", "bypassPermissions"] {
+        let e = cli::task_exec(&spec(Kind::Codex, ""), &TaskRun { permission_mode: mode.into(), writable_dirs: vec!["/r/.git".into()], ..run() });
+        assert!(!e.args.iter().any(|a| a.contains("dangerously")), "{mode}: {:?}", e.args);
+        assert_eq!(configs(&e.args), [r#"approval_policy="never""#, r#"web_search="disabled""#, r#"sandbox_mode="workspace-write""#,
+                                      "sandbox_workspace_write.network_access=true", r#"sandbox_workspace_write.writable_roots=["/r/.git"]"#],
+                   "{mode}: {:?}", e.args);
+    }
 }
 
 #[test]
@@ -112,16 +119,17 @@ fn codex_continue_resumes_its_thread() {
     assert_eq!(e.stdin, "Do the card");
 }
 
+/// HT-21: a Gemini run always goes in auto_edit, with no allowed commands of Hersir's own (your Gemini settings have
+/// them): a yolo, plan or default saved before HT-21 is no longer read.
 #[test]
 fn gemini_runs_headless_stream_json_with_gizais_session() {
-    let e = cli::task_exec(&spec(Kind::Gemini, ""), &TaskRun { allowed_tools: vec!["Bash(git status:*)".into(), "Bash(npm test:*)".into(), "Read".into()], ..run() });
+    let e = cli::task_exec(&spec(Kind::Gemini, ""), &run());
     let a = e.args.join(" ");
-    for want in ["--output-format stream-json", "--skip-trust", "--approval-mode auto_edit", "--session-id S-1",
-                 "--allowed-tools=run_shell_command(git status)", "--allowed-tools=run_shell_command(npm test)"] {
+    for want in ["--output-format stream-json", "--skip-trust", "--approval-mode auto_edit", "--session-id S-1"] {
         assert!(a.contains(want), "{want} missing in {a}");
     }
+    assert!(!a.contains("--allowed-tools"), "no allowed commands of Hersir's own: {a}");
     assert!(!a.contains("--model"), "no model: Gemini's default");
-    assert!(!a.contains("Read"), "tools without a Gemini name are left out: {a}");
     let p = e.args.iter().position(|x| x == "-p").expect("-p makes it headless");
     assert!(!e.args[p + 1].contains("Do the card"), "the prompt itself goes on stdin");
     assert_eq!(e.stdin, "Do the card");
@@ -129,17 +137,15 @@ fn gemini_runs_headless_stream_json_with_gizais_session() {
     let e = cli::task_exec(&spec(Kind::Gemini, ""), &TaskRun { resume: true, model: Some("gemini-2.5-pro".into()), permission_mode: "plan".into(), ..run() });
     let a = e.args.join(" ");
     assert!(a.contains("--resume S-1") && !a.contains("--session-id"), "{a}");
-    assert!(a.contains("--model gemini-2.5-pro") && a.contains("--approval-mode plan"), "{a}");
-}
+    assert!(a.contains("--model gemini-2.5-pro") && a.contains("--approval-mode auto_edit"), "{a}");
 
-#[test]
-fn claude_allowed_commands_become_gemini_shell_tools() {
-    assert_eq!(cli::gemini_tool("Bash(git status:*)").as_deref(), Some("run_shell_command(git status)"));
-    assert_eq!(cli::gemini_tool("Bash(cargo test*)").as_deref(), Some("run_shell_command(cargo test)"));
-    assert_eq!(cli::gemini_tool(" Bash(ls) ").as_deref(), Some("run_shell_command(ls)"));
-    assert_eq!(cli::gemini_tool("Bash(:*)"), None);
-    assert_eq!(cli::gemini_tool("Bash"), None);
-    assert_eq!(cli::gemini_tool("Edit"), None);
+    for mode in ["yolo", "plan", "default", "auto_edit", ""] {
+        let e = cli::task_exec(&spec(Kind::Gemini, ""), &TaskRun { permission_mode: mode.into(), ..run() });
+        let i = e.args.iter().position(|x| x == "--approval-mode").expect("--approval-mode");
+        assert_eq!(e.args[i + 1], "auto_edit", "{mode}: {:?}", e.args);
+        assert_eq!(e.args.iter().filter(|x| *x == "--approval-mode").count(), 1, "{mode}: {:?}", e.args);
+        assert!(!e.args.iter().any(|x| x.starts_with("--allowed-tools") || x == "--yolo" || x == "-y"), "{mode}: {:?}", e.args);
+    }
 }
 
 /// The value the last of `env`'s lines for `key` gives it (the one the CLI gets), None when no line sets it.

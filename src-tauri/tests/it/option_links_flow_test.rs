@@ -164,9 +164,11 @@ async fn a_tool_an_allowed_command_or_an_mcp_server_named_like_an_option_saved_b
     let out = tmp.path().join("fake-out");
     let cli = add_cli(&st, "Claude Code (fake)", FAKE_RUN, &[format!("FAKE_MCP_OUT={}", out.display())]);
     let (_, a) = gizai_core::team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.role_key == "backend").unwrap();
+    // HT-21: the agent form saves no allowed commands or permission mode; the ones below are as saved before
     gizai_core::team::update_agent(&st.db, &st.you_id, &a.actor_id, AgentInput { name: a.name.clone(), role_key: "backend".into(), adapter: cli,
-        allowed_tools: vec!["Bash(git status:*)".into(), "Bash(npm test:*)".into()], permission_mode: "acceptEdits".into(), ..Default::default() }).unwrap();
+        ..Default::default() }).unwrap();
     let agent = a.actor_id.clone();
+    sql(&st, "UPDATE agent_configs SET permission_mode=?2 WHERE actor_id=?1", [&agent, &"bypassPermissions".to_string()]);
     gizai_lib::cli_tools::save(&st, &agent, CliTools { builtin: vec!["FancyNewTool".into()], ..Default::default() }).unwrap();
 
     // As saved before GA-318, or restored from a backup or a shared template: the server renamed "-x", the built-in tool
@@ -180,8 +182,9 @@ async fn a_tool_an_allowed_command_or_an_mcp_server_named_like_an_option_saved_b
     sql(&st, "UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", [&agent, &extra.to_string()]);
     let allowed = json!(["Bash(git status:*)", SKIP, "Bash(npm test:*)", "--permission-mode=bypassPermissions"]).to_string();
     sql(&st, "UPDATE agent_configs SET allowed_tools_json=?2 WHERE actor_id=?1", [&agent, &allowed]);
-    let a = gizai_core::team::agent(&st.db, &agent).unwrap();
-    assert!(a.allowed_tools.contains(&SKIP.to_string()) && a.cli_tools.builtin.contains(&SKIP.to_string()), "saved as before GA-318");
+    let saved: String = st.db.read(|c| Ok(c.query_row("SELECT allowed_tools_json FROM agent_configs WHERE actor_id=?1", [&agent], |r| r.get(0))?)).unwrap();
+    let builtin = gizai_core::cli_tools::agent_cli_tools(&st.db, &agent).unwrap().builtin;
+    assert!(saved.contains(SKIP) && builtin.contains(&SKIP.to_string()), "saved as before GA-318");
 
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);

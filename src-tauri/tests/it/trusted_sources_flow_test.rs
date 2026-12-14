@@ -201,7 +201,7 @@ async fn ht18_web_saved_on_allow_counts_for_nothing_websearch_and_webfetch_mark_
     let _server = mcp::start(&t.st).unwrap();
     for trusted in [true, false] {
         t.web(trusted);
-        assert_eq!(t.chief().cli_tools.web_trusted, trusted, "saved as it was");
+        assert_eq!(gizai_core::cli_tools::agent_cli_tools(&t.st.db, &t.lead).unwrap().web_trusted, trusted, "saved as it was");
         for tool in ["WebSearch", "WebFetch"] {
             let (thread, run) = t.answer(None, &format!(r#"OUTSIDE OUTSIDE_TOOL={tool} Look it up. CALL comment_on_task {{"task": "KADE-1", "body_md": "From {tool}."}}"#)).await;
             assert_eq!(t.tool_msgs(&thread)[0].0, tool);

@@ -364,6 +364,7 @@ fn a_worktree_with_a_gemini_folder_file_or_link_is_found() {
 
 #[test]
 fn a_gemini_run_on_such_a_worktree_is_held_with_the_cards_sentence() {
-    assert_eq!(cli::GEMINI_FOLDER, "This repository has a .gemini folder, whose settings could start programs outside the agent's \
-                                   allowed commands: remove it from the branch, or run the card on Claude Code or Codex.");
+    // HT-21: Hersir has no allowed commands of its own: your Gemini settings decide
+    assert_eq!(cli::GEMINI_FOLDER, "This repository has a .gemini folder, whose settings could start programs your own Gemini \
+                                   settings don't allow: remove it from the branch, or run the card on Claude Code or Codex.");
 }

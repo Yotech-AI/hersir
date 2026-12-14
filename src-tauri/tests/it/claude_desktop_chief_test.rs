@@ -442,62 +442,45 @@ async fn move_task_from_claude_desktop_keeps_the_hold_that_waits_for_your_ok_and
     assert_eq!(s.card("KADE-1").hold, None);
 }
 
-// ---- GA-323: a new command for an agent ----
+// ---- HT-21: no tool rules of Hersir's own (GA-323's new commands and GA-352's CLI and mode rules went) ----
 
 #[tokio::test]
-async fn update_agent_or_create_agent_with_a_command_the_agent_doesnt_have_changes_nothing_and_says_to_add_it_in_the_agent_form() {
+async fn update_agent_or_create_agent_with_a_tool_rule_from_claude_desktop_is_refused_with_the_sentence_and_changes_nothing() {
     let s = served();
     let mut c = s.conn().await;
-    let had = team::agent(&s.st.db, &s.backend).unwrap().allowed_tools;
-    assert!(!had.iter().any(|t| t == "Bash(terraform plan:*)"), "{had:?}");
     let before = dump(&s.st);
-    let mut given = had.clone();
-    given.push("Bash(terraform plan:*)".into());
-    let e = c.refused("update_agent", json!({"agent": "Backend Agent", "allowed_tools": given, "title": "Builds the API"})).await;
-    assert!(e.starts_with("update_agent wasn't run:") && e.contains("terraform plan") && e.contains("new for Backend Agent"), "{e}");
-    assert!(e.contains("there is no chat to keep it in") && e.contains("nothing changed"), "{e}");
-    assert!(e.contains("in the agent form (Permissions → Allowed commands)"), "{e}");
-    let now = team::agent(&s.st.db, &s.backend).unwrap();
-    assert_eq!(now.allowed_tools, had, "the agent is unchanged");
-    assert_ne!(now.title.as_deref(), Some("Builds the API"), "the whole call isn't run");
-    let e = c.refused("create_agent", json!({"name": "Ops Agent", "role": "backend", "allowed_tools": ["Bash(terraform plan:*)"]})).await;
-    assert!(e.starts_with("create_agent wasn't run:") && e.contains("in the agent form (Permissions → Allowed commands)"), "{e}");
+    for (key, value) in [("allowed_tools", json!(["Bash(terraform plan:*)"])), ("allowedTools", json!(["Bash(ls:*)"])),
+                         ("permission_mode", json!("plan")), ("permissionMode", json!("auto")), ("allowed_tools", json!([]))] {
+        let mut args = json!({"agent": "Backend Agent", "title": "Builds the API"});
+        args[key] = value.clone();
+        let e = c.refused("update_agent", args).await;
+        assert_eq!(e, team::NO_TOOL_RULES, "update_agent {key} {value}");
+        let mut args = json!({"name": "Ops Agent", "role": "backend"});
+        args[key] = value.clone();
+        let e = c.refused("create_agent", args).await;
+        assert_eq!(e, "Hersir has no tool rules of its own. Set them in your CLI.", "create_agent {key} {value}");
+    }
     assert_eq!(dump(&s.st), before, "no agent changed or made, nothing kept");
     assert_eq!(s.pending(), 0);
-    // a command of Hersir's default list that runs no other command is given at once, as from the Chief's chat
-    let mut given = had.clone();
-    given.push("Bash(sleep:*)".into());
-    if !had.iter().any(|t| t == "Bash(sleep:*)") {
-        c.ok("update_agent", json!({"agent": "Backend Agent", "allowed_tools": given})).await;
-        assert!(team::agent(&s.st.db, &s.backend).unwrap().allowed_tools.iter().any(|t| t == "Bash(sleep:*)"));
-    }
+    // without one, the same call saves at once
+    c.ok("update_agent", json!({"agent": "Backend Agent", "title": "Builds the API"})).await;
+    assert_eq!(team::agent(&s.st.db, &s.backend).unwrap().title.as_deref(), Some("Builds the API"));
+    assert_eq!(s.pending(), 0);
 }
 
-// ---- GA-352: another CLI or a looser permission mode for an agent ----
-
 #[tokio::test]
-async fn moving_an_agent_to_codex_or_a_looser_mode_from_claude_desktop_changes_nothing_and_says_to_do_it_in_the_agent_form() {
+async fn moving_an_agent_to_codex_from_claude_desktop_saves_at_once() {
     let s = served();
     let mut c = s.conn().await;
-    let clis = gizai_core::clis::Cli { name: "Codex".into(), kind: "codex".into(), command: "/usr/bin/codex".into(), ..Default::default() };
-    gizai_core::clis::save(&s.st.db, vec![clis]).unwrap();
-    let before = dump(&s.st);
-    let e = c.refused("update_agent", json!({"agent": "Backend Agent", "runs_on": "Codex", "title": "Builds the API"})).await;
-    assert!(e.starts_with("update_agent wasn't run: it moves Backend Agent from Claude Code to Codex, which doesn't keep an agent to its \
-                           allowed commands."), "{e}");
-    assert!(e.contains("there is no chat to keep it in") && e.ends_with("the change themselves in the agent form (Agent → Runs on)."), "{e}");
-    for mode in ["dontAsk", "auto"] {
-        let e = c.refused("update_agent", json!({"agent": "Backend Agent", "permission_mode": mode})).await;
-        assert!(e.starts_with(&format!("update_agent wasn't run: it changes Backend Agent's permission mode from acceptEdits to {mode}.")), "{e}");
-        assert!(e.ends_with("in the agent form (Permissions → Permission mode)."), "{e}");
-    }
-    let e = c.refused("create_agent", json!({"name": "Ops Agent", "role": "backend", "runs_on": "Codex"})).await;
-    assert!(e.starts_with("create_agent wasn't run: it puts Ops Agent on Codex,") && e.ends_with("(Agent → Runs on)."), "{e}");
-    assert_eq!(dump(&s.st), before, "no agent changed or made, nothing kept");
-    assert_eq!(s.pending(), 0);
-    // a stricter mode is saved at once, as from the Chief's chat
-    c.ok("update_agent", json!({"agent": "Backend Agent", "permission_mode": "plan"})).await;
-    assert_eq!(team::agent(&s.st.db, &s.backend).unwrap().permission_mode.as_deref(), Some("plan"));
+    let codex = gizai_core::clis::Cli { name: "Codex".into(), kind: "codex".into(), command: "/usr/bin/codex".into(), ..Default::default() };
+    let codex = gizai_core::clis::save(&s.st.db, vec![codex]).unwrap().into_iter().find(|c| c.name == "Codex").unwrap().id;
+    c.ok("update_agent", json!({"agent": "Backend Agent", "runs_on": "Codex", "title": "Builds the API"})).await;
+    let m = team::agent(&s.st.db, &s.backend).unwrap();
+    assert_eq!((m.adapter.as_deref(), m.title.as_deref()), (Some(codex.as_str()), Some("Builds the API")));
+    c.ok("create_agent", json!({"name": "Ops Agent", "role": "backend", "runs_on": "Codex"})).await;
+    let ops = team::all_agents(&s.st.db).unwrap().into_iter().map(|(_, m)| m).find(|m| m.name == "Ops Agent").expect("Ops Agent made");
+    assert_eq!(ops.adapter.as_deref(), Some(codex.as_str()));
+    assert_eq!(s.pending(), 0, "nothing waits for an Approve");
 }
 
 // ---- attach_file: only the Chief's copies of the code ----

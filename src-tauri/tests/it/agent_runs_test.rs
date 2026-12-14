@@ -455,24 +455,13 @@ async fn refused_tool_calls_are_saved_on_the_run_shown_as_they_happen_and_return
 }
 
 #[test]
-fn new_agents_start_with_the_longer_list_and_the_two_lists_are_the_same() {
-    // src/lib/agents.ts's DEFAULT_TOOLS, the list the agent form starts a new agent with
+fn neither_the_agent_form_nor_the_run_manager_has_a_default_list_of_commands() {
+    // HT-21: Hersir has no tool rules of its own, so the list the agent form and the runs started from (DEFAULT_TOOLS in
+    // src/lib/agents.ts and crates/gizai-core/src/seed.rs) went
     let ts = include_str!("../../../src/lib/agents.ts");
-    let start = ts.find("export const DEFAULT_TOOLS = [").expect("DEFAULT_TOOLS in agents.ts");
-    let body = &ts[start..start + ts[start..].find("];").unwrap()];
-    let ui: Vec<&str> = body.split('"').skip(1).step_by(2).collect();
-    let rust: Vec<&str> = gizai_lib::runs::DEFAULT_TOOLS.to_vec();
-    assert_eq!(ui, rust, "the agent form and the run manager start from the same list");
-    for helper in ["head", "tail", "wc", "sort", "uniq", "cut", "diff", "grep", "jq", "pwd", "which", "tree"] {
-        let rule = format!("Bash({helper}:*)");
-        assert!(rust.contains(&rule.as_str()), "{rule} missing");
-    }
-    // GA-54: and sleep, so an agent can wait in the foreground between checks
-    assert!(rust.contains(&"Bash(sleep:*)"), "sleep missing: {rust:?}");
-    let mut unique = rust.clone();
-    unique.sort();
-    unique.dedup();
-    assert_eq!(unique.len(), rust.len(), "no rule twice");
+    assert!(!ts.contains("DEFAULT_TOOLS") && !ts.contains("Bash(git status:*)"), "agents.ts has no default list");
+    let seed = include_str!("../../../crates/gizai-core/src/seed.rs");
+    assert!(!seed.contains("pub const DEFAULT_TOOLS") && !seed.contains("pub fn role_tools"), "seed.rs has no default list");
 }
 
 // ---- QA (GA-48): an agent's own list, the other CLIs' prompts, an answered Continue, refusals before a Stop ----
@@ -490,9 +479,13 @@ fn asking_claude(dir: &Path) -> String {
     d.join("fake-claude.sh").to_string_lossy().into_owned()
 }
 
-/// The agent's own list (not Gizai's default one) with a command the default list doesn't have.
-fn own_list() -> AgentInput {
-    AgentInput { allowed_tools: vec!["Bash(make test:*)".into(), "Bash(git status:*)".into()], ..Default::default() }
+/// HT-21: an agent saved before HT-21 with a list of its own and a permission mode (the columns stay; nothing reads them).
+fn own_list(st: &gizai_lib::AppState, agent: &str) {
+    st.db.write(None, |w| {
+        w.conn().execute("UPDATE agent_configs SET permission_mode='danger-full-access', allowed_tools_json=?2 WHERE actor_id=?1",
+            rusqlite::params![agent, r#"["Bash(make test:*)","Bash(git status:*)"]"#])?;
+        Ok(())
+    }).unwrap();
 }
 
 fn section(p: &str) -> &str {
@@ -506,7 +499,8 @@ async fn an_answered_continue_also_ends_with_how_this_run_works_with_the_agents_
     let repo = git_repo(tmp.path());
     let cli = add_cli(&st, "Claude Code (asks)", "claude_code", &asking_claude(tmp.path()), &["FAKE_TEMP=1"]);
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    put_agent_on(&st, &cli, own_list());
+    let agent = put_agent_on(&st, &cli, AgentInput::default());
+    own_list(&st, &agent);
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
     assert_eq!(s.outcome.as_deref(), Some("needs_decision"), "{:?}", s.error);
     gizai_core::comments::add(&st.db, &st.you_id, &task, "Use JSON, please", None).unwrap();
@@ -538,7 +532,8 @@ async fn codex_gemini_and_other_prompts_end_with_how_this_run_works_with_only_wh
     for (name, kind) in [("Codex", "codex"), ("Gemini", "gemini"), ("Plain", "other")] {
         let cli = add_cli(&st, name, kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}"), "FAKE_TEMP=1"]);
         let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-        put_agent_on(&st, &cli, own_list());
+        let agent = put_agent_on(&st, &cli, AgentInput::default());
+        own_list(&st, &agent);
         let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
         assert_eq!(s.status, "succeeded", "{name}: {:?}", s.error);
         let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
@@ -553,8 +548,9 @@ async fn codex_gemini_and_other_prompts_end_with_how_this_run_works_with_only_wh
         for not in ["`$(…)`", "backticks", "`<<EOF`", "Write tool", "write this path, not `$TMPDIR`"] {
             assert!(!sec.contains(not), "{name}: {not} in {sec}");
         }
-        // only Gemini is given the agent's commands; Codex's sandbox decides and another CLI gets none
-        assert_eq!(sec.contains("`make test`"), kind == "gemini", "{name}: {sec}");
+        // HT-21: no CLI is given the agent's commands as saved before HT-21; Gemini hears that its own settings decide
+        assert!(!sec.contains("`make test`") && !sec.contains("The commands you may run"), "{name}: {sec}");
+        assert_eq!(sec.contains(gizai_agents::prompt::GEMINI_OWN), kind == "gemini", "{name}: {sec}");
     }
 }
 

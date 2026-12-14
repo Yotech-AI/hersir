@@ -667,9 +667,8 @@ async fn create_agent_and_update_agent_cant_change_the_web_browser_or_built_in_t
     }
 }
 
-/// The Team Lead may set an agent's allowed commands (update_agent's allowed_tools), and a task run passes them to
-/// --allowedTools. Naming WebSearch, WebFetch or a built-in tool there must not give a run what only the user's switches
-/// give: either update_agent refuses it, or the run doesn't get it.
+/// HT-21: the Team Lead can't set an agent's allowed commands at all (update_agent's allowed_tools is refused with the
+/// card's sentence), so naming WebSearch, WebFetch or a built-in tool there gives a run nothing the user's switches don't.
 #[tokio::test]
 async fn the_team_lead_cant_give_an_agent_web_tools_through_its_allowed_commands_either() {
     let t = run_setup(None);
@@ -677,9 +676,9 @@ async fn the_team_lead_cant_give_an_agent_web_tools_through_its_allowed_commands
     let team_id = gizai_core::team::list(&st.db).unwrap()[0].id.clone();
     let lead = gizai_core::team::add_agent(&st.db, &st.you_id, &team_id, AgentInput {
         name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
-    let r = tools::call_in(st, &lead, None, "update_agent", json!({"agent": "Backend Agent",
-        "allowed_tools": ["Bash(git status:*)", "WebSearch", "WebFetch", "WebFetch(domain:evil.example)", "FancyNewTool"]})).await;
-    eprintln!("update_agent with web tools in allowed_tools: {}", match &r { Ok(_) => "accepted".to_string(), Err(e) => format!("refused: {e}") });
+    let e = tools::call_in(st, &lead, None, "update_agent", json!({"agent": "Backend Agent",
+        "allowed_tools": ["Bash(git status:*)", "WebSearch", "WebFetch", "WebFetch(domain:evil.example)", "FancyNewTool"]})).await.unwrap_err();
+    assert_eq!(e, gizai_core::team::NO_TOOL_RULES);
     assert_eq!(core_tools::agent_cli_tools(&st.db, &t.agent).unwrap(), CliTools::default(), "the switches are still off");
     let g = t.run().await;
     let allowed = g.allowed();
@@ -687,53 +686,54 @@ async fn the_team_lead_cant_give_an_agent_web_tools_through_its_allowed_commands
             "a run got web or built-in tools the user never switched on, through the Team Lead's allowed_tools: {allowed:?}");
 }
 
-/// update_agent and create_agent take only commands (`Bash(…)`) in allowed_tools: any other entry is refused, and nothing
-/// changes; a list of commands, or none (the role's list), still works.
+/// The agent's allowed commands as the database has them (HT-21: the column stays; nothing reads or writes it).
+fn saved_tools(st: &AppState, agent: &str) -> String {
+    st.db.read(|c| Ok(c.query_row("SELECT allowed_tools_json FROM agent_configs WHERE actor_id=?1", [agent], |r| r.get(0))?)).unwrap()
+}
+
+/// HT-21: update_agent and create_agent take no allowed_tools at all: commands or anything else, the card's sentence, and
+/// nothing changes; without one, they work.
 #[tokio::test]
 async fn the_team_leads_allowed_tools_take_only_commands_and_anything_else_changes_nothing() {
     let t = lead_setup();
     let st = &t.st;
     let lead = t.lead.as_str();
     let call = |name: &'static str, args: Value| async move { tools::call_in(st, lead, None, name, args).await };
-    let before = gizai_core::team::agent(&st.db, &t.backend).unwrap().allowed_tools;
+    let before = saved_tools(st, &t.backend);
     let agents = gizai_core::team::all_agents(&st.db).unwrap().len();
     for bad in ["WebSearch", "WebFetch", "WebFetch(domain:evil.example)", "FancyNewTool", "Skill", "Read", "Read(//home/**)", "Edit(//etc/**)",
-                "mcp__chrome-devtools", "mcp__otus__get_card", "bash(git status:*)", "Bash()", "Bash( )", "Bash(git status:*"] {
+                "mcp__chrome-devtools", "mcp__otus__get_card", "bash(git status:*)", "Bash()", "Bash( )", "Bash(git status:*", "Bash", "Bash(grep:*)"] {
         let list = json!(["Bash(git status:*)", bad]);
         let e = call("update_agent", json!({"agent": "Backend Agent", "allowed_tools": list.clone()})).await.unwrap_err();
-        assert!(e.contains("allowed_tools takes only commands") && e.contains(bad) && e.contains("Nothing changed"), "update_agent {bad}: {e}");
-        assert_eq!(gizai_core::team::agent(&st.db, &t.backend).unwrap().allowed_tools, before, "{bad}: the list is as it was");
+        assert_eq!(e, gizai_core::team::NO_TOOL_RULES, "update_agent {bad}");
+        assert_eq!(saved_tools(st, &t.backend), before, "{bad}: the list is as it was");
         let e = call("create_agent", json!({"name": "Web QA", "role": "qa", "allowed_tools": list})).await.unwrap_err();
-        assert!(e.contains("allowed_tools takes only commands"), "create_agent {bad}: {e}");
+        assert_eq!(e, gizai_core::team::NO_TOOL_RULES, "create_agent {bad}");
     }
     assert_eq!(gizai_core::team::all_agents(&st.db).unwrap().len(), agents, "no agent was added");
-    // any command is still refused with its own reason
-    let e = call("update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash"]})).await.unwrap_err();
-    assert!(e.contains("can't be allowed to run any command"), "{e}");
-    // commands only: saved (GA-323: ones chat gives an agent at once; a new one like Bash(npm test:*) waits for the user's Approve)
-    call("update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash(git status:*)", " Bash(grep:*) "]})).await.unwrap();
-    assert_eq!(gizai_core::team::agent(&st.db, &t.backend).unwrap().allowed_tools, ["Bash(git status:*)", "Bash(grep:*)"]);
-    // no list: the role's, which is commands only, so a run leaves nothing of it out
-    call("create_agent", json!({"name": "Web QA", "role": "qa"})).await.unwrap();
-    for role in ["lead", "backend", "frontend", "qa", "devops", "design"] {
-        let left: Vec<String> = gizai_core::seed::role_tools(role).into_iter().filter(|t| gizai_agents::tool_catalog::only_by_switch(t)).collect();
-        assert!(left.is_empty(), "{role}: {left:?}");
-    }
+    // no list: the agent is made, with none saved
+    let r = call("create_agent", json!({"name": "Web QA", "role": "qa"})).await.unwrap();
+    assert_eq!(saved_tools(st, r["link"]["id"].as_str().unwrap()), "[]");
 }
 
-/// A run takes web search, fetching pages and the CLI's other tools only from their switches: an allowed commands entry
-/// for them (an old list, or a person typing in the form) is left out with a note, and the rest of the list stays. HT-19:
-/// a Claude Code run goes by your own settings, so none of the agent's allowed commands reaches it and nothing is left out
-/// of it; a Gemini run still gets them, without the web and built-in entries, and says which it left out.
+/// A run takes web search, fetching pages and the CLI's other tools only from their switches. HT-19: a Claude Code run goes by
+/// your own settings, so none of the agent's allowed commands reaches it. HT-21: no run gets them, a Gemini run neither: a
+/// list saved before HT-21 (or restored from a backup) is no longer read, so nothing of it is left out with a note either.
 #[tokio::test]
 async fn a_run_leaves_web_and_built_in_tools_out_of_the_allowed_commands_and_a_claude_code_run_gets_none_of_them() {
     let t = run_setup(None);
     let typed = ["Bash(git status:*)", "Bash(npm test:*)", "Read(//srv/docs/**)", "Edit", "mcp__otus__get_card", "WebSearch",
                  "WebFetch(domain:evil.example)", "FancyNewTool", "Skill", "AskUserQuestion"];
-    let left_out = ["WebSearch", "WebFetch(domain:evil.example)", "FancyNewTool", "Skill", "AskUserQuestion"];
     let (_, agent) = gizai_core::team::all_agents(&t.st.db).unwrap().into_iter().find(|(_, m)| m.actor_id == t.agent).unwrap();
-    let save = |cli: &str| gizai_core::team::update_agent(&t.st.db, &t.st.you_id, &t.agent, AgentInput { name: agent.name.clone(),
-        role_key: "backend".into(), adapter: cli.into(), allowed_tools: typed.map(String::from).to_vec(), ..Default::default() }).unwrap();
+    let save = |cli: &str| {
+        gizai_core::team::update_agent(&t.st.db, &t.st.you_id, &t.agent, AgentInput { name: agent.name.clone(), role_key: "backend".into(),
+            adapter: cli.into(), ..Default::default() }).unwrap();
+        let list = serde_json::to_string(&typed).unwrap();
+        t.st.db.write(None, |w| {
+            w.conn().execute("UPDATE agent_configs SET allowed_tools_json=?2 WHERE actor_id=?1", [&t.agent, &list])?;
+            Ok(())
+        }).unwrap();
+    };
 
     // Claude Code: none of them, no note, and its prompt names none of them as the run's commands
     save(&t.cli);
@@ -746,20 +746,17 @@ async fn a_run_leaves_web_and_built_in_tools_out_of_the_allowed_commands_and_a_c
     gizai_lib::cli_tools::save(&t.st, &t.agent, CliTools { web_search: true, builtin: vec!["FancyNewTool".into()], ..Default::default() }).unwrap();
     own_setup_only(&t.run().await, "switches on");
 
-    // Gemini: the web and built-in entries are left out, named in a note, and the commands stay out of it
+    // Gemini: none of the list either, and no note about it
     gizai_lib::cli_tools::save(&t.st, &t.agent, CliTools::default()).unwrap();
     let gemini = add_cli(&t.st, "Gemini", "gemini", FAKE_CLI, &["FAKE_KIND=gemini".to_string()]);
     save(&gemini);
     let s = gizai_lib::runs::run_once(&t.st, &t.task(), None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
     let n = notes(&t.st, &s.run_id);
-    // HT-20: the note no longer sends you to the agent form's Tools
-    let note = n.iter().find(|x| x.starts_with("Left out of") && x.ends_with("Web search, fetching pages and the CLI's other tools aren't allowed commands."))
-        .unwrap_or_else(|| panic!("no note: {n:?}"));
-    for l in left_out {
-        assert!(note.contains(l), "{l} named in {note}");
-    }
-    assert!(!note.contains("Bash(") && !note.contains("mcp__"), "{note}");
+    assert!(!n.iter().any(|x| x.starts_with("Left out of")), "{n:?}");
+    let run = gizai_core::runs::get(&t.st.db, &s.run_id).unwrap();
+    let stderr = read(&Path::new(&run.log_path).with_extension("stderr.log"));
+    assert!(stderr.contains("--approval-mode auto_edit") && !stderr.contains("--allowed-tools"), "{stderr}");
 }
 
 /// Gemini's line about web content holds for a continued run too, once, and only Gemini gets it with every switch off.

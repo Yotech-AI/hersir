@@ -237,8 +237,12 @@ fn the_project_forms_save_project_makes_the_coordinator_and_one_back_from_archiv
     assert_eq!((c.name.as_str(), c.role_key.as_str()), ("HT Coordinator", "coordinator"));
     let first_team = team::list(&st.db).unwrap()[0].id.clone();
     assert!(team::get(&st.db, &first_team).unwrap().members.iter().any(|m| m.actor_id == c.actor_id));
-    // without a Chief: the built-in Claude Code, acceptEdits
-    assert_eq!(c.permission_mode.as_deref(), Some("acceptEdits"));
+    // without a Chief: the built-in Claude Code (HT-21: and no permission mode of Hersir's own)
+    assert_eq!(c.adapter.as_deref(), Some("claude_code"));
+    let mode: Option<String> = st.db.read(|x| Ok(x.query_row("SELECT permission_mode FROM agent_configs WHERE actor_id=?1", [&c.actor_id], |r| r.get(0))?))
+        .unwrap();
+    // none written: the column keeps its default (0001_init.sql's 'ask'), which nothing reads
+    assert!(matches!(mode.as_deref(), None | Some("") | Some("ask")), "no permission mode saved: {mode:?}");
     assert_instructions(c.instructions_md.as_deref().unwrap());
     // saving it again makes no second one
     save(Some(&ht), json!({"name": "Hersir trimmed", "key": "HT", "goalMd": "Smaller."}));

@@ -39,7 +39,7 @@ fn the_memory_section_comes_after_the_task_and_a_prompt_without_memory_stays_as_
     assert!(p.contains("Build it.\n\n## Memory\n\n"), "a section of its own: {p}");
     assert!(p.ends_with("- Use -j 8.\n"));
     // with the run's rules after it, the Memory section stays apart from "How this run works"
-    let rules = prompt::RunRules { kind: gizai_agents::cli::Kind::ClaudeCode, mode: String::new(), allowed_tools: vec![], folders: vec![], temp_dir: None };
+    let rules = prompt::RunRules { kind: gizai_agents::cli::Kind::ClaudeCode, mode: String::new(), folders: vec![], temp_dir: None };
     let full = prompt::with_rules(&p, &rules);
     let memory = full.find("## Memory").unwrap();
     let how = full.find("## How this run works").expect("the run's rules");

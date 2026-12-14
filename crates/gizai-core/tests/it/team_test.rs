@@ -30,86 +30,40 @@ fn an_agent_takes_one_card_at_a_time_unless_told_more() {
     }
 }
 
-// ---- GA-262: one rule per allowed command ----
-
-const NOT_ONE: [&str; 6] = ["Bash(ls:*) Bash(*)", "Bash(a) b", "Bash(a,b)", "Bash(a(b))", "Bash(ls:*),Bash(*)", "Read Bash"];
+// ---- HT-21: Hersir has no tool rules of its own (GA-262's and GA-318's one rule per allowed command went with them) ----
 
 #[test]
-fn an_allowed_command_is_one_rule_a_tool_name_with_at_most_one_parenthesis_and_nothing_after_it() {
-    for ok in ["Bash(git status:*)", "Bash(npm test:*)", "Bash(./vendor/bin/*)", "Read", "mcp__otus", "mcp__otus__get_card", "Edit",
-               "Read(//srv/docs/**)", "WebFetch(domain:example.test)", " Bash(npm test:*) "] {
-        assert!(team::one_rule(ok), "{ok} is one rule");
-    }
-    for bad in NOT_ONE.into_iter().chain(["Bash(a)b", "Bash(a))", "Bash((a)", "Bash(a", "(a)", "Bash a", "Bash:(a)", "Bäsh(a)"]) {
-        assert!(!team::one_rule(bad), "{bad} isn't one rule");
-    }
-    assert_eq!(team::not_one_rule(" Bash(ls:*) Bash(*) "),
-               "Bash(ls:*) Bash(*) isn't one rule: write each command as its own entry, like Bash(npm test:*).");
+fn the_sentence_that_refuses_a_tool_rule_is_word_for_word_the_cards() {
+    assert_eq!(team::NO_TOOL_RULES, "Hersir has no tool rules of its own. Set them in your CLI.");
 }
 
 #[test]
-fn saving_an_allowed_command_that_isnt_one_rule_is_refused_with_the_sentence_and_one_rule_entries_save() {
+fn an_agent_saved_with_a_permission_mode_or_allowed_commands_from_an_older_client_saves_neither() {
+    // The window's agent form sends neither since HT-21; an older client's JSON still may: the fields are unknown and left
+    // out, so the agent saves, and nothing goes into the old columns (their defaults stay, unread).
     use gizai_core::model::AgentInput;
     let db = Db::open_in_memory().unwrap();
     let s = ensure_seed(&db, "Jeffrey").unwrap();
-    let input = |tools: &[&str]| AgentInput { name: "Backend Agent".into(), role_key: "backend".into(),
-                                              allowed_tools: tools.iter().map(|t| t.to_string()).collect(), ..Default::default() };
-    // a new agent (the agent form's Add) is refused, and nothing is made
-    for bad in NOT_ONE {
-        let e = team::add_agent(&db, &s.you_id, &s.team_id, input(&["Bash(git status:*)", bad])).unwrap_err().to_string();
-        assert_eq!(e, team::not_one_rule(bad), "{bad}");
-    }
-    assert!(team::all_agents(&db).unwrap().is_empty(), "a refused agent isn't made");
-    let id = team::add_agent(&db, &s.you_id, &s.team_id, input(&["Bash(git status:*)", "Bash(npm test:*)"])).unwrap();
-    assert_eq!(team::agent(&db, &id).unwrap().allowed_tools, ["Bash(git status:*)", "Bash(npm test:*)"]);
-    // an update (the agent form's Save) is refused and changes nothing
-    for bad in NOT_ONE {
-        let e = team::update_agent(&db, &s.you_id, &id, input(&[bad, "Bash(npm test:*)"])).unwrap_err().to_string();
-        assert!(e.contains(&format!("{bad} isn't one rule: write each command as its own entry, like Bash(npm test:*).")), "{e}");
-    }
-    assert_eq!(team::agent(&db, &id).unwrap().allowed_tools, ["Bash(git status:*)", "Bash(npm test:*)"], "nothing changed");
-    // every entry of each role's default list is one rule, so every role's list still saves
-    for role in ["lead", "backend", "frontend", "qa", "devops", "design"] {
-        let list = gizai_core::seed::role_tools(role);
-        assert!(list.iter().all(|t| team::one_rule(t)), "{role}: {list:?}");
-        let refs: Vec<&str> = list.iter().map(String::as_str).collect();
-        team::update_agent(&db, &s.you_id, &id, input(&refs)).unwrap_or_else(|e| panic!("{role}'s list: {e}"));
-    }
+    let input: AgentInput = serde_json::from_value(serde_json::json!({"name": "Backend Agent", "roleKey": "backend",
+        "permissionMode": "bypassPermissions", "allowedTools": ["Bash(*)"]})).unwrap();
+    let cols = |id: &str| -> (String, String) { db.read(|c| Ok(c.query_row(
+        "SELECT permission_mode, allowed_tools_json FROM agent_configs WHERE actor_id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap() };
+    let id = team::add_agent(&db, &s.you_id, &s.team_id, input.clone()).unwrap();
+    assert_eq!(cols(&id), ("ask".to_string(), "[]".to_string()));
+    team::update_agent(&db, &s.you_id, &id, input).unwrap();
+    assert_eq!(cols(&id), ("ask".to_string(), "[]".to_string()));
+    let json = serde_json::to_value(team::agent(&db, &id).unwrap()).unwrap();
+    assert!(json.get("permissionMode").is_none() && json.get("allowedTools").is_none(), "an agent's settings have neither: {json}");
 }
 
-// ---- GA-318 (GA-270 #3, CWE-88): a rule starts with a tool's name, which starts with a letter ----
-
-const NOT_A_LETTER: [&str; 6] = ["--dangerously-skip-permissions", "-x", "--permission-mode=bypassPermissions", "_Bash(ls:*)", "9Read", "-Bash(npm test:*)"];
+// ---- GA-318 (GA-270 #3, CWE-88): a tool's or an MCP server's name starts with a letter ----
 
 #[test]
-fn an_allowed_command_whose_tool_name_doesnt_start_with_a_letter_isnt_a_rule() {
-    for bad in NOT_A_LETTER {
-        assert!(!team::one_rule(bad), "{bad}");
+fn a_name_that_doesnt_start_with_a_letter_is_refused() {
+    for bad in ["--dangerously-skip-permissions", "-x", "--permission-mode=bypassPermissions", "_Bash(ls:*)", "9Read", "-Bash(npm test:*)"] {
         assert!(!team::starts_with_letter(bad), "{bad}");
-        assert_eq!(team::not_one_rule(&format!(" {bad} ")),
-                   format!("{bad} isn't a rule: a rule starts with a tool's name, which starts with a letter, like Bash(npm test:*)."));
     }
     for ok in ["Bash(npm test:*)", "Read", "mcp__otus", "a-b_c", "Z9"] {
-        assert!(team::one_rule(ok) && team::starts_with_letter(ok), "{ok}");
+        assert!(team::starts_with_letter(ok), "{ok}");
     }
-}
-
-#[test]
-fn saving_an_allowed_command_that_starts_with_a_dash_is_refused_with_the_sentence_and_nothing_changes() {
-    use gizai_core::model::AgentInput;
-    let db = Db::open_in_memory().unwrap();
-    let s = ensure_seed(&db, "Jeffrey").unwrap();
-    let input = |tools: &[&str]| AgentInput { name: "Backend Agent".into(), role_key: "backend".into(),
-                                              allowed_tools: tools.iter().map(|t| t.to_string()).collect(), ..Default::default() };
-    for bad in NOT_A_LETTER {
-        let e = team::add_agent(&db, &s.you_id, &s.team_id, input(&["Bash(git status:*)", bad])).unwrap_err().to_string();
-        assert_eq!(e, team::not_one_rule(bad), "{bad}");
-    }
-    assert!(team::all_agents(&db).unwrap().is_empty(), "a refused agent isn't made");
-    let id = team::add_agent(&db, &s.you_id, &s.team_id, input(&["Bash(git status:*)"])).unwrap();
-    for bad in NOT_A_LETTER {
-        let e = team::update_agent(&db, &s.you_id, &id, input(&["Bash(git status:*)", bad])).unwrap_err().to_string();
-        assert!(e.contains(&team::not_one_rule(bad)), "{bad}: {e}");
-    }
-    assert_eq!(team::agent(&db, &id).unwrap().allowed_tools, ["Bash(git status:*)"], "nothing changed");
 }

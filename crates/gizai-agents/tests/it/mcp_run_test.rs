@@ -194,7 +194,6 @@ fn claude() -> CliSpec {
 fn a_claude_code_task_run_gets_no_strict_mcp_config_no_config_and_no_mcp_tool_rules() {
     let run = TaskRun {
         prompt: "Do the card".into(), session_id: "S-1".into(),
-        allowed_tools: strings(&["Bash(git status:*)", "mcp__otus", "mcp__docs__search"]),
         mcp_config: Some("/data/runs/r1.mcp.json".into()), disallowed_tools: strings(&["mcp__docs__delete_page"]),
         folders: vec![RunFolder { path: "/home/me/shared".into(), change: false }],
         ..Default::default()

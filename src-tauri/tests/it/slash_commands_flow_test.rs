@@ -36,11 +36,17 @@ fn add_cli(st: &AppState, name: &str, kind: &str, command: &str, env: &[&str]) -
     gizai_lib::clis::save(st, list).unwrap().into_iter().find(|c| c.cli.name == name).unwrap().cli.id
 }
 
-/// Puts the backend agent on the CLI `cli` with these allowed commands (a plain form save) and returns its id.
+/// Puts the backend agent on the CLI `cli` (a plain form save) with these allowed commands as saved before HT-21 (the form
+/// saves none since; the column stays, unread) and returns its id.
 fn put_agent_on(st: &AppState, cli: &str, allowed: &[&str]) -> String {
     let (_, agent) = gizai_core::team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.role_key == "backend").unwrap();
     gizai_core::team::update_agent(&st.db, &st.you_id, &agent.actor_id, AgentInput { name: agent.name.clone(), role_key: "backend".into(),
-        adapter: cli.into(), allowed_tools: allowed.iter().map(|a| a.to_string()).collect(), ..Default::default() }).unwrap();
+        adapter: cli.into(), ..Default::default() }).unwrap();
+    let list = serde_json::to_string(allowed).unwrap();
+    st.db.write(None, |w| {
+        w.conn().execute("UPDATE agent_configs SET allowed_tools_json=?2 WHERE actor_id=?1", [&agent.actor_id, &list])?;
+        Ok(())
+    }).unwrap();
     agent.actor_id
 }
 

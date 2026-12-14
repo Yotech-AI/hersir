@@ -111,7 +111,8 @@ impl T {
         pending::waiting(&self.st.db, thread).unwrap().into_iter().filter(|a| a.status == "pending").collect()
     }
     fn auto(&self, on: bool) {
-        let tools = CliTools { outside_auto: on, ..team::agent(&self.st.db, &self.chief).unwrap().cli_tools.tools.clone() };
+        // HT-21: an agent's CLI tools are read apart from its settings
+        let tools = CliTools { outside_auto: on, ..gizai_core::cli_tools::agent_cli_tools(&self.st.db, &self.chief).unwrap() };
         gizai_lib::cli_tools::save(&self.st, &self.chief, tools).unwrap();
         assert_eq!(app_chat::outside_auto(&self.st), on);
     }

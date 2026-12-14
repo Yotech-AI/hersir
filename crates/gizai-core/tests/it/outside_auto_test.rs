@@ -33,7 +33,7 @@ fn extra(db: &Db, id: &str) -> serde_json::Value {
 }
 
 fn set_auto(db: &Db, you: &str, id: &str, on: bool) -> CliTools {
-    let tools = CliTools { outside_auto: on, ..team::agent(db, id).unwrap().cli_tools.tools.clone() };
+    let tools = CliTools { outside_auto: on, ..m::agent_cli_tools(db, id).unwrap() };
     m::set_cli_tools(db, you, id, tools).unwrap()
 }
 
@@ -41,15 +41,15 @@ fn set_auto(db: &Db, you: &str, id: &str, on: bool) -> CliTools {
 fn a_new_chief_and_one_saved_before_the_switch_read_as_ask_and_auto_saves_reads_back_and_goes_back_to_ask() {
     let (db, you, id, _) = setup();
     assert!(!CliTools::default().outside_auto, "Ask for my OK is the default");
-    assert!(!team::agent(&db, &id).unwrap().cli_tools.outside_auto);
+    assert!(!m::agent_cli_tools(&db, &id).unwrap().outside_auto);
     assert!(!team::outside_auto(&db).unwrap());
 
     // saved before GA-418: no `outsideAuto` in the JSON, Web on Allow
     let before = r#"{"mcp":[],"cli":{"webSearch":true,"webFetch":true,"fetchDomains":[],"insecureCerts":false,"builtin":[],"slashCommands":false,
         "webTrusted":true},"screenshots":false}"#;
     raw_extra(&db, &id, before);
-    let a = team::agent(&db, &id).unwrap();
-    assert!(!a.cli_tools.outside_auto && a.cli_tools.web_trusted, "{:?}", a.cli_tools);
+    let a = m::agent_cli_tools(&db, &id).unwrap();
+    assert!(!a.outside_auto && a.web_trusted, "{:?}", a);
     assert!(!m::parse_cli_tools(Some(before)).outside_auto);
     assert!(!team::outside_auto(&db).unwrap());
 
@@ -59,7 +59,7 @@ fn a_new_chief_and_one_saved_before_the_switch_read_as_ask_and_auto_saves_reads_
     let x = extra(&db, &id);
     assert_eq!((&x["cli"]["outsideAuto"], &x["cli"]["webTrusted"]), (&serde_json::json!(true), &serde_json::json!(true)), "{x}");
     assert!(x["cli"].get("outside_auto").is_none(), "{x}");
-    assert!(team::agent(&db, &id).unwrap().cli_tools.outside_auto);
+    assert!(m::agent_cli_tools(&db, &id).unwrap().outside_auto);
     assert!(m::agent_cli_tools(&db, &id).unwrap().outside_auto);
     assert!(team::outside_auto(&db).unwrap());
 

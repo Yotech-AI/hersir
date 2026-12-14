@@ -14,7 +14,7 @@ fn web(search: bool, fetch: bool, domains: &[&str]) -> WebTools {
 }
 
 fn args_of(kind: Kind, w: WebTools) -> Vec<String> {
-    cli::task_exec(&spec(kind), &TaskRun { prompt: "Do the card".into(), session_id: "S-1".into(), allowed_tools: vec!["Bash(git status:*)".into()],
+    cli::task_exec(&spec(kind), &TaskRun { prompt: "Do the card".into(), session_id: "S-1".into(),
                                           web: w, ..Default::default() }).args
 }
 
@@ -121,7 +121,7 @@ fn another_cli_gets_nothing_from_the_web_switches() {
 
 fn slash_args(kind: Kind, on: bool, resume: bool) -> Vec<String> {
     cli::task_exec(&spec(kind), &TaskRun { prompt: "Do the card".into(), session_id: "S-1".into(), resume,
-                                          allowed_tools: vec!["Bash(git status:*)".into()], slash_commands: on, ..Default::default() }).args
+                                          slash_commands: on, ..Default::default() }).args
 }
 
 #[test]

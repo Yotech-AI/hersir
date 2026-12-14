@@ -27,7 +27,6 @@ fn full_run(mode: &str) -> TaskRun {
     TaskRun {
         prompt: "Do the card \"HT-19\"\nnow".into(), session_id: "S-19".into(), resume: false,
         model: Some("opus".into()), effort: Some("high".into()), permission_mode: mode.into(),
-        allowed_tools: s(&["Bash(git status:*)", "Bash(npm test:*)", "mcp__otus", "WebSearch", "Skill"]),
         max_budget_usd: Some(4.0),
         writable_dirs: vec!["/repo/.git".into()],
         folders: vec![RunFolder { path: "/srv/shared".into(), change: false }, RunFolder { path: "/srv/out".into(), change: true }],

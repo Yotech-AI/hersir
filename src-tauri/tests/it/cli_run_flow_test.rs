@@ -33,6 +33,15 @@ fn put_agent_on(st: &gizai_lib::AppState, cli: &str, extra: AgentInput) -> Strin
     agent.actor_id
 }
 
+/// HT-21: the permission mode and allowed commands of an agent saved before HT-21 (the columns stay; nothing reads them).
+fn saved_before_ht21(st: &gizai_lib::AppState, agent: &str, mode: &str, tools_json: &str) {
+    st.db.write(None, |w| {
+        w.conn().execute("UPDATE agent_configs SET permission_mode=?2, allowed_tools_json=?3 WHERE actor_id=?1",
+            rusqlite::params![agent, mode, tools_json])?;
+        Ok(())
+    }).unwrap();
+}
+
 /// Makes In progress Manual. A run stopped at a limit, or one that ended without a result, leaves its card there,
 /// assigned to its agent: in an Auto column the queue would start the card again on its own as the run ends, and these
 /// tests Continue it by hand.
@@ -202,7 +211,9 @@ async fn a_gemini_agent_runs_headless_with_gizais_session() {
     let repo = git_repo(tmp.path());
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let gemini = add_cli(&st, "Gemini", "gemini", FAKE_CLI, &["FAKE_KIND=gemini"], "");
-    put_agent_on(&st, &gemini, AgentInput { allowed_tools: vec!["Bash(cargo test:*)".into()], ..Default::default() });
+    let agent = put_agent_on(&st, &gemini, AgentInput::default());
+    // HT-21: a list and a mode saved before HT-21 are no longer read: auto_edit, and no allowed commands of Hersir's own
+    saved_before_ht21(&st, &agent, "yolo", r#"["Bash(cargo test:*)"]"#);
 
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
     assert_eq!((s.status.as_str(), s.outcome.as_deref()), ("succeeded", Some("ready_for_testing")), "{:?}", s.error);
@@ -210,11 +221,33 @@ async fn a_gemini_agent_runs_headless_with_gizais_session() {
     assert_eq!((run.input_tokens, run.output_tokens, run.cost_usd_micros), (800, 200, 0));
     let err = stderr_of(&run);
     let started = run.session_id.clone().unwrap();
-    for want in ["--output-format stream-json".to_string(), "--approval-mode auto_edit".into(), "--allowed-tools=run_shell_command(cargo test)".into()] {
-        assert!(err.contains(&want), "{want} missing in {err}");
+    for want in ["--output-format stream-json", "--approval-mode auto_edit"] {
+        assert!(err.contains(want), "{want} missing in {err}");
     }
+    assert!(!err.contains("run_shell_command") && !err.contains("yolo"), "{err}");
     assert!(err.contains("--session-id"), "{err}");
     assert!(started == "gemini-own-id" || err.contains(&format!("--session-id {started}")), "the session Continue resumes is the one Gemini ran: {started} / {err}");
+}
+
+#[tokio::test]
+async fn a_codex_agent_saved_with_another_sandbox_before_ht21_runs_in_workspace_write() {
+    // HT-21: Codex always runs workspace-write with approval never; read-only or danger-full-access saved before is unread
+    let tmp = tempfile::tempdir().unwrap();
+    let st = gizai_lib::test_state(tmp.path());
+    let repo = git_repo(tmp.path());
+    let codex = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex"], "");
+    let first = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
+    let agent = put_agent_on(&st, &codex, AgentInput::default());
+    for (mode, task) in [("danger-full-access", first), ("read-only", gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend"))] {
+        saved_before_ht21(&st, &agent, mode, "[\"Bash(make:*)\"]");
+        let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
+        assert_eq!(s.status, "succeeded", "{mode}: {:?}", s.error);
+        let err = stderr_of(&gizai_core::runs::get(&st.db, &s.run_id).unwrap());
+        for want in ["-c approval_policy=\"never\"", "-c sandbox_mode=\"workspace-write\"", "sandbox_workspace_write.network_access=true"] {
+            assert!(err.contains(want), "{mode}: {want} missing in {err}");
+        }
+        assert!(!err.contains("--dangerously-bypass-approvals-and-sandbox") && !err.contains("sandbox_mode=\"read-only\""), "{mode}: {err}");
+    }
 }
 
 /// GA-263: a .gemini/settings.json that would start an MCP server and a hook (each touches `ran`).
@@ -288,7 +321,8 @@ async fn another_cli_gets_its_arguments_and_its_plain_text_end_moves_the_card() 
     let repo = git_repo(tmp.path());
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let other = add_cli(&st, "OpenCode", "other", FAKE_CLI, &["FAKE_KIND=other"], "run -m {model} {prompt}");
-    put_agent_on(&st, &other, AgentInput { permission_mode: "acceptEdits".into(), ..Default::default() });
+    let agent = put_agent_on(&st, &other, AgentInput::default());
+    saved_before_ht21(&st, &agent, "acceptEdits", "[\"Bash(ls:*)\"]");
     in_progress_manual(&st);
 
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
