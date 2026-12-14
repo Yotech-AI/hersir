@@ -32,6 +32,12 @@ pub fn of(db: &Db, project_id: &str) -> Result<Option<Member>> {
     })
 }
 
+/// HT-47: `of` on a connection that is open already (an agent's question on a card goes to its project's Coordinator).
+pub(crate) fn member_in(c: &Connection, project_id: &str) -> Result<Option<Member>> {
+    Ok(c.query_row(&format!("{} WHERE a.kind='agent' AND g.coordinator_of=?1 AND m.deleted_at IS NULL AND a.deleted_at IS NULL LIMIT 1",
+                            crate::team::MEMBER_SELECT), [project_id], crate::team::member_row).optional()?)
+}
+
 /// The id of the Coordinator of `project_id`, on a connection that is open already.
 pub(crate) fn of_in(c: &Connection, project_id: &str) -> Result<Option<String>> {
     Ok(c.query_row("SELECT actor_id FROM agent_configs WHERE coordinator_of=?1", [project_id], |r| r.get(0)).optional()?)
