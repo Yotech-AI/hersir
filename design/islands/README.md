@@ -138,11 +138,14 @@ Round 1 (still true): the old pink and amber are gone (`status/needs` `#f2a53a` 
 ## The tokens
 
 For `design/tokens.json` and `src/styles/tokens.css` when this is built. The colours are in **GizAi colour**, the sizes in
-**GizAi size**. Every token the islands add or change:
+**GizAi size**. Every token the islands add or change. Since HT-37 the colours are Figma's (hersir-slim, file key
+`uStrIKa2bSfsop3c9hX3dG`): `island`, `raised`, `hover`, `line`, `line-2` and `side` took its values, `text-3` kept its
+own (Figma's is under 4.5:1), and the rest of this table kept round 3's. HT-37 also added `sunk` (`#202226` / `#f3f4f6`)
+and `bubble` (`#2a2c32` / `#eef0f4`, your message in the chat), which are not islands' tokens.
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
-| `island` | `#181a1c` | `#ffffff` | Every island's fill. No border, no shadow. |
+| `island` | `#1a1b1e` | `#fcfcfd` | Every island's fill. No border, no shadow. |
 | `bg` | `var(--island)` (was `#0f1013`) | `var(--island)` | What was bg sits on the island: code (`code.ts`), terminals (`term-bg`, `term-cursor-text`), the main column, what is cut out of a glyph or an avatar. |
 | `canvas-from` | `#26282e` | `#ebedf1` | The gradient at the window's top: the glass's tint, and with no glass the background itself. |
 | `canvas-to` | `#222b31` | `#e2ecf1` | The gradient at the window's bottom edge (the light of the mountains, hue 237°). |
@@ -152,12 +155,12 @@ For `design/tokens.json` and `src/styles/tokens.css` when this is built. The col
 | `glass-glow` | `rgba(43, 57, 70, 0.92)` | `rgba(220, 233, 244, 0.86)` | `canvas-glow` as glass. |
 | `canvas-hover` | `rgba(255, 255, 255, 0.07)` | `rgba(20, 22, 27, 0.07)` | Hover fill of a button on the background (the closed sidebar's toolbar, the top bars' buttons). |
 | `float` | `#22242a` | `#ffffff` | What floats over the islands: menus, popovers, the palette, tooltips, drawers, toasts, the chip's hover card. Takes `overlay`'s place. |
-| `raised` | `#1f2125` | `#ffffff` | Cards, panels, the text box; and now inputs (`.input`, `.select`, `.textarea`), `.seg`, `.kbd`, `.md-editor`, `.ed-goto`, `.agent-chip`. |
-| `hover` | `#292b30` | `#f0f2f5` | Hover fill on an island, and of a row on `float`. |
+| `raised` | `#24262b` | `#ffffff` | Cards, panels, the text box; and now inputs (`.input`, `.select`, `.textarea`), `.seg`, `.kbd`, `.md-editor`, `.ed-goto`, `.agent-chip`. |
+| `hover` | `rgba(232, 233, 236, 0.075)` | `#f0f2f5` | Hover fill on an island, and of a row on `float`. In dark see-through (`#292a2d` on the island). |
 | `selected` | `#2e3138` | `#e6e9f0` | A selected row or tab. |
-| `line` | `#31343b` | `#e3e5ea` | Lines inside an island; a card's border. |
-| `line-2` | `#3f434a` | `#d0d3da` | The border of inputs, buttons and what floats. |
-| `side` | `#141519` | `#f3f4f7` | A recess inside an island: the board's rails, code blocks. No longer a column. |
+| `line` | `#2e3036` | `#e5e7eb` | Lines inside an island; a card's border. |
+| `line-2` | `#40434b` | `#d2d6dd` | The border of inputs, buttons and what floats. |
+| `side` | `#141518` | `#f3f4f7` | A recess inside an island: the board's rails, code blocks. No longer a column. |
 | `text-3` | `#8a8e98` | `#636772` | Faint text. |
 | `diff-fold` | `#202228` | `#f1f3f8` | A diff's folded lines. |
 | `term-selection` | `#374260` | `#dae1f9` | A terminal's selection. |
@@ -176,6 +179,14 @@ For `design/tokens.json` and `src/styles/tokens.css` when this is built. The col
 colour, not text-3).
 
 ### Contrast (WCAG 2)
+
+**Since HT-37 (Figma's colours).** On the island `#1a1b1e` (dark): text 14.19, text-2 7.39, text-3 5.25, accent 7.52,
+live 9.23, needs 7.82, danger 7.14. text-3 on raised 4.62, on float 4.73, on sunk 4.86, on side 5.57; on a hovered or
+selected row 4.38 / 3.97, a hint as before. Steps up from the island: sunk 1.08, float 1.11, raised 1.14, hover 1.20,
+bubble 1.23, selected 1.32, line 1.31, line-2 1.74; the background 1.17, the glow 1.46. In dark `raised` is now a hair
+lighter than `float` (1.03), which kept its value. Light, on the island `#fcfcfd`: text 16.26, text-2 6.07, text-3
+5.52, accent 6.69, live 4.88, needs 5.41, danger 5.77, success 5.09. The syntax and diff colours keep 4.5:1 on bg and
+raised in both themes, unchanged. Round 3's figures follow.
 
 - **On the island `#181a1c`** (dark): text 14.94, text-2 7.34, **text-3 5.32**, accent 6.27, live 9.35, needs 8.49,
   danger 6.07. On raised: text-3 4.92. On float: text-3 4.73, text-2 6.53, live 8.31. On side: text-3 5.56. On a hovered
@@ -292,7 +303,7 @@ The top bars, the closed sidebar's toolbar and the gaps sit on the background, w
 
 ### An island
 
-- Fill `island` (`#181a1c` in dark, white in light), radius `island-radius` (10), `island-gap` (6) to the next island and
+- Fill `island` (`#1a1b1e` in dark, `#fcfcfd` in light since HT-37), radius `island-radius` (10), `island-gap` (6) to the next island and
   to the window's edge. `overflow: hidden`, so content keeps to the round corners.
 - **No border and no shadow.** The step in fill from the background alone sets an island apart.
 - Inside an island, what sits on it steps up from it: cards and panels (`raised`), inputs (now `raised`, with their

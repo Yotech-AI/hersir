@@ -49,8 +49,9 @@ The mark and each logo come in four colours: `-on-dark` (the mark #f2a53a, the n
 - **The gold and "needs you"** share the hue and keep apart by place and shape, as the old pink did. The brand gold goes
   on the logo, the app icon and the favicon. Inside the app's window gold means only "needs you" (`needs`: Review,
   Deploy, holds, the Inbox count), so the app shows its logo in one colour (`text-2`), and the accent that buttons,
-  links and focus use stays blue. `needs` is the brand's amber in dark; in light it is #9a5800, a hair yellower than
-  #9e5500 (ΔE2000 2), so that On hold's red (`danger`, #c93530) keeps 35° of hue from it. In progress and `warning`
+  links and focus use stays blue. Since HT-37 `needs` is Figma's softer gold in dark (#e0a352, hersir-slim); in light
+  it is #995900, a hair yellower than #9e5500 (ΔE2000 2.7), so that On hold's red (`danger`, #b5372c) keeps 35° of hue
+  from it. In progress and `warning`
   moved to a yellow for the same rule (`design/README.md`). The status glyph is a thin 16 px ring with a dot, beside its
   word; the mark is an H and never stands in a list or on a card.
 - **Clear space**: half the mark's height on every side. **Smallest**: the horizontal logo 20 px high (the onboarding
