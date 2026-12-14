@@ -741,50 +741,14 @@ a.member:hover { border-color: var(--line-2); }
 .title-input[readonly]:focus { border-color: transparent; background: transparent; }
 .md-static { padding: 6px 0; min-height: 34px; }
 .filedrop.read-only { border-style: solid; border-color: var(--line); }
-/* MCP servers: Settings → MCP servers (McpSettings) and the agent form's Tools (AgentTools). */
-.mcp-list .mcp-server { display: grid; gap: 6px; padding: 6px 0; }
-.mcp-list .ms-head { display: flex; align-items: center; gap: 8px; }
-.mcp-list .ms-confirm { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px; }
-.mcp-list .ms-tools summary, .mcp-tool .mt-more summary { color: var(--text-2); font-size: var(--fs-sm); cursor: pointer; }
-.mcp-list .field-like { display: grid; gap: 4px; color: var(--text-2); }
-.mcp-list .cli-edit > .warn { grid-column: 1 / -1; font-size: var(--fs-xs); color: var(--warning); }
-.mcp-import { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
-.mcp-import ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.mcp-import li { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.mcp-import .warn { font-size: var(--fs-xs); color: var(--warning); }
-.mcp-import .hint { font-size: var(--fs-xs); color: var(--text-3); }
-.mcp-tools { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
-.mcp-tool { display: grid; gap: 2px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.mcp-tool .mt-line { display: flex; align-items: center; gap: 8px; }
-.mcp-tool .mt-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mcp-tool .mt-switch { width: 15px; height: 15px; accent-color: var(--accent); margin: 0; }
-.mcp-tool .mt-summary { color: var(--text-2); font-size: var(--fs-sm); }
-.mcp-tool .mt-summary.warn { color: var(--warning); }
-.mcp-tool .mt-desc { white-space: pre-wrap; margin: 4px 0; }
-.mcp-tool .mt-params { margin: 4px 0; padding-left: 18px; font-size: var(--fs-sm); }
-.mcp-tool p { margin: 4px 0; font-size: var(--fs-sm); }
-.mcp-agent { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.mcp-agent .ma-server { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.mcp-agent .ma-server.on { border-color: var(--line-2); }
-.mcp-agent .ma-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.mcp-agent .ma-line { color: var(--text-2); font-size: var(--fs-sm); }
-.mcp-agent .warn { font-size: var(--fs-xs); color: var(--warning); }
-.mcp-agent .hint { font-size: var(--fs-xs); color: var(--text-3); }
-/* The agent form's Web, Browser and Built-in tools (AgentCliTools) and the built-in browser in Settings (BrowserEntry). */
-.mcp-agent .ct-tool { display: grid; gap: 2px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.mcp-agent .ct-tool .ma-line { font-size: var(--fs-xs); }
-.ct-domains { display: grid; gap: 4px; color: var(--text-2); font-size: var(--fs-sm); }
-/* GA-271: After the Chief uses it (TrustChoice), per MCP server, the browser and Web, in the Chief's form. */
+/* GA-418: the Chief's one switch for tools from outside Hersir (OutsideChoice), in its agent form → Permissions (HT-20). */
 .ma-trust { display: grid; gap: 4px; }
 .ma-trust-choice { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; font-size: var(--fs-sm); }
 .ma-trust-label { color: var(--text-2); }
 .ma-trust .warn { font-size: var(--fs-xs); color: var(--warning); }
-.ma-trust-web { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-/* GA-418: the Chief's one switch above them (OutsideChoice), and what a choice per source says while it is on Auto. */
 .ma-outside { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .ma-outside .hint { font-size: var(--fs-xs); color: var(--text-3); }
-.ma-trust-auto { color: var(--text-3); font-size: var(--fs-xs); }
-/* GA-340: Settings → MCP servers → Claude Desktop (ClaudeDesktopSettings): Connect, its answer, and the entry to paste. */
+/* GA-340: Settings → General → Claude Desktop (ClaudeDesktopSettings): Connect, its answer, and the entry to paste. */
 .cd { gap: 10px; color: var(--text); font-size: var(--fs-sm); line-height: 1.5; }
 .cd .cd-line { display: flex; align-items: flex-start; gap: 8px; }
 .cd .cd-line .icon { flex: none; margin-top: 2px; }
@@ -796,9 +760,6 @@ a.member:hover { border-color: var(--line-2); }
 .cd .cd-entry pre { justify-self: stretch; min-width: 0; max-height: 260px; margin: 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--bg); color: var(--text); font-size: var(--fs-xs); line-height: 1.5; white-space: pre; user-select: text; }
 .ct-head { display: flex; justify-content: flex-end; }
-.ct-group { display: grid; gap: 6px; margin-top: 6px; }
-.ct-label { color: var(--text-3); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.04em; }
-.mcp-builtin { margin: 0 0 6px; padding: 0 0 6px; list-style: none; border-bottom: 1px solid var(--line); }
 /* The Usage page (UsagePage): the period switch, the metrics, the bars per day and the agent and project tables. */
 /* Its island's header holds the four tabs and, right of them, what the toolbar held: the line on Subscription, the period
    chips and UTC days on the others (design/islands-settings: Usage). */
@@ -1076,11 +1037,6 @@ span.mem-tag { cursor: default; }
 .shot-size .shot-px { width: 96px; }
 /* Settings → Agents and runs → Screenshots → Preview ports: from and to. */
 .shot-ports > .input { flex: 0 0 120px; }
-/* The agent form's Take screenshots of what it built, in an accent-soft box inside the browser's; off and dimmed while
-   the browser is off. */
-.mcp-agent .ct-shots { display: grid; gap: 4px; padding: 8px 10px; border-radius: var(--radius); background: var(--accent-soft); }
-.mcp-agent .ct-shots.off { opacity: .45; }
-.mcp-agent .ct-shots.off .check { cursor: default; }
 /* The card's Properties → Screenshots: Screenshots before Review as the Testing row has it, then under it what it
    follows and the way back to the project's switch. */
 .prop-row.prop-shots { grid-template-rows: minmax(36px, auto) auto; row-gap: 0; }

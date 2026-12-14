@@ -3,10 +3,8 @@
 // Changes. The pictures come through screenshotBytes as blob: URLs while they show (lib/shotUrls).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, ChevronDown, ChevronRight, CircleAlert, GitCommitHorizontal, Image, Images, Info, PanelRight, Settings, TriangleAlert } from "lucide-react";
-import { agentCliTools } from "../../api";
 import { href } from "../../router";
 import { roleLabel } from "../../lib/agents";
-import { browserOn } from "../../lib/cliTools";
 import {
   answerOf, compare, emptyReason, emptyTexts, formatOf, leftOutText, noneText, notTakenText, olderCount, olderText, PAIRING_TEXT, previewText,
   shortCommit, shotCount, SHOWN_SETS, sizeOf, summaryOf, themeOf, when, type Compared, type EmptyReason,
@@ -79,28 +77,16 @@ function SetBlock({ set, compared, onOpen, onViewRun }: {
   );
 }
 
-/** Whether the card's agent takes screenshots: its browser switch (the agent's own, as its form has it: the built-in
- *  browser isn't one of Settings' MCP servers), on a CLI that has the browser, and its Take screenshots switch. */
-function useAgentShots(agent: Member | null) {
-  const [state, setState] = useState<{ id: string; disabled: boolean } | null>(null);
-  const id = agent?.actorId ?? null, cli = agent?.adapter || "claude_code";
-  useEffect(() => {
-    if (!id) { setState(null); return; }
-    let alive = true;
-    agentCliTools(id, cli).then((tools) => { if (alive) setState({ id, disabled: !!tools.browser.disabled }); })
-      .catch(() => { if (alive) setState({ id, disabled: false }); });
-    return () => { alive = false; };
-  }, [id, cli]);
-  if (!agent || !state || state.id !== id) return null;
-  const browser = browserOn(agent.tools?.mcp ?? []) && !state.disabled;
-  return { browser, screenshots: browser && !!agent.cliTools?.screenshots };
+/** Whether the card's agent takes screenshots. HT-19, HT-20: no run gets Hersir's browser now (an agent runs on your CLI's
+ *  own setup, and Hersir keeps no MCP servers or agent Tools of its own), so no agent takes them. */
+function agentShots(agent: Member | null) {
+  return agent ? { browser: false, screenshots: false } : null;
 }
 
 /** The empty tab: why there are none, with a link to the setting that changes it. */
 function EmptyTab({ task, project, agent, onShowProps }: { task: Task; project: Project; agent: Member | null; onShowProps: () => void }) {
   const drawer = useDrawer();
-  const shots = useAgentShots(agent);
-  if (agent && !shots) return null; // the agent's switches are still loading
+  const shots = agentShots(agent);
   const reason: EmptyReason = emptyReason({
     cardSwitch: task.screenshots, project: { name: project.name, on: project.screenshots.on, previewCommand: project.previewCommand },
     agent: agent && shots ? { id: agent.actorId, name: agent.name, browser: shots.browser, screenshots: shots.screenshots } : null,
@@ -109,7 +95,7 @@ function EmptyTab({ task, project, agent, onShowProps }: { task: Task; project: 
   const action = reason.kind === "no-preview"
     ? <button type="button" className="btn" onClick={() => { drawer({ kind: "project", id: project.id }); reveal("project-preview", "p-preview"); }}><Settings className="icon" />Set up the preview</button>
     : reason.kind === "agent-off"
-      ? <button type="button" className="btn" onClick={() => { drawer({ kind: "agent", id: reason.agentId }); reveal("agent-browser", "agent-screenshots"); }}><Settings className="icon" />Open {reason.agent} settings</button>
+      ? null
       : reason.kind === "card-off"
         ? <button type="button" className="btn" onClick={onShowProps}><PanelRight className="icon" />Show properties</button>
         : <a className="link accent" href={href({ page: "settings", id: "agents" })} onClick={() => reveal("settings-screenshots")}>Screenshot settings</a>;
