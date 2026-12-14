@@ -60,7 +60,9 @@ describe("chief.md: Your own Claude Code setup (HT-17)", () => {
   });
 
   it("tools.md: the Chief's chat has your skills and hooks, as it runs on your own setup", () => {
-    expect(tools).toContain("- The Chief's chat has yours anyway, as it runs on your own Claude Code setup ([Your own Claude Code setup](chief.md#your-own-claude-code-setup)). Codex and Gemini agents show the switch disabled, with why.");
+    // HT-20: no switch in the agent form any more, so nothing about one shown disabled
+    expect(tools).toContain("- The Chief's chat has yours anyway, as it runs on your own Claude Code setup ([Your own Claude Code setup](chief.md#your-own-claude-code-setup)).\n");
+    expect(tools).not.toContain("show the switch disabled");
     expect(tools).not.toContain("The Chief's chat never gets them");
   });
 
@@ -72,9 +74,12 @@ describe("chief.md: Your own Claude Code setup (HT-17)", () => {
 describe("Claude Code runs on your own setup, in the docs (HT-19)", () => {
   it("has its own section near the top, after the line that says so", () => {
     const doc = read(DOC);
-    expect(doc).toContain("Each agent gets the commands its role allows, the folders you give it, and the tools you switch on for it. An agent on " +
-      "Claude Code runs on your CLI's own setup instead.\n\n## Claude Code runs on your own setup\n\n");
-    expect(doc.indexOf("## Claude Code runs on your own setup")).toBeLessThan(doc.indexOf("## Off until you switch it on"));
+    // HT-20: no tools to switch on in Hersir any more
+    expect(doc).toContain("Each agent gets the commands its role allows and the folders you give it. Its tools and MCP servers are your CLI's own: " +
+      "Hersir keeps no list of them, and the agent form has no Tools section (HT-20). An agent on Claude Code runs on your CLI's own setup." +
+      "\n\n## Claude Code runs on your own setup\n\n");
+    expect(doc.indexOf("## Claude Code runs on your own setup")).toBeLessThan(doc.indexOf("## MCP servers"));
+    expect(doc).not.toContain("## Off until you switch it on");
   });
 
   it("says, word for word, what a run loads, which mode it gets, and what the worktree gets", () => {
@@ -99,12 +104,12 @@ describe("Claude Code runs on your own setup, in the docs (HT-19)", () => {
     ]) expect(doc).toContain(line);
   });
 
-  // HT-19 meets HT-17 (#432): the switch no longer changes a card's run, and the Chief's chat has yours as well.
-  it("Slash commands and skills no longer changes a run, and the Chief's chat has yours too", () => {
+  // HT-19 meets HT-17 (#432): a card's run and the Chief's chat have your own. HT-20: the switch went with the Tools section.
+  it("a Claude Code run has your slash commands and skills, and the Chief's chat has yours too", () => {
     const doc = read(DOC);
-    expect(doc).toContain("**Slash commands and skills**, in Built-in tools, no longer changes a run: a Claude Code run has your slash commands, " +
-      "skills and hooks from your own settings ([Claude Code runs on your own setup](#claude-code-runs-on-your-own-setup)).\n\n- The Chief's chat " +
-      "has yours anyway, as it runs on your own Claude Code setup");
+    expect(doc).toContain("A Claude Code run has the built-in tools, slash commands, skills and hooks of your own settings ([Claude Code runs on " +
+      "your own setup](#claude-code-runs-on-your-own-setup)).\n\n- The Chief's chat has yours anyway, as it runs on your own Claude Code setup");
+    expect(doc).not.toContain("**Slash commands and skills**");
     expect(doc).not.toContain("Hooks stay off, and settings still come only from your user settings.");
     expect(doc).not.toContain("get `SlashCommand` and `Skill`");
   });

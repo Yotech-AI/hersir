@@ -96,10 +96,12 @@ describe("the check of a template file", () => {
     expect(colours(rule(".tt-extra"))).toEqual({ border: "var(--danger)", color: "var(--danger)", background: "var(--danger-soft)" });
   });
 
-  it("says which MCP servers are missing, word for word", () => {
-    expect(all).toContain("Needs MCP server figma: add it in Settings → MCP to switch it on.");
-    expect(all).toContain("Needs MCP server linear: add it in Settings → MCP to switch it on.");
-    expect(text(parts(html, "tt-agent")[1])).not.toContain("Needs MCP server");
+  // HT-20: Hersir keeps no MCP servers, so a template's servers are the CLI's to add, not Settings'
+  it("says which MCP servers the agent uses, to add to your CLI, word for word", () => {
+    expect(all).toContain("Uses MCP server figma: add it to your CLI, for example with claude mcp add.");
+    expect(all).toContain("Uses MCP server linear: add it to your CLI, for example with claude mcp add.");
+    expect(all).not.toContain("Settings → MCP");
+    expect(text(parts(html, "tt-agent")[1])).not.toContain("Uses MCP server");
   });
 
   it("shows the labels it adds and every note", () => {

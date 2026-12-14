@@ -8,16 +8,17 @@
 //!   before (`trusted`, `webTrusted` stay saved, unread): what the Chief does after it in that answer waits for your
 //!   Approve, and the next answer starts clean. The chat says nothing about it.
 //! - From chat, update_agent and create_agent refuse `trusted`, `web_trusted` and `webTrusted`, and nothing changes.
+//! HT-20: Hersir keeps no MCP servers and the agent form has no Tools section, so the servers and switches Hersir had are
+//! written raw here, as they were saved before; `trusted`, `web_trusted` and `webTrusted` from chat hear that.
 //! HT-46: a card's runs and comments are made in its project's Coordinator's thread, as the Chief's own chat turn can't any
 //! more; the Coordinator has the same sources saved on Allow.
 //! Chat turns run a fake Claude Code (never the real one) that starts the real gizai-mcp shim.
 use std::path::{Path, PathBuf};
 
-use gizai_core::mcp_servers::{AgentServer, AgentTools, CliTools, McpServer};
+use gizai_core::cli_tools::CliTools;
 use gizai_core::model::*;
 use gizai_core::{chat, settings, team};
 use gizai_lib::chat::marks_answer;
-use gizai_lib::mcp_servers::{SecretLine, ServerInput};
 use gizai_lib::{AppState, chat as app_chat, mcp, pending, tools};
 use serde_json::{Value, json};
 
@@ -64,11 +65,14 @@ struct T {
     _dir: tempfile::TempDir,
 }
 
-/// A Chief (Chat on) with Otus (stdio) and Linear (http) in Settings, a Backend Agent and its card KADE-1 in a linked
-/// repository. The queue is paused, so no card starts by itself. The Chief's sources are set per test.
+/// A Chief (Chat on) with Otus (stdio) and Linear (http) as Hersir had them in Settings before HT-20 (written raw: Hersir
+/// no longer saves them), a Backend Agent and its card KADE-1 in a linked repository. The queue is paused, so no card
+/// starts by itself. The Chief's sources are set per test.
 fn setup() -> T {
     let dir = tempfile::tempdir().unwrap();
     let mut st = gizai_lib::test_state(dir.path());
+    // the secrets of the servers Hersir had go in a keychain in memory, the test's own
+    st.keychain = std::sync::Arc::new(gizai_agents::secrets::MemoryKeychain::default());
     st.mcp_shim = Some(shim());
     settings::set(&st.db, "claude_bin", &FAKE.to_string()).unwrap();
     settings::set(&st.db, "agents_paused", &true).unwrap();
@@ -77,30 +81,51 @@ fn setup() -> T {
     let team_id = team::list(&st.db).unwrap()[0].id.clone();
     let lead = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput {
         name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
-    let otus = gizai_lib::mcp_servers::save(&st, ServerInput {
-        server: McpServer { name: "otus".into(), transport: "stdio".into(), command: "/opt/otus/otus-mcp".into(), ..Default::default() },
-        env: vec![SecretLine { name: "OTUS_TOKEN".into(), value: Some("otus-secret".into()) }], headers: vec![],
-    }).unwrap().server.id;
-    gizai_lib::mcp_servers::save(&st, ServerInput {
-        server: McpServer { name: "linear".into(), transport: "http".into(), url: "https://mcp.linear.example/mcp".into(), ..Default::default() },
-        env: vec![], headers: vec![SecretLine { name: "Authorization".into(), value: Some("Bearer linear-secret".into()) }],
-    }).unwrap();
+    let (otus, linear) = ("s-otus".to_string(), "s-linear");
+    settings::set(&st.db, "mcp_servers", &json!([
+        {"id": otus, "name": "otus", "transport": "stdio", "command": "/opt/otus/otus-mcp", "envNames": ["OTUS_TOKEN"]},
+        {"id": linear, "name": "linear", "transport": "http", "url": "https://mcp.linear.example/mcp", "headerNames": ["Authorization"]},
+    ])).unwrap();
+    st.keychain.set(&format!("mcp/{otus}/env/OTUS_TOKEN"), "otus-secret").unwrap();
+    st.keychain.set(&format!("mcp/{linear}/header/Authorization"), "Bearer linear-secret").unwrap();
     T { st, lead, card, otus, _dir: dir }
 }
 
-fn on(id: &str, trusted: bool) -> AgentServer {
-    AgentServer { server_id: id.into(), on: true, tools_off: vec![], trusted }
+/// A server's switch as the agent form saved it before HT-20.
+fn on(id: &str, trusted: bool) -> Value {
+    json!({"serverId": id, "on": true, "toolsOff": [], "trusted": trusted})
 }
 
 impl T {
-    /// The Chief's MCP switches, as the agent form saved them (`trusted`: Allow, as saved before HT-18).
-    fn servers(&self, mcp: Vec<AgentServer>) {
-        gizai_lib::mcp_servers::save_agent(&self.st, &self.lead, AgentTools { mcp }).unwrap();
+    /// The Chief's MCP switches, as the agent form saved them before HT-20: its row's raw `mcp` list, next to its CLI tools.
+    fn servers(&self, mcp: Vec<Value>) {
+        self.servers_of(&self.lead, mcp);
     }
-    /// The Chief's Web: search and fetching on, saved on Allow (`web_trusted`, as before HT-18) or not.
+    /// HT-46: as `servers`, on another agent's row (KADE's Coordinator's).
+    fn servers_of(&self, actor: &str, mcp: Vec<Value>) {
+        let mut extra: Value = serde_json::from_str(&self.extra_of(actor).unwrap_or_else(|| "{}".into())).unwrap();
+        extra["mcp"] = json!(mcp);
+        let rows = self.st.db.write(None, |w| {
+            Ok(w.conn().execute("UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", rusqlite::params![actor, extra.to_string()])?)
+        }).unwrap();
+        assert_eq!(rows, 1, "{actor}'s row saved");
+    }
+    /// The Chief's row as saved: its switches from before HT-20 and its CLI tools.
+    fn extra(&self) -> Option<String> {
+        self.extra_of(&self.lead)
+    }
+    fn extra_of(&self, actor: &str) -> Option<String> {
+        self.st.db.read(|c| Ok(c.query_row("SELECT mcp_extra_json FROM agent_configs WHERE actor_id=?1", [actor], |r| r.get(0))?)).unwrap()
+    }
+    /// The Chief's Web: search and fetching on, Allow or Ask, as saved before the agent form lost its Tools section.
     fn web(&self, trusted: bool) {
-        gizai_lib::mcp_servers::save_cli_tools(&self.st, &self.lead, CliTools { web_search: true, web_fetch: true, web_trusted: trusted, ..Default::default() })
-            .unwrap();
+        self.web_auto(trusted, false);
+    }
+    /// As `web`, with the Chief's switch for tools from outside Hersir on Auto (GA-418) or Ask for my OK.
+    fn web_auto(&self, trusted: bool, auto: bool) {
+        let saved = gizai_lib::cli_tools::save(&self.st, &self.lead,
+            CliTools { web_search: true, web_fetch: true, web_trusted: trusted, outside_auto: auto, ..Default::default() }).unwrap();
+        assert_eq!((saved.web_trusted, saved.outside_auto), (trusted, auto), "saved as asked");
     }
     fn chief(&self) -> team::Member {
         team::agent(&self.st.db, &self.lead).unwrap()
@@ -163,7 +188,7 @@ async fn ht18_a_server_saved_on_allow_counts_for_nothing_start_agent_run_after_i
     t.servers(vec![on(&t.otus, true)]);
     // HT-46: a card's runs and comments are its project's Coordinator's now: the answers are KADE's Coordinator's, which has
     // Otus saved on Allow too
-    gizai_lib::mcp_servers::save_agent(&t.st, &t.kade(), AgentTools { mcp: vec![on(&t.otus, true)] }).unwrap();
+    t.servers_of(&t.kade(), vec![on(&t.otus, true)]);
     let start = r#"OUTSIDE Read the release notes in Otus, then start it. CALL start_agent_run {"task": "KADE-1", "agent": "Backend Agent"}"#;
     let (thread, run) = t.coordinator_answer(start).await;
     let msgs = t.tool_msgs(&thread);
@@ -194,7 +219,7 @@ async fn ht18_web_saved_on_allow_counts_for_nothing_websearch_and_webfetch_mark_
     let mut kept = 0;
     for trusted in [true, false] {
         t.web(trusted);
-        gizai_lib::mcp_servers::save_cli_tools(&t.st, &kade, CliTools { web_search: true, web_fetch: true, web_trusted: trusted, ..Default::default() })
+        gizai_lib::cli_tools::save(&t.st, &kade, CliTools { web_search: true, web_fetch: true, web_trusted: trusted, ..Default::default() })
             .unwrap();
         assert_eq!(t.chief().cli_tools.web_trusted, trusted, "saved as it was");
         for tool in ["WebSearch", "WebFetch"] {
@@ -220,11 +245,13 @@ async fn from_chat_update_agent_and_create_agent_refuse_trusted_and_webtrusted_a
     let t = setup();
     t.servers(vec![on(&t.otus, false)]);
     t.web(false);
-    let before = (t.chief().tools, t.chief().cli_tools.tools.clone());
+    let before = t.extra();
     let agents = team::all_agents(&t.st.db).unwrap().len();
-    let mcp_line = "an agent's MCP servers and their tools can't be switched from chat: only the user does that, in the agent form → Tools";
-    let web_line = "an agent's web search, fetching pages, browser and built-in tools (slash commands and skills among them) can't be switched from chat: \
-                    only the user does that, in the agent form → Tools. Nothing changed.";
+    // HT-20: Hersir keeps no MCP servers, so `trusted` hears that; neither line sends the user to a Tools section any more
+    let mcp_line = "Hersir keeps no MCP servers: the agents and the Chief use the ones of the user's own CLI, which the user adds there, \
+                    for example with claude mcp add. Nothing changed.";
+    let web_line = "an agent's web search, fetching pages, browser and built-in tools (slash commands and skills among them) can't be switched from chat. \
+                    Nothing changed.";
     for (key, line) in [("trusted", mcp_line), ("web_trusted", web_line), ("webTrusted", web_line)] {
         for agent in ["Team Lead", "Backend Agent"] {
             let e = t.call("update_agent", json!({"agent": agent, key: true})).await.unwrap_err();
@@ -235,7 +262,7 @@ async fn from_chat_update_agent_and_create_agent_refuse_trusted_and_webtrusted_a
         let e = t.call("create_agent", json!({"name": "Scout", "role": "research", key: true})).await.unwrap_err();
         assert_eq!(e, line, "create_agent {key}");
     }
-    assert_eq!((t.chief().tools, t.chief().cli_tools.tools.clone()), before, "nothing changed");
+    assert_eq!(t.extra(), before, "nothing changed");
     assert_eq!(t.chief().name, "Team Lead");
     assert_eq!(team::all_agents(&t.st.db).unwrap().len(), agents, "no agent added");
     // the same calls without the key still work

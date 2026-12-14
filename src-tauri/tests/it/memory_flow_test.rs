@@ -503,12 +503,12 @@ async fn with_web_search_on_the_memory_section_stays_its_own_section_before_the_
     // GA-55 (merged in): an agent with web search on gets it in its run's flags and the untrusted-content line after "How
     // this run works". The Memory section stays apart from both, and the rules section keeps at most 12 bullets.
     use gizai_agents::mcp_run::UNTRUSTED;
-    use gizai_core::mcp_servers::CliTools;
+    use gizai_core::cli_tools::CliTools;
     let r = run_setup();
     let (task, agent) = r.card("backend", "Export invoices as CSV. FAKE_LEARNED");
     let cli = add_cli(&r.st, "Claude Code (prints its prompt)", "claude_code", FAKE_CLAUDE, &["FAKE_TEMP=1"]);
     put_on(&r.st, &agent, &cli);
-    gizai_lib::mcp_servers::save_cli_tools(&r.st, &agent, CliTools { web_search: true, ..Default::default() }).unwrap();
+    gizai_lib::cli_tools::save(&r.st, &agent, CliTools { web_search: true, ..Default::default() }).unwrap();
     let run = r.run(&task).await;
     let prompt = prompt_of(&run);
     check_memory_section(&prompt, "### Agents/Backend Agent/Notes (version 1)");

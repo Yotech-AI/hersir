@@ -19,7 +19,7 @@ Object.assign(window, { gizaiBlobUrls: () => [...live] });
 const fixtures = (await fetch(fixturesUrl).then((r) => r.json())) as Fixtures;
 loadFixtures(fixtures);
 mockWindows("main");
-// ?onboarding opens on the first start's onboarding, as a new install does, with made-up CLIs, MCP servers, repositories
+// ?onboarding opens on the first start's onboarding, as a new install does, with made-up CLIs, repositories
 // and templates (onboarding.ts)
 const firstStart = new URLSearchParams(location.search).has("onboarding");
 const listedClis = () => structuredClone((fixtures.commands.list_clis ?? []) as CliStatus[]);

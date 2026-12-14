@@ -6,7 +6,7 @@ Agents that build a screen take screenshots of it at the end of their run, from 
 
 - **The builder** (by default the Frontend or Design agent) takes a set at the end of its run when its change shows on a screen: after its last commit and before its result line, so the pictures show the commit Hersir pushes. It takes the screens it changed, in the states the card names, with their empty and error states when it touched them, at each of the project's sizes.
 - **QA** adds only what the builder's set doesn't show: each failure it found, and at most four acceptance criteria it checked, each captioned with the criterion.
-- **Only when all four hold:** the agent runs on Claude Code with the browser, its Take screenshots of what it built is on, the card's Screenshots before Review is on (until you set it, its project's Screenshots), and the project has a Preview command. Otherwise the run goes as before, with nothing about screenshots in its prompt.
+- **Only when all four hold:** the agent runs on Claude Code with the browser, its Take screenshots of what it built is on, the card's Screenshots before Review is on (until you set it, its project's Screenshots), and the project has a Preview command. Otherwise the run goes as before, with nothing about screenshots in its prompt. Since HT-19 no run gets Hersir's browser, so for now no run takes them ([Tools per agent](tools.md#the-browser-and-screenshots)).
 
 The run's prompt says where to save them, the sizes, the themes and the limit. The agent saves each picture to a file in the worktree's `.gizai-tmp/screenshots/`, numbered in the order to look at them (`02-search-results-desktop-dark.png`), with a caption for each in `captions.json`. It opens them only when it must, so a set costs it almost no tokens.
 
@@ -80,13 +80,13 @@ It says why, with a link to the setting:
 | Why | The link |
 |---|---|
 | The project has no preview yet | **Set up the preview** opens the project's form at Preview |
-| The agent doesn't take them: its switch is off, or it has no browser | **Open Frontend Agent settings** (with the agent's name) opens its form at Tools → Browser |
+| The agent doesn't take them: it has no browser (no run gets Hersir's browser since HT-19) | No link: nothing in its form changes it now |
 | They're off for this card | **Show properties** opens Properties, with the focus on the card's switch |
 | No run has taken any yet | **Screenshot settings** opens Settings → Agents and runs → Screenshots |
 
 ## The settings
 
-Every part is a switch or a value with a range, in four places: the project's form → Preview (Screenshots, Preview command, Start time, Themes, Sizes, Whole page), the agent's form → Tools → Browser (Take screenshots of what it built), Settings → Agents and runs → Screenshots (how many a run keeps, the largest, how long cards keep them, the preview ports) and the card's Properties (Screenshots before Review). [docs/settings.md](../settings.md#screenshots) has each one's default, range and what it does.
+Every part is a switch or a value with a range, in three places: the project's form → Preview (Screenshots, Preview command, Start time, Themes, Sizes, Whole page), Settings → Agents and runs → Screenshots (how many a run keeps, the largest, how long cards keep them, the preview ports) and the card's Properties (Screenshots before Review). [docs/settings.md](../settings.md#screenshots) has each one's default, range and what it does.
 
 ## Old screenshots go
 
@@ -116,6 +116,6 @@ Screenshots and the preview are free, like the rest of the app. [docs/PAID-FEATU
 ## Read more
 
 - [docs/settings.md](../settings.md#screenshots): every screenshot setting, with its default and range.
-- [Tools per agent](tools.md#a-hidden-browser): the hidden browser agents take them with.
+- [Tools per agent](tools.md#the-browser-and-screenshots): the hidden browser agents take them with.
 - [Tested before you see it](testing.md): QA, and the pull request.
 - [docs/research/screenshots.md](../research/screenshots.md): the research behind it.

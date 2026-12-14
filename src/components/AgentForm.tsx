@@ -1,22 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { Plus, RefreshCw, X } from "lucide-react";
-import { addAgent, chatAgent, checkAgentFolders, claudeModels, getAgent, getTeam, listClis, listTeams, roleTemplate, roleTools, saveAgentCliTools, saveAgentMcp, updateAgent } from "../api";
+import { addAgent, chatAgent, checkAgentFolders, claudeModels, getAgent, getTeam, listClis, listTeams, roleTemplate, roleTools, saveAgentCliTools, updateAgent } from "../api";
 import { go } from "../router";
 import {
-  DEFAULT_TOOLS, draftFrom, foldersFrom, inputFrom, isLeadDraft, notOneRule, oneRule, parseTools, ROLES, roleLabel, shareChoices, shareTarget, type AgentDraft,
+  draftFrom, foldersFrom, inputFrom, isLeadDraft, notOneRule, oneRule, parseTools, ROLES, roleLabel, shareChoices, shareTarget, type AgentDraft,
   type AgentPreset,
 } from "../lib/agents";
 import { agentFolder, LEAD } from "../lib/memory";
 import { CLAUDE_CODE, EFFORTS_BY_KIND, FOLDERS_NOTE, KIND_LABEL, kindOf, modeFor, PERMISSIONS, RISKY, usesAllowedTools } from "../lib/clis";
 import { cliToolsToSave, fitCliTools, sameCliTools } from "../lib/cliTools";
 import { modKey } from "../lib/keys";
-import { cleanSwitches, sameSwitches } from "../lib/mcp";
 import { effortChoices, findModel, modelHint } from "../lib/models";
-import { screenshotsDefault } from "../lib/screenshotSettings";
 import type { AgentFolder, CliKind, CliStatus, FolderCheck, Member, ModelOption } from "../types";
 export type { AgentPreset } from "../lib/agents";
-import { AgentCliToolsFields } from "./AgentCliTools";
-import { AgentToolsField } from "./AgentTools";
 import { Drawer } from "./Drawer";
 import { Field, FormSection } from "./Form";
 import { MarkdownEditor } from "./MarkdownEditor";
@@ -161,7 +157,6 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
   const [busy, setBusy] = useState(false);
   const edited = useRef(!isNew); // once the instructions are edited, a role change no longer replaces them
   const toolsEdited = useRef(!isNew); // the same for the allowed commands
-  const shotsSwitched = useRef(false); // once Take screenshots is switched, a new agent's role change no longer sets it
   const added = useRef<string | null>(null);
   const lastTemplate = useRef("");
   const lastTools = useRef("");
@@ -186,14 +181,6 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
     if (toolsEdited.current || role === undefined) return;
     roleTools(role || "agent").then((list) => { const t = list.join("\n"); lastTools.current = t; setD((x) => (x ? { ...x, tools: t } : x)); setInitial((x) => (x && isNew ? { ...x, tools: t } : x)); }).catch(() => {});
   }, [role, isNew]);
-  // A new agent's Take screenshots of what it built (GA-185) is its role's default until you switch it, which is what the
-  // backend gives an agent whose switch isn't sent: saving sends it only when it differs from that default.
-  useEffect(() => {
-    if (!isNew || role === undefined) return;
-    const on = screenshotsDefault(role);
-    setInitial((x) => (x ? { ...x, cliTools: { ...x.cliTools, screenshots: on } } : x));
-    if (!shotsSwitched.current) setD((x) => (x ? { ...x, cliTools: { ...x.cliTools, screenshots: on } } : x));
-  }, [role, isNew]);
   // GA-328 (research 3.12): an agent is changed on its own computer; on another computer's workspace the form is read-only.
   // useWorkspace is a hook, so it comes before the early return below: an existing agent's first render returns there (GA-387).
   const ws = useWorkspace();
@@ -202,7 +189,6 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
   const set = <K extends keyof AgentDraft>(k: K, v: AgentDraft[K]) => {
     if (k === "instructions" && v !== lastTemplate.current) edited.current = true;
     if (k === "tools" && v !== lastTools.current) toolsEdited.current = true;
-    if (k === "cliTools" && (v as AgentDraft["cliTools"]).screenshots !== d.cliTools.screenshots) shotsSwitched.current = true;
     setD((x) => (x ? { ...x, [k]: v } : x));
   };
   const custom = !ROLES.includes(d.role);
@@ -226,9 +212,8 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
       if (id) await updateAgent(id, inputFrom(d));
       // Opened from outside the Team page (Chat's setup panel) without a team: the first team.
       else { id = await addAgent(teamId || (await getTeam(null)).id, inputFrom(d)); added.current = id; }
-      // Its MCP switches are saved on their own (only you change them); on another CLI they wait until it runs on Claude Code.
-      if (kind === "claude_code" && !sameSwitches(d.mcp, initial.mcp)) await saveAgentMcp(id, { mcp: cleanSwitches(d.mcp) });
-      // Its web and built-in tool switches too, as far as its CLI takes them.
+      // HT-20: the form has no Tools section. Its CLI tools as saved go on as they are, as far as its CLI takes them; only the
+      // Chief's Auto for tools from outside Hersir (GA-418) changes here.
       const cliTools = fitCliTools(d.cliTools, kind);
       if (!sameCliTools(cliTools, initial.cliTools)) await saveAgentCliTools(id, cliToolsToSave(cliTools, initial.cliTools));
       onClose();
@@ -335,19 +320,13 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
               <div className="tool-sugg">{TOOL_SUGGESTIONS.filter((t) => !parseTools(d.tools).includes(t)).map((t) => <button key={t} type="button" className="label-pill" onClick={() => addTool(t)}>+ {t}</button>)}</div></Field>
           )}
           <FoldersField value={d.folders} onChange={(v) => set("folders", v)} kind={kind} lead={d.chat} />
-          <Field label="Monthly budget ($)" htmlFor="a-budget" hint={kind === "claude_code" ? "Once its runs this calendar month (UTC) cost this much, it starts no new runs" : `${cliName} doesn't report what a run costs, so its runs count as $0 here`}><input id="a-budget" className="input" inputMode="decimal" value={d.budget} onChange={(e) => set("budget", e.target.value)} placeholder="No limit" /></Field>
-        </FormSection>
-        <FormSection title="Tools" text={`What ${cliName} may use besides its worktree, folders and commands: outside services through MCP servers, the web, a hidden browser and its own built-in tools. Everything is off until you switch it on.`}>
-          {/* GA-418: the Chief's one switch for all its tools from outside Hersir (HT-18: no choice per source any more) */}
+          {/* GA-418, HT-20: the Chief's one setting for tools from outside Hersir, here since the Tools section went */}
           {d.chat && (
             <Field label="Tools from outside Hersir" wide>
               <OutsideChoice auto={!!d.cliTools.outsideAuto} onChange={(v) => set("cliTools", { ...d.cliTools, outsideAuto: v })} />
             </Field>
           )}
-          <AgentToolsField agentId={agentId} kind={kind} allowedTools={!usesAllowedTools(kind) ? [] : parseTools(d.tools).length > 0 ? parseTools(d.tools) : DEFAULT_TOOLS} value={d.mcp} onChange={(v) => set("mcp", v)} />
-          <AgentCliToolsFields agentId={agentId} cliId={cliId} lead={d.chat} auto={d.chat && !!d.cliTools.outsideAuto} value={d.cliTools} onChange={(v) => set("cliTools", v)}
-            mcp={d.mcp} onMcp={(v) => set("mcp", v)}
-            allowedTools={!usesAllowedTools(kind) ? [] : parseTools(d.tools).length > 0 ? parseTools(d.tools) : DEFAULT_TOOLS} />
+          <Field label="Monthly budget ($)" htmlFor="a-budget" hint={kind === "claude_code" ? "Once its runs this calendar month (UTC) cost this much, it starts no new runs" : `${cliName} doesn't report what a run costs, so its runs count as $0 here`}><input id="a-budget" className="input" inputMode="decimal" value={d.budget} onChange={(e) => set("budget", e.target.value)} placeholder="No limit" /></Field>
         </FormSection>
         <FormSection title="Instructions" text="Sent with every run, before the task. Must end by asking for the HERSIR_RESULT line.">
           <Field label="Instructions" wide><MarkdownEditor value={d.instructions} onChange={(md) => set("instructions", md)} ariaLabel="Instructions" minHeight={260} disabled={!!host} /></Field>

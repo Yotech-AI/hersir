@@ -171,17 +171,20 @@ describe("the side island, with terminals opened in the chat", () => {
     f.list = f.list.map((s) => (s.id === "t1" ? { ...s, ended: null } : s));
   });
 
-  it("has +, Own page and Hide with the notes' tooltips", () => {
+  // HT-41 (Figma frames 02, 21, 22): Hide has the panel-right icon (same title and key), and the gear (Settings) follows it
+  it("has +, Own page, Hide and the gear with the notes' tooltips", () => {
     const acts = between(page("c1"), '<span class="acts">', "</span></div>");
     expect(acts).toMatch(/aria-label="Open beside the chat" title="Open beside the chat" aria-haspopup="menu" aria-expanded="false"><svg[^>]*lucide-plus/);
     expect(acts).toContain('aria-label="Own page" title="Open doq-studio 2 on its own page"');
     expect(acts).toMatch(/aria-label="Own page"[^>]*><svg[^>]*lucide-maximize-2/);
     expect(acts).toContain('aria-label="Hide" title="Hide (Ctrl+`): terminals keep running"');
-    expect(acts).toMatch(/aria-label="Hide"[^>]*><svg[^>]*lucide-chevron-right/);
+    expect(acts).toMatch(/aria-label="Hide"[^>]*><svg[^>]*lucide-panel-right /);
+    expect(acts).toMatch(/<button type="button" class="btn ghost sm icon-only chat-gear" aria-label="Settings" title="Settings"><svg[^>]*lucide-settings/);
     expect(acts).not.toContain("disabled");
-    // the order: +, Own page, Hide
+    // the order: +, Own page, Hide, the gear
     expect(acts.indexOf("Open beside the chat")).toBeLessThan(acts.indexOf("Own page"));
     expect(acts.indexOf("Own page")).toBeLessThan(acts.indexOf('aria-label="Hide"'));
+    expect(acts.indexOf('aria-label="Hide"')).toBeLessThan(acts.indexOf('aria-label="Settings"'));
   });
 
   it("shows the shown terminal's folder in mono, and the terminal in the chat's place", () => {

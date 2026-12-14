@@ -73,7 +73,8 @@ describe("the Tasks board: no island toolbar since HT-42, its lanes 12px in and 
 
 describe("the Editor: three panes on one surface, split by 1px lines (GA-293's islands, flat since HT-38)", () => {
   it("with a folder open the page keeps its fill: the files, the code and the terminal panel edge to edge, no gap", () => {
-    expect(all.filter((r) => r.selector.startsWith(".page-island:has(")).map((r) => r.selector)).toEqual([]);
+    // HT-41: the one :has rule left is the chat's top bar (it ends where the side panel starts), not the page (islands.test.ts)
+    expect(all.filter((r) => r.selector.startsWith(".page-island:has(") && !r.selector.endsWith("> .topbar.chat-topbar")).map((r) => r.selector)).toEqual([]);
     const ed = decl("components.css", ".ed");
     expect([ed.get("display"), ed.get("gap")]).toEqual(["flex", undefined]);
     // the code column holds the code and the terminal panel, with nothing between them but the handle's line

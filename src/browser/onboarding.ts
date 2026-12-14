@@ -1,8 +1,8 @@
 // Made-up answers for the first start's onboarding in the browser mode (?onboarding), so its steps show what a new
-// install sees: Codex beside Claude Code, four MCP servers in Claude Code, a projects folder with eleven repositories,
+// install sees: Codex beside Claude Code, a projects folder with eleven repositories,
 // and five team templates. Nothing here is real, and only the Software team is a template Hersir has: the other four
 // show what the step looks like with more. Writes answer as the backend would and keep nothing.
-import type { Cli, CliStatus, FoundRepo, McpCandidate, ProjectScan, TemplatePlan } from "../types";
+import type { Cli, CliStatus, FoundRepo, ProjectScan, TemplatePlan } from "../types";
 
 const DAY = 86_400_000;
 const FOLDER = "/home/you/projects";
@@ -26,20 +26,6 @@ const REPOS: FoundRepo[] = [
 ];
 
 const CODEX: Cli = { id: "", name: "Codex", kind: "codex", command: "/home/you/.local/bin/codex", env: [], args: "" };
-
-const server = (key: string, name: string, transport: string, command: string, url = ""): McpCandidate => ({
-  key, name, account: "you", scope: "user", folder: null, transport, command, args: command ? ["-y", `@acme/${name}-mcp`] : [], url,
-  envNames: [], headerNames: [], already: false, clash: null,
-});
-const MCP = {
-  servers: [
-    server("figma", "figma", "http", "", "https://mcp.figma.com/mcp"),
-    server("github", "github", "stdio", "npx"),
-    server("linear", "linear", "http", "", "https://mcp.linear.app/mcp"),
-    server("sentry", "sentry", "http", "", "https://mcp.sentry.dev/mcp"),
-  ],
-  problems: [],
-};
 
 type Col = TemplatePlan["columns"][number];
 const col = (name: string, kind: string, agents: string[] = [], next: string | null = null): Col => ({ name, kind, auto: agents.length > 0, next, agents });
@@ -87,8 +73,6 @@ export function firstStartAnswer(cmd: string, args: Record<string, unknown>, lis
   switch (cmd) {
     case "find_clis": return [CODEX];
     case "save_clis": return [...listed(), ...(args.clis as Cli[]).map((c, i) => ({ ...c, id: c.id || `cli-${i + 1}`, path: c.command, problem: null }))];
-    case "scan_claude_code_mcp": return structuredClone(MCP);
-    case "import_mcp_servers": return (args.picks as { name: string }[]).map((p, i) => ({ id: `mcp-${i}`, name: p.name }));
     case "projects_folder_guess": return FOLDER;
     case "scan_projects_folder": {
       const folder = String(args.folder);

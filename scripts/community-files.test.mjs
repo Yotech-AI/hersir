@@ -460,7 +460,8 @@ function codeParts(md) {
 }
 // The app's own texts with Hersir the docs quote, each in the app's code outside its tests (when the app changes one,
 // the doc that quotes it shows up here).
-const QUOTES = ["Open Hersir", "Quit Hersir completely", "From Hersir's catalog", "a tool from outside Hersir", "because Hersir quit", "Hersir can't find what", "Hersir pushed", "Hersir kept", "no Hersir data", "This Hersir runs from", "From Hersir card"];
+// HT-20: "From Hersir's catalog" went with the agent form's Built-in tools list.
+const QUOTES = ["Open Hersir", "Quit Hersir completely", "a tool from outside Hersir", "because Hersir quit", "Hersir can't find what", "Hersir pushed", "Hersir kept", "no Hersir data", "This Hersir runs from", "From Hersir card"];
 // The names the docs give as the code has them (the card's item 4), and the forms they'd take if a doc renamed one by
 // mistake. GA-248 made the programs, the command, the app id, the install folders and the variables of the scripts and
 // the update Hersir's (hersir, hersir-mcp, hersir-launch, dev.hersir.app, lib/hersir, Programs\Hersir, hersir-src and

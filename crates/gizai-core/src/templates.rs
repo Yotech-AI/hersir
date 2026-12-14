@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use crate::clis::{self, Cli};
 use crate::db::{Db, Writer};
-use crate::mcp_servers::{self, AgentServer, CliTools, McpServer};
+use crate::cli_tools::{self, CliTools};
 use crate::model::AgentInput;
 use crate::team::{self, Branch};
 use crate::{Error, Result, columns, ids, memory, seed, sortkey, util};
@@ -164,7 +164,8 @@ pub struct FileAgent {
     /// Take screenshots of what it built; left out: its role's default.
     #[serde(default)]
     pub screenshots: Option<bool>,
-    /// The MCP servers switched on for it, by their names in Settings → MCP, never their settings.
+    /// The MCP servers switched on for it, by their names, never their settings: HT-20: Hersir keeps none, so an export
+    /// writes none, and an import lists them in the plan (`PlanAgent::missing_servers`) and switches none on.
     #[serde(default)]
     pub mcp_servers: Vec<FileServer>,
 }
@@ -268,7 +269,7 @@ pub struct PlanAgent {
     pub permission_mode: String,
     /// Its allowed commands beyond its role's defaults (`seed::role_tools`).
     pub extra_tools: Vec<String>,
-    /// MCP servers the template switches on for it that Settings → MCP doesn't have: they stay off.
+    /// MCP servers the template switches on for it: HT-20: Hersir keeps none, so they stay off (add them to your CLI).
     pub missing_servers: Vec<String>,
     /// Active; false: paused (an agent from a file).
     pub active: bool,
@@ -307,16 +308,9 @@ fn export_in(c: &Connection, team_id: &str) -> Result<TemplateFile> {
     }
     let name_of = |id: &str| agents.iter().position(|m| m.actor_id == id).map(|i| names[i].clone());
     let clis = clis::list_in(c)?;
-    let servers = mcp_servers::list_in(c)?;
     let file_agents = agents.iter().zip(&names).map(|(m, name)| {
         let adapter = m.adapter.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or(clis::CLAUDE_CODE);
         let cli = clis.iter().find(|x| x.id == adapter).map(|x| x.kind.clone()).unwrap_or_else(claude_code_kind);
-        // GA-318: a server or a built-in tool whose name doesn't start with a letter (saved before that was checked) is left
-        // out, as runs leave it out and importing refuses it.
-        let mcp = m.tools.servers_on().filter(|s| s.server_id != mcp_servers::BROWSER)
-            .filter_map(|s| servers.iter().find(|x| x.id == s.server_id).map(|x| FileServer { name: x.name.clone(), tools_off: s.tools_off.clone() }))
-            .filter(|s| team::starts_with_letter(&s.name))
-            .collect();
         FileAgent {
             name: name.clone(), role: m.role_key.clone(), title: m.title.clone(), cli, model: m.model.clone(), effort: m.effort.clone(),
             permission_mode: Some(m.permission_mode.clone().unwrap_or_default()), instructions_md: m.instructions_md.clone(),
@@ -325,9 +319,12 @@ fn export_in(c: &Connection, team_id: &str) -> Result<TemplateFile> {
             chat: m.chat_enabled, board_check_minutes: m.board_check_minutes, use_memory: m.use_memory,
             shares_memory_with: m.shares_memory_with.as_deref().filter(|o| *o != m.actor_id).and_then(name_of),
             web_search: m.cli_tools.web_search, web_fetch: m.cli_tools.web_fetch, fetch_domains: m.cli_tools.fetch_domains.clone(),
-            builtin_tools: m.cli_tools.builtin.iter().filter(|t| mcp_servers::valid_builtin_name(t)).cloned().collect(),
-            slash_commands: m.cli_tools.slash_commands, browser: m.tools.browser_on(),
-            insecure_certs: m.cli_tools.insecure_certs, screenshots: Some(m.cli_tools.screenshots), mcp_servers: mcp,
+            // GA-318: a built-in tool whose name doesn't start with a letter (saved before that was checked) is left out, as
+            // runs leave it out and importing refuses it.
+            builtin_tools: m.cli_tools.builtin.iter().filter(|t| cli_tools::valid_builtin_name(t)).cloned().collect(),
+            // HT-20: Hersir keeps no MCP servers, and no run gets its browser (HT-19): a template names neither.
+            slash_commands: m.cli_tools.slash_commands, browser: false,
+            insecure_certs: m.cli_tools.insecure_certs, screenshots: Some(m.cli_tools.screenshots), mcp_servers: vec![],
         }
     }).collect();
     let file_columns = t.states.iter().map(|s| FileColumn {
@@ -684,7 +681,7 @@ pub fn builtin(key: &str) -> Option<TemplateFile> {
             permission_mode: Some("acceptEdits".into()), instructions_md: Some(seed::role_template(role)), allowed_tools: seed::role_tools(role),
             cards_at_once: 1, monthly_budget_usd: None, chat: *role == "lead", board_check_minutes: None, use_memory: true,
             shares_memory_with: None, web_search: false, web_fetch: false, fetch_domains: vec![], builtin_tools: vec![], slash_commands: false,
-            browser: false, insecure_certs: false, screenshots: Some(mcp_servers::screenshots_default(role)), mcp_servers: vec![],
+            browser: false, insecure_certs: false, screenshots: Some(cli_tools::screenshots_default(role)), mcp_servers: vec![],
         }
     }).collect();
     let columns = cols.iter().enumerate().map(|(i, (name, category, auto))| FileColumn {
@@ -887,7 +884,6 @@ struct Here {
     agents: HashSet<String>,
     /// Settings → Coding CLIs, the built-in Claude Code first.
     clis: Vec<Cli>,
-    servers: Vec<McpServer>,
     /// The name of the agent with Chat, when one has it.
     chat: Option<String>,
     /// The labels' names, in small letters.
@@ -903,7 +899,6 @@ fn here_in(c: &Connection) -> Result<Here> {
         teams: names("SELECT name FROM teams WHERE deleted_at IS NULL")?,
         agents: names("SELECT name FROM actors WHERE kind='agent' AND deleted_at IS NULL")?.iter().map(|n| folder_key(n)).collect(),
         clis: clis::list_in(c)?,
-        servers: mcp_servers::list_in(c)?,
         chat: team::chat_agent_in(c)?.map(|m| m.name),
         labels: names("SELECT name FROM labels WHERE deleted_at IS NULL")?.iter().map(|n| n.trim().to_lowercase()).collect(),
     })
@@ -952,7 +947,7 @@ struct MadeColumn {
 struct MadeAgent {
     cli: Cli,
     input: AgentInput,
-    /// Its `mcp_extra_json`: its MCP servers, its CLI's own tools and its Take screenshots; None: nothing on, its role's
+    /// Its `mcp_extra_json`: its CLI's own tools and its Take screenshots; None: nothing on, its role's
     /// screenshots.
     extra: Option<String>,
     /// The agent whose memory folder it shares.
@@ -1082,36 +1077,13 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
         let defaults = seed::role_tools(&role);
         let extra_tools: Vec<String> = tools.iter().filter(|t| !defaults.contains(t)).cloned().collect();
 
-        // MCP servers by name (the built-in browser by its switch), only on Claude Code.
-        let mut servers: Vec<AgentServer> = vec![];
+        // HT-20: Hersir keeps no MCP servers: the ones the file names for it (an older Hersir's export) are listed, to add
+        // to your CLI; none is switched on. The browser's switch (`browser`) is read and left: no run gets it (HT-19).
         let mut missing: Vec<String> = vec![];
-        for s in &a.mcp_servers {
-            let n = s.name.trim();
-            if n.is_empty() {
-                continue;
+        for n in a.mcp_servers.iter().map(|s| s.name.trim()).filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(cli_tools::BROWSER)) {
+            if !missing.iter().any(|m| m.eq_ignore_ascii_case(n)) {
+                missing.push(n.to_string());
             }
-            let id = if n.eq_ignore_ascii_case(mcp_servers::BROWSER) {
-                Some(mcp_servers::BROWSER.to_string())
-            } else {
-                here.servers.iter().find(|x| x.name.eq_ignore_ascii_case(n)).map(|x| x.id.clone())
-            };
-            match id {
-                Some(id) if !servers.iter().any(|o| o.server_id == id) => {
-                    let mut off = tidy(&s.tools_off);
-                    off.sort();
-                    servers.push(AgentServer { server_id: id, on: true, tools_off: off, trusted: false });
-                }
-                Some(_) => {}
-                None if !missing.iter().any(|m| m.eq_ignore_ascii_case(n)) => missing.push(n.to_string()),
-                None => {}
-            }
-        }
-        if a.browser && !servers.iter().any(|o| o.server_id == mcp_servers::BROWSER) {
-            servers.push(AgentServer { server_id: mcp_servers::BROWSER.into(), on: true, tools_off: vec![], trusted: false });
-        }
-        if !servers.is_empty() && mcp_servers::mcp_not_on(&cli.kind).is_some() {
-            notes.push(format!("MCP servers and the browser work on Claude Code for now: {name} runs on {}, so they stay off.", cli.name));
-            servers.clear();
         }
 
         // Chat: at most one agent has it, on Claude Code, and the Chief you have keeps it.
@@ -1156,7 +1128,7 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
         // Its CLI's own tools. A domain to fetch from that can't be used is left out; with none left, it fetches no pages.
         let mut domains: Vec<String> = vec![];
         for raw in a.fetch_domains.iter().filter(|d| !d.trim().is_empty()) {
-            match mcp_servers::clean_domain(raw) {
+            match cli_tools::clean_domain(raw) {
                 Some(d) if !domains.contains(&d) => domains.push(d),
                 Some(_) => {}
                 None => notes.push(format!("{} isn't a domain: {name} doesn't fetch from it.", raw.trim())),
@@ -1169,7 +1141,7 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
         }
         let mut builtin_tools = vec![];
         for t in tidy(&a.builtin_tools) {
-            if mcp_servers::valid_builtin_name(&t) {
+            if cli_tools::valid_builtin_name(&t) {
                 builtin_tools.push(t);
             } else {
                 notes.push(format!("{t} isn't the name of a CLI's own tool: {name} comes without it."));
@@ -1180,15 +1152,12 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
             web_search: a.web_search, web_fetch, fetch_domains: domains, insecure_certs: a.insecure_certs, builtin: builtin_tools,
             slash_commands: a.slash_commands, web_trusted: false, outside_auto: false,
         };
-        let screenshots = a.screenshots.unwrap_or_else(|| mcp_servers::screenshots_default(&role));
+        let screenshots = a.screenshots.unwrap_or_else(|| cli_tools::screenshots_default(&role));
         let mut extra = serde_json::Map::new();
-        if !servers.is_empty() {
-            extra.insert("mcp".into(), serde_json::to_value(&servers)?);
-        }
         if cli_tools != CliTools::default() {
             extra.insert("cli".into(), serde_json::to_value(&cli_tools)?);
         }
-        if screenshots != mcp_servers::screenshots_default(&role) {
+        if screenshots != cli_tools::screenshots_default(&role) {
             extra.insert("screenshots".into(), Value::Bool(screenshots));
         }
 

@@ -1,4 +1,4 @@
-// GA-418 QA: the Chief's one switch in its agent form → Tools, above the choices per source: After the Chief uses a tool
+// GA-418 QA: the Chief's one switch in its agent form → Permissions (HT-20): After the Chief uses a tool
 // from outside Hersir: Ask for my OK (the default, also for an agent saved before) or Auto, with the warning under Auto.
 // Only the form of an agent with Chat on shows it. Rendered to HTML on the server; the choice is used on the element tree.
 import { describe, expect, it } from "vitest";
@@ -57,12 +57,14 @@ describe("After the Chief uses a tool from outside Hersir (GA-418)", () => {
     expect(got).toEqual([true, false]);
   });
 
-  it("is in the Chief's agent form → Tools, above the MCP servers and their choices, and in no other agent's form", () => {
+  it("is in the Chief's agent form → Permissions (HT-20: no Tools section), and in no other agent's form", () => {
     const chief = renderToStaticMarkup(<AgentDrawer teamId="t1" preset={{ name: "Chief", role: "lead", chat: true }} onClose={() => {}} />);
-    const tools = chief.indexOf("<h3>Tools</h3>");
+    const permissions = chief.indexOf("<h3>Permissions</h3>");
     const at = chief.indexOf(LABEL);
-    expect(at).toBeGreaterThan(tools);
-    expect(at).toBeLessThan(chief.indexOf(">MCP servers<", tools));
+    expect(at).toBeGreaterThan(permissions);
+    expect(at).toBeLessThan(chief.indexOf("<h3>Instructions</h3>"));
+    expect(chief).not.toContain("<h3>Tools</h3>");
+    expect(chief).not.toContain(">MCP servers<");
     expect(radio(chief, "ask")).toContain('checked=""');
     for (const preset of [{ name: "Backend Agent", role: "backend" }, { name: "Scout", role: "research", chat: false }]) {
       const html = renderToStaticMarkup(<AgentDrawer teamId="t1" preset={preset} onClose={() => {}} />);

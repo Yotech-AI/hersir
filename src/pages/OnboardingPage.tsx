@@ -1,7 +1,7 @@
 // The first start's onboarding. While onboarding_pending() is true, App shows this instead of the app: the whole window,
 // without the sidebar. Five steps, each with a default: you, your projects (a folder scanned for git repositories), the
-// team, what the agents may do, and a summary. Start makes the clients and projects, imports the team template and the
-// MCP servers you switched on, and opens the Chief's chat (finish_onboarding); App then opens that chat, or the board
+// team, what the agents may do, and a summary. Start makes the clients and projects, imports the team template and opens
+// the Chief's chat (finish_onboarding); HT-20: no MCP servers, as the agents use your CLI's own; App then opens that chat, or the board
 // with why there is none. Skip setup opens the app as the seed made it.
 // Restore from Hersir Cloud (GA-360): a strip at the island's foot on the first step opens its three steps (sign in,
 // the recovery code, pick a backup) in place of the step, then GA-218's restore and Restart now; after the restart the
@@ -10,19 +10,17 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArchiveRestore, ArrowLeft, Check, ChevronDown, ExternalLink, FolderOpen, RefreshCw, Sparkles, TriangleAlert } from "lucide-react";
-import { appInfo, checkAgentFolders, findClis, finishOnboarding, getTeam, githubStatus, importMcpServers, importTeamTemplate, listClients, listClis,
-  listMcpServers, listProjects, listUsers, previewTeamTemplate, projectsFolderGuess, saveClient, saveClis, saveProject, scanClaudeCodeMcp,
-  scanProjectsFolder, skipOnboarding, teamTemplates } from "../api";
+import { appInfo, checkAgentFolders, findClis, finishOnboarding, getTeam, githubStatus, importTeamTemplate, listClients, listClis,
+  listProjects, listUsers, previewTeamTemplate, projectsFolderGuess, saveClient, saveClis, saveProject, scanProjectsFolder, skipOnboarding,
+  teamTemplates } from "../api";
 import { CloudRestore } from "../components/CloudRestore";
-import { importPicks, importProblem, tickedServers, type ImportPicks } from "../components/McpImport";
 import { FIRST_SCREEN_LINE, RESTORE_TEXT, RESTORE_TITLE } from "../lib/cloud";
-import { serverWhere } from "../lib/mcp";
 import { ACCESS, accessLine, accessThatHolds, agentsCli, CLAUDE_CODE_DOCS, claudeCodeFound, cliRows, clisToSave, defaultPicks, firstMessage, groupRepos,
   noChatNote, picksLine, projectsToMake, repoLine, SEED_TEMPLATE, STEPS, WELCOME, type Access, type ChiefFolder, type CliRow, type NewProject,
   type RepoGroup } from "../lib/onboarding";
 import { useCloud } from "../lib/useCloud";
 import type { Route } from "../router";
-import type { Cli, CliStatus, McpScan, Project, ProjectScan, TemplatePlan } from "../types";
+import type { Cli, CliStatus, Project, ProjectScan, TemplatePlan } from "../types";
 import logo from "../assets/gizai-logo.svg?raw";
 import "../styles/onboarding.css";
 
@@ -60,8 +58,6 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
   const [access, setAccess] = useState<Access>("careful");
   // The scanned folder as the Chief would get it with Balanced, once the agent form's rules have looked at it.
   const [checked, setChecked] = useState<ChiefFolder | null>(null);
-  const [mcp, setMcp] = useState<{ scan: McpScan; existing: string[] } | null>(null);
-  const [mcpPicks, setMcpPicks] = useState<ImportPicks>({});
   // Restore from Hersir Cloud, open in place of the first step
   const [cloud, setCloud] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -125,9 +121,6 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
     teamTemplates()
       .then((list) => Promise.all(list.map(async (t) => ({ ...t, plan: await previewTeamTemplate({ builtin: t.key }).catch(() => null) }))))
       .then(setTemplates).catch(() => setTemplates([]));
-    Promise.all([scanClaudeCodeMcp(), listMcpServers()])
-      .then(([found, list]) => { setMcp({ scan: found, existing: list.map((s) => s.name) }); setMcpPicks(importPicks(found)); })
-      .catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { heading.current?.focus(); }, [step, cloud]);
@@ -151,7 +144,6 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
   const projects = useMemo(() => [...added, ...plan.filter((p) => !added.some((a) => a.repoPath === p.repoPath))], [added, plan]);
   const chosen = templates?.find((t) => t.key === template) ?? null;
   const teamName = chosen?.plan?.teamName ?? chosen?.name ?? "Software team";
-  const servers = mcp ? tickedServers(mcp.scan, mcpPicks) : [];
   const message = projects.length ? firstMessage(scanned, projects, readable) : WELCOME;
 
   const go = (to: number) => { setErr(null); setStep(to); };
@@ -186,12 +178,6 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
         await runScan(typed);
         return;
       }
-    } else if (step === 3 && mcp) {
-      const clash = servers.find((c) => importProblem(mcp.scan, mcpPicks, mcp.existing, c.key));
-      if (clash) {
-        [...(body.current?.querySelectorAll("input") ?? [])].find((i) => i.getAttribute("aria-label") === `New name for ${clash.name}`)?.focus();
-        return;
-      }
     } else if (step === LAST) {
       await finish();
       return;
@@ -223,10 +209,6 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
           throw new Error(`${p.name} couldn't be added: ${e}`);
         }
       }
-      // a server an earlier Start imported is in the list by now, under the name it was given
-      const imported = mcp ? (await listMcpServers()).map((s) => s.name).filter((name) => !mcp.existing.includes(name)) : [];
-      const toImport = servers.map((s) => ({ key: s.key, name: mcpPicks[s.key].name.trim() })).filter((s) => !imported.includes(s.name));
-      if (toImport.length) await importMcpServers(toImport);
       const chat = await finishOnboarding({ youName: you.trim(), teamName: seed ? teamName : firstTeam || teamName, agentsCli: agentsCli(rows),
         chiefFolder: readable ? scanned : null, autoMode: level === "auto", firstMessage: projects.length ? message : null });
       onDone(chat ? { page: "chat", id: chat } : { page: "board" }, chat ? undefined : noChatNote(claude));
@@ -295,15 +277,10 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
                   scan={scan} groups={groups} picked={picked} onPicked={setPicked} names={names} onNames={setNames} />
               )}
               {step === 2 && <Templates templates={templates} picked={template} onPick={setTemplate} />}
-              {step === 3 && (
-                <>
-                  <AccessLevels picked={level} claude={claude} folder={chiefFolder} onPick={setAccess} />
-                  {mcp && mcp.scan.servers.length > 0 && <Tools scan={mcp.scan} existing={mcp.existing} picks={mcpPicks} onPicks={setMcpPicks} />}
-                </>
-              )}
+              {step === 3 && <AccessLevels picked={level} claude={claude} folder={chiefFolder} onPick={setAccess} />}
               {step === LAST && (
                 <Ready you={you.trim()} projects={projects.length} clients={new Set(projects.map((p) => p.client).filter(Boolean)).size} team={teamName}
-                  access={level} servers={servers.map((s) => mcpPicks[s.key].name.trim() || s.name)}
+                  access={level}
                   message={claude ? message : null} onEdit={go} disabled={!!busy} />
               )}
             </div>
@@ -507,41 +484,8 @@ function AccessLevels({ picked, claude, folder, onPick }: { picked: Access; clau
   );
 }
 
-/** Claude Code's MCP servers, each off until you switch it on. One whose name is taken asks for another, and one that
- *  Hersir has already stays as it is. */
-function Tools({ scan, existing, picks, onPicks }: { scan: McpScan; existing: string[]; picks: ImportPicks; onPicks: (p: ImportPicks) => void }) {
-  return (
-    <section className="onb-section" aria-labelledby="onb-tools">
-      <h2 id="onb-tools">Tools from Claude Code<span className="right">Optional</span></h2>
-      <ul className="onb-list onb-tools">
-        {scan.servers.map((c) => {
-          const p = picks[c.key];
-          const why = importProblem(scan, picks, existing, c.key);
-          return (
-            <li key={c.key} className={c.already ? "done" : undefined}>
-              <label>
-                <span className="nm">{c.name}</span>
-                <span className="meta mono" title={serverWhere(c)}>{c.already ? "Already added" : serverWhere(c)}</span>
-                <input type="checkbox" role="switch" className="sr-only" aria-label={`Use ${c.name}`} checked={p.on} disabled={c.already}
-                  onChange={(e) => onPicks({ ...picks, [c.key]: { ...p, on: e.target.checked } })} />
-                <span className="onb-switch" aria-hidden="true" />
-              </label>
-              {p.on && (c.clash || why) && (
-                <div className="onb-rename">
-                  <input className="input mono" aria-label={`New name for ${c.name}`} value={p.name} onChange={(e) => onPicks({ ...picks, [c.key]: { ...p, name: e.target.value } })} />
-                  {why && <span className="onb-note">{why}</span>}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-function Ready({ you, projects, clients, team, access, servers, message, onEdit, disabled }: {
-  you: string; projects: number; clients: number; team: string; access: Access; servers: string[]; message: string | null;
+function Ready({ you, projects, clients, team, access, message, onEdit, disabled }: {
+  you: string; projects: number; clients: number; team: string; access: Access; message: string | null;
   onEdit: (step: number) => void; disabled: boolean;
 }) {
   const row = (key: string, value: string, step: number) => (
@@ -555,7 +499,6 @@ function Ready({ you, projects, clients, team, access, servers, message, onEdit,
         {row("Projects", count, 1)}
         {row("Team", team, 2)}
         {row("Access", ACCESS.find((a) => a.key === access)!.title, 3)}
-        {row("Tools", servers.length ? servers.join(", ") : "None", 3)}
       </dl>
       {message && (
         <details className="onb-msg">

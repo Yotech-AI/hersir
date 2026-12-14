@@ -41,7 +41,7 @@ const HELP: &str = "hersir-mcp connects a coding CLI to Hersir's tools. Hersir s
 
 Usage:
   hersir-mcp            for a chat turn of the Chief, with HERSIR_SOCKET and HERSIR_TOKEN set by Hersir
-  hersir-mcp --desktop  for Claude Desktop, which keeps it running (Settings → MCP servers → Claude Desktop)
+  hersir-mcp --desktop  for Claude Desktop, which keeps it running (Settings → General → Claude Desktop)
   hersir-mcp --help     prints this
 ";
 
@@ -54,7 +54,7 @@ fn main() -> ExitCode {
     let desktop = args.iter().any(|a| a == "--desktop");
     let (Some(socket), Some(token)) = (var("SOCKET"), var("TOKEN").and_then(|t| t.into_string().ok())) else {
         return fail(if desktop {
-            "HERSIR_SOCKET and HERSIR_TOKEN must be set (Hersir writes them into Claude Desktop's settings: in Hersir, Settings → MCP servers → Claude Desktop → Connect)"
+            "HERSIR_SOCKET and HERSIR_TOKEN must be set (Hersir writes them into Claude Desktop's settings: in Hersir, Settings → General → Claude Desktop → Connect)"
         } else {
             "HERSIR_SOCKET and HERSIR_TOKEN (or GIZAI_SOCKET and GIZAI_TOKEN) must be set (Hersir sets them for each chat turn)"
         });

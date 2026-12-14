@@ -10,8 +10,11 @@
 //   agent's own words between the steps; a block's foot: "WEB-41 · Frontend Agent · run 1 · 84k tokens", Open card and Stop
 //   while it runs. A click on a row chooses its card.
 // - The foot of the tab: "Today 1 h 42 min · 1.2M tokens" and the link Usage.
+// - HT-41 (Figma frame 02): the tab's icon is a folder. Each block is raised, a 1px line, radius 10, 8 apart; its head row
+//   has the CLI's badge, the model and the chevron at the right; a row's column is a chip in its column's colour (In
+//   progress accent, Testing violet, Review success); the newest step sits in a sunk strip; the foot's Usage has a ›.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, FolderKanban, Square, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, Square, X } from "lucide-react";
 import { getTeam, listRuns, listTasks, listTeams, statusBar, stopRun, workBetween } from "../../api";
 import type { Member, ProjectStatus, Task, WorkflowState } from "../../types";
 import { go, href } from "../../router";
@@ -29,11 +32,10 @@ import {
 } from "../../lib/chatProjects";
 import { stepsOf, useRunSteps } from "../../lib/runSteps";
 import { openCardTab, openProjectIn, PROJECTS_TAB, showSideTab, tabKey, useProjectOpened } from "../../lib/chatSide";
-import { StatusIcon } from "../StatusIcon";
 
 const KEY = tabKey({ kind: "projects", id: PROJECTS_TAB });
 
-/** The Projects tab in the side panel's header: folder-kanban and "Projects". ← and → go to the tab beside it, middle
+/** The Projects tab in the side panel's header: a folder and "Projects" (HT-41). ← and → go to the tab beside it, middle
  *  click and × close it. */
 export function ProjectsTab({ on, keys, close }: { on: boolean; keys: string[]; close: () => void }) {
   return (
@@ -50,7 +52,7 @@ export function ProjectsTab({ on, keys, close }: { on: boolean; keys: string[]; 
         (e.currentTarget.parentElement?.querySelector(`[data-tab="${CSS.escape(next)}"], [data-term="${CSS.escape(next.slice(next.indexOf(":") + 1))}"]`) as HTMLElement | null)?.focus();
       }}
       ref={(el) => { if (el && on) el.scrollIntoView({ block: "nearest", inline: "nearest" }); }}>
-      <FolderKanban className="icon" />
+      <Folder className="icon" />
       <span className="name">Projects</span>
       <button className="x" aria-label="Close Projects" title="Close (middle click)" tabIndex={-1}
         onClick={(e) => { e.stopPropagation(); close(); }}><X className="icon" /></button>
@@ -142,14 +144,10 @@ function ProjectBlock({ s, cards, tasks, now, open, liveOf, agents }: {
         <b className="pj-name">{s.project.name}</b>
         <span className="pj-state">{blockState(s, now)}</span>
         <span className="grow" />
+        {running && s.cliKind && <span className="sb-cli" title={s.account}>{cliLetter(s.cliKind, s.account)}</span>}
+        {running && model && <span className="pj-model">{model}</span>}
         {open ? <ChevronDown className="icon" /> : <ChevronRight className="icon" />}
       </button>
-      {running && (s.cliKind || model) && (
-        <div className="pj-runs-on t-small">
-          {s.cliKind && <span className="sb-cli" title={s.account}>{cliLetter(s.cliKind, s.account)}</span>}
-          {model && <span className="faint">{model}</span>}
-        </div>
-      )}
       {cards.length > 0 && (
         <ul className="pj-cards">
           {cards.map((t) => (
@@ -177,7 +175,7 @@ function CardRow({ t, live, agents, chosen, pick }: { t: Task; live: { agentId: 
       <span className="t-id id">{t.identifier}</span>
       <span className="title">{t.title}</span>
       {review && pr != null && <span className="pr">#{pr}</span>}
-      <span className="pj-col"><StatusIcon category={t.stateCategory} />{t.stateName}</span>
+      <span className={`pj-col ${t.stateCategory}`}>{t.stateName}</span>
       {!review && agent && <span className="pj-agent" title={agent.name}>{agent.badge}</span>}
     </button>
   );
@@ -247,7 +245,7 @@ function TodayFoot() {
     <div className="chat-projects-foot t-small">
       <span>{data ? todayText(data.timeMs, data.inputTokens + data.outputTokens) : ""}</span>
       <span className="grow" />
-      <a className="link" href={href({ page: "usage" })} onClick={(e) => { e.preventDefault(); go({ page: "usage" }); }}>Usage</a>
+      <a className="link" href={href({ page: "usage" })} onClick={(e) => { e.preventDefault(); go({ page: "usage" }); }}>Usage<ChevronRight className="icon" aria-hidden /></a>
     </div>
   );
 }

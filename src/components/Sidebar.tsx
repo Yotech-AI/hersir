@@ -12,9 +12,12 @@
 // Editor are links to their pages, which say they work on that computer itself. A host that can't be used shows only its
 // projects from its directory, grayed with the offline icon; each opens its offline page. On this computer, while devices
 // use it, the sidebar's foot says which, with Disconnect.
+// HT-41 (Figma hersir-slim frame 20): the head 52 high; rows 30 high, a 16px icon in text-2 and the name in text, the shown
+// page's row in hover; "working" beside Chat and "3 working" beside Agents in accent (no pulse); the foot is Usage, Users
+// and Settings under a line, in place of your name's menu (Team is the first row under Agents).
 import {
-  Building2, ChevronDown, ChevronUp, Crown, FlaskConical, FolderCode, FolderKanban, Keyboard, Library, ListTodo, LoaderCircle, MessagesSquare,
-  MonitorOff, Network, PanelLeftClose, Plus, Terminal as TerminalIcon, Unplug, type LucideIcon,
+  Building2, ChartColumn, ChevronDown, ChevronUp, Crown, FlaskConical, FolderCode, FolderKanban, Keyboard, Library, ListTodo, LoaderCircle, MessagesSquare,
+  MonitorOff, Network, PanelLeft, Plus, Settings, Terminal as TerminalIcon, Unplug, Users, type LucideIcon,
 } from "lucide-react";
 import { remoteDisconnectAll } from "../api";
 import { useWorkspace } from "../lib/hosts";
@@ -33,6 +36,7 @@ import { useCurrentTeam } from "../lib/team";
 import { useLiveRuns } from "../lib/useLiveRuns";
 import { useDrawer } from "../lib/drawers";
 import { modKey } from "../lib/keys";
+import { settingsKeyLabel } from "../lib/youMenu";
 import { liveTotal, sidebarKeyName, useFolded, type Fold } from "../lib/sidebar";
 import { forgetFolder, useOpenedFolders } from "../lib/editor";
 import { askGit, askMain, foldedBehind, onTold, rowTip, rowWord } from "../lib/behind";
@@ -44,7 +48,6 @@ import { ContextMenu, openInItems, useEditorApps, type MenuItem } from "./editor
 import { useChatLive } from "./chat/useChat";
 import { RestoreNotice } from "./RestoreNotice";
 import { UpdateNotice } from "./UpdateNotice";
-import { YouMenu } from "./YouMenu";
 import { closeTerminal, NameInput, NewTerminalPicker, RowCloseAsk, showInEditor } from "./terminal/TerminalParts";
 
 type Props = {
@@ -53,9 +56,9 @@ type Props = {
   onClose?: () => void;
 };
 
-function Item({ to, icon: I, label, active, meta }: { to: Route; icon: LucideIcon; label: string; active: boolean; meta?: React.ReactNode }) {
+function Item({ to, icon: I, label, active, meta, title }: { to: Route; icon: LucideIcon; label: string; active: boolean; meta?: React.ReactNode; title?: string }) {
   return (
-    <a className={`nav-item${active ? " on" : ""}`} aria-current={active ? "page" : undefined} href={href(to)}>
+    <a className={`nav-item${active ? " on" : ""}`} aria-current={active ? "page" : undefined} href={href(to)} title={title}>
       <I className="icon" /><span>{label}</span>{meta && <span className="meta">{meta}</span>}
     </a>
   );
@@ -87,7 +90,7 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
       <div className="nav-section">
         <div className="nav-label">Work</div>
         <Item to={{ page: "chat" }} icon={MessagesSquare} label="Chat" active={is("chat", "chats")}
-          meta={chatLive.length > 0 ? <span className="live-tag"><span className="pulse" />working</span> : undefined} />
+          meta={chatLive.length > 0 ? <span className="side-working">working</span> : undefined} />
         <Item to={{ page: "tasks" }} icon={ListTodo} label="Tasks" active={is("tasks", "board", "task")} />
         <Item to={{ page: "clients" }} icon={Building2} label="Clients" active={is("clients", "client")} />
         <Item to={{ page: "projects" }} icon={FolderKanban} label="Projects" active={is("projects")} />
@@ -115,7 +118,7 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
         </>
       )}
 
-      <FoldSection section="agents" name="Agents" folded={folded("agents")} onFold={() => fold("agents")} tag={allLive > 0 ? liveTag(allLive) : null}>
+      <FoldSection section="agents" name="Agents" folded={folded("agents")} onFold={() => fold("agents")} note={allLive > 0 ? working(allLive) : null}>
         {/* GA-391: the Team page (its organisation chart and workflow) first, above the agents */}
         <Item to={{ page: "team" }} icon={Network} label="Team" active={is("team")} />
         {agents.length === 0 && <a className="nav-item" href={href({ page: "team" })}><span className="faint">No agents yet</span></a>}
@@ -125,7 +128,7 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
           return (
             <a key={a.actorId} className={`nav-item${route.page === "agent" && route.id === a.actorId ? " on" : ""}`} href={href({ page: "agent", id: a.actorId })}>
               <Role className="icon" /><span>{a.name}</span>
-              <span className="meta">{n > 0 ? liveTag(n) : a.status !== "active" ? <span className="faint">paused</span> : null}</span>
+              <span className="meta">{n > 0 ? working(n, true) : a.status !== "active" ? <span className="faint">paused</span> : null}</span>
             </a>
           );
         })}
@@ -150,13 +153,26 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
         <RestoreNotice />
         {dataLabel && <div className="data-tag" title={dataDir}><FlaskConical className="icon sm" />Test data: {dataLabel}</div>}
         {!host && <ConnectedLine />}
-        <YouMenu youId={youId} />
+        <SideFootRows route={route} />
       </div>
     </aside>
   );
 }
 
-/** The sidebar's head (HT-24): the mark and "Hersir", and Close sidebar at the right (28px, panel-left-close, its
+/** The foot's rows (HT-41, Figma frame 20): Usage, Users and Settings, each opening the Settings window at that page over
+ *  the page you were on (GA-389); Settings' tooltip has its shortcut. */
+function SideFootRows({ route }: { route: Route }) {
+  const is = (page: Route["page"]) => route.page === page;
+  return (
+    <div className="side-foot-rows">
+      <Item to={{ page: "usage" }} icon={ChartColumn} label="Usage" active={is("usage")} />
+      <Item to={{ page: "users" }} icon={Users} label="Users" active={is("users")} />
+      <Item to={{ page: "settings" }} icon={Settings} label="Settings" active={is("settings")} title={`Settings (${settingsKeyLabel()})`} />
+    </div>
+  );
+}
+
+/** The sidebar's head (HT-24): the mark and "Hersir", and Close sidebar at the right (32px, panel-left since HT-41, its
  *  tooltip, aria-expanded, aria-controls #sidebar). On another computer's workspace the chip "On PC" sits beside Close
  *  sidebar (HT-43). */
 function SideHead({ onClose }: { onClose?: () => void }) {
@@ -165,7 +181,7 @@ function SideHead({ onClose }: { onClose?: () => void }) {
       <span className="side-name"><span className="side-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} />Hersir</span>
       <HostChip />
       <button type="button" className="tool" data-side-toggle aria-label="Close sidebar" aria-expanded="true" aria-controls="sidebar"
-        title={`Close sidebar (${sidebarKeyName(modKey())})`} onClick={onClose}><PanelLeftClose className="icon" /></button>
+        title={`Close sidebar (${sidebarKeyName(modKey())})`} onClick={onClose}><PanelLeft className="icon" /></button>
     </div>
   );
 }
@@ -216,13 +232,16 @@ function HostCutSidebar({ host, route, onClose }: { host: Host; route: Route; on
   );
 }
 
-/** An agent at work (teal means only that): on its row, and on folded Agents' heading for them all. */
-const liveTag = (n: number) => <span className="live-tag"><span className="pulse" />{n} live</span>;
+/** Agents at work (HT-41, Figma frame 20): "working" on an agent's row ("2 working" with two runs), and "3 working" on
+ *  Agents' heading for them all, folded or not; in accent, 12. */
+const working = (n: number, row = false) => <span className="side-working">{row && n === 1 ? "working" : `${n} working`}</span>;
 
 /** A section that folds (GA-90): a click on its heading's text or on the caret at the heading's end leaves only the
  *  heading, another shows its list again. `tag` shows on the heading while it is folded. */
-function FoldSection({ section, name, label, folded, onFold, tag, add, children }: {
+function FoldSection({ section, name, label, folded, onFold, tag, note, add, children }: {
   section: Fold; name: string; label?: string; folded: boolean; onFold: () => void; tag?: React.ReactNode;
+  /** Beside the heading's name, folded or not (Agents' "3 working"). */
+  note?: React.ReactNode;
   /** A + on the heading, before the caret (Terminal's New terminal, Editor's Open a folder). */
   add?: { label: string; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void };
   children: React.ReactNode;
@@ -232,7 +251,7 @@ function FoldSection({ section, name, label, folded, onFold, tag, add, children 
   return (
     <div className="nav-section" aria-label={label}>
       <div className="nav-label">
-        <span className="fold" onClick={onFold}>{name}{folded && tag}</span>
+        <span className="fold" onClick={onFold}>{name}{note}{folded && tag}</span>
         {add && <button aria-label={add.label} title={add.label} onClick={add.onClick}><Plus className="icon sm" /></button>}
         <button aria-expanded={!folded} aria-controls={`side-${section}`} aria-label={does} title={does} onClick={onFold}><Caret className="icon sm" /></button>
       </div>

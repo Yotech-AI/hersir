@@ -16,13 +16,11 @@
 //! server in its config, so what it has beside Read, Glob, Grep and Hersir's tools is what the init line lists.
 use std::path::{Path, PathBuf};
 
-use gizai_agents::mcp_run::RunServer;
 use gizai_agents::tool_catalog::claude_web_names;
-use gizai_core::mcp_servers::{self as core_mcp, AgentServer, AgentTools, CliTools, McpServer};
+use gizai_core::cli_tools::{self as core_tools, CliTools};
 use gizai_core::model::AgentInput;
 use gizai_core::{chat, settings, team};
 use gizai_lib::chat::{TurnTools, marks_answer};
-use gizai_lib::mcp_servers::{SecretLine, ServerInput};
 use gizai_lib::{AppState, chat as app_chat, mcp, pending, tools};
 use serde_json::{Value, json};
 
@@ -66,15 +64,11 @@ fn read_glob_grep() -> Vec<String> {
     names(&["Read", "Glob", "Grep"])
 }
 
-fn server(name: &str) -> RunServer {
-    RunServer { name: name.into(), entry: json!({}), tools_off: vec![], known_tools: vec![] }
-}
-
 // ---- which tools a turn has ----
 
 #[test]
 fn a_turn_with_only_read_glob_and_grep_has_no_other_tool_and_none_of_them_marks_the_answer() {
-    let turn = TurnTools::of(&read_glob_grep(), &[]);
+    let turn = TurnTools::of(&read_glob_grep());
     assert_eq!(turn, TurnTools { tools: read_glob_grep(), servers: names(&["hersir"]), listed: vec![] });
     for tool in ["Bash", "Edit", "Write", "Task", "Agent", "NotebookEdit", "WebFetch", "WebSearch", "mcp__otus__search",
                  "mcp__chrome-devtools__navigate_page", "mcp__otus__", "mcp__otus", "read", "bash", "Read2", ""] {
@@ -94,7 +88,7 @@ fn a_turn_with_only_read_glob_and_grep_has_no_other_tool_and_none_of_them_marks_
 
 #[test]
 fn websearch_and_webfetch_mark_only_while_web_gives_them_to_the_turn() {
-    let with = |search: bool, fetch: bool| TurnTools::of(&[read_glob_grep(), claude_web_names(search, fetch)].concat(), &[]);
+    let with = |search: bool, fetch: bool| TurnTools::of(&[read_glob_grep(), claude_web_names(search, fetch)].concat());
     let both = with(true, true);
     for tool in ["WebSearch", "WebFetch"] {
         assert!(both.marks(tool), "{tool} with Web on");
@@ -113,7 +107,9 @@ fn websearch_and_webfetch_mark_only_while_web_gives_them_to_the_turn() {
 
 #[test]
 fn a_tool_of_a_server_in_the_turn_marks_by_the_exact_server_name_and_a_tool_of_another_server_marks_nothing() {
-    let turn = TurnTools::of(&read_glob_grep(), &[server("otus"), server(core_mcp::BROWSER)]);
+    // HT-20: a turn's config holds only hersir (`TurnTools::of`), so other servers come into a turn by its init line's
+    // list; the rule for a server in the turn by its exact name stays
+    let turn = TurnTools { tools: read_glob_grep(), servers: names(&["hersir", "otus", core_tools::BROWSER]), listed: vec![] };
     assert_eq!(turn.servers, ["hersir", "otus", "chrome-devtools"]);
     // HT-18: every one of them, as no server is on Allow any more (GA-271 went)
     for marks in ["mcp__otus__search", "mcp__otus__get_card", "mcp__otus___x", "mcp__otus__a__x", "mcp__chrome-devtools__navigate_page",
@@ -128,7 +124,7 @@ fn a_tool_of_a_server_in_the_turn_marks_by_the_exact_server_name_and_a_tool_of_a
 
 #[test]
 fn a_tool_claude_codes_init_line_lists_counts_as_one_the_turn_has_by_its_exact_name() {
-    let mut turn = TurnTools::of(&read_glob_grep(), &[]);
+    let mut turn = TurnTools::of(&read_glob_grep());
     assert!(!turn.marks("Bash") && !turn.marks("mcp__notes__find"));
     turn.listed = names(&["Read", "Bash", "mcp__notes__find"]);
     assert!(turn.marks("Bash") && turn.marks("mcp__notes__find"), "Claude Code gives the session these, so they mark");
@@ -142,7 +138,6 @@ fn a_tool_claude_codes_init_line_lists_counts_as_one_the_turn_has_by_its_exact_n
 struct T {
     st: AppState,
     lead: String,
-    otus: String,
     _dir: tempfile::TempDir,
     /// HT-46: where each chat these tests start begins in KADE's Coordinator's thread, by its key (`answer`).
     chats: std::sync::Mutex<std::collections::HashMap<String, usize>>,
@@ -157,7 +152,7 @@ fn git_repo(dir: &Path) -> PathBuf {
     repo
 }
 
-/// A Chief (Chat on, Web off, no MCP servers on) with Otus (stdio) and Linear (http) in Settings, a Backend Agent, its card
+/// A Chief (Chat on, Web off; HT-20: Hersir keeps no MCP servers, so Otus is one of your CLI's own), a Backend Agent, its card
 /// KADE-1 in To do (an Auto column) in a linked repository, and KADE-2 in Backlog. The queue is paused, so no card starts
 /// by itself.
 async fn setup() -> T {
@@ -171,33 +166,17 @@ async fn setup() -> T {
     let team_id = team::list(&st.db).unwrap()[0].id.clone();
     let lead = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput {
         name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
-    let otus = gizai_lib::mcp_servers::save(&st, ServerInput {
-        server: McpServer { name: "otus".into(), transport: "stdio".into(), command: "/opt/otus/otus-mcp".into(), ..Default::default() },
-        env: vec![SecretLine { name: "OTUS_TOKEN".into(), value: Some("otus-secret".into()) }], headers: vec![],
-    }).unwrap().server.id;
-    gizai_lib::mcp_servers::save(&st, ServerInput {
-        server: McpServer { name: "linear".into(), transport: "http".into(), url: "https://mcp.linear.example/mcp".into(), ..Default::default() },
-        env: vec![], headers: vec![SecretLine { name: "Authorization".into(), value: Some("Bearer linear-secret".into()) }],
-    }).unwrap();
-    gizai_lib::mcp_servers::save_cli_tools(&st, &lead, CliTools::default()).unwrap();
-    let t = T { st, lead, otus, _dir: dir, chats: Default::default() };
+    gizai_lib::cli_tools::save(&st, &lead, CliTools::default()).unwrap();
+    let t = T { st, lead, _dir: dir, chats: Default::default() };
     t.call("create_task", json!({"project": "KADE", "title": "Import invoices"})).await.unwrap();
     assert_eq!((t.task("KADE-1").await["column"].as_str(), t.task("KADE-2").await["column"].as_str()), (Some("To do"), Some("Backlog")));
     t
 }
 
-fn on(id: &str) -> AgentServer {
-    AgentServer { server_id: id.into(), on: true, tools_off: vec![], trusted: false }
-}
-
 impl T {
-    /// The Chief's MCP switches, as the agent form saves them.
-    fn servers(&self, mcp: Vec<AgentServer>) {
-        gizai_lib::mcp_servers::save_agent(&self.st, &self.lead, AgentTools { mcp }).unwrap();
-    }
     /// The Chief's Web: search and fetching on.
     fn web_on(&self) {
-        gizai_lib::mcp_servers::save_cli_tools(&self.st, &self.lead, CliTools { web_search: true, web_fetch: true, ..Default::default() }).unwrap();
+        gizai_lib::cli_tools::save(&self.st, &self.lead, CliTools { web_search: true, web_fetch: true, ..Default::default() }).unwrap();
     }
     /// Your message in `thread`, or in a new chat (None), and its answer: (the chat's key, the answer's run). HT-46: the cards'
     /// work these answers do is KADE's Coordinator's, so each answer is its, in its own thread; a "new chat" is the part of that
@@ -328,7 +307,6 @@ async fn edit_write_task_and_webfetch_with_web_off_dont_mark_the_answer_either_a
 async fn webfetch_with_web_on_and_a_tool_of_a_server_in_the_turn_still_mark_the_answer_also_after_a_refused_tool_in_the_same_answer() {
     let t = setup().await;
     let _server = mcp::start(&t.st).unwrap();
-    t.servers(vec![on(&t.otus)]);
     t.web_on();
     // HT-17: on your CLI's own setup Hersir names no tools (no --tools, only its own server in the MCP config): the turn
     // has WebFetch and Otus's tool because Claude Code's init line lists them, as it lists every tool your setup gives it
@@ -358,8 +336,7 @@ async fn webfetch_with_web_on_and_a_tool_of_a_server_in_the_turn_still_mark_the_
 async fn a_tool_of_an_mcp_server_that_isnt_in_the_turns_config_marks_nothing() {
     let t = setup().await;
     let _server = mcp::start(&t.st).unwrap();
-    // Otus on for the Chief; Linear is in Settings but not the Chief's; the browser is off
-    t.servers(vec![on(&t.otus)]);
+    // HT-20: Otus is one of your CLI's own; Linear isn't in the turn; the browser is off
     let mut posted = vec![];
     for tool in ["mcp__linear__list_issues", "mcp__otusx__search", "mcp__OTUS__search", "mcp__chrome-devtools__navigate_page"] {
         let body = format!("After {tool}.");
@@ -376,7 +353,6 @@ async fn a_tool_of_an_mcp_server_that_isnt_in_the_turns_config_marks_nothing() {
 async fn ht18_the_next_answer_in_a_chat_whose_answer_was_marked_starts_clean_also_with_a_refused_tool_and_a_new_chat_starts_unmarked() {
     let t = setup().await;
     let _server = mcp::start(&t.st).unwrap();
-    t.servers(vec![on(&t.otus)]);
     let (thread, first) = t.answer(None, r#"OUTSIDERead the release notes in Otus. CALL get_task {"task": "KADE-1"}"#).await;
     assert_eq!(app_chat::answer_outside(&t.st, &first).as_deref(), Some("mcp__otus__search"));
     // later answers there with only a refused tool: not marked by Otus (HT-18: per answer, not per chat), so what acts runs

@@ -252,11 +252,23 @@ describe("the blocks", () => {
     expect(api.calls.find((c) => c[0] === "listTasks")?.[1], "every project's cards").toEqual({});
   });
 
-  it("a working project: its dot, name and 'working · 10 min', the CLI's letter and 'Opus 5.5 · High', its rows, the newest step", async () => {
+  // HT-41 (Figma frame 02): the CLI's badge, the model and the chevron sit at the head row's right; the column is a chip
+  // with no status icon, classed by its kind; the newest step is in its strip (pj-newest)
+  it("a working project: its dot, name and 'working · 10 min', then the CLI's letter and 'Opus 5.5 · High' in its head row, its rows, the newest step", async () => {
     await draw();
-    expect(text(headOf("website"))).toBe("websiteworking · 10 min");
+    const head = headOf("website")!;
+    expect(text(head)).toBe("websiteworking · 10 minCOpus 5.5 · High");
     expect(block("website")!.all().find(has("sb-dot"))).toBeTruthy();
-    expect(text(inBlock("website", "pj-runs-on")[0])).toBe("COpus 5.5 · High");
+    expect(inBlock("website", "pj-runs-on"), "no line of its own under the head any more").toEqual([]);
+    const kids = head.childNodes.filter((n) => n.nodeType === 1).map((n) => cls(n).join(" "));
+    const at = (c: string) => kids.findIndex((k) => k.split(" ").includes(c));
+    expect([at("pj-name"), at("pj-state"), at("grow"), at("sb-cli"), at("pj-model")]).toEqual([1, 2, 3, 4, 5]);
+    expect(text(head.childNodes.filter((n) => n.nodeType === 1)[4])).toBe("C");
+    expect(text(head.childNodes.filter((n) => n.nodeType === 1)[5])).toBe("Opus 5.5 · High");
+    expect(kids.at(-1), "the chevron last").toContain("lucide-chevron");
+    expect(inBlock("website", "pj-col").map((n) => cls(n).filter((c) => c !== "pj-col"))).toEqual([["in_progress"], ["in_progress"], ["testing"]]);
+    expect(inBlock("website", "pj-col").flatMap((n) => n.all()).filter((n) => n.nodeName.toLowerCase() === "svg"), "no status icon in the chip").toEqual([]);
+    expect(inBlock("website", "pj-newest").map(text)).toEqual(["Frontend Agent · WEB-41 · Edit: src/components/Header.tsx"]);
     expect(rows("website")).toEqual([
       { id: "WEB-39", title: "Cookie banner", column: "In progress", agent: "BE", pr: null },
       { id: "WEB-41", title: "Dark mode switch", column: "In progress", agent: "FE", pr: null },
@@ -273,6 +285,8 @@ describe("the blocks", () => {
       { id: "API-8", title: "Orders export", column: "Review", agent: null, pr: "#213" },
     ]);
     expect(inBlock("shop-api", "pj-runs-on")).toEqual([]);
+    expect([inBlock("shop-api", "sb-cli"), inBlock("shop-api", "pj-model")], "no CLI or model while nothing runs").toEqual([[], []]);
+    expect(inBlock("shop-api", "pj-col").map((n) => cls(n).filter((c) => c !== "pj-col"))).toEqual([["review"], ["review"]]);
   });
 
   it("an idle project: 'idle' and '4 cards in Backlog · nothing in progress', no rows", async () => {
@@ -286,6 +300,8 @@ describe("the blocks", () => {
     await draw();
     const foot = container.all().find(has("chat-projects-foot"))!;
     expect(text(foot)).toBe("Today 1 h 42 min · 1.2M tokensUsage");
+    // HT-41: Usage with a › (chevron-right) after it
+    expect(foot.all().find((n) => n.nodeName === "A")!.all().some((n) => cls(n).includes("lucide-chevron-right"))).toBe(true);
     const asked = api.calls.find((c) => c[0] === "workBetween")!;
     const midnight = new Date(NOW); midnight.setHours(0, 0, 0, 0);
     expect([asked[1], (asked[2] as number) > NOW, (asked[2] as number) - (asked[1] as number) <= 25 * 60 * MIN]).toEqual([midnight.getTime(), true, true]);

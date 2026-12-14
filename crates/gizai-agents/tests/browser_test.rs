@@ -19,8 +19,6 @@ use gizai_agents::browser;
 use gizai_agents::claude::ClaudeArgs;
 use gizai_agents::mcp_run;
 #[cfg(unix)]
-use gizai_agents::mcp_run::RunServer;
-#[cfg(unix)]
 use gizai_agents::process::{Caps, RunHandle, spawn};
 #[cfg(unix)]
 use gizai_agents::stream::RunEvent;
@@ -505,8 +503,7 @@ fn the_runs_entry_gives_npx_by_its_name_through_cmd_with_its_folder_first_on_pat
         assert_eq!(e["env"][k], v, "{e}");
     }
     // as the run's config file has it
-    let server = mcp_run::RunServer { name: "chrome-devtools".into(), entry: e.clone(), tools_off: vec![], known_tools: vec![] };
-    assert_eq!(mcp_run::config(vec![], &[server])["mcpServers"]["chrome-devtools"], e);
+    assert_eq!(mcp_run::config(vec![("chrome-devtools".into(), e.clone())])["mcpServers"]["chrome-devtools"], e);
     // an uppercase extension is a batch file too, and an env without a PATH line gets one
     let e = browser::entry(r"C:\Program Files\nodejs\NPX.CMD", &args, &[]);
     assert_eq!((&e["command"], &e["args"][1], &e["env"]["PATH"]), (&serde_json::json!("cmd"), &serde_json::json!("NPX"), &serde_json::json!(r"C:\Program Files\nodejs")));
@@ -648,9 +645,8 @@ async fn start(tmp: &Path, mode: &str, max_time: Duration) -> (RunHandle, Pids) 
     let config = tmp.join("run.mcp.json");
     let args = browser::args("1.10.1", Some("/usr/bin/chromium"), false);
     browser::safe(&args).unwrap();
-    let server = RunServer { name: "chrome-devtools".into(), entry: mcp_run::stdio(&executable(FAKE_NPX).display().to_string(), &args,
-                             &browser::env(&std::env::var_os("PATH").unwrap_or_default())), tools_off: vec![], known_tools: vec![] };
-    mcp_run::write_config(&config, &mcp_run::config(vec![], &[server])).unwrap();
+    let entry = mcp_run::stdio(&executable(FAKE_NPX).display().to_string(), &args, &browser::env(&std::env::var_os("PATH").unwrap_or_default()));
+    mcp_run::write_config(&config, &mcp_run::config(vec![("chrome-devtools".into(), entry)])).unwrap();
     let claude = ClaudeArgs { bin: executable(FAKE_CLAUDE), prompt: "Test the login page".into(), session_id: "S".into(), permission_mode: "acceptEdits".into(),
                               mcp_config: Some(config), env: vec![("FAKE_BROWSER_PIDS".into(), pids_dir.display().to_string()), ("FAKE_BROWSER_MODE".into(), mode.into())],
                               ..Default::default() };

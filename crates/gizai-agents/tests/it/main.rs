@@ -31,8 +31,6 @@ mod github_test;
 mod keychain_test;
 mod libreoffice_test;
 mod mcp_cleanup_test;
-mod mcp_client_test;
-mod mcp_import_test;
 mod mcp_oauth_test;
 mod mcp_run_test;
 mod memory_result_test;

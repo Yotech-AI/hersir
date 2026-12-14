@@ -324,7 +324,7 @@ fn every_host_only_command_is_refused_with_its_sentence_before_its_arguments_are
     }
     assert!(dispatch::device_log(&h.st, MAC).unwrap().is_empty(), "a refusal isn't a write");
     // the terminal, the editor, what widens what agents may run, the updater, Hersir Cloud, Use from other devices
-    for cmd in ["terminal_open", "editor_write", "update_agent", "save_mcp_server", "start_update", "cloud_sign_out", "remote_set", "host_pair"] {
+    for cmd in ["terminal_open", "editor_write", "update_agent", "save_agent_cli_tools", "start_update", "cloud_sign_out", "remote_set", "host_pair"] {
         assert!(dispatch::HOST_ONLY.contains(&cmd), "{cmd}");
     }
 }
@@ -341,6 +341,24 @@ fn the_commands_of_pins_and_rename_are_gone_also_for_a_device() {
         assert!(!commands.contains_key(cmd) && !registered.contains(cmd), "{cmd} is still a command");
         for scope in ["full", "board"] {
             assert_eq!(call(&h, scope, cmd, args.clone()), refused(UNKNOWN, "unknown"), "{cmd} ({scope})");
+        }
+    }
+}
+
+/// HT-20: Hersir keeps no MCP servers, so their commands went, with the agent form's Tools section and the browser's
+/// settings. No list names them, the app registers none, and a device with an older Hersir that still asks for one gets the
+/// sentence of an unknown command.
+#[test]
+fn the_commands_of_hersirs_mcp_servers_are_gone_also_for_a_device() {
+    let h = host();
+    let (commands, registered) = (all_commands(&app_sources()), registered());
+    for cmd in ["list_mcp_servers", "save_mcp_server", "remove_mcp_server", "list_mcp_tools", "scan_claude_code_mcp", "import_mcp_servers",
+                "mcp_sign_in", "mcp_sign_out", "agent_mcp", "save_agent_mcp", "agent_cli_tools", "ask_cli_tools", "browser_entry",
+                "save_browser_entry", "list_browser_tools"] {
+        assert!(!dispatch::ALLOWED.contains(&cmd) && !dispatch::HOST_ONLY.contains(&cmd), "{cmd} is on a list");
+        assert!(!commands.contains_key(cmd) && !registered.contains(cmd), "{cmd} is still a command");
+        for scope in ["full", "board"] {
+            assert_eq!(call(&h, scope, cmd, json!({})), refused(UNKNOWN, "unknown"), "{cmd} ({scope})");
         }
     }
 }

@@ -6,7 +6,6 @@
 import { describe, expect, it } from "vitest";
 import { isHersirTool, toolCard, toolName } from "./chat";
 import { madeOrMoved } from "./chatOpen";
-import { nameProblem, TAKEN_NAMES } from "./mcp";
 import { heldCards } from "./pending";
 import type { ChatMessage } from "../types";
 
@@ -73,14 +72,16 @@ describe("Hersir's tools by their new name, mcp__hersir__, and by the old one in
   });
 });
 
+// HT-20: Hersir keeps no list of MCP servers, so no server is added in Hersir and no name is refused there any more. hersir,
+// and gizai from before, stay the names Hersir reads its own server by in a CLI's init line.
 describe("hersir and gizai are Hersir's own server names", () => {
-  it("adding a server named hersir or gizai, in any case, is refused; chrome-devtools too; hersir2 is fine", () => {
-    expect(TAKEN_NAMES).toEqual(["hersir", "gizai", "chrome-devtools"]);
-    for (const name of ["hersir", "Hersir", "HERSIR", "gizai", "Gizai", "chrome-devtools"])
-      expect(nameProblem(name, []), name).toBe(`${name} is Hersir's own: give the server another name`);
-    for (const name of ["hersir2", "my-hersir", "gizai_old"]) expect(nameProblem(name, []), name).toBeNull();
-    // the same three in the backend's TAKEN
-    expect(read("crates/gizai-core/src/mcp_servers.rs")).toContain('pub const TAKEN: [&str; 3] = ["hersir", "gizai", "chrome-devtools"];');
+  it("the agents crate reads its own server by both names, and the Settings list that refused them is gone", () => {
+    const run = read("crates/gizai-agents/src/mcp_run.rs");
+    expect(run).toContain('pub const HERSIR: &str = "hersir";');
+    expect(run).toContain('pub const HERSIR_BEFORE: &str = "gizai";');
+    expect(run).toContain("name == HERSIR || name == HERSIR_BEFORE");
+    expect(fs.existsSync(new URL("../../crates/gizai-core/src/mcp_servers.rs", import.meta.url))).toBe(false);
+    expect(fs.existsSync(new URL("./mcp.ts", import.meta.url))).toBe(false);
   });
 });
 
@@ -101,8 +102,8 @@ describe("the docs in docs/ and design/ say mcp__hersir__ and Hersir's tools", (
   it("the docs the card changed name Hersir's tools mcp__hersir__", () => {
     for (const doc of ["docs/superpowers/specs/2026-10-06-gizai-chat-design.md", "docs/superpowers/plans/2026-10-06-gizai-chat.md"])
       expect(read(doc), doc).toContain("mcp__hersir__");
-    // and the taken names
-    expect(read("docs/agent-tools.md")).toContain("`hersir` and `gizai` (Hersir's own server, by its name now and its name before)");
+    // HT-20: agent-tools.md names Hersir's own server and its tools
+    expect(read("docs/agent-tools.md")).toContain("the `hersir` server, Hersir's MCP shim with that answer's socket and key, and nothing else. Its tools are called `mcp__hersir__<tool>`");
   });
 });
 

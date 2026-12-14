@@ -7,7 +7,8 @@
 // (fake-claude-shots.sh), a fake npx and a stand-in browser program that never runs, and a small node server as the
 // project's preview: never the real Claude Code, npx, Chrome DevTools MCP or a browser. HT-19: no run has Hersir's browser
 // any more, so none gets the preview or its screenshots (`ht19_no_run_gets_a_preview_or_screenshots`); the tests of that
-// path are ignored until its code goes.
+// path are ignored until its code goes. HT-20: Hersir keeps the browser (`mcp_browser`) and Take screenshots as its own
+// tools, but no form switches the browser on for an agent any more: the tests write the switch as it was saved before.
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -16,13 +17,12 @@ use std::time::{Duration, Instant};
 
 use gizai_agents::stream::RunEvent;
 use gizai_core::clis::Cli;
-use gizai_core::mcp_servers::{self as core_mcp, AgentServer, AgentTools, BrowserEntry};
+use gizai_core::cli_tools::{self as core_tools, BrowserEntry};
 use gizai_core::model::{AgentInput, ProjectInput, TaskPatch};
 use gizai_core::screenshots::{self as core_shots, Limits, ProjectScreenshots, ScreenshotSet};
 use gizai_lib::AppState;
-use gizai_lib::mcp_servers as app_mcp;
 use gizai_lib::runs::RunSummary;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-shots.sh");
 const FAKE_NPX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-npx-browser.sh");
@@ -219,7 +219,8 @@ fn setup(ports: Option<(u32, u32)>) -> T {
     let cli = add_cli(&st, "Claude Code (shots)", FAKE, &[format!("FAKE_MCP_OUT={}", out.display())]);
     let agent = put_agent_on(&st, &cli);
     let program = stand_in(&tmp.path().join("bin/chromium"));
-    app_mcp::save_browser(&st, BrowserEntry { version: "1.10.1".into(), program: program.display().to_string() }).unwrap();
+    // Hersir's own browser as set (`mcp_browser`, kept since before HT-20)
+    gizai_core::settings::set(&st.db, "mcp_browser", &BrowserEntry { version: "1.10.1".into(), program: program.display().to_string() }).unwrap();
     let project = gizai_core::projects::list(&st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap().id;
     let info = tmp.path().join("preview-info");
     std::fs::create_dir_all(&info).unwrap();
@@ -245,17 +246,21 @@ impl T {
         task
     }
 
+    /// The agent's browser switch as the agent form saved it before HT-20 (its row's raw `mcp` list, next to its other
+    /// switches): no form sets it now, and no run reads it (HT-19).
     fn browser(&self, on: bool, tools_off: &[&str]) {
-        let mcp = if on {
-            vec![AgentServer { server_id: core_mcp::BROWSER.into(), on: true, tools_off: tools_off.iter().map(|t| t.to_string()).collect(), trusted: false }]
-        } else {
-            vec![]
-        };
-        app_mcp::save_agent(&self.st, &self.agent, AgentTools { mcp }).unwrap();
+        let mcp = if on { json!([{"serverId": core_tools::BROWSER, "on": true, "toolsOff": tools_off, "trusted": false}]) } else { json!([]) };
+        self.st.db.write(None, |w| {
+            let raw: Option<String> = w.conn().query_row("SELECT mcp_extra_json FROM agent_configs WHERE actor_id=?1", [&self.agent], |r| r.get(0))?;
+            let mut all: Value = raw.and_then(|j| serde_json::from_str(&j).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
+            all["mcp"] = mcp;
+            w.conn().execute("UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", rusqlite::params![self.agent, all.to_string()])?;
+            Ok(())
+        }).unwrap();
     }
 
     fn agent_screenshots(&self, on: bool) {
-        core_mcp::set_agent_screenshots(&self.st.db, &self.st.you_id, &self.agent, on).unwrap();
+        core_tools::set_agent_screenshots(&self.st.db, &self.st.you_id, &self.agent, on).unwrap();
     }
 
     /// Saves the project's Preview command ("" removes it), Start time and Screenshots switch, as a person's form save

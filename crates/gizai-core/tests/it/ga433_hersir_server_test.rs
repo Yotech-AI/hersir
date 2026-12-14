@@ -1,10 +1,9 @@
 //! GA-433 QA: the Chief's MCP server is called hersir, so a chat's tool messages name Hersir's tools
 //! `mcp__hersir__<tool>`; messages kept from before have `mcp__gizai__<tool>`. Both count as Hersir's own where stored
-//! messages are read: the chat's held cards (`messages_page`'s `held`) and the hand-over to a new session. An MCP server
-//! named hersir or gizai (in any case) can't be added, and neither name is kept as an agent's own server's last state.
+//! messages are read: the chat's held cards (`messages_page`'s `held`) and the hand-over to a new session. (HT-20: Hersir
+//! keeps no list of MCP servers, so the tests of a server named hersir or gizai went with it.)
 use gizai_core::chat::{self, NewMessage};
 use gizai_core::db::Db;
-use gizai_core::mcp_servers::{self, McpServer};
 use gizai_core::model::*;
 use gizai_core::{runs, seed, team};
 use serde_json::json;
@@ -91,36 +90,4 @@ fn the_hand_over_names_hersirs_tools_without_their_prefix_by_either_name() {
     assert!(h.lines().any(|l| l.starts_with("(You called get_doc (") && l.contains("doc: Plan")), "{h}");
     assert!(h.lines().any(|l| l.starts_with("(You called mcp__otus__search (")), "another server's tool keeps its name: {h}");
     assert!(!h.contains("mcp__gizai__") && !h.contains("mcp__hersir__"), "{h}");
-}
-
-#[test]
-fn a_server_named_hersir_or_gizai_in_any_case_is_refused() {
-    assert_eq!(mcp_servers::TAKEN, ["hersir", "gizai", "chrome-devtools"]);
-    for name in ["hersir", "Hersir", "HERSIR", "gizai", "GizAi", "chrome-devtools"] {
-        assert_eq!(mcp_servers::name_problem(&[], name, ""), Some(format!("{name} is Hersir's own: give the server another name")), "{name}");
-    }
-    for name in ["hersir2", "my-hersir", "gizai-old"] {
-        assert_eq!(mcp_servers::name_problem(&[], name, ""), None, "{name}");
-    }
-    // and saving one fails with that reason
-    let db = Db::open_in_memory().unwrap();
-    seed::ensure_seed(&db, "Jeffrey").unwrap();
-    for name in ["hersir", "gizai"] {
-        let e = mcp_servers::save(&db, McpServer { name: name.into(), transport: "stdio".into(), command: "x-mcp".into(), ..Default::default() })
-            .unwrap_err().to_string();
-        assert!(e.contains(&format!("{name} is Hersir's own")), "{name}: {e}");
-    }
-    assert!(mcp_servers::list(&db).unwrap().iter().all(|s| !["hersir", "gizai"].contains(&s.name.as_str())));
-    mcp_servers::save(&db, McpServer { name: "hersir2".into(), transport: "stdio".into(), command: "x-mcp".into(), ..Default::default() }).unwrap();
-}
-
-#[test]
-fn an_agents_last_run_keeps_its_own_servers_states_not_hersirs_by_either_name() {
-    let db = Db::open_in_memory().unwrap();
-    seed::ensure_seed(&db, "Jeffrey").unwrap();
-    let states: Vec<(String, String)> = [("hersir", "connected"), ("gizai", "failed"), ("otus", "failed"), ("wiki", "connected")]
-        .iter().map(|(n, s)| (n.to_string(), s.to_string())).collect();
-    mcp_servers::set_last_run(&db, "agent-1", &states).unwrap();
-    let all = mcp_servers::last_runs(&db).unwrap();
-    assert_eq!(all["agent-1"].keys().collect::<Vec<_>>(), ["otus", "wiki"], "hersir and gizai left out");
 }
