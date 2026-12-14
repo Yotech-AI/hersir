@@ -219,10 +219,11 @@
 # 27. the Coordinators on screen (HT-48), against prep_coordinators' Chief, KADE's Coordinator's thread and a main chat with its
 #     answer: the answer's head (KADE's colour dot, "KADE Coordinator", no tool rows; none over the Chief's answer); Kade portal's
 #     line in the side panel's Projects tab ("Coordinator idle", Open); a message to the Chief, who hands a request on to KADE:
-#     "KADE Coordinator is working…" in the main chat and "Coordinator working on: <the request>" in the Projects tab while it
-#     works, gone once its answer comes, without a reload; a click on the head opens the tab "KADE Coordinator" with its thread's
-#     messages and tool rows; a message there that hangs shows Stop, and Stop ends its turn; a message there gets its answer in
-#     the tab and nothing new in the main chat.
+#     "Coordinator working on: <the request>" in the Projects tab while it works, and no "KADE Coordinator is working…" in the
+#     main chat (HT-55); its answer comes in by itself and the line is idle again, without a reload; a click on the head opens
+#     the tab "KADE Coordinator" with its thread's messages and tool rows; a message there that hangs shows Stop and "KADE
+#     Coordinator is working…" there, and Stop ends its turn; a message there gets its answer in the tab and nothing new in the
+#     main chat.
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail

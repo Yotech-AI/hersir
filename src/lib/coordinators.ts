@@ -35,10 +35,7 @@ export function coordinatorLine(c: Pick<CoordinatorState, "state" | "request">):
   return "Coordinator idle";
 }
 
-/** The line under the Chief's answer while a Coordinator works on a request the Chief handed on: "HT Coordinator is working…". */
+/** The line in a Coordinator's own conversation while it works: "HT Coordinator is working…". The main chat has none (HT-55). */
 export const workingLine = (key: string) => `${coordinatorName(key)} is working…`;
-
-/** The Coordinators working now on a request the Chief handed on from the main chat (their answer comes there). */
-export const handedWork = (list: CoordinatorState[] | null): CoordinatorState[] => (list ?? []).filter((c) => c.working && c.handed);
 
 export { coordinatorKey } from "./chat";

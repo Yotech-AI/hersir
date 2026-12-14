@@ -612,8 +612,6 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .coord-head:hover { background: var(--hover); color: var(--text); }
 .coord-head:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
 .coord-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
-/* HT-48: "HT Coordinator is working…" under the Chief's answer, as "The Chief is answering" */
-.chat-working.coord-working { margin: 0 0 18px; }
 .chat-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto 18px; max-width: 600px; font-size: var(--fs-sm); color: var(--text-3); text-align: center; }
 .chat-note.bad { color: var(--danger); }
 /* Open in terminal under a Chief answer that asks you to run commands (GA-279): quiet buttons right under the message, their

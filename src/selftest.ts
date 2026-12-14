@@ -7145,20 +7145,24 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
 /** HT-48, against prep_coordinators' data (route chat, MODE=coordinators): the Coordinators on screen. (1) In the main chat KADE's
  * Coordinator's answer has a head, KADE's colour dot and "KADE Coordinator", and no tool rows; the Chief's answer before it has
  * no head. (2) The side panel's Projects tab: Kade portal's block has the line "Coordinator idle" with Open. (3) A message to
- * the Chief, who hands a request on to KADE (fake-tool-calls.json): while KADE's Coordinator works on it, "KADE Coordinator is
- * working…" shows in the main chat and the Projects tab's line reads "Coordinator working on: FAKE_CHAT_SLOW Check the KADE
- * board", both without a reload; once its answer comes the working line goes, the answer has its head and no tool rows, and
- * the line is idle again. (4) A click on that head opens the tab "KADE Coordinator": its thread's messages (the hand-overs,
- * its answers) and its tool rows. (5) A message written there that hangs (FAKE_CHAT_HANG) shows Stop, and the main chat no
- * working line; Stop ends its turn. (6) A message written there gets its answer in the tab, and nothing new in the main chat. */
+ * the Chief, who hands a request on to KADE (fake-tool-calls.json): while KADE's Coordinator works on it, the Projects tab's
+ * line reads "Coordinator working on: FAKE_CHAT_SLOW Check the KADE board" without a reload, and the main chat shows no
+ * "KADE Coordinator is working…" line at any time (HT-55); its answer comes into the main chat by itself, with its head and
+ * no tool rows, and the line is idle again. (4) A click on that head opens the tab "KADE Coordinator": its thread's messages
+ * (the hand-overs, its answers) and its tool rows. (5) A message written there that hangs (FAKE_CHAT_HANG) shows Stop and
+ * "KADE Coordinator is working…" in its own conversation, and the main chat no working line; Stop ends its turn. (6) A message
+ * written there gets its answer in the tab, and nothing new in the main chat. */
 export async function coordinatorsProbe() {
   const out: Record<string, unknown> = {};
   const heads = () => [...document.querySelectorAll<HTMLElement>(".chat-main .coord-head")];
   const coordGroups = () => [...document.querySelectorAll<HTMLElement>(".chat-main .chat-group.coordinator")];
   const toolRowsInCoordGroups = () => coordGroups().reduce((n, g) => n + g.querySelectorAll(".tool-card").length, 0);
-  // the line's own words, without Hersir's mark (an svg whose title is "Hersir", hidden from screen readers)
-  const workingLines = () => [...document.querySelectorAll(".chat-main .coord-working")]
-    .map((e) => [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join("").trim());
+  // a working line's own words, without Hersir's mark (an svg whose title is "Hersir", hidden from screen readers)
+  const ownWords = (e: Element) => [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join("").trim();
+  // HT-55: a Coordinator's working line in the main chat, by its class or its words ("The Chief is answering" isn't one)
+  const workingLines = () => [...document.querySelectorAll(".chat-main .coord-working, .chat-main .chat-working")].map(ownWords)
+    .filter((l) => l.includes("Coordinator"));
+  const mainSaysWorking = () => workingLines().length > 0 || textOf(q(".chat-main")).includes("Coordinator is working");
   const kadeBlock = () => q('.pj-block[aria-label="Kade portal"]');
   const kadeLine = () => textOf(kadeBlock()?.querySelector(".pj-coord .what"));
   const mainMsgs = () => document.querySelectorAll(".chat-main .chat-msg").length;
@@ -7182,24 +7186,29 @@ export async function coordinatorsProbe() {
   out.projects = { idle, line: kadeLine(), open: textOf(open) };
   const projectsOk = idle && textOf(open) === "Open";
 
-  // 3. the Chief hands a request on to KADE: the working line in the main chat and the Projects tab's line, live
+  // 3. the Chief hands a request on to KADE: the Projects tab's line, live, and (HT-55) no working line in the main chat,
+  // looked for all the time it works, until its answer comes in by itself
   const box = q(".chat-main .composer-box .cm-content");
   if (!box) return fail("no text box in the main chat");
   typeIn(box, "Hand the board check to KADE");
   enter(box);
-  let sawWorking = false, sawLine = false;
-  const workingText = "KADE Coordinator is working…", lineText = "Coordinator working on: FAKE_CHAT_SLOW Check the KADE board";
+  let sawLine = false, sawMainLine = false;
+  const lineText = "Coordinator working on: FAKE_CHAT_SLOW Check the KADE board";
   await waitFor(() => {
-    sawWorking ||= workingLines().includes(workingText);
+    sawMainLine ||= mainSaysWorking();
     sawLine ||= kadeLine() === lineText;
-    return sawWorking && sawLine ? true : null;
+    return sawLine ? true : null;
   }, 20000);
-  out.working = { saw_working: sawWorking, saw_line: sawLine, lines: workingLines(), line: kadeLine() };
-  const answered = !!(await waitFor(() => (heads().length === 2 && workingLines().length === 0 && kadeLine() === "Coordinator idle" ? true : null), 20000));
+  out.working = { saw_line: sawLine, saw_main_line: sawMainLine, lines: workingLines(), line: kadeLine() };
+  const answered = !!(await waitFor(() => {
+    sawMainLine ||= mainSaysWorking();
+    return heads().length === 2 && kadeLine() === "Coordinator idle" ? true : null;
+  }, 20000));
   await sleep(300);
-  out.answered = { answered, heads: heads().length, lines: workingLines(), line: kadeLine(), tool_rows: toolRowsInCoordGroups(),
-    last_head: textOf(heads()[1]) };
-  const workingOk = sawWorking && sawLine && answered && toolRowsInCoordGroups() === 0 && textOf(heads()[1]) === "KADE Coordinator";
+  sawMainLine ||= mainSaysWorking();
+  out.answered = { answered, saw_main_line: sawMainLine, heads: heads().length, lines: workingLines(), line: kadeLine(),
+    tool_rows: toolRowsInCoordGroups(), last_head: textOf(heads()[1]) };
+  const workingOk = sawLine && !sawMainLine && answered && toolRowsInCoordGroups() === 0 && textOf(heads()[1]) === "KADE Coordinator";
 
   // 4. a click on the head opens the tab "KADE Coordinator" with its thread's messages and tool rows
   heads()[heads().length - 1]?.click();
@@ -7209,7 +7218,8 @@ export async function coordinatorsProbe() {
     && textOf(conv()).includes("KADE has three open cards.") && (conv()?.querySelectorAll(".tool-card").length ?? 0) >= 2 ? true : null), 8000));
   out.tab = { opened, name: tabName(), tool_rows: conv()?.querySelectorAll(".tool-card").length ?? 0, text: textOf(conv()).slice(0, 300) };
 
-  // 5. a message there that hangs: Stop shows, the main chat has no working line; Stop ends its turn
+  // 5. a message there that hangs: Stop and its own working line show in its conversation, the main chat has no working line;
+  // Stop ends its turn
   const before = mainMsgs();
   const ownBox = () => q(".coord-composer .cm-content");
   const stopBtn = () => q<HTMLButtonElement>(".coord-composer .stop-btn");
@@ -7218,11 +7228,14 @@ export async function coordinatorsProbe() {
   typeIn(ownBox1, "FAKE_CHAT_HANG Wait for me");
   enter(ownBox1);
   const stopShown = !!(await waitFor(() => (stopBtn() && textOf(stopBtn()) === "Stop" ? true : null), 10000));
-  const noMainLine = workingLines().length === 0;
+  const ownLines = () => [...document.querySelectorAll(".coord-chat .chat-working")].map(ownWords);
+  const ownLine = !!(await waitFor(() => (ownLines().includes("KADE Coordinator is working…") ? true : null), 5000));
+  const noMainLine = !mainSaysWorking();
+  out.stop = { stop_shown: stopShown, own_line: ownLine, own_lines: ownLines(), no_main_line: noMainLine };
   stopBtn()?.click();
   const stopped = !!(await waitFor(() => (!stopBtn() && !q(".coord-chat .chat-working") ? true : null), 15000));
-  out.stop = { stop_shown: stopShown, no_main_line: noMainLine, stopped };
-  const stopOk = stopShown && noMainLine && stopped;
+  out.stop = { ...(out.stop as object), stopped };
+  const stopOk = stopShown && ownLine && noMainLine && stopped;
 
   // 6. a message there gets its answer in the tab, and nothing new in the main chat
   const answers = () => conv()?.querySelectorAll(".chat-msg.agent:not(.draft)").length ?? 0;
