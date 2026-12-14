@@ -13,9 +13,11 @@ vi.mock("react", async (orig) => {
   return { ...R, useRef, default: { ...R, useRef } };
 });
 vi.mock("./useData", () => ({ useData: (fetch: () => Promise<unknown>) => { h.fetch = fetch; return { data: h.data, error: h.error, reload: () => {}, setData: () => {} }; } }));
-vi.mock("../api", () => ({ waitingItems: () => { h.asked.push("waiting_items"); return h.items(); }, mainChat: () => { h.asked.push("main_chat"); return h.main(); } }));
+vi.mock("../api", () => ({ waitingItems: () => { h.asked.push("waiting_items"); return h.items(); }, mainChat: () => { h.asked.push("main_chat"); return h.main(); },
+  // HT-12: everything that waits for you
+  waiting: () => { h.asked.push("waiting"); return h.items(); } }));
 
-const { useItemChat, useWaitingItems } = await import("./waiting");
+const { useItemChat, useWaiting, useWaitingItems } = await import("./waiting");
 const item = (id: string, threadId: string) => ({ id, threadId } as ChatItem);
 /** The hook as a redraw of the same page calls it. */
 const redraw = (id?: string, asked?: string) => { h.at = 0; return useItemChat(id, asked); };
@@ -74,6 +76,24 @@ describe("what waits for you", () => {
     expect(await h.fetch!()).toEqual([]);
     h.asked = [];
     useWaitingItems(false);
+    expect(await h.fetch!()).toEqual([]);
+    expect(h.asked).toEqual([]);
+  });
+});
+
+// HT-12 QA: everything that waits for you, at the end of the main chat (useWaiting)
+describe("everything that waits for you", () => {
+  it("is null until it is known, and then waiting()'s list as it came", async () => {
+    expect(useWaiting()).toBeNull();
+    expect(await h.fetch!()).toEqual([item("m1", "c1"), item("m2", "c2")]);
+    expect(h.asked).toEqual(["waiting"]);
+  });
+  it("is nothing on a computer whose Hersir is older than HT-12, and isn't asked for when off (an earlier chat)", async () => {
+    h.items = () => Promise.reject("unknown command waiting");
+    useWaiting();
+    expect(await h.fetch!()).toEqual([]);
+    h.asked = [];
+    useWaiting(false);
     expect(await h.fetch!()).toEqual([]);
     expect(h.asked).toEqual([]);
   });

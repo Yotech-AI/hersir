@@ -1,0 +1,397 @@
+// HT-12 QA: the blocks under "Waiting for you" (Figma frames 25 and 12) and the pill above the text box.
+// - Each of the seven kinds renders from a fixture with its head line, its card, its text and its buttons (a call that waits
+//   for Approve is the eighth fixture: an approval with Discard and Approve); nothing waits: no section and no pill.
+// - The buttons call what Hersir has today: a ready answer goes as the answer to its item, Answer opens #/chat?item=<id>, ×
+//   dismisses; Approve and Discard the call; Done, continue continues the run as the card's Run panel does
+//   (continue_after_run_for_me) and leaves a note line; Clear hold, Merge and Send back (a comment, then In progress) each
+//   leave theirs; Open card opens the card beside the chat, else its page; Open in terminal opens one in the card's
+//   worktree, else the folder picker. A failure says why in the block, and writes no note.
+// - The pill: "3 waiting for you · 1 of 3", up and down within the list.
+// Rendered to HTML on the server; the clicks are the handlers of the elements a block returns (a block is called as a
+// function with useState a stand-in, usePending runs the call at once).
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement, ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { EditorFolder, Waiting } from "../../types";
+
+const h = vi.hoisted(() => ({
+  calls: [] as [string, unknown[]][], fail: {} as Record<string, string>,
+  // useState as a stand-in while a block is called as a function: its values by call order, kept between calls
+  direct: false, slots: [] as unknown[], at: 0,
+  beside: null as null | ((id: string) => void), went: [] as unknown[], terminals: [] as unknown[][], folders: null as EditorFolder[] | null,
+  copied: [] as string[],
+}));
+vi.mock("react", async (orig) => {
+  const R = await orig<typeof import("react")>();
+  const useState = ((init: unknown) => {
+    if (!h.direct) return R.useState(init as never);
+    const i = h.at++;
+    if (!(i in h.slots)) h.slots[i] = typeof init === "function" ? (init as () => unknown)() : init;
+    return [h.slots[i], (v: unknown) => { h.slots[i] = typeof v === "function" ? (v as (x: unknown) => unknown)(h.slots[i]) : v; }];
+  }) as typeof R.useState;
+  return { ...R, useState, default: { ...R, useState } };
+});
+// the api: every call kept in order; what Send back reads answers as a card of shop-api's team
+vi.mock("../../api", async (orig) => {
+  const real = await orig<Record<string, unknown>>();
+  const answers: Record<string, unknown> = {
+    getTask: { id: "t7", projectId: "p2" }, getProject: { id: "p2", teamId: "team1" },
+    getTeam: { id: "team1", states: [{ id: "s-todo", category: "ready" }, { id: "s-prog", category: "in_progress" }, { id: "s-rev", category: "review" }] },
+    listTasks: [{ id: "x1", stateId: "s-prog", sortKey: "a0" }, { id: "x2", stateId: "s-prog", sortKey: "a5" }, { id: "x3", stateId: "s-todo", sortKey: "z9" },
+      { id: "t7", stateId: "s-prog", sortKey: "zz" }],
+  };
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(real)) {
+    out[k] = typeof v !== "function" ? v : (...a: unknown[]) => {
+      h.calls.push([k, a]);
+      return h.fail[k] ? Promise.reject(new Error(h.fail[k])) : Promise.resolve(answers[k] ?? null);
+    };
+  }
+  return out;
+});
+const busy = vi.hoisted(() => ({ runs: [] as Promise<unknown>[], acts: [] as string[] }));
+vi.mock("../../lib/usePending", () => ({
+  usePending: () => ({ busy: null, act: (k: string, call: () => Promise<unknown>, onError: (e: unknown) => void) => {
+    busy.acts.push(k); busy.runs.push(call().catch((e) => { onError(e); return undefined; }));
+  } }),
+}));
+vi.mock("../../lib/besideChat", async (orig) => ({ ...(await orig<object>()), useBesideChat: () => h.beside }));
+vi.mock("../../router", async (orig) => ({ ...(await orig<object>()), go: (r: unknown) => { h.went.push(r); } }));
+vi.mock("../../lib/chatTerminal", async (orig) => ({ ...(await orig<object>()),
+  openChatTerminal: (...a: unknown[]) => { h.terminals.push(a); return Promise.resolve(null); } }));
+vi.mock("./OpenInTerminal", async (orig) => ({ ...(await orig<object>()), useEditorFolders: () => h.folders }));
+
+const { WaitingForYou, WaitingPill } = await import("./WaitingForYou");
+const { BusyButton } = await import("../BusyButton");
+const w8 = await import("../../lib/waiting");
+
+const NOW = Date.now();
+const MIN = 60_000;
+const W: Record<string, Waiting> = {
+  question: { id: "m1", kind: "question", project: { id: "p1", name: "website" }, card: { id: "SITE-44", title: "Tidy the footer links" }, title: "website asks",
+    text: "The footer links to three pages that are gone. Delete them, or keep them?", answers: ["Delete the pages", "Keep them, take the links out"], since: 1 },
+  approval: { id: "m2", kind: "approval", project: { id: "p2", name: "shop-api" }, card: { id: "API-40", title: "Orders endpoint" }, title: "shop-api asks for your OK",
+    text: "Can I add a column to orders?", since: 2 },
+  call: { id: "call:pa9", kind: "approval", title: "The Chief waits for your OK", text: "Add to the note Chief/Notes", since: 3 },
+  permission: { id: "permission:q1", kind: "permission", project: { id: "p1", name: "website" }, card: { id: "WEB-41", title: "Hero image" },
+    title: "The Frontend Agent wants to run a command for WEB-41", text: "npm install sharp", since: 4 },
+  run_for_me: { id: "run_for_me:t5", kind: "run_for_me", project: { id: "p2", name: "shop-api" }, card: { id: "API-38", title: "Postgres driver" },
+    title: "shop-api asks you to run a command", text: "libpq is missing.", commands: ["sudo apt install libpq-dev"], since: 5 },
+  hold: { id: "hold:t6", kind: "hold", project: { id: "p4", name: "billing" }, card: { id: "BILL-3", title: "Pay out" }, title: "billing has a card on hold",
+    text: "Which bank?", since: 6 },
+  review: { id: "review:t7", kind: "review", project: { id: "p2", name: "shop-api" }, card: { id: "API-41", title: "Refunds through the payment provider" },
+    title: "shop-api is ready for your review", pullRequest: { number: 212, title: "Refunds", added: 182, removed: 40, files: 6, qa: "passed" }, screenshots: 4,
+    since: NOW - 38 * MIN },
+  deploy: { id: "deploy:t8", kind: "deploy", project: { id: "p5", name: "docs" }, card: { id: "DOCS-9", title: "Release notes" }, title: "docs is ready to deploy",
+    since: NOW - 3 * 60 * MIN },
+};
+const ALL = Object.values(W);
+const sent: [string, string][] = [];
+const onAnswer = async (item: string, text: string) => { sent.push([item, text]); };
+
+beforeEach(() => {
+  Object.assign(h, { calls: [], fail: {}, direct: false, slots: [], at: 0, beside: null, went: [], terminals: [], folders: null, copied: [] });
+  busy.runs = []; busy.acts = []; sent.length = 0;
+  vi.stubGlobal("navigator", { clipboard: { writeText: (t: string) => { h.copied.push(t); return Promise.resolve(); } } });
+});
+
+// ---- the HTML ----
+const html = (list: Waiting[], step = 0) => renderToStaticMarkup(<WaitingForYou list={list} step={step} onAnswer={onAnswer} />).replace(/<!-- -->/g, "");
+/** Each block's HTML, in order. */
+const blocksOf = (s: string) => s.split('<section class="waiting-block').slice(1);
+const textOf = (s: string) => s.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim();
+/** The buttons of a block: their text, or their aria-label when they have none; "(off)" after one that is disabled. */
+const buttonsOf = (s: string) => [...s.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map(([, attrs, inner]) => {
+  const label = textOf(inner!) || /aria-label="([^"]*)"/.exec(attrs!)?.[1] || "";
+  return /\sdisabled=""/.test(attrs!) ? `${label} (off)` : label;
+});
+const primaryOf = (s: string) => [...s.matchAll(/<button[^>]*class="btn sm primary"[^>]*>([\s\S]*?)<\/button>/g)].map(([, inner]) => textOf(inner!));
+const one = (w: Waiting) => blocksOf(html([w]))[0]!;
+
+describe("each kind renders from a fixture, with its buttons", () => {
+  it("question: its project asks, the card, the question in full, the ready answers, Answer and the quiet line", () => {
+    const b = one(W.question!);
+    expect(b).toContain("<b>website asks</b>");
+    expect(b).toContain('class="link wf-card" title="Open the card beside the chat">SITE-44 · Tidy the footer links</button>');
+    expect(textOf(b)).toContain("The footer links to three pages that are gone. Delete them, or keep them?");
+    expect(buttonsOf(b)).toEqual(["Dismiss website asks", "SITE-44 · Tidy the footer links", "Delete the pages", "Keep them, take the links out", "Answer"]);
+    expect(b).toContain('<span class="wf-quiet">or type your own answer below</span>');
+  });
+
+  it("approval the Chief asks: Answer and ×, no ready answers when it has none", () => {
+    const b = one(W.approval!);
+    expect(b).toContain("<b>shop-api asks for your OK</b>");
+    expect(buttonsOf(b)).toEqual(["Dismiss shop-api asks for your OK", "API-40 · Orders endpoint", "Answer"]);
+  });
+
+  it("a call that waits for Approve: its preview line, Discard and Approve as the primary; no × and no Answer", () => {
+    const b = one(W.call!);
+    expect(b).toContain("<b>The Chief waits for your OK</b>");
+    expect(b).toContain('<p class="wf-text">Add to the note Chief/Notes</p>');
+    expect(buttonsOf(b)).toEqual(["Discard", "Approve"]);
+    expect(primaryOf(b)).toEqual(["Approve"]);
+    expect(b).not.toContain("wf-card");
+  });
+
+  it("permission (frame 12): the command in a monospace box, the quiet line, Deny, Always allow and Allow as the primary", () => {
+    const b = one(W.permission!);
+    expect(b).toContain("<b>The Frontend Agent wants to run a command for WEB-41</b>");
+    expect(b).toContain('<pre class="wf-command mono">npm install sharp</pre>');
+    expect(textOf(b)).toContain("Asked by your CLI's own rules. Hersir adds none.");
+    // HT-17 and HT-19 fill permission and wire its buttons; until then they can't be clicked
+    expect(buttonsOf(b)).toEqual(["WEB-41 · Hero image", "Deny (off)", "Always allow (off)", "Allow (off)"]);
+    expect(primaryOf(b)).toEqual(["Allow"]);
+    // with its commands given as a list, each in its own box
+    expect(one({ ...W.permission!, commands: ["rm -rf dist"] })).toContain('<code class="mono">rm -rf dist</code>');
+  });
+
+  it("run this for me: why, the command with Copy, the sudo line, Open in terminal and Done, continue as the primary", () => {
+    const b = one(W.run_for_me!);
+    expect(b).toContain("<b>shop-api asks you to run a command</b>");
+    expect(b).toContain('<p class="wf-text">libpq is missing.</p>');
+    expect(b).toContain('<code class="mono">sudo apt install libpq-dev</code>');
+    expect(textOf(b)).toContain("Agents can't run sudo. Hersir never runs it for you.");
+    expect(buttonsOf(b)).toEqual(["API-38 · Postgres driver", "Copy", "Open in terminal", "Done, continue"]);
+    expect(primaryOf(b)).toEqual(["Done, continue"]);
+    // without sudo the quiet line leaves sudo out
+    expect(textOf(one({ ...W.run_for_me!, commands: ["npm ci"] }))).toContain("Hersir never runs it for you.");
+    expect(textOf(one({ ...W.run_for_me!, commands: ["npm ci"] }))).not.toContain("sudo");
+  });
+
+  it("hold: why, Open card and Clear hold as the primary", () => {
+    const b = one(W.hold!);
+    expect(b).toContain("<b>billing has a card on hold</b>");
+    expect(b).toContain('<p class="wf-text">Which bank?</p>');
+    expect(buttonsOf(b)).toEqual(["BILL-3 · Pay out", "Open card", "Clear hold"]);
+    expect(primaryOf(b)).toEqual(["Clear hold"]);
+  });
+
+  it("review: the id, QA and how long, the card's title, the pull request's line, Open card, Send back and Merge as the primary", () => {
+    const b = one(W.review!);
+    expect(b).toContain("<b>shop-api is ready for your review</b>");
+    expect(b).toContain('<p class="wf-line">API-41 · QA passed · 38 min</p>');
+    expect(b).toContain('<p class="wf-card-title">Refunds through the payment provider</p>');
+    expect(b).toContain('<p class="wf-line wf-pull">#212 · +182 −40 · 6 files</p>');
+    expect(textOf(b)).toContain("4 screenshots");
+    expect(buttonsOf(b)).toEqual(["Open card", "Send back", "Merge"]);
+    expect(primaryOf(b)).toEqual(["Merge"]);
+    expect(b).not.toContain("wf-card\"");
+    // without a pull request GitHub could say, or QA's verdict: the lines it has
+    const bare = one({ ...W.review!, pullRequest: undefined, screenshots: undefined });
+    expect(bare).toContain('<p class="wf-line">API-41 · 38 min</p>');
+    expect(bare).not.toContain("wf-pull");
+    expect(bare).not.toContain("screenshot");
+  });
+
+  it("deploy: its id and wait, the title, and Open card only", () => {
+    const b = one(W.deploy!);
+    expect(b).toContain("<b>docs is ready to deploy</b>");
+    expect(b).toContain('<p class="wf-line">DOCS-9 · 3 h</p>');
+    expect(buttonsOf(b)).toEqual(["Open card"]);
+  });
+
+  it("all of them in one section, in the list's order, each with its place; the one up and down are at is marked", () => {
+    const s = html(ALL, 2);
+    expect(s.startsWith('<section class="waiting-for-you" aria-label="Waiting for you"><h3 class="wf-title">Waiting for you</h3>')).toBe(true);
+    const bs = blocksOf(s);
+    expect(bs.map((b) => /<b>([^<]*)<\/b>/.exec(b)![1])).toEqual(ALL.map((w) => w.title));
+    expect(bs.map((b) => /data-waiting="(\d+)"/.exec(b)![1])).toEqual(ALL.map((_, i) => String(i)));
+    expect(bs.map((b) => b.startsWith(' current"'))).toEqual(ALL.map((_, i) => i === 2));
+    expect(bs[2]).toContain('aria-current="true"');
+  });
+
+  it("nothing waits: no section, and no pill", () => {
+    expect(html([])).toBe("");
+    expect(WaitingForYou({ list: [], step: 0, onAnswer })).toBeNull();
+    expect(WaitingPill({ count: 0, step: 0, onStep: () => {} })).toBeNull();
+  });
+});
+
+// ---- the clicks: a block called as a function ----
+type El = ReactElement<Record<string, unknown>>;
+function elements(node: ReactNode): El[] {
+  const out: El[] = [];
+  const walk = (n: unknown) => {
+    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (!n || typeof n !== "object" || !("props" in n)) return;
+    const el = n as El;
+    out.push(el);
+    walk(el.props.children);
+  };
+  walk(node);
+  return out;
+}
+const flat = (n: unknown): string => Array.isArray(n) ? n.map(flat).join("") : typeof n === "string" || typeof n === "number" ? String(n)
+  : n && typeof n === "object" && "props" in n ? flat((n as El).props.children) : "";
+/** The block of `w` as it draws now, with useState's values kept from the last draw. */
+function draw(w: Waiting): ReactNode {
+  const block = elements(WaitingForYou({ list: [w], step: 0, onAnswer }) as ReactNode).find((e) => typeof e.type === "function" && "w" in e.props)!;
+  h.direct = true; h.at = 0;
+  try { return (block.type as (p: object) => ReactNode)(block.props); } finally { h.direct = false; }
+}
+/** A component element in a tree, called as a function (OpenTerminal, Commands). */
+function inner(tree: ReactNode, type: string): ReactNode {
+  const el = elements(tree).find((e) => typeof e.type === "function" && (e.type as { name: string }).name === type);
+  if (!el) throw new Error(`no ${type}`);
+  h.direct = true; h.at = 100;
+  try { return (el.type as (p: object) => ReactNode)(el.props); } finally { h.direct = false; }
+}
+const buttons = (tree: ReactNode) => elements(tree).filter((e) => e.type === "button" || e.type === BusyButton);
+const find = (tree: ReactNode, label: string) => {
+  const b = buttons(tree).find((e) => flat(e.props.children).trim() === label || e.props["aria-label"] === label);
+  if (!b) throw new Error(`no button ${label}: ${buttons(tree).map((e) => flat(e.props.children)).join(", ")}`);
+  return b;
+};
+const at = { currentTarget: { getBoundingClientRect: () => ({ left: 40, bottom: 300 }) } };
+const click = async (tree: ReactNode, label: string) => {
+  (find(tree, label).props.onClick as (e: unknown) => void)(at);
+  await Promise.all(busy.runs);
+  await new Promise((r) => setTimeout(r, 0));
+};
+const called = () => h.calls.map(([k, a]) => [k, ...a]);
+
+describe("the buttons call what Hersir has today", () => {
+  it("a ready answer goes as the answer to its item; Answer opens the chat at it; × dismisses it", async () => {
+    await click(draw(W.question!), "Keep them, take the links out");
+    expect(sent).toEqual([["m1", "Keep them, take the links out"]]);
+    await click(draw(W.question!), "Answer");
+    expect(h.went).toEqual([{ page: "chat", item: "m1" }]);
+    await click(draw(W.question!), "Dismiss website asks");
+    expect(called()).toEqual([["dismissItem", "m1"]]);
+  });
+
+  it("Approve and Discard decide the call, by its pending action's id", async () => {
+    await click(draw(W.call!), "Approve");
+    await click(draw(W.call!), "Discard");
+    expect(called()).toEqual([["approvePendingAction", "pa9"], ["discardPendingAction", "pa9"]]);
+  });
+
+  it("Done, continue continues the run as the card's Run panel does, then the note line", async () => {
+    await click(draw(W.run_for_me!), "Done, continue");
+    expect(called()).toEqual([["continueAfterRunForMe", "t5"], ["waitingDone", "t5", "continued"]]);
+  });
+
+  it("Done, continue that fails says why in the block and writes no note", async () => {
+    h.fail.continueAfterRunForMe = "The card has no run to continue.";
+    await click(draw(W.run_for_me!), "Done, continue");
+    expect(called()).toEqual([["continueAfterRunForMe", "t5"]]);
+    expect(renderToStaticMarkup(<>{draw(W.run_for_me!)}</>)).toContain('<p class="wf-error" role="alert">The card has no run to continue.</p>');
+  });
+
+  it("Copy puts the command on the clipboard", async () => {
+    const list = inner(draw(W.run_for_me!), "Commands");
+    (find(list, "Copy").props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.copied).toEqual(["sudo apt install libpq-dev"]);
+  });
+
+  it("Open in terminal opens one in the card's worktree beside the chat, else the folder picker", async () => {
+    h.folders = [{ id: "f-card", kind: "card", taskId: "t5", path: "/w/API-38" } as EditorFolder, { id: "f-other", kind: "card", taskId: "t9", path: "/w/x" } as EditorFolder];
+    await click(inner(draw(W.run_for_me!), "OpenTerminal"), "Open in terminal");
+    expect(h.terminals).toEqual([["f-card", true]]);
+    h.folders = [];
+    h.slots = [];
+    const open = inner(draw(W.run_for_me!), "OpenTerminal");
+    await click(open, "Open in terminal");
+    expect(h.terminals).toHaveLength(1);
+    expect(elements(inner(draw(W.run_for_me!), "OpenTerminal")).some((e) => e.props.title === "Open terminal in")).toBe(true);
+  });
+
+  it("Clear hold takes the hold off as the card's Properties do, then the note line; Open card opens it beside the chat, else its page", async () => {
+    await click(draw(W.hold!), "Clear hold");
+    expect(called()).toEqual([["updateTask", "t6", { hold: "" }], ["waitingDone", "t6", "cleared"]]);
+    await click(draw(W.hold!), "Open card");
+    expect(h.went).toEqual([{ page: "task", id: "BILL-3" }]);
+    const beside: string[] = [];
+    h.beside = (id) => beside.push(id);
+    await click(draw(W.hold!), "Open card");
+    await click(draw(W.hold!), "BILL-3 · Pay out");
+    expect(beside).toEqual(["BILL-3", "BILL-3"]);
+  });
+
+  it("Merge merges by HT-26's mergeCard, then the note line; one that fails says why and writes none", async () => {
+    await click(draw(W.review!), "Merge");
+    expect(called()).toEqual([["mergeCard", "t7"], ["waitingDone", "t7", "merged"]]);
+    h.calls = []; h.slots = [];
+    h.fail.mergeCard = "The checks failed on #212.";
+    await click(draw(W.review!), "Merge");
+    expect(called()).toEqual([["mergeCard", "t7"]]);
+    expect(renderToStaticMarkup(<>{draw(W.review!)}</>)).toContain('role="alert">The checks failed on #212.</p>');
+  });
+
+  it("Send back asks what should change, then comments and moves the card to the end of In progress, then the note line", async () => {
+    await click(draw(W.review!), "Send back");
+    expect(called()).toEqual([]);
+    let form = draw(W.review!);
+    const box = elements(form).find((e) => e.type === "textarea")!;
+    expect(box.props["aria-label"]).toBe("What should change");
+    expect(buttons(form).map((b) => `${flat(b.props.children).trim()}${b.props.disabled ? " (off)" : ""}`)).toEqual(["Cancel", "Send back (off)"]);
+    (box.props.onChange as (e: unknown) => void)({ target: { value: "  Round refunds to the cent.  " } });
+    form = draw(W.review!);
+    await click(form, "Send back");
+    const moved = called().find(([k]) => k === "moveTask")!;
+    expect(called().map(([k]) => k)).toEqual(["getTask", "getProject", "getTeam", "addComment", "listTasks", "moveTask", "waitingDone"]);
+    expect(called().find(([k]) => k === "addComment")).toEqual(["addComment", "t7", "Round refunds to the cent."]);
+    expect(moved.slice(0, 3)).toEqual(["moveTask", "t7", "s-prog"]);
+    expect(String(moved[3]) > "a5").toBe(true);
+    expect(called().at(-1)).toEqual(["waitingDone", "t7", "sent_back"]);
+    // Cancel puts the buttons back
+    (find(draw(W.review!), "Cancel").props.onClick as () => void)();
+    expect(buttons(draw(W.review!)).map((b) => flat(b.props.children).trim())).toEqual(["Open card", "Send back", "Merge"]);
+  });
+
+  it("a card to deploy has Open card only, a Chief item no note line", async () => {
+    await click(draw(W.deploy!), "Open card");
+    expect(h.went).toEqual([{ page: "task", id: "DOCS-9" }]);
+    await click(draw(W.approval!), "Dismiss shop-api asks for your OK");
+    expect(called()).toEqual([["dismissItem", "m2"]]);
+  });
+});
+
+describe("the pill above the text box", () => {
+  const pill = (count: number, step: number) => {
+    const to: number[] = [];
+    const tree = WaitingPill({ count, step, onStep: (n) => to.push(n) }) as ReactNode;
+    return { tree, to, html: renderToStaticMarkup(<>{tree}</>).replace(/<!-- -->/g, "") };
+  };
+
+  it("says how many wait and which one you are at, 30 high as the card says", () => {
+    const { html: s } = pill(3, 0);
+    expect(textOf(s)).toBe("3 waiting for you1 of 3");
+    expect(s).toContain('<div class="waiting-pill" role="group" aria-label="Waiting for you">');
+    expect(buttonsOf(s)).toEqual(["3 waiting for you", "Previous (off)", "Next"]);
+    expect(buttonsOf(pill(3, 2).html)).toEqual(["3 waiting for you", "Previous", "Next (off)"]);
+    expect(textOf(pill(3, 2).html)).toContain("3 of 3");
+    expect(buttonsOf(pill(1, 0).html)).toEqual(["1 waiting for you", "Previous (off)", "Next (off)"]);
+  });
+
+  it("up and down step to the one before and after; the count goes to the one you are at", () => {
+    const p = pill(3, 1);
+    for (const label of ["Previous", "Next", "3 waiting for you"]) (find(p.tree, label).props.onClick as () => void)();
+    expect(p.to).toEqual([0, 2, 1]);
+  });
+});
+
+describe("what lib/waiting reads for them", () => {
+  it("a card's entry names its card, a call its pending action; a Chief item is neither", () => {
+    expect(ALL.map((w) => w8.cardIdOf(w))).toEqual([null, null, null, null, "t5", "t6", "t7", "t8"]);
+    expect(ALL.map((w) => w8.callIdOf(w))).toEqual([null, null, "pa9", null, null, null, null, null]);
+    expect(ALL.map((w) => w8.isChiefItem(w))).toEqual([true, true, false, false, false, false, false, false]);
+    expect(w8.cardIdOf({ id: "review:", kind: "review" })).toBeNull();
+    expect(w8.callIdOf({ id: "call:" })).toBeNull();
+  });
+
+  it("the pill's words, and up and down within the list", () => {
+    expect([w8.waitingCount(3), w8.waitingStep(0, 3), w8.waitingStep(5, 3), w8.waitingStep(-1, 3)]).toEqual(["3 waiting for you", "1 of 3", "3 of 3", "1 of 3"]);
+    expect([w8.nextStep(0, -1, 3), w8.nextStep(0, 1, 3), w8.nextStep(2, 1, 3), w8.nextStep(4, 0, 3), w8.nextStep(1, 1, 0)]).toEqual([0, 1, 2, 2, 0]);
+  });
+
+  it("a review's lines: id, QA and how long it waited; the pull request's numbers", () => {
+    expect(w8.reviewLine({ card: { id: "API-41", title: "" }, pullRequest: { number: 1, title: "", added: 0, removed: 0, files: 1, qa: "failed" }, since: NOW - 90 * MIN }, NOW))
+      .toBe("API-41 · QA failed · 1 h");
+    expect([0, 59_000, 5 * MIN, 25 * 60 * MIN, 49 * 60 * MIN].map((ago) => w8.waitedFor(NOW - ago, NOW))).toEqual(["just now", "just now", "5 min", "1 day", "2 days"]);
+    expect(w8.pullLine({ number: 7, title: "", added: 1, removed: 0, files: 1 })).toBe("#7 · +1 −0 · 1 file");
+    expect(w8.runForMeNote(["cd x && sudo make install"])).toBe("Agents can't run sudo. Hersir never runs it for you.");
+    expect(w8.runForMeNote(["echo pseudo thing"])).toBe("Hersir never runs it for you.");
+  });
+});

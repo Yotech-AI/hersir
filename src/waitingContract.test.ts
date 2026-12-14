@@ -1,0 +1,83 @@
+// HT-12 QA: the contract of waiting(), read on both sides as text (Vite's ?raw), so a change on one side without the other
+// fails here: HT-17 and HT-19 fill `permission` by it, word for word. waiting() and waitingDone(cardId, done) call Tauri
+// commands that are registered and that another device may call too; the type is the card's; it lives in waiting.rs, out
+// of chat.rs; the window reads it again when what it joins changes.
+import { describe, expect, it, vi } from "vitest";
+import { READS } from "./lib/tables";
+import typesTs from "./types.ts?raw";
+import libRs from "../src-tauri/src/lib.rs?raw";
+import commandsRs from "../src-tauri/src/commands.rs?raw";
+import dispatchRs from "../src-tauri/src/remote/dispatch.rs?raw";
+import waitingRs from "../src-tauri/src/waiting.rs?raw";
+import chatRs from "../src-tauri/src/chat.rs?raw";
+
+const invoked: [string, unknown][] = [];
+const entry = { id: "review:t7", kind: "review", card: { id: "API-41", title: "Refunds" }, title: "shop-api is ready for your review", since: 1 };
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args?: unknown) => {
+  invoked.push([cmd, args]);
+  return Promise.resolve(cmd === "waiting" ? [entry] : null);
+} }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
+
+const api = await import("./api");
+
+describe("waiting()", () => {
+  it("calls waiting with nothing; waitingDone names the card and what was done", async () => {
+    invoked.length = 0;
+    expect(await api.waiting()).toEqual([entry]);
+    for (const done of ["merged", "sent_back", "continued", "cleared"] as const) await api.waitingDone("t7", done);
+    expect(invoked).toEqual([["waiting", undefined], ...["merged", "sent_back", "continued", "cleared"].map((done) => ["waiting_done", { cardId: "t7", done }])]);
+  });
+
+  it("is the card's type, word for word", () => {
+    const type = /export type Waiting = \{([\s\S]*?)\n\};/.exec(typesTs)?.[1] ?? "";
+    const fields = type.split("\n").map((l) => l.replace(/\/\/.*$/, "").trim()).filter(Boolean);
+    expect(fields).toEqual([
+      "id: string;",
+      "kind: WaitingKind;",
+      "project?: { id: string; name: string };",
+      "card?: { id: string; title: string };",
+      "title: string;",
+      "text?: string;",
+      "answers?: string[];",
+      "commands?: string[];",
+      "pullRequest?: { number: number; title: string; added: number; removed: number; files: number; qa?: string };",
+      "screenshots?: number;",
+      "since: number;",
+    ]);
+    expect(typesTs).toContain('export type WaitingKind = "question" | "approval" | "permission" | "run_for_me" | "hold" | "review" | "deploy";');
+  });
+
+  it("the Rust side sends the same names: camelCase, and what an entry doesn't have left out", () => {
+    expect(waitingRs).toMatch(/#\[serde\(rename_all = "camelCase"\)\]\npub struct Waiting \{/);
+    for (const field of ["pub id: String", "pub kind: String", "pub project: Option<Named>", "pub card: Option<CardRef>", "pub title: String",
+      "pub text: Option<String>", "pub answers: Option<Vec<String>>", "pub commands: Option<Vec<String>>", "pub pull_request: Option<PullRequest>",
+      "pub screenshots: Option<u64>", "pub since: i64"]) expect(waitingRs).toContain(field);
+    for (const field of ["pub number: u64", "pub title: String", "pub added: u64", "pub removed: u64", "pub files: u64", "pub qa: Option<String>"])
+      expect(waitingRs).toContain(field);
+    expect(waitingRs.match(/#\[serde\(skip_serializing_if = "Option::is_none"\)\]/g)?.length).toBe(8);
+  });
+
+  it("lives in waiting.rs, out of chat.rs", () => {
+    expect(waitingRs).toContain("pub async fn waiting(st: &AppState) -> Result<Vec<Waiting>, String>");
+    expect(chatRs).not.toMatch(/struct Waiting\b|fn waiting\(/);
+    expect(libRs).toMatch(/^pub mod waiting;$/m);
+  });
+
+  it("both commands are registered with Tauri, and take and answer what api.ts says", () => {
+    const handler = /generate_handler!\[([\s\S]*?)\]\)/.exec(libRs)?.[1] ?? "";
+    expect(handler).toMatch(/commands::waiting\b,/);
+    expect(handler).toMatch(/commands::waiting_done\b/);
+    expect(commandsRs).toContain("pub async fn waiting(st: State<'_, AppState>) -> R<Vec<crate::waiting::Waiting>>");
+    expect(commandsRs).toContain("pub async fn waiting_done(st: State<'_, AppState>, card_id: String, done: String) -> R<()>");
+  });
+
+  it("another device may call them: waiting is a read, waiting_done a write about its card", () => {
+    expect(dispatchRs).toContain("read waiting = commands::waiting [st] ();");
+    expect(dispatchRs).toContain("write waiting_done = commands::waiting_done [st] (card_id: String, done: String) @ Task(card_id);");
+  });
+
+  it("is read again when what it joins changes: the Chief's messages, the calls, the cards and their runs", () => {
+    for (const t of ["chat_messages", "chat_threads", "pending_actions", "tasks", "runs", "projects"]) expect(READS.waiting).toContain(t);
+  });
+});

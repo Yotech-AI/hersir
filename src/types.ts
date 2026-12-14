@@ -1001,3 +1001,22 @@ export type PullRow = {
   state: PullState; checks?: "running" | "failed" | "passed" | null; qa?: "passed" | "failed" | null;
   additions?: number | null; deletions?: number | null; files?: number | null;
 };
+
+/** HT-12: one entry of `waiting()`, a block under "Waiting for you" at the end of the main chat. `id` says what it is: a
+ *  Chief item's message id (question, approval), `call:<pending action id>` for a call that waits for Approve, and
+ *  `<kind>:<card id>` for a card's entry (run_for_me, hold, review, deploy). `card.id` is the card's identifier ("SITE-44").
+ *  `permission` is filled by HT-17 and HT-19. */
+export type WaitingKind = "question" | "approval" | "permission" | "run_for_me" | "hold" | "review" | "deploy";
+export type Waiting = {
+  id: string;
+  kind: WaitingKind;
+  project?: { id: string; name: string };
+  card?: { id: string; title: string };
+  title: string;          // "website asks", "shop-api asks you to run a command"
+  text?: string;          // the question, or why the card is on hold
+  answers?: string[];     // ready answers, at most three
+  commands?: string[];    // run_for_me
+  pullRequest?: { number: number; title: string; added: number; removed: number; files: number; qa?: string };
+  screenshots?: number;
+  since: number;
+};
