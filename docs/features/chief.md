@@ -129,7 +129,7 @@ The same holds in each project's Coordinator's conversation: a call of the Coord
 
 Tools that only read never wait, and an answer that used no tool from outside Hersir works as before. With the Chief's tools from outside Hersir on Auto, nothing waits for such a tool in any answer ([Auto](#auto)).
 
-Some changes to an agent wait for your Approve in any answer, also one that never used a tool from outside Hersir, as the Chief reads text other people and agents wrote: a command the agent doesn't have yet, beyond the few safe ones in Hersir's default list; a move to Codex or Gemini, which don't keep an agent to its allowed commands (Codex has no list at all); and another permission mode that isn't stricter than the one it runs with, like acceptEdits to dontAsk or auto (a new agent is weighed against its CLI's usual one). The preview names each, from and to, under **Needs your OK**, like "Runs on: Claude Code → Codex, which doesn't keep the agent to its allowed commands" or "Permission mode: acceptEdits → auto". A move to Claude Code and a stricter mode, like plan, save at once, and the agent form saves any of these, as before ([the details](../agent-tools.md#safety-rules)).
+No change to an agent waits for your Approve by itself any more (HT-21): Hersir has no tool rules of its own, so a move to Codex or Gemini saves at once, and a permission mode or allowed commands are refused at once: "Hersir has no tool rules of its own. Set them in your CLI." ([What Hersir still sets for a run](tools.md#what-hersir-still-sets-for-a-run), [the details](../agent-tools.md#safety-rules)).
 
 ### Sources you trust
 
@@ -148,7 +148,6 @@ Under **Auto** the form warns: "Nothing waits for your OK: what the Chief does r
 What stays the same with Auto:
 
 - Calls that already wait for your Approve, and cards already on the hold that waits for your OK, wait until you decide: **Approve** and **Discard** work as before, nothing that waits runs by itself, and only you take those holds off.
-- An agent change that needs your OK waits for it in any answer, as before: a command the agent doesn't have yet, a move to Codex or Gemini, or a permission mode that isn't stricter ([above](#approve-with-one-click)).
 - Claude Desktop works as before (its own Allow prompt is the check), and so do board checks, which use no tool from outside Hersir.
 - Every other rule.
 

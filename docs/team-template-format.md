@@ -1,6 +1,6 @@
 # Team templates: format 1
 
-A team template is a team's setup in one file: its columns, its agents (their settings, instructions and allowed commands), the labels and the organisation chart's branches (GA-226). You save a team as a template, share the file, and start a new team from it, or from a built-in template. This page describes the file as format 1, field by field, and what Hersir does when it saves one and when it makes a team from one. A community page may come later and will use the same file.
+A team template is a team's setup in one file: its columns, its agents (their settings and instructions), the labels and the organisation chart's branches (GA-226). You save a team as a template, share the file, and start a new team from it, or from a built-in template. This page describes the file as format 1, field by field, and what Hersir does when it saves one and when it makes a team from one. A community page may come later and will use the same file.
 
 The code is `gizai_core::templates`; the app's commands are in `src-tauri/src/commands.rs`, and the screens (GA-227) call them through `src/api.ts`.
 
@@ -26,8 +26,8 @@ A template is a JSON file in UTF-8, named `<team name>.hersir-team.json`, like `
   ],
   "agents": [{
     "name": "Backend Agent", "role": "backend", "title": null,
-    "cli": "claude_code", "model": null, "effort": null, "permission_mode": "acceptEdits",
-    "instructions_md": "You are the Backend Agent …", "allowed_tools": ["Bash(git status:*)"],
+    "cli": "claude_code", "model": null, "effort": null,
+    "instructions_md": "You are the Backend Agent …",
     "cards_at_once": 1, "monthly_budget_usd": null, "chat": false, "board_check_minutes": null,
     "use_memory": true, "shares_memory_with": null,
     "web_search": false, "web_fetch": false, "fetch_domains": [], "builtin_tools": [], "slash_commands": false,
@@ -76,9 +76,9 @@ Names link the file together: a column's `next` and `agents`, and an agent's `sh
 | `cli` | the kind of CLI it runs on: `claude_code`, `codex`, `gemini` or `other`. Never the CLI's id, program or account. |
 | `model` | its model, or `null` for the CLI's default |
 | `effort` | its effort level (Claude Code's `--effort`, Codex's reasoning effort), or `null` |
-| `permission_mode` | its permission mode, like `acceptEdits` (Claude Code), `workspace-write` (Codex) or `auto_edit` (Gemini); `""` for an Other CLI |
+| `permission_mode` | not written since HT-21: Hersir has no tool rules of its own. An older Hersir's file has the agent's permission mode here, like `acceptEdits`; an import leaves it out, with a note (below). |
 | `instructions_md` | its instructions, at most 100,000 characters |
-| `allowed_tools` | its allowed commands, like `Bash(git status:*)`, each one rule (one command per entry). Export leaves out one saved before Hersir checked that, as runs do. |
+| `allowed_tools` | not written since HT-21, as `permission_mode`. An older Hersir's file has the agent's allowed commands here, like `Bash(git status:*)`; an import leaves them out, with the same note. |
 | `cards_at_once` | the cards it works on at once, 1 to 10 |
 | `monthly_budget_usd` | its monthly budget in dollars (`25` or `25.5`), or `null` for none |
 | `chat` | it answers on the Chat page (the Chief) |
@@ -107,7 +107,7 @@ Team → Export saves the team in format 1 to the path the person picks (`save_t
 | `url` | a URL with a query string (`https://x.com/a?token=1`), or with a user and password (`https://me:secret@host`, `postgres://me:secret@localhost/db`) |
 | `secret` | anything that looks like a key or token: `sk-…`, `ghp_…` (and `gho_`, `ghu_`, `ghs_`, `ghr_`), `github_pat_…`, `glpat-…`, `xox…-…`, `AKIA…`, a private key's `-----BEGIN … PRIVATE KEY-----`, or a run of 32 or more hex characters, or of base64 characters that looks random (capitals, small letters and digits, mixed) |
 
-Hersir looks in the team's name, description, branches, labels and column names, and in each agent's name, title, model, instructions, allowed commands, fetch domains, built-in tools and MCP servers. Export never changes the text to hide what it finds: the person decides.
+Hersir looks in the team's name, description, branches, labels and column names, and in each agent's name, title, model, instructions, allowed commands (an older Hersir's file), fetch domains, built-in tools and MCP servers. Export never changes the text to hide what it finds: the person decides.
 
 ## Built-in templates
 
@@ -117,7 +117,7 @@ Hersir looks in the team's name, description, branches, labels and column names,
 |---|---|---|
 | `software` | Software team | The five agents a new install gets, and the seven usual columns. |
 
-It is made when it is asked for, from the seed (`seed::DEFAULT_COLUMNS`, `DEFAULT_LABELS`, `DEFAULT_AGENTS`, `role_template` and `role_tools`), with each agent on the columns a new agent of its role lands on (`columns::role_columns`, which `place_new_agent` uses too). So it never drifts from a new install's first team. Its agents run on Claude Code with acceptEdits.
+It is made when it is asked for, from the seed (`seed::DEFAULT_COLUMNS`, `DEFAULT_LABELS`, `DEFAULT_AGENTS` and `role_template`), with each agent on the columns a new agent of its role lands on (`columns::role_columns`, which `place_new_agent` uses too). So it never drifts from a new install's first team. Its agents run on Claude Code, with no permission mode or allowed commands of Hersir's (HT-21).
 
 ## Reading a template: the check
 
@@ -132,17 +132,17 @@ It refuses a template a team can't be made from, saying why:
 - two columns or two agents have the same name (ignoring case);
 - a `next` or a column's agent isn't in the file, or a column goes next to itself;
 - a backlog, review, done or cancelled column has agents or is Auto;
-- an Auto column has no `next`;
-- an agent's allowed command isn't one rule (GA-262): "Backend Agent's allowed commands: `Bash(ls:*) Bash(*)` isn't one rule: write each command as its own entry, like Bash(npm test:*)."
+- an Auto column has no `next`.
+
+An agent's allowed commands aren't checked any more (GA-262's one rule per entry): an import leaves them out (HT-21).
 
 Otherwise its plan (`TemplatePlan`) says what the new team gets:
 
 - **The team's name** is the file's, with a number when a team has it already: "Software team 2".
 - **The agents' names** are the file's, except where an agent has the name already (ignoring case; agents of every team and archived ones count, as their memory folders do): that agent gets the team's name in brackets, "Backend Agent (Software team)", with a number when that is taken too. `fileName` keeps the file's name.
-- **The CLI:** each agent goes on the first CLI of its kind in Settings → Coding CLIs. When there is none, it goes on the built-in Claude Code with acceptEdits and no model or effort, noted: "No Codex CLI is set up: Backend Agent runs on Claude Code."
-- **The permission mode** is kept when that CLI offers it (`clis::permission_modes`), else it is the CLI's first mode, noted. Claude Code's `bypassPermissions`, Codex's `danger-full-access` and Gemini's `yolo` are never taken: they become the CLI's first mode, noted.
+- **The CLI:** each agent goes on the first CLI of its kind in Settings → Coding CLIs. When there is none, it goes on the built-in Claude Code with no model or effort, noted: "No Codex CLI is set up: Backend Agent runs on Claude Code."
 - **The effort** is kept when the CLI offers it, else empty.
-- **The allowed commands** are kept. `extraTools` lists the ones that aren't in the role's default list (`seed::role_tools`).
+- **Permission modes and allowed commands** are left out (HT-21): Hersir has no tool rules of its own, so the agents run as your CLI's own settings allow. When the file has any, the plan has one note: "Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI."
 - **MCP servers** (from a template an older Hersir exported) are all in `missingServers` and stay off: since HT-20 Hersir keeps no MCP servers, so add the ones you want to your CLI. The preview says so for each: "Uses MCP server `<name>`: add it to your CLI, for example with claude mcp add." No agent gets the browser (no run gets it since HT-19).
 - **Chat:** at most one agent has it, on Claude Code. When an agent already has Chat, the file's Chat agent comes without Chat and without the board check, noted: "Your Chief stays Master Chief." The same goes, with a note, for a second Chat agent in the file and for one that doesn't run on Claude Code.
 - **Shares memory with:** a name that isn't in the file gives the agent its own folder, noted. So do a Chief on either side (it keeps its notes in Chief/) and a circle. A chain ends at its first agent with a folder of its own.
