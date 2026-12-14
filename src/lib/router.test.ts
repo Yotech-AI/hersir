@@ -68,6 +68,29 @@ describe("agent pages", () => {
     expect(parseHash("#/chat?item=%E0%A4%A").page).toBe("chat");
     expect(href({ page: "chat", id: "c1", item: "m1" })).toBe("#/chat/c1");
   });
+  // HT-28 QA: a search hit's message, in the chat you write in or in an earlier chat
+  it("opens a chat at a message a search hit names (HT-28): #/chat?at=<id>, #/chat/<chat id>?at=<id>", () => {
+    expect(parseHash("#/chat?at=0193a5c2-4d5e")).toEqual({ page: "chat", at: "0193a5c2-4d5e" });
+    expect(parseHash("#/chat/c9?at=m41")).toEqual({ page: "chat", id: "c9", at: "m41" });
+    expect(parseHash("#chat/c9/?at=m41")).toEqual({ page: "chat", id: "c9", at: "m41" });
+    expect(href({ page: "chat", at: "m41" })).toBe("#/chat?at=m41");
+    expect(href({ page: "chat", id: "c9", at: "m41" })).toBe("#/chat/c9?at=m41");
+    for (const at of ["m1", "a b", "a&b=c", "50%", "x?y/z"]) {
+      expect(parseHash(href({ page: "chat", at })), at).toEqual({ page: "chat", at });
+      expect(parseHash(href({ page: "chat", id: "c/9 x", at })), at).toEqual({ page: "chat", id: "c/9 x", at });
+    }
+    // no message, or an empty one, is the chat as before; an earlier chat keeps its id
+    for (const h of ["#/chat?at=", "#/chat?other=1"]) expect(parseHash(h), h).toEqual({ page: "chat" });
+    expect(parseHash("#/chat/c9?")).toEqual({ page: "chat", id: "c9" });
+    expect(parseHash("#/chat/c9?at=")).toEqual({ page: "chat", id: "c9" });
+    // an item belongs to the chat you write in: an earlier chat's address has none
+    expect(parseHash("#/chat/c9?item=a&at=m41")).toEqual({ page: "chat", id: "c9", at: "m41" });
+    expect(parseHash("#/chat?item=a&at=m41")).toEqual({ page: "chat", item: "a", at: "m41" });
+    // without at, the addresses are as before
+    expect(href({ page: "chat" })).toBe("#/chat");
+    expect(href({ page: "chat", id: "c9" })).toBe("#/chat/c9");
+    expect(parseHash("#/chats")).toEqual({ page: "chats" });
+  });
 });
 
 describe("chat archive (GA-46)", () => {

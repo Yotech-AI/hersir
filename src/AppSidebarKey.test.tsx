@@ -281,6 +281,22 @@ describe("Search and New task keep their keys, without a row or a button (HT-24)
     expect(named("CommandPalette")[0]!.props.open).toBe(true);
     expect(closed()).toBe(false);
   });
+  // HT-28 QA: the search icon in the chat's top bar sends lib/palette's SEARCH_EVENT; App opens the same search on it
+  it("the search icon's event opens Search as Ctrl+K does, and Ctrl+K closes it again (HT-28)", async () => {
+    const { SEARCH_EVENT } = await import("./lib/palette");
+    start({ page: "chat" });
+    expect(named("CommandPalette")[0]!.props.open).toBe(false);
+    const on = h.listeners.get(SEARCH_EVENT);
+    expect(on, "App listens for the search icon's event").toBeTypeOf("function");
+    on!({ type: SEARCH_EVENT });
+    render();
+    expect(named("CommandPalette")[0]!.props.open).toBe(true);
+    on!({ type: SEARCH_EVENT });
+    render();
+    expect(named("CommandPalette")[0]!.props.open, "a second click leaves it open").toBe(true);
+    press({ ctrlKey: true, key: "k", code: "KeyK" });
+    expect(named("CommandPalette")[0]!.props.open).toBe(false);
+  });
   it("N opens New task with the sidebar closed, and with it open", () => {
     start();
     expect(named("DrawerHost")[0]!.props.request).toBeNull();
