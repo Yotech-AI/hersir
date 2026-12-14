@@ -1,10 +1,10 @@
 // The Editor page (GA-113, F2 of the Code Editor; research §5.2, design design/code-editor/editor.html §3, §4, §7):
 // #/editor/<folder>. The top bar is the folder's (breadcrumbs, branch and how many files changed, Open in), on the
-// background. Under it the page is islands (GA-293, design/islands: Editor), island-gap apart: the file tree or search in
-// the folder, and the code island: the open files as tabs in its header; under them at most one bar about the folder
+// page's bg. Under it the page is three panes on one flat surface, split by 1px lines (GA-293 drew them as islands; HT-38):
+// the file tree or search in the folder, and the code: the open files as tabs in its header; under them at most one bar about the folder
 // (read-only, a card that isn't yours, the card bar of your card by hand and where Hand over sent it, GA-115) and at most
 // one about the open file (changed on disk, read-only, couldn't save); the code; the status bar, the open file's, at its
-// bottom. The terminal panel is an island under the code island.
+// bottom. The terminal panel is under the code, the line between them its drag handle.
 // Outside changes (research §5.3): every 3 seconds the open files' versions (an untouched tab reloads, a tab with changes
 // here offers Reload and Keep mine); every 10 seconds and when the window gets the focus, git's status; on the focus also
 // the tree's open folders. A focus 5 seconds or less after the last refresh leaves it alone (GA-177). No file watcher.
