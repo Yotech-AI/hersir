@@ -4,7 +4,7 @@
 // check_start_secs in crates/gizai-core/src/screenshots.rs, read here as text), so the form and the backend agree.
 import { describe, expect, it } from "vitest";
 import coreShotsRs from "../../crates/gizai-core/src/screenshots.rs?raw";
-import mcpServersRs from "../../crates/gizai-core/src/mcp_servers.rs?raw";
+import cliToolsRs from "../../crates/gizai-core/src/cli_tools.rs?raw";
 import {
   cardShotsHint, checkLimits, checkProjectShots, defaultProjectShots, HEIGHT, KNOWN_SIZES, LIMITS, limitsProblem, nextSize, portBlocks,
   PORTS_PER_RUN, projectShotsFrom, projectShotsProblem, screenshotsDefault, shownNumber, SIZE_NAME_CHARS, SIZES, sizeName, START_SECS, typedNumber,
@@ -194,7 +194,8 @@ describe("the agent's Take screenshots of what it built", () => {
   it("is on by default for the Frontend, Design and QA agents and off for the rest, as the backend's screenshots_default", () => {
     expect(["frontend", "design", "qa"].map(screenshotsDefault)).toEqual([true, true, true]);
     expect(["backend", "devops", "lead", "agent", "", "Frontend"].map(screenshotsDefault)).toEqual([false, false, false, false, false, false]);
-    expect(mcpServersRs).toMatch(/pub fn screenshots_default\(role: &str\) -> bool \{\s*matches!\(role, "frontend" \| "design" \| "qa"\)/);
+    // HT-20: it moved with the CLI tools from mcp_servers.rs to cli_tools.rs
+    expect(cliToolsRs).toMatch(/pub fn screenshots_default\(role: &str\) -> bool \{\s*matches!\(role, "frontend" \| "design" \| "qa"\)/);
   });
 });
 

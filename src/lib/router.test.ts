@@ -125,18 +125,20 @@ describe("chat archive (GA-46)", () => {
 });
 
 describe("Settings tabs (GA-42)", () => {
-  it("opens a tab from #/settings/<tab>, for each of the seven tabs (GA-360 added Hersir Cloud, #/settings/cloud)", () => {
-    for (const tab of ["general", "appearance", "notifications", "agents", "mcp", "github", "cloud"])
+  it("opens a tab from #/settings/<tab>, for each of the six tabs (GA-360 added Hersir Cloud, #/settings/cloud; HT-20 took MCP servers out)", () => {
+    for (const tab of ["general", "appearance", "notifications", "agents", "github", "cloud"])
       expect(parseHash(`#/settings/${tab}`)).toEqual({ page: "settings", id: tab });
   });
   it("lists the tabs in the order Settings shows them", () => {
-    expect(SETTINGS_TABS).toEqual(["general", "appearance", "notifications", "agents", "mcp", "github", "cloud"]);
+    expect(SETTINGS_TABS).toEqual(["general", "appearance", "notifications", "agents", "github", "cloud"]);
   });
   it("opens General (no tab) for #/settings, and for a tab it doesn't know", () => {
     expect(parseHash("#/settings")).toEqual({ page: "settings" });
     expect(parseHash("#/settings/")).toEqual({ page: "settings" });
     expect(parseHash("#/settings/nope")).toEqual({ page: "settings" });
     expect(parseHash("#/settings/Appearance")).toEqual({ page: "settings" });
+    // HT-20: the MCP servers tab is gone, so an old link to it opens General
+    expect(parseHash("#/settings/mcp")).toEqual({ page: "settings" });
   });
   it("round-trips a tab through href, the link a page or notice uses", () => {
     expect(href({ page: "settings", id: "appearance" })).toBe("#/settings/appearance");
