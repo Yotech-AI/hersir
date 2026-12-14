@@ -154,9 +154,9 @@ pub(crate) fn chat_agent_in(c: &rusqlite::Connection) -> Result<Option<Member>> 
                              ORDER BY g.updated_at DESC LIMIT 1"), [], member_row).optional()?)
 }
 
-/// GA-418: whether the Chief (`chat_agent`) has After the Chief uses a tool from outside Hersir on Auto (agent form → Tools,
-/// `CliTools::outside_auto`): then nothing waits for your OK because of such a tool, in any chat. False without a Chief, and
-/// on Ask for my OK, the default.
+/// GA-418: whether the Chief (`chat_agent`) has After the Chief uses a tool from outside Hersir on Auto (agent form →
+/// Permissions since HT-20, `CliTools::outside_auto`): then nothing waits for your OK because of such a tool, in any chat.
+/// False without a Chief, and on Ask for my OK, the default.
 pub fn outside_auto(db: &Db) -> Result<bool> {
     db.read(outside_auto_in)
 }

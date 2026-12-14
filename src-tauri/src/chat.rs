@@ -358,8 +358,8 @@ pub fn used_outside(st: &AppState, thread_id: &str) -> Option<String> {
     Some(st.chat.outside.lock().unwrap().entry(thread_id.to_string()).or_insert(tool).clone())
 }
 
-/// GA-418: whether the Chief has After the Chief uses a tool from outside Hersir on Auto (agent form → Tools,
-/// `team::outside_auto`). Then nothing waits for the user's OK because of such a tool, in any chat: `tools::Cx::outside`
+/// GA-418: whether the Chief has After the Chief uses a tool from outside Hersir on Auto (agent form → Permissions since
+/// HT-20, `team::outside_auto`). Then nothing waits for the user's OK because of such a tool, in any chat: `tools::Cx::outside`
 /// finds none, so the Chief's calls run at once and no card goes on the hold that waits for the user's OK; a chat that uses
 /// one is still marked, without a note (`mark_outside`), and every chat shows as unmarked (`outside_tool` None); the
 /// Chief's prompt leaves out its line on such tools (`system_prompt`). Read at each call, so a change counts at once: back on Ask for my OK, the chats marked before or meanwhile wait again. Ask when it

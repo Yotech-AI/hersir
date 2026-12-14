@@ -1507,13 +1507,13 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     } else {
         agent.allowed_tools.clone()
     };
-    // Web search, fetching pages and the CLI's other tools come only from their switches (agent form → Tools), never from the
-    // allowed commands, whoever put them there: with a switch off, the tool is absent.
+    // Web search, fetching pages and the CLI's other tools come only from their switches (as saved: HT-20 took them out of the
+    // agent form), never from the allowed commands, whoever put them there: with a switch off, the tool is absent.
     let (allowed_tools, by_switch): (Vec<String>, Vec<String>) =
         allowed_tools.into_iter().partition(|t| !gizai_agents::tool_catalog::only_by_switch(t));
     if !by_switch.is_empty() {
-        notes.push(format!("Left out of {}'s allowed commands: {}. Web search, fetching pages and the CLI's other tools come only from \
-                            their switches (agent form → Tools).", agent.name, by_switch.join(", ")));
+        notes.push(format!("Left out of {}'s allowed commands: {}. Web search, fetching pages and the CLI's other tools aren't allowed \
+                            commands.", agent.name, by_switch.join(", ")));
     }
     // GA-262: an entry saved before each had to be one rule, like `Bash(ls:*) Bash(*)`, never reaches the CLI: it would read
     // it as more than one rule.
@@ -1546,10 +1546,10 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     // GA-182: the agent's browser (with its take_screenshot on) came with its MCP servers, on Claude Code only. HT-19: so no
     // run has Hersir's browser now, and no run gets the Screenshots section.
     let browser_in_run = false;
-    // The agent's Web switches (agent form → Tools), as far as Codex and Gemini take them; Claude Code goes by your settings.
+    // The agent's Web switches as saved, as far as Codex and Gemini take them; Claude Code goes by your settings.
     let (web, web_notes) = if claude { (agent_cli::WebTools::default(), vec![]) } else { web_for_run(&agent, spec.kind, &cli.name) };
     notes.extend(web_notes);
-    // Slash commands and skills (agent form → Tools → Built-in tools) were for Claude Code only, which has yours now: on
+    // Slash commands and skills (the Built-in tools switch, as saved) were for Claude Code only, which has yours now: on
     // another CLI the run goes without them, and its log says why.
     if !claude && agent.cli_tools.slash_commands && let Some(why) = gizai_agents::tool_catalog::slash_support(spec.kind) {
         notes.push(format!("{} runs on {}, so this run goes without slash commands and skills: {why}", agent.name, cli.name));
@@ -1832,7 +1832,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     Ok((run_id, done))
 }
 
-/// The Web switches a run of `agent` on a CLI of `kind` gets, and a note for each it can't take (agent form → Tools → Web).
+/// The Web switches a run of `agent` on a CLI of `kind` gets, as saved, and a note for each it can't take.
 pub(crate) fn web_for_run(agent: &team::Member, kind: Kind, cli_name: &str) -> (agent_cli::WebTools, Vec<String>) {
     let t = &agent.cli_tools;
     let (search, fetch, domains) = gizai_agents::tool_catalog::web_support(kind);

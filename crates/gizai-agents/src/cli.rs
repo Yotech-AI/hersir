@@ -99,7 +99,7 @@ pub struct TaskRun {
     pub mcp_config: Option<PathBuf>,
     /// Was Claude Code's list of more tools to refuse (the MCP tools switched off). HT-19: every CLI ignores it.
     pub disallowed_tools: Vec<String>,
-    /// The agent's Web switches (agent form → Tools → Web), in Codex's and Gemini's own terms (`task_exec`). HT-19:
+    /// The agent's Web switches as saved, in Codex's and Gemini's own terms (`task_exec`). HT-19:
     /// Claude Code goes by your settings.
     pub web: WebTools,
     /// Was the agent's Slash commands and skills switch on Claude Code. HT-19: a Claude Code run has your skills and
