@@ -13,10 +13,12 @@
 // - HT-41 (Figma frame 02): the tab's icon is a folder. Each block is raised, a 1px line, radius 10, 8 apart; its head row
 //   has the CLI's badge, the model and the chevron at the right; a row's column is a chip in its column's colour (In
 //   progress accent, Testing violet, Review success); the newest step sits in a sunk strip; the foot's Usage has a ›.
+// - HT-48: under its head, a line for the project's Coordinator ("Coordinator idle", "Coordinator working on: <the request's
+//   first line>", "Coordinator waits for you"), kept live, with Open: its conversation in a side panel tab (CoordinatorChat.tsx).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Folder, Square, X } from "lucide-react";
 import { getTeam, listRuns, listTasks, listTeams, statusBar, stopRun, workBetween } from "../../api";
-import type { Member, ProjectStatus, Task, WorkflowState } from "../../types";
+import type { CoordinatorState, Member, ProjectStatus, Task, WorkflowState } from "../../types";
 import { go, href } from "../../router";
 import { useData } from "../../lib/useData";
 import { useLiveRuns } from "../../lib/useLiveRuns";
@@ -31,7 +33,8 @@ import {
   blockCards, blockState, boardColumnOrder, idleLine, newestLine, rowAgent, runFoot, stepTime, todayRange, todayText, type Step,
 } from "../../lib/chatProjects";
 import { stepsOf, useRunSteps } from "../../lib/runSteps";
-import { openCardTab, openProjectIn, PROJECTS_TAB, showSideTab, tabKey, useProjectOpened } from "../../lib/chatSide";
+import { openCardTab, openCoordinatorTab, openProjectIn, PROJECTS_TAB, showSideTab, tabKey, useProjectOpened } from "../../lib/chatSide";
+import { coordinatorLine, coordinatorName, useCoordinators } from "../../lib/coordinators";
 
 const KEY = tabKey({ kind: "projects", id: PROJECTS_TAB });
 
@@ -84,6 +87,8 @@ export function ChatProjectsBody() {
   const drawer = useDrawer();
   const runIds = useMemo(() => live.map((r) => r.runId), [live]);
   useRunSteps(runIds);
+  const coordinators = useCoordinators();
+  const coordinatorOf = useMemo(() => new Map((coordinators ?? []).map((c) => [c.projectId, c])), [coordinators]);
 
   const all = tasks ?? [];
   const list = status ?? [];
@@ -101,7 +106,7 @@ export function ChatProjectsBody() {
         )}
         {list.map((s) => (
           <ProjectBlock key={s.project.id} s={s} cards={blockCards(all, s.project.id, columnOrder)} tasks={all} now={now} open={opened === s.project.id}
-            liveOf={liveOf} agents={agents} />
+            liveOf={liveOf} agents={agents} coordinator={coordinatorOf.get(s.project.id) ?? null} />
         ))}
       </div>
       <TodayFoot />
@@ -112,8 +117,8 @@ export function ChatProjectsBody() {
 type LiveOf = Map<string, { runId: string; taskId: string; agentId: string }>;
 
 /** One project's block; `open`: its log shows. */
-function ProjectBlock({ s, cards, tasks, now, open, liveOf, agents }: {
-  s: ProjectStatus; cards: Task[]; tasks: Task[]; now: number; open: boolean; liveOf: LiveOf; agents: Map<string, Member>;
+function ProjectBlock({ s, cards, tasks, now, open, liveOf, agents, coordinator }: {
+  s: ProjectStatus; cards: Task[]; tasks: Task[]; now: number; open: boolean; liveOf: LiveOf; agents: Map<string, Member>; coordinator: CoordinatorState | null;
 }) {
   const running = isRunning(s);
   const model = modelText(s);
@@ -148,6 +153,7 @@ function ProjectBlock({ s, cards, tasks, now, open, liveOf, agents }: {
         {running && model && <span className="pj-model">{model}</span>}
         {open ? <ChevronDown className="icon" /> : <ChevronRight className="icon" />}
       </button>
+      {coordinator && <CoordinatorRow c={coordinator} />}
       {cards.length > 0 && (
         <ul className="pj-cards">
           {cards.map((t) => (
@@ -161,6 +167,18 @@ function ProjectBlock({ s, cards, tasks, now, open, liveOf, agents }: {
       )}
       {open && chosen && <CardLog t={chosen} live={liveOf.get(chosen.id) ?? null} agents={agents} />}
     </section>
+  );
+}
+
+/** HT-48: the project's Coordinator: what it does now, and Open, which shows its conversation in a side panel tab. */
+function CoordinatorRow({ c }: { c: CoordinatorState }) {
+  const line = coordinatorLine(c);
+  return (
+    <div className={`pj-coord t-small ${c.state}`}>
+      <span className="what" title={line}>{line}</span>
+      <button type="button" className="btn ghost sm" onClick={() => openCoordinatorTab(c.key)} title={`${coordinatorName(c.key)}'s conversation beside the chat`}
+        aria-label={`Open ${coordinatorName(c.key)}`}>Open</button>
+    </div>
   );
 }
 

@@ -113,7 +113,15 @@ export function toolCard(m: ChatMessage): ToolCard {
   return { verb: done, label: fromInput, state: "ok" };
 }
 
-export type Group = { side: "user" | "agent" | "system"; key: string; at: number; author?: string | null; items: ChatMessage[] };
+/** HT-48: `coordinator`, the key of the project whose Coordinator wrote the group (its answer in the main chat and the blocks
+ *  under it, HT-45); left out for the Chief's own answers and yours. */
+export type Group = { side: "user" | "agent" | "system"; key: string; at: number; author?: string | null; items: ChatMessage[]; coordinator?: string };
+
+/** HT-45: the key of the project whose Coordinator wrote a message of the main chat (its answer, the blocks under it, a note),
+ *  from its meta (`{"kind": "coordinator", "project": "<KEY>", "thread": "<id>"}`); null for the Chief's own and yours. */
+export function coordinatorKey(meta: ChatNoteMeta | null | undefined): string | null {
+  return meta?.kind === "coordinator" && typeof meta.project === "string" && meta.project ? meta.project : null;
+}
 
 const QUIET_MS = 5 * 60_000;
 
@@ -140,10 +148,12 @@ export function groupMessages(msgs: ChatMessage[]): Group[] {
   const out: Group[] = [];
   for (const m of msgs) {
     const side: Group["side"] = m.role === "user" ? "user" : m.role === "system" ? "system" : "agent";
+    // HT-48: a Coordinator's answer is a group of its own, never part of the Chief's answer before or after it
+    const coordinator = side === "agent" ? coordinatorKey(m.meta) ?? undefined : undefined;
     const last = out[out.length - 1];
     const lastAt = last?.items[last.items.length - 1].createdAt ?? 0;
-    if (last && last.side === side && side !== "system" && m.createdAt - lastAt <= QUIET_MS && sameDay(m.createdAt, lastAt)) last.items.push(m);
-    else out.push({ side, key: m.id, at: m.createdAt, author: m.authorName, items: [m] });
+    if (last && last.side === side && side !== "system" && last.coordinator === coordinator && m.createdAt - lastAt <= QUIET_MS && sameDay(m.createdAt, lastAt)) last.items.push(m);
+    else out.push({ side, key: m.id, at: m.createdAt, author: m.authorName, items: [m], ...(coordinator ? { coordinator } : {}) });
   }
   return out;
 }

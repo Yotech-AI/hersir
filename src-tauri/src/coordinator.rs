@@ -183,12 +183,17 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, project: &Project) ->
 pub struct CoordinatorState {
     pub project_id: String,
     pub key: String,
+    /// The project's colour, for the dot beside its Coordinator's answers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     /// "<KEY> Coordinator", or the name it was given.
     pub name: String,
     /// Its own thread; None until it got its first message.
     pub thread_id: Option<String>,
     /// idle | working | waits
     pub state: String,
+    /// A turn runs in its thread now (also while something of it waits for you).
+    pub working: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
     pub handed: bool,
@@ -218,7 +223,8 @@ pub fn states(st: &AppState) -> Result<Vec<CoordinatorState>, String> {
         };
         let handed = last.as_ref().is_some_and(|(_, meta)| coordinator::is_handed(meta.as_ref()));
         let request = last.map(|(body, _)| coordinator::request_line(&body)).filter(|l| !l.is_empty());
-        out.push(CoordinatorState { project_id: p.id, key: p.key, name: agent.name, thread_id, state: state.into(), request, handed });
+        out.push(CoordinatorState { project_id: p.id, key: p.key, color: p.color.filter(|c| !c.is_empty()), name: agent.name, thread_id, state: state.into(),
+                                  working, request, handed });
     }
     Ok(out)
 }

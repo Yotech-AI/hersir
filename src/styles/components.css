@@ -603,6 +603,15 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .chat-working { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: 13px; line-height: 19px; }
 .chat-working-mark { display: flex; flex: none; color: var(--accent); }
 .chat-working-mark svg { display: block; width: 14px; height: 14px; }
+/* HT-48: the head over a Coordinator's answer in the main chat: its project's colour dot and "HT Coordinator", quiet, a
+   button that opens its conversation beside the chat */
+.coord-head { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; margin: 0 0 -2px -6px; padding: 2px 6px; border: 0;
+  border-radius: var(--radius-s); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.coord-head:hover { background: var(--hover); color: var(--text); }
+.coord-head:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.coord-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+/* HT-48: "HT Coordinator is working…" under the Chief's answer, as "The Chief is answering" */
+.chat-working.coord-working { margin: 0 0 18px; }
 .chat-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto 18px; max-width: 600px; font-size: var(--fs-sm); color: var(--text-3); text-align: center; }
 .chat-note.bad { color: var(--danger); }
 /* Open in terminal under a Chief answer that asks you to run commands (GA-279): quiet buttons right under the message, their

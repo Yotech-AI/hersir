@@ -3,6 +3,8 @@
 // GA-12, Open board, Open in Editor and Open in terminal (GA-279's), each opening in the chat's side island.
 // HT-39 (Figma frame 01): your message is a bubble with no line, label or time; the Chief's answer has no avatar, name or
 // indent and runs the column's width, with one quiet row under it: Copy (the answer's text) and the time.
+// HT-48: a Coordinator's answer (HT-45) has a small head: its project's colour dot and "HT Coordinator"; a click opens its
+// conversation beside the chat. The Chief's own answers have none.
 import { memo, useMemo, useState } from "react";
 import { Check, ChevronRight, CircleAlert, Clock, Copy, Info } from "lucide-react";
 import { openFile } from "../../api";
@@ -18,6 +20,8 @@ import { linkedCards } from "../../lib/chatOpen";
 import { AnswerRow } from "./AnswerRow";
 import { CardsMade, PullRows } from "./ChatBlocks";
 import { ProgressBlock } from "./ProgressBlock";
+import { coordinatorName, useCoordinators } from "../../lib/coordinators";
+import { openCoordinatorTab } from "../../lib/chatSide";
 
 /** The files added to a message you sent (or queued): each opens with the system's app. */
 export function MessageFiles({ files }: { files?: FileRow[] | null }) {
@@ -128,8 +132,9 @@ function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNod
   const parts = useMemo(() => foldCardsMade(g.items), [g.items]);
   const linked = useMemo(() => linkedCards(g.items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").join("\n")), [g.items]);
   return (
-    <div className="chat-group agent">
+    <div className={`chat-group agent${g.coordinator ? " coordinator" : ""}`}>
       <div className="chat-body">
+        {g.coordinator && <CoordinatorHead projectKey={g.coordinator} />}
         {parts.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
           : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} /> : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} />)}
         {live}
@@ -139,6 +144,18 @@ function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNod
         {after}
       </div>
     </div>
+  );
+}
+
+/** HT-48: the head over a Coordinator's answer in the main chat: its project's colour dot and "HT Coordinator". A click opens
+ *  its conversation in a side panel tab. */
+function CoordinatorHead({ projectKey }: { projectKey: string }) {
+  const color = useCoordinators()?.find((c) => c.key === projectKey)?.color;
+  const name = coordinatorName(projectKey);
+  return (
+    <button type="button" className="coord-head" onClick={() => openCoordinatorTab(projectKey)} title={`Open ${name}'s conversation beside the chat`}>
+      <span className="coord-dot" aria-hidden style={color ? { background: color } : undefined} />{name}
+    </button>
   );
 }
 
