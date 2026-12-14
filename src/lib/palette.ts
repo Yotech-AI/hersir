@@ -29,6 +29,13 @@ export function searchItems(query: string, items: PaletteItem[], limit = 30): Pa
 export const SEARCH_EVENT = "hersir:search";
 /** Opens the search (the search icon in the chat's top bar). */
 export const openSearch = () => { window.dispatchEvent(new Event(SEARCH_EVENT)); };
+/** The event a search hit sends as it shows its message (its id the detail): when the address names that message already,
+ *  it doesn't change, so the chat shows the message again on this event. */
+export const SHOW_MESSAGE_EVENT = "hersir:show-message";
+/** Says the chat is to show message `id` again (Enter on the hit the chat opened at before). */
+export function showMessageAgain(id: string) {
+  if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent(SHOW_MESSAGE_EVENT, { detail: id }));
+}
 
 // ---------- what the host's search found ----------
 
@@ -66,6 +73,22 @@ export function scopeChip(scope: SearchScope, counts: SearchResults["counts"] | 
   if (scope === "all") return { label: "Everything", count: null };
   const key = scope === "pull_requests" ? "pullRequests" : scope;
   return { label: GROUP_NAME[scope], count: counts ? counts[key] ?? 0 : null };
+}
+
+/** The most hits the host gives a group (src/api.ts search, HT-27); 20 when no limit is asked for. */
+export const HOST_LIMIT = 20;
+export const HOST_LIMIT_MAX = 200;
+/** How many hits to ask for in one scope, with `count` hits known there: null (the host's 20) when that is enough, else all
+ *  of them, at most HOST_LIMIT_MAX. */
+export const scopeLimit = (count: number | null | undefined): number | null =>
+  typeof count === "number" && count > HOST_LIMIT ? Math.min(count, HOST_LIMIT_MAX) : null;
+/** In one scope with more hits than the host gave (over HOST_LIMIT_MAX): the line under them. */
+export function moreThanShown(results: SearchResults | null | undefined, scope: SearchScope): string | null {
+  if (scope === "all" || !Array.isArray(results?.groups)) return null;
+  const g = results!.groups.find((x) => x && x.scope === scope);
+  if (!g || !Array.isArray(g.hits) || g.total <= g.hits.length) return null;
+  const n = (x: number) => x.toLocaleString("en-GB");
+  return `The first ${n(g.hits.length)} of ${n(g.total)} ${GROUP_NAME[scope].toLowerCase()}. Type more words to find the others.`;
 }
 
 /** How many hits of a group Everything shows; the rest are a row that shows the group alone. */

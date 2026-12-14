@@ -7,11 +7,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listClients, listProjects, listTasks, memoryNotes, search } from "../api";
 import { go } from "../router";
-import { enterSays, hitSections, itemSections, markParts, scopeChip, SCOPES, searchedLine, searchItems, whenLabel,
+import { enterSays, hitSections, itemSections, markParts, moreThanShown, scopeChip, scopeLimit, SCOPES, searchedLine, searchItems,
+  showMessageAgain, whenLabel,
   type PaletteItem, type Row, type Section } from "../lib/palette";
 import { Building2, ChevronDown, FileText, FolderKanban, GitPullRequest, ListTodo, Paperclip, Search, SquarePen, SquareKanban, type LucideIcon } from "lucide-react";
 import { folderOf, titleOf } from "../lib/memory";
-import { openCardTab } from "../lib/chatSide";
+import { chatNow, NO_CHAT, openCardTab, toTheChatYouWriteIn } from "../lib/chatSide";
 import { isWebApp } from "../lib/webApp";
 import type { Project, SearchMatch, SearchResults, SearchScope } from "../types";
 
@@ -76,16 +77,23 @@ function HitRow({ hit }: { hit: SearchMatch }) {
   );
 }
 
-/** Opens a card beside the chat, in a Card tab; the web app has no side panel, so there the card's own address. */
+/** Opens a card beside the chat, in a Card tab; the web app has no side panel, so there the card's own address. On a chat
+ *  (the one you write in, or an earlier one you read) it opens beside it; from another page it goes to the chat you write in
+ *  and opens there, once the Chat page shows that chat (lib/chatSide toTheChatYouWriteIn), not beside the chat shown last. */
 function openCard(identifier: string) {
   if (isWebApp()) { go({ page: "task", id: identifier }); return; }
-  if (!/^#\/?chat\b/.test(window.location.hash)) go({ page: "chat" });
+  const onChat = /^#\/?chat\b/.test(window.location.hash);
+  // on the chat you write in while the page doesn't know it yet, it waits for it too
+  if (!onChat || chatNow() === NO_CHAT) toTheChatYouWriteIn();
+  if (!onChat) go({ page: "chat" });
   openCardTab(identifier);
 }
 
 /** A message in its chat: the chat you write in, or an earlier one (read only), opened at it and marked. */
 function showMessage(id: string, threadId: string | null, earlier: boolean) {
   go(earlier && threadId ? { page: "chat", id: threadId, at: id } : { page: "chat", at: id });
+  // the address may name it already (the same hit again): then it doesn't change, and the chat shows it again on this
+  showMessageAgain(id);
 }
 
 export function CommandPalette({ open, onClose, onNewTask }: { open: boolean; onClose: () => void; onNewTask: () => void }) {
@@ -94,6 +102,8 @@ export function CommandPalette({ open, onClose, onNewTask }: { open: boolean; on
   const [projects, setProjects] = useState<Project[]>([]);
   const [scope, setScope] = useState<SearchScope>("all");
   const [project, setProject] = useState<string | null>(null);
+  // how many hits one scope asks for: null for the host's 20, else as many as its chip counts (at most 200)
+  const [limit, setLimit] = useState<number | null>(null);
   // what the host found for `for` (the query, scope and project it was asked with); kept while the next one is on its way
   const [found, setFound] = useState<{ for: string; results: SearchResults | null; error: string | null } | null>(null);
   const [sel, setSel] = useState(0);
@@ -102,7 +112,7 @@ export function CommandPalette({ open, onClose, onNewTask }: { open: boolean; on
 
   useEffect(() => {
     if (!open) return;
-    setQuery(""); setSel(0); setScope("all"); setProject(null); setFound(null);
+    setQuery(""); setSel(0); setScope("all"); setProject(null); setLimit(null); setFound(null);
     input.current?.focus();
     // Memory notes (GA-68) by title, found by their folder too; a note that can't be listed leaves the rest.
     Promise.all([listTasks({ openOnly: false }), listProjects(), listClients(), memoryNotes().catch(() => [])]).then(([t, p, c, n]) => {
@@ -119,12 +129,13 @@ export function CommandPalette({ open, onClose, onNewTask }: { open: boolean; on
   }, [open]);
 
   // The host is asked once typing rests; an answer to an older question is left out.
-  const asked = query.trim() ? JSON.stringify([query.trim(), scope, project]) : "";
+  const ask = scope === "all" ? null : limit;
+  const asked = query.trim() ? JSON.stringify([query.trim(), scope, project, ask]) : "";
   useEffect(() => {
     if (!open || !asked) return;
     let live = true;
     const t = setTimeout(() => {
-      search(query.trim(), scope, project).then((results) => { if (live) setFound({ for: asked, results, error: null }); })
+      (ask ? search(query.trim(), scope, project, ask) : search(query.trim(), scope, project)).then((results) => { if (live) setFound({ for: asked, results, error: null }); })
         .catch((e) => { if (live) setFound({ for: asked, results: null, error: String(e) }); });
     }, REST_MS);
     return () => { live = false; clearTimeout(t); };
@@ -143,6 +154,14 @@ export function CommandPalette({ open, onClose, onNewTask }: { open: boolean; on
   const counts = found?.results?.counts ?? null;
   const searched = found?.results && typeof found.results.messagesSearched === "number" ? found.results.messagesSearched : null;
   const waiting = !!asked && found?.for !== asked;
+  // In one scope the chip counts more hits than the host gave (a new query or project there): ask again for all of them.
+  useEffect(() => {
+    if (scope === "all" || !found?.results || found.for !== asked) return;
+    const g = Array.isArray(found.results.groups) ? found.results.groups.find((x) => x && x.scope === scope) : undefined;
+    const want = g && g.total > g.hits.length ? scopeLimit(g.total) : null;
+    if (want && want > (limit ?? 0) && want > g!.hits.length) setLimit(want);
+  }, [found]); // eslint-disable-line react-hooks/exhaustive-deps
+  const notAll = asked && found?.for === asked && !found.error ? moreThanShown(found.results, scope) : null;
 
   useEffect(() => { setSel(0); }, [asked]);
   useEffect(() => {
@@ -153,7 +172,7 @@ export function CommandPalette({ open, onClose, onNewTask }: { open: boolean; on
 
   const choose = (row: Row | undefined) => {
     if (!row) return;
-    if (row.kind === "more") { setScope(row.scope); input.current?.focus(); return; }
+    if (row.kind === "more") { setLimit(scopeLimit(row.total)); setScope(row.scope); input.current?.focus(); return; }
     onClose();
     if (row.kind === "item") {
       const it = row.item;
@@ -170,7 +189,10 @@ export function CommandPalette({ open, onClose, onNewTask }: { open: boolean; on
     else if (h.identifier) openCard(h.identifier);
   };
 
-  const pickScope = (s: SearchScope) => { setScope(s); setSel(0); input.current?.focus(); };
+  const pickScope = (s: SearchScope) => {
+    setLimit(s === "all" ? null : scopeLimit(scopeChip(s, asked ? counts : null).count));
+    setScope(s); setSel(0); input.current?.focus();
+  };
   let index = -1;
   const projectName = projects.find((p) => p.id === project)?.name;
 
@@ -230,6 +252,7 @@ export function CommandPalette({ open, onClose, onNewTask }: { open: boolean; on
               })}
             </div>
           ))}
+          {notAll && <div className="pal-empty">{notAll}</div>}
         </div>
         <div className="pal-foot">
           <span>↑↓ to move · {enterSays(rows[sel])} · Esc closes</span>

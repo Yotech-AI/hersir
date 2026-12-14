@@ -28,6 +28,7 @@ import { useWaitingItems } from "../../lib/waiting";
 import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
 import { useChat } from "./useChat";
+import { SHOW_MESSAGE_EVENT } from "../../lib/palette";
 import { useWorkspace } from "../../lib/hosts";
 import { usePhoneLayout } from "../phone/usePhone";
 import { PhoneAttach } from "../phone/PhoneAttach";
@@ -398,6 +399,18 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   // scrolling on from there stays yours. HT-28: and at a search hit's message, the same way; a search hit isn't left at the
   // chat's end, so it shows at the top with what came after it under it.
   const openedAt = useRef<string | null>(null);
+  // HT-28: Enter on the search hit the address names already: the address doesn't change, so the chat goes to it again
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    if (!shownAt) return;
+    const on = (e: Event) => {
+      if ((e as CustomEvent<unknown>).detail !== shownAt) return;
+      openedAt.current = null;
+      setAgain((n) => n + 1);
+    };
+    window.addEventListener(SHOW_MESSAGE_EVENT, on);
+    return () => window.removeEventListener(SHOW_MESSAGE_EVENT, on);
+  }, [shownAt]);
   useLayoutEffect(() => {
     if (!target || openedAt.current === target) return;
     const at = groups.findIndex((g) => g.items.some((m) => m.id === target));
@@ -407,7 +420,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     anchor.current = null;
     pinned.current = false;
     virt.scrollToIndex(at, { align: "start" });
-  }, [target, groups]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [target, groups, again]); // eslint-disable-line react-hooks/exhaustive-deps
   // HT-9: asked before the messages shown, in a long chat: the ones before them come, a page at a time, until it is among
   // them. Once for each first message shown, so a page that couldn't come isn't asked for over and over. HT-28: a search
   // hit can be months back, so it asks for the most a page holds (500) at a time.
