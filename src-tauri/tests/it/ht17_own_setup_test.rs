@@ -182,10 +182,10 @@ async fn the_chiefs_command_line_holds_none_of_hersirs_rules_and_its_mcp_config_
     let call = t.calls().pop().unwrap();
     assert_own_setup(&call, "the Chief's first turn");
     let argv = argv_of(&call);
-    // its folder only read: added, with Edit and Write refused there
+    // HT-46: the Chief's chat turn reads no folder: its folder isn't added, and no rule names it
     let real = out.canonicalize().unwrap().display().to_string();
-    assert_eq!(flag(&argv, "--add-dir"), Some(real.as_str()), "{argv:?}");
-    assert_eq!(argv.iter().find_map(|a| a.strip_prefix("--disallowedTools=")), Some(format!("Edit(/{real}/**),Write(/{real}/**)").as_str()), "{argv:?}");
+    assert_eq!(flag(&argv, "--add-dir"), None, "{argv:?}");
+    assert!(!argv.iter().any(|a| a.contains(&real)), "{argv:?}");
     assert!(chat::messages(&st.db, &thread).unwrap().iter().all(|m| m.role != "system"), "nothing said about otus");
 
     // the next turn resumes its session, on the same setup

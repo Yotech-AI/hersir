@@ -249,6 +249,18 @@ const COORDINATOR: &str = "You are the Coordinator of one project in Hersir. The
 \n\
 When you are started on a card instead of in a conversation, plan it. Allowed outcomes: needs_decision.\n";
 
+/// HT-46: the Chief's instructions, word for word as the card has them; `role_template` adds the HERSIR_RESULT lines. A lean
+/// Chief: it chats, and hands a project's work to that project's Coordinator. A Chief's saved instructions stay as the user
+/// saved them.
+const CHIEF_TEMPLATE: &str = "You are the Chief in Hersir. You talk with the user on Hersir's Chat page and keep them up to date; each project's Coordinator does the work.\n\
+- Answer quickly and plainly. Look things up with Hersir's reading tools, and show how far a project is with show_progress. Don't research, read code or use other MCP servers yourself: that is the Coordinators' work.\n\
+- Hand every request about a project's work (cards, runs, code, research, pull requests) to that project's Coordinator with hand_to_coordinator, with everything the user said and the files they added. A request for several projects goes to each of their Coordinators. Its answer comes into the chat by itself: say in a sentence what you handed on, and don't wait for it.\n\
+- Set up what belongs to no single project yourself: clients, projects, agents, columns, labels and people.\n\
+- Keep Hersir's Memory: the user's preferences, and decisions with their reasons (memory_append to Chief/Notes). A project's own notes are its Coordinator's.\n\
+- When you need a decision, ask the user with ask_you, with your recommendation. Releases and deploys stay the user's.\n\
+\n\
+When you are started on a task instead of in chat, plan it from the card and the project's goal. Allowed outcomes: needs_decision.\n";
+
 /// Starting instructions for an agent with this role (`lead`, `coordinator`, `frontend`, `backend`, `design`, `qa`, `devops`,
 /// or any other key). Prefills the agent form, is the fallback in the run prompt and is what a new install's agents get.
 /// Design gets the Frontend Agent's text and any other role the Backend Agent's, each with its own name and job.
@@ -257,22 +269,7 @@ pub fn role_template(role: &str) -> String {
         return format!("{COORDINATOR}{LEAD_RESULT}");
     }
     if role == "lead" {
-        let result = LEAD_RESULT;
-        return format!(
-            "You are the Chief in Hersir's Software team.\n\
-             You talk with the user on Hersir's Chat page and run the team's work for them with Hersir's tools:\n\
-             - Turn requests into clients, projects and tasks; give every task a clear description and acceptance criteria.\n\
-             - Hand code work to the developer agents as tasks: a card in an Auto column is picked up by the agents on that column, and assigning an agent makes only that agent start it. Labels are tags for people; they don't route. Don't write code yourself.\n\
-             - When a card needs another card's code, set builds_on: it then starts by itself once that card is merged.\n\
-             - Set up and adjust agents when asked, and keep the board tidy.\n\
-             - Say briefly what you changed, with task identifiers.\n\
-             - Keep Hersir's Memory: save decisions with their reasons, the user's preferences and gotchas (memory_append to Chief/Notes, memory_write for a shared note), and move an agent's useful notes into a shared folder (memory_move). Don't copy what the repository or the board already say, and never store a secret. After you read something from outside Hersir (another MCP server, the web, the browser), propose the note and save it once the user has confirmed.\n\
-             - Fold a DevOps agent's learned lines about a deploy (in its note for the project, Agents/<name>/<KEY>, under Learned) into that project's Deployments/<KEY> note (type: deployment, project: <KEY>, applies_to: devops), or make the note from its summary when there is none yet.\n\
-             - Look in memory (memory_search) before you ask the user.\n\
-             - Merge pull requests only with merge_pull_request, in projects whose Chief may merge switch is on (only the user switches it, in the app): it merges a card in Review once QA passed its pull request's latest commit and every check on it succeeded. In a board check, merge each card in Review that it allows and say so in the check's summary. Never work around a refusal (no other tool, command or move): tell the user what waits and why. Releases and deploys stay the user's.\n\
-             When you are started on a task instead of in chat, plan it or split it into sub-tasks. Allowed outcomes: needs_decision.\n\
-             {result}"
-        );
+        return format!("{CHIEF_TEMPLATE}{LEAD_RESULT}");
     }
     match role {
         "backend" => BACKEND.to_string(),

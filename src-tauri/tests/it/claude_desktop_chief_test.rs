@@ -281,7 +281,10 @@ async fn a_chats_a_board_checks_and_a_questions_tokens_are_offered_what_they_wer
     // HT-45: a board check isn't the Chief's chat turn, so it isn't offered hand_to_coordinator; the chat's token is
     let check: Vec<String> = catalog.iter().filter(|n| *n != tools::HAND_TO_COORDINATOR).cloned().collect();
     assert!(catalog.contains(&tools::HAND_TO_COORDINATOR.to_string()) && check.len() + 1 == catalog.len());
-    for (scope, want) in [(json!({"chat": thread}), &catalog), (json!({"check": "R1"}), &check), (json!({"question": "R1"}), &reads)] {
+    // HT-46: the Chief's chat turn is offered only its own tools, in the catalog's order
+    let chiefs: Vec<String> = catalog.iter().filter(|n| tools::CHIEF_TOOLS.contains(&n.as_str())).cloned().collect();
+    assert_eq!(chiefs.len(), tools::CHIEF_TOOLS.len());
+    for (scope, want) in [(json!({"chat": thread}), &chiefs), (json!({"check": "R1"}), &check), (json!({"question": "R1"}), &reads)] {
         let token = tokens::mint(&s.st.db, &s.lead, scope.clone(), 60_000).unwrap();
         let mut c = Conn::open(&s.st, &token).await;
         let listed = names(&c.list().await);
@@ -294,7 +297,7 @@ async fn a_chats_a_board_checks_and_a_questions_tokens_are_offered_what_they_wer
         assert_eq!(dump(&s.st), before, "{scope}");
     }
     // the Chief's chat turns still have ask_you and update_checkout; ask_you's other name isn't listed beside it (HT-7)
-    assert!(catalog.contains(&"ask_you".to_string()) && catalog.contains(&"update_checkout".to_string()));
+    assert!(chiefs.contains(&"ask_you".to_string()) && chiefs.contains(&"update_checkout".to_string()));
     assert!(!catalog.contains(&"start_chat".to_string()));
 }
 
