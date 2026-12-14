@@ -8,11 +8,11 @@ mod data_lock;
 use std::path::{Path, PathBuf};
 
 use gizai_core::clis::Cli;
-use gizai_core::mcp_servers::{self as core_mcp, CliTools};
+use gizai_core::cli_tools::{self as core_tools, CliTools};
 use gizai_core::memory::{self, Who};
 use gizai_core::model::*;
 use gizai_core::{clients, projects, runs as core_runs, settings, tasks, team};
-use gizai_lib::{AppState, mcp_servers as app_mcp, tools};
+use gizai_lib::{AppState, tools};
 use serde_json::{Value, json};
 
 const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
@@ -125,11 +125,11 @@ async fn slash_commands_and_shares_memory_with_side_by_side_in_get_agent_update_
     t.ok("create_agent", json!({"name": "Backend Agent 2", "role": "backend"})).await;
     let (be, be2) = (t.id("Backend Agent"), t.id("Backend Agent 2"));
     let both = |v: &Value| (v["slash_commands"].clone(), v["shares_memory_with"].clone());
-    let slash = || core_mcp::agent_cli_tools(&t.st.db, &be2).unwrap().slash_commands;
+    let slash = || core_tools::agent_cli_tools(&t.st.db, &be2).unwrap().slash_commands;
     assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(false), Value::Null));
 
     // you switch it on in its form → Tools
-    app_mcp::save_cli_tools(&t.st, &be2, CliTools { slash_commands: true, ..Default::default() }).unwrap();
+    gizai_lib::cli_tools::save(&t.st, &be2, CliTools { slash_commands: true, ..Default::default() }).unwrap();
     assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(true), Value::Null));
 
     // update_agent sets Shares memory with by name, and the switch stays on
@@ -142,7 +142,8 @@ async fn slash_commands_and_shares_memory_with_side_by_side_in_get_agent_update_
     for args in [json!({"agent": "Backend Agent 2", "slash_commands": false}),
                  json!({"agent": "Backend Agent 2", "shares_memory_with": "none", "slash_commands": false})] {
         let e = t.call("update_agent", args.clone()).await.unwrap_err();
-        assert!(e.contains("only the user") && e.contains("Nothing changed"), "{args}: {e}");
+        // HT-20: it names no agent form section any more (Tools is gone)
+        assert!(e.contains("can't be switched from chat") && e.ends_with("Nothing changed.") && !e.contains("agent form"), "{args}: {e}");
         assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(true), json!("Backend Agent")), "{args}");
     }
 
@@ -155,7 +156,7 @@ async fn slash_commands_and_shares_memory_with_side_by_side_in_get_agent_update_
     assert_eq!((t.shares("Backend Agent 2"), slash()), (None, true));
     // ... and back in the group, saving its Tools with the switch off keeps Shares memory with
     team::update_agent(&t.st.db, &t.st.you_id, &be2, form(be.as_str())).unwrap();
-    app_mcp::save_cli_tools(&t.st, &be2, CliTools::default()).unwrap();
+    gizai_lib::cli_tools::save(&t.st, &be2, CliTools::default()).unwrap();
     assert_eq!((t.shares("Backend Agent 2"), slash()), (Some(be.clone()), false));
     assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(false), json!("Backend Agent")));
 }

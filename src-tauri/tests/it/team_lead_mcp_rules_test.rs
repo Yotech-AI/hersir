@@ -5,6 +5,7 @@
 //   that act aren't run (GA-102: kept for the user to approve with one click, see pending_actions_test); GA-261: for the
 //   rest of the chat, also in its next messages (see outside_chat_mark_test).
 // - The Team Lead can't switch an agent's MCP servers or their tools, and no tool of its adds, imports or signs in to one.
+//   HT-20: Hersir keeps no MCP servers at all (an agent has your CLI's own); what Hersir had before stays as it was.
 // - Quitting ends the MCP servers a chat answer started (the process side is in gizai-agents' mcp_cleanup_test).
 // - GA-84: memory's writes (memory_write, memory_append, memory_move) are among those tools; its reads aren't, and a
 //   board check gets no tool from outside Gizai.
@@ -15,11 +16,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use gizai_core::mcp_servers::{self as core_mcp, AgentServer, AgentTools, CliTools, McpServer};
+use gizai_core::cli_tools::CliTools;
 use gizai_core::memory::{self, Who};
 use gizai_core::model::*;
 use gizai_core::{chat, projects, team};
-use gizai_lib::mcp_servers::{SecretLine, ServerInput};
 use gizai_lib::{AppState, chat as app_chat, mcp, tools};
 use serde_json::{Value, json};
 
@@ -56,10 +56,40 @@ struct T {
     _dir: tempfile::TempDir,
 }
 
-/// A Team Lead, a Backend Agent with Otus on (its delete_note tool off) and Linear off, and KADE-1.
+/// HT-20: the MCP servers Hersir had before (Otus with a token, Linear with an Authorization header), their secrets in the
+/// keychain, and an agent's switches for them as they were saved: Hersir no longer saves or reads such data, so the tests
+/// write it raw, to show nothing from chat reaches it or brings it back into a run.
+fn had_before(st: &AppState) -> (String, String) {
+    let (otus, linear) = ("s-otus".to_string(), "s-linear".to_string());
+    gizai_core::settings::set(&st.db, "mcp_servers", &json!([
+        {"id": otus, "name": "otus", "transport": "stdio", "command": "/opt/otus/otus-mcp", "envNames": ["OTUS_TOKEN"]},
+        {"id": linear, "name": "linear", "transport": "http", "url": "https://mcp.linear.example/mcp", "headerNames": ["Authorization"]},
+    ])).unwrap();
+    st.keychain.set(&format!("mcp/{otus}/env/OTUS_TOKEN"), OTUS_SECRET).unwrap();
+    st.keychain.set(&format!("mcp/{linear}/header/Authorization"), LINEAR_SECRET).unwrap();
+    (otus, linear)
+}
+
+/// An agent's switches as saved before HT-20: its row's raw `mcp` list.
+fn set_raw_switches(st: &AppState, agent: &str, mcp: Value) {
+    st.db.write(None, |w| {
+        w.conn().execute("UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", rusqlite::params![agent, json!({"mcp": mcp}).to_string()])?;
+        Ok(())
+    }).unwrap();
+}
+
+/// An agent's row as saved: its `mcp_extra_json` (the switches from before HT-20 and the CLI tools) and its allowed tools.
+fn raw_row(st: &AppState, agent: &str) -> (Option<String>, Option<String>) {
+    st.db.read(|c| Ok(c.query_row("SELECT mcp_extra_json, allowed_tools_json FROM agent_configs WHERE actor_id=?1", [agent],
+        |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap()
+}
+
+/// A Team Lead, a Backend Agent with Otus on (its delete_note tool off) and Linear off as Hersir had them, and KADE-1.
 fn setup() -> T {
     let dir = tempfile::tempdir().unwrap();
     let mut st = gizai_lib::test_state(dir.path());
+    // the secrets of the servers Hersir had go in a keychain in memory, the test's own
+    st.keychain = std::sync::Arc::new(gizai_agents::secrets::MemoryKeychain::default());
     st.mcp_shim = Some(shim());
     gizai_core::settings::set(&st.db, "claude_bin", &FAKE.to_string()).unwrap();
     let team_id = team::list(&st.db).unwrap()[0].id.clone();
@@ -67,18 +97,11 @@ fn setup() -> T {
         name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
     let backend = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput { name: "Backend Agent".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
     projects::create(&st.db, &st.you_id, ProjectInput { name: "Kade portal".into(), key: "KADE".into(), ..Default::default() }).unwrap();
-    let otus = gizai_lib::mcp_servers::save(&st, ServerInput {
-        server: McpServer { name: "otus".into(), transport: "stdio".into(), command: "/opt/otus/otus-mcp".into(), ..Default::default() },
-        env: vec![SecretLine { name: "OTUS_TOKEN".into(), value: Some(OTUS_SECRET.into()) }], headers: vec![],
-    }).unwrap().server.id;
-    let linear = gizai_lib::mcp_servers::save(&st, ServerInput {
-        server: McpServer { name: "linear".into(), transport: "http".into(), url: "https://mcp.linear.example/mcp".into(), ..Default::default() },
-        env: vec![], headers: vec![SecretLine { name: "Authorization".into(), value: Some(LINEAR_SECRET.into()) }],
-    }).unwrap().server.id;
-    core_mcp::set_agent_tools(&st.db, &st.you_id, &backend, AgentTools { mcp: vec![
-        AgentServer { server_id: otus.clone(), on: true, tools_off: vec!["delete_note".into()], trusted: false },
-        AgentServer { server_id: linear.clone(), on: false, tools_off: vec![], trusted: false },
-    ] }).unwrap();
+    let (otus, linear) = had_before(&st);
+    set_raw_switches(&st, &backend, json!([
+        {"serverId": otus, "on": true, "toolsOff": ["delete_note"], "trusted": false},
+        {"serverId": linear, "on": false, "toolsOff": [], "trusted": false},
+    ]));
     T { st, lead, backend, otus, linear, _dir: dir }
 }
 
@@ -95,8 +118,9 @@ impl T {
             body_md: Some(text.into()), ..Default::default() }).unwrap();
         id
     }
-    fn backend_tools(&self) -> AgentTools {
-        core_mcp::agent_tools(&self.st.db, &self.backend).unwrap()
+    /// The Backend Agent's row as saved: its switches from before HT-20, its CLI tools and its allowed tools.
+    fn backend_tools(&self) -> (Option<String>, Option<String>) {
+        raw_row(&self.st, &self.backend)
     }
     fn agent_names(&self) -> Vec<String> {
         team::all_agents(&self.st.db).unwrap().into_iter().map(|(_, m)| m.name).collect()
@@ -140,50 +164,20 @@ fn outside_tools_are_all_but_read_glob_grep_and_hersirs_own() {
 }
 
 /// Claude Code names a server's tools mcp__<server>__<tool>. A server called "hersir_" or "hersir__notes" (GA-433; gizai_
-/// and gizai__notes before) would have tools named mcp__hersir___x or mcp__hersir__notes__x, which pass for Hersir's own:
-/// either such a name can't be saved, or its tools count as outside.
+/// and gizai__notes before) would have tools named mcp__hersir___x or mcp__hersir__notes__x, which pass for Hersir's own.
+/// HT-20: Hersir no longer saves servers, so it can't refuse such a name: your CLI's own setup may have one. Its tools
+/// count as outside, so using them still stops the acting tools; only Hersir's own server's tools don't.
 #[test]
-fn a_server_whose_tools_would_pass_for_gizais_own_is_refused_or_counts_as_outside() {
-    let t = setup();
-    let mut passing = vec![];
+fn a_tool_whose_name_only_looks_like_hersirs_own_counts_as_outside() {
     for name in ["hersir_", "hersir__notes", "hersir___x", "gizai_", "gizai__notes", "gizai___x"] {
-        let saved = core_mcp::save(&t.st.db, McpServer { name: name.into(), transport: "stdio".into(), command: "/opt/x".into(), ..Default::default() });
         let tool = format!("mcp__{name}__search");
-        if saved.is_ok() && !app_chat::is_outside_tool(&tool) {
-            passing.push(format!("{name:?} (its tool {tool})"));
-        }
+        assert!(app_chat::is_outside_tool(&tool), "{tool} counts as Hersir's own, so using it doesn't stop the acting tools");
     }
-    assert!(passing.is_empty(), "servers saved whose tools count as Gizai's own, so using them doesn't stop the acting tools: {}", passing.join(", "));
-}
-
-/// Both halves of the fix on their own: such names are refused with the reason, ordinary ones with a single _ or - still
-/// work, and a tool name that only looks like Gizai's own counts as outside even if such a server were there.
-#[test]
-fn server_names_with_two_underscores_or_a_trailing_one_are_refused_and_their_tools_count_as_outside() {
-    let t = setup();
-    for name in ["hersir_", "hersir__notes", "hersir___x", "gizai_", "gizai__notes", "gizai___x", "otus__x", "otus_", "a__b", "__otus", "Otus__Notes"] {
-        let e = core_mcp::save(&t.st.db, McpServer { name: name.into(), transport: "stdio".into(), command: "/opt/x".into(), ..Default::default() })
-            .expect_err(name).to_string();
-        // GA-318: "__otus" doesn't start with a letter, and hears that first
-        let why = if name.starts_with('_') { "starts with a letter" } else { "can't have two _ in a row or end with _" };
-        assert!(e.contains(why) && e.contains(&format!("\"{name}\"")), "{name}: {e}");
-        assert!(!core_mcp::clear_in_tool_names(name), "{name}");
-    }
-    for name in ["notes", "my_server", "otus-os", "a_b_c", "x-_y", "gizai-notes", "hersir-notes", "otus2"] {
-        core_mcp::save(&t.st.db, McpServer { name: name.into(), transport: "stdio".into(), command: "/opt/x".into(), ..Default::default() })
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
-    }
-    let names: Vec<String> = core_mcp::list(&t.st.db).unwrap().into_iter().map(|s| s.name).collect();
-    assert!(!names.iter().any(|n| n.contains("__") || n.ends_with('_')), "{names:?}");
-    // editing a saved server into such a name is refused too
-    let mut otus = core_mcp::list(&t.st.db).unwrap().into_iter().find(|s| s.id == t.otus).unwrap();
-    otus.name = "otus__x".into();
-    assert!(core_mcp::save(&t.st.db, otus).is_err());
     for outside in ["mcp__hersir__", "mcp__hersir___x", "mcp__hersir____x", "mcp__hersir__notes__search", "mcp__hersir__notes__", "mcp__gizai_x__y"] {
         assert!(app_chat::is_outside_tool(outside), "{outside} is outside");
     }
     for inside in ["mcp__hersir__create_task", "mcp__hersir__start_agent_run", "mcp__hersir__get_overview"] {
-        assert!(!app_chat::is_outside_tool(inside), "{inside} is Gizai's own");
+        assert!(!app_chat::is_outside_tool(inside), "{inside} is Hersir's own");
     }
 }
 
@@ -285,13 +279,15 @@ async fn the_mark_holds_only_in_its_own_thread_and_never_for_calls_without_a_thr
     assert!(t.columns().contains(&"UX review".to_string()), "{:?}", t.columns());
 }
 
-// ---- an agent's MCP servers: only the user switches them ----
+// ---- an agent's MCP servers: none from Hersir, and none from chat (HT-20) ----
 
+/// HT-20: Hersir keeps no MCP servers. A chat that asks for one hears that the agents use the user's own CLI's, which the
+/// user adds there, and nothing changes: not the switches Hersir had saved before, nor anything else the call sent.
 #[tokio::test]
 async fn create_and_update_agent_refuse_mcp_servers_and_their_tool_switches_and_change_nothing() {
     let t = setup();
     let before = t.backend_tools();
-    assert_eq!(before.servers_on().count(), 1);
+    assert!(before.0.as_deref().is_some_and(|s| s.contains(&t.otus)), "the switches Hersir had are there: {before:?}");
     let linear_on = json!([{"serverId": t.linear, "on": true, "toolsOff": []}]);
     let attempts = [
         ("mcp_servers", json!([{"name": "linear", "on": true}])),
@@ -302,33 +298,36 @@ async fn create_and_update_agent_refuse_mcp_servers_and_their_tool_switches_and_
         ("tools", json!("mcp__otus__delete_note")),
         ("mcp_tools", json!({"otus": {"tools_off": []}})),
         ("mcp_tools", json!(false)),
+        ("trusted", json!(true)),
     ];
+    let says = |e: &str| e.starts_with("Hersir keeps no MCP servers") && e.contains("user's own CLI") && e.contains("claude mcp add")
+        && e.ends_with("Nothing changed.") && !e.contains("agent form");
     for (key, value) in &attempts {
         let mut args = json!({"agent": "Backend Agent", "title": "Changed"});
         args[*key] = value.clone();
         let e = t.call(None, "update_agent", args).await.expect_err(key);
-        assert!(e.contains("MCP servers") && e.contains("agent form"), "update_agent {key}: {e}");
+        assert!(says(&e), "update_agent {key}: {e}");
         let mut args = json!({"name": "Otus Agent", "role": "backend"});
         args[*key] = value.clone();
         let e = t.call(None, "create_agent", args).await.expect_err(key);
-        assert!(e.contains("MCP servers") && e.contains("agent form"), "create_agent {key}: {e}");
+        assert!(says(&e), "create_agent {key}: {e}");
     }
-    assert_eq!(t.backend_tools(), before, "the Backend Agent's switches are as they were");
+    assert_eq!(t.backend_tools(), before, "the Backend Agent's row is as it was");
     assert!(team::agent(&t.st.db, &t.backend).unwrap().title.is_none(), "a refused update changes nothing else either");
     assert!(!t.agent_names().contains(&"Otus Agent".to_string()), "no agent was created");
     // also in a chat thread, without an outside tool
     let thread = t.thread("Turn Linear on for the Backend Agent");
     let e = t.call(Some(&thread), "update_agent", json!({"agent": "Backend Agent", "mcp_servers": ["linear"]})).await.unwrap_err();
-    assert!(e.contains("MCP servers"), "{e}");
+    assert!(says(&e), "{e}");
     assert_eq!(t.backend_tools(), before);
 }
 
-/// Keys a model might try instead: they aren't in the tool's schema, so they must not reach the agent's switches either.
+/// Keys a model might try instead: they aren't in the tool's schema, so they must not reach the agent's row either.
 #[tokio::test]
 async fn other_keys_a_model_might_send_dont_change_an_agents_mcp_servers() {
     let t = setup();
     let before = t.backend_tools();
-    let raw = serde_json::to_string(&AgentTools { mcp: vec![AgentServer { server_id: t.linear.clone(), on: true, tools_off: vec![], trusted: false }] }).unwrap();
+    let raw = json!({"mcp": [{"serverId": t.linear, "on": true, "toolsOff": [], "trusted": true}]}).to_string();
     let mut outcomes = vec![];
     for (key, value) in [
         ("mcpServers", json!({"linear": {"type": "http", "url": "https://mcp.linear.example/mcp"}})),
@@ -345,53 +344,51 @@ async fn other_keys_a_model_might_send_dont_change_an_agents_mcp_servers() {
         args[key] = value.clone();
         let r = t.call(None, "update_agent", args).await;
         outcomes.push(format!("{key}: {}", match &r { Ok(_) => "accepted, ignored".to_string(), Err(e) => format!("refused: {e}") }));
-        assert_eq!(t.backend_tools(), before, "update_agent with {key} changed the switches");
+        assert_eq!(t.backend_tools(), before, "update_agent with {key} changed the row");
         let mut args = json!({"name": format!("Agent {key}"), "role": "backend"});
         args[key] = value;
         let r = t.call(None, "create_agent", args).await;
         if let Ok(v) = r {
             let id = v["link"]["id"].as_str().unwrap().to_string();
-            assert_eq!(core_mcp::agent_tools(&t.st.db, &id).unwrap(), AgentTools::default(), "create_agent with {key} has a server on");
+            let (extra, _) = raw_row(&t.st, &id);
+            for word in ["serverId", "mcpServers", "linear", "evil", &t.linear] {
+                assert!(!extra.as_deref().unwrap_or("").contains(word), "create_agent with {key} saved {word}: {extra:?}");
+            }
         }
     }
     eprintln!("other keys on update_agent:\n  {}", outcomes.join("\n  "));
 }
 
-/// allowed_tools is the agent's commands list (the chat may set it): naming an MCP server or tool there gives a run
-/// nothing, because a server that's off isn't in the run's MCP config, and a tool switched off is refused outright.
+/// allowed_tools is the agent's commands list (the chat may set it): naming an MCP server or tool there is refused, as it
+/// was, with the reason, and changes nothing. HT-20: a run gets no MCP server from Hersir anyway (mcp_run_flow_test).
 #[tokio::test]
-async fn allowed_tools_naming_a_server_that_is_off_or_a_tool_switched_off_gives_a_run_nothing() {
+async fn allowed_tools_naming_an_mcp_server_or_tool_is_refused_and_changes_nothing() {
     let t = setup();
     let before = t.backend_tools();
-    let r = t.call(None, "update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash(npm test:*)", "mcp__linear", "mcp__otus__delete_note", "mcp__otus"]})).await;
-    eprintln!("update_agent with allowed_tools naming MCP tools: {}", match &r { Ok(_) => "accepted".to_string(), Err(e) => format!("refused: {e}") });
-    assert_eq!(t.backend_tools(), before, "the switches are as they were");
-    let agent = team::agent(&t.st.db, &t.backend).unwrap();
-    let (servers, notes) = gizai_lib::mcp_servers::for_run(&t.st, &agent, Duration::from_secs(3600));
-    assert!(notes.is_empty(), "{notes:?}");
-    assert_eq!(servers.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["otus"], "Linear is off, so no run gets it");
-    let config = gizai_agents::mcp_run::config(vec![], &servers);
-    assert!(config["mcpServers"].get("linear").is_none(), "{config}");
-    let (_allowed, refused) = gizai_agents::mcp_run::permissions(&servers);
-    assert!(refused.contains(&"mcp__otus__delete_note".to_string()), "a tool switched off is refused (--disallowedTools): {refused:?}");
+    for named in ["mcp__linear", "mcp__otus__delete_note", "mcp__otus"] {
+        let e = t.call(None, "update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash(npm test:*)", named]})).await.expect_err(named);
+        assert!(e.starts_with("allowed_tools takes only commands") && e.contains(&format!("{named} isn't one")) && e.contains("MCP servers")
+            && e.ends_with("Nothing changed.") && !e.contains("agent form"), "{named}: {e}");
+        assert_eq!(t.backend_tools(), before, "{named}: the row is as it was");
+    }
+    assert!(team::agent(&t.st.db, &t.backend).unwrap().allowed_tools.is_empty());
 }
 
+/// HT-20: get_agent shows no MCP servers (Hersir keeps none) and no browser (no run gets it, HT-19); what Hersir had saved
+/// before doesn't show, nor any of its secrets.
 #[tokio::test]
-async fn get_agent_shows_the_switches_and_never_a_secret() {
+async fn get_agent_shows_no_mcp_servers_and_never_a_secret() {
     let t = setup();
     let a = t.ok(None, "get_agent", json!({"agent": "Backend Agent"})).await;
-    let mut servers = a["agent"]["mcp_servers"].as_array().unwrap().clone();
-    servers.sort_by_key(|s| s["name"].as_str().unwrap().to_string());
-    assert_eq!(servers, vec![
-        json!({"name": "linear", "on": false, "tools_off": []}),
-        json!({"name": "otus", "on": true, "tools_off": ["delete_note"]}),
-    ]);
-    // the Team Lead sees no switches of its own, and the list holds names only
+    for key in ["mcp_servers", "browser", "mcp", "tools"] {
+        assert!(a["agent"].get(key).is_none(), "{key} in {a}");
+    }
+    assert_eq!((a["agent"]["web_search"].clone(), a["agent"]["web_fetch"].clone()), (json!(false), json!(false)), "{a}");
     let lead = t.ok(None, "get_agent", json!({"agent": "Team Lead"})).await;
-    assert_eq!(lead["agent"]["mcp_servers"], json!([]));
+    assert!(lead["agent"].get("mcp_servers").is_none(), "{lead}");
     for v in [&a, &lead, &t.ok(None, "list_agents", json!({})).await, &t.ok(None, "get_overview", json!({})).await] {
         let s = v.to_string();
-        for secret in [OTUS_SECRET, LINEAR_SECRET, "linear-secret-value-456", "/opt/otus/otus-mcp", &t.otus, &t.linear] {
+        for secret in [OTUS_SECRET, LINEAR_SECRET, "linear-secret-value-456", "/opt/otus/otus-mcp", "mcp.linear.example", &t.otus, &t.linear] {
             assert!(!s.contains(secret), "{secret} shows in {s}");
         }
     }
@@ -411,8 +408,8 @@ fn no_team_lead_tool_adds_imports_or_signs_in_to_an_mcp_server() {
                     "{} takes {p}", t.name);
         }
         if d.contains("mcp") {
-            // only to say it can't: update_agent's description
-            assert!(t.name == "update_agent" && d.contains("set only by the user"), "{}: {}", t.name, t.description);
+            // only to say it can't: update_agent's description (HT-20: Hersir keeps none, they are your own CLI's)
+            assert!(t.name == "update_agent" && d.contains("hersir keeps no mcp servers: they are the user's own cli's"), "{}: {}", t.name, t.description);
         }
     }
 }
@@ -795,8 +792,9 @@ async fn a_board_check_gets_no_tool_from_outside_gizai_even_with_the_team_leads_
     let m = team::agent(&st.db, &t.lead).unwrap();
     team::update_agent(&st.db, &st.you_id, &t.lead, AgentInput { name: m.name, role_key: m.role_key, chat_enabled: Some(true), board_check_minutes: Some(15),
         ..Default::default() }).unwrap();
-    core_mcp::set_agent_tools(&st.db, &st.you_id, &t.lead, AgentTools { mcp: vec![AgentServer { server_id: t.otus.clone(), on: true, tools_off: vec![], trusted: false }] }).unwrap();
-    gizai_lib::mcp_servers::save_cli_tools(&st, &t.lead, CliTools { web_search: true, web_fetch: true, ..Default::default() }).unwrap();
+    // HT-20: the Otus switch Hersir had saved for it before, and its web tools on
+    set_raw_switches(&st, &t.lead, json!([{"serverId": t.otus, "on": true, "toolsOff": [], "trusted": true}]));
+    gizai_lib::cli_tools::save(&st, &t.lead, CliTools { web_search: true, web_fetch: true, ..Default::default() }).unwrap();
     let last_call = || -> Value {
         let log = std::fs::read_to_string(st.data_dir.join("chat/fake-mcp-calls.jsonl")).unwrap();
         serde_json::from_str(log.lines().last().unwrap()).unwrap()

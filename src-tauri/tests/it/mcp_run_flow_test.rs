@@ -1,19 +1,19 @@
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
-// GA-39: what a task run and the Team Lead's chat get of an agent's MCP servers, end to end with fake Claude Codes
+// GA-39, HT-17, HT-19, HT-20: what a task run and the Chief's chat get of MCP servers, end to end with fake Claude Codes
 // (crates/gizai-agents/tests/fake-claude-mcp-run.sh and fake-claude-mcp-chat.py keep their argv and a copy of the MCP
 // config while the run lives), never the real one; secrets live in the in-memory keychain of `test_state`.
+// HT-20: Hersir keeps no list of MCP servers. Until an install's first start on HT-20 it still has what it kept before
+// (`had_before`: the list, its secrets and an agent's switches): a run and a chat turn get none of it. A chat turn's
+// `--mcp-config` holds `hersir` and nothing else; a card's run on Claude Code gets no `--mcp-config` at all.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gizai_agents::mcp_run::UNTRUSTED;
-use gizai_agents::oauth::Saved;
 use gizai_agents::stream::RunEvent;
 use gizai_core::clis::Cli;
-use gizai_core::mcp_servers::{self as core_mcp, AgentServer, AgentTools, McpServer, ToolList};
 use gizai_core::model::{AgentInput, ProjectInput};
 use gizai_lib::AppState;
-use gizai_lib::mcp_servers::{self as app_mcp, SecretLine, ServerInput};
 use serde_json::{Value, json};
 
 const FAKE_RUN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-mcp-run.sh");
@@ -25,8 +25,38 @@ const INIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/
 const OTUS_SECRET: &str = "otus-env-SECRET-7f3a";
 const DOCS_HEADER: &str = "docs-header-SECRET-91bc";
 const DOCS_TOKEN: &str = "docs-token-SECRET-c0de";
-const DOCS_REFRESH: &str = "docs-refresh-SECRET-d00d";
 const JIRA_HEADER: &str = "jira-header-SECRET-5e5e";
+
+/// What Hersir kept before HT-20, as an install still has it until its first start on HT-20: the MCP servers in
+/// `mcp_servers` (name, secret line's name, its value: an env line, a header line or a sign-in), their values in the
+/// keychain under Hersir's keys, and each switched on for `agent` in its `mcp_extra_json`.
+/// A test state whose keychain is one in memory, the test's own: never the system's, and never a file other tests write too.
+fn memory_state(dir: &Path) -> AppState {
+    let mut st = gizai_lib::test_state(dir);
+    st.keychain = std::sync::Arc::new(gizai_agents::secrets::MemoryKeychain::default());
+    st
+}
+
+fn had_before(st: &AppState, agent: &str, servers: &[(&str, &str, &str)]) {
+    let mut list = vec![];
+    for (name, line, secret) in servers {
+        let id = format!("s-{name}");
+        let (entry, key) = match *line {
+            "oauth" => (json!({"id": id, "name": name, "transport": "http", "url": format!("https://{name}.example.test/mcp")}), format!("mcp/{id}/oauth")),
+            l if l.starts_with("X-") => (json!({"id": id, "name": name, "transport": "http", "url": format!("https://{name}.example.test/mcp"),
+                                               "headerNames": [l]}), format!("mcp/{id}/header/{l}")),
+            l => (json!({"id": id, "name": name, "transport": "stdio", "command": format!("{name}-mcp"), "envNames": [l]}), format!("mcp/{id}/env/{l}")),
+        };
+        list.push(entry);
+        st.keychain.set(&key, secret).unwrap();
+    }
+    gizai_core::settings::set(&st.db, "mcp_servers", &list).unwrap();
+    let mcp: Vec<Value> = servers.iter().map(|(name, ..)| json!({"serverId": format!("s-{name}"), "on": true, "toolsOff": [], "trusted": true})).collect();
+    st.db.write(None, |w| {
+        w.conn().execute("UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", rusqlite::params![agent, json!({"mcp": mcp}).to_string()])?;
+        Ok(())
+    }).unwrap();
+}
 
 fn git_repo(dir: &Path) -> PathBuf {
     let repo = dir.join("repo");
@@ -64,7 +94,7 @@ struct RunSetup {
 /// `init`: the fake's init line names MCP servers (fixtures/run-mcp-init.jsonl).
 fn run_setup(init: bool) -> RunSetup {
     let tmp = tempfile::tempdir().unwrap();
-    let st = gizai_lib::test_state(tmp.path());
+    let st = memory_state(tmp.path());
     let repo = git_repo(tmp.path());
     // never the real claude, whatever the agent runs on
     gizai_core::settings::set(&st.db, "claude_bin", &FAKE_RUN.to_string()).unwrap();
@@ -77,46 +107,6 @@ fn run_setup(init: bool) -> RunSetup {
     let cli = add_cli(&st, "Claude Code (mcp)", "claude_code", FAKE_RUN, &env);
     let agent = put_agent_on(&st, &cli);
     RunSetup { tmp, st, task, agent, out }
-}
-
-fn lines(v: &[(&str, Option<&str>)]) -> Vec<SecretLine> {
-    v.iter().map(|(n, val)| SecretLine { name: n.to_string(), value: val.map(str::to_string) }).collect()
-}
-
-/// Adds a command server with its environment lines (a value None: none in the keychain) and returns its id.
-fn add_command(st: &AppState, name: &str, command: &str, args: &[&str], env: &[(&str, Option<&str>)]) -> String {
-    let server = McpServer { name: name.into(), transport: "stdio".into(), command: command.into(), args: args.iter().map(|a| a.to_string()).collect(), ..Default::default() };
-    app_mcp::save(st, ServerInput { server, env: lines(env), headers: vec![] }).unwrap().server.id
-}
-
-/// Adds an address server with its header lines and returns its id.
-fn add_address(st: &AppState, name: &str, url: &str, headers: &[(&str, Option<&str>)]) -> String {
-    let server = McpServer { name: name.into(), transport: "http".into(), url: url.into(), ..Default::default() };
-    app_mcp::save(st, ServerInput { server, env: vec![], headers: lines(headers) }).unwrap().server.id
-}
-
-/// Signs the server in: tokens in the keychain that last a day, so no refresh happens.
-fn sign_in(st: &AppState, id: &str, url: &str, token: &str) {
-    st.tokens.save(id, &Saved {
-        access_token: token.into(), refresh_token: Some(DOCS_REFRESH.into()), expires_at: Some(gizai_core::ids::now_ms() + 24 * 3_600_000),
-        client_id: "gizai-test".into(), token_endpoint: "https://auth.example.test/token".into(), revocation_endpoint: None,
-        resource: url.into(), issuer: "https://auth.example.test".into(), scope: None,
-    }).unwrap();
-}
-
-/// What List tools found: the tools by name.
-fn listed(st: &AppState, id: &str, tools: &[&str]) {
-    core_mcp::set_tool_list(&st.db, id, &ToolList {
-        server_name: "fake".into(), server_version: "1.0.0".into(), listed_at: gizai_core::ids::now_ms(),
-        tools: tools.iter().map(|t| json!({"name": t, "description": format!("{t} things"), "inputSchema": {"type": "object"}})).collect(),
-        ..Default::default()
-    }).unwrap();
-}
-
-/// The agent form's switches: (server id, on, its tools off).
-fn switch(st: &AppState, agent: &str, servers: &[(&str, bool, &[&str])]) {
-    let mcp = servers.iter().map(|(id, on, off)| AgentServer { server_id: id.to_string(), on: *on, tools_off: off.iter().map(|t| t.to_string()).collect(), trusted: false }).collect();
-    app_mcp::save_agent(st, agent, AgentTools { mcp }).unwrap();
 }
 
 fn read(path: &Path) -> String {
@@ -195,24 +185,19 @@ fn config_files(dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-// ---- HT-19: a Claude Code card's run goes on your CLI's own setup ----
-// It gets none of the agent's MCP servers (agent form → Tools): no MCP config of Hersir's, no --strict-mcp-config, no MCP
-// tools allowed or refused, and no secret of theirs; it has the MCP servers of your own settings and the project's.
-// (Before HT-19 the tests here checked the run's own 0600 config and its secrets, its tools' rules, the servers left out and
-// why, and the servers Claude Code signs in to: GA-39, GA-120, GA-262. Codex and Gemini, and the Chief's chat, are below.)
+
+// ---- HT-19, HT-20: a Claude Code card's run goes on your CLI's own setup ----
+// It gets none of what Hersir kept of MCP servers: no MCP config of Hersir's, no --strict-mcp-config, no MCP tools allowed
+// or refused, and no secret of theirs; it has the MCP servers of your own settings and the project's. (Before HT-19 the
+// tests here checked the run's own 0600 config and its secrets, its tools' rules, the servers left out and why, and the
+// servers Claude Code signs in to: GA-39, GA-120, GA-262. Codex and Gemini, and the Chief's chat, are below.)
 
 #[tokio::test]
-async fn ht19_a_claude_code_run_gets_none_of_the_agents_servers_their_tool_rules_or_their_secrets() {
+async fn a_claude_code_run_gets_none_of_the_servers_hersir_had_their_tool_rules_or_their_secrets() {
     let t = run_setup(false);
     let st = &t.st;
-    let otus = add_command(st, "otus", "npx", &["-y", "@otus/mcp"], &[("OTUS_TOKEN", Some(OTUS_SECRET))]);
-    listed(st, &otus, &["search", "delete_all"]);
-    let docs = add_address(st, "docs", "https://docs.example.test/mcp", &[("X-Api-Key", Some(DOCS_HEADER))]);
-    sign_in(st, &docs, "https://docs.example.test/mcp", DOCS_TOKEN);
-    let jira = add_address(st, "jira", "https://jira.example.test/mcp", &[("X-Jira-Key", Some(JIRA_HEADER))]);
-    app_mcp::sign_out(st, &jira).unwrap();
-    let missing = add_command(st, "wiki", "wiki-mcp", &[], &[("WIKI_TOKEN", None)]);
-    switch(st, &t.agent, &[(&otus, true, &["delete_all"]), (&docs, true, &[]), (&jira, true, &[]), (&missing, true, &[])]);
+    had_before(st, &t.agent, &[("otus", "OTUS_TOKEN", OTUS_SECRET), ("docs", "X-Api-Key", DOCS_HEADER), ("jira", "X-Jira-Key", JIRA_HEADER),
+                               ("figma", "oauth", DOCS_TOKEN)]);
 
     let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
@@ -228,129 +213,65 @@ async fn ht19_a_claude_code_run_gets_none_of_the_agents_servers_their_tool_rules
     let prompt = read(&t.out.join("prompt"));
     assert_eq!(prompt.matches(UNTRUSTED).count(), 1, "{prompt}");
     assert!(prompt.trim_end().ends_with(UNTRUSTED), "{prompt}");
-    // nothing of the agent's goes in, so nothing is left out of it either
+    // nothing of the agent's goes in, so nothing is left out of it, and no note on MCP servers
     let evs = events(st, &s.run_id);
-    assert!(notes(&evs).iter().all(|n| !n.contains("Left out")), "{:?}", notes(&evs));
+    assert!(notes(&evs).iter().all(|n| !n.contains("Left out") && !n.contains("MCP")), "{:?}", notes(&evs));
     let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
     assert!(log_notes(&read(Path::new(&run.log_path))).iter().all(|n| !n.contains("Left out")));
     // no secret reaches the fake, the run's events, its row, or any file Hersir keeps
     let evs = serde_json::to_string(&evs).unwrap();
     let row = format!("{run:?} {}", serde_json::to_string(&run).unwrap());
-    for secret in [OTUS_SECRET, DOCS_HEADER, DOCS_TOKEN, DOCS_REFRESH, JIRA_HEADER] {
+    for secret in [OTUS_SECRET, DOCS_HEADER, DOCS_TOKEN, JIRA_HEADER] {
         assert!(!evs.contains(secret) && !row.contains(secret), "{secret}");
         for dir in [st.data_dir.clone(), t.out.clone(), t.tmp.path().join("repo")] {
             let hits = files_holding(&dir, secret, &[]);
             assert!(hits.is_empty(), "{secret} in {hits:?}");
         }
     }
-}
-
-#[tokio::test]
-async fn ht19_the_init_lines_servers_are_your_own_and_one_that_didnt_connect_says_where_claude_code_shows_why() {
-    // gizai connected, otus failed, docs needs-auth, wiki connected; none of them the agent's
-    let t = run_setup(true);
-    let st = &t.st;
-    let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
-    assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    let evs = events(st, &s.run_id);
-    let said = notes(&evs);
-    assert!(said.contains(&"otus: failed to connect, so this run goes without it. In a terminal, run claude and type /mcp to see why.".to_string()),
-            "{said:?}");
-    assert!(said.contains(&gizai_agents::mcp_run::claude_code_not_connected("docs", "needs-auth").unwrap()), "Claude Code signs in to it: {said:?}");
-    assert!(!said.iter().any(|n| n.starts_with("wiki") || n.starts_with("gizai") || n.starts_with("hersir") || n.contains("Settings → MCP servers")),
-            "{said:?}");
-    assert!(evs.iter().any(|e| matches!(e, RunEvent::McpServers { servers } if servers.len() == 3)), "{evs:?}");
-}
-
-/// GA-262's Settings half, which holds without runs: Settings → MCP servers and the agent form show a tool whose name isn't a
-/// plain tool name left out.
-#[tokio::test]
-async fn a_tool_whose_name_isnt_a_plain_tool_name_is_shown_left_out_in_settings_and_the_agent_form() {
-    let t = run_setup(false);
-    let st = &t.st;
-    let long = "a".repeat(65);
-    let bad = ["x Bash", "mcp__a", long.as_str()];
-    let srv = add_command(st, "srv", "srv-mcp", &[], &[]);
-    listed(st, &srv, &["search", "x Bash", "mcp__a", long.as_str(), "delete_page"]);
-    let otus = add_command(st, "otus", "otus-mcp", &[], &[]);
-    listed(st, &otus, &["search", "delete_all"]);
-    switch(st, &t.agent, &[(&srv, true, &[]), (&otus, true, &[])]);
-    let v = app_mcp::get(st, &srv).unwrap();
-    let shown = &v.listed.as_ref().expect("its tools").tools;
-    assert_eq!(shown.len(), 5);
-    for tool in shown {
-        let want = bad.contains(&tool.name.as_str()).then_some("left out: its name isn't a plain tool name");
-        assert_eq!(tool.left_out.as_deref(), want, "{}", tool.name);
+    // HT-20: a run keeps no state of its servers or the tools its init line named (mcp_last_run, cli_tools_seen)
+    for key in ["mcp_last_run", "cli_tools_seen"] {
+        assert_eq!(gizai_core::settings::get::<Value>(&st.db, key).unwrap(), None, "{key}");
     }
-    let form = app_mcp::agent_view(st, &t.agent).unwrap();
-    let s = form.servers.iter().find(|s| s.server_id == srv).unwrap();
-    assert_eq!(s.tools.iter().filter(|x| x.left_out.is_some()).count(), 3, "{:?}", s.tools);
-    assert!(app_mcp::get(st, &otus).unwrap().listed.unwrap().tools.iter().all(|x| x.left_out.is_none()));
 }
 
-// ---- the init line, and Codex and Gemini ----
-
 #[tokio::test]
-async fn a_server_the_init_line_shows_failed_is_named_in_the_run_and_the_agent_form_shows_each_servers_state_in_the_last_run() {
+async fn the_init_lines_servers_are_your_own_and_one_that_didnt_connect_says_where_claude_code_shows_why() {
+    // gizai connected, otus failed, docs needs-auth, wiki connected; none of them Hersir's to set
     let t = run_setup(true);
     let st = &t.st;
-    let otus = add_command(st, "otus", "otus-mcp", &[], &[]);
-    let docs = add_address(st, "docs", "https://docs.example.test/mcp", &[]);
-    let wiki = add_command(st, "wiki", "wiki-mcp", &[], &[]);
-    add_command(st, "jira", "jira-mcp", &[], &[]);
-    switch(st, &t.agent, &[(&otus, true, &[]), (&docs, true, &[]), (&wiki, true, &[])]);
-
+    had_before(st, &t.agent, &[("otus", "OTUS_TOKEN", OTUS_SECRET), ("docs", "oauth", DOCS_TOKEN)]);
     let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    // read back from the log, as the Run panel shows a finished run. HT-19: the run's servers are your own Claude Code
-    // settings', so a note says where Claude Code shows why, never Hersir's Settings.
     let evs = events(st, &s.run_id);
     let said = notes(&evs);
     assert!(said.contains(&"otus: failed to connect, so this run goes without it. In a terminal, run claude and type /mcp to see why.".to_string()),
             "{said:?}");
-    assert!(said.contains(&gizai_agents::mcp_run::claude_code_not_connected("docs", "needs-auth").unwrap()), "{said:?}");
+    assert!(said.contains(&gizai_agents::mcp_run::own_not_connected("docs", "needs-auth").unwrap()), "Claude Code signs in to it: {said:?}");
+    assert!(said.iter().any(|n| n.starts_with("docs: Claude Code isn't signed in to it")), "{said:?}");
     assert!(!said.iter().any(|n| n.starts_with("wiki") || n.starts_with("gizai") || n.starts_with("hersir") || n.contains("Settings → MCP servers")),
             "{said:?}");
     assert!(evs.iter().any(|e| matches!(e, RunEvent::McpServers { servers } if servers.len() == 3)), "{evs:?}");
-
-    let v = app_mcp::agent_view(st, &t.agent).unwrap();
-    let state = |name: &str| v.servers.iter().find(|s| s.name == name).unwrap().last_run.clone();
-    assert_eq!(state("otus").map(|l| l.status), Some("failed".into()));
-    assert_eq!(state("docs").map(|l| l.status), Some("needs-auth".into()));
-    assert_eq!(state("wiki").map(|l| l.status), Some("connected".into()));
-    assert_eq!(state("jira"), None, "not in the run");
-    assert!(state("otus").unwrap().at > 0);
-    let all = core_mcp::last_runs(&st.db).unwrap();
-    assert!(!all[&t.agent].contains_key("hersir"), "Gizai's own server isn't kept: {all:?}");
+    assert_eq!(gizai_core::settings::get::<Value>(&st.db, "mcp_last_run").unwrap(), None, "HT-20: no state kept per agent");
 }
 
 #[tokio::test]
-async fn an_agent_on_codex_or_gemini_shows_why_mcp_is_off_and_its_run_goes_without_its_servers_and_says_so() {
+async fn an_agent_on_codex_or_gemini_that_had_servers_on_runs_without_them_and_says_nothing_of_them() {
     let tmp = tempfile::tempdir().unwrap();
-    let st = gizai_lib::test_state(tmp.path());
+    let st = memory_state(tmp.path());
     let repo = git_repo(tmp.path());
     gizai_core::settings::set(&st.db, "claude_bin", &FAKE_RUN.to_string()).unwrap();
-    let otus = add_command(&st, "otus", "otus-mcp", &[], &[("OTUS_TOKEN", Some(OTUS_SECRET))]);
     for (name, kind) in [("Codex", "codex"), ("Gemini", "gemini")] {
         let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-        // switched on while it ran on Claude Code, then moved to another CLI
+        // switched on while it ran on Claude Code (before HT-20), then moved to another CLI
         let agent = put_agent_on(&st, "claude_code");
-        switch(&st, &agent, &[(&otus, true, &[])]);
+        had_before(&st, &agent, &[("otus", "OTUS_TOKEN", OTUS_SECRET)]);
         let cli = add_cli(&st, name, kind, FAKE_CLI, &[format!("FAKE_KIND={kind}")]);
         put_agent_on(&st, &cli);
-        let v = app_mcp::agent_view(&st, &agent).unwrap();
-        // GA-55: each CLI says why it can't have MCP servers or the browser (the same words as the agent form's).
-        assert_eq!(v.disabled.as_deref(), core_mcp::mcp_not_on(kind), "{name}");
-        let why = v.disabled.clone().unwrap_or_default();
-        assert!(why.contains(name) && why.contains("the browser") && !why.contains("GA-55"), "{name}: {why}");
-        let err = app_mcp::save_agent(&st, &agent, AgentTools { mcp: vec![AgentServer { server_id: otus.clone(), on: true, tools_off: vec![], trusted: false }] }).unwrap_err();
-        assert!(err.contains("Claude Code") && err.contains(name), "{name}: {err}");
 
         let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
         assert_eq!(s.status, "succeeded", "{name}: {:?}", s.error);
         let said = notes(&events(&st, &s.run_id));
-        assert!(said.contains(&format!("Backend Agent runs on {name}: MCP servers work on Claude Code for now, so this run goes without them.")),
-                "{name}: {said:?}");
+        assert!(!said.iter().any(|n| n.contains("MCP")), "{name}: HT-20: Hersir has no servers of the agent's to leave out: {said:?}");
         let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
         let stderr = read(&Path::new(&run.log_path).with_extension("stderr.log"));
         let argv = stderr.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("{name}: no argv in {stderr}"));
@@ -358,8 +279,6 @@ async fn an_agent_on_codex_or_gemini_shows_why_mcp_is_off_and_its_run_goes_witho
         let argv = argv.replacen("--allowed-mcp-server-names  ", "", usize::from(kind == "gemini"));
         assert!(!argv.contains("mcp") && !argv.contains("otus") && !stderr.contains(OTUS_SECRET), "{name}: {stderr}");
         assert!(config_files(&st.data_dir.join("runs")).is_empty(), "{name}");
-        // back on Claude Code with nothing on, for the next CLI
-        switch(&st, &agent, &[]);
     }
 }
 
@@ -372,7 +291,7 @@ fn mcp_configs_a_crashed_gizai_left_behind_are_removed_at_start_up() {
         std::fs::write(data.join(dir).join("old-run.mcp.json"), format!("{{\"secret\":\"{OTUS_SECRET}\"}}")).unwrap();
         std::fs::write(data.join(dir).join("old-run.jsonl"), "{}\n").unwrap();
     }
-    let st = gizai_lib::test_state(tmp.path());
+    let st = memory_state(tmp.path());
     for dir in ["runs", "chat"] {
         assert!(!st.data_dir.join(dir).join("old-run.mcp.json").exists(), "{dir}: the config with its secrets is gone");
         assert!(st.data_dir.join(dir).join("old-run.jsonl").exists(), "{dir}: the log stays");
@@ -389,7 +308,7 @@ struct ChatSetup {
 
 fn chat_setup() -> ChatSetup {
     let tmp = tempfile::tempdir().unwrap();
-    let mut st = gizai_lib::test_state(tmp.path());
+    let mut st = memory_state(tmp.path());
     // The fake starts no MCP server: the helper only has to be there.
     st.mcp_shim = Some(PathBuf::from(FAKE_CHAT));
     gizai_core::settings::set(&st.db, "claude_bin", &FAKE_CHAT.to_string()).unwrap();
@@ -422,20 +341,17 @@ fn argv_in(call: &Value) -> Vec<String> {
     serde_json::from_value(call["argv"].clone()).unwrap()
 }
 
+
 #[tokio::test]
-async fn the_team_leads_chat_gets_only_hersir_in_its_config_whatever_servers_it_has_on_and_the_config_is_gone_after_the_turn() {
-    // HT-17: the chat runs on your CLI's own setup, which loads your own MCP servers: Hersir gives it only its own server,
-    // allows only that one's tools, and refuses and names nothing else, whatever the agent form has on
+async fn the_chiefs_chat_gets_only_hersir_in_its_config_whatever_hersir_had_and_the_config_is_gone_after_the_turn() {
+    // HT-17, HT-20: the chat runs on your CLI's own setup, which loads your own MCP servers: Hersir gives it only its own
+    // server, allows only that one's tools, and refuses and names nothing else, whatever it kept before HT-20
     let t = chat_setup();
     let st = &t.st;
-    let otus = add_command(st, "otus", "npx", &["-y", "@otus/mcp"], &[("OTUS_TOKEN", Some(OTUS_SECRET))]);
-    let docs = add_address(st, "docs", "https://docs.example.test/mcp", &[("X-Api-Key", Some(DOCS_HEADER))]);
-    sign_in(st, &docs, "https://docs.example.test/mcp", DOCS_TOKEN);
-    listed(st, &docs, &["search", "delete_page"]);
-    let notes_srv = add_command(st, "notes", "notes-mcp", &[], &[]);
-    switch(st, &t.lead, &[(&otus, true, &[]), (&docs, true, &["delete_page"]), (&notes_srv, false, &[])]);
+    had_before(st, &t.lead, &[("otus", "OTUS_TOKEN", OTUS_SECRET), ("docs", "X-Api-Key", DOCS_HEADER), ("figma", "oauth", DOCS_TOKEN)]);
+    gizai_core::settings::set(&st.db, "mcp_browser", &json!({"version": "1.10.1", "program": ""})).unwrap();
 
-    let (thread, s) = t.turn("What is on the board?").await;
+    let (thread, s) = t.turn("What is on the board? mcp-status:docs=failed").await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let calls = t.calls();
     assert_eq!(calls.len(), 1, "{calls:?}");
@@ -446,7 +362,7 @@ async fn the_team_leads_chat_gets_only_hersir_in_its_config_whatever_servers_it_
     assert!(!path.exists(), "the config is deleted after the turn");
 
     let config = call["config"].as_object().unwrap();
-    assert_eq!(config.keys().collect::<Vec<_>>(), ["hersir"], "HT-17: {config:?}");
+    assert_eq!(config.keys().collect::<Vec<_>>(), ["hersir"], "HT-20: hersir and nothing else, not the browser either: {config:?}");
     assert_eq!(config["hersir"]["command"], FAKE_CHAT);
     assert!(config["hersir"]["env"]["GIZAI_TOKEN"].as_str().is_some_and(|t| !t.is_empty()), "{config:?}");
     // GA-249: the shim gets the socket and the token under both names, the same values
@@ -458,67 +374,33 @@ async fn the_team_leads_chat_gets_only_hersir_in_its_config_whatever_servers_it_
     assert_eq!(env["HERSIR_SOCKET"].as_str().map(PathBuf::from), Some(st.mcp_socket.clone()));
 
     let argv = argv_in(call);
+    assert_eq!(argv.iter().filter(|a| *a == "--mcp-config").count(), 1, "{argv:?}");
     assert!(!has(&argv, "--strict-mcp-config"), "HT-17: your own servers come beside it: {argv:?}");
     assert_eq!(values(&argv, "--allowedTools"), ["mcp__hersir"]);
     assert!(values(&argv, "--disallowedTools").is_empty(), "{argv:?}");
     assert!(values(&argv, "--tools").is_empty(), "HT-17: no --tools: {argv:?}");
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
     assert!(sys.contains(UNTRUSTED), "{sys}");
+    // GA-271: a server Hersir had on Allow is no source the Chief trusts any more
+    assert!(!sys.contains("the otus server") && !sys.contains("the docs server"), "{sys}");
     assert!(t.system_notes(&thread).is_empty(), "nothing said about the servers: {:?}", t.system_notes(&thread));
-    // its servers' secrets are in no file at all now, the fake's own record too, nor in the chat
+    // its servers' secrets are in no file at all, the fake's own record too, nor in the chat
     let msgs = format!("{:?}", gizai_core::chat::messages(&st.db, &thread).unwrap());
-    for secret in [OTUS_SECRET, DOCS_HEADER, DOCS_TOKEN, DOCS_REFRESH] {
+    for secret in [OTUS_SECRET, DOCS_HEADER, DOCS_TOKEN] {
         assert!(!msgs.contains(secret), "{secret} in the chat");
         let hits = files_holding(&st.data_dir, secret, &[]);
         assert!(hits.is_empty(), "{secret} in {hits:?}");
     }
+    // HT-20: the turn keeps no tools seen nor servers' states
+    for key in ["mcp_last_run", "cli_tools_seen"] {
+        assert_eq!(gizai_core::settings::get::<Value>(&st.db, key).unwrap(), None, "{key}");
+    }
 }
 
 #[tokio::test]
-async fn a_chat_turn_names_no_server_of_the_team_leads_form_and_keeps_no_state_for_them() {
-    // HT-17: your CLI loads your own MCP servers itself: Hersir gives the chat none of the form's, so it says nothing about
-    // whether they connected and keeps no state for them
+async fn a_chief_without_servers_gets_only_hersir_and_the_untrusted_line_as_your_own_setup_may_have_outside_tools() {
+    // HT-17: on your CLI's own setup its tools may come from outside Hersir whatever Hersir had: the line is always there
     let t = chat_setup();
-    let st = &t.st;
-    let otus = add_command(st, "otus", "otus-mcp", &[], &[]);
-    let docs = add_command(st, "docs", "docs-mcp", &[], &[]);
-    switch(st, &t.lead, &[(&otus, true, &[]), (&docs, true, &[])]);
-    let (thread, s) = t.turn("Look it up, mcp-status:docs=failed").await;
-    assert_eq!(s.status, "succeeded", "{s:?}");
-    assert_eq!(t.calls()[0]["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hersir"]);
-    let said = t.system_notes(&thread);
-    assert!(said.is_empty(), "{said:?}");
-    let v = app_mcp::agent_view(st, &t.lead).unwrap();
-    let state = |name: &str| v.servers.iter().find(|s| s.name == name).unwrap().last_run.clone().map(|l| l.status);
-    assert_eq!((state("docs"), state("otus")), (None, None));
-    assert!(core_mcp::last_runs(&st.db).unwrap().get(&t.lead).is_none(), "nothing kept");
-}
-
-#[tokio::test]
-async fn a_chat_turn_leaves_out_no_server_of_the_form_with_a_note_as_it_gives_it_none() {
-    // HT-17: a server of the form whose secret is missing isn't "left out" of the chat any more: the chat gets none of
-    // the form's, only Hersir's own, so nothing is said
-    let t = chat_setup();
-    let st = &t.st;
-    let otus = add_command(st, "otus", "otus-mcp", &[], &[("OTUS_TOKEN", None)]);
-    let wiki = add_command(st, "wiki", "wiki-mcp", &[], &[]);
-    switch(st, &t.lead, &[(&otus, true, &[]), (&wiki, true, &[])]);
-    let (thread, s) = t.turn("Anything new?").await;
-    assert_eq!(s.status, "succeeded", "{s:?}");
-    let call = &t.calls()[0];
-    assert_eq!(call["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hersir"]);
-    assert_eq!(values(&argv_in(call), "--allowedTools"), ["mcp__hersir"]);
-    let said = t.system_notes(&thread);
-    assert!(said.is_empty(), "{said:?}");
-}
-
-#[tokio::test]
-async fn a_team_lead_without_servers_on_gets_only_gizai_and_the_untrusted_line_as_your_own_setup_may_have_outside_tools() {
-    // HT-17: on your CLI's own setup its tools may come from outside Hersir whatever the form says: the line is always there
-    let t = chat_setup();
-    let st = &t.st;
-    let otus = add_command(st, "otus", "otus-mcp", &[], &[]);
-    switch(st, &t.lead, &[(&otus, false, &[])]);
     let (_, s) = t.turn("Hello").await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let call = &t.calls()[0];
@@ -528,43 +410,4 @@ async fn a_team_lead_without_servers_on_gets_only_gizai_and_the_untrusted_line_a
     assert!(!argv.iter().any(|a| a.starts_with("--disallowedTools")), "{argv:?}");
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
     assert!(sys.ends_with(&format!("\n\n{UNTRUSTED}")), "{sys}");
-    assert!(core_mcp::last_runs(&st.db).unwrap().get(&t.lead).is_none(), "no servers of its own: nothing kept");
-}
-
-// ---- GA-120: a server Claude Code signs in to (Settings → MCP servers → Who signs in) ----
-
-const FIGMA_URL: &str = "https://mcp.figma.com/mcp";
-const FIGMA_HEADER: &str = "figma-header-SECRET-a11c";
-
-/// Sets Who signs in to Claude Code, keeping the server's header values.
-fn to_claude_code(st: &AppState, id: &str) {
-    let mut server = core_mcp::get(&st.db, id).unwrap();
-    server.sign_in_by = "claude_code".into();
-    let headers = server.header_names.iter().map(|n| SecretLine { name: n.clone(), value: None }).collect();
-    let v = app_mcp::save(st, ServerInput { server, env: vec![], headers }).unwrap();
-    assert_eq!(v.sign_in, "claude_code");
-}
-
-#[tokio::test]
-async fn a_chat_turn_gets_no_server_of_the_form_also_not_one_claude_code_signs_in_to_and_says_nothing_of_its_sign_in() {
-    // HT-17: your CLI signs in to your own servers itself; Hersir gives the chat neither of the form's, says nothing about
-    // their sign-in, and none of their headers or tokens goes into the config
-    let t = chat_setup();
-    let st = &t.st;
-    let figma = add_address(st, "figma", FIGMA_URL, &[("X-Figma-Region", Some(FIGMA_HEADER))]);
-    sign_in(st, &figma, FIGMA_URL, DOCS_TOKEN);
-    core_mcp::change_tool_list(&st.db, &figma, |c| c.needs_sign_in = true).unwrap();
-    to_claude_code(st, &figma);
-    let docs = add_address(st, "docs", "https://docs.example.test/mcp", &[]);
-    switch(st, &t.lead, &[(&figma, true, &[]), (&docs, true, &[])]);
-
-    let (thread, s) = t.turn("Check the design, mcp-status:figma=needs-auth mcp-status:docs=needs-auth").await;
-    assert_eq!(s.status, "succeeded", "{s:?}");
-    let call = &t.calls()[0];
-    let config = call["config"].as_object().unwrap();
-    assert_eq!(config.keys().collect::<Vec<_>>(), ["hersir"], "{config:?}");
-    assert!(!call["config"].to_string().contains(FIGMA_HEADER) && !call["config"].to_string().contains(DOCS_TOKEN), "{config:?}");
-    assert_eq!(values(&argv_in(call), "--allowedTools"), ["mcp__hersir"]);
-    let said = t.system_notes(&thread);
-    assert!(said.is_empty(), "{said:?}");
 }
