@@ -576,6 +576,11 @@ export const waitingItems = () => invoke<T.ChatItem[]>("waiting_items");
 export const waiting = () => invoke<T.Waiting[]>("waiting");
 /** HT-12: you dealt with a card's block under Waiting for you: a note line in the main chat says so ("You merged API-41"). */
 export const waitingDone = (cardId: string, done: "merged" | "sent_back" | "continued" | "cleared") => invoke<void>("waiting_done", { cardId, done });
+/** HT-19: your answer to an agent run's question under Waiting for you (its id is `permission:<run id>:<request id>`):
+ *  allow lets its tool run once, always lets it run and asks no more for what Claude Code suggested, deny makes the agent go
+ *  on without it. Fails when the run has ended or the question was answered. */
+export const answerPermission = (runId: string, requestId: string, answer: T.PermissionAnswer) =>
+  invoke<void>("answer_permission", { runId, requestId, answer });
 /** HT-25: the chat's status bar: one chip per project, in the bar's order (asks, hold, working and testing, review, idle). */
 export const statusBar = () => invoke<T.ProjectStatus[]>("status_bar");
 /** HT-26: Merge on a card in Review beside the chat: merges its pull request by the Chief's merge rules but its Chief may

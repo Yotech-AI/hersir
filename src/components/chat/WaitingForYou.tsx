@@ -3,7 +3,8 @@
 // - question, approval (what the Chief asks, HT-7): the ready answers (each sends that answer), Answer (the next message
 //   answers it, #/chat?item=<id>) and ×, which dismisses it;
 // - approval of a call that waits (GA-102, `call:<id>`): Discard and Approve, as under the answer in the chat;
-// - permission (HT-17, HT-19): the command, Deny, Always allow and Allow;
+// - permission (HT-17, HT-19): the command, Deny, Always allow and Allow; HT-19 answers an agent run's question
+//   (answerPermission), and its run goes on;
 // - run_for_me: the commands with Copy, Open in terminal (in the card's worktree beside the chat, else the folder picker)
 //   and Done, continue, which continues the run as on the card's Run panel;
 // - hold: why, Open card and Clear hold, as on the card's Properties;
@@ -12,9 +13,9 @@
 // A block that is dealt with leaves on the next read of waiting(); for a card a note line stays in the chat (waitingDone:
 // "You merged API-41"). Above the text box the pill (`WaitingPill`): "3 waiting for you", "1 of 3", up and down.
 import { useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronUp, Copy, GitMerge, MessageSquare, SquareKanban, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
+import { Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, GitMerge, MessageSquare, SquareKanban, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
 import {
-  addComment, approvePendingAction, continueAfterRunForMe, discardPendingAction, dismissItem, getProject, getTask, getTeam, listTasks, mergeCard,
+  addComment, answerPermission, approvePendingAction, continueAfterRunForMe, discardPendingAction, dismissItem, getProject, getTask, getTeam, listTasks, mergeCard,
   moveTask, updateTask, waitingDone,
 } from "../../api";
 import { go } from "../../router";
@@ -23,16 +24,16 @@ import { openChatTerminal } from "../../lib/chatTerminal";
 import { keyBetween } from "../../lib/sortKey";
 import { usePending } from "../../lib/usePending";
 import {
-  blockAttr, callIdOf, cardIdOf, isChiefItem, pullLine, reviewLine, runForMeNote, waitingCount, waitingStep,
+  blockAttr, callIdOf, cardIdOf, isChiefItem, permissionOf, pullLine, reviewLine, runForMeNote, waitingCount, waitingStep,
 } from "../../lib/waiting";
 import { shotCount } from "../../lib/screenshots";
-import type { EditorFolder, Waiting } from "../../types";
+import type { EditorFolder, PermissionAnswer, Waiting } from "../../types";
 import { BusyButton } from "../BusyButton";
 import { MarkdownView } from "../MarkdownView";
 import { FolderPicker } from "../editor/FolderPicker";
 import { useEditorFolders } from "./OpenInTerminal";
 
-type Act = "answer" | "approve" | "discard" | "continue" | "clear" | "merge" | "back" | "dismiss";
+type Act = "answer" | "approve" | "discard" | "continue" | "clear" | "merge" | "back" | "dismiss" | PermissionAnswer;
 
 /** Send back: your comment on the card, then the card to the bottom of its team's In progress column, as Send back beside
  *  the chat does (HT-26). */
@@ -139,7 +140,9 @@ function Block({ w, at, current, you, onAnswer }: { w: Waiting; at: number; curr
         );
       }
       break;
-    case "permission":
+    case "permission": {
+      const ask = permissionOf(w);
+      const answer = (a: PermissionAnswer) => act(a, () => (ask ? answerPermission(ask.runId, ask.requestId, a) : Promise.reject(new Error("This question can't be answered here"))));
       body = (
         <>
           {w.commands?.length ? <Commands commands={w.commands} /> : w.text ? <pre className="wf-command mono">{w.text}</pre> : null}
@@ -149,12 +152,16 @@ function Block({ w, at, current, you, onAnswer }: { w: Waiting; at: number; curr
       buttons = (
         <>
           <span className="grow" />
-          <button type="button" className="btn sm" disabled>Deny</button>
-          <button type="button" className="btn sm" disabled>Always allow</button>
-          <button type="button" className="btn sm primary" disabled>Allow</button>
+          <BusyButton className="btn sm" pending={pending} name="deny" busyLabel="Denying…" icon={<Ban className="icon" />} disabled={!ask}
+            title="It doesn't run: the agent goes on without it" onClick={() => answer("deny")}>Deny</BusyButton>
+          <BusyButton className="btn sm" pending={pending} name="always" busyLabel="Allowing…" icon={<CheckCheck className="icon" />} disabled={!ask}
+            title="It runs, and your CLI asks no more for this" onClick={() => answer("always")}>Always allow</BusyButton>
+          <BusyButton className="btn sm primary" pending={pending} name="allow" busyLabel="Allowing…" icon={<Check className="icon" />} disabled={!ask}
+            title="It runs this once, and the agent goes on" onClick={() => answer("allow")}>Allow</BusyButton>
         </>
       );
       break;
+    }
     case "run_for_me":
       body = (
         <>
