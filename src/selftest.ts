@@ -4480,8 +4480,11 @@ async function chatTerminalProbe(phase: "a" | "b") {
   check(getComputedStyle(q(".chat-composer") ?? document.body).borderTopWidth === "0px", "no line above the text box");
   const acts = [...(q(".topbar .chat-actions")?.children ?? [])].map((el) => (el.classList.contains("sb-room") ? "status bar" : el.getAttribute("aria-label") ?? textOf(el)));
   out.topBar = acts;
-  check(same2(acts, ["Search", "status bar", "Settings"]) && !q(".topbar .crumbs") && !q(".topbar button.chat-open"),
-    `the top bar has search, the status bar and the gear, with no Open, no crumb and no New chat (${acts.join(" | ")})`);
+  // HT-39 QA: prep_chats' Chief is paused, as the text box's banner says: then a quiet "Chief paused" stands before the gear
+  const chiefPaused = [...document.querySelectorAll(".chat-composer .chat-banner")].some((b) => textOf(b).includes("is paused"));
+  out.chiefPaused = chiefPaused;
+  check(same2(acts, chiefPaused ? ["Search", "status bar", "Chief paused", "Settings"] : ["Search", "status bar", "Settings"]) && !q(".topbar .crumbs") && !q(".topbar button.chat-open"),
+    `the top bar has search, the status bar, "Chief paused" while the Chief is (${chiefPaused}) and the gear, with no Open, no crumb and no New chat (${acts.join(" | ")})`);
   const pb = panelBtn(), sbar = pb?.parentElement;
   out.panelButton = { title: pb?.title, label: pb?.getAttribute("aria-label"), pressed: pb?.getAttribute("aria-pressed"), last: !!pb && sbar?.lastElementChild === pb,
     icons: [...(pb?.querySelectorAll("svg") ?? [])].map((x) => x.getAttribute("class")), line: pb ? getComputedStyle(pb).borderLeftWidth : null };
