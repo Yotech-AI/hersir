@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use gizai_agents::chat_stream::{self, ChatEvent, UsageLimit};
+use gizai_agents::chat_stream::{self, ChatEvent, Step, Steps, UsageLimit};
 use gizai_agents::claude::ClaudeArgs;
 use gizai_agents::process::{self, Caps, StopHandle, StreamEvent};
 use gizai_core::chat::{self, ChatMessage, ChatThread, NewMessage, QueuedMessage, Totals};
@@ -99,6 +99,15 @@ pub enum ChatUiEvent {
     Tool { name: String },
     /// A message was saved or changed (a tool's result arrived).
     Message { message: ChatMessage },
+    /// HT-61: what the answer does changed (`ChatStatus::step`): since when (ms since 1970), and the tool for `tool` and
+    /// `asking`.
+    Step {
+        step: Step,
+        #[serde(rename = "stepSince")]
+        step_since: i64,
+        #[serde(rename = "stepTool", skip_serializing_if = "Option::is_none")]
+        step_tool: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -112,6 +121,14 @@ pub struct ChatStatus {
     /// The last change to the text being written that `draft` holds. The Chat page adds the changes it heard after it
     /// (`Delta`, `Block`), also those that arrived while it asked for this, so no words go missing.
     pub seq: u64,
+    /// HT-61: when the answer started (ms since 1970). The next answer to messages queued meanwhile starts again.
+    pub started_at: i64,
+    /// HT-61: what the answer does now (`chat_stream::Steps`), since when (ms since 1970), and the tool for `tool` and
+    /// `asking`. A change comes as `ChatUiEvent::Step`.
+    pub step: Step,
+    pub step_since: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step_tool: Option<String>,
 }
 
 /// How a turn ended (`status` succeeded, failed, cancelled or timed_out), or "queued" for a message that waits in the
@@ -124,13 +141,23 @@ pub struct TurnSummary {
     pub error: Option<String>,
 }
 
-#[derive(Default)]
 struct LiveTurn {
     run_id: String,
     stop: Option<StopHandle>,
     draft: String,
     tool: Option<String>,
     seq: u64,
+    /// HT-61: when the answer started (ms), and what it does (`begin_answer`, `step`).
+    started_at: i64,
+    steps: Steps,
+}
+
+impl LiveTurn {
+    /// A thread that starts answering now.
+    fn new() -> LiveTurn {
+        let now = ids::now_ms();
+        LiveTurn { run_id: String::new(), stop: None, draft: String::new(), tool: None, seq: 0, started_at: now, steps: Steps::new(now) }
+    }
 }
 
 #[derive(Default)]
@@ -420,8 +447,41 @@ impl Drop for Checking {
 
 pub fn live(st: &AppState) -> Vec<ChatStatus> {
     st.chat.live.lock().unwrap().iter()
-        .map(|(t, l)| ChatStatus { thread_id: t.clone(), run_id: l.run_id.clone(), draft: l.draft.clone(), tool: l.tool.clone(), seq: l.seq })
+        .map(|(t, l)| {
+            let now = l.steps.now();
+            ChatStatus { thread_id: t.clone(), run_id: l.run_id.clone(), draft: l.draft.clone(), tool: l.tool.clone(), seq: l.seq,
+                         started_at: l.started_at, step: now.step, step_since: now.since, step_tool: now.tool }
+        })
         .collect()
+}
+
+/// HT-61: the answer in `thread_id` starts now (a turn of `chain`, also the next one for messages queued meanwhile): its time
+/// counts from now, and it is starting Claude Code.
+fn begin_answer(st: &AppState, thread_id: &str) {
+    let now = ids::now_ms();
+    let mut live = st.chat.live.lock().unwrap();
+    let Some(l) = live.get_mut(thread_id) else { return };
+    l.started_at = now;
+    l.steps = Steps::new(now);
+    // under the lock, so the window hears the steps in the order they changed
+    step_event(st, thread_id, &l.steps);
+}
+
+/// HT-61: what the answer `run_id` in `thread_id` does changes with `f` (`Steps::see`, `Steps::answered`), which says whether
+/// what shows changed: then the window hears it (`ChatUiEvent::Step`). Nothing when the thread answers no more, or in another
+/// run.
+pub(crate) fn step(st: &AppState, thread_id: &str, run_id: &str, f: impl FnOnce(&mut Steps, i64) -> bool) {
+    let mut live = st.chat.live.lock().unwrap();
+    let Some(l) = live.get_mut(thread_id).filter(|l| l.run_id == run_id) else { return };
+    if f(&mut l.steps, ids::now_ms()) {
+        step_event(st, thread_id, &l.steps);
+    }
+}
+
+/// Queues what `steps` shows for the window. The caller holds the live turns' lock, as `publish` does before the stream's.
+fn step_event(st: &AppState, thread_id: &str, steps: &Steps) {
+    let now = steps.now();
+    emit(st, thread_id, ChatUiEvent::Step { step: now.step, step_since: now.since, step_tool: now.tool });
 }
 
 pub fn stop(st: &AppState, thread_id: &str) {
@@ -723,7 +783,7 @@ fn begin_or_queue(st: &AppState, thread_id: &str, msg: Option<(&str, &[Blob], Op
         (st.notify)(Note::ChatChanged);
         return Ok(Some(q));
     }
-    live.insert(thread_id.to_string(), LiveTurn::default());
+    live.insert(thread_id.to_string(), LiveTurn::new());
     drop(live);
     st.chat.stopped.lock().unwrap().remove(thread_id);
     Ok(None)
@@ -801,7 +861,7 @@ pub(crate) fn send_to_coordinator(st: &AppState, thread_id: &str, text: &str, au
         if live.contains_key(thread_id) {
             return enqueue(live);
         }
-        live.insert(thread_id.to_string(), LiveTurn::default());
+        live.insert(thread_id.to_string(), LiveTurn::new());
     }
     st.chat.stopped.lock().unwrap().remove(thread_id);
     switch_note(st, &thread, &plan, false);
@@ -1321,6 +1381,8 @@ pub async fn answer_on(st: &AppState, thread_id: &str, cli: &str, note_id: &str,
 /// thread no longer answering; returns the last turn's summary.
 async fn chain(st: &AppState, thread_id: &str, mut plan: Plan, mut new: NewTurn, bin_override: Option<String>) -> TurnSummary {
     loop {
+        // HT-61: each answer's time counts from its own start
+        begin_answer(st, thread_id);
         let summary = turn(st, thread_id, &plan, &new).await;
         let next = next_turn(st, thread_id, &summary, bin_override.clone());
         (st.notify)(Note::ChatChanged);
@@ -2202,6 +2264,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     let base = |role: &str| NewMessage { thread_id: thread.id.clone(), role: role.into(), author_id: Some(agent.actor_id.clone()), run_id: Some(run_id.clone()), ..Default::default() };
     while let Some(ev) = handle.events.recv().await {
         let done = ev.is_result();
+        // HT-61: what the answer does now, for the working line
+        step(st, &thread.id, &run_id, |s, now| s.see(&ev, now));
         match ev {
             ChatEvent::Init { session_id, mcp_status, model } => {
                 saw_init = true;
@@ -2268,6 +2332,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
             ChatEvent::Other { raw_type } if raw_type == process::ENDED_AFTER_RESULT && capped.is_none() => after_result = true,
             ChatEvent::Other { raw_type } if raw_type.starts_with("exit:") => exit = raw_type,
             ChatEvent::Other { .. } => {}
+            // HT-61: only what the answer does (above)
+            ChatEvent::ThinkingStart | ChatEvent::ToolStart { .. } | ChatEvent::Compacting | ChatEvent::Compacted | ChatEvent::Retrying => {}
             // HT-17: your CLI asks whether a tool its rules don't allow may run: it waits under Waiting for you until you
             // answer, or until shortly before the answer's time limit ("No answer in time": denied).
             ChatEvent::PermissionAsk { request_id, tool, input, suggestions } => {
@@ -2456,7 +2522,7 @@ fn take_thread(st: &AppState, thread_id: &str) -> bool {
         if live.contains_key(thread_id) {
             return false;
         }
-        live.insert(thread_id.to_string(), LiveTurn::default());
+        live.insert(thread_id.to_string(), LiveTurn::new());
     }
     st.chat.stopped.lock().unwrap().remove(thread_id);
     (st.notify)(Note::ChatChanged);
@@ -2591,6 +2657,11 @@ async fn watch(st: &AppState, args: &ClaudeArgs, cwd: &Path, log_path: &Path, ca
                                                                      run_id: Some(run_id.to_string()), ..Default::default() };
     while let Some(ev) = handle.events.recv().await {
         let done = ev.is_result();
+        // HT-61: what it does now, for the working line in the Coordinator's thread. Its questions are denied at once, so it
+        // never waits for your OK.
+        if let Some((t, _)) = thread && !matches!(ev, ChatEvent::PermissionAsk { .. }) {
+            step(st, t, run_id, |s, now| s.see(&ev, now));
+        }
         match ev {
             ChatEvent::BlockStart => {
                 draft.clear();
