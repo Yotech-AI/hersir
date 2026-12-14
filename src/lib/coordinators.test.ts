@@ -1,13 +1,12 @@
 // HT-48 QA: the words the chat and the side panel use for the projects' Coordinators (lib/coordinators.ts), and how the main
 // chat groups a Coordinator's answer (lib/chat.ts groupMessages, HT-45's meta {"kind": "coordinator", "project": "<KEY>",
 // "thread": "<id>"}):
-// - "HT Coordinator", "HT Coordinator is working…", and the Projects tab's line: "Coordinator idle", "Coordinator working on:
-//   <the request's first line>", "Coordinator waits for you";
-// - the working lines under the Chief's answer are those of the Coordinators that work on a request the Chief handed on;
+// - "HT Coordinator", "HT Coordinator is working…" (in its own conversation only: the main chat has no such line, HT-55), and
+//   the Projects tab's line: "Coordinator idle", "Coordinator working on: <the request's first line>", "Coordinator waits for you";
 // - a Coordinator's answer, and its blocks under it, are a group of their own, marked with its project's key; a Chief answer
 //   right before or after it stays its own group, with no key; two projects' answers are two groups.
 import { describe, expect, it } from "vitest";
-import { coordinatorKey, coordinatorLine, coordinatorName, handedWork, workingLine } from "./coordinators";
+import { coordinatorKey, coordinatorLine, coordinatorName, workingLine } from "./coordinators";
 import { groupMessages } from "./chat";
 import type { ChatMessage, CoordinatorState } from "../types";
 
@@ -27,22 +26,6 @@ describe("the words", () => {
     // what it waits for wins over the turn that runs
     expect(coordinatorLine(state({ state: "waits", working: true, request: "Export to CSV" }))).toBe("Coordinator waits for you");
     expect(coordinatorLine(state({ state: "waits" }))).toBe("Coordinator waits for you");
-  });
-});
-
-describe("handedWork: the working lines under the Chief's answer", () => {
-  it("only the Coordinators working on a request the Chief handed on", () => {
-    const list = [
-      state({ projectId: "p-ht", key: "HT", state: "working", working: true, handed: true, request: "Export" }),
-      // your own message in its conversation: its answer stays there
-      state({ projectId: "p-web", key: "WEB", state: "working", working: true, handed: false }),
-      state({ projectId: "p-api", key: "API" }),
-      // it asks you something while its handed turn runs: it still works on it
-      state({ projectId: "p-blog", key: "BLOG", state: "waits", working: true, handed: true }),
-    ];
-    expect(handedWork(list).map((c) => c.key)).toEqual(["HT", "BLOG"]);
-    expect(handedWork(null)).toEqual([]);
-    expect(handedWork([])).toEqual([]);
   });
 });
 
