@@ -463,3 +463,20 @@ fn the_readings_live_in_their_own_setting_and_survive_reopening_the_database() {
     let db = Db::open(&path).unwrap();
     assert_eq!(limits::kept(&db, clis::CLAUDE_CODE).unwrap(), stream(CLAUDE_1, NOW));
 }
+
+#[test]
+fn an_account_that_is_the_command_you_type_has_a_folder_only_from_its_own_line() {
+    // HT-15: its command decides its folder, which Hersir can't see: no usage limits, memory import or MCP import from
+    // the default account's folder for it
+    let typed = |kind: &str, env: &[&str]| Cli { id: "t".into(), name: "Typed".into(), kind: kind.into(), command: "claude2".into(),
+                                                 env: env.iter().map(|e| e.to_string()).collect(), shell: true, ..Default::default() };
+    let none = |_: &str| None;
+    let gizais = |name: &str| (name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME").then(|| "$HOME/.gizais".to_string());
+    for kind in ["claude_code", "codex"] {
+        assert_eq!(limits::account_dir(&typed(kind, &[]), HOME, &none), None, "{kind}");
+        assert_eq!(limits::account_dir(&typed(kind, &[]), HOME, &gizais), None, "{kind}: not Gizai's own either");
+    }
+    assert_eq!(limits::account_dir(&typed("claude_code", &["CLAUDE_CONFIG_DIR=~/.claude-3"]), HOME, &gizais), Some("/home/jef/.claude-3".into()));
+    assert_eq!(limits::account_dir(&typed("codex", &["CODEX_HOME=~/.codex-3"]), HOME, &none), Some("/home/jef/.codex-3".into()));
+    assert_eq!(limits::account_dir(&typed("claude_code", &["CODEX_HOME=~/.codex-3"]), HOME, &none), None, "only its own kind's line counts");
+}

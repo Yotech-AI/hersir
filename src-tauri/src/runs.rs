@@ -660,9 +660,10 @@ pub async fn models_for(st: &AppState, cli_id: Option<&str>, refresh: bool) -> R
             }
         }
     }
-    let spec = crate::clis::spec(st, &cli, None)?;
+    let launch = crate::clis::launch(st, &cli, None)?;
     let cwd = st.data_dir.clone();
-    let list = gizai_agents::models::fetch_models_with_env(&spec.bin, &cwd, &spec.env).await.map_err(|e| e.to_string())?;
+    let list = gizai_agents::models::fetch_models_typed(&launch.spec.bin, &cwd, &launch.spec.env, launch.typed.as_ref()).await
+        .map_err(|e| e.to_string())?;
     st.runs.models.lock().unwrap().insert(cli.id.clone(), (Instant::now(), list.clone()));
     Ok(list)
 }
@@ -1331,9 +1332,10 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
                            agent.name, cli.name, r.cli.name, cli.name).into());
     }
     // finding the CLI's program can start your login shell (GA-191: off the async runtime)
-    let spec = {
+    // HT-15: for an account that is the command you type, `typed` starts it through your shell
+    let crate::clis::Launch { spec, typed } = {
         let (st2, cli2, bin) = (st.clone(), cli.clone(), bin_override.clone());
-        tokio::task::spawn_blocking(move || crate::clis::spec(&st2, &cli2, bin)).await.map_err(|e| StartError::Other(e.to_string()))?
+        tokio::task::spawn_blocking(move || crate::clis::launch(&st2, &cli2, bin)).await.map_err(|e| StartError::Other(e.to_string()))?
             .map_err(StartError::Card)?
     };
     if let Some(model) = agent.model.as_deref().map(str::trim).filter(|m| !m.is_empty() && *m != "default") {
@@ -1629,7 +1631,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     };
     // GA-202: the CLI and everything it starts run in the slice of the agent runs, under their memory limit (Linux), in a
     // scope with the run's own limit, Memory per run (GA-277), which it keeps to its end.
-    let mut exec = process::Exec { slice: st.run_memory.slice(), ..agent_cli::task_exec(&spec, &run) };
+    let mut exec = process::Exec { slice: st.run_memory.slice(), typed, ..agent_cli::task_exec(&spec, &run) };
     let per_run = exec.slice.as_ref().and_then(|s| s.run_limit());
     // GA-182: the agent's own commands find the preview (HERSIR_PREVIEW_PORT, _URL and _DIR, and the GIZAI_ ones; not PORT)
     if let Some(s) = &shots {

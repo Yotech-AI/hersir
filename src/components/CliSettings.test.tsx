@@ -1,0 +1,233 @@
+// HT-15: Settings → Coding CLIs (Figma frames 05 and 06): a group per CLI with its badge, name, version and Connected; a
+// row per account with its name, "default" on one, its command and what runs on it; an account from before with its
+// environment lines read only; a CLI found but not added with Found on this computer and Connect; and Add another Claude
+// account, which asks a name and the command you type, and keeps the form open with what the shell said when it didn't
+// start. Rendered to HTML on the server, so no data loads: the component's state is handed in, in the order of its
+// useState calls (list, found, err, msg, account, other, busy). Buttons are used on the element tree with the hooks
+// replaced, and the api is mocked to see what Save sends.
+import { describe, expect, it, vi } from "vitest";
+import type { ReactElement, ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Cli, CliStatus } from "../types";
+
+const queue: unknown[] = [];
+// Direct: components are called as functions; each useState's setter records what it is given, in `sets[i]`.
+let sets: unknown[][] | null = null;
+vi.mock("react", async (orig) => {
+  const R = await orig<typeof import("react")>();
+  const useState = ((init: unknown) => {
+    const v = queue.length ? queue.shift() : typeof init === "function" ? (init as () => unknown)() : init;
+    if (!sets) return R.useState(v);
+    const mine: unknown[] = [];
+    sets.push(mine);
+    return [v, (x: unknown) => mine.push(x)];
+  }) as typeof R.useState;
+  const useEffect = ((f: () => void, deps?: unknown[]) => (sets ? undefined : R.useEffect(f, deps))) as typeof R.useEffect;
+  return { ...R, default: { ...R, useState, useEffect }, useState, useEffect };
+});
+
+const calls: [string, unknown[]][] = [];
+const answers: Record<string, (...a: unknown[]) => unknown> = {};
+vi.mock("../api", async (orig) => {
+  const real = await orig<Record<string, unknown>>();
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(real)) {
+    out[k] = typeof v !== "function" ? v : (...a: unknown[]) => { calls.push([k, a]); return Promise.resolve(answers[k]?.(...a)); };
+  }
+  return out;
+});
+
+const { CliSettings, commandHint, runsOnLine } = await import("./CliSettings");
+
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<")
+  .replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+
+const builtIn: CliStatus = { id: "claude_code", name: "Claude Code", kind: "claude_code", command: "", env: [], args: "", path: "~/.local/bin/claude",
+  problem: null, version: null, chief: true, agents: ["Backend Agent", "QA Agent"] };
+const claude2: CliStatus = { id: "c2", name: "Claude 2", kind: "claude_code", command: "claude2", env: [], args: "", shell: true, path: null,
+  problem: null, version: "2.1.341 (Claude Code)", chief: false, agents: ["Docs Agent"] };
+const before: CliStatus = { id: "c3", name: "Claude Code (2nd account)", kind: "claude_code", command: "claude", env: ["CLAUDE_CONFIG_DIR=~/.claude-2"],
+  args: "", path: "/usr/bin/claude", problem: null, version: null, chief: false, agents: [] };
+const broken: CliStatus = { id: "c4", name: "Claude Work", kind: "claude_code", command: "claude-work", env: [], args: "", shell: true, path: null,
+  problem: "`claude-work` didn't start: bash: line 1: claude-work: command not found", version: null, chief: false, agents: [] };
+const codexFound: Cli = { id: "", name: "Codex", kind: "codex", command: "/usr/bin/codex", env: [], args: "" };
+const list = [builtIn, claude2, before, broken];
+
+type Account = { id: string; kind: Cli["kind"]; name: string; command: string };
+type State = { list?: CliStatus[]; found?: Cli[]; err?: string | null; msg?: string | null; account?: Account | null; busy?: boolean };
+const ERR = 2, ACCOUNT = 4; // their places among CliSettings' useState calls
+const states = (s: State) => [s.list ?? list, s.found ?? [codexFound], s.err ?? null, s.msg ?? null, s.account ?? null, null, s.busy ?? false];
+function render(s: State = {}) {
+  queue.push(...states(s));
+  try { return renderToStaticMarkup(<CliSettings />); } finally { queue.length = 0; }
+}
+const group = (html: string, label: string) => {
+  const at = html.indexOf(`<section class="cli-group" aria-label="${label}"`);
+  return at < 0 ? "" : html.slice(at, html.indexOf("</section>", at));
+};
+const row = (html: string, name: string) => {
+  const at = html.indexOf(`<span class="cl-title"><b>${name}</b>`);
+  return at < 0 ? "" : html.slice(html.lastIndexOf("<li", at), html.indexOf("</li>", at));
+};
+
+function expand(node: ReactNode): ReactNode {
+  if (Array.isArray(node)) return node.map(expand);
+  if (node && typeof node === "object" && "props" in node) {
+    const el = node as ReactElement<Record<string, unknown>>;
+    if (typeof el.type === "function") return expand((el.type as (p: unknown) => ReactNode)(el.props));
+    return { ...el, props: { ...el.props, children: expand(el.props.children as ReactNode) } } as ReactNode;
+  }
+  return node;
+}
+function findAll(node: ReactNode, pred: (p: Record<string, unknown>) => boolean, out: Record<string, unknown>[] = []) {
+  if (Array.isArray(node)) node.forEach((n) => findAll(n, pred, out));
+  else if (node && typeof node === "object" && "props" in node) {
+    const p = (node as ReactElement<Record<string, unknown>>).props;
+    if (pred(p)) out.push(p);
+    findAll(p.children as ReactNode, pred, out);
+  }
+  return out;
+}
+const label = (p: Record<string, unknown>) => [p.children].flat(Infinity).filter((c) => typeof c === "string").join("");
+/** CliSettings as an element tree with state `s`; `sets[i]` gets what the i-th useState's setter was given. */
+function tree(s: State) {
+  sets = [];
+  queue.push(...states(s));
+  try {
+    const t = expand(CliSettings());
+    const got = sets;
+    const button = (name: string) => findAll(t, (p) => typeof p.onClick === "function" && label(p) === name) as { onClick: () => unknown; disabled?: boolean }[];
+    return { t, got, button };
+  } finally { sets = null; queue.length = 0; }
+}
+const flush = () => new Promise((r) => setTimeout(r, 0));
+const saved = () => calls.filter(([k]) => k === "saveClis").map(([, a]) => a[0] as Cli[]);
+
+describe("Settings → Coding CLIs (frame 05)", () => {
+  it("shows a group per CLI with its badge, name, the version its account printed and Connected", () => {
+    const g = group(render(), "Claude Code");
+    expect(g).toContain('<span class="sb-cli" aria-hidden="true">C</span><b>Claude Code</b>');
+    expect(g).toContain("2.1.341 (Claude Code)");
+    expect(g).toContain('<span class="badge ok">Connected</span>');
+    expect(text(g)).toContain("Add another Claude account");
+  });
+
+  it("shows a CLI found on this computer but not added with Found on this computer and Connect, and leaves out the ones not there", () => {
+    const html = render();
+    const g = text(group(html, "Codex"));
+    expect(g).toContain("Codex Found on this computer Connect");
+    expect(g).not.toContain("Connected");
+    expect(g).not.toContain("Add another");
+    expect(group(html, "Gemini")).toBe("");
+  });
+
+  it("shows a row per account: its name, default on the first, its command and what runs on it", () => {
+    const html = render();
+    expect(text(row(html, "Claude Code"))).toBe("Claude Code default claude The Chief · Backend Agent, QA Agent");
+    const two = row(html, "Claude 2");
+    expect(text(two)).toBe("Claude 2 claude2 Docs Agent Edit Remove");
+    expect(two).toContain('<span class="mono faint cl-cmd" title="claude2">claude2</span>');
+  });
+
+  it("shows an account from before with its environment lines and program, read only", () => {
+    const r = text(row(render(), "Claude Code (2nd account)"));
+    expect(r).toContain("CLAUDE_CONFIG_DIR=~/.claude-2 /usr/bin/claude");
+    expect(r).toContain("Its lines from before stay as they are.");
+    expect(r).toContain("Remove");
+    expect(r).not.toContain("Edit");
+  });
+
+  it("shows what the shell said for an account whose command didn't start", () => {
+    const r = row(render(), "Claude Work");
+    expect(r).toContain('<span class="warn">`claude-work` didn&#x27;t start: bash: line 1: claude-work: command not found</span>');
+  });
+
+  it("says what runs on a CLI in one quiet line", () => {
+    expect(runsOnLine({ chief: true, agents: [] })).toBe("The Chief");
+    expect(runsOnLine({ chief: false, agents: ["Backend Agent"] })).toBe("Backend Agent");
+    expect(runsOnLine({ chief: true, agents: ["Backend Agent", "QA Agent", "Docs Agent"] })).toBe("The Chief · 3 agents");
+    expect(runsOnLine({ chief: false, agents: [] })).toBe("");
+    expect(runsOnLine({})).toBe("");
+  });
+});
+
+describe("Add a Claude account (frame 06)", () => {
+  const fresh: Account = { id: "", kind: "claude_code", name: "", command: "" };
+
+  it("asks a name and the command you type, with the card's hint, Cancel and Add account", () => {
+    const html = render({ account: fresh });
+    const form = html.slice(html.indexOf('aria-label="Add a Claude account"'));
+    expect(text(form)).toContain("Add a Claude account Name Command you type");
+    expect(form).toContain('placeholder="Claude Work"');
+    expect(form).toContain('placeholder="claude-work"');
+    expect(text(form)).toContain("What you type in a terminal to start Claude Code on that account: an alias, a function or a script. "
+      + "Hersir runs it through your own shell and tries it once before saving.");
+    expect(text(form)).toContain("Cancel Add account");
+    expect(commandHint("claude_code")).toBe("What you type in a terminal to start Claude Code on that account: an alias, a function or a script. "
+      + "Hersir runs it through your own shell and tries it once before saving.");
+    // nothing to add yet
+    expect(tree({ account: fresh }).button("Add account")[0].disabled).toBe(true);
+    expect(tree({ account: { ...fresh, name: "Claude Work" } }).button("Add account")[0].disabled).toBe(true);
+  });
+
+  it("opens from Add another Claude account", () => {
+    const { button, got } = tree({});
+    button("Add another Claude account")[0].onClick();
+    expect(got[ACCOUNT]).toEqual([fresh]);
+  });
+
+  it("saves the new account as the command you type, and every account from before as it was", async () => {
+    calls.length = 0;
+    answers.saveClis = () => list;
+    const { button } = tree({ account: { ...fresh, name: " Claude Work 2 ", command: " claude-work2 " } });
+    expect(button("Add account")[0].disabled).toBe(false);
+    button("Add account")[0].onClick();
+    await flush();
+    expect(saved()).toEqual([[
+      { id: "c2", name: "Claude 2", kind: "claude_code", command: "claude2", env: [], args: "", shell: true },
+      { id: "c3", name: "Claude Code (2nd account)", kind: "claude_code", command: "claude", env: ["CLAUDE_CONFIG_DIR=~/.claude-2"], args: "", shell: false },
+      { id: "c4", name: "Claude Work", kind: "claude_code", command: "claude-work", env: [], args: "", shell: true },
+      { id: "", name: "Claude Work 2", kind: "claude_code", command: "claude-work2", env: [], args: "", shell: true },
+    ]]);
+  });
+
+  it("keeps the form open with what the shell said when the command didn't start", async () => {
+    calls.length = 0;
+    const said = "Claude Work 2: `claude-work2` didn't start, so it isn't saved. bash: line 1: claude-work2: command not found";
+    answers.saveClis = () => Promise.reject(said);
+    const account = { ...fresh, name: "Claude Work 2", command: "claude-work2" };
+    const { button, got } = tree({ account });
+    button("Add account")[0].onClick();
+    await flush();
+    expect(saved()).toHaveLength(1);
+    expect(got[ERR]).toEqual([said]);
+    expect(got[ACCOUNT]).toEqual([]); // the form stays open
+    const html = render({ account, err: said });
+    expect(html).toContain('aria-label="Add a Claude account"');
+    expect(text(html.slice(html.indexOf('role="alert"')))).toContain(said);
+  });
+
+  it("edits an account that is the command you type under its own id", async () => {
+    const { button, got } = tree({});
+    button("Edit")[0].onClick();
+    expect(got[ACCOUNT]).toEqual([{ id: "c2", kind: "claude_code", name: "Claude 2", command: "claude2" }]);
+    calls.length = 0;
+    answers.saveClis = () => list;
+    const t = tree({ account: { id: "c2", kind: "claude_code", name: "Claude 2", command: "claude2b" } });
+    expect(text(render({ account: { id: "c2", kind: "claude_code", name: "Claude 2", command: "claude2b" } }))).toContain("Edit Claude 2");
+    t.button("Save account")[0].onClick();
+    await flush();
+    const sent = saved()[0];
+    expect(sent.find((c) => c.id === "c2")).toEqual({ id: "c2", name: "Claude 2", kind: "claude_code", command: "claude2b", env: [], args: "", shell: true });
+    expect(sent.find((c) => c.id === "c3")?.env).toEqual(["CLAUDE_CONFIG_DIR=~/.claude-2"]);
+    expect(sent).toHaveLength(3);
+  });
+
+  it("connects a CLI found on this computer as it was found", async () => {
+    calls.length = 0;
+    answers.saveClis = () => list;
+    tree({}).button("Connect")[0].onClick();
+    await flush();
+    expect(saved()[0].at(-1)).toEqual(codexFound);
+  });
+});

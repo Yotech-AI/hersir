@@ -51,6 +51,8 @@ pub struct ClaudeArgs {
     pub effort: Option<String>,
     /// Set on top of Gizai's environment: CLAUDE_CONFIG_DIR for a second Claude Code account.
     pub env: Vec<(String, String)>,
+    /// HT-15: an account that is the command you type: Claude Code starts through your shell (`process::Exec::typed`).
+    pub typed: Option<crate::typed::Typed>,
     /// HT-16: Claude Code asks before a tool its rules don't allow (`--permission-prompt-tool stdio`), and the run waits
     /// for the answer: each question is a `PermissionAsk` among the run's events, answered with `process::Answers::answer`.
     /// The prompt then goes in on stdin as one stream-json user message (`--input-format stream-json`, `user_message`),
@@ -84,6 +86,7 @@ impl ClaudeArgs {
         crate::process::Exec {
             bin: self.bin.clone(), args: self.argv(), env, stdin, slice: None,
             kind: Some(crate::cli::Kind::ClaudeCode), mcp_config: self.mcp_config.clone(), answers: self.permission_prompt,
+            typed: self.typed.clone(),
         }
     }
 

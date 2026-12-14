@@ -5,10 +5,26 @@ Each agent runs on the coding CLI you pick, like Claude Code, Codex or Gemini, o
 ## Pick a CLI per agent
 
 - **Claude Code, Codex, Gemini**, or any other coding CLI, whose output Hersir reads as text.
-- **A second account** of one, with its own environment (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`).
-- **Settings → Coding CLIs** adds them, or finds the ones installed. Each agent picks its CLI under Runs on, in its form.
+- **Another account** of one: the command you type to start it, such as `claude2` ([Another account](#another-account)).
+- **Settings → Coding CLIs** shows a group per CLI with its accounts, and the CLIs found on this computer, with Connect. Each agent picks its CLI under Runs on, in its form.
 
 With only Codex installed, Hersir adds it under Settings → Coding CLIs and runs every agent but the Chief on it.
+
+## Another account
+
+Under a CLI's accounts, **Add another Claude account** asks two things: a name, such as Claude Work, and the **command you type** in a terminal to start Claude Code on that account, such as `claude-work`.
+
+- The command can be an alias, a function or a script. Hersir runs it through your own shell, so your shell's startup file sets it up as it does in a terminal.
+- Hersir tries it once before saving, with `--version`. A command that doesn't start isn't saved: Settings shows what the shell said.
+- Each account shows its command and what runs on it: the Chief, and the agents on it.
+- An account set up before, with lines like `CLAUDE_CONFIG_DIR=~/.claude-2`, runs as it did. Settings shows its lines, read only.
+
+Which shell runs it:
+
+- **Linux:** your login shell (`$SHELL`), as an interactive shell, as a terminal starts it.
+- **macOS:** the same, as a login shell too, as Terminal starts it.
+- **Windows:** PowerShell 7, else Windows PowerShell, with your profile.
+- With fish or another shell that isn't like sh, bash runs it: an alias that lives only there isn't found, a script on your PATH is.
 
 ## On your own machine
 
@@ -30,7 +46,7 @@ Hersir never sells Claude usage: agents keep running on your own Claude Code log
   - Gemini: `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `GOOGLE_CLOUD_ACCESS_TOKEN`.
   - Another CLI: none. Give it its key in its lines in Settings → Coding CLIs.
 
-  A run that needs another key (a private package registry's token, a Codex model provider's `env_key`) gets it the same way: add the line to its CLI in Settings → Coding CLIs.
+  A run that needs another key (a private package registry's token, a Codex model provider's `env_key`) gets it the same way: add the line to its CLI in Settings → Coding CLIs. An account that is the command you type also gets what your shell's startup file sets for it.
 - **A run's MCP config is gone once its CLI has read it.** The file with the MCP servers' secrets, and the token of a chat answer, is deleted as soon as Claude Code's first line says its servers started, and in any case when the run ends or fails to start.
 - **A chat answer's token works only for that answer.** Hersir's tools for the Chief take a turn's token only from that turn's own Claude Code and what it started: another run that reads the token is refused ([PLATFORMS.md](../PLATFORMS.md) says how each system checks it).
 
