@@ -73,7 +73,8 @@ const task = (id: string, identifier: string, projectId: string, stateId: string
   ({ id, identifier, projectId, title: identifier, stateId, stateName: "", stateCategory: "", sortKey: "a0", labels: [] } as unknown as Task);
 const TASKS = [task("k1", "KADE-1", "p-kade", "s-doing"), task("k2", "KADE-2", "p-kade", "s-todo"), task("g1", "GFW-1", "p-gfw", "s-todo")];
 
-const a = vi.hoisted(() => ({ filters: [] as unknown[], moves: [] as unknown[][], moveAnswer: null as null | (() => Promise<void>), went: [] as unknown[], board: null as null | Record<string, unknown> }));
+const a = vi.hoisted(() => ({ filters: [] as unknown[], moves: [] as unknown[][], moveAnswer: null as null | (() => Promise<void>), went: [] as unknown[], board: null as null | Record<string, unknown>,
+  live: [] as { runId: string; taskId: string; agentId: string }[] }));
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
   const out: Record<string, unknown> = {};
@@ -99,7 +100,7 @@ vi.mock("../../lib/useData", async () => {
     },
   };
 });
-vi.mock("../../lib/useLiveRuns", () => ({ useLiveRuns: () => [] }));
+vi.mock("../../lib/useLiveRuns", () => ({ useLiveRuns: () => a.live }));
 vi.mock("../../lib/terminals", async (orig) => ({ ...(await orig<object>()), terminalsNow: () => [], watchTerminals: () => () => {} }));
 vi.mock("../../router", async (orig) => ({ ...(await orig<object>()), go: (r: unknown) => { a.went.push(r); } }));
 vi.mock("../Board", () => ({ Board: (p: Record<string, unknown>) => { a.board = p; return null; } }));
@@ -176,7 +177,21 @@ async function show() {
   await settle();
   await settle();
 }
-const head = () => { const f = one((x) => x.props.className === "chat-board-head"); return f ? textOf(kids(f)) : null; };
+/** HT-26 (Figma frame 21): the head's project is a select now; its text is the option it shows (the one whose value is the
+ *  select's), not every option. */
+function headText(node: ReactNode): string {
+  if (Array.isArray(node)) return node.map(headText).join("");
+  if (node && typeof node === "object" && "props" in node) {
+    const el = node as ReactElement<{ children?: ReactNode; value?: string }>;
+    if (el.type === "select") {
+      const o = findAll(el.props.children, (f) => f.type === "option").find((f) => (f.props.value ?? "") === (el.props.value ?? ""));
+      return o ? textOf(o.props.children as ReactNode) : "";
+    }
+    return headText(el.props.children);
+  }
+  return textOf(node);
+}
+const head = () => { const f = one((x) => x.props.className === "chat-board-head"); return f ? headText(kids(f)) : null; };
 const legend = () => one((x) => typeof x.props.className === "string" && x.props.className.startsWith("legend"));
 const props = () => a.board as { tasks: Task[]; compact: boolean; marked: Set<string>; states: { id: string }[];
   onOpen: (id: string, e?: { ctrlKey: boolean; metaKey: boolean }) => void; onMove: (id: string, stateId: string, sortKey: string) => Promise<void> };
@@ -186,7 +201,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   for (const [k, inst] of insts) { unmount(inst); insts.delete(k); }
   h.effects.length = 0;
-  Object.assign(a, { filters: [], moves: [], moveAnswer: null, went: [], board: null });
+  Object.assign(a, { filters: [], moves: [], moveAnswer: null, went: [], board: null, live: [] });
   store.clear();
   vi.resetModules();
   M = await import("./ChatBoard");
@@ -201,7 +216,7 @@ describe("the chat's project's board", () => {
     S.setChatCards("c1", "named", ["GFW-1", "KADE-2"]);
     await show();
     expect(a.filters.at(-1)).toEqual({ projectId: "p-kade" });
-    expect(head()).toBe("Kade portalthe chat's projectIn this chat");
+    expect(head()).toBe("Kade portalthe chat's project2 cards openIn this chatOpen the board");
     expect(legend()).toBeDefined();
     expect(props().compact).toBe(true);
     expect(props().tasks.map((t) => t.identifier)).toEqual(["KADE-1", "KADE-2"]);
@@ -212,13 +227,13 @@ describe("the chat's project's board", () => {
     S.setChatCards("c1", "named", ["GFW-1"]);
     await show();
     expect(a.filters.at(-1)).toEqual({ projectId: "p-gfw" });
-    expect(head()).toBe("Groene Fietsthe chat's projectIn this chat");
+    expect(head()).toBe("Groene Fietsthe chat's project1 card openIn this chatOpen the board");
     expect(props().tasks.map((t) => t.identifier)).toEqual(["GFW-1"]);
   });
   it("without cards in the chat, shows the team's board: the team's name, every card, no legend", async () => {
     await show();
     expect(a.filters.at(-1)).toEqual({});
-    expect(head()).toBe("Software");
+    expect(head()).toBe("All projects of Software3 cards openOpen the board");
     expect(legend()).toBeUndefined();
     expect(props().tasks.map((t) => t.identifier)).toEqual(["KADE-1", "KADE-2", "GFW-1"]);
     expect(props().marked.size).toBe(0);
@@ -304,7 +319,7 @@ describe("opened from the Tasks page (HT-31)", () => {
     S.openBoardOn("c1", "p-gfw");
     await show();
     expect(a.filters.at(-1)).toEqual({ projectId: "p-gfw" });
-    expect(head()).toBe("Groene FietsIn this chat");
+    expect(head()).toBe("Groene Fiets1 card openIn this chatOpen the board");
     expect(props().tasks.map((t) => t.identifier)).toEqual(["GFW-1"]);
     // the chat's cards are still marked
     expect([...props().marked]).toEqual(["KADE-1"]);
@@ -313,7 +328,7 @@ describe("opened from the Tasks page (HT-31)", () => {
     S.openBoardOn("c1", "p-kade");
     await show();
     expect(a.filters.at(-1)).toEqual({ projectId: "p-kade" });
-    expect(head()).toBe("Kade portal");
+    expect(head()).toBe("Kade portal2 cards openOpen the board");
     expect(legend()).toBeUndefined();
     expect(props().tasks.map((t) => t.identifier)).toEqual(["KADE-1", "KADE-2"]);
   });
@@ -322,7 +337,7 @@ describe("opened from the Tasks page (HT-31)", () => {
     S.openBoardOn("c1", null);
     await show();
     expect(a.filters.at(-1)).toEqual({});
-    expect(head()).toBe("SoftwareIn this chat");
+    expect(head()).toBe("All projects of Software3 cards openIn this chatOpen the board");
     expect(props().tasks.map((t) => t.identifier)).toEqual(["KADE-1", "KADE-2", "GFW-1"]);
   });
   it("its tab is named after the project it was opened on, or Board for all projects", async () => {
@@ -339,13 +354,58 @@ describe("opened from the Tasks page (HT-31)", () => {
     S.openBoardTab();
     await show();
     expect(a.filters.at(-1)).toEqual({ projectId: "p-kade" });
-    expect(head()).toBe("Kade portalthe chat's projectIn this chat");
+    expect(head()).toBe("Kade portalthe chat's project2 cards openIn this chatOpen the board");
   });
   it("a pin of another chat doesn't change this chat's board", async () => {
     S.setChatCards("c1", "about", ["KADE-1"]);
     S.openBoardOn("c2", "p-gfw");
     await show();
     expect(a.filters.at(-1)).toEqual({ projectId: "p-kade" });
-    expect(head()).toBe("Kade portalthe chat's projectIn this chat");
+    expect(head()).toBe("Kade portalthe chat's project2 cards openIn this chatOpen the board");
+  });
+});
+
+// HT-26 QA (Figma frame 21): the Board tab's head: a project select (All projects of the team, then each project; picking one
+// pins the tab on it, as a message from the Tasks page does), "N cards open · M running" (the cards on show, done and
+// cancelled left out; runs on cards on show), and the link "Open the board" (its own page, as Own page does).
+describe("the head (HT-26)", () => {
+  const select = () => one((x) => x.type === "select");
+  const options = () => findAll(kids(select()!), (f) => f.type === "option").map((o) => [o.props.value, textOf(o.props.children as ReactNode)]);
+  const link = () => one((x) => x.type === "a" && typeof x.props.className === "string" && x.props.className.includes("open-board"));
+
+  it("the select offers all projects of the team and each project, on the one shown", async () => {
+    S.setChatCards("c1", "about", ["KADE-1"]);
+    await show();
+    expect(select()!.props["aria-label"]).toBe("Project");
+    expect(select()!.props.value).toBe("p-kade");
+    expect(options()).toEqual([["", "All projects of Software"], ["p-kade", "Kade portal"], ["p-gfw", "Groene Fiets"]]);
+  });
+
+  it("picking a project pins the tab on it; All projects pins the team's board", async () => {
+    S.setChatCards("c1", "about", ["KADE-1"]);
+    await show();
+    (select()!.props.onChange as (e: unknown) => void)({ target: { value: "p-gfw" } });
+    expect(S.boardPinNow("c1")).toBe("p-gfw");
+    await settle();
+    expect(a.filters.at(-1)).toEqual({ projectId: "p-gfw" });
+    expect(head()).toBe("Groene Fiets1 card openIn this chatOpen the board");
+    (select()!.props.onChange as (e: unknown) => void)({ target: { value: "" } });
+    expect(S.boardPinNow("c1")).toBeNull();
+  });
+
+  it("counts the cards open and those running: 'N cards open · M running', a run on a card not shown left out", async () => {
+    S.setChatCards("c1", "about", ["KADE-1"]);
+    a.live = [{ runId: "r1", taskId: "k1", agentId: "x" }, { runId: "r2", taskId: "g1", agentId: "y" }];
+    await show();
+    expect(head()).toBe("Kade portalthe chat's project2 cards open · 1 running" + "In this chatOpen the board");
+  });
+
+  it("Open the board opens the project's board on its own page and closes the tab", async () => {
+    S.setChatCards("c1", "about", ["KADE-1"]);
+    S.openBoardTab();
+    await show();
+    (link()!.props.onClick as (e: unknown) => void)({ preventDefault() {} });
+    expect(a.went).toEqual([{ page: "board", project: "p-kade" }]);
+    expect(side().tabs).not.toContain("board:board");
   });
 });

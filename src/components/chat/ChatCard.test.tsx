@@ -456,9 +456,11 @@ describe("the rest of the tab, unchanged", () => {
     expect(buttonIn(foot(), "Continue")?.getAttribute("title")).toBe("Continue picks up Frontend Agent's session where it stopped and clears the hold");
   });
 
+  // HT-26 changed this on purpose: a card in Review has Merge (and Send back on a board with an In progress column, which
+  // this team's has no in_progress category for; ChatCardMerge.test.tsx has both)
   it("in Review: no Run or Continue, Clear hold still in the Hold row", async () => {
     await draw(card({ stateId: "s-review", stateName: "Review", stateCategory: "review" }));
-    expect(footButtons()).toEqual(["Comment", "Move to"]);
+    expect(footButtons()).toEqual(["Comment", "Move to", "Merge"]);
     expect(clearHold()?.textContent).toBe("Clear hold");
   });
 

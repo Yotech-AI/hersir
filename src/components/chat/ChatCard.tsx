@@ -10,15 +10,22 @@
 //   folded after 3 lines, then Show all), the latest 3 runs (a click opens the run on the card's page);
 // - a foot: Comment (the foot becomes the comment box), Run or Continue where the card's page allows it (not in Review or
 //   Done), and Move to (the board's columns). Own page is the island header's.
+// - HT-26 (Figma frame 22): the fields Ran on (the CLI, model and effort of the card's last run: "C · Claude 2 · Opus 5.5
+//   · High") and Time (all its runs: "38 min · 212k tokens"); in Review the foot has Send back (the foot becomes the comment
+//   box: your comment, then the card goes back to In progress, as dragging it there does) and Merge, the primary button
+//   (mergeCard: the Chief's merge rules but its Chief may merge switch; refused with the reason, shown in the foot).
 // It reloads as the card's page does (useData: a write to the card, its comments or its runs). A card that is gone, or
 // archived, keeps its tab, which says so.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, CircleCheck, CircleX, MessageSquare, Play, SquareKanban, StepForward, X } from "lucide-react";
+import { Check, ChevronDown, CircleCheck, CircleX, GitMerge, MessageSquare, Play, SquareKanban, StepForward, Undo2, X } from "lucide-react";
 import {
-  addComment, cardChanges, continueRun, getProject, getTask, getTeam, itemId, listComments, listRuns, listTasks, moveTask, onRunsChanged, startRun,
-  suggestAgent, updateTask,
+  addComment, cardChanges, continueRun, getProject, getTask, getTeam, itemId, listClis, listComments, listRuns, listTasks, mergeCard, moveTask, onRunsChanged,
+  startRun, suggestAgent, updateTask,
 } from "../../api";
-import type { CardChanges, Comment, Run, Task, Team } from "../../types";
+import type { CardChanges, Comment, Member, Run, Task, Team } from "../../types";
+import { cliLetter, effortLabel, modelLabel } from "../../lib/statusBar";
+import { formatTokens } from "../../lib/runs";
+import { spanText } from "../../lib/chatProjects";
 import { useData } from "../../lib/useData";
 import { useLiveRuns } from "../../lib/useLiveRuns";
 import { usePending } from "../../lib/usePending";
@@ -165,6 +172,8 @@ function CardView({ id }: { id: string }) {
           <div><dt>Assignee</dt><dd>{task.assigneeName
             ? <><Avatar name={task.assigneeName} kind={task.assigneeKind} size="sm" />{task.assigneeName}</>
             : <span className="none">Not assigned</span>}</dd></div>
+          {runList.length > 0 && <RanOn run={runList[0]} members={team?.members ?? []} />}
+          {runList.length > 0 && <div><dt>Time</dt><dd>{timeText(runList)}</dd></div>}
           {task.labels.length > 0 && (
             <div><dt>Labels</dt><dd className="labels">{task.labels.map((l) => (
               <span key={l.id} className="label-pill"><span className="dot" style={{ background: l.color ?? "var(--text-3)" }} />{l.name}</span>
@@ -215,6 +224,28 @@ function CardView({ id }: { id: string }) {
         : <div className="chat-card-foot" />}
     </div>
   );
+}
+
+/** The Ran on row: the CLI's letter and name, the model and the effort of the card's last run ("C · Claude 2 · Opus 5.5 ·
+ *  High"). The effort is its agent's as set now: a run doesn't keep its own. */
+function RanOn({ run, members }: { run: Run; members: Member[] }) {
+  const { data: clis } = useData(() => listClis(), [], { counts: false });
+  const cli = clis?.find((c) => c.id === run.adapter) ?? (run.adapter ? null : clis?.find((c) => c.kind === "claude_code")) ?? null;
+  const agent = members.find((m) => m.actorId === run.agentId);
+  const parts = [cli?.name ?? run.adapter ?? "", modelLabel(run.model), effortLabel(agent?.effort)].filter(Boolean);
+  return (
+    <div><dt>Ran on</dt><dd>
+      {cli && <span className="sb-cli" aria-hidden>{cliLetter(cli.kind, cli.name)}</span>}
+      <span>{parts.join(" · ") || "Not known"}</span>
+    </dd></div>
+  );
+}
+
+/** "38 min · 212k tokens": all the card's runs, a running one up to now (its tokens come when it ends). */
+function timeText(runs: Run[], now = Date.now()): string {
+  const ms = runs.reduce((n, r) => n + (r.startedAt ? Math.max(0, (r.endedAt ?? now) - r.startedAt) : 0), 0);
+  const tokens = runs.reduce((n, r) => n + r.inputTokens + r.outputTokens, 0);
+  return `${spanText(ms)} · ${formatTokens(tokens)} tokens`;
 }
 
 /** The Hold row (a held card only): the hold's badge (With the Chief while the question is with the Chief), the reason's
@@ -327,9 +358,11 @@ function Verdict({ run, n, comment, taskId }: { run: Run; n: number; comment: Co
 
 // ---------- the foot ----------
 
-/** Comment, Run or Continue, and Move to; with Comment the foot is the comment box until it posts or Cancel. */
+/** Comment, Run or Continue, and Move to; with Comment the foot is the comment box until it posts or Cancel. In Review
+ *  (HT-26): Comment, Send back, Move to and Merge; with Send back the foot is the comment box, whose Send back posts the
+ *  comment and moves the card to the bottom of In progress. */
 function CardFoot({ task, team, runs, live, columns }: { task: Task; team: Team; runs: Run[]; live: boolean; columns: Team["states"] }) {
-  const [writing, setWriting] = useState(false);
+  const [writing, setWriting] = useState<false | "comment" | "back">(false);
   const [err, setErr] = useState<string | null>(null);
   const [suggested, setSuggested] = useState<string | null>(null);
   // asked again when the hold changes: a held card has no agent to run it, so Run shows once Clear hold took it off
@@ -345,21 +378,36 @@ function CardFoot({ task, team, runs, live, columns }: { task: Task; team: Team;
   const fail = (e: unknown) => setErr(String(e).replace(/^Error:\s*/, ""));
   const start = () => { setErr(null); pending.act("start", () => startRun(task.id, null), fail); };
   const resume = () => { if (last) { setErr(null); pending.act("resume", () => continueRun(last.id), fail); } };
+  /** To the bottom of the column, as the card's Properties do. Throws when it can't. */
+  const moveTo = async (stateId: string) => {
+    const others = (await listTasks({ projectId: task.projectId })).filter((t) => t.stateId === stateId && t.id !== task.id);
+    await moveTask(task.id, stateId, keyBetween(others.map((t) => t.sortKey).sort().pop() ?? null, null));
+  };
   const move = async (stateId: string) => {
     setErr(null);
-    try {
-      // to the bottom of the column, as the card's Properties do
-      const others = (await listTasks({ projectId: task.projectId })).filter((t) => t.stateId === stateId && t.id !== task.id);
-      await moveTask(task.id, stateId, keyBetween(others.map((t) => t.sortKey).sort().pop() ?? null, null));
-    } catch (e) { fail(e); }
+    try { await moveTo(stateId); } catch (e) { fail(e); }
   };
+  const review = task.stateCategory === "review" && !task.archivedAt;
+  const back = columns.find((c) => c.category === "in_progress") ?? null;
+  // Merge spins until the card left Review, or the call failed
+  const merging = usePending<"merge">((_, v) => v !== undefined || task.stateCategory !== "review", task.id);
+  const merge = () => { setErr(null); merging.act("merge", () => mergeCard(task.id), fail); };
 
+  if (writing === "back" && back) {
+    return <CardComposer taskId={task.id} done={() => setWriting(false)} action="Send back" placeholder={`What should change? The card goes back to ${back.name} with your comment.`}
+      after={() => moveTo(back.id)} />;
+  }
   if (writing) return <CardComposer taskId={task.id} done={() => setWriting(false)} />;
   return (
     <div className="chat-card-foot">
       {err && <p className="err t-small" role="alert">{err}</p>}
       <div className="row">
-        <button type="button" className="btn sm" onClick={() => setWriting(true)}><MessageSquare className="icon" />Comment</button>
+        <button type="button" className="btn sm" onClick={() => setWriting("comment")}><MessageSquare className="icon" />Comment</button>
+        {review && back && (
+          <button type="button" className="btn sm" title={`Back to ${back.name} with your comment, as dragging it there does`} onClick={() => { setErr(null); setWriting("back"); }}>
+            <Undo2 className="icon" />Send back
+          </button>
+        )}
         {action === "continue" && (
           <BusyButton className="btn sm primary" pending={pending} name="resume" busyLabel="Continuing…" icon={<StepForward className="icon" />} onClick={resume}
             title={`Continue picks up ${last!.agentName}'s session where it stopped${task.hold ? " and clears the hold" : ""}`}>Continue</BusyButton>
@@ -379,14 +427,21 @@ function CardFoot({ task, team, runs, live, columns }: { task: Task; team: Team;
             </button>
           ))}
         </Popover>
+        {review && (
+          <BusyButton className="btn sm primary" pending={merging} name="merge" busyLabel="Merging…" icon={<GitMerge className="icon" />} onClick={merge}
+            disabled={live} title={live ? "An agent is working on it: merge once its run has ended" : "Merges its pull request on GitHub; the card moves on"}>Merge</BusyButton>
+        )}
       </div>
     </div>
   );
 }
 
 /** The comment box in the foot: the text box, then Comment and Cancel. Ctrl+Enter (Cmd+Enter) posts, Escape cancels; once
- *  posted the comment shows under Comments and the box closes. */
-function CardComposer({ taskId, done }: { taskId: string; done: () => void }) {
+ *  posted the comment shows under Comments and the box closes. HT-26: Send back's box names its button `action` and, once
+ *  the comment is posted, does `after` (the move back); when that fails the box stays with why. */
+function CardComposer({ taskId, done, action = "Comment", placeholder, after }: {
+  taskId: string; done: () => void; action?: string; placeholder?: string; after?: () => Promise<void>;
+}) {
   const [first] = useState(() => drafts.get(taskId) ?? "");
   const [text, setText] = useState(first);
   const [busy, setBusy] = useState(false);
@@ -396,17 +451,27 @@ function CardComposer({ taskId, done }: { taskId: string; done: () => void }) {
     if (!md.trim() || busy) return;
     setBusy(true);
     setErr(null);
-    try { await addComment(taskId, md); drafts.delete(taskId); done(); }
-    catch (e) { setErr(String(e).replace(/^Error:\s*/, "")); setBusy(false); }
+    let posted = false;
+    try {
+      await addComment(taskId, md);
+      posted = true;
+      drafts.delete(taskId);
+      await after?.();
+      done();
+    } catch (e) {
+      const why = String(e).replace(/^Error:\s*/, "");
+      setErr(posted ? `Your comment is posted, but the card didn't move: ${why}` : why);
+      setBusy(false);
+    }
   };
   return (
     <div className="chat-card-foot writing">
       {/* no formatting bar in the island's width: Markdown and @ work as typed */}
       <MarkdownEditor value={first} onChange={write} onSave={post} onCancel={done} autoFocus ariaLabel="New comment" minHeight={60} pickerUp toolbar={false}
-        placeholder="Write a comment. @ links a task, project, client or agent." />
+        placeholder={placeholder ?? "Write a comment. @ links a task, project, client or agent."} />
       {err && <p className="err t-small" role="alert">{err}</p>}
       <div className="row">
-        <button type="button" className="btn sm primary" disabled={!text.trim() || busy} onClick={() => post(text)}>Comment</button>
+        <button type="button" className="btn sm primary" disabled={!text.trim() || busy} onClick={() => post(text)}>{action}</button>
         <button type="button" className="btn sm ghost" onClick={done}>Cancel</button>
         <span className="grow" /><span className="hint t-small">{modKey()}+Enter posts · Esc cancels</span>
       </div>

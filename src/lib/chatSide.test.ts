@@ -50,9 +50,11 @@ const openTerm = (id: string, chat?: string) => {
 const now = () => { const { chat, side, focus } = S.useChatSide(); return { chat, keys: side.tabs.map(S.tabKey), current: side.current, open: side.open, focus }; };
 
 describe("the kinds", () => {
-  it("are Terminal, Editor, Board and Card, in the strip's order", () => {
-    expect(S.SIDE_KINDS).toEqual(["terminal", "editor", "board", "card"]);
-    expect(S.SIDE_KINDS.map((k) => S.KIND_NAME[k])).toEqual(["Terminal", "Editor", "Board", "Card"]);
+  // HT-26 changed this on purpose: the Projects tab comes first, and has no Alt key (KEY_KINDS keeps Alt+1 to Alt+4)
+  it("are Projects, Terminal, Editor, Board and Card, in the strip's order (HT-26: Projects first)", () => {
+    expect(S.SIDE_KINDS).toEqual(["projects", "terminal", "editor", "board", "card"]);
+    expect(S.SIDE_KINDS.map((k) => S.KIND_NAME[k])).toEqual(["Projects", "Terminal", "Editor", "Board", "Card"]);
+    expect(S.KEY_KINDS, "Alt+1 to Alt+4 stay Terminal, Editor, Board and Card").toEqual(["terminal", "editor", "board", "card"]);
   });
 
   it("a tab's key is its kind and its id, and reads back (an id with a colon in it too)", () => {

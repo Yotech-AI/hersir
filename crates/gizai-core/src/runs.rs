@@ -15,7 +15,7 @@ const COLS: &str = "r.id, r.agent_actor_id, a.name, r.task_id, r.role_key, r.tri
                     COALESCE((SELECT f.refused_json FROM run_refusals f WHERE f.run_id = r.id), '[]'), r.nudged,
                     json_extract(r.outcome_json, '$.run_for_me'), r.memory_json, json_extract(r.outcome_json, '$.lead'),
                     (SELECT l.cost_usd_micros FROM runs l WHERE l.id = json_extract(r.outcome_json, '$.lead.run')),
-                    CASE WHEN r.trigger = 'approval' THEN json_extract(r.outcome_json, '$.task') END, COALESCE(r.cache_read_tokens,0)";
+                    CASE WHEN r.trigger = 'approval' THEN json_extract(r.outcome_json, '$.task') END, COALESCE(r.cache_read_tokens,0), r.model";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Run> {
     let nudged = r.get::<_, i64>(25)? != 0;
@@ -32,6 +32,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Run> {
         lead: crate::questions::lead_of(r.get(28)?, r.get(29)?),
         question_task_id: r.get(30)?,
         cache_read_tokens: r.get(31)?,
+        model: r.get(32)?,
     })
 }
 

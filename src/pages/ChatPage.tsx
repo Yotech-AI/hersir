@@ -17,7 +17,7 @@ import { useData } from "../lib/useData";
 import { useItemChat } from "../lib/waiting";
 import { useDrawer } from "../lib/drawers";
 import { useCurrentTeam } from "../lib/team";
-import { chatSideKey, openCardTab, setChatCards, useSideShows } from "../lib/chatSide";
+import { chatSideKey, openCardTab, openProjectsTab, setChatCards, useSideShows } from "../lib/chatSide";
 import { openChatCardsOnce } from "../lib/chatCard";
 import { BesideChat } from "../lib/besideChat";
 import { Avatar } from "../components/Avatar";
@@ -110,7 +110,7 @@ export function ChatPage({ id: named, item, at, archive = false, youId = "" }: {
         <div className="actions chat-actions">
           <button type="button" className="btn ghost sm icon-only chat-search" aria-label="Search" title={`Search (${modKey()}+K)`}
             onClick={openSearch}><Search className="icon" /></button>
-          <StatusBar compact={sideOpen} />
+          <StatusBar compact={sideOpen} onOpen={lead && !web ? openProjectsTab : undefined} />
           {lead && (<>
             <a className="lead-chip" href={href({ page: "agent", id: lead.actorId })} title={`${lead.name}: open its page`}>
               <Avatar name={lead.name} kind="agent" size="sm" role={lead.roleKey} /><span>{chiefOn(lead.name)}</span>

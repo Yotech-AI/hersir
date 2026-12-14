@@ -129,11 +129,11 @@ let errors: unknown[] = [];
 async function settle() {
   await act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); });
 }
-async function mount(compact = false) {
+async function mount(compact = false, onOpen?: (projectId: string | null) => void) {
   container = doc.createElement("div");
   body.appendChild(container);
   root = createRoot(container as unknown as HTMLElement, { onUncaughtError: (e) => { errors.push(e); }, onCaughtError: (e) => { errors.push(e); } });
-  await act(async () => { root!.render(<StatusBar compact={compact} />); });
+  await act(async () => { root!.render(<StatusBar compact={compact} onOpen={onOpen} />); });
   await settle();
 }
 /** What the backend sends after a write to `table`, a frame, and every answer in. */
@@ -364,5 +364,66 @@ describe("a new list while the bar is folded", () => {
     await write("projects");
     expect(shown()).toEqual(SHEET_FOLDED);
     expect(errors.map(String)).toEqual([]);
+  });
+});
+
+// HT-26 QA: beside a chat with a side panel (ChatPage gives onOpen: openProjectsTab) a click on a chip opens the side panel's
+// Projects tab with that project opened; the fold chip and the all-idle chip open the tab alone (null). Without onOpen the
+// chips stay text, as on the phone.
+/** A click as React hears it: the listeners on the way up from the chip, its root's among them. */
+function clickOn(target: FakeNode) {
+  const path: FakeNode[] = [];
+  for (let x: FakeNode | null = target; x; x = x.parentNode) path.push(x);
+  const e = { type: "click", target, bubbles: true, button: 0, defaultPrevented: false, timeStamp: 0, preventDefault() {}, stopPropagation() {} };
+  for (const n of path) for (const f of n.listeners.get("click") ?? []) f(e);
+}
+const chipOf = (name: string) => bar().childNodes.find((c) => c.all().some((x) => x.has("sb-name") && x.textContent === name))!;
+
+describe("a click on a chip (HT-26)", () => {
+  it("opens the Projects tab on that project: the chips are buttons", async () => {
+    const opened: (string | null)[] = [];
+    h.bar = [working("shop-web", 3, 10), chip("website", "review", { waiting: 2 }), chip("blog", "idle")];
+    await mount(false, (id) => opened.push(id));
+    expect(bar().childNodes.map((c) => [c.nodeName, c.getAttribute("type")])).toEqual([["BUTTON", "button"], ["BUTTON", "button"], ["BUTTON", "button"]]);
+    await act(async () => { clickOn(chipOf("website")); });
+    await act(async () => { clickOn(chipOf("shop-web").childNodes[1]); });
+    expect(opened).toEqual(["p-website", "p-shop-web"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("with the side panel open the compact chips open it too", async () => {
+    const opened: (string | null)[] = [];
+    h.bar = [working("shop-web", 3, 10), chip("blog", "idle")];
+    await mount(true, (id) => opened.push(id));
+    await act(async () => { clickOn(chipOf("blog")); });
+    expect(opened).toEqual(["p-blog"]);
+  });
+
+  it("the fold chip and the all-idle chip open the tab with no project opened", async () => {
+    const opened: (string | null)[] = [];
+    room = 900;
+    h.bar = [chip("website", "asks", { waiting: 1 }), working("shop-web", 3, 10), working("hersir", 1, 120), chip("shop-api", "review", { waiting: 2 }),
+      ...["blog", "docs", "shop-admin", "mail", "infra"].map((n) => chip(n, "idle"))];
+    await mount(false, (id) => opened.push(id));
+    await settle();
+    const fold = bar().childNodes.at(-1)!;
+    expect([fold.nodeName, fold.textContent]).toEqual(["BUTTON", "+5 idle"]);
+    await act(async () => { clickOn(fold); });
+    expect(opened).toEqual([null]);
+    await act(async () => { root?.unmount(); });
+    body.removeChild(container);
+    room = 2000;
+    h.bar = [chip("blog", "idle"), chip("docs", "idle")];
+    await mount(false, (id) => opened.push(id));
+    expect(shown()).toEqual(["2 projects · all idle"]);
+    expect(bar().childNodes[0].nodeName).toBe("BUTTON");
+    await act(async () => { clickOn(bar().childNodes[0]); });
+    expect(opened).toEqual([null, null]);
+  });
+
+  it("without onOpen (the phone, a chat without its side panel) the chips stay text", async () => {
+    h.bar = [working("shop-web", 3, 10), chip("blog", "idle")];
+    await mount();
+    expect(bar().childNodes.map((c) => c.nodeName)).toEqual(["SPAN", "SPAN"]);
   });
 });
