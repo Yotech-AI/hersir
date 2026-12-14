@@ -38,7 +38,9 @@ vi.mock("../../api", async (orig) => {
 vi.mock("./useChat", () => ({
   useChat: () => ({ messages: [], draft: "", tool: null, working: h.working, queue: [], error: null, setWorking: () => {} }),
 }));
-vi.mock("../../lib/waiting", () => ({ useWaitingItems: (on: boolean) => { h.asked.push(on); return on ? h.items : []; } }));
+// HT-12: the thread reads waiting() too (the blocks under Waiting for you), here nothing waits there; the rest of lib/waiting is real
+vi.mock("../../lib/waiting", async (orig) => ({ ...(await orig<typeof import("../../lib/waiting")>()),
+  useWaitingItems: (on: boolean) => { h.asked.push(on); return on ? h.items : []; }, useWaiting: () => [] }));
 vi.mock("../MarkdownEditor", () => ({ MarkdownEditor: ({ onEnter }: { onEnter?: (md: string) => void }) => { h.enter = onEnter ?? null; return <div data-editor="" />; } }));
 
 const real = await vi.importActual<typeof import("./Answering")>("./Answering");
