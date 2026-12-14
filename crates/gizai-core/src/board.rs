@@ -110,6 +110,10 @@ pub struct Finding {
     /// HT-47: the card's project, whose Coordinator checks it; None for a card in no project.
     #[serde(default)]
     pub project_id: Option<String>,
+    /// HT-64: when the card last changed, not counting the Chief's or a Coordinator's changes (Unix ms; the time of `stamp`, 0
+    /// without one): the change that made the finding new, which `Burst` waits to settle.
+    #[serde(default)]
+    pub changed_at: i64,
 }
 
 impl Finding {
@@ -260,6 +264,7 @@ pub fn check(db: &Db, cx: &Context) -> Result<Vec<Finding>> {
                 column: card.column.clone(), since, agent_id: agent.as_ref().map(|a| a.0.clone()), agent: agent.map(|a| a.1), reason,
                 hold: card.hold.clone(), hold_reason: card.hold_reason.clone(), answer: None,
                 last_run: last.as_ref().map(|(r, _)| r.clone()), stamp, run_for_me: card.run_for_me.clone(), project_id: card.project_id.clone(),
+                changed_at,
             };
             let last_agent = last.as_ref().map(|(r, a)| (a.clone(), r.agent.clone()));
 
@@ -487,7 +492,7 @@ fn may_merge(c: &Connection, cx: &Context) -> Result<Vec<Finding>> {
             agent_id: Some(agent_id), agent: Some(agent),
             reason: "QA passed it and its project lets you merge: merge_pull_request merges its pull request once every check on it succeeded".into(),
             hold: None, hold_reason: None, answer: None, last_run: last_run(c, &id)?.map(|(r, _)| r), stamp, run_for_me: vec![],
-            project_id: Some(project),
+            project_id: Some(project), changed_at,
         });
     }
     Ok(out)
@@ -648,46 +653,50 @@ pub fn touch(db: &Db, agent_id: &str, at: i64) -> Result<()> {
 
 /// HT-64: a project's board has had no new finding for this long: its Coordinator's check starts.
 pub const QUIET_MS: i64 = 2 * 60_000;
-/// HT-64: …or this long after the first new finding at the latest, also while new ones keep coming.
+/// HT-64: …or this long after Hersir saw the first new finding at the latest, also while new ones keep coming.
 pub const LATEST_MS: i64 = 10 * 60_000;
 /// HT-64: the timer's beats are a minute apart give or take a little, so a beat a moment short of `QUIET_MS` or `LATEST_MS`
 /// counts as on time (else a burst would wait a whole minute more).
 const BEAT_SLACK_MS: i64 = 5_000;
 
 /// HT-64: a project's new findings that wait for its Coordinator's check, so that a burst of changes (QA moves one card and
-/// holds another) goes in one check. Hersir keeps one per project while it has new findings (`note`); the check starts once
-/// the project has had no new finding for `QUIET_MS`, or `LATEST_MS` after the first new one at the latest.
+/// holds another) goes in one check. Hersir keeps one per project while it has new findings (`note`, once a minute); the check
+/// starts once the project has had no new finding for `QUIET_MS` (counted from the latest change that made one new,
+/// `Finding::changed_at`), or `LATEST_MS` after Hersir saw the first one at the latest.
 #[derive(Debug, Clone, Default)]
 pub struct Burst {
-    /// When Hersir first saw one of these findings new (Unix ms), and when last a finding became new.
+    /// When Hersir first saw one of these findings new (the beat, Unix ms); 0 before the first note.
     first: i64,
+    /// The latest change that made one of them new (Unix ms, never later than the beat that saw it).
     last: i64,
     /// The new findings it saw last (`Finding::key` → `Finding::stamp`).
     seen: HashMap<String, i64>,
 }
 
 impl Burst {
-    /// Notes the project's new findings `new` at `now` (a beat), and says whether its check is due. A finding is new to the burst
-    /// when the burst hasn't seen it yet, or its card changed since; a finding that went away isn't, and the next note forgets it.
-    /// The first note starts the burst: nothing is due then.
+    /// Notes the project's new findings `new` at the beat `now`, and says whether its check is due. A finding is new to the burst
+    /// when the burst hasn't seen it yet, or its card changed since; a finding that went away isn't, and the next note forgets
+    /// it. A finding whose card changed long ago (a free slot nobody took, after its grace) is due at once, unless one that just
+    /// changed makes the burst wait.
     pub fn note(&mut self, now: i64, new: &[Finding]) -> bool {
         if self.first == 0 {
             self.first = now;
-            self.last = now;
         }
-        if new.iter().any(|f| self.seen.get(&f.key()).is_none_or(|stamp| *stamp < f.stamp)) {
-            self.last = now;
+        for f in new {
+            if self.seen.get(&f.key()).is_none_or(|stamp| *stamp < f.stamp) {
+                self.last = self.last.max(f.changed_at.min(now));
+            }
         }
         self.seen = new.iter().map(|f| (f.key(), f.stamp)).collect();
         self.due(now)
     }
 
-    /// Whether the check is due at `now`: no new finding for `QUIET_MS`, or `LATEST_MS` since the first.
+    /// Whether the check is due at `now`: no new finding for `QUIET_MS`, or `LATEST_MS` since Hersir saw the first.
     pub fn due(&self, now: i64) -> bool {
         now - self.last + BEAT_SLACK_MS >= QUIET_MS || now - self.first + BEAT_SLACK_MS >= LATEST_MS
     }
 
-    /// When the burst began (Unix ms).
+    /// When Hersir first saw one of the burst's findings new (Unix ms).
     pub fn first(&self) -> i64 {
         self.first
     }
