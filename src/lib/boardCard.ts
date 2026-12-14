@@ -54,12 +54,13 @@ export const isMustHave = (name: string) => name.trim().toLowerCase() === "must 
 
 /** HT-74: the dot after a card's id on the board and in the List view. Green (`live`) while an agent works on the card,
  *  orange (`hold`) while it is on hold (green when both), none otherwise. Its label is its tooltip: "<agent> is working",
- *  or "On hold: <reason>", the hold's kind in words without a reason (as StatusIcon writes it). */
+ *  or "On hold: <reason>", the hold's kind in words without a reason (as StatusIcon writes it). A hold whose question is
+ *  with the Chief (`withLead`) doesn't wait for you, so it gets no orange dot: its teal Chief badge says it (GA-70). */
 export type WorkDot = { kind: "live" | "hold"; label: string };
 
-export function workDot(task: Pick<Task, "hold" | "holdReason">, working: string | null | undefined): WorkDot | null {
+export function workDot(task: Pick<Task, "hold" | "holdReason" | "withLead">, working: string | null | undefined): WorkDot | null {
   if (working) return { kind: "live", label: `${working} is working` };
-  if (!task.hold) return null;
+  if (!task.hold || task.withLead) return null;
   const why = task.holdReason?.trim() || task.hold.replaceAll("_", " ");
   return { kind: "hold", label: `On hold: ${why}` };
 }
