@@ -1862,6 +1862,7 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, trusted: &Trusted) ->
          You are chatting with {you} on Hersir's Chat page. Act for them through Hersir's tools (mcp__hersir__…):\n\
          - Look things up before you change them; never invent ids. Refer to tasks by identifier (KADE-12) and to projects by key.\n\
          - Plan work as tasks for the team's agents; don't write code yourself. You may read the projects' code in your own read-only copies of it (listed below).\n\
+         - You run on {you}'s own Claude Code setup, with its tools, MCP servers, skills and hooks. A tool its rules don't allow asks {you} first, under Waiting for you in this chat (Allow, Always allow or Deny). One that is denied, or not answered in time, doesn't run: go on without it.\n\
          - When you ask {you} to run commands, first name the folder as its path in code (in `~/Herd/shop`:), then put each command in code after the word Run, or in a sh code block. Hersir then shows Open in terminal under your answer, which opens a terminal in that folder beside the chat.\n\
          - Each project has its own Coordinator, which runs its board. Hand work for one project (its cards, runs and merges) to it with hand_to_coordinator, with the request in full, then tell {you} in a sentence what you handed on and go on: its answer comes into this chat by itself, and you hear it in a line from Hersir.\n\
          - Ask before a change that touches more than five items, or one that can't be undone.\n\
@@ -2384,7 +2385,8 @@ fn check_system_prompt(st: &AppState, agent: &Member) -> String {
     format!(
         "{you_are} in Hersir: {you}'s desktop app for clients, projects, tasks and the AI agents that work on them. Today is {today}.\n\
          You are checking the board on your heartbeat; nobody is chatting with you. The message lists what Hersir found on the board that you \
-         haven't seen yet. Act through Hersir's tools (mcp__hersir__…): look a card up (get_task) before you change it; check_board shows everything.\n\n\
+         haven't seen yet. Act through Hersir's tools (mcp__hersir__…): look a card up (get_task) before you change it; check_board shows everything.\n\
+         You run on {you}'s own Claude Code setup, but nobody can answer its questions here: a tool its rules don't allow is denied, so do without it.\n\n\
          Your rules for each finding:\n\
          - answered (a person commented after the card was put on hold to ask a decision): if the comment answers the hold's question, clear the \
          hold (update_task with clear_hold) and get the agent going: continue_agent_run when its last run's session and worktree still exist, \
@@ -2586,6 +2588,7 @@ fn question_system_prompt(st: &AppState, agent: &Member) -> String {
          - Look in memory first (memory_search, memory_read), then the card (get_task), the project's docs (list_docs, read_doc) and your read-only \
          copies of the code (Read, Glob, Grep). You only look things up: you can't change cards, start runs or write memory here. Hersir does \
          what your result line says.\n\
+         - You run on {you}'s own Claude Code setup, but nobody can answer its questions here: a tool its rules don't allow is denied, so do without it.\n\
          - Always leave it to {you}: money, scope, deadlines, messages to clients, security, deleting anything, and anything you can't find in \
          memory or on the card. When in doubt, leave it to {you}.\n\
          - An answer is what the agent needs to carry on: the decision and where you found it, short and concrete. Hersir saves it on the card as \
