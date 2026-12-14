@@ -255,13 +255,17 @@ mod running {
         repo
     }
 
-    /// Hersir with project KADE on a git repository, its Backend Agent on Opus 5.5 at high effort.
+    /// Hersir with project KADE on a git repository, its Backend Agent on Opus 5.5 at high effort. HT-22: on its own line,
+    /// not on Default, whose runs don't read its own model and effort.
     fn with_repo() -> (T, PathBuf, String) {
         let t = setup();
         let repo = git_repo(t._dir.path());
         let first = gizai_lib::test_task(&t.st, repo.to_str().unwrap(), "backend");
         let agent = tasks::get(&t.st.db, &first).unwrap().assignee_id.expect("the card's agent");
-        t.st.db.write(None, |w| { w.conn().execute("UPDATE agent_configs SET model='claude-opus-5-5', effort='high' WHERE actor_id=?1", [&agent])?; Ok(()) }).unwrap();
+        t.st.db.write(None, |w| {
+            w.conn().execute("UPDATE agent_configs SET model='claude-opus-5-5', effort='high', runs_on_default=0 WHERE actor_id=?1", [&agent])?;
+            Ok(())
+        }).unwrap();
         gizai_core::settings::set(&t.st.db, "max_concurrent_runs", &12u32).unwrap();
         (t, repo, first)
     }
