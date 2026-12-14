@@ -1,4 +1,5 @@
-// HT-25: the words of the chat's status bar (components/chat/StatusBar.tsx), and how it folds when it doesn't fit.
+// HT-25: the words of the chat's status bar (components/chat/StatusBar.tsx), and how it folds. HT-36: idle projects always
+// fold into "+N idle" beside busy ones; the busy chips go compact, then fold into "+N more", when they don't fit.
 import type { ProjectStatus } from "../types";
 
 /** The dot's name per state, as the bar's key names them. */
@@ -86,23 +87,36 @@ export function allIdle(list: ProjectStatus[]): string | null {
 /** What the bar shows: the chips by index into the list, compact or not, and the fold chip at the end. */
 export type Fit = { shown: number[]; compact: boolean; fold: { n: number; idle: boolean } | null };
 
-/** Which chips fit in `room` pixels, given each chip's width in full (`full`) and compact (`small`) form and the fold
- *  chip's (`foldW`). First every chip in full; then idle ones fold into "+N idle" from the end; then the chips go compact
- *  and the idle ones fold again; then, compact, chips fold from the end into "+N more". `forceCompact`: the side panel is
- *  open. The list comes in the bar's order, so the idle ones are last. */
-export function fit(list: ProjectStatus[], full: number[], small: number[], foldW: number, room: number, forceCompact: boolean): Fit {
+/** How many projects at the start of the list run or wait for you. The list comes in the bar's order, idle ones last. */
+export function busyCount(list: ProjectStatus[]): number {
   const idleFrom = list.findIndex((s) => s.state === "idle");
-  const busy = idleFrom < 0 ? list.length : idleFrom;
+  return idleFrom < 0 ? list.length : idleFrom;
+}
+
+/** HT-36: the bar before it is measured: every busy chip, and the idle ones in "+N idle". */
+export function unmeasured(list: ProjectStatus[], compact: boolean): Fit {
+  const busy = busyCount(list);
+  return { shown: list.map((_, i) => i).slice(0, busy), compact, fold: busy < list.length ? { n: list.length - busy, idle: true } : null };
+}
+
+/** Which chips fit in `room` pixels, given each chip's width in full (`full`) and compact (`small`) form and the fold
+ *  chip's (`foldW`). HT-36: beside a project that runs or waits, idle projects never get a chip of their own: they always
+ *  fold into "+N idle" at the end, also when there is room. The busy chips show in full; compact when they don't fit
+ *  beside the fold chip; then, compact, the last ones fold into "+N more", which counts the idle ones too.
+ *  `forceCompact`: the side panel is open. The list comes in the bar's order, so the idle ones are last. A list of idle
+ *  ones only is the bar's "N projects · all idle" (allIdle), which doesn't use this. */
+export function fit(list: ProjectStatus[], full: number[], small: number[], foldW: number, room: number, forceCompact: boolean): Fit {
+  const busy = busyCount(list);
+  const idle = list.length - busy;
+  const upTo = (n: number) => list.map((_, i) => i).slice(0, n);
   const sum = (ws: number[], n: number) => ws.slice(0, n).reduce((a, b) => a + b, 0);
   for (const compact of forceCompact ? [true] : [false, true]) {
     const ws = compact ? small : full;
-    if (sum(ws, list.length) <= room) return { shown: list.map((_, i) => i), compact, fold: null };
-    for (let k = list.length - 1; k >= busy; k--) {
-      if (sum(ws, k) + foldW <= room) return { shown: list.map((_, i) => i).slice(0, k), compact, fold: { n: list.length - k, idle: true } };
-    }
+    if (sum(ws, busy) + (idle > 0 ? foldW : 0) <= room) return { shown: upTo(busy), compact, fold: idle > 0 ? { n: idle, idle: true } : null };
   }
   for (let k = busy - 1; k >= 1; k--) {
-    if (sum(small, k) + foldW <= room) return { shown: list.map((_, i) => i).slice(0, k), compact: true, fold: { n: list.length - k, idle: false } };
+    if (sum(small, k) + foldW <= room) return { shown: upTo(k), compact: true, fold: { n: list.length - k, idle: false } };
   }
-  return { shown: list.length ? [0] : [], compact: true, fold: list.length > 1 ? { n: list.length - 1, idle: busy <= 1 } : null };
+  if (busy === 0) return { shown: [], compact: true, fold: idle > 0 ? { n: idle, idle: true } : null };
+  return { shown: [0], compact: true, fold: list.length > 1 ? { n: list.length - 1, idle: busy === 1 } : null };
 }
