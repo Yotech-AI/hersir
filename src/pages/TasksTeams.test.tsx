@@ -1,6 +1,6 @@
 // GA-225 QA, the board one team at a time: with two teams a Team select in the toolbar; the board and the list show the
-// picked team's columns and the cards of its projects (the first team's also those of a project without a team); the
-// Inbox shows every team's cards that need you and has no select. With one team: no select, and every card as before.
+// picked team's columns and the cards of its projects (the first team's also those of a project without a team). HT-13:
+// the Inbox (every team's cards that need you, no select) is gone. With one team: no select, and every card as before.
 // Rendered to HTML on the server: each api call names itself, so the replaced useData hands back its fixture, and the
 // page's task list starts with the cards.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +31,6 @@ vi.mock("../api", async (orig) => {
     // no team asked: the first team, as the backend answers
     getTeam: (id?: string | null) => { page.asked.push(id ?? null); return as(`team:${id ?? "my"}`); } };
 });
-// Every team's boards for the Inbox come as one Promise.all, which names nothing: "all"
 // HT-31: the props the Chief's text box gets, the real one drawn
 const ask = vi.hoisted(() => ({ props: [] as { projectId: string | null }[] }));
 vi.mock("../components/BoardAsk", async (orig) => {
@@ -75,13 +74,13 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function render(o: { teams: TeamSummary[]; picked?: string; view?: "board" | "list"; inbox?: boolean; items?: ChatItem[]; threads?: ChatThread[]; lead?: unknown; project?: string }) {
+function render(o: { teams: TeamSummary[]; picked?: string; view?: "board" | "list"; items?: ChatItem[]; threads?: ChatThread[]; lead?: unknown; project?: string }) {
   if (o.picked) store.set("gizai-team", o.picked);
   if (o.view) store.set("gizai-tasks-view", JSON.stringify(o.view));
   page.data = { "team:my": my, "team:rt": rt, teams: o.teams, projects, users: [{ id: "you", name: "Jeffrey" }], tasks: cards, threads: o.threads ?? [], items: o.items ?? [], all: [my, rt], lead: o.lead ?? null };
   page.tasks = cards;
   try {
-    return renderToStaticMarkup(o.inbox ? <TasksPage inboxFor="you" onNewTask={() => {}} /> : <TasksPage onNewTask={() => {}} project={o.project} />);
+    return renderToStaticMarkup(<TasksPage onNewTask={() => {}} project={o.project} />);
   } finally { page.data = {}; page.tasks = null; }
 }
 /** The cards on the board, in the fixture's order. */
@@ -123,37 +122,24 @@ describe("the board with one team", () => {
   });
 });
 
-describe("the Inbox with two teams", () => {
-  it("shows the cards that need you from both teams, and no Team select", () => {
-    const html = render({ teams, picked: "my", inbox: true });
-    expect(select(html)).toBeNull();
-    expect(html).toContain("GA-2");
-    expect(html).toContain("ROV-2");
-    for (const id of ["GA-1", "OLD-1", "ROV-1", "ROV-3"]) expect(html).not.toContain(id);
-  });
-});
-
-describe("what the Chief asks you, at the top of the Inbox (HT-7)", () => {
+// HT-7 put what the Chief asks you at the top of the Inbox. HT-13: the Inbox is gone, and it is under Waiting for you in the
+// chat (HT-12); the board and the list never showed it, and still don't, whatever waits.
+describe("what the Chief asks you (HT-7, HT-13)", () => {
   const item = (id: string, o: Partial<ChatItem>): ChatItem => ({ id, threadId: "c1", bodyMd: "", createdAt: Date.now(), kind: "question", title: id, taskIds: [], tasks: [], answers: [], waiting: true, ...o });
   const items = [item("m2", { kind: "approval", title: "Merge the pull request?", tasks: ["GA-2"] }), item("m1", { title: "CSV or JSON?", tasks: ["GA-1", "OLD-1"] })];
-  it("is a row each, in the order given, that opens the chat at it and can be dismissed; a chat that waits comes after", () => {
-    const waiting = { id: "c9", title: "From before", kind: "question", waiting: true, updatedAt: Date.now(), tasks: [] } as unknown as ChatThread;
-    const html = render({ teams, inbox: true, items, threads: [waiting] });
-    const section = html.slice(html.indexOf('aria-label="From the Chief"'), html.indexOf("</section>", html.indexOf('aria-label="From the Chief"')));
-    expect(section).toContain('<h3>From the Chief</h3><span class="faint">3</span>');
-    expect([...section.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(["#/chat?item=m2", "#/chat?item=m1", "#/chat/c9"]);
-    expect(section).toMatch(/>Approval<\/span> Merge the pull request\?<\/a><span class="id">GA-2<\/span>/);
-    expect(section).toMatch(/>Question<\/span> CSV or JSON\?<\/a><span class="id">GA-1<\/span><span class="id">OLD-1<\/span>/);
-    expect([...section.matchAll(/aria-label="(Dismiss [^"]*)"/g)].map((m) => m[1])).toEqual(["Dismiss Merge the pull request?", "Dismiss CSV or JSON?", "Dismiss From before"]);
-  });
-  it("isn't there when nothing waits, nor on the board", () => {
-    expect(render({ teams, inbox: true })).not.toContain("From the Chief");
-    expect(render({ teams, items })).not.toContain("From the Chief");
+  const waiting = { id: "c9", title: "From before", kind: "question", waiting: true, updatedAt: Date.now(), tasks: [] } as unknown as ChatThread;
+  it("isn't on the board nor on the list, and no page says Inbox", () => {
+    for (const view of ["board", "list"] as const) {
+      const html = render({ teams, view, items, threads: [waiting] });
+      expect(html, view).not.toMatch(/From the Chief|Run this for me|Inbox/);
+      expect(html, view).not.toContain("#/chat?item=");
+      expect(html, view).not.toContain("Dismiss Merge the pull request?");
+    }
   });
 });
 
 // HT-31 QA: the Chief's text box (components/BoardAsk.tsx, BoardAsk.test.tsx) is under the board and the list, with the
-// project the page shows (null for all projects), which the chat's Board tab opens on; not in the Inbox. The board's columns
+// project the page shows (null for all projects), which the chat's Board tab opens on. The board's columns
 // end above it (.board-wrap.with-ask).
 describe("the Chief's text box (HT-31)", () => {
   const chief = { a: { name: "Chief", status: "active" } };
@@ -173,11 +159,6 @@ describe("the Chief's text box (HT-31)", () => {
   it("gets the project of the page's address (#/board/project/<id>)", () => {
     render({ teams, project: "rov", lead: chief });
     expect(ask.props.at(-1)).toEqual({ projectId: "rov" });
-  });
-  it("isn't in the Inbox", () => {
-    const html = render({ teams, picked: "my", inbox: true, lead: chief });
-    expect(html).not.toContain("board-ask");
-    expect(ask.props).toEqual([]);
   });
   it("shows nothing without a Chief", () => {
     expect(render({ teams })).not.toContain('class="board-ask"');

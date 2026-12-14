@@ -54,7 +54,8 @@ describe("one chat with the Chief in the docs", () => {
 
   it("no doc on what Hersir does tells of New chat, Recent, the Archive, pins or Rename (HT-9)", () => {
     const features = readdirSync(join(ROOT, "docs/features")).filter((f) => f.endsWith(".md")).map((f) => `docs/features/${f}`);
-    expect(features.length).toBeGreaterThan(10);
+    // HT-13: ten since the Inbox's page went
+    expect(features.length).toBeGreaterThanOrEqual(10);
     for (const doc of [...features, "docs/agent-tools.md", "README.md"]) {
       const md = read(doc);
       for (const gone of ["New chat", "**Recent", "Recent and Archive", "the Archive", "search in Archive", "Pin to the top", "**Pinned"]) {
@@ -72,7 +73,9 @@ describe("one chat with the Chief in the docs", () => {
     expect(chief).toContain("A question that waited in a chat of its own, from before this, is moved to your one chat when Hersir starts.");
     expect(chief).toContain("asks you what it can't decide in your chat with it, labelled Question or Approval: one for each card that needs you");
     expect(chief).not.toContain("the question's own chat is there to read");
-    expect(read("docs/features/inbox.md")).toContain("1. **From the Chief:** what it asks you in your chat with it, labelled Question or Approval: a click opens the chat at it, × dismisses it");
+    // HT-13: the Inbox's page went; its list is What waits for you in chief.md, where the blocks are under Waiting for you
+    expect(chief).toContain("1. **From the Chief:** what it asks you in your chat with it, labelled Question or Approval, with its ready answers, Answer and × to dismiss it ([The chat](#the-chat)).");
+    expect(chief).toContain("Its notification, and its block under [Waiting for you](#what-waits-for-you), open the chat at it.");
     const tools = read("docs/agent-tools.md");
     expect(tools).toContain("`start_chat` is the tool's other name: both work, and the list of tools has only `ask_you`.");
     for (const name of ["waitingItems()", "dismissItem(id)", "#/chat?item=<id>", "answersItem"]) expect(tools).toContain(name);

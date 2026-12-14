@@ -1,4 +1,4 @@
-// GA-294 QA: the islands build 5 of 9 (design/islands-pages/README.md, GA-286). The Inbox's and the task list's, Projects'
+// GA-294 QA: the islands build 5 of 9 (design/islands-pages/README.md, GA-286). The task list's (HT-13: the Inbox's went), Projects'
 // and Clients' toolbars are their island's header (44px, padding 0 8, no line under it); a project and a client stay one
 // island without a header. A card's page is two islands: the card, with Card, Changes and Screenshots as island tabs in its
 // header (28px pills, the selected one in `selected`), and Properties as an island of its own, size-props (320) wide, with an
@@ -72,10 +72,11 @@ describe("a page's toolbar is its island's header", () => {
     expect(decl("app.css", ".toolbar .search-input").get("height")).toBe("calc(28px + var(--ui-box, 0px))");
   });
 
-  it("the Inbox's list starts 14px under Run this for me (8px of its own and a group head's 6px), only in the Inbox", () => {
-    expect(notes).toContain("then the list (padding `14 12 24`)");
-    expect(decl("app.css", ".inbox-list .task-list").get("padding-top")).toBe("8px");
-    expect(code("src/pages/TasksPage.tsx")).toContain('className={`content${inbox ? " inbox-list" : ""}`}');
+  // GA-294 started the Inbox's list 14px under Run this for me (.inbox-list). HT-13: the Inbox is gone, and so is its rule
+  it("has no rule for the Inbox's list any more, and the Tasks page no inbox-list class (HT-13)", () => {
+    expect(() => decl("app.css", ".inbox-list .task-list")).toThrow(/no \.inbox-list \.task-list in app\.css/);
+    expect(all.filter((r) => r.selector.includes("inbox"))).toEqual([]);
+    expect(code("src/pages/TasksPage.tsx")).not.toContain("inbox-list");
   });
 });
 

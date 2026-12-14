@@ -71,7 +71,9 @@ fn the_catalog_has_unique_names_and_object_schemas() {
             || t.name == "show_progress";
         assert_eq!(t.read_only, reads, "{}", t.name);
     }
-    for must in ["create_task", "read_inbox", "create_agent", "write_doc", "attach_file", "start_agent_run",
+    // HT-13: read_waiting is offered; read_inbox, its old name, still answers but isn't offered
+    assert!(!cat.iter().any(|t| t.name == "read_inbox"), "read_inbox is no longer offered");
+    for must in ["create_task", "read_waiting", "create_agent", "write_doc", "attach_file", "start_agent_run",
                  "memory_list", "memory_search", "memory_read", "memory_write", "memory_append", "memory_move"] {
         assert!(cat.iter().any(|t| t.name == must), "missing {must}");
     }
@@ -212,15 +214,70 @@ async fn update_task_sets_labels_and_clears_a_hold() {
     t.project("Kade portal", "KADE");
     t.ok("create_task", json!({"project": "KADE", "title": "Export", "labels": ["bug"]})).await;
     t.ok("update_task", json!({"task": "KADE-1", "hold": "needs_decision", "hold_reason": "Which format?"})).await;
-    let inbox = t.ok("read_inbox", json!({})).await;
-    assert_eq!(inbox["count"], 1);
-    assert_eq!(inbox["items"][0]["reason"], "Which format?");
+    let waiting = t.ok("read_waiting", json!({})).await;
+    assert_eq!(waiting["count"], 1);
+    assert_eq!(waiting["items"][0]["reason"], "Which format?");
     t.ok("update_task", json!({"task": "KADE-1", "clear_hold": true, "labels": ["frontend"], "title": "Export as CSV", "assignee": "none"})).await;
     let task = tasks::list(&t.st.db, &TaskFilter::default()).unwrap().remove(0);
     assert!(task.hold.is_none());
     assert_eq!(task.title, "Export as CSV");
     assert_eq!(task.labels.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["frontend"]);
-    assert_eq!(t.ok("read_inbox", json!({})).await["count"], 0);
+    assert_eq!(t.ok("read_waiting", json!({})).await["count"], 0);
+}
+
+// HT-13 QA: the Inbox is gone. The Chief reads what waits for the user with read_waiting; read_inbox, its old name, still
+// answers the same for a chat that calls it, but isn't offered. get_overview counts what waits as `waiting` (no `inbox`),
+// and this computer's count in the list of computers (the field keeps its name `inbox`) is that same count.
+#[tokio::test]
+async fn read_waiting_lists_what_waits_and_read_inbox_answers_the_same() {
+    let t = setup();
+    t.project("Kade portal", "KADE");
+    t.ok("create_task", json!({"project": "KADE", "title": "Export"})).await;
+    t.ok("create_task", json!({"project": "KADE", "title": "Import"})).await;
+    t.ok("update_task", json!({"task": "KADE-1", "hold": "needs_decision", "hold_reason": "Which format?"})).await;
+    t.ok("ask_you", json!({"title": "KADE-2: who builds it?", "kind": "question", "tasks": ["KADE-2"], "body_md": "Nothing routes KADE-2."})).await;
+    let waiting = t.ok("read_waiting", json!({})).await;
+    assert_eq!(waiting["count"], 1, "{waiting}");
+    assert_eq!(waiting["items"][0]["task"], "KADE-1");
+    assert_eq!(waiting["waiting_items"].as_array().map(Vec::len), Some(1), "{waiting}");
+    assert_eq!(t.ok("read_inbox", json!({})).await, waiting, "the old name answers the same");
+}
+
+#[tokio::test]
+async fn get_overview_and_the_computers_count_say_how_many_things_wait() {
+    let t = setup();
+    t.project("Kade portal", "KADE");
+    let overview = t.ok("get_overview", json!({})).await;
+    assert!(overview.get("inbox").is_none(), "no inbox in the overview: {overview}");
+    assert_eq!(overview["waiting"], 0, "{overview}");
+    t.ok("create_task", json!({"project": "KADE", "title": "Export"})).await;
+    t.ok("create_task", json!({"project": "KADE", "title": "Import"})).await;
+    t.ok("create_task", json!({"project": "KADE", "title": "Docs"})).await;
+    t.ok("update_task", json!({"task": "KADE-1", "hold": "needs_decision", "hold_reason": "Which format?"})).await;
+    t.ok("update_task", json!({"task": "KADE-3", "hold": "blocked", "hold_reason": "No repository"})).await;
+    t.ok("ask_you", json!({"title": "KADE-2: who builds it?", "kind": "question", "tasks": ["KADE-2"], "body_md": "Nothing routes KADE-2."})).await;
+    // two held cards and one question
+    let overview = t.ok("get_overview", json!({})).await;
+    assert_eq!(overview["waiting"], 3, "{overview}");
+    assert!(overview.get("inbox").is_none(), "{overview}");
+    assert_eq!(gizai_lib::waiting::count(&t.st), Ok(3));
+    let this = gizai_lib::remote::host_list(&t.st).into_iter().find(|h| h.state == "this").expect("this computer in the list");
+    assert_eq!(this.inbox, 3, "this computer's count is what waits here");
+    // the hold cleared: one less, in both
+    t.ok("update_task", json!({"task": "KADE-3", "clear_hold": true})).await;
+    assert_eq!(t.ok("get_overview", json!({})).await["waiting"], 2);
+    assert_eq!(gizai_lib::remote::host_list(&t.st).into_iter().find(|h| h.state == "this").map(|h| h.inbox), Some(2));
+}
+
+#[test]
+fn no_tool_the_chief_or_claude_desktop_is_offered_says_inbox() {
+    for t in tools::catalog().iter().chain(tools::desktop_catalog().iter()) {
+        let text = format!("{} {}", t.name, t.description).to_lowercase();
+        assert!(!text.contains("inbox"), "{}: {}", t.name, t.description);
+    }
+    let waiting = tools::catalog().into_iter().find(|t| t.name == "read_waiting").expect("read_waiting is offered");
+    assert!(waiting.description.starts_with("What waits for the user: "), "{}", waiting.description);
+    assert!(waiting.read_only);
 }
 
 #[tokio::test]

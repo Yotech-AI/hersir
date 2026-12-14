@@ -17,7 +17,7 @@ import { describe, expect, it } from "vitest";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SCRIPT = join(ROOT, "scripts", "tour-capture.sh");
 /** The website's feature rows 01 to 08 (design/website/README.md, GA-144), as the card lists them. */
-const WEBSITE_ORDER = ["01-board", "02-chat", "03-clis", "04-review", "05-editor", "06-memory", "07-tools", "08-inbox"];
+const WEBSITE_ORDER = ["01-board", "02-chat", "03-clis", "04-review", "05-editor", "06-memory", "07-tools", "08-waiting"];
 
 const read = (...parts) => readFileSync(join(ROOT, ...parts), "utf8");
 const sh = read("scripts", "tour-capture.sh");
@@ -153,13 +153,14 @@ describe("the scenes: the website's eight in their order, as in round 2, then th
       ["05-editor", ["open-folder", "open-project", "open-file", "build"]],
       ["06-memory", ["open-link", "graph"]],
       ["07-tools", ["settings", "use-playwright"]],
-      ["08-inbox", ["inbox", "done-continue"]],
+      // HT-13: scene 8 shows Waiting for you in the chat instead of the Inbox
+      ["08-waiting", ["waiting", "done-continue"]],
       ["09-team", ["organisation", "workflow"]],
       ["10-usage", ["projects"]],
     ]);
   });
 
-  it("scenes 1 to 4 and 6 to 8 keep their titles, routes and every step as before GA-245 (scene 2 names the Chief since GA-255; scene 5 changed in GA-250, below; scene 3 clicks the Settings window's items since GA-389)", () => {
+  it("scenes 1 to 4 and 6 to 8 keep their titles, routes and every step as before GA-245 (scene 2 names the Chief since GA-255; scene 5 changed in GA-250, below; scene 3 clicks the Settings window's items since GA-389; scene 8 shows Waiting for you in the chat since HT-13)", () => {
     expect(list.slice(0, 8).filter((s) => s.n !== 5).map(({ n, name, title, route, steps }) => ({ n, name, title, route, steps }))).toEqual([
       { n: 1, name: "board", title: "The board, and a quick look at a card's live run", route: "board",
         steps: ["wait:7000", 'open-card@3000=[data-card="NWS-1"]'] },
@@ -173,8 +174,9 @@ describe("the scenes: the website's eight in their order, as in round 2, then th
         steps: ["wait:1000", "open-link=.mem-note .note-view a.wikilink:text(Deploy steps)", "graph@4000=.seg.mem-views button:text(Graph)"] },
       { n: 7, name: "tools", title: "Tools per agent: an agent's form → Tools", route: '"agent/$BACKEND"',
         steps: ["wait:1000", "settings=.entity-head .actions .btn.ghost:text(Settings)", "use-playwright=.drawer .ma-server label.check:text(playwright)"] },
-      { n: 8, name: "inbox", title: "The Inbox: a question, and Run this for me", route: "board",
-        steps: ["wait:1000", "inbox=.side .nav-item:text(Inbox)", "done-continue@2500=.run-for-me-card .btn.sm.primary"] },
+      { n: 8, name: "waiting", title: "Waiting for you in the chat: a question, and Run this for me", route: "chat",
+        steps: ["wait:1500", "waiting=.wf-count", "scroll:.waiting-block:has(.wf-commands)",
+          "done-continue@2500=.waiting-block:has(.wf-commands) .wf-buttons .btn.sm.primary"] },
     ]);
   });
 
@@ -253,9 +255,21 @@ describe("GA-245: stills of the Team page and of Usage per project, for the webs
     expect(teamPage.indexOf("<ColumnEditor ", wf)).toBeGreaterThan(wf);
     expect(read("src", "components", "ColumnEditor.tsx")).toContain('<div className="wf" role="list" aria-label="Columns">');
   });
+  // HT-13: scene 8's selectors are the ones Waiting for you draws (components/chat/WaitingForYou.tsx): the pill above the
+  // text box, a block with commands (Run this for me) and its Done, continue in the block's buttons; no Inbox left in it
+  it("scene 8's selectors are Waiting for you's, and it names no Inbox (HT-13)", () => {
+    const waiting = read("src", "components", "chat", "WaitingForYou.tsx");
+    for (const name of ['className="wf-count"', 'className="wf-commands"', 'className="wf-buttons"', "waiting-block", 'className="btn sm primary"']) {
+      expect(waiting, name).toContain(name);
+    }
+    expect(waiting).toMatch(/className="btn sm primary"[^>]*name="continue"[\s\S]*?Done, continue<\/BusyButton>/);
+    const eight = sh.slice(sh.indexOf("scene 8 waiting"), sh.indexOf("scene 9 team"));
+    expect(eight).not.toMatch(/Inbox|inbox|run-for-me-card|nav-item/);
+  });
+
 
   it("a comment says which of scene 9's clicks change nothing", () => {
-    const before = sh.slice(sh.indexOf("scene 8 inbox"), sh.indexOf("scene 9 team")).split("\n").filter((l) => l.startsWith("#")).join(" ");
+    const before = sh.slice(sh.indexOf("scene 8 waiting"), sh.indexOf("scene 9 team")).split("\n").filter((l) => l.startsWith("#")).join(" ");
     expect(before).toMatch(/Organisation heading, which changes nothing/);
     expect(before).toMatch(/a click on the section itself, which does nothing/);
     expect(before).toMatch(/its heading, which changes nothing either/);
