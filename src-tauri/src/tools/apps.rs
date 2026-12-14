@@ -11,7 +11,7 @@
 //!   ask_chief, chief_reply), through Claude and with GA-341's rules: none of these three writes.
 //!
 //! The data comes from what the app and the Chief's tools read: the board as the Tasks page lists it (`tasks::list_lean`)
-//! with the Inbox's cards (`tasks::needs_you`) and the live runs; a card as get_task reads it (`resolve::task`, its
+//! with the cards that wait for you (`tasks::needs_you`) and the live runs; a card as get_task reads it (`resolve::task`, its
 //! comments and runs), with its live run's log as the Run panel has it (`crate::runs::events_for`); the Chief's thread as
 //! chief_reply gives it (`desktop::now`). No result passes [`MAX_RESULT`] characters: Claude turns a longer one into a
 //! file, and then the view doesn't load. A text cut for that ends with `desktop::CUT`.
@@ -249,8 +249,8 @@ fn board(cx: &Cx, project: Option<&Project>) -> Result<Shown, String> {
     })
 }
 
-/// One card on the board, with what a card on the board shows. `running`: an agent works on it now; `needs_you`: it is in
-/// the Inbox (on hold, or waiting for you in Review or Deploy).
+/// One card on the board, with what a card on the board shows. `running`: an agent works on it now; `needs_you`: it waits
+/// for you (on hold, or waiting for you in Review or Deploy).
 fn board_card(t: &Task, running: bool, needs_you: bool) -> Value {
     json!({
         "identifier": t.identifier, "title": cut_at(&t.title, tasks::TITLE_MAX), "project": t.project_name, "assignee": t.assignee_name,

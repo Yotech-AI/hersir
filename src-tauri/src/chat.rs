@@ -545,7 +545,7 @@ fn save(st: &AppState, m: NewMessage) -> Option<ChatMessage> {
 }
 
 /// HT-7: a message that is in the chat already changed (an item was answered, dismissed or gave its place to a newer one), or
-/// the core saved it itself: open chats show it as it is now, and the Inbox, its count and the notifications look again.
+/// the core saved it itself: open chats show it as it is now, and what waits for you, its count and the notifications look again.
 fn show_again(st: &AppState, message_id: &str) {
     match chat::message(&st.db, message_id) {
         Ok(m) => emit(st, &m.thread_id.clone(), ChatUiEvent::Message { message: m }),
@@ -1257,7 +1257,7 @@ fn asked_meanwhile(st: &AppState, earlier: &[ChatMessage], own: &[ChatMessage]) 
         let state = if i.waiting { "" } else if i.answered_at.is_some() { " (answered)" } else { " (no longer waits)" };
         format!("- {}{state}: {}", i.named(), cut(m.body_md.as_deref().unwrap_or_default().trim(), ASKED_QUOTE))
     }).collect();
-    let more = if left > 0 { format!("\n({left} older not shown: read_inbox lists what still waits.)") } else { String::new() };
+    let more = if left > 0 { format!("\n({left} older not shown: read_waiting lists what still waits.)") } else { String::new() };
     format!("[Hersir: since your last answer here, you asked {you} this in this chat from elsewhere, like a board check:\n{}{more}]", lines.join("\n"))
 }
 
@@ -1608,7 +1608,7 @@ fn waits_for_you(st: &AppState, thread_id: &str) -> String {
         .map(|i| format!("- You asked {}: {}", i.ask.named(), cut(i.body_md.trim(), ASKED_QUOTE))).collect();
     let calls = gizai_core::pending::waiting(&st.db, thread_id).unwrap_or_default().into_iter().filter(|a| a.status == "pending").count();
     if calls > 0 {
-        lines.push(format!("- {calls} {} of yours {} for an Approve (read_inbox lists them).", if calls == 1 { "call" } else { "calls" },
+        lines.push(format!("- {calls} {} of yours {} for an Approve (read_waiting lists them).", if calls == 1 { "call" } else { "calls" },
                            if calls == 1 { "waits" } else { "wait" }));
     }
     lines.join("\n")

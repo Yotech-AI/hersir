@@ -164,7 +164,7 @@ async fn settle(st: &AppState, asked: &str, lead_id: &str) -> Settled {
     let escalated = |run_id: Option<String>, reason: String, comment: String| {
         let done = questions::escalate(&st.db, asked, run_id.as_deref(), &reason, &comment);
         if let Err(e) = &done {
-            eprintln!("hersir: sending the question of run {asked} to the Inbox failed: {e}");
+            eprintln!("hersir: sending the question of run {asked} to you failed: {e}");
         }
         let state = if done.unwrap_or(false) { "escalated" } else { "dropped" };
         Settled { state: state.into(), run_id, reason: Some(reason), continued: None }
@@ -179,9 +179,9 @@ async fn settle(st: &AppState, asked: &str, lead_id: &str) -> Settled {
     };
     // It can't run here at all (no MCP helper, not on a Claude Code it finds): the question goes to you as before.
     if let Err(why) = crate::chat::question_ready(st, &lead) {
-        eprintln!("hersir: the Chief can't look at the question of run {asked}, so it goes to the Inbox: {why}");
+        eprintln!("hersir: the Chief can't look at the question of run {asked}, so it goes to you: {why}");
         if let Err(e) = questions::skip(&st.db, asked, &why) {
-            eprintln!("hersir: sending the question of run {asked} to the Inbox failed: {e}");
+            eprintln!("hersir: sending the question of run {asked} to you failed: {e}");
         }
         return Settled { state: "skipped".into(), run_id: None, reason: Some(why), continued: None };
     }

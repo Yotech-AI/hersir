@@ -147,7 +147,7 @@ pub(crate) fn overview(cx: &Cx) -> Result<Value, String> {
         "projects": projects.iter().filter(|p| p.status == "active").take(30).map(|p| json!({
             "key": p.key, "name": p.name, "client": p.client_name, "open_tasks": p.open_tasks, "repo": p.repo_path.is_some()})).collect::<Vec<_>>(),
         "tasks_by_column": by_column,
-        "inbox": tasks::needs_you(db, &cx.st.you_id).map_err(err)?.len(),
+        "waiting": crate::waiting::count(cx.st)?,
         "waiting_items": waiting_items(cx)?,
         "agents": agents,
         "runs_working_now": live.len(),
@@ -161,13 +161,18 @@ fn waiting_items(cx: &Cx) -> Result<Vec<Value>, String> {
     })).collect())
 }
 
-pub(crate) fn inbox(cx: &Cx) -> Result<Value, String> {
+/// HT-13: read_waiting (read_inbox, its old name, still works): what waits for the user, as the chat's Waiting for you
+/// lists it: the cards that need them (`items`), what the Chief asked them (`waiting_items`) and its calls that wait for
+/// an Approve (`calls`).
+pub(crate) fn waiting(cx: &Cx) -> Result<Value, String> {
     let items: Vec<Value> = tasks::needs_you(cx.db(), &cx.st.you_id).map_err(err)?.iter().map(|t| json!({
         "task": t.identifier, "title": t.title, "project": t.project_name, "column": t.state_name,
         "why": if t.hold.is_some() && !t.with_lead { "on hold" } else { "waiting for your review" },
         "hold": t.hold, "reason": t.hold_reason, "assignee": t.assignee_name,
     })).collect();
-    Ok(json!({"count": items.len(), "items": items, "waiting_items": waiting_items(cx)?}))
+    let calls: Vec<Value> = crate::waiting::entries(cx.st, true)?.into_iter().filter(|w| w.id.starts_with("call:"))
+        .map(|w| json!({"call": w.text, "since": ymd(w.since)})).collect();
+    Ok(json!({"count": items.len(), "items": items, "waiting_items": waiting_items(cx)?, "calls": calls}))
 }
 
 pub(crate) fn list_clients(cx: &Cx, a: &Args) -> Result<Value, String> {

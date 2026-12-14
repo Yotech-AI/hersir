@@ -310,8 +310,8 @@ Sample data (names, cards, times, commands, emails) is not text to build. **PC**
 
 **The PWA's own screens**
 
-- Sign in: **Sign in to Hersir Cloud**, **See and work on your computers' projects from this phone: their boards, cards,
-  chats and Inbox. Your computers do the work.**, **Email address**, **Password**, **Sign in**, **No account yet? Create one
+- Sign in: **Sign in to Hersir Cloud**, **See and work on your computers' projects from this phone: their boards, cards
+  and chats. Your computers do the work.**, **Email address**, **Password**, **Sign in**, **No account yet? Create one
   at cloud.hersir.dev, with Personal: Cloud Backup and Hersir on your other devices.**; wrong password: **That email and
   password don't match. Check both, or reset your password at cloud.hersir.dev.**
 - The code: **Your authenticator's code**, **Type the 6-digit code your authenticator app shows for** *email***.**, **Code

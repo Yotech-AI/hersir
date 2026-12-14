@@ -1,4 +1,4 @@
-//! The Chief's tools: Gizai's clients, projects, tasks, agents, docs, memory, files and inbox, served over MCP.
+//! The Chief's tools: Gizai's clients, projects, tasks, agents, docs, memory, files and what waits for the user, served over MCP.
 //! Each tool takes human references (KADE-12, "Kade portal", "Backend Agent"), calls gizai-core as the agent
 //! (so activity shows who did it) and tells open screens what changed, exactly like the UI's commands.
 pub mod apps;
@@ -191,6 +191,9 @@ pub const ASK_YOU: &str = "ask_you";
 /// HT-7: the other name of `ASK_YOU`, from before: the catalog lists only ask_you, and a call by this name (one kept for the
 /// user's Approve before, or from a session or instructions that know it) does the same.
 pub const START_CHAT: &str = "start_chat";
+
+/// HT-13: the tool that lists what waits for the user. It was read_inbox, which still works but isn't offered.
+pub const READ_WAITING: &str = "read_waiting";
 
 /// GA-341: why Claude Desktop can't ask the user in Hersir's chat (HT-7: by the tool's name now, and by the one before): it asks
 /// them in its own chat.
@@ -481,7 +484,8 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     }
     let out = match name {
         "get_overview" => read::overview(&cx),
-        "read_inbox" => read::inbox(&cx),
+        // HT-13: read_inbox is read_waiting's old name, for a chat that still calls it
+        READ_WAITING | "read_inbox" => read::waiting(&cx),
         "check_board" => crate::board::check_json(st),
         // HT-7: with the name it was called by, as the answer's stream shows it (`shown`)
         ASK_YOU | START_CHAT => write::ask_you(&cx, name, &a).await,
@@ -796,8 +800,8 @@ pub fn desktop_catalog() -> Vec<ToolDef> {
 /// Every tool with its description and argument schema: what the Chief's chat turns are offered.
 pub fn catalog() -> Vec<ToolDef> {
     vec![
-        tool("get_overview", "A summary of the organisation: clients, active projects, tasks per column, how many items wait in the inbox, the agents and who is working now. Start here.", &[], &[]),
-        tool("read_inbox", "What needs the user: open tasks on hold (an agent or a gate needs a person), tasks waiting for them in Review or Deploy, and what you asked them in the chat that still waits for their answer (waiting_items).", &[], &[]),
+        tool("get_overview", "A summary of the organisation: clients, active projects, tasks per column, how many items wait for the user (waiting), the agents and who is working now. Start here.", &[], &[]),
+        tool(READ_WAITING, "What waits for the user, as the chat lists it: open tasks on hold (an agent or a gate needs a person), tasks waiting for them in Review or Deploy, what you asked them in the chat that still waits for their answer (waiting_items), and your calls that wait for their Approve (calls).", &[], &[]),
         tool("check_board", "What on the board needs attention now: answered cards (a person commented after a needs-a-decision hold), held cards, cards no agent will start (and why; builds_on_blocked: a card it builds on is on hold or cancelled), cards whose run stopped part-way, and cards in Review that QA passed in a project that lets you merge (merge_pull_request); then per agent its cards at once, the cards it works on, its free slots and whether its pull is paused (and why), and the free \"Runs at once\".", &[], &[]),
         tool("ask_you", "Asks the user something in the chat, where it waits for them until they answer or dismiss it: a question, or an approval you need, about one or more cards. Cards that need the same decision go in one. One waits per card: when you ask again about the same cards in a later run, it takes the earlier one's place. You hear the answer in the chat, with the cards as they are then. Returns a link to it. start_chat is its other name.",
              &[("title", "string", "A short title, like \"GA-12: pick the export format\""), ("kind", "enum:question|approval", "question, or approval for something you want to do"),
