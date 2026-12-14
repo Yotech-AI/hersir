@@ -11,8 +11,10 @@
 // HT-26 (Figma frame 21): the row is the Board tab's head: a project select (All projects: the team's board; picking one
 // keeps the tab on it, as the Tasks page's message does, HT-31), "9 cards open · 3 running", the legend, and the link
 // Open the board (Own page).
+// HT-41 (Figma frame 21): the project select is one box, 28 high, a 1px line, radius 8: the dot, the name and a chevron;
+// the counts in text-3; "Open the board ↗" in accent at the row's end.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, Columns3, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, CircleAlert, Columns3, X } from "lucide-react";
 import { getTeam, listTasks, listTeams, moveTask } from "../../api";
 import type { Project, Task } from "../../types";
 import { go } from "../../router";
@@ -133,16 +135,19 @@ export function ChatBoardBody() {
   return (
     <div className="chat-board" ref={box}>
       <div className="chat-board-head">
-        {project && <span className="dot" style={{ background: project.color ?? "var(--text-3)" }} aria-hidden />}
-        <select className="board-pick t-label" aria-label="Project" value={project?.id ?? ""} title={project ? project.name : team?.name ?? "Board"}
-          onChange={(e) => openBoardOn(chatNow(), e.target.value || null)}>
-          <option value="">{team ? `All projects of ${team.name}` : "All projects"}</option>
-          {choices.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
+        <span className="board-pick-box">
+          {project && <span className="dot" style={{ background: project.color ?? "var(--text-3)" }} aria-hidden />}
+          <select className="board-pick t-label" aria-label="Project" value={project?.id ?? ""} title={project ? project.name : team?.name ?? "Board"}
+            onChange={(e) => openBoardOn(chatNow(), e.target.value || null)}>
+            <option value="">{team ? `All projects of ${team.name}` : "All projects"}</option>
+            {choices.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <ChevronDown className="icon" aria-hidden />
+        </span>
         {project && !pinned && <span className="t-small faint-2">the chat's project</span>}
         {ready && <span className="t-small faint-2">{open === 1 ? "1 card open" : `${open} cards open`}{running > 0 ? ` · ${running} running` : ""}</span>}
         {marked.size > 0 && <span className="legend t-small"><span className="mark" aria-hidden />In this chat</span>}
-        <a className="link t-small open-board" href="#/board" onClick={(e) => { e.preventDefault(); boardOwnPage(project); }}>Open the board</a>
+        <a className="link t-small open-board" href="#/board" onClick={(e) => { e.preventDefault(); boardOwnPage(project); }}>Open the board<ArrowUpRight className="icon" aria-hidden /></a>
       </div>
       {ready && states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={onOpen} working={working} members={members} compact marked={marked} />}
       {ready && states.length === 0 && <div className="chat-board-empty t-body faint">This board has no columns yet.</div>}

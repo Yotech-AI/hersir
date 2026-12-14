@@ -9,6 +9,8 @@
 // HT-28: the search icon before it opens the search (components/CommandPalette.tsx), as Ctrl+K (Cmd+K on macOS) does.
 // HT-39 (Figma frame 01): the main chat's top bar holds only search, the status bar with the side-panel button at its end,
 // "Chief paused" while it is, and the gear (Settings); the sidebar's menu button sits left of it while the sidebar is closed.
+// HT-41: while the side panel shows, the gear is in its head and not here; while its Projects tab shows, the top bar has no
+// status bar (the tab shows the same), and on its other tabs the status bar is compact.
 // The Chat crumb, the Chief's chip, its settings and Open left it; an earlier chat and Earlier chats keep their crumbs.
 import { useEffect } from "react";
 import { Crown, MessagesSquare, Search, Settings } from "lucide-react";
@@ -20,7 +22,7 @@ import { useData } from "../lib/useData";
 import { useItemChat } from "../lib/waiting";
 import { useDrawer } from "../lib/drawers";
 import { useCurrentTeam } from "../lib/team";
-import { chatSideKey, openCardTab, openProjectsTab, setChatCards, useSideShows } from "../lib/chatSide";
+import { chatSideKey, kindOf, openCardTab, openProjectsTab, setChatCards, useChatSide, useSideShows } from "../lib/chatSide";
 import { openChatCardsOnce } from "../lib/chatCard";
 import { BesideChat } from "../lib/besideChat";
 import { ChatArchive } from "../components/chat/ChatArchive";
@@ -87,6 +89,9 @@ export function ChatPage({ id: named, item, at, archive = false, youId = "" }: {
   const layout = useChatSideLayout(!!lead, chatSideKey(id, archive));
   // HT-25: with the side panel open the status bar's chips show name and count only
   const sideOpen = useSideShows() === "island";
+  // HT-41: the Projects tab shows what the status bar does
+  const { side } = useChatSide();
+  const projectsShown = sideOpen && !!side.current && kindOf(side.current) === "projects";
   // A chat the Chief started about cards: the first time it opens, its cards open beside it, the first one shown (once per
   // chat, also after a restart: lib/chatCard.ts).
   const cards = thread ? thread.tasks?.join(" ") ?? "" : "";
@@ -108,10 +113,12 @@ export function ChatPage({ id: named, item, at, archive = false, youId = "" }: {
         <div className="actions chat-actions">
           <button type="button" className="btn ghost sm icon-only chat-search" aria-label="Search" title={`Search (${modKey()}+K)`}
             onClick={openSearch}><Search className="icon" /></button>
-          <StatusBar compact={sideOpen} onOpen={lead && !web ? openProjectsTab : undefined} end={lead && !web ? <SidePanelButton youId={youId} /> : undefined} />
+          {!projectsShown && <StatusBar compact={sideOpen} onOpen={lead && !web ? openProjectsTab : undefined} end={lead && !web ? <SidePanelButton youId={youId} /> : undefined} />}
           {lead && lead.status !== "active" && <span className="chat-paused">Chief paused</span>}
-          <button type="button" className="btn ghost sm icon-only chat-gear" aria-label="Settings" title="Settings" onClick={() => go({ page: "settings" })}>
-            <Settings className="icon" /></button>
+          {!sideOpen && (
+            <button type="button" className="btn ghost sm icon-only chat-gear" aria-label="Settings" title="Settings" onClick={() => go({ page: "settings" })}>
+              <Settings className="icon" /></button>
+          )}
         </div>
       </div>
       {agent.error && <div className="error-banner">{agent.error}</div>}

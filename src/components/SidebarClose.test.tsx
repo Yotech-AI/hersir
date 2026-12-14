@@ -155,12 +155,13 @@ describe("the sidebar's head, with Close sidebar (GA-291, HT-24)", () => {
     expect(page).not.toMatch(/Inbox|#\/inbox|lucide-inbox/);
     expect(page).not.toContain("count alert");
   });
-  it("is a tool button with panel-left-close, its tooltip naming it and Ctrl+\\", () => {
+  // HT-41 (Figma frame 20): the panel-left icon, as the closed sidebar's menu button
+  it("is a tool button with panel-left, its tooltip naming it and Ctrl+\\", () => {
     const page = sideHtml();
     const button = /<button type="button" class="tool" data-side-toggle="true" ([^>]*)>(<svg[^>]*>)/.exec(page);
     expect(button).not.toBeNull();
     expect(unescape(button![1])).toBe('aria-label="Close sidebar" aria-expanded="true" aria-controls="sidebar" title="Close sidebar (Ctrl+\\)"');
-    expect(button![2]).toMatch(/class="lucide lucide-panel-left-close icon"/);
+    expect(button![2]).toMatch(/class="lucide lucide-panel-left icon"/);
   });
   it("controls the sidebar island, whose id is sidebar", () => {
     expect(sideHtml()).toMatch(/^<aside class="side" id="sidebar" aria-label="Navigation">/);

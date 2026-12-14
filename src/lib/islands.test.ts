@@ -186,7 +186,14 @@ describe("the window: one flat surface (HT-38, Figma hersir-slim)", () => {
         expect([sel, r.decl.get("gap"), r.decl.get("column-gap")]).toEqual([sel, undefined, undefined]);
       }
     }
-    expect(frame.filter((r) => /^\.page-island:has/.test(r.selector)).map((r) => r.selector)).toEqual([]);
+    // HT-41: one :has rule stays, and it only ends the chat's top bar where the side panel (the window's full height) starts:
+    // its right edge and its layer, no fill, gap, radius or margin for the page
+    const bar = ".page-island:has(> .chat.has-side) > .topbar.chat-topbar";
+    expect(frame.filter((r) => /^\.page-island:has/.test(r.selector) && r.selector !== bar).map((r) => r.selector)).toEqual([]);
+    for (const r of frame.filter((x) => x.selector === bar)) {
+      expect([...r.decl.keys()].filter((k) => !k.startsWith("--")).sort()).toEqual(["right", "z-index"]);
+      expect(r.decl.get("right")).toBe("calc(var(--chat-side-w) + var(--chat-strip))");
+    }
   });
 
   it("draws the sidebar in side, size-side (248) wide, with a 1px line on its right and square corners, no shadow", () => {
@@ -204,8 +211,9 @@ describe("the window: one flat surface (HT-38, Figma hersir-slim)", () => {
       expect([r.file, r.decl.get("background")]).not.toEqual([r.file, "var(--island)"]);
     }
     expect(decl("app.css", "html.glass .side").get("background")).toBe("transparent");
-    // side-main starts 6px in, as the README says
-    expect(decl("components.css", ".side-main").get("padding")).toBe("6px 10px 14px");
+    // side-main: 6px in until HT-41, as the README says; since HT-41 (Figma frame 20) the head is 52 high, so no space on top,
+    // and 8px at the sides
+    expect(decl("components.css", ".side-main").get("padding")).toBe("0 8px 14px");
   });
 
   it("draws the page in .main on solid bg, filling the column under the top bar's row, with no radius", () => {
