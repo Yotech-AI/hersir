@@ -377,11 +377,10 @@ pub(crate) fn get_agent(cx: &Cx, a: &Args) -> Result<Value, String> {
     let m = resolve::agent(cx, &a.req("agent")?)?;
     let live = crate::runs::live(cx.st);
     let mut v = agent_json(cx, &m, &live);
-    v["permission_mode"] = json!(m.permission_mode);
-    v["allowed_tools"] = json!(m.allowed_tools);
-    // Its web tools and built-in tools as saved, to show: they can't be switched from chat. HT-20: Hersir keeps no MCP
-    // servers (an agent has your CLI's own), and no run gets its browser (HT-19), so neither is here.
-    let c = &m.cli_tools;
+    // HT-21: no permission mode and no allowed commands: Hersir has no tool rules of its own. Its web tools and built-in
+    // tools as saved, to show: they can't be switched from chat. HT-20: Hersir keeps no MCP servers (an agent has your CLI's
+    // own), and no run gets its browser (HT-19), so neither is here.
+    let c = gizai_core::cli_tools::agent_cli_tools(cx.db(), &m.actor_id).map_err(err)?;
     v["web_search"] = json!(c.web_search);
     v["web_fetch"] = json!(c.web_fetch);
     v["fetch_domains"] = json!(c.fetch_domains);

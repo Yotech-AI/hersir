@@ -977,7 +977,7 @@ pub fn run(background: bool) {
             commands::add_team, commands::add_agent, commands::update_agent, commands::set_agent_status, commands::check_agent_folders,
             commands::rename_state, commands::add_state, commands::set_column, commands::add_column_agent, commands::remove_column_agent,
             commands::column_removal, commands::remove_state, commands::list_labels, commands::save_label, commands::remove_label,
-            commands::add_branch, commands::remove_branch, commands::role_template, commands::role_tools,
+            commands::add_branch, commands::remove_branch, commands::role_template,
             commands::check_team_export, commands::save_team_template, commands::team_templates, commands::preview_team_template,
             commands::import_team_template,
             commands::detect_claude, commands::get_settings, commands::save_settings, commands::start_run, commands::continue_run,

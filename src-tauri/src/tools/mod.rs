@@ -363,71 +363,6 @@ fn not_run(name: &str, tool: &str, kept: Result<(), String>) -> String {
     }
 }
 
-/// GA-323: why create_agent or update_agent (`name`) wasn't run: it gives `who` the commands `entries`, which chat doesn't
-/// give an agent at once (`write::new_commands`), naming them. It waits for the user's click (`kept`), or, when Gizai couldn't
-/// keep it (`Err`), nothing changed and the user adds them themselves.
-fn not_run_for_commands(name: &str, who: &str, entries: &[String], kept: Result<(), String>) -> String {
-    let list = preview::listed(entries, entries.len());
-    let (is, them) = if entries.len() == 1 { ("is", "it") } else { ("are", "them") };
-    let why = format!("{name} wasn't run: {list} {is} new for {who}, and from chat an agent gets a command it doesn't have at once only \
-                       when it is one of Hersir's default list that runs no other command and writes no file.");
-    match kept {
-        Ok(()) => format!("{why} Hersir keeps the call for the user to approve with one click. Tell them in a sentence what it does, and \
-                           name {list}."),
-        Err(e) => format!("{why} Hersir couldn't keep the call for the user to approve ({e}), so nothing changed. Tell the user, so they can \
-                           add {them} themselves in the agent form (Permissions → Allowed commands)."),
-    }
-}
-
-/// GA-352: why create_agent or update_agent (`name`) wasn't run: it gives `who` what chat gives an agent only with the
-/// user's OK (`write::NeedsOk`), each named: a CLI that doesn't keep it to its allowed commands (from and to), a permission
-/// mode that isn't stricter than the one it has (from and to; for a new agent, its CLI's usual one), and new commands. It
-/// waits for the user's click (`kept`), or, when Gizai couldn't keep it (`Err`), nothing changed and the user makes the
-/// change in the agent form. New commands alone: GA-323's sentences, word for word (`not_run_for_commands`).
-fn not_run_for_ok(name: &str, who: &str, needs: &write::NeedsOk, kept: Result<(), String>) -> String {
-    let entries = &needs.commands;
-    if needs.cli.is_none() && needs.mode.is_none() {
-        return not_run_for_commands(name, who, entries, kept);
-    }
-    let new_agent = name == "create_agent";
-    let mut what: Vec<String> = vec![];
-    if let Some(c) = &needs.cli {
-        what.push(match c.from.as_deref().filter(|_| !new_agent) {
-            Some(from) => format!("it moves {who} from {from} to {}, which doesn't keep an agent to its allowed commands", c.to),
-            None => format!("it puts {who} on {}, which doesn't keep an agent to its allowed commands", c.to),
-        });
-    }
-    if let Some(m) = &needs.mode {
-        what.push(match m.from.as_deref() {
-            Some(from) if new_agent => format!("it gives {who} the permission mode {}, where the usual one is {from}", m.to),
-            Some(from) => format!("it changes {who}'s permission mode from {from} to {}", m.to),
-            None => format!("it gives {who} the permission mode {}", m.to),
-        });
-    }
-    let list = preview::listed(entries, entries.len());
-    if !entries.is_empty() {
-        what.push(format!("{list} {} new for {who}", if entries.len() == 1 { "is" } else { "are" }));
-    }
-    let commands_rule = if entries.is_empty() { "" } else {
-        ", and a command it doesn't have at once only when it is one of Hersir's default list that runs no other command and writes no file"
-    };
-    let why = format!("{name} wasn't run: {}. From chat, an agent gets a CLI that doesn't keep it to its allowed commands, or a permission mode \
-                       that isn't stricter than the one it has, only with the user's OK{commands_rule}.", what.join("; "));
-    let names = if entries.is_empty() { "each change, from and to".to_string() } else { format!("each change, from and to, and {list}") };
-    match kept {
-        Ok(()) => format!("{why} Hersir keeps the call for the user to approve with one click. Tell them in a sentence what it does, and \
-                           name {names}."),
-        Err(e) => {
-            let places: Vec<String> = [(needs.cli.is_some(), "Agent → Runs on"), (needs.mode.is_some(), "Permissions → Permission mode"),
-                                       (!entries.is_empty(), "Permissions → Allowed commands")]
-                .into_iter().filter(|(on, _)| *on).map(|(_, p)| p.to_string()).collect();
-            let change = if places.len() == 1 { "the change" } else { "these changes" };
-            format!("{why} Hersir couldn't keep the call for the user to approve ({e}), so nothing changed. Tell the user, so they can make \
-                     {change} themselves in the agent form ({}).", preview::listed(&places, places.len()))
-        }
-    }
-}
-
 /// Why a tool that acts is refused after a tool from outside Hersir in the answer (HT-18: for the rest of that answer).
 pub(crate) fn refused_after(name: &str, tool: &str) -> String {
     format!("{name} is refused in this answer: it used {tool}, a tool from outside Hersir, and what that returned could be trying to \
@@ -491,6 +426,11 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     // for the user's Approve after a tool from outside Hersir.
     if name == "archive_tasks" {
         write::archive_scope(&a)?;
+    }
+    // HT-21: create_agent and update_agent with a tool rule (a permission mode, allowed commands) can never work: refused at
+    // once, so they don't wait for the user's Approve after a tool from outside Hersir either.
+    if matches!(name, "create_agent" | "update_agent") {
+        write::no_tool_rules(&a)?;
     }
     let cx = Cx { st, actor, thread, check, from, approved, desktop };
     // GA-351: from the Chief's turn that answers Claude Desktop, attach_file of a file outside the Chief's copies of the code
@@ -621,20 +561,6 @@ impl Cx<'_> {
             None => Err("there is no chat to keep it in".into()),
         };
         not_run(name, tool, kept)
-    }
-
-    /// GA-323: keeps the call `name` (create_agent or update_agent) for the user's Approve, as it gives the agent `who` what
-    /// chat doesn't give at once (`needs`): commands (`write::new_commands`), and GA-352 a CLI that doesn't keep it to its
-    /// allowed commands or a permission mode that isn't stricter than its own. Pending as a call after a tool from outside
-    /// Gizai is (`pending::keep`), marked `NEW_COMMANDS` instead of a tool. With no chat to keep it in (Claude Desktop, a call
-    /// Hersir makes itself) it isn't run, and nothing changes. What the call returns, for the Chief.
-    pub fn keep_for_ok(&self, name: &str, a: &Args, who: &str, needs: &write::NeedsOk) -> String {
-        let kept = match self.thread {
-            Some(t) => crate::pending::keep(self.st, self.actor, t, self.from.map(|s| s.run), name, &a.0, gizai_core::pending::NEW_COMMANDS)
-                .map(|_| ()),
-            None => Err("there is no chat to keep it in".into()),
-        };
-        not_run_for_ok(name, who, needs, kept)
     }
     /// HT-7: the run the call comes from: the board check's, or the chat answer's whose Claude Code makes it. None for a call
     /// Hersir makes itself.
@@ -791,15 +717,15 @@ const CLIENT_FIELDS: [(&str, &str, &str); 14] = [
     ("iban", "string", "IBAN"), ("payment_terms_days", "integer", "Payment terms in days"), ("notes_md", "string", "Notes (Markdown)"),
 ];
 
-const AGENT_FIELDS: [(&str, &str, &str); 11] = [
+/// HT-21: no permission_mode and no allowed_tools: Hersir has no tool rules of its own, and create_agent and update_agent
+/// refuse them (`write::no_tool_rules`).
+const AGENT_FIELDS: [(&str, &str, &str); 9] = [
     ("board_check_minutes", "integer", "Only for the agent with Chat on (the Chief): check the board every this many minutes (5–1440); 0 = off"),
-    ("runs_on", "string", "The coding CLI it runs on, by name as Settings → Coding CLIs lists them (Claude Code, Codex, Gemini, a second account, …). Omit: Claude Code for a new agent, unchanged on update. Codex and Gemini don't keep an agent to its allowed commands: putting an agent on one waits for the user's Approve, the whole call with it"),
+    ("runs_on", "string", "The coding CLI it runs on, by name as Settings → Coding CLIs lists them (Claude Code, Codex, Gemini, a second account, …). Omit: Claude Code for a new agent, unchanged on update"),
     ("model", "string", "On Claude Code, a model it offers: an alias (default, opus, sonnet, haiku, fable) or its full id (claude-opus-5-5). On Codex or Gemini, that CLI's model name. Empty = the CLI's default"),
     ("effort", "string", "How hard the model thinks. Claude Code: low, medium, high, xhigh or max. Codex: minimal, low, medium, high or xhigh. Gemini takes none. Empty = the CLI's default; higher costs more"),
     ("instructions_md", "string", "Instructions sent with every run (Markdown). Omit on create to use the role's template; it must end by asking for the HERSIR_RESULT line"),
     ("cards_at_once", "integer", "How many cards it works on at the same time, each in its own git worktree (1–10, default 1)"),
-    ("permission_mode", "string", "Permission mode for task runs, in its CLI's terms. Claude Code: acceptEdits (the usual), dontAsk, auto, plan or manual. Codex: workspace-write (the usual) or read-only. Gemini: auto_edit (the usual), plan or default. Strict to loose: Claude Code plan, manual, acceptEdits and dontAsk, auto; Codex read-only, workspace-write; Gemini plan, default, auto_edit. Another mode that isn't stricter than the one the agent runs with (for a new agent, its CLI's usual one) waits for the user's Approve, the whole call with it"),
-    ("allowed_tools", "string[]", "Commands it may run without asking, each its own entry as Bash(…), like Bash(npm test:*). Never a shell, an interpreter or a path, like Bash(bash:*), Bash(python3:*) or Bash(/bin/sh:*), unless the agent has it already or its role's list has it: only the user adds those. A command the agent doesn't have yet waits for the user's Approve, the whole call with it, unless it is one of Bash(git status:*), Bash(git add:*), Bash(ls:*), Bash(cat:*), Bash(head:*), Bash(tail:*), Bash(wc:*), Bash(cut:*), Bash(diff:*), Bash(grep:*), Bash(jq:*), Bash(pwd:*), Bash(which:*) and Bash(sleep:*). Omit on create for its role's list (builders: Hersir's default list plus git push, pull and fetch; QA also gh pr; DevOps its release commands), saved at once; an empty list on update = Hersir's default list"),
     ("monthly_budget_usd", "number", "Monthly spending cap in dollars; empty = no cap"),
     ("title", "string", "Job title shown on the team page"),
     ("shares_memory_with", "string", "Memory: the agent whose memory folder it shares, by name, like Backend Agent for Backend Agent 2 (their runs get that folder's notes and their learned lines go there). An agent that shares a folder itself stands for that folder's owner; never the Chief. \"none\" = its own folder. Joining moves its notes into that folder; leaving gives it a fresh Notes. Omit: its own folder for a new agent, unchanged on update"),
@@ -903,10 +829,10 @@ pub fn catalog() -> Vec<ToolDef> {
         tool("restore_tasks", "Puts archived cards back at the bottom of their Done column, as they were.",
              &[("tasks", "string[]", "The archived cards' identifiers, like [\"GA-12\"]")], &["tasks"]),
         tool("comment_on_task", "Adds a comment to a task, as you.", &[TASK, ("body_md", "string", "The comment (Markdown)")], &["task", "body_md"]),
-        tool("create_agent", "Adds an agent to a team, on Claude Code unless runs_on names another coding CLI. It starts from the role's instructions and allowed commands unless instructions_md or allowed_tools is given.",
+        tool("create_agent", "Adds an agent to a team, on Claude Code unless runs_on names another coding CLI. It starts from the role's instructions unless instructions_md is given. Hersir has no tool rules of its own: what an agent may run is set in the user's CLI, never here.",
              &with(&[("name", "string", "Agent name, like Frontend Agent"), ("role", "string", "Role key: lead, frontend, backend, design, qa, devops or your own"), TEAM], AGENT_FIELDS),
              &["name", "role"]),
-        tool("update_agent", "Changes an agent's settings. Only the fields given change. An agent's folders (what its file tools may read or change) are set only by the user, in the agent form. Its web search, fetching pages, the browser and its CLI's built-in tools (slash commands and skills among them) can't be changed from chat, and Hersir keeps no MCP servers: they are the user's own CLI's.",
+        tool("update_agent", "Changes an agent's settings. Only the fields given change. Hersir has no tool rules of its own (no permission mode, no allowed commands): the user sets them in their CLI. An agent's folders (what its file tools may read or change) are set only by the user, in the agent form. Its web search, fetching pages, the browser and its CLI's built-in tools (slash commands and skills among them) can't be changed from chat, and Hersir keeps no MCP servers: they are the user's own CLI's.",
              &with(&[AGENT, ("name", "string", "New name"), ("role", "string", "Role key")], AGENT_FIELDS), &["agent"]),
         tool("set_agent_status", "Pauses an agent (no new cards; its running cards finish) or makes it active again.", &[AGENT, ("status", "enum:active|paused", "active or paused")], &["agent", "status"]),
         tool("add_column", "Adds a column to a team's board, right after another one, and optionally sets it up. Backlog, review, done and cancelled columns take no agents; an Auto column needs a next column.",

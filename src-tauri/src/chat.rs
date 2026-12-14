@@ -1793,7 +1793,9 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member) -> String {
         format!("## Your folders\n\n{you} gave you these folders too, in your agent form. In chat you only read them (Read, Glob and Grep), \
                  whatever they are set to; you never change files in them.\n{folders}\n")
     };
-    let outside = if agent.cli_tools.outside_auto { String::new() } else {
+    // HT-21: its Auto is read where it is saved (`cli_tools`), as an agent's settings no longer have it
+    let auto = gizai_core::cli_tools::agent_cli_tools(&st.db, &agent.actor_id).is_ok_and(|t| t.outside_auto);
+    let outside = if auto { String::new() } else {
         format!("- Once an answer of yours has used a tool from outside Hersir (the web, an MCP server, the browser), for the rest of that answer a call of yours that acts (runs, agents, columns, attach_file, update_checkout, memory's writes, merge_pull_request, archive_tasks, comments, a card's description, acceptance criteria, assignee or builds_on outside Auto columns, a project's repository, folder, branch or goal) isn't run: Hersir keeps it for {you} to approve with one click or discard, under Waiting for you in this chat. Say in a sentence what each such call does; don't make it again. Your next answer starts clean. A later message starts with what {you} decided, in square brackets. A card waiting on hold for {you}'s OK after such a tool comes off hold only by {you}, on the card or by approving your call.\n")
     };
     format!(

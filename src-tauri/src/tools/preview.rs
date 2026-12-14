@@ -231,9 +231,10 @@ fn continue_run(cx: &Cx, a: &Args) -> Result<Preview, String> {
 }
 
 /// The agent settings create_agent and update_agent take, by argument, with their labels (instructions come as text).
-const AGENT_SETTINGS: [(&str, &str); 11] = [
+/// HT-21: no permission mode and no allowed commands: those calls refuse them (`write::guard_agent_powers`).
+const AGENT_SETTINGS: [(&str, &str); 10] = [
     ("name", "Name"), ("role", "Role"), ("title", "Job title"), ("runs_on", "Runs on"), ("model", "Model"), ("effort", "Effort"),
-    ("permission_mode", "Permission mode"), ("cards_at_once", "Cards at once"), ("monthly_budget_usd", "Monthly budget"),
+    ("cards_at_once", "Cards at once"), ("monthly_budget_usd", "Monthly budget"),
     ("board_check_minutes", "Board check every"), ("shares_memory_with", "Shares memory with"),
 ];
 
@@ -254,36 +255,6 @@ fn agent_fields(cx: &Cx, a: &Args) -> Vec<(&'static str, &'static str, String)> 
         };
         out.push((key, label, v));
     }
-    if let Some(list) = a.list("allowed_tools") {
-        out.push(("allowed_tools", "Allowed commands", if list.is_empty() { "Hersir's default list".into() } else { list.join(", ") }));
-    }
-    out
-}
-
-/// What a call of create_agent (`new_agent`) or update_agent gives an agent that chat gives only with your OK
-/// (`write::NeedsOk`), as fields: they make the call wait without a tool from outside Gizai. GA-352: a CLI that doesn't keep
-/// the agent to its allowed commands, and a permission mode that isn't stricter than its own (for a new agent, its CLI's
-/// usual one), each from and to; GA-323: the new commands.
-fn needs_your_ok(needs: &super::write::NeedsOk, new_agent: bool) -> Vec<Field> {
-    let mut out = vec![];
-    if let Some(c) = &needs.cli {
-        let on = match c.from.as_deref().filter(|_| !new_agent) {
-            Some(from) => format!("{from} → {}", c.to),
-            None => c.to.clone(),
-        };
-        out.push(field("Needs your OK", format!("Runs on: {on}, which doesn't keep the agent to its allowed commands")));
-    }
-    if let Some(m) = &needs.mode {
-        let mode = match m.from.as_deref() {
-            Some(from) if new_agent => format!("{from} (the usual one) → {}", m.to),
-            Some(from) => format!("{from} → {}", m.to),
-            None => m.to.clone(),
-        };
-        out.push(field("Needs your OK", format!("Permission mode: {mode}")));
-    }
-    if !needs.commands.is_empty() {
-        out.push(field("Needs your OK", listed(&needs.commands, needs.commands.len())));
-    }
     out
 }
 
@@ -292,10 +263,9 @@ fn create_agent(cx: &Cx, a: &Args) -> Result<Preview, String> {
     let role = a.req("role")?;
     // GA-225: the team it joins, which must be named when there is more than one.
     let t = resolve::team_arg(cx, a)?;
-    let cli = super::write::runs_on(cx, a)?;
+    super::write::runs_on(cx, a)?;
     let mut fields: Vec<Field> = team_field(cx, &t).into_iter().collect();
     fields.extend(agent_fields(cx, a).into_iter().map(|(_, label, v)| field(label, if v.is_empty() { "—".into() } else { v })));
-    fields.extend(needs_your_ok(&super::write::create_agent_needs_ok(cx, a, cli.as_ref()), true));
     Ok(Preview { line: format!("Add the agent {name} ({role})"), fields, text: a.opt("instructions_md"), ..Default::default() })
 }
 
@@ -309,16 +279,10 @@ fn agent_now(cx: &Cx, m: &gizai_core::team::Member, key: &str) -> String {
         "runs_on" => crate::clis::of_agent(cx.st, m.adapter.as_deref()).map(|c| c.name).unwrap_or_else(|_| or_none(m.adapter.clone())),
         "model" => or_none(m.model.clone()),
         "effort" => or_none(m.effort.clone()),
-        // GA-352: the one it runs with (none saved: its CLI's usual one)
-        "permission_mode" => {
-            let kind = crate::clis::of_agent(cx.st, m.adapter.as_deref()).map(|c| c.kind).unwrap_or_default();
-            or_none(Some(super::write::mode_as_run(&kind, m.permission_mode.as_deref())))
-        }
         "cards_at_once" => m.max_runs.to_string(),
         "monthly_budget_usd" => m.budget_usd_micros.map(|b| format!("${}", b as f64 / 1e6)).unwrap_or_else(|| "—".into()),
         "board_check_minutes" => m.board_check_minutes.filter(|n| *n > 0).map(|n| format!("{n} minutes")).unwrap_or_else(|| "off".into()),
         "shares_memory_with" => m.shares_memory_with.as_deref().map(name_of).unwrap_or_else(|| "none (its own folder)".into()),
-        "allowed_tools" => if m.allowed_tools.is_empty() { "Hersir's default list".into() } else { m.allowed_tools.join(", ") },
         _ => String::new(),
     }
 }
@@ -326,23 +290,18 @@ fn agent_now(cx: &Cx, m: &gizai_core::team::Member, key: &str) -> String {
 fn update_agent(cx: &Cx, a: &Args) -> Result<Preview, String> {
     let m = resolve::agent(cx, &a.req("agent")?)?;
     let to = super::write::runs_on(cx, a)?;
-    // GA-352: each change, also the ones a move to another kind of CLI makes by itself: its model, effort and permission
-    // mode don't carry over unless given (`write::update_agent`), and the mode shows as it would run with it.
-    let after = super::write::update_agent_runs(cx, &m, a, to.as_ref());
+    // GA-352: each change, also the ones a move to another kind of CLI makes by itself: its model and effort don't carry
+    // over unless given (`write::update_agent`).
     let kind_now = crate::clis::of_agent(cx.st, m.adapter.as_deref()).map(|c| c.kind).unwrap_or_default();
     let mut given = agent_fields(cx, a);
-    if after.as_ref().is_some_and(|(cli, _)| cli.kind != kind_now) {
+    if to.as_ref().is_some_and(|cli| cli.kind != kind_now) {
         for (key, label) in [("model", "Model"), ("effort", "Effort")] {
             if !given.iter().any(|(k, _, _)| *k == key) {
                 given.push((key, label, String::new()));
             }
         }
     }
-    if let Some((_, mode)) = &after {
-        given.retain(|(k, _, _)| *k != "permission_mode");
-        given.push(("permission_mode", "Permission mode", mode.clone()));
-    }
-    // in the agent form's order, its allowed commands last
+    // in the agent form's order
     given.sort_by_key(|(k, _, _)| AGENT_SETTINGS.iter().position(|(s, _)| s == k).unwrap_or(AGENT_SETTINGS.len()));
     let mut fields = vec![];
     for (key, label, v) in given {
@@ -356,7 +315,6 @@ fn update_agent(cx: &Cx, a: &Args) -> Result<Preview, String> {
     let current = m.instructions_md.clone().unwrap_or_default();
     let instructions = new_instructions.filter(|i| i.trim() != current.trim());
     let warning = (fields.is_empty() && instructions.is_none()).then(|| format!("Nothing of {}'s settings would change.", m.name));
-    fields.extend(needs_your_ok(&super::write::update_agent_needs_ok(cx, &m, a, to.as_ref()), false));
     if instructions.is_some() {
         fields.push(field("Instructions", "new text, below"));
     }
