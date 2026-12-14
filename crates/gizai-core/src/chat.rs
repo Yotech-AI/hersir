@@ -799,6 +799,13 @@ pub fn waiting_items(db: &Db) -> Result<Vec<ChatItem>> {
     Ok(db.read(|c| items_in(c, &filter, &[]))?.iter().filter_map(ChatMessage::as_item).collect())
 }
 
+/// HT-45: what the projects' Coordinators asked you in their own threads that still waits for you, the newest first. The main
+/// chat's Waiting for you lists them too, and an answer there goes to the Coordinator's thread; `waiting_items` leaves them out.
+pub fn coordinator_items(db: &Db) -> Result<Vec<ChatItem>> {
+    let filter = format!("{ITEM_WAITS} AND EXISTS (SELECT 1 FROM chat_threads t WHERE t.id = m.thread_id AND t.deleted_at IS NULL AND t.coordinator_of IS NOT NULL)");
+    Ok(db.read(|c| items_in(c, &filter, &[]))?.iter().filter_map(ChatMessage::as_item).collect())
+}
+
 /// HT-7: one item, waiting or not, by its message's id. A message that asks nothing isn't one.
 pub fn item(db: &Db, id: &str) -> Result<ChatItem> {
     db.read(|c| get_item(c, id))
@@ -969,6 +976,17 @@ pub fn messages_by_id(db: &Db, thread_id: &str, ids: &[String]) -> Result<Vec<Ch
                                                 ORDER BY m.rowid"))?;
         let mut msgs = st.query_map(rusqlite::params![thread_id, serde_json::to_string(ids)?], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         with_files(c, &mut msgs)?;
+        with_item_tasks(c, &mut msgs)?;
+        Ok(msgs)
+    })
+}
+
+/// HT-45: the messages a run wrote in a chat (its texts, tool calls, what it asked and its notes), in the order written, deleted
+/// ones left out: one turn of a Coordinator, without reading the rest of its thread.
+pub fn run_messages(db: &Db, thread_id: &str, run_id: &str) -> Result<Vec<ChatMessage>> {
+    db.read(|c| {
+        let mut st = c.prepare_cached(&format!("{MSG_SELECT} WHERE m.thread_id=?1 AND m.run_id=?2 AND m.deleted_at IS NULL ORDER BY m.rowid"))?;
+        let mut msgs = st.query_map(rusqlite::params![thread_id, run_id], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         with_item_tasks(c, &mut msgs)?;
         Ok(msgs)
     })
@@ -1457,6 +1475,21 @@ pub fn add_message(db: &Db, m: NewMessage) -> Result<ChatMessage> {
         }
         let id = insert_message(w, &m)?;
         get_message(w.conn(), &id)
+    })
+}
+
+/// HT-45: saves `msgs` (none of them yours) one after the other in one write, so no other message comes between them: a
+/// Coordinator's answer in the main chat, with the tool messages of its blocks under it. All or none.
+pub fn add_messages(db: &Db, msgs: &[NewMessage]) -> Result<Vec<ChatMessage>> {
+    if msgs.is_empty() {
+        return Ok(vec![]);
+    }
+    if msgs.iter().any(|m| m.role == "user") {
+        return Err(Error::Invalid("add_messages saves no message of yours".into()));
+    }
+    db.write(msgs[0].author_id.as_deref(), |w| {
+        let ids = msgs.iter().map(|m| insert_message(w, m)).collect::<Result<Vec<_>>>()?;
+        ids.iter().map(|id| get_message(w.conn(), id)).collect()
     })
 }
 

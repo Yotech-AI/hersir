@@ -46,6 +46,18 @@ pub fn at_start(db: &gizai_core::db::Db, actor: &str) {
 /// Refused for a project that is archived or gone (its Coordinator takes no more work), and when the Coordinator can't
 /// answer now (paused, over its budget, not on a Claude Code CLI). A project that has no Coordinator yet gets one first.
 pub async fn send(st: &AppState, project_id: &str, body_md: &str, from_actor: &str) -> Result<SentToCoordinator, String> {
+    send_marked(st, project_id, body_md, from_actor, None).await
+}
+
+/// HT-45: `send` for a message from the main chat (the Chief's hand_to_coordinator): marked so (`meta`, from
+/// `gizai_core::coordinator::handed_meta`), so the Coordinator's answer to it comes into the main chat by itself (`chat::turn`).
+pub async fn send_from_main(st: &AppState, project_id: &str, body_md: &str, from_actor: &str, meta: &serde_json::Value)
+    -> Result<SentToCoordinator, String> {
+    send_marked(st, project_id, body_md, from_actor, Some(meta)).await
+}
+
+async fn send_marked(st: &AppState, project_id: &str, body_md: &str, from_actor: &str, meta: Option<&serde_json::Value>)
+    -> Result<SentToCoordinator, String> {
     let text = body_md.trim();
     if text.is_empty() {
         return Err("Write the message first".into());
@@ -62,7 +74,7 @@ pub async fn send(st: &AppState, project_id: &str, body_md: &str, from_actor: &s
         (st.notify)(Note::RowsChanged("actors"));
     }
     let thread_id = coordinator::thread(&st.db, from_actor, &project.id).map_err(|e| e.to_string())?;
-    crate::chat::send_to_coordinator(st, &thread_id, text, from_actor)
+    crate::chat::send_to_coordinator(st, &thread_id, text, from_actor, &[], meta)
 }
 
 /// What a turn in the Coordinator's thread `thread` of the project `project_id` runs with (`chat::prepare`): the Coordinator
