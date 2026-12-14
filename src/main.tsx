@@ -20,7 +20,7 @@ applyAppearance(document.documentElement, getAppearance());
 startGlass();
 
 // GA-164: a new install opens on the first start's onboarding. Gizai asks whether it waits before drawing anything, so the
-// board doesn't show for a moment first; when that can't be asked, the app opens as it always did.
+// chat doesn't show for a moment first; when that can't be asked, the app opens as it always did.
 onboardingPending().catch(() => false).then((onboarding) => {
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
