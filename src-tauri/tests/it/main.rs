@@ -69,6 +69,7 @@ mod ht27_search_flow_test;
 mod ht29_pull_rows_test;
 mod ht30_show_progress_test;
 mod ht44_coordinators_test;
+mod ht45_hand_to_coordinator_test;
 mod lead_files_test;
 mod lead_merge_test;
 mod limits_flow_test;
