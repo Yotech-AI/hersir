@@ -215,6 +215,13 @@
 #     "GA-304 text" copied the paste puts it in place of the selection and adds no chip; the Chief paused, a paste adds
 #     nothing. The cage has no data-control protocol, so only the page could put an image on its clipboard: the report says
 #     whether it could (imageOnClipboard), and when it can, the paste adds one chip that says Pasted from the clipboard.
+# 27. the Coordinators on screen (HT-48), against prep_coordinators' Chief, KADE's Coordinator's thread and a main chat with its
+#     answer: the answer's head (KADE's colour dot, "KADE Coordinator", no tool rows; none over the Chief's answer); Kade portal's
+#     line in the side panel's Projects tab ("Coordinator idle", Open); a message to the Chief, who hands a request on to KADE:
+#     "KADE Coordinator is working…" in the main chat and "Coordinator working on: <the request>" in the Projects tab while it
+#     works, gone once its answer comes, without a reload; a click on the head opens the tab "KADE Coordinator" with its thread's
+#     messages and tool rows; a message there that hangs shows Stop, and Stop ends its turn; a message there gets its answer in
+#     the tab and nothing new in the main chat.
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail
@@ -390,4 +397,8 @@ fresh
 rm -rf .devdata/uitest-home && mkdir -p .devdata/uitest-home
 DATA=$PWD/.devdata/uitest ROUTE=terminal MODE=terminal:chat-cards-a GZ_SHELL=/bin/sh GZ_HOME=$PWD/.devdata/uitest-home TIMEOUT=120 scripts/smoke-cage.sh || fail=1
 DATA=$PWD/.devdata/uitest ROUTE=terminal MODE=terminal:chat-cards-b GZ_SHELL=/bin/sh GZ_HOME=$PWD/.devdata/uitest-home TIMEOUT=60 scripts/smoke-cage.sh || fail=1
+fresh
+# HT-48: the Coordinators on screen, with prep_coordinators' Chief and KADE's Coordinator (the fake chat Claude answers both)
+(source scripts/env.sh && cargo run -q -p gizai-core --example prep_coordinators -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude-chat.py")
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=coordinators TIMEOUT=120 scripts/smoke-cage.sh || fail=1
 exit $fail
