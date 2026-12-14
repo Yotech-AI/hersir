@@ -11,7 +11,7 @@
 #     not onto Review), "+ Agent" and ×; Manual and Auto; the next column
 #     and the backend's refusals (a link to itself, Auto without a next column); Review; Add column; dragging a column by
 #     its grip; the bins of the last Backlog and Done; the removal confirm and removing a column; a new label, a name in use
-#     and removing a label; a new branch with its empty spot, removed again; "New label…" in Properties and the New task drawer.
+#     and removing a label; a new branch with its empty spot, removed again; "New label…" in Properties.
 #  5. agent run: Run on a task with the fake Claude Code, watch it live, Stop, Run again → card in Testing.
 #  6. chat: set up the Team Lead from the Chat page, send a message; the fake Claude Code calls Gizai's tools
 #     through the real gizai-mcp shim and socket, and the answer links the task it created. Then Runs on under the
@@ -41,7 +41,7 @@
 # 11. appearance (GA-42), against prep_chats' data: #/settings/appearance opens Settings on the Appearance tab with Font, the
 #     three text sizes, Theme, Density and Reset to defaults (off); at the defaults nothing is on <html> and the sizes are the
 #     design system's; each font choice shows in its own font and every font loads from the app. Clicks pick the largest sizes:
-#     they show at once and are kept; reading text grows fully (task list, task page, its editor, the New task drawer, a doc,
+#     they show at once and are kept; reading text grows fully (task list, task page, its editor, the New project drawer, a doc,
 #     a chat and its composer), titles half, IDs, pills, dates, avatars, group labels, badges, hints and icons at most 1px;
 #     rows grow, the chat column, sidebar and board columns get wider, and in the 1280 px window nothing is cut off or scrolls
 #     sideways, in dark and in light. Compact; each font everywhere at once. GA-143: the mountains along the bottom are on at
@@ -54,7 +54,7 @@
 #     Projects' and Clients' toolbars are their island's header (at its top, 44px + --ui-box, no fill or line); a card's
 #     page is the card (its 40px header with Card, Changes and Screenshots as 28px tabs, the selected one in `selected`)
 #     and Properties (320 wide, right after it with one 1px line on its left, its 40px header; HT-38: bg, square corners,
-#     no gap); the New task drawer floats 6px in
+#     no gap; N there opens nothing, HT-14); the New project drawer floats 6px in
 #     from the window's top, right and bottom edges, 1024 wide, 10px corners, float with a line-2 border all round, over a
 #     scrim covering the window, nothing under it moving; the palette and the Filters popover are float with a line-2 border.
 #     GA-291, first, at the defaults (HT-24: a self-test start opens the sidebar, kept as hersir.sidebar.open): the
@@ -63,8 +63,8 @@
 #     sidebar and the focus moves to the menu button. Closed, on every page but #/terminal and again at 900 x 600: the
 #     toolbar 12px from the window's left edge in the top bar's 52px row (HT-38) is one menu button (Show sidebar, panel-left, 28px)
 #     with no count on it (HT-13), the top bar from its right edge with the crumbs 12px after it
-#     and nothing under it or cut off, the page the window's width, edge to edge. Ctrl+K opens Search and N New task with it
-#     closed; Ctrl+\ opens and closes it, from a text field too, not with Shift or Alt; in xterm.js with the app's key
+#     and nothing under it or cut off, the page the window's width, edge to edge. Ctrl+K opens Search with it
+#     closed and N opens nothing (HT-14); Ctrl+\ opens and closes it, from a text field too, not with Shift or Alt; in xterm.js with the app's key
 #     filter it is the shell's \x1c and the sidebar stays; Show sidebar opens it and the focus moves to Close sidebar.
 # 12. memory (GA-68), against prep_memory's notes: the sidebar's Memory lists the Team Lead first with every note (8) and the
 #     Backend Agent with its own folder's (2: its Notes and, since GA-172, Agents/Backend Agent/KADE, its note for project
