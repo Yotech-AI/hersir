@@ -67,6 +67,7 @@ mod ht12_waiting_test;
 mod ht17_own_setup_test;
 mod ht18_outside_per_answer_test;
 mod ht19_own_setup_flow_test;
+mod ht22_defaults_flow_test;
 mod ht25_status_bar_test;
 mod ht27_search_flow_test;
 mod ht29_pull_rows_test;

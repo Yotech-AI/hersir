@@ -139,6 +139,9 @@ pub struct Project {
     /// Docs: the sections switched off on the project's Docs page (`devdocs::SECTIONS`); empty, every one shows.
     #[serde(default)]
     pub docs_off: Vec<String>,
+    /// HT-22: its own line (Settings → Defaults → Per project, `runs_on`); None: Default, the agents' line.
+    #[serde(default)]
+    pub runs_on: Option<crate::runs_on::RunsOn>,
 }
 
 fn default_start_secs() -> u32 {
@@ -449,6 +452,11 @@ pub struct AgentInput {
     /// Memory (GA-96): the id of the agent whose memory folder it shares (that agent's group's owner when it shares one
     /// itself; never the Chief), or "" for its own folder. None: its own folder for a new agent, unchanged on update.
     pub shares_memory_with: Option<String>,
+    /// HT-22: Runs on, Model and Effort on "Default" (`runs_on`): true, it follows its default line and `adapter`, `model`
+    /// and `effort` are kept as its own line for later; false, it runs on those. None: on Default for a new agent that
+    /// names no Runs on, model or effort (`team::add_agent`), else its own; on update, unchanged while the Runs on, model
+    /// and effort given are the saved ones, else its own.
+    pub runs_on_default: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

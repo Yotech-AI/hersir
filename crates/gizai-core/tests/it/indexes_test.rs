@@ -243,7 +243,8 @@ fn the_project_lists_counts_and_runs_this_month_search_tasks_project() {
     p.updated_at, NULLIF(r.remote_url, ''), p.worktree_copy_json, p.worktree_install, p.worktree_setup,
     (SELECT COALESCE(SUM(u.cost_usd_micros), 0) FROM runs u JOIN tasks ut ON ut.id = u.task_id WHERE ut.project_id = p.id AND u.created_at >= ?1),
     (SELECT count(*) FROM runs u JOIN tasks ut ON ut.id = u.task_id WHERE ut.project_id = p.id AND u.created_at >= ?1 AND {unknown}),
-    p.lead_may_merge, p.screenshots_json, p.preview_command, p.preview_start_secs, p.test_runs_at_once, p.dev_docs, p.docs_off
+    p.lead_may_merge, p.screenshots_json, p.preview_command, p.preview_start_secs, p.test_runs_at_once, p.dev_docs, p.docs_off,
+    p.runs_on_json
   FROM projects p
   LEFT JOIN clients c ON c.id = p.client_id
   LEFT JOIN repos r ON r.project_id = p.id AND r.deleted_at IS NULL";
@@ -274,7 +275,7 @@ fn check_indexes(c: &Connection) {
 
 #[test]
 fn a_new_database_has_the_eight_indexes() {
-    assert_eq!(db::SCHEMA_VERSION, 31);
+    assert_eq!(db::SCHEMA_VERSION, 32);
     Db::open_in_memory().unwrap().read(|c| {
         check_indexes(c);
         Ok(())
@@ -293,7 +294,7 @@ fn v17_db(path: &Path) -> Connection {
         include_str!("../../migrations/0014_memory.sql"), include_str!("../../migrations/0015_lead_merges.sql"),
         include_str!("../../migrations/0016_memory_groups.sql"), include_str!("../../migrations/0017_pending_actions.sql"),
     ];
-    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 14, "fourteen schema steps back (0018, and GA-182's 0019, GA-212's 0020, GA-228's 0021, GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 and HT-11's 0029 and HT-27's 0030 and HT-44's 0031 after it)");
+    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 15, "fifteen schema steps back (0018, and GA-182's 0019, GA-212's 0020, GA-228's 0021, GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 and HT-11's 0029 and HT-27's 0030 and HT-44's 0031 and HT-22's 0032 after it)");
     let mut c = Connection::open(path).unwrap();
     c.pragma_update(None, "foreign_keys", "OFF").unwrap();
     Migrations::new(all.iter().map(|sql| M::up(sql)).collect()).to_latest(&mut c).unwrap();
@@ -301,11 +302,12 @@ fn v17_db(path: &Path) -> Connection {
     c
 }
 
-/// GA-182's 0019 columns and GA-212's 0020 column (and GA-261's 0022 columns, GA-351's 0023 column, HT-44's 0031 columns): NULL in every row an upgrade keeps.
-const COLUMNS_0019_0020: [(&str, &str); 14] = [("files", "caption"), ("files", "width"), ("files", "height"), ("runs", "screenshots_note"),
+/// GA-182's 0019 columns and GA-212's 0020 column (and GA-261's 0022 columns, GA-351's 0023 column, HT-44's 0031 columns, HT-22's 0032 projects' and cards' lines): NULL in every row an upgrade keeps.
+const COLUMNS_0019_0020: [(&str, &str); 16] = [("files", "caption"), ("files", "width"), ("files", "height"), ("runs", "screenshots_note"),
     ("tasks", "screenshots"), ("projects", "screenshots_json"), ("projects", "preview_command"), ("projects", "preview_start_secs"),
     ("projects", "test_runs_at_once"), ("tasks", "hold_kind"), ("chat_threads", "outside_tool"), ("chat_queue", "meta_json"),
-    ("agent_configs", "coordinator_of"), ("chat_threads", "coordinator_of")];
+    ("agent_configs", "coordinator_of"), ("chat_threads", "coordinator_of"),
+    ("projects", "runs_on_json"), ("tasks", "runs_on_json")];
 
 /// Undoes GA-351's 0023: no details on queued chat messages.
 const UNDO_0023: &str = "ALTER TABLE chat_queue DROP COLUMN meta_json;";
@@ -313,7 +315,7 @@ const UNDO_0023: &str = "ALTER TABLE chat_queue DROP COLUMN meta_json;";
 /// Undoes 0024: no Docs switch on projects.
 const UNDO_0024: &str = "ALTER TABLE projects DROP COLUMN dev_docs;";
 /// Undoes 0025: no Docs records, baselines or section switches.
-const UNDO_0025: &str = "DROP TRIGGER coordinator_not_deleted; DROP TRIGGER coordinator_not_removed; DROP TRIGGER coordinator_member_stays; DROP TRIGGER coordinator_member_not_removed; DROP TRIGGER coordinator_keeps_role; DROP TRIGGER coordinator_keeps_project; DROP TRIGGER coordinator_on_no_column; DROP INDEX agent_configs_coordinator; DROP INDEX chat_threads_coordinator; ALTER TABLE agent_configs DROP COLUMN coordinator_of; ALTER TABLE chat_threads DROP COLUMN coordinator_of; DROP TRIGGER chat_search_added; DROP TRIGGER chat_search_changed; DROP TRIGGER chat_search_gone; DROP TABLE chat_search; DROP TRIGGER task_search_added; DROP TRIGGER task_search_changed; DROP TRIGGER task_search_gone; DROP TABLE task_search; DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;";
+const UNDO_0025: &str = "DELETE FROM settings WHERE key = 'runs_on_defaults'; ALTER TABLE agent_configs DROP COLUMN runs_on_default; ALTER TABLE tasks DROP COLUMN runs_on_json; ALTER TABLE projects DROP COLUMN runs_on_json; DROP TRIGGER coordinator_not_deleted; DROP TRIGGER coordinator_not_removed; DROP TRIGGER coordinator_member_stays; DROP TRIGGER coordinator_member_not_removed; DROP TRIGGER coordinator_keeps_role; DROP TRIGGER coordinator_keeps_project; DROP TRIGGER coordinator_on_no_column; DROP INDEX agent_configs_coordinator; DROP INDEX chat_threads_coordinator; ALTER TABLE agent_configs DROP COLUMN coordinator_of; ALTER TABLE chat_threads DROP COLUMN coordinator_of; DROP TRIGGER chat_search_added; DROP TRIGGER chat_search_changed; DROP TRIGGER chat_search_gone; DROP TABLE chat_search; DROP TRIGGER task_search_added; DROP TRIGGER task_search_changed; DROP TRIGGER task_search_gone; DROP TABLE task_search; DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;";
 
 /// Undoes GA-261's 0022: no outside-tool mark on chats and no hold kind on cards.
 const UNDO_0022: &str = "ALTER TABLE tasks DROP COLUMN hold_kind; ALTER TABLE chat_threads DROP COLUMN outside_tool;";
@@ -371,9 +373,13 @@ fn rows_without_0019_0020(c: &Connection) -> std::collections::BTreeMap<String, 
             .query_map([&t], |r| r.get(0)).unwrap().map(Result::unwrap)
             .filter(|n: &String| !COLUMNS_0019_0020.contains(&(t.as_str(), n.as_str())) && !(t == "projects" && (n == "dev_docs" || n == "docs_off"))
                 && !(t == "chat_messages" && COLUMNS_0028.contains(&n.as_str()))
-                && !(t == "chat_threads" && COLUMNS_0029.contains(&n.as_str()))).collect();
+                && !(t == "chat_threads" && COLUMNS_0029.contains(&n.as_str()))
+                // HT-22's 0032: its upgrade puts on Default the agents whose own line is their default (ht22_runs_on_test)
+                && !(t == "agent_configs" && n == "runs_on_default")).collect();
         let list = cols.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ");
-        let mut s = c.prepare(&format!("SELECT {list} FROM \"{t}\"")).unwrap();
+        // HT-22's 0032 fills the setting runs_on_defaults from what the agents ran on (ht22_runs_on_test)
+        let only_kept = if t == "settings" { " WHERE key <> 'runs_on_defaults'" } else { "" };
+        let mut s = c.prepare(&format!("SELECT {list} FROM \"{t}\"{only_kept}")).unwrap();
         let n = s.column_count();
         let mut rows: Vec<String> = s.query_map([], |r| Ok((0..n).map(|i| format!("{:?}", r.get::<_, rusqlite::types::Value>(i).unwrap()))
             .collect::<Vec<_>>().join(" | "))).unwrap().map(Result::unwrap).collect();
@@ -480,7 +486,7 @@ fn a_v17_database_full_of_work_gets_the_indexes_after_a_backup_every_row_kept_an
     let (v, broken, ok): (i64, i64, String) = db.read(|c| Ok((version(c),
         c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?,
         c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?))).unwrap();
-    assert_eq!((v, broken, ok.as_str()), (31, 0, "ok"), "schema 31, foreign keys and the file (indexes too) intact");
+    assert_eq!((v, broken, ok.as_str()), (32, 0, "ok"), "schema 32, foreign keys and the file (indexes too) intact");
     let with_0019_0020 = v17_db(&other.path().join("with-0019-0020.db"));
     with_0019_0020.execute_batch(include_str!("../../migrations/0019_screenshots.sql")).unwrap();
     with_0019_0020.execute_batch(include_str!("../../migrations/0020_test_runs_at_once.sql")).unwrap();
@@ -494,6 +500,7 @@ fn a_v17_database_full_of_work_gets_the_indexes_after_a_backup_every_row_kept_an
     with_0019_0020.execute_batch(include_str!("../../migrations/0029_one_long_chat.sql")).unwrap();
     with_0019_0020.execute_batch(include_str!("../../migrations/0030_search.sql")).unwrap();
     with_0019_0020.execute_batch(include_str!("../../migrations/0031_coordinators.sql")).unwrap();
+    with_0019_0020.execute_batch(include_str!("../../migrations/0032_runs_on.sql")).unwrap();
     db.read(|c| {
         check_indexes(c);
         let mut rest = schema(c);
@@ -508,7 +515,7 @@ fn a_v17_database_full_of_work_gets_the_indexes_after_a_backup_every_row_kept_an
     }).unwrap();
     // the backup made before the upgrade is that schema 17 database, with the same rows
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v31-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v32-"), "{snaps:?}");
     let old = Connection::open(&snaps[0]).unwrap();
     assert_eq!(version(&old), 17, "the backup is the schema 17 database");
     assert!(!schema(&old).iter().any(|(_, name, _)| INDEXES.iter().any(|(n, ..)| name.as_str() == *n)), "with none of 0018's indexes");
@@ -523,7 +530,7 @@ fn a_v17_database_full_of_work_gets_the_indexes_after_a_backup_every_row_kept_an
     };
     let db = Db::open(&path).unwrap();
     let (schema_2, rows_2, v) = db.read(|c| Ok((schema(c), all_rows(c), version(c)))).unwrap();
-    assert_eq!((schema_2, v), (schema_1, 31), "the same schema");
+    assert_eq!((schema_2, v), (schema_1, 32), "the same schema");
     assert!(rows_2 == rows_1, "the same rows");
     assert_eq!(std::fs::read_dir(dir.path().join("backups")).unwrap().count(), 1, "no new backup");
 
@@ -549,7 +556,7 @@ fn a_database_with_a_comments_task_index_of_its_own_still_opens_and_keeps_it() {
         c.query_row("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'comments_task'", [], |r| r.get(0))?,
         c.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN ('chat_messages_thread', 'runs_chat', 'tasks_claimed',
                      'runs_active', 'runs_agent_created', 'runs_created', 'tasks_project')", [], |r| r.get(0))?))).unwrap();
-    assert_eq!((v, sql.as_str(), others), (31, "CREATE INDEX comments_task ON comments(task_id)", 7), "its own comments_task kept, the seven others added");
+    assert_eq!((v, sql.as_str(), others), (32, "CREATE INDEX comments_task ON comments(task_id)", 7), "its own comments_task kept, the seven others added");
     let p = plan(&db, COMMENTS_LIST);
     assert!(searches(&p, "m", "comments_task") && no_scan(&p), "a card's comments still go through it: {p:?}");
 }

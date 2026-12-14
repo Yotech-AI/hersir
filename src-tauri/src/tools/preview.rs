@@ -276,6 +276,8 @@ fn agent_now(cx: &Cx, m: &gizai_core::team::Member, key: &str) -> String {
         "name" => m.name.clone(),
         "role" => m.role_key.clone(),
         "title" => or_none(m.title.clone()),
+        // HT-22: on Default its Runs on, Model and Effort say so
+        "runs_on" | "model" | "effort" if m.runs_on_default => "Default".into(),
         "runs_on" => crate::clis::of_agent(cx.st, m.adapter.as_deref()).map(|c| c.name).unwrap_or_else(|_| or_none(m.adapter.clone())),
         "model" => or_none(m.model.clone()),
         "effort" => or_none(m.effort.clone()),
@@ -292,7 +294,9 @@ fn update_agent(cx: &Cx, a: &Args) -> Result<Preview, String> {
     let to = super::write::runs_on(cx, a)?;
     // GA-352: each change, also the ones a move to another kind of CLI makes by itself: its model and effort don't carry
     // over unless given (`write::update_agent`).
-    let kind_now = crate::clis::of_agent(cx.st, m.adapter.as_deref()).map(|c| c.kind).unwrap_or_default();
+    // HT-22: an agent on Default is on its default line's CLI
+    let line = gizai_core::runs_on::agent_line(cx.db(), &m, None).ok().map(|l| l.cli);
+    let kind_now = crate::clis::of_agent(cx.st, line.as_deref().or(m.adapter.as_deref())).map(|c| c.kind).unwrap_or_default();
     let mut given = agent_fields(cx, a);
     if to.as_ref().is_some_and(|cli| cli.kind != kind_now) {
         for (key, label) in [("model", "Model"), ("effort", "Effort")] {

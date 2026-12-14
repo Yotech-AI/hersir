@@ -374,6 +374,9 @@ remote_commands! {
     read agent_next_task = commands::agent_next_task [st] (id: String);
     write set_agent_status = commands::set_agent_status [app st] (actor_id: String, status: String);
     read list_clis = commands::list_clis [st] ();
+    // HT-22: Settings → Defaults and what a card's next run runs on (as they are; changing them is the host's)
+    read runs_on_defaults = commands::runs_on_defaults [st] ();
+    read resolve_runs_on = commands::resolve_runs_on [st] (card_id: String);
     read claude_models = commands::claude_models [st] (refresh: bool, cli: Option<String>);
     read role_template = commands::role_template [] (role: String) plain;
     // Usage and status (as they are), and Hersir Cloud's status for Settings → Hersir Cloud, read-only on a device; you
@@ -422,6 +425,8 @@ pub const HOST_ONLY: &[&str] = &[
     "open_logs_folder", "scan_projects_folder", "projects_folder_guess",
     // what widens what an agent may run
     "add_agent", "update_agent", "save_agent_cli_tools", "save_clis", "find_clis",
+    // HT-22: Settings → Defaults, and a project's own line there
+    "set_runs_on_defaults", "set_project_runs_on",
     "detect_claude", "detect_gh", "check_team_export",
     "save_team_template", "team_templates", "preview_team_template", "import_team_template",
     // Claude Desktop on the host (GA-338)

@@ -124,7 +124,12 @@ fn start_target(c: &Connection, state_id: &str) -> Result<Option<String>> {
 /// its column (an idle, active one first). A Backlog card has no agents of its own: the agents of the column Run moves
 /// it to. None: nobody (the message says to put an agent on the column).
 pub fn run_agent(db: &Db, task_id: &str) -> Result<Option<(String, String)>> {
-    db.read(|c| {
+    db.read(|c| run_agent_in(c, task_id))
+}
+
+/// `run_agent` on a connection that is open already (HT-22: `runs_on::resolve_in`).
+pub(crate) fn run_agent_in(c: &Connection, task_id: &str) -> Result<Option<(String, String)>> {
+    {
         let t = task_row(c, task_id)?;
         for a in t.pinned.iter().chain(t.agent_assignee.iter()) {
             if let Some(role) = role_of(c, a)? {
@@ -147,7 +152,7 @@ pub fn run_agent(db: &Db, task_id: &str) -> Result<Option<(String, String)>> {
             Some(a) => role_of(c, &a)?.map(|role| (a, role)),
             None => None,
         })
-    })
+    }
 }
 
 /// The name of a card's column (for messages).
