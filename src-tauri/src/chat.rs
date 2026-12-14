@@ -1990,6 +1990,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         disable_hooks: true, disable_skills: true, disable_auto_memory: true, effort: agent.effort.clone(), disallowed_tools: mcp_refused,
         // HT-16: it doesn't ask before a tool runs: its tools are its own, and Claude Code refuses the rest.
         permission_prompt: false,
+        // HT-19: only a card's run goes on your CLI's own setup
+        own_setup: false,
     };
     let showing = Showing::open(st, &run_id);
     let mut handle = match spawn_answer(st, &args, &cwd, &log_path, caps, AnswerLines(listed.clone())) {
@@ -2312,6 +2314,8 @@ async fn check_once(st: &AppState, agent: &Member, prompt: &str, saw: &[gizai_co
         disable_hooks: true, disable_skills: true, disable_auto_memory: true, effort: agent.effort.clone(), disallowed_tools: vec![],
         // HT-16: it doesn't ask before a tool runs: its tools are its own, and Claude Code refuses the rest.
         permission_prompt: false,
+        // HT-19: only a card's run goes on your CLI's own setup
+        own_setup: false,
     };
     if crate::runs::is_closing(st) {
         cleanup(&token);
@@ -2524,6 +2528,8 @@ async fn question_process(st: &AppState, agent: &Member, asked_run_id: &str, pro
         disable_hooks: true, disable_skills: true, disable_auto_memory: true, effort: agent.effort.clone(), disallowed_tools: vec![],
         // HT-16: it doesn't ask before a tool runs: its tools are its own, and Claude Code refuses the rest.
         permission_prompt: false,
+        // HT-19: only a card's run goes on your CLI's own setup
+        own_setup: false,
     };
     if crate::runs::is_closing(st) {
         cleanup(&token);

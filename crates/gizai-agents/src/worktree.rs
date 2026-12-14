@@ -579,6 +579,38 @@ pub fn prepare_temp(wt: &Path) -> Result<PathBuf, AgentError> {
     Ok(dir)
 }
 
+/// HT-19: the line in the repository's `info/exclude` that keeps Claude Code's local settings
+/// (`claude_settings::LOCAL_SETTINGS`) out of git status, so no commit in a card's worktree takes them along.
+pub const CLAUDE_LOCAL_EXCLUDE: &str = "/.claude/settings.local.json";
+
+/// HT-19: keeps `.claude/settings.local.json` out of git in the repository of the worktree `wt` and in all its
+/// worktrees (`CLAUDE_LOCAL_EXCLUDE` in `info/exclude`). A file git already tracks stays tracked, as git does.
+pub fn exclude_claude_local(wt: &Path) -> Result<(), AgentError> {
+    let common = PathBuf::from(git(wt, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?);
+    exclude(&common, CLAUDE_LOCAL_EXCLUDE)
+}
+
+/// HT-19: a new card's worktree `wt` gets the linked folder's `.claude/settings.local.json` (`main`: the project's own
+/// checkout), as it gets its `vendor/` and `node_modules/`, so the project's local Claude Code settings apply to the
+/// agents' runs too. First the file goes out of git's sight (`exclude_claude_local`), so it is in none of the card's
+/// commits. Only a file is copied (a link is followed), never over one already in the worktree nor through a `.claude`
+/// that isn't a folder. Returns whether it copied it.
+pub fn copy_claude_local(main: &Path, wt: &Path) -> Result<bool, AgentError> {
+    let from = main.join(crate::claude_settings::LOCAL_SETTINGS);
+    let to = wt.join(crate::claude_settings::LOCAL_SETTINGS);
+    // never through a `.claude` link of the branch's, which could point anywhere
+    let link = std::fs::symlink_metadata(wt.join(".claude")).is_ok_and(|m| !m.is_dir());
+    if !std::fs::metadata(&from).is_ok_and(|m| m.is_file()) || std::fs::symlink_metadata(&to).is_ok() || link {
+        return Ok(false);
+    }
+    exclude_claude_local(wt)?;
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::copy(&from, &to)?;
+    Ok(true)
+}
+
 /// Adds `/.gizai-tmp/` to `info/exclude` in the repository's common git folder `common` (shared by the main checkout
 /// and every worktree, so none of them shows the folder), unless a line already says it. `.gitignore` is never touched.
 pub fn exclude_temp(common: &Path) -> Result<(), AgentError> {
