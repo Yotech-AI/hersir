@@ -55,10 +55,18 @@ vi.mock("../components/chat/ChatSide", async (orig) => ({
   OpenButton: () => <button type="button" className="btn sm chat-open">Open</button>,
 }));
 // HT-25: the status bar (chat/StatusBar.test.tsx tests it) keeps what fits in a state that starts null, which would take the
-// search's states below too: a stand-in without state, which says whether it was handed compact.
+// search's states below too: a stand-in without state, which says whether it was handed compact. HT-36 QA: it keeps the
+// onOpen it was handed, the click on a chip or on "+N idle" (chat/StatusBarLive.test.tsx clicks them).
+let barOpens: unknown[] = [];
 vi.mock("../components/chat/StatusBar", () => ({
-  StatusBar: ({ compact = false }: { compact?: boolean }) => <div className="status-bar" data-compact={String(compact)} />,
+  StatusBar: ({ compact = false, onOpen }: { compact?: boolean; onOpen?: unknown }) => {
+    barOpens.push(onOpen);
+    return <div className="status-bar" data-compact={String(compact)} />;
+  },
 }));
+// HT-36 QA: the web app (GA-396) has no side panel, so its status bar opens nothing.
+let webApp = false;
+vi.mock("../lib/webApp", async (orig) => ({ ...(await orig<typeof import("../lib/webApp")>()), isWebApp: () => webApp }));
 // HT-25: what the Chat page has right of the conversation (the side panel's island, its strip, or nothing).
 let sideShows: "island" | "strip" | null = null;
 vi.mock("../lib/chatSide", async (orig) => ({ ...(await orig<typeof import("../lib/chatSide")>()), useSideShows: () => sideShows }));
@@ -100,6 +108,8 @@ beforeEach(() => {
   live = [];
   handed = [];
   sideShows = null;
+  barOpens = [];
+  webApp = false;
   answers.chatAgent = () => atOnce(lead);
   answers.mainChat = () => atOnce(main);
   answers.listChatThreads = () => atOnce([main, chat(1)]);
@@ -390,6 +400,27 @@ describe("the status bar in the top bar (HT-25)", () => {
     answers.mainChat = () => refused("There is no Chief");
     const html = page();
     expect(html).toMatch(/<div class="actions chat-actions"><button [^>]*chat-search[^>]*>.*?<\/button><div class="status-bar" data-compact="false"><\/div><\/div>/);
+  });
+
+  // HT-26, kept by HT-36: a click on a chip or on "+N idle" opens the side panel's Projects tab, in the app with a Chief
+  it("in the app with a Chief hands the status bar the Projects tab's opener; without a Chief or in the web app, none", async () => {
+    const { openProjectsTab } = await import("../lib/chatSide");
+    page();
+    expect(barOpens.length).toBeGreaterThan(0);
+    expect(barOpens.every((f) => f === openProjectsTab), "with a Chief: openProjectsTab").toBe(true);
+    barOpens = [];
+    answers.chatAgent = () => atOnce(null);
+    answers.mainChat = () => refused("There is no Chief");
+    page();
+    expect(barOpens, "without a Chief: no click").toEqual(barOpens.map(() => undefined));
+    expect(barOpens.length).toBeGreaterThan(0);
+    barOpens = [];
+    answers.chatAgent = () => atOnce(lead);
+    answers.mainChat = () => atOnce(main);
+    webApp = true;
+    page();
+    expect(barOpens.length).toBeGreaterThan(0);
+    expect(barOpens, "the web app: no click").toEqual(barOpens.map(() => undefined));
   });
 
   it("shows names and counts only while the side panel's island is open, not with its strip alone", () => {
