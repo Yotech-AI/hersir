@@ -11,7 +11,7 @@
 //!  - Settings → Coding CLIs: Claude Code at ~/.local/bin/claude and Codex at ~/.local/bin/codex, and the limits each
 //!    reported, for Usage → Subscription;
 //!  - Memory: notes that link each other, enough for a graph;
-//!  - the Backend Agent's Tools: its allowed commands and an MCP server;
+//!  - the Backend Agent's form: its Permissions (HT-20: no MCP servers, which are your CLI's own);
 //!  - the Inbox: the Backend Agent's question with commands to run for you, and a card waiting for your review;
 //!  - the Team page: the five agents in the organisation chart and on the Workflow's columns;
 //!  - Usage → Projects: runs with tokens and a cost on the cards of all three projects.
