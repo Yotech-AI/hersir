@@ -52,7 +52,9 @@ A Claude Code run has the MCP servers of your own settings, not the agent's, so 
 
 **Built-in tools** lists what the agent's CLI offers: Hersir's catalog merged with what the CLI itself reports. For Claude Code that is its list from the agent's last run, or **Ask Claude Code again**, which starts it without a login. Each tool says what it allows and how risky it is; a few, like Read and Grep, are always on.
 
-**Slash commands and skills**, in Built-in tools, no longer changes a run: a Claude Code run has your slash commands, skills and hooks from your own settings ([Claude Code runs on your own setup](#claude-code-runs-on-your-own-setup)). The Chief's chat never gets them, and Codex and Gemini agents show the switch disabled, with why.
+**Slash commands and skills**, in Built-in tools, no longer changes a run: a Claude Code run has your slash commands, skills and hooks from your own settings ([Claude Code runs on your own setup](#claude-code-runs-on-your-own-setup)).
+
+- The Chief's chat has yours anyway, as it runs on your own Claude Code setup ([Your own Claude Code setup](chief.md#your-own-claude-code-setup)). Codex and Gemini agents show the switch disabled, with why.
 
 ## Allowed commands
 

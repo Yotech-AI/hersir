@@ -448,7 +448,10 @@ async fn the_prompt_of_hts_turn_names_ht_and_holds_hts_code_copy_and_no_other_pr
     assert!(system.contains("Make Hersir smaller."), "{system}");
     assert!(system.contains(&format!("- HT: {ht_copy}")), "HT's copy: {system}");
     assert!(!system.contains(&ga_copy) && !system.contains(&ga_repo.display().to_string()), "nothing of GA's: {system}");
-    assert_instructions(system.split_once("## Your instructions\n\n").expect("its instructions").1);
+    // HT-17: on your CLI's own setup the prompt ends with the line on tools from outside Hersir, always
+    let instructions = system.split_once("## Your instructions\n\n").expect("its instructions").1;
+    assert_instructions(instructions.strip_suffix(&format!("\n\n{}", gizai_agents::mcp_run::UNTRUSTED))
+        .unwrap_or_else(|| panic!("HT-17: the line on outside tools last: {instructions}")));
     // only HT's copy to read
     let dirs = flags(&call, "--add-dir");
     assert!(dirs.contains(&ht_copy), "{dirs:?}");

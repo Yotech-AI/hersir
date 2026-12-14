@@ -16,6 +16,8 @@ fn full() -> ClaudeArgs {
         disallowed_tools: vec!["Edit(//x/**)".into()], no_session_persistence: true, disable_hooks: true, disable_skills: true,
         disable_auto_memory: true, effort: Some("high".into()), env: vec![("CLAUDE_CONFIG_DIR".into(), "/c".into())],
         permission_prompt: false, typed: None, own_setup: false,
+        // HT-17: off, so the command line is as before
+        cli_setup: false,
     }
 }
 

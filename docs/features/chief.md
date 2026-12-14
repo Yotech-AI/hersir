@@ -18,6 +18,25 @@ The Chief manages clients, projects, cards and agents with Hersir's own tools. I
 
 Its chat runs on Claude Code ([Bring your own CLI](cli.md)).
 
+## Your own Claude Code setup
+
+The Chief's answers run on your own Claude Code setup, as when you type `claude`: your settings, MCP servers, skills, hooks and permission mode. So do its board checks, its look at an agent's question and the answers of each project's Coordinator. Hersir sets no tools or permission rules of its own for them. It adds only its own tools (`mcp__hersir`), which never ask, and it keeps:
+
+- the model and effort from the agent form, and the limits per answer ([Limits per answer](#limits-per-answer));
+- its copies of the code and its own folders read only: it reads them, and Claude Code refuses an edit there;
+- Claude Code's own memory off: the Chief keeps its notes in [memory](memory.md);
+- the secrets in Hersir's own environment out of it.
+
+So the Chief may now use what your Claude Code allows, like web search or a tool of one of your MCP servers. A tool your rules don't allow asks you first: the question waits under [Waiting for you](#what-waits-for-you), like "The Chief asks to run a command" with the command, or "The Chief asks to use WebFetch" with the page. A Coordinator's question waits there too, with its project: "HT's Coordinator asks to run a command".
+
+- **Allow** runs it this once.
+- **Always allow** runs it, and Claude Code keeps the rule it suggested, so it asks no more for that.
+- **Deny** doesn't run it, and the Chief goes on without it.
+
+A line stays in the chat, such as "You allowed the Chief to run `npm test`". A question nobody answers is denied a minute before the answer's time limit, "No answer in time", so the answer can still end. A board check and a look at an agent's question have nobody watching: what they ask is denied at once, and their summary says so.
+
+Its prompt still leaves building to the agents: the Chief plans work as cards and doesn't write code itself, and neither does a Coordinator.
+
 On a new install, the first start ends in your chat with the Chief: it welcomes you, says in a few lines what it and the team can do, and asks whether you'd like help setting up agents, clients, projects, tasks or anything else ([First start](../install.md#first-start)).
 
 ## The chat
@@ -39,7 +58,7 @@ On a new install, the first start ends in your chat with the Chief: it welcomes 
 
 Everything that needs you waits at the end of your chat with the Chief, under **Waiting for you**, the oldest first: the Chief's questions, calls that wait for your OK, commands to run, held cards and cards to review or deploy. Each is a block with its buttons, and a pill above the text box says how many wait ("3 waiting for you"), with up and down to go through them.
 
-1. **From the Chief:** what it asks you in your chat with it, labelled Question or Approval, with its ready answers, Answer and × to dismiss it ([The chat](#the-chat)). And each call that waits for your OK, with Discard and Approve ([Approve with one click](#approve-with-one-click)).
+1. **From the Chief:** what it asks you in your chat with it, labelled Question or Approval, with its ready answers, Answer and × to dismiss it ([The chat](#the-chat)). And each call that waits for your OK, with Discard and Approve ([Approve with one click](#approve-with-one-click)). And what its Claude Code, or a Coordinator's, asks before a tool runs, with Deny, Always allow and Allow ([Your own Claude Code setup](#your-own-claude-code-setup)).
 2. **Run this for me:** a card whose agent asks you to run commands for it, with the commands, Copy, Open in terminal and Done, continue.
 3. **Cards that need you:** a card on hold, with why, Open card and Clear hold; a card waiting for your review, with its pull request, Open card, Send back and Merge; a card waiting for your deploy, with Open card.
 
@@ -95,7 +114,7 @@ Each kind has a switch in Settings → Notifications, all on by default. Clickin
 
 Once a chat used a tool from outside Hersir (an MCP server, the web, the browser), what that tool returned stays in the chat's session and could steer the Chief. So the chat keeps a mark: for the rest of the chat, also in later messages, in a new session and after a restart of Hersir, what the Chief does there waits for your Approve. The chat says so once, when it is marked: "This chat used `<tool>`, a tool from outside Hersir: from now on, what the Chief does here waits for your Approve.", with the tool in words, like search on the otus server or fetching a web page. Above the text box, a marked chat keeps saying it: "This chat used `<tool>`, a tool from outside Hersir: what the Chief does here waits for your OK." You write in one chat ([The chat](#the-chat)), so it stays marked.
 
-A tool the Chief doesn't have marks nothing. A chat answer has Read, Glob and Grep, web search and fetching pages while Web is on, and the tools of the MCP servers and the browser it gets (agent form → Tools). When the Chief calls any other tool, like Bash, Edit or a tool of a server it doesn't have, Claude Code refuses the call without running it ("No such tool available"), so nothing came in from outside: the chat isn't marked and says nothing about it.
+A tool the Chief doesn't have marks nothing. A chat answer has the tools your own Claude Code setup gives it ([Your own Claude Code setup](#your-own-claude-code-setup)), as Claude Code lists them when it starts. When the Chief calls any other tool, Claude Code refuses the call without running it ("No such tool available"), so nothing came in from outside: the chat isn't marked and says nothing about it. Read, Glob, Grep and TodoWrite never mark a chat. A tool that asks you first marks it when the Chief calls it, also when you then deny it.
 
 The Chief's calls that wait start or continue runs, change agents or columns, attach a file, update a linked folder, save to memory, merge a pull request, archive cards, comment on a card, change a card's title, description, acceptance criteria, assignee or the cards it builds on (in a column that isn't Auto; in an Auto column the card waits on hold instead, [below](#cards-that-wait-for-your-ok)), give a card's hold a new reason, change a project's repository, folder, main branch or goal, or add a project with any of those. A change to a project's name, colour, status, client or Test runs at once applies at once, and so do a new project without them and restoring archived cards, which only undoes an archive. When the Chief asks you something from another chat that is marked, the chat it lands in is marked too, as the question could carry what the outside tool returned: it says "The Chief wrote here from a chat that used `<tool>`, a tool from outside Hersir: from now on, what the Chief does here waits for your Approve." Each call that waits shows under the answer that tried it:
 

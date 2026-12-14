@@ -8,14 +8,17 @@
 //! - the cards of `tasks::needs_you`: `run_for_me` (on hold, its agent asks you to run commands), `hold` (on hold for
 //!   you), `review` and `deploy` (in Review or Deploy, yours), with the pull request when GitHub can say.
 //!
+//! - HT-17: what the CLI of the Chief's or a Coordinator's answer asks before a tool runs that your own CLI settings don't
+//!   allow (`asks::open`): `permission`, "The Chief asks to run a command" with the command (`commands`), or "HT's
+//!   Coordinator asks to use WebFetch" with what for (`text`) and its project.
 //! - HT-19: the questions of the agents' runs whether a tool may run, which their CLI's own settings don't allow
 //!   (`runs::open_asks`): `permission`, naming the agent and the card, with the command (`commands`) or what the tool is
-//!   for (`text`). HT-17 adds the chat's own.
+//!   for (`text`).
 //!
 //! An entry's `id` says what it is, so its buttons can act on it: a Chief item is its message's id; a call that waits is
-//! `call:<pending action id>`; a card's entry is `<kind>:<card id>`; a run's question is
-//! `permission:<run id>:<request id>` (`runs::answer`). Its `card.id` is the card's identifier ("SITE-44"), which the UI
-//! shows and opens.
+//! `call:<pending action id>`; a card's entry is `<kind>:<card id>`; a question whether a tool may run is
+//! `permission:<run id>:<request id>` (`answer_permission`). Its `card.id` is the card's identifier ("SITE-44"), which the
+//! UI shows and opens.
 use std::collections::HashMap;
 
 use gizai_core::model::Task;
@@ -150,6 +153,25 @@ pub fn card_entry(t: &Task) -> Waiting {
     }
 }
 
+/// HT-17: the entry of a question of the Chief's or a Coordinator's answer whether a tool may run: "The Chief asks to run a
+/// command" with the command, or "HT's Coordinator asks to use Write" with what for, and the Coordinator's project.
+pub fn ask_entry(a: &crate::asks::OpenAsk) -> Waiting {
+    let command = a.ask.command();
+    Waiting {
+        id: format!("permission:{}:{}", a.run_id, a.ask.request_id),
+        kind: "permission".into(),
+        project: a.project.as_ref().map(|p| Named { id: p.id.clone(), name: p.name.clone() }),
+        card: None,
+        title: crate::asks::title(&a.ask, a.project.as_ref()),
+        text: if command.is_some() { None } else { Some(a.ask.what()) },
+        answers: None,
+        commands: command.map(|c| vec![c]),
+        pull_request: None,
+        screenshots: None,
+        since: a.ask.since,
+    }
+}
+
 /// HT-19: the entry of a run's question whether a tool may run, on the card `card` (None: it is gone): "Backend Agent asks
 /// to run a command" with the command, or "QA Agent asks to use Write" with what for.
 pub fn permission_entry(a: &crate::runs::OpenAsk, card: Option<&Task>) -> Waiting {
@@ -242,6 +264,10 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
             });
         }
     }
+    // HT-17: what the CLI of the Chief's or a Coordinator's answer asks before a tool runs
+    for a in crate::asks::open(st) {
+        out.push(ask_entry(&a));
+    }
     // HT-19: what the agents' runs ask before a tool runs, with the card each run is on
     for a in crate::runs::open_asks(st) {
         let card = cards.entry(a.task_id.clone()).or_insert_with(|| tasks::get(&st.db, &a.task_id).ok()).clone();
@@ -262,7 +288,8 @@ pub fn count(st: &AppState) -> Result<usize, String> {
     let calls: usize = core_chat::chats_with_pending(&st.db).map_err(|e| e.to_string())?.iter()
         .map(|c| c.pending_actions.max(0) as usize).sum();
     let cards = tasks::needs_you(&st.db, &st.you_id).map_err(|e| e.to_string())?.len();
-    Ok(items + calls + cards)
+    // HT-17: and the questions of the Chief's and the Coordinators' answers whether a tool may run
+    Ok(items + calls + cards + crate::asks::count(st))
 }
 
 /// HT-12: `waiting()`, the oldest first: `entries` with the pull request of each card to review or deploy (GitHub asked as
@@ -310,6 +337,17 @@ fn round_count(sets: &[gizai_core::screenshots::ScreenshotSet]) -> u64 {
         None => sets,
     };
     round.iter().map(|s| s.shots.len() as u64).sum()
+}
+
+/// HT-17 (HT-19): your answer to a question whether a tool may run under Waiting for you (`permission:<run id>:<request
+/// id>`): `allow`, `always` or `deny`, to the live answer of the Chief's or a Coordinator's that asked (`asks::answer`),
+/// otherwise to the agent's run on a card that asked (`runs::answer`).
+pub fn answer_permission(st: &AppState, run_id: &str, request_id: &str, answer: &str) -> Result<(), String> {
+    if crate::asks::has(st, run_id) {
+        crate::asks::answer(st, run_id, request_id, answer)
+    } else {
+        crate::runs::answer(st, run_id, request_id, answer)
+    }
 }
 
 /// The status bar's count per project (HT-12): the entries of `waiting()` of each project, as asks (question, approval,

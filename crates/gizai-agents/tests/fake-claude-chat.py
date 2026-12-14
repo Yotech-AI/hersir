@@ -34,8 +34,19 @@ The prompt (stdin) decides what happens:
   FAKE_WINDOW <n>                 the result's modelUsage gives the model's contextWindow as <n> (HT-11)
   fake-tool-calls.json            (a file next to the MCP config: [["ask_you", {…}], …], HT-7) calls each of these tools, one after the
                                   other, instead of get_overview, and removes the file, so the next run is as usual
-Each run appends {argv, prompt, account, cwd, auto_memory} to fake-calls.jsonl next to its MCP config, for the tests to
-read; `account` is its CLAUDE_CONFIG_DIR, `auto_memory` its CLAUDE_CODE_DISABLE_AUTO_MEMORY (null when unset, GA-85). Accounts: a session belongs to the account that started it (kept in fake-sessions.json next
+  FAKE_ASK <tool>                 (HT-17, a line of its own, one per tool, with --permission-prompt-tool stdio) after init, asks
+                                  whether <tool> may run, as Claude Code does: its tool_use, then a control_request can_use_tool
+                                  (request id fake-ask-<n>, Bash's input `npm test`, Write's fake-ask.txt in its working folder,
+                                  WebFetch's https://docs.rs; the suggestions as fake-claude-ask.cjs gives them), and waits for the
+                                  answer line on stdin. Each answer is appended to fake-answers.jsonl next to the MCP config
+                                  ({request_id, tool, line}); the last answer starts with "<tool>: allowed", "<tool>: allowed
+                                  always" (updatedPermissions are its suggestions), "<tool>: denied (<message>)", one per tool
+HT-17: with --permission-prompt-tool stdio (a turn on your CLI's own setup) the prompt is stdin's first line, one stream-json
+user message, and stdin stays open; without it, the prompt is all of stdin, as before. Only --input-format without
+--permission-prompt-tool is the model list.
+Each run appends {argv, prompt, account, cwd, auto_memory, servers} to fake-calls.jsonl next to its MCP config, for the tests to
+read; `account` is its CLAUDE_CONFIG_DIR, `auto_memory` its CLAUDE_CODE_DISABLE_AUTO_MEMORY (null when unset, GA-85),
+`servers` the names of the MCP servers its config file holds (HT-17), sorted. Accounts: a session belongs to the account that started it (kept in fake-sessions.json next
 to the MCP config, never in the account's folder), and --resume from another account exits 1 before init, like Claude
 Code when the session file isn't in its CLAUDE_CONFIG_DIR.
 Costs are cumulative per session, as Claude Code reports them: 0.01 on a new session, 0.02 when resumed."""
@@ -52,7 +63,9 @@ def flag(name):
         return argv[i + 1] if i + 1 < len(argv) else ""
     return None
 
-if "--input-format" in argv:
+# HT-17: a turn that asks through stdio (`ClaudeArgs::permission_prompt`) also passes --input-format stream-json
+stdio = "--permission-prompt-tool" in argv
+if "--input-format" in argv and not stdio:
     # Asked for the model list: answer the initialize request, then exit when stdin closes.
     sys.stdin.readline()
     sys.stdout.write(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "models-init.jsonl")).read())
@@ -60,16 +73,30 @@ if "--input-format" in argv:
     sys.stdin.read()
     sys.exit(0)
 
+def read_prompt():
+    """All of stdin, or with --permission-prompt-tool stdio its first line: one stream-json user message (exit 1 if not)."""
+    if not stdio:
+        return sys.stdin.read()
+    line = sys.stdin.readline()
+    try:
+        msg = json.loads(line)
+        assert msg["type"] == "user" and msg["message"]["role"] == "user"
+        return "\n".join(c["text"] for c in msg["message"]["content"] if c.get("type") == "text")
+    except Exception:
+        print("not a stream-json user message: " + line, file=sys.stderr)
+        sys.exit(1)
+
 resume = flag("--resume")
 sid = resume or flag("--session-id") or "none"
 config = flag("--mcp-config")
-prompt = sys.stdin.read()
+prompt = read_prompt()
 account = os.environ.get("CLAUDE_CONFIG_DIR", "")
 here = os.path.dirname(config) if config else None
 if config:
     with open(os.path.join(here, "fake-calls.jsonl"), "a") as f:
         f.write(json.dumps({"argv": argv, "prompt": prompt, "account": account, "cwd": os.getcwd(),
-                            "auto_memory": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY")}) + "\n")
+                            "auto_memory": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY"),
+                            "servers": sorted(json.load(open(config)).get("mcpServers", {}))}) + "\n")
 
 def sessions():
     try:
@@ -208,6 +235,52 @@ def long_answer():
                                    for i in range(5)))
     return "".join(parts)
 
+def ask_input(tool):
+    """FAKE_ASK: what the tool asks to do, and the CLI's suggestions for Always allow (as fake-claude-ask.cjs)."""
+    if tool == "Bash":
+        inp = {"command": "npm test", "description": "Run the tests"}
+    elif tool == "Write":
+        inp = {"file_path": os.path.join(os.getcwd(), "fake-ask.txt"), "content": "Written after the answer.\n"}
+    elif tool == "WebFetch":
+        inp = {"url": "https://docs.rs", "prompt": "What is new?"}
+    else:
+        inp = {"note": f"the fake asks for {tool}"}
+    rule = {"toolName": "Bash", "ruleContent": "npm test:*"} if tool == "Bash" else {"toolName": tool}
+    return inp, [{"type": "addRules", "rules": [rule], "behavior": "allow", "destination": "localSettings"}]
+
+# HT-17: FAKE_ASK <tool>: asks whether each tool may run and waits for the answer on stdin
+said = []
+for i, tool in enumerate(re.findall(r"^FAKE_ASK (\S+)\s*$", prompt, re.M), 1):
+    if not stdio:
+        print("FAKE_ASK without --permission-prompt-tool stdio", file=sys.stderr)
+        sys.exit(1)
+    use, request_id = f"toolu_ask_{i}", f"fake-ask-{i}"
+    inp, suggestions = ask_input(tool)
+    out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": use, "name": tool, "input": inp}]}, "session_id": sid})
+    out({"type": "control_request", "request_id": request_id,
+         "request": {"subtype": "can_use_tool", "tool_name": tool, "input": inp, "permission_suggestions": suggestions, "tool_use_id": use}})
+    line = sys.stdin.readline()
+    if not line:
+        print(f"stdin closed before the answer to {request_id}", file=sys.stderr)
+        sys.exit(1)
+    with open(os.path.join(here, "fake-answers.jsonl"), "a") as f:
+        f.write(json.dumps({"request_id": request_id, "tool": tool, "line": line.strip()}) + "\n")
+    a = json.loads(line)
+    r = a.get("response", {})
+    if a.get("type") != "control_response" or r.get("subtype") != "success" or r.get("request_id") != request_id:
+        print(f"not the answer to {request_id}: {line}", file=sys.stderr)
+        sys.exit(1)
+    res = r.get("response", {})
+    if res.get("behavior") == "allow":
+        if tool == "Write":
+            open(res.get("updatedInput", inp)["file_path"], "w").write(inp["content"])
+        perms = "" if "updatedPermissions" not in res else " always" if res["updatedPermissions"] == suggestions else " with other permissions"
+        out({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": use, "content": "ok", "is_error": False}]}, "session_id": sid})
+        said.append(f"{tool}: allowed{perms}")
+    else:
+        out({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": use, "content": res.get("message", ""), "is_error": True}]}, "session_id": sid})
+        said.append(f"{tool}: denied ({res.get('message', '')})")
+
 say("Sure, on it.")
 m = re.search(r"create task (.+?) in ([A-Za-z0-9]+)", prompt)
 # a Word, Excel, PowerPoint, OpenDocument or RTF file's line ends with its readable copy or why it has none (GA-310):
@@ -245,6 +318,8 @@ try:
 except Exception:
     ident = None
 final = f"Done: {ident}." if ident else "Here is the overview."
+if said:
+    final = "\n".join(said) + "\n\n" + final
 if "FAKE_READ_FILES" in prompt:
     if project:
         to_read = [f.get("readable_path") or f["path"] for f in json.loads(text)["files"]]

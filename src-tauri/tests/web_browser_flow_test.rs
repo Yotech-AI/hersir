@@ -499,38 +499,31 @@ fn system_prompt(argv: &[String]) -> String {
 }
 
 #[tokio::test]
-async fn the_team_leads_chat_keeps_read_glob_grep_and_gets_the_web_tools_only_when_on() {
+async fn the_team_leads_chat_gets_no_web_tools_from_hersir_web_on_or_off_as_your_own_setup_decides() {
+    // HT-17: the chat runs on your CLI's own setup: Hersir names no tools (no --tools) and allows only its own, whatever
+    // the form's Web switches say; your own Claude Code settings decide on web search and fetching pages
     let t = chat_setup();
     let st = &t.st;
-    let argv = argv_in(&t.turn("What is on the board?").await);
-    assert_eq!(values(&argv, "--tools"), ["Read,Glob,Grep"], "off: only the tools that read");
-    assert!(web_tools(&values(&argv, "--allowedTools")).is_empty(), "{argv:?}");
-    assert!(!system_prompt(&argv).contains(UNTRUSTED));
-    never_a_real_browser(&argv, None);
-
-    for (tools, list, allowed) in [
-        (CliTools { web_search: true, ..Default::default() }, "Read,Glob,Grep,WebSearch", vec!["WebSearch"]),
-        (CliTools { web_fetch: true, fetch_domains: vec!["docs.rs".into()], ..Default::default() }, "Read,Glob,Grep,WebFetch", vec!["WebFetch(domain:docs.rs)"]),
-        (CliTools { web_search: true, web_fetch: true, builtin: vec!["FancyNewTool".into()], ..Default::default() }, "Read,Glob,Grep,WebSearch,WebFetch",
-         vec!["WebSearch", "WebFetch"]),
+    for tools in [
+        CliTools::default(),
+        CliTools { web_search: true, ..Default::default() },
+        CliTools { web_fetch: true, fetch_domains: vec!["docs.rs".into()], ..Default::default() },
+        CliTools { web_search: true, web_fetch: true, builtin: vec!["FancyNewTool".into()], ..Default::default() },
     ] {
         app_mcp::save_cli_tools(st, &t.lead, tools.clone()).unwrap();
         let argv = argv_in(&t.turn("Look up the Laravel docs").await);
-        assert_eq!(values(&argv, "--tools"), [list], "{tools:?}");
+        assert!(values(&argv, "--tools").is_empty(), "{tools:?}: {argv:?}");
         let allow = values(&argv, "--allowedTools");
-        assert_eq!(web_tools(&allow), allowed, "{tools:?}: {allow:?}");
-        assert!(!allow.contains(&"FancyNewTool".to_string()), "built-in tools are for task runs only: {allow:?}");
-        assert!(system_prompt(&argv).contains(UNTRUSTED), "web content is data");
+        assert_eq!(allow, ["mcp__hersir"], "{tools:?}");
+        assert!(web_tools(&allow).is_empty(), "{tools:?}: {allow:?}");
+        assert!(system_prompt(&argv).contains(UNTRUSTED), "what your own tools return is data, always");
         never_a_real_browser(&argv, None);
     }
-    app_mcp::save_cli_tools(st, &t.lead, CliTools::default()).unwrap();
-    let argv = argv_in(&t.turn("And now?").await);
-    assert_eq!(values(&argv, "--tools"), ["Read,Glob,Grep"]);
-    assert!(web_tools(&values(&argv, "--allowedTools")).is_empty());
 }
 
 #[tokio::test]
-async fn the_team_leads_chat_gets_the_browser_next_to_gizai_when_it_is_on() {
+async fn the_team_leads_chat_gets_no_browser_from_hersir_also_when_it_is_on() {
+    // HT-17: on your CLI's own setup Hersir's MCP config holds only its own server: the form's browser isn't in it
     let t = chat_setup();
     let st = &t.st;
     let program = stand_in(&t._tmp.path().join("bin/chromium"));
@@ -541,11 +534,9 @@ async fn the_team_leads_chat_gets_the_browser_next_to_gizai_when_it_is_on() {
     // the fake keeps the config's mcpServers
     let config = json!({"mcpServers": call["config"].clone()});
     let servers = config["mcpServers"].as_object().unwrap_or_else(|| panic!("{call}"));
-    assert!(servers.contains_key("hersir") && servers.contains_key("chrome-devtools"), "{config}");
-    let args: Vec<&str> = servers["chrome-devtools"]["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
-    assert!(args.contains(&"--headless") && args.contains(&"--isolated"), "{args:?}");
-    assert!(values(&argv, "--allowedTools").contains(&"mcp__chrome-devtools".to_string()), "{argv:?}");
-    assert_eq!(values(&argv, "--tools"), ["Read,Glob,Grep"], "the browser comes as an MCP server, not a built-in tool");
+    assert_eq!(servers.keys().collect::<Vec<_>>(), ["hersir"], "{config}");
+    assert_eq!(values(&argv, "--allowedTools"), ["mcp__hersir"], "{argv:?}");
+    assert!(values(&argv, "--tools").is_empty(), "{argv:?}");
     assert!(system_prompt(&argv).contains(UNTRUSTED));
     never_a_real_browser(&argv, Some(&config));
 }

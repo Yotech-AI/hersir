@@ -23,7 +23,8 @@ pub struct ClaudeArgs {
     pub max_budget_usd: Option<f64>,
     /// Continue `session_id` (`--resume`) instead of starting it (`--session-id`).
     pub resume: bool,
-    /// An MCP config file for this run (the only MCP servers it gets: `--strict-mcp-config` is always on).
+    /// An MCP config file for this run: the only MCP servers it gets (`--strict-mcp-config`), except on your CLI's own
+    /// setup (`cli_setup` or `own_setup`), where they come beside your own.
     pub mcp_config: Option<PathBuf>,
     /// Stream text as it is written (`--include-partial-messages`), for chat.
     pub partial_messages: bool,
@@ -62,8 +63,13 @@ pub struct ClaudeArgs {
     /// HT-19: a card's run on your CLI's own setup. It loads your user settings and the project's own
     /// (`--setting-sources user,project,local`), with the MCP servers, hooks, skills and slash commands they bring, so
     /// without `--strict-mcp-config`. Off: only your user settings (`--setting-sources user`) and only the MCP servers
-    /// of `mcp_config` (`--strict-mcp-config`), as chat turns start. `restricted` wins over it.
+    /// of `mcp_config` (`--strict-mcp-config`). `restricted` and `cli_setup` win over it.
     pub own_setup: bool,
+    /// HT-17: a turn of the Chief's or a Coordinator's on your CLI's own setup: Claude Code starts as when you type
+    /// `claude`, with your settings, MCP servers, hooks, skills and permission mode, so without `--permission-mode`,
+    /// `--setting-sources` and `--strict-mcp-config`; `mcp_config` only adds its servers to yours. Off: as before.
+    /// `restricted` wins over it.
+    pub cli_setup: bool,
 }
 
 /// HT-16: the prompt as Claude Code's stream-json input takes it: one line,
@@ -93,9 +99,11 @@ impl ClaudeArgs {
     /// Arguments after the binary. The prompt is not among them: it goes in on stdin (`claude -p` reads it
     /// there), because Linux caps one argument at 128 KiB and a task with a long description would not start.
     /// HT-16: with `permission_prompt`, `--input-format stream-json --permission-prompt-tool stdio` follow `--verbose`.
-    /// Chat turns load only user settings (no project hooks or MCP servers from the repo) and only the MCP servers of
+    /// Other runs load only user settings (no project hooks or MCP servers from the repo) and only the MCP servers of
     /// their own config; restricted runs load no settings files at all. HT-19: a card's run (`own_setup`) loads user,
-    /// project and local settings, and the MCP servers they name.
+    /// project and local settings, and the MCP servers they name, with the permission mode it is given. HT-17: a turn on
+    /// your CLI's own setup (`cli_setup`) passes no permission mode, no setting sources and no `--strict-mcp-config`, so
+    /// Claude Code goes by its own settings.
     pub fn argv(&self) -> Vec<String> {
         let mut a: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose"].iter().map(|s| s.to_string()).collect();
         if self.permission_prompt {
@@ -105,13 +113,16 @@ impl ClaudeArgs {
             a.push("--include-partial-messages".into());
         }
         a.extend([if self.resume { "--resume" } else { "--session-id" }.into(), self.session_id.clone()]);
-        a.extend(["--permission-mode".into(), self.permission_mode.clone()]);
+        let own = self.cli_setup && !self.restricted;
+        if !own {
+            a.extend(["--permission-mode".into(), self.permission_mode.clone()]);
+        }
         if self.restricted {
             a.push("--restricted".into());
-        } else {
+        } else if !own {
             a.extend(["--setting-sources".into(), if self.own_setup { OWN_SETTING_SOURCES } else { "user" }.into()]);
         }
-        if self.restricted || !self.own_setup {
+        if !own && (self.restricted || !self.own_setup) {
             a.push("--strict-mcp-config".into());
         }
         if let Some(p) = &self.mcp_config {

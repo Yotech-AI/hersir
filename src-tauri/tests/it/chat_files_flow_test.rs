@@ -100,7 +100,8 @@ async fn a_new_chat_carries_the_files_and_the_team_lead_reads_its_copies_in_its_
     let call = &t.calls()[0];
     assert_eq!(Path::new(call["cwd"].as_str().unwrap()).canonicalize().unwrap(), lead_dir.canonicalize().unwrap());
     let argv: Vec<String> = serde_json::from_value(call["argv"].clone()).unwrap();
-    assert!(argv.contains(&"--restricted".to_string()), "{argv:?}");
+    // HT-17: on your CLI's own setup, not restricted
+    assert!(!argv.contains(&"--restricted".to_string()) && argv.contains(&"--permission-prompt-tool".to_string()), "{argv:?}");
 
     // the prompt names each file and where to read it; not the path it was added from
     let prompt = call["prompt"].as_str().unwrap();
