@@ -3,8 +3,9 @@
 import { isHersirTool, toolName } from "./chat";
 import type { ChatStatus, ChatStep } from "../types";
 
-/** What the line knows of the answer: when it started, what it does and since when (ms since 1970), and its tool. */
-export type LiveStep = { startedAt: number; step: ChatStep; stepSince: number; stepTool?: string | null };
+/** What the line knows of the answer: when it started, what it does and since when (ms since 1970), and its tool. `step` null:
+ *  the chat doesn't know yet, or the computer it is on runs a Hersir from before HT-61. */
+export type LiveStep = { startedAt: number; step: ChatStep | null; stepSince: number; stepTool?: string | null };
 
 /** A time on the line: "12 s", "1 min 20 s", "2 min", and from 10 minutes whole minutes only: "12 min". */
 export function elapsed(ms: number): string {
@@ -34,9 +35,10 @@ const WORDS: Record<ChatStep, string> = {
   retrying: "The API is busy, trying again",
 };
 
-/** A step in words: "Thinking", "Running Bash", "Waiting for your OK below". */
-export function stepWords(step: ChatStep, tool?: string | null): string {
-  return step === "tool" ? `${WORDS.tool} ${toolWords(tool)}` : WORDS[step] ?? WORDS.thinking;
+/** A step in words: "Thinking", "Running Bash", "Waiting for your OK below"; "Working" while the chat doesn't know it. */
+export function stepWords(step: ChatStep | null, tool?: string | null): string {
+  if (step === "tool") return `${WORDS.tool} ${toolWords(tool)}`;
+  return (step && WORDS[step]) || "Working";
 }
 
 /** The line at `now`: the step and its time ("Running Bash · 8 s"), and the whole answer's time ("1 min 3 s in all") once the
@@ -47,17 +49,24 @@ export function stepLine(s: LiveStep, now: number): { text: string; total: strin
   return { text, total };
 }
 
-/** What `chatLive` says of the answer (none: the chat doesn't answer). One the line heard of later (a step event since) stays. */
+/** What `chatLive` says of the answer (none: the chat doesn't answer). A step the line heard of later (an event since) stays,
+ *  with this start when the line had only guessed it (`withStep` without a start known). */
 export function fromStatus(cur: LiveStep | null, s: ChatStatus | undefined): LiveStep | null {
   if (!s) return null;
-  if (cur && cur.stepSince > s.stepSince) return cur;
+  // a Hersir from before HT-61 (another computer's, over Remote) says no step
+  if (typeof s.stepSince !== "number" || typeof s.startedAt !== "number") return cur;
+  if (cur && cur.stepSince > s.stepSince) {
+    const guessed = cur.startedAt === cur.stepSince && cur.step !== "starting";
+    return guessed ? { ...cur, startedAt: s.startedAt } : cur;
+  }
   return { startedAt: s.startedAt, step: s.step, stepSince: s.stepSince, stepTool: s.stepTool ?? null };
 }
 
-/** A step event (`kind: "step"`) on what the line knew. An older one than it knew changes nothing. "starting" after another
- *  step is the next answer (to messages queued meanwhile): its time counts from then. Without a start known yet, the step's. */
+/** A step event (`kind: "step"`) on what the line knew. An older one than it knew changes nothing. "starting" is sent only as
+ *  an answer starts (also the next one, to messages queued meanwhile): its time counts from then. Without a start known yet,
+ *  the step's, until `chatLive` says. */
 export function withStep(cur: LiveStep | null, e: { step: ChatStep; stepSince: number; stepTool?: string | null }): LiveStep {
   if (cur && e.stepSince < cur.stepSince) return cur;
-  const next = !cur || (e.step === "starting" && cur.step !== "starting");
+  const next = !cur || e.step === "starting";
   return { startedAt: next ? e.stepSince : cur.startedAt, step: e.step, stepSince: e.stepSince, stepTool: e.stepTool ?? null };
 }

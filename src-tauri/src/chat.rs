@@ -456,7 +456,8 @@ pub fn live(st: &AppState) -> Vec<ChatStatus> {
 }
 
 /// HT-61: the answer in `thread_id` starts now (a turn of `chain`, also the next one for messages queued meanwhile): its time
-/// counts from now, and it is starting Claude Code.
+/// counts from now, and it is starting Claude Code. The only "starting" step event: the window counts a new answer from it.
+/// A second try in a new session (`turn`) goes on in the step it had.
 fn begin_answer(st: &AppState, thread_id: &str) {
     let now = ids::now_ms();
     let mut live = st.chat.live.lock().unwrap();
