@@ -161,18 +161,16 @@ fn waiting_items(cx: &Cx) -> Result<Vec<Value>, String> {
     })).collect())
 }
 
-/// HT-13: read_waiting (read_inbox, its old name, still works): what waits for the user, as the chat's Waiting for you
-/// lists it: the cards that need them (`items`), what the Chief asked them (`waiting_items`) and its calls that wait for
-/// an Approve (`calls`).
+/// HT-13: read_waiting (read_inbox, its old name, still works): what waits for the user: the cards that need them
+/// (`items`) and what the Chief asked them (`waiting_items`). Its calls that wait for an Approve aren't listed: only the
+/// user decides on those (docs/agent-tools.md).
 pub(crate) fn waiting(cx: &Cx) -> Result<Value, String> {
     let items: Vec<Value> = tasks::needs_you(cx.db(), &cx.st.you_id).map_err(err)?.iter().map(|t| json!({
         "task": t.identifier, "title": t.title, "project": t.project_name, "column": t.state_name,
         "why": if t.hold.is_some() && !t.with_lead { "on hold" } else { "waiting for your review" },
         "hold": t.hold, "reason": t.hold_reason, "assignee": t.assignee_name,
     })).collect();
-    let calls: Vec<Value> = crate::waiting::entries(cx.st, true)?.into_iter().filter(|w| w.id.starts_with("call:"))
-        .map(|w| json!({"call": w.text, "since": ymd(w.since)})).collect();
-    Ok(json!({"count": items.len(), "items": items, "waiting_items": waiting_items(cx)?, "calls": calls}))
+    Ok(json!({"count": items.len(), "items": items, "waiting_items": waiting_items(cx)?}))
 }
 
 pub(crate) fn list_clients(cx: &Cx, a: &Args) -> Result<Value, String> {

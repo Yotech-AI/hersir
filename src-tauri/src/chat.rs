@@ -1608,7 +1608,7 @@ fn waits_for_you(st: &AppState, thread_id: &str) -> String {
         .map(|i| format!("- You asked {}: {}", i.ask.named(), cut(i.body_md.trim(), ASKED_QUOTE))).collect();
     let calls = gizai_core::pending::waiting(&st.db, thread_id).unwrap_or_default().into_iter().filter(|a| a.status == "pending").count();
     if calls > 0 {
-        lines.push(format!("- {calls} {} of yours {} for an Approve (read_waiting lists them).", if calls == 1 { "call" } else { "calls" },
+        lines.push(format!("- {calls} {} of yours {} for an Approve.", if calls == 1 { "call" } else { "calls" },
                            if calls == 1 { "waits" } else { "wait" }));
     }
     lines.join("\n")
