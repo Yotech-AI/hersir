@@ -2,7 +2,7 @@
 // a waiting card's quiet line (lib/buildsOn.ts waitsLine).
 import { describe, expect, it } from "vitest";
 import type { Member } from "../types";
-import { agentBadge, dotKind, isMustHave, pullRef, runWords } from "./boardCard";
+import { agentBadge, dotKind, isMustHave, pullRef, runWords, workDot } from "./boardCard";
 import { waitsLine } from "./buildsOn";
 
 const member = (actorId: string, name: string, roleKey: string, kind = "agent"): Member => ({ actorId, name, kind, roleKey, handle: actorId,
@@ -81,5 +81,35 @@ describe("the quiet line's words (HT-42)", () => {
     expect(waitsLine({ waitsFor: undefined, stateCategory: "ready" })).toBeNull();
     expect(waitsLine({ waitsFor: ["WEB-52"], stateCategory: "done" })).toBeNull();
     expect(waitsLine({ waitsFor: ["WEB-52"], stateCategory: "cancelled" })).toBeNull();
+  });
+});
+
+// HT-74 QA: the dot after a card's id on the board and in the List view: green while an agent works on the card, orange
+// while it is on hold, green when both, none when neither. Its label is its tooltip and the screen reader's words.
+describe("the dot after a card's id (HT-74)", () => {
+  it("is green while an agent works on the card: '<agent> is working'", () => {
+    expect(workDot({ hold: null, holdReason: null }, "Frontend Agent")).toEqual({ kind: "live", label: "Frontend Agent is working" });
+    expect(workDot({}, "An agent")).toEqual({ kind: "live", label: "An agent is working" });
+  });
+
+  it("is orange while the card is on hold, with its reason", () => {
+    expect(workDot({ hold: "needs_decision", holdReason: "CSV or JSON?" }, undefined)).toEqual({ kind: "hold", label: "On hold: CSV or JSON?" });
+    expect(workDot({ hold: "blocked", holdReason: "  The API key is missing  " }, null)).toEqual({ kind: "hold", label: "On hold: The API key is missing" });
+  });
+
+  it("says the hold's kind in words without a reason, as StatusIcon writes it", () => {
+    expect(workDot({ hold: "needs_decision", holdReason: null }, undefined)).toEqual({ kind: "hold", label: "On hold: needs decision" });
+    expect(workDot({ hold: "blocked" }, undefined)).toEqual({ kind: "hold", label: "On hold: blocked" });
+    expect(workDot({ hold: "needs_decision", holdReason: "   " }, undefined)).toEqual({ kind: "hold", label: "On hold: needs decision" });
+  });
+
+  it("is green when an agent works on a held card", () => {
+    expect(workDot({ hold: "needs_decision", holdReason: "CSV or JSON?" }, "QA Agent")).toEqual({ kind: "live", label: "QA Agent is working" });
+  });
+
+  it("is none when nobody works on the card and it isn't held", () => {
+    expect(workDot({ hold: null, holdReason: null }, undefined)).toBeNull();
+    expect(workDot({}, null)).toBeNull();
+    expect(workDot({ hold: null, holdReason: "an old reason" }, "")).toBeNull();
   });
 });
