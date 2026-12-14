@@ -4,6 +4,7 @@
 // a project or a card, as @ does), the text, and Send. Enter sends, Shift+Enter makes a new line. Only with a Chief, and
 // not in the web app, which has no side island. The Markdown editor, and with it CodeMirror, loads with import() when the
 // box is first drawn, so it stays out of the files a start loads (GA-190): TasksPage, which holds this box, is in the start.
+// HT-40: it looks like the chat's text box (Figma frames 01 and 23), with its own placeholder and no row under it.
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Plus } from "lucide-react";
 import { chatAgent, mainChat, sendChat } from "../api";
@@ -76,14 +77,16 @@ export function BoardAsk({ projectId }: { projectId: string | null }) {
       <div className="board-ask-col">
         {error && <div className="chat-banner bad" role="alert">{error}</div>}
         <div className={`composer-box board-ask-box${paused ? " disabled" : ""}`} onMouseDown={toText}>
-          <button type="button" className="btn ghost sm icon-only" disabled={paused || busy} aria-label="Link a project or a card"
-            title="Link a project or a card (@)" onClick={() => editor.current?.startLink()}><Plus className="icon" /></button>
-          {Markdown ? <Markdown className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={(md) => { void send(md); }}
-            disabled={paused || busy} pickerUp handle={editor} ariaLabel="Message the Chief"
-            placeholder={paused ? `${lead.name} is paused, so it can't answer` : BOARD_ASK_PLACEHOLDER} />
-            : <div className="composer-editor" />}
-          <button type="button" className="btn primary sm icon-only" onClick={() => { void send(); }} disabled={paused || busy || !value.trim()}
-            aria-label="Send" aria-busy={busy || undefined} title="Send (Enter)"><ArrowUp className="icon" /></button>
+          <div className="composer-input">
+            <button type="button" className="btn ghost icon-only composer-plus" disabled={paused || busy} aria-label="Link a project or a card"
+              title="Link a project or a card (@)" onClick={() => editor.current?.startLink()}><Plus className="icon" /></button>
+            {Markdown ? <Markdown className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={(md) => { void send(md); }}
+              disabled={paused || busy} pickerUp handle={editor} ariaLabel="Message the Chief"
+              placeholder={paused ? `${lead.name} is paused, so it can't answer` : BOARD_ASK_PLACEHOLDER} />
+              : <div className="composer-editor" />}
+            <button type="button" className="btn primary icon-only composer-send" onClick={() => { void send(); }} disabled={paused || busy || !value.trim()}
+              aria-label="Send" aria-busy={busy || undefined} title="Send (Enter)"><ArrowUp className="icon" /></button>
+          </div>
         </div>
       </div>
     </div>
