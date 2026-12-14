@@ -15,14 +15,17 @@ html, body, #root { height: 100%; margin: 0; }
 html.glass { background: transparent; }
 html.glass body { background: radial-gradient(ellipse 60% 75% at 0 0, var(--glass-glow) 45%, transparent), linear-gradient(180deg, var(--glass-from), var(--glass-to)); }
 html.glass .app { background: none; }
-html.glass .side { background: transparent; }
+/* the sidebar's faint text (text-3) on the glass is text-2: text-3 falls under AA over a light or a dark desktop
+   (design/islands/README.md → Contrast, the glass) */
+html.glass .side { background: transparent; --text-3: var(--text-2); }
 .side { width: auto; height: auto; min-height: 0; }
 /* GA-291: closed, the sidebar goes and the main column takes its width. The toolbar (SidebarToolbar) sits at the top left,
-   in the top bar's row, above .main's box; the page's top bar starts after it (--side-tools: its width, set by App.tsx)
-   and keeps its own 12px before the crumbs. */
+   in the top bar's row, above .main's box, 12px from the window's left edge (HT-38). The page's top bar starts at its
+   right edge: those 12px plus --side-tools (its width, set by App.tsx), as .main starts at the window's edge; and it keeps
+   its own 12px before the crumbs. */
 .app.side-closed { position: relative; grid-template-columns: minmax(0, 1fr); }
 .side-tools { position: absolute; top: 0; left: 12px; z-index: 1; display: flex; align-items: center; gap: 2px; height: var(--size-topbar); }
-.app.side-closed .page-island .topbar { left: var(--side-tools, 0px); }
+.app.side-closed .page-island .topbar { left: calc(12px + var(--side-tools, 0px)); }
 /* The main column, solid bg (with the glass on too): each page's top bar (size-topbar, on bg, no line under it), then the
    page under it, filling the rest. The top bar stays in the page's own markup, inside .page-island, and is placed over the
    column's top: .main is its containing block and .page-island isn't positioned. So keep .page-island and the page's own

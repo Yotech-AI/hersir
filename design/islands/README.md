@@ -33,8 +33,9 @@ scrollbars, the hover card). Where they differ, this section holds.
   it); the Terminal page's panes. The Settings window floats and keeps its own line between its sidebar and its content.
 - **The glass** (Settings → Appearance) stays a choice. With it on, **the sidebar is the see-through part**: the body
   paints the glass's tint (`glass-from`, `glass-to`, `glass-glow`, 92% in dark and 94% in light) and the sidebar has no
-  fill of its own over it; the main column, the pages and the first start's onboarding keep their solid `bg`. With it
-  off everything is solid: the sidebar `side`, the rest `bg`.
+  fill of its own over it; the main column, the pages and the first start's onboarding keep their solid `bg`. On the
+  glass the sidebar's faint text and icons are `text-2`, as on the background (see Contrast). With it off everything is
+  solid: the sidebar `side`, the rest `bg`.
 - **Light** is the same layout in its own colours: `bg` `#fcfcfd`, the sidebar `side` `#f3f4f7`, the lines `line`
   `#e5e7eb`.
 - **The first start's onboarding** is flat too: its top row and its step on `bg`, with no gap and no round corners.
@@ -47,6 +48,7 @@ scrollbars, the hover card). Where they differ, this section holds.
 .main { background: var(--bg); }
 /* With the glass, the sidebar is the see-through part; the pages stay solid. */
 html.glass, html.glass .app, html.glass .side { background: transparent; }
+html.glass .side { --text-3: var(--text-2); } /* faint text keeps AA on the glass */
 html.glass body {
   background:
     radial-gradient(ellipse 60% 75% at 0 0, var(--glass-glow) 45%, transparent),
