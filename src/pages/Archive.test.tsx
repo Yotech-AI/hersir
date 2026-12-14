@@ -130,7 +130,7 @@ describe("a card's page", () => {
 });
 
 describe("the bin icon", () => {
-  const tasksPage = () => renderToStaticMarkup(<TasksPage onNewTask={() => {}} />);
+  const tasksPage = () => renderToStaticMarkup(<TasksPage />);
   // GA-293: in the island's header (the view toolbar) it is a 26px icon button, as the header's other actions
   const bin = '<button class="btn ghost sm icon-only" aria-label="Archived cards" title="Archived cards">';
 

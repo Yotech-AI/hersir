@@ -144,6 +144,7 @@ vi.mock("../router", async (orig) => ({ ...(await orig<Record<string, unknown>>(
 
 const { createRoot } = await import("react-dom/client");
 const { TasksPage, KEEP_AFTER_MS } = await import("./TasksPage");
+const { ASK_CHIEF_FOR_CARD, clearTyped, peekTyped } = await import("../lib/askChief");
 
 // ---- the data ----
 const team = { id: "team", name: "Software", labels: [{ id: "l1", name: "Bug", color: null }],
@@ -187,6 +188,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await unmount();
   vi.useRealTimers();
+  clearTyped();
 });
 
 // ---- the page ----
@@ -200,10 +202,11 @@ function mount(el: ReactNode) {
 }
 /** The page as App draws it (GA-372): its project is the address's, and a go() from it (a project picked in Filters, All
  *  projects, Clear filters) changes the address and with it the project. The page itself stays, as App keys it by page. */
-function Routed({ start, view = "list", onNewTask = () => {} }: { start?: string; view?: "list" | "board"; onNewTask?: (stateId?: string) => void }) {
+function Routed({ start, view = "list" }: { start?: string; view?: "list" | "board" }) {
   const [project, setProject] = useState(start);
-  h.go = (r) => setProject(r.project);
-  return <TasksPage initialView={view} project={project} onNewTask={onNewTask} />;
+  // HT-14: Ask the Chief for a card goes to the chat, where App draws no Tasks page; here the page stays, as it was
+  h.go = (r) => { if (r.page !== "chat") setProject(r.project); };
+  return <TasksPage initialView={view} project={project} />;
 }
 /** The Tasks page, the list: every project's (#/tasks), or `project`'s (#/tasks/project/<id>). */
 const mountTasks = (project?: string) => mount(<Routed start={project} />);
@@ -611,49 +614,75 @@ describe("a project's tasks have their own address (GA-372)", () => {
     expect(setsOf("gizai-team")).toEqual(["web"]);
   });
 
-  it("New task on the page asks App for it (App picks the address's project, AppProjectTasks.test.tsx), a column's + with its column", () => {
-    const asked: (string | undefined)[] = [];
-    mount(<Routed start="p1" onNewTask={(s) => asked.push(s)} />);
-    act(() => { fire(buttonsNamed(container, "New task")[0]!, "click"); });
-    expect(asked).toEqual([undefined]);
+  // HT-14: no New task and no + on a group's head; Ask the Chief for a card, a quiet line where New task was, opens the
+  // chat with the address's project named in its text box (lib/askChief.ts), or with nothing typed on every project's
+  it("Ask the Chief for a card on a project's tasks opens the chat with '@<project key> ' typed, and there is no New task or +", () => {
+    mount(<Routed start="p1" />);
+    expect(buttonsNamed(container, "New task")).toEqual([]);
+    expect(container.all().filter((n) => (n.getAttribute("aria-label") ?? "").startsWith("New task"))).toEqual([]);
+    const ask = buttonsNamed(container, ASK_CHIEF_FOR_CARD);
+    expect(ask).toHaveLength(1);
+    expect(cls(ask[0]!)).toEqual(["link", "ask-chief"]);
+    // first on the toolbar, where New task was
+    const bar = container.all().find((n) => cls(n).includes("island-toolbar"))!;
+    expect(bar.childNodes[0]).toBe(ask[0]);
+    act(() => { fire(ask[0]!, "click"); });
+    expect(went()).toEqual([{ page: "chat" }]);
+    expect(peekTyped()).toBe("@GA ");
+    clearTyped();
+  });
+
+  it("Ask the Chief for a card on every project's tasks opens the chat with nothing typed", () => {
+    mountTasks();
+    act(() => { fire(buttonsNamed(container, ASK_CHIEF_FOR_CARD)[0]!, "click"); });
+    expect(went()).toEqual([{ page: "chat" }]);
+    expect(peekTyped()).toBeNull();
+  });
+
+  it("an empty list says to ask the Chief for a card, not to press N", () => {
+    h.data = { ...h.data, tasks: [] };
+    mountTasks();
+    expect(container.textContent).toContain("No tasks here.Ask the Chief for a card.");
+    expect(container.textContent).not.toContain("Press N");
   });
 });
 
 // GA-300 QA: the toolbar (the list's island header) folds when it doesn't fit, measured before it is drawn (useFold): level 1
-// turns Filters, Sort and Group into icon buttons named in their tooltips, level 2 New task too (its tooltip with its key N).
+// turns Filters, Sort and Group into icon buttons named in their tooltips; level 2 lets the search and the team box give
+// up width. HT-14: Ask the Chief for a card, where New task was, never folds: it keeps its words and has no tooltip.
 // Here the toolbar is as wide as bar.have and needs bar.need[level] (the CSS that makes each level narrower is checked in
 // src/lib/useFold.test.ts, and the real 900 × 600 window in the self-test's appearance probe). Folded, every action works.
 describe("the Tasks toolbar folds to fit a narrow island (GA-300)", () => {
   afterEach(() => { bar.have = 0; bar.need = [0, 0, 0]; });
   const toolbar = () => container.all().find((n) => cls(n).includes("island-toolbar"))!;
   const button = (text: string) => container.all().find((n) => n.nodeName === "BUTTON" && n.textContent.trim() === text);
-  const titles = () => ["New task", "Sort", "Group"].map((t) => [t, button(t)?.getAttribute("title") ?? null]);
+  const titles = () => [ASK_CHIEF_FOR_CARD, "Sort", "Group"].map((t) => [t, button(t)?.getAttribute("title") ?? null]);
   const menu = (label: string) => byLabel(container, label).find((n) => n.getAttribute("role") === "menu");
 
   it("draws it as before while it fits: no data-fold, every button with its name and no tooltip of its own", () => {
     bar.have = 900; bar.need = [708, 640, 600];
     mountTasks();
     expect(toolbar().getAttribute("data-fold")).toBeNull();
-    expect(titles()).toEqual([["New task", null], ["Sort", null], ["Group", null]]);
+    expect(titles()).toEqual([[ASK_CHIEF_FOR_CARD, null], ["Sort", null], ["Group", null]]);
     expect(filtersButton().getAttribute("title")).toBeNull();
   });
 
-  it("a little short: Filters, Sort and Group fold (data-fold 1), each named in its tooltip; New task keeps its label", () => {
+  it("a little short: Filters, Sort and Group fold (data-fold 1), each named in its tooltip; Ask the Chief for a card keeps its words", () => {
     bar.have = 660; bar.need = [708, 640, 600];
     mountTasks();
     expect(toolbar().getAttribute("data-fold")).toBe("1");
-    expect(titles()).toEqual([["New task", null], ["Sort", "Sort"], ["Group", "Group"]]);
+    expect(titles()).toEqual([[ASK_CHIEF_FOR_CARD, null], ["Sort", "Sort"], ["Group", "Group"]]);
     expect(filtersButton().getAttribute("title")).toBe("Filters");
     // the names stay in the buttons for screen readers (the CSS draws them at no size)
     for (const b of [filtersButton(), button("Sort")!, button("Group")!]) expect(cls(b)).toContain("fold");
-    expect(cls(button("New task")!)).toContain("fold-2");
+    expect(cls(button(ASK_CHIEF_FOR_CARD)!)).toEqual(["link", "ask-chief"]);
   });
 
-  it("at 900 × 600 (the list's island 634 wide where 708 was needed, GA-290 QA): New task folds too, its tooltip with its key", () => {
+  it("at 900 × 600 (the list's island 634 wide where 708 was needed, GA-290 QA): Ask the Chief for a card still keeps its words, without a tooltip", () => {
     bar.have = 634; bar.need = [708, 680, 600];
     mountTasks();
     expect(toolbar().getAttribute("data-fold")).toBe("2");
-    expect(titles()).toEqual([["New task", "New task (N)"], ["Sort", "Sort"], ["Group", "Group"]]);
+    expect(titles()).toEqual([[ASK_CHIEF_FOR_CARD, null], ["Sort", "Sort"], ["Group", "Group"]]);
     // nothing on it goes: the search, the view switch, Filters, Sort, Group and Archived cards are all there
     expect(byLabel(container, "Search tasks")).toHaveLength(1);
     expect(byLabel(container, "Board")).toHaveLength(1);
@@ -661,10 +690,9 @@ describe("the Tasks toolbar folds to fit a narrow island (GA-300)", () => {
     expect(byLabel(container, "Archived cards")).toHaveLength(1);
   });
 
-  it("folded, every action still works: Filters filters and keeps its count, Sort and Group open, New task and Clear filters run", () => {
+  it("folded, every action still works: Filters filters and keeps its count, Sort and Group open, Ask the Chief for a card and Clear filters run", () => {
     bar.have = 634; bar.need = [708, 680, 600];
-    let asked = 0;
-    mount(<Routed onNewTask={() => { asked += 1; }} />);
+    mountTasks();
     openFilters();
     pick("Gizai");
     expect(rows().sort()).toEqual(["GA-1", "GA-2", "GA-4"]);
@@ -676,8 +704,8 @@ describe("the Tasks toolbar folds to fit a narrow island (GA-300)", () => {
     expect(menu("Sort")).toBeDefined();
     act(() => { fire(button("Group")!, "click"); });
     expect(menu("Group")).toBeDefined();
-    act(() => { fire(button("New task")!, "click"); });
-    expect(asked).toBe(1);
+    act(() => { fire(button(ASK_CHIEF_FOR_CARD)!, "click"); });
+    expect(went().at(-1)).toEqual({ page: "chat" });
     act(() => { fire(byLabel(container, "Clear filters")[0]!, "click"); });
     expect(rows().sort()).toEqual(tasks.map((t) => t.identifier).sort());
     expect(filtersButton().getAttribute("data-count")).toBeNull();
@@ -693,7 +721,7 @@ describe("the Tasks toolbar folds to fit a narrow island (GA-300)", () => {
     openFilters();
     pick("Gizai");
     expect(toolbar().getAttribute("data-fold")).toBeNull();
-    expect(titles()).toEqual([["New task", null], ["Sort", null], ["Group", null]]);
+    expect(titles()).toEqual([[ASK_CHIEF_FOR_CARD, null], ["Sort", null], ["Group", null]]);
     expect(filtersButton().getAttribute("title")).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 // GA-53: the Team page's screens, rendered to HTML on the server, so no data loads and nothing is clicked (the UI test,
 // scripts/ui-test.sh, clicks them in the app): Team → Workflow's columns, the Labels section, the organisation chart,
-// the agent form without a wake-up, "New label…" in the New task drawer, and the board's column notes.
+// the agent form without a wake-up, "New label…" in a card's Properties (HT-14: no New task drawer), and the board's
+// column notes.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DndContext } from "@dnd-kit/core";
@@ -23,7 +24,6 @@ const { ColumnEditor } = await import("./ColumnEditor");
 const { LabelsEditor } = await import("./LabelsEditor");
 const { OrgChart } = await import("./OrgChart");
 const { AgentDrawer } = await import("./AgentForm");
-const { NewTaskDrawer } = await import("./NewTaskDrawer");
 const { NewLabel } = await import("./NewLabel");
 const { Board } = await import("./Board");
 
@@ -191,14 +191,6 @@ describe("Labels", () => {
 });
 
 describe("New label…", () => {
-  it("is at the end of the New task drawer's labels", () => {
-    const html = renderToStaticMarkup(<NewTaskDrawer onClose={() => {}} />);
-    const labelsField = html.slice(html.indexOf(">Labels<"));
-    expect(labelsField).toContain('<button type="button" class="label-pill new-label">');
-    expect(labelsField).toContain("New label…");
-    expect(html).not.toMatch(/rout(e|ing)/i);
-  });
-
   it("is a menu option in Properties' label menu", () => {
     const html = renderToStaticMarkup(<NewLabel labels={[]} onCreated={() => {}} />);
     expect(html.startsWith('<button type="button" class="opt new-label">')).toBe(true);

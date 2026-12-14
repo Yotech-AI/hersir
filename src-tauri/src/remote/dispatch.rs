@@ -258,7 +258,6 @@ remote_commands! {
     // Cards (as they are)
     read list_tasks = commands::list_tasks [st] (filter: TaskFilter);
     read get_task = commands::get_task [st] (id: String);
-    write create_task = commands::create_task [app st] (input: TaskInput) @ NewTask(input);
     write update_task = commands::update_task [app st] (id: String, patch: TaskPatch) @ Task(id);
     write move_task = commands::move_task [app st] (id: String, state_id: String, sort_key: String) @ Task(id);
     write set_task_labels = commands::set_task_labels [app st] (id: String, label_ids: Vec<String>) @ Task(id);
@@ -633,8 +632,6 @@ enum Target {
     Task(&'static str),
     /// Cards, by their ids.
     Tasks(&'static str),
-    /// A card made now from its input: the answer is its id.
-    NewTask(#[allow(dead_code)] &'static str),
     /// A run, by its id: its card, else its chat.
     Run(&'static str),
     /// A chat, by its id; for a message that names none (null) it is the answer: the main chat.
@@ -673,7 +670,6 @@ impl Target {
                     n => Some(format!("{} and {} more", cards[..3].join(", "), n - 3)),
                 }
             }
-            Target::NewTask(_) => answered().and_then(|id| card(&id)),
             Target::Run(k) => text(k).and_then(|id| {
                 one("SELECT t.identifier FROM runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = ?1", &id)
                     .or_else(|| one("SELECT chat_thread_id FROM runs WHERE id = ?1", &id).and_then(|t| chat(&t)))

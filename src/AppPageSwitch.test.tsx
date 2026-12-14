@@ -51,7 +51,7 @@ class FakeNode {
   }
   removeEventListener(type: string, f: (e: unknown) => void) { this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l.f !== f)); }
   contains(n: FakeNode | null) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
-  // App's keys: N opens the New task drawer when no field has the focus and no dialog is open. GA-389 QA: a selector of
+  // App's keys (HT-14: N opens nothing any more; it opened the New task drawer). GA-389 QA: a selector of
   // simple parts (.class or [attr=value], comma-separated) finds the nodes under this one, as the Settings window and App
   // look for a dialog or a drawer; any other selector finds nothing.
   closest() { return null; }
@@ -349,8 +349,8 @@ describe("opening a page the first time (GA-178, HT-35)", () => {
   });
 
   // GA-389: Settings, this test's page before, is in the Settings window now: its item's code loads in the window, over the
-  // board, and N doesn't open New task while the window is open (the window's own tests are below)
-  it("Ctrl+K works while the Settings window's item loads, N doesn't open New task while the window is open, and the item shows in it when it arrives", async () => {
+  // board, and N opens no drawer while the window is open (HT-14: nor anywhere; the window's own tests are below)
+  it("Ctrl+K works while the Settings window's item loads, N opens no drawer while the window is open, and the item shows in it when it arrives", async () => {
     await start("#/board", {}, showing("TasksPage board"));
     await go("#/settings/appearance", asked("SettingsPage"));
     expect(shown()).toBe("TasksPage board");
@@ -413,7 +413,7 @@ describe("opening a page the first time (GA-178, HT-35)", () => {
 
 // GA-389 QA: the Settings window, with React running App. Its addresses (#/settings/<tab>, #/usage/<tab>, #/users) open it
 // over the page you were on, which stays as it was (the page area and the sidebar); Escape goes back to that page, with its
-// address; Ctrl+, opens it at Settings → General; N doesn't open New task while it is open; Hersir started at one of its
+// address; Ctrl+, opens it at Settings → General; N opens no drawer (HT-14: there is no New task); Hersir started at one of its
 // addresses shows it over the chat (HT-35; over Tasks before). Its items' code (SettingsPage, UsagePage, UsersPage) is a
 // gated fake, as the pages above. Close and a click on the dimmed app call the same close as Escape
 // (src/components/SettingsWindow.test.tsx checks they do).
@@ -491,19 +491,21 @@ describe("the Settings window (GA-389)", () => {
     expect(hash).toBe("#/tasks");
   });
 
-  it("N doesn't open New task while it is open, and does again once it has closed", async () => {
+  it("N opens no drawer while it is open, nor once it has closed (HT-14: no New task)", async () => {
     await start("#/board");
     await openAt("#/users", "UsersPage", "UsersPage");
     await key("n", false, () => byClass("drawer").length > 0);
     expect(byClass("drawer")).toHaveLength(0);
     await escape(() => hash === "#/board" && byClass("sw").length === 0);
     await key("n", false, () => byClass("drawer").length > 0);
-    expect(byClass("drawer").map((n) => n.textContent)).toEqual(["drawer task"]);
+    expect(byClass("drawer")).toHaveLength(0);
+    expect(hash).toBe("#/board");
   });
 
   it("Escape leaves it open while a drawer shows above it", async () => {
-    await start("#/board");
-    await key("n", false, () => byClass("drawer").length > 0);
+    // HT-14: N opens no drawer any more; the self-test's open:project does (the New project drawer)
+    await start("#/board", { selftest_mode: "open:project" }, () => byClass("drawer").length > 0);
+    expect(byClass("drawer").map((n) => n.textContent)).toEqual(["drawer project"]);
     await openAt("#/settings/appearance", "SettingsPage", "SettingsPage appearance");
     expect(byClass("drawer")).toHaveLength(1);
     await escape(() => hash !== "#/settings/appearance");

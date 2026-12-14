@@ -111,12 +111,6 @@ export type BuildsOn = { buildsOn: BuildsOnCard[]; neededBy: BuildsOnCard[] };
 export type PullState = "open" | "draft" | "merged" | "closed";
 /** A card's pull request; `note` says something worth knowing (uncommitted changes left out, what a merge cleaned up). */
 export type PullInfo = { url: string; number?: number | null; state: PullState; note?: string | null };
-export type TaskInput = {
-  projectId: string; title: string; descriptionMd?: string; acceptanceMd?: string | null; stateId?: string | null;
-  priority?: number; assigneeId?: string | null; labelIds?: string[];
-  /** The Testing switch; left out = on. */
-  testing?: boolean;
-};
 /** Every field optional; "" clears an optional value. */
 export type TaskPatch = Partial<{
   title: string; descriptionMd: string; acceptanceMd: string; priority: number; assigneeId: string; pinnedActorId: string;

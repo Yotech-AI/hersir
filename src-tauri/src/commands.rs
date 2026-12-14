@@ -137,13 +137,7 @@ pub async fn list_tasks(st: State<'_, AppState>, filter: TaskFilter) -> R<Vec<Ta
 }
 #[tauri::command]
 pub async fn get_task(st: State<'_, AppState>, id: String) -> R<Task> { off(&st, move |st| tasks::get(&st.db, &id).map_err(e)).await }
-#[tauri::command]
-pub async fn create_task<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, input: TaskInput) -> R<String> {
-    let id = off(&st, move |st| tasks::create(&st.db, &st.you_id, input).map_err(e)).await?;
-    changed(&app, "tasks");
-    wake(&st, &id);
-    Ok(id)
-}
+// HT-14: no create_task command: no form makes a card by hand. The Chief's create_task tool (tools/write.rs) makes them.
 #[tauri::command]
 pub async fn update_task<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String, patch: TaskPatch) -> R<()> {
     let task = id.clone();

@@ -389,7 +389,7 @@ type ProbeTeam = { states: { id: string; name: string; category: string; sortKey
 /** GA-53, Team page against the demo data (no agents yet): the organisation chart's empty spot opens the agent form with the
  * branch's role and no wake-up; "+ Agent" and ×; Auto and Manual; the next column and the backend's refusals (a link to
  * itself, Auto without a next column); Review; Add column; dragging a column to a new place; the bin's confirm and removing a
- * column; a new label (and a name in use); a new branch. Then "New label…" in a task's Properties and in the New task drawer. */
+ * column; a new label (and a name in use); a new branch. Then "New label…" in a task's Properties. */
 export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
   // GA-227 QA: MODE=templates:<folder> runs the team templates' probe instead (see templatesProbe)
   const mode = (await appInfo()).selftest_mode ?? "";
@@ -622,22 +622,7 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
   const onCard = await until(async () => (await getTask(task.id)).labels.some((l) => l.name === "Could have"));
   out.props_new_label = { menu: !!labelMenu, on_card: onCard, kept_others: (await getTask(task.id)).labels.map((l) => l.name) };
 
-  // 12. "New label…" in the New task drawer: Enter creates it and turns it on; the new card has it.
-  // HT-24: the sidebar has no New task row any more; N opens the same drawer
-  (document.activeElement as HTMLElement | null)?.blur?.();
-  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", bubbles: true, cancelable: true }));
-  const drawer = await waitFor(() => q("#t-title")?.closest("[role=dialog]") as HTMLElement | null, 3000);
-  let drawerCard = false, pill = false;
-  if (drawer) {
-    typeInto(q<HTMLInputElement>("#t-title", drawer)!, "Probe card with a new label");
-    (drawer.querySelector(".new-label") as HTMLElement | null)?.click();
-    const input = await waitFor(() => drawer.querySelector("[aria-label='New label name']") as HTMLInputElement | null);
-    if (input) { typeInto(input, "Should have"); await sleep(50); keyOn(input, "Enter"); }
-    pill = !!(await waitFor(() => [...drawer.querySelectorAll(".label-pill[aria-pressed=true]")].some((b) => b.textContent?.includes("Should have")) || null, 2000));
-    buttonByText(drawer, "Create task")?.click();
-    drawerCard = await until(async () => (await listTasks()).some((t) => t.title === "Probe card with a new label" && t.labels.some((l) => l.name === "Should have")));
-  }
-  out.drawer_new_label = { drawer: !!drawer, pill_on: pill, card_has_it: drawerCard };
+  // 12. HT-14: no New task drawer, so "New label…" is only in a card's Properties (11)
 
   const a = out.agent as { role?: string; wakeup?: string | null; model?: string | null; effort?: string | null; agent_page?: boolean; columns?: string[]; added_once?: boolean; tools?: boolean };
   const sf = out.spot_form as { name?: string; role?: string; wake_up?: boolean; sections?: string[] };
@@ -671,7 +656,6 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
     labels: lb.created && !!lb.duplicate_refused && lb.only_one && !!lb.remove_confirm?.includes("1 card loses it.") && lb.removed,
     branch: br.added && br.shown && br.empty_spot && br.removed && br.development_locked,
     props_new_label: !!(out.props_new_label as { on_card: boolean }).on_card,
-    drawer_new_label: (out.drawer_new_label as { pill_on: boolean; card_has_it: boolean }).pill_on && (out.drawer_new_label as { card_has_it: boolean }).card_has_it,
   };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
@@ -1389,8 +1373,8 @@ const islandsOn = (s: IslandsState, theme: "dark" | "light", bar: number) => {
  *  line under it. A card's page (flat since HT-38) is one surface on bg: the card (bg, square corners, no border; its
  *  header 40 + ui with Card, Changes (and Screenshots) as 28 + ui tabs, the selected one in `selected`, no underline) and
  *  Properties (as tall, right after it up to the page's right edge with no gap, 320 wide, bg, square corners, one 1px line
- *  on its left; its header 40 + ui with Properties and Close properties (])). The New task drawer opened over it sits 6px in from the window's top,
- *  right and bottom edges, min(1024, window − 48) wide, 10px corners all round, float with a 1px line-2 border all round, a
+ *  on its left; its header 40 + ui with Properties and Close properties (])). N there opens nothing (HT-14: no New task).
+ *  The New project drawer, opened on Projects, sits 6px in from the window's top, right and bottom edges, min(1024, window − 48) wide, 10px corners all round, float with a 1px line-2 border all round, a
  *  shadow and its content kept to the corners, over a scrim covering the window; the sidebar and the page don't move. The
  *  palette (Ctrl K) and the Filters popover are float with a 1px line-2 border and a shadow. */
 async function islandsPagesState(taskId: string, ui: number) {
@@ -1441,21 +1425,29 @@ async function islandsPagesState(taskId: string, ui: number) {
     && c.tabs.length >= 2 && c.tabs[0]?.text === "Card" && (c.tabs[1]?.text ?? "").startsWith("Changes")
     && c.tabs.every((t) => t.h === 28 + ui && t.under === "0px" && (t.selected ? t.bg === tok.selected : t.bg === clear)) && c.tabs.filter((t) => t.selected).length === 1 && !!c.tabs[0]?.selected;
 
-  // the New task drawer over it
-  const before = { side: rect(q(".side")), page: rect(q(".main > .page-island")), card: rect(q(".task-page > .card-island")) };
+  // HT-14: N on it opens nothing
+  (document.activeElement as HTMLElement | null)?.blur?.();
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", bubbles: true, cancelable: true }));
+  await sleep(500);
+  const nNothing = !q(".drawer") && !q("[role=dialog]");
+
+  // the New project drawer, over Projects
+  await goTo("#/projects", ".main > .page-island .toolbar");
+  await sleep(150);
+  const before = { side: rect(q(".side")), page: rect(q(".main > .page-island")) };
+  buttonByText(q(".main > .page-island") ?? document, "New project")?.click();
   const drawerEl = await waitFor(() => q(".drawer"), 4000);
   await sleep(450); // its slide-in (.2s) is over
   const scrimEl = q(".scrim");
   const drawer = { label: drawerEl?.getAttribute("aria-label") ?? null, rect: rect(drawerEl), look: look(drawerEl), scrim: rect(scrimEl), scrim_bg: scrimEl ? getComputedStyle(scrimEl).backgroundColor : null,
-    side: rect(q(".side")), page: rect(q(".main > .page-island")), card: rect(q(".task-page > .card-island")), W, H };
+    side: rect(q(".side")), page: rect(q(".main > .page-island")), n_nothing: nNothing, W, H };
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
   const drawerClosed = !!(await waitFor(() => (q(".drawer") ? null : true), 3000));
   const d = drawer, same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  const drawerOk = drawerClosed && d.label === "New task" && !!d.rect && d.rect.t === 6 && d.rect.r === W - 6 && d.rect.b === H - 6 && d.rect.w === Math.min(1024, W - 48)
+  const drawerOk = nNothing && drawerClosed && d.label === "New project" && !!d.rect && d.rect.t === 6 && d.rect.r === W - 6 && d.rect.b === H - 6 && d.rect.w === Math.min(1024, W - 48)
     && floats(d.look) && d.look?.radii === "10px 10px 10px 10px" && d.look.overflow === "hidden"
     && !!d.scrim && d.scrim.l === 0 && d.scrim.t === 0 && d.scrim.r === W && d.scrim.b === H && d.scrim_bg !== clear
-    && same(d.side, before.side) && same(d.page, before.page) && same(d.card, before.card);
+    && same(d.side, before.side) && same(d.page, before.page);
 
   // the palette and a popover
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
@@ -1599,7 +1591,7 @@ const sideClosedOk = (s: SideClosed | null, row = 52) => {
  *  page (but #/terminal: it starts a shell) and again at 900 × 600: no sidebar, the toolbar 12px from the window's left
  *  edge at its top (HT-38), in the top bar's 52px row, one menu button (Show sidebar, panel-left, 28px) with no count on it
  *  (HT-13); the top bar from its right edge, the crumbs 12px after it, nothing under it or cut off; the page
- *  the window's width, edge to edge. Ctrl+K opens Search and N New task with it closed. Ctrl+\ opens and closes it, also from a
+ *  the window's width, edge to edge. Ctrl+K opens Search with it closed, and N opens nothing (HT-14). Ctrl+\ opens and closes it, also from a
  *  text field; not Ctrl+Shift+\ or Ctrl+Alt+\; in a terminal (xterm.js with the app's key filter, no shell) the key goes to the terminal
  *  as its quit signal (\x1c) and the sidebar stays. Show sidebar, with the focus on it, opens it and the focus moves to
  *  Close sidebar. (A start with the sidebar closed is left to SidebarClose.test.tsx and AppSidebarKey.test.tsx: App's
@@ -1631,7 +1623,7 @@ async function sidebarCloseProbe() {
   for (const hash of PAGES) { await visit(hash); small[hash] = sideClosedState(); }
   if (appEl) { appEl.style.width = ""; appEl.style.height = ""; }
   await sleep(200);
-  // 3. HT-24: Search and New task have no button any more; Ctrl+K and N open them with the sidebar closed
+  // 3. HT-24: Search has no button any more; Ctrl+K opens it with the sidebar closed. HT-14: N opens nothing
   await goTo("#/projects", ".page-island .topbar");
   (document.activeElement as HTMLElement | null)?.blur?.();
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
@@ -1639,10 +1631,8 @@ async function sidebarCloseProbe() {
   q<HTMLElement>(".pal-backdrop")?.click();
   await sleep(250);
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", bubbles: true, cancelable: true }));
-  const drawer = textOf(q("h2", (await waitFor(() => q('.drawer[role="dialog"]'), 3000)) ?? undefined));
-  q<HTMLElement>('.drawer [aria-label="Close"]')?.click();
-  await sleep(300);
-  const buttons = { palette, palette_gone: !q(".pal"), drawer, drawer_gone: !q(".drawer"), still_closed: !q(".side") && !!q(".side-tools") };
+  await sleep(500);
+  const buttons = { palette, palette_gone: !q(".pal"), n_nothing: !q(".drawer") && !q("[role=dialog]"), still_closed: !q(".side") && !!q(".side-tools") };
   // 4. the keys
   (document.activeElement as HTMLElement | null)?.blur?.();
   const keys: Record<string, unknown> = {};
@@ -1711,7 +1701,7 @@ async function sidebarCloseProbe() {
   const closedOk = sideClosedOk(closed) && !!closed.focus?.startsWith("Show sidebar");
   const pagesFailing = PAGES.filter((h) => !sideClosedOk(pages[h] ?? null));
   const smallFailing = PAGES.filter((h) => !sideClosedOk(small[h] ?? null) || small[h]!.app!.w !== 900 || small[h]!.app!.h !== 600);
-  const buttonsOk = buttons.palette && buttons.palette_gone && buttons.drawer === "New task" && buttons.drawer_gone && buttons.still_closed;
+  const buttonsOk = buttons.palette && buttons.palette_gone && buttons.n_nothing && buttons.still_closed;
   const keysOk = k.open!.took === true && k.open!.side === true && k.open!.tools === false && k.open!.kept === "1"
     && k.close!.took === true && k.close!.side === false && k.close!.tools === true && k.close!.kept === null
     && k.field_open!.field === true && k.field_open!.focused === true && k.field_open!.took === true && k.field_open!.side === true
@@ -1873,7 +1863,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
   const barOk = (b: any) => !!b && b.t === 0 && b.h === 52 && b.l === 0 && b.r === 0 && b.page_t === 52 && b.bg === "rgba(0, 0, 0, 0)" && b.border === "0px 0px 0px 0px" && b.fills.length === 0;
   const fitsOk = (b: any) => barOk(b) && b.app_b === 600 && b.page_b === 600 && b.bar_over <= 1 && b.page_over.every((n: number) => n <= 1) && b.side_over.every((n: number) => n <= 1) && b.outside.length === 0;
   const barsOk = BAR_PAGES.every((h) => barOk(bars[h]));
-  // GA-290 QA found the task list's toolbar (list view: New task, the search, the view switch, Filters, Sort, Group and
+  // GA-290 QA found the task list's toolbar (list view: then New task, the search, the view switch, Filters, Sort, Group and
   // Archived cards) 74px too wide at 900; since GA-300 it folds to fit (useFold), so #/tasks counts here again like the rest.
   const SMALL_KNOWN = new Set<string>();
   const smallOk = BAR_PAGES.every((h) => SMALL_KNOWN.has(h) ? barOk(small[h]) : fitsOk(small[h]));
@@ -1894,7 +1884,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     && big.bubble === 18.5 && big.agent === 20 && big.docs === 20 && big.docs_h3 === 18 && near(big.section, 16.5, 0.01)
     && big.settings_cut.length === 0 && big.settings_wide.length === 0 && islandsOn(big.islands, "dark", 57);
 
-  // Dark, then light: the task list, the board, a task page with its editor and the New task drawer, a doc, a chat.
+  // Dark, then light: the task list, the board, a task page with its editor and the New project drawer, a doc, a chat.
   const tasks = await listTasks();
   // a task with a description and acceptance criteria (and comments, if the demo has one)
   let task = tasks.find((t) => t.identifier === "KADE-1") ?? tasks[0];
@@ -1929,7 +1919,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
   };
   const dark = await pages();
   // The editors: the description's and the acceptance criteria's on the task page (opened, then Escape: nothing saved), and
-  // the New task drawer's.
+  // the New project drawer's Goal (HT-14: no New task drawer).
   let editors: Record<string, unknown> = {};
   if (task) {
     await goTo(`#/task/${task.id}`, ".md-click");
@@ -1947,7 +1937,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     location.hash = "#/projects";
     await waitFor(() => q(".topbar"), 4000);
     await sleep(300);
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", bubbles: true, cancelable: true }));
+    buttonByText(q(".main > .page-island") ?? document, "New project")?.click();
     const drawer = await waitFor(() => q('[role="dialog"] .cm-editor'), 4000);
     const inDrawer = box(drawer).fs;
     const drawerTitle = box(q('[role="dialog"] h2, [role="dialog"] .t-drawer-title')).fs;

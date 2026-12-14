@@ -249,6 +249,14 @@ fn project(h: &Host) -> String {
     }).unwrap()
 }
 
+/// A card on `project`, made on PC as the Chief makes it (HT-14: no `create_task` command, so no device makes one by hand);
+/// its id.
+fn card(h: &Host, project: &str, title: &str) -> String {
+    gizai_core::tasks::create(&h.st.db, &h.st.you_id, gizai_core::model::TaskInput {
+        project_id: project.into(), title: title.into(), ..Default::default()
+    }).unwrap()
+}
+
 /// The project as the form reads and sends it back: `get_project`'s answer, as `ProjectInput`'s keys.
 fn form(h: &Host, id: &str) -> Value {
     let p = call(h, "full", "get_project", json!({ "id": id })).unwrap();
@@ -265,6 +273,42 @@ fn a_command_on_neither_list_is_refused_as_unknown_with_its_sentence() {
         assert_eq!(call(&h, scope, "", Value::Null), refused(UNKNOWN, "unknown"));
     }
     assert!(dispatch::device_log(&h.st, MAC).unwrap().is_empty(), "a refusal isn't a write");
+}
+
+/// HT-14: no form makes a card by hand, so `create_task` is no command any more: a device's call is refused as unknown,
+/// before its arguments are read, and makes no card. (The Chief's `create_task` tool is tools_test.rs's.)
+#[test]
+fn create_task_is_no_command_any_more_and_a_device_making_a_card_is_refused_as_unknown() {
+    let h = host();
+    assert!(!dispatch::ALLOWED.contains(&"create_task") && !dispatch::HOST_ONLY.contains(&"create_task"));
+    let id = project(&h);
+    for scope in ["full", "board", ""] {
+        assert_eq!(call(&h, scope, "create_task", json!({ "input": { "projectId": id, "title": "By hand" } })), refused(UNKNOWN, "unknown"), "{scope}");
+        assert_eq!(call(&h, scope, "create_task", json!({})), refused(UNKNOWN, "unknown"), "{scope}");
+    }
+    let cards = call(&h, "full", "list_tasks", json!({ "filter": {} })).unwrap();
+    assert!(!cards.as_array().unwrap().iter().any(|t| t["title"] == "By hand"), "{cards}");
+    assert!(dispatch::device_log(&h.st, MAC).unwrap().is_empty(), "a refusal isn't a write");
+}
+
+/// HT-14: the Chief still makes cards with its create_task tool, and the board shows them: the window's `list_tasks`
+/// (run here as the app runs it, through Tauri) lists the card in its column, and so does a device's.
+#[test]
+fn the_chiefs_create_task_tool_still_makes_a_card_and_the_board_lists_it() {
+    let h = host();
+    let p = project(&h);
+    let team_id = gizai_core::team::list(&h.st.db).unwrap()[0].id.clone();
+    let lead = gizai_core::team::add_agent(&h.st.db, &h.st.you_id, &team_id, gizai_core::model::AgentInput {
+        name: "Chief".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let made = rt.block_on(gizai_lib::tools::call(&h.st, &lead, "create_task",
+        json!({ "project": "KADE", "title": "Export invoices as CSV", "column": "To do" }))).unwrap();
+    assert_eq!(made["task"]["identifier"], "KADE-1", "{made}");
+    for scope in ["full", "board"] {
+        let cards = call(&h, scope, "list_tasks", json!({ "filter": { "projectId": p } })).unwrap();
+        let card = cards.as_array().unwrap().iter().find(|t| t["identifier"] == "KADE-1").unwrap_or_else(|| panic!("{scope}: {cards}"));
+        assert_eq!((card["title"].as_str(), card["stateName"].as_str()), (Some("Export invoices as CSV"), Some("To do")), "{scope}");
+    }
 }
 
 #[test]
@@ -417,10 +461,10 @@ fn a_board_and_chat_only_device_is_refused_run_stop_continue_and_approvals_befor
         let full = call(&h, "full", cmd, json!({}));
         assert!(matches!(&full, Err((_, kind)) if kind == "failed"), "{cmd}: {full:?}");
     }
-    // the board and the chat work
+    // the board and the chat work (HT-14: on a card the Chief made; no device makes one by hand)
     let id = project(&h);
-    let card = call(&h, "board", "create_task", json!({ "input": { "projectId": id, "title": "Ask about the export" } })).unwrap();
-    let card = card.as_str().unwrap();
+    let card = card(&h, &id, "Ask about the export");
+    let card = card.as_str();
     assert!(call(&h, "board", "add_comment", json!({ "taskId": card, "bodyMd": "From the MacBook" })).is_ok());
     let cards = call(&h, "board", "list_tasks", json!({ "filter": {} })).unwrap();
     assert!(cards.as_array().unwrap().iter().any(|t| t["id"] == card), "{cards}");
@@ -448,10 +492,10 @@ fn file_paths_of_the_hosts_own_are_refused_and_its_files_go_to_the_device_as_a_f
     let missing = call(&h, "full", "open_file", json!({ "id": "f1" }));
     assert!(matches!(&missing, Err((m, kind)) if kind == "failed" && m.contains("f1")), "{missing:?}");
     let p = project(&h);
-    let card = call(&h, "full", "create_task", json!({ "input": { "projectId": p, "title": "Export invoices" } })).unwrap();
+    let card = card(&h, &p, "Export invoices");
     let path = h._dir.path().join("invoice.csv");
     std::fs::write(&path, "id,total\n1,42\n").unwrap();
-    let row = gizai_core::files::add_from_path(&h.st.db, &h.st.you_id, &h.st.data_dir, "task", card.as_str().unwrap(), &path).unwrap();
+    let row = gizai_core::files::add_from_path(&h.st.db, &h.st.you_id, &h.st.data_dir, "task", &card, &path).unwrap();
     let named = call(&h, "board", "open_file", json!({ "id": row.id })).unwrap();
     assert_eq!(named["file"]["name"], "invoice.csv", "{named}");
     assert_eq!(named["file"]["bytes"], 14, "{named}");
@@ -501,11 +545,12 @@ fn the_sessions_own_commands_and_you_id_work_for_every_scope() {
 fn a_devices_writes_are_kept_and_listed_newest_first_and_its_reads_refusals_and_failures_are_not() {
     let h = host();
     let id = project(&h);
-    let card = call(&h, "full", "create_task", json!({ "input": { "projectId": id, "title": "Export invoices" } })).unwrap();
-    let card = card.as_str().unwrap().to_string();
+    // HT-14: the card is the Chief's (no create_task command); the device renames it
+    let card = card(&h, &id, "Export invoices");
+    call(&h, "full", "update_task", json!({ "id": card, "patch": { "title": "Export invoices as CSV" } })).unwrap();
     // the command ran on PC as if clicked there
     let t = gizai_core::tasks::get(&h.st.db, &card).unwrap();
-    assert_eq!((t.title.as_str(), t.identifier.as_str()), ("Export invoices", "KADE-1"));
+    assert_eq!((t.title.as_str(), t.identifier.as_str()), ("Export invoices as CSV", "KADE-1"));
     std::thread::sleep(std::time::Duration::from_millis(5));
     call(&h, "full", "add_comment", json!({ "taskId": card, "bodyMd": "Done on the MacBook" })).unwrap();
     assert_eq!(gizai_core::comments::list(&h.st.db, &card).unwrap().iter().filter(|c| c.body_md == "Done on the MacBook").count(), 1);
@@ -518,7 +563,7 @@ fn a_devices_writes_are_kept_and_listed_newest_first_and_its_reads_refusals_and_
 
     let log = dispatch::device_log(&h.st, MAC).unwrap();
     let rows: Vec<(&str, Option<&str>)> = log.iter().map(|a| (a.cmd.as_str(), a.target.as_deref())).collect();
-    assert_eq!(rows, vec![("add_comment", Some("KADE-1")), ("create_task", Some("KADE-1"))], "newest first");
+    assert_eq!(rows, vec![("add_comment", Some("KADE-1")), ("update_task", Some("KADE-1"))], "newest first");
     assert!(log[0].at >= log[1].at && log[0].at > 0);
     // the contract's JSON (src/types.ts: RemoteAction)
     let v = serde_json::to_value(&log[0]).unwrap();

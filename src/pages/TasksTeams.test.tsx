@@ -80,7 +80,7 @@ function render(o: { teams: TeamSummary[]; picked?: string; view?: "board" | "li
   page.data = { "team:my": my, "team:rt": rt, teams: o.teams, projects, users: [{ id: "you", name: "Jeffrey" }], tasks: cards, threads: o.threads ?? [], items: o.items ?? [], all: [my, rt], lead: o.lead ?? null };
   page.tasks = cards;
   try {
-    return renderToStaticMarkup(<TasksPage onNewTask={() => {}} project={o.project} />);
+    return renderToStaticMarkup(<TasksPage project={o.project} />);
   } finally { page.data = {}; page.tasks = null; }
 }
 /** The cards on the board, in the fixture's order. */

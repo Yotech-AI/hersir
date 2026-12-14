@@ -170,7 +170,7 @@ beforeEach(() => {
   container = doc.createElement("div");
   body.appendChild(container);
   root = createRoot(container as unknown as HTMLElement);
-  act(() => { root!.render(<TasksPage initialView="board" onNewTask={() => {}} />); });
+  act(() => { root!.render(<TasksPage initialView="board" />); });
 });
 afterEach(async () => {
   await act(async () => { root!.unmount(); });

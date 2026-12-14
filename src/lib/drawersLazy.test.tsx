@@ -1,8 +1,9 @@
 // GA-190 QA: every drawer opens as before, now that its code loads when it is first opened. DrawerHost renders each drawer
-// as a React.lazy import in a Suspense (fallback null). Each of the six drawer modules is replaced by a small component that
+// as a React.lazy import in a Suspense (fallback null). Each of the five drawer modules is replaced by a small component that
 // records the props it gets; its module records when it is evaluated (first imported) and waits for the test to let it
 // finish loading, so the moment between asking for a drawer and its code arriving can be seen. React itself renders
-// (react-dom/client) into a small stand-in DOM: there is no DOM library in the project.
+// (react-dom/client) into a small stand-in DOM: there is no DOM library in the project. HT-14: no New task drawer (kind
+// "task") any more: the Chief makes cards.
 import { act, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { DrawerReq } from "./drawers";
@@ -67,10 +68,10 @@ vi.stubGlobal("window", win);
 vi.stubGlobal("document", doc);
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// ---- the six drawer modules ----
-type Kind = "task" | "project" | "client" | "person" | "agent" | "doc";
+// ---- the five drawer modules ----
+type Kind = "project" | "client" | "person" | "agent" | "doc";
 const h = vi.hoisted(() => {
-  const kinds = ["task", "project", "client", "person", "agent", "doc"] as const;
+  const kinds = ["project", "client", "person", "agent", "doc"] as const;
   type K = (typeof kinds)[number];
   const gates = {} as Record<K, { promise: Promise<void>; open: () => void }>;
   for (const k of kinds) {
@@ -97,7 +98,6 @@ const h = vi.hoisted(() => {
   return h;
 });
 
-vi.mock("../components/NewTaskDrawer", () => h.module("task", "NewTaskDrawer"));
 vi.mock("../components/ProjectForm", () => h.module("project", "ProjectDrawer"));
 vi.mock("../components/ClientForm", () => h.module("client", "ClientDrawer"));
 vi.mock("../components/PersonDrawer", () => h.module("person", "PersonDrawer"));
@@ -140,7 +140,6 @@ const lastProps = (k: Kind) => h.props[k].at(-1)!;
 function mainProps(r: DrawerReq): Record<string, unknown> {
   const onClose = "a function";
   switch (r.kind) {
-    case "task": return { onClose, stateId: r.stateId, projectId: r.projectId, assigneeId: r.assigneeId };
     case "project": return { id: r.id, onClose };
     case "client": return { id: r.id, onClose };
     case "person": return { onClose };
@@ -161,7 +160,6 @@ function expectMainProps(got: Record<string, unknown>, r: DrawerReq) {
 const preset = { name: "Reviewer", role: "qa", chat: true };
 // Each kind: the request it is first opened with, and another one for its second opening (absent fields, other values).
 const CASES: { kind: Kind; first: DrawerReq; again: DrawerReq; firstControlled: boolean }[] = [
-  { kind: "task", first: { kind: "task", stateId: "st-review", projectId: "p1", assigneeId: "u1" }, again: { kind: "task", stateId: null }, firstControlled: false },
   { kind: "project", first: { kind: "project", id: "p1" }, again: { kind: "project" }, firstControlled: true },
   { kind: "client", first: { kind: "client", id: "c1" }, again: { kind: "client" }, firstControlled: false },
   { kind: "person", first: { kind: "person" }, again: { kind: "person" }, firstControlled: true },
@@ -170,7 +168,7 @@ const CASES: { kind: Kind; first: DrawerReq; again: DrawerReq; firstControlled: 
 ];
 
 describe("the drawers load when first opened, and open as before (GA-190)", () => {
-  it("evaluates none of the six drawer modules on importing lib/drawers and drawing DrawerHost with no drawer asked", async () => {
+  it("evaluates none of the five drawer modules on importing lib/drawers and drawing DrawerHost with no drawer asked", async () => {
     expect(h.loaded).toEqual([]);
     await mount(host());
     expect(pageShown()).toBe(true);
@@ -260,7 +258,7 @@ describe("the drawers load when first opened, and open as before (GA-190)", () =
   );
 
   it("with every module loaded, each kind opens at once in turn, one drawer at a time, and switching kinds swaps the drawer", async () => {
-    expect(h.loaded).toEqual(["task", "project", "client", "person", "agent", "doc"]);
+    expect(h.loaded).toEqual(["project", "client", "person", "agent", "doc"]);
     await mount(host());
     for (const c of CASES) {
       act(() => { ask(c.first); });
@@ -271,7 +269,20 @@ describe("the drawers load when first opened, and open as before (GA-190)", () =
     await act(async () => { (lastProps("doc").onClose as () => void)(); });
     expect(shown()).toEqual([]);
     // still each module evaluated once
-    expect(h.loaded).toEqual(["task", "project", "client", "person", "agent", "doc"]);
+    expect(h.loaded).toEqual(["project", "client", "person", "agent", "doc"]);
+    await unmount();
+  });
+
+  it("HT-14: the old New task request (kind 'task') opens nothing and loads nothing, controlled or not", async () => {
+    const old = { kind: "task", projectId: "p1" } as unknown as DrawerReq;
+    await mount(host({ request: old, setRequest: () => {} }));
+    expect(shown()).toEqual([]);
+    expect(pageShown()).toBe(true);
+    await mount(host());
+    await act(async () => { ask(old); await settle(); });
+    expect(shown()).toEqual([]);
+    expect(container.textContent).toBe("The page");
+    expect(h.loaded).toEqual(["project", "client", "person", "agent", "doc"]);
     await unmount();
   });
 });

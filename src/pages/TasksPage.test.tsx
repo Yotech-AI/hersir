@@ -15,7 +15,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const tasks = (initialView?: "list" | "board") => renderToStaticMarkup(<TasksPage initialView={initialView} onNewTask={() => {}} />);
+const tasks = (initialView?: "list" | "board") => renderToStaticMarkup(<TasksPage initialView={initialView} />);
 // The Group button only shows in the list view, so it tells which view the page is in.
 const hasGroup = (html: string) => html.includes("</svg>Group</button>");
 const toggle = (html: string) => ({
@@ -28,7 +28,7 @@ const toggle = (html: string) => ({
 // it is Tasks, with its toggle, and never says Inbox.
 describe("no Inbox (HT-13)", () => {
   it("is Tasks with its toggle, even handed the old inboxFor", () => {
-    const html = renderToStaticMarkup(<TasksPage {...({ inboxFor: "you" } as object)} onNewTask={() => {}} />);
+    const html = renderToStaticMarkup(<TasksPage {...({ inboxFor: "you" } as object)} />);
     expect(html).toContain("<b>Tasks</b>");
     expect(toggle(html).shown).toBe(true);
     expect(html).not.toMatch(/Inbox|From the Chief|Run this for me/);
