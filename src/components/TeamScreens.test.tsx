@@ -272,16 +272,20 @@ describe("the agent form", () => {
 });
 
 describe("the board's column notes", () => {
+  // HT-42: the note under a column's head is now the tooltip of its name (and of its Auto tag)
   it("follow the columns: the agents of an Auto column, Manual, or your review", () => {
     const task = { id: "t1", identifier: "GA-1", projectId: "p1", title: "A card", descriptionMd: "", stateId: "todo", stateName: "To do", stateCategory: "ready",
       priority: 0, labels: [], bounceCount: 0, failCount: 0, sortKey: "a0", testing: true, createdAt: 0, updatedAt: 0, byHand: false, screenshots: null } as Task;
     const html = renderToStaticMarkup(<Board tasks={[task]} states={states} members={members} onMove={() => {}} onOpen={() => {}} />);
     const col = (name: string) => html.slice(html.indexOf(`data-col="${name}"`), html.indexOf("data-col=", html.indexOf(`data-col="${name}"`) + 1));
-    expect(col("To do")).toContain('<div class="col-note">Auto: Backend Agent 2 and Frontend Agent 2</div>');
-    expect(col("Testing")).toContain('<div class="col-note">Auto: QA Agent 2</div>');
-    expect(col("Deploy")).toContain('<div class="col-note">Manual: press Run on a card</div>');
-    expect(col("Review")).toContain('<div class="col-note">Waiting for your review</div>');
-    expect(col("Design review")).toContain('<div class="col-note">Auto, but no agent is on this column</div>');
+    expect(col("To do")).toContain('<span class="name" title="Auto: Backend Agent 2 and Frontend Agent 2">To do</span>');
+    expect(col("To do")).toContain('<span class="auto-tag" title="Auto: Backend Agent 2 and Frontend Agent 2">Auto</span>');
+    expect(col("Testing")).toContain('<span class="name" title="Auto: QA Agent 2">Testing</span>');
+    expect(col("Deploy")).toContain('<span class="name" title="Manual: press Run on a card">Deploy</span>');
+    expect(col("Deploy")).not.toContain('class="auto-tag"');
+    expect(col("Review")).toContain('<span class="name" title="Waiting for your review">Review</span>');
+    expect(col("Design review")).toContain('<span class="name" title="Auto, but no agent is on this column">Design review</span>');
+    expect(html).not.toContain('class="col-note"');
     expect(html.toLowerCase()).not.toContain("matching the label");
   });
 });
