@@ -1747,6 +1747,8 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
                     l.asks.push(ask);
                 }
                 (st2.notify)(Note::RowsChanged("runs"));
+                // and a desktop notification, under the switch for cards on hold (`notifications::run_asks`)
+                crate::notifications::poke(&st2);
             }
             // At the time limit, the questions nobody answered yet: the run ends with needs_decision and them (`finish_run`).
             if let RunEvent::Other { raw_type } = &ev && raw_type.starts_with("cap_exceeded") && raw_type.ends_with(":time") && capped.is_none() && !after_result {
