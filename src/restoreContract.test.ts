@@ -180,9 +180,11 @@ describe("the time the result reads from a snapshot's name", () => {
 });
 
 describe("the sidebar", () => {
-  // GA-391: Company is gone from the foot; your name (YouMenu) is its last row, with the notices still above it
-  it("has the restore's notice where the update's goes: at the top of the foot, above your name", () => {
-    expect(sidebarTsx).toMatch(/<div className="side-foot">\s*<UpdateNotice \/>\s*<RestoreNotice \/>[^]*<YouMenu youId=\{youId\} \/>\s*<\/div>/);
+  // GA-391: Company is gone from the foot; HT-41: its last rows are Usage, Users and Settings (SideFootRows, in place of
+  // your name's menu), with the notices still above them
+  it("has the restore's notice where the update's goes: at the top of the foot, above Usage, Users and Settings", () => {
+    expect(sidebarTsx).toMatch(/<div className="side-foot">\s*<UpdateNotice \/>\s*<RestoreNotice \/>[^]*<SideFootRows route=\{route\} \/>\s*<\/div>/);
+    expect(sidebarTsx).not.toContain("<YouMenu");
     expect(sidebarTsx).not.toMatch(/<div className="nav-label">Company<\/div>/);
   });
 });

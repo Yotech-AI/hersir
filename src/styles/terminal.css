@@ -195,14 +195,24 @@
 .island-head > .tabs-more > .icon { width: 14px; height: 14px; }
 .island-head > .tabs-more + .acts { margin-left: auto; }
 .pop .opt > .icon.kind-icon { flex: none; width: 14px; height: 14px; color: var(--text-3); }
+/* HT-41 (Figma frames 02, 21 and 22): the side panel's head is 52 high, 10px in from its edges; +, Own page, Hide (panel-
+   right) and the gear are 28 square, radius 8, a 16px icon in text-2 */
+.chat-side .island-head { height: calc(52px + var(--ui-box, 0px)); padding: 0 10px; gap: 4px; }
+.chat-side .island-head > .acts { gap: 2px; }
+.chat-side .island-head > .acts .btn.icon-only { width: 28px; height: 28px; border-radius: 8px; color: var(--text-2); }
+.chat-side .island-head > .acts .btn.icon-only:hover { color: var(--text); }
+.chat-side .island-head > .acts .btn.icon-only .icon { width: 16px; height: 16px; }
 /* Island tab: size-island-tab high, radius 6, padding 0 6px 0 10px, 6px between icon, name and close. Default no fill, name
    text-2, icon 14px text-3; hover fill hover, name text; shown: a pill in selected, name text, icon text-2. Close (x, 12px in
    an 18px box, radius 4) shows on the shown tab and the hovered one; the others keep no room for it. */
-.chat-side .island-tabs > .ed-tab { gap: 6px; height: var(--size-island-tab); padding: 0 6px 0 10px; border: 0; border-radius: var(--radius); background: none; color: var(--text-2); box-shadow: none; font-size: var(--fs-sm); }
+/* HT-41: a tab is a button 28 high, radius 8, its icon then its name; the shown one in hover and text, the others text-2
+   with no fill. A card's tab has its id in mono. */
+.chat-side .island-tabs > .ed-tab { gap: 6px; height: var(--size-island-tab); padding: 0 8px 0 8px; border: 0; border-radius: 8px; background: none; color: var(--text-2); box-shadow: none; font-size: calc(var(--fs-sm) + .5px); }
 .chat-side .island-tabs > .ed-tab:hover { background: var(--hover); color: var(--text); }
-.chat-side .island-tabs > .ed-tab[aria-selected="true"] { background: var(--selected); color: var(--text); box-shadow: none; }
-.chat-side .island-tabs > .ed-tab > .icon { width: 14px; height: 14px; color: var(--text-3); }
-.chat-side .island-tabs > .ed-tab:hover > .icon, .chat-side .island-tabs > .ed-tab[aria-selected="true"] > .icon { color: var(--text-2); }
+.chat-side .island-tabs > .ed-tab[aria-selected="true"] { background: var(--hover); color: var(--text); box-shadow: none; }
+.chat-side .island-tabs > .ed-tab > .icon { width: 14px; height: 14px; color: var(--text-2); }
+.chat-side .island-tabs > .ed-tab:hover > .icon, .chat-side .island-tabs > .ed-tab[aria-selected="true"] > .icon { color: var(--text); }
+.chat-side .island-tabs > .ed-tab.card-tab > .name { font-family: var(--font-mono); font-size: var(--fs-sm); }
 .chat-side .island-tabs > .ed-tab .x { display: none; width: 18px; height: 18px; margin-left: 0; border-radius: 4px; }
 .chat-side .island-tabs > .ed-tab .x .icon { width: 12px; height: 12px; }
 .chat-side .island-tabs > .ed-tab:hover .x, .chat-side .island-tabs > .ed-tab:focus-within .x, .chat-side .island-tabs > .ed-tab[aria-selected="true"] .x { display: grid; }
@@ -244,13 +254,17 @@
 .chat-card-body { display: flex; flex-direction: column; gap: var(--space-4); flex: 1; min-height: 0; padding: 8px 16px 16px; overflow-y: auto; overflow-wrap: anywhere; }
 .chat-card-gone { display: grid; place-items: center; padding: var(--space-6); color: var(--text-2); text-align: center; }
 /* Head: the status glyph (with the hold), the id in t-id text-2, the project's dot and name in t-small text-2 */
-.chat-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-2); }
+/* HT-41 (Figma frame 22): the head in text-3, 12: the column's dot, the id in mono, the project; then the title, 16 semibold */
+.chat-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-3); font-size: 12px; }
+.chat-card-head .id { font-family: var(--font-mono); font-size: 11.5px; }
 .chat-card-head .proj { display: inline-flex; align-items: center; gap: 6px; }
 .chat-card-head .proj .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
-.chat-card-title { margin: 0; color: var(--text); }
+.chat-card-title { margin: -4px 0 0; color: var(--text); font-size: calc(var(--fs-md) + 1px); line-height: 22px; font-weight: 600; }
 /* Properties: labels 76 wide in t-small text-3, values in t-small text; 8 between rows */
 .chat-card-props { display: flex; flex-direction: column; gap: 8px; margin: 0; }
-.chat-card-props > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; align-items: start; }
+/* labels in text-3, 74 wide; values in text, 13 */
+.chat-card-props > div { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px; align-items: start; }
+.chat-card-props dd { font-size: 13px; }
 .chat-card-props dt { color: var(--text-3); line-height: 18px; }
 .chat-card-props dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; min-height: 18px; margin: 0; color: var(--text); }
 .chat-card-props dd .avatar, .chat-card-props dd svg { flex: none; }
@@ -261,8 +275,9 @@
 .chat-card-props .none, .chat-card .none { color: var(--text-2); margin: 0; }
 /* Blocks: the heading in t-group text-2 (the count after it in t-small text-3), 8 under it */
 .chat-card-sec { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-.chat-card-sec > h3 { display: flex; align-items: baseline; gap: 6px; margin: 0; color: var(--text-2); text-transform: uppercase; }
-.chat-card-sec > h3 .n { color: var(--text-3); font-size: var(--fs-sm); font-weight: 400; letter-spacing: 0; text-transform: none; }
+/* the section heads as the sidebar's: 11, upper case, spaced 0.07em, text-3; the count after it */
+.chat-card-sec > h3 { display: flex; align-items: baseline; gap: 6px; margin: 0; color: var(--text-3); font-size: 11px; font-weight: 600; letter-spacing: .07em; line-height: 16px; text-transform: uppercase; }
+.chat-card-sec > h3 .n { color: var(--text-3); font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .chat-card .link { align-self: flex-start; color: var(--accent); font-size: var(--fs-sm); }
 .chat-card .link:hover { color: var(--accent-hover); text-decoration: underline; text-underline-offset: 2px; }
 .chat-card .link:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--radius-s); }
@@ -298,7 +313,7 @@
 .chat-card-run .agent { flex: 1; min-width: 0; overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
 .chat-card-run .when { flex: none; color: var(--text-3); }
 /* In Review, first: the pull request (PullPanel) and QA's verdict, each raised with a 1px line, radius 10, padding 10 12 */
-.chat-card .run-card { flex: none; border-radius: 10px; }
+.chat-card .run-card { flex: none; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
 .chat-card .run-card .run-head { gap: 6px; padding: 10px 12px; font-size: var(--fs-sm); }
 .chat-card .run-card .run-head > .icon { width: 16px; height: 16px; color: var(--text-2); }
 .chat-card .run-card .run-head > .icon.ok { color: var(--success); }
@@ -312,7 +327,8 @@
 .chat-card-verdict .handover:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--radius-s); }
 .chat-card-verdict .handover .prose p { margin: 0; }
 /* The foot: Comment, Run or Continue, and Move to on the right; with Comment, the comment box */
-.chat-card-foot { display: flex; flex-direction: column; gap: 8px; flex: none; padding: 10px 12px; border-top: 1px solid var(--line); }
+/* HT-41: the foot is 52 high under a 1px line: Comment and Send back on the left, Move to and Merge (primary) on the right */
+.chat-card-foot { display: flex; flex-direction: column; justify-content: center; gap: 8px; flex: none; min-height: calc(52px + var(--ui-box, 0px)); padding: 10px 14px; border-top: 1px solid var(--line); }
 .chat-card-foot:empty { display: none; }
 .chat-card-foot > .row { display: flex; align-items: center; gap: 6px; }
 .chat-card-foot .grow { flex: 1; }
@@ -330,10 +346,21 @@
    project" and the legend on the right; then the compact board (components.css .board.compact), which fills the island and
    scrolls sideways, each column down. */
 .chat-board { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
-.chat-board-head { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; padding: 2px 12px 8px 14px; }
+.chat-board-head { display: flex; flex: none; align-items: center; gap: 10px; min-width: 0; padding: 2px 14px 10px; }
 .chat-board-head .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+/* HT-41 (Figma frame 21): the project select is one box: the dot, the name, a chevron; 28 high, a 1px line-2, radius 8 */
+.chat-board-head .board-pick-box { position: relative; display: inline-flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 8px 0 10px;
+  border: 1px solid var(--line-2); border-radius: 8px; }
+.chat-board-head .board-pick-box:hover { background: var(--hover); }
+.chat-board-head .board-pick-box:focus-within { outline: 2px solid var(--focus); outline-offset: 0; }
+.chat-board-head .board-pick-box > .icon { flex: none; width: 14px; height: 14px; color: var(--text-2); pointer-events: none; }
+.chat-board-head .board-pick-box > .board-pick { height: 26px; padding: 0; border: 0; appearance: none; -webkit-appearance: none; font-weight: 500; }
+.chat-board-head .board-pick-box > .board-pick:hover { border-color: transparent; }
+.chat-board-head .board-pick-box > .board-pick:focus-visible { outline: 0; }
+.chat-board-head .open-board { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); }
+.chat-board-head .open-board > .icon { width: 13px; height: 13px; }
 .chat-board-head .t-label { min-width: 0; overflow: hidden; color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
-.chat-board-head .faint-2 { flex: none; color: var(--text-2); white-space: nowrap; }
+.chat-board-head .faint-2 { flex: none; color: var(--text-3); white-space: nowrap; }
 .chat-board-head .legend { display: inline-flex; flex: none; align-items: center; gap: 6px; margin-left: auto; color: var(--text-2); white-space: nowrap; }
 .chat-board-head .legend .mark { flex: none; width: 12px; height: 12px; border: 1.5px solid var(--accent); border-radius: 3px; }
 /* HT-26: the project select reads as the name, with the browser's own arrow; Open the board at the row's end */
@@ -353,17 +380,20 @@
    quiet line with the newest step. An opened block adds the card's branch and its log, a line per step with its time in
    mono, the agent's words between them in the text font, then its foot. The tab's foot: today's time and tokens, Usage. */
 .chat-projects { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
-.chat-projects-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 0 8px; }
+/* HT-41 (Figma frame 02): each block raised, a 1px line, radius 10, padding 10 and 12, 8 apart */
+.chat-projects-body { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 10px; }
 .chat-projects-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: var(--space-6) var(--space-4); color: var(--text-2); }
 .chat-projects-empty p { margin: 0; }
-.pj-block { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 12px; border-top: 1px solid var(--line); }
-.pj-block:first-child { border-top: 0; }
+.pj-block { display: flex; flex: none; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); }
 .pj-head { display: flex; align-items: center; gap: 8px; width: calc(100% + 8px); min-width: 0; margin: 0 -4px; padding: 2px 4px; border: 0; border-radius: var(--radius-s);
   background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .pj-head:hover { background: var(--hover); }
 .pj-head:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
-.pj-head .pj-name { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.pj-head .pj-state { flex: none; color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; }
+.pj-head .pj-name { min-width: 0; overflow: hidden; font-size: var(--fs); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.pj-head .pj-state { flex: none; color: var(--text-3); font-size: var(--fs-sm); white-space: nowrap; }
+/* the head row's right: the CLI's badge, the model in text-3, the chevron */
+.pj-head .pj-model { flex: none; color: var(--text-3); font-size: var(--fs-sm); white-space: nowrap; }
+.pj-head .sb-cli { flex: none; }
 .pj-head .grow { flex: 1; }
 .pj-head .icon { flex: none; width: 14px; height: 14px; color: var(--text-3); }
 .pj-block.working .sb-dot { background: var(--live); }
@@ -380,16 +410,22 @@
 .pj-card:hover { background: var(--hover); }
 .pj-card.on { background: var(--accent-soft); }
 .pj-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
-.pj-card .id { flex: none; color: var(--text-2); }
+.pj-card .id { flex: none; color: var(--text-3); font-family: var(--font-mono); font-size: 11.5px; }
 .pj-card .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pj-card .pr { flex: none; color: var(--text-2); }
-.pj-col { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-pill);
-  color: var(--text-2); font-size: var(--fs-xs); white-space: nowrap; }
-.pj-col svg { width: 12px; height: 12px; }
-.pj-agent { display: inline-grid; flex: none; place-items: center; min-width: 24px; height: 18px; padding: 0 3px; border: 1px solid var(--line-2); border-radius: var(--radius-s);
+/* HT-41: the column as a chip in its colour: In progress accent, Testing violet, Review success; others quiet */
+.pj-col { display: inline-flex; flex: none; align-items: center; height: 20px; padding: 0 6px; border-radius: var(--radius-s); background: var(--sunk);
+  color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; }
+.pj-col.in_progress { background: var(--accent-soft); color: var(--accent); }
+/* Testing: --c-violet in dark; --st-testing is the same violet there and keeps its contrast in light */
+.pj-col.testing { background: color-mix(in srgb, var(--st-testing) 14%, transparent); color: var(--st-testing); }
+.pj-col.review { background: var(--success-soft); color: var(--success); }
+.pj-agent { display: inline-grid; flex: none; place-items: center; min-width: 22px; height: 18px; padding: 0 3px; border: 0; border-radius: var(--radius-s); background: var(--sunk);
   color: var(--text-2); font-size: 10px; font-weight: 700; }
-.pj-card.live .pj-agent { border-color: var(--live); color: var(--live); }
+.pj-card.live .pj-agent { color: var(--live); }
 .pj-quiet { margin: 0; overflow: hidden; color: var(--text-3); text-overflow: ellipsis; white-space: nowrap; }
+/* HT-41: the newest step in a strip of sunk, radius 6, text-3, 12 */
+.pj-quiet.pj-newest { margin-top: 4px; padding: 5px 10px; border-radius: var(--radius); background: var(--sunk); font-size: 12px; }
 .pj-log { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
 .pj-branch { margin: 0; overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
 .pj-branch code { font-family: var(--font-mono); font-size: 12px; }
@@ -406,8 +442,10 @@
 .pj-log-foot { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-2); }
 .pj-log-foot .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pj-log-foot .grow { flex: 1; }
-.chat-projects-foot { display: flex; flex: none; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-top: 1px solid var(--line); color: var(--text-2); }
+.chat-projects-foot { display: flex; flex: none; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-top: 1px solid var(--line); color: var(--text-3); }
 .chat-projects-foot .grow { flex: 1; }
+.chat-projects-foot .link { display: inline-flex; align-items: center; gap: 2px; color: var(--accent); }
+.chat-projects-foot .link > .icon { width: 14px; height: 14px; }
 
 /* The Editor tab (GA-298; design/islands-chat → Editor, frame 4): a row with the path from its folder in mono and Save;
    a bar when it changed on disk or couldn't save; the code on the island, the line it was opened at marked (a band of
