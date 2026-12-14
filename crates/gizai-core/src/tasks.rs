@@ -551,6 +551,29 @@ fn update_in(w: &Writer, actor: &str, id: &str, patch: &TaskPatch) -> Result<()>
     }
 }
 
+/// HT-64: the holds a refused merge puts on a card: `merge_conflict` for a conflict, `blocked` for any other refusal.
+pub const MERGE_REFUSED_HOLDS: [&str; 2] = ["merge_conflict", "blocked"];
+
+/// HT-64: GitHub or Bitbucket refused to merge the card's pull request. The card goes on hold `hold` (`MERGE_REFUSED_HOLDS`)
+/// with the forge's words as its reason, of the kind `model::HOLD_MERGE_REFUSED`, so the board check counts it also in Review.
+/// A card already on hold keeps its hold. The change is Hersir's (no actor), so it makes the card's finding new for its
+/// project's Coordinator, also when the Coordinator's own merge was refused. Returns whether it put the card on hold.
+pub fn hold_refused_merge(db: &Db, id: &str, hold: &str, reason: &str) -> Result<bool> {
+    if !MERGE_REFUSED_HOLDS.contains(&hold) {
+        return Err(Error::Invalid(format!("a refused merge puts a card on hold merge_conflict or blocked, not {hold}")));
+    }
+    db.write(None, |w| {
+        let c = w.conn();
+        let free: bool = c.query_row("SELECT hold IS NULL FROM tasks WHERE id=?1 AND deleted_at IS NULL", [id], |r| r.get(0))
+            .optional()?.ok_or_else(|| Error::NotFound(format!("task {id}")))?;
+        if !free {
+            return Ok(false);
+        }
+        crate::workflow::set_hold_as(w, id, hold, reason, Some(crate::model::HOLD_MERGE_REFUSED))?;
+        Ok(true)
+    })
+}
+
 /// A move by hand on the board. A person dragging a card on hold into To do or In progress answers the hold: it comes off
 /// (with fresh tries), so the queue or the next board check starts the card. Gates move cards with `move_in` and keep their
 /// holds, and so does the move_task tool (`move_to_held`).

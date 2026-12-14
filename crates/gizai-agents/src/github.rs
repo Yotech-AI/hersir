@@ -213,6 +213,26 @@ pub fn merge_pull(gh: &Path, dir: &Path, repo: &str, number: u64, head: &str) ->
     Ok(out.trim().to_string())
 }
 
+/// HT-64: what a failed `merge_pull` means for its card, from gh's words: GitHub refused the merge because of a conflict
+/// (`merge_conflict`), or for any other reason, like a rule of the branch or a commit pushed since (`blocked`). None when
+/// GitHub gave no answer (gh missing or not logged in, no answer in time, no connection, an error on GitHub's side), which
+/// is no refusal.
+pub fn merge_refusal(msg: &str) -> Option<&'static str> {
+    let m = msg.to_lowercase();
+    const NO_ANSWER: [&str; 20] = [
+        "github cli not found", "isn't logged in", "gh auth login", "gh gave no answer", "can't run gh", "error connecting to",
+        "could not resolve host", "no such host", "dial tcp", "connection refused", "connection reset", "i/o timeout", "timed out",
+        "tls handshake", "http 500", "http 502", "http 503", "http 504", "something went wrong", "network is unreachable",
+    ];
+    if m.trim().is_empty() || NO_ANSWER.iter().any(|w| m.contains(w)) {
+        return None;
+    }
+    if m.contains("conflict") || m.contains("cannot be cleanly created") {
+        return Some("merge_conflict");
+    }
+    Some("blocked")
+}
+
 /// The pull requests from `branch` in `repo` ("owner/name"), in any state, newest first. `dir` is where gh runs
 /// (the project's repository).
 pub fn pulls_for_branch(gh: &Path, dir: &Path, repo: &str, branch: &str) -> Result<Vec<PullRequest>, String> {

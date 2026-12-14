@@ -201,6 +201,11 @@ pub struct Label {
 /// on the card, or by approving the Chief's call that waited for you.
 pub const HOLD_WAITING_FOR_OK: &str = "waiting_for_ok";
 
+/// HT-64: the kind of the hold a refused merge puts on a card (`tasks::hold_refused_merge`): GitHub or Bitbucket didn't merge
+/// its pull request (`merge_conflict` for a conflict, else `blocked`). The board check counts it also in Review, where the
+/// merge happens, so the card's project's Coordinator hears of it.
+pub const HOLD_MERGE_REFUSED: &str = "merge_refused";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
