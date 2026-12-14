@@ -44,7 +44,7 @@ MCP servers and the browser work on Claude Code. Codex and Gemini agents show th
 
 - Medium risk: they can steer the run, so switch it on only for an agent that needs one.
 - On, its runs go without `--disable-slash-commands` and get `SlashCommand` and `Skill`. Hooks stay off, and settings still come only from your user settings.
-- The Chief's chat never gets them, and Codex and Gemini agents show the switch disabled, with why.
+- The Chief's chat has yours anyway, as it runs on your own Claude Code setup ([Your own Claude Code setup](chief.md#your-own-claude-code-setup)). Codex and Gemini agents show the switch disabled, with why.
 
 ## Allowed commands
 
