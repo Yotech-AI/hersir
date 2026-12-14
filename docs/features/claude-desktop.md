@@ -1,6 +1,6 @@
 # Claude Desktop
 
-Use your Hersir board from the Claude Desktop app on the same computer. Claude gets the Chief's tools and works by its rules: in its own chat it reads and changes your cards, clients and projects as the Chief does in Hersir's chat, can ask Hersir's Chief, and can show the board, a card or the Chief's thread right in the chat. Hersir must be open.
+Use your Hersir board from the Claude Desktop app on the same computer. Claude gets Hersir's tools and works by the Chief's rules: in its own chat it reads and changes your cards, clients and projects, can ask Hersir's Chief, and can show the board, a card or the Chief's thread right in the chat. Hersir must be open.
 
 Claude Desktop runs on macOS and Windows; its Linux build is a beta.
 
@@ -45,7 +45,7 @@ Open Hersir, and within a few seconds Claude Desktop gets Hersir's tools, withou
 
 ## Claude works like the Chief
 
-- **The Chief's tools.** Claude gets every tool of the Chief's chat, so it can do what the [Chief](chief.md#what-it-can-do) does: make and change clients, projects and cards, comment on and move cards, start and stop agents' runs, read and keep notes in [memory](memory.md), and more. Two are left out, and answer why when Claude calls them anyway: `ask_you` ("ask_you isn't available in Claude Desktop: ask the user here, in this chat."), also by its other name `start_chat` ("start_chat isn't available in Claude Desktop: ask the user here, in this chat."), and `update_checkout` ("update_checkout isn't available in Claude Desktop: it works only in Hersir's chat, where its result comes as a message.").
+- **The Chief's tools.** Claude gets the tools the Chief and the Coordinators have between them, more than the Chief's own chat, which hands a project's work to its Coordinator ([The Coordinators](chief.md#the-coordinators)). So Claude does that work itself: it makes and changes clients, projects and cards, comments on and moves cards, starts and stops agents' runs, reads and keeps notes in [memory](memory.md), and more. It has no `hand_to_coordinator`. Two more are left out, and answer why when Claude calls them anyway: `ask_you` ("ask_you isn't available in Claude Desktop: ask the user here, in this chat."), also by its other name `start_chat` ("start_chat isn't available in Claude Desktop: ask the user here, in this chat."), and `update_checkout` ("update_checkout isn't available in Claude Desktop: it works only in Hersir's chat, where its result comes as a message.").
 - **The Chief's rules.** Claude also gets `get_chief_brief`: a line on how to work from Claude Desktop ("You are working as Hersir's Chief for `<you>`, from Claude Desktop. …"), then the Chief's instructions from its agent form, or the Chief's standard ones when that is empty.
 - **As you, at once.** Claude's calls run at once, as you: a card's activity and comments show your name, and a card Claude makes is yours.
 - **Claude Desktop's Allow prompt is the check.** Hersir can't see what else Claude used in its chat, like the web or another MCP server, so Hersir's rule that makes the Chief's changes wait for your Approve after a tool from outside Hersir doesn't apply here ([Safety](tools.md#safety)). Read what Claude wants to do before you allow a Hersir tool that changes something, above all in a chat where Claude read a web page or another server's answer.
@@ -64,14 +64,14 @@ Some things only you do, and only in Hersir, also when Claude has the Chief's to
 
 ## Ask the Chief
 
-Claude can hand a message to Hersir's own Chief, which answers with its memory, its copies of the code and the board. Ask Claude something like "Ask the Chief in Hersir which cards are stuck".
+Claude can hand a message to Hersir's own Chief, which answers with its memory and the board, and hands a project's work to its Coordinator, as in Hersir's chat ([The Coordinators](chief.md#the-coordinators)). Ask Claude something like "Ask the Chief in Hersir which cards are stuck".
 
 - **Your message, in your chat with the Chief.** The message is yours, as if you typed it in Hersir: it goes in your one chat with the Chief ([The chat](chief.md#the-chat)), where it starts the Chief's answer, or waits in the queue while the Chief answers. A small "From Claude Desktop" line over it says where it came from.
 - **Only that chat.** Before, these messages went to the chat **From Claude Desktop**; that one is there to read now, like your other earlier chats. When Claude names an earlier chat, as it can in a conversation from before, nothing is sent and it hears why: "This is an earlier chat. Write in the chat with the Chief."
 - **What Claude can read.** The last 20 messages of your chat with the Chief: yours, also those you typed in Hersir, the Chief's and Hersir's notes.
 - **The answer.** Claude waits for the Chief's answer and gives it in its chat. The Chief can take longer than Claude waits for one tool, so Claude asks again until it is done. Claude sees whether the Chief is working, has answered, or waits for you: calls of its answer wait for your Approve, or your message waits for Send now in Hersir.
 - **The Chief's changes** run at once, unless the Chief itself uses a tool from outside Hersir in that chat: then they wait for your Approve in Hersir's chat, as always.
-- **Claude's limits come along.** What Claude can't do itself, the Chief doesn't do for it: its answer to a message from Claude Desktop has Claude's limits. `ask_you`, `start_chat` and `update_checkout` answer as they do for Claude, and `attach_file` takes only a file inside the Chief's copies of the projects' code. A path in a message from Claude Desktop never counts as one you named, also in a later answer. The Chief's answer to a message you type in Hersir has its normal rules again; one that goes together with a message from Claude Desktop keeps Claude's limits.
+- **Claude's limits come along.** What Claude can't do itself, the Chief doesn't do for it: its answer to a message from Claude Desktop has Claude's limits. `ask_you`, `start_chat` and `update_checkout` answer as they do for Claude. `attach_file` is the Coordinator's, as in every answer of the Chief's: "attach_file is the Coordinator's now: hand the request to the project's Coordinator with hand_to_coordinator." A path in a message from Claude Desktop never counts as one you named, also in a later answer. The Chief's answer to a message you type in Hersir has its normal rules again; one that goes together with a message from Claude Desktop keeps Claude's limits.
 - **Long texts** over 8,000 characters are cut, with "…(cut: read the rest in Hersir)".
 - **Costs.** Each message uses Claude twice: once in Claude Desktop, and once for the Chief's answer in Hersir, on the Chief's Claude Code account.
 
