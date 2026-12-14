@@ -36,3 +36,32 @@ pub fn in_chat(st: &AppState, thread: Option<String>) -> Option<String> {
         None => fresh(st),
     })
 }
+
+/// HT-46: a project's work (its cards, runs, comments, files and merges) is its Coordinator's now: the Chief's own chat refuses
+/// it. The own thread of the Coordinator of the project with key `key`, made when it isn't there yet (and the Coordinator
+/// with it): its id.
+pub fn coordinator_thread(st: &AppState, key: &str) -> String {
+    let project = project_id(st, key);
+    gizai_core::coordinator::ensure(&st.db, &st.you_id, &project).unwrap();
+    gizai_core::coordinator::thread(&st.db, &st.you_id, &project).unwrap()
+}
+
+/// HT-46: who makes a call in `thread`: the Coordinator of its project in a Coordinator's own thread, else `chief`.
+pub fn actor_in(st: &AppState, thread: &str, chief: &str) -> String {
+    match gizai_core::coordinator::thread_project(&st.db, thread).unwrap() {
+        Some(p) => gizai_core::coordinator::of(&st.db, &p).unwrap().expect("its Coordinator").actor_id,
+        None => chief.to_string(),
+    }
+}
+
+/// HT-46: `text` from you to the Coordinator of the project with key `key`, in its own thread, and its turn on it (at most
+/// 30 s): that thread and the turn's summary.
+pub async fn coordinator_turn(st: &AppState, key: &str, text: &str) -> (String, gizai_lib::chat::TurnSummary) {
+    let sent = gizai_lib::coordinator::send(st, &project_id(st, key), text, &st.you_id).await.unwrap();
+    let summary = tokio::time::timeout(std::time::Duration::from_secs(30), sent.done).await.expect("turn finished").unwrap();
+    (sent.thread_id, summary)
+}
+
+fn project_id(st: &AppState, key: &str) -> String {
+    gizai_core::projects::list(&st.db).unwrap().into_iter().find(|p| p.key == key).unwrap_or_else(|| panic!("project {key}")).id
+}
