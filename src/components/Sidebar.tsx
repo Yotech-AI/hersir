@@ -2,6 +2,8 @@
 // your name stays at the bottom (GA-391, YouMenu: its menu has Usage, Team, Users and Settings), with the update notice
 // above it when a newer release is out, and the restore's (GA-219) when one runs, is ready or has just been done. A Gizai
 // on other data than the usual folder says so there. Team, the Team page, is the first row under Agents (GA-391).
+// HT-52: under Team, Agents lists only the agents and Coordinators that work now or wait for you (lib/sidebar's agentRows),
+// and the one whose page is open; the Team page lists them all.
 // Terminal (GA-136), Editor (GA-113), Agents, Docs and Memory fold with the caret at the end of their heading (GA-90).
 // Docs, below Agents, lists the projects whose Docs is on (project form → Docs), each linking to its Docs page.
 // HT-24 (Figma hersir-slim frame 20): its head is the mark, "Hersir" and Close sidebar (GA-291) at the right; closed, App.tsx
@@ -37,7 +39,8 @@ import { useLiveRuns } from "../lib/useLiveRuns";
 import { useDrawer } from "../lib/drawers";
 import { modKey } from "../lib/keys";
 import { settingsKeyLabel } from "../lib/youMenu";
-import { liveTotal, sidebarKeyName, useFolded, type Fold } from "../lib/sidebar";
+import { agentRows, liveTotal, sidebarKeyName, useFolded, type Fold } from "../lib/sidebar";
+import { useCoordinators } from "../lib/coordinators";
 import { forgetFolder, useOpenedFolders } from "../lib/editor";
 import { askGit, askMain, foldedBehind, onTold, rowTip, rowWord } from "../lib/behind";
 import { asksToClose, closeQuestion, folderNameOf, openTip, openWord, rowTitle, showsCardId, useTerminals } from "../lib/terminals";
@@ -77,8 +80,9 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
   const lead = leadOf(agents);
   const [folded, fold] = useFolded();
   const is = (...pages: Route["page"][]) => pages.includes(route.page);
-  const liveFor = (id: string) => live.filter((r) => r.agentId === id).length;
-  const allLive = liveTotal(live, agents);
+  const coordinators = useCoordinators();
+  const shown = agentRows(agents, live, allTasks.data ?? [], coordinators, route.page === "agent" ? route.id : null);
+  const allLive = liveTotal(live, agents, coordinators);
   const docs = (projects.data ?? []).filter((p) => p.devDocs);
   const ws = useWorkspace();
   const host = ws.remote ? ws.shown : null;
@@ -122,13 +126,13 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
         {/* GA-391: the Team page (its organisation chart and workflow) first, above the agents */}
         <Item to={{ page: "team" }} icon={Network} label="Team" active={is("team")} />
         {agents.length === 0 && <a className="nav-item" href={href({ page: "team" })}><span className="faint">No agents yet</span></a>}
-        {agents.map((a) => {
+        {/* HT-52: only who works now or waits for you, and the agent whose page is open; the Team page lists them all */}
+        {shown.map(({ agent: a, working: n, waits }) => {
           const Role = roleIcon(a.roleKey);
-          const n = liveFor(a.actorId);
           return (
             <a key={a.actorId} className={`nav-item${route.page === "agent" && route.id === a.actorId ? " on" : ""}`} href={href({ page: "agent", id: a.actorId })}>
               <Role className="icon" /><span>{a.name}</span>
-              <span className="meta">{n > 0 ? working(n, true) : a.status !== "active" ? <span className="faint">paused</span> : null}</span>
+              <span className="meta">{waits ? <span className="side-waits">waits for you</span> : n > 0 ? working(n, true) : null}</span>
             </a>
           );
         })}
@@ -232,8 +236,9 @@ function HostCutSidebar({ host, route, onClose }: { host: Host; route: Route; on
   );
 }
 
-/** Agents at work (HT-41, Figma frame 20): "working" on an agent's row ("2 working" with two runs), and "3 working" on
- *  Agents' heading for them all, folded or not; in accent, 12. */
+/** Agents at work (HT-41, Figma frame 20): "working" on an agent's row ("2 working" with two runs; a Coordinator's own turn
+ *  counts as one, HT-52), and "3 working" on Agents' heading for them all, folded or not; in accent, 12. A row says "waits
+ *  for you" instead, in --needs, while something of it waits for you (HT-52). */
 const working = (n: number, row = false) => <span className="side-working">{row && n === 1 ? "working" : `${n} working`}</span>;
 
 /** A section that folds (GA-90): a click on its heading's text or on the caret at the heading's end leaves only the

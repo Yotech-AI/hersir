@@ -195,6 +195,8 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 .nav-list { display: flex; flex-direction: column; gap: 0; }
 /* HT-41: "working" beside Chat and on an agent's row, "3 working" beside Agents: accent, 12 */
 .side-working { color: var(--accent); font-size: calc(var(--fs-sm) - .5px); font-weight: 400; letter-spacing: normal; text-transform: none; white-space: nowrap; }
+/* HT-52: an agent's row under Agents while something of it waits for you: --needs (the status bar's "asks"), the size of "working" */
+.side-waits { color: var(--needs); font-size: calc(var(--fs-sm) - .5px); font-weight: 400; letter-spacing: normal; text-transform: none; white-space: nowrap; }
 .nav-label .side-working { margin: 0 6px 0 auto; }
 .nav-label .side-working ~ .fold-tag, .nav-label .side-working ~ .live-tag { margin-left: 0; }
 .nav-list[hidden] { display: none; }
