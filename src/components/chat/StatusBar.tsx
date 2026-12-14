@@ -5,13 +5,14 @@
 // and count only, then the last ones fold into "+N more" (idle ones counted in); with the side panel open the chips show
 // name and count only. HT-26: with `onOpen` (beside a chat with a side panel) a click on a chip opens the side panel's
 // Projects tab with that project opened; on the fold chip or the all-idle chip, the tab alone. HT-39: `end` (the side-panel
-// button) sits at the bar's right end, after a hair line, in every state of the bar.
+// button) sits at the bar's right end, after a hair line, in every state of the bar. HT-66: a chip shows its dot, name, and
+// time and cards only, never the CLI, model or effort; its hover title still names them.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { statusBar } from "../../api";
 import { useData } from "../../lib/useData";
 import { useDrawer } from "../../lib/drawers";
 import { isWebApp } from "../../lib/webApp";
-import { allIdle, chipTitle, cliLetter, compactCount, fit, modelText, quietText, unmeasured, type Fit } from "../../lib/statusBar";
+import { allIdle, chipTitle, compactCount, fit, quietText, unmeasured, type Fit } from "../../lib/statusBar";
 import type { ProjectStatus } from "../../types";
 
 /** Each minute, so "10 min" goes on counting. */
@@ -26,7 +27,6 @@ function useNow(): number {
 
 function Chip({ s, now, compact, onOpen }: { s: ProjectStatus; now: number; compact: boolean; onOpen?: (projectId: string | null) => void }) {
   const count = compactCount(s);
-  const model = modelText(s);
   const quiet = quietText(s, now);
   const Tag = onOpen ? "button" : "span";
   return (
@@ -34,14 +34,7 @@ function Chip({ s, now, compact, onOpen }: { s: ProjectStatus; now: number; comp
       onClick={onOpen ? () => onOpen(s.project.id) : undefined}>
       <span className="sb-dot" aria-hidden />
       <span className="sb-name">{s.project.name}</span>
-      {compact ? (count != null && <span className="sb-quiet">{count}</span>) : (
-        <>
-          {/* HT-22: while it runs, the live runs' line; else the project's own line, or the agents' default */}
-          {s.cliKind && <span className="sb-cli" title={s.account}>{cliLetter(s.cliKind, s.account)}</span>}
-          {model && <span className="sb-model">{model}</span>}
-          {quiet && <span className="sb-quiet">{quiet}</span>}
-        </>
-      )}
+      {compact ? (count != null && <span className="sb-quiet">{count}</span>) : (quiet && <span className="sb-quiet">{quiet}</span>)}
     </Tag>
   );
 }
@@ -58,8 +51,8 @@ export function StatusBar({ compact = false, onOpen, end }: { compact?: boolean;
   const measure = useRef<HTMLDivElement>(null);
   const list = data ?? [];
   const idle = allIdle(list);
-  // what the chips say, so the bar measures again when it changes
-  const words = list.map((s) => `${s.project.id}|${s.project.name}|${s.state}|${modelText(s)}|${quietText(s, now)}|${s.cliKind ?? ""}`).join("\n");
+  // what the chips say, so the bar measures again when it changes (HT-66: no CLI, model or effort on a chip)
+  const words = list.map((s) => `${s.project.id}|${s.project.name}|${s.state}|${quietText(s, now)}`).join("\n");
   // A layout holds positions in the list it was measured for, so it is kept with that list's words: a newer list (a
   // project gone, the order changed) never reads an older list's positions. Until it measures again, every busy chip
   // shows, with the idle ones in "+N idle".
