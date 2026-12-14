@@ -56,6 +56,9 @@ pub struct Member {
     pub shares_memory_with: Option<String>,
     /// HT-44: the project it is the Coordinator of (`coordinator`); None for every other agent and for people.
     pub coordinator_of: Option<String>,
+    /// HT-22: it runs on Default (`runs_on`): the chief line for the Chief, the coordinators line for a Coordinator, else
+    /// its card's project's line, else the agents' line. Its own `adapter`, `model` and `effort` stay, unread for its runs.
+    pub runs_on_default: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,7 +114,7 @@ pub struct Team {
 pub(crate) const MEMBER_SELECT: &str = "SELECT a.id, a.name, a.kind, m.role_key, a.title, g.adapter, g.instructions_md, a.handle, a.status, m.is_lead,
         g.model, g.wakeup, g.heartbeat_minutes, g.budget_usd_micros, g.last_heartbeat_at, m.team_id,
         COALESCE(g.chat_enabled, 0), g.effort, COALESCE(g.max_concurrent_runs, 1), g.board_check_minutes, g.board_checked_at, g.board_check_paused,
-        g.folders_json, COALESCE(g.use_memory, 1), g.shares_memory_with, g.coordinator_of
+        g.folders_json, COALESCE(g.use_memory, 1), g.shares_memory_with, g.coordinator_of, COALESCE(g.runs_on_default, 0)
      FROM team_members m JOIN actors a ON a.id = m.actor_id LEFT JOIN agent_configs g ON g.actor_id = a.id";
 
 /// The column of `m.team_id` in `MEMBER_SELECT`.
@@ -126,7 +129,8 @@ pub(crate) fn member_row(r: &rusqlite::Row) -> rusqlite::Result<Member> {
                 chat_enabled: r.get::<_, i64>(16)? != 0, effort: r.get(17)?, max_runs: r.get(18)?,
                 board_check_minutes: r.get(19)?, board_checked_at: r.get(20)?, board_check_paused: r.get(21)?,
                 folders: folders.and_then(|f| serde_json::from_str(&f).ok()).unwrap_or_default(),
-                use_memory: r.get::<_, i64>(23)? != 0, shares_memory_with: r.get(24)?, coordinator_of: r.get(25)? })
+                use_memory: r.get::<_, i64>(23)? != 0, shares_memory_with: r.get(24)?, coordinator_of: r.get(25)?,
+                runs_on_default: r.get::<_, i64>(26)? != 0 })
 }
 
 /// Every agent of every team, with its team id (for the heartbeat scheduler).
@@ -378,13 +382,21 @@ fn clean_agent_on(cli: crate::clis::Cli, i: &AgentInput, places: Option<&crate::
 }
 
 /// Creates the agent (an actor reporting to `actor`), its settings and its team membership.
+/// HT-22: a new agent starts on Default (`runs_on`) unless `input` says otherwise (`runs_on_default`) or gives it a line of its
+/// own (a Runs on, a model or an effort).
 pub fn add_agent(db: &Db, actor: &str, team_id: &str, input: AgentInput) -> Result<String> {
+    let input = AgentInput { runs_on_default: Some(input.runs_on_default.unwrap_or_else(|| starts_on_default(&input))), ..input };
     let a = clean_agent(db, &input)?;
     // HT-44: a Coordinator is made by Hersir only, one per project (`coordinator`).
     if let Some(why) = crate::coordinator::role_taken(&a.role) {
         return Err(Error::Invalid(why));
     }
     db.write(Some(actor), |w| insert_agent(w, actor, team_id, &a, &input))
+}
+
+/// HT-22: whether a new agent given `input` starts on Default: it names no Runs on, model or effort of its own.
+fn starts_on_default(input: &AgentInput) -> bool {
+    input.adapter.trim().is_empty() && util::clean(&input.model).is_none() && util::clean(&input.effort).is_none()
 }
 
 /// HT-44: a project's new Coordinator (`coordinator::ensure_in`), on `cli`, inside the write that links it to its project:
@@ -474,17 +486,20 @@ fn insert_agent_rows(w: &crate::db::Writer, actor: &str, team_id: &str, a: &Clea
     // HT-21: no permission mode and no allowed commands (the columns stay, empty)
     c.execute(
         "INSERT INTO agent_configs(actor_id, created_at, updated_at, adapter, model, instructions_md,
-                                   wakeup, heartbeat_minutes, budget_usd_micros, effort, max_concurrent_runs, board_check_minutes, folders_json)
-         VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                                   wakeup, heartbeat_minutes, budget_usd_micros, effort, max_concurrent_runs, board_check_minutes, folders_json,
+                                   runs_on_default)
+         VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         rusqlite::params![id, now, a.adapter, a.model, instructions, a.wakeup, a.heartbeat_minutes, a.budget, a.effort,
-                          input.max_runs.unwrap_or(1), input.board_check_minutes.filter(|m| *m > 0), a.folders_json.as_deref().unwrap_or("[]")],
+                          input.max_runs.unwrap_or(1), input.board_check_minutes.filter(|m| *m > 0), a.folders_json.as_deref().unwrap_or("[]"),
+                          input.runs_on_default.unwrap_or(false) as i64],
     )?;
     c.execute(
         "INSERT INTO team_members(team_id, actor_id, role_key, is_lead, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
         rusqlite::params![team_id, id, a.role, (a.role == "lead") as i64, now],
     )?;
     w.insert("actors", &id, serde_json::json!({"kind": "agent", "name": a.name, "handle": handle}))?;
-    w.insert("agent_configs", &id, serde_json::json!({"adapter": a.adapter, "role": a.role, "wakeup": a.wakeup, "heartbeat_minutes": a.heartbeat_minutes}))?;
+    w.insert("agent_configs", &id, serde_json::json!({"adapter": a.adapter, "role": a.role, "wakeup": a.wakeup, "heartbeat_minutes": a.heartbeat_minutes,
+                                                       "runs_on_default": input.runs_on_default.unwrap_or(false)}))?;
     w.insert("team_members", &format!("{team_id}:{id}"), serde_json::json!({"role_key": a.role}))?;
     Ok((id, now))
 }
@@ -537,9 +552,10 @@ pub fn update_agent(db: &Db, actor: &str, actor_id: &str, input: AgentInput) -> 
                     wakeup=?5, heartbeat_minutes=?6, budget_usd_micros=?7, updated_at=?8, effort=?9,
                     max_concurrent_runs=COALESCE(?10, max_concurrent_runs),
                     board_check_minutes=CASE WHEN ?11 IS NULL THEN board_check_minutes WHEN ?11 > 0 THEN ?11 END,
-                    board_check_paused=NULL, board_check_failures=0, folders_json=COALESCE(?12, folders_json), version=version+1 WHERE actor_id=?1",
+                    board_check_paused=NULL, board_check_failures=0, folders_json=COALESCE(?12, folders_json),
+                    runs_on_default=COALESCE(?13, runs_on_default), version=version+1 WHERE actor_id=?1",
             rusqlite::params![actor_id, a.adapter, a.model, instructions, a.wakeup, a.heartbeat_minutes, a.budget, now, a.effort,
-                              input.max_runs, input.board_check_minutes, a.folders_json],
+                              input.max_runs, input.board_check_minutes, a.folders_json, input.runs_on_default.map(|d| d as i64)],
         )?;
         c.execute("UPDATE team_members SET role_key=?2, is_lead=?3 WHERE actor_id=?1 AND deleted_at IS NULL",
                   rusqlite::params![actor_id, a.role, (a.role == "lead") as i64])?;
@@ -556,7 +572,7 @@ pub fn update_agent(db: &Db, actor: &str, actor_id: &str, input: AgentInput) -> 
         crate::memory::lead_leaves_in(w, actor, actor_id)?;
         w.update("agent_configs", actor_id, serde_json::json!({"name": a.name, "role": a.role, "adapter": a.adapter,
             "wakeup": a.wakeup, "heartbeat_minutes": a.heartbeat_minutes, "model": a.model, "effort": a.effort, "max_runs": input.max_runs, "board_check_minutes": input.board_check_minutes, "instructions_changed": instructions.is_some(),
-            "folders_changed": a.folders_json.is_some()}))
+            "folders_changed": a.folders_json.is_some(), "runs_on_default": input.runs_on_default}))
     })
 }
 

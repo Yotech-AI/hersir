@@ -38,6 +38,8 @@ pub mod chat;
 // HT-27: search over every message, cards, pull requests and files.
 pub mod search;
 pub mod clis;
+// HT-22: Settings → Defaults: what the Chief, the Coordinators and the agents run on, and a card's run's line.
+pub mod runs_on;
 pub mod tokens;
 pub mod repo_url;
 pub mod pulls;

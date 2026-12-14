@@ -104,6 +104,12 @@ fn create_run(db: &Db, agent_id: &str, task_id: &str, role_key: &str, trigger: &
         let (adapter, model): (String, Option<String>) = c.query_row(
             "SELECT adapter, model FROM agent_configs WHERE actor_id=?1", [agent_id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?.ok_or_else(|| Error::NotFound(format!("agent {agent_id}")))?;
+        // HT-22: the CLI and model the run starts on (`runs_on::resolve`: the card's pick, the agent's own, the project's, the
+        // agents' default)
+        let (adapter, model) = match crate::runs_on::resolve_in(c, task_id, Some(agent_id)) {
+            Ok(line) => (line.cli, line.model),
+            Err(_) => (adapter, model),
+        };
         let id = ids::new_id();
         c.execute(
             "INSERT INTO runs(id, created_at, updated_at, created_by, updated_by, org_id, agent_actor_id, task_id, trigger, role_key, adapter, model,
@@ -123,13 +129,13 @@ fn create_run(db: &Db, agent_id: &str, task_id: &str, role_key: &str, trigger: &
     })
 }
 
-/// Records a queued chat turn of the Chief: no task, the thread instead. It runs on the agent's own CLI.
+/// Records a queued chat turn of the Chief: no task, the thread instead. It runs on the agent's line (`runs_on::agent_line`).
 pub fn create_chat(db: &Db, agent_id: &str, thread_id: &str, session_id: &str, cwd: &str, log_path: &str) -> Result<String> {
     create_chat_on(db, agent_id, thread_id, None, session_id, cwd, log_path)
 }
 
 /// `create_chat` for a turn on `cli` (the chat's Runs on, a coding CLI's id), recorded as the run's adapter; None: the
-/// agent's own CLI.
+/// agent's line's CLI.
 pub fn create_chat_on(db: &Db, agent_id: &str, thread_id: &str, cli: Option<&str>, session_id: &str, cwd: &str, log_path: &str) -> Result<String> {
     db.write(Some(agent_id), |w| {
         let c = w.conn();
@@ -137,6 +143,11 @@ pub fn create_chat_on(db: &Db, agent_id: &str, thread_id: &str, cli: Option<&str
         let (adapter, model): (String, Option<String>) = c.query_row(
             "SELECT adapter, model FROM agent_configs WHERE actor_id=?1", [agent_id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?.ok_or_else(|| Error::NotFound(format!("agent {agent_id}")))?;
+        // HT-22: the agent's line (the chief line or the coordinators line on Default)
+        let (adapter, model) = match crate::runs_on::agent_id_line_in(c, agent_id)? {
+            Some(line) => (line.cli, line.model),
+            None => (adapter, model),
+        };
         let adapter = cli.map(str::to_string).unwrap_or(adapter);
         let id = ids::new_id();
         c.execute(
