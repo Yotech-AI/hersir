@@ -1,8 +1,8 @@
 // Settings → Appearance (GA-42): the font, the text sizes of the chat, the interface, and tasks and docs, the theme and the
-// density, and the glass behind the islands (GA-292). A change shows at once and is kept on this computer
+// density, and the glass (GA-292; since HT-38 the sidebar is the see-through part). A change shows at once and is kept on this computer
 // (src/lib/appearance.ts), without Save settings. The Background section holds the glass switch in the mountains' place
 // (design/islands-settings/README.md → Appearance: the glass switch, Figma 318:1588): its hint says what it does, or why
-// the background stays plain (no blur from the system, or reduced transparency; lib/glass.ts).
+// the sidebar stays solid (no blur from the system, or reduced transparency; lib/glass.ts).
 import { Moon, Sun } from "lucide-react";
 import { Field, FormSection } from "./Form";
 import {
@@ -84,11 +84,11 @@ export function AppearanceSettings() {
           </div>
         </Field>
       </FormSection>
-      <FormSection title="Background" text="Behind the panels: a soft gradient, and glass where your system blurs windows.">
+      <FormSection title="Background" text="Glass where your system blurs windows: the desktop shows through the sidebar.">
         <Field label="Glass" hint={glassHint(g)}>
           <label className="check glass-check">
             <input type="checkbox" checked={a.glass && !noBlur} disabled={noBlur} onChange={(e) => setAppearance({ glass: e.target.checked })} />
-            Show the desktop through the background
+            Show the desktop through the sidebar
           </label>
         </Field>
       </FormSection>

@@ -50,6 +50,19 @@ pub struct ClaudeArgs {
     pub env: Vec<(String, String)>,
     /// HT-15: an account that is the command you type: Claude Code starts through your shell (`process::Exec::typed`).
     pub typed: Option<crate::typed::Typed>,
+    /// HT-16: Claude Code asks before a tool its rules don't allow (`--permission-prompt-tool stdio`), and the run waits
+    /// for the answer: each question is a `PermissionAsk` among the run's events, answered with `process::Answers::answer`.
+    /// The prompt then goes in on stdin as one stream-json user message (`--input-format stream-json`, `user_message`),
+    /// and stdin stays open for the answers until the result line (`process::Exec::answers`). Off: the command line and
+    /// stdin are as before.
+    pub permission_prompt: bool,
+}
+
+/// HT-16: the prompt as Claude Code's stream-json input takes it: one line,
+/// `{"type":"user","message":{"role":"user","content":[{"type":"text","text":…}]}}`, ended by a line break.
+pub fn user_message(prompt: &str) -> String {
+    let text = serde_json::to_string(prompt).unwrap_or_else(|_| "\"\"".into());
+    format!(r#"{{"type":"user","message":{{"role":"user","content":[{{"type":"text","text":{text}}}]}}}}"#) + "\n"
 }
 
 impl ClaudeArgs {
@@ -61,18 +74,24 @@ impl ClaudeArgs {
         if self.disable_auto_memory {
             env.push((AUTO_MEMORY_OFF.into(), "1".into()));
         }
+        let stdin = if self.permission_prompt { user_message(&self.prompt) } else { self.prompt.clone() };
         crate::process::Exec {
-            bin: self.bin.clone(), args: self.argv(), env, stdin: self.prompt.clone(), slice: None,
-            kind: Some(crate::cli::Kind::ClaudeCode), mcp_config: self.mcp_config.clone(), typed: self.typed.clone(),
+            bin: self.bin.clone(), args: self.argv(), env, stdin, slice: None,
+            kind: Some(crate::cli::Kind::ClaudeCode), mcp_config: self.mcp_config.clone(), answers: self.permission_prompt,
+            typed: self.typed.clone(),
         }
     }
 
     /// Arguments after the binary. The prompt is not among them: it goes in on stdin (`claude -p` reads it
     /// there), because Linux caps one argument at 128 KiB and a task with a long description would not start.
+    /// HT-16: with `permission_prompt`, `--input-format stream-json --permission-prompt-tool stdio` follow `--verbose`.
     /// Task runs load only user settings (no project hooks or MCP servers from the repo the agent works in);
     /// restricted runs (chat) load no settings files at all.
     pub fn argv(&self) -> Vec<String> {
         let mut a: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose"].iter().map(|s| s.to_string()).collect();
+        if self.permission_prompt {
+            a.extend(["--input-format", "stream-json", "--permission-prompt-tool", "stdio"].map(String::from));
+        }
         if self.partial_messages {
             a.push("--include-partial-messages".into());
         }

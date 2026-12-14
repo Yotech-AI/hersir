@@ -9,12 +9,12 @@
 //!
 //! In that order: asks, hold, working and testing (the longest running first), review, idle. The CLI and model are those
 //! of the live runs (`runs.adapter`, `runs.model`), the effort their agents'; when they differ, those most runs use.
-//! `waiting` counts the Chief's items about the project's cards and its cards in `tasks::needs_you` (HT-12 makes it
-//! the entries of `waiting()`). The UI reads it again on the notices the board uses ("runs", "tasks", …).
+//! `waiting` counts the project's entries of `waiting()` (HT-12, `waiting.rs`): what the Chief asks about its cards and
+//! its cards in `tasks::needs_you`. The UI reads it again on the notices the board uses ("runs", "tasks", …).
 use std::collections::{HashMap, HashSet};
 
-use gizai_core::model::{Project, Task};
-use gizai_core::{chat as core_chat, clis, projects, tasks, team};
+use gizai_core::model::Project;
+use gizai_core::{clis, projects, team};
 use serde::Serialize;
 
 use crate::AppState;
@@ -132,43 +132,10 @@ pub fn build(projects: &[Project], runs: &[RunLine], waits: &HashMap<String, Wai
     out
 }
 
-/// What waits for you per project: the Chief's waiting items about its cards (an item about cards of two projects counts
-/// in both) and its cards in `tasks::needs_you`.
+/// What waits for you per project (HT-12): the project's entries of `waiting()` (`waiting::entries`; an item of the
+/// Chief's counts in the project of the first card it is about).
 fn waits(st: &AppState) -> Result<HashMap<String, Waits>, String> {
-    let needs: Vec<Task> = tasks::needs_you(&st.db, &st.you_id).map_err(|e| e.to_string())?;
-    let mut out: HashMap<String, Waits> = HashMap::new();
-    for t in &needs {
-        let Some(p) = &t.project_id else { continue };
-        let w = out.entry(p.clone()).or_default();
-        if t.hold.is_some() { w.held += 1 } else { w.review += 1 }
-    }
-    let items = core_chat::waiting_items(&st.db).map_err(|e| e.to_string())?;
-    let ids: HashSet<&str> = items.iter().flat_map(|i| i.ask.task_ids.iter().map(String::as_str)).collect();
-    let project_of = projects_of(st, &ids.into_iter().map(String::from).collect::<Vec<_>>())?;
-    for i in &items {
-        let ps: HashSet<&String> = i.ask.task_ids.iter().filter_map(|t| project_of.get(t)).collect();
-        for p in ps {
-            out.entry(p.clone()).or_default().asks += 1;
-        }
-    }
-    Ok(out)
-}
-
-/// The project of each of these cards (archived ones too).
-fn projects_of(st: &AppState, cards: &[String]) -> Result<HashMap<String, String>, String> {
-    if cards.is_empty() {
-        return Ok(HashMap::new());
-    }
-    st.db.read(|c| {
-        let mut q = c.prepare_cached("SELECT project_id FROM tasks WHERE id = ?1")?;
-        let mut out = HashMap::new();
-        for id in cards {
-            if let Ok(Some(p)) = q.query_row([id], |r| r.get::<_, Option<String>>(0)) {
-                out.insert(id.clone(), p);
-            }
-        }
-        Ok(out)
-    }).map_err(|e| e.to_string())
+    Ok(crate::waiting::per_project(&crate::waiting::entries(st, false)?))
 }
 
 /// The live runs (`runs::live`) and the starting ones (`runs::starting_runs`) with their project, role, CLI, model and effort.

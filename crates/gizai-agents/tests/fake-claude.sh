@@ -29,7 +29,13 @@
 # FAKE_RESULT_THEN_TRICKLE: the whole fixture, then a line every 0.5 s for 3 s, then the wait.
 # FAKE_TEXT_TOOL_THEN_GO_ON doesn't wait: the init line, run-ok's text with the GIZAI_RESULT line, then a tool call; 3 s
 # later its tool result and run-ok's last two lines, and it exits 0 (the agent went on after its GIZAI_RESULT line).
+# HT-16: with --permission-prompt-tool stdio (a run that asks before a tool runs, `ClaudeArgs::permission_prompt`) it is
+# fake-claude-ask.cjs, with node: it asks for Write (or each "FAKE_ASK <tool>" line's tool) and reads the answers on
+# stdin. Its modes are listed at the top of that script.
 here="$(cd "$(dirname "$0")" && pwd)"
+case " $* " in *" --permission-prompt-tool stdio "*)
+  exec node "$here/fake-claude-ask.cjs" "$@" ;;
+esac
 # Asked for the model list (stream-json input): answer the initialize request, then exit when stdin closes.
 case " $* " in *" --input-format stream-json "*)
   IFS= read -r _request

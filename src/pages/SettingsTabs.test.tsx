@@ -177,7 +177,7 @@ describe("what each tab has", () => {
   it("Appearance: Font, the three text sizes, Theme and Density, Background with the glass (GA-292, where the mountains were), and Reset to defaults", () => {
     expect(sections(of("Appearance"))).toEqual(["Font", "Text size", "Theme and density", "Background"]);
     expect(text(of("Appearance"))).not.toContain("Show mountains along the bottom");
-    expect(text(of("Appearance"))).toContain("Show the desktop through the background");
+    expect(text(of("Appearance"))).toContain("Show the desktop through the sidebar");
     expect(of("Appearance").match(/type="checkbox"/g)).toHaveLength(1);
     const a = of("Appearance");
     for (const l of ["Font", "Chat size", "Interface size", "Tasks and docs size", "Theme", "Density"]) expect(a).toContain(`aria-label="${l}"`);
