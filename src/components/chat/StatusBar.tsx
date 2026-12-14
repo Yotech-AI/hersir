@@ -11,7 +11,7 @@ import { statusBar } from "../../api";
 import { useData } from "../../lib/useData";
 import { useDrawer } from "../../lib/drawers";
 import { isWebApp } from "../../lib/webApp";
-import { allIdle, chipTitle, cliLetter, compactCount, fit, isRunning, modelText, quietText, unmeasured, type Fit } from "../../lib/statusBar";
+import { allIdle, chipTitle, cliLetter, compactCount, fit, modelText, quietText, unmeasured, type Fit } from "../../lib/statusBar";
 import type { ProjectStatus } from "../../types";
 
 /** Each minute, so "10 min" goes on counting. */
@@ -25,7 +25,6 @@ function useNow(): number {
 }
 
 function Chip({ s, now, compact, onOpen }: { s: ProjectStatus; now: number; compact: boolean; onOpen?: (projectId: string | null) => void }) {
-  const running = isRunning(s);
   const count = compactCount(s);
   const model = modelText(s);
   const quiet = quietText(s, now);
@@ -37,8 +36,9 @@ function Chip({ s, now, compact, onOpen }: { s: ProjectStatus; now: number; comp
       <span className="sb-name">{s.project.name}</span>
       {compact ? (count != null && <span className="sb-quiet">{count}</span>) : (
         <>
-          {running && s.cliKind && <span className="sb-cli" title={s.account}>{cliLetter(s.cliKind, s.account)}</span>}
-          {running && model && <span className="sb-model">{model}</span>}
+          {/* HT-22: while it runs, the live runs' line; else the project's own line, or the agents' default */}
+          {s.cliKind && <span className="sb-cli" title={s.account}>{cliLetter(s.cliKind, s.account)}</span>}
+          {model && <span className="sb-model">{model}</span>}
           {quiet && <span className="sb-quiet">{quiet}</span>}
         </>
       )}

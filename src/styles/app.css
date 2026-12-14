@@ -289,6 +289,19 @@ select.chip { appearance: none; padding-right: 26px; background-image: url("data
 .cli-list .cl-on { font-size: var(--fs-xs); white-space: nowrap; }
 .cli-list .cl-add { justify-self: start; margin: 4px 12px 8px 28px; }
 .cli-list .cli-group .cli-edit { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 12px 12px 36px; }
+/* Settings → Defaults (HT-22, Figma frame 15): Who / Runs on / Model / Effort, then a row per project */
+.defaults-table { width: 100%; border: 1px solid var(--line); border-radius: var(--radius-l); border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.defaults-table th { text-align: left; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.defaults-table td { padding: 10px 12px; vertical-align: top; border-bottom: 1px solid var(--line); }
+.defaults-table tr:last-child td { border-bottom: 0; }
+.defaults-table td:first-child { width: 34%; }
+.defaults-table .defaults-who { font-weight: 600; }
+.defaults-table .faint { font-size: var(--fs-xs); }
+.runs-on-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.defaults-projects { display: grid; gap: 8px; }
+.defaults-project { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1.6fr); gap: 8px; align-items: center; }
+.defaults-project .runs-on-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.defaults-project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); color: var(--text); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .file:hover { border-color: var(--line-2); }
 .file .ext { display: grid; place-items: center; width: 32px; height: 34px; flex: none; border-radius: var(--radius-s); background: var(--selected); font-size: 9.5px; font-weight: 700; color: var(--text-2); }

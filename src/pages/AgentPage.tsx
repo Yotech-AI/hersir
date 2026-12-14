@@ -93,7 +93,7 @@ export function AgentPage({ id }: { id: string }) {
           <div className="entity-head">
             <Avatar name={agent.name} kind="agent" size="xl" role={agent.roleKey} />
             <div className="names"><h1>{agent.name}</h1>
-              <p>{roleLabel(agent.roleKey)}{agent.chatEnabled ? " · answers on the Chat page" : ""}{agent.chatEnabled && agent.boardCheckMinutes ? ` · checks the board every ${agent.boardCheckMinutes} min` : ""} · {cliName(agent.adapter, clis)}{agent.model ? ` (${agent.model})` : ""}{onColumns}</p></div>
+              <p>{roleLabel(agent.roleKey)}{agent.chatEnabled ? " · answers on the Chat page" : ""}{agent.chatEnabled && agent.boardCheckMinutes ? ` · checks the board every ${agent.boardCheckMinutes} min` : ""} · {agent.runsOnDefault ? "runs on Default (Settings → Defaults)" : `${cliName(agent.adapter, clis)}${agent.model ? ` (${agent.model})` : ""}`}{onColumns}</p></div>
             <div className="actions">
               {agent.chatEnabled && <a className="btn" href={href({ page: "chat" })}><MessagesSquare className="icon" />Open chat</a>}
               {notes && <a className="btn" href={href({ page: "memory", scope: notes.path.startsWith("Agents/") ? id : undefined, id: notes.id })} title={`Memory: ${notes.path}`}><NotebookText className="icon" />Notes</a>}

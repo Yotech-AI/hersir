@@ -232,7 +232,7 @@ function RanOn({ run, members }: { run: Run; members: Member[] }) {
   const { data: clis } = useData(() => listClis(), [], { counts: false });
   const cli = clis?.find((c) => c.id === run.adapter) ?? (run.adapter ? null : clis?.find((c) => c.kind === "claude_code")) ?? null;
   const agent = members.find((m) => m.actorId === run.agentId);
-  const parts = [cli?.name ?? run.adapter ?? "", modelLabel(run.model), effortLabel(agent?.effort)].filter(Boolean);
+  const parts = [cli?.name ?? run.adapter ?? "", modelLabel(run.model), effortLabel(agent?.runsOnDefault ? null : agent?.effort)].filter(Boolean);
   return (
     <div><dt>Ran on</dt><dd>
       {cli && <span className="sb-cli" aria-hidden>{cliLetter(cli.kind, cli.name)}</span>}
