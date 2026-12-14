@@ -69,10 +69,11 @@ pub fn names(had: &[Had]) -> Vec<String> {
     out
 }
 
-/// The note in the chat: the servers Hersir had (`names`), and what to do about them.
+/// The note in the chat: the servers Hersir had (`names`), and what to do about them. Plain text, as the chat shows a note:
+/// no backticks around the command.
 pub fn note(names: &[String]) -> String {
     format!("Hersir no longer keeps a list of MCP servers. It had: {}. Add the ones you still want to your CLI, for example with \
-             `claude mcp add`.", names.join(", "))
+             claude mcp add.", names.join(", "))
 }
 
 /// In one write: the note (`note`, `NOTE_KIND`) in the chat `thread_id` when `names` has a server and there is a chat, and
