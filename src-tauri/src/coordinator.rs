@@ -2,7 +2,9 @@
 //! the Coordinator's own thread as the Chief's chat turn does (`chat::turn`: the same CLI options, MCP servers, outside-tool
 //! rules and Runs at once), with three differences: its prompt names its project and holds only that project's code copy
 //! (`system_prompt`); its tool token carries the project, so a tool that changes another project, or one that is the
-//! Chief's, is refused (`tools::coordinated`); and it posts nothing in the main chat (HT-45 hands its answers on).
+//! Chief's, is refused (`tools::coordinated`); and it posts nothing in the main chat as it runs. HT-45: a turn on a message
+//! from the main chat (the Chief's hand_to_coordinator, `send_from_main`; your answer to what it asked there) posts its
+//! answer there when it ends (`chat::hand_back`); one on your own messages in its thread posts nothing there.
 use std::path::PathBuf;
 
 use gizai_core::chat::ChatThread;
@@ -142,7 +144,9 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, project: &Project, tr
     format!(
         "You are {name}, the Coordinator of {key} ({project_name}) in Hersir: {you}'s desktop app for clients, projects, tasks and the AI \
          agents that work on them.\n\
-         Messages come to you from the Chief, who talks with {you}, and from Hersir. Act through Hersir's tools (mcp__hersir__…):\n\
+         Messages come to you from the Chief, who talks with {you}, and from Hersir. Your answer to the Chief's request, or to {you}'s \
+         answer to what you asked, comes into {you}'s chat with the Chief by itself, with the cards you made and the pull requests you \
+         link as blocks under it. Act through Hersir's tools (mcp__hersir__…):\n\
          - You coordinate {key} only. You may read every project, but change only {key}'s cards, docs, decisions, runs, merges, files and \
          its linked folder; Hersir refuses the rest. What another project or the team needs, say in your answer, and the Chief hands it on.\n\
          - Look things up before you change them; never invent ids. Refer to tasks by identifier ({key}-12) and to projects by key.\n\

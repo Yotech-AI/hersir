@@ -227,6 +227,16 @@ pub fn handed_meta(files: &[String], more: Option<&serde_json::Value>) -> serde_
     serde_json::Value::Object(meta)
 }
 
+/// HT-45: what the meta of a Coordinator's message in the main chat says it is about (`kind`), with its project's key and its
+/// own thread: `{"kind": "coordinator", "project": "<KEY>", "thread": "<id>"}`. Its answer has it, the tool messages of its
+/// blocks under it, and the note of a turn that didn't answer.
+pub const MAIN_CHAT_KIND: &str = "coordinator";
+
+/// HT-45: the key of the project whose Coordinator wrote the message `meta` belongs to in the main chat (`MAIN_CHAT_KIND`).
+pub fn answered_in_main(meta: Option<&serde_json::Value>) -> Option<&str> {
+    meta.filter(|m| m.get("kind").and_then(serde_json::Value::as_str) == Some(MAIN_CHAT_KIND))?.get("project")?.as_str()
+}
+
 /// HT-45: whether a message's meta says it came from the main chat (`HANDED`).
 pub fn is_handed(meta: Option<&serde_json::Value>) -> bool {
     meta.and_then(|m| m.get(HANDED)).and_then(serde_json::Value::as_bool).unwrap_or(false)

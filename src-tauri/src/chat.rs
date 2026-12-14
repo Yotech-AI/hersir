@@ -1385,6 +1385,8 @@ fn next_turn(st: &AppState, thread_id: &str, summary: &TurnSummary, bin_override
             match chat::get_thread(&st.db, thread_id).map_err(|e| e.to_string()).and_then(|t| prepare(st, Some(&t), None, bin_override.clone())) {
                 Ok(p) => Some(p),
                 Err(e) => {
+                    // HT-45: what was handed on from the main chat waits too: the main chat says so
+                    cant_go_on(st, thread_id, &e);
                     if chat::hold_queue(&st.db, thread_id).unwrap_or(0) > 0 {
                         system(st, thread_id, &format!("Your queued messages wait, because the Chief can't answer now: {e}"));
                     }
@@ -1604,7 +1606,7 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
 /// HT-45: what the meta of a Coordinator's message in the main chat says it is about (`kind`), with its project's key and its
 /// own thread: `{"kind": "coordinator", "project": "<KEY>", "thread": "<id>"}`. Its answer has it, the tool messages of its
 /// blocks under it, and the note of a turn that didn't answer (with `status` too).
-pub const COORDINATOR_KIND: &str = "coordinator";
+pub const COORDINATOR_KIND: &str = gizai_core::coordinator::MAIN_CHAT_KIND;
 
 /// HT-45: a Coordinator's tool messages that make a block in the chat, as under a Chief's answer: a create_task (the cards
 /// made, HT-29) or a show_progress (the progress block, HT-30) of Hersir's that ended well. Its other tool rows (code reading,
@@ -1633,7 +1635,7 @@ fn hand_back(st: &AppState, thread_id: &str, plan: &Plan, a: &Attempt) {
     let failed = |text: String| {
         let mut meta = meta.clone();
         meta["status"] = json!(s.status);
-        note(st, &main, &text, meta);
+        note(st, &main, &format!("{text}{}", waits_after(st, thread_id)), meta);
     };
     match s.status.as_str() {
         "succeeded" => {
@@ -1670,15 +1672,33 @@ fn hand_back(st: &AppState, thread_id: &str, plan: &Plan, a: &Attempt) {
     }
 }
 
+/// HT-45: after a Coordinator's turn that didn't answer, what the main chat's note adds when work handed on after it waits in
+/// its thread's queue: it goes with the next request, as nobody presses Send now there (`send_to_coordinator`). Empty when
+/// nothing handed on waits.
+fn waits_after(st: &AppState, thread_id: &str) -> &'static str {
+    let waits = chat::queue(&st.db, thread_id).unwrap_or_default().iter().any(|q| gizai_core::coordinator::is_handed(q.meta.as_ref()));
+    if waits { " What was handed on after it waits, and goes with the next request." } else { "" }
+}
+
+/// HT-45: a project's Coordinator can't answer now (`why`: paused, over its budget, not on Claude Code), so the messages queued
+/// in its thread `thread_id` wait there (`next_turn`): when one of them came from the main chat, a note there says so.
+fn cant_go_on(st: &AppState, thread_id: &str, why: &str) {
+    let Ok(Some(project)) = gizai_core::coordinator::thread_project(&st.db, thread_id) else { return };
+    let handed = chat::queue(&st.db, thread_id).unwrap_or_default().iter().any(|q| gizai_core::coordinator::is_handed(q.meta.as_ref()));
+    let (Ok(Some(main)), true) = (chat::main_thread_id(&st.db), handed) else { return };
+    let key = gizai_core::projects::get(&st.db, &project).map(|p| p.key).unwrap_or_default();
+    note(st, &main, &format!("{key}'s Coordinator can't answer now: {why}. What was handed on waits, and goes with the next request."),
+         json!({"kind": COORDINATOR_KIND, "project": key, "thread": thread_id, "status": "waiting"}));
+}
+
 /// HT-45: what the Coordinators answered in the main chat since your last message before this turn (`hand_back`), a line
 /// each: the session this turn resumes doesn't know of it. `earlier`: the chat before this turn's messages, in order. In
 /// square brackets like Hersir's other lines; empty with none.
 fn coordinators_meanwhile(earlier: &[ChatMessage]) -> String {
     let since = earlier.iter().rposition(|m| m.role == "user").map_or(0, |i| i + 1);
-    let lines: Vec<String> = earlier[since..].iter()
-        .filter(|m| m.role == "agent" && m.meta.as_ref().is_some_and(|v| v["kind"] == COORDINATOR_KIND))
-        .map(|m| format!("- {}'s Coordinator: {}", m.meta.as_ref().and_then(|v| v["project"].as_str()).unwrap_or("A project"),
-                         cut(m.body_md.as_deref().unwrap_or_default().trim(), ASKED_QUOTE)))
+    let lines: Vec<String> = earlier[since..].iter().filter(|m| m.role == "agent")
+        .filter_map(|m| Some(format!("- {}'s Coordinator: {}", gizai_core::coordinator::answered_in_main(m.meta.as_ref())?,
+                                     cut(m.body_md.as_deref().unwrap_or_default().trim(), ASKED_QUOTE))))
         .collect();
     if lines.is_empty() {
         return String::new();
@@ -1855,6 +1875,7 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, trusted: &Trusted) ->
          You are chatting with {you} on Hersir's Chat page. Act for them through Hersir's tools (mcp__hersir__…):\n\
          - Look things up before you change them; never invent ids. Refer to tasks by identifier (KADE-12) and to projects by key.\n\
          - Plan work as tasks for the team's agents; don't write code yourself. You may read the projects' code in your own read-only copies of it (listed below).\n\
+         - Each project has its own Coordinator, which runs its board. Hand work for one project (its cards, runs and merges) to it with hand_to_coordinator, with the request in full, then tell {you} in a sentence what you handed on and go on: its answer comes into this chat by itself, and you hear it in a line from Hersir.\n\
          - When you ask {you} to run commands, first name the folder as its path in code (in `~/Herd/shop`:), then put each command in code after the word Run, or in a sh code block. Hersir then shows Open in terminal under your answer, which opens a terminal in that folder beside the chat.\n\
          - Ask before a change that touches more than five items, or one that can't be undone.\n\
          - You can attach only files {you} names in this chat or files inside your copies of the code, and you can't give an agent bypassPermissions or unlimited shell access.\n\

@@ -1690,11 +1690,13 @@ pub fn is_decision_note(m: &ChatMessage) -> bool {
 /// waited for you.
 fn handover_entry(m: &ChatMessage) -> Option<String> {
     let body = || m.body_md.clone().unwrap_or_default().trim().to_string();
+    // HT-45: a Coordinator's answer in the main chat, and the tool calls of its blocks, are its own, not the Chief's
+    let coordinator = crate::coordinator::answered_in_main(m.meta.as_ref()).map(|key| format!("{key}'s Coordinator"));
     match m.role.as_str() {
         "user" => Some(format!("User: {}", body())),
         // HT-7: something the Chief asked, perhaps in a board check, whose session isn't this chat's
         "agent" if m.item.is_some() => m.item.as_ref().map(|i| format!("You asked the user {}: {}", i.named(), body())),
-        "agent" => Some(format!("You: {}", body())),
+        "agent" => Some(format!("{}: {}", coordinator.as_deref().unwrap_or("You"), body())),
         "system" if is_decision_note(m) => Some(format!("(Hersir: {})", body())),
         "tool" => {
             let name = m.tool_name.clone().unwrap_or_default();
@@ -1708,7 +1710,7 @@ fn handover_entry(m: &ChatMessage) -> Option<String> {
                 Some(other) => format!("its result began: {}", shorten(&other.to_string(), HANDOVER_RESULT)),
                 None => "it had no result".into(),
             };
-            Some(format!("(You called {name}{on}; {result})"))
+            Some(format!("({} called {name}{on}; {result})", coordinator.as_deref().unwrap_or("You")))
         }
         _ => None,
     }
