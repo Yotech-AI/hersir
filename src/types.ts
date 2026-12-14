@@ -37,7 +37,17 @@ export type Project = {
   devDocs?: boolean;
   /** Docs: the sections switched off on its Docs page (reference, guides, api, changelog, decisions, mcp). Empty: all on. */
   docsOff?: string[];
+  /** HT-22: its own line (Settings → Defaults → Per project); null or absent: Default, the agents' line. */
+  runsOn?: RunsOn | null;
 };
+/** HT-22: what a run starts on: a coding CLI's id (Settings → Coding CLIs, "claude_code" for the built-in Claude Code), a
+ *  model and an effort; a null model or effort is the CLI's own default. */
+export type RunsOn = { cli: string; model?: string | null; effort?: string | null };
+/** HT-22: Settings → Defaults: what the Chief, the Coordinators and the agents start on. */
+export type RunsOnDefaults = { chief: RunsOn; coordinators: RunsOn; agents: RunsOn };
+/** HT-22: the line a card's next run uses, and where it comes from (in this order: the card's own pick, the agent's own, the
+ *  project's, the agents' default). */
+export type ResolvedRunsOn = { cli: string; model: string | null; effort: string | null; from: "card" | "agent" | "project" | "default" };
 export type ProjectScreenshots = {
   on: boolean;                                                // true
   sizes: { name: string; width: number; height: number }[];   // 1–4 sizes; width 320–3840, height 320–2400;
@@ -153,6 +163,10 @@ export type Member = {
   sharesMemoryWith?: string | null;
   /** HT-44: the id of the project it is the Coordinator of; null or absent for every other agent and for people. */
   coordinatorOf?: string | null;
+  /** HT-22: Runs on, Model and Effort on "Default": it follows its default line (the chief line for the Chief, the
+   *  coordinators line for a Coordinator, else its card's project's line, else the agents' line); `adapter`, `model` and
+   *  `effort` are its own line, kept for later. */
+  runsOnDefault?: boolean;
 };
 /** A folder an agent's file tools may use besides its worktree: "read", or "change" (read and change). */
 export type AgentFolder = { path: string; access: "read" | "change" };
@@ -198,6 +212,9 @@ export type AgentInput = {
   /** The id of the agent whose memory folder it shares (that agent's group's owner when it shares one; never the Team
    *  Lead), "" for its own folder (GA-96); null/absent: its own folder for a new agent, unchanged on update. */
   sharesMemoryWith?: string | null;
+  /** HT-22: on "Default" (true) or on its own Runs on, Model and Effort (false); null/absent: Default for a new agent that
+   *  names no Runs on, model or effort, unchanged on update. */
+  runsOnDefault?: boolean | null;
 };
 /** A column's category: its name can change, the gates key off this. Deploy: merged, not deployed yet (worked by you). */
 export type StateCategory = "backlog" | "ready" | "in_progress" | "testing" | "review" | "deploy" | "done" | "cancelled";

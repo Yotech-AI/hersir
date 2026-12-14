@@ -19,9 +19,43 @@ export function toggleFold(kept: string | null, section: Fold): string {
   return (list.includes(section) ? list.filter((x) => x !== section) : [...list, section]).join(",");
 }
 
-/** The live runs of the agents the sidebar lists, together: folded Agents shows them on its heading. */
-export function liveTotal(live: { agentId: string }[], agents: { actorId: string }[]): number {
-  return live.filter((r) => agents.some((a) => a.actorId === r.agentId)).length;
+/** What Agents' heading counts, folded or not: the live card runs of the team's agents, plus one for each of their
+ *  Coordinators whose own turn runs now (HT-52), so it matches the rows. */
+export function liveTotal(live: { agentId: string }[], agents: SideAgent[], coordinators?: SideCoordinator[] | null): number {
+  const runs = live.filter((r) => agents.some((a) => a.actorId === r.agentId)).length;
+  return runs + agents.filter((a) => coordinatorOf(a, coordinators)?.working).length;
+}
+
+/** An agent of the team as Agents needs it: its id, and its project's id when it is a Coordinator (HT-44). */
+export type SideAgent = { actorId: string; coordinatorOf?: string | null };
+/** What a project's Coordinator does now (lib/coordinators' useCoordinators). */
+export type SideCoordinator = { projectId: string; working: boolean; state: string };
+/** A card as Agents reads it: who it is assigned to, its hold and where it is. */
+export type SideCard = { assigneeId?: string | null; hold?: string | null; withLead?: boolean; stateCategory: string };
+/** A row under Agents: the agent, how many things it works on now (its live card runs, and a Coordinator's own turn), and
+ *  whether something of it waits for you. */
+export type AgentRow<A extends SideAgent = SideAgent> = { agent: A; working: number; waits: boolean };
+
+const coordinatorOf = (a: SideAgent, coordinators?: SideCoordinator[] | null) =>
+  a.coordinatorOf ? (coordinators ?? []).find((c) => c.projectId === a.coordinatorOf) : undefined;
+
+/** A held card that waits for you, as Waiting for you shows it (tasks::needs_you): a hold, not with the Team Lead, not in
+ *  Done or Cancelled. */
+export const cardWaits = (t: SideCard) =>
+  !!t.hold && !t.withLead && t.stateCategory !== "done" && t.stateCategory !== "cancelled";
+
+/** HT-52: the agents Agents lists under Team, in the team's order: only the ones that work now or wait for you, and the
+ *  one whose page is open (`shownId`). Works now: a live card run of its own, or, for a Coordinator, a turn in its own
+ *  thread. Waits for you: a card assigned to it waits for you (cardWaits), or, for a Coordinator, its thread waits
+ *  (state `waits`). The Chief counts like any agent: its chat answers show on Chat. */
+export function agentRows<A extends SideAgent>(agents: A[], live: { agentId: string }[], cards: SideCard[],
+  coordinators: SideCoordinator[] | null | undefined, shownId?: string | null): AgentRow<A>[] {
+  return agents.flatMap((agent) => {
+    const c = coordinatorOf(agent, coordinators);
+    const working = live.filter((r) => r.agentId === agent.actorId).length + (c?.working ? 1 : 0);
+    const waits = c?.state === "waits" || cards.some((t) => t.assigneeId === agent.actorId && cardWaits(t));
+    return working > 0 || waits || agent.actorId === shownId ? [{ agent, working, waits }] : [];
+  });
 }
 
 function read(): string | null { try { return localStorage.getItem(FOLDED_KEY); } catch { return null; } }

@@ -18,8 +18,9 @@ fn version(c: &Connection) -> i64 {
 fn agent_rows(c: &Connection) -> Vec<(String, Option<String>, String)> {
     let cols: Vec<String> = c.prepare("SELECT name FROM pragma_table_info('agent_configs') ORDER BY cid").unwrap()
         .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap)
-        // not HT-44's 0031 column, which comes after 0027 (NULL for every agent it had: checked in the test)
-        .filter(|n: &String| n != "instructions_md" && n != "coordinator_of").collect();
+        // not HT-44's 0031 column, which comes after 0027 (NULL for every agent it had: checked in the test), nor HT-22's
+        // 0032 column, which its upgrade fills (ht22_runs_on_test checks it)
+        .filter(|n: &String| n != "instructions_md" && n != "coordinator_of" && n != "runs_on_default").collect();
     let rest = cols.iter().map(|n| format!("quote({n})")).collect::<Vec<_>>().join(" || '|' || ");
     c.prepare(&format!("SELECT actor_id, instructions_md, {rest} FROM agent_configs ORDER BY actor_id")).unwrap()
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
@@ -27,7 +28,7 @@ fn agent_rows(c: &Connection) -> Vec<(String, Option<String>, String)> {
 
 #[test]
 fn migration_0027_changes_gizai_result_to_hersir_result_in_the_agents_instructions_and_nothing_else() {
-    assert_eq!(db::SCHEMA_VERSION, 31, "0027 is GA-434's, and HT-7's 0028 and HT-11's 0029 and HT-27's 0030 and HT-44's 0031 after it");
+    assert_eq!(db::SCHEMA_VERSION, 32, "0027 is GA-434's, and HT-7's 0028 and HT-11's 0029 and HT-27's 0030 and HT-44's 0031 and HT-22's 0032 after it");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     {
@@ -54,14 +55,14 @@ fn migration_0027_changes_gizai_result_to_hersir_result_in_the_agents_instructio
         c.execute("UPDATE agent_configs SET instructions_md = ?2 WHERE actor_id = ?1", rusqlite::params![id, text]).unwrap();
     }
     // (and without HT-7's 0028 after it: five columns and an index; nor HT-11's 0029: a table, its index and triggers, five columns)
-    c.execute_batch("DROP TRIGGER coordinator_not_deleted; DROP TRIGGER coordinator_not_removed; DROP TRIGGER coordinator_member_stays; DROP TRIGGER coordinator_member_not_removed; DROP TRIGGER coordinator_keeps_role; DROP TRIGGER coordinator_keeps_project; DROP TRIGGER coordinator_on_no_column; DROP INDEX agent_configs_coordinator; DROP INDEX chat_threads_coordinator; ALTER TABLE agent_configs DROP COLUMN coordinator_of; ALTER TABLE chat_threads DROP COLUMN coordinator_of; DROP TRIGGER chat_search_added; DROP TRIGGER chat_search_changed; DROP TRIGGER chat_search_gone; DROP TABLE chat_search; DROP TRIGGER task_search_added; DROP TRIGGER task_search_changed; DROP TRIGGER task_search_gone; DROP TABLE task_search; DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; PRAGMA user_version = 26;").unwrap();
+    c.execute_batch("ALTER TABLE agent_configs DROP COLUMN runs_on_default; ALTER TABLE tasks DROP COLUMN runs_on_json; ALTER TABLE projects DROP COLUMN runs_on_json; DROP TRIGGER coordinator_not_deleted; DROP TRIGGER coordinator_not_removed; DROP TRIGGER coordinator_member_stays; DROP TRIGGER coordinator_member_not_removed; DROP TRIGGER coordinator_keeps_role; DROP TRIGGER coordinator_keeps_project; DROP TRIGGER coordinator_on_no_column; DROP INDEX agent_configs_coordinator; DROP INDEX chat_threads_coordinator; ALTER TABLE agent_configs DROP COLUMN coordinator_of; ALTER TABLE chat_threads DROP COLUMN coordinator_of; DROP TRIGGER chat_search_added; DROP TRIGGER chat_search_changed; DROP TRIGGER chat_search_gone; DROP TABLE chat_search; DROP TRIGGER task_search_added; DROP TRIGGER task_search_changed; DROP TRIGGER task_search_gone; DROP TABLE task_search; DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; PRAGMA user_version = 26;").unwrap();
     let before = agent_rows(&c);
     drop(c);
 
     let db = Db::open(&path).unwrap();
     drop(db);
     let c = Connection::open(&path).unwrap();
-    assert_eq!(version(&c), 31);
+    assert_eq!(version(&c), 32);
     let after = agent_rows(&c);
     assert_eq!(after.len(), before.len());
     let linked: i64 = c.query_row("SELECT count(*) FROM agent_configs WHERE coordinator_of IS NOT NULL", [], |r| r.get(0)).unwrap();
@@ -77,9 +78,9 @@ fn migration_0027_changes_gizai_result_to_hersir_result_in_the_agents_instructio
     assert_eq!(chief.as_deref(), Some("You are the Chief in Gizai's Software team.\nEnd with:\nHERSIR_RESULT: {\"outcome\":\"<outcome>\"}\nA HERSIR_RESULT line, always. \
               gizai_result, Gizai_Result and gizai: links stay as they are."), "the Chief's: only GIZAI_RESULT changed, words that look alike stay");
     assert!(after.iter().any(|(_, t, _)| t.is_none()), "instructions that weren't there stay away");
-    // the schema 26 database is backed up first, as hersir-before-v31-<time>.db, as it was
+    // the schema 26 database is backed up first, as hersir-before-v32-<time>.db, as it was
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v31-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v32-"), "{snaps:?}");
     let backup = Connection::open(&snaps[0]).unwrap();
     assert_eq!((version(&backup), agent_rows(&backup)), (26, before));
     drop(backup);

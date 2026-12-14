@@ -6,8 +6,8 @@
 // HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
 // the pill with their count and up and down (components/chat/WaitingForYou.tsx).
 // HT-39: while the Chief answers, under the last message Hersir's mark and "The Chief is answering", quiet, with no pulse.
-// HT-48: while a project's Coordinator works on a request the Chief handed on, a line the same way under the Chief's answer:
-// "HT Coordinator is working…". It goes when the Coordinator's turn ends, as its answer comes in.
+// HT-55: a Coordinator at work on what the Chief handed on has no line here (it made the Chief look stuck): its answer comes in
+// by itself when it is done (HT-45), its own conversation shows it working, and so do the side panel and the status bar.
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Paperclip, Pencil, Plus, Square, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -34,7 +34,6 @@ import { WaitingForYou, WaitingPill } from "./WaitingForYou";
 import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
 import { useChat } from "./useChat";
-import { handedWork, useCoordinators, workingLine } from "../../lib/coordinators";
 import { SHOW_MESSAGE_EVENT } from "../../lib/palette";
 import { clearTyped, peekTyped } from "../../lib/askChief";
 import { useWorkspace } from "../../lib/hosts";
@@ -258,8 +257,6 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   // HT-12: everything that waits for you, at the end of the chat you write in (not an earlier one)
   const waitingList = useWaiting(!readOnly && !!threadId);
   const waits = readOnly || !threadId ? [] : waitingList ?? [];
-  // HT-48: the Coordinators working on what the Chief handed on from here (not in an earlier chat)
-  const handed = handedWork(useCoordinators(!readOnly && !!threadId));
   // HT-7: what the next message answers. Once it has its answer (from here or another device) or is dismissed, it is gone.
   // HT-45: or what a project's Coordinator asked in its own thread, which Waiting for you lists here: the answer goes there.
   // What the Chief asked is known in the chat you write in too, so a ready answer to a Coordinator's question below isn't
@@ -311,7 +308,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     if (!s) return;
     if (pinned.current) s.scrollTop = s.scrollHeight;
     seen.current = s.scrollHeight;
-  }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, waits.length, handed.length]);
+  }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, waits.length]);
   // HT-39: at the end, it stays there while what is in the chat changes height after the render, as groups are measured
   // (the answer's row with Copy and the time, the cards and blocks that load).
   const content = useRef<HTMLDivElement>(null);
@@ -679,10 +676,6 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
           {working && last?.side !== "agent" && (
             <MessageGroup g={{ side: "agent", key: "live", at: Date.now(), author: agent.name, items: [] }} agentRole={agent.roleKey} live={liveBits} />
           )}
-          {handed.map((c) => (
-            <div key={c.projectId} className="chat-working coord-working" role="status">
-              <span className="chat-working-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} />{workingLine(c.key)}</div>
-          ))}
           {callsUnder("")}
           {queueBits}
           <WaitingForYou list={waits} step={waitAt} you={youId} onAnswer={answerItem} />

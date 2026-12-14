@@ -54,7 +54,10 @@ export type AgentDraft = { name: string; role: string; model: string; instructio
   /** Use memory: its runs get a Memory section and its learned lines are kept. */
   memory: boolean;
   /** Shares memory with (GA-96): the id of the agent whose memory folder it shares, "" for its own folder. */
-  memoryWith: string };
+  memoryWith: string;
+  /** HT-22: Runs on, Model and Effort on "Default" (Settings → Defaults), which new agents start with; `cli`, `model` and
+   *  `effort` are then its own line, kept for later. */
+  runsOnDefault: boolean };
 
 export function draftFrom(m?: Member | null, preset?: AgentPreset): AgentDraft {
   return {
@@ -67,6 +70,7 @@ export function draftFrom(m?: Member | null, preset?: AgentPreset): AgentDraft {
     cliTools: cliToolsFrom(m?.cliTools),
     memory: m?.useMemory !== false,
     memoryWith: m?.sharesMemoryWith ?? "",
+    runsOnDefault: m ? !!m.runsOnDefault : true,
   };
 }
 
@@ -88,6 +92,7 @@ export function inputFrom(d: AgentDraft): AgentInput {
     useMemory: d.memory,
     // The Team Lead (the lead role or Chat) keeps its own notes: it shares no folder.
     sharesMemoryWith: isLeadDraft(d) ? "" : d.memoryWith,
+    runsOnDefault: d.runsOnDefault,
   };
 }
 

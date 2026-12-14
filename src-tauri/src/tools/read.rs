@@ -341,9 +341,16 @@ fn task_fields(cx: &Cx, t: &Task, max_run: i64, now: i64) -> Result<Value, Strin
 
 fn agent_json(cx: &Cx, m: &team::Member, live: &[crate::runs::LiveRun]) -> Value {
     let spent = runs::agent_spend_since(cx.db(), &m.actor_id, runs::month_start_ms(ids::now_ms())).unwrap_or(0);
+    // HT-22: on Default, the model and effort of its default line (Settings → Defaults; a card's project may have its own)
+    let line = gizai_core::runs_on::agent_line(cx.db(), m, None).ok();
+    let (model, effort) = match line.as_ref().filter(|_| m.runs_on_default) {
+        Some(l) => (l.model.clone(), l.effort.clone()),
+        None => (m.model.clone(), m.effort.clone()),
+    };
     let mut v = json!({
         "id": m.actor_id, "name": m.name, "role": m.role_key, "title": m.title, "status": m.status,
-        "columns": gizai_core::columns::of_agent(cx.db(), &m.actor_id).unwrap_or_default(), "model": m.model, "effort": m.effort, "cards_at_once": m.max_runs, "chat": m.chat_enabled,
+        "columns": gizai_core::columns::of_agent(cx.db(), &m.actor_id).unwrap_or_default(), "model": model, "effort": effort, "cards_at_once": m.max_runs, "chat": m.chat_enabled,
+        "runs_on_default": m.runs_on_default,
         "working": live.iter().any(|r| r.agent_id == m.actor_id),
         "spent_this_month_usd": usd(spent), "monthly_budget_usd": m.budget_usd_micros.map(usd),
         "board_check_minutes": m.board_check_minutes, "board_check_paused": m.board_check_paused,

@@ -34,6 +34,8 @@ vi.mock("../api", async (orig) => {
   // each list the sidebar loads names itself, so the replaced useData hands back its fixture at once
   const as = (key: string) => () => { state.calls.push(key); const p = { key, catch: () => p }; return p; };
   return { ...(await orig<object>()), listProjects: as("projects"), listTasks: as("tasks"), getTeam: as("team"), memoryNotes: as("notes"), listChatThreads: as("threads"),
+    // HT-52: the Coordinators' states, which Agents reads (lib/coordinators' useCoordinators); none here
+    coordinators: as("coordinators"),
     remoteDisconnectAll: () => { state.calls.push("remoteDisconnectAll"); return Promise.resolve(); } };
 });
 vi.mock("../lib/useData", () => ({

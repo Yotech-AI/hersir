@@ -52,6 +52,8 @@ vi.mock("../components/BackupSettings", () => ({ BackupSettings: stub("Backups")
 vi.mock("../components/GithubSettings", () => ({ GithubSettings: stub("GitHub") }));
 vi.mock("../components/BitbucketSettings", () => ({ BitbucketSettings: stub("Bitbucket") }));
 vi.mock("../components/CliSettings", () => ({ CliSettings: () => <i>the CLI list</i> }));
+// HT-22: Settings → Agents and runs → Defaults keeps its own state; DefaultsSettings.test.tsx tests it
+vi.mock("../components/DefaultsSettings", () => ({ DefaultsSettings: stub("Defaults") }));
 // GA-340: Claude Desktop keeps its own state; ClaudeDesktopSettings.test.tsx tests it. HT-20: it is on General, as the MCP
 // servers tab is gone
 vi.mock("../components/ClaudeDesktopSettings", () => ({ ClaudeDesktopSettings: () => <i>the Claude Desktop section</i> }));
@@ -200,9 +202,9 @@ describe("what each tab has", () => {
     expect(sections(of("Notifications"))).toEqual(["Notifications"]);
     expect(of("Notifications").match(/type="checkbox"/g)?.length).toBe(4);
   });
-  it("Agents and runs: Coding CLIs (the Claude Code program and the CLI list), then Runs with its limits and Pause all agents", () => {
+  it("Agents and runs: Coding CLIs (the Claude Code program and the CLI list), then Defaults (HT-22), then Runs with its limits and Pause all agents", () => {
     const a = of("Agents and runs");
-    expect(sections(a)).toEqual(["Coding CLIs", "Runs"]);
+    expect(sections(a)).toEqual(["Coding CLIs", "Defaults", "Runs"]);
     for (const id of ["s-bin", "s-max", "s-usd"]) expect(a).toContain(`id="${id}"`);
     const t = text(a);
     for (const s of ["the CLI list", "Runs at once", "Pause all agents"]) expect(t).toContain(s);
@@ -234,7 +236,7 @@ describe("what each tab has", () => {
   });
   it("every section is on exactly one tab", () => {
     const all = sections(html);
-    expect(all).toEqual(["Quit", "Updates", "Editor folders", "Claude Desktop", "Data", "Backups", "Font", "Text size", "Theme and density", "Background", "Notifications", "Coding CLIs", "Runs", "GitHub", "Bitbucket", "Hersir Cloud", "Use from other devices"]);
+    expect(all).toEqual(["Quit", "Updates", "Editor folders", "Claude Desktop", "Data", "Backups", "Font", "Text size", "Theme and density", "Background", "Notifications", "Coding CLIs", "Defaults", "Runs", "GitHub", "Bitbucket", "Hersir Cloud", "Use from other devices"]);
   });
 });
 

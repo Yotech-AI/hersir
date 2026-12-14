@@ -183,12 +183,16 @@ fn seed_in(w: &Writer, you_name: &str) -> Result<SeedIds> {
     Ok(SeedIds { org_id, you_id, team_id })
 }
 
-/// The five agents of a new install (see `ensure_seed_with_agents`), reporting to you.
+/// The five agents of a new install (see `ensure_seed_with_agents`), reporting to you. HT-22: on Default, with the lines of
+/// Settings → Defaults set to what they run on: the agents' line on Codex when it was found, the Chief's and the
+/// Coordinators' on Claude Code.
 fn add_default_agents(w: &Writer, ids: &SeedIds, codex: Option<Cli>) -> Result<()> {
     let codex = match codex {
         Some(cli) => crate::clis::save_in(w, vec![cli])?.into_iter().next(),
         None => None,
     };
+    let agents = codex.as_ref().map(|c| crate::runs_on::RunsOn { cli: c.id.clone(), ..Default::default() }).unwrap_or_else(crate::runs_on::RunsOn::builtin);
+    crate::settings::set_in(w, crate::runs_on::KEY, &crate::runs_on::Defaults { agents, ..Default::default() })?;
     for (name, role) in DEFAULT_AGENTS {
         // Chat runs only on Claude Code: the Chief stays there.
         let cli = match &codex {
@@ -198,7 +202,7 @@ fn add_default_agents(w: &Writer, ids: &SeedIds, codex: Option<Cli>) -> Result<(
         // HT-21: no permission mode and no allowed commands: Hersir has no tool rules of its own
         crate::team::add_agent_in(w, &ids.you_id, &ids.team_id, cli, AgentInput {
             name: name.into(), role_key: role.into(), instructions_md: Some(role_template(role)),
-            chat_enabled: (role == "lead").then_some(true), max_runs: Some(1),
+            chat_enabled: (role == "lead").then_some(true), max_runs: Some(1), runs_on_default: Some(true),
             ..Default::default()
         })?;
     }

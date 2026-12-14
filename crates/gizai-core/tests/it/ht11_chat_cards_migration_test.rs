@@ -26,6 +26,9 @@ const UNDO_0029: &str = "DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_card
 /// Undoes HT-27's 0030: no search indexes (chat_search, task_search) and none of their triggers.
 const UNDO_0030: &str = "DROP TRIGGER chat_search_added; DROP TRIGGER chat_search_changed; DROP TRIGGER chat_search_gone; DROP TABLE chat_search; DROP TRIGGER task_search_added; DROP TRIGGER task_search_changed; DROP TRIGGER task_search_gone; DROP TABLE task_search;";
 
+/// Undoes HT-22's 0032: no runs_on_json on projects and cards, no runs_on_default on agents.
+const UNDO_0032: &str = "ALTER TABLE agent_configs DROP COLUMN runs_on_default; ALTER TABLE tasks DROP COLUMN runs_on_json; ALTER TABLE projects DROP COLUMN runs_on_json;";
+
 /// Undoes HT-44's 0031: no Coordinator links on agents and chats, their indexes and none of their triggers.
 const UNDO_0031: &str = "DROP TRIGGER coordinator_not_deleted; DROP TRIGGER coordinator_not_removed; DROP TRIGGER coordinator_member_stays; DROP TRIGGER coordinator_member_not_removed; DROP TRIGGER coordinator_keeps_role; DROP TRIGGER coordinator_keeps_project; DROP TRIGGER coordinator_on_no_column; DROP INDEX agent_configs_coordinator; DROP INDEX chat_threads_coordinator; ALTER TABLE agent_configs DROP COLUMN coordinator_of; ALTER TABLE chat_threads DROP COLUMN coordinator_of;";
 
@@ -47,7 +50,7 @@ fn v28_db(path: &Path) -> Connection {
         include_str!("../../migrations/0026_remote.sql"), include_str!("../../migrations/0027_hersir_result.sql"),
         include_str!("../../migrations/0028_waiting_items.sql"),
     ];
-    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 3, "three schema steps back (HT-11's 0029, and HT-27's 0030 and HT-44's 0031 after it)");
+    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 4, "four schema steps back (HT-11's 0029, and HT-27's 0030 and HT-44's 0031 and HT-22's 0032 after it)");
     let mut c = Connection::open(path).unwrap();
     c.pragma_update(None, "foreign_keys", "OFF").unwrap();
     Migrations::new(all.iter().map(|sql| M::up(sql)).collect()).to_latest(&mut c).unwrap();
@@ -149,7 +152,7 @@ fn scanned_links(db: &Db, thread: &str) -> Vec<String> {
 
 #[test]
 fn a_schema_28_database_gets_its_chats_cards_and_session_ends_after_a_backup_and_pages_show_what_they_showed() {
-    assert_eq!(db::SCHEMA_VERSION, 31, "0029 is HT-11's");
+    assert_eq!(db::SCHEMA_VERSION, 32, "0029 is HT-11's");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     // a chat as HT-10's Hersir leaves it, written through the API
@@ -199,11 +202,11 @@ fn a_schema_28_database_gets_its_chats_cards_and_session_ends_after_a_backup_and
     assert_eq!(ids(&page_before.held), [made.clone(), moved.clone()]);
     assert_eq!(other_page_before.linked_cards, ["GA-99"]);
 
-    // three steps back (HT-44's 0031, HT-27's 0030, then 0029), to the database HT-10's Hersir leaves (schema 28)
+    // four steps back (HT-22's 0032, HT-44's 0031, HT-27's 0030, then 0029), to the database HT-10's Hersir leaves (schema 28)
     let c = Connection::open(&path).unwrap();
     let thread: String = c.query_row("SELECT thread_id FROM chat_messages WHERE id = ?1", [&links], |r| r.get(0)).unwrap();
     let other: String = c.query_row("SELECT thread_id FROM chat_messages WHERE id = ?1", [&other_msg], |r| r.get(0)).unwrap();
-    c.execute_batch(&format!("{UNDO_0031} {UNDO_0030} {UNDO_0029} PRAGMA user_version = 28;")).unwrap();
+    c.execute_batch(&format!("{UNDO_0032} {UNDO_0031} {UNDO_0030} {UNDO_0029} PRAGMA user_version = 28;")).unwrap();
     let genuine_dir = tempfile::tempdir().unwrap();
     let genuine = v28_db(&genuine_dir.path().join("gizai.db"));
     assert_eq!(schema(&c), schema(&genuine), "the step back is exactly schema 28 (migrations 0001..0028)");
@@ -217,7 +220,7 @@ fn a_schema_28_database_gets_its_chats_cards_and_session_ends_after_a_backup_and
             .query_map([&thread, &other], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
         Ok((version(c), chat_cards(c), sessions))
     }).unwrap();
-    assert_eq!(v, 31);
+    assert_eq!(v, 32);
     let link = |card: &str, m: &str| (thread.clone(), card.to_string(), m.to_string(), "link".to_string());
     let hold = |card: &str, m: &str| (thread.clone(), card.to_string(), m.to_string(), "hold".to_string());
     assert_eq!(rows, vec![
@@ -238,7 +241,7 @@ fn a_schema_28_database_gets_its_chats_cards_and_session_ends_after_a_backup_and
 
     // the backup is the schema 28 database
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v31-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v32-"), "{snaps:?}");
     let backup = Connection::open(&snaps[0]).unwrap();
     assert_eq!((version(&backup), schema(&backup)), (28, before_28));
 
@@ -246,7 +249,7 @@ fn a_schema_28_database_gets_its_chats_cards_and_session_ends_after_a_backup_and
     let schema_29 = db.read(|c| Ok(schema(c))).unwrap();
     drop(db);
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.read(|c| Ok((version(c), schema(c), chat_cards(c)))).unwrap(), (31, schema_29, rows));
+    assert_eq!(db.read(|c| Ok((version(c), schema(c), chat_cards(c)))).unwrap(), (32, schema_29, rows));
     assert_eq!(std::fs::read_dir(dir.path().join("backups")).unwrap().count(), 1, "no new backup");
 }
 
@@ -256,7 +259,7 @@ fn a_schema_28_database_without_chats_opens_with_chat_cards_empty() {
     let path = dir.path().join("gizai.db");
     drop(v28_db(&path));
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.read(|c| Ok((version(c), chat_cards(c).len()))).unwrap(), (31, 0));
+    assert_eq!(db.read(|c| Ok((version(c), chat_cards(c).len()))).unwrap(), (32, 0));
 }
 
 // ---- kept on write ----

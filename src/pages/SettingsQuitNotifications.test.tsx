@@ -47,6 +47,8 @@ vi.mock("../components/EditorFoldersSetting", () => ({ EditorFoldersSetting: () 
 // GA-217: Backups keeps its own state (BackupSettings.test.tsx)
 vi.mock("../components/BackupSettings", () => ({ BackupSettings: () => null }));
 vi.mock("../components/CliSettings", () => ({ CliSettings: () => null }));
+// HT-22: Settings → Defaults keeps its own state; DefaultsSettings.test.tsx tests it
+vi.mock("../components/DefaultsSettings", () => ({ DefaultsSettings: () => null }));
 vi.mock("../components/GithubSettings", () => ({ GithubSettings: () => null }));
 vi.mock("../components/BitbucketSettings", () => ({ BitbucketSettings: () => null }));
 vi.mock("../components/McpSettings", () => ({ McpSettings: () => null }));

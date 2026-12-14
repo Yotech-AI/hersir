@@ -248,7 +248,7 @@ async fn starting_and_ending_a_run_changes_the_chip() {
     let repo = git_repo(tmp.path());
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let agent = tasks::get(&st.db, &task).unwrap().assignee_id.expect("the card's agent");
-    st.db.write(None, |w| { w.conn().execute("UPDATE agent_configs SET model='claude-opus-5-5', effort='high' WHERE actor_id=?1", [&agent])?; Ok(()) }).unwrap();
+    st.db.write(None, |w| { w.conn().execute("UPDATE agent_configs SET model='claude-opus-5-5', effort='high', runs_on_default=0 WHERE actor_id=?1", [&agent])?; Ok(()) }).unwrap();
     tasks::update(&st.db, &st.you_id, &task, TaskPatch { description_md: Some("FAKE_HANG".into()), ..Default::default() }).unwrap();
     let before = status_bar(&st).unwrap();
     assert_eq!(order(&before), [("Kade".to_string(), "idle".to_string())]);
