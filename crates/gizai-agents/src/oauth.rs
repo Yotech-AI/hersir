@@ -342,8 +342,9 @@ fn register(d: &Discovery, redirect_uri: &str) -> Result<String, String> {
     let answer = post_json(url, &body)?;
     let host = host_of(url);
     if !answer.ok() {
+        // HT-20: no MCP server setting is left to point at (Hersir keeps no servers); only the client id helps
         let hint = if matches!(answer.status, 401 | 403) {
-            ": set Who signs in to Claude Code (Edit), or enter a client id for Hersir from the service's settings"
+            ": Hersir needs a client id from the service's settings"
         } else {
             ""
         };
