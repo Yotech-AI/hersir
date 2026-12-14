@@ -5,7 +5,8 @@
 // answers. Under the box a quiet row with the tips and Runs on (the coding CLI the chat's answers run on).
 // HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
 // the pill with their count and up and down (components/chat/WaitingForYou.tsx).
-// HT-39: while the Chief answers, under the last message Hersir's mark and "The Chief is answering", quiet, with no pulse.
+// HT-39: while the Chief answers, under the last message Hersir's mark and a quiet line, with no pulse. HT-61: the line says what
+// the Chief does and for how long ("Thinking · 12 s"), and once it had more than one step the whole answer's time (StepWords).
 // HT-55: a Coordinator at work on what the Chief handed on has no line here (it made the Chief look stuck): its answer comes in
 // by itself when it is done (HT-45), its own conversation shows it working, and so do the side panel and the status bar.
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -34,6 +35,7 @@ import { WaitingForYou, WaitingPill } from "./WaitingForYou";
 import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
 import { useChat } from "./useChat";
+import { StepWords } from "./StepWords";
 import { SHOW_MESSAGE_EVENT } from "../../lib/palette";
 import { clearTyped, peekTyped } from "../../lib/askChief";
 import { useWorkspace } from "../../lib/hosts";
@@ -247,7 +249,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   readOnly?: boolean; earlier?: boolean;
 }) {
   const { messages, draft, tool, working, queue, error, setWorking, pending: calls, hasEarlier, showEarlier, loadingEarlier, linkedCards: linked,
-    held: holds, loaded } = useChat(threadId);
+    held: holds, loaded, step } = useChat(threadId);
   // GA-102: the Team Lead's calls that wait for your approval in this chat, each under the answer that tried it.
   const waitingCalls = useMemo(() => (calls ?? []).filter((a) => a.threadId === threadId), [calls, threadId]);
   // GA-312: the cards this chat's answers put on the waiting-for-OK hold, and of those, the ones on it now (kept live).
@@ -586,7 +588,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   const liveBits = working ? (
     <>
       {draft && <div className="chat-msg agent draft"><MarkdownView md={draft} /><span className="caret" aria-hidden /></div>}
-      <div className="chat-working" role="status"><span className="chat-working-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} />The Chief is answering</div>
+      <div className="chat-working" role="status"><span className="chat-working-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} /><StepWords live={step} /></div>
     </>
   ) : null;
 

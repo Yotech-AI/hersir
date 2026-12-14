@@ -2,8 +2,8 @@
 // coordinator, by the project's key: lib/chatSide's openCoordinatorTab). It opens from the head over the Coordinator's answer
 // in the main chat and from Open on its line in the Projects tab.
 // - Its own thread's messages and tool rows, as the chat shows them (MessageGroup): the Chief's hand-overs ("From the
-//   Chief:"), your messages, its answers with their tool rows and blocks; while it works, what it writes and "HT Coordinator
-//   is working…" under it.
+//   Chief:"), your messages, its answers with their tool rows and blocks; while it works, what it writes and under it the
+//   line the Chief's answer has (HT-61): what it does and for how long ("Thinking · 12 s").
 // - A text box: what you write goes to that Coordinator directly (messageCoordinator), and its answer stays in this thread,
 //   not in the main chat (HT-45). While it works, your message waits in its queue and goes when that turn is done.
 // - Stop, while it works: it stops its turn (stopChat on its thread).
@@ -11,13 +11,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, MessagesSquare, Square, X } from "lucide-react";
 import { messageCoordinator, stopChat } from "../../api";
 import { groupMessages } from "../../lib/chat";
-import { coordinatorName, useCoordinators, workingLine } from "../../lib/coordinators";
+import { coordinatorName, useCoordinators } from "../../lib/coordinators";
 import { stepTab } from "../../lib/editor";
 import { showSideTab, tabKey } from "../../lib/chatSide";
 import { MarkdownEditor, type EditorHandle } from "../MarkdownEditor";
 import { MarkdownView } from "../MarkdownView";
 import { MessageGroup, UserBubble } from "./ChatMessage";
 import { useChat } from "./useChat";
+import { StepWords } from "./StepWords";
 import mark from "../../assets/hersir-mark.svg?raw";
 
 const why = (e: unknown) => String(e).replace(/^Error:\s*/, "");
@@ -54,7 +55,7 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
   const list = useCoordinators();
   const c = list?.find((x) => x.key === projectKey) ?? null;
   const threadId = c?.threadId ?? null;
-  const { messages, draft, working, queue, error, setWorking, hasEarlier, showEarlier, loadingEarlier, loaded } = useChat(threadId);
+  const { messages, draft, working, queue, error, setWorking, hasEarlier, showEarlier, loadingEarlier, loaded, step } = useChat(threadId);
   const groups = useMemo(() => groupMessages(messages), [messages]);
   const name = coordinatorName(projectKey);
   const [text, setText] = useState("");
@@ -101,7 +102,7 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
   const liveBits = working ? (
     <>
       {draft && <div className="chat-msg agent draft"><MarkdownView md={draft} /><span className="caret" aria-hidden /></div>}
-      <div className="chat-working" role="status"><span className="chat-working-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} />{workingLine(projectKey)}</div>
+      <div className="chat-working" role="status"><span className="chat-working-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} /><StepWords live={step} /></div>
     </>
   ) : null;
   // a project that is archived (or gone) has no Coordinator that takes work: its conversation can't be written in
