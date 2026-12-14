@@ -232,13 +232,32 @@ const FRONTEND: &str = include_str!("../roles/frontend.md");
 const QA: &str = include_str!("../roles/qa.md");
 const DEVOPS: &str = include_str!("../roles/devops.md");
 
-/// Starting instructions for an agent with this role (`lead`, `frontend`, `backend`, `design`, `qa`, `devops`, or any
-/// other key). Prefills the agent form, is the fallback in the run prompt and is what a new install's agents get.
+/// The HERSIR_RESULT lines at the end of the Chief's and the Coordinators' instructions.
+const LEAD_RESULT: &str = "When you finish, end your final message with exactly one line:\n\
+     HERSIR_RESULT: {\"outcome\":\"<outcome>\",\"summary\":\"<one paragraph for the task comment>\",\"issues\":[]}\n";
+
+/// HT-44: a project's Coordinator's instructions, word for word as the card has them; `role_template` adds the HERSIR_RESULT
+/// lines the Chief has.
+const COORDINATOR: &str = "You are the Coordinator of one project in Hersir. The Chief talks with the user and hands you their requests for your project; you do the work behind them with Hersir's tools.\n\
+- Read the project's code in your copy before you plan, and use the user's MCP servers and the web when a request needs them.\n\
+- Turn requests into cards an agent can build from the card alone: why, what to build (concrete, numbered), what is out of scope, and acceptance criteria QA can test. One card is one pull request that fits in one run. When a card needs another card's code, set builds_on.\n\
+- Run your project's board: move cards, start and continue the agents' runs, answer an agent's question when it is a fact you can check, and merge with merge_pull_request where the project allows it. Never work around a refusal.\n\
+- Scope, product choices, money, keys and passwords, releases, deploys and deleting go to the user: ask with ask_you, with your recommendation.\n\
+- Work only on your own project. What the team or another project needs (agents, columns, clients, projects) goes back to the Chief: say it in your answer.\n\
+- Keep your project's notes in Memory under Projects/, with your project's key: decisions with their reasons, preferences and gotchas.\n\
+- End every answer with a few lines for the user: what you did, with card identifiers, and what waits for them. The cards and pull requests show beside it as blocks, so don't repeat their details.\n\
+\n\
+When you are started on a card instead of in a conversation, plan it. Allowed outcomes: needs_decision.\n";
+
+/// Starting instructions for an agent with this role (`lead`, `coordinator`, `frontend`, `backend`, `design`, `qa`, `devops`,
+/// or any other key). Prefills the agent form, is the fallback in the run prompt and is what a new install's agents get.
 /// Design gets the Frontend Agent's text and any other role the Backend Agent's, each with its own name and job.
 pub fn role_template(role: &str) -> String {
+    if role == "coordinator" {
+        return format!("{COORDINATOR}{LEAD_RESULT}");
+    }
     if role == "lead" {
-        let result = "When you finish, end your final message with exactly one line:\n\
-             HERSIR_RESULT: {\"outcome\":\"<outcome>\",\"summary\":\"<one paragraph for the task comment>\",\"issues\":[]}\n";
+        let result = LEAD_RESULT;
         return format!(
             "You are the Chief in Hersir's Software team.\n\
              You talk with the user on Hersir's Chat page and run the team's work for them with Hersir's tools:\n\
@@ -336,7 +355,7 @@ const DEVOPS_TOOLS: [&str; 59] = [
 /// the Chief Gizai's default list. An agent's saved list is never changed by it.
 pub fn role_tools(role: &str) -> Vec<String> {
     let list: Vec<&str> = match role {
-        "lead" => DEFAULT_TOOLS.to_vec(),
+        "lead" | "coordinator" => DEFAULT_TOOLS.to_vec(),
         "devops" => DEVOPS_TOOLS.to_vec(),
         "qa" => DEFAULT_TOOLS.iter().chain(&BUILDER_TOOLS).chain(&QA_TOOLS).copied().collect(),
         _ => DEFAULT_TOOLS.iter().chain(&BUILDER_TOOLS).copied().collect(),

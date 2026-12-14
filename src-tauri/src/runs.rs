@@ -1254,6 +1254,12 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
                                                 agent.name, spent as f64 / 1e6, budget as f64 / 1e6)));
         }
     }
+    // HT-44: a Coordinator whose project is archived takes no more work
+    if let Some(p) = agent.coordinator_of.as_deref()
+        && !gizai_core::coordinator::takes_work(&st.db, p).unwrap_or(false)
+    {
+        return Err(StartError::Card(format!("{} takes no more work: its project is archived", agent.name)));
+    }
     let cli = crate::clis::of_agent(st, agent.adapter.as_deref()).map_err(StartError::Card)?;
     // The agent may have moved to another CLI since the run being continued: its session isn't there.
     if let Some(r) = resume.as_ref().filter(|r| r.cli.id != cli.id) {
@@ -1513,7 +1519,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         notes.push(n);
     }
     // Docs: a builder's run in a project whose Docs page keeps a changelog is asked for the card's line
-    let changelog = project.dev_docs && !project.docs_off.iter().any(|s| s == "changelog") && !["lead", "qa", "devops"].contains(&role.as_str());
+    let changelog = project.dev_docs && !project.docs_off.iter().any(|s| s == "changelog") && !["lead", "coordinator", "qa", "devops"].contains(&role.as_str());
     let base_prompt = prompt::with_rules(&prompt::with_changelog(&prompt::with_screenshots(&match &resume {
         Some(Resume { nudge: true, .. }) => prompt::nudge_prompt(Some(limits)),
         Some(Resume { answer: Some(a), .. }) => prompt::answered_prompt_with(a, note.as_ref(), Some(limits)),

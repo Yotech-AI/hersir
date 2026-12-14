@@ -365,7 +365,7 @@ fn last_written_thread(c: &rusqlite::Connection) -> Result<Option<String>> {
            JOIN (SELECT thread_id, created_at, meta_json FROM chat_messages WHERE role = 'user' AND deleted_at IS NULL
                  UNION ALL
                  SELECT thread_id, created_at, meta_json FROM chat_queue) m ON m.thread_id = t.id
-          WHERE t.deleted_at IS NULL AND t.kind IS NULL
+          WHERE t.deleted_at IS NULL AND t.kind IS NULL AND t.coordinator_of IS NULL
             AND json_extract(m.meta_json, '$.from') IS NOT ?1
           ORDER BY m.created_at DESC, t.rowid DESC LIMIT 1",
         [CLAUDE_DESKTOP], |r| r.get(0)).optional()?)
@@ -496,8 +496,9 @@ pub fn recent_threads(db: &Db, limit: usize) -> Result<Vec<ChatThread>> {
     threads(db, Some(limit))
 }
 
+/// HT-44: a Coordinator's own thread is never among them (`coordinator::thread`).
 fn threads(db: &Db, limit: Option<usize>) -> Result<Vec<ChatThread>> {
-    threads_where(db, "1", limit)
+    threads_where(db, "coordinator_of IS NULL", limit)
 }
 
 /// The chats for which `filter` (SQL on `chat_threads`) holds, newest activity first, at most `limit`.
@@ -549,7 +550,8 @@ pub fn search_threads(db: &Db, query: &str) -> Result<Vec<ThreadHit>> {
              LEFT JOIN (SELECT thread_id, MAX(rowid) AS message_rowid FROM chat_messages
                         WHERE deleted_at IS NULL AND role IN ('user', 'agent') AND body_md LIKE ?1 ESCAPE '\\' GROUP BY thread_id) hit
                ON hit.thread_id = chat_threads.id
-             WHERE chat_threads.deleted_at IS NULL AND (COALESCE(title, 'New chat') LIKE ?1 ESCAPE '\\' OR hit.message_rowid IS NOT NULL)
+             WHERE chat_threads.deleted_at IS NULL AND chat_threads.coordinator_of IS NULL
+               AND (COALESCE(title, 'New chat') LIKE ?1 ESCAPE '\\' OR hit.message_rowid IS NOT NULL)
              ORDER BY chat_threads.updated_at DESC, chat_threads.rowid DESC"))?;
         let found = st.query_map([&pattern], |r| Ok((thread_row(r)?, r.get::<_, Option<i64>>(THREAD_COL_COUNT)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let (threads, rowids): (Vec<_>, Vec<_>) = found.into_iter().unzip();
@@ -792,7 +794,8 @@ fn items_in(c: &rusqlite::Connection, filter: &str, params: &[&dyn rusqlite::ToS
 
 /// HT-7: what the Chief asked you that still waits for you, the newest first.
 pub fn waiting_items(db: &Db) -> Result<Vec<ChatItem>> {
-    let filter = format!("{ITEM_WAITS} AND EXISTS (SELECT 1 FROM chat_threads t WHERE t.id = m.thread_id AND t.deleted_at IS NULL)");
+    // HT-44: not what a Coordinator asked in its own thread (`write::ask_you`)
+    let filter = format!("{ITEM_WAITS} AND EXISTS (SELECT 1 FROM chat_threads t WHERE t.id = m.thread_id AND t.deleted_at IS NULL AND t.coordinator_of IS NULL)");
     Ok(db.read(|c| items_in(c, &filter, &[]))?.iter().filter_map(ChatMessage::as_item).collect())
 }
 

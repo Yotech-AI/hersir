@@ -160,8 +160,15 @@ pub async fn startup(st: &AppState) {
 /// and waits for them at most `TURN_WAIT`. The line also carries the notes about linked folders this chat hasn't had
 /// yet (or that changed), and the ends of updates started in it.
 pub async fn before_turn(st: &AppState, thread_id: &str) -> ForTurn {
-    let list = projects_with_code(st);
-    tidy(st, &list).await;
+    before_turn_of(st, thread_id, None).await
+}
+
+/// `before_turn`, HT-44: for a Coordinator's turn only the copy of its own project (`only`, its key): that is the only
+/// copy it refreshes, waits for, names in the line and gives for `--add-dir`. None: every copy, as for the Chief.
+pub async fn before_turn_of(st: &AppState, thread_id: &str, only: Option<&str>) -> ForTurn {
+    let all = projects_with_code(st);
+    tidy(st, &all).await;
+    let list: Vec<Project> = all.into_iter().filter(|p| only.is_none_or(|k| p.key == k)).collect();
     let wait = st.code.timing().1;
     let deadline = tokio::time::Instant::now() + wait;
     let jobs: Vec<_> = list.iter().map(|p| tokio::spawn(refresh(st.clone(), p.clone()))).collect();

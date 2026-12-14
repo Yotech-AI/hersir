@@ -282,9 +282,11 @@ where
     // GA-351: a Chief's turn that answers a message from Claude Desktop says `{"answers": "claude-desktop"}`: its calls get
     // Claude Desktop's limits (`GizaiTools::answers`).
     let answers = grant.scope.get(crate::tools::ANSWERS).and_then(|v| v.as_str()).map(str::to_string);
+    // HT-44: a Coordinator's turn says `{"project": <id>}`: its calls stay in that project (`GizaiTools::project`).
+    let project = grant.scope.get(crate::tools::SCOPE_PROJECT).and_then(|v| v.as_str()).map(str::to_string);
     let lasting = client.is_some();
     let db = st.db.clone();
-    let tools = GizaiTools { st, actor: grant.actor_id, thread, check, run, question, client, answers };
+    let tools = GizaiTools { st, actor: grant.actor_id, thread, check, run, question, client, answers, project };
     if lasting {
         // GA-338: Claude Desktop keeps its connection while it runs, for days, and Disconnect revokes its token meanwhile:
         // the token is checked again before each message, and once it is revoked the connection ends, refused as a new
