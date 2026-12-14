@@ -106,7 +106,7 @@ export function DefaultsSettings({ say }: { say: (ok: boolean, text: string) => 
   const shown = (projects.data ?? []).filter((p) => p.status !== "archived");
   return (
     <FormSection title={DEFAULTS_TITLE} text={DEFAULTS_TEXT}>
-      <Field label="The Chief and the agents" wide hint="Saved as soon as you change one. The next run on it starts on it.">
+      <Field label="The Chief and the agents" wide hint="Saved as soon as you change one; the next run starts on it.">
         <table className="defaults-table">
           <thead><tr><th>Who</th><th>Runs on</th><th>Model</th><th>Effort</th></tr></thead>
           <tbody>

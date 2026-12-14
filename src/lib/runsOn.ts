@@ -63,5 +63,5 @@ export function defaultLineOf(m: Pick<Member, "chatEnabled" | "coordinatorOf"> |
 export function defaultLineName(m: Pick<Member, "chatEnabled" | "coordinatorOf"> | null | undefined): string {
   if (m?.chatEnabled) return "the Chief's line";
   if (m?.coordinatorOf) return "the Coordinators' line";
-  return "the agents' line, or its card's project's own";
+  return "the agents' line (or its card's project's line)";
 }
