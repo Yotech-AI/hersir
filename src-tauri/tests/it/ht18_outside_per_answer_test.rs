@@ -7,8 +7,8 @@
 //!   (set_agent_status): kept after web search, run at once in the next answer.
 //! - With Auto on, nothing waits in either answer, the Chief's nor HT's Coordinator's.
 //! - In HT's Coordinator's conversation the same two answers behave the same, and the call that waits shows in Waiting for
-//!   you with HT. A hand-over from a Chief's answer that used web search starts the Coordinator's answer marked; its next
-//!   answer starts clean.
+//!   you with HT. A hand-over from a Chief's answer that used web search starts the Coordinator's answer marked, also one
+//!   that waits in its queue while it answers; its next answer starts clean.
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
@@ -235,4 +235,44 @@ async fn a_hand_over_from_an_answer_that_used_web_search_starts_the_coordinators
     assert_eq!(t.tell_ht(&call("comment_on_task", json!({"task": "HT-1", "body_md": "Sorted by date."}))).await, thread);
     assert_eq!(gizai_core::comments::list(&t.st.db, &card_id).unwrap().len(), 1, "its next answer starts clean");
     assert_eq!(t.kept(&thread).len(), 1, "only the handed answer's call waits");
+}
+
+/// A hand-over that waits in the Coordinator's queue, because it is still answering, carries the mark too: the answer that
+/// takes it once the one before it is done starts marked, and the Coordinator's answer after that starts clean.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hand_over_queued_while_the_coordinator_answers_still_starts_the_answer_that_takes_it_marked() {
+    let t = setup().await;
+    let card = tools::call(&t.st, &t.chief, "create_task", json!({"project": "HT", "title": "Export"})).await.unwrap();
+    let card_id = card["task"]["id"].as_str().unwrap().to_string();
+    let comment = |body: &str| call("comment_on_task", json!({"task": "HT-1", "body_md": body}));
+    // HT's Coordinator is busy for about 4 s: its read shows in its stream only then (GIZAI_LATE)
+    let busy = gizai_lib::coordinator::send(&t.st, &t.ht, &format!("GIZAI_LATE LATE_MS=4000 {}", call("get_overview", json!({}))), &t.st.you_id)
+        .await.unwrap();
+    assert!(!busy.queued);
+    let thread = busy.thread_id.clone();
+    let t0 = std::time::Instant::now();
+    while !app_chat::live(&t.st).iter().any(|l| l.thread_id == thread) {
+        assert!(t0.elapsed() < Duration::from_secs(10), "HT's Coordinator answers");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // meanwhile the Chief's answer looks it up on the web and hands the comment on: it waits in the Coordinator's queue
+    let main = t.say(None, &after_web(&call("hand_to_coordinator", json!({"project": "HT", "request_md": comment("Export as CSV.")})))).await;
+    let handed: Vec<Value> = gizai_core::chat::messages(&t.st.db, &main).unwrap().into_iter()
+        .filter(|m| m.tool_name.as_deref() == Some("mcp__hersir__hand_to_coordinator"))
+        .filter_map(|m| serde_json::from_str(m.tool.unwrap_or_default()["result"].as_str().unwrap_or_default()).ok()).collect();
+    assert!(handed.len() == 1 && handed[0]["queued"] == json!(true) && handed[0]["thread"] == json!(thread), "queued: {handed:?}");
+    assert!(t.kept(&main).is_empty(), "hand_to_coordinator itself runs");
+    // the busy answer ends, then the queued request's answer: its comment waits for your Approve, after WebSearch
+    let s = tokio::time::timeout(Duration::from_secs(60), busy.done).await.expect("both answers finished").unwrap();
+    assert_eq!(s.status, "succeeded", "{s:?}");
+    let kept = t.kept(&thread);
+    assert!(kept.len() == 1 && kept[0].tool == "comment_on_task" && kept[0].outside_tool == "WebSearch", "carried mark: {kept:?}");
+    assert!(gizai_core::comments::list(&t.st.db, &card_id).unwrap().is_empty(), "nothing written before Approve");
+    let w = waiting::entries(&t.st, true).unwrap();
+    let e = w.iter().find(|e| e.id == format!("call:{}", kept[0].id)).expect("the call waits under Waiting for you");
+    assert_eq!((e.title.as_str(), e.project.as_ref().map(|p| p.id.as_str())), ("HT's Coordinator waits for your OK", Some(t.ht.as_str())));
+    // the Coordinator's next answer starts clean
+    assert_eq!(t.tell_ht(&comment("Sorted by date.")).await, thread);
+    assert_eq!(gizai_core::comments::list(&t.st.db, &card_id).unwrap().len(), 1, "its next answer starts clean");
+    assert_eq!(t.kept(&thread).len(), 1, "only the queued request's answer's call waits");
 }
