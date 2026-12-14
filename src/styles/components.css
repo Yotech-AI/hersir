@@ -809,8 +809,8 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 /* Files dropped on the Chat page go to the message */
 .chat-main { position: relative; }
 /* HT-60: Jump to the latest: round, over the conversation's bottom edge, centred above the text box (the pill "N waiting for
-   you" sits at the box's left, under it) */
-.chat-composer .chat-col, .coord-composer { position: relative; }
+   you" sits at the box's left, under it). The Chief chat's text box column is its place, in app.css. */
+.coord-composer { position: relative; }
 .btn.jump-latest { position: absolute; bottom: 100%; left: 50%; z-index: 5; width: 36px; height: 36px; margin-bottom: 4px; transform: translateX(-50%);
   border-radius: 50%; background: var(--float); color: var(--text-2); box-shadow: var(--shadow-pop); }
 .btn.jump-latest:hover { color: var(--text); }

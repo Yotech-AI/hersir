@@ -1,7 +1,8 @@
 // HT-60: whether a conversation follows its end, and telling your own scroll from Hersir's.
 // - A scroll you make (the wheel or the touchpad, a finger, PageUp, Home, the arrow keys, dragging the scroll bar) is
 //   known by its input on the scroller. Up stops following at once, also while the answer streams; while that input is
-//   fresh, Hersir doesn't put the view at the end, so a smooth scroll isn't undone by the next words.
+//   fresh, Hersir doesn't put the view at the end, so a smooth scroll isn't undone by the next words. While your input
+//   went up, a scroll down isn't yours but the page's (a list's correction): it doesn't make the chat follow again.
 // - Back within 80 px of the end, by your own scroll, it follows again; and when you send, or with Jump to the latest.
 // - `away`: it doesn't follow and there is more below, which is when Jump to the latest shows.
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
@@ -16,8 +17,13 @@ const SCROLL_KEYS = new Set([...UP_KEYS, "PageDown", "End", "ArrowDown", " "]);
 const editable = (t: EventTarget | null) =>
   t instanceof Element && !!t.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), .md-editor, .cm-editor");
 
-export function useFollow(scroller: RefObject<HTMLElement | null>) {
+/** `onUp`: you scroll up, before the scroll event comes (ChatThread drops its list's waiting correction there). */
+export function useFollow(scroller: RefObject<HTMLElement | null>, onUp?: () => void) {
   const pinned = useRef(true);
+  const upHook = useRef(onUp);
+  upHook.current = onUp;
+  /** Which way your last input went: null for the scroll bar, which goes both ways. */
+  const went = useRef<"up" | "down" | null>(null);
   const [away, setAway] = useState(false);
   const yoursUntil = useRef(0);
   const dragging = useRef(false);
@@ -31,11 +37,12 @@ export function useFollow(scroller: RefObject<HTMLElement | null>) {
   }, [scroller]);
   /** Your scroll input on the scroller is fresh: scroll events now are yours. */
   const yours = useCallback(() => dragging.current || Date.now() < yoursUntil.current, []);
-  const mark = () => { yoursUntil.current = Date.now() + YOURS_FOR; };
+  const mark = (dir: "up" | "down" | null = "down") => { yoursUntil.current = Date.now() + YOURS_FOR; went.current = dir; };
   /** You go up: following stops now, before the scroll event comes. */
   const up = () => {
     const s = scroller.current;
-    mark();
+    mark("up");
+    upHook.current?.();
     if (!s || s.scrollTop <= 0) return;
     pinned.current = false;
     sync();
@@ -63,9 +70,11 @@ export function useFollow(scroller: RefObject<HTMLElement | null>) {
   /** For the scroller's onScroll, when the scroll is yours: up stops following, back near the end follows again.
    *  Returns false when the scroll isn't yours, for the caller to decide. */
   const onYourScroll = useCallback((s: HTMLElement): boolean => {
-    const wentUp = s.scrollTop < lastTop.current;
+    const wentUp = s.scrollTop < lastTop.current, wentDown = s.scrollTop > lastTop.current;
     lastTop.current = s.scrollTop;
     if (!yours()) return false;
+    // you went up and the view went down: the page's, not yours; the chat still doesn't follow
+    if (went.current === "up" && wentDown) { pinned.current = false; return true; }
     pinned.current = !wentUp && s.scrollHeight - s.scrollTop - s.clientHeight < FOLLOW_NEAR;
     return true;
   }, [yours]);
@@ -75,17 +84,17 @@ export function useFollow(scroller: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const s = scroller.current;
     if (!s) return;
-    const wheel = (e: WheelEvent) => { if (e.deltaY < 0) up(); else mark(); };
-    const touchStart = (e: TouchEvent) => { touchY.current = e.touches[0]?.clientY ?? null; mark(); };
+    const wheel = (e: WheelEvent) => { if (e.deltaY < 0) up(); else mark(e.deltaY > 0 ? "down" : went.current); };
+    const touchStart = (e: TouchEvent) => { touchY.current = e.touches[0]?.clientY ?? null; mark(null); };
     const touchMove = (e: TouchEvent) => {
       const y = e.touches[0]?.clientY, was = touchY.current;
       touchY.current = y ?? null;
-      if (y !== undefined && was !== null && y > was) up(); else mark();
+      if (y !== undefined && was !== null && y > was) up(); else mark(y !== undefined && was !== null && y < was ? "down" : went.current);
     };
-    const touchEnd = () => { touchY.current = null; mark(); };
+    const touchEnd = () => { touchY.current = null; yoursUntil.current = Date.now() + YOURS_FOR; };
     // the scroll bar is the scroller's own: a press on it has the scroller as its target
-    const press = (e: PointerEvent) => { if (e.target === s) dragging.current = true; };
-    const release = () => { if (dragging.current) { dragging.current = false; mark(); } };
+    const press = (e: PointerEvent) => { if (e.target === s) { dragging.current = true; went.current = null; } };
+    const release = () => { if (dragging.current) { dragging.current = false; mark(null); } };
     const key = (e: KeyboardEvent) => {
       if (!SCROLL_KEYS.has(e.key) || e.altKey || e.ctrlKey || e.metaKey || editable(e.target)) return;
       const t = e.target;
@@ -93,7 +102,7 @@ export function useFollow(scroller: RefObject<HTMLElement | null>) {
       if (!inside && t !== document.body && t !== document.documentElement) return;
       const goesUp = UP_KEYS.has(e.key) || (e.key === " " && e.shiftKey);
       // a key on the page itself may scroll another conversation: here it only waits for the scroll to say
-      if (goesUp && inside) up(); else mark();
+      if (goesUp && inside) up(); else mark(goesUp ? "up" : "down");
     };
     s.addEventListener("wheel", wheel, { passive: true });
     s.addEventListener("touchstart", touchStart, { passive: true });

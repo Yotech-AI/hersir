@@ -237,6 +237,13 @@ function groupHeight(g: Group): number {
   return g.items.reduce((h, m) => h + 30 + 22 * Math.ceil(Math.max(1, (m.bodyMd ?? "").length) / 90), g.side === "agent" ? 46 : 18);
 }
 
+/** HT-60: when following put the view at the end before a group grew, the virtualizer (@tanstack/virtual-core 3.17)
+ *  keeps the scroll correction the end cut short (`_clampedAdjustment`) and makes it on its next measure. After a scroll
+ *  up of yours that correction would put the view back at the end, so it goes when you scroll up. */
+function forgetCorrection(v: object) {
+  if ("_clampedAdjustment" in v) (v as { _clampedAdjustment: unknown })._clampedAdjustment = null;
+}
+
 /** `youId`: you, for the folder picker of Open in terminal under the Chief's messages (GA-279). `threadId` null and
  *  `onCreated`: the phone's New chat, and where it goes once its first message is sent (GA-398). `item`: what the Chief asked
  *  that the address names (#/chat?item=<id>, HT-7): while it waits, the next message answers it. HT-9: `readOnly`, an earlier
@@ -280,8 +287,9 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   // Runs on picked for a new chat, before its first message (null: the Team Lead's).
   const [newCli, setNewCli] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  // HT-60: whether the chat follows its end, and your own scroll told apart from Hersir's
-  const follow = useFollow(scroller);
+  // HT-60: whether the chat follows its end, and your own scroll told apart from Hersir's. When you scroll up, the list
+  // forgets a correction it still waits to make (below: `virt`, declared further down, is there by the time you scroll).
+  const follow = useFollow(scroller, () => forgetCorrection(virt));
   const pinned = follow.pinned;
   // HT-39: the conversation's height at the last scroll, follow or resize seen (-1: none yet). A scroll that comes with
   // another height is the page's (a group measured, the box clamping), not yours: at the end, the chat stays there.
