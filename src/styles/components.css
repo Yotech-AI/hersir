@@ -808,6 +808,12 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .chat-banner.warn { border-color: var(--warning); color: var(--warning); }
 /* Files dropped on the Chat page go to the message */
 .chat-main { position: relative; }
+/* HT-60: Jump to the latest: round, over the conversation's bottom edge, centred above the text box (the pill "N waiting for
+   you" sits at the box's left, under it) */
+.chat-composer .chat-col, .coord-composer { position: relative; }
+.btn.jump-latest { position: absolute; bottom: 100%; left: 50%; z-index: 5; width: 36px; height: 36px; margin-bottom: 4px; transform: translateX(-50%);
+  border-radius: 50%; background: var(--float); color: var(--text-2); box-shadow: var(--shadow-pop); }
+.btn.jump-latest:hover { color: var(--text); }
 .chat-drop { position: absolute; inset: 8px; z-index: 20; display: grid; place-items: center; border: 1.5px dashed var(--accent); border-radius: var(--radius-l); background: var(--accent-soft); color: var(--accent); font-weight: 600; pointer-events: none; }
 /* Small file chips: above the chat's text box, and under a message you sent */
 .files.compact { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
