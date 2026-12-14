@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use gizai_agents::claude::ClaudeArgs;
 use gizai_agents::cli::Kind;
-use gizai_agents::process::{spawn, Caps, AFTER_RESULT};
+use gizai_agents::process::{spawn, Answer, Caps, AFTER_RESULT};
 use gizai_agents::stream::RunEvent;
 use gizai_agents::typed::{posix_shell, Typed};
 
@@ -100,6 +100,63 @@ async fn stop_ends_a_run_started_through_the_shell_with_its_shell() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(gone(), "the shell and the CLI are gone");
+}
+
+/// The next question whether a tool may run, within 20 s: its request id and tool. Fails on what came before it.
+async fn next_ask(h: &mut gizai_agents::process::RunHandle) -> (String, String, serde_json::Value) {
+    let mut seen = vec![];
+    loop {
+        let e = tokio::time::timeout(Duration::from_secs(20), h.events.recv()).await
+            .unwrap_or_else(|_| panic!("no question within 20 s; saw {seen:?}"))
+            .unwrap_or_else(|| panic!("the run ended before its question; saw {seen:?}"));
+        match e {
+            RunEvent::PermissionAsk { request_id, tool, input, .. } => return (request_id, tool, input),
+            e => seen.push(e),
+        }
+    }
+}
+
+/// HT-15 meets HT-16: a run on an account that is the command you type, with `permission_prompt` on (the fake then asks
+/// before each tool, `fake-claude-ask.cjs`), still gets the CLI's questions and its answers reach the CLI through the
+/// shell: stdin stays open past the startup file, which reads a line of its own input (it would eat the prompt's one
+/// stream-json line if it got the CLI's), and closes after the result line, so the CLI and its shell end by themselves.
+#[tokio::test]
+async fn a_shell_accounts_run_asks_before_a_tool_and_gets_the_answer() {
+    let home = home(&format!("alias claude2='{FAKE_CLAUDE}'\nread -r stolen\necho 'welcome from the startup file'\n"));
+    let tmp = tempfile::tempdir().unwrap();
+    let log = tmp.path().join("r.jsonl");
+    let args = ClaudeArgs { permission_prompt: true, ..run_args("claude2", home.path(), "Do two things\nFAKE_ASK Write\nFAKE_ASK Bash") };
+    let exec = args.exec();
+    assert!(exec.answers && exec.typed.is_some(), "a shell account's run that asks");
+    let mut h = spawn(&args, tmp.path(), &log, caps()).unwrap();
+
+    let (id1, tool1, input1) = next_ask(&mut h).await;
+    assert_eq!((id1.as_str(), tool1.as_str()), ("fake-ask-1", "Write"));
+    // the CLI runs in the run's folder, whatever folder the startup file left the shell in
+    assert_eq!(input1["file_path"].as_str().map(PathBuf::from), Some(tmp.path().canonicalize().unwrap().join("fake-ask.txt")));
+    assert_eq!(h.answers.waiting(), vec!["fake-ask-1".to_string()]);
+    assert!(!tmp.path().join("fake-ask.txt").exists(), "the tool waits for the answer");
+    h.answer(&id1, Answer::Allow { updated_permissions: vec![] }).unwrap();
+
+    let (id2, tool2, input2) = next_ask(&mut h).await;
+    assert_eq!((id2.as_str(), tool2.as_str()), ("fake-ask-2", "Bash"));
+    assert_eq!(input2["command"], "npm test");
+    h.answer(&id2, Answer::Deny { message: "No tests now".into() }).unwrap();
+
+    let evs = drain(&mut h).await;
+    let text = evs.iter().find_map(|e| match e { RunEvent::Result { text, .. } => Some(text.clone()), _ => None });
+    assert_eq!(text.as_deref(), Some("Write: allowed\nBash: denied (No tests now)"), "{evs:?}");
+    assert_eq!(std::fs::read_to_string(tmp.path().join("fake-ask.txt")).unwrap(), "Written after the answer.\n");
+    // stdin closed after the result line, so the CLI and its shell ended by themselves
+    assert!(matches!(evs.last(), Some(RunEvent::Other { raw_type }) if raw_type == "exit:0"), "{evs:?}");
+    let err = std::fs::read_to_string(tmp.path().join("r.stderr.log")).unwrap();
+    assert!(err.contains("--input-format stream-json --permission-prompt-tool stdio"), "{err}");
+    assert!(err.contains(r#"prompt: "Do two things\nFAKE_ASK Write\nFAKE_ASK Bash""#), "the prompt came whole: {err}");
+    assert_eq!(err.lines().filter(|l| l.starts_with("answer: ")).count(), 2, "{err}");
+    assert!(err.contains("stdin closed") && !err.contains("after the result:"), "{err}");
+    // what the startup file printed stays out of the CLI's stream
+    assert!(!std::fs::read_to_string(&log).unwrap().contains("welcome"));
+    assert!(h.answer(&id1, Answer::Deny { message: "again".into() }).is_err(), "the run is over");
 }
 
 #[test]
