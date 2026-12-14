@@ -565,8 +565,9 @@ describe("gold is needs you (GA-230)", () => {
     expect(tokensFile).toBe(tokensCss(tokensJson));
   });
 
-  it("needs is Hersir colour's amber: the brand's in dark, a ΔE2000 under 3 from it in light", () => {
-    expect(colour("dark", "needs")).toBe(AMBER);
+  // HT-37: in dark needs is Figma's softer gold (hersir-slim), no longer the brand's amber itself; the logo keeps the brand's
+  it("needs is Hersir colour's amber: Figma's softer gold in dark (HT-37), a ΔE2000 under 3 from the brand's in light", () => {
+    expect(colour("dark", "needs")).toBe("#e0a352");
     expect(deltaE(colour("light", "needs"), AMBER_LIGHT)).toBeLessThan(3);
     for (const theme of ["dark", "light"] as const) {
       const h = oklch(colour(theme, "needs")).H;
@@ -576,8 +577,8 @@ describe("gold is needs you (GA-230)", () => {
     expect(colour("light", "st-review")).toBe(colour("light", "needs"));
   });
 
-  it("needs-soft is needs' colour at its alpha (0.12 in dark, 0.08 in light)", () => {
-    for (const [theme, alpha] of [["dark", 0.12], ["light", 0.08]] as const) {
+  it("needs-soft is needs' colour at its alpha (0.16 in dark since HT-37, 0.08 in light)", () => {
+    for (const [theme, alpha] of [["dark", 0.16], ["light", 0.08]] as const) {
       expect([theme, rgbaOf(colour(theme, "needs-soft"))]).toEqual([theme, [...rgbOf(colour(theme, "needs")), alpha]]);
     }
   });
@@ -609,12 +610,13 @@ describe("gold is needs you (GA-230)", () => {
     expect([colour("dark", "st-progress"), colour("light", "st-progress")]).not.toEqual(["#f0b429", "#b45309"]);
   });
 
-  it("the accent is still blue: buttons, links and focus keep their colours", () => {
-    const BEFORE: Record<string, [string, string]> = {
-      accent: ["#6f97ff", "#2f5bdb"], "accent-hover": ["#8aabff", "#2449b8"], "accent-soft": ["rgba(111, 151, 255, 0.14)", "rgba(47, 91, 219, 0.10)"],
-      "on-accent": ["#0b1636", "#ffffff"], focus: ["#8aabff", "#2f5bdb"],
+  // HT-37 took Figma's lighter accent (hersir-slim); light accent-soft keeps its value, as the card says
+  it("the accent is still blue: buttons, links and focus have Figma's colours (HT-37)", () => {
+    const FIGMA: Record<string, [string, string]> = {
+      accent: ["#8faaf0", "#3457a6"], "accent-hover": ["#a9bff7", "#2d4d96"], "accent-soft": ["rgba(143, 170, 240, 0.14)", "rgba(47, 91, 219, 0.10)"],
+      "on-accent": ["#10141f", "#ffffff"], focus: ["#a9bff7", "#2d4d96"],
     };
-    for (const [name, [dark, light]] of Object.entries(BEFORE)) expect([name, colour("dark", name), colour("light", name)]).toEqual([name, dark, light]);
+    for (const [name, [dark, light]] of Object.entries(FIGMA)) expect([name, colour("dark", name), colour("light", name)]).toEqual([name, dark, light]);
     for (const theme of ["dark", "light"] as const) {
       const h = oklch(colour(theme, "accent")).H;
       expect([theme, h > 240 && h < 280]).toEqual([theme, true]);

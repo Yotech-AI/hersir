@@ -1346,9 +1346,9 @@ const islandsState = () => {
     corner: (() => { const e = document.elementsFromPoint(2, 2).find((x) => !x.closest(".sw-scrim")); return e ? `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]}` : null; })() };
 };
 type IslandsState = ReturnType<typeof islandsState>;
-/** The tokens of design/islands round 3 as the WebView computes them: the island's fill and the background's three colours. */
-const ISLANDS = { dark: { island: "rgb(24, 26, 28)", from: "rgb(38, 40, 46)", to: "rgb(34, 43, 49)", glow: "rgb(43, 57, 70)" },
-  light: { island: "rgb(255, 255, 255)", from: "rgb(235, 237, 241)", to: "rgb(226, 236, 241)", glow: "rgb(220, 233, 244)" } };
+/** The tokens of design/islands round 3 as the WebView computes them: the island's fill (Figma's since HT-37) and the background's three colours. */
+const ISLANDS = { dark: { island: "rgb(26, 27, 30)", from: "rgb(38, 40, 46)", to: "rgb(34, 43, 49)", glow: "rgb(43, 57, 70)" },
+  light: { island: "rgb(252, 252, 253)", from: "rgb(235, 237, 241)", to: "rgb(226, 236, 241)", glow: "rgb(220, 233, 244)" } };
 /** The islands in `theme`, with a top bar `bar` px high (44 at the defaults, 49 at the largest interface size). */
 const islandsOn = (s: IslandsState, theme: "dark" | "light", bar: number) => {
   const c = ISLANDS[theme], gap = 6;
@@ -1955,7 +1955,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
   };
   const editorsOk = !task || (editors.description === 20 && editors.description_closed === true && editors.acceptance === 20 && editors.acceptance_closed === true
     && editors.drawer === 20 && editors.drawer_closed === true);
-  const lightOk = light.theme === "light" && light.bg === "rgb(255, 255, 255)" && light.kept === "light" && islandsOn(light.islands, "light", 49);
+  const lightOk = light.theme === "light" && light.bg === "rgb(252, 252, 253)" && light.kept === "light" && islandsOn(light.islands, "light", 49);
 
   // Compact, then each font everywhere at once; Geist stays for the next start.
   await goTo("#/settings/appearance", '.settings-panel[aria-label="Appearance"]');
@@ -4113,7 +4113,7 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
   const isl = { files: filesIsland, code: codeIsland, term: termIsland, gap, status, rest: { bg: gap?.bg, line: restLine }, page: pageIsland ? getComputedStyle(pageIsland).backgroundColor : null,
     tab: selTab ? { bg: getComputedStyle(selTab).backgroundColor, radius: getComputedStyle(selTab).borderRadius, shadow: getComputedStyle(selTab).boxShadow, h: ht(selTab) } : null };
   out.islands = isl;
-  const isIsland = (b: ReturnType<typeof islandBox>) => !!b && b.bg === "rgb(24, 26, 28)" && b.radius === "10px" && b.border === "0px" && b.shadow === "none";
+  const isIsland = (b: ReturnType<typeof islandBox>) => !!b && b.bg === "rgb(26, 27, 30)" && b.radius === "10px" && b.border === "0px" && b.shadow === "none";
   check(isIsland(filesIsland) && isIsland(codeIsland) && isIsland(termIsland), `the files panel, the code and the terminal panel are islands: island fill, radius 10, no border, no shadow (${JSON.stringify(out.islands)})`);
   check(!!filesIsland && !!codeIsland && !!termIsland && !!gap && Math.abs(codeIsland.left - filesIsland.right - 6) <= 0.6 && Math.abs(termIsland.top - codeIsland.bottom - 6) <= 0.6
     && Math.abs(gap.top - codeIsland.bottom) <= 0.6 && Math.abs(gap.bottom - termIsland.top) <= 0.6 && Math.abs(termIsland.left - codeIsland.left) <= 0.6 && Math.abs(termIsland.right - codeIsland.right) <= 0.6,
@@ -4134,7 +4134,7 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
     out.dragging = dr;
     handle.dispatchEvent(pe("pointerup", r.left + r.width / 2, r.top + r.height / 2));
     await sleep(150);
-    check(/\bis-drag\b/.test(dr.cls) && dr.bg === "rgba(111, 151, 255, 0.14)" && dr.radius === "4px" && dr.line === "rgb(111, 151, 255)" && dr.lineH === "2px" && dr.lineTop === "2px"
+    check(/\bis-drag\b/.test(dr.cls) && dr.bg === "rgba(143, 170, 240, 0.14)" && dr.radius === "4px" && dr.line === "rgb(143, 170, 240)" && dr.lineH === "2px" && dr.lineTop === "2px"
       && Math.abs(parseFloat(dr.lineW) - r.width) <= 0.6 && dr.col === true,
       `while dragged the gap is accent-soft (radius 4) with the 2px accent line across its middle, the column is-dragging (${JSON.stringify(dr)})`);
     check(!handle.classList.contains("is-drag") && getComputedStyle(handle).backgroundColor === "rgba(0, 0, 0, 0)", "letting go puts the gap back at rest");
@@ -4437,7 +4437,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius,
     border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" ") } : null; };
   const rectOf = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? { l: r1(r.left), t: r1(r.top), r: r1(r.right), b: r1(r.bottom) } : null; };
-  const ISLAND_DARK = "rgb(24, 26, 28)", ISLAND_LIGHT = "rgb(255, 255, 255)";
+  const ISLAND_DARK = "rgb(26, 27, 30)", ISLAND_LIGHT = "rgb(252, 252, 253)"; // Figma's island since HT-37
   const isIsland = (l: ReturnType<typeof look>, fill = ISLAND_DARK) => !!l && l.bg === fill && l.radius === "10px" && l.border === "0px 0px 0px 0px";
   const talk0 = q(".chat > .chat-main"), page0 = q(".main > .page-island");
   out.islandsBefore = { talk: look(talk0), page: look(page0), composer: getComputedStyle(q(".chat-composer") ?? document.body).borderTopWidth, chatR: rectOf(chat()), talkR: rectOf(talk0), pageR: rectOf(page0),
@@ -4948,7 +4948,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   setAppearance({ theme: "light" }, false);
   await sleep(300);
   out.light = { island: getComputedStyle(q(".chat-side-in")!).backgroundColor, pill: termIcon() ? getComputedStyle(termIcon()!).backgroundColor : null, talk: getComputedStyle(q(".chat > .chat-main")!).backgroundColor };
-  check(JSON.stringify(out.light) === JSON.stringify({ island: ISLAND_LIGHT, pill: ISLAND_LIGHT, talk: ISLAND_LIGHT }), `in light the islands and the selected pill are white (${JSON.stringify(out.light)})`);
+  check(JSON.stringify(out.light) === JSON.stringify({ island: ISLAND_LIGHT, pill: ISLAND_LIGHT, talk: ISLAND_LIGHT }), `in light the islands and the selected pill are the island's near-white (${JSON.stringify(out.light)})`);
   setAppearance(looks, false);
   await wide(true);
 
