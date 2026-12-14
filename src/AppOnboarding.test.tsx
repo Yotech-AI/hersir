@@ -188,6 +188,9 @@ vi.mock("./pages/TerminalPage", () => page("TerminalPage"));
 const { createRoot } = await import("react-dom/client");
 const { createElement } = await import("react");
 const { default: App } = await import("./App");
+// HT-35: the chat is in the start (App imports ChatPage, not lazily): its code comes with App's, before any start, so it
+// isn't one App asks for after its start. Kept here for the test that says so.
+const inStart = h.loaded.splice(0);
 
 // ---- helpers ----
 // One turn of the event loop for React, the hash and the module loader; the helpers wait for what they wait for (at most
@@ -235,7 +238,9 @@ afterEach(async () => {
 });
 
 describe("a new install's first start (the onboarding waits)", () => {
-  it("shows the onboarding instead of the app: no sidebar, no page, and the board not drawn", async () => {
+  // HT-35: a start without an address is the chat now; its code is in the start, but it isn't drawn under the onboarding
+  it("shows the onboarding instead of the app: no sidebar, no page, and the chat not drawn", async () => {
+    expect(inStart).toEqual(["ChatPage"]);
     await start("", { onboarding: true }, onboarding);
     expect(squash(container.textContent)).toBe("onboarding");
     expect(tag("NAV")).toBeNull();
@@ -266,6 +271,8 @@ describe("a new install's first start (the onboarding waits)", () => {
     expect(onboarding()).toBe(false);
     expect(byClass("warn-banner")).toHaveLength(0);
     expect(h.drawn.filter((p) => p.startsWith("TasksPage") || p === "Inbox")).toEqual([]);
+    // HT-35: nor the chat Hersir started on (an empty address) before the one the onboarding started
+    expect(h.drawn.filter((p) => p !== "ChatPage thread-9")).toEqual([]);
   });
 
   it("finishing without a chat opens the board with a note saying why, which Close takes away", async () => {
@@ -300,6 +307,17 @@ describe("a new install's first start (the onboarding waits)", () => {
     expect(hash).toBe("#/board");
     expect(byClass("warn-banner")).toHaveLength(0);
     expect(squash(tag("NAV")!.textContent)).toBe("menu");
+  });
+
+  // HT-35: Hersir starts without an address, and the page it opens anyway is the chat
+  it("Skip setup from a start without an address opens the chat, not the board", async () => {
+    await start("", { onboarding: true }, onboarding);
+    await leave(null);
+    await until(() => shown() === "ChatPage");
+    expect(shown()).toBe("ChatPage");
+    expect(onboarding()).toBe(false);
+    expect(h.drawn.length).toBeGreaterThan(0);
+    expect(h.drawn.filter((p) => p !== "ChatPage")).toEqual([]);
   });
 });
 
