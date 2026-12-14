@@ -286,143 +286,76 @@ describe("the switches' helpers", () => {
   });
 });
 
-// GA-271: After the Chief uses it for Web (under its list) and the browser (in its row), only in the form of an agent with
-// Chat on (`lead`, the Chief): Ask for my OK (the default) or Allow, with the warning under Allow, read out when it shows.
-describe("After the Chief uses it, for Web and the browser (GA-271)", () => {
-  const WARN = (name: string) => `What ${name} returns can steer the Chief: with Allow, what the Chief does after using it runs without your OK.`;
-  const radio = (html: string, id: string, value: string) =>
-    (html.match(/<input type="radio"[^>]*>/g) ?? []).find((i) => i.includes(`name="${id}"`) && i.includes(`value="${value}"`)) ?? "";
-  /** The Web field's HTML and the Browser field's, apart. */
-  const parts = (html: string) => {
-    const at = html.indexOf('aria-label="Browser"');
-    return { web: html.slice(0, at), browser: html.slice(at, html.indexOf("Built-in tools", at)) };
-  };
+// HT-18: Web and the browser have no After the Chief uses it of their own any more (GA-271's Allow per source went): one switch,
+// After the Chief uses a tool from outside Hersir (`OutsideChoice`, GA-418), decides for all of them. A saved Allow is kept as
+// saved, unread and not shown.
+describe("no choice per source for Web and the browser (HT-18)", () => {
   const web = { ...NO_CLI_TOOLS, webSearch: true, webFetch: true };
+  const renderAuto = (p: Props, auto?: boolean) => {
+    queue.push(p.view ?? claude, null, false, "");
+    try { return renderToStaticMarkup(<AgentCliToolsFields {...props(p)} auto={auto} />); } finally { queue.length = 0; }
+  };
 
-  it("shows Web and the browser on Ask for my OK in the Chief's form, and nothing of it in other agents' forms", () => {
-    const html = render({ lead: true, value: web, mcp: browserSwitch });
-    const p = parts(html);
-    for (const [part, id, source] of [[p.web, "trust-web", "the web"], [p.browser, "trust-browser", "the browser"]] as const) {
-      expect(text(part), id).toContain("After the Chief uses it: Ask for my OK Allow");
-      expect(part, id).toContain(`role="radiogroup" aria-label="After the Chief uses ${source}"`);
-      expect(radio(part, id, "ask"), id).toContain('checked=""');
-      expect(radio(part, id, "allow"), id).not.toContain("checked");
-      expect(text(part), id).not.toContain("can steer the Chief");
-    }
-    expect(html.match(/type="radio"/g)).toHaveLength(4);
-    for (const other of [render({ value: web, mcp: browserSwitch }), render({ lead: false, value: { ...web, webTrusted: true },
-      mcp: [{ ...browserSwitch[0]!, trusted: true }] })]) {
-      expect(text(other)).not.toContain("After the Chief uses it");
-      expect(other).not.toContain('type="radio"');
+  it("shows no After the Chief uses it, no radio button and no warning in any agent's form, on Ask or Auto, also with Allow saved", () => {
+    const saved = { value: { ...web, webTrusted: true }, mcp: [{ ...browserSwitch[0]!, trusted: true }] };
+    for (const [lead, auto] of [[true, false], [true, true], [false, false], [false, true]] as const) {
+      for (const view of [claude, codex]) {
+        const html = renderAuto({ ...saved, lead, view }, auto);
+        const at = `lead ${lead}, auto ${auto}, ${view.kind}`;
+        expect(text(html), at).not.toContain("After the Chief uses it");
+        expect(html, at).not.toContain('type="radio"');
+        expect(html, at).not.toContain("radiogroup");
+        expect(text(html), at).not.toContain("can steer the Chief");
+        expect(text(html), at).not.toContain("Auto is on");
+        expect(text(html), at).not.toMatch(/\bAllow\b/);
+      }
     }
   });
 
-  it("shows it with the switches off too, so the choice can be made before switching them on", () => {
-    const p = parts(render({ lead: true }));
-    expect(radio(p.web, "trust-web", "ask")).toContain('checked=""');
-    expect(radio(p.browser, "trust-browser", "ask")).toContain('checked=""');
-  });
-
-  it("shows Allow chosen with its warning, tied to Allow for a screen reader: the web, and pages in the browser", () => {
-    const p = parts(render({ lead: true, value: { ...web, webTrusted: true }, mcp: [{ ...browserSwitch[0]!, trusted: true }] }));
-    for (const [part, id, name] of [[p.web, "trust-web", "the web"], [p.browser, "trust-browser", "pages in the browser"]] as const) {
-      expect(radio(part, id, "allow"), id).toContain('checked=""');
-      expect(radio(part, id, "allow"), id).toContain(`aria-describedby="${id}-warn"`);
-      expect(radio(part, id, "ask"), id).not.toContain("checked");
-      expect(part, id).toContain(`<div aria-live="polite"><span id="${id}-warn" class="warn">${WARN(name)}</span></div>`);
-    }
-    // only the one on Allow warns
-    const webOnly = parts(render({ lead: true, value: { ...web, webTrusted: true }, mcp: browserSwitch }));
-    expect(text(webOnly.web)).toContain(WARN("the web"));
-    expect(text(webOnly.browser)).not.toContain("can steer the Chief");
-  });
-
-  it("hands the form Web's choice with the rest of its switches, and the browser's with its MCP switch", () => {
+  it("hands the form only the switches it has: nothing about Allow for Web or the browser", () => {
     const value = { ...web, fetchDomains: ["docs.rs"] };
-    const pick = (t: ReactNode, id: string, v: string) => {
-      const all: Record<string, unknown>[] = [];
-      const walk = (n: ReactNode) => {
-        if (Array.isArray(n)) n.forEach(walk);
-        else if (n && typeof n === "object" && "props" in n) {
-          const p = (n as ReactElement<Record<string, unknown>>).props;
-          if (p.name === id && p.value === v) all.push(p);
-          walk(p.children as ReactNode);
-        }
-      };
-      walk(t);
-      (all[0] as { onChange: () => void }).onChange();
-    };
-    const changed: CliTools[] = [];
-    const mcp: AgentServer[][] = [];
-    direct = true;
-    queue.push(claude, null, false, "");
-    try {
-      const t = expand(AgentCliToolsFields({ ...props({ lead: true, value, mcp: [{ serverId: "s-otus", on: true, toolsOff: [] }] }),
-        onChange: (v: CliTools) => changed.push(v), onMcp: (v: AgentServer[]) => mcp.push(v) }));
-      pick(t, "trust-web", "allow");
-      pick(t, "trust-web", "ask");
-      pick(t, "trust-browser", "allow");
-    } finally { direct = false; queue.length = 0; }
-    expect(changed).toEqual([{ ...value, webTrusted: true }, { ...value, webTrusted: false }]);
-    expect(mcp).toEqual([[{ serverId: "s-otus", on: true, toolsOff: [] }, { serverId: "chrome-devtools", on: false, toolsOff: [], trusted: true }]]);
+    const t = tree({ lead: true, value, mcp: browserSwitch });
+    expect(t.input("Search the web")?.checked).toBe(true);
+    t.input("Search the web")!.onChange({ target: { checked: false } });
+    expect(t.changed).toEqual([{ ...value, webSearch: false }]);
+    expect(t.changed[0]).not.toHaveProperty("webTrusted");
+    expect(t.mcp).toEqual([]);
   });
 
-  it("is disabled where the CLI can't take it: the browser on Codex, and Web on a CLI with neither search nor fetch", () => {
-    const p = parts(render({ lead: true, view: codex }));
-    expect(radio(p.browser, "trust-browser", "allow")).toContain("disabled");
-    expect(radio(p.web, "trust-web", "allow")).not.toContain("disabled");
-    const none: ToolsView = { ...codex, web: { search: "No web search here.", fetch: "No fetching here.", domains: null } };
-    expect(radio(parts(render({ lead: true, view: none })).web, "trust-web", "allow")).toContain("disabled");
-  });
-
-  it("reads saved tools without webTrusted as Ask, keeps Allow, and counts Allow and Ask as a change to save", async () => {
+  it("keeps a saved Allow as it was saved: read back, compared and kept on a move to another CLI", async () => {
     const { cliToolsToSave } = await import("../lib/cliTools");
     expect(cliToolsFrom({ ...web }).webTrusted).toBeUndefined();
     expect(cliToolsFrom(null).webTrusted).toBeUndefined();
     expect(cliToolsFrom({ ...web, webTrusted: true }).webTrusted).toBe(true);
     expect(sameCliTools(web, { ...web, webTrusted: false })).toBe(true);
-    expect(sameCliTools(web, { ...web, webTrusted: true })).toBe(false);
     expect(cliToolsToSave({ ...web, webTrusted: true }, web)).toMatchObject({ webTrusted: true });
     expect(fitCliTools({ ...web, webTrusted: true }, "codex").webTrusted).toBe(true);
   });
 });
 
-// GA-418 QA: while the Chief's After the Chief uses a tool from outside Hersir is on Auto (`auto`), Web's and the browser's
-// choices are disabled and say "Auto is on", without the warning under Allow, and keep their values; the form keeps
-// `outsideAuto` with the rest of the CLI tools, and reads it as Ask when it is left out.
-describe("After the Chief uses it, for Web and the browser, while Auto is on (GA-418)", () => {
-  const radio = (html: string, id: string, value: string) =>
-    (html.match(/<input type="radio"[^>]*>/g) ?? []).find((i) => i.includes(`name="${id}"`) && i.includes(`value="${value}"`)) ?? "";
+// GA-418 QA, HT-18: the Chief's After the Chief uses a tool from outside Hersir (`auto`) changes Web's hint only: on Ask it
+// says the Chief asks you before it acts after such a tool; on Auto it doesn't. Other agents' forms say nothing of the Chief.
+// The form keeps `outsideAuto` with the rest of the CLI tools, and reads it as Ask when it is left out.
+describe("Web's hint for the Chief, on Ask and on Auto (GA-418)", () => {
   const web = { ...NO_CLI_TOOLS, webSearch: true, webFetch: true };
   const renderAuto = (p: Props, auto: boolean) => {
     queue.push(p.view ?? claude, null, false, "");
     try { return renderToStaticMarkup(<AgentCliToolsFields {...props(p)} auto={auto} />); } finally { queue.length = 0; }
   };
 
-  it("disables both choices with Auto is on, keeps Allow and Ask as saved, and shows no warning", () => {
-    const html = renderAuto({ lead: true, value: { ...web, webTrusted: true, outsideAuto: true }, mcp: browserSwitch }, true);
-    expect(text(html).match(/Auto is on/g)).toHaveLength(2);
-    for (const id of ["trust-web", "trust-browser"]) {
-      expect(radio(html, id, "ask"), id).toContain("disabled");
-      expect(radio(html, id, "allow"), id).toContain("disabled");
-    }
-    expect(radio(html, "trust-web", "allow")).toContain('checked=""');
-    expect(radio(html, "trust-browser", "ask")).toContain('checked=""');
-    expect(text(html)).not.toContain("can steer the Chief");
-    // Web's hint no longer says the Chief asks before it acts
+  it("on Auto says the Chief's chat answers get these too, and no longer that it asks you before it acts", () => {
+    const html = renderAuto({ lead: true, value: { ...web, outsideAuto: true }, mcp: browserSwitch }, true);
     expect(text(html)).not.toContain("it asks you before it starts runs or changes agents");
     expect(text(html)).toContain("For the Chief, its chat answers get these too.");
   });
 
-  it("is as before on Ask, and other agents' forms show none of it", () => {
-    const ask = renderAuto({ lead: true, value: { ...web, webTrusted: true }, mcp: browserSwitch }, false);
-    expect(text(ask)).not.toContain("Auto is on");
-    expect(radio(ask, "trust-web", "allow")).not.toContain("disabled");
-    expect(text(ask)).toContain("can steer the Chief");
-    expect(text(ask)).toContain("it asks you before it starts runs or changes agents");
-    const other = renderAuto({ lead: false, value: web, mcp: browserSwitch }, true);
-    expect(text(other)).not.toContain("Auto is on");
-    expect(other).not.toContain('type="radio"');
+  it("on Ask says it asks you before it acts, and other agents' forms say nothing of the Chief", () => {
+    const ask = renderAuto({ lead: true, value: web, mcp: browserSwitch }, false);
+    expect(text(ask)).toContain("For the Chief, its chat answers get these too; after one uses them, it asks you before it starts runs or changes agents.");
+    for (const auto of [false, true]) {
+      const other = renderAuto({ lead: false, value: web, mcp: browserSwitch }, auto);
+      expect(text(other)).not.toContain("For the Chief");
+    }
   });
 
   it("reads saved tools without outsideAuto as Ask, keeps Auto, and counts Auto and Ask as a change to save", async () => {

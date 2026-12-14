@@ -49,7 +49,7 @@ describe("chief.md: Your own Claude Code setup (HT-17)", () => {
   it("What waits for you names the three answers, and the outside tools paragraph the tools your setup gives", () => {
     expect(chief).toContain("And what its Claude Code, or a Coordinator's, asks before a tool runs, with Deny, Always allow and Allow ([Your own Claude Code setup](#your-own-claude-code-setup)).");
     expect(chief).toContain("A chat answer has the tools your own Claude Code setup gives it ([Your own Claude Code setup](#your-own-claude-code-setup)), as Claude Code lists them when it starts.");
-    expect(chief).toContain("Read, Glob, Grep and TodoWrite never mark a chat. A tool that asks you first marks it when the Chief calls it, also when you then deny it.");
+    expect(chief).toContain("Read, Glob, Grep and TodoWrite never mark an answer. A tool that asks you first marks it when the Chief calls it, also when you then deny it.");
     expect(chief).not.toContain("A chat answer has Read, Glob and Grep, web search and fetching pages while Web is on");
   });
 

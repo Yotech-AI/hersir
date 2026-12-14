@@ -1,8 +1,9 @@
 // GA-312 QA: the cards a Chief answer put on the waiting-for-OK hold (GA-101), under that answer in "Waiting for your OK":
 // identifier and title (a card chip), its column and OK, which takes the hold off as Clear hold on the card does
 // (updateTask(id, { hold: "" })). The section shows when only cards wait; Approve all shows when two or more things wait
-// there, runs the waiting calls and then takes the listed cards' holds off. And the line above the text box of a chat that
-// used a tool from outside Hersir. Rendered to HTML on the server with the conversation handed in; the
+// there, runs the waiting calls and then takes the listed cards' holds off. HT-18: a tool from outside Hersir counts per
+// answer, so the line says "This answer used", naming the tool its calls or its cards' holds name, and the line above the
+// text box of a chat that used such a tool is gone. Rendered to HTML on the server with the conversation handed in; the
 // buttons' handlers are called from the elements PendingActions returns (usePending is a stand-in that runs the call).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -51,9 +52,12 @@ const { heldCards, onItsHold, placeHeld } = await import("../../lib/pending");
 const { groupMessages } = await import("../../lib/chat");
 
 const OUTSIDE = "mcp__chrome-devtools__new_page";
+/** GA-101's hold after `tool`, in Hersir's own words. */
+const heldAfter = (tool: string) =>
+  `Waiting for your OK: the Chief put this card here after using ${tool}, a tool from outside Hersir. Check it, then take it off hold.`;
 const card = (n: number, o: Partial<Task> = {}): Task => ({
   id: `t${n}`, identifier: `DU-${n}`, title: `Card ${n}`, descriptionMd: "", stateId: "todo", stateName: "To do", stateCategory: "unstarted",
-  priority: 0, labels: [], hold: "needs_decision", holdKind: "waiting_for_ok", bounceCount: 0, failCount: 0, sortKey: "a", ...o,
+  priority: 0, labels: [], hold: "needs_decision", holdKind: "waiting_for_ok", holdReason: heldAfter(OUTSIDE), bounceCount: 0, failCount: 0, sortKey: "a", ...o,
 } as Task);
 const action = (id: string, o: Partial<PendingAction> = {}): PendingAction => ({
   id, threadId: "c1", runId: "r2", actorId: "lead", tool: "memory_append", args: {}, outsideTool: OUTSIDE, status: "pending", createdAt: 0,
@@ -91,12 +95,12 @@ const call = (o: Parameters<typeof PendingActions>[0]) => PendingActions(o) as R
 
 describe("cards an answer put on hold, in Waiting for your OK", () => {
   const three = [card(37, { title: "Docx import" }), card(38, { title: "Docx export" }), card(39, { title: "Mail merge", stateName: "In progress" })];
-  const html = renderToStaticMarkup(<PendingActions actions={[]} cards={three} outsideTool={OUTSIDE} threadId="c1" onError={() => {}} />);
+  const html = renderToStaticMarkup(<PendingActions actions={[]} cards={three} threadId="c1" onError={() => {}} />);
 
   it("shows the section when only cards wait, and says why in words", () => {
     expect(html).toContain('aria-label="Waiting for your OK"');
     expect(html).toContain("Waiting for your OK</span>");
-    expect(html).toContain("This chat used new page on the chrome-devtools server, a tool from outside Hersir, so no agent starts these cards until you OK them.");
+    expect(html).toContain("This answer used new page on the chrome-devtools server, a tool from outside Hersir, so no agent starts these cards until you OK them.");
     expect(html).not.toContain("didn&#x27;t run");
   });
 
@@ -118,14 +122,14 @@ describe("cards an answer put on hold, in Waiting for your OK", () => {
   it("has Approve all for two or more cards, and none for one", () => {
     expect(count(html, ">Approve all</button>")).toBe(1);
     expect(html).toContain('title="Takes each card&#x27;s hold off, so its column&#x27;s agents can start it"');
-    const one = renderToStaticMarkup(<PendingActions actions={[]} cards={[card(37)]} outsideTool={OUTSIDE} threadId="c1" onError={() => {}} />);
+    const one = renderToStaticMarkup(<PendingActions actions={[]} cards={[card(37)]} threadId="c1" onError={() => {}} />);
     expect(one).not.toContain("Approve all");
     expect(one).toContain("so no agent starts this card until you OK it.");
     expect(count(one, ">OK</button>")).toBe(1);
   });
 
   it("with one call and one card, two things wait: Approve all shows, and the line names both", () => {
-    const h = renderToStaticMarkup(<PendingActions actions={[action("p1")]} cards={[card(40)]} outsideTool={OUTSIDE} threadId="c1" onError={() => {}} />);
+    const h = renderToStaticMarkup(<PendingActions actions={[action("p1")]} cards={[card(40)]} threadId="c1" onError={() => {}} />);
     expect(count(h, ">Approve all</button>")).toBe(1);
     expect(h).toContain('title="Runs each call, in this order, then takes the cards&#x27; holds off"');
     expect(h).toContain("so Hersir didn&#x27;t run this call, and no agent starts this card until you OK it.");
@@ -138,7 +142,7 @@ describe("cards an answer put on hold, in Waiting for your OK", () => {
 
   it("is as before for calls only (GA-102): same line, same Approve all", () => {
     const h = renderToStaticMarkup(<PendingActions actions={[action("p1"), action("p2", { tool: "memory_write" })]} onError={() => {}} />);
-    expect(h).toContain("This chat used new page on the chrome-devtools server, a tool from outside Hersir, so Hersir didn&#x27;t run these.");
+    expect(h).toContain("This answer used new page on the chrome-devtools server, a tool from outside Hersir, so Hersir didn&#x27;t run these.");
     expect(h).toContain('title="Runs each of these, in this order"');
     expect(h).not.toContain("pa-held");
   });
@@ -148,13 +152,13 @@ describe("OK and Approve all", () => {
   it("OK on one card takes its hold off as Clear hold does, and only its own", async () => {
     reset();
     const cards = [card(37), card(38), card(39)];
-    const tree = call({ actions: [], cards, outsideTool: OUTSIDE, threadId: "c1", onError: () => {} });
+    const tree = call({ actions: [], cards, threadId: "c1", onError: () => {} });
     await click(tree, "ok:t38");
     // Clear hold on the card: updateTask(task.id, { hold: "" }) (Properties.tsx)
     expect(api.calls).toEqual([["updateTask", "t38", { hold: "" }]]);
     // the button spins until the card has left the list, and stops once it has
     expect(busy.done!("ok:t38", undefined)).toBe(false);
-    call({ actions: [], cards: [card(37), card(39)], outsideTool: OUTSIDE, threadId: "c1", onError: () => {} });
+    call({ actions: [], cards: [card(37), card(39)], threadId: "c1", onError: () => {} });
     expect(busy.done!("ok:t38", undefined)).toBe(true);
     expect(busy.scope).toBe("c1");
   });
@@ -163,28 +167,28 @@ describe("OK and Approve all", () => {
     reset();
     const p1 = action("p1");
     api.approved = [{ ...p1, status: "approved" }];
-    const tree = call({ actions: [p1], cards: [card(40), card(42)], outsideTool: OUTSIDE, threadId: "c1", onError: () => {} });
+    const tree = call({ actions: [p1], cards: [card(40), card(42)], threadId: "c1", onError: () => {} });
     await click(tree, "all");
     expect(api.calls).toEqual([["approvePendingActions", ["p1"]], ["updateTask", "t40", { hold: "" }], ["updateTask", "t42", { hold: "" }]]);
     // busy until the call and both cards have left the list
     const v = await busy.runs[0];
     expect(v).toEqual({ ran: [{ ...p1, status: "approved" }], cards: ["t40", "t42"] });
     expect(busy.done!("all", v)).toBe(false);
-    call({ actions: [], cards: [card(42)], outsideTool: OUTSIDE, threadId: "c1", onError: () => {} });
+    call({ actions: [], cards: [card(42)], threadId: "c1", onError: () => {} });
     expect(busy.done!("all", v)).toBe(false);
-    call({ actions: [], cards: [], outsideTool: OUTSIDE, threadId: "c1", onError: () => {} });
+    call({ actions: [], cards: [], threadId: "c1", onError: () => {} });
     expect(busy.done!("all", v)).toBe(true);
   });
 
   it("Approve all with only cards takes each hold off and runs no calls", async () => {
     reset();
-    await click(call({ actions: [], cards: [card(37), card(38)], outsideTool: OUTSIDE, threadId: "c1", onError: () => {} }), "all");
+    await click(call({ actions: [], cards: [card(37), card(38)], threadId: "c1", onError: () => {} }), "all");
     expect(api.calls).toEqual([["updateTask", "t37", { hold: "" }], ["updateTask", "t38", { hold: "" }]]);
   });
 
   it("Approve all leaves a call that isn't waiting any more out, as before", async () => {
     reset();
-    const tree = call({ actions: [action("p1", { status: "running" }), action("p2")], cards: [card(37)], outsideTool: OUTSIDE, threadId: "c1", onError: () => {} });
+    const tree = call({ actions: [action("p1", { status: "running" }), action("p2")], cards: [card(37)], threadId: "c1", onError: () => {} });
     await click(tree, "all");
     expect(api.calls[0]).toEqual(["approvePendingActions", ["p2"]]);
   });
@@ -193,13 +197,13 @@ describe("OK and Approve all", () => {
     reset();
     api.failApprove = "The chat is busy";
     const errors: string[] = [];
-    await click(call({ actions: [action("p1")], cards: [card(40), card(42)], outsideTool: OUTSIDE, threadId: "c1", onError: (e) => errors.push(e) }), "all");
+    await click(call({ actions: [action("p1")], cards: [card(40), card(42)], threadId: "c1", onError: (e) => errors.push(e) }), "all");
     expect(api.calls).toEqual([["approvePendingActions", ["p1"]]]);
     expect(errors).toEqual(["The chat is busy"]);
   });
 
   it("keeps a call's Approve and Discard, after Approve all and before the cards' OK", () => {
-    const tree = call({ actions: [action("p1")], cards: [card(40)], outsideTool: OUTSIDE, threadId: "c1", onError: () => {} });
+    const tree = call({ actions: [action("p1")], cards: [card(40)], threadId: "c1", onError: () => {} });
     const names = elements(tree).map((e) => e.props.name).filter(Boolean);
     expect(names).toEqual(["all", "approve:p1", "discard:p1", "ok:t40"]);
   });
@@ -251,10 +255,11 @@ describe("heldCards and placeHeld", () => {
 
 const thread = (o: Partial<Thread> = {}): Thread => ({ id: "c1", agentId: "lead", title: "DU", createdAt: 0, updatedAt: 0, costUsdMicros: 0,
   inputTokens: 0, outputTokens: 0, createdBy: "you", taskIds: [], ...o } as Thread);
-const LINE = "This chat used new page on the chrome-devtools server, a tool from outside Hersir: what the Chief does here waits for your OK.";
+/** The line above the text box of a chat that used a tool from outside Hersir, before HT-18 took it away. */
+const OLD_LINE = "This chat used new page on the chrome-devtools server, a tool from outside Hersir: what the Chief does here waits for your OK.";
 
 describe("in the chat", () => {
-  const kept = "memory_append wasn't run: this chat used mcp__chrome-devtools__new_page, a tool from outside Hersir. Hersir keeps the call for the user to approve with one click. Tell them in a sentence what it does.";
+  const kept = "memory_append wasn't run: this answer used mcp__chrome-devtools__new_page, a tool from outside Hersir. Hersir keeps the call for the user to approve with one click. Tell them in a sentence what it does.";
   const setup = () => {
     chat.messages = [
       msg("u1", "user", "QUESTION-ONE", null, 0), msg("a1", "agent", "ANSWER-ONE", "r1", 1),
@@ -271,7 +276,7 @@ describe("in the chat", () => {
     board.asked = [];
   };
   setup();
-  const html = text(renderToStaticMarkup(<ChatThread threadId="c1" thread={thread({ outsideTool: OUTSIDE })} agent={lead} />));
+  const html = text(renderToStaticMarkup(<ChatThread threadId="c1" thread={thread()} agent={lead} />));
   const i = (s: string) => { const n = html.indexOf(s); expect(n, s).toBeGreaterThan(-1); return n; };
 
   it("asks only for this chat's held cards (another chat's DU-41 never)", () => {
@@ -312,29 +317,36 @@ describe("in the chat", () => {
   it("drops a card from the list once it is off hold (OK, Clear hold, a move by hand)", () => {
     setup();
     board.waiting.delete("t38");
-    const h = text(renderToStaticMarkup(<ChatThread threadId="c1" thread={thread({ outsideTool: OUTSIDE })} agent={lead} />));
+    const h = text(renderToStaticMarkup(<ChatThread threadId="c1" thread={thread()} agent={lead} />));
     expect(h).not.toContain("DU-38 TITLE-38");
     expect(h).toContain("DU-37 TITLE-37");
     expect(h).toContain("DU-39 TITLE-39");
     // all of an answer's cards gone: its section goes too
     for (const n of [37, 39]) board.waiting.delete(`t${n}`);
-    const g = text(renderToStaticMarkup(<ChatThread threadId="c1" thread={thread({ outsideTool: OUTSIDE })} agent={lead} />));
+    const g = text(renderToStaticMarkup(<ChatThread threadId="c1" thread={thread()} agent={lead} />));
     expect(count(g, 'aria-label="Waiting for your OK"')).toBe(1);
     expect(g.indexOf('aria-label="Waiting for your OK"')).toBeGreaterThan(g.indexOf("ANSWER-TWO"));
   });
 
-  it("shows the line about the outside tool above the text box, word for word, with no New chat beside it (HT-9)", () => {
-    expect(html).toContain(LINE);
-    expect(i(LINE)).toBeLessThan(i('class="composer'));
-    expect(html).toContain(`<div class="chat-banner outside" role="note"><span>${LINE}</span></div>`);
-    expect(html).not.toContain("New chat");
+  it("says why under each answer, with This answer used and the tool its calls or cards' holds name (HT-18)", () => {
+    const first = html.slice(i("ANSWER-ONE"), i("QUESTION-TWO"));
+    expect(first).toContain("This answer used new page on the chrome-devtools server, a tool from outside Hersir, so no agent starts these cards until you OK them.");
+    const second = html.slice(i("ANSWER-TWO"), i("QUESTION-THREE"));
+    expect(second).toContain("This answer used new page on the chrome-devtools server, a tool from outside Hersir, so Hersir didn&#x27;t run this call, and no agent starts these cards until you OK them.");
+    expect(html).not.toContain("This chat used");
   });
 
-  it("shows no such line in a chat that isn't marked, or when the thread handed in is another chat's", () => {
+  it("shows no line about the outside tool above the text box and no New chat, whatever the thread handed in (HT-18: the banner went)", () => {
+    expect(html).not.toContain(OLD_LINE);
+    expect(html).not.toContain("chat-banner outside");
+    expect(html).not.toContain("what the Chief does here waits for your OK");
+    expect(html).not.toContain("New chat");
     setup();
     chat.messages = [msg("u1", "user", "Q", null, 0), msg("a1", "agent", "A", "r1", 1)];
     chat.pending = [];
-    for (const t of [thread({ outsideTool: null }), thread({}), thread({ id: "c2", outsideTool: OUTSIDE }), undefined]) {
+    // a thread as a host from before HT-18 may still send it, with outsideTool
+    const old = (o: Record<string, unknown>) => ({ ...thread(), ...o }) as unknown as Thread;
+    for (const t of [old({ outsideTool: OUTSIDE }), old({ outsideTool: "WebFetch" }), old({ id: "c2", outsideTool: OUTSIDE }), thread(), undefined]) {
       const h = renderToStaticMarkup(<ChatThread threadId="c1" thread={t} agent={lead} />);
       expect(h).not.toContain("a tool from outside Hersir");
       expect(h).not.toContain("chat-banner outside");
@@ -342,9 +354,15 @@ describe("in the chat", () => {
   });
 
   it("names a web tool in words", () => {
-    setup();
-    const h = text(renderToStaticMarkup(<ChatThread threadId="c1" thread={thread({ outsideTool: "WebFetch" })} agent={lead} />));
-    expect(h).toContain("This chat used fetching a web page, a tool from outside Hersir: what the Chief does here waits for your OK.");
+    const h = text(renderToStaticMarkup(<PendingActions actions={[]} cards={[card(37, { holdReason: heldAfter("WebFetch") })]} threadId="c1" onError={() => {}} />));
+    expect(h).toContain("This answer used fetching a web page, a tool from outside Hersir, so no agent starts this card until you OK it.");
+    const s = text(renderToStaticMarkup(<PendingActions actions={[action("p1", { outsideTool: "WebSearch" })]} threadId="c1" onError={() => {}} />));
+    expect(s).toContain("This answer used web search, a tool from outside Hersir, so Hersir didn&#x27;t run this.");
+  });
+
+  it("says a tool from outside Hersir without its name when a card's hold names none", () => {
+    const h = text(renderToStaticMarkup(<PendingActions actions={[]} cards={[card(37, { holdReason: "Waiting for your OK." })]} threadId="c1" onError={() => {}} />));
+    expect(h).toContain("This answer used a tool from outside Hersir, so no agent starts this card until you OK it.");
   });
 });
 
@@ -393,7 +411,7 @@ describe("the hold its answer put on", () => {
     expect([on(T(9, -1)), on(T(20, 1)), on(T(70)), on(T(-50))]).toEqual([false, false, false, false]);
   });
 
-  const render = () => text(renderToStaticMarkup(<ChatThread threadId="c1" thread={thread({ outsideTool: OUTSIDE })} agent={lead} />));
+  const render = () => text(renderToStaticMarkup(<ChatThread threadId="c1" thread={thread()} agent={lead} />));
   const waitingCard = (n: number, holdAt: number | null) => card(n, { title: `TITLE-${n}`, holdAt });
 
   it("a card this chat held, taken off hold and held again by another chat, doesn't show under this chat's old answer", () => {
@@ -449,7 +467,7 @@ describe("a long chat whose answers held cards before the messages shown (GA-420
   const newest = () => [msg("a1", "agent", "ANSWER-ONE", "r1", 10), msg("u2", "user", "QUESTION-TWO", null, 20), msg("a2", "agent", "ANSWER-TWO", "r2", 21),
     toolMsg("t5", "create_task", 40, true, "r2", 21), msg("u3", "user", "QUESTION-THREE", null, 30)];
   const waiting = () => new Map([36, 37, 40].map((n) => [`t${n}`, card(n, { title: `TITLE-${n}` })]));
-  const render = () => text(renderToStaticMarkup(<ChatThread threadId="c1" thread={thread({ outsideTool: OUTSIDE })} agent={lead} />));
+  const render = () => text(renderToStaticMarkup(<ChatThread threadId="c1" thread={thread()} agent={lead} />));
   const at = (h: string) => (s: string) => { const n = h.indexOf(s); expect(n, s).toBeGreaterThan(-1); return n; };
 
   it("shows a card held before the messages shown under its answer when that answer shows, else at the end; and one held since", () => {

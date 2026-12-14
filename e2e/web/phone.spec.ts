@@ -7,11 +7,11 @@
 // picked up to PC with the message; the Chief's waiting calls have Approve and Discard full width, a held card's OK too,
 // and PC acts on each tap; a card link says Open this on a computer.; every touch target is at least 44px.
 //
-// A call that waits for your OK and a held card need a chat that used a tool from outside Hersir (GA-261): web_host's
-// `POST /mark?thread=<id>` marks one, `GET /pending?thread=<id>` gives its kept calls and `GET /task?id=<KEY-n>` a card's
-// hold. The fake Claude Code's FAKE_REMEMBER calls memory_append (kept there for your OK), and "create task <title> in
-// KADE" creates a card (held there). HT-10: `POST /earlier?word=<w>` makes an earlier chat and `POST /item?word=<w>[&thread=<id>]`
-// has the Chief ask something there.
+// A call that waits for your OK and a held card need an answer that used a tool from outside Hersir before them (HT-18: per
+// answer, not per chat): the fake Claude Code's FAKE_OUTSIDE makes its answer use WebSearch first. Its FAKE_REMEMBER calls
+// memory_append (kept then for your OK), and "create task <title> in KADE" creates a card (held then). web_host's
+// `GET /pending?thread=<id>` gives a chat's kept calls and `GET /task?id=<KEY-n>` a card's hold. HT-10: `POST
+// /earlier?word=<w>` makes an earlier chat and `POST /item?word=<w>[&thread=<id>]` has the Chief ask something there.
 import { createHash, randomBytes } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
@@ -499,14 +499,12 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
   await openChat(page);
   const hello = unique("Before Otus");
   const id = await say(page, request, hello);
-  // the chat used a tool from outside Hersir: what the Chief does here now waits for your OK. HT-10: it is the one chat, which
-  // the app keeps marked for good (GA-261), so the tests after this one write in a marked chat; marked before (WebKit after
-  // Chromium in one run), /mark still answers with its tool
-  expect((await control<{ outsideTool: string | null }>(request, `/mark?thread=${id}`, "POST")).outsideTool).toBe("mcp__otus__search");
+  // HT-18: a tool from outside Hersir counts per answer, so each answer below that must wait uses one first (FAKE_OUTSIDE:
+  // WebSearch), and the one chat carries no mark into the tests after this one
 
-  // 1. memory_append waits: Approve and Discard full width, stacked
+  // 1. memory_append after web search in the same answer waits: Approve and Discard full width, stacked
   const fact = unique("Approved from the phone");
-  await sendText(page, `FAKE_REMEMBER ${fact}`);
+  await sendText(page, `FAKE_OUTSIDE FAKE_REMEMBER ${fact}`);
   const waiting = page.locator("section.pending-actions");
   await expect(waiting).toBeVisible({ timeout: 30_000 });
   await expect(waiting.getByText("Waiting for your OK", { exact: true })).toBeVisible();
@@ -538,9 +536,9 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
   await expect.poll(async () => (await control<Kept[]>(request, `/pending?thread=${id}`)).find((k) => k.id === call!.id)?.status, { timeout: 30_000 }).toBe("approved");
   await expect(waiting.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0, { timeout: 30_000 });
 
-  // 2. another: Discard runs nothing
+  // 2. another answer, after web search again: Discard runs nothing
   const nope = unique("Discarded from the phone");
-  await sendText(page, `FAKE_REMEMBER ${nope}`);
+  await sendText(page, `FAKE_OUTSIDE FAKE_REMEMBER ${nope}`);
   await expect.poll(async () => (await control<Kept[]>(request, `/pending?thread=${id}`)).find((k) => String(k.args.text ?? "").includes(nope))?.status,
     { timeout: 30_000 }).toBe("pending");
   const second = (await control<Kept[]>(request, `/pending?thread=${id}`)).find((k) => String(k.args.text ?? "").includes(nope));
@@ -548,13 +546,15 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
   await page.locator("section.pending-actions").getByRole("button", { name: "Discard", exact: true }).tap();
   await expect.poll(async () => (await control<Kept[]>(request, `/pending?thread=${id}`)).find((k) => k.id === second!.id)?.status, { timeout: 30_000 }).toBe("discarded");
 
-  // 3. a card the Chief made here is held: its OK, full width, takes the hold off on PC
+  // 3. a card the Chief made here after web search in the same answer is held: its OK, full width, takes the hold off on PC
   // (in To do, an Auto column: in Backlog no agent would start it, so it isn't held; GA-101)
   const title = unique("Held phone card");
   await composer(page).tap();
   await page.keyboard.insertText(`create task ${title} in KADE`);
   await page.keyboard.press("Enter");
   await page.keyboard.insertText("FAKE_COLUMN To do");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("FAKE_OUTSIDE");
   await sendButton(page).tap();
   // HT-10: the one chat may hold cards of the tests before this one too: this test's card, by its title
   const held = page.getByRole("group", { name: /^KADE-\d+ waits on hold$/ }).filter({ hasText: title });
