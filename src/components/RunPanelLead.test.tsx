@@ -14,7 +14,7 @@ vi.mock("../lib/useData", () => ({ useData: () => ({ data: data.runs, error: nul
 const { RunPanel } = await import("./RunPanel");
 
 const agent: Member = { actorId: "be2", name: "Backend Agent 2", kind: "agent", roleKey: "backend", handle: "be2", status: "active", isLead: false,
-  allowedTools: [], chatEnabled: false };
+  chatEnabled: false };
 const team = { id: "team", name: "Software", members: [agent], states: [], labels: [] } as unknown as Team;
 const asking = (lead: Run["lead"]): Run => ({ id: "run-000000001", agentId: "be2", agentName: "Backend Agent 2", taskId: "t1", trigger: "manual",
   status: "succeeded", outcome: "needs_decision", summaryMd: "CSV or JSON for the export?", createdAt: 0, endedAt: 1, costUsdMicros: 80_000,

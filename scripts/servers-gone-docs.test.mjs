@@ -28,7 +28,8 @@ const NOTE = "Hersir no longer keeps a list of MCP servers. It had: otus, figma.
 
 describe("docs/agent-tools.md: what is left of MCP servers in Hersir (HT-20)", () => {
   it("says the CLI decides: no MCP servers tab in Settings and no Tools section in the agent form", () => {
-    expect(agentTools).toContain("Hersir keeps no list of MCP servers and no tool switches of its own: there is no MCP servers tab in Settings and no Tools section in the agent form.");
+    // HT-21: and no tool rules: no permission mode and no allowed commands in the agent form either
+    expect(agentTools).toContain("Hersir keeps no list of MCP servers, no tool switches and no tool rules of its own: there is no MCP servers tab in Settings, and the agent form has no Tools section, no permission mode and no allowed commands.");
     expect(section(agentTools, "MCP servers")).toContain("Add the MCP servers you want to your CLI, the way it adds them, for example with `claude mcp add`.");
   });
 

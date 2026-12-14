@@ -38,7 +38,7 @@ const CMDS = ["sudo pacman -S libayatana-appindicator",
   'echo "fs.inotify.max_user_watches=524288" | sudo tee /etc/sysctl.d/40-watches.conf && sudo sysctl --system'];
 
 const agent: Member = { actorId: "be2", name: "Backend Agent 2", kind: "agent", roleKey: "backend", handle: "be2", status: "active", isLead: false,
-  allowedTools: [], chatEnabled: false };
+  chatEnabled: false };
 const team = { id: "team", name: "Software", members: [agent], states: [], labels: [] } as unknown as Team;
 const run = (over: Partial<Run>): Run => ({ id: "run-000000001", agentId: "be2", agentName: "Backend Agent 2", taskId: "t1", trigger: "manual",
   status: "succeeded", createdAt: 0, endedAt: 1, costUsdMicros: 310_000, inputTokens: 0, outputTokens: 0, logPath: "/x.jsonl", sessionId: "S1",

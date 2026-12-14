@@ -56,7 +56,7 @@ const { SidebarToolbar } = await import("./SidebarToolbar");
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
 
-const you: Member = { actorId: "u1", name: "Jeffrey", kind: "user", roleKey: "owner", handle: "jeffrey", status: "active", isLead: false, allowedTools: [], chatEnabled: false };
+const you: Member = { actorId: "u1", name: "Jeffrey", kind: "user", roleKey: "owner", handle: "jeffrey", status: "active", isLead: false, chatEnabled: false };
 const project: Project = {
   id: "kade", name: "Kade portal", color: "var(--c-yellow)", status: "active", number: "1", key: "KADE", defaultBranch: "main", openTasks: 0, doneTasks: 0,
   updatedAt: 1, aiCostUsdMicros: 0, aiUnknownCostRuns: 0, worktreeCopy: [], worktreeInstall: false,

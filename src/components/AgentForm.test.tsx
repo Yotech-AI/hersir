@@ -14,7 +14,8 @@ describe("Folders in the agent form", () => {
     const permissions = html.slice(html.indexOf("Permissions"));
     expect(permissions).toContain(">Folders<");
     expect(permissions).toContain("Add folder");
-    expect(html).toContain("They limit the file tools, not the commands it may run: an allowed command can still reach any folder.");
+    // HT-21: no allowed commands any more
+    expect(html).toContain("They limit the file tools, not the commands it runs: a command can still reach any folder.");
     expect(html).toContain("Never /, your home folder, Hersir&#x27;s data folder or folders with keys (~/.ssh, ~/.gnupg, ~/.config, …).");
     expect(html).toContain(FOLDERS_NOTE.claude_code.replace(/'/g, "&#x27;"));
     expect(html).not.toContain("update_checkout");
@@ -138,6 +139,48 @@ describe("the agent form without a Tools section (GA-53, HT-20)", () => {
     expect(form).toContain("if (!sameCliTools(cliTools, initial.cliTools)) await saveAgentCliTools(id, cliToolsToSave(cliTools, initial.cliTools));");
     // the only switch the form changes is the Chief's Auto
     expect(form.match(/set\("cliTools",[^)]*\)/g)).toEqual(['set("cliTools", { ...d.cliTools, outsideAuto: v })']);
+  });
+});
+
+// HT-21: Hersir has no tool rules of its own. The agent form asks for the name, role, Runs on, model, effort, cards at once
+// and instructions, and nothing about tools: no Permission mode and no Allowed commands (they were in Permissions, with
+// suggestions under them). The Chief's one setting for tools from outside Hersir (GA-418) stays.
+describe("the agent form asks nothing about tools (HT-21)", () => {
+  const labels = (html: string) => [...html.matchAll(/<label(?: for="[^"]*")?>([^<]+)<\/label>/g)].map((m) => m[1]);
+  const section = (html: string, title: string) => {
+    const at = html.indexOf(`<h3>${title}</h3>`);
+    const next = html.indexOf("<h3>", at + 1);
+    return html.slice(at, next < 0 ? undefined : next);
+  };
+  const GONE = ["Permission mode", "Allowed commands", 'id="a-perm"', 'id="a-tools"', "tool-sugg", "acceptEdits", "Bash(", "Everything else is refused"];
+
+  it("asks for name, role, Runs on, model, effort, cards at once and instructions, for a new agent and for the Chief", () => {
+    for (const preset of [{ role: "backend" }, { name: "QA Agent", role: "qa" }, { name: "Chief", role: "lead", chat: true }]) {
+      const html = renderToStaticMarkup(<AgentDrawer teamId="t1" preset={preset} onClose={() => {}} />);
+      const l = labels(html);
+      for (const want of ["Name", "Role", "Runs on", "Model", "Effort", "Cards at once", "Instructions"]) expect(l, `${preset.role}: ${want}`).toContain(want);
+      for (const id of ["a-name", "a-role", "a-cli", "a-model", "a-effort", "a-runs"]) expect(html, `${preset.role}: ${id}`).toContain(`id="${id}"`);
+      for (const gone of GONE) expect(html, `${preset.role}: ${gone}`).not.toContain(gone);
+    }
+  });
+
+  it("has a Permissions section with only the folders and the budget, and the Chief's setting for tools from outside Hersir", () => {
+    const backend = section(renderToStaticMarkup(<AgentDrawer teamId="t1" preset={{ role: "backend" }} onClose={() => {}} />), "Permissions");
+    expect(backend).toContain("Its folders and monthly budget. What it may run is set in Claude Code&#x27;s own settings.");
+    expect(labels(backend)).toEqual(["Folders", "Monthly budget ($)"]);
+    const chief = section(renderToStaticMarkup(<AgentDrawer teamId="t1" preset={{ name: "Chief", role: "lead", chat: true }} onClose={() => {}} />), "Permissions");
+    expect(labels(chief)).toEqual(["Folders", "Tools from outside Hersir", "Monthly budget ($)"]);
+    expect(chief).toContain('name="outside-auto"');
+  });
+
+  it("no longer fetches a role's allowed commands: no roleTools in the form or the commands", async () => {
+    const form = (await import("./AgentForm.tsx?raw")).default;
+    const api = (await import("../api.ts?raw")).default;
+    for (const gone of ["roleTools", "role_tools", "permissionMode", "allowedTools", "PERMISSIONS", "usesAllowedTools", "parseTools", "oneRule"]) {
+      expect(form, gone).not.toContain(gone);
+    }
+    expect(api).not.toContain("role_tools");
+    expect(api).not.toContain("roleTools");
   });
 });
 

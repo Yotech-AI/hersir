@@ -72,8 +72,9 @@ describe("chief.md: Your own Claude Code setup (HT-17)", () => {
 describe("Claude Code runs on your own setup, in the docs (HT-19)", () => {
   it("has its own section near the top, after the line that says so", () => {
     const doc = read(DOC);
-    // HT-20: no tools to switch on in Hersir any more
-    expect(doc).toContain("Each agent gets the commands its role allows and the folders you give it. Its tools and MCP servers are your CLI's own: " +
+    // HT-20: no tools to switch on in Hersir any more. HT-21: no commands per role either: your CLI's settings decide
+    expect(doc).toContain("Each agent gets the folders you give it. What it may run is up to your CLI's own settings: Hersir has no tool rules " +
+      "of its own (HT-21). Its tools and MCP servers are your CLI's own: " +
       "Hersir keeps no list of them, and the agent form has no Tools section (HT-20). An agent on Claude Code runs on your CLI's own setup." +
       "\n\n## Claude Code runs on your own setup\n\n");
     expect(doc.indexOf("## Claude Code runs on your own setup")).toBeLessThan(doc.indexOf("## MCP servers"));
@@ -124,5 +125,62 @@ describe("Claude Code runs on your own setup, in the docs (HT-19)", () => {
     for (const b of [">Deny</BusyButton>", ">Always allow</BusyButton>", ">Allow</BusyButton>"]) expect(block).toContain(b);
     // the answer a Deny gives the agent
     expect(read("src-tauri/src/runs.rs")).toContain('pub const DENIED: &str = "The user denied this in Hersir\'s chat. Go on without it.";');
+  });
+});
+
+// HT-21 QA: Tools per agent lists, word for word, the few things Hersir still sets for a run, per CLI and why, now that it
+// has no tool rules of its own; the old Allowed commands section is gone, and the words match the code.
+describe("What Hersir still sets for a run, in the docs (HT-21)", () => {
+  const sec = (md, head) => {
+    const at = md.indexOf(`\n${head}\n`);
+    expect(at, head).toBeGreaterThan(-1);
+    const rest = md.slice(at + head.length + 2);
+    const next = rest.search(/^## /m);
+    return next < 0 ? rest : rest.slice(0, next);
+  };
+
+  it("has its own section after Claude Code runs on your own setup, before MCP servers, and no Allowed commands section", () => {
+    const doc = read(DOC);
+    const at = doc.indexOf("\n## What Hersir still sets for a run\n");
+    expect(at).toBeGreaterThan(doc.indexOf("\n## Claude Code runs on your own setup\n"));
+    expect(at).toBeLessThan(doc.indexOf("\n## MCP servers\n"));
+    for (const gone of ["## Allowed commands", "Hersir's default list", "isn't one rule", "An agent without a list runs with", "its role's allowed commands"]) {
+      expect(doc, gone).not.toContain(gone);
+    }
+  });
+
+  it("says Hersir has none of its own, with the refusal word for word, and lists per CLI what it sets and why", () => {
+    const s = sec(read(DOC), "## What Hersir still sets for a run");
+    for (const line of [
+      "Hersir has no permission mode, allowed commands or tools of its own for an agent. The agent form asks for none, new agents get none, and " +
+        "the Chief's create_agent and update_agent refuse them: \"Hersir has no tool rules of its own. Set them in your CLI.\" What an agent may " +
+        "run is up to your CLI's own settings.\n",
+      "Hersir still sets a few things for a run, each for a reason:\n",
+      "- **Claude Code**\n",
+      "  - The permission mode you set for the project, else `acceptEdits`, so a file edit never asks.\n",
+      "  - What your settings don't allow asks you in the chat (`--permission-prompt-tool stdio`): a run in the background has no terminal to ask in.\n",
+      "  - Claude Code's own memory off: agents keep their notes in Hersir's Memory.\n",
+      "- **Codex**, as a Codex run can't ask anyone:\n",
+      "  - `approval_policy=\"never\"`, so nothing waits for an answer nobody gives.\n",
+      "  - The `workspace-write` sandbox with the network on.",
+      "- **Gemini**, as a Gemini run can't ask either:\n",
+      "  - The `auto_edit` approval mode: it edits files and runs what your Gemini settings allow.\n",
+      "- **Every CLI**: the run's temp folder as `TMPDIR`, `TMP` and `TEMP`",
+      "**What was saved before HT-21.** An agent's permission mode and allowed commands stay in the database, unread. So a Codex agent set to " +
+        "`read-only` or `danger-full-access` now runs in `workspace-write`, and a Gemini agent set to `yolo`, `plan` or `default` in `auto_edit`.",
+    ]) expect(s, line).toContain(line);
+  });
+
+  it("the words match the code: the refusal, the template's note, Codex's sandbox and Gemini's mode", () => {
+    const s = sec(read(DOC), "## What Hersir still sets for a run");
+    expect(read("crates/gizai-core/src/team.rs")).toContain('pub const NO_TOOL_RULES: &str = "Hersir has no tool rules of its own. Set them in your CLI.";');
+    const templates = read("crates/gizai-core/src/templates.rs");
+    expect(templates).toContain('pub const TOOL_RULES_LEFT_OUT: &str = "Hersir has no tool rules of its own: the template\'s permission modes and allowed commands are \\\n');
+    expect(s).toContain("with a note: \"Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI.\"");
+    const cli = read("crates/gizai-agents/src/cli.rs");
+    expect(cli).toContain('a.extend(["-c".into(), r#"approval_policy="never""#.into()]);');
+    expect(cli).toContain('a.extend(["-c".into(), r#"sandbox_mode="workspace-write""#.into()]);');
+    expect(cli).not.toContain("--dangerously-bypass-approvals-and-sandbox");
+    expect(cli).toContain('a.extend(["--approval-mode".into(), "auto_edit".into()]);');
   });
 });

@@ -24,14 +24,16 @@ const fromFile: TemplatePlan = {
   ],
   agents: [
     { name: "Backend Agent (Mobile team 2)", fileName: "Backend Agent", role: "backend", cliName: "Claude Code", model: "opus", effort: "high",
-      permissionMode: "acceptEdits", extraTools: ["Bash(rm -rf:*)", "Bash(curl:*)"], missingServers: ["figma", "linear"], active: false },
-    { name: "Codex Agent", fileName: "Codex Agent", role: "frontend", cliName: "Claude Code", model: null, effort: null, permissionMode: "acceptEdits",
-      extraTools: [], missingServers: [], active: false },
-    { name: "QA Bot", fileName: "QA Bot", role: "qa", cliName: "Codex", model: "gpt-5", effort: "medium", permissionMode: "workspace-write",
-      extraTools: [], missingServers: [], active: false },
+      missingServers: ["figma", "linear"], active: false },
+    { name: "Codex Agent", fileName: "Codex Agent", role: "frontend", cliName: "Claude Code", model: null, effort: null,
+      missingServers: [], active: false },
+    { name: "QA Bot", fileName: "QA Bot", role: "qa", cliName: "Codex", model: "gpt-5", effort: "medium",
+      missingServers: [], active: false },
   ],
   labelsAdded: ["mobile", "ios"],
-  notes: ["No Codex CLI is set up: Codex Agent runs on Claude Code.", "Cards at once for QA Bot is set to 10.", "A third note, as it comes."],
+  // HT-21: the one note on import for a template with permission modes or allowed commands (templates::TOOL_RULES_LEFT_OUT)
+  notes: ["No Codex CLI is set up: Codex Agent runs on Claude Code.", "Cards at once for QA Bot is set to 10.", "A third note, as it comes.",
+    "Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI."],
 };
 const builtin: TemplatePlan = {
   teamName: "Software team",
@@ -41,10 +43,10 @@ const builtin: TemplatePlan = {
     { name: "Done", kind: "done", auto: false, next: null, agents: [] },
   ],
   agents: [
-    { name: "Backend Agent", fileName: "Backend Agent", role: "backend", cliName: "Claude Code", model: null, effort: null, permissionMode: "acceptEdits",
-      extraTools: [], missingServers: [], active: true },
-    { name: "Frontend Agent", fileName: "Frontend Agent", role: "frontend", cliName: "Claude Code", model: null, effort: null, permissionMode: "acceptEdits",
-      extraTools: [], missingServers: [], active: true },
+    { name: "Backend Agent", fileName: "Backend Agent", role: "backend", cliName: "Claude Code", model: null, effort: null,
+      missingServers: [], active: true },
+    { name: "Frontend Agent", fileName: "Frontend Agent", role: "frontend", cliName: "Claude Code", model: null, effort: null,
+      missingServers: [], active: true },
   ],
   labelsAdded: [],
   notes: [],
@@ -65,35 +67,27 @@ describe("the check of a template file", () => {
     ]);
   });
 
-  it("shows each agent's name, its name in the file when that differs, role, CLI, model, effort and permission mode", () => {
+  // HT-21: Hersir has no tool rules of its own, so the check shows no permission mode and no extra commands
+  it("shows each agent's name, its name in the file when that differs, role, CLI, model and effort, and no permission mode", () => {
     const cards = parts(html, "tt-agent").map(text);
     expect(cards).toHaveLength(3);
     expect(cards[0]).toContain("Backend Agent (Mobile team 2) Backend Agent in the file Paused");
-    expect(cards[0]).toContain("Role Backend CLI Claude Code Model opus Effort high Permission mode acceptEdits");
+    expect(cards[0]).toContain("Role Backend CLI Claude Code Model opus Effort high");
     expect(cards[1]).not.toContain("in the file");
     expect(cards[1]).toContain("Model The CLI's default Effort The CLI's default");
-    expect(cards[2]).toContain("Role QA CLI Codex Model gpt-5 Effort medium Permission mode workspace-write");
+    expect(cards[2]).toContain("Role QA CLI Codex Model gpt-5 Effort medium");
+    for (const c of cards) expect(c).not.toContain("Permission mode");
   });
 
-  it("shows the extra commands under their heading, highlighted, only for the agent that has them", () => {
-    const extras = parts(html, "tt-extra");
-    expect(extras).toHaveLength(1);
-    expect(text(extras[0])).toContain("Commands beyond its role's usual ones Bash(rm -rf:*) Bash(curl:*)");
-    expect(html.match(/<h4>Commands beyond its role&#x27;s usual ones<\/h4>/g)).toHaveLength(1);
-    expect(html).toContain('aria-label="Backend Agent (Mobile team 2): commands beyond its role&#x27;s usual ones"');
-    const cards = parts(html, "tt-agent");
-    expect(cards[0]).toContain('class="tt-extra"');
-    expect(cards[1]).not.toContain("tt-extra");
-    expect(cards[2]).not.toContain("tt-extra");
-  });
-
-  it("highlights the extra commands in the error banner's colours", () => {
+  it("has no extra commands heading and no styles left for it (HT-21)", () => {
+    expect(html).not.toContain("tt-extra");
+    expect(html).not.toContain("Commands beyond");
     const css = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8");
-    const rule = (sel: string) => new RegExp(`^${sel.replace(".", "\\.")} \\{([^}]*)\\}`, "m").exec(css)?.[1] ?? "";
-    const colours = (r: string) => ({ border: /border: 1px solid ([^;]+);/.exec(r)?.[1], color: /(?:^|;)\s*color: ([^;]+);/.exec(r)?.[1],
-      background: /background: ([^;]+);/.exec(r)?.[1] });
-    expect(colours(rule(".tt-extra"))).toEqual(colours(rule(".error-banner")));
-    expect(colours(rule(".tt-extra"))).toEqual({ border: "var(--danger)", color: "var(--danger)", background: "var(--danger-soft)" });
+    expect(css).not.toMatch(/^\.tt-extra/m);
+  });
+
+  it("shows the note that the template's tool rules are left out (HT-21)", () => {
+    expect(all).toContain("Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI.");
   });
 
   // HT-20: Hersir keeps no MCP servers, so a template's servers are the CLI's to add, not Settings'
@@ -132,8 +126,8 @@ describe("the check of the built-in Software team", () => {
 
 describe("the check of the built-in Software team, with its Chief (GA-254)", () => {
   // the built-in template's first agent: seed::DEFAULT_AGENTS' lead, with Chat on
-  const chief = { name: "Chief", fileName: "Chief", role: "lead", cliName: "Claude Code", model: null, effort: null, permissionMode: "acceptEdits",
-    extraTools: [], missingServers: [], active: true };
+  const chief = { name: "Chief", fileName: "Chief", role: "lead", cliName: "Claude Code", model: null, effort: null,
+    missingServers: [], active: true };
   const cards = parts(renderToStaticMarkup(<TemplateCheck plan={{ ...builtin, agents: [chief, ...builtin.agents] }} fromFile={false} />), "tt-agent").map(text);
 
   it("shows the lead role as Chief, not as its key lead", () => {
