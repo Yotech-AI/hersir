@@ -534,16 +534,13 @@ async fn a_claude_code_run_with_slash_commands_on_gets_the_push_settings_and_the
     assert!(env.iter().any(|l| l.contains("=url.git@github.com:acme/shop.git.pushInsteadOf")), "{env:?}");
     assert_pushed_itself(tmp, &bare, &wt, &branch);
 
-    // GA-93: the same run's command line has slash commands and skills
+    // GA-93: the same run's command line has slash commands and skills. HT-19: they come from your own settings, so no
+    // --disable-slash-commands and no allowed tools of Hersir's (before HT-19 it had SlashCommand and Skill allowed)
     let err = stderr_of(&run);
     let line = err.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("no argv in {err}"));
     let argv: Vec<&str> = line.split_whitespace().collect();
     assert!(!argv.contains(&"--disable-slash-commands"), "{argv:?}");
-    // GA-318: the allowed tools as one argument, --allowedTools=<rule>,<rule>,…
-    let value = line.split(" --allowedTools=").nth(1).unwrap_or_else(|| panic!("no --allowedTools= in {line}"));
-    let allowed: Vec<&str> = value.split(" --").next().unwrap().split(',').collect();
-    for id in ["SlashCommand", "Skill"] {
-        assert_eq!(allowed.iter().filter(|a| **a == id).count(), 1, "{id} once: {allowed:?}");
-    }
+    assert!(!line.contains("--allowedTools"), "{line}");
+    assert!(line.contains("--setting-sources user,project,local"), "{line}");
     assert!(notes(&st, &s.run_id).is_empty(), "{:?}", notes(&st, &s.run_id));
 }

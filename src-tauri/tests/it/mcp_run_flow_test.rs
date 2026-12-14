@@ -195,109 +195,77 @@ fn config_files(dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-// ---- task runs ----
+// ---- HT-19: a Claude Code card's run goes on your CLI's own setup ----
+// It gets none of the agent's MCP servers (agent form → Tools): no MCP config of Hersir's, no --strict-mcp-config, no MCP
+// tools allowed or refused, and no secret of theirs; it has the MCP servers of your own settings and the project's.
+// (Before HT-19 the tests here checked the run's own 0600 config and its secrets, its tools' rules, the servers left out and
+// why, and the servers Claude Code signs in to: GA-39, GA-120, GA-262. Codex and Gemini, and the Chief's chat, are below.)
 
 #[tokio::test]
-async fn a_run_gets_the_servers_switched_on_in_its_own_0600_mcp_config_with_their_secrets_and_it_is_gone_after_the_run() {
+async fn ht19_a_claude_code_run_gets_none_of_the_agents_servers_their_tool_rules_or_their_secrets() {
     let t = run_setup(false);
     let st = &t.st;
     let otus = add_command(st, "otus", "npx", &["-y", "@otus/mcp"], &[("OTUS_TOKEN", Some(OTUS_SECRET))]);
+    listed(st, &otus, &["search", "delete_all"]);
     let docs = add_address(st, "docs", "https://docs.example.test/mcp", &[("X-Api-Key", Some(DOCS_HEADER))]);
     sign_in(st, &docs, "https://docs.example.test/mcp", DOCS_TOKEN);
-    let notes_srv = add_command(st, "notes", "notes-mcp", &[], &[]);
-    add_command(st, "jira", "jira-mcp", &[], &[]);
-    switch(st, &t.agent, &[(&otus, true, &[]), (&docs, true, &[]), (&notes_srv, false, &[])]);
+    let jira = add_address(st, "jira", "https://jira.example.test/mcp", &[("X-Jira-Key", Some(JIRA_HEADER))]);
+    app_mcp::sign_out(st, &jira).unwrap();
+    let missing = add_command(st, "wiki", "wiki-mcp", &[], &[("WIKI_TOKEN", None)]);
+    switch(st, &t.agent, &[(&otus, true, &["delete_all"]), (&docs, true, &[]), (&jira, true, &[]), (&missing, true, &[])]);
 
     let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
     let argv = argv_of(&t.out);
-    assert!(has(&argv, "--strict-mcp-config"), "only the servers in its config: {argv:?}");
-    let path = st.data_dir.join("runs").join(format!("{}.mcp.json", s.run_id));
-    assert_eq!(values(&argv, "--mcp-config"), [path.display().to_string()], "{argv:?}");
-    assert_eq!(read(&t.out.join("mcp.mode")).trim(), "600", "only its owner reads it while the run lives");
-    assert!(!path.exists(), "the config is deleted when the run ends");
+    for gone in ["--strict-mcp-config", "--mcp-config"] {
+        assert!(!has(&argv, gone), "{gone} in {argv:?}");
+    }
+    assert!(!argv.iter().any(|a| a.starts_with("--allowedTools") || a.contains("mcp__")), "{argv:?}");
+    assert_eq!(values(&argv, "--setting-sources"), ["user,project,local"], "{argv:?}");
+    assert!(!t.out.join("mcp.json").exists(), "no MCP config of Hersir's");
     assert!(config_files(&st.data_dir.join("runs")).is_empty(), "{:?}", config_files(&st.data_dir.join("runs")));
-
-    let config: Value = serde_json::from_str(&read(&t.out.join("mcp.json"))).unwrap();
-    let all = config["mcpServers"].as_object().unwrap();
-    assert_eq!(all.keys().collect::<Vec<_>>(), ["docs", "otus"], "a server off or not switched on is absent: {config}");
-    assert_eq!(all["otus"], json!({"type": "stdio", "command": "npx", "args": ["-y", "@otus/mcp"], "env": {"OTUS_TOKEN": OTUS_SECRET}}));
-    assert_eq!(all["docs"], json!({"type": "http", "url": "https://docs.example.test/mcp",
-                                    "headers": {"X-Api-Key": DOCS_HEADER, "Authorization": format!("Bearer {DOCS_TOKEN}")}}),
-               "a signed-in server gets its access token in an Authorization header");
-
-    // an agent with an outside server on gets the UNTRUSTED line, once, at the end of its prompt
+    // its MCP servers and web tools are your own, so its prompt says that outside content is data, once, at its end
     let prompt = read(&t.out.join("prompt"));
     assert_eq!(prompt.matches(UNTRUSTED).count(), 1, "{prompt}");
     assert!(prompt.trim_end().ends_with(UNTRUSTED), "{prompt}");
-    assert!(notes(&events(st, &s.run_id)).iter().all(|n| !n.contains("Left out")), "nothing was left out");
+    // nothing of the agent's goes in, so nothing is left out of it either
+    let evs = events(st, &s.run_id);
+    assert!(notes(&evs).iter().all(|n| !n.contains("Left out")), "{:?}", notes(&evs));
+    let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
+    assert!(log_notes(&read(Path::new(&run.log_path))).iter().all(|n| !n.contains("Left out")));
+    // no secret reaches the fake, the run's events, its row, or any file Hersir keeps
+    let evs = serde_json::to_string(&evs).unwrap();
+    let row = format!("{run:?} {}", serde_json::to_string(&run).unwrap());
+    for secret in [OTUS_SECRET, DOCS_HEADER, DOCS_TOKEN, DOCS_REFRESH, JIRA_HEADER] {
+        assert!(!evs.contains(secret) && !row.contains(secret), "{secret}");
+        for dir in [st.data_dir.clone(), t.out.clone(), t.tmp.path().join("repo")] {
+            let hits = files_holding(&dir, secret, &[]);
+            assert!(hits.is_empty(), "{secret} in {hits:?}");
+        }
+    }
 }
 
 #[tokio::test]
-async fn the_runs_mcp_config_is_for_its_owner_only_and_gone_once_the_init_line_is_in_while_the_run_lives_and_after_a_stop() {
-    let t = run_setup(false);
+async fn ht19_the_init_lines_servers_are_your_own_and_one_that_didnt_connect_says_where_claude_code_shows_why() {
+    // gizai connected, otus failed, docs needs-auth, wiki connected; none of them the agent's
+    let t = run_setup(true);
     let st = &t.st;
-    let otus = add_command(st, "otus", "otus-mcp", &[], &[("OTUS_TOKEN", Some(OTUS_SECRET))]);
-    switch(st, &t.agent, &[(&otus, true, &[])]);
-    gizai_core::tasks::update(&st.db, &st.you_id, &t.task, gizai_core::model::TaskPatch { description_md: Some("FAKE_MCP_HANG".into()), ..Default::default() }).unwrap();
-    let (run_id, done) = gizai_lib::runs::start(st, &t.task, None, None, "manual").await.unwrap();
-    let path = st.data_dir.join("runs").join(format!("{run_id}.mcp.json"));
-    let t0 = std::time::Instant::now();
-    while !t.out.join("mcp.json").exists() {
-        assert!(t0.elapsed() < Duration::from_secs(15), "the fake never started");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    // the fake read it as it started, before its init line: only its owner could read it, and it held the secret
-    assert_eq!(read(&t.out.join("mcp.path")), path.display().to_string());
-    assert_eq!(read(&t.out.join("mcp.mode")).trim(), "600", "only its owner reads it");
-    assert!(read(&t.out.join("mcp.json")).contains(OTUS_SECRET));
-    // GA-266: once the init line is in, the config goes while the run still lives (it hangs until Stop), and no file of
-    // Gizai's holds the secret any more (the fake's own copy is outside Gizai's folder)
-    let t0 = std::time::Instant::now();
-    while path.exists() {
-        assert!(t0.elapsed() < Duration::from_secs(15), "the config is still there after the init line");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert!(files_holding(&st.data_dir, OTUS_SECRET, &[]).is_empty(), "{:?}", files_holding(&st.data_dir, OTUS_SECRET, &[]));
-    gizai_lib::runs::stop(st, &run_id);
-    let s = tokio::time::timeout(Duration::from_secs(20), done).await.expect("the run ended").unwrap();
-    assert_eq!(s.status, "cancelled", "{:?}", s.error);
-    assert!(!path.exists(), "a stopped run's config is deleted too");
-}
-
-#[tokio::test]
-async fn a_servers_tools_all_on_allow_the_server_some_off_allow_the_rest_by_full_name_and_refuse_those_off_and_a_server_off_is_absent() {
-    let t = run_setup(false);
-    let st = &t.st;
-    let otus = add_command(st, "otus", "otus-mcp", &[], &[]);
-    listed(st, &otus, &["search", "delete_all"]);
-    let docs = add_command(st, "docs", "docs-mcp", &[], &[]);
-    listed(st, &docs, &["search", "read_page", "delete_page"]);
-    let notes_srv = add_command(st, "notes", "notes-mcp", &[], &[]);
-    listed(st, &notes_srv, &["write_note"]);
-    switch(st, &t.agent, &[(&otus, true, &[]), (&docs, true, &["delete_page"]), (&notes_srv, false, &[])]);
-
     let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    let argv = argv_of(&t.out);
-    let allowed = values(&argv, "--allowedTools");
-    let refused = values(&argv, "--disallowedTools");
-    for want in ["mcp__otus", "mcp__docs__search", "mcp__docs__read_page", "Bash(git status:*)"] {
-        assert!(has(&allowed, want), "{want} not allowed: {allowed:?}");
-    }
-    for not in ["mcp__docs", "mcp__docs__delete_page", "mcp__otus__delete_all"] {
-        assert!(!has(&allowed, not), "{not} allowed: {allowed:?}");
-    }
-    assert_eq!(refused, ["mcp__docs__delete_page"], "{argv:?}");
-    assert!(!argv.iter().any(|a| a.contains("notes")), "a server switched off is nowhere: {argv:?}");
-    let config: Value = serde_json::from_str(&read(&t.out.join("mcp.json"))).unwrap();
-    assert_eq!(config["mcpServers"].as_object().unwrap().keys().collect::<Vec<_>>(), ["docs", "otus"], "{config}");
+    let evs = events(st, &s.run_id);
+    let said = notes(&evs);
+    assert!(said.contains(&"otus: failed to connect, so this run goes without it. In a terminal, run claude and type /mcp to see why.".to_string()),
+            "{said:?}");
+    assert!(said.contains(&gizai_agents::mcp_run::claude_code_not_connected("docs", "needs-auth").unwrap()), "Claude Code signs in to it: {said:?}");
+    assert!(!said.iter().any(|n| n.starts_with("wiki") || n.starts_with("gizai") || n.starts_with("hersir") || n.contains("Settings → MCP servers")),
+            "{said:?}");
+    assert!(evs.iter().any(|e| matches!(e, RunEvent::McpServers { servers } if servers.len() == 3)), "{evs:?}");
 }
 
-// ---- GA-262: MCP tool names, and an allowed command saved before each had to be one rule ----
-
+/// GA-262's Settings half, which holds without runs: Settings → MCP servers and the agent form show a tool whose name isn't a
+/// plain tool name left out.
 #[tokio::test]
-async fn a_tool_whose_name_isnt_a_plain_tool_name_never_reaches_the_runs_allowed_or_refused_tools_and_settings_shows_it_left_out() {
+async fn a_tool_whose_name_isnt_a_plain_tool_name_is_shown_left_out_in_settings_and_the_agent_form() {
     let t = run_setup(false);
     let st = &t.st;
     let long = "a".repeat(65);
@@ -307,8 +275,6 @@ async fn a_tool_whose_name_isnt_a_plain_tool_name_never_reaches_the_runs_allowed
     let otus = add_command(st, "otus", "otus-mcp", &[], &[]);
     listed(st, &otus, &["search", "delete_all"]);
     switch(st, &t.agent, &[(&srv, true, &[]), (&otus, true, &[])]);
-
-    // Settings → MCP servers, and the agent form, show each such tool left out
     let v = app_mcp::get(st, &srv).unwrap();
     let shown = &v.listed.as_ref().expect("its tools").tools;
     assert_eq!(shown.len(), 5);
@@ -320,172 +286,9 @@ async fn a_tool_whose_name_isnt_a_plain_tool_name_never_reaches_the_runs_allowed
     let s = form.servers.iter().find(|s| s.server_id == srv).unwrap();
     assert_eq!(s.tools.iter().filter(|x| x.left_out.is_some()).count(), 3, "{:?}", s.tools);
     assert!(app_mcp::get(st, &otus).unwrap().listed.unwrap().tools.iter().all(|x| x.left_out.is_none()));
-
-    let never = |argv: &[String]| {
-        for rule in values(argv, "--allowedTools").iter().chain(&values(argv, "--disallowedTools")) {
-            assert!(!rule.contains("Bash") || rule.starts_with("Bash("), "{rule} in {argv:?}");
-            assert!(!rule.contains("mcp__a") && !rule.contains(&long) && !(rule.starts_with("mcp__") && rule.contains(' ')), "{rule}");
-        }
-        assert!(!argv.iter().any(|a| a.contains("x Bash") || a.contains(&long)), "{argv:?}");
-    };
-    let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
-    assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    let argv = argv_of(&t.out);
-    never(&argv);
-    let allowed = values(&argv, "--allowedTools");
-    for want in ["mcp__srv__search", "mcp__srv__delete_page", "mcp__otus"] {
-        assert!(has(&allowed, want), "{want} not allowed: {allowed:?}");
-    }
-    assert!(!has(&allowed, "mcp__srv"), "a server with such a tool is never allowed whole: {allowed:?}");
-    assert!(values(&argv, "--disallowedTools").is_empty(), "{argv:?}");
-    let config: Value = serde_json::from_str(&read(&t.out.join("mcp.json"))).unwrap();
-    assert_eq!(config["mcpServers"].as_object().unwrap().keys().collect::<Vec<_>>(), ["otus", "srv"], "the server itself stays: {config}");
-
-    // some off, such a one among them: the plain ones off are refused by name, such a one is in neither list
-    switch(st, &t.agent, &[(&srv, true, &["delete_page", "x Bash"]), (&otus, true, &[])]);
-    // the first run moved the card on: this one names its agent
-    let s = gizai_lib::runs::run_once(st, &t.task, Some(t.agent.clone()), None).await.unwrap();
-    assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    let argv = argv_of(&t.out);
-    never(&argv);
-    let allowed = values(&argv, "--allowedTools");
-    assert!(has(&allowed, "mcp__srv__search") && has(&allowed, "mcp__otus") && !has(&allowed, "mcp__srv__delete_page"), "{allowed:?}");
-    assert_eq!(values(&argv, "--disallowedTools"), ["mcp__srv__delete_page"], "{argv:?}");
 }
 
-#[tokio::test]
-async fn an_allowed_command_saved_before_that_isnt_one_rule_is_left_out_of_the_run_which_says_so() {
-    let t = run_setup(false);
-    let st = &t.st;
-    let old = ["Bash(git status:*)", "Bash(ls:*) Bash(*)", "Bash(npm test:*)", "Bash(a,b)"];
-    let json = serde_json::to_string(&old).unwrap();
-    st.db.write(None, |w| {
-        w.conn().execute("UPDATE agent_configs SET allowed_tools_json=?2 WHERE actor_id=?1", [t.agent.as_str(), json.as_str()])?;
-        Ok(())
-    }).unwrap();
-    let agent = gizai_core::team::agent(&st.db, &t.agent).unwrap();
-    assert_eq!(agent.allowed_tools, old, "saved as before GA-262");
-
-    let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
-    assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    let argv = argv_of(&t.out);
-    let allowed = values(&argv, "--allowedTools");
-    assert!(has(&allowed, "Bash(git status:*)") && has(&allowed, "Bash(npm test:*)"), "the rest of the list stays: {allowed:?}");
-    assert!(!argv.iter().any(|a| a.contains("Bash(*)") || a.contains("Bash(a,b)")), "{argv:?}");
-    assert!(!read(&t.out.join("prompt")).contains("Bash(*)"), "the prompt's commands are the run's");
-    let n = notes(&events(st, &s.run_id));
-    for bad in ["Bash(ls:*) Bash(*)", "Bash(a,b)"] {
-        let want = format!("Left out of {}'s allowed commands: {bad} isn't one rule: write each command as its own entry, like Bash(npm test:*). \
-                            Fix it in the agent form (Permissions → Allowed commands).", agent.name);
-        assert!(n.contains(&want), "{want} not in {n:?}");
-    }
-    let log = read(Path::new(&gizai_core::runs::get(&st.db, &s.run_id).unwrap().log_path));
-    assert!(log_notes(&log).iter().any(|l| l.contains("Bash(ls:*) Bash(*) isn't one rule")), "the run's log keeps the note");
-}
-
-#[tokio::test]
-async fn a_server_with_a_secret_missing_from_the_keychain_or_signed_out_is_left_out_and_the_run_says_which_and_why() {
-    let t = run_setup(false);
-    let st = &t.st;
-    let otus = add_command(st, "otus", "otus-mcp", &[], &[("OTUS_TOKEN", None)]);
-    let docs = add_address(st, "docs", "https://docs.example.test/mcp", &[]);
-    app_mcp::sign_out(st, &docs).unwrap();
-    let wiki = add_command(st, "wiki", "wiki-mcp", &[], &[]);
-    switch(st, &t.agent, &[(&otus, true, &[]), (&docs, true, &[]), (&wiki, true, &[])]);
-
-    let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
-    assert_eq!(s.status, "succeeded", "the run still starts and finishes: {:?}", s.error);
-    let config: Value = serde_json::from_str(&read(&t.out.join("mcp.json"))).unwrap();
-    assert_eq!(config["mcpServers"].as_object().unwrap().keys().collect::<Vec<_>>(), ["wiki"], "{config}");
-    let allowed = values(&argv_of(&t.out), "--allowedTools");
-    assert!(has(&allowed, "mcp__wiki") && !allowed.iter().any(|a| a.starts_with("mcp__otus") || a.starts_with("mcp__docs")), "{allowed:?}");
-
-    let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
-    let in_log = log_notes(&read(Path::new(&run.log_path)));
-    let shown = notes(&events(st, &s.run_id));
-    for list in [&in_log, &shown] {
-        let otus_note = list.iter().find(|n| n.starts_with("Left out otus: ")).unwrap_or_else(|| panic!("no note for otus: {list:?}"));
-        assert!(otus_note.contains("OTUS_TOKEN") && otus_note.contains("keychain") && otus_note.contains("Settings → MCP servers"), "{otus_note}");
-        assert!(list.contains(&"Left out docs: signed out. Sign in again in Settings → MCP servers.".to_string()), "{list:?}");
-        assert!(!list.iter().any(|n| n.contains("wiki")), "{list:?}");
-    }
-}
-
-/// A list saved before the name rule can still hold a server called gizai__notes or otus_: its tools would be named
-/// mcp__hersir__notes__x, which passes for Gizai's own. The run leaves it out and says once to rename it.
-#[tokio::test]
-async fn a_server_saved_under_a_name_the_list_no_longer_takes_is_left_out_and_the_run_says_to_rename_it() {
-    let t = run_setup(false);
-    let st = &t.st;
-    let wiki = add_command(st, "wiki", "wiki-mcp", &[], &[]);
-    let mut all = core_mcp::list(&st.db).unwrap();
-    for (id, name) in [("old-notes", "gizai__notes"), ("old-otus", "otus_")] {
-        all.push(McpServer { id: id.into(), name: name.into(), transport: "stdio".into(), command: "notes-mcp".into(), ..Default::default() });
-    }
-    // straight into the settings table, as an older Gizai could have saved it
-    gizai_core::settings::set(&st.db, "mcp_servers", &all).unwrap();
-    switch(st, &t.agent, &[(&wiki, true, &[]), ("old-notes", true, &[]), ("old-otus", true, &[])]);
-
-    let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
-    assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    let config: Value = serde_json::from_str(&read(&t.out.join("mcp.json"))).unwrap();
-    assert_eq!(config["mcpServers"].as_object().unwrap().keys().collect::<Vec<_>>(), ["wiki"], "{config}");
-    let argv = argv_of(&t.out);
-    let allowed = values(&argv, "--allowedTools");
-    assert!(!allowed.iter().chain(values(&argv, "--disallowedTools").iter()).any(|a| a.contains("notes") || a.starts_with("mcp__otus")), "{allowed:?}");
-    let shown = notes(&events(st, &s.run_id));
-    for name in ["gizai__notes", "otus_"] {
-        let mine: Vec<&String> = shown.iter().filter(|n| n.starts_with(&format!("Left out {name}: "))).collect();
-        assert_eq!(mine.len(), 1, "one note for {name}: {shown:?}");
-        assert!(mine[0].starts_with(&format!("Left out {name}: rename it in Settings → MCP servers")), "{}", mine[0]);
-        assert_eq!(mine[0].to_lowercase().matches("another name").count() + mine[0].to_lowercase().matches("rename").count(), 1,
-                   "says once to rename it: {}", mine[0]);
-    }
-}
-
-#[tokio::test]
-async fn a_run_whose_servers_are_all_left_out_goes_without_an_mcp_config_or_the_untrusted_line() {
-    let t = run_setup(false);
-    let st = &t.st;
-    let otus = add_command(st, "otus", "otus-mcp", &[], &[("OTUS_TOKEN", None)]);
-    switch(st, &t.agent, &[(&otus, true, &[])]);
-    let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
-    assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    let argv = argv_of(&t.out);
-    assert!(has(&argv, "--strict-mcp-config") && !has(&argv, "--mcp-config"), "{argv:?}");
-    assert!(!t.out.join("mcp.json").exists());
-    assert!(!read(&t.out.join("prompt")).contains(UNTRUSTED));
-    assert!(notes(&events(st, &s.run_id)).iter().any(|n| n.starts_with("Left out otus: ")), "{:?}", events(st, &s.run_id));
-}
-
-#[tokio::test]
-async fn everything_is_off_by_default_a_fresh_agent_shows_every_server_off_and_its_run_gets_no_mcp_config() {
-    let t = run_setup(false);
-    let st = &t.st;
-    let otus = add_command(st, "otus", "otus-mcp", &[], &[("OTUS_TOKEN", Some(OTUS_SECRET))]);
-    listed(st, &otus, &["search"]);
-    add_address(st, "docs", "https://docs.example.test/mcp", &[]);
-    // a newly added agent has nothing on either
-    let team_id = gizai_core::team::list(&st.db).unwrap()[0].id.clone();
-    let fresh = gizai_core::team::add_agent(&st.db, &st.you_id, &team_id, AgentInput { name: "Fresh Agent".into(), role_key: "frontend".into(), ..Default::default() }).unwrap();
-    assert_eq!(core_mcp::agent_tools(&st.db, &fresh).unwrap(), AgentTools::default());
-    for agent in [&t.agent, &fresh] {
-        let v = app_mcp::agent_view(st, agent).unwrap();
-        assert_eq!(v.disabled, None, "a Claude Code agent can have MCP servers");
-        assert_eq!(v.servers.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["otus", "docs"]);
-        assert!(v.servers.iter().all(|s| !s.on && s.tools_off.is_empty() && s.last_run.is_none()), "{:?}", v.servers);
-        assert_eq!(v.warning, None, "no npm warning while nothing is on");
-    }
-
-    let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
-    assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    let argv = argv_of(&t.out);
-    assert!(has(&argv, "--strict-mcp-config"), "not even the user's own MCP servers: {argv:?}");
-    assert!(!has(&argv, "--mcp-config") && !t.out.join("mcp.json").exists(), "{argv:?}");
-    assert!(!argv.iter().any(|a| a.starts_with("mcp__")), "{argv:?}");
-    assert!(!read(&t.out.join("prompt")).contains(UNTRUSTED));
-    assert!(config_files(&st.data_dir.join("runs")).is_empty());
-}
+// ---- the init line, and Codex and Gemini ----
 
 #[tokio::test]
 async fn a_server_the_init_line_shows_failed_is_named_in_the_run_and_the_agent_form_shows_each_servers_state_in_the_last_run() {
@@ -554,44 +357,6 @@ async fn an_agent_on_codex_or_gemini_shows_why_mcp_is_off_and_its_run_goes_witho
         assert!(config_files(&st.data_dir.join("runs")).is_empty(), "{name}");
         // back on Claude Code with nothing on, for the next CLI
         switch(&st, &agent, &[]);
-    }
-}
-
-#[tokio::test]
-async fn secrets_never_reach_the_run_log_its_notes_the_run_row_or_the_database() {
-    let t = run_setup(true);
-    let st = &t.st;
-    let otus = add_command(st, "otus", "npx", &["-y", "@otus/mcp"], &[("OTUS_TOKEN", Some(OTUS_SECRET))]);
-    let docs = add_address(st, "docs", "https://docs.example.test/mcp", &[("X-Api-Key", Some(DOCS_HEADER))]);
-    sign_in(st, &docs, "https://docs.example.test/mcp", DOCS_TOKEN);
-    // left out (signed out) though its header value is in the keychain: its note must not hold it either
-    let jira = add_address(st, "jira", "https://jira.example.test/mcp", &[("X-Jira-Key", Some(JIRA_HEADER))]);
-    app_mcp::sign_out(st, &jira).unwrap();
-    switch(st, &t.agent, &[(&otus, true, &[]), (&docs, true, &[]), (&jira, true, &[])]);
-
-    let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
-    assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    // the fake did get them (else this test would prove nothing)
-    let config = read(&t.out.join("mcp.json"));
-    for secret in [OTUS_SECRET, DOCS_HEADER, DOCS_TOKEN] {
-        assert!(config.contains(secret), "{secret} missing in the run's config: {config}");
-    }
-    assert!(!config.contains(JIRA_HEADER) && !config.contains(DOCS_REFRESH), "{config}");
-
-    let evs = serde_json::to_string(&events(st, &s.run_id)).unwrap();
-    assert!(evs.contains("Left out jira"), "{evs}");
-    let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
-    let row = format!("{run:?} {}", serde_json::to_string(&run).unwrap());
-    let summary = format!("{s:?}");
-    for secret in [OTUS_SECRET, DOCS_HEADER, DOCS_TOKEN, DOCS_REFRESH, JIRA_HEADER] {
-        assert!(!evs.contains(secret), "{secret} in the run's events");
-        assert!(!row.contains(secret), "{secret} in the run row");
-        assert!(!summary.contains(secret), "{secret} in the run summary");
-        // the log, its stderr, the database and its WAL, the worktrees: every file Gizai keeps
-        let hits = files_holding(&st.data_dir, secret, &[]);
-        assert!(hits.is_empty(), "{secret} in {hits:?}");
-        let hits = files_holding(&t.tmp.path().join("repo"), secret, &[]);
-        assert!(hits.is_empty(), "{secret} in {hits:?}");
     }
 }
 
@@ -767,19 +532,6 @@ const FIGMA_CLAUDE_CODE: &str = "figma: Claude Code isn't signed in to it, so th
                                  account with its CLAUDE_CONFIG_DIR), type /mcp, pick figma and Authenticate.";
 const DOCS_GIZAI: &str = "docs: needs sign-in, so this run goes without it. Sign in again in Settings → MCP servers.";
 
-/// `run_setup`, the fake's init line naming figma and docs as needs-auth and linear connected.
-fn run_setup_claude_code() -> RunSetup {
-    let t = run_setup(false);
-    let init = t.tmp.path().join("init.jsonl");
-    std::fs::write(&init, format!("{}\n", json!({"type": "system", "subtype": "init", "session_id": "S1", "model": "claude-opus-5-5",
-        "tools": ["Read", "Edit", "Bash"], "mcp_servers": [{"name": "gizai", "status": "connected"}, {"name": "figma", "status": "needs-auth"},
-        {"name": "docs", "status": "needs-auth"}, {"name": "linear", "status": "connected"}]}))).unwrap();
-    let env = vec![format!("FAKE_MCP_OUT={}", t.out.display()), format!("FAKE_MCP_INIT={}", init.display())];
-    let cli = add_cli(&t.st, "Claude Code (mcp, claude_code)", "claude_code", FAKE_RUN, &env);
-    put_agent_on(&t.st, &cli);
-    t
-}
-
 /// Sets Who signs in to Claude Code, keeping the server's header values.
 fn to_claude_code(st: &AppState, id: &str) {
     let mut server = core_mcp::get(&st.db, id).unwrap();
@@ -787,56 +539,6 @@ fn to_claude_code(st: &AppState, id: &str) {
     let headers = server.header_names.iter().map(|n| SecretLine { name: n.clone(), value: None }).collect();
     let v = app_mcp::save(st, ServerInput { server, env: vec![], headers }).unwrap();
     assert_eq!(v.sign_in, "claude_code");
-}
-
-#[tokio::test]
-async fn a_server_claude_code_signs_in_to_goes_into_the_run_as_it_is_never_left_out_and_its_needs_auth_says_to_sign_claude_code_in() {
-    let t = run_setup_claude_code();
-    let st = &t.st;
-    // figma: signed in by Gizai and marked Needs sign-in with a problem, then switched to Claude Code; its tools listed,
-    // one switched off for the agent.
-    let figma = add_address(st, "figma", FIGMA_URL, &[("X-Figma-Region", Some(FIGMA_HEADER))]);
-    sign_in(st, &figma, FIGMA_URL, DOCS_TOKEN);
-    listed(st, &figma, &["get_file", "delete_file"]);
-    core_mcp::change_tool_list(&st.db, &figma, |c| { c.needs_sign_in = true; c.problem = Some("figma refused the refresh".into()); }).unwrap();
-    // linear: an SSE server Claude Code signs in to from the start.
-    let linear = app_mcp::save(st, ServerInput { server: McpServer { name: "linear".into(), transport: "sse".into(),
-        url: "https://mcp.linear.app/sse".into(), sign_in_by: "claude_code".into(), ..Default::default() }, ..Default::default() }).unwrap().server.id;
-    // docs: one Gizai signs in to, not signed in yet.
-    let docs = add_address(st, "docs", "https://docs.example.test/mcp", &[]);
-    switch(st, &t.agent, &[(&figma, true, &["delete_file"]), (&linear, true, &[]), (&docs, true, &[])]);
-    to_claude_code(st, &figma);
-    assert!(st.tokens.load(&figma).unwrap().is_none(), "Gizai signed out of it");
-
-    let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
-    assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    let config: Value = serde_json::from_str(&read(&t.out.join("mcp.json"))).unwrap();
-    let all = config["mcpServers"].as_object().unwrap();
-    assert_eq!(all.keys().collect::<Vec<_>>(), ["docs", "figma", "linear"], "{config}");
-    assert_eq!(all["figma"], json!({"type": "http", "url": FIGMA_URL, "headers": {"X-Figma-Region": FIGMA_HEADER}}),
-               "its type, url and header values, no Authorization from Gizai");
-    assert_eq!(all["linear"], json!({"type": "sse", "url": "https://mcp.linear.app/sse", "headers": {}}));
-    let argv = argv_of(&t.out);
-    let allowed = values(&argv, "--allowedTools");
-    assert!(has(&allowed, "mcp__figma") && has(&allowed, "mcp__linear"), "all of their tools: {allowed:?}");
-    assert!(!values(&argv, "--disallowedTools").iter().any(|x| x.starts_with("mcp__figma")), "{argv:?}");
-
-    // read back from the log, as the Run panel shows a finished run
-    let said = notes(&events(st, &s.run_id));
-    assert!(said.contains(&FIGMA_CLAUDE_CODE.to_string()), "{said:?}");
-    assert!(said.contains(&DOCS_GIZAI.to_string()), "a server Gizai signs in to keeps its note: {said:?}");
-    assert!(!said.iter().any(|n| n.starts_with("Left out") || n.starts_with("linear")), "{said:?}");
-    assert!(!said.iter().any(|n| n.starts_with("figma: needs sign-in")), "{said:?}");
-    let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
-    assert!(log_notes(&read(Path::new(&run.log_path))).is_empty(), "no Left out note in the log's head");
-
-    let v = app_mcp::agent_view(st, &t.agent).unwrap();
-    let f = v.servers.iter().find(|s| s.name == "figma").unwrap();
-    assert_eq!(f.sign_in, "claude_code");
-    assert_eq!(f.acts_as_you.as_deref(), Some("Claude Code signs in: its tools act as you in figma."));
-    assert_eq!(f.last_run.as_ref().map(|l| l.status.as_str()), Some("needs-auth"));
-    let d = v.servers.iter().find(|s| s.name == "docs").unwrap();
-    assert_eq!(d.acts_as_you, None);
 }
 
 #[tokio::test]

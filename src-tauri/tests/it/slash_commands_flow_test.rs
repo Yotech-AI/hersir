@@ -157,43 +157,38 @@ impl Setup {
     }
 }
 
+// HT-19: a Claude Code agent's runs go on your CLI's own setup, so they have your slash commands, skills and hooks
+// whatever the switch says, and no allowed tools of Hersir's. (Before HT-19 the switch gave SlashCommand and Skill, and
+// off kept --disable-slash-commands and left slash tools out of the allowed commands, with a note.)
+fn assert_own_setup(what: &str, a: &[String]) {
+    assert!(!a.iter().any(|x| x == "--disable-slash-commands"), "{what}: {a:?}");
+    assert!(!a.iter().any(|x| x.starts_with("--allowedTools") || x.starts_with("SlashCommand") || x.starts_with("Skill")), "{what}: {a:?}");
+    assert!(!a.iter().any(|x| x == "--settings" || x.contains("disableAllHooks")), "{what}: {a:?}");
+    assert_eq!(values(a, "--setting-sources"), ["user,project,local"], "{what}: {a:?}");
+    assert_eq!(a.iter().any(|x| x == "--resume"), what != "new", "{what}: {a:?}");
+}
+
 #[tokio::test]
-async fn switched_on_a_claude_code_agents_new_nudged_and_continued_runs_get_slash_commands_and_skills() {
-    // Skill typed into its allowed commands too: the switch gives it, once
+async fn switched_on_a_claude_code_agents_new_nudged_and_continued_runs_have_your_slash_commands_and_skills() {
+    // Skill typed into its allowed commands too
     let t = setup(&["Bash(git status:*)", "Skill"]);
     assert!(!core_mcp::agent_cli_tools(&t.st.db, &t.agent).unwrap().slash_commands, "off until you switch it on");
     let saved = app_mcp::save_cli_tools(&t.st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap();
     assert!(saved.slash_commands);
     for (what, run) in t.three_runs().await {
-        let a = argv_of(&run);
-        assert!(!a.iter().any(|x| x == "--disable-slash-commands"), "{what}: {a:?}");
-        let allowed = values(&a, "--allowedTools");
-        for id in ["SlashCommand", "Skill"] {
-            assert_eq!(allowed.iter().filter(|x| *x == id).count(), 1, "{what}: {id} once: {allowed:?}");
-        }
-        assert!(allowed.iter().any(|x| x.starts_with("Bash(git")), "{what}: the agent's commands stay: {allowed:?}");
-        // hooks stay off and settings come only from the user's
-        assert_eq!(values(&a, "--settings"), [r#"{"disableAllHooks":true}"#], "{what}: {a:?}");
-        assert_eq!(values(&a, "--setting-sources"), ["user"], "{what}: {a:?}");
-        assert_eq!(a.iter().any(|x| x == "--resume"), what != "new", "{what}: {a:?}");
+        assert_own_setup(what, &argv_of(&run));
         assert!(!notes(&t.st, &run.id).iter().any(|n| n.contains("without slash commands")), "{what}");
     }
 }
 
 #[tokio::test]
-async fn switched_off_runs_keep_disable_slash_commands_and_slash_tools_typed_into_the_allowed_commands_stay_out() {
+async fn switched_off_a_claude_code_agents_runs_have_them_too_and_slash_tools_typed_into_the_allowed_commands_change_nothing() {
     let t = setup(&["Bash(git status:*)", "SlashCommand", "Skill", "Skill(frontend-design)"]);
     for (what, run) in t.three_runs().await {
-        let a = argv_of(&run);
-        assert_eq!(a.iter().filter(|x| *x == "--disable-slash-commands").count(), 1, "{what}: {a:?}");
-        assert!(!a.iter().any(|x| x.starts_with("SlashCommand") || x.starts_with("Skill")), "{what}: {a:?}");
-        assert_eq!(values(&a, "--settings"), [r#"{"disableAllHooks":true}"#], "{what}: {a:?}");
-        assert_eq!(values(&a, "--setting-sources"), ["user"], "{what}: {a:?}");
+        assert_own_setup(what, &argv_of(&run));
+        // the agent's allowed commands don't reach a Claude Code run, so none is left out of it either
         let n = notes(&t.st, &run.id);
-        let note = n.iter().find(|x| x.starts_with("Left out of")).unwrap_or_else(|| panic!("{what}: no note: {n:?}"));
-        for l in ["SlashCommand", "Skill", "Skill(frontend-design)"] {
-            assert!(note.contains(l), "{what}: {l} named in {note}");
-        }
+        assert!(!n.iter().any(|x| x.starts_with("Left out of")), "{what}: {n:?}");
     }
     // switched on and off again: as before
     app_mcp::save_cli_tools(&t.st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap();

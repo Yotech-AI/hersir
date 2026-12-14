@@ -18,6 +18,9 @@
 // - After the result line it waits for stdin to close, as Claude Code waits for the next message, writes "stdin closed" to
 //   stderr and exits 0. A line after the result goes to stderr ("after the result: <line>").
 // Its arguments go to stderr first ("argv: …").
+// HT-19: a card's run on your own setup reaches it through fake-claude.sh only with a "FAKE_ASK <tool>" line, its first
+// stdin line in FAKE_FIRST_LINE. A "FAKE_ASK_DONE" line ends its last text with a HERSIR_RESULT line (ready_for_testing,
+// what each tool was told as the summary).
 const fs = require("fs");
 const path = require("path");
 const readline = require("readline");
@@ -32,7 +35,13 @@ const end = (code) => process.stdout.write("", () => process.stderr.write("", ()
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 const lines = rl[Symbol.asyncIterator]();
-const next = async () => { const r = await lines.next(); return r.done ? null : r.value; };
+// HT-19: fake-claude.sh read the first line already (a card's run on your own setup) and hands it over in FAKE_FIRST_LINE.
+let handed = process.env.FAKE_FIRST_LINE;
+const next = async () => {
+  if (handed !== undefined) { const l = handed; handed = undefined; return l; }
+  const r = await lines.next();
+  return r.done ? null : r.value;
+};
 
 /** JSON with its keys sorted, so two values compare as JSON, whatever order their keys came in. */
 const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x)
@@ -110,7 +119,10 @@ const toolResult = (id, content, isError) =>
       return end(1);
     }
   }
-  const text = said.join("\n");
+  // HT-19: with a "FAKE_ASK_DONE" line the agent ends with its result line, what it was told as the summary
+  const done = /^FAKE_ASK_DONE\s*$/m.test(prompt)
+    ? `\n\nHERSIR_RESULT: ${JSON.stringify({ outcome: "ready_for_testing", summary: said.join("; "), issues: [] })}` : "";
+  const text = said.join("\n") + done;
   out({ type: "assistant", message: { id: "msg_fake_done", type: "message", role: "assistant", model: "claude-fake",
         content: [{ type: "text", text }] }, session_id: session });
   out({ type: "result", subtype: "success", is_error: false, result: text, session_id: session, num_turns: tools.length + 1,

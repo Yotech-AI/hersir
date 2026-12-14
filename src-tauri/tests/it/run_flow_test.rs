@@ -358,8 +358,10 @@ async fn an_agent_over_its_monthly_budget_does_not_start() {
     assert!(err.contains("monthly budget"), "{err}");
 }
 
+// HT-19: a card's run goes on your CLI's own setup: your settings and the project's, with your hooks, skills and slash
+// commands. (Before HT-19 this test was task_agents_run_without_the_users_hooks_and_skills.)
 #[tokio::test]
-async fn task_agents_run_without_the_users_hooks_and_skills() {
+async fn task_agents_run_with_your_own_and_the_projects_settings_hooks_and_skills() {
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
@@ -367,9 +369,10 @@ async fn task_agents_run_without_the_users_hooks_and_skills() {
     let s = gizai_lib::runs::run_once(&st, &task, None, Some(FAKE.into())).await.unwrap();
     let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
     let stderr = std::fs::read_to_string(std::path::Path::new(&run.log_path).with_extension("stderr.log")).unwrap();
-    assert!(stderr.contains(r#"--settings {"disableAllHooks":true}"#), "{stderr}");
-    assert!(stderr.contains("--disable-slash-commands"), "{stderr}");
-    assert!(stderr.contains("--setting-sources user"), "{stderr}");
+    assert!(!stderr.contains("disableAllHooks"), "{stderr}");
+    assert!(!stderr.contains("--disable-slash-commands"), "{stderr}");
+    assert!(stderr.contains("--setting-sources user,project,local "), "{stderr}");
+    assert!(!stderr.contains("--strict-mcp-config"), "{stderr}");
 }
 
 #[tokio::test]

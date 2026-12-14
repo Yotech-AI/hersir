@@ -138,7 +138,8 @@ describe("each kind renders from a fixture, with its buttons", () => {
     expect(b).toContain("<b>The Frontend Agent wants to run a command for WEB-41</b>");
     expect(b).toContain('<pre class="wf-command mono">npm install sharp</pre>');
     expect(textOf(b)).toContain("Asked by your CLI's own rules. Hersir adds none.");
-    // HT-17 and HT-19 fill permission and wire its buttons; until then they can't be clicked
+    // HT-19 wires the buttons for an agent run's question (`permission:<run id>:<request id>`); an id that names no run's
+    // question can't be answered here, so its buttons can't be clicked (HT-19's own: the describe below)
     expect(buttonsOf(b)).toEqual(["WEB-41 · Hero image", "Deny (off)", "Always allow (off)", "Allow (off)"]);
     expect(primaryOf(b)).toEqual(["Allow"]);
     // with its commands given as a list, each in its own box
@@ -393,5 +394,53 @@ describe("what lib/waiting reads for them", () => {
     expect(w8.pullLine({ number: 7, title: "", added: 1, removed: 0, files: 1 })).toBe("#7 · +1 −0 · 1 file");
     expect(w8.runForMeNote(["cd x && sudo make install"])).toBe("Agents can't run sudo. Hersir never runs it for you.");
     expect(w8.runForMeNote(["echo pseudo thing"])).toBe("Hersir never runs it for you.");
+  });
+});
+
+// HT-19 QA: an agent run's question whether a tool may run, as waiting.rs makes it (`permission:<run id>:<request id>`,
+// "<agent> asks to run a command" with the command, or "<agent> asks to use <tool>" with what for): its Allow, Always allow
+// and Deny answer it by its run and question (answerPermission), so the run goes on.
+describe("HT-19: an agent run's question", () => {
+  const ask: Waiting = { id: "permission:run-42:toolu_01:a", kind: "permission", project: { id: "p1", name: "website" },
+    card: { id: "WEB-41", title: "Hero image" }, title: "Backend Agent asks to run a command", commands: ["gh pr view 12"], since: 7 };
+  const write: Waiting = { id: "permission:run-43:req-9", kind: "permission", card: { id: "WEB-42", title: "Footer" },
+    title: "QA Agent asks to use Write", text: "Write /w/WEB-42/src/a.rs", since: 8 };
+
+  it("names the agent and the card, shows the command, and its three buttons can be clicked, Allow as the primary", () => {
+    const b = one(ask);
+    expect(b).toContain("<b>Backend Agent asks to run a command</b>");
+    expect(b).toContain('class="link wf-card" title="Open the card beside the chat">WEB-41 · Hero image</button>');
+    expect(b).toContain('<code class="mono">gh pr view 12</code>');
+    expect(buttonsOf(b)).toEqual(["WEB-41 · Hero image", "Copy", "Deny", "Always allow", "Allow"]);
+    expect(primaryOf(b)).toEqual(["Allow"]);
+    // a tool that isn't a command: what it is for, in the monospace box
+    const w = one(write);
+    expect(w).toContain("<b>QA Agent asks to use Write</b>");
+    expect(w).toContain('<pre class="wf-command mono">Write /w/WEB-42/src/a.rs</pre>');
+    expect(buttonsOf(w)).toEqual(["WEB-42 · Footer", "Deny", "Always allow", "Allow"]);
+  });
+
+  it("Allow, Always allow and Deny each answer it by its run and its question, and write no note line", async () => {
+    await click(draw(ask), "Allow");
+    await click(draw(ask), "Always allow");
+    await click(draw(ask), "Deny");
+    expect(called()).toEqual([["answerPermission", "run-42", "toolu_01:a", "allow"], ["answerPermission", "run-42", "toolu_01:a", "always"],
+      ["answerPermission", "run-42", "toolu_01:a", "deny"]]);
+    expect(busy.acts).toEqual(["allow", "always", "deny"]);
+  });
+
+  it("an answer that fails (the run ended meanwhile) says why in the block", async () => {
+    h.fail.answerPermission = "This run has ended, so it no longer waits for an answer";
+    await click(draw(write), "Allow");
+    expect(called()).toEqual([["answerPermission", "run-43", "req-9", "allow"]]);
+    expect(renderToStaticMarkup(<>{draw(write)}</>)).toContain('<p class="wf-error" role="alert">This run has ended, so it no longer waits for an answer</p>');
+  });
+
+  it("permissionOf reads the run id up to the first colon and the request id as the rest; anything else is no run's question", () => {
+    expect(w8.permissionOf(ask)).toEqual({ runId: "run-42", requestId: "toolu_01:a" });
+    expect(w8.permissionOf(write)).toEqual({ runId: "run-43", requestId: "req-9" });
+    for (const id of ["permission:q1", "permission::q1", "permission:r1:", "permission:", "call:r1:q1"]) expect(w8.permissionOf({ id, kind: "permission" })).toBeNull();
+    expect(w8.permissionOf({ id: "permission:r1:q1", kind: "approval" })).toBeNull();
+    expect(ALL.map((x) => w8.permissionOf(x))).toEqual(ALL.map(() => null));
   });
 });

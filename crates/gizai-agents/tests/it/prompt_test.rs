@@ -110,35 +110,48 @@ fn every_task_prompt_new_continued_and_answered_ends_with_how_this_run_works() {
     }
 }
 
+// HT-19: a Claude Code run goes on your CLI's own setup and asks you in the chat for what your settings don't allow, so it
+// hears that (`CLAUDE_ASKS`) instead of "nobody can approve anything", Hersir's allowed list and the shell rules checked
+// against Hersir's list in acceptEdits. (Before HT-19 this test checked the list and those shell rules.)
 #[test]
-fn claude_code_in_accept_edits_hears_its_commands_the_checked_shell_rules_and_the_temp_path() {
+fn claude_code_in_accept_edits_hears_that_your_settings_decide_and_it_asks_in_the_chat_and_the_temp_path() {
     for mode in ["", "acceptEdits"] {
         let s = rules_section(&rules(Kind::ClaudeCode, mode));
-        for want in ["## How this run works", "Nobody can approve anything during this run: a command or tool that needs approval is refused.",
-                     "`git status`", "`npm test` (exact)", "`./vendor/bin/*`", "Also allowed: `WebFetch(domain:docs.rs)`",
-                     "this worktree and your folders (`/home/u/notes`)", "`/tmp`", "`$(…)`", "backticks", "`$TMPDIR`", "`<<EOF`",
-                     "Pipes, `2>&1`", "Make files with the Write tool.", "`/w/KADE-1/.gizai-tmp`", "write this path, not `$TMPDIR`",
-                     "never in `/tmp`", "never committed", "don't try other spellings of it", "under what you could not check"] {
+        for want in ["## How this run works", gizai_agents::prompt::CLAUDE_ASKS, "Make files with the Write tool.", "`/w/KADE-1/.gizai-tmp`",
+                     "write this path, not `$TMPDIR`", "never in `/tmp`", "never committed", "don't try other spellings of it",
+                     "under what you could not check"] {
             assert!(s.contains(want), "{mode:?}: {want} missing in {s}");
         }
-        // checked against Claude Code 2.1.289 and false there, so left out
-        assert!(!s.contains("One plain command per Bash call"), "{s}");
-        assert!(!s.contains("redirects (`>`, `>>`, `2> file`)") && !s.to_lowercase().contains("redirects are refused"), "{s}");
+        assert!(s.contains("Your CLI's own settings and this project's decide what you may run. Something they don't allow asks the user in \
+Hersir's chat, and the run waits for the answer: if it is no, go on without it."), "{s}");
+        // no Hersir rules: not "nobody can approve", not the agent's list, not the shell rules of Hersir's acceptEdits
+        for gone in ["Nobody can approve anything", "The commands you may run", "`npm test` (exact)", "WebFetch(domain:docs.rs)",
+                     "Commands and file tools reach only", "`$(…)`", "`<<EOF`", "Pipes, `2>&1`"] {
+            assert!(!s.contains(gone), "{mode:?}: {gone} in {s}");
+        }
         assert!(bullets(&s) <= 12, "at most about 12 lines: {s}");
     }
 }
 
 #[test]
 fn only_rules_that_hold_for_the_mode_and_the_cli_go_in() {
-    // bypassPermissions: no list and no shell rules (nothing is refused for them)
-    let s = rules_section(&rules(Kind::ClaudeCode, "bypassPermissions"));
-    assert!(!s.contains("The commands you may run") && !s.contains("`$(…)`"), "{s}");
-    assert!(s.contains("`/w/KADE-1/.gizai-tmp`") && s.contains("Make files with the Write tool."), "{s}");
-    // a stricter mode: the list, but none of the shell rules checked in acceptEdits, and no Write tool to make files
+    // HT-19: Claude Code in any mode: your settings decide and it asks in the chat, never Hersir's list or shell rules
+    for mode in ["bypassPermissions", "auto", "default", "plan"] {
+        let s = rules_section(&rules(Kind::ClaudeCode, mode));
+        assert!(s.contains(gizai_agents::prompt::CLAUDE_ASKS) && s.contains("`/w/KADE-1/.gizai-tmp`"), "{mode}: {s}");
+        assert!(!s.contains("The commands you may run") && !s.contains("`$(…)`") && !s.contains("Nobody can approve anything"), "{mode}: {s}");
+        // only acceptEdits hears that `$TMPDIR` in a command is refused
+        assert!(!s.contains("not `$TMPDIR`"), "{mode}: {s}");
+    }
+    // bypassPermissions and auto write files without asking: the Write tool makes them
+    for mode in ["bypassPermissions", "auto"] {
+        assert!(rules_section(&rules(Kind::ClaudeCode, mode)).contains("Make files with the Write tool."), "{mode}");
+    }
+    // a stricter mode: no Write tool to make files, unless the allowed tools give it
     let s = rules_section(&rules(Kind::ClaudeCode, "default"));
-    assert!(s.contains("`git status`") && !s.contains("`$(…)`") && !s.contains("Write tool"), "{s}");
+    assert!(!s.contains("Write tool"), "{s}");
     let s = rules_section(&RunRules { allowed_tools: vec!["Write".into()], ..rules(Kind::ClaudeCode, "default") });
-    assert!(s.contains("No commands are allowed for you.") && s.contains("Make files with the Write tool."), "{s}");
+    assert!(s.contains("Make files with the Write tool."), "{s}");
     // Codex: no allowed list (its sandbox decides), no Claude Code shell rules
     let s = rules_section(&rules(Kind::Codex, ""));
     assert!(s.contains("Nobody can approve anything") && s.contains("`/w/KADE-1/.gizai-tmp`") && s.contains("don't try other spellings"), "{s}");
@@ -412,12 +425,10 @@ fn how_this_run_works_names_the_short_temp_folder_for_every_cli() {
         // only Claude Code in acceptEdits: a variable such as $TMPDIR is refused in its commands
         assert_eq!(s.contains("; in a command, write this path, not `$TMPDIR`)"), kind == Kind::ClaudeCode, "{kind:?}: {s}");
     }
-    let s = rules_section(&RunRules { temp_dir: Some(SHORT_TEMP.into()), ..rules(Kind::ClaudeCode, "") });
-    assert!(s.contains("Commands and file tools reach only this worktree and your folders (`/home/u/notes`), and this run's temp folder: \
-reading or writing anywhere else (`/tmp`, `..`) is refused"), "{s}");
-    let s = rules_section(&RunRules { temp_dir: Some(SHORT_TEMP.into()), folders: vec![], ..rules(Kind::ClaudeCode, "") });
-    assert!(s.contains("Commands and file tools reach only this worktree and this run's temp folder: reading or writing"), "{s}");
-    // without a temp folder: the worktree only, as before
-    let s = rules_section(&RunRules { temp_dir: None, folders: vec![], ..rules(Kind::ClaudeCode, "") });
-    assert!(s.contains("Commands and file tools reach only this worktree: reading or writing"), "{s}");
+    // HT-19: Claude Code no longer hears where Hersir's acceptEdits rules let its commands reach: your settings decide, and
+    // what they don't allow asks in the chat. (Before HT-19 these lines named the worktree, the folders and the temp folder.)
+    for (temp, folders) in [(Some(SHORT_TEMP), vec!["/home/u/notes".to_string()]), (Some(SHORT_TEMP), vec![]), (None, vec![])] {
+        let s = rules_section(&RunRules { temp_dir: temp.map(String::from), folders, ..rules(Kind::ClaudeCode, "") });
+        assert!(!s.contains("Commands and file tools reach only") && s.contains(gizai_agents::prompt::CLAUDE_ASKS), "{s}");
+    }
 }
