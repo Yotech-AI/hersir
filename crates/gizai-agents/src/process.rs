@@ -46,6 +46,9 @@ pub struct Exec {
     /// Code reads it as it starts, so it is deleted once the CLI's init line is in (`StreamEvent::is_init`), and in any
     /// case when the run ends or doesn't start.
     pub mcp_config: Option<PathBuf>,
+    /// HT-15: an account that is the command you type (`claude2`): `spawn_exec` starts that command with `args` through
+    /// your shell (`typed::Typed::wrap`), and `bin` is left unused. None: `bin` itself, as before.
+    pub typed: Option<crate::typed::Typed>,
 }
 
 /// GA-266: a file the CLI reads only as it starts (its MCP config), deleted by `delete`, else when this is dropped.
@@ -362,6 +365,9 @@ pub fn spawn<E: StreamEvent>(args: &ClaudeArgs, cwd: &Path, log_path: &Path, cap
 /// init line is in, and in any case when it has ended, or now when it can't be started.
 pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log_path: &Path, caps: Caps, mut parser: P)
     -> Result<RunHandle<E>, AgentError> {
+    // HT-15: an account that is the command you type starts through your shell
+    let wrapped = exec.typed.as_ref().map(|t| t.wrap(exec.clone()));
+    let exec = wrapped.as_ref().unwrap_or(exec);
     let config = Arc::new(std::sync::Mutex::new(ReadAtStart(exec.mcp_config.clone())));
     let stderr = std::fs::File::create(log_path.with_extension("stderr.log"))?;
     let mut log = std::fs::OpenOptions::new().create(true).append(true).open(log_path)?;

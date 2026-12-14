@@ -898,9 +898,11 @@ pub async fn ask_cli_tools(st: &AppState, cli_id: &str) -> Result<Vec<String>, S
     if cli.kind != "claude_code" {
         return Err(format!("{} can't be asked for its tools: the list is Hersir's catalog", cli.name));
     }
-    let spec = crate::clis::spec(st, &cli, None)?;
+    // HT-15: an account that is the command you type would start with its own login, which this ask must not use; its
+    // tools are Claude Code's, so the built-in Claude Code is asked
+    let bin = if cli.shell { crate::runs::claude_bin(st, None)? } else { crate::clis::spec(st, &cli, None)?.bin };
     let scratch = st.data_dir.join("scratch").join(format!("tools-{}", gizai_core::ids::new_id()));
-    let found = gizai_agents::tool_catalog::ask_claude(&spec.bin, &scratch, &crate::runs::command_path()).await;
+    let found = gizai_agents::tool_catalog::ask_claude(&bin, &scratch, &crate::runs::command_path()).await;
     let _ = std::fs::remove_dir_all(&scratch);
     let tools = found?;
     core_mcp::set_asked_tools(&st.db, &cli.id, &tools).map_err(|e| e.to_string())?;

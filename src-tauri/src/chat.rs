@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 
 use gizai_agents::chat_stream::{self, ChatEvent, UsageLimit};
 use gizai_agents::claude::ClaudeArgs;
-use gizai_agents::cli::CliSpec;
 use gizai_agents::process::{self, Caps, StopHandle, StreamEvent};
 use gizai_core::chat::{self, ChatMessage, ChatThread, NewMessage, QueuedMessage, Totals};
 use gizai_core::clis::{self as core_clis, Cli};
@@ -632,7 +631,7 @@ pub(crate) fn answering(st: &AppState, thread_id: &str) -> bool {
 struct Plan {
     agent: Member,
     cli: Cli,
-    bin: CliSpec,
+    bin: crate::clis::Launch,
     shim: PathBuf,
 }
 
@@ -721,7 +720,7 @@ fn prepare(st: &AppState, thread: Option<&ChatThread>, new_cli: Option<&str>, bi
             format!("{} runs on {}: Chat needs a Claude Code CLI (agent settings → Runs on, or Runs on under the text box)", agent.name, cli.name)
         });
     }
-    let bin = crate::clis::spec(st, &cli, bin_override)?;
+    let bin = crate::clis::launch(st, &cli, bin_override)?;
     let shim = st.mcp_shim.clone().filter(|p| p.is_file())
         .ok_or("The hersir-mcp helper is missing next to Hersir: rebuild with scripts/run.sh")?;
     Ok(Plan { agent, cli, bin, shim })
@@ -1877,7 +1876,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     let listed = std::sync::Arc::new(Mutex::new(Vec::new()));
     let untrusted = !servers.is_empty() || web.search || web.fetch;
     let args = ClaudeArgs {
-        bin: bin.bin.clone(), env: bin.env.clone(), prompt: prompt.to_string(), session_id: session.clone(), permission_mode: "manual".into(),
+        bin: bin.spec.bin.clone(), env: bin.spec.env.clone(), typed: bin.typed.clone(), prompt: prompt.to_string(), session_id: session.clone(), permission_mode: "manual".into(),
         allowed_tools: std::iter::once(hersir_allowed()).chain(mcp_allowed)
             .chain(gizai_agents::tool_catalog::claude_web_rules(web.search, web.fetch, &web.fetch_domains)).collect(),
         append_system_prompt: Some(if !untrusted { system_prompt(st, agent, &trusted) } else { format!("{}\n\n{}", system_prompt(st, agent, &trusted), gizai_agents::mcp_run::UNTRUSTED) }),
@@ -2139,7 +2138,7 @@ pub fn start_check(st: &AppState, agent: Member, prompt: String, saw: Vec<gizai_
     if cli.kind != "claude_code" {
         return Err(format!("{} runs on {}: the board check needs a Claude Code CLI", agent.name, cli.name));
     }
-    let bin = crate::clis::spec(st, &cli, None)?;
+    let bin = crate::clis::launch(st, &cli, None)?;
     let shim = st.mcp_shim.clone().filter(|p| p.is_file()).ok_or("The hersir-mcp helper is missing next to Hersir: rebuild with scripts/run.sh")?;
     let st2 = st.clone();
     Ok(tokio::spawn(async move {
@@ -2153,7 +2152,7 @@ pub fn start_check(st: &AppState, agent: Member, prompt: String, saw: Vec<gizai_
     }))
 }
 
-async fn check_once(st: &AppState, agent: &Member, prompt: &str, saw: &[gizai_core::board::Seen], bin: &CliSpec, shim: &Path) -> CheckSummary {
+async fn check_once(st: &AppState, agent: &Member, prompt: &str, saw: &[gizai_core::board::Seen], bin: &crate::clis::Launch, shim: &Path) -> CheckSummary {
     // A chat answer's limits, as Settings has them when the check starts.
     let caps = caps(st);
     let chat_dir = st.data_dir.join("chat");
@@ -2198,7 +2197,7 @@ async fn check_once(st: &AppState, agent: &Member, prompt: &str, saw: &[gizai_co
     // linked folders, and its own folders.
     let copies: Vec<String> = crate::code::dirs(st).iter().map(|d| d.display().to_string()).collect();
     let args = ClaudeArgs {
-        bin: bin.bin.clone(), env: bin.env.clone(), prompt: prompt.to_string(), session_id: session.clone(), permission_mode: "manual".into(),
+        bin: bin.spec.bin.clone(), env: bin.spec.env.clone(), typed: bin.typed.clone(), prompt: prompt.to_string(), session_id: session.clone(), permission_mode: "manual".into(),
         allowed_tools: vec![hersir_allowed()], append_system_prompt: Some(check_system_prompt(st, agent)), model: agent.model.clone(),
         max_budget_usd: settings.max_run_usd, resume: false, mcp_config: Some(config_path.clone()), partial_messages: true, restricted: true,
         tools: Some(vec!["Read".into(), "Glob".into(), "Grep".into()]), permission_prompts_none: true, add_dirs: lead_dirs(st, agent, &copies),
@@ -2348,7 +2347,7 @@ pub async fn question_once(st: &AppState, agent: &Member, asked_run_id: &str, pr
         Ok(c) => return fail("", format!("{} runs on {}: looking at a question needs a Claude Code CLI", agent.name, c.name)),
         Err(e) => return fail("", e),
     };
-    let bin = match crate::clis::spec(st, &cli, None) {
+    let bin = match crate::clis::launch(st, &cli, None) {
         Ok(b) => b,
         Err(e) => return fail("", e),
     };
@@ -2383,7 +2382,7 @@ pub async fn question_once(st: &AppState, agent: &Member, asked_run_id: &str, pr
 /// `question_once`'s Claude Code: (status, totals, error, last message).
 #[allow(clippy::too_many_arguments)]
 async fn question_process(st: &AppState, agent: &Member, asked_run_id: &str, prompt: &str, run_id: &str, session: &str, cwd: &Path, log_path: &Path,
-                          bin: &CliSpec, shim: &Path) -> (String, Totals, Option<String>, String) {
+                          bin: &crate::clis::Launch, shim: &Path) -> (String, Totals, Option<String>, String) {
     let failed = |e: String| ("failed".to_string(), Totals::default(), Some(e), String::new());
     // A chat answer's limits, as Settings has them when the look starts.
     let caps = caps(st);
@@ -2408,7 +2407,7 @@ async fn question_process(st: &AppState, agent: &Member, asked_run_id: &str, pro
     // Its copies of the code as they are now (no wait for a refresh), never the linked folders, and its own folders.
     let copies: Vec<String> = crate::code::dirs(st).iter().map(|d| d.display().to_string()).collect();
     let args = ClaudeArgs {
-        bin: bin.bin.clone(), env: bin.env.clone(), prompt: prompt.to_string(), session_id: session.to_string(), permission_mode: "manual".into(),
+        bin: bin.spec.bin.clone(), env: bin.spec.env.clone(), typed: bin.typed.clone(), prompt: prompt.to_string(), session_id: session.to_string(), permission_mode: "manual".into(),
         allowed_tools: vec![hersir_allowed()], append_system_prompt: Some(question_system_prompt(st, agent)), model: agent.model.clone(),
         max_budget_usd: settings.max_run_usd, resume: false, mcp_config: Some(config_path.clone()), partial_messages: true, restricted: true,
         tools: Some(vec!["Read".into(), "Glob".into(), "Grep".into()]), permission_prompts_none: true, add_dirs: lead_dirs(st, agent, &copies),

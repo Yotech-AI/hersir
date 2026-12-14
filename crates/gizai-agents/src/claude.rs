@@ -48,6 +48,8 @@ pub struct ClaudeArgs {
     pub effort: Option<String>,
     /// Set on top of Gizai's environment: CLAUDE_CONFIG_DIR for a second Claude Code account.
     pub env: Vec<(String, String)>,
+    /// HT-15: an account that is the command you type: Claude Code starts through your shell (`process::Exec::typed`).
+    pub typed: Option<crate::typed::Typed>,
 }
 
 impl ClaudeArgs {
@@ -61,7 +63,7 @@ impl ClaudeArgs {
         }
         crate::process::Exec {
             bin: self.bin.clone(), args: self.argv(), env, stdin: self.prompt.clone(), slice: None,
-            kind: Some(crate::cli::Kind::ClaudeCode), mcp_config: self.mcp_config.clone(),
+            kind: Some(crate::cli::Kind::ClaudeCode), mcp_config: self.mcp_config.clone(), typed: self.typed.clone(),
         }
     }
 
