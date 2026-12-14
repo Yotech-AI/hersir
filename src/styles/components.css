@@ -287,35 +287,55 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .task-row + .task-row { border-top: 1px solid transparent; }
 
 /* ---------- board ---------- */
-.board { display: flex; gap: 12px; padding: 4px 20px 20px; overflow-x: auto; align-items: flex-start; }
-.col { width: var(--size-board-col); flex: none; display: flex; flex-direction: column; gap: 8px; }
-.col-head { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px; }
-.col-head .name { font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+/* HT-42 (Figma hersir-slim, frame 23 Board): the columns are lanes of strip (side), size-board-col (192) wide, radius 10,
+   padding 8, 8 apart and 12 from the window's edges, as high as the room under the top bar; their cards scroll inside.
+   A head 28 high in sentence case: the kind's dot (8), the name (13, semibold, text), the count (text-3) and Auto as a small
+   tag. A card: raised, a 1px line, radius 8, padding 10, 6 apart; its top line has the id (mono 11.5, text-3) and the
+   agent's two letters on the right (10, text-2, radius 4); the title (13.5, text); and one quiet line (12, text-3) with
+   what applies. */
+.board { display: flex; gap: 8px; padding: 4px 12px 12px; overflow-x: auto; align-items: stretch; }
+.col { width: var(--size-board-col); flex: none; display: flex; flex-direction: column; gap: 6px; min-height: 0; padding: 8px; border-radius: 10px; background: var(--side); }
+.col-head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px; flex: none; }
+.col-head .name { min-width: 0; overflow: hidden; color: var(--text); font-size: calc(13px + var(--ui-grow, 0px)); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .col-head .n { color: var(--text-3); font-size: var(--fs-sm); }
+.col-head .auto-tag { flex: none; padding: 0 4px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--text-3); font-size: 11px; line-height: 15px; }
 .col-head .add { margin-left: auto; }
-.col-note { font-size: var(--fs-xs); color: var(--text-3); padding: 0 4px; margin-top: -6px; }
-.col.rail { width: 44px; }
-.col.rail .col-head { writing-mode: vertical-rl; height: auto; min-height: 150px; padding: 10px 0; justify-content: flex-start; border: 1px solid var(--line); border-radius: var(--radius); background: var(--side); }
-.card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); cursor: grab; }
+/* the kind's dot: a ring for Backlog and To do (text-3) and Deploy (needs), filled for the rest */
+.col-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.col-dot.ring { background: none; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.col-dot.work { background: var(--accent); }
+.col-dot.testing { background: var(--c-violet); }
+.col-dot.review { background: var(--success); }
+.col-dot.deploy { background: none; box-shadow: inset 0 0 0 1.5px var(--needs); }
+.col-dot.done { background: var(--text-3); }
+/* a folded column (Backlog, Done, Cancelled): a narrow lane, its head read sideways */
+.col.rail { width: 40px; padding: 8px 0; align-items: center; }
+.col.rail .col-head { writing-mode: vertical-rl; height: auto; min-height: 150px; padding: 4px 0; justify-content: flex-start; }
+.card { display: flex; flex-direction: column; gap: 4px; flex: none; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); cursor: grab; }
 .card:hover { border-color: var(--line-2); }
-.card .top { display: flex; align-items: center; gap: 6px; }
-.card .top .id { margin-right: auto; }
-.card .title { font-size: var(--fs); font-weight: 500; line-height: 1.35; }
-.card .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.card .meta .avatar { margin-left: auto; }
-.card .working { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: var(--radius); background: var(--live-soft); color: var(--live); font-size: var(--fs-sm); font-weight: 500; }
+.card .top { display: flex; align-items: center; gap: 6px; min-height: 18px; }
+.card .top .id { margin-right: auto; color: var(--text-3); font-family: var(--font-mono); font-size: 11.5px; line-height: 16px; }
+.card .top .agent-badge { flex: none; padding: 1px 4px; border-radius: 4px; color: var(--text-2); font-size: 10px; font-weight: 700; line-height: 14px; }
+.card .title { color: var(--text); font-size: var(--fs); font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; }
+.card .quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; color: var(--text-3); font-size: calc(12px + var(--ui-grow-meta, 0px)); line-height: 18px; }
+.card .quiet > * { min-width: 0; }
+.card .quiet .label-chip { padding: 0 5px; border-radius: 4px; background: var(--hover); color: var(--text-2); }
+.card .quiet .label-chip.must { background: var(--needs-soft); color: var(--needs); }
+.card .quiet .run { display: inline-flex; align-items: center; gap: 6px; }
+.card .quiet .cli { display: inline-grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--text-2); font-size: 9.5px; font-weight: 700; line-height: 1; }
+.card .quiet .passed { color: var(--success); }
 .card.dragging { opacity: .6; border-color: var(--accent); box-shadow: var(--shadow-drag); }
 /* GA-306: a ticked card (Deploy, Done): the accent border, and accent-soft over the card's own background */
 .card.picked, .card.picked:hover { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--raised); }
 /* The compact board (GA-298: the Chat's Board tab; design/islands-chat → Board): columns 180 wide, 8 apart, on side (radius 8,
    padding 6) with the glyph, name and count; compact cards (radius 8, padding 8 10 9): the id in mono text-3, the assignee
    on the right, the title in 3 lines at most, On hold. The chat's cards: a 1.5px accent border and the chat icon. */
-.board.compact { gap: 8px; padding: 0 8px 6px; align-items: stretch; }
+.board.compact { gap: 8px; padding: 0 8px 6px; }
 .board.compact .col { width: 180px; gap: 6px; min-height: 0; padding: 6px; border-radius: 8px; background: var(--side); }
 .board.compact .col-head { gap: 6px; height: 24px; padding: 0 2px; }
 .board.compact .col-head .name { min-width: 0; overflow: hidden; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-overflow: ellipsis; text-transform: none; white-space: nowrap; }
 .board.compact .col-body { flex: 1; gap: 6px; min-height: 40px; max-height: none; padding: 0 0 2px; }
-.board.compact .col.rail { width: 36px; padding: 0; background: none; }
+.board.compact .col.rail { width: 36px; padding: 6px 0; }
 .board.compact .col.rail .col-head { min-height: 120px; }
 .card.compact { gap: 4px; padding: 8px 10px 9px; border-radius: 8px; }
 .card.compact .top { gap: 6px; min-height: 20px; }
@@ -1204,9 +1224,6 @@ button.sb-add:focus-visible { outline: 2px solid var(--focus); outline-offset: -
 .ed-commit li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .ed-commit li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---------- a person's card on the board: "By hand" before the person's avatar ---------- */
-.card .meta .by-hand { margin-left: auto; }
-.card .meta .by-hand + .avatar { margin-left: 0; }
 
 /* ---------- Builds on (GA-228): the board's "Waits for" badge, and the card's linked cards in its properties ---------- */
 .badge.waits .icon { color: var(--text-3); }
