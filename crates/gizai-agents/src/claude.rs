@@ -20,7 +20,8 @@ pub struct ClaudeArgs {
     pub max_budget_usd: Option<f64>,
     /// Continue `session_id` (`--resume`) instead of starting it (`--session-id`).
     pub resume: bool,
-    /// An MCP config file for this run (the only MCP servers it gets: `--strict-mcp-config` is always on).
+    /// An MCP config file for this run: the only MCP servers it gets (`--strict-mcp-config`), except on your CLI's own
+    /// setup (`cli_setup`), where they come beside your own.
     pub mcp_config: Option<PathBuf>,
     /// Stream text as it is written (`--include-partial-messages`), for chat.
     pub partial_messages: bool,
@@ -56,6 +57,11 @@ pub struct ClaudeArgs {
     /// and stdin stays open for the answers until the result line (`process::Exec::answers`). Off: the command line and
     /// stdin are as before.
     pub permission_prompt: bool,
+    /// HT-17: a turn of the Chief's or a Coordinator's on your CLI's own setup: Claude Code starts as when you type
+    /// `claude`, with your settings, MCP servers, hooks, skills and permission mode, so without `--permission-mode`,
+    /// `--setting-sources` and `--strict-mcp-config`; `mcp_config` only adds its servers to yours. Off: as before.
+    /// `restricted` wins over it.
+    pub cli_setup: bool,
 }
 
 /// HT-16: the prompt as Claude Code's stream-json input takes it: one line,
@@ -86,7 +92,8 @@ impl ClaudeArgs {
     /// there), because Linux caps one argument at 128 KiB and a task with a long description would not start.
     /// HT-16: with `permission_prompt`, `--input-format stream-json --permission-prompt-tool stdio` follow `--verbose`.
     /// Task runs load only user settings (no project hooks or MCP servers from the repo the agent works in);
-    /// restricted runs (chat) load no settings files at all.
+    /// restricted runs load no settings files at all. HT-17: a turn on your CLI's own setup (`cli_setup`) passes no
+    /// permission mode, no setting sources and no `--strict-mcp-config`, so Claude Code goes by its own settings.
     pub fn argv(&self) -> Vec<String> {
         let mut a: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose"].iter().map(|s| s.to_string()).collect();
         if self.permission_prompt {
@@ -96,13 +103,18 @@ impl ClaudeArgs {
             a.push("--include-partial-messages".into());
         }
         a.extend([if self.resume { "--resume" } else { "--session-id" }.into(), self.session_id.clone()]);
-        a.extend(["--permission-mode".into(), self.permission_mode.clone()]);
+        let own = self.cli_setup && !self.restricted;
+        if !own {
+            a.extend(["--permission-mode".into(), self.permission_mode.clone()]);
+        }
         if self.restricted {
             a.push("--restricted".into());
-        } else {
+        } else if !own {
             a.extend(["--setting-sources".into(), "user".into()]);
         }
-        a.push("--strict-mcp-config".into());
+        if !own {
+            a.push("--strict-mcp-config".into());
+        }
         if let Some(p) = &self.mcp_config {
             a.extend(["--mcp-config".into(), p.display().to_string()]);
         }
