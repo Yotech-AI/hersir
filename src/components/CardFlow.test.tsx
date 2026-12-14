@@ -51,8 +51,10 @@ describe("Deploy", () => {
     expect(at("Review")).toBeLessThan(at("Deploy"));
     expect(at("Deploy")).toBeLessThan(at("Done"));
     const deployCol = html.slice(at("Deploy"), at("Done"));
-    // GA-49: the note follows the column (Manual, its agents), not GA-32's "press Run for the DevOps Agent".
-    expect(deployCol).toContain('<div class="col-note">Manual: press Run on a card</div>');
+    // GA-49: the note follows the column (Manual, its agents), not GA-32's "press Run for the DevOps Agent". HT-42: the note
+    // is the column name's tooltip, no line under the head.
+    expect(deployCol).toContain('<span class="name" title="Manual: press Run on a card">Deploy</span>');
+    expect(deployCol).not.toContain("col-note");
     expect(deployCol).not.toContain("Waiting for your review");
     expect(deployCol).toContain("Fix a typo");
     expect(html.slice(at("Review"), at("Deploy"))).toContain("Waiting for your review");

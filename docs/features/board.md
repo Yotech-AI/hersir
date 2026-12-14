@@ -6,7 +6,7 @@ Each column on your board holds the agents that work its cards, so a card moves 
 
 - **Clients** with contacts, and **projects** with docs and files.
 - **Cards** with labels, priorities and acceptance criteria, on a board or in a list (Ctrl+B switches). What needs you waits for you in the chat ([What waits for you](chief.md#what-waits-for-you)).
-- **A project's tasks:** Open tasks on a project shows only its cards, with the project's name in the crumbs; × beside it shows every project's again. Tasks in the sidebar always shows every project's. Back returns to a project's tasks. The Tasks page keeps your view, sort, group, people and labels on this computer, but not the project.
+- **A project's tasks:** Open tasks on a project shows only its cards, with the project's name in the project select at the top; All projects there shows every project's again. Tasks in the sidebar always shows every project's. Back returns to a project's tasks. The Tasks page keeps your view, sort, group, people and labels on this computer, but not the project.
 - **New cards** come from the Chief: there is no form for one. Ask the Chief for a card, on a project's tasks or its page, opens the chat with the project named in the text box.
 - **A card's title** is one line of at most 200 characters, as it is the agent's task line: a longer title, or one with a line break, is refused with why, from the card and the Chief alike.
 - **Labels** are tags for people, such as Must have and Could have: create, rename, recolour and remove them on the Team page.
@@ -44,7 +44,7 @@ Team → New team adds a team with the seven usual columns and no agents. Each t
 - **A project's team.** A project's cards are on its team's board. With more than one team, the project form has a Team select, and the project page shows the team. A new project starts in the team the board shows; without a pick, in the first team.
 - **Moving a project** to another team (its form → Team) asks first: "Move Hersir to Research team? Its 31 cards go to the columns of the same kind, and My team's agents are taken off them." Then all its cards move, archived ones too: each to the new team's first column of the same kind, in board order, else to its first Backlog column. Agents that aren't on the new team come off a card as its assignee, pin or implementer; people stay. The new team's agents pick up the cards in its Auto columns.
 - **Refused while a run is under way:** while one of the project's cards has a run live or starting, the move is refused and nothing changes: "Wait for GA-12's run to end, or stop it, before you move Hersir to another team."
-- **The board's Team select.** With more than one team, the Tasks page's toolbar has a Team select. The board and the list show that team's columns and the cards of its projects; cards without a project go with the first team. The Team page and the sidebar's agents follow the same pick. The chat's Waiting for you still shows every team's cards that need you.
+- **The board's Team select.** With more than one team, the Tasks page's top bar has a Team select. The board and the list show that team's columns and the cards of its projects; cards without a project go with the first team. The Team page and the sidebar's agents follow the same pick. The chat's Waiting for you still shows every team's cards that need you.
 
 With one team there is no Team select anywhere, and everything works as before. The Chief's tools name the team when there is more than one: [Teams](chief.md#teams).
 
@@ -78,7 +78,7 @@ A card that needs another card's code builds on it, like screens on their backen
 While it waits:
 
 - No agent takes it; they take their next cards meanwhile. It keeps its place, without a move or a hold, in To do, In progress, Testing or a column of your own.
-- The board shows "Waits for GA-226", or "Waits for 2 cards", with the cards in its tooltip. The badge goes once they are merged.
+- The card on the board says "after GA-226, GA-227", with the cards' titles in its tooltip. The line goes once they are merged.
 - Run and Continue don't start it, and say why: "GA-227 builds on GA-226, which isn't merged yet. It starts by itself once GA-226 is merged; to start it now, take GA-226 off its Builds on."
 - You can still move it to any column. In an Auto column it waits there with its badge.
 - When a card it waits for is on hold or cancelled, the Chief's board check reports it (`builds_on_blocked`). Waiting for a card that is still in work isn't reported.

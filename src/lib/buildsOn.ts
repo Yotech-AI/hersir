@@ -19,6 +19,13 @@ export function waitsBadge(task: Pick<Task, "waitsFor" | "stateCategory">): stri
   return waits.length === 1 ? `Waits for ${waits[0]}` : `Waits for ${waits.length} cards`;
 }
 
+/** HT-42: the board card's quiet line for it: "after GA-226, GA-227"; null as for the badge. */
+export function waitsLine(task: Pick<Task, "waitsFor" | "stateCategory">): string | null {
+  const waits = task.waitsFor ?? [];
+  if (waits.length === 0 || SETTLED.has(task.stateCategory)) return null;
+  return `after ${waits.join(", ")}`;
+}
+
 /** The badge's tooltip, naming the cards, each with its title when `titleOf` knows it (the board's own cards):
  *  "Waits for GA-226 Team templates (backend) to be merged", or a line per card for several. */
 export function waitsTip(waitsFor: readonly string[], titleOf: (identifier: string) => string | undefined): string {

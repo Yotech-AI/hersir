@@ -28,7 +28,7 @@
   --size-row: calc(40px + var(--ui-box, 0px));
   --size-topbar: calc(52px + var(--ui-box, 0px));
   --size-side: calc(248px + 6 * var(--ui-grow, 0px));
-  --size-board-col: calc(286px + 8 * var(--ui-grow, 0px));
+  --size-board-col: calc(192px + 8 * var(--ui-grow, 0px));
   --size-tree: calc(260px + 6 * var(--ui-grow, 0px));
   --size-tree-row: calc(28px + var(--ui-box, 0px));
   --size-tab: calc(36px + var(--ui-box, 0px));

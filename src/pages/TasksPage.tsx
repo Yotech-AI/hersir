@@ -1,8 +1,9 @@
-// Tasks: Paperclip-style list grouped by column, or the board. View options are remembered on this device.
+// Tasks: Paperclip-style list grouped by column, or the board. View options are remembered on this device. HT-42: the
+// controls are in the top bar (Figma hersir-slim, frame 23 Board); the project select there picks the project shown.
 // HT-31: under the board and the list, the chat's text box (components/BoardAsk.tsx). HT-14: no New task; the toolbar's
 // first line, Ask the Chief for a card, opens the chat with the page's project named (lib/askChief.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpDown, Check, Columns3, Layers, List, ListFilter, Trash2, X } from "lucide-react";
+import { ArrowUpDown, Check, ChevronDown, Layers, ListFilter, Search, Settings, Trash2, X } from "lucide-react";
 import { getTeam, listProjects, listTasks, listTeams, listUsers, moveTask, restoreTask, archiveTask, moveTasks, archiveTasks, restoreTasks } from "../api";
 import { archivedText, movedText, skippedIds, skippedNote, toBottom } from "../lib/bulk";
 import { go, href } from "../router";
@@ -21,6 +22,9 @@ import { useReviewShots } from "../components/screenshots/ShotSign";
 import { Popover } from "../components/Popover";
 import { ArchivedCards } from "../components/ArchivedCards";
 import { BoardAsk } from "../components/BoardAsk";
+import { StatusBar } from "../components/chat/StatusBar";
+import { openSearch } from "../lib/palette";
+import { useCardRuns } from "../lib/useCardRuns";
 
 /** A message at the bottom right; with `undo`, an Undo button (after archiving a card). */
 type Toast = { text: string; undo?: () => void };
@@ -142,6 +146,7 @@ export function TasksPage({ initialView, project: projectId }: { initialView?: V
     .map((s) => (boards.length > 1 ? { ...s, name: `${s.name} · ${b.name}` } : s))), [boards]);
   const members = useMemo(() => boards.flatMap((b) => b.members), [boards]);
   const live = useLiveRuns();
+  const { runs, now } = useCardRuns(live);
   const working = useMemo(() => new Map(live.map((r) => [r.taskId, members.find((m) => m.actorId === r.agentId)?.name ?? "An agent"])), [live, members]);
   // GA-225: the board and the list have the picked team's cards: those of its projects, and with the first team those
   // without a project. Not before the projects are read, so no other team's card flashes by.
@@ -238,7 +243,8 @@ export function TasksPage({ initialView, project: projectId }: { initialView?: V
   const openCard = useCallback((id: string) => go({ page: "task", id }), []);
 
   const project = projects?.find((p) => p.id === filter.projectId);
-  const nFilters = filterCount(filter);
+  // the project has its own select in the top bar (HT-42): Filters counts and clears the rest
+  const nFilters = filterCount({ ...filter, projectId: null });
   const agents = members.filter((m) => m.kind === "agent");
   const noProjects = projects !== null && projects.length === 0;
   // With more than one team, Filters → Project offers the picked team's projects.
@@ -248,63 +254,71 @@ export function TasksPage({ initialView, project: projectId }: { initialView?: V
     setPicked(id);
     if (filter.projectId && firstTeam && teamOfProject(filter.projectId, projects ?? [], firstTeam) !== id) setFilter({ ...filter, projectId: null });
   };
-  // GA-300: in a narrow island (900px wide) the toolbar folds so nothing on it is cut off: first Filters, Sort and Group
-  // become icon buttons, their names in their tooltips (Filters keeps its count); then the search and the team box give
-  // up width. The CSS for each level is under .island-toolbar[data-fold] in app.css.
+  // GA-300, in the top bar since HT-42: where there is no room the controls after Board | List fold so nothing is cut off:
+  // first Filters, Sort and Group become icon buttons, their names in their tooltips (Filters keeps its count); then the
+  // search and the team box give up width; last, Ask the Chief for a card is cut off. The CSS for each level is under
+  // .board-tools[data-fold] in app.css.
   const barRef = useRef<HTMLDivElement>(null);
   // what the toolbar holds: the Team box is as wide as its longest team name
   const teamBox = several && team ? (teams ?? []).map((t) => t.name).join("/") : "";
-  const fold = useFold(barRef, 2, `${view}|${nFilters}|${teamBox}`);
+  const fold = useFold(barRef, 3, `${view}|${nFilters}|${teamBox}`);
 
   return (
     <>
-      <div className="topbar">
-        <div className="crumbs">
-          {/* a project's tasks (GA-372): its name, a link to its page, and × back to every project's */}
-          {project && <><span className="crumb-project"><a href={href({ page: "project", id: project.id })}>{project.name}</a>
-            <a className="btn ghost sm icon-only" href={href({ page: here })} aria-label="All projects" title="All projects"><X className="icon" /></a></span>
-            <span className="sep">/</span></>}
-          <b>Tasks</b><span className="faint">{fetched ? shown.length : ""}</span>
-        </div>
-      </div>
-      {/* the view toolbar is the page island's header (GA-293, design/islands: Tasks as a board; GA-294, design/islands-pages) */}
-      <div className="toolbar island-bar island-toolbar" ref={barRef} data-fold={fold || undefined}>
-        <button type="button" className="link ask-chief" onClick={() => askChiefForCard(project?.key)}>{ASK_CHIEF_FOR_CARD}</button>
-        <input className="input search-input" type="search" aria-label="Search tasks" placeholder="Search ID or title" value={filter.text ?? ""} onChange={(e) => setFilter({ ...filter, text: e.target.value })} />
-        {several && team && <select className="chip" aria-label="Team" title="The team whose board shows" value={team.id} onChange={(e) => onTeam(e.target.value)}>
-          {(teams ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select>}
-        <span className="spacer" />
-        <div className="seg" role="group" aria-label="View">
-          <button aria-pressed={view === "board"} aria-label="Board" title={`Board (${modKey()}+B)`} onClick={() => setView("board")}><Columns3 className="icon" /></button>
-          <button aria-pressed={view === "list"} aria-label="List" title={`List (${modKey()}+B)`} onClick={() => setView("list")}><List className="icon" /></button>
-        </div>
-        <Popover label="Filters" align="right" button={() => <button className={`btn ghost fold${nFilters ? " on" : ""}`} data-count={nFilters || undefined}
-          title={fold ? (nFilters ? `Filters: ${nFilters}` : "Filters") : undefined}><ListFilter className="icon" />{nFilters ? `Filters: ${nFilters}` : "Filters"}</button>}>
-          {() => (<>
-            <div className="pop-label">Project</div>
-            <button className="opt" onClick={() => setFilter({ ...filter, projectId: null })}>All projects{!filter.projectId && <Check className="icon tick" />}</button>
-            {teamProjects.map((p) => <button key={p.id} className="opt" onClick={() => setFilter({ ...filter, projectId: p.id })}>
+      {/* HT-42 (Figma hersir-slim, frame 23 Board): the board's controls sit in the top bar. Left to right: the page's name, the
+          project select, Board | List, then the other controls (they fold when there is no room: app.css .board-tools);
+          on the right, as on every top bar, search, the status bar and the gear. */}
+      <div className="topbar board-top">
+        <div className="crumbs"><b>{view === "board" ? "Board" : "Tasks"}</b></div>
+        <Popover label="Project" button={() => (
+          <button type="button" className="proj-select" title={project ? `${project.name}: its tasks` : "Every project's tasks"}>
+            <span className="proj-name">{project?.name ?? "All projects"}</span><ChevronDown className="icon" aria-hidden /></button>
+        )}>
+          {(close) => (<>
+            <button className="opt" onClick={() => { setFilter({ ...filter, projectId: null }); close(); }}>All projects{!filter.projectId && <Check className="icon tick" />}</button>
+            {teamProjects.map((p) => <button key={p.id} className="opt" onClick={() => { setFilter({ ...filter, projectId: p.id }); close(); }}>
               <span className="dot" style={{ width: 9, height: 9, borderRadius: "50%", background: p.color ?? "var(--text-3)" }} />{p.name}{filter.projectId === p.id && <Check className="icon tick" />}</button>)}
-            <div className="sep" /><div className="pop-label">Labels</div>
-            {(team?.labels ?? []).map((l) => { const on = filter.labelIds?.includes(l.id); return (
-              <button key={l.id} className="opt" onClick={() => setFilter({ ...filter, labelIds: on ? filter.labelIds!.filter((x) => x !== l.id) : [...(filter.labelIds ?? []), l.id] })}>
-                <span className="dot" style={{ width: 8, height: 8, borderRadius: "50%", background: l.color ?? "var(--text-3)" }} />{l.name}{on && <Check className="icon tick" />}</button>); })}
-            <div className="sep" /><div className="pop-label">Assignee</div>
-            <button className="opt" onClick={() => setFilter({ ...filter, assigneeId: null })}>Anyone{!filter.assigneeId && <Check className="icon tick" />}</button>
-            <button className="opt" onClick={() => setFilter({ ...filter, assigneeId: "none" })}>Unassigned{filter.assigneeId === "none" && <Check className="icon tick" />}</button>
-            {[...(people ?? []).map((p) => ({ id: p.id, name: p.name })), ...agents.map((a) => ({ id: a.actorId, name: a.name }))].map((a) =>
-              <button key={a.id} className="opt" onClick={() => setFilter({ ...filter, assigneeId: a.id })}>{a.name}{filter.assigneeId === a.id && <Check className="icon tick" />}</button>)}
+            {project && <><div className="sep" /><a className="opt" href={href({ page: "project", id: project.id })} onClick={close}>Open {project.name}</a></>}
           </>)}
         </Popover>
-        {nFilters > 0 && <button className="btn ghost sm icon-only" aria-label="Clear filters" title="Clear filters" onClick={() => setFilter({})}><X className="icon" /></button>}
-        <Popover label="Sort" align="right" button={() => <button className="btn ghost fold" title={fold ? "Sort" : undefined}><ArrowUpDown className="icon" />Sort</button>}>
-          {(close) => SORTS.map(([k, l]) => <button key={k} className="opt" onClick={() => { setSort(k); close(); }}>{l}{sort === k && <Check className="icon tick" />}</button>)}
-        </Popover>
-        {view === "list" && <Popover label="Group" align="right" button={() => <button className="btn ghost fold" title={fold ? "Group" : undefined}><Layers className="icon" />Group</button>}>
-          {(close) => GROUPS.map(([k, l]) => <button key={k} className="opt" onClick={() => { setGroup(k); close(); }}>{l}{group === k && <Check className="icon tick" />}</button>)}
-        </Popover>}
-        <button className="btn ghost sm icon-only" aria-label="Archived cards" title="Archived cards" onClick={() => setBin(true)}><Trash2 className="icon" /></button>
+        <div className="seg view-seg" role="group" aria-label="View">
+          <button type="button" aria-pressed={view === "board"} title={`Board (${modKey()}+B)`} onClick={() => setView("board")}>Board</button>
+          <button type="button" aria-pressed={view === "list"} title={`List (${modKey()}+B)`} onClick={() => setView("list")}>List</button>
+        </div>
+        <div className="board-tools" ref={barRef} data-fold={fold || undefined}>
+          {several && team && <select className="chip" aria-label="Team" title="The team whose board shows" value={team.id} onChange={(e) => onTeam(e.target.value)}>
+            {(teams ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>}
+          <input className="input search-input" type="search" aria-label="Search tasks" placeholder="Search ID or title" value={filter.text ?? ""} onChange={(e) => setFilter({ ...filter, text: e.target.value })} />
+          <Popover label="Filters" align="right" button={() => <button className={`btn ghost fold${nFilters ? " on" : ""}`} data-count={nFilters || undefined}
+            title={fold ? (nFilters ? `Filters: ${nFilters}` : "Filters") : undefined}><ListFilter className="icon" />{nFilters ? `Filters: ${nFilters}` : "Filters"}</button>}>
+            {() => (<>
+              <div className="pop-label">Labels</div>
+              {(team?.labels ?? []).map((l) => { const on = filter.labelIds?.includes(l.id); return (
+                <button key={l.id} className="opt" onClick={() => setFilter({ ...filter, labelIds: on ? filter.labelIds!.filter((x) => x !== l.id) : [...(filter.labelIds ?? []), l.id] })}>
+                  <span className="dot" style={{ width: 8, height: 8, borderRadius: "50%", background: l.color ?? "var(--text-3)" }} />{l.name}{on && <Check className="icon tick" />}</button>); })}
+              <div className="sep" /><div className="pop-label">Assignee</div>
+              <button className="opt" onClick={() => setFilter({ ...filter, assigneeId: null })}>Anyone{!filter.assigneeId && <Check className="icon tick" />}</button>
+              <button className="opt" onClick={() => setFilter({ ...filter, assigneeId: "none" })}>Unassigned{filter.assigneeId === "none" && <Check className="icon tick" />}</button>
+              {[...(people ?? []).map((p) => ({ id: p.id, name: p.name })), ...agents.map((a) => ({ id: a.actorId, name: a.name }))].map((a) =>
+                <button key={a.id} className="opt" onClick={() => setFilter({ ...filter, assigneeId: a.id })}>{a.name}{filter.assigneeId === a.id && <Check className="icon tick" />}</button>)}
+            </>)}
+          </Popover>
+          {nFilters > 0 && <button className="btn ghost sm icon-only" aria-label="Clear filters" title="Clear filters" onClick={() => setFilter({ projectId: filter.projectId })}><X className="icon" /></button>}
+          <Popover label="Sort" align="right" button={() => <button className="btn ghost fold" title={fold ? "Sort" : undefined}><ArrowUpDown className="icon" />Sort</button>}>
+            {(close) => SORTS.map(([k, l]) => <button key={k} className="opt" onClick={() => { setSort(k); close(); }}>{l}{sort === k && <Check className="icon tick" />}</button>)}
+          </Popover>
+          {view === "list" && <Popover label="Group" align="right" button={() => <button className="btn ghost fold" title={fold ? "Group" : undefined}><Layers className="icon" />Group</button>}>
+            {(close) => GROUPS.map(([k, l]) => <button key={k} className="opt" onClick={() => { setGroup(k); close(); }}>{l}{group === k && <Check className="icon tick" />}</button>)}
+          </Popover>}
+          <button className="btn ghost sm icon-only" aria-label="Archived cards" title="Archived cards" onClick={() => setBin(true)}><Trash2 className="icon" /></button>
+          <button type="button" className="link ask-chief" title={fold >= 3 ? ASK_CHIEF_FOR_CARD : undefined} onClick={() => askChiefForCard(project?.key)}>{ASK_CHIEF_FOR_CARD}</button>
+        </div>
+        <div className="actions board-actions">
+          <button type="button" className="btn ghost sm icon-only" aria-label="Search" title={`Search (${modKey()}+K)`} onClick={openSearch}><Search className="icon" /></button>
+          <StatusBar />
+          <button type="button" className="btn ghost sm icon-only" aria-label="Settings" title="Settings" onClick={() => go({ page: "settings", id: "general" })}><Settings className="icon" /></button>
+        </div>
       </div>
       {(error || teamErr) && <div className="error-banner">{error ?? teamErr}</div>}
       {noProjects ? (
@@ -315,9 +329,9 @@ export function TasksPage({ initialView, project: projectId }: { initialView?: V
             empty={<div className="empty"><b>No tasks here.</b><span>{nFilters ? "Nothing matches these filters." : "Ask the Chief for a card."}</span></div>} />
         </div>
       ) : (
-        <div className="board-wrap with-ask">
+        <div className="board-wrap">
           {states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={openCard}
-            onArchive={onArchive} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany} working={working} members={members} shots={shots} />}
+            onArchive={onArchive} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany} working={working} members={members} shots={shots} runs={runs} now={now} />}
         </div>
       )}
       {/* HT-31: the chat's text box, under the board or the list; sending opens the chat with this project's board beside it */}

@@ -44,11 +44,19 @@ const token = (name: string) => new RegExp(`${name}:\\s*([^;]+);`).exec(tokens)?
 const code = (path: string) => read(path).replace(/\{\/\*[\s\S]*?\*\/\}|\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
 
 describe("a page's toolbar is its island's header", () => {
-  it.each(["src/pages/TasksPage.tsx", "src/pages/ProjectsPage.tsx", "src/pages/ClientsPage.tsx"])("%s: its one toolbar is an island-bar", (path) => {
+  it.each(["src/pages/ProjectsPage.tsx", "src/pages/ClientsPage.tsx"])("%s: its one toolbar is an island-bar", (path) => {
     const src = code(path);
-    // the Tasks page's also carries GA-293's island-toolbar (its board's rules and probe)
-    expect(src.match(/className="toolbar island-bar( island-toolbar)?"/g)?.length).toBe(1);
+    expect(src.match(/className="toolbar island-bar"/g)?.length).toBe(1);
     expect(src).not.toMatch(/className="toolbar"/);
+  });
+
+  // HT-42 (Figma hersir-slim, frame 23 Board): the Tasks page has no toolbar of its own any more; its controls are in the top bar
+  it("src/pages/TasksPage.tsx: no toolbar, its controls in the top bar (board-top) and the folding ones in .board-tools", () => {
+    const src = code("src/pages/TasksPage.tsx");
+    expect(src).not.toMatch(/className="toolbar/);
+    expect(src).not.toContain("island-toolbar");
+    expect(src.match(/className="topbar board-top"/g)?.length).toBe(1);
+    expect(src).toMatch(/className="board-tools" ref=\{barRef\}/);
   });
 
   // GA-331: a project's island has two tabs in its header (Overview and Time tracking), still no toolbar

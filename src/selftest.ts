@@ -43,20 +43,32 @@ export async function dragProbe(from = "To do", to = "In progress") {
   const card = await waitFor(() => document.querySelector(`[data-col="${from}"] .card`) as HTMLElement | null);
   const target = document.querySelector(`[data-col="${to}"] .col-body`) as HTMLElement | null;
   if (!card || !target) return { moved: false, error: `no card in ${from} or no ${to} column` };
-  // GA-293 QA (design/islands: Tasks as a board, frame 273:1172): the view toolbar is the page island's header, 44px high at
-  // its top, no line under it, padding 0 8; the columns sit 12px in and 4px under it. Checked before the drag; a miss makes
-  // the probe fail with what it saw in `island`.
+  // HT-42 QA (Figma hersir-slim, frame 23 Board): the board's controls are in the top bar (the project select, Board | List,
+  // .board-tools; no island toolbar of GA-293), and the columns are lanes 12px in from the page's left and 4px under the
+  // top bar: 192 wide at the default size, 8 apart, strip (side) with radius 10 and padding 8, a head 28 high in sentence
+  // case. Checked before the drag; a miss makes the probe fail with what it saw in `island`.
   const island = (() => {
-    const page = document.querySelector(".main > .page-island"), bar = document.querySelector(".page-island > .toolbar.island-toolbar"), col = document.querySelector(".board > .col");
-    if (!page || !bar || !col) return { ok: false, error: `no ${!page ? "page island" : !bar ? "island-toolbar" : "column"}` };
-    const p = page.getBoundingClientRect(), b = bar.getBoundingClientRect(), c = col.getBoundingClientRect(), cs = getComputedStyle(bar);
-    const seen = { bar_top: Math.round((b.top - p.top) * 10) / 10, bar_h: Math.round(b.height * 10) / 10, bar_line: cs.borderBottomWidth, bar_bg: cs.backgroundColor, bar_pad: `${cs.paddingLeft} ${cs.paddingRight}`,
-      col_in: Math.round((c.left - p.left) * 10) / 10, col_under: Math.round((c.top - b.bottom) * 10) / 10 };
-    const ok = Math.abs(seen.bar_top) <= 0.6 && Math.abs(seen.bar_h - 44) <= 0.6 && seen.bar_line === "0px" && seen.bar_bg === "rgba(0, 0, 0, 0)" && seen.bar_pad === "8px 8px"
-      && Math.abs(seen.col_in - 12) <= 0.6 && Math.abs(seen.col_under - 4) <= 0.6;
+    const page = document.querySelector(".main > .page-island"), top = document.querySelector(".page-island .topbar.board-top"), cols = [...document.querySelectorAll(".board > .col:not(.rail)")];
+    const col = cols[0], head = col?.querySelector(".col-head");
+    if (!page || !top || !col || !head) return { ok: false, error: `no ${!page ? "page island" : !top ? "board top bar" : "column"}` };
+    const p = page.getBoundingClientRect(), b = top.getBoundingClientRect(), c = col.getBoundingClientRect(), cs = getComputedStyle(col), hs = getComputedStyle(head.querySelector(".name") ?? head);
+    const lane = document.createElement("div");
+    lane.style.cssText = "position:fixed;left:-20px;top:0;width:4px;height:4px;background:var(--side)";
+    document.body.appendChild(lane);
+    const side = getComputedStyle(lane).backgroundColor;
+    lane.remove();
+    const first = document.querySelector(".board > .col");
+    const second = cols[1]?.getBoundingClientRect();
+    const seen = { old_toolbar: !!document.querySelector(".island-toolbar"), select: !!top.querySelector(".proj-select"), views: [...top.querySelectorAll(".view-seg button")].map((x) => (x.textContent ?? "").trim()),
+      tools: !!top.querySelector(".board-tools"), first_in: Math.round((first!.getBoundingClientRect().left - p.left) * 10) / 10, col_under: Math.round((c.top - b.bottom) * 10) / 10,
+      col_w: Math.round(c.width * 10) / 10, gap: second ? Math.round((second.left - c.right) * 10) / 10 : null, col_bg: cs.backgroundColor, side, radius: cs.borderTopLeftRadius, pad: cs.paddingTop,
+      head_h: Math.round(head.getBoundingClientRect().height * 10) / 10, caps: hs.textTransform, spacing: hs.letterSpacing };
+    const ok = !seen.old_toolbar && seen.select && seen.tools && JSON.stringify(seen.views) === JSON.stringify(["Board", "List"]) && Math.abs(seen.first_in - 12) <= 0.6
+      && Math.abs(seen.col_under - 4) <= 0.6 && Math.abs(seen.col_w - 192) <= 0.6 && (seen.gap == null || Math.abs(seen.gap - 8) <= 0.6) && seen.col_bg === seen.side
+      && seen.radius === "10px" && seen.pad === "8px" && Math.abs(seen.head_h - 28) <= 0.6 && seen.caps === "none" && (seen.spacing === "normal" || seen.spacing === "0px");
     return { ok, ...seen };
   })();
-  if (!island.ok) return { moved: false, error: "the board's island (GA-293)", island };
+  if (!island.ok) return { moved: false, error: "the board's lanes and top bar (HT-42)", island };
   const identifier = card.dataset.card ?? "";
   const r = card.getBoundingClientRect(), cr = target.getBoundingClientRect();
   const x0 = r.left + r.width / 2, y0 = r.top + r.height / 2, x1 = cr.left + cr.width / 2, y1 = cr.top + 40;
@@ -1368,8 +1380,8 @@ const islandsOn = (s: IslandsState, theme: "dark" | "light", bar: number) => {
     && !!s.bar_look && s.bar_look.bg === "rgba(0, 0, 0, 0)" && s.bar_look.border === none4;
 };
 /** GA-294 QA (design/islands-pages): the work pages and what floats over them, measured in the window. `ui` is what the
- *  interface size adds to rows and controls (--ui-box: 0 at the defaults, 5 at the largest). The task list's,
- *  Projects' and Clients' toolbars are their island's header: at the island's top, its width, 44 + ui high, no fill and no
+ *  interface size adds to rows and controls (--ui-box: 0 at the defaults, 5 at the largest). Projects' and Clients'
+ *  toolbars are their island's header (HT-42: the task list's controls are in its top bar, checked by dragProbe): at the island's top, its width, 44 + ui high, no fill and no
  *  line under it. A card's page (flat since HT-38) is one surface on bg: the card (bg, square corners, no border; its
  *  header 40 + ui with Card, Changes (and Screenshots) as 28 + ui tabs, the selected one in `selected`, no underline) and
  *  Properties (as tall, right after it up to the page's right edge with no gap, 320 wide, bg, square corners, one 1px line
@@ -1395,8 +1407,8 @@ async function islandsPagesState(taskId: string, ui: number) {
 
   // the toolbars
   const bars: Record<string, any> = {};
-  for (const hash of ["#/tasks", "#/projects", "#/clients"]) {
-    if (hash === "#/tasks") await showTasks("list"); else await goTo(hash, ".main > .page-island .toolbar");
+  for (const hash of ["#/projects", "#/clients"]) {
+    await goTo(hash, ".main > .page-island .toolbar");
     await sleep(150);
     const bar = q(".main > .page-island .toolbar"), page = q(".main > .page-island");
     bars[hash] = { island_bar: !!bar?.classList.contains("island-bar"), bar: rect(bar), page: rect(page), look: look(bar) };
@@ -1456,13 +1468,13 @@ async function islandsPagesState(taskId: string, ui: number) {
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
   const palClosed = !!(await waitFor(() => (q(".pal") ? null : true), 2000)) || (q<HTMLElement>(".pal-backdrop")?.click(), !!(await waitFor(() => (q(".pal") ? null : true), 2000)));
   await showTasks("list");
-  const filtersBtn = [...document.querySelectorAll<HTMLElement>(".toolbar .pop-wrap > span")].find((s) => textOf(s).startsWith("Filters"));
+  const filtersBtn = [...document.querySelectorAll<HTMLElement>(".board-tools .pop-wrap > span")].find((s) => textOf(s).startsWith("Filters"));
   filtersBtn?.click();
-  const pop = await waitFor(() => q('.toolbar .pop[aria-label="Filters"]'), 2000);
+  const pop = await waitFor(() => q('.board-tools .pop[aria-label="Filters"]'), 2000);
   const btnRect = rect(filtersBtn?.parentElement ?? null), popRect = rect(pop); // under its .pop-wrap, aligned right
   const popover = { look: look(pop), under: popRect && btnRect ? popRect.t - btnRect.b : null, right: popRect && btnRect ? popRect.r - btnRect.r : null };
   filtersBtn?.click();
-  const popClosed = !!(await waitFor(() => (q('.toolbar .pop[aria-label="Filters"]') ? null : true), 2000));
+  const popClosed = !!(await waitFor(() => (q('.board-tools .pop[aria-label="Filters"]') ? null : true), 2000));
   const floatsOk = floats(palette.look) && palette.radii === "14px" && palClosed && floats(popover.look) && popover.look?.radii === "10px 10px 10px 10px" && popover.under === 6 && popover.right === 0 && popClosed;
 
   return { ok: barsOk && cardOk && drawerOk && floatsOk, bars_ok: barsOk, card_ok: cardOk, drawer_ok: drawerOk, floats_ok: floatsOk, ui, tok, bars, card_page: cardPage, drawer, palette, popover };
@@ -1959,7 +1971,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     const s = p.tasks?.small ?? {};
     const smallOk = Object.entries(small0).every(([k, v]) => v == null || (s[k] != null && s[k] - v >= -0.01 && s[k] - v <= 1.01));
     return smallOk && near(p.tasks?.title, (row0.title ?? 14) + 3, 0.01) && (p.tasks?.row ?? 0) >= (row0.row ?? 40) + 5
-      && near(p.board?.col, (col0 ?? 286) + 24, 0.5)
+      && near(p.board?.col, (col0 ?? 192) + 24, 0.5)
       && (!task || (p.task?.description === 20 && (p.task?.acceptance == null || p.task?.acceptance === 20) && p.task?.title === 24.5 && (p.task?.comment == null || p.task?.comment === 18.5)))
       && (!docId || p.doc?.text === 20)
       && (!chat || (p.chat?.user === 18.5 && p.chat?.agent === 20 && (p.chat?.composer == null || p.chat?.composer === 18.5) && near(p.chat?.col_max, 760 * 1.333 + 48, 0.5)))

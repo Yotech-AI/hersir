@@ -1,6 +1,8 @@
-// GA-115 QA: on the board, a card pinned to a person says "By hand" (Lucide keyboard) before the person's avatar, with
-// whose it is as its tooltip, and never a working strip; a card that isn't by hand has no badge. Done is a collapsed rail
-// until it's opened, which a server render can't click, so here every rail starts open (as in BoardLeadBadge.test).
+// GA-115 QA: on the board, a card pinned to a person says "By hand", with whose it is as its tooltip, and never a working
+// strip; a card that isn't by hand doesn't say it. Since HT-42 (Figma hersir-slim, frame 23) "By hand" is a quiet word at
+// the end of the card's quiet line, without the keyboard icon, and the person shows as two letters on the top line.
+// Done is a collapsed rail until it's opened, which a server render can't click, so here every rail starts open (as in
+// BoardLeadBadge.test).
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Task, WorkflowState } from "../types";
@@ -36,11 +38,12 @@ describe("By hand on the board's card (GA-115)", () => {
     task(4, { byHand: true, labels: [{ id: "l1", name: "bug", color: "#f00" }] as Task["labels"] }),
   ]} />);
 
-  it("shows the badge with the keyboard icon and whose card it is, before the person's avatar", () => {
+  it("says By hand in the quiet line with whose card it is, and the person's two letters on the top line", () => {
     const c = card(html, "KADE-1");
-    expect(c).toContain('<span class="badge by-hand" title="Pinned to Jeffrey Sevinga: agents leave it alone until it&#x27;s handed over">');
-    expect(c).toMatch(/class="badge by-hand"[^>]*><svg[^>]*lucide-keyboard[^>]*>.*?<\/svg>By hand<\/span>/);
-    expect(c.indexOf("By hand")).toBeLessThan(c.indexOf('class="avatar'));
+    expect(c).toContain('<div class="quiet"><span class="by-hand" title="Pinned to Jeffrey Sevinga: agents leave it alone until it&#x27;s handed over">By hand</span></div>');
+    expect(c).not.toContain("lucide-keyboard");
+    expect(c).toContain('<span class="agent-badge" title="Jeffrey Sevinga">JS</span></div><div class="title">');
+    expect(c).not.toContain('class="avatar');
     expect(c).not.toContain('class="working"');
   });
 
@@ -50,9 +53,10 @@ describe("By hand on the board's card (GA-115)", () => {
     expect(card(html, "KADE-3")).toContain("Backend Agent is working");
   });
 
-  it("a card by hand without an assignee name still has the meta row, after its labels", () => {
+  it("a card by hand without an assignee name still has the quiet line, after its labels, and no two letters", () => {
     const c = card(html, "KADE-4");
-    expect(c).toContain('<div class="meta">');
+    expect(c).toContain('<div class="quiet">');
+    expect(c).not.toContain("agent-badge");
     expect(c.indexOf("bug")).toBeLessThan(c.indexOf("By hand"));
     expect(c).toContain("Pinned to a person");
   });
