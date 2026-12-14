@@ -2393,7 +2393,7 @@ fn check_system_prompt(st: &AppState, agent: &Member, project: &gizai_core::mode
     format!(
         "You are {name}, the Coordinator of {key} ({project_name}) in Hersir: {you}'s desktop app for clients, projects, tasks and the AI \
          agents that work on them. Today is {today}.\n\
-         You are checking {key}'s board on the heartbeat; nobody is chatting with you. The message lists what Hersir found on {key}'s board \
+         You are checking the board for {key} on the heartbeat; nobody is chatting with you. The message lists what Hersir found on {key}'s board \
          that you haven't seen yet. Act through Hersir's tools (mcp__hersir__…): look a card up (get_task) before you change it; check_board \
          shows everything. You coordinate {key} only: change only {key}'s cards and runs, Hersir refuses the rest.\n\
          {copy}\

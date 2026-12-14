@@ -123,15 +123,21 @@ fn blocked(st: &AppState) -> Option<String> {
     None
 }
 
-/// One beat: when the Chief's board check is on (`board_check_minutes`, HT-49 moves it), not paused after failures from before
+/// One beat (`tick_all`): when the Chief's board check is on (`board_check_minutes`, HT-49 moves it), not paused after failures from before
 /// HT-47, and its interval has passed, Gizai looks at the board. HT-47: per project, its findings go to its Coordinator: a
 /// project with findings its Coordinator hasn't seen yet (or whose card changed since) gets one check, in that Coordinator's
 /// own thread (`chat::start_check`); a project with nothing new gets none, and costs nothing. Returns the handles of the checks
-/// that started, one per project. The look at the board reads the database (and finding the CLI can start your login shell),
-/// so it runs on a thread that may wait, not on the async runtime's (GA-191).
-pub async fn tick(st: &AppState, now: i64) -> Vec<tokio::task::JoinHandle<CheckSummary>> {
+/// that started, one per project, in the projects' order. The look at the board reads the database (and finding the CLI can
+/// start your login shell), so it runs on a thread that may wait, not on the async runtime's (GA-191).
+pub async fn tick_all(st: &AppState, now: i64) -> Vec<tokio::task::JoinHandle<CheckSummary>> {
     let st = st.clone();
     tokio::task::spawn_blocking(move || tick_now(&st, now)).await.unwrap_or_default()
+}
+
+/// `tick_all`, with the handle of the first check that started (in the projects' order), for a board with one project; the
+/// others run all the same. None: no check started.
+pub async fn tick(st: &AppState, now: i64) -> Option<tokio::task::JoinHandle<CheckSummary>> {
+    tick_all(st, now).await.into_iter().next()
 }
 
 fn tick_now(st: &AppState, now: i64) -> Vec<tokio::task::JoinHandle<CheckSummary>> {

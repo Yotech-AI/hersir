@@ -940,15 +940,15 @@ pub fn run(background: bool) {
                 });
             }
             // Once a minute the agents take cards that had to wait (the run limit was full, Gizai just started), and the
-            // Chief checks the board when its interval has passed; only new findings start it. The cards start on
-            // their own (GA-191): the board check doesn't wait for a card's fetch and install.
+            // board is checked when the Chief's interval has passed; only new findings start a project's Coordinator on it
+            // (HT-47). The cards start on their own (GA-191): the board check doesn't wait for a card's fetch and install.
             tauri::async_runtime::spawn(async move {
                 let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
                 loop {
                     tick.tick().await;
                     let st = state.clone();
                     tauri::async_runtime::spawn(async move { runs::pull(&st).await; });
-                    let _ = board::tick(&state, gizai_core::ids::now_ms()).await;
+                    let _ = board::tick_all(&state, gizai_core::ids::now_ms()).await;
                 }
             });
             Ok(())
