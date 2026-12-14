@@ -6,11 +6,14 @@
 //! - the cards of `tasks::needs_you`: `run_for_me` (on hold, its agent asks you to run commands), `hold` (on hold for
 //!   you), `review` and `deploy` (in Review or Deploy, yours), with the pull request when GitHub can say.
 //!
-//! `permission` is for HT-17 and HT-19 (the CLI's own permission questions); nothing makes one yet.
+//! - HT-19: the questions of the agents' runs whether a tool may run, which their CLI's own settings don't allow
+//!   (`runs::open_asks`): `permission`, naming the agent and the card, with the command (`commands`) or what the tool is
+//!   for (`text`). HT-17 adds the chat's own.
 //!
 //! An entry's `id` says what it is, so its buttons can act on it: a Chief item is its message's id; a call that waits is
-//! `call:<pending action id>`; a card's entry is `<kind>:<card id>`. Its `card.id` is the card's identifier ("SITE-44"),
-//! which the UI shows and opens.
+//! `call:<pending action id>`; a card's entry is `<kind>:<card id>`; a run's question is
+//! `permission:<run id>:<request id>` (`runs::answer`). Its `card.id` is the card's identifier ("SITE-44"), which the UI
+//! shows and opens.
 use std::collections::HashMap;
 
 use gizai_core::model::Task;
@@ -130,6 +133,25 @@ pub fn card_entry(t: &Task) -> Waiting {
     }
 }
 
+/// HT-19: the entry of a run's question whether a tool may run, on the card `card` (None: it is gone): "Backend Agent asks
+/// to run a command" with the command, or "QA Agent asks to use Write" with what for.
+pub fn permission_entry(a: &crate::runs::OpenAsk, card: Option<&Task>) -> Waiting {
+    let command = a.ask.command();
+    Waiting {
+        id: format!("permission:{}:{}", a.run_id, a.ask.request_id),
+        kind: "permission".into(),
+        project: card.and_then(|t| t.project_id.clone().map(|id| Named { id, name: t.project_name.clone().unwrap_or_default() })),
+        card: card.map(|t| CardRef { id: t.identifier.clone(), title: t.title.clone() }),
+        title: a.ask.title(&a.agent_name),
+        text: if command.is_some() { None } else { Some(a.ask.what()) },
+        answers: None,
+        commands: command.map(|c| vec![c]),
+        pull_request: None,
+        screenshots: None,
+        since: a.ask.since,
+    }
+}
+
 /// What waits, without asking GitHub. `calls`: with the calls that wait for Approve, which are of no project (the status bar
 /// counts per project, so it leaves them out). Blocking.
 pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
@@ -176,6 +198,11 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
                 since: a.created_at,
             });
         }
+    }
+    // HT-19: what the agents' runs ask before a tool runs, with the card each run is on
+    for a in crate::runs::open_asks(st) {
+        let card = cards.entry(a.task_id.clone()).or_insert_with(|| tasks::get(&st.db, &a.task_id).ok()).clone();
+        out.push(permission_entry(&a, card.as_ref()));
     }
     // the cards that need you
     for t in tasks::needs_you(&st.db, &st.you_id).map_err(|e| e.to_string())? {
