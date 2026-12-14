@@ -758,7 +758,10 @@ function realChat() {
   h.api.chatLive = () => Promise.resolve([]);
   h.api.pendingActions = () => Promise.resolve([]);
   h.api.onChatEvent = (f) => { srv.event = f as (e: unknown) => void; return Promise.resolve(() => {}); };
-  h.api.onChatChanged = (f) => { srv.changed = f as () => void; return Promise.resolve(() => {}); };
+  // every listener hears it, as the app's event: since HT-48 the chat also reads its Coordinators again on it (useCoordinators)
+  const heard = new Set<() => void>();
+  srv.changed = () => { for (const g of [...heard]) g(); };
+  h.api.onChatChanged = (f) => { heard.add(f as () => void); return Promise.resolve(() => { heard.delete(f as () => void); }); };
   h.api.onRowsChanged = () => Promise.resolve(() => {});
   h.api.hostSelect = () => Promise.resolve(null);
   layout.fixed = (n) => {

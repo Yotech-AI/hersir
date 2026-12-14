@@ -118,7 +118,9 @@ vi.mock("../chat/ChatBoard", () => ({ BoardTab: () => null, ChatBoardBody: () =>
 // HT-39: the side-panel button opens the Projects tab the first time (its runs and cards aren't looked at here), and a
 // terminal tab's body is xterm.js, which needs a DOM
 vi.mock("../chat/ChatProjects", () => ({ ProjectsTab: () => null, ChatProjectsBody: () => null }));
-vi.mock("../chat/ChatTerminal", async (orig) => ({ ...(await orig<object>()), ChatTerminalBody: () => null }));
+// HT-48: ChatSide brings a Coordinator's conversation tab (its text box loads CodeMirror, which needs a DOM); none opens here
+vi.mock("../chat/CoordinatorChat", () => ({ CoordinatorTab: () => null, CoordinatorChatBody: () => null }));
+vi.mock("../chat/ChatTerminal",async (orig) => ({ ...(await orig<object>()), ChatTerminalBody: () => null }));
 
 const store = new Map<string, string>();
 vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, String(v)); }, removeItem: (k: string) => { store.delete(k); } });
