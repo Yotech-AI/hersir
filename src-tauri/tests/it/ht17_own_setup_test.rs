@@ -201,6 +201,9 @@ async fn a_coordinators_turn_gets_the_same_command_line_with_only_its_own_projec
     let t = setup().await;
     let st = &t.st;
     let (ht_repo, ga_repo) = (git_repo(t.dir.path(), "ht-repo"), git_repo(t.dir.path(), "ga-repo"));
+    // HT-22: a Coordinator on Default runs on the Coordinators' line of Settings → Defaults: here the Chief's model and effort
+    gizai_core::runs_on::set_defaults(&st.db, &st.you_id, gizai_core::runs_on::Defaults { coordinators: gizai_core::runs_on::RunsOn {
+        cli: "claude_code".into(), model: Some("claude-opus-4-1".into()), effort: Some("high".into()) }, ..Default::default() }).unwrap();
     let ht = projects::create(&st.db, &st.you_id, ProjectInput { name: "Project HT".into(), key: "HT".into(),
         repo_path: Some(ht_repo.display().to_string()), ..Default::default() }).unwrap();
     projects::create(&st.db, &st.you_id, ProjectInput { name: "Project GA".into(), key: "GA".into(),
@@ -212,7 +215,7 @@ async fn a_coordinators_turn_gets_the_same_command_line_with_only_its_own_projec
     let s = tokio::time::timeout(Duration::from_secs(30), sent.done).await.expect("turn finished").unwrap();
     assert_eq!(s.status, "succeeded", "{s:?}");
     let call = t.calls().pop().unwrap();
-    // the Coordinator's model and effort are the Chief's (HT-44)
+    // the Coordinator's model and effort are the Coordinators' line (HT-22; HT-44 gave it the Chief's)
     assert_own_setup(&call, "HT's Coordinator");
     let argv = argv_of(&call);
     assert!(flag(&argv, "--append-system-prompt").unwrap().contains("the Coordinator of HT"), "this is HT's Coordinator: {argv:?}");

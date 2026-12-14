@@ -791,7 +791,9 @@ async fn a_usage_limit_says_so_and_answer_on_another_account_sends_the_message_a
     assert_eq!(calls[1]["account"], acct2.as_str());
     assert!(!argv_of(&calls[1]).contains(&"--resume".to_string()));
     assert!(calls[1]["prompt"].as_str().unwrap().ends_with("FAKE_CHAT_LIMIT Will you answer?"));
-    assert_eq!(chat::get_thread(&t.st.db, &thread).unwrap().cli.as_deref(), Some(cc2.as_str()), "the chat runs on Claude Code 2 now");
+    // HT-22: in the Chief's chat it moves the Chief's line (Settings → Defaults, or the Chief's own Runs on); the chat follows it
+    assert_eq!(chat::get_thread(&t.st.db, &thread).unwrap().cli, None, "the chat follows the Chief's line");
+    assert_eq!(gizai_core::runs_on::chief(&t.st.db).unwrap().cli, cc2, "the Chief runs on Claude Code 2 now");
     let msgs = chat::messages(&t.st.db, &thread).unwrap();
     assert_eq!(msgs.iter().filter(|m| m.role == "user").count(), 1, "the same message goes again, not a copy");
     assert!(notes_of(&t, &thread).last().unwrap().starts_with("Now on Claude Code 2."));

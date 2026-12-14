@@ -181,9 +181,13 @@ async fn the_chiefs_create_project_makes_key_coordinator_in_the_projects_team_on
         assert!(team::get(&t.st.db, team_id).unwrap().members.iter().any(|m| m.actor_id == c.actor_id), "{key}'s team has it");
         assert!(!team::get(&t.st.db, other).unwrap().members.iter().any(|m| m.actor_id == c.actor_id), "the other team hasn't");
         assert!(columns::of_agent(&t.st.db, &c.actor_id).unwrap().is_empty(), "on no column");
-        // the Chief's Runs on, model and effort; not on the Chat page
-        assert_eq!((&c.adapter, &c.model, &c.effort), (&chief.adapter, &chief.model, &chief.effort));
-        assert_eq!(c.model.as_deref(), Some("claude-opus-4-1"));
+        // HT-22: on Default, its own Runs on, model and effort those of the Coordinators' line (Settings → Defaults), not the
+        // Chief's own model; not on the Chat page
+        let coordinators = gizai_core::runs_on::defaults(&t.st.db).unwrap().coordinators;
+        assert!(c.runs_on_default, "a new Coordinator starts on Default");
+        assert_eq!((c.adapter.as_deref(), c.model.as_deref(), c.effort.as_deref()),
+                   (Some(coordinators.cli.as_str()), coordinators.model.as_deref(), coordinators.effort.as_deref()));
+        assert_ne!(c.model.as_deref(), chief.model.as_deref(), "the Chief's own model (claude-opus-4-1) isn't the Coordinators' line");
         assert!(!c.chat_enabled && !c.is_lead);
         assert_instructions(c.instructions_md.as_deref().unwrap());
         assert_eq!(coordinator::project_of(&t.st.db, &c.actor_id).unwrap().as_deref(), Some(project.as_str()));

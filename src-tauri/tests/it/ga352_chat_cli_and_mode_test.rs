@@ -254,7 +254,8 @@ async fn after_a_tool_from_outside_the_move_is_kept_once_for_it_and_approve_save
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].action.outside_tool, "mcp__otus__search");
     let f = fields(&kept[0]);
-    assert!(f.contains(&change("Runs on", "Claude Code", "Codex")), "the preview names it: {f:?}");
+    // HT-22: a new agent starts on Default, so the move is from Default
+    assert!(f.contains(&change("Runs on", "Default", "Codex")), "the preview names it: {f:?}");
     assert!(!f.iter().any(|(l, _, _)| l == "Needs your OK" || l == "Permission mode" || l == "Allowed commands"), "no tool rules: {f:?}");
     // approving it saves the move, with no second wait
     assert_eq!(pending::approve(&t.st, &kept[0].action.id).await.unwrap().status, "approved");
