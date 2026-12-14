@@ -1,8 +1,8 @@
 // The conversation in one thread, the live answer, the messages queued meanwhile, and the composer. A line with the day starts
 // each day (HT-9). An earlier chat is there to read: it says so above the conversation, and has no composer. The composer is
-// one box: a Markdown editor without a toolbar (@ links an item), and under the text a row with + (add files, or link an item;
-// a drop on the Chat page adds files too, and so does an image pasted into the text), the tips, Runs on (the coding CLI the
-// chat's answers run on) and Send, or Stop while the Chief answers.
+// one box with one row (HT-40): + (add files, or link an item; a drop on the Chat page adds files too, and so does an image
+// pasted into the text), a Markdown editor without a toolbar (@ links an item), and Send, or Stop and Queue while the Chief
+// answers. Under the box a quiet row with the tips and Runs on (the coding CLI the chat's answers run on).
 // HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
 // the pill with their count and up and down (components/chat/WaitingForYou.tsx).
 // HT-39: while the Chief answers, under the last message Hersir's mark and "The Chief is answering", quiet, with no pulse.
@@ -45,8 +45,8 @@ type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
 /** What the thread asks of the composer's text: it reads it to send, puts a suggestion in, and empties it once sent. */
 type ComposerText = { text: () => string; set: (text: string) => void; clear: () => void };
 
-/** The text box on top; under it, in the same box, + on the left, the tips, `picker` (Runs on), and Send (Stop while the
- *  Team Lead answers) on the right. The text being typed is the composer's own state, so a keystroke redraws the composer
+/** The box: + on the left, the text, and Send (Stop, and Queue once there is text, while the Team Lead answers) on the
+ *  right; files added sit above that row. Under the box the tips on the left and `picker` (Runs on) on the right. The text being typed is the composer's own state, so a keystroke redraws the composer
  *  and not the thread (GA-190); the thread reaches it through `box`. `onNote`: a sentence for the warning banner (an image
  *  that couldn't be pasted). */
 function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop, working, disabled, busy, pending, editor, picker }: {
@@ -80,7 +80,7 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
       for (const added of (await onAddFiles([path])) ?? []) pasted.current.add(added);
     }).catch((e) => onNote(String(e)));
   };
-  // A click in the box around the text (its edges, the tips) puts the cursor in the text, as in one big text field.
+  // A click in the box around the text (its edges) or on the tips under it puts the cursor in the text, as in one big text field.
   const toText = (e: React.MouseEvent) => {
     if (disabled || (e.target as Element).closest("button, select, label, a, .md-editor, .pop")) return;
     e.preventDefault();
@@ -119,36 +119,42 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
       </>
     );
   }
+  // HT-40 (Figma frame 01): the box is one row, + on the left, the text, and Send on the right (Stop and Queue in its place
+  // while the Chief answers); files you add sit above that row in the box. The tips and Runs on are a quiet row under it.
   return (
-    <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>
-      {chips}
-      {text}
-      <div className="composer-foot">
-        <Popover up label="Add to this message" disabled={disabled} button={(open) => (
-          <button type="button" className={`btn ghost sm icon-only composer-plus${open ? " on" : ""}`} disabled={disabled}
-            aria-label="Add files or link an item" title="Add files or link an item"><Plus className="icon" /></button>
-        )}>
-          {(close) => (
-            <>
-              <button type="button" role="menuitem" className="opt" onClick={() => { close(); pickFiles().then((paths) => { void onAddFiles(paths); }).catch(() => {}); }}>
-                <Paperclip className="icon sm" />Add files</button>
-              <button type="button" role="menuitem" className="opt" onClick={() => { close(); editor.current?.startLink(); }}>
-                <AtSign className="icon sm" />Link an item</button>
-            </>
+    <>
+      <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>
+        {chips}
+        <div className="composer-input">
+          <Popover up label="Add to this message" disabled={disabled} button={(open) => (
+            <button type="button" className={`btn ghost icon-only composer-plus${open ? " on" : ""}`} disabled={disabled}
+              aria-label="Add files or link an item" title="Add files or link an item"><Plus className="icon" /></button>
+          )}>
+            {(close) => (
+              <>
+                <button type="button" role="menuitem" className="opt" onClick={() => { close(); pickFiles().then((paths) => { void onAddFiles(paths); }).catch(() => {}); }}>
+                  <Paperclip className="icon sm" />Add files</button>
+                <button type="button" role="menuitem" className="opt" onClick={() => { close(); editor.current?.startLink(); }}>
+                  <AtSign className="icon sm" />Link an item</button>
+              </>
+            )}
+          </Popover>
+          {text}
+          {working && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
+            title="Stop the answer">Stop</BusyButton>}
+          {(!working || ready) && (
+            <button className="btn primary icon-only composer-send" onClick={() => onSend()} disabled={disabled || busy || !ready} aria-label={working ? "Queue" : "Send"}
+              title={working ? "Queue: it goes when this answer is done (Enter)" : "Send (Enter)"}><ArrowUp className="icon" /></button>
           )}
-        </Popover>
+        </div>
+      </div>
+      <div className="composer-foot" onMouseDown={toText}>
         {/* The tips that don't fit the row's width are left out, the last first. */}
         <div className="composer-hint"><span><span className="kbd">Enter</span> {working ? "queues" : "sends"}</span><span><span className="kbd">Shift</span> <span className="kbd">Enter</span> new line</span>
           <span><span className="kbd">@</span> links a task, project, client or agent</span></div>
         {picker}
-        {working && <BusyButton className="btn sm stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
-          title="Stop the answer">Stop</BusyButton>}
-        {(!working || ready) && (
-          <button className="btn primary sm icon-only" onClick={() => onSend()} disabled={disabled || busy || !ready} aria-label={working ? "Queue" : "Send"}
-            title={working ? "Queue: it goes when this answer is done (Enter)" : "Send (Enter)"}><ArrowUp className="icon" /></button>
-        )}
       </div>
-    </div>
+    </>
   );
 }
 

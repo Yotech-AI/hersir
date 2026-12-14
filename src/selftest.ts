@@ -749,38 +749,42 @@ function textWidth(el: Element, text: string) {
   return ctx.measureText(text).width;
 }
 
-/** GA-83, in a chat that has answered once, in the 1280x720 window: the composer is one rounded box with the text on top, two
- * lines high when empty, and under it, inside the box, one 28px row: + lined up with the text's left edge, the three tips
- * on one line, Runs on as wide as the picked CLI's name (not its longest option), and Send lined up with the text's right
- * edge. No hint row under the box. A press on the tips or the box's edge puts the cursor in the text. */
+/** GA-83, HT-40 (Figma hersir-slim, frame 01), in a chat that has answered once, in the 1280x720 window: the composer is one
+ * rounded box (radius 20), 760 wide and 54 high while empty, with one row in it: + (36 square) 9 px in from its left edge,
+ * the text (one line high when empty) in the middle of the row, and a round Send (36) 9 px in from its right edge. Under the
+ * box, 6 px below it, a quiet 28 px row: the three tips on one line on the left, Runs on as wide as the picked CLI's name
+ * (not its longest option) on the right. A press on the tips or the box's edge puts the cursor in the text. */
 async function composerLayoutProbe() {
   const sel = await waitFor(() => { const p = picker(); return p && !p.disabled && !document.querySelector(".composer-box .stop-btn") ? p : null; }, 8000);
   const boxEl = document.querySelector(".composer-box") as HTMLElement | null;
-  if (!sel || !boxEl) return { ok: false, error: "no idle composer with Runs on" };
-  const oneBox = document.querySelectorAll(".composer-box").length === 1 && boxEl.parentElement?.lastElementChild === boxEl
-    && [...document.querySelectorAll(".composer-foot, .composer-hint, .runs-on")].every((e) => boxEl.contains(e));
+  const footEl = document.querySelector(".composer-foot") as HTMLElement | null;
+  if (!sel || !boxEl || !footEl) return { ok: false, error: "no idle composer with Runs on under it" };
+  const oneBox = document.querySelectorAll(".composer-box").length === 1 && document.querySelectorAll(".composer-foot").length === 1
+    && boxEl.nextElementSibling === footEl && footEl.parentElement?.lastElementChild === footEl
+    && !boxEl.querySelector(".composer-foot, .composer-hint, .runs-on") && !!footEl.querySelector(".composer-hint") && footEl.contains(sel);
   const radius = parseFloat(getComputedStyle(boxEl).borderTopLeftRadius);
+  const boxR = rectOf(boxEl)!;
+  const row = rectOf(boxEl.querySelector(".composer-input"))!;
   const editor = rectOf(boxEl.querySelector(".composer-editor"))!;
-  const line = boxEl.querySelector(".cm-line") as HTMLElement | null;
-  const textLeft = (rectOf(line)?.left ?? NaN) + parseFloat(line ? getComputedStyle(line).paddingLeft : "0");
-  const foot = rectOf(boxEl.querySelector(".composer-foot"))!;
+  const line = rectOf(boxEl.querySelector(".cm-line"))!;
+  const foot = rectOf(footEl)!;
   const plus = rectOf(boxEl.querySelector(".composer-plus"))!;
-  const send = rectOf(boxEl.querySelector('button[aria-label="Send"]'))!;
-  const hint = rectOf(boxEl.querySelector(".composer-hint"))!;
-  const label = rectOf(sel.closest(".runs-on"))!;
+  const sendEl = boxEl.querySelector('button[aria-label="Send"]') as HTMLElement;
+  const send = rectOf(sendEl)!;
+  const hint = rectOf(footEl.querySelector(".composer-hint"))!;
   const pick = rectOf(sel)!;
-  const plusAligned = Math.abs(plus.left - editor.left) <= 1 && Math.abs(plus.left - textLeft) <= 3;
-  const sendAligned = Math.abs(send.right - editor.right) <= 1;
-  const under = foot.top >= editor.bottom - 0.5;
   const mid = (r: DOMRect) => r.top + r.height / 2;
-  const oneRow = foot.height <= 29 && label.height <= 29 && [plus, pick, send, hint].every((r) => Math.abs(mid(r) - mid(foot)) <= 1)
-    && plus.height === 28 && send.height === 28 && pick.height === 28;
-  const tips = [...boxEl.querySelectorAll(".composer-hint > span")].map((s) => ({ text: textOf(s), r: rectOf(s)! }));
+  const size = Math.abs(boxR.width - 760) <= 1 && Math.abs(boxR.height - 54) <= 1;
+  const buttons = plus.width === 36 && plus.height === 36 && send.width === 36 && send.height === 36 && getComputedStyle(sendEl).borderTopLeftRadius === "50%";
+  const inRow = Math.abs(plus.left - boxR.left - 9) <= 1 && Math.abs(boxR.right - send.right - 9) <= 1 && editor.left >= plus.right && editor.right <= send.left
+    && [plus, send, line].every((r) => Math.abs(mid(r) - mid(row)) <= 1);
+  const under = Math.abs(foot.top - boxR.bottom - 6) <= 1 && Math.abs(foot.height - 28) <= 0.5 && pick.left > hint.right;
+  const tips = [...footEl.querySelectorAll(".composer-hint > span")].map((s) => ({ text: textOf(s), r: rectOf(s)! }));
   const shownTips = tips.filter((t) => t.r.top < hint.bottom - 1 && t.r.right <= hint.right + 0.5).map((t) => t.text);
   const tipsOneLine = shownTips.length === 3 && tips.every((t) => Math.abs(t.r.top - tips[0]!.r.top) <= 0.5);
   const content = boxEl.querySelector(".cm-content") as HTMLElement;
   const lines = rectOf(content)!.height / parseFloat(getComputedStyle(content).lineHeight);
-  const twoLines = lines > 1.8 && lines < 2.2;
+  const oneLine = lines > 0.8 && lines < 1.2;
   // Runs on: the select is its name plus its padding and border (8 + 26 + 2 px), well under its longest option.
   const options = [...sel.options].map((o) => o.textContent ?? "");
   const nameW = textWidth(sel, sel.selectedOptions[0]?.textContent ?? "");
@@ -792,14 +796,14 @@ async function composerLayoutProbe() {
     const quiet = !el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     return quiet && content.contains(document.activeElement);
   };
-  const tipFocuses = pressFocuses(boxEl.querySelector(".composer-hint > span")!);
+  const tipFocuses = pressFocuses(footEl.querySelector(".composer-hint > span")!);
   const edgeFocuses = pressFocuses(boxEl);
-  const ok = oneBox && radius >= 14 && plusAligned && sendAligned && under && oneRow && tipsOneLine && twoLines && fitsName && tipFocuses && edgeFocuses;
-  return { ok, one_box: oneBox, radius, plus_aligned: plusAligned, send_aligned: sendAligned, row_under_text: under, one_row: oneRow, tips_one_line: tipsOneLine,
+  const ok = oneBox && radius === 20 && size && buttons && inRow && under && tipsOneLine && oneLine && fitsName && tipFocuses && edgeFocuses;
+  return { ok, one_box: oneBox, radius, size, buttons, one_row: inRow, row_under_box: under, tips_one_line: tipsOneLine,
     shown_tips: shownTips, empty_lines: round(lines), runs_on_fits_name: fitsName, tip_focuses: tipFocuses, edge_focuses: edgeFocuses,
-    px: { box: [round(rectOf(boxEl)?.left), round(rectOf(boxEl)?.right), round(rectOf(boxEl)?.height)], editor: [round(editor.left), round(editor.right), round(editor.height)],
-      text_left: round(textLeft), plus: [round(plus.left), round(plus.height)], send: [round(send.right), round(send.height)], foot_h: round(foot.height),
-      hint_w: round(hint.width), runs_on: [round(pick.width), round(nameW), round(widestW)] } };
+    px: { box: [round(boxR.left), round(boxR.right), round(boxR.width), round(boxR.height)], editor: [round(editor.left), round(editor.right), round(editor.height)],
+      plus: [round(plus.left), round(plus.width), round(plus.height)], send: [round(send.right), round(send.width), round(send.height)],
+      foot: [round(foot.top - boxR.bottom), round(foot.height)], hint_w: round(hint.width), runs_on: [round(pick.width), round(nameW), round(widestW)] } };
 }
 
 const enter = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
