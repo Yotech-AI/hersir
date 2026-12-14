@@ -1526,6 +1526,32 @@ describe("your own scroll up while the answer streams stays where you put it (HT
     expect(s.scrollTop).toBe(end(s));
   });
 
+  // HT-60 QA: on the phone (and a touch screen) your finger scrolls: it moves down the screen, and the chat goes up.
+  it("a finger's scroll up holds while the answer streams; flicked back to within 80px of the end, the chat follows again", async () => {
+    const s = await chief();
+    const finger = (from: number, to: number) => () => {
+      fire(s, "touchstart", { touches: [{ clientY: from }] });
+      fire(s, "touchmove", { touches: [{ clientY: (from + to) / 2 }] });
+      fire(s, "touchmove", { touches: [{ clientY: to }] });
+    };
+    await youScroll(s, end(s) - 400, finger(300, 500), lines(6));
+    await act(async () => { fire(s, "touchend", { touches: [] }); });
+    expect(end(s) - s.scrollTop, "the view stays up where you put it").toBeGreaterThanOrEqual(400);
+    const was = reading(s);
+    expect(jumpButtons(), "Jump to the latest shows").toHaveLength(1);
+    aWhile();
+    await chat({ draft: lines(10) });
+    await chat({ draft: lines(14) });
+    stays(was, "once your finger is off the screen");
+    // the finger flicks the chat back down, to 30px from the end
+    await youScroll(s, end(s) - 30, finger(500, 300));
+    await act(async () => { fire(s, "touchend", { touches: [] }); });
+    expect(jumpButtons()).toHaveLength(0);
+    aWhile(600);
+    await chat({ draft: lines(18) });
+    expect(s.scrollTop).toBe(end(s));
+  });
+
   it("Jump to the latest goes to the end, goes away, and the chat follows the answer again at once", async () => {
     const s = await chief();
     await youScroll(s, end(s) - 600, wheel(s, -100), lines(6));
