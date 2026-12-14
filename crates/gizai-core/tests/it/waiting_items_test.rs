@@ -49,7 +49,7 @@ fn question(title: &str, cards: &[&String], run: Option<&str>) -> NewItem {
 
 impl T {
     fn ask(&self, new: NewItem) -> ChatItem {
-        chat::add_item(&self.db, &self.lead, &self.main, &new, None).unwrap().item
+        chat::add_item(&self.db, &self.lead, &self.main, &new).unwrap().item
     }
     /// The titles of what waits, the newest first.
     fn waits(&self) -> Vec<String> {
@@ -218,7 +218,7 @@ fn asked_again_in_a_later_run_about_the_same_cards_or_more_it_takes_the_earlier_
     t.ask(question("KADE-3?", &[c], Some(&one)));
     assert_eq!(t.waits().len(), 4);
     // a later run about KADE-1: the two that are about KADE-1 only give their place, and stay in the chat to read
-    let added = chat::add_item(&t.db, &t.lead, &t.main, &question("KADE-1 again?", &[a], Some(&two)), None).unwrap();
+    let added = chat::add_item(&t.db, &t.lead, &t.main, &question("KADE-1 again?", &[a], Some(&two))).unwrap();
     let mut replaced: Vec<&str> = added.replaced.iter().map(|i| i.ask.title.as_str()).collect();
     replaced.sort();
     assert_eq!(replaced, ["KADE-1: format?", "KADE-1: who builds it?"]);
@@ -228,7 +228,7 @@ fn asked_again_in_a_later_run_about_the_same_cards_or_more_it_takes_the_earlier_
     assert_eq!(t.said(), 5);
     // one with more cards takes the place of those it covers; one you answered is none of them
     t.answer(&chat::waiting_items(&t.db).unwrap()[0].id, "JSON").unwrap();
-    let added = chat::add_item(&t.db, &t.lead, &t.main, &question("All three?", &[c, b, a], None), None).unwrap();
+    let added = chat::add_item(&t.db, &t.lead, &t.main, &question("All three?", &[c, b, a], None)).unwrap();
     assert_eq!(added.replaced.len(), 2);
     assert_eq!(t.waits(), ["All three?"]);
 }
