@@ -82,8 +82,8 @@ async fn send_marked(st: &AppState, project_id: &str, body_md: &str, from_actor:
 }
 
 /// What a turn in the Coordinator's thread `thread` of the project `project_id` runs with (`chat::prepare`): the Coordinator
-/// when it can answer now (`chat::ready`) and its project still gives it work, on the thread's Runs on, else its own, which
-/// has to be a Claude Code CLI.
+/// when it can answer now (`chat::ready`) and its project still gives it work, on the thread's Runs on, else its line (HT-22:
+/// its own, or on Default the coordinators line of Settings → Defaults), which has to be a Claude Code CLI.
 pub(crate) fn prepare(st: &AppState, thread: &ChatThread, project_id: &str, bin_override: Option<String>) -> Result<Plan, String> {
     let project = projects::get(&st.db, project_id).map_err(|e| e.to_string())?;
     let agent = of(st, &project.id)?.ok_or_else(|| format!("{} has no Coordinator", project.key))?;
@@ -93,7 +93,7 @@ pub(crate) fn prepare(st: &AppState, thread: &ChatThread, project_id: &str, bin_
     let agent = crate::chat::ready(st, agent)?;
     let cli = gizai_core::chat::runs_on(&st.db, thread, agent.adapter.as_deref()).map_err(|e| e.to_string())?;
     if core_clis::chat_problem(&cli).is_some() {
-        return Err(format!("{} runs on {}: a Coordinator needs a Claude Code CLI (agent settings → Runs on)", agent.name, cli.name));
+        return Err(format!("{} runs on {}: a Coordinator needs a Claude Code CLI (agent settings → Runs on, or Settings → Defaults)", agent.name, cli.name));
     }
     let bin = crate::clis::launch(st, &cli, bin_override)?;
     let shim = st.mcp_shim.clone().filter(|p| p.is_file())

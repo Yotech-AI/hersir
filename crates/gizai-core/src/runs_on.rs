@@ -261,6 +261,18 @@ pub(crate) fn agent_line_in(c: &Connection, m: &Member, project_id: Option<&str>
     Ok(Resolved::of(d.agents, FROM_DEFAULT))
 }
 
+/// `m` as a run of it outside a card sees it (a chat turn, a board check, a look at a question): its `adapter`, `model` and
+/// `effort` are those of its line (`agent_line`, on no card). Only for starting runs: its settings as saved are `m`.
+pub fn effective(db: &Db, m: Member) -> Result<Member> {
+    let line = agent_line(db, &m, None)?;
+    Ok(with_line(m, &line))
+}
+
+/// `m` with the `adapter`, `model` and `effort` of `line`.
+pub fn with_line(m: Member, line: &Resolved) -> Member {
+    Member { adapter: Some(line.cli.clone()), model: line.model.clone(), effort: line.effort.clone(), ..m }
+}
+
 /// The agent `agent_id` (a team's agent that isn't deleted), on a connection that is open already.
 fn member_in(c: &Connection, agent_id: &str) -> Result<Option<Member>> {
     Ok(c.query_row(&format!("{} WHERE a.id=?1 AND a.kind='agent' AND m.deleted_at IS NULL AND a.deleted_at IS NULL LIMIT 1", crate::team::MEMBER_SELECT),
@@ -276,7 +288,7 @@ pub fn resolve(db: &Db, task_id: &str, agent_id: Option<&str>) -> Result<Resolve
 }
 
 /// `resolve` on a connection that is open already.
-pub(crate) fn resolve_in(c: &Connection, task_id: &str, agent_id: Option<&str>) -> Result<Resolved> {
+pub fn resolve_in(c: &Connection, task_id: &str, agent_id: Option<&str>) -> Result<Resolved> {
     let (project, own) = card_in(c, task_id)?;
     if let Some(line) = own {
         return Ok(Resolved::of(line, FROM_CARD));

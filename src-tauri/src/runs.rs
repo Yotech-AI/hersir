@@ -1321,6 +1321,9 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     {
         return Err(StartError::Card(format!("{} takes no more work: its project is archived", agent.name)));
     }
+    // HT-22: the card's own pick, the agent's own line, the card's project's, the agents' default (`runs_on::resolve`)
+    let line = gizai_core::runs_on::resolve(&st.db, task_id, Some(&agent_id)).map_err(|e| StartError::Card(e.to_string()))?;
+    let agent = gizai_core::runs_on::with_line(agent, &line);
     let cli = crate::clis::of_agent(st, agent.adapter.as_deref()).map_err(StartError::Card)?;
     // The agent may have moved to another CLI since the run being continued: its session isn't there.
     if let Some(r) = resume.as_ref().filter(|r| r.cli.id != cli.id) {

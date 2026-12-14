@@ -96,6 +96,10 @@ fn lead_can_chat(st: &AppState) -> bool {
     let Ok(Some(lead)) = gizai_core::team::chat_agent(&st.db) else {
         return false;
     };
+    // HT-22: on its line (`runs_on::effective`)
+    let Ok(lead) = gizai_core::runs_on::effective(&st.db, lead) else {
+        return false;
+    };
     let on = lead.adapter.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or(gizai_core::clis::CLAUDE_CODE).to_string();
     crate::chat::clis(st).is_ok_and(|list| list.iter().any(|c| c.id == on && c.problem.is_none()))
 }

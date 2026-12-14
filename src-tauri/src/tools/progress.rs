@@ -120,7 +120,9 @@ pub(super) fn show_progress(cx: &Cx, a: &Args) -> Result<Value, String> {
             role: role.or_else(|| agent.map(|m| m.role_key.clone())).unwrap_or_default(),
             adapter: adapter.filter(|a| !a.is_empty()),
             model: model.filter(|m| !m.is_empty()),
-            effort: agent.and_then(|m| m.effort.clone()).filter(|e| !e.is_empty()),
+            // HT-22: the effort of the line its run is on (`runs_on::resolve`)
+            effort: gizai_core::runs_on::resolve(db, &l.task_id, Some(&l.agent_id)).ok().and_then(|r| r.effort)
+                .or_else(|| agent.and_then(|m| m.effort.clone())).filter(|e| !e.is_empty()),
             since,
             step: crate::runs::latest_step(cx.st, &l.run_id),
         });

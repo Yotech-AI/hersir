@@ -659,6 +659,8 @@ pub(crate) fn ready_chief(st: &AppState) -> Result<Member, String> {
 }
 
 /// `agent` when it can answer now: it isn't paused, and hasn't used its monthly budget. The Chief, HT-44: or a Coordinator.
+/// HT-22: as its turns see it, with the Runs on, model and effort of its line (`runs_on::effective`: on Default the chief
+/// line or the coordinators line of Settings → Defaults).
 pub(crate) fn ready(st: &AppState, agent: Member) -> Result<Member, String> {
     if agent.status != "active" {
         return Err(format!("{} is paused: resume it to chat", agent.name));
@@ -670,7 +672,7 @@ pub(crate) fn ready(st: &AppState, agent: Member) -> Result<Member, String> {
                                agent.name, spent as f64 / 1e6, budget as f64 / 1e6));
         }
     }
-    Ok(agent)
+    gizai_core::runs_on::effective(&st.db, agent).map_err(|e| e.to_string())
 }
 
 /// Checks that the Chief can answer now and finds what the turn runs on: `new_cli` (Runs on, picked with a message that
@@ -695,7 +697,7 @@ fn prepare(st: &AppState, thread: Option<&ChatThread>, new_cli: Option<&str>, bi
         return Err(if own {
             format!("This chat runs on {}: Chat needs a Claude Code CLI (Runs on, under the text box)", cli.name)
         } else {
-            format!("{} runs on {}: Chat needs a Claude Code CLI (agent settings → Runs on, or Runs on under the text box)", agent.name, cli.name)
+            format!("{} runs on {}: Chat needs a Claude Code CLI (Settings → Defaults, or Runs on under the text box)", agent.name, cli.name)
         });
     }
     let bin = crate::clis::launch(st, &cli, bin_override)?;
@@ -1273,7 +1275,8 @@ pub fn set_cli(st: &AppState, thread_id: &str, cli: Option<&str>) -> Result<Chat
 
 /// Answer on <CLI>, under a note that an answer hit a usage limit (`note_id`): the chat runs on `cli` from now on, and
 /// the messages of that answer go again there, in a new session that gets the conversation handed over. HT-6: refused in an
-/// earlier chat, as Send now is (`send_queue`).
+/// earlier chat, as Send now is (`send_queue`). HT-22: it moves the Chief's line to `cli` (the chief line of Settings →
+/// Defaults, or the Chief's own Runs on, `runs_on::chief_moves_to`), and the chat follows that line again.
 pub async fn answer_on(st: &AppState, thread_id: &str, cli: &str, note_id: &str, bin_override: Option<String>)
     -> Result<tokio::task::JoinHandle<TurnSummary>, String> {
     not_earlier(st, thread_id)?;
@@ -1294,7 +1297,10 @@ pub async fn answer_on(st: &AppState, thread_id: &str, cli: &str, note_id: &str,
     if msgs.is_empty() {
         return Err("The message that hit the limit is gone: send it again".into());
     }
-    let thread = set_cli(st, thread_id, Some(cli))?;
+    gizai_core::runs_on::chief_moves_to(&st.db, &st.you_id, cli).map_err(|e| e.to_string())?;
+    (st.notify)(Note::RowsChanged("settings"));
+    (st.notify)(Note::RowsChanged("actors"));
+    let thread = set_cli(st, thread_id, None)?;
     let plan = prepare(st, Some(&thread), None, bin_override.clone())?;
     begin_or_queue(st, thread_id, None)?;
     switch_note(st, &thread, &plan, true);
@@ -2884,6 +2890,8 @@ pub struct QuestionRun {
 /// Whether `agent` (the Chief, HT-47: or a project's Coordinator) can look at questions here (GA-70): it runs on a Claude Code
 /// CLI whose program is found, and the hersir-mcp helper is next to Gizai. Err says why not.
 pub fn question_ready(st: &AppState, agent: &Member) -> Result<(), String> {
+    // HT-22: on its line (`runs_on::effective`)
+    let agent = &gizai_core::runs_on::effective(&st.db, agent.clone()).map_err(|e| e.to_string())?;
     let cli = crate::clis::of_agent(st, agent.adapter.as_deref())?;
     if cli.kind != "claude_code" {
         return Err(format!("{} runs on {}: looking at a question needs a Claude Code CLI", agent.name, cli.name));
@@ -2911,6 +2919,11 @@ pub async fn question_once(st: &AppState, agent: &Member, asked_run_id: &str, pr
     let project = gizai_core::coordinator::project_of(&st.db, &agent.actor_id).ok().flatten()
         .and_then(|p| gizai_core::projects::get(&st.db, &p).ok());
     let Some(project) = project else {
+        // HT-22: the Chief on its line (`runs_on::effective`)
+        let agent = &match gizai_core::runs_on::effective(&st.db, agent.clone()) {
+            Ok(a) => a,
+            Err(e) => return fail(e.to_string()),
+        };
         let cli = match crate::clis::of_agent(st, agent.adapter.as_deref()) {
             Ok(c) if c.kind == "claude_code" => c,
             Ok(c) => return fail(format!("{} runs on {}: looking at a question needs a Claude Code CLI", agent.name, c.name)),
