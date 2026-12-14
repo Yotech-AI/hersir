@@ -434,6 +434,17 @@ async fn at_a_1_gb_limit_a_runs_command_that_asks_for_2_gb_is_ended_another_run_
     let a = app();
     let Some(slice) = own_slice(&a.st, GB) else { return };
     let s = &slice.0;
+    // HT-50: this test is about Linux ending a process at the slice's MemoryMax, not about MemoryHigh (90%, pinned by
+    // the_slices_memory_max_is_the_setting_and_memory_high_90_percent_…). Past MemoryHigh Linux slows the build down, more
+    // the closer it gets to MemoryMax, and how long that takes is the kernel's: about 2 minutes on GitHub's ubuntu-24.04
+    // runner (117 s on #417, past this test's 120 s on #418 and #421); with Linux 7.3 the build was still 30 MB short of
+    // MemoryMax after 4 minutes, growing slower and slower. So this test's own slice goes without MemoryHigh (through
+    // systemd, and `Own`'s revert takes it back when the test ends): the build reaches MemoryMax at once, on every
+    // computer. The slowed-down way to the limit of all runs together stays in a_run_ended_once_…_together_…, below.
+    let lifted = std::process::Command::new("systemctl").args(["--user", "set-property", "--runtime", s.name(), "MemoryHigh=infinity"])
+        .status().unwrap();
+    assert!(lifted.success());
+    assert_eq!(s.limits(), (Some(GB), None), "the kernel has MemoryMax 1 GB and no MemoryHigh");
     // another run in the slice, which keeps working
     let pid_file = a.tmp.path().join("other-pid");
     let other_bin = wrapper(a.tmp.path(), "other-claude.sh", &format!("echo $$ > '{}'", pid_file.display()), FAKE);
