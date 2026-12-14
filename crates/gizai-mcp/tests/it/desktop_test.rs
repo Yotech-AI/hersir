@@ -18,7 +18,7 @@ const TOKEN: &str = "tok-desktop-339-not-for-your-eyes";
 
 // The card's texts, word for word: not the crate's constants, so a change to those shows here.
 const NOT_RUNNING: &str = "Open Hersir first: Claude Desktop reaches your board through the Hersir app on this computer, and it isn't running.";
-const REFUSED: &str = "Hersir disconnected Claude Desktop. To connect it again: in Hersir, Settings → MCP servers → Claude Desktop → Connect, then quit and reopen Claude Desktop.";
+const REFUSED: &str = "Hersir disconnected Claude Desktop. To connect it again: in Hersir, Settings → General → Claude Desktop → Connect, then quit and reopen Claude Desktop.";
 const CONNECTED: &str = "Hersir is open and connected. If its tools aren't listed, quit and reopen Claude Desktop.";
 const STATUS_DESCRIPTION: &str = "Says whether Hersir is open and connected. Call it when the user asks about their Hersir board, cards or Chief and no other Hersir tool is listed.";
 const LIST_CHANGED: &str = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;

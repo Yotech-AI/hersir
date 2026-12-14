@@ -143,9 +143,8 @@ export type Member = {
   boardCheckPaused?: string | null;
   /** Folders besides its worktree its file tools may read, or read and change. */
   folders?: AgentFolder[];
-  /** Its MCP servers switched on or off, with the tools switched off of each (agent form → Tools). */
-  tools?: AgentTools;
-  /** Its CLI's own tools switched on: web search, fetching pages, built-in tools (agent form → Tools). */
+  /** Its CLI's own tools as saved: web search, fetching pages, built-in tools. HT-20: the agent form has no Tools section;
+   *  it changes only the Chief's Auto for tools from outside Hersir (GA-418). */
   cliTools?: CliTools;
   /** Its runs get a Memory section and its learned lines are kept (on when absent). */
   useMemory?: boolean;
@@ -883,68 +882,9 @@ export type ChatEvent =
   | { kind: "tool"; threadId: string; name: string }
   | { kind: "message"; threadId: string; message: ChatMessage };
 
-// ---- MCP servers (Settings → MCP servers, agent form → Tools) ----
+// ---- An agent's CLI tools (HT-20: Hersir keeps no list of MCP servers; agents use your CLI's own) ----
 
-/** A server in Settings → MCP servers: names of its lines, never their values (those live in the keychain). */
-export type McpServer = {
-  id: string; name: string;
-  /** stdio (a command) | http | sse (an address) */
-  transport: string;
-  command: string; args: string[]; envNames: string[];
-  url: string; headerNames: string[];
-  /** A client id for sign-in, for a server that doesn't let Gizai register itself. */
-  clientId: string;
-  /** Who signs in to an address server: "" Gizai (it registers itself), "claude_code" Claude Code with its own sign-in.
-   * Always "" for a command. */
-  signInBy: string;
-  /** Where it was imported from; empty when added by hand. */
-  source: string;
-};
-/** A secret line as the form saves it: value only when typed in now; null keeps the one in the keychain. */
-export type SecretLine = { name: string; value: string | null };
-export type McpServerInput = { server: McpServer; env: SecretLine[]; headers: SecretLine[] };
-export type McpParam = { name: string; ty: string; required: boolean; description: string };
-export type McpHints = { readOnly: boolean; destructive: boolean; idempotent: boolean; openWorld: boolean };
-/** One tool in plain words: what it does, its parameters, what the server says about it, and its risk. */
-export type McpToolView = {
-  name: string; title?: string | null; description: string; params: McpParam[];
-  hints: McpHints; hintsSent: string[];
-  /** low | medium | high */
-  risk: string; summary: string; notes: string[];
-  /** GA-262: why runs leave it out, never allowing it ("left out: its name isn't a plain tool name"); null when they don't. */
-  leftOut?: string | null;
-};
-export type McpListed = { serverName: string; serverVersion: string; listedAt: number; tools: McpToolView[] };
-export type McpServerView = McpServer & {
-  /** signed_in | needs_sign_in | claude_code (Claude Code signs in, not Gizai) | "" */
-  signIn: string;
-  problem?: string | null;
-  /** Lines whose value isn't in the keychain. */
-  missing: string[];
-  listed?: McpListed | null;
-  usedBy: string[];
-};
-export type McpCandidate = {
-  key: string; name: string; account: string; scope: string; folder?: string | null; transport: string;
-  command: string; args: string[]; url: string; envNames: string[]; headerNames: string[];
-  already: boolean; clash?: string | null;
-};
-export type McpScan = { servers: McpCandidate[]; problems: string[] };
-export type McpPick = { key: string; name: string };
-export type AgentServer = {
-  serverId: string; on: boolean; toolsOff: string[];
-  /** GA-271's After the Chief uses it, Allow (true), as saved before. HT-18: the form no longer shows it and nothing reads it:
-   *  one switch decides for all sources (`CliTools.outsideAuto`). Kept as saved. */
-  trusted?: boolean;
-};
-export type AgentTools = { mcp: AgentServer[] };
-export type AgentServerView = {
-  serverId: string; name: string; transport: string; on: boolean; toolsOff: string[]; signIn: string;
-  actsAsYou?: string | null; lastRun?: { status: string; at: number } | null;
-  tools: McpToolView[]; summary: string; risk: string;
-};
-export type AgentMcpView = { disabled?: string | null; warning?: string | null; servers: AgentServerView[] };
-/** The CLI's own tools an agent has on (agent form → Tools; saved apart from the rest). Everything is off until switched on. */
+/** The CLI's own tools an agent has on, as saved (apart from the rest). Everything is off until switched on. */
 export type CliTools = {
   webSearch: boolean; webFetch: boolean;
   /** Only these domains for fetching; none = any page. */
@@ -963,31 +903,12 @@ export type CliTools = {
    *  Coordinator does in the rest of that answer waits for your OK (HT-18: per answer, not per chat). With Auto nothing waits
    *  for your OK because of such a tool. */
   outsideAuto?: boolean;
-  /** Take screenshots of what it built (GA-182, contract CP; agent form → Tools, under the browser). An agent's saved
-   *  tools carry it (its role's default until set). */
+  /** Take screenshots of what it built (GA-182, contract CP). An agent's saved tools carry it (its role's default until set). */
   screenshots: boolean;               // only with the browser on; a new agent's default: true for frontend, design and qa (SB1)
 };
 /** What saving an agent's CLI tools sends: Take screenshots left out keeps the saved switch (its role's default until set). */
 export type CliToolsSave = Omit<CliTools, "screenshots"> & { screenshots?: boolean };
-/** One of a CLI's own tools: Gizai's catalog merged with what the CLI reported. `how`: web | slash | switch | always | elsewhere | off. */
-export type CatalogTool = { id: string; label: string; group: string; description: string; risk: string; how: string; note: string; reported: boolean };
-/** What the hidden browser needs, found or not; `missing` says what to install. */
-export type BrowserNeeds = { node?: string | null; nodeVersion?: string | null; npx?: string | null; browser?: string | null; browserName?: string | null; missing: string[] };
-/** The agent form's Web, Browser and Built-in tools for the CLI picked in the form. */
-export type ToolsView = {
-  kind: CliKind;
-  /** Why the CLI can't take each Web switch; null = it can. */
-  web: { search?: string | null; fetch?: string | null; domains?: string | null };
-  browser: { disabled?: string | null; needs: BrowserNeeds; version: string; lastRun?: { status: string; at: number } | null;
-    tools: McpToolView[]; summary: string; risk: string };
-  /** `slash`: why the CLI can't have Slash commands and skills; null = it can. */
-  builtin: { tools: CatalogTool[]; source: string; canAsk: boolean; slash?: string | null };
-  saved?: CliTools | null;
-};
-/** The built-in browser in Settings → MCP servers: only its version and browser program change. */
-export type BrowserEntry = { version: string; program: string };
-export type BrowserView = BrowserEntry & { id: string; command: string; needs: BrowserNeeds; problem?: string | null; listed?: McpListed | null; usedBy: string[] };
-// Claude Desktop (GA-338's contract): Settings → MCP servers → Claude Desktop connects the Claude Desktop app to Hersir
+// Claude Desktop (GA-338's contract): Settings → General → Claude Desktop connects the Claude Desktop app to Hersir
 // through the hersir-mcp program, with a key of its own.
 export interface ClaudeDesktopStatus {
   connected: boolean;

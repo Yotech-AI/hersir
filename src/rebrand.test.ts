@@ -8,7 +8,6 @@
 // Files are read from disk; node:fs comes in through a computed specifier, as in band.test.ts.
 import { describe, expect, it } from "vitest";
 import { GONE_KEYS, KEYS } from "./lib/appearance";
-import { nameProblem, TAKEN_NAMES } from "./lib/mcp";
 import { itemLink } from "./lib/itemLinks";
 import { templateFileName } from "./components/TeamTemplate";
 
@@ -121,10 +120,9 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
     expect(files.filter((f) => /["'`]hersir[.-]/i.test(own(f)))).toEqual([]);
   });
 
-  it("the MCP server names hersir (GA-433) and gizai are Hersir's own; the @ picker writes hersir: links (GA-434); Export offers <team>.hersir-team.json (GA-249)", () => {
-    expect(TAKEN_NAMES).toEqual(["hersir", "gizai", "chrome-devtools"]);
-    expect(nameProblem("hersir", [])).toBe("hersir is Hersir's own: give the server another name");
-    expect(nameProblem("gizai", [])).toBe("gizai is Hersir's own: give the server another name");
+  // HT-20: no MCP server is added in Hersir any more, so no name is refused there (the server's name hersir, GA-433, is
+  // checked in src/lib/ga433HersirServer.test.ts).
+  it("the @ picker writes hersir: links (GA-434); Export offers <team>.hersir-team.json (GA-249)", () => {
     expect(itemLink({ kind: "task", key: "GA-12", text: "GA-12 - Fix the login" } as Parameters<typeof itemLink>[0])).toBe("[GA-12 - Fix the login](hersir:task/GA-12)");
     expect(templateFileName("Software team")).toBe("Software team.hersir-team.json");
   });

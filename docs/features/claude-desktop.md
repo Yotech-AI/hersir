@@ -7,7 +7,7 @@ Claude Desktop runs on macOS and Windows; its Linux build is a beta.
 ## Connect
 
 1. Open Claude Desktop once, so its settings folder is there. Hersir looks for its settings file at `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `%APPDATA%\Claude\claude_desktop_config.json` on Windows and `~/.config/Claude/claude_desktop_config.json` on Linux (`$XDG_CONFIG_HOME/Claude/…` when that is set).
-2. In Hersir, go to Settings → MCP servers → **Claude Desktop**. Leave **Add it to Claude Desktop's settings** on and press **Connect**.
+2. In Hersir, go to Settings → General → **Claude Desktop**. Leave **Add it to Claude Desktop's settings** on and press **Connect**.
 3. Hersir says "Added to Claude Desktop's settings (`<the file>`)." When the file was there already, it adds "The old file is saved as `<the copy>`." Then: "Quit and reopen Claude Desktop, then ask Claude: "What's on my Hersir board?""
 4. Quit Claude Desktop and open it again: it reads its settings only when it starts.
 5. Ask Claude "What's on my Hersir board?". Claude Desktop asks whether Claude may use each Hersir tool the first time, with its own Allow prompt.
@@ -31,7 +31,7 @@ When Hersir can't find its `hersir-mcp` program, Connect is greyed, with "Hersir
 ### Connect again and Disconnect
 
 - **Connect again** makes a new key, and the old one stops working. With the box on, it puts the new entry in Claude Desktop's settings in place of the old one. Quit and reopen Claude Desktop, so it reads the new key.
-- **Disconnect** asks first: "Disconnect Claude Desktop?", with "Claude Desktop can no longer use your board until you connect it again. Its settings keep the entry; Claude will say that Hersir disconnected it." Press **Disconnect** (or **Cancel**). The key stops working at once, also for a chat that is open. From then on Claude gets this answer for every Hersir tool: "Hersir disconnected Claude Desktop. To connect it again: in Hersir, Settings → MCP servers → Claude Desktop → Connect, then quit and reopen Claude Desktop."
+- **Disconnect** asks first: "Disconnect Claude Desktop?", with "Claude Desktop can no longer use your board until you connect it again. Its settings keep the entry; Claude will say that Hersir disconnected it." Press **Disconnect** (or **Cancel**). The key stops working at once, also for a chat that is open. From then on Claude gets this answer for every Hersir tool: "Hersir disconnected Claude Desktop. To connect it again: in Hersir, Settings → General → Claude Desktop → Connect, then quit and reopen Claude Desktop."
 
 Disconnect leaves Claude Desktop's settings as they are. To take Hersir out of Claude Desktop too, remove the `hersir` server in Claude Desktop → Settings → Developer → Edit Config.
 
@@ -60,7 +60,7 @@ Some things only you do, and only in Hersir, also when Claude has the Chief's to
 - **Holds that wait for your OK.** A card on hold that waits for your OK after a tool from outside Hersir comes off hold only on the card, in Hersir (Clear hold, Continue, or a move by hand). When Claude tries, it gets "Only the user takes this hold off, on the card: it waits for their OK after a tool from outside Hersir.", and nothing changes. A card Claude moves keeps its hold.
 - **New commands for an agent.** When Claude gives an agent a command it doesn't have yet, beyond the few safe ones in Hersir's default list, the change isn't made: in Hersir's chat it would wait for your Approve, and Claude Desktop has no Hersir chat to keep it in. Claude hears so, and that you can add it yourself in the agent form (Permissions → Allowed commands).
 - **Codex, Gemini and looser permission modes.** The same goes for putting an agent on Codex or Gemini, which don't keep it to its allowed commands, and for giving it a permission mode that isn't stricter than its own, like acceptEdits to auto: nothing changes, and Claude hears that you can make the change yourself in the agent form (Agent → Runs on, Permissions → Permission mode).
-- **Tools and servers.** As for the Chief: only you add, sign in to and switch on MCP servers, the web tools, the browser and built-in tools ([Tools per agent](tools.md)).
+- **Tools and servers.** Hersir has no MCP servers or tool switches to change: an agent's servers and tools are your CLI's own, which you set up yourself ([Tools per agent](tools.md)).
 
 ## Ask the Chief
 

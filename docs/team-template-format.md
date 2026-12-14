@@ -89,10 +89,10 @@ Names link the file together: a column's `next` and `agents`, and an agent's `sh
 | `fetch_domains` | it fetches pages only from these domains, like `docs.rs`; none: any page |
 | `builtin_tools` | the CLI's other tools switched on for it, by name. A name starts with a letter: a template with one that doesn't, like `--dangerously-skip-permissions`, is refused (GA-318). Export leaves out one saved before Hersir checked that. |
 | `slash_commands` | slash commands and skills (Claude Code only) |
-| `browser` | the built-in browser (Chrome DevTools MCP) is on |
+| `browser` | the built-in browser (Chrome DevTools MCP) is on. Since HT-19 no run gets it: an export writes false, and an import reads it and leaves it. |
 | `insecure_certs` | the browser accepts self-signed and expired certificates |
 | `screenshots` | it takes screenshots of what it built (with the browser on). Left out: its role's default (on for frontend, design and qa). |
-| `mcp_servers` | the MCP servers switched on for it, by their `name` in Settings → MCP, with the tools switched off of each (`tools_off`). Never their settings. The built-in browser isn't here: it is `browser`. A server's name starts with a letter: a template with one that doesn't is refused (GA-318). |
+| `mcp_servers` | the MCP servers switched on for it, by their `name`, with the tools switched off of each (`tools_off`). Never their settings. The built-in browser isn't here: it is `browser`. Since HT-20 Hersir keeps no MCP servers, so an export writes none. A server's name starts with a letter: a template with one that doesn't is refused (GA-318). |
 
 The browser's switched-off tools aren't in format 1: an agent made from a template has all of the browser's tools.
 
@@ -143,7 +143,7 @@ Otherwise its plan (`TemplatePlan`) says what the new team gets:
 - **The permission mode** is kept when that CLI offers it (`clis::permission_modes`), else it is the CLI's first mode, noted. Claude Code's `bypassPermissions`, Codex's `danger-full-access` and Gemini's `yolo` are never taken: they become the CLI's first mode, noted.
 - **The effort** is kept when the CLI offers it, else empty.
 - **The allowed commands** are kept. `extraTools` lists the ones that aren't in the role's default list (`seed::role_tools`).
-- **MCP servers** are matched by name to Settings → MCP, ignoring case. A match is switched on for the agent, with its tools switched off as the file has them. One that isn't there is in `missingServers` and stays off. An agent that doesn't run on Claude Code gets no MCP servers and no browser, noted, as the agent form allows them on Claude Code only.
+- **MCP servers** (from a template an older Hersir exported) are all in `missingServers` and stay off: since HT-20 Hersir keeps no MCP servers, so add the ones you want to your CLI. The preview says so for each: "Uses MCP server `<name>`: add it to your CLI, for example with claude mcp add." No agent gets the browser (no run gets it since HT-19).
 - **Chat:** at most one agent has it, on Claude Code. When an agent already has Chat, the file's Chat agent comes without Chat and without the board check, noted: "Your Chief stays Master Chief." The same goes, with a note, for a second Chat agent in the file and for one that doesn't run on Claude Code.
 - **Shares memory with:** a name that isn't in the file gives the agent its own folder, noted. So do a Chief on either side (it keeps its notes in Chief/) and a circle. A chain ends at its first agent with a folder of its own.
 - **Labels** that aren't there yet (ignoring case) are added and listed in `labelsAdded`; the ones there keep their colour. A label of over 40 characters isn't added, and one without a hex colour is added without one, noted.

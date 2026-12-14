@@ -10,7 +10,8 @@
 
 /// This computer's app-wide settings, by key.
 pub const THIS_COMPUTER: &[&str] = &[
-    // its programs and paths
+    // its programs and paths. HT-20: mcp_servers, mcp_tools, mcp_last_run, cli_tools_seen and cli_tools_asked are gone
+    // (`servers_gone`), and stay here so one from an older snapshot is never shared.
     "claude_bin",
     "gh_bin",
     "clis",

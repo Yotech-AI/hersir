@@ -133,11 +133,11 @@ Some changes to an agent wait for your Approve in any answer, also one that neve
 
 ### Sources you trust
 
-There is no choice per source any more: one switch decides for all of them ([Auto](#auto)). An MCP server, the browser or Web that you set to **Allow** before counts like any other source now: after the Chief uses it, the rest of that answer waits for your Approve, unless Auto is on. The Chief's agent form → Tools no longer shows **After the Chief uses it:** under them. Hersir keeps the old choices as they were saved, and nothing reads them.
+There is no choice per source any more: one switch decides for all of them ([Auto](#auto)). An MCP server, the browser or Web that you set to **Allow** before counts like any other source now: after the Chief uses it, the rest of that answer waits for your Approve, unless Auto is on. The Chief's agent form has no Tools section any more, so nothing shows **After the Chief uses it:** for them: the Chief's MCP servers and web tools are your CLI's own now. Hersir keeps the old choices as they were saved, and nothing reads them.
 
 #### Auto
 
-The Chief's agent form → Tools has one switch for its tools from outside Hersir (GA-418): **After the Chief uses a tool from outside Hersir:** with **Ask for my OK** or **Auto**. Ask for my OK is the default, also for a Chief saved before this switch existed: everything works as above, and the form says under it "What the Chief does after such a tool waits for your OK, until its answer ends." The Coordinators follow the same switch. Only the agent form changes it: the Chief can't, from chat (`update_agent` or `create_agent` with `outside_auto` or `outsideAuto` is refused, and nothing changes). Other agents' forms don't show it.
+The Chief's agent form → Permissions has one switch for its tools from outside Hersir (GA-418): **After the Chief uses a tool from outside Hersir:** with **Ask for my OK** or **Auto**. Ask for my OK is the default, also for a Chief saved before this switch existed: everything works as above, and the form says under it "What the Chief does after such a tool waits for your OK, until its answer ends." The Coordinators follow the same switch. Only the agent form changes it: the Chief can't, from chat (`update_agent` or `create_agent` with `outside_auto` or `outsideAuto` is refused, and nothing changes). Other agents' forms don't show it.
 
 Under **Auto** the form warns: "Nothing waits for your OK: what the Chief does runs at once in every chat, also after it used the web, the browser or an MCP server. What they return could steer the Chief." Choose it only when you trust every source the Chief has, like MCP servers you picked yourself. With Auto:
 

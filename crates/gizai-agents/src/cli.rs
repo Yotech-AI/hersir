@@ -80,8 +80,8 @@ pub struct TaskRun {
     /// commit in the worktree writes (`worktree::commit_dirs`: `objects`, `refs`, `logs` and its own `worktrees/<name>`),
     /// never the git folder itself, its `config` or its `hooks` (Codex's sandbox only lets it write the worktree).
     pub writable_dirs: Vec<String>,
-    /// The names of the run's own MCP servers (the agent's, agent form → Tools). Gemini starts no other server, not even
-    /// one of your own settings (`--allowed-mcp-server-names`); none: no server at all.
+    /// The names of the run's own MCP servers. Gemini starts no other server, not even one of your own settings
+    /// (`--allowed-mcp-server-names`); none: no server at all. HT-20: Hersir keeps no MCP servers, so a run has none.
     pub mcp_servers: Vec<String>,
     /// The agent's own folders (agent form → Folders) that are there: see `task_exec` for what each CLI gets.
     pub folders: Vec<RunFolder>,
@@ -99,7 +99,7 @@ pub struct TaskRun {
     pub mcp_config: Option<PathBuf>,
     /// Was Claude Code's list of more tools to refuse (the MCP tools switched off). HT-19: every CLI ignores it.
     pub disallowed_tools: Vec<String>,
-    /// The agent's Web switches (agent form → Tools → Web), in Codex's and Gemini's own terms (`task_exec`). HT-19:
+    /// The agent's Web switches as saved, in Codex's and Gemini's own terms (`task_exec`). HT-19:
     /// Claude Code goes by your settings.
     pub web: WebTools,
     /// Was the agent's Slash commands and skills switch on Claude Code. HT-19: a Claude Code run has your skills and
@@ -518,30 +518,18 @@ fn note_of(line: &str) -> Option<RunEvent> {
     (v.get("type")?.as_str()? == "gizai_note").then(|| RunEvent::Note { text: text_of(&v, "text") })
 }
 
-/// A line of Gizai's own in a run log, with the notes: the run's MCP servers that Claude Code signs in to
-/// (`Parser::claude_code_signs_in`), so the log reads again as the run went. The Run panel doesn't show it.
-pub fn claude_code_line(servers: &[String]) -> String {
-    serde_json::json!({"type": "gizai_mcp", "claude_code_signs_in": servers}).to_string()
-}
-
-/// HT-19: a line of Gizai's own at the top of a Claude Code card run's log: the run went on your CLI's own setup
-/// (`Parser::own_setup`), so a finished run's notes read as the live run's did. The Run panel doesn't show it.
+/// HT-19: a line of Gizai's own at the top of a Claude Code card run's log: the run went on your CLI's own setup. The Run
+/// panel doesn't show it. HT-20: every Claude Code run's MCP servers but Hersir's own are your CLI's, so the notes on them
+/// no longer depend on it (`mcp_run::own_not_connected`); a log keeps it, and reading one skips it.
 pub fn own_setup_line() -> String {
     serde_json::json!({"type": "gizai_mcp", "own_setup": true}).to_string()
 }
 
-/// A `gizai_mcp` line (`claude_code_line`, `own_setup_line`): the MCP servers Claude Code signs in to, when it names
-/// them, and whether the run went on your own setup.
-fn gizai_mcp_of(line: &str) -> Option<(Option<Vec<String>>, bool)> {
-    if !line.contains("\"gizai_mcp\"") {
-        return None;
-    }
-    let v: Value = serde_json::from_str(line.trim()).ok()?;
-    (v.get("type")?.as_str()? == "gizai_mcp").then(|| (
-        v.get("claude_code_signs_in").and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|n| n.as_str().map(str::to_string)).collect()),
-        v.get("own_setup").and_then(Value::as_bool).unwrap_or(false),
-    ))
+/// A `gizai_mcp` line of Gizai's own: `own_setup_line`, or one from before HT-20 that named the MCP servers Claude Code
+/// signed in to. A log's reader skips it.
+fn gizai_mcp(line: &str) -> bool {
+    line.contains("\"gizai_mcp\"")
+        && serde_json::from_str::<Value>(line.trim()).ok().is_some_and(|v| v.get("type").and_then(Value::as_str) == Some("gizai_mcp"))
 }
 
 /// A finished run's log → its events. A log without a header is Claude Code's.
@@ -554,13 +542,7 @@ pub fn parse_log(text: &str) -> Vec<RunEvent> {
     let mut p = Parser::new(kind);
     let mut out: Vec<RunEvent> = vec![];
     for l in lines {
-        if let Some((servers, own_setup)) = gizai_mcp_of(l) {
-            if let Some(servers) = servers {
-                p.claude_code_signs_in(servers);
-            }
-            if own_setup {
-                p.own_setup();
-            }
+        if gizai_mcp(l) {
             continue;
         }
         match note_of(l) {
@@ -607,23 +589,6 @@ impl Parser {
             Parser::Text(p) => p.finish(),
         }
     }
-
-    /// The run's MCP servers that Claude Code signs in to (Settings → MCP servers → Who signs in): when the init line says
-    /// one needs sign-in, its note says to sign Claude Code in (`mcp_run::claude_code_not_connected`). Claude Code only.
-    pub fn claude_code_signs_in(&mut self, servers: Vec<String>) {
-        if let Parser::Claude(p) = self {
-            p.claude_code = servers.into_iter().collect();
-        }
-    }
-
-    /// HT-19: the run goes on your CLI's own setup (`ClaudeArgs::own_setup`), so every MCP server in it is one of your
-    /// settings: a note for one that didn't connect says where Claude Code shows why (`mcp_run::own_not_connected`).
-    /// Claude Code only.
-    pub fn own_setup(&mut self) {
-        if let Parser::Claude(p) = self {
-            p.own_setup = true;
-        }
-    }
 }
 
 /// Claude Code's stream-json (`stream::parse_line`), and each refused tool call as it happens: a `system` line with
@@ -636,17 +601,13 @@ pub struct Claude {
     asked: HashMap<String, (String, String)>,
     /// The refused calls already shown, by id.
     refused: HashSet<String>,
-    /// The MCP servers Claude Code signs in to, by name (`Parser::claude_code_signs_in`).
-    claude_code: HashSet<String>,
-    /// HT-19: every MCP server is one of your own settings (`Parser::own_setup`).
-    own_setup: bool,
 }
 
 impl Claude {
     pub fn line(&mut self, line: &str) -> Vec<RunEvent> {
         let mut evs = stream::parse_line(line);
         if line.contains("\"mcp_servers\"") {
-            evs.extend(mcp_states(line, &self.claude_code, self.own_setup));
+            evs.extend(mcp_states(line));
         }
         let watch = ["\"tool_use\"", "\"permission_denied\"", "\"permission_denials\""];
         if !watch.iter().any(|w| line.contains(w)) {
@@ -690,9 +651,8 @@ impl Claude {
 }
 
 /// An init line's MCP servers besides Hersir's own (`hersir`, or `gizai` from before, `mcp_run::is_hersir`): their states,
-/// and a note for each that didn't connect (for one in `claude_code`, Claude Code signs in to it; with `own_setup` every
-/// one is your own).
-fn mcp_states(line: &str, claude_code: &HashSet<String>, own_setup: bool) -> Vec<RunEvent> {
+/// and a note for each that didn't connect. HT-20: each is one of your CLI's own (`mcp_run::own_not_connected`).
+fn mcp_states(line: &str) -> Vec<RunEvent> {
     let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { return vec![] };
     if v.get("type").and_then(Value::as_str) != Some("system") || v.get("subtype").and_then(Value::as_str) != Some("init") {
         return vec![];
@@ -702,14 +662,7 @@ fn mcp_states(line: &str, claude_code: &HashSet<String>, own_setup: bool) -> Vec
     if states.is_empty() {
         return vec![];
     }
-    let note = |n: &str, s: &str| if own_setup {
-        crate::mcp_run::own_not_connected(n, s)
-    } else if claude_code.contains(n) {
-        crate::mcp_run::claude_code_not_connected(n, s)
-    } else {
-        crate::mcp_run::not_connected(n, s)
-    };
-    let mut out: Vec<RunEvent> = states.iter().filter_map(|(n, s)| note(n, s)).map(|text| RunEvent::Note { text }).collect();
+    let mut out: Vec<RunEvent> = states.iter().filter_map(|(n, s)| crate::mcp_run::own_not_connected(n, s)).map(|text| RunEvent::Note { text }).collect();
     out.push(RunEvent::McpServers { servers: states.into_iter().map(|(name, status)| stream::McpState { name, status }).collect() });
     out
 }

@@ -203,7 +203,7 @@ The first time Hersir opens, it walks you through five steps:
 1. your name, and the coding CLIs and GitHub login it finds on this computer. The CLIs it finds are added to Settings → Coding CLIs. The Backend, Frontend, QA and DevOps Agents run on Claude Code, or on the first CLI found when Claude Code isn't installed; the Chief stays on Claude Code, where its chat runs;
 2. your projects: a folder Hersir looks in for git repositories, grouped by owner as clients. Tick the ones Hersir should manage;
 3. a team, from the templates Hersir has;
-4. what your agents may do without asking, and the MCP servers from Claude Code, each off until you switch it on:
+4. what your agents may do without asking (their MCP servers are your CLI's own: Hersir imports none):
    - Careful: agents edit files and run the commands of their role;
    - Balanced: the Chief may also read everything in your projects folder (one more folder under its Folders, set to read);
    - Full speed: every agent on Claude Code but the Chief also runs commands without asking (Claude Code's auto mode);
@@ -224,7 +224,7 @@ You can skip it. Hersir is set up already: you (named after your login), My comp
 You can use your Hersir board from the Claude Desktop app on the same computer too: Claude gets the Chief's tools and works by its rules, can ask Hersir's Chief, and can show the board, a card or the Chief's thread in its chat.
 
 1. Open Claude Desktop once, so its settings are there.
-2. In Hersir, go to Settings → MCP servers → **Claude Desktop**, leave **Add it to Claude Desktop's settings** on and press **Connect**.
+2. In Hersir, go to Settings → General → **Claude Desktop**, leave **Add it to Claude Desktop's settings** on and press **Connect**.
 3. Quit and reopen Claude Desktop, then ask Claude: "What's on my Hersir board?"
 
 Hersir must be open: otherwise Claude says "Open Hersir first". **Disconnect**, in the same place, ends Claude Desktop's access. The entry Connect adds holds a key with the Chief's powers over your board, which any program running as you could use.

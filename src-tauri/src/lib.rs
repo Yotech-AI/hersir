@@ -7,6 +7,7 @@ pub mod changes;
 pub mod chat;
 // Claude Desktop's chat reads your Hersir board: its lasting token and the entry for its settings (GA-338).
 pub mod claude_desktop;
+pub mod cli_tools;
 pub mod clis;
 // Hersir Cloud: signing in, the keys, Cloud Backup and Restore from Hersir Cloud (GA-359).
 pub mod cloud;
@@ -25,7 +26,6 @@ pub mod limits;
 // Hersir's own log: one file per start in <data>/logs (GA-281).
 pub mod logs;
 pub mod mcp;
-pub mod mcp_servers;
 pub mod memory;
 pub mod navigation;
 pub mod notifications;
@@ -46,6 +46,7 @@ pub mod run_cpu;
 pub mod run_memory;
 pub mod runs;
 pub mod screenshots;
+pub mod servers_gone;
 pub mod shell_path;
 pub mod status_bar;
 pub mod stream;
@@ -100,11 +101,9 @@ pub struct AppState {
     pub updates: Arc<update::Updates>,
     /// Held while this Gizai runs: one Gizai per data folder (see `lock_data_dir`).
     pub _lock: Arc<std::fs::File>,
-    /// Where MCP servers' secrets live: the OS keychain, or a file standing in for it (HERSIR_FAKE_KEYCHAIN, a debug build
-    /// only) in tests.
+    /// Where Hersir's secrets live (Hersir Cloud's): the OS keychain, or a file standing in for it (HERSIR_FAKE_KEYCHAIN, a
+    /// debug build only) in tests. HT-20: the MCP servers' secrets Hersir kept leave it once (`servers_gone`).
     pub keychain: Arc<dyn gizai_agents::secrets::Keychain>,
-    /// MCP servers' sign-ins in that keychain, refreshed one at a time per server.
-    pub tokens: Arc<gizai_agents::oauth::TokenStore>,
     /// Tells the UI what changed (rows, runs, live run events), and the devices that watch this computer's events (GA-373,
     /// `remote::events::tap`, which `open_data` puts around it). A no-op in tests but for those devices; a test that sets its
     /// own wraps it in `remote::events::tap` to keep them.
@@ -425,12 +424,11 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     timed.part("the housekeeping");
     let mcp_socket = mcp::socket_path(&dir);
     let keychain = gizai_agents::secrets::from_env();
-    let tokens = Arc::new(gizai_agents::oauth::TokenStore::new(keychain.clone()));
     let libreoffice = Arc::new(gizai_agents::libreoffice::LibreOffice::new(dir.join("libreoffice")));
     // GA-373: what this computer tells its window also goes to the devices that watch it, as they asked (`remote::events`)
     let remote = Arc::new(remote::Remote::default());
     let notify = remote::events::tap(remote.clone(), notify);
-    let st = AppState { keychain, tokens, db: Arc::new(db), you_id: seed.you_id, data_dir: dir, runs: Arc::new(runs::RunManager::default()),
+    let st = AppState { keychain, db: Arc::new(db), you_id: seed.you_id, data_dir: dir, runs: Arc::new(runs::RunManager::default()),
                   run_memory: Arc::new(Default::default()), temp_base: gizai_agents::worktree::temp_base(), mcp_socket,
                   mcp_shim: mcp::shim_bin(), claude_desktop_dir: gizai_agents::claude_desktop::folder(), chat: Arc::new(chat::ChatManager::default()), code: Arc::new(code::Copies::default()), pulls: Arc::new(pulls::PullChecks::default()),
                   changes: Arc::new(changes::PullDiffs::default()), editor: Arc::new(editor::Fetches::default()),
@@ -616,7 +614,6 @@ pub fn test_state(dir: &std::path::Path) -> AppState {
     // built with --release gets the one in memory, as `secrets::from_env` would give it the system's).
     if gizai_agents::secrets::fake_file().is_none() {
         st.keychain = Arc::new(gizai_agents::secrets::MemoryKeychain::default());
-        st.tokens = Arc::new(gizai_agents::oauth::TokenStore::new(st.keychain.clone()));
     }
     // Never the real Hersir Cloud in tests (GA-359): an address on this computer where nothing answers, until a test points
     // it at the fake one (`cloud::Cloud::set_config`).
@@ -789,6 +786,12 @@ pub fn run(background: bool) {
             // Desktop notifications go to the desktop (a test run only writes them to stderr).
             state.desktop = notifications::real(app.handle(), test_run);
             app.manage(state.clone());
+            // HT-20: once, the MCP servers Hersir kept go: their secrets leave the keychain, and the chat gets a note naming
+            // them. Off the main thread: the keychain may take a moment.
+            {
+                let st = state.clone();
+                tauri::async_runtime::spawn_blocking(move || servers_gone::at_start(&st));
+            }
             // Memory for agent runs (GA-202): from now on agent processes start in this Gizai's own slice on Linux, which
             // Settings → Runs limits; Gizai itself stays outside it.
             run_memory::start(&state);
@@ -955,11 +958,8 @@ pub fn run(background: bool) {
             app_info, glass::glass_support, selftest_report, tour::tour_still, tour::tour_steps, exit_app, unsaved::set_unsaved_edits, unsaved::close_answer,
             #[cfg(target_os = "linux")] paste_guard::selftest_paste,
             logs::get_logs_info, logs::open_logs_folder, logs::dismiss_unexpected_end, logs::selftest_panic,
-            commands::list_mcp_servers, commands::save_mcp_server, commands::remove_mcp_server, commands::list_mcp_tools,
-            commands::scan_claude_code_mcp, commands::import_mcp_servers, commands::mcp_sign_in, commands::mcp_sign_out,
             commands::claude_desktop_status, commands::claude_desktop_connect, commands::claude_desktop_disconnect,
-            commands::agent_mcp, commands::save_agent_mcp, commands::agent_cli_tools, commands::save_agent_cli_tools, commands::ask_cli_tools,
-            commands::browser_entry, commands::save_browser_entry, commands::list_browser_tools,
+            commands::save_agent_cli_tools,
             commands::list_clients, commands::get_client, commands::save_client, commands::archive_client,
             commands::list_contacts, commands::save_contact, commands::remove_contact, commands::list_users, commands::add_user,
             commands::list_projects, commands::get_project, commands::save_project, commands::project_team_move,

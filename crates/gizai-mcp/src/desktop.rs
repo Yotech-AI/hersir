@@ -47,7 +47,7 @@ pub const NOT_RUNNING: &str =
     "Open Hersir first: Claude Desktop reaches your board through the Hersir app on this computer, and it isn't running.";
 
 /// Every call's answer after Hersir refused the token.
-pub const REFUSED: &str = "Hersir disconnected Claude Desktop. To connect it again: in Hersir, Settings → MCP servers → \
+pub const REFUSED: &str = "Hersir disconnected Claude Desktop. To connect it again: in Hersir, Settings → General → \
 Claude Desktop → Connect, then quit and reopen Claude Desktop.";
 
 /// [`STATUS_TOOL`]'s answer while connected.

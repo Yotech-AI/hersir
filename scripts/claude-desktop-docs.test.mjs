@@ -38,7 +38,7 @@ describe("the helpers", () => {
   it("section() stops at the next heading of its level, and rustConst() joins a continued line", () => {
     expect(section("# A\n\n## B\ntext\n### C\nmore\n## D\nlast\n", "B")).toBe("text\n### C\nmore\n");
     expect(rustConst("crates/gizai-mcp/src/desktop.rs", "REFUSED")).toBe(
-      "Hersir disconnected Claude Desktop. To connect it again: in Hersir, Settings → MCP servers → Claude Desktop → Connect, then quit and reopen Claude Desktop.");
+      "Hersir disconnected Claude Desktop. To connect it again: in Hersir, Settings → General → Claude Desktop → Connect, then quit and reopen Claude Desktop.");
   });
 });
 
@@ -50,9 +50,11 @@ describe("docs/features/claude-desktop.md covers each point of the card", () => 
       "The board, a card and the Chief's thread in the chat", "The key"]) expect(section(doc, title), title).not.toBeNull();
   });
 
-  it("connecting in Settings → MCP servers → Claude Desktop, and Disconnect", () => {
+  // HT-20: Claude Desktop moved to Settings → General with the MCP servers tab gone
+  it("connecting in Settings → General → Claude Desktop, and Disconnect", () => {
     const connect = section(doc, "Connect");
-    expect(connect).toContain("Settings → MCP servers → **Claude Desktop**");
+    expect(connect).toContain("Settings → General → **Claude Desktop**");
+    expect(doc).not.toContain("Settings → MCP servers");
     expect(connect).toContain("press **Connect**");
     expect(section(connect, "Connect again and Disconnect", 3)).toMatch(/\*\*Disconnect\*\* asks first/);
   });
@@ -92,7 +94,8 @@ describe("docs/install.md has a Claude Desktop section that links to the feature
 
   it("with the Settings path, Connect, Open Hersir first, Disconnect and the key, and a link to features/claude-desktop.md", () => {
     const s = section(install, "Claude Desktop");
-    expect(s).toContain("Settings → MCP servers → **Claude Desktop**");
+    expect(s).toContain("Settings → General → **Claude Desktop**");
+    expect(install).not.toContain("Settings → MCP servers");
     expect(s).toContain(`leave **${CD_ADD}** on and press **Connect**`);
     expect(s).toContain('"Open Hersir first"');
     expect(s).toContain("**Disconnect**");
@@ -108,7 +111,7 @@ describe("docs/install.md has a Claude Desktop section that links to the feature
 });
 
 describe("the doc names the Settings path, buttons and messages as the app shows them", () => {
-  it("Settings → MCP servers → Claude Desktop: its words, Connect's answers, Copy and the paste text", () => {
+  it("Settings → General → Claude Desktop: its words, Connect's answers, Copy and the paste text", () => {
     const connect = section(doc, "Connect");
     expect(connect).toContain(`Leave **${CD_ADD}** on`);
     expect(connect).toContain(`Hersir says "${addedText("`<the file>`")}" When the file was there already, it adds "${backupText("`<the copy>`")}" Then: "${CD_REOPEN}"`);

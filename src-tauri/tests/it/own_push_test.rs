@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use gizai_agents::stream::RunEvent;
 use gizai_core::clis::Cli;
-use gizai_core::mcp_servers::CliTools;
+use gizai_core::cli_tools::CliTools;
 use gizai_core::model::{AgentInput, TaskPatch};
 
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
@@ -519,7 +519,7 @@ async fn a_claude_code_run_with_slash_commands_on_gets_the_push_settings_and_the
     let cli = agent(tmp, "claude-slash", &format!("{LOOK}\n{PUSH}"), FAKE);
     backend_on_cli(&st, "Claude Code (slash)", "claude_code", &cli, &[]);
     let (_, backend) = gizai_core::team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.role_key == "backend").unwrap();
-    let saved = gizai_lib::mcp_servers::save_cli_tools(&st, &backend.actor_id, CliTools { slash_commands: true, ..Default::default() }).unwrap();
+    let saved = gizai_lib::cli_tools::save(&st, &backend.actor_id, CliTools { slash_commands: true, ..Default::default() }).unwrap();
     assert!(saved.slash_commands);
 
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();

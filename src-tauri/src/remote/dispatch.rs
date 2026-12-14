@@ -377,10 +377,6 @@ remote_commands! {
     read claude_models = commands::claude_models [st] (refresh: bool, cli: Option<String>);
     read role_template = commands::role_template [] (role: String) plain;
     read role_tools = commands::role_tools [] (role: String) plain;
-    read agent_mcp = commands::agent_mcp [st] (agent_id: String);
-    read agent_cli_tools = commands::agent_cli_tools [st] (agent_id: Option<String>, cli_id: String);
-    read list_mcp_servers = commands::list_mcp_servers [st] ();
-    read browser_entry = commands::browser_entry [st] ();
     // Usage and status (as they are), and Hersir Cloud's status for Settings → Hersir Cloud, read-only on a device; you
     // on this host (GA-374: the window's views for you use the shown host's own person)
     read you_id = commands::you_id [st] ();
@@ -426,9 +422,8 @@ pub const HOST_ONLY: &[&str] = &[
     "check_repo", "check_agent_folders", "list_old_worktrees", "remove_old_worktrees", "remove_old_worktree_anyway",
     "open_logs_folder", "scan_projects_folder", "projects_folder_guess",
     // what widens what an agent may run
-    "add_agent", "update_agent", "save_agent_mcp", "save_agent_cli_tools", "ask_cli_tools", "save_clis", "find_clis",
-    "detect_claude", "detect_gh", "save_mcp_server", "remove_mcp_server", "list_mcp_tools", "scan_claude_code_mcp",
-    "import_mcp_servers", "mcp_sign_in", "mcp_sign_out", "save_browser_entry", "list_browser_tools", "check_team_export",
+    "add_agent", "update_agent", "save_agent_cli_tools", "save_clis", "find_clis",
+    "detect_claude", "detect_gh", "check_team_export",
     "save_team_template", "team_templates", "preview_team_template", "import_team_template",
     // Claude Desktop on the host (GA-338)
     "claude_desktop_status", "claude_desktop_connect", "claude_desktop_disconnect",

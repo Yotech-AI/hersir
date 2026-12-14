@@ -47,7 +47,7 @@ Hersir never sells Claude usage: agents keep running on your own Claude Code log
   - Another CLI: none. Give it its key in its lines in Settings → Coding CLIs.
 
   A run that needs another key (a private package registry's token, a Codex model provider's `env_key`) gets it the same way: add the line to its CLI in Settings → Coding CLIs. An account that is the command you type also gets what your shell's startup file sets for it.
-- **A run's MCP config is gone once its CLI has read it.** The file with the MCP servers' secrets, and the token of a chat answer, is deleted as soon as Claude Code's first line says its servers started, and in any case when the run ends or fails to start.
+- **A run's MCP config is gone once its CLI has read it.** The file Hersir writes for a chat answer holds only Hersir's own server and that answer's token. It is deleted as soon as Claude Code's first line says its servers started, and in any case when the run ends or fails to start. Your other MCP servers are your CLI's own: Hersir keeps no list of them.
 - **A chat answer's token works only for that answer.** Hersir's tools for the Chief take a turn's token only from that turn's own Claude Code and what it started: another run that reads the token is refused ([PLATFORMS.md](../PLATFORMS.md) says how each system checks it).
 
 ## The Chief needs Claude Code
@@ -56,7 +56,7 @@ The Chief's chat runs on Claude Code. Runs on, under the chat's text box, moves 
 
 ## What each CLI gets
 
-- **Claude Code** gets everything: the Chief's chat, MCP servers and the browser, and slash commands and skills.
+- **Claude Code** gets the most: the Chief's chat, the MCP servers of your own setup, and slash commands and skills.
 - **Codex** has its own web search, and its sandbox blocks what it doesn't allow.
 - **Gemini** fetches pages, and searches the web by its own policy.
 - **Other CLIs** run with their output read as text.

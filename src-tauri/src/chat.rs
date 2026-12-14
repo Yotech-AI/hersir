@@ -290,8 +290,7 @@ pub fn marks_answer(tool: &str) -> bool {
 pub struct TurnTools {
     /// Its built-in tools, as `--tools` names them: Read, Glob and Grep, and WebSearch and WebFetch while Web is on.
     pub tools: Vec<String>,
-    /// The MCP servers in its MCP config, by the names the config gives them: `hersir` (`mcp_run::HERSIR`), and the
-    /// Chief's own servers with the browser's `chrome-devtools` among them.
+    /// The MCP servers in its MCP config, by the names the config gives them: HT-20: only `hersir` (`mcp_run::HERSIR`).
     pub servers: Vec<String>,
     /// The tools Claude Code's init line lists for the session (`AnswerLines`), empty until that line is read. Claude
     /// Code lists only tools it has, so a tool it gives the session that Hersir didn't name still marks.
@@ -299,10 +298,9 @@ pub struct TurnTools {
 }
 
 impl TurnTools {
-    /// A turn with the built-in tools `tools` and the MCP servers `servers` beside `hersir`, as its config has them.
-    pub fn of(tools: &[String], servers: &[gizai_agents::mcp_run::RunServer]) -> TurnTools {
-        let servers = std::iter::once(gizai_agents::mcp_run::HERSIR.to_string()).chain(servers.iter().map(|s| s.name.clone())).collect();
-        TurnTools { tools: tools.to_vec(), servers, listed: vec![] }
+    /// A turn with the built-in tools `tools` and Hersir's own server (`hersir`), as its config has it.
+    pub fn of(tools: &[String]) -> TurnTools {
+        TurnTools { tools: tools.to_vec(), servers: vec![gizai_agents::mcp_run::HERSIR.to_string()], listed: vec![] }
     }
 
     /// Whether the turn has `tool`: one of its built-in tools or one its init line lists, by the exact name; or
@@ -354,8 +352,8 @@ fn answer_ended(st: &AppState, run_id: &str) {
     }
 }
 
-/// GA-418: whether the Chief has After the Chief uses a tool from outside Hersir on Auto (agent form → Tools,
-/// `team::outside_auto`). Then nothing waits for the user's OK because of such a tool, in any answer, the Chief's or a
+/// GA-418: whether the Chief has After the Chief uses a tool from outside Hersir on Auto (agent form → Permissions since
+/// HT-20, `team::outside_auto`). Then nothing waits for the user's OK because of such a tool, in any answer, the Chief's or a
 /// Coordinator's: `tools::Cx::outside` finds none, so the calls run at once and no card goes on the hold that waits for the
 /// user's OK; an answer that uses one is still marked (`mark_answer`); the prompts leave out their line on such tools
 /// (`system_prompt`). Read at each call, so a change counts at once: back on Ask for my OK, the rest of a marked answer waits
@@ -488,7 +486,7 @@ fn save(st: &AppState, m: NewMessage) -> Option<ChatMessage> {
 
 /// HT-7: a message that is in the chat already changed (an item was answered, dismissed or gave its place to a newer one), or
 /// the core saved it itself: open chats show it as it is now, and what waits for you, its count and the notifications look again.
-fn show_again(st: &AppState, message_id: &str) {
+pub(crate) fn show_again(st: &AppState, message_id: &str) {
     match chat::message(&st.db, message_id) {
         Ok(m) => emit(st, &m.thread_id.clone(), ChatUiEvent::Message { message: m }),
         Err(e) => eprintln!("hersir: reading chat message {message_id} again failed: {e}"),
@@ -2070,7 +2068,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     crate::mcp::expect_turn(st, &run_id);
     let config_path = chat_dir.join(format!("{run_id}.mcp.json"));
     // HT-17: only Hersir's own server: the Chief's other MCP servers are your CLI's own settings', which it loads itself.
-    let config = gizai_agents::mcp_run::config(vec![hersir_server(st, shim, &token)], &[]);
+    let config = gizai_agents::mcp_run::config(vec![hersir_server(st, shim, &token)]);
     let cleanup = |token: &str| {
         let _ = tokens::revoke(&st.db, token);
         crate::mcp::end_turn(st, &run_id);
@@ -2084,7 +2082,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     // GA-289: what this turn has, so a tool use Claude Code refuses marks nothing. HT-17: on your CLI's own setup that is
     // what its init line lists (Read, Glob and Grep are always there).
     let tools: Vec<String> = ["Read", "Glob", "Grep"].iter().map(|s| s.to_string()).collect();
-    let mut turn = TurnTools::of(&tools, &[]);
+    let mut turn = TurnTools::of(&tools);
     let listed = std::sync::Arc::new(Mutex::new(Vec::new()));
     let args = ClaudeArgs {
         append_system_prompt: Some({
@@ -2230,7 +2228,6 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         save(st, NewMessage { body_md: Some(draft.trim().to_string()), ..base("agent") });
     }
     cleanup(&token);
-    crate::mcp_servers::record_seen_tools(st, &agent.actor_id, &plan.cli.id, &log_path);
     let stopped = st.chat.stopped.lock().unwrap().contains(&thread.id);
     let (now_totals, ok) = match &result {
         Some(ChatEvent::Result { cost_usd, input_tokens, output_tokens, is_error, .. }) => (
@@ -2412,7 +2409,7 @@ async fn check_once(st: &AppState, agent: &Member, prompt: &str, saw: &[gizai_co
     let config_path = chat_dir.join(format!("{run_id}.mcp.json"));
     // Only Hersir's server, `hersir`, in its MCP config. HT-17: it runs on your CLI's own setup, as a chat answer does
     // (`own_setup`), but nobody watches it: what your CLI asks is denied at once.
-    let config = gizai_agents::mcp_run::config(vec![hersir_server(st, shim, &token)], &[]);
+    let config = gizai_agents::mcp_run::config(vec![hersir_server(st, shim, &token)]);
     let cleanup = |token: &str| {
         let _ = tokens::revoke(&st.db, token);
         crate::mcp::end_turn(st, &run_id);
@@ -2628,7 +2625,7 @@ async fn question_process(st: &AppState, agent: &Member, asked_run_id: &str, pro
     // GA-266: before the token goes out: it works only for this run's own processes
     crate::mcp::expect_turn(st, run_id);
     let config_path = st.data_dir.join("chat").join(format!("{run_id}.mcp.json"));
-    let config = gizai_agents::mcp_run::config(vec![hersir_server(st, shim, &token)], &[]);
+    let config = gizai_agents::mcp_run::config(vec![hersir_server(st, shim, &token)]);
     let cleanup = |token: &str| {
         let _ = tokens::revoke(&st.db, token);
         crate::mcp::end_turn(st, run_id);

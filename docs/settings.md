@@ -4,17 +4,18 @@ Where each setting lives, what a backup holds and how to restore one, Hersir Clo
 
 ## The tabs
 
+Hersir has no MCP servers tab: the Chief and the agents use your CLI's own MCP servers, tools and logins ([Agent tools](agent-tools.md#mcp-servers)). The agent form has no Tools section either; the Chief's one setting for tools from outside Hersir, Ask for my OK or Auto, is in its form → Permissions.
+
 | Tab | What it holds |
 |---|---|
-| General | Quit, Updates, the Editor's folders, Data: where Hersir keeps your data, and the worktrees of finished cards; and Backups: a folder for copies of your data, how often, how many to keep, Back up now, the backups there and Restore |
+| General | Quit, Updates, the Editor's folders, [Claude Desktop](features/claude-desktop.md), Data: where Hersir keeps your data, and the worktrees of finished cards; and Backups: a folder for copies of your data, how often, how many to keep, Back up now, the backups there and Restore |
 | Appearance | The font, text sizes, theme and density, and the glass behind the panels |
 | Notifications | A switch for each kind of notification |
 | Agents and runs | Coding CLIs; Runs: limits, runs at once, memory for agent runs and per run, CPU for agents (with the command that turns on CPU and disk priority when your systemd lacks them), Pause all agents, memory and Ask the Chief first; and Screenshots: what Hersir keeps of agents' screenshots, and the previews' ports |
-| MCP servers | The outside services agents can use, the built-in browser, and Claude Desktop |
 | GitHub and Bitbucket | gh and how pushes go, Check connection, and your Bitbucket login |
 | Hersir Cloud | Your Hersir Cloud account, its storage and your recovery code, your computers, Cloud Backup with its backups and Restore, Restore from Hersir Cloud, and Use from other devices |
 
-Each feature's doc says which settings it uses: [Updates](install.md#updates), [Backups](#backups), [the Editor's folders](features/editor-and-terminal.md#open-a-folder), [Data](features/board.md#a-worktree-for-every-card), [Notifications](features/chief.md#notifications), [Coding CLIs](features/cli.md), [Runs](features/board.md#when-agents-start) and [their limits](features/board.md#runs), [Screenshots](features/screenshots.md), [MCP servers](features/tools.md#mcp-servers), [Claude Desktop](features/claude-desktop.md), [GitHub and Bitbucket](features/testing.md#review-on-github) and [Hersir Cloud](#hersir-cloud).
+Each feature's doc says which settings it uses: [Updates](install.md#updates), [Backups](#backups), [the Editor's folders](features/editor-and-terminal.md#open-a-folder), [Data](features/board.md#a-worktree-for-every-card), [Notifications](features/chief.md#notifications), [Coding CLIs](features/cli.md), [Runs](features/board.md#when-agents-start) and [their limits](features/board.md#runs), [Screenshots](features/screenshots.md), [Claude Desktop](features/claude-desktop.md), [GitHub and Bitbucket](features/testing.md#review-on-github) and [Hersir Cloud](#hersir-cloud).
 
 ## Backups
 
@@ -72,7 +73,7 @@ Work on one computer's projects from another one, for example your PC's from you
 - **On the host:** Settings → Hersir Cloud → **Use from other devices** turns it on; the host must stay on. **Keep PC awake while this is on** keeps it from sleeping (on by default on a computer without a battery). **Add a device** shows a QR code for a phone and a code (`HP-…`) to type on another computer, for 5 minutes; when a device joins, you add it or not: it can do what you can do on PC, apart from what only PC itself does (the terminal, the editor, folders, accounts, backups and updates). *Board and chat only* is gone for now: it didn't hold, as such a device could still start agents by moving a card or through the Chief. A limited mode comes back with the phone app. **Your devices** lists them, connected now or when last seen, each with **Last actions** (what it did here in the last 30 days) and **Remove…**, which disconnects it and signs it out at once. While devices are connected the sidebar's foot says so, with **Disconnect**.
 - **On the other computer:** Settings → Hersir Cloud starts with **Computers**: a row for each computer, this computer first, with its state ("This computer", "Connected", "Offline since 09:12") and its count of what needs you. **Show** switches the whole window to that computer's projects, board, chats and Settings, and closes Settings; the computer the window shows reads "Shown now". **Add a computer** under the rows lists your computers on Hersir Cloud that aren't paired yet; **Pair** asks for the code the host shows. While the window shows another computer, a chip at the top left, beside the menu button, says which ("On PC"); a click on it opens Computers. The Chief's chat there is that computer's Chief ("Chief on PC"). The address keeps the computer beside the page (`?hersir.host=…`), so a link opens on the right one. A computer used only for another one's projects opens on that one.
 - **A computer that is off** keeps its row and its projects, grayed with the offline icon, and its chip shows that icon; Show opens the offline page, never its data, with Check again and Tell me when it is back. A page left open when it goes off stays grayed under a band, and anything you try gets "PC is offline." at once: nothing waits to be sent later.
-- **Only on the host itself:** the Editor and the Terminal, its folders, its agents' settings and the Settings tabs that run programs or sign in to accounts (General, Agents and runs, MCP servers, GitHub and Bitbucket, Hersir Cloud): on the other computer they say "Change this on PC" and can't be changed.
+- **Only on the host itself:** the Editor and the Terminal, its folders, its agents' settings and the Settings tabs that run programs or sign in to accounts (General, Agents and runs, GitHub and Bitbucket, Hersir Cloud): on the other computer they say "Change this on PC" and can't be changed.
 - **The same repository twice:** adding a folder whose repository is already a project on another computer says so under the folder, with **Open EUQR on PC**; Create project still makes a separate project here.
 
 ## Appearance
@@ -86,7 +87,7 @@ Changes show at once and are kept on this computer.
 
 ## Screenshots
 
-Agents take [screenshots of what they built](features/screenshots.md), and the card shows them on its Screenshots tab. Their settings live in four places. A run takes screenshots only when its agent's browser and Take screenshots of what it built are on, the card's Screenshots before Review is on (until you set it, its project's Screenshots), and the project has a Preview command.
+Agents take [screenshots of what they built](features/screenshots.md), and the card shows them on its Screenshots tab. Their settings live in three places. A run takes screenshots only when its agent has Hersir's browser and Take screenshots of what it built on, the card's Screenshots before Review is on (until you set it, its project's Screenshots), and the project has a Preview command. Since HT-19 no run gets the browser, so no run takes them for now ([Agent tools](agent-tools.md#the-browser-and-screenshots)).
 
 Each value has a default and a range. A value outside its range is refused when you save, with why, like "Screenshots per run must be from 1 to 30."
 
@@ -118,14 +119,6 @@ Each project's own (its page → Edit → Preview): whether its cards get screen
 | Whole page: The whole length of each page | off | on or off | Off: one window's height at each size. |
 
 For Hersir's own project, use Window 1440 × 900 and Small 900 × 600 (its window's default and smallest size), with both themes on.
-
-### The agent's form → Tools → Browser
-
-| Setting | Default | Range | What it does |
-|---|---|---|---|
-| Take screenshots of what it built | on for Frontend, Design and QA agents (also ones made before it existed), off for the rest | on or off, only with the browser on | At the end of a run that changed a screen, the agent saves screenshots of it for the card's Screenshots tab, at the project's sizes. With the browser off it is off and can't be switched. |
-
-The browser works on Claude Code only, so Codex and Gemini agents take none. Once you have listed the browser's tools, its `take_screenshot` must be on too.
 
 ### The card's Properties
 

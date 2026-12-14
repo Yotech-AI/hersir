@@ -1,10 +1,10 @@
 // The first start's onboarding (OnboardingPage), step by step. React itself renders it (react-dom/client, so its state,
 // effects and events are the real ones) into a small stand-in DOM, and the api is a fake over a small world that records
-// each call: the CLIs installed, a projects folder's repositories, the clients and projects there are, Claude Code's MCP
-// servers, and Hersir Cloud.
+// each call: the CLIs installed, a projects folder's repositories, the clients and projects there are, and Hersir Cloud.
+// HT-20: the first start imports no MCP servers any more (the agents use your CLI's own), so it asks for none.
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { Cli, CliStatus, FoundRepo, McpCandidate, McpScan, ProjectInput, ProjectScan } from "../types";
+import type { Cli, CliStatus, FoundRepo, ProjectInput, ProjectScan } from "../types";
 
 // ---- a stand-in DOM, as much of it as React DOM and the onboarding use ----
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -119,8 +119,8 @@ const h = vi.hoisted(() => ({
   heard: { cloud: [] as ((s: unknown) => void)[], restore: [] as ((s: unknown) => void)[] },
 }));
 vi.mock("../api", () => Object.fromEntries(["appInfo", "listUsers", "getTeam", "findClis", "listClis", "saveClis", "githubStatus", "listProjects",
-  "projectsFolderGuess", "scanProjectsFolder", "checkAgentFolders", "teamTemplates", "previewTeamTemplate", "importTeamTemplate", "scanClaudeCodeMcp",
-  "listMcpServers", "importMcpServers", "listClients", "saveClient", "saveProject", "finishOnboarding", "skipOnboarding",
+  "projectsFolderGuess", "scanProjectsFolder", "checkAgentFolders", "teamTemplates", "previewTeamTemplate", "importTeamTemplate",
+  "listClients", "saveClient", "saveProject", "finishOnboarding", "skipOnboarding",
   // Restore from Hersir Cloud on the first step (GA-360), then GA-218's restore
   "cloudStatus", "onCloudChanged", "cloudSignIn", "cloudCancelSignIn", "cloudEnterRecovery", "cloudListBackups", "cloudStartRestore",
   "restoreStatus", "onRestoreChanged", "cancelRestore", "restartToRestore"].map((name) => [name, (...a: unknown[]) => {
@@ -150,9 +150,6 @@ const repo = (folder: string, name: string, owner: string | null, daysAgo: numbe
   path: `${folder}/${name}`, name, remoteUrl: owner ? `https://github.com/${owner}/${name}` : null, branch: "main", stack: ["Laravel"],
   lastActivityAt: Date.now() - daysAgo * DAY, project: null,
 });
-const server = (key: string, name: string, extra: Partial<McpCandidate> = {}): McpCandidate => ({ key, name, account: "Claude Code", scope: "user",
-  folder: null, transport: "http", command: "", args: [], url: `https://mcp.${name}.com/mcp`, envNames: [], headerNames: [], already: false, clash: null, ...extra });
-const SERVERS: McpScan = { servers: [server("user:figma", "figma"), server("user:linear", "linear", { clash: "linear" })], problems: [] };
 const TEMPLATES = [
   { key: "software", name: "Software team", description: "The five agents a new install gets." },
   { key: "agency", name: "Agency", description: "Client work, with a design step." },
@@ -160,14 +157,14 @@ const TEMPLATES = [
 
 let world: {
   claude: boolean; listed: CliStatus[]; guess: string | null; folders: Record<string, ProjectScan>; clients: { id: string; name: string }[];
-  projects: { id: string; key: string; repoPath: string | null }[]; servers: string[]; chat: string | null;
+  projects: { id: string; key: string; repoPath: string | null }[]; chat: string | null;
   /** Why the agent form refuses each folder; a folder that is not here is fine. */
   refused: Record<string, string>;
   /** The project whose first save fails. */
   failsOnce: string | null;
 };
 beforeEach(() => {
-  world = { claude: true, listed: [], guess: CODE, clients: [], projects: [], servers: ["linear"], chat: "thread-1", failsOnce: null, refused: {}, folders: {
+  world = { claude: true, listed: [], guess: CODE, clients: [], projects: [], chat: "thread-1", failsOnce: null, refused: {}, folders: {
     [CODE]: { folder: CODE, problems: [], repos: [repo(CODE, "api", "groene-fiets", 5), repo(CODE, "old-site", "groene-fiets", 400),
       repo(CODE, "sandbox", null, 9), repo(CODE, "webshop", "groene-fiets", 2)] },
     [WORK]: { folder: WORK, problems: [], repos: [repo(WORK, "portal", "kade-logistics", 1)] },
@@ -197,13 +194,6 @@ beforeEach(() => {
       return { teamName: t.name, columns: [{ name: "To do", kind: "ready", auto: true, next: null, agents: ["Builder"] }], agents: [], labelsAdded: [], notes: [] };
     },
     importTeamTemplate: () => "team-2",
-    scanClaudeCodeMcp: () => SERVERS,
-    listMcpServers: () => world.servers.map((name) => ({ id: name, name })),
-    importMcpServers: (picks) => {
-      const names = (picks as { name: string }[]).map((p) => p.name);
-      world.servers.push(...names);
-      return names.map((name) => ({ id: name, name }));
-    },
     listClients: () => world.clients.map((c) => ({ ...c })),
     saveClient: (_id, input) => {
       world.clients.push({ id: `client-${world.clients.length + 1}`, name: (input as { name: string }).name });
@@ -287,7 +277,7 @@ async function mount() {
 /** The first start opened, with everything it looks up at the start there. */
 async function open() {
   await mount();
-  await until(() => !text().includes("Looking…") && calls("listMcpServers").length > 0 && calls("previewTeamTemplate").length === TEMPLATES.length);
+  await until(() => !text().includes("Looking…") && calls("previewTeamTemplate").length === TEMPLATES.length);
 }
 const toProjects = () => click(button("Continue"), () => on("Your projects")() && (!world.guess || text().includes("repositor")));
 async function toTeam() { await toProjects(); await click(button("Continue"), on("Choose a team")); }
@@ -417,16 +407,14 @@ describe("the steps", () => {
     expect(text()).toContain("Software teamRecommended");
   });
 
-  it("an MCP server whose name is taken stops Continue until it has another", async () => {
+  // HT-20: Agent access no longer offers Claude Code's MCP servers (Tools from Claude Code), and the summary has no Tools row
+  it("Agent access offers no MCP servers, and Continue goes on to the summary without a Tools row", async () => {
     await open();
     await toAccess();
-    await setBox(byLabel("Use linear"), true);
-    await click(button("Continue"));
-    expect(heading()).toBe("Agent access");
-    expect((doc as unknown as { activeElement: FakeNode }).activeElement).toBe(byLabel("New name for linear"));
-    await type(byLabel("New name for linear"), "linear-2");
+    expect(text()).not.toContain("Tools from Claude Code");
+    expect(byLabel("Use figma")).toBeNull();
     await click(button("Continue"), on("Ready to start"));
-    expect(summary().Tools).toBe("linear-2");
+    expect(Object.keys(summary())).toEqual(["Name", "Projects", "Team", "Access"]);
   });
 });
 
@@ -434,7 +422,7 @@ describe("Start", () => {
   it("makes the clients and projects, and opens the Chief's chat with the message the last step showed", async () => {
     await open();
     await toReady();
-    expect(summary()).toEqual({ Name: "Jefsev", Projects: "3 projects, 1 client", Team: "Software team", Access: "Careful", Tools: "None" });
+    expect(summary()).toEqual({ Name: "Jefsev", Projects: "3 projects, 1 client", Team: "Software team", Access: "Careful" });
     expect(text()).toContain("Message to the Chief");
     await click(start(), finished);
     expect(calls("saveClient")).toEqual([[null, { name: "Groene Fiets" }]]);
@@ -444,7 +432,6 @@ describe("Start", () => {
       ["sandbox", "SAND", null, `${CODE}/sandbox`, null, "main", null],
     ]);
     expect(calls("importTeamTemplate")).toEqual([]);
-    expect(calls("importMcpServers")).toEqual([]);
     const message = String(sent().firstMessage);
     expect(sent()).toEqual({ youName: "Jefsev", teamName: "Software team", agentsCli: "claude_code", chiefFolder: null, autoMode: false, firstMessage: message });
     expect(message).toContain(`these projects from ${CODE}:\n- webshop (WEBS), for Groene Fiets\n- api (API), for Groene Fiets\n- sandbox (SAND)\n`);
@@ -469,7 +456,6 @@ describe("Start", () => {
     await toTeam();
     await setBox(option("Agency"), true);
     await click(button("Continue"), on("Agent access"));
-    await setBox(byLabel("Use figma"), true);
     await click(button("Continue"), on("Ready to start"));
     expect(summary().Team).toBe("Agency");
     world.failsOnce = "sandbox";
@@ -484,18 +470,15 @@ describe("Start", () => {
     expect(saved().map((p) => p.name)).toEqual(["webshop", "api", "sandbox", "sandbox"]);
     expect(saved().every((p) => p.teamId === "team-2")).toBe(true);
     expect(world.projects.map((p) => p.key)).toEqual(["WEBS", "API", "SAND"]);
-    expect(calls("importMcpServers")).toEqual([[[{ key: "user:figma", name: "figma" }]]]);
     expect(sent().teamName).toBe("My team");
     expect(String(sent().firstMessage)).toContain("- webshop (WEBS), for Groene Fiets\n- api (API), for Groene Fiets\n- sandbox (SAND)\n");
   });
 
-  it("pressed again after the last part failed, imports no server twice and still names every project", async () => {
+  it("pressed again after the last part failed, makes nothing twice and still names every project", async () => {
     let fails = true;
     h.api.finishOnboarding = () => (fails ? Promise.reject("the database is locked") : world.chat);
     await open();
-    await toAccess();
-    await setBox(byLabel("Use figma"), true);
-    await click(button("Continue"), on("Ready to start"));
+    await toReady();
     await click(start(), () => alert() !== null);
     expect(alert()).toBe("the database is locked");
     expect(world.projects).toHaveLength(3);
@@ -505,7 +488,7 @@ describe("Start", () => {
     await click(start(), finished);
     expect(saved()).toHaveLength(3);
     expect(calls("saveClient")).toHaveLength(1);
-    expect(calls("importMcpServers")).toHaveLength(1);
+    expect(calls("finishOnboarding")).toHaveLength(2);
     expect(String(sent().firstMessage)).toContain("- webshop (WEBS), for Groene Fiets\n- api (API), for Groene Fiets\n- sandbox (SAND)\n");
   });
 
@@ -616,7 +599,7 @@ describe("Skip setup", () => {
     await click(button("Skip setup"), finished);
     expect(calls("skipOnboarding")).toHaveLength(1);
     expect(done).toHaveBeenCalledWith(null);
-    for (const name of ["saveClis", "saveClient", "saveProject", "importMcpServers", "importTeamTemplate", "finishOnboarding"]) expect(calls(name), name).toEqual([]);
+    for (const name of ["saveClis", "saveClient", "saveProject", "importTeamTemplate", "finishOnboarding"]) expect(calls(name), name).toEqual([]);
   });
 
   it("an error from it shows, and the step stays", async () => {

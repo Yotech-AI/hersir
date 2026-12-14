@@ -190,8 +190,11 @@ scene 5 editor "The Editor and Terminal: Hersir's own RunForMe.tsx in the Editor
   "term:npx vite build" "wait:8000" 'build=.term-page .term-where .path'
 scene 6 memory "Memory: a note with its links, then the graph" "memory/$NOTE" \
   "wait:1000" 'open-link=.mem-note .note-view a.wikilink:text(Deploy steps)' 'graph@4000=.seg.mem-views button:text(Graph)'
-scene 7 tools "Tools per agent: an agent's form → Tools" "agent/$BACKEND" \
-  "wait:1000" 'settings=.entity-head .actions .btn.ghost:text(Settings)' 'use-playwright=.drawer .ma-server label.check:text(playwright)'
+# HT-20: the agent form has no Tools section (an agent's MCP servers and tools are your CLI's own), so scene 7 shows its
+# Permissions: the permission mode, the allowed commands and the folders. A click on the section's heading, which changes
+# nothing, brings it into view for the stills. The folder keeps its name, 07-tools, which the website's repository reads.
+scene 7 tools "Tools per agent: an agent's form → Permissions" "agent/$BACKEND" \
+  "wait:1000" 'settings=.entity-head .actions .btn.ghost:text(Settings)' 'permissions=.drawer .form-section h3:text(Permissions)'
 # HT-13: what waits for you is at the end of the chat, under Waiting for you: the pill above the text box goes to the first
 # block, then Done, continue on the block of Run this for me.
 scene 8 waiting "Waiting for you in the chat: a question, and Run this for me" chat \

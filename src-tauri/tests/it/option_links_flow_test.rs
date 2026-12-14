@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use gizai_agents::stream::RunEvent;
 use gizai_core::clis::Cli;
-use gizai_core::mcp_servers::{self as core_mcp, AgentServer, AgentTools, CliTools, McpServer};
+use gizai_core::cli_tools::CliTools;
 use gizai_core::model::{AgentInput, Project, ProjectInput};
 use gizai_lib::{AppState, tools};
 use serde_json::{Value, json};
@@ -167,19 +167,16 @@ async fn a_tool_an_allowed_command_or_an_mcp_server_named_like_an_option_saved_b
     gizai_core::team::update_agent(&st.db, &st.you_id, &a.actor_id, AgentInput { name: a.name.clone(), role_key: "backend".into(), adapter: cli,
         allowed_tools: vec!["Bash(git status:*)".into(), "Bash(npm test:*)".into()], permission_mode: "acceptEdits".into(), ..Default::default() }).unwrap();
     let agent = a.actor_id.clone();
-    let srv = core_mcp::save(&st.db, McpServer { name: "oddname".into(), transport: "stdio".into(), command: "/bin/true".into(), ..Default::default() }).unwrap();
-    gizai_lib::mcp_servers::save_agent(&st, &agent, AgentTools { mcp: vec![AgentServer { server_id: srv.id.clone(), on: true, tools_off: vec![], trusted: false }] })
-        .unwrap();
-    gizai_lib::mcp_servers::save_cli_tools(&st, &agent, CliTools { builtin: vec!["FancyNewTool".into()], ..Default::default() }).unwrap();
+    gizai_lib::cli_tools::save(&st, &agent, CliTools { builtin: vec!["FancyNewTool".into()], ..Default::default() }).unwrap();
 
     // As saved before GA-318, or restored from a backup or a shared template: the server renamed "-x", the built-in tool
     // and the allowed command called like Claude Code's option that turns off every permission check.
-    let mut servers = core_mcp::list(&st.db).unwrap();
-    servers.iter_mut().find(|x| x.id == srv.id).unwrap().name = "-x".into();
-    gizai_core::settings::set(&st.db, "mcp_servers", &servers).unwrap();
+    // (HT-20: the server as Hersir kept it before, switched on for the agent, until the first start on HT-20 removes it)
+    gizai_core::settings::set(&st.db, "mcp_servers", &json!([{"id": "s-odd", "name": "-x", "transport": "stdio", "command": "/bin/true"}])).unwrap();
     let raw: String = st.db.read(|c| Ok(c.query_row("SELECT mcp_extra_json FROM agent_configs WHERE actor_id=?1", [&agent], |r| r.get(0))?)).unwrap();
     let mut extra: Value = serde_json::from_str(&raw).unwrap();
     extra["cli"]["builtin"] = json!(["FancyNewTool", SKIP, "-p"]);
+    extra["mcp"] = json!([{"serverId": "s-odd", "on": true, "toolsOff": []}]);
     sql(&st, "UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", [&agent, &extra.to_string()]);
     let allowed = json!(["Bash(git status:*)", SKIP, "Bash(npm test:*)", "--permission-mode=bypassPermissions"]).to_string();
     sql(&st, "UPDATE agent_configs SET allowed_tools_json=?2 WHERE actor_id=?1", [&agent, &allowed]);

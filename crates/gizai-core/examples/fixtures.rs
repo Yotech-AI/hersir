@@ -1,7 +1,7 @@
 //! The fixtures of the browser mode (GA-185): GizAi's screens in a plain browser, answered by a fake backend (Tauri's
 //! mockIPC, `src/browser/`), from the demo data and what this adds to it:
-//! - the Chief, Frontend Agent, Backend Agent and QA Agent; the Frontend and QA Agents have the hidden browser and
-//!   Take screenshots on, the Backend Agent neither;
+//! - the Chief, Frontend Agent, Backend Agent and QA Agent; the Frontend and QA Agents have Take screenshots on, the
+//!   Backend Agent off (HT-20: no agent has a browser or MCP servers of Hersir's);
 //! - Groene Fiets webshop linked to GitHub, with a Preview command and the default screenshot sizes; Kade portal has no
 //!   Preview command;
 //! - GFW-2 in Review: the Frontend Agent's card with pull request #41 and six runs' screenshot sets (no screen changed, a
@@ -21,7 +21,7 @@ use std::process::exit;
 
 use gizai_core::db::Db;
 use gizai_core::files::{self, Evidence};
-use gizai_core::mcp_servers::{self, AgentServer, AgentTools};
+use gizai_core::cli_tools;
 use gizai_core::model::*;
 use gizai_core::{backups, clients, clis, comments, db, docs, editor, ids, labels, memory, onboarding, projects, pulls, questions, restore, runs,
     screenshots, seed, settings, tasks, team, tokens, usage, users, workflow};
@@ -286,24 +286,6 @@ export default function Products({ products, prices }: Props) {
 }
 "#;
 
-/// Claude Code's tools in Gizai's catalog (crates/gizai-agents/src/tool_catalog.rs), a part of them: (id, label, group,
-/// description, risk, how, note).
-const CATALOG: [(&str, &str, &str, &str, &str, &str, &str); 13] = [
-    ("WebSearch", "Web search", "web", "Searches the web. Results are untrusted text, and the search terms leave your computer.", "medium", "web", ""),
-    ("WebFetch", "Fetch web pages", "web", "Reads web pages, any or only the domains you list. Pages are untrusted, and an address can carry data out.", "high", "web", ""),
-    ("Read", "Read files", "files", "Reads files in its worktree and its folders.", "low", "always", "Claude Code uses it without asking."),
-    ("Glob", "Find files", "files", "Finds files by name pattern.", "low", "always", "Claude Code uses it without asking."),
-    ("Grep", "Search in files", "files", "Searches file contents.", "low", "always", "Claude Code uses it without asking."),
-    ("Edit", "Edit files", "files", "Changes files in its worktree and read-and-change folders.", "medium", "elsewhere", "On through the permission mode (Permissions → Permission mode)."),
-    ("Write", "Write files", "files", "Creates or overwrites files in its worktree and read-and-change folders.", "medium", "elsewhere", "On through the permission mode (Permissions → Permission mode)."),
-    ("Bash", "Run commands", "commands", "Runs shell commands.", "high", "elsewhere", "Only the commands under Permissions → Allowed commands."),
-    ("Task", "Subagents", "agents", "Hands part of the work to a subagent with the same permissions. Each subagent costs more.", "medium", "always", "Claude Code uses it without asking."),
-    ("TodoWrite", "To-do list", "planning", "Keeps its own list of steps for the run.", "low", "always", "Claude Code uses it without asking."),
-    ("AskUserQuestion", "Ask you a question", "planning", "Asks you to pick an answer.", "low", "off", "A headless run can't ask: the agent asks in its result line (needs_decision) instead."),
-    ("SlashCommand", "Slash commands and skills", "other", "Lets the agent run your slash commands and skills, like /design, including those from plugins; they can steer the run.", "medium", "slash", ""),
-    ("Skill", "Slash commands and skills", "other", "Lets the agent run your slash commands and skills, like /design, including those from plugins; they can steer the run.", "medium", "slash", ""),
-];
-
 fn val(x: impl Serialize) -> Value {
     serde_json::to_value(x).unwrap()
 }
@@ -354,11 +336,9 @@ fn main() {
     });
     at(&db, now - 4 * DAY - HOUR, || {
         for a in [&fe, &qa] {
-            mcp_servers::set_agent_tools(&db, &you, a, AgentTools { mcp: vec![AgentServer { server_id: mcp_servers::BROWSER.into(), on: true, tools_off: vec![], trusted: false }] })
-                .unwrap();
-            mcp_servers::set_agent_screenshots(&db, &you, a, true).unwrap();
+            cli_tools::set_agent_screenshots(&db, &you, a, true).unwrap();
         }
-        mcp_servers::set_agent_screenshots(&db, &you, &be, false).unwrap();
+        cli_tools::set_agent_screenshots(&db, &you, &be, false).unwrap();
         settings::set(&db, "claude_bin", &"/home/you/.local/bin/claude").unwrap();
     });
     // Groene Fiets webshop: its repository and Preview; Kade portal keeps none.
@@ -626,40 +606,11 @@ fn main() {
     c.insert("agent_runs".into(), by("id", per_agent(&|a| val(runs::list_for_agent(&db, &a.actor_id, 20).unwrap()))));
     c.insert("agent_stats".into(), by("id", per_agent(&|a| val(runs::daily_stats(&db, &a.actor_id, 14, now).unwrap()))));
     c.insert("chat_agent".into(), val(team::chat_agent(&db).unwrap()));
-    // No MCP servers in Settings (`mcp_servers::list` is empty), so an agent's MCP view lists none.
-    c.insert("list_mcp_servers".into(), json!([]));
-    c.insert("agent_mcp".into(), by("agentId", per_agent(&|_| json!({"disabled": null, "warning": null, "servers": []}))));
-    let browser = mcp_servers::browser(&db).unwrap();
-    let needs = json!({"node": "/usr/bin/node", "nodeVersion": "v24.9.0", "npx": "/usr/bin/npx", "browser": "/usr/bin/chromium",
-                       "browserName": "Chromium", "missing": []});
-    c.insert("browser_entry".into(), json!({"id": mcp_servers::BROWSER, "version": browser.version, "program": browser.program,
-        "command": format!("npx -y chrome-devtools-mcp@{} --headless --isolated --no-usage-statistics --no-performance-crux --executablePath=/usr/bin/chromium",
-                           browser.version),
-        "needs": needs, "problem": null, "listed": null,
-        "usedBy": agents.iter().filter(|a| a.tools.browser_on()).map(|a| a.name.clone()).collect::<Vec<_>>()}));
-    // Settings → MCP servers → Claude Desktop (GA-340, on GA-338's ClaudeDesktopStatus): not connected yet, its settings file
+    // Settings → General → Claude Desktop (GA-340, on GA-338's ClaudeDesktopStatus; HT-20 moved it there): not connected yet, its settings file
     // found without the Hersir entry, and hersir-mcp next to Hersir. mock.ts answers Connect and Disconnect.
     c.insert("claude_desktop_status".into(), json!({"connected": false, "connectedAt": null,
         "configPath": "/home/you/.config/Claude/claude_desktop_config.json", "configHasHersir": false,
         "shimPath": "/home/you/.local/lib/hersir/hersir-mcp"}));
-    let catalog: Vec<Value> = CATALOG.iter().map(|(id, label, group, description, risk, how, note)| json!({"id": id, "label": label, "group": group,
-        "description": description, "risk": risk, "how": how, "note": note, "reported": false})).collect();
-    // ToolsView for Claude Code: the browser's state in the agent's last run, and its saved switches (null for a new agent).
-    let tools_view = |saved: Value, last_run: Value| json!({
-        "kind": "claude_code", "web": {"search": null, "fetch": null, "domains": null},
-        "browser": {"disabled": null, "needs": needs, "version": browser.version, "lastRun": last_run, "tools": [],
-                    "summary": "Its tools aren't listed yet: List tools in Settings → MCP servers shows them.", "risk": "unknown"},
-        "builtin": {"tools": catalog, "source": "Hersir's catalog: after its first run, or Ask Claude Code again, it shows the tools Claude Code itself reports.",
-                    "canAsk": true, "slash": null},
-        "saved": saved,
-    });
-    let mut cli_tools: Vec<(String, Value)> = per_agent(&|a| {
-        let last = runs::list_for_agent(&db, &a.actor_id, 1).unwrap().into_iter().next().and_then(|r| r.ended_at)
-            .filter(|_| a.tools.browser_on()).map(|ended| json!({"status": "connected", "at": ended}));
-        tools_view(val(&a.cli_tools), json!(last))
-    });
-    cli_tools.push(("null".into(), tools_view(Value::Null, Value::Null)));
-    c.insert("agent_cli_tools".into(), by("agentId", cli_tools));
     c.insert("list_clis".into(), json!(clis::list(&db).unwrap().into_iter().map(|x| {
         let mut v = val(&x);
         v["path"] = json!((x.id == clis::CLAUDE_CODE).then_some("~/.local/bin/claude"));

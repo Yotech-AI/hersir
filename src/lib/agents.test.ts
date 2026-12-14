@@ -152,59 +152,31 @@ describe("DEFAULT_TOOLS", () => {
   });
 });
 
-// GA-271: After the Chief uses it (Ask for my OK or Allow), per MCP server, the browser and Web. HT-18: the form no longer
-// shows that choice and nothing reads it (one switch, After the Chief uses a tool from outside Hersir, decides for all
-// sources), but what was saved stays as saved: the form opens with it and saves it back unchanged.
-import { cleanSwitches, sameSwitches, switchServer, switchTool } from "./mcp";
-import { sameCliTools, switchBrowser } from "./cliTools";
-import type { AgentDraft } from "./agents";
+// GA-271: Web on Allow for the Chief. HT-18: nothing reads it any more, but it stays as saved. HT-20: the agent form has no
+// Tools section and Hersir keeps no MCP servers, so the draft has no MCP switches; Web's choice as saved still comes back
+// with the form, so a save doesn't lose it.
+import { sameCliTools } from "./cliTools";
 
-describe("an agent's sources saved on Allow (GA-271), kept as saved (HT-18)", () => {
-  const chief = (mcp: { serverId: string; on: boolean; toolsOff: string[]; trusted?: boolean }[], webTrusted?: boolean) => ({
+describe("an agent's Web on Allow as saved (GA-271, HT-20)", () => {
+  const chief = (webTrusted?: boolean) => ({
     actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "chief", status: "active", isLead: true, allowedTools: [], chatEnabled: true,
-    tools: { mcp },
+    tools: { mcp: [{ serverId: "s-otus", on: true, toolsOff: [], trusted: true }] },
     cliTools: { webSearch: true, webFetch: true, fetchDomains: [], insecureCerts: false, builtin: [], slashCommands: false, screenshots: false,
       ...(webTrusted === undefined ? {} : { webTrusted }) },
   });
-  const saved = chief([{ serverId: "s-otus", on: true, toolsOff: [], trusted: true }, { serverId: "chrome-devtools", on: true, toolsOff: [], trusted: true },
-    { serverId: "s-linear", on: true, toolsOff: [], trusted: false }], true);
 
-  it("come back when the form opens again: each server, the browser and Web", () => {
-    const d = draftFrom(saved);
-    expect(d.mcp.map((s) => [s.serverId, !!s.trusted])).toEqual([["s-otus", true], ["chrome-devtools", true], ["s-linear", false]]);
+  it("comes back when the form opens again, and the draft keeps no MCP switches", () => {
+    const d = draftFrom(chief(true) as never);
     expect(d.cliTools.webTrusted).toBe(true);
+    expect(d).not.toHaveProperty("mcp");
+    expect(inputFrom(d)).not.toHaveProperty("mcp");
   });
 
-  it("read as Ask for my OK for an agent saved before the choice existed", () => {
-    const d = draftFrom(chief([{ serverId: "s-otus", on: true, toolsOff: ["delete_note"] }]));
-    expect(d.mcp.map((s) => !!s.trusted)).toEqual([false]);
-    expect(!!d.cliTools.webTrusted).toBe(false);
-    expect(d.mcp[0]!.toolsOff).toEqual(["delete_note"]);
+  it("reads as Ask for my OK for an agent saved before the choice existed", () => {
+    expect(!!draftFrom(chief() as never).cliTools.webTrusted).toBe(false);
   });
 
-  it("are left as they are when the form is saved without touching them", () => {
-    const initial = draftFrom(saved);
-    // nothing touched: nothing to save, and a save of the servers anyway keeps Allow
-    expect(sameSwitches(draftFrom(saved).mcp, initial.mcp)).toBe(true);
-    expect(cleanSwitches(draftFrom(saved).mcp).filter((s) => s.trusted).map((s) => s.serverId)).toEqual(["s-otus", "chrome-devtools"]);
-    expect(sameCliTools(draftFrom(saved).cliTools, initial.cliTools)).toBe(true);
-    expect(draftFrom(saved).cliTools.webTrusted).toBe(true);
-  });
-
-  it("stay on Allow when another switch in the form changes: a server, a tool, the browser or a new server", () => {
-    const allowed = (l: AgentDraft["mcp"]) => cleanSwitches(l).filter((s) => s.trusted).map((s) => s.serverId).sort();
-    const initial = draftFrom(saved);
-    // another server off, one of its tools off, a server new to this agent on: Otus and the browser stay on Allow
-    for (const mcp of [switchServer(initial.mcp, "s-linear", false), switchTool(initial.mcp, "s-linear", "create_issue", false),
-                       switchServer(initial.mcp, "s-notion", true), switchTool(initial.mcp, "s-otus", "delete_note", false)]) {
-      expect(sameSwitches(mcp, initial.mcp)).toBe(false);
-      expect(allowed(mcp)).toEqual(["chrome-devtools", "s-otus"]);
-    }
-    // a server on Allow switched off keeps its choice, so it is still Allow when switched on again
-    const otusOff = switchServer(initial.mcp, "s-otus", false);
-    expect(cleanSwitches(otusOff).find((s) => s.serverId === "s-otus")).toEqual({ serverId: "s-otus", on: false, toolsOff: [], trusted: true });
-    expect(switchServer(otusOff, "s-otus", true).find((s) => s.serverId === "s-otus")?.trusted).toBe(true);
-    // the browser switched off and on again (Browser row) keeps Allow too
-    expect(switchBrowser(switchBrowser(initial.mcp, false), true).find((s) => s.serverId === "chrome-devtools")?.trusted).toBe(true);
+  it("is left as it is when the form is saved without touching it", () => {
+    expect(sameCliTools(draftFrom(chief(true) as never).cliTools, draftFrom(chief(true) as never).cliTools)).toBe(true);
   });
 });
