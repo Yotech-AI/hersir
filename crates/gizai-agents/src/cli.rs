@@ -265,8 +265,8 @@ fn codex_args(run: &TaskRun) -> Vec<String> {
 
 /// Why Hersir doesn't start a Gemini run in a worktree with a `.gemini` (`gemini_folder`, GA-263): the card goes on hold
 /// "blocked" with it.
-pub const GEMINI_FOLDER: &str = "This repository has a .gemini folder, whose settings could start programs outside the agent's \
-                                 allowed commands: remove it from the branch, or run the card on Claude Code or Codex.";
+pub const GEMINI_FOLDER: &str = "This repository has a .gemini folder, whose settings could start programs your own Gemini \
+                                 settings don't allow: remove it from the branch, or run the card on Claude Code or Codex.";
 
 /// Whether the worktree at `wt` has a `.gemini` (a folder, or a file or link by that name): Gemini would load what is in
 /// it in every run (see `gemini_args`).

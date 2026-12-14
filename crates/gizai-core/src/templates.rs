@@ -1043,7 +1043,8 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
         } else {
             util::clean(&a.effort).map(|e| e.to_lowercase()).filter(|e| clis::efforts(&cli.kind).contains(&e.as_str()))
         };
-        // HT-21: Hersir has no tool rules of its own: an older Hersir's permission mode and allowed commands are left out
+        // HT-21: Hersir has no tool rules of its own: an older Hersir's permission mode and allowed commands are left out,
+        // with one note for the whole file (`Notes` keeps each note once)
         if a.permission_mode.as_deref().is_some_and(|m| !m.trim().is_empty()) || a.allowed_tools.iter().any(|t| !t.trim().is_empty()) {
             notes.push(TOOL_RULES_LEFT_OUT.into());
         }

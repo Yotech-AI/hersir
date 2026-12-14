@@ -103,9 +103,9 @@ pub fn ensure_all(db: &Db, actor: &str) -> Result<usize> {
 
 /// `ensure` inside a write. A project that has a Coordinator keeps it, and it moves along to the project's team when the
 /// project moved. One that is archived, deleted or has no team gets none. A new Coordinator is "<KEY> Coordinator", with
-/// role coordinator and its role's instructions and allowed commands, in the project's team (else the first team), on no
-/// column, on the Chief's Runs on, model, effort and permission mode (the built-in Claude Code without a Chief), one card
-/// at once, with Chat off.
+/// role coordinator and its role's instructions, in the project's team (else the first team), on no column, on the
+/// Chief's Runs on, model and effort (the built-in Claude Code without a Chief), with no permission mode or allowed
+/// commands (HT-21), one card at once, with Chat off.
 pub(crate) fn ensure_in(w: &Writer, actor: &str, project_id: &str) -> Result<Option<String>> {
     let c = w.conn();
     let project: Option<(String, Option<String>, String)> = c.query_row(

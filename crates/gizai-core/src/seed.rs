@@ -61,8 +61,8 @@ pub fn ensure_seed(db: &Db, you_name: &str) -> Result<SeedIds> {
 }
 
 /// A new install's first start: `ensure_seed` plus the five agents of `DEFAULT_AGENTS`, in the same write. Each gets its
-/// role's instructions and allowed commands, its CLI's own model and effort, acceptEdits, one card at once, no budget,
-/// no MCP servers and no board check; the Chief gets Chat.
+/// role's instructions, its CLI's own model and effort, no permission mode or allowed commands (HT-21), one card at
+/// once, no budget, no MCP servers and no board check; the Chief gets Chat.
 ///
 /// `codex` is asked only on that first start, for Codex when Claude Code isn't installed but Codex is. Codex is then
 /// added under Settings → Coding CLIs and the Backend, Frontend, QA and DevOps agents run on it, in its own sandbox
