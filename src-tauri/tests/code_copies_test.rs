@@ -718,10 +718,9 @@ async fn when_a_step_after_the_stash_fails_the_chat_says_the_changes_are_in_gits
 
 // ---- GA-160: GA-156's stash where it meets GA-154's closing note, as 0.11.0 has them together ----
 
-/// Gizai's notes in a chat, oldest first, without the line a chat gets once when a tool from outside Gizai marks it (GA-261).
+/// Hersir's notes in a chat, oldest first. HT-18: a tool from outside Hersir adds none any more (GA-261's line went).
 fn notes(st: &AppState, thread: &str) -> Vec<String> {
-    chat::messages(&st.db, thread).unwrap().into_iter().filter(|m| m.role == "system" && m.meta.as_ref().is_none_or(|x| x["kind"] != "outside"))
-        .filter_map(|m| m.body_md).collect()
+    chat::messages(&st.db, thread).unwrap().into_iter().filter(|m| m.role == "system").filter_map(|m| m.body_md).collect()
 }
 
 #[tokio::test]
@@ -740,9 +739,10 @@ async fn approving_a_kept_update_with_stash_stashes_ends_the_answer_with_the_clo
     std::fs::write(herd.join("package-lock.json"), LOCAL_LOCK).unwrap();
     // the answer used a tool from outside Gizai, so update_checkout with stash waits for your OK and changes nothing yet
     let thread = chat::create_thread(&st.db, &st.you_id, &lead, "Look it up in Otus, then update my folder and stash my changes").unwrap();
-    gizai_lib::chat::mark_outside(&st, &thread, "mcp__otus__search");
-    let e = tools::call_in(&st, &lead, Some(&thread), "update_checkout", json!({"project": "KADE", "stash": true})).await.unwrap_err();
-    assert!(e.starts_with("update_checkout wasn't run: this chat used mcp__otus__search"), "{e}");
+    // (HT-18: the answer is marked, by its run, and the call comes from that answer)
+    gizai_lib::chat::mark_answer(&st, "otus-answer", "mcp__otus__search");
+    let e = tools::call_in_answer(&st, &lead, &thread, "otus-answer", "update_checkout", json!({"project": "KADE", "stash": true})).await.unwrap_err();
+    assert!(e.starts_with("update_checkout wasn't run: this answer used mcp__otus__search"), "{e}");
     let kept = gizai_lib::pending::list(&st, &thread).unwrap();
     assert_eq!(kept.len(), 1, "{kept:?}");
     tokio::time::sleep(Duration::from_millis(300)).await;

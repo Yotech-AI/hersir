@@ -4,8 +4,8 @@
 //!   Neither or both of `tasks` and `all_done` is refused with why, and nothing changes.
 //! - Its answer: the count, at most 50 identifiers with `more` for the rest, and every skipped card with its reason.
 //! - restore_tasks puts archived cards back at the bottom of Done; one that isn't archived is skipped with why.
-//! - A board check can't use either. After a tool from outside Hersir archive_tasks waits for the user's Approve under
-//!   the answer ("Archive N cards in Done"); restore_tasks runs at once.
+//! - A board check can't use either. After a tool from outside Hersir in the same answer (HT-18) archive_tasks waits for the
+//!   user's Approve ("Archive N cards in Done"); restore_tasks runs at once.
 //! - One call is one write (GA-306's archive_many and restore_many) and one `rows-changed`.
 // Linux and macOS only: these tests run shell scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
@@ -55,7 +55,13 @@ fn setup() -> T {
 impl T {
     async fn call(&self, name: &str, args: Value) -> Result<Value, String> { tools::call(&self.st, &self.lead, name, args).await }
     async fn ok(&self, name: &str, args: Value) -> Value { self.call(name, args).await.unwrap_or_else(|e| panic!("{name} failed: {e}")) }
+    /// A call in `thread`: as a call of its answer when that answer used a tool from outside Hersir (`marked`, HT-18), else
+    /// directly.
     async fn call_in(&self, thread: &str, name: &str, args: Value) -> Result<Value, String> {
+        let run = answer_of(thread);
+        if app_chat::answer_outside(&self.st, &run).is_some() {
+            return tools::call_in_answer(&self.st, &self.lead, thread, &run, name, args).await;
+        }
         tools::call_in(&self.st, &self.lead, Some(thread), name, args).await
     }
     fn team_id(&self) -> String { team::list(&self.st.db).unwrap()[0].id.clone() }
@@ -99,14 +105,20 @@ impl T {
     fn lead_name(&self) -> String { team::agent(&self.st.db, &self.lead).unwrap().name }
     /// The `rows-changed` heard since the last call, and forgets them.
     fn heard(&self) -> Vec<&'static str> { std::mem::take(&mut *self.heard.lock().unwrap()) }
-    /// A chat where you said `text`, whose answer used mcp__otus__search, a tool from outside Hersir.
+    /// A chat where you said `text`, whose answer (`answer_of`) used mcp__otus__search, a tool from outside Hersir (HT-18: the
+    /// answer is marked, not the chat).
     fn marked(&self, text: &str) -> String {
         let id = chat::create_thread(&self.st.db, &self.st.you_id, &self.lead, text).unwrap();
         chat::add_message(&self.st.db, chat::NewMessage { thread_id: id.clone(), role: "user".into(), author_id: Some(self.st.you_id.clone()),
             body_md: Some(text.into()), ..Default::default() }).unwrap();
-        app_chat::mark_outside(&self.st, &id, "mcp__otus__search");
+        app_chat::mark_answer(&self.st, &answer_of(&id), "mcp__otus__search");
         id
     }
+}
+
+/// The run of the Chief's answer in `thread` that these tests call from (HT-18: a mark is the answer's).
+fn answer_of(thread: &str) -> String {
+    format!("answer-in-{thread}")
 }
 
 fn listed(v: &Value) -> Vec<String> {
@@ -407,7 +419,7 @@ async fn in_a_board_check_both_tools_are_refused_with_their_message_and_nothing_
 
 /// The answer to a call kept for the user's Approve after mcp__otus__search, word for word.
 fn kept_text(name: &str) -> String {
-    format!("{name} wasn't run: this chat used mcp__otus__search, a tool from outside Hersir. Hersir keeps the call for the user to approve \
+    format!("{name} wasn't run: this answer used mcp__otus__search, a tool from outside Hersir. Hersir keeps the call for the user to approve \
              with one click. Tell them in a sentence what it does.")
 }
 

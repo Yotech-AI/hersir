@@ -23,6 +23,11 @@ const NARROW: [&str; 2] = ["Bash(git status:*)", "Bash(ls:*)"];
 const MAY_ADD: [&str; 14] = ["Bash(git status:*)", "Bash(git add:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)",
                              "Bash(cut:*)", "Bash(diff:*)", "Bash(grep:*)", "Bash(jq:*)", "Bash(pwd:*)", "Bash(which:*)", "Bash(sleep:*)"];
 
+/// The run of the Chief's answer in `thread` that these tests call from (HT-18: a mark is the answer's).
+fn answer_of(thread: &str) -> String {
+    format!("answer-in-{thread}")
+}
+
 fn strs(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
@@ -75,7 +80,12 @@ fn setup() -> T {
 }
 
 impl T {
+    /// A call in `thread`: as a call of its answer (`answer_of`) when that answer used a tool from outside Hersir (HT-18: the
+    /// answer is marked, not the chat), else directly.
     async fn call(&self, thread: Option<&str>, name: &str, args: Value) -> Result<Value, String> {
+        if let Some(t) = thread && app_chat::answer_outside(&self.st, &answer_of(t)).is_some() {
+            return tools::call_in_answer(&self.st, &self.lead, t, &answer_of(t), name, args).await;
+        }
         tools::call_in(&self.st, &self.lead, thread, name, args).await
     }
     async fn ok(&self, thread: Option<&str>, name: &str, args: Value) -> Value {
@@ -128,8 +138,6 @@ async fn a_new_command_from_chat_waits_for_approve(entry: &str) {
     let f = fields(&u);
     assert!(f.contains(&("Needs your OK".into(), None, entry.into())), "{entry}: {f:?}");
     assert!(f.contains(&("Allowed commands".into(), Some(NARROW.join(", ")), given.join(", "))), "{entry}: {f:?}");
-    // the chat isn't marked by it: the call waited for its commands, not for a tool from outside Hersir
-    assert_eq!(app_chat::used_outside(&t.st, &thread), None);
 
     let create = json!({"name": "New Agent", "role": "backend", "allowed_tools": [entry]});
     let e = t.call(Some(&thread), "create_agent", create.clone()).await.expect_err("create_agent waits");
@@ -264,7 +272,6 @@ async fn create_agent_from_chat_without_allowed_tools_gets_its_roles_list_at_onc
     assert!(t.agent("QA Agent").unwrap().allowed_tools.iter().any(|e| e == "Bash(gh pr view:*)"));
     assert!(t.agent("Backend Agent 2").unwrap().allowed_tools.iter().any(|e| e == "Bash(git push:*)"));
     assert!(t.pending(&thread).is_empty());
-    assert_eq!(app_chat::used_outside(&t.st, &thread), None);
 }
 
 #[tokio::test]
@@ -310,11 +317,11 @@ async fn discard_changes_nothing_and_the_chiefs_next_answer_hears_it_without_a_t
 async fn after_a_tool_from_outside_the_call_is_kept_once_and_approve_keeps_every_other_rule() {
     let t = setup();
     let thread = t.thread("Read Otus, then give it commands");
-    app_chat::mark_outside(&t.st, &thread, "mcp__otus__search");
+    app_chat::mark_answer(&t.st, &answer_of(&thread), "mcp__otus__search");
     // kept once, for the tool from outside Hersir (that rule comes first); approving it saves the new command, no second wait
     let awk = json!({"agent": "Backend Agent", "allowed_tools": ["Bash(git status:*)", "Bash(awk:*)"]});
     let e = t.call(Some(&thread), "update_agent", awk.clone()).await.unwrap_err();
-    assert!(e.starts_with("update_agent wasn't run: this chat used mcp__otus__search, a tool from outside Hersir."), "{e}");
+    assert!(e.starts_with("update_agent wasn't run: this answer used mcp__otus__search, a tool from outside Hersir."), "{e}");
     let kept = t.pending(&thread);
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].action.outside_tool, "mcp__otus__search");

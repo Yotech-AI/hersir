@@ -613,13 +613,13 @@ async fn after_a_chat_answer_used_a_web_tool_or_the_browser_the_acting_tools_are
         }).collect();
         assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), [tool, "mcp__hersir__set_agent_status"], "{msgs:?}");
         let (_, is_error, text) = &msgs[1];
-        // GA-102: not run, but kept for the user to approve with one click
-        assert!(*is_error && text == &format!("set_agent_status wasn't run: this chat used {tool}, a tool from outside Hersir. Hersir keeps \
+        // GA-102: not run, but kept for the user to approve with one click (HT-18: the answer is marked, not the chat)
+        assert!(*is_error && text == &format!("set_agent_status wasn't run: this answer used {tool}, a tool from outside Hersir. Hersir keeps \
                 the call for the user to approve with one click. Tell them in a sentence what it does."), "{tool}: {msgs:?}");
         let kept = gizai_lib::pending::list(st, &thread).unwrap();
         assert!(kept.len() == 1 && kept[0].action.tool == "set_agent_status" && kept[0].action.outside_tool == tool, "{tool}: {kept:?}");
         assert_eq!(gizai_core::team::agent(&st.db, &t.backend).unwrap().status, "active", "{tool}: nothing paused");
-        assert_eq!(app_chat::used_outside(st, &thread).as_deref(), Some(tool));
+        assert_eq!(app_chat::answer_outside(st, &s.run_id).as_deref(), Some(tool));
     }
 }
 

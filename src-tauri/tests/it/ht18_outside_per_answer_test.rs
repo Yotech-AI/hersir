@@ -5,7 +5,7 @@
 //! - Answer 1 uses web search and then create_task in To do (an Auto column): the card waits on hold for your OK. Answer 2
 //!   in the same chat uses only Hersir's tools: its card isn't held. The same for a call that waits for Approve
 //!   (set_agent_status): kept after web search, run at once in the next answer.
-//! - With Auto on, nothing waits in either answer.
+//! - With Auto on, nothing waits in either answer, the Chief's nor HT's Coordinator's.
 //! - In HT's Coordinator's conversation the same two answers behave the same, and the call that waits shows in Waiting for
 //!   you with HT. A hand-over from a Chief's answer that used web search starts the Coordinator's answer marked; its next
 //!   answer starts clean.
@@ -194,6 +194,21 @@ async fn in_hts_coordinators_conversation_answer_1_after_web_search_waits_in_wai
     assert_eq!(t.tell_ht(&comment("Sorted by date.")).await, thread);
     assert_eq!(gizai_core::comments::list(&t.st.db, &card_id).unwrap().len(), 1, "answer 2 starts clean");
     assert_eq!(t.kept(&thread).len(), 1, "only answer 1's call waits");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_auto_on_nothing_waits_in_either_answer_of_hts_coordinator() {
+    let t = setup().await;
+    t.auto(true);
+    let card = tools::call(&t.st, &t.chief, "create_task", json!({"project": "HT", "title": "Export"})).await.unwrap();
+    let card_id = card["task"]["id"].as_str().unwrap().to_string();
+    let comment = |body: &str| call("comment_on_task", json!({"task": "HT-1", "body_md": body}));
+    let thread = t.tell_ht(&after_web(&comment("Export as CSV."))).await;
+    assert_eq!(gizai_core::comments::list(&t.st.db, &card_id).unwrap().len(), 1, "ran at once after web search");
+    assert_eq!(t.tell_ht(&comment("Sorted by date.")).await, thread);
+    assert_eq!(gizai_core::comments::list(&t.st.db, &card_id).unwrap().len(), 2);
+    assert!(t.kept(&thread).is_empty());
+    assert!(!waiting::entries(&t.st, true).unwrap().iter().any(|e| e.id.starts_with("call:")), "nothing under Waiting for you");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -9,7 +9,8 @@
 //! - ask_chief: HT-8, in the one chat you write in, named or not (made once when you wrote in none, "Chat with the Chief");
 //!   any other chat, also the one From Claude Desktop from before, is refused with why. It answers within 2 s with thread, message and status working; the message is yours and starts a turn,
 //!   or waits in the queue while one runs and starts the next; the Chief's turn keeps its normal rules (no pending
-//!   action, the chat isn't marked), and GA-102's only after the Chief itself uses a tool from outside Hersir.
+//!   action), and GA-102's only after the Chief itself uses a tool from outside Hersir, in that answer only (HT-18: the next
+//!   answer starts clean).
 //! - chief_reply: working with a draft, answered with the new messages, waiting for you; returns as soon as the turn ends
 //!   or a message comes, no later than wait_seconds; after, at most the last 20, no tool calls; gizai: links as their
 //!   text, texts and the draft cut at 8,000 characters.
@@ -584,7 +585,6 @@ async fn the_chiefs_turn_from_claude_desktop_acts_at_once_and_only_its_own_outsi
     assert_eq!((made.title.as_str(), made.hold.as_deref()), ("Made by the Chief", None), "made at once");
     assert_eq!(tasks::activity(&s.st.db, &made.id).unwrap()[0].actor_name.as_deref(), Some("Team Lead"), "by the Chief, as in any chat");
     assert_eq!(count(&s.st, "SELECT count(*) FROM pending_actions"), 0, "no pending action");
-    assert_eq!(chat::outside_tool(&s.st.db, &thread).unwrap(), None, "the chat isn't marked: Claude Desktop isn't a tool from outside Hersir");
     // a call that runs at once in any chat runs at once here too
     settings::set(&s.st.db, "claude_bin", &FAKE_OUTSIDE.to_string()).unwrap();
     let (_, m) = c.ask_chief(json!({"message": "CALL comment_on_task {\"task\": \"KADE-1\", \"body_md\": \"Before otus\"}"})).await;
@@ -593,21 +593,28 @@ async fn the_chiefs_turn_from_claude_desktop_acts_at_once_and_only_its_own_outsi
     let kade1 = tasks::id_of(&s.st.db, "KADE-1").unwrap();
     let comments = |st: &AppState| gizai_core::comments::list(&st.db, &kade1).unwrap().into_iter().map(|c| c.body_md).collect::<Vec<_>>();
     assert_eq!(comments(&s.st), ["Before otus"]);
-    assert_eq!(chat::outside_tool(&s.st.db, &thread).unwrap(), None);
     // the Chief itself uses a tool from outside Hersir: GA-102's rules, as in any chat
     let (_, m) = c.ask_chief(json!({"message": "OUTSIDE CALL comment_on_task {\"task\": \"KADE-1\", \"body_md\": \"After otus\"}"})).await;
     let (got, last) = c.reply_until_done(&thread, &m).await;
     assert_eq!(last["status"], "waiting for you", "{last}");
     assert!(said(&got).iter().any(|(from, t)| from == "Chief" && t.starts_with("It was refused.")), "{got:?}");
-    assert_eq!(chat::outside_tool(&s.st.db, &thread).unwrap().as_deref(), Some("mcp__otus__search"));
     assert_eq!(comments(&s.st), ["Before otus"], "the comment waits for your Approve");
     let kept = pending::list(&s.st, &thread).unwrap();
     assert_eq!(kept.iter().map(|p| (p.action.tool.as_str(), p.action.status.as_str())).collect::<Vec<_>>(), [("comment_on_task", "pending")]);
+    // HT-18: that answer is marked, not the chat
+    let marked_run = kept[0].action.run_id.clone().expect("the answer it was kept in");
+    assert_eq!(app_chat::answer_outside(&s.st, &marked_run).as_deref(), Some("mcp__otus__search"));
     // asked again, still waiting for you, with nothing new; once you discard it in Hersir: answered
     let r = c.reply_now(&thread, None).await;
     assert_eq!(r["status"], "waiting for you", "{r}");
     pending::discard(&s.st, &kept[0].action.id).unwrap();
     assert_eq!(c.reply_now(&thread, None).await["status"], "answered");
+    // HT-18: the next answer starts clean: its call runs at once
+    let (_, m) = c.ask_chief(json!({"message": "CALL comment_on_task {\"task\": \"KADE-1\", \"body_md\": \"Next answer\"}"})).await;
+    let (_, last) = c.reply_until_done(&thread, &m).await;
+    assert_eq!(last["status"], "answered", "{last}");
+    assert!(comments(&s.st).contains(&"Next answer".to_string()), "{:?}", comments(&s.st));
+    assert_eq!(pending::list(&s.st, &thread).unwrap().iter().filter(|p| p.action.status == "pending").count(), 0, "nothing waits");
 }
 
 // ---- chief_reply ----
