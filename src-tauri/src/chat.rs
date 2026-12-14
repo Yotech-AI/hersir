@@ -276,8 +276,9 @@ fn server_tool<'a>(tool: &'a str, server: &str) -> Option<&'a str> {
 }
 
 /// GA-271: the sources the Chief that answers trusts (After the Chief uses it: Allow), read once per turn: MCP servers on
-/// Allow by name, and whether Web is on Allow. A tool of theirs doesn't mark the chat (`marks_chat`). HT-20: Hersir keeps no
-/// MCP servers, so none is on Allow; Web keeps what was saved before the agent form lost its Tools section.
+/// Allow by name, and whether Web is on Allow. A tool of theirs doesn't mark the chat (`marks_chat`). HT-20: nothing is on
+/// Allow any more: Hersir keeps no MCP servers, and the choices per source went with the agent form's Tools section, so
+/// the one switch left is Auto (GA-418). `by_name` gives none.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Trusted {
     pub servers: Vec<String>,
@@ -285,10 +286,12 @@ pub struct Trusted {
 }
 
 impl Trusted {
-    /// HT-17: what `agent` trusts in an answer on your CLI's own setup, whose MCP servers are your settings'. HT-20: no
-    /// server (Hersir keeps none to set to Allow), and Web as saved.
-    pub fn by_name(agent: &Member) -> Trusted {
-        Trusted { servers: vec![], web: agent.cli_tools.web_trusted }
+    /// HT-17: what the agent trusts in an answer on your CLI's own setup, whose MCP servers are your settings'. HT-20: no
+    /// source. No server (Hersir keeps none to set to Allow), and not Web either: a Web on Allow saved before HT-20
+    /// (`cli_tools.web_trusted`) stays in the data (A8) but isn't read, as nothing shows or changes it any more. So WebSearch
+    /// and WebFetch mark an answer like any tool from outside Hersir.
+    pub fn by_name(_agent: &Member) -> Trusted {
+        Trusted::default()
     }
 
     /// Whether `tool` is a trusted source's: `WebSearch` or `WebFetch` with Web on Allow, or `mcp__<name>__<tool>` of a

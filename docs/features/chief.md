@@ -131,7 +131,7 @@ Some changes to an agent wait for your Approve in any chat, also one that never 
 
 ### Sources you trust
 
-Before HT-20 each source the Chief had (each MCP server, the browser and Web) had its own choice in the agent form → Tools: **Ask for my OK** or **Allow**. Those choices went with the Tools section: the Chief's MCP servers and web tools are your CLI's own now. One switch stays for all of them: Auto ([Auto](#auto)).
+Before HT-20 each source the Chief had (each MCP server, the browser and Web) had its own choice in the agent form → Tools: **Ask for my OK** or **Allow**. Those choices went with the Tools section: the Chief's MCP servers and web tools are your CLI's own now, and a Web on Allow saved before counts no more, so web search and fetching pages mark an answer like any tool from outside Hersir. One switch stays for all of them: Auto ([Auto](#auto)).
 
 #### Auto
 
