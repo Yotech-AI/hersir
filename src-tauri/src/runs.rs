@@ -403,6 +403,10 @@ pub struct Settings {
     pub runs_controllers_fix: Option<String>,
     #[serde(default)]
     pub agents_paused: bool,
+    /// HT-64: Hersir watches the boards: it wakes a project's Coordinator on what happens on its board (`board::tick_all`).
+    /// True by default; false starts no board checks at all.
+    #[serde(default = "default_watch_boards")]
+    pub watch_boards: bool,
     /// Claude Code stops a run once it has spent this much; None = no limit.
     #[serde(default)]
     pub max_run_usd: Option<f64>,
@@ -458,6 +462,15 @@ fn default_tool_calls() -> u32 { DEFAULT_MAX_RUN_TOOL_CALLS }
 fn default_chat_minutes() -> u64 { DEFAULT_MAX_CHAT_MINUTES }
 fn default_chat_tool_calls() -> u32 { DEFAULT_MAX_CHAT_TOOL_CALLS }
 fn default_push_over() -> String { "ssh".into() }
+fn default_watch_boards() -> bool { true }
+
+/// HT-64: Settings → Runs → watch the boards (`Settings::watch_boards`), as saved; true until someone turns it off.
+pub fn watch_boards(st: &AppState) -> bool {
+    settings::get::<bool>(&st.db, WATCH_BOARDS).ok().flatten().unwrap_or(true)
+}
+
+/// The setting `watch_boards` is saved under.
+const WATCH_BOARDS: &str = "watch_boards";
 
 pub fn get_settings(st: &AppState) -> Settings {
     let shots = gizai_core::screenshots::limits(&st.db);
@@ -477,6 +490,7 @@ pub fn get_settings(st: &AppState) -> Settings {
         runs_missing_controllers: crate::run_cpu::missing(st),
         runs_controllers_fix: crate::run_cpu::fix(st),
         agents_paused: settings::get(&st.db, "agents_paused").ok().flatten().unwrap_or(false),
+        watch_boards: watch_boards(st),
         max_run_usd: settings::get(&st.db, "max_run_usd").ok().flatten(),
         max_run_minutes: settings::get(&st.db, "max_run_minutes").ok().flatten().unwrap_or(DEFAULT_MAX_RUN_MINUTES),
         max_run_tool_calls: settings::get(&st.db, "max_run_tool_calls").ok().flatten().unwrap_or(DEFAULT_MAX_RUN_TOOL_CALLS),
@@ -542,6 +556,7 @@ pub fn save_settings(st: &AppState, s: &Settings) -> Result<(), String> {
     settings::set(&st.db, "gh_bin", &gh).map_err(|e| e.to_string())?;
     settings::set(&st.db, "max_concurrent_runs", &s.max_concurrent_runs).map_err(|e| e.to_string())?;
     settings::set(&st.db, "agents_paused", &s.agents_paused).map_err(|e| e.to_string())?;
+    settings::set(&st.db, WATCH_BOARDS, &s.watch_boards).map_err(|e| e.to_string())?;
     settings::set(&st.db, "max_run_usd", &s.max_run_usd).map_err(|e| e.to_string())?;
     settings::set(&st.db, "max_run_minutes", &s.max_run_minutes).map_err(|e| e.to_string())?;
     settings::set(&st.db, "max_run_tool_calls", &s.max_run_tool_calls).map_err(|e| e.to_string())?;

@@ -11,6 +11,10 @@
 //! HT-47: on the heartbeat each project's Coordinator checks its own project's findings (`Finding::project_id`), in its own
 //! thread (`create_run_in`): what it saw is kept on its own check runs, so a finding is new per project, and no Coordinator's
 //! own changes count either.
+//!
+//! HT-64: Hersir looks every minute, and wakes a project's Coordinator once its new findings have settled (`Burst`). A card in
+//! Review counts too while a refused merge holds it (`model::HOLD_MERGE_REFUSED`), and a check's message says which cards
+//! reached Review, Deploy or Done since the Coordinator's last check (`reached`), which alone start no check.
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension};
@@ -212,10 +216,11 @@ pub fn check(db: &Db, cx: &Context) -> Result<Vec<Finding>> {
                     EXISTS (SELECT 1 FROM actors pa WHERE pa.id = t.pinned_actor_id AND pa.kind = 'person'),
                     p.id, p.name, p.test_runs_at_once, t.hold IS NOT NULL AND t.hold_kind IS ?1
              FROM tasks t JOIN workflow_states s ON s.id = t.state_id LEFT JOIN projects p ON p.id = t.project_id
-             WHERE t.deleted_at IS NULL AND s.category IN ('ready','in_progress','testing')
+             WHERE t.deleted_at IS NULL
+               AND (s.category IN ('ready','in_progress','testing') OR (s.category = 'review' AND t.hold IS NOT NULL AND t.hold_kind IS ?2))
                AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status NOT IN ('archived','done','paused')))
              ORDER BY s.sort_key, t.sort_key, t.created_at")?;
-        let cards = st.query_map([crate::model::HOLD_WAITING_FOR_OK], |r| Ok(Card {
+        let cards = st.query_map([crate::model::HOLD_WAITING_FOR_OK, crate::model::HOLD_MERGE_REFUSED], |r| Ok(Card {
             id: r.get(0)?, identifier: r.get(1)?, title: r.get(2)?, column: r.get(3)?, category: r.get(4)?, hold: r.get(5)?,
             hold_reason: r.get(6)?, hold_at: r.get(7)?, created_at: r.get(8)?, run_for_me: runs::commands_of(r.get(9)?), lead: r.get(10)?,
             by_hand: r.get::<_, i64>(11)? != 0, project_id: r.get(12)?, project: r.get(13)?, test_runs_at_once: r.get(14)?,
@@ -638,5 +643,128 @@ pub fn touch(db: &Db, agent_id: &str, at: i64) -> Result<()> {
     db.write(None, |w| {
         w.conn().execute("UPDATE agent_configs SET board_checked_at=?2 WHERE actor_id=?1", rusqlite::params![agent_id, at])?;
         Ok(())
+    })
+}
+
+/// HT-64: a project's board has had no new finding for this long: its Coordinator's check starts.
+pub const QUIET_MS: i64 = 2 * 60_000;
+/// HT-64: …or this long after the first new finding at the latest, also while new ones keep coming.
+pub const LATEST_MS: i64 = 10 * 60_000;
+/// HT-64: the timer's beats are a minute apart give or take a little, so a beat a moment short of `QUIET_MS` or `LATEST_MS`
+/// counts as on time (else a burst would wait a whole minute more).
+const BEAT_SLACK_MS: i64 = 5_000;
+
+/// HT-64: a project's new findings that wait for its Coordinator's check, so that a burst of changes (QA moves one card and
+/// holds another) goes in one check. Hersir keeps one per project while it has new findings (`note`); the check starts once
+/// the project has had no new finding for `QUIET_MS`, or `LATEST_MS` after the first new one at the latest.
+#[derive(Debug, Clone, Default)]
+pub struct Burst {
+    /// When Hersir first saw one of these findings new (Unix ms), and when last a finding became new.
+    first: i64,
+    last: i64,
+    /// The new findings it saw last (`Finding::key` → `Finding::stamp`).
+    seen: HashMap<String, i64>,
+}
+
+impl Burst {
+    /// Notes the project's new findings `new` at `now` (a beat), and says whether its check is due. A finding is new to the burst
+    /// when the burst hasn't seen it yet, or its card changed since; a finding that went away isn't, and the next note forgets it.
+    /// The first note starts the burst: nothing is due then.
+    pub fn note(&mut self, now: i64, new: &[Finding]) -> bool {
+        if self.first == 0 {
+            self.first = now;
+            self.last = now;
+        }
+        if new.iter().any(|f| self.seen.get(&f.key()).is_none_or(|stamp| *stamp < f.stamp)) {
+            self.last = now;
+        }
+        self.seen = new.iter().map(|f| (f.key(), f.stamp)).collect();
+        self.due(now)
+    }
+
+    /// Whether the check is due at `now`: no new finding for `QUIET_MS`, or `LATEST_MS` since the first.
+    pub fn due(&self, now: i64) -> bool {
+        now - self.last + BEAT_SLACK_MS >= QUIET_MS || now - self.first + BEAT_SLACK_MS >= LATEST_MS
+    }
+
+    /// When the burst began (Unix ms).
+    pub fn first(&self) -> i64 {
+        self.first
+    }
+}
+
+/// HT-64: a card of a project that reached Review, Deploy or Done (`reached`). A check's message tells its Coordinator, but
+/// alone it starts no check: it goes along with the next one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reached {
+    pub task_id: String,
+    /// The card's identifier, like HT-55.
+    pub task: String,
+    pub title: String,
+    /// The column it is in now, and its category: review, deploy or done.
+    pub column: String,
+    pub category: String,
+    /// When it moved there (Unix ms).
+    pub at: i64,
+    /// Its pull request is merged.
+    pub merged: bool,
+    /// Its latest QA verdict is qa_pass.
+    pub qa_passed: bool,
+}
+
+impl Reached {
+    /// The card in words, one line: "HT-55 passed QA: waits for your review", "HT-54 merged".
+    pub fn line(&self) -> String {
+        let id = &self.task;
+        match self.category.as_str() {
+            "review" if self.qa_passed => format!("{id} passed QA: waits for your review"),
+            "review" => format!("{id} is in {}: waits for your review", self.column),
+            "deploy" if self.merged => format!("{id} merged: waits in {}", self.column),
+            "done" if self.merged => format!("{id} merged"),
+            "done" => format!("{id} is done"),
+            _ => format!("{id} moved to {}", self.column),
+        }
+    }
+}
+
+/// HT-64: the cards of the project `project_id` that moved into a Review, Deploy or Done column after `since` (Unix ms) and are
+/// there still, the earliest move first. Archived cards are left out.
+pub fn reached(db: &Db, project_id: &str, since: i64) -> Result<Vec<Reached>> {
+    db.read(|c| {
+        // A move is a change of the card's column (`tasks::move_in`: {"column": [from, to]}); its time is its clock's first part.
+        // A card moved after `since` changed after it too, so `updated_at` leaves the others out before any change is read.
+        let mut st = c.prepare(
+            "SELECT t.id, t.identifier, t.title, s.name, s.category, COALESCE(t.pr_state, '') = 'merged',
+                    (SELECT max(CAST(substr(ch.hlc, 1, instr(ch.hlc, '-') - 1) AS INTEGER)) FROM changes ch
+                      WHERE ch.row_id = t.id AND ch.table_name = 'tasks'
+                        AND CASE WHEN json_valid(ch.diff_json) THEN json_extract(ch.diff_json, '$.column[1]') END = s.name),
+                    (SELECT r.outcome FROM runs r WHERE r.task_id = t.id AND r.deleted_at IS NULL AND r.outcome IN ('qa_pass','qa_fail')
+                      ORDER BY r.created_at DESC, r.id DESC LIMIT 1)
+             FROM tasks t JOIN workflow_states s ON s.id = t.state_id
+             WHERE t.project_id = ?1 AND t.deleted_at IS NULL AND s.category IN ('review','deploy','done') AND t.updated_at > ?2")?;
+        let rows = st.query_map(rusqlite::params![project_id, since], |r| Ok((Reached {
+            task_id: r.get(0)?, task: r.get(1)?, title: r.get(2)?, column: r.get(3)?, category: r.get(4)?, at: r.get::<_, Option<i64>>(6)?.unwrap_or(0),
+            merged: r.get::<_, i64>(5)? != 0, qa_passed: false,
+        }, r.get::<_, Option<String>>(7)?)))?;
+        let mut out = vec![];
+        for row in rows {
+            let (mut card, qa) = row?;
+            if card.at > since {
+                card.qa_passed = qa.as_deref() == Some("qa_pass");
+                out.push(card);
+            }
+        }
+        out.sort_by_key(|r| r.at);
+        Ok(out)
+    })
+}
+
+/// HT-64: when the agent's last finished check started (its latest succeeded `board_check` run, as `seen`); None before its
+/// first.
+pub fn last_check_at(db: &Db, agent_id: &str) -> Result<Option<i64>> {
+    db.read(|c| {
+        Ok(c.query_row("SELECT created_at FROM runs WHERE agent_actor_id=?1 AND trigger='board_check' AND status='succeeded'
+                        ORDER BY created_at DESC, rowid DESC LIMIT 1", [agent_id], |r| r.get(0)).optional()?)
     })
 }

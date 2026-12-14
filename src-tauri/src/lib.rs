@@ -939,9 +939,10 @@ pub fn run(background: bool) {
                     }
                 });
             }
-            // Once a minute the agents take cards that had to wait (the run limit was full, Gizai just started), and the
-            // board is checked when the Chief's interval has passed; only new findings start a project's Coordinator on it
-            // (HT-47). The cards start on their own (GA-191): the board check doesn't wait for a card's fetch and install.
+            // Once a minute the agents take cards that had to wait (the run limit was full, Gizai just started), and Hersir
+            // looks at the boards (HT-64: every minute, in code); only new findings wake a project's Coordinator, once they
+            // have settled (HT-47, HT-64). The cards start on their own (GA-191): the board check doesn't wait for a card's
+            // fetch and install.
             tauri::async_runtime::spawn(async move {
                 let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
                 loop {

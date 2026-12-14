@@ -413,6 +413,9 @@ export type FileDiff = {
 };
 export type LiveRun = { runId: string; taskId: string; agentId: string };
 export type Settings = { claudeBin?: string | null; dataDir: string; maxConcurrentRuns: number; agentsPaused: boolean; maxRunUsd?: number | null; maxRunMinutes: number; maxRunToolCalls: number;
+  /** HT-64: Hersir watches the boards. True (the default): it wakes the projects' Coordinators on what happens on their
+   *  boards. False: no board checks at all. */
+  watchBoards: boolean;
   /** Settings → Runs → Memory for agent runs (GA-202), in GB: all agent runs together, half of the computer's memory
    *  until set. Read-only next to it: the computer's memory in GB (0 when the system doesn't say), and whether the system
    *  enforces the limit (Linux with a systemd user session; elsewhere Gizai only waits for free memory before a run). */

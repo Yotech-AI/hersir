@@ -1,9 +1,13 @@
-//! The board check on the Chief's heartbeat. Once a minute (`lib.rs`), when its interval has passed, Gizai looks
-//! at the board in code (`gizai_core::board::check`); only findings not seen yet start the model. Nothing new: nothing starts
-//! and nothing is spent. HT-47: per project, by its Coordinator: a project whose Coordinator hasn't seen one of its findings yet
-//! gets a check in that Coordinator's own thread (`chat::start_check`), which posts in the main chat only when it did something
-//! or asked you something. The Chief's own chat turns run no check.
-use gizai_core::board::{self as core_board, Context, Finding};
+//! The board check. HT-64: Hersir watches the boards itself: once a minute (`lib.rs`) it looks at them in code
+//! (`gizai_core::board::check`, no model), and wakes only the project's Coordinator when something happens there. Nothing new:
+//! nothing starts and nothing is spent. HT-47: per project, by its Coordinator: a project whose Coordinator hasn't seen one of
+//! its findings yet gets a check in that Coordinator's own thread (`chat::start_check`), which posts in the main chat only when it
+//! did something or asked you something. HT-64: once the project's new findings have settled (`core_board::Burst`), so a burst
+//! of changes goes in one check. Settings → Runs → watch the boards (`runs::watch_boards`) off: no checks at all. The Chief's
+//! own chat turns run no check, and the Chief's board check interval (`board_check_minutes`) isn't read any more.
+use std::collections::HashSet;
+
+use gizai_core::board::{self as core_board, Context, Finding, Reached};
 use gizai_core::model::Project;
 use gizai_core::{coordinator, ids, projects, settings, team};
 use serde_json::{Value, json};
@@ -84,17 +88,47 @@ pub fn check_json(st: &AppState) -> Result<Value, String> {
     Ok(v)
 }
 
-/// The check run's message: the new findings, how many it saw before, and the free slots.
-pub fn check_prompt(st: &AppState, all: &[Finding], new: &[Finding]) -> String {
+/// The check run's message of the Coordinator `agent_id` of the project `project_id`. HT-64: it starts with what happened since
+/// that Coordinator's last check, one line per card in words (`happened`): its new findings, and the cards that reached Review,
+/// Deploy or Done (`core_board::reached`). Then the new findings in full, how many it saw before, and the free slots.
+pub fn check_prompt(st: &AppState, agent_id: &str, project_id: &str, all: &[Finding], new: &[Finding]) -> String {
+    let now = ids::now_ms();
+    let last = core_board::last_check_at(&st.db, agent_id).ok().flatten();
+    let reached = core_board::reached(&st.db, project_id, last.unwrap_or(now - FIRST_LOOK_BACK_MS)).unwrap_or_default();
+    let heading = match last {
+        Some(at) => format!("What happened since your last check ({}):", when(at)),
+        None => "What happened in the last 24 hours (your first check):".to_string(),
+    };
+    let lines: Vec<String> = happened(new, &reached).into_iter().map(|l| format!("- {l}")).collect();
     let new_json: Vec<Value> = new.iter().map(finding_json).collect();
     format!(
-        "Board check, {now}. {n} new finding(s) since your last check, to handle by your rules:\n\n```json\n{new}\n```\n\n\
+        "Board check, {now}. {heading}\n\n{lines}\n\n\
+         {n} new finding(s) since your last check, to handle by your rules:\n\n```json\n{new}\n```\n\n\
          {seen} other finding(s) you saw before are unchanged (check_board lists everything).\n\n\
          The free slots now (never start more runs than these allow):\n\n```json\n{slots}\n```",
-        now = when(ids::now_ms()), n = new.len(), new = serde_json::to_string_pretty(&new_json).unwrap_or_default(),
+        now = when(now), lines = lines.join("\n"), n = new.len(), new = serde_json::to_string_pretty(&new_json).unwrap_or_default(),
         seen = all.len() - new.len(), slots = serde_json::to_string_pretty(&slots_json(st)).unwrap_or_default(),
     )
 }
+
+/// HT-64: what happened since the Coordinator's last check, one line per card, in words: each new finding ("HT-12 (Review): On
+/// hold (merge_conflict): …"), then each card that reached Review, Deploy or Done and has no new finding ("HT-55 passed QA:
+/// waits for your review", "HT-54 merged"). At most `HAPPENED_LINES`, then how many more.
+pub fn happened(new: &[Finding], reached: &[Reached]) -> Vec<String> {
+    let mut lines: Vec<String> = new.iter().map(|f| format!("{} ({}): {}", f.task, f.column, f.reason)).collect();
+    lines.extend(reached.iter().filter(|r| !new.iter().any(|f| f.task_id == r.task_id)).map(Reached::line));
+    if lines.len() > HAPPENED_LINES {
+        let more = lines.len() - HAPPENED_LINES;
+        lines.truncate(HAPPENED_LINES);
+        lines.push(format!("and {more} more"));
+    }
+    lines
+}
+
+/// HT-64: the most cards a check's message names in what happened (`happened`).
+const HAPPENED_LINES: usize = 30;
+/// HT-64: a Coordinator's first check tells the cards that reached Review, Deploy or Done in this long before it.
+const FIRST_LOOK_BACK_MS: i64 = 24 * 60 * 60_000;
 
 
 /// HT-47: the line a project's board check shows in its Coordinator's thread, as Hersir's request there (HT-48's Projects tab
@@ -111,9 +145,13 @@ pub fn check_request(project_key: &str, new: &[Finding]) -> String {
 /// HT-47: the most cards a board check's request names (`check_request`).
 const REQUEST_CARDS: usize = 8;
 
-/// Why no check may run now, for any project: agents are paused in Settings, or Hersir is quitting. HT-47: a Coordinator that is
-/// paused or over its budget, and a project whose check still runs, are skipped one by one (`check_project`).
+/// Why no check may run now, for any project: watching the boards is off in Settings (HT-64), agents are paused in Settings, or
+/// Hersir is quitting. HT-47: a Coordinator that is paused or over its budget, and a project whose check still runs, are skipped
+/// one by one (`check_project`).
 fn blocked(st: &AppState) -> Option<String> {
+    if !crate::runs::watch_boards(st) {
+        return Some("watching the boards is off in Settings".into());
+    }
     if settings::get::<bool>(&st.db, "agents_paused").ok().flatten().unwrap_or(false) {
         return Some("agents are paused in Settings".into());
     }
@@ -123,10 +161,11 @@ fn blocked(st: &AppState) -> Option<String> {
     None
 }
 
-/// One beat (`tick_all`): when the Chief's board check is on (`board_check_minutes`, HT-49 moves it), not paused after failures from before
-/// HT-47, and its interval has passed, Gizai looks at the board. HT-47: per project, its findings go to its Coordinator: a
-/// project with findings its Coordinator hasn't seen yet (or whose card changed since) gets one check, in that Coordinator's
-/// own thread (`chat::start_check`); a project with nothing new gets none, and costs nothing. Returns the handles of the checks
+/// One beat (`tick_all`), once a minute (HT-64: always, no longer on the Chief's interval). Hersir looks at the boards in code.
+/// HT-47: per project, its findings go to its Coordinator: a project with findings its Coordinator hasn't seen yet (or whose card
+/// changed since) gets one check, in that Coordinator's own thread (`chat::start_check`); a project with nothing new gets none,
+/// and costs nothing. HT-64: the check starts once the project has had no new finding for two minutes, or ten minutes after the
+/// first new one at the latest (`core_board::Burst`), so a burst of changes goes in one check. Returns the handles of the checks
 /// that started, one per project, in the projects' order. The look at the board reads the database (and finding the CLI can
 /// start your login shell), so it runs on a thread that may wait, not on the async runtime's (GA-191).
 pub async fn tick_all(st: &AppState, now: i64) -> Vec<tokio::task::JoinHandle<CheckSummary>> {
@@ -141,15 +180,11 @@ pub async fn tick(st: &AppState, now: i64) -> Option<tokio::task::JoinHandle<Che
 }
 
 fn tick_now(st: &AppState, now: i64) -> Vec<tokio::task::JoinHandle<CheckSummary>> {
-    let Some(chief) = team::chat_agent(&st.db).ok().flatten() else { return vec![] };
-    let Some(every) = chief.board_check_minutes.filter(|m| *m > 0).map(|m| m * 60_000) else { return vec![] };
-    if chief.board_check_paused.is_some() || matches!(chief.board_checked_at, Some(last) if now - last < every) {
-        return vec![];
-    }
     if blocked(st).is_some() {
+        // Nothing waits meanwhile: once checks may run again, what is new then starts its own burst.
+        st.chat.bursts.lock().unwrap().clear();
         return vec![];
     }
-    let _ = core_board::touch(&st.db, &chief.actor_id, now);
     let all = match findings(st, now) {
         Ok(f) => f,
         Err(e) => {
@@ -158,27 +193,37 @@ fn tick_now(st: &AppState, now: i64) -> Vec<tokio::task::JoinHandle<CheckSummary
         }
     };
     let mut started = vec![];
+    let mut with_findings = HashSet::new();
     // In the projects' order; a card in no project has no Coordinator to check it.
     for project in projects::list(&st.db).unwrap_or_default() {
         let mine: Vec<Finding> = all.iter().filter(|f| f.project_id.as_deref() == Some(project.id.as_str())).cloned().collect();
         if mine.is_empty() {
             continue;
         }
-        match check_project(st, &project, &mine) {
+        with_findings.insert(project.id.clone());
+        match check_project(st, &project, &mine, now) {
             Ok(Some(h)) => started.push(h),
             Ok(None) => {}
             Err(e) => eprintln!("hersir: {}'s board check couldn't start: {e}", project.key),
         }
     }
+    // HT-64: a project with no finding left has nothing waiting
+    st.chat.bursts.lock().unwrap().retain(|p, _| with_findings.contains(p));
     started
 }
 
 /// HT-47: the board check of `project` with its findings `mine`, when its Coordinator hasn't seen one of them yet (or its card
-/// changed since): it starts in the Coordinator's own thread (`chat::start_check`). None, and nothing spent, when there is
-/// nothing new, or when it can't run now: the Coordinator is paused or over its budget, its checks paused after three failures
-/// in a row (until it is changed or resumed), or its check from before, or a turn in its thread, still runs. Its findings stay
-/// new then, so the next beat offers them again. A project without a Coordinator gets one first.
-fn check_project(st: &AppState, project: &Project, mine: &[Finding]) -> Result<Option<tokio::task::JoinHandle<CheckSummary>>, String> {
+/// changed since): it starts in the Coordinator's own thread (`chat::start_check`). HT-64: once its new findings have settled
+/// (`core_board::Burst::note`, at the beat `now`): until then they wait. None, and nothing spent, when there is nothing new, when
+/// they wait, or when it can't run now: the Coordinator is paused or over its budget, its checks paused after three failures in
+/// a row (until it is changed or resumed), or its check from before, or a turn in its thread, still runs. Its findings stay new
+/// then, so a later beat offers them again; what came while its check ran starts a burst of its own once that check ended. A
+/// project without a Coordinator gets one first.
+fn check_project(st: &AppState, project: &Project, mine: &[Finding], now: i64)
+    -> Result<Option<tokio::task::JoinHandle<CheckSummary>>, String> {
+    if chat::checking_project(st, &project.id) {
+        return Ok(None);
+    }
     let agent = match crate::coordinator::of(st, &project.id)? {
         Some(a) => a,
         None => {
@@ -186,18 +231,25 @@ fn check_project(st: &AppState, project: &Project, mine: &[Finding]) -> Result<O
             crate::coordinator::of(st, &project.id)?.ok_or_else(|| format!("{} has no Coordinator", project.key))?
         }
     };
-    if agent.board_check_paused.is_some() || chat::checking_project(st, &project.id) || chat::ready(st, agent.clone()).is_err() {
+    let new = core_board::new_findings(&st.db, &agent.actor_id, mine).map_err(|e| e.to_string())?;
+    let due = {
+        let mut bursts = st.chat.bursts.lock().unwrap();
+        if new.is_empty() {
+            bursts.remove(&project.id);
+            return Ok(None);
+        }
+        bursts.entry(project.id.clone()).or_default().note(now, &new)
+    };
+    if !due || agent.board_check_paused.is_some() || chat::ready(st, agent.clone()).is_err() {
         return Ok(None);
     }
     if let Some(thread) = coordinator::thread_id(&st.db, &project.id).map_err(|e| e.to_string())?
         && chat::answering(st, &thread) {
         return Ok(None);
     }
-    let new = core_board::new_findings(&st.db, &agent.actor_id, mine).map_err(|e| e.to_string())?;
-    if new.is_empty() {
-        return Ok(None);
-    }
-    let prompt = check_prompt(st, mine, &new);
+    let prompt = check_prompt(st, &agent.actor_id, &project.id, mine, &new);
     let request = check_request(&project.key, &new);
-    chat::start_check(st, project, prompt, request, core_board::seen_of(mine)).map(Some)
+    let started = chat::start_check(st, project, prompt, request, core_board::seen_of(mine))?;
+    st.chat.bursts.lock().unwrap().remove(&project.id);
+    Ok(Some(started))
 }
