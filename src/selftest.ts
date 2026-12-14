@@ -7164,7 +7164,9 @@ export async function coordinatorsProbe() {
   const heads = () => [...document.querySelectorAll<HTMLElement>(".chat-main .coord-head")];
   const coordGroups = () => [...document.querySelectorAll<HTMLElement>(".chat-main .chat-group.coordinator")];
   const toolRowsInCoordGroups = () => coordGroups().reduce((n, g) => n + g.querySelectorAll(".tool-card").length, 0);
-  const workingLines = () => textsOf(".chat-main .coord-working");
+  // the line's own words, without Hersir's mark (an svg whose title is "Hersir", hidden from screen readers)
+  const workingLines = () => [...document.querySelectorAll(".chat-main .coord-working")]
+    .map((e) => [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join("").trim());
   const kadeBlock = () => q('.pj-block[aria-label="Kade portal"]');
   const kadeLine = () => textOf(kadeBlock()?.querySelector(".pj-coord .what"));
   const mainMsgs = () => document.querySelectorAll(".chat-main .chat-msg").length;
