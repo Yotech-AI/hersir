@@ -10,7 +10,7 @@ html, body, #root { height: 100%; margin: 0; }
   height: 100vh; padding: var(--island-gap); overflow: hidden;
   background: radial-gradient(ellipse 60% 75% at 0 0, var(--canvas-glow) 45%, transparent), linear-gradient(180deg, var(--canvas-from), var(--canvas-to)); }
 /* The glass (GA-292; design/islands/README.md → The glass): html.glass while it is on (lib/glass.ts). The window is
-   see-through and the system blurs the desktop behind it; the page paints the same gradient at 92% in dark and 86% in
+   see-through and the system blurs the desktop behind it; the page paints the same gradient at 92% in dark and 94% in
    light (glass-from, glass-to, glass-glow). The body paints it, so the window is tinted from its first paint, before the
    app is drawn, and .app paints nothing over it. No blur in CSS: backdrop-filter can't reach the desktop behind a window.
    The islands and what floats keep their solid fills. */

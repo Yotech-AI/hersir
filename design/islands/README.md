@@ -13,10 +13,10 @@ holds and does stays as it is: only how it is laid out and drawn changes.
    `bg` follows it (`bg` = `island`), so code, terminals and everything drawn on bg sit on the island.
 2. **The background is lighter** than round 2's in dark: `canvas-from` `#26282e`, `canvas-to` `#222b31`, `canvas-glow`
    `#2b3946`: a step of 1.18 from the islands, as round 2's step was from bg.
-3. **The background is glass**: the gradient, partly transparent (92% in dark, 86% in light), over the desktop, which the
-   system blurs. One shared component, `Islands/Window background`, holds a wallpaper (a stand-in for the desktop) and the
-   glass; every frame uses it. The look frames show the glass over a dark and a light wallpaper in both themes. See
-   [The glass](#the-glass).
+3. **The background is glass**: the gradient, partly transparent (92% in dark, 86% in light; 94% in light since HT-37),
+   over the desktop, which the system blurs. One shared component, `Islands/Window background`, holds a wallpaper (a
+   stand-in for the desktop) and the glass; every frame uses it. The look frames show the glass over a dark and a light
+   wallpaper in both themes. See [The glass](#the-glass).
 4. **Light** has the same glass; the islands stay white, the background a soft grey a step below them.
 5. **What sits on an island steps up from `#181a1c`**: raised, hover, selected, float and the lines are lifted, inputs move
    from bg to raised, and text-3 is lifted so it keeps AA on the island, on raised and on float. See
@@ -150,9 +150,9 @@ and `bubble` (`#2a2c32` / `#eef0f4`, your message in the chat), which are not is
 | `canvas-from` | `#26282e` | `#ebedf1` | The gradient at the window's top: the glass's tint, and with no glass the background itself. |
 | `canvas-to` | `#222b31` | `#e2ecf1` | The gradient at the window's bottom edge (the light of the mountains, hue 237°). |
 | `canvas-glow` | `#2b3946` | `#dce9f4` | The glow from the top left, fading to transparent: Hersir's cool blue, low in chroma. |
-| `glass-from` | `rgba(38, 40, 46, 0.92)` | `rgba(235, 237, 241, 0.86)` | `canvas-from` as glass. |
-| `glass-to` | `rgba(34, 43, 49, 0.92)` | `rgba(226, 236, 241, 0.86)` | `canvas-to` as glass. |
-| `glass-glow` | `rgba(43, 57, 70, 0.92)` | `rgba(220, 233, 244, 0.86)` | `canvas-glow` as glass. |
+| `glass-from` | `rgba(38, 40, 46, 0.92)` | `rgba(235, 237, 241, 0.94)` | `canvas-from` as glass. |
+| `glass-to` | `rgba(34, 43, 49, 0.92)` | `rgba(226, 236, 241, 0.94)` | `canvas-to` as glass. |
+| `glass-glow` | `rgba(43, 57, 70, 0.92)` | `rgba(220, 233, 244, 0.94)` | `canvas-glow` as glass. |
 | `canvas-hover` | `rgba(255, 255, 255, 0.07)` | `rgba(20, 22, 27, 0.07)` | Hover fill of a button on the background (the closed sidebar's toolbar, the top bars' buttons). |
 | `float` | `#22242a` | `#ffffff` | What floats over the islands: menus, popovers, the palette, tooltips, drawers, toasts, the chip's hover card. Takes `overlay`'s place. |
 | `raised` | `#24262b` | `#ffffff` | Cards, panels, the text box; and now inputs (`.input`, `.select`, `.textarea`), `.seg`, `.kbd`, `.md-editor`, `.ed-goto`, `.agent-chip`. |
@@ -186,7 +186,8 @@ selected row 4.38 / 3.97, a hint as before. Steps up from the island: sunk 1.08,
 bubble 1.23, selected 1.32, line 1.31, line-2 1.74; the background 1.17, the glow 1.46. In dark `raised` is now a hair
 lighter than `float` (1.03), which kept its value. Light, on the island `#fcfcfd`: text 16.26, text-2 6.07, text-3
 5.52, accent 6.69, live 4.88, needs 5.41, danger 5.77, success 5.09. The syntax and diff colours keep 4.5:1 on bg and
-raised in both themes, unchanged. Round 3's figures follow.
+raised in both themes, unchanged. The figures below for the island and its steps are round 3's; those for the glass, the
+islands' edge and the opaque fallback are HT-37's, with the light glass at 94%.
 
 - **On the island `#181a1c`** (dark): text 14.94, text-2 7.34, **text-3 5.32**, accent 6.27, live 9.35, needs 8.49,
   danger 6.07. On raised: text-3 4.92. On float: text-3 4.73, text-2 6.53, live 8.31. On side: text-3 5.56. On a hovered
@@ -194,14 +195,16 @@ raised in both themes, unchanged. Round 3's figures follow.
   Light is unchanged: on white text-3 5.65.
 - **Steps up from the island** (dark): raised 1.08, float 1.13, hover 1.23, selected 1.34, line 1.40, line-2 1.76; hover
   on float 1.10. The background (opaque) 1.18, the glow 1.48.
-- **The glass, the worst case.** Dark glass over white (the lightest a wallpaper gets): text-2 4.86 at the top, 4.73 at
-  the bottom, 4.97 in the glow; text 9.88; the focus ring 5.14; text-3 3.04 (2.96 at the bottom), so on the background faint text
-  and icons are text-2. Light glass over black: text-2 5.09, 4.97, 6.40 in the glow; text 11.25; the focus ring 3.58; text-3 3.51 (3.43 at
-  the bottom), so text-2 there too. The Chief's chip ('working' in live) and the Inbox count (needs on needs-soft) sit on `island`: 9.35
-  and 6.80 in dark, 5.01 and 5.00 in light, over any wallpaper. Without that, light's live would be 3.11.
-- **The islands keep their edge on any wallpaper**: dark glass over black 1.14 from the islands (over white 1.51); light
-  glass over white 1.14 from the white islands.
-- **The opaque fallback**: dark text-2 6.20 (4.97 in the glow); light text-2 6.99 (6.64 in the glow).
+- **The glass, the worst case.** Dark glass over white (the lightest a wallpaper gets): text-2 4.94 at the top, 4.82 at
+  the bottom, 5.06 in the glow; text 9.48; the focus ring 6.29; text-3 3.51 (3.43 at the bottom), so on the background
+  faint text and icons are text-2. Light glass over black: text-2 4.65, 4.55, 5.01 in the glow; text 12.47; the focus
+  ring 6.01; text-3 4.23 (4.13 at the bottom), so text-2 there too. At round 3's 86% light text-2 `#5b616d` would be
+  3.86 and 3.78, so HT-37 raised the light glass to 94%, the least whole step that keeps 4.5 (93% gives 4.45 at the
+  bottom). The Chief's chip ('working' in live) and the Inbox count (needs on needs-soft) sit on `island`: 9.23 and 5.80
+  in dark, 4.88 and 4.85 in light, over any wallpaper. Without that, light's live would be 3.74.
+- **The islands keep their edge on any wallpaper**: dark glass over black 1.12 from the islands (over white 1.50); light
+  glass over white 1.13 from the islands.
+- **The opaque fallback**: dark text-2 6.32 (5.07 in the glow); light text-2 5.31 (5.04 in the glow).
 
 ## The look
 
@@ -210,9 +213,10 @@ raised in both themes, unchanged. Round 3's figures follow.
 The window is glass, like Apple's frosted glass: the background is the gradient, partly transparent, over the desktop,
 which the system blurs and Hersir tints. The islands stay solid.
 
-- **Opacity**: the tint is **92% in dark** and **86% in light** (`glass-from`, `glass-to`, `glass-glow`). That is the
-  least that keeps the top bars and the closed sidebar's toolbar at AA in the worst case (dark glass over a white
-  wallpaper, light glass over a black one; [Contrast](#contrast-wcag-2)). So the desktop shows as a soft wash of its
+- **Opacity**: the tint is **92% in dark** and **94% in light** (`glass-from`, `glass-to`, `glass-glow`; light was 86%
+  until HT-37's lighter text-2 needed more). That is the least that keeps the top bars and the closed sidebar's toolbar
+  at AA in the worst case (dark glass over a white wallpaper, light glass over a black one;
+  [Contrast](#contrast-wcag-2)). So the desktop shows as a soft wash of its
   colours: clearest where a wallpaper is far from the theme (a light wallpaper behind dark Hersir).
 - **Blur**: Figma draws it with a background blur of **40** (`island/glass-blur`) in both themes. In the app the blur is
   the system's own (below); Hersir sets no blur in CSS: `backdrop-filter` can't reach the desktop behind a window.
@@ -240,7 +244,7 @@ html.glass .app {
   the window is made), with `"macOSPrivateApi": true` under `app` for macOS. The page's own background is transparent
   while the glass is on (`html.glass`), and the gradient above paints the tint.
 - **macOS: vibrancy.** `Window::set_effects` (Tauri 2's window effects) with the material `underWindowBackground`, state
-  `followsWindowActiveState`. The tint at 92% / 86% goes over it.
+  `followsWindowActiveState`. The tint at 92% / 94% goes over it.
 - **Windows 11: Mica** (`Effect::Mica`, dark or light with the theme). Mica shows the desktop's wallpaper, blurred, which
   is the look drawn; it costs little and is Microsoft's choice for a long-lived window. **Acrylic** (`Effect::Acrylic`)
   also shows the windows behind, but costs more and lags while a window is dragged on some machines: not the default. On
