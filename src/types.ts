@@ -1012,8 +1012,12 @@ export type PullRow = {
 /** HT-12: one entry of `waiting()`, a block under "Waiting for you" at the end of the main chat. `id` says what it is: a
  *  Chief item's message id (question, approval), `call:<pending action id>` for a call that waits for Approve, and
  *  `<kind>:<card id>` for a card's entry (run_for_me, hold, review, deploy). `card.id` is the card's identifier ("SITE-44").
- *  `permission` is filled by HT-17 and HT-19. */
+ *  `permission` is filled by HT-17 and HT-19: HT-19's, an agent run's question whether a tool may run, is
+ *  `permission:<run id>:<request id>`, titled "Backend Agent asks to run a command" (with `commands`) or "QA Agent asks to
+ *  use Write" (with `text`), and answered with `answerPermission`. */
 export type WaitingKind = "question" | "approval" | "permission" | "run_for_me" | "hold" | "review" | "deploy";
+/** HT-19: an answer to an agent run's question: Allow, Always allow or Deny. */
+export type PermissionAnswer = "allow" | "always" | "deny";
 export type Waiting = {
   id: string;
   kind: WaitingKind;

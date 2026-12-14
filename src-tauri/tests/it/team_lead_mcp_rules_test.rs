@@ -784,8 +784,9 @@ async fn memory_writes_in_a_chat_that_used_an_outside_tool_are_refused_also_in_t
 }
 
 /// A board check uses no tool from outside Gizai, so `call_check` needs no mark. Even with the Team Lead's own MCP
-/// server and web tools on (its chat answers get them), a check's Claude Code gets only Gizai's server (and no other MCP
-/// config: --strict-mcp-config), only Read, Glob and Grep, and only Gizai's tools allowed.
+/// server and web tools on, a check's Claude Code gets only Gizai's server in its MCP config and only Gizai's tools
+/// allowed. HT-17: the chat answer, too, gets only Hersir's server from Hersir, and neither names tools: both run on your
+/// CLI's own setup.
 #[tokio::test]
 async fn a_board_check_gets_no_tool_from_outside_gizai_even_with_the_team_leads_own_on() {
     let t = setup();
@@ -811,12 +812,13 @@ async fn a_board_check_gets_no_tool_from_outside_gizai_even_with_the_team_leads_
         let Some(at) = argv.iter().position(|a| a == flag) else { return vec![] };
         argv[at + 1..].iter().take_while(|a| !a.starts_with("--")).cloned().collect()
     };
-    // the Team Lead's chat answer gets them
+    // HT-17: the Team Lead's chat answer runs on your CLI's own setup: Hersir puts only its own server in the MCP config
+    // and names no tools (your settings give it theirs)
     let (_, s) = turn(&st, None, "What does Otus say about the release?").await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let chat_call = last_call();
-    assert!(chat_call["config"].get("otus").is_some(), "the chat answer gets the Team Lead's Otus: {chat_call}");
-    assert_eq!(values(&argv(&chat_call), "--tools"), ["Read,Glob,Grep,WebSearch,WebFetch"], "{chat_call}");
+    assert_eq!(chat_call["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hersir"], "{chat_call}");
+    assert!(values(&argv(&chat_call), "--tools").is_empty(), "{chat_call}");
 
     // its board check doesn't
     let team_id = team::list(&st.db).unwrap()[0].id.clone();
@@ -832,9 +834,10 @@ async fn a_board_check_gets_no_tool_from_outside_gizai_even_with_the_team_leads_
     let check_argv = argv(&check);
     assert!(check["prompt"].as_str().unwrap().contains("Export invoices"), "this is the board check's call: {check}");
     assert_eq!(check["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hersir"], "only Hersir's server, hersir (GA-433): {check}");
-    assert!(check_argv.contains(&"--strict-mcp-config".to_string()), "{check_argv:?}");
+    // HT-17: on your CLI's own setup too: no --strict-mcp-config and no --tools, and what it asks is denied at once
+    assert!(!check_argv.contains(&"--strict-mcp-config".to_string()), "{check_argv:?}");
     assert_eq!(check_argv.iter().filter(|a| *a == "--mcp-config").count(), 1, "{check_argv:?}");
-    assert_eq!(values(&check_argv, "--tools"), ["Read,Glob,Grep"], "{check_argv:?}");
+    assert!(values(&check_argv, "--tools").is_empty(), "{check_argv:?}");
     assert_eq!(values(&check_argv, "--allowedTools"), ["mcp__hersir"], "{check_argv:?}");
     // nothing else names an outside tool or server (the system prompt's text aside)
     let sys = check_argv.iter().position(|a| a == "--append-system-prompt").map(|i| i + 1);

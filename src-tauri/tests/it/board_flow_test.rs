@@ -131,10 +131,11 @@ async fn a_beat_with_new_findings_starts_one_check_run_and_a_beat_with_nothing_n
     // GA-255: a lead with a name of its own is that name, the Chief
     assert!(sys.starts_with("You are Team Lead, the Chief in Hersir: ") && !sys.contains("the Team Lead in Hersir"), "{sys}");
     assert!(argv.contains(&"--session-id".to_string()) && !argv.contains(&"--resume".to_string()), "{argv:?}");
-    let tools_flag = &argv[argv.iter().position(|a| a == "--tools").expect("a --tools flag") + 1];
-    for tool in ["Read", "Glob", "Grep"] {
-        assert!(tools_flag.contains(tool), "{tools_flag}");
+    // HT-17: on your CLI's own setup: no --tools, no permission mode, and its questions are denied at once
+    for f in ["--tools", "--permission-mode", "--restricted", "--strict-mcp-config"] {
+        assert!(!argv.contains(&f.to_string()), "HT-17: {f}: {argv:?}");
     }
+    assert!(argv.windows(2).any(|w| w[0] == "--permission-prompt-tool" && w[1] == "stdio"), "{argv:?}");
     let n_calls = t.calls().len();
 
     // nothing new on the next beats: nothing starts and nothing is spent
@@ -491,6 +492,11 @@ async fn a_board_check_reads_the_leads_copies_of_the_code_and_its_own_folders_ne
     let real = |p: &Path| p.canonicalize().unwrap().display().to_string();
     assert_eq!(dirs, [&copy.display().to_string(), &real(&shared), &real(&out)], "its copy first, then its folders that are there");
     assert!(!argv.contains(&repo.display().to_string()) && !argv.contains(&real(&repo)), "never the linked folder: {argv:?}");
-    let tools_flag = &argv[argv.iter().position(|a| a == "--tools").unwrap() + 1];
-    assert_eq!(tools_flag, "Read,Glob,Grep", "no tool that writes, so a read and change folder is only read");
+    // HT-17: on your CLI's own setup it has no --tools: Claude Code refuses Edit and Write in each folder it reads, the
+    // read and change one too
+    assert!(!argv.contains(&"--tools".to_string()), "{argv:?}");
+    let refused = argv.iter().find_map(|a| a.strip_prefix("--disallowedTools=")).unwrap_or_else(|| panic!("{argv:?}"));
+    let rules: Vec<String> = [copy.display().to_string(), real(&shared), real(&out)].iter()
+        .flat_map(|p| ["Edit", "Write"].map(|t| format!("{t}(/{p}/**)"))).collect();
+    assert_eq!(refused.split(',').collect::<Vec<_>>(), rules, "only read: {argv:?}");
 }

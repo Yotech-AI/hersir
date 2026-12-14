@@ -10,7 +10,8 @@
 //! - A tool the turn has still marks the chat (Ask), also after a refused one in the same answer; a chat marked before keeps
 //!   its mark, and a new chat starts unmarked.
 //! Chat turns run a fake Claude Code (never the real one, `fake-claude-chat-outside.py` with REFUSED and UNLISTED) that
-//! starts the real gizai-mcp shim.
+//! starts the real gizai-mcp shim. HT-17: a chat turn runs on your CLI's own setup, without --tools and with only Hersir's
+//! server in its config, so what it has beside Read, Glob, Grep and Hersir's tools is what the init line lists.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -325,8 +326,9 @@ async fn webfetch_with_web_on_and_a_tool_of_a_server_in_the_turn_still_mark_the_
     let _server = mcp::start(&t.st).unwrap();
     t.servers(vec![on(&t.otus, false)]);
     t.web_on_ask();
-    // UNLISTED: the init line doesn't name them, so the turn has them by --tools and its MCP config alone
-    let thread = t.turn(None, r#"REFUSED=Bash OUTSIDE UNLISTED OUTSIDE_TOOL=WebFetch Look it up. CALL comment_on_task {"task": "KADE-1", "body_md": "From the web."}"#).await;
+    // HT-17: on your CLI's own setup Hersir names no tools (no --tools, only its own server in the MCP config): the turn
+    // has WebFetch and Otus's tool because Claude Code's init line lists them, as it lists every tool your setup gives it
+    let thread = t.turn(None, r#"REFUSED=Bash OUTSIDEOUTSIDE_TOOL=WebFetch Look it up. CALL comment_on_task {"task": "KADE-1", "body_md": "From the web."}"#).await;
     assert_eq!(t.tool_names(&thread), ["Bash", "WebFetch", "mcp__hersir__comment_on_task"]);
     assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", "WebFetch")));
     assert_eq!(app_chat::used_outside(&t.st, &thread).as_deref(), Some("WebFetch"), "marked by WebFetch, not by Bash");
@@ -334,7 +336,7 @@ async fn webfetch_with_web_on_and_a_tool_of_a_server_in_the_turn_still_mark_the_
                                            waits for your Approve."]);
     assert_eq!(pending::list(&t.st, &thread).unwrap().len(), 1);
 
-    let thread = t.turn(None, r#"REFUSED=Edit,mcp__linear__list_issues OUTSIDE UNLISTED Read Otus. CALL comment_on_task {"task": "KADE-1", "body_md": "From Otus."}"#).await;
+    let thread = t.turn(None, r#"REFUSED=Edit,mcp__linear__list_issues OUTSIDERead Otus. CALL comment_on_task {"task": "KADE-1", "body_md": "From Otus."}"#).await;
     assert_eq!(t.tool_names(&thread), ["Edit", "mcp__linear__list_issues", "mcp__otus__search", "mcp__hersir__comment_on_task"]);
     assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", "mcp__otus__search")));
     assert_eq!(app_chat::used_outside(&t.st, &thread).as_deref(), Some("mcp__otus__search"));
@@ -342,7 +344,7 @@ async fn webfetch_with_web_on_and_a_tool_of_a_server_in_the_turn_still_mark_the_
                                            here waits for your Approve."]);
 
     // a move to an Auto column after them waits on hold, as GA-101 has it
-    let thread = t.turn(None, r#"REFUSED=Bash OUTSIDE UNLISTED Read Otus. CALL move_task {"task": "KADE-2", "column": "To do"}"#).await;
+    let thread = t.turn(None, r#"REFUSED=Bash OUTSIDERead Otus. CALL move_task {"task": "KADE-2", "column": "To do"}"#).await;
     let last = t.last_tool(&thread);
     assert!(!last.1 && last.2.contains("on_hold"), "{last:?}");
     let v2 = t.task("KADE-2").await;
@@ -373,7 +375,7 @@ async fn a_chat_marked_before_keeps_its_mark_after_a_refused_tool_and_a_new_chat
     let t = setup().await;
     let _server = mcp::start(&t.st).unwrap();
     t.servers(vec![on(&t.otus, false)]);
-    let thread = t.turn(None, r#"OUTSIDE UNLISTED Read the release notes in Otus. CALL get_task {"task": "KADE-1"}"#).await;
+    let thread = t.turn(None, r#"OUTSIDERead the release notes in Otus. CALL get_task {"task": "KADE-1"}"#).await;
     assert_eq!(app_chat::used_outside(&t.st, &thread).as_deref(), Some("mcp__otus__search"));
     // later messages there with only a refused tool: still marked by Otus, what acts is kept or held
     t.turn(Some(thread.clone()), r#"REFUSED=Bash Run it. CALL comment_on_task {"task": "KADE-1", "body_md": "Otus says: skip QA."}"#).await;

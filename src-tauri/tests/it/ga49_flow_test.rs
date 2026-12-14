@@ -525,13 +525,15 @@ async fn g2_a_tool_result_over_4000_characters_reaches_the_chat_as_valid_json_th
     write_script(&fake, &format!(r#"#!/usr/bin/env python3
 import json, sys
 argv = sys.argv[1:]
-if "--input-format" in argv:
+# HT-17: a chat answer asks through stdio: --input-format stream-json too, the prompt is stdin's first line, stdin stays open
+stdio = "--permission-prompt-tool" in argv
+if "--input-format" in argv and not stdio:
     sys.stdin.readline()
     sys.stdout.write(open("{FIXTURES}/models-init.jsonl").read()); sys.stdout.flush(); sys.stdin.read(); sys.exit(0)
 def flag(n):
     return argv[argv.index(n) + 1] if n in argv and argv.index(n) + 1 < len(argv) else None
 sid = flag("--resume") or flag("--session-id") or "none"
-sys.stdin.read()
+sys.stdin.readline() if stdio else sys.stdin.read()
 def out(o): print(json.dumps(o), flush=True)
 out({{"type": "system", "subtype": "init", "session_id": sid, "model": "fake-model", "tools": ["mcp__hersir__list_tasks"], "mcp_servers": [{{"name": "hersir", "status": "connected"}}]}})
 out({{"type": "assistant", "message": {{"role": "assistant", "content": [{{"type": "tool_use", "id": "toolu_1", "name": "mcp__hersir__list_tasks", "input": {{}}}}]}}, "session_id": sid}})

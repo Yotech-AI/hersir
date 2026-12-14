@@ -655,7 +655,9 @@ fn argv_in(call: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn the_team_leads_chat_gets_its_servers_next_to_gizai_with_their_tools_allowed_or_refused_and_the_config_is_gone_after_the_turn() {
+async fn the_team_leads_chat_gets_only_hersir_in_its_config_whatever_servers_it_has_on_and_the_config_is_gone_after_the_turn() {
+    // HT-17: the chat runs on your CLI's own setup, which loads your own MCP servers: Hersir gives it only its own server,
+    // allows only that one's tools, and refuses and names nothing else, whatever the agent form has on
     let t = chat_setup();
     let st = &t.st;
     let otus = add_command(st, "otus", "npx", &["-y", "@otus/mcp"], &[("OTUS_TOKEN", Some(OTUS_SECRET))]);
@@ -676,7 +678,7 @@ async fn the_team_leads_chat_gets_its_servers_next_to_gizai_with_their_tools_all
     assert!(!path.exists(), "the config is deleted after the turn");
 
     let config = call["config"].as_object().unwrap();
-    assert_eq!(config.keys().collect::<Vec<_>>(), ["docs", "hersir", "otus"], "{config:?}");
+    assert_eq!(config.keys().collect::<Vec<_>>(), ["hersir"], "HT-17: {config:?}");
     assert_eq!(config["hersir"]["command"], FAKE_CHAT);
     assert!(config["hersir"]["env"]["GIZAI_TOKEN"].as_str().is_some_and(|t| !t.is_empty()), "{config:?}");
     // GA-249: the shim gets the socket and the token under both names, the same values
@@ -686,28 +688,28 @@ async fn the_team_leads_chat_gets_its_servers_next_to_gizai_with_their_tools_all
     assert_eq!(names, ["GIZAI_SOCKET", "GIZAI_TOKEN", "HERSIR_SOCKET", "HERSIR_TOKEN"], "{env:?}");
     assert_eq!((&env["HERSIR_SOCKET"], &env["HERSIR_TOKEN"]), (&env["GIZAI_SOCKET"], &env["GIZAI_TOKEN"]), "{env:?}");
     assert_eq!(env["HERSIR_SOCKET"].as_str().map(PathBuf::from), Some(st.mcp_socket.clone()));
-    assert_eq!(config["otus"], json!({"type": "stdio", "command": "npx", "args": ["-y", "@otus/mcp"], "env": {"OTUS_TOKEN": OTUS_SECRET}}));
-    assert_eq!(config["docs"]["headers"], json!({"X-Api-Key": DOCS_HEADER, "Authorization": format!("Bearer {DOCS_TOKEN}")}));
 
     let argv = argv_in(call);
-    assert!(has(&argv, "--strict-mcp-config"), "{argv:?}");
-    assert_eq!(values(&argv, "--allowedTools"), ["mcp__hersir", "mcp__otus", "mcp__docs__search"]);
-    assert_eq!(values(&argv, "--disallowedTools"), ["mcp__docs__delete_page"]);
-    assert_eq!(values(&argv, "--tools"), ["Read,Glob,Grep"], "still only the tools that read");
+    assert!(!has(&argv, "--strict-mcp-config"), "HT-17: your own servers come beside it: {argv:?}");
+    assert_eq!(values(&argv, "--allowedTools"), ["mcp__hersir"]);
+    assert!(values(&argv, "--disallowedTools").is_empty(), "{argv:?}");
+    assert!(values(&argv, "--tools").is_empty(), "HT-17: no --tools: {argv:?}");
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
     assert!(sys.contains(UNTRUSTED), "{sys}");
-    assert!(t.system_notes(&thread).is_empty(), "nothing left out, all connected: {:?}", t.system_notes(&thread));
-    // its secrets stay out of the chat, the run and every file Gizai keeps (the fake's own record left out)
+    assert!(t.system_notes(&thread).is_empty(), "nothing said about the servers: {:?}", t.system_notes(&thread));
+    // its servers' secrets are in no file at all now, the fake's own record too, nor in the chat
     let msgs = format!("{:?}", gizai_core::chat::messages(&st.db, &thread).unwrap());
     for secret in [OTUS_SECRET, DOCS_HEADER, DOCS_TOKEN, DOCS_REFRESH] {
         assert!(!msgs.contains(secret), "{secret} in the chat");
-        let hits = files_holding(&st.data_dir, secret, &["fake-mcp-calls.jsonl"]);
+        let hits = files_holding(&st.data_dir, secret, &[]);
         assert!(hits.is_empty(), "{secret} in {hits:?}");
     }
 }
 
 #[tokio::test]
-async fn a_chat_turn_names_a_server_that_did_not_connect_and_the_team_leads_form_shows_each_servers_state() {
+async fn a_chat_turn_names_no_server_of_the_team_leads_form_and_keeps_no_state_for_them() {
+    // HT-17: your CLI loads your own MCP servers itself: Hersir gives the chat none of the form's, so it says nothing about
+    // whether they connected and keeps no state for them
     let t = chat_setup();
     let st = &t.st;
     let otus = add_command(st, "otus", "otus-mcp", &[], &[]);
@@ -715,17 +717,19 @@ async fn a_chat_turn_names_a_server_that_did_not_connect_and_the_team_leads_form
     switch(st, &t.lead, &[(&otus, true, &[]), (&docs, true, &[])]);
     let (thread, s) = t.turn("Look it up, mcp-status:docs=failed").await;
     assert_eq!(s.status, "succeeded", "{s:?}");
+    assert_eq!(t.calls()[0]["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hersir"]);
     let said = t.system_notes(&thread);
-    assert_eq!(said, ["docs: failed to connect, so this run goes without it. Settings → MCP servers → List tools shows why."], "{said:?}");
+    assert!(said.is_empty(), "{said:?}");
     let v = app_mcp::agent_view(st, &t.lead).unwrap();
     let state = |name: &str| v.servers.iter().find(|s| s.name == name).unwrap().last_run.clone().map(|l| l.status);
-    assert_eq!(state("docs").as_deref(), Some("failed"));
-    assert_eq!(state("otus").as_deref(), Some("connected"));
-    assert!(!core_mcp::last_runs(&st.db).unwrap()[&t.lead].contains_key("hersir"));
+    assert_eq!((state("docs"), state("otus")), (None, None));
+    assert!(core_mcp::last_runs(&st.db).unwrap().get(&t.lead).is_none(), "nothing kept");
 }
 
 #[tokio::test]
-async fn a_chat_turn_leaves_out_a_server_whose_secret_is_missing_and_says_so_in_the_chat() {
+async fn a_chat_turn_leaves_out_no_server_of_the_form_with_a_note_as_it_gives_it_none() {
+    // HT-17: a server of the form whose secret is missing isn't "left out" of the chat any more: the chat gets none of
+    // the form's, only Hersir's own, so nothing is said
     let t = chat_setup();
     let st = &t.st;
     let otus = add_command(st, "otus", "otus-mcp", &[], &[("OTUS_TOKEN", None)]);
@@ -734,15 +738,15 @@ async fn a_chat_turn_leaves_out_a_server_whose_secret_is_missing_and_says_so_in_
     let (thread, s) = t.turn("Anything new?").await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     let call = &t.calls()[0];
-    assert_eq!(call["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hersir", "wiki"]);
-    assert_eq!(values(&argv_in(call), "--allowedTools"), ["mcp__hersir", "mcp__wiki"]);
+    assert_eq!(call["config"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hersir"]);
+    assert_eq!(values(&argv_in(call), "--allowedTools"), ["mcp__hersir"]);
     let said = t.system_notes(&thread);
-    assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].starts_with("Left out otus: ") && said[0].contains("OTUS_TOKEN") && said[0].contains("keychain"), "{said:?}");
+    assert!(said.is_empty(), "{said:?}");
 }
 
 #[tokio::test]
-async fn a_team_lead_without_servers_on_gets_only_gizai_and_no_untrusted_line() {
+async fn a_team_lead_without_servers_on_gets_only_gizai_and_the_untrusted_line_as_your_own_setup_may_have_outside_tools() {
+    // HT-17: on your CLI's own setup its tools may come from outside Hersir whatever the form says: the line is always there
     let t = chat_setup();
     let st = &t.st;
     let otus = add_command(st, "otus", "otus-mcp", &[], &[]);
@@ -755,7 +759,7 @@ async fn a_team_lead_without_servers_on_gets_only_gizai_and_no_untrusted_line() 
     assert_eq!(values(&argv, "--allowedTools"), ["mcp__hersir"]);
     assert!(!argv.iter().any(|a| a.starts_with("--disallowedTools")), "{argv:?}");
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
-    assert!(!sys.contains(UNTRUSTED), "{sys}");
+    assert!(sys.ends_with(&format!("\n\n{UNTRUSTED}")), "{sys}");
     assert!(core_mcp::last_runs(&st.db).unwrap().get(&t.lead).is_none(), "no servers of its own: nothing kept");
 }
 
@@ -840,7 +844,9 @@ async fn a_server_claude_code_signs_in_to_goes_into_the_run_as_it_is_never_left_
 }
 
 #[tokio::test]
-async fn a_chat_turn_gets_a_server_claude_code_signs_in_to_without_gizais_token_and_its_needs_auth_says_to_sign_claude_code_in() {
+async fn a_chat_turn_gets_no_server_of_the_form_also_not_one_claude_code_signs_in_to_and_says_nothing_of_its_sign_in() {
+    // HT-17: your CLI signs in to your own servers itself; Hersir gives the chat neither of the form's, says nothing about
+    // their sign-in, and none of their headers or tokens goes into the config
     let t = chat_setup();
     let st = &t.st;
     let figma = add_address(st, "figma", FIGMA_URL, &[("X-Figma-Region", Some(FIGMA_HEADER))]);
@@ -854,10 +860,9 @@ async fn a_chat_turn_gets_a_server_claude_code_signs_in_to_without_gizais_token_
     assert_eq!(s.status, "succeeded", "{s:?}");
     let call = &t.calls()[0];
     let config = call["config"].as_object().unwrap();
-    assert_eq!(config.keys().collect::<Vec<_>>(), ["docs", "figma", "hersir"], "{config:?}");
-    assert_eq!(config["figma"], json!({"type": "http", "url": FIGMA_URL, "headers": {"X-Figma-Region": FIGMA_HEADER}}));
-    assert!(has(&values(&argv_in(call), "--allowedTools"), "mcp__figma"));
-    let mut said = t.system_notes(&thread);
-    said.sort();
-    assert_eq!(said, [DOCS_GIZAI, FIGMA_CLAUDE_CODE], "no Left out note, and each server's own needs-auth note");
+    assert_eq!(config.keys().collect::<Vec<_>>(), ["hersir"], "{config:?}");
+    assert!(!call["config"].to_string().contains(FIGMA_HEADER) && !call["config"].to_string().contains(DOCS_TOKEN), "{config:?}");
+    assert_eq!(values(&argv_in(call), "--allowedTools"), ["mcp__hersir"]);
+    let said = t.system_notes(&thread);
+    assert!(said.is_empty(), "{said:?}");
 }

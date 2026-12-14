@@ -138,7 +138,8 @@ describe("each kind renders from a fixture, with its buttons", () => {
     expect(b).toContain("<b>The Frontend Agent wants to run a command for WEB-41</b>");
     expect(b).toContain('<pre class="wf-command mono">npm install sharp</pre>');
     expect(textOf(b)).toContain("Asked by your CLI's own rules. Hersir adds none.");
-    // HT-17 and HT-19 fill permission and wire its buttons; until then they can't be clicked
+    // HT-17: an id without its run and question (permission:q1) can't be answered, so its buttons are off (the wired ones
+    // are under "HT-17: Allow, Always allow and Deny")
     expect(buttonsOf(b)).toEqual(["WEB-41 · Hero image", "Deny (off)", "Always allow (off)", "Allow (off)"]);
     expect(primaryOf(b)).toEqual(["Allow"]);
     // with its commands given as a list, each in its own box
@@ -345,6 +346,56 @@ describe("the buttons call what Hersir has today", () => {
     expect(h.went).toEqual([{ page: "task", id: "DOCS-9" }]);
     await click(draw(W.approval!), "Dismiss shop-api asks for your OK");
     expect(called()).toEqual([["dismissItem", "m2"]]);
+  });
+});
+
+// HT-17 QA: what the CLI of the Chief's or a Coordinator's answer asks, as waiting() gives it (`waiting::ask_entry`)
+describe("HT-17: Allow, Always allow and Deny answer the CLI's question", () => {
+  const chief: Waiting = { id: "permission:run-7:fake-ask-1", kind: "permission", title: "The Chief asks to run a command", commands: ["npm test"], since: 9 };
+  const coordinator: Waiting = { id: "permission:run-8:fake-ask-2", kind: "permission", project: { id: "p9", name: "Hersir trimmed" },
+    title: "HT's Coordinator asks to use WebFetch", text: "WebFetch https://docs.rs", since: 10 };
+
+  it("the Chief's question: its head line, the command, and the three buttons on, Allow the primary", () => {
+    const b = one(chief);
+    expect(b).toContain("<b>The Chief asks to run a command</b>");
+    expect(b).toContain('<code class="mono">npm test</code>');
+    // the command's own Copy, then the three answers
+    expect(buttonsOf(b)).toEqual(["Copy", "Deny", "Always allow", "Allow"]);
+    expect(primaryOf(b)).toEqual(["Allow"]);
+  });
+
+  it("a Coordinator's question names its project's key in its head line and shows what for", () => {
+    const b = one(coordinator);
+    expect(b).toContain("<b>HT&#x27;s Coordinator asks to use WebFetch</b>");
+    expect(b).toContain('<pre class="wf-command mono">WebFetch https://docs.rs</pre>');
+    expect(buttonsOf(b)).toEqual(["Deny", "Always allow", "Allow"]);
+  });
+
+  it("each button sends its answer for the question's run and request", async () => {
+    await click(draw(chief), "Allow");
+    await click(draw(chief), "Always allow");
+    await click(draw(coordinator), "Deny");
+    expect(called()).toEqual([
+      ["answerPermission", "run-7", "fake-ask-1", "allow"],
+      ["answerPermission", "run-7", "fake-ask-1", "always"],
+      ["answerPermission", "run-8", "fake-ask-2", "deny"],
+    ]);
+    expect(busy.acts).toEqual(["allow", "always", "deny"]);
+  });
+
+  it("an answer that fails says why in the block", async () => {
+    h.fail.answerPermission = "This answer has ended, so it no longer waits for yours";
+    await click(draw(chief), "Allow");
+    expect(renderToStaticMarkup(<>{draw(chief)}</>)).toContain('<p class="wf-error" role="alert">This answer has ended, so it no longer waits for yours</p>');
+  });
+
+  it("permissionOf reads the run and the request from the id; a request id keeps its colons; anything else is null", () => {
+    expect(w8.permissionOf(chief)).toEqual({ runId: "run-7", requestId: "fake-ask-1" });
+    expect(w8.permissionOf({ id: "permission:r1:a:b", kind: "permission" })).toEqual({ runId: "r1", requestId: "a:b" });
+    for (const id of ["permission:q1", "permission::x", "permission:r1:", "permission:", "call:pa9"]) {
+      expect(w8.permissionOf({ id, kind: "permission" }), id).toBeNull();
+    }
+    expect(w8.permissionOf({ id: "permission:r1:x", kind: "approval" })).toBeNull();
   });
 });
 

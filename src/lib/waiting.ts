@@ -76,6 +76,16 @@ export function callIdOf(w: Pick<Waiting, "id">): string | null {
   return w.id.startsWith("call:") ? w.id.slice(5) || null : null;
 }
 
+/** HT-19: the run and question of an agent run's question (its id is `permission:<run id>:<request id>`); null for the
+ *  others. A run id has no colon; the request id is the rest. */
+export function permissionOf(w: Pick<Waiting, "id" | "kind">): { runId: string; requestId: string } | null {
+  if (w.kind !== "permission" || !w.id.startsWith("permission:")) return null;
+  const rest = w.id.slice("permission:".length);
+  const at = rest.indexOf(":");
+  if (at <= 0 || at === rest.length - 1) return null;
+  return { runId: rest.slice(0, at), requestId: rest.slice(at + 1) };
+}
+
 /** A Chief item (question or approval) answered with a message, as HT-7's: not a call that waits. */
 export const isChiefItem = (w: Pick<Waiting, "id" | "kind">): boolean => (w.kind === "question" || w.kind === "approval") && !callIdOf(w);
 
