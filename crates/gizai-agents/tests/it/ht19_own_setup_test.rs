@@ -326,3 +326,70 @@ fn a_dot_claude_link_in_the_worktree_is_never_written_through() {
     assert!(!worktree::copy_claude_local(&main, &wt).unwrap());
     assert!(!elsewhere.join("settings.local.json").exists(), "nothing written through the link");
 }
+
+// ---- a finished run's log reads as the live run (fix round 2, b0a99b0b) ----
+
+/// An init line naming hersir (connected), otus (failed), docs (needs-auth) and wiki (connected).
+const INIT: &str = r#"{"type":"system","subtype":"init","session_id":"S","model":"m","tools":["Read"],"mcp_servers":[{"name":"hersir","status":"connected"},{"name":"otus","status":"failed"},{"name":"docs","status":"needs-auth"},{"name":"wiki","status":"connected"}]}"#;
+
+fn notes_of(evs: &[gizai_agents::stream::RunEvent]) -> Vec<String> {
+    evs.iter().filter_map(|e| match e { gizai_agents::stream::RunEvent::Note { text } => Some(text.clone()), _ => None }).collect()
+}
+
+fn servers_of(evs: &[gizai_agents::stream::RunEvent]) -> Option<usize> {
+    evs.iter().find_map(|e| match e { gizai_agents::stream::RunEvent::McpServers { servers } => Some(servers.len()), _ => None })
+}
+
+#[test]
+fn the_own_setup_line_is_one_of_hersirs_own_and_shows_nothing_itself() {
+    let line = cli::own_setup_line();
+    let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(v, serde_json::json!({"type": "gizai_mcp", "own_setup": true}));
+    assert!(!line.contains('\n'));
+    // alone in a log it makes no event: the Run panel doesn't show it
+    assert!(cli::parse_log(&format!("{line}\n")).is_empty(), "{:?}", cli::parse_log(&line));
+}
+
+#[test]
+fn a_log_with_the_own_setup_line_gives_the_own_setup_notes_and_one_without_reads_as_before() {
+    let note = "Left out of Backend Agent's folders: /srv/gone";
+    // as runs.rs writes it: Hersir's notes, then the own_setup line, then Claude Code's stream
+    let own = format!("{}\n{}\n{INIT}\n", cli::note_line(note), cli::own_setup_line());
+    let evs = cli::parse_log(&own);
+    let said = notes_of(&evs);
+    assert_eq!(said[0], note, "Hersir's note first: {said:?}");
+    assert!(said.contains(&"otus: failed to connect, so this run goes without it. In a terminal, run claude and type /mcp to see why.".to_string()),
+            "{said:?}");
+    assert!(said.contains(&gizai_agents::mcp_run::claude_code_not_connected("docs", "needs-auth").unwrap()), "{said:?}");
+    assert!(!said.iter().any(|n| n.starts_with("wiki") || n.starts_with("hersir") || n.contains("Settings → MCP servers")), "{said:?}");
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert_eq!(servers_of(&evs), Some(3), "hersir isn't listed: {evs:?}");
+    // the same as a live run's parser, told it went on your own setup
+    let mut p = cli::Parser::new(Kind::ClaudeCode);
+    p.own_setup();
+    let live: Vec<_> = INIT.lines().flat_map(|l| p.line(l)).collect();
+    assert_eq!(notes_of(&live), said[1..].to_vec());
+
+    // a log from before HT-19, without the line: Hersir's own notes, as before
+    let old = format!("{}\n{INIT}\n", cli::note_line(note));
+    let said = notes_of(&cli::parse_log(&old));
+    assert!(said.contains(&gizai_agents::mcp_run::not_connected("otus", "failed").unwrap()), "{said:?}");
+    assert!(said.contains(&gizai_agents::mcp_run::not_connected("docs", "needs-auth").unwrap()), "{said:?}");
+    assert!(!said.iter().any(|n| n.contains("/mcp to see why")), "{said:?}");
+
+    // and one with the servers Claude Code signs in to (claude_code_line), as before
+    let signs_in = format!("{}\n{INIT}\n", cli::claude_code_line(&["docs".to_string()]));
+    let said = notes_of(&cli::parse_log(&signs_in));
+    assert!(said.contains(&gizai_agents::mcp_run::claude_code_not_connected("docs", "needs-auth").unwrap()), "{said:?}");
+    assert!(said.contains(&gizai_agents::mcp_run::not_connected("otus", "failed").unwrap()), "{said:?}");
+}
+
+#[test]
+fn a_codex_or_gemini_log_ignores_an_own_setup_line_and_keeps_its_header() {
+    for kind in [Kind::Codex, Kind::Gemini] {
+        let header = cli::log_header(kind);
+        let log = format!("{header}\n{}\n{}\n", cli::note_line("a note"), cli::own_setup_line());
+        let said = notes_of(&cli::parse_log(&log));
+        assert_eq!(said, ["a note"], "{kind:?}");
+    }
+}

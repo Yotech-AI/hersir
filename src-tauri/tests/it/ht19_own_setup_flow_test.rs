@@ -20,6 +20,7 @@ use gizai_core::clis::Cli;
 use gizai_core::model::{AgentInput, Run, TaskPatch};
 
 const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
+const FAKE_CLI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-cli.sh");
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git").args(args).current_dir(dir).output().unwrap();
@@ -320,4 +321,40 @@ async fn a_new_cards_worktree_has_the_linked_folders_local_settings_and_no_commi
     assert_eq!(subjects.lines().collect::<Vec<_>>(), ["Everything", "Second change", "First change"]);
     // the linked folder's file is unchanged
     assert_eq!(std::fs::read_to_string(repo.join(".claude/settings.local.json")).unwrap(), LOCAL);
+}
+
+/// Fix round 2 (b0a99b0b): a Claude Code card run's log says it went on your own setup, once, after Hersir's notes and
+/// before Claude Code's own first line, so the Run panel reads a finished run's MCP notes as the live run's. A Codex run's
+/// log has no such line and still starts with its header.
+#[tokio::test]
+async fn a_claude_code_runs_log_has_the_own_setup_line_after_hersirs_notes_and_a_codex_runs_has_none() {
+    let Scratch { tmp, st, user } = scratch();
+    let repo = git_repo(&tmp.path().join("repo"));
+    let first = card(&st, &repo, "Export the invoices.");
+    let name = on_fake_claude(&st, &user);
+    in_progress_manual(&st);
+    let s = gizai_lib::runs::run_once(&st, &first, None, None).await.unwrap();
+    assert_eq!(s.status, "succeeded", "{:?}", s.error);
+    let log = std::fs::read_to_string(gizai_core::runs::get(&st.db, &s.run_id).unwrap().log_path).unwrap();
+    let lines: Vec<&str> = log.lines().collect();
+    let own = gizai_agents::cli::own_setup_line();
+    assert_eq!(lines.iter().filter(|l| **l == own).count(), 1, "once: {log}");
+    let at = lines.iter().position(|l| *l == own).unwrap();
+    assert!(lines[..at].iter().all(|l| l.contains("\"gizai_note\"")), "only Hersir's notes before it: {:?}", &lines[..at]);
+    let next: serde_json::Value = serde_json::from_str(lines[at + 1]).unwrap();
+    assert_eq!((next["type"].as_str(), next["subtype"].as_str()), (Some("system"), Some("init")), "Claude Code's init line next: {log}");
+
+    // the same agent on Codex: its header first, and no own_setup line
+    let mut list: Vec<Cli> = gizai_core::clis::list(&st.db).unwrap();
+    list.push(Cli { name: "Codex (fake)".into(), kind: "codex".into(), command: FAKE_CLI.into(), env: vec!["FAKE_KIND=codex".into()],
+                    ..Default::default() });
+    let codex = gizai_lib::clis::save(&st, list).unwrap().into_iter().find(|c| c.cli.name == "Codex (fake)").unwrap().cli.id;
+    let (_, agent) = gizai_core::team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.name == name).unwrap();
+    gizai_core::team::update_agent(&st.db, &st.you_id, &agent.actor_id, AgentInput { name, role_key: "backend".into(), adapter: codex,
+        ..AgentInput::default() }).unwrap();
+    let s = gizai_lib::runs::run_once(&st, &card(&st, &repo, "Export the invoices."), None, None).await.unwrap();
+    assert_eq!(s.status, "succeeded", "{:?}", s.error);
+    let log = std::fs::read_to_string(gizai_core::runs::get(&st.db, &s.run_id).unwrap().log_path).unwrap();
+    assert_eq!(log.lines().next(), Some(gizai_agents::cli::log_header(gizai_agents::cli::Kind::Codex).as_str()), "{log}");
+    assert!(!log.contains("own_setup"), "{log}");
 }
