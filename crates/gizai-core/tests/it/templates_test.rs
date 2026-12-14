@@ -11,7 +11,7 @@ use std::path::Path;
 
 use gizai_core::clis::{self, Cli};
 use gizai_core::db::Db;
-use gizai_core::mcp_servers::{self, AgentServer, AgentTools, CliTools, McpServer};
+use gizai_core::cli_tools::{self, CliTools};
 use gizai_core::model::{ProjectInput, TaskInput};
 use gizai_core::seed::{self, SeedIds};
 use gizai_core::team::{self, Member, Team};
@@ -161,12 +161,11 @@ fn save_writes_format_1_with_every_column_and_every_agent_field() {
     sql(&db, "UPDATE agent_configs SET model='claude-opus-4-1', effort='high', budget_usd_micros=25500000, max_concurrent_runs=3, use_memory=0
               WHERE actor_id=?1", &[&be]);
     sql(&db, "UPDATE agent_configs SET budget_usd_micros=25000000 WHERE actor_id=?1", &[&qa]);
-    let figma = mcp_servers::save(&db, McpServer { name: "figma".into(), transport: "stdio".into(), command: "figma-mcp".into(), ..Default::default() }).unwrap();
-    mcp_servers::set_agent_tools(&db, &s.you_id, &fe, AgentTools { mcp: vec![
-        AgentServer { server_id: figma.id.clone(), on: true, tools_off: strs(&["get_image"]), trusted: false },
-        AgentServer { server_id: mcp_servers::BROWSER.into(), on: true, tools_off: vec![], trusted: false },
-    ] }).unwrap();
-    mcp_servers::set_cli_tools(&db, &s.you_id, &fe, CliTools {
+    // HT-20: the Frontend Agent's MCP switches as saved before (a server and the browser on) stay in the database, unread
+    gizai_core::settings::set(&db, "mcp_servers", &json!([{"id": "s-figma", "name": "figma", "transport": "stdio", "command": "figma-mcp"}])).unwrap();
+    sql(&db, "UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", &[&fe, &json!({"mcp": [
+        {"serverId": "s-figma", "on": true, "toolsOff": ["get_image"]}, {"serverId": cli_tools::BROWSER, "on": true, "toolsOff": []}]}).to_string()]);
+    cli_tools::set_cli_tools(&db, &s.you_id, &fe, CliTools {
         web_search: true, web_fetch: true, fetch_domains: strs(&["docs.rs"]), insecure_certs: true, builtin: strs(&["NotebookEdit"]), slash_commands: true, web_trusted: false, outside_auto: false,
     }).unwrap();
 
@@ -217,9 +216,10 @@ fn save_writes_format_1_with_every_column_and_every_agent_field() {
     assert_eq!(a("QA Agent")["monthly_budget_usd"], json!(25));
     assert_eq!((&a("Chief")["chat"], &backend["chat"]), (&json!(true), &json!(false)));
     let frontend = a("Frontend Agent");
-    assert_eq!(frontend["mcp_servers"], json!([{"name": "figma", "tools_off": ["get_image"]}]), "by name; the browser is its own switch");
+    // HT-20: Hersir keeps no MCP servers and no run gets its browser, so a file names neither, whatever was saved before
+    assert_eq!(frontend["mcp_servers"], json!([]), "no MCP servers");
     assert_eq!((&frontend["browser"], &frontend["web_search"], &frontend["web_fetch"], &frontend["fetch_domains"]),
-               (&json!(true), &json!(true), &json!(true), &json!(["docs.rs"])));
+               (&json!(false), &json!(true), &json!(true), &json!(["docs.rs"])));
     assert_eq!((&frontend["builtin_tools"], &frontend["slash_commands"], &frontend["insecure_certs"]), (&json!(["NotebookEdit"]), &json!(true), &json!(true)));
     assert_eq!((&backend["browser"], &backend["mcp_servers"], &backend["shares_memory_with"]), (&json!(false), &json!([]), &Value::Null));
 
@@ -239,11 +239,11 @@ fn the_file_holds_no_folders_server_settings_cli_ids_people_cards_or_status() {
     // A folder, an MCP server with its settings, a second Claude Code account, a card, a memory note and a paused agent.
     sql(&db, "UPDATE agent_configs SET folders_json=?2 WHERE actor_id=?1",
         &[&be, &r#"[{"path":"/srv/private-folder-q7","access":"change"}]"#]);
-    let figma = mcp_servers::save(&db, McpServer {
-        name: "figma".into(), transport: "stdio".into(), command: "/opt/private-server-q7/bin/figma".into(), args: strs(&["--private-arg-q7"]),
-        env_names: strs(&["PRIVATE_ENV_Q7"]), ..Default::default()
-    }).unwrap();
-    mcp_servers::set_agent_tools(&db, &s.you_id, &be, AgentTools { mcp: vec![AgentServer { server_id: figma.id.clone(), on: true, tools_off: vec![], trusted: false }] }).unwrap();
+    // HT-20: an MCP server as Hersir kept it before (the start's clean-up hasn't run yet), switched on for the Backend Agent
+    let figma_id = "s-figma-q7".to_string();
+    gizai_core::settings::set(&db, "mcp_servers", &json!([{"id": figma_id, "name": "figma", "transport": "stdio",
+        "command": "/opt/private-server-q7/bin/figma", "args": ["--private-arg-q7"], "envNames": ["PRIVATE_ENV_Q7"]}])).unwrap();
+    sql(&db, "UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", &[&be, &json!({"mcp": [{"serverId": figma_id, "on": true, "toolsOff": []}]}).to_string()]);
     let second = clis::save(&db, vec![Cli { name: "Claude Code (second account)".into(), kind: "claude_code".into(), command: "/opt/private-claude-q7".into(),
                                             env: strs(&["CLAUDE_CONFIG_DIR=/srv/private-config-q7"]), ..Default::default() }]).unwrap()
         .into_iter().find(|c| c.kind == "claude_code" && c.id != clis::CLAUDE_CODE).unwrap();
@@ -258,7 +258,7 @@ fn the_file_holds_no_folders_server_settings_cli_ids_people_cards_or_status() {
     let p = dir.path().join("t.gizai-team.json");
     templates::save(&db, &s.team_id, &p).unwrap();
     let text = std::fs::read_to_string(&p).unwrap();
-    for private in ["private-folder-q7", "private-server-q7", "private-arg-q7", "PRIVATE_ENV_Q7", figma.id.as_str(), second.id.as_str(),
+    for private in ["private-folder-q7", "private-server-q7", "private-arg-q7", "PRIVATE_ENV_Q7", figma_id.as_str(), second.id.as_str(),
                     "second account", "private-claude-q7", "private-config-q7", "Jeffrey Testperson", s.you_id.as_str(), "Private project q7",
                     "Private card q7", "A private note q7", "paused", "active", "archived", be.as_str(), "\"status\"", "\"folders\"", "\"adapter\""] {
         assert!(!text.contains(private), "{private} is in the file:\n{text}");
@@ -266,7 +266,7 @@ fn the_file_holds_no_folders_server_settings_cli_ids_people_cards_or_status() {
     let f: TemplateFile = serde_json::from_str(&text).unwrap();
     let qa_file = f.agents.iter().find(|a| a.name == "QA Agent").unwrap();
     assert_eq!(qa_file.cli, "claude_code", "the CLI's kind, not its id or account");
-    assert_eq!(f.agents.iter().find(|a| a.name == "Backend Agent").unwrap().mcp_servers, [FileServer { name: "figma".into(), tools_off: vec![] }]);
+    assert_eq!(f.agents.iter().find(|a| a.name == "Backend Agent").unwrap().mcp_servers, Vec::<FileServer>::new(), "HT-20: no MCP servers");
     // The archived Frontend Agent is left out, from the agents and from every column; the paused DevOps Agent is in.
     assert_eq!(f.agents.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Chief", "Backend Agent", "QA Agent", "DevOps Agent"]);
     assert!(f.columns.iter().all(|c| !c.agents.iter().any(|a| a == "Frontend Agent")), "{:?}", f.columns);
@@ -712,23 +712,25 @@ fn extra_tools_lists_exactly_the_commands_beyond_the_roles_defaults() {
 }
 
 #[test]
-fn a_known_mcp_server_is_switched_on_and_an_unknown_one_is_missing_and_stays_off() {
+fn every_mcp_server_a_file_names_is_listed_to_add_to_your_cli_and_none_is_switched_on() {
+    // HT-20: Hersir keeps no MCP servers: an older Hersir's file names its servers; the plan lists each once (ignoring case,
+    // never the browser) and the import switches none on, the browser neither (no run gets it, HT-19).
     let (db, s) = install();
-    let figma = mcp_servers::save(&db, McpServer { name: "Figma".into(), transport: "stdio".into(), command: "figma-mcp".into(), ..Default::default() }).unwrap();
-    let other = mcp_servers::save(&db, McpServer { name: "sentry".into(), transport: "stdio".into(), command: "sentry-mcp".into(), ..Default::default() }).unwrap();
     let mut f = small("Small team");
-    f.agents[0].mcp_servers = vec![FileServer { name: "figma".into(), tools_off: strs(&["get_image"]) }, FileServer { name: "linear".into(), tools_off: vec![] }];
+    f.agents[0].mcp_servers = vec![FileServer { name: "figma".into(), tools_off: strs(&["get_image"]) }, FileServer { name: "linear".into(), tools_off: vec![] },
+                                   FileServer { name: "Figma".into(), tools_off: vec![] }, FileServer { name: " ".into(), tools_off: vec![] },
+                                   FileServer { name: cli_tools::BROWSER.into(), tools_off: vec![] }];
     f.agents[0].browser = true;
     let plan = templates::preview(&db, &file(&f)).unwrap();
-    assert_eq!(plan_agent(&plan, "Builder").missing_servers, ["linear"]);
+    assert_eq!(plan_agent(&plan, "Builder").missing_servers, ["figma", "linear"]);
     assert_eq!(plan_agent(&plan, "Checker").missing_servers, Vec::<String>::new());
     let t = team::get(&db, &templates::import(&db, &s.you_id, &file(&f), "Small team").unwrap()).unwrap();
-    let on: Vec<(String, Vec<String>)> = member(&t, "Builder").tools.servers_on().map(|s| (s.server_id.clone(), s.tools_off.clone())).collect();
-    assert!(on.contains(&(figma.id.clone(), strs(&["get_image"]))), "matched ignoring case: {on:?}");
-    assert!(on.iter().any(|(id, _)| id == mcp_servers::BROWSER), "the browser: {on:?}");
-    assert_eq!(on.len(), 2, "linear isn't there and sentry wasn't asked for: {on:?}");
-    assert!(!on.iter().any(|(id, _)| *id == other.id));
-    assert_eq!(member(&t, "Checker").tools.servers_on().count(), 0);
+    for name in ["Builder", "Checker"] {
+        let id = member(&t, name).actor_id.clone();
+        let raw: Option<String> = db.read(|c| Ok(c.query_row("SELECT mcp_extra_json FROM agent_configs WHERE actor_id=?1", [&id], |r| r.get(0))?)).unwrap();
+        let v: Value = raw.as_deref().map(|r| serde_json::from_str(r).unwrap()).unwrap_or(Value::Null);
+        assert!(v.get("mcp").is_none(), "{name}: no MCP switches saved: {v}");
+    }
 }
 
 #[test]
@@ -951,26 +953,20 @@ fn export_leaves_out_a_built_in_tool_or_mcp_server_whose_name_doesnt_start_with_
     let (db, s) = install();
     let t = team::get(&db, &s.team_id).unwrap();
     let be = member(&t, "Backend Agent").actor_id.clone();
-    let otus = mcp_servers::save(&db, McpServer { name: "otus".into(), transport: "stdio".into(), command: "/opt/otus".into(), ..Default::default() }).unwrap();
-    let odd = mcp_servers::save(&db, McpServer { name: "oddname".into(), transport: "stdio".into(), command: "/opt/odd".into(), ..Default::default() }).unwrap();
-    mcp_servers::set_agent_tools(&db, &s.you_id, &be, AgentTools { mcp: vec![
-        AgentServer { server_id: otus.id.clone(), on: true, tools_off: vec![], trusted: false },
-        AgentServer { server_id: odd.id.clone(), on: true, tools_off: vec![], trusted: false },
-    ] }).unwrap();
-    mcp_servers::set_cli_tools(&db, &s.you_id, &be, CliTools { builtin: strs(&["FancyNewTool"]), ..Default::default() }).unwrap();
-    // as saved before GA-318 (or restored from a backup): the server renamed "-oProxyCommand=x", a tool "--dangerously-skip-permissions"
-    let mut list = mcp_servers::list(&db).unwrap();
-    list.iter_mut().find(|x| x.id == odd.id).unwrap().name = "-oProxyCommand=x".into();
-    gizai_core::settings::set(&db, "mcp_servers", &list).unwrap();
+    cli_tools::set_cli_tools(&db, &s.you_id, &be, CliTools { builtin: strs(&["FancyNewTool"]), ..Default::default() }).unwrap();
+    // as saved before GA-318 (or restored from a backup): a server "-oProxyCommand=x" switched on, a tool "--dangerously-skip-permissions"
+    gizai_core::settings::set(&db, "mcp_servers", &json!([{"id": "s-otus", "name": "otus", "transport": "stdio", "command": "/opt/otus"},
+        {"id": "s-odd", "name": "-oProxyCommand=x", "transport": "stdio", "command": "/opt/odd"}])).unwrap();
     let raw: String = db.read(|c| Ok(c.query_row("SELECT mcp_extra_json FROM agent_configs WHERE actor_id=?1", [&be], |r| r.get(0))?)).unwrap();
     let mut v: Value = serde_json::from_str(&raw).unwrap();
     v["cli"]["builtin"] = json!(["FancyNewTool", "--dangerously-skip-permissions"]);
+    v["mcp"] = json!([{"serverId": "s-otus", "on": true, "toolsOff": []}, {"serverId": "s-odd", "on": true, "toolsOff": []}]);
     sql(&db, "UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", &[&be, &v.to_string()]);
     assert!(team::agent(&db, &be).unwrap().cli_tools.builtin.contains(&"--dangerously-skip-permissions".to_string()), "saved as before GA-318");
 
     let f = templates::export(&db, &s.team_id).unwrap();
     let a = f.agents.iter().find(|a| a.name == "Backend Agent").unwrap();
     assert_eq!(a.builtin_tools, ["FancyNewTool"]);
-    assert_eq!(a.mcp_servers.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["otus"]);
+    assert!(a.mcp_servers.is_empty(), "HT-20: no MCP servers at all: {:?}", a.mcp_servers);
     assert!(templates::preview(&db, &file(&f)).is_ok(), "the exported file imports");
 }

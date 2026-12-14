@@ -15,7 +15,6 @@ import { CloudSettings } from "../components/CloudSettings";
 import { EditorFoldersSetting } from "../components/EditorFoldersSetting";
 import { GithubSettings } from "../components/GithubSettings";
 import { LogsSetting } from "../components/LogsSetting";
-import { McpSettings } from "../components/McpSettings";
 import { MemorySetting } from "../components/MemorySetting";
 import { OldWorktrees } from "../components/OldWorktrees";
 import { QuitSettings } from "../components/QuitSettings";
@@ -35,7 +34,7 @@ import { ComputersSettings } from "../components/ComputersSettings";
 /** GA-328: on another computer's workspace these tabs are read-only (research 3.12: what runs programs on that computer,
  *  widens what its agents may run, or is its own account), with "Change this on PC" at their top. Appearance is this
  *  window's own, and Notifications are that computer's and may be changed from here. */
-const HOST_ONLY_TABS: readonly SettingsTab[] = ["general", "agents", "mcp", "github", "cloud"];
+const HOST_ONLY_TABS: readonly SettingsTab[] = ["general", "agents", "github", "cloud"];
 
 /** The Runs fields whose refused value shows under its row too (GA-393). */
 type RunsLimit = "memory" | "perRun" | "cpu";
@@ -133,6 +132,8 @@ export function SettingsPage({ tab, onClose }: { tab?: string; onClose?: () => v
           <QuitSettings />
           <UpdateSettings />
           <EditorFoldersSetting s={s} setS={setS} />
+          {/* HT-20: Claude Desktop came here with the MCP servers tab gone */}
+          {!host && <FormSection title={CD_TITLE} text={CD_TEXT}><ClaudeDesktopSettings /></FormSection>}
           <FormSection title="Data" text="Everything Hersir stores lives in this folder on this computer.">
             <Field label="Data folder"><span className="mono">{s.dataDir}</span></Field>
             <Field label="Worktrees"><span className="mono">{s.dataDir}/worktrees</span></Field>
@@ -193,12 +194,6 @@ export function SettingsPage({ tab, onClose }: { tab?: string; onClose?: () => v
             <AskLeadSetting say={say} />
           </FormSection>
           <ScreenshotSettings s={s} setS={setS} problem={shotsErr} />
-        </>)}</div>
-        <div {...panel("mcp")}>{fields("mcp", <>
-          <FormSection title="MCP servers" text="Outside services your agents can use, switched on per agent in its form → Tools.">
-            <Field label="Servers" wide hint="Saved at once. Only you add, sign in to and switch on servers, not the Chief."><McpSettings /></Field>
-          </FormSection>
-          {!host && <FormSection title={CD_TITLE} text={CD_TEXT}><ClaudeDesktopSettings /></FormSection>}
         </>)}</div>
         <div {...panel("github")}>{fields("github", <>
           <GithubSettings s={s} setS={setS} save={save} say={say} savedAt={savedAt} />

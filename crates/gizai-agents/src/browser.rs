@@ -1,5 +1,6 @@
-//! The hidden browser agents test web pages with: Chrome DevTools MCP, Google's MCP server for coding agents, as a built-in
-//! entry in Settings → MCP servers. It starts its own Chrome, always hidden (`--headless`) with a throwaway profile
+//! The hidden browser agents test web pages with: Chrome DevTools MCP, Google's MCP server for coding agents, Hersir's own
+//! like its `hersir` server (`gizai_core::cli_tools::BrowserEntry`; HT-19: no run gets it now, HT-20: it has no place in
+//! Settings any more). It starts its own Chrome, always hidden (`--headless`) with a throwaway profile
 //! (`--isolated`): never on your screen, never your browser, profile or logins. Gizai installs nothing: `npx` fetches the
 //! pinned server, and the server starts the browser.
 //!
@@ -56,7 +57,7 @@ pub fn env(path: &OsStr) -> Vec<(String, String)> {
 }
 
 /// The browser's entry in a run's MCP config: `npx` (a path) with the server's arguments and environment lines, as
-/// `mcp_run::stdio` makes it. List tools starts the same npx through `os::command` instead.
+/// `mcp_run::stdio` makes it.
 ///
 /// Windows: npm's npx is a batch file (`npx.cmd`), which goes through `cmd /c`. Claude Code puts quotes around each
 /// argument with a space, and when the text after `/c` starts with a quote and has more than two, cmd strips the first and
@@ -111,7 +112,7 @@ pub fn safe(args: &[String]) -> Result<(), String> {
 }
 
 /// An exact version like 1.10.1 (or 1.11.0-beta.2): never `latest`, a range or a tag. The same rule as
-/// `gizai_core::mcp_servers::exact_version`, which Settings saves with.
+/// `gizai_core::cli_tools::exact_version`.
 pub fn exact_version(v: &str) -> bool {
     let (core, pre) = v.split_once('-').unwrap_or((v, ""));
     let parts: Vec<&str> = core.split('.').collect();

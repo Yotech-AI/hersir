@@ -1,8 +1,9 @@
-// GA-55: where an agent's own CLI tools are kept (agent form → Tools → Web, Browser, Built-in tools): next to its MCP
-// switches in mcp_extra_json, each leaving the other alone, off until switched on; the built-in browser's Settings entry
-// (pinned, only an exact version); and the tools Claude Code reported, per agent (last run) and per CLI (when asked).
+// GA-55: where an agent's own CLI tools are kept (Web and Built-in tools, as the agent form had them before HT-20): under
+// `cli` in mcp_extra_json, off until switched on; and the built-in browser's setting (pinned, only an exact version).
+// HT-20: Hersir keeps no list of MCP servers (`gizai_core::cli_tools`): the agent's MCP switches from before stay in the
+// same JSON, unread, and saving the CLI tools leaves them alone.
+use gizai_core::cli_tools::{self as m, BrowserEntry, CliTools};
 use gizai_core::db::Db;
-use gizai_core::mcp_servers::{self as m, AgentServer, AgentTools, BrowserEntry, CliTools, McpServer};
 use gizai_core::model::AgentInput;
 use gizai_core::{seed, team};
 
@@ -17,14 +18,19 @@ fn strs(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| x.to_string()).collect()
 }
 
+fn extra_json(db: &Db, id: &str) -> serde_json::Value {
+    let raw: Option<String> = db.read(|c| Ok(c.query_row("SELECT mcp_extra_json FROM agent_configs WHERE actor_id=?1", [id], |r| r.get(0))?)).unwrap();
+    serde_json::from_str(&raw.unwrap_or_else(|| "{}".into())).unwrap()
+}
+
 #[test]
 fn everything_is_off_for_a_new_agent_and_when_the_json_is_unreadable() {
     let (db, _, _, id) = setup();
     let none = CliTools::default();
     assert!(!none.web_search && !none.web_fetch && !none.insecure_certs && none.fetch_domains.is_empty() && none.builtin.is_empty() && !none.web_on());
+    assert!(!none.web_trusted && !none.outside_auto, "Ask for my OK until chosen");
     assert_eq!(m::agent_cli_tools(&db, &id).unwrap(), none);
     assert_eq!(team::agent(&db, &id).unwrap().cli_tools, none);
-    assert!(!m::agent_tools(&db, &id).unwrap().browser_on(), "the browser is off too");
     for raw in [None, Some(""), Some("not json"), Some(r#"{"mcp":[]}"#), Some(r#"{"cli":5}"#), Some(r#"[1,2]"#)] {
         assert_eq!(m::parse_cli_tools(raw), none, "{raw:?}");
     }
@@ -32,35 +38,36 @@ fn everything_is_off_for_a_new_agent_and_when_the_json_is_unreadable() {
 }
 
 #[test]
-fn the_web_and_built_in_switches_are_saved_cleaned_next_to_the_mcp_switches_and_each_leaves_the_other_alone() {
+fn the_web_and_built_in_switches_are_saved_cleaned_and_leave_the_mcp_switches_from_before_ht20_alone() {
     let (db, you, _, id) = setup();
-    let otus = m::save(&db, McpServer { name: "otus".into(), transport: "stdio".into(), command: "/opt/otus/otus-mcp".into(), ..Default::default() }).unwrap();
-    let mcp = vec![AgentServer { server_id: otus.id.clone(), on: true, tools_off: strs(&["delete_note"]), trusted: false },
-                   AgentServer { server_id: m::BROWSER.into(), on: true, tools_off: vec![], trusted: false }];
-    m::set_agent_tools(&db, &you, &id, AgentTools { mcp: mcp.clone() }).unwrap();
+    // an agent's MCP switches as saved before HT-20 (agent form → Tools): they stay in the JSON, unread
+    let old_mcp = serde_json::json!([{"serverId": "s-otus", "on": true, "toolsOff": ["delete_note"]}, {"serverId": "chrome-devtools", "on": true, "toolsOff": []}]);
+    let raw = serde_json::json!({"mcp": old_mcp, "screenshots": true}).to_string();
+    db.write(None, |w| {
+        w.conn().execute("UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", rusqlite::params![id, raw])?;
+        Ok(())
+    }).unwrap();
 
     let saved = m::set_cli_tools(&db, &you, &id, CliTools {
         web_search: true, web_fetch: true, insecure_certs: true,
         fetch_domains: strs(&[" https://Docs.rs/ ", "docs.rs", "*.laravel.com", "", "http://kade.test"]),
-        builtin: strs(&["FancyNewTool", " FancyNewTool ", "AnotherTool", ""]), slash_commands: true, web_trusted: false, outside_auto: false,
+        builtin: strs(&["FancyNewTool", " FancyNewTool ", "AnotherTool", ""]), slash_commands: true, web_trusted: false, outside_auto: true,
     }).unwrap();
     assert_eq!(saved.fetch_domains, ["docs.rs", "*.laravel.com", "kade.test"], "lower case, no scheme or slash, each once");
     assert_eq!(saved.builtin, ["AnotherTool", "FancyNewTool"]);
     assert!(saved.slash_commands, "Slash commands and skills is saved with the rest");
+    assert!(saved.outside_auto, "the Chief's Auto (Permissions, HT-20) is saved with the rest");
     assert!(saved.web_on());
     assert_eq!(m::agent_cli_tools(&db, &id).unwrap(), saved);
     assert_eq!(team::agent(&db, &id).unwrap().cli_tools, saved);
-    let tools = m::agent_tools(&db, &id).unwrap();
-    assert_eq!(tools.mcp, mcp, "the MCP switches are as they were");
-    assert!(tools.browser_on());
+    let json = extra_json(&db, &id);
+    assert_eq!(json["mcp"], old_mcp, "the MCP switches from before HT-20 are as they were");
+    assert_eq!(json["screenshots"], serde_json::json!(true), "Take screenshots too");
 
-    // the MCP switches saved after it leave the CLI tools alone
-    m::set_agent_tools(&db, &you, &id, AgentTools { mcp: vec![] }).unwrap();
-    assert_eq!(m::agent_cli_tools(&db, &id).unwrap(), saved);
-    assert!(!m::agent_tools(&db, &id).unwrap().browser_on());
     // and everything off again
     assert_eq!(m::set_cli_tools(&db, &you, &id, CliTools::default()).unwrap(), CliTools::default());
     assert_eq!(team::agent(&db, &id).unwrap().cli_tools, CliTools::default());
+    assert_eq!(extra_json(&db, &id)["mcp"], old_mcp);
 }
 
 /// GA-93: Slash commands and skills is off for every agent, those saved before it existed too, and saved on its own.
@@ -105,73 +112,22 @@ fn a_domain_or_tool_name_that_cant_be_used_is_refused_and_nothing_changes() {
 }
 
 #[test]
-fn the_browser_is_a_switch_of_its_own_and_no_mcp_server_can_take_its_name() {
-    let (db, you, _, id) = setup();
-    assert!(m::TAKEN.contains(&m::BROWSER));
-    assert!(m::save(&db, McpServer { name: "chrome-devtools".into(), transport: "stdio".into(), command: "/opt/x".into(), ..Default::default() }).is_err());
-    let kept = m::set_agent_tools(&db, &you, &id, AgentTools { mcp: vec![
-        AgentServer { server_id: m::BROWSER.into(), on: true, tools_off: strs(&["evaluate_script", " "]), trusted: false },
-        AgentServer { server_id: "no-such-server".into(), on: true, tools_off: vec![], trusted: false },
-    ] }).unwrap();
-    assert_eq!(kept.mcp, [AgentServer { server_id: m::BROWSER.into(), on: true, tools_off: strs(&["evaluate_script"]), trusted: false }], "the browser is known; a server not in the list is dropped");
-}
-
-#[test]
-fn an_agent_on_codex_or_gemini_cant_have_the_browser_on_and_says_why() {
-    let (db, you, team_id, _) = setup();
-    for kind in ["codex", "gemini"] {
-        let mut clis = gizai_core::clis::list(&db).unwrap();
-        clis.push(gizai_core::clis::Cli { name: format!("My {kind}"), kind: kind.into(), command: kind.into(), ..Default::default() });
-        let cli = gizai_core::clis::save(&db, clis).unwrap().into_iter().find(|c| c.kind == kind).unwrap();
-        let id = team::add_agent(&db, &you, &team_id, AgentInput { name: format!("{kind} agent"), role_key: "frontend".into(), adapter: cli.id.clone(), ..Default::default() }).unwrap();
-        let e = m::set_agent_tools(&db, &you, &id, AgentTools { mcp: vec![AgentServer { server_id: m::BROWSER.into(), on: true, tools_off: vec![], trusted: false }] }).unwrap_err().to_string();
-        assert!(e.contains("browser") && e.contains(&cli.name), "{kind}: {e}");
-        assert!(!m::agent_tools(&db, &id).unwrap().browser_on());
-        let why = m::mcp_not_on(kind).unwrap();
-        assert!(why.contains("the browser"), "{kind}: {why}");
-    }
-    assert_eq!(m::mcp_not_on("claude_code"), None);
-    assert!(m::mcp_not_on("other").is_some());
-}
-
-#[test]
-fn the_built_in_browser_starts_pinned_and_takes_only_an_exact_version() {
+fn the_built_in_browser_starts_pinned_and_reads_only_an_exact_version_as_one() {
     let (db, ..) = setup();
     let b = m::browser(&db).unwrap();
     assert_eq!(b, BrowserEntry { version: m::BROWSER_VERSION.into(), program: String::new() });
     assert_eq!(m::BROWSER_VERSION, "1.10.1");
+    assert_eq!(m::BROWSER, "chrome-devtools");
     assert!(m::exact_version(&b.version));
-    for bad in ["latest", "^1.10.1", "~1.10.1", "1.10", "", "next", "1.x", ">=1.0.0"] {
-        let e = m::set_browser(&db, BrowserEntry { version: bad.into(), program: String::new() }).unwrap_err().to_string();
-        assert!(e.contains("exact version"), "{bad}: {e}");
+    for ok in ["1.10.1", "1.11.0-beta.2", "10.0.0"] {
+        assert!(m::exact_version(ok), "{ok}");
     }
-    assert_eq!(m::browser(&db).unwrap(), b, "nothing changed");
-    let saved = m::set_browser(&db, BrowserEntry { version: " v1.11.0 ".into(), program: " /usr/bin/chromium ".into() }).unwrap();
-    assert_eq!(saved, BrowserEntry { version: "1.11.0".into(), program: "/usr/bin/chromium".into() });
-    assert_eq!(m::browser(&db).unwrap(), saved);
-}
-
-#[test]
-fn the_tools_claude_code_reported_are_kept_per_agent_and_per_cli_without_mcp_tools() {
-    let (db, you, team_id, id) = setup();
-    let other = team::add_agent(&db, &you, &team_id, AgentInput { name: "Frontend Agent".into(), role_key: "frontend".into(), ..Default::default() }).unwrap();
-    assert!(m::seen_tools(&db).unwrap().is_empty() && m::asked_tools(&db).unwrap().is_empty());
-    m::set_seen_tools(&db, &id, "claude-code", &strs(&["Read", "WebSearch", "mcp__chrome-devtools__click", "Read", "FancyNewTool", "bad name"])).unwrap();
-    m::set_seen_tools(&db, &other, "claude-code", &strs(&["Bash"])).unwrap();
-    let seen = m::seen_tools(&db).unwrap();
-    let mine = &seen[&id];
-    assert_eq!((mine.cli_id.as_str(), mine.tools.clone()), ("claude-code", strs(&["Read", "WebSearch", "FancyNewTool"])));
-    assert!(mine.at > 0);
-    assert_eq!(seen[&other].tools, ["Bash"], "kept apart per agent");
-    // the next run replaces it
-    m::set_seen_tools(&db, &id, "claude-code-2", &strs(&["Read"])).unwrap();
-    let seen = m::seen_tools(&db).unwrap();
-    assert_eq!((seen[&id].cli_id.as_str(), seen[&id].tools.clone()), ("claude-code-2", strs(&["Read"])));
-    assert_eq!(seen[&other].tools, ["Bash"]);
-    // asked per CLI, apart from the runs
-    m::set_asked_tools(&db, "claude-code", &strs(&["Task", "mcp__hersir__get_overview", "WebFetch"])).unwrap();
-    assert_eq!(m::asked_tools(&db).unwrap()["claude-code"].tools, ["Task", "WebFetch"]);
-    assert_eq!(m::seen_tools(&db).unwrap().len(), 2);
+    for bad in ["latest", "^1.10.1", "~1.10.1", "1.10", "", "next", "1.x", ">=1.0.0", "1.10.1-", "v1.10.1"] {
+        assert!(!m::exact_version(bad), "{bad}");
+    }
+    // HT-20: the setting stays (Hersir's own browser), as it was saved before
+    gizai_core::settings::set(&db, "mcp_browser", &BrowserEntry { version: "1.11.0".into(), program: "/usr/bin/chromium".into() }).unwrap();
+    assert_eq!(m::browser(&db).unwrap(), BrowserEntry { version: "1.11.0".into(), program: "/usr/bin/chromium".into() });
 }
 
 // ---- GA-318 (GA-270 #3, CWE-88): a built-in tool's name starts with a letter ----
@@ -189,20 +145,4 @@ fn a_built_in_tool_whose_name_doesnt_start_with_a_letter_is_refused_with_a_sente
     for ok in ["FancyNewTool", "Read", "a-b_c", "Z9"] {
         assert!(m::valid_builtin_name(ok), "{ok}");
     }
-    // the tools a CLI reports: one whose name doesn't start with a letter is never offered as a built-in tool
-    assert_eq!(m::builtin_names(&strs(&["Read", "--dangerously-skip-permissions", "-x", "mcp__otus__search", "Edit", "_y"])), ["Read", "Edit"]);
-}
-
-#[test]
-fn an_mcp_servers_name_starts_with_a_letter_on_save() {
-    let (db, ..) = setup();
-    for bad in ["-x", "--dangerously-skip-permissions", "_otus", "9otus", "-oProxyCommand=x"] {
-        assert!(!m::valid_name(bad), "{bad}");
-        let e = m::save(&db, McpServer { name: bad.into(), transport: "stdio".into(), command: "/opt/x".into(), ..Default::default() })
-            .expect_err(bad).to_string();
-        assert!(e.contains(&format!("an MCP server's name starts with a letter, not \"{bad}\"")), "{bad}: {e}");
-        assert_eq!(m::name_problem(&[], bad, "").as_deref(), Some(format!("an MCP server's name starts with a letter, not \"{bad}\"").as_str()));
-    }
-    assert!(m::list(&db).unwrap().is_empty(), "nothing saved");
-    m::save(&db, McpServer { name: "otus".into(), transport: "stdio".into(), command: "/opt/x".into(), ..Default::default() }).unwrap();
 }

@@ -460,7 +460,7 @@ describe("the Settings window (GA-389)", () => {
       ["Usage", "#/usage/subscription"], ["Subscription", "#/usage/subscription"], ["Total", "#/usage/total"], ["Agents", "#/usage/agents"], ["Projects", "#/usage/projects"],
       ["Users", "#/users"],
       ["Settings", "#/settings/general"], ["General", "#/settings/general"], ["Appearance", "#/settings/appearance"], ["Notifications", "#/settings/notifications"],
-      ["Agents and runs", "#/settings/agents"], ["MCP servers", "#/settings/mcp"], ["GitHub and Bitbucket", "#/settings/github"], ["Hersir Cloud", "#/settings/cloud"],
+      ["Agents and runs", "#/settings/agents"], ["GitHub and Bitbucket", "#/settings/github"], ["Hersir Cloud", "#/settings/cloud"],
     ]);
     // a link sets the address, as a click on it does
     for (const [to, name, text] of [["#/settings/github", "SettingsPage", "SettingsPage github"], ["#/usage/projects", "UsagePage", "UsagePage projects"], ["#/users", "UsersPage", "UsersPage"]] as const) {

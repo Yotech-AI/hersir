@@ -33,12 +33,13 @@ function rows(html: string) {
     kind: m[1] === "sw-group-row" ? "group" : "item", cls: (m[2] ?? "").trim(), on: !!m[3], href: m[4], text: text(m[5] ?? ""), icon: /<svg[^>]*class="lucide[^"]*icon"/.test(m[5] ?? ""),
   }));
 }
+// HT-20: no MCP servers item
 const SIDEBAR = [
   ["group", "Usage", "#/usage/subscription"], ["item", "Subscription", "#/usage/subscription"], ["item", "Total", "#/usage/total"],
   ["item", "Agents", "#/usage/agents"], ["item", "Projects", "#/usage/projects"],
   ["group", "Users", "#/users"],
   ["group", "Settings", "#/settings/general"], ["item", "General", "#/settings/general"], ["item", "Appearance", "#/settings/appearance"],
-  ["item", "Notifications", "#/settings/notifications"], ["item", "Agents and runs", "#/settings/agents"], ["item", "MCP servers", "#/settings/mcp"],
+  ["item", "Notifications", "#/settings/notifications"], ["item", "Agents and runs", "#/settings/agents"],
   ["item", "GitHub and Bitbucket", "#/settings/github"], ["item", "Hersir Cloud", "#/settings/cloud"],
 ];
 
@@ -57,7 +58,7 @@ describe("the Settings window", () => {
     expect(WINDOW_GROUPS.map((g) => [g.page, g.label, g.items.map(([, , l]) => l)])).toEqual([
       ["usage", "Usage", ["Subscription", "Total", "Agents", "Projects"]],
       ["users", "Users", []],
-      ["settings", "Settings", ["General", "Appearance", "Notifications", "Agents and runs", "MCP servers", "GitHub and Bitbucket", "Hersir Cloud"]],
+      ["settings", "Settings", ["General", "Appearance", "Notifications", "Agents and runs", "GitHub and Bitbucket", "Hersir Cloud"]],
     ]);
   });
 

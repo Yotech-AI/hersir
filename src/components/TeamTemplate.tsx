@@ -68,7 +68,8 @@ export function TemplateCheck({ plan, fromFile }: { plan: TemplatePlan; fromFile
                       <ul>{a.extraTools.map((t) => <li key={t} className="mono">{t}</li>)}</ul>
                     </div>
                   )}
-                  {a.missingServers.map((s) => <p key={s} className="tt-missing">Needs MCP server {s}: add it in Settings → MCP to switch it on.</p>)}
+                  {/* HT-20: Hersir keeps no MCP servers; the agent uses your CLI's own */}
+                  {a.missingServers.map((s) => <p key={s} className="tt-missing">Uses MCP server {s}: add it to your CLI, for example with claude mcp add.</p>)}
                 </li>
               ))}
             </ul>

@@ -11,7 +11,7 @@
 //!  - Settings → Coding CLIs: Claude Code at ~/.local/bin/claude and Codex at ~/.local/bin/codex, and the limits each
 //!    reported, for Usage → Subscription;
 //!  - Memory: notes that link each other, enough for a graph;
-//!  - the Backend Agent's Tools: its allowed commands and an MCP server;
+//!  - the Backend Agent's form: its Permissions (HT-20: no MCP servers, which are your CLI's own);
 //!  - the Inbox: the Backend Agent's question with commands to run for you, and a card waiting for your review;
 //!  - the Team page: the five agents in the organisation chart and on the Workflow's columns;
 //!  - Usage → Projects: runs with tokens and a cost on the cards of all three projects.
@@ -22,7 +22,7 @@ use std::path::Path;
 use std::process::Command;
 
 use gizai_core::model::*;
-use gizai_core::{chat, clients, clis, comments, db::Db, editor, ids, limits, mcp_servers, memory, pending, projects, runs, seed::{self, ensure_seed},
+use gizai_core::{chat, clients, clis, comments, db::Db, editor, ids, limits, memory, pending, projects, runs, seed::{self, ensure_seed},
     settings, tasks, team, users, workflow};
 use serde_json::json;
 
@@ -314,13 +314,6 @@ fn main() {
         args: json!({"project": "NWS", "title": "Mobile app: a push notification when an order ships", "column": "To do", "labels": ["frontend"], "priority": 2,
             "description_md": "When the warehouse ships an order, the customer's phone shows it, with the tracking link."}),
         outside_tool: "WebFetch".into(), note_key: None }).unwrap();
-
-    // MCP servers for the agents' Tools: Laravel Boost on for the Backend Agent, Playwright not yet
-    let boost = mcp_servers::save(&db, mcp_servers::McpServer { name: "laravel-boost".into(), transport: "stdio".into(), command: "php".into(),
-        args: vec!["artisan".into(), "boost:mcp".into()], ..Default::default() }).unwrap();
-    mcp_servers::save(&db, mcp_servers::McpServer { name: "playwright".into(), transport: "stdio".into(), command: "npx".into(),
-        args: vec!["@playwright/mcp@latest".into()], ..Default::default() }).unwrap();
-    mcp_servers::set_agent_tools(&db, &you, &backend, mcp_servers::AgentTools { mcp: vec![mcp_servers::AgentServer { server_id: boost.id.clone(), on: true, tools_off: vec![], trusted: false }] }).unwrap();
 
     // Memory: notes that link each other
     memory::ensure_lead_notes(&db, &lead, "Alex").unwrap();

@@ -1,29 +1,9 @@
-// GA-55: the coding CLIs' own tools (agent form → Tools). Gizai's catalog per CLI, merged with what Claude Code reports in
-// its init line (never only one of them), the Web switches on each CLI's command line, and Ask Claude Code again with a
-// fake Claude Code that isn't logged in (fake-claude-tools.sh), never the real one.
-// Ask Claude Code again only on Linux and macOS: its fake is a shell script, which Windows can't start.
-#[cfg(unix)]
-use std::ffi::OsStr;
-use std::path::Path;
-#[cfg(unix)]
-use std::path::PathBuf;
-#[cfg(unix)]
-use std::time::{Duration, Instant};
-
+// GA-55: the coding CLIs' own tools. Gizai's catalog per CLI, merged with what Claude Code reports in its init line (never
+// only one of them), and the Web switches on each CLI's command line.
+// HT-20: the agent form has no Tools section any more, so Ask Claude Code again (`ask_claude`) and the tools a run's init
+// line named (`log_tools`) went, with their tests; the switches as saved still reach Codex's and Gemini's command lines.
 use gizai_agents::cli::{self, CliSpec, Kind, TaskRun, WebTools};
 use gizai_agents::tool_catalog::{self, how};
-
-const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
-#[cfg(unix)]
-const FAKE_TOOLS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-claude-tools.sh");
-
-/// A committed fake, made runnable (its mode in git is 755; a checkout without it still runs).
-#[cfg(unix)]
-fn executable(p: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    PathBuf::from(p)
-}
 
 fn spec(kind: Kind) -> CliSpec {
     CliSpec { kind, bin: "/bin/fake".into(), env: vec![], args: String::new() }
@@ -326,25 +306,6 @@ fn only_a_cli_that_searches_the_web_whatever_the_switches_counts_as_on_the_web_i
 // ---- what Claude Code reports ----
 
 #[test]
-fn the_init_line_of_a_run_or_a_chat_turn_gives_its_built_in_tools_without_mcp_tools() {
-    let log = |n: &str| tool_catalog::log_tools(&Path::new(FIXTURES).join(n));
-    assert_eq!(log("run-ok.jsonl"), Some(vec!["Read".into(), "Edit".into(), "Bash".into()]));
-    assert_eq!(log("chat-ok.jsonl"), Some(vec!["Read".into()]), "mcp__hersir__create_task is an MCP tool: left out");
-    assert_eq!(log("run-mcp-init.jsonl"), Some(vec!["Read".into(), "Edit".into(), "Bash".into()]), "mcp__wiki__search left out");
-    // Gizai's own note lines come before the init line in a run's log
-    let tmp = tempfile::tempdir().unwrap();
-    let p = tmp.path().join("r.jsonl");
-    let run_ok = std::fs::read_to_string(Path::new(FIXTURES).join("run-ok.jsonl")).unwrap();
-    std::fs::write(&p, format!("{}\n{}\n{run_ok}", r#"{"type":"gizai_note","text":"Left out the browser: \"init\" isn't here"}"#,
-                               r#"{"type":"system","subtype":"hook_started"}"#)).unwrap();
-    assert_eq!(tool_catalog::log_tools(&p), Some(vec!["Read".into(), "Edit".into(), "Bash".into()]));
-    std::fs::write(&p, "{\"type\":\"result\",\"subtype\":\"error\"}\nnot json\n").unwrap();
-    assert_eq!(tool_catalog::log_tools(&p), None, "no init line, nothing seen");
-    assert_eq!(tool_catalog::log_tools(&tmp.path().join("missing.jsonl")), None);
-    assert_eq!(tool_catalog::init_tools(&serde_json::json!({"type": "system", "subtype": "status", "tools": ["Read"]})), None);
-}
-
-#[test]
 fn the_list_is_the_catalog_marked_with_what_claude_code_reported_and_an_unknown_tool_under_other_off_with_risk_unknown() {
     let reported: Vec<String> = ["Read", "WebSearch", "FancyNewTool", "mcp__chrome-devtools__click", "bad name!", "FancyNewTool"].map(String::from).to_vec();
     let catalog = tool_catalog::catalog(Kind::ClaudeCode);
@@ -366,107 +327,4 @@ fn the_list_is_the_catalog_marked_with_what_claude_code_reported_and_an_unknown_
     assert_eq!(tool_catalog::merged(Kind::ClaudeCode, None), catalog);
     // Codex and Gemini can't be asked: nothing is added to their catalog
     assert_eq!(tool_catalog::merged(Kind::Codex, Some(&reported)).len(), tool_catalog::catalog(Kind::Codex).len());
-}
-
-// ---- Ask Claude Code again ----
-// Linux and macOS only: the fake Claude Code is a shell script, and the checks use Unix process groups and signals.
-
-/// Ends (SIGKILL) whatever of these PIDs still runs, checked by its command line, on drop.
-#[cfg(unix)]
-struct Leftovers(Vec<u32>);
-
-#[cfg(unix)]
-impl Drop for Leftovers {
-    fn drop(&mut self) {
-        for &pid in &self.0 {
-            let cmd = std::fs::read(format!("/proc/{pid}/cmdline")).map(|b| String::from_utf8_lossy(&b).replace('\0', " ")).unwrap_or_default();
-            if pid > 1 && !ended(pid) && (cmd.contains("sleep") || cmd.contains("fake-claude-tools")) {
-                // SAFETY: a plain kill of a process this test's fake started (checked by its command line just above).
-                unsafe { libc::kill(pid as i32, libc::SIGKILL); }
-            }
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn ended(pid: u32) -> bool {
-    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-        Err(_) => true,
-        Ok(s) => s.rfind(')').and_then(|i| s[i + 1..].split_whitespace().next().map(|st| st == "Z" || st == "X")).unwrap_or(true),
-    }
-}
-
-/// macOS, which has no /proc: the same from `ps`.
-#[cfg(all(unix, not(target_os = "linux")))]
-fn ended(pid: u32) -> bool {
-    let out = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output();
-    out.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().chars().next()).is_none_or(|st| st == 'Z')
-}
-
-#[cfg(unix)]
-fn pid_in(p: &Path) -> u32 {
-    std::fs::read_to_string(p).unwrap_or_default().trim().parse().unwrap_or(0)
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn ask_claude_reads_the_tools_from_a_start_without_a_login_in_a_scratch_config_and_home() {
-    let tmp = tempfile::tempdir().unwrap();
-    let scratch = tmp.path().join("scratch");
-    // SAFETY: only this test reads it; it must not reach the fake (ask_claude starts it with an empty environment).
-    unsafe { std::env::set_var("ANTHROPIC_API_KEY", "sk-ant-GA55-NOT-FOR-THE-FAKE") };
-    let tools = tool_catalog::ask_claude(&executable(FAKE_TOOLS), &scratch, OsStr::new("/usr/bin:/bin")).await.unwrap();
-    assert_eq!(tools, ["Task", "Bash", "Read", "WebSearch", "WebFetch", "FancyNewTool"], "its built-in tools, MCP tools left out");
-    let seen = scratch.join("home/seen");
-    let env = std::fs::read_to_string(seen.join("env")).unwrap();
-    let line = |k: &str| env.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).map(str::to_string);
-    assert_eq!(line("HOME"), Some(scratch.join("home").display().to_string()));
-    assert_eq!(line("CLAUDE_CONFIG_DIR"), Some(scratch.join("config").display().to_string()), "never ~/.claude or the agents' account");
-    assert_eq!(line("PATH").as_deref(), Some("/usr/bin:/bin"));
-    for k in ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"] {
-        assert_eq!(line(k), None, "{k} reached the fake: it could log in and spend");
-    }
-    let argv: Vec<String> = std::fs::read_to_string(seen.join("argv")).unwrap().lines().map(str::to_string).collect();
-    for want in ["-p", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands"] {
-        assert!(argv.iter().any(|a| a == want), "{want} missing: {argv:?}");
-    }
-    no_chrome(&argv);
-    assert!(!argv.iter().any(|a| a.contains("dangerously") || a == "bypassPermissions"), "{argv:?}");
-    // the fake wrote only under the scratch folder it was given
-    assert!(seen.join("prompt").is_file());
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn ask_claude_ends_a_claude_code_that_keeps_running_after_its_init_line_with_its_process_group() {
-    let tmp = tempfile::tempdir().unwrap();
-    let scratch = tmp.path().join("scratch");
-    std::fs::create_dir_all(scratch.join("home")).unwrap();
-    std::fs::write(scratch.join("home/mode"), "hang").unwrap();
-    let t0 = Instant::now();
-    let tools = tool_catalog::ask_claude(&executable(FAKE_TOOLS), &scratch, OsStr::new("/usr/bin:/bin")).await.unwrap();
-    assert!(tools.contains(&"WebFetch".to_string()), "{tools:?}");
-    assert!(t0.elapsed() < Duration::from_secs(10), "it doesn't wait for Claude Code to exit by itself: {:?}", t0.elapsed());
-    let seen = scratch.join("home/seen");
-    let (claude, child) = (pid_in(&seen.join("pid")), pid_in(&seen.join("child.pid")));
-    let _left = Leftovers(vec![claude, child]);
-    assert!(claude > 1 && child > 1, "the fake wrote its PIDs");
-    let t0 = Instant::now();
-    while !(ended(claude) && ended(child)) && t0.elapsed() < Duration::from_secs(5) {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(ended(claude) && ended(child), "still running: claude {} child {}", !ended(claude), !ended(child));
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn ask_claude_without_an_init_line_says_it_gave_no_list() {
-    let tmp = tempfile::tempdir().unwrap();
-    let scratch = tmp.path().join("scratch");
-    std::fs::create_dir_all(scratch.join("home")).unwrap();
-    std::fs::write(scratch.join("home/mode"), "none").unwrap();
-    let e = tool_catalog::ask_claude(&executable(FAKE_TOOLS), &scratch, OsStr::new("/usr/bin:/bin")).await.unwrap_err();
-    assert!(e.contains("no list of its tools"), "{e}");
-    let e = tool_catalog::ask_claude(Path::new("/nonexistent/claude"), &scratch, OsStr::new("/usr/bin:/bin")).await.unwrap_err();
-    assert!(e.contains("couldn't start"), "{e}");
 }

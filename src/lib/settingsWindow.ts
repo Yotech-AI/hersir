@@ -1,14 +1,14 @@
 // The Settings window's sidebar (GA-389): a group per page, its icon the one the sidebar's Company section had, with the
 // page's tabs as its items, word for word and in this order. A group's row opens its first item; Users has no items, so its
 // row opens it. Team comes between Usage and Users (GA-390).
-import { Bell, Bot, ChartColumn, Cloud, FolderKanban, Gauge, GitPullRequest, Palette, Plug, Settings, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartColumn, Cloud, FolderKanban, Gauge, GitPullRequest, Palette, Settings, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
 import { SETTINGS_TABS, USAGE_TABS, type Route, type SettingsTab, type UsageTab } from "../router";
 import type { TabDef } from "../components/Tabs";
 
 /** Settings' tabs (GA-42), in the address as #/settings/<tab>; General opens first. */
 export const SETTINGS_ITEMS: readonly TabDef<SettingsTab>[] = [
   ["general", SlidersHorizontal, "General"], ["appearance", Palette, "Appearance"], ["notifications", Bell, "Notifications"],
-  ["agents", Bot, "Agents and runs"], ["mcp", Plug, "MCP servers"], ["github", GitPullRequest, "GitHub and Bitbucket"],
+  ["agents", Bot, "Agents and runs"], ["github", GitPullRequest, "GitHub and Bitbucket"],
   ["cloud", Cloud, "Hersir Cloud"],
 ];
 

@@ -384,37 +384,35 @@ fn the_own_setup_line_is_one_of_hersirs_own_and_shows_nothing_itself() {
 }
 
 #[test]
-fn a_log_with_the_own_setup_line_gives_the_own_setup_notes_and_one_without_reads_as_before() {
+fn a_log_with_or_without_the_own_setup_line_gives_the_own_setup_notes_as_the_live_run_does() {
+    // HT-20: every MCP server in a Claude Code run but Hersir's own is one of your CLI's settings, so the notes no longer
+    // depend on the own_setup line: a log with it, one from before HT-19 without it, and one with the servers Claude Code
+    // signed in to (a `gizai_mcp` line from before HT-20) all read alike, and alike to a live run's parser.
     let note = "Left out of Backend Agent's folders: /srv/gone";
-    // as runs.rs writes it: Hersir's notes, then the own_setup line, then Claude Code's stream
-    let own = format!("{}\n{}\n{INIT}\n", cli::note_line(note), cli::own_setup_line());
-    let evs = cli::parse_log(&own);
-    let said = notes_of(&evs);
-    assert_eq!(said[0], note, "Hersir's note first: {said:?}");
-    assert!(said.contains(&"otus: failed to connect, so this run goes without it. In a terminal, run claude and type /mcp to see why.".to_string()),
-            "{said:?}");
-    assert!(said.contains(&gizai_agents::mcp_run::claude_code_not_connected("docs", "needs-auth").unwrap()), "{said:?}");
-    assert!(!said.iter().any(|n| n.starts_with("wiki") || n.starts_with("hersir") || n.contains("Settings → MCP servers")), "{said:?}");
-    assert_eq!(said.len(), 3, "{said:?}");
-    assert_eq!(servers_of(&evs), Some(3), "hersir isn't listed: {evs:?}");
-    // the same as a live run's parser, told it went on your own setup
+    let own_notes = |n: &str, s: &str| gizai_agents::mcp_run::own_not_connected(n, s).unwrap();
+    let want = vec![own_notes("otus", "failed"), own_notes("docs", "needs-auth")];
+    assert_eq!(want[0], "otus: failed to connect, so this run goes without it. In a terminal, run claude and type /mcp to see why.");
+    assert!(want[1].starts_with("docs: Claude Code isn't signed in to it") && want[1].contains("type /mcp, pick docs and Authenticate"), "{}", want[1]);
+    let before_ht20 = r#"{"type":"gizai_mcp","claude_code_signs_in":["docs"]}"#;
+    for (case, log) in [
+        ("as runs.rs writes it: Hersir's notes, then the own_setup line, then Claude Code's stream",
+         format!("{}\n{}\n{INIT}\n", cli::note_line(note), cli::own_setup_line())),
+        ("a log from before HT-19, without the line", format!("{}\n{INIT}\n", cli::note_line(note))),
+        ("a log that named the servers Claude Code signs in to", format!("{}\n{before_ht20}\n{INIT}\n", cli::note_line(note))),
+    ] {
+        let evs = cli::parse_log(&log);
+        let said = notes_of(&evs);
+        assert_eq!(said[0], note, "{case}: Hersir's note first: {said:?}");
+        assert_eq!(said[1..].to_vec(), want, "{case}");
+        assert!(!said.iter().any(|n| n.starts_with("wiki") || n.starts_with("hersir") || n.contains("Settings → MCP servers")), "{case}: {said:?}");
+        assert_eq!(servers_of(&evs), Some(3), "{case}: hersir isn't listed: {evs:?}");
+    }
+    // the same as a live run's parser
     let mut p = cli::Parser::new(Kind::ClaudeCode);
-    p.own_setup();
     let live: Vec<_> = INIT.lines().flat_map(|l| p.line(l)).collect();
-    assert_eq!(notes_of(&live), said[1..].to_vec());
-
-    // a log from before HT-19, without the line: Hersir's own notes, as before
-    let old = format!("{}\n{INIT}\n", cli::note_line(note));
-    let said = notes_of(&cli::parse_log(&old));
-    assert!(said.contains(&gizai_agents::mcp_run::not_connected("otus", "failed").unwrap()), "{said:?}");
-    assert!(said.contains(&gizai_agents::mcp_run::not_connected("docs", "needs-auth").unwrap()), "{said:?}");
-    assert!(!said.iter().any(|n| n.contains("/mcp to see why")), "{said:?}");
-
-    // and one with the servers Claude Code signs in to (claude_code_line), as before
-    let signs_in = format!("{}\n{INIT}\n", cli::claude_code_line(&["docs".to_string()]));
-    let said = notes_of(&cli::parse_log(&signs_in));
-    assert!(said.contains(&gizai_agents::mcp_run::claude_code_not_connected("docs", "needs-auth").unwrap()), "{said:?}");
-    assert!(said.contains(&gizai_agents::mcp_run::not_connected("otus", "failed").unwrap()), "{said:?}");
+    assert_eq!(notes_of(&live), want);
+    // a gizai_mcp line alone makes no event either
+    assert!(cli::parse_log(&format!("{before_ht20}\n")).is_empty());
 }
 
 #[test]

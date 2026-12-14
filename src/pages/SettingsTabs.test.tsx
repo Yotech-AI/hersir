@@ -52,8 +52,8 @@ vi.mock("../components/BackupSettings", () => ({ BackupSettings: stub("Backups")
 vi.mock("../components/GithubSettings", () => ({ GithubSettings: stub("GitHub") }));
 vi.mock("../components/BitbucketSettings", () => ({ BitbucketSettings: stub("Bitbucket") }));
 vi.mock("../components/CliSettings", () => ({ CliSettings: () => <i>the CLI list</i> }));
-vi.mock("../components/McpSettings", () => ({ McpSettings: () => <i>the MCP server list</i> }));
-// GA-340: Settings → MCP servers → Claude Desktop keeps its own state; ClaudeDesktopSettings.test.tsx tests it
+// GA-340: Claude Desktop keeps its own state; ClaudeDesktopSettings.test.tsx tests it. HT-20: it is on General, as the MCP
+// servers tab is gone
 vi.mock("../components/ClaudeDesktopSettings", () => ({ ClaudeDesktopSettings: () => <i>the Claude Desktop section</i> }));
 vi.mock("../components/OldWorktrees", () => ({ OldWorktrees: () => <i>the old worktrees</i> }));
 // GA-360: Settings → Hersir Cloud keeps its own state; CloudSettings.test.tsx tests it. The stand-in says whether the page
@@ -110,8 +110,9 @@ function findAll(node: ReactNode, pred: (p: Record<string, unknown>) => boolean,
   return out;
 }
 
-const LABELS = ["General", "Appearance", "Notifications", "Agents and runs", "MCP servers", "GitHub and Bitbucket", "Hersir Cloud"];
-const KEYS = ["general", "appearance", "notifications", "agents", "mcp", "github", "cloud"];
+// HT-20: no MCP servers tab
+const LABELS = ["General", "Appearance", "Notifications", "Agents and runs", "GitHub and Bitbucket", "Hersir Cloud"];
+const KEYS = ["general", "appearance", "notifications", "agents", "github", "cloud"];
 /** Each panel's label, whether it is hidden, and its HTML. */
 function panels(html: string) {
   const starts = [...html.matchAll(/<div role="tabpanel" class="form settings-panel"( hidden="")? aria-label="([^"]+)">/g)];
@@ -149,6 +150,16 @@ describe("Settings' tabs", () => {
     });
     expect(panels(render(parseHash("#/settings").id)).filter((p) => !p.hidden).map((p) => p.label)).toEqual(["General"]);
   });
+  it("have no MCP servers tab (HT-20): #/settings/mcp, from before, opens General, where Claude Desktop is now", () => {
+    expect(SETTINGS_ITEMS.map(([k]) => k)).not.toContain("mcp");
+    expect(SETTINGS_ITEMS.map(([, , l]) => l)).not.toContain("MCP servers");
+    const html = render(parseHash("#/settings/mcp").id);
+    expect(title(html)).toBe("General");
+    const open = panels(html).filter((p) => !p.hidden);
+    expect(open.map((p) => p.label)).toEqual(["General"]);
+    expect(sections(open[0]?.html ?? "")).toContain("Claude Desktop");
+    expect(text(html)).not.toContain("MCP servers");
+  });
   it("the update notice's link (#/settings) opens General, where Updates are", () => {
     const html = render(parseHash(href({ page: "settings" })).id);
     const general = panels(html).find((p) => p.label === "General");
@@ -169,10 +180,12 @@ describe("Settings' tabs", () => {
 describe("what each tab has", () => {
   const html = render();
   const of = (label: string) => panels(html).find((p) => p.label === label)?.html ?? "";
-  it("General: Quit Hersir completely at the top, Updates, Editor folders (GA-113), Data with the folders and the old worktrees, then Backups (GA-217)", () => {
-    expect(sections(of("General"))).toEqual(["Quit", "Updates", "Editor folders", "Data", "Backups"]);
+  it("General: Quit Hersir completely at the top, Updates, Editor folders (GA-113), Claude Desktop (HT-20), Data with the folders and the old worktrees, then Backups (GA-217)", () => {
+    expect(sections(of("General"))).toEqual(["Quit", "Updates", "Editor folders", "Claude Desktop", "Data", "Backups"]);
     const t = text(of("General"));
     for (const s of ["Data folder", "/home/you/.local/share/gizai/worktrees", "Run logs", "Worktrees of finished cards", "the old worktrees"]) expect(t).toContain(s);
+    // GA-341's text in one line (GA-393), as it was on the MCP servers tab
+    expect(t).toContain("Claude Desktop Your board in Claude Desktop, with the Chief's tools, while Hersir is open. the Claude Desktop section");
   });
   it("Appearance: Font, the three text sizes, Theme and Density, Background with the glass (GA-292, where the mountains were), and Reset to defaults", () => {
     expect(sections(of("Appearance"))).toEqual(["Font", "Text size", "Theme and density", "Background"]);
@@ -195,14 +208,11 @@ describe("what each tab has", () => {
     for (const s of ["the CLI list", "Runs at once", "Pause all agents"]) expect(t).toContain(s);
     expect(t.indexOf("Coding CLIs")).toBeLessThan(t.indexOf("Runs at once"));
   });
-  it("MCP servers: the server list, then Claude Desktop (GA-340) with GA-341's text, and no Terminal app (HT-3)", () => {
-    expect(sections(of("MCP servers"))).toEqual(["MCP servers", "Claude Desktop"]);
-    const t = text(of("MCP servers"));
-    expect(t).toContain("the MCP server list");
-    // GA-393: GA-341's text in one line
-    expect(t).toContain("Claude Desktop Your board in Claude Desktop, with the Chief's tools, while Hersir is open. the Claude Desktop section");
-    expect(t.indexOf("the MCP server list")).toBeLessThan(t.indexOf("the Claude Desktop section"));
-    // HT-3: there is no terminal app to make a key for, on this tab or any other
+  it("no tab has an MCP server list (HT-20), and none a Terminal app (HT-3)", () => {
+    expect(panels(html).map((p) => p.label)).not.toContain("MCP servers");
+    expect(sections(html)).not.toContain("MCP servers");
+    expect(text(html)).not.toMatch(/MCP server/);
+    // HT-3: there is no terminal app to make a key for, on any tab
     expect(text(html)).not.toMatch(/terminal app|terminal key/i);
   });
   it("GitHub and Bitbucket: GitHub, then Bitbucket", () => {
@@ -224,7 +234,7 @@ describe("what each tab has", () => {
   });
   it("every section is on exactly one tab", () => {
     const all = sections(html);
-    expect(all).toEqual(["Quit", "Updates", "Editor folders", "Data", "Backups", "Font", "Text size", "Theme and density", "Background", "Notifications", "Coding CLIs", "Runs", "MCP servers", "Claude Desktop", "GitHub", "Bitbucket", "Hersir Cloud", "Use from other devices"]);
+    expect(all).toEqual(["Quit", "Updates", "Editor folders", "Claude Desktop", "Data", "Backups", "Font", "Text size", "Theme and density", "Background", "Notifications", "Coding CLIs", "Runs", "GitHub", "Bitbucket", "Hersir Cloud", "Use from other devices"]);
   });
 });
 
@@ -636,11 +646,11 @@ describe("on PC's workspace (GA-328): host-only tabs are read-only", () => {
   const LOCK = '<div class="host-lock" role="note">';
   const locked = (panel: string) => panel.includes(LOCK) && panel.includes('<fieldset class="host-locked" disabled="">') && text(panel).includes("Change this on PC");
 
-  it("General, Agents and runs, MCP servers and GitHub and Bitbucket: Change this on PC at the top, the fields disabled", async () => {
+  it("General, Agents and runs and GitHub and Bitbucket: Change this on PC at the top, the fields disabled", async () => {
     await onPc();
     const html = render();
     const by = (l: string) => panels(html).find((p) => p.label === l)?.html ?? "";
-    for (const l of ["General", "Agents and runs", "MCP servers", "GitHub and Bitbucket"]) {
+    for (const l of ["General", "Agents and runs", "GitHub and Bitbucket"]) {
       expect([l, locked(by(l))]).toEqual([l, true]);
       // the note comes first, before the tab's first section
       expect(by(l).indexOf(LOCK)).toBeLessThan(by(l).indexOf('<section class="form-section">'));
@@ -651,8 +661,9 @@ describe("on PC's workspace (GA-328): host-only tabs are read-only", () => {
     expect(text(by("General"))).toContain("Worktrees of finished cards");
     expect(text(by("General"))).toContain("On PC.");
     expect(text(by("General"))).not.toContain("the old worktrees");
-    expect(sections(by("MCP servers"))).toEqual(["MCP servers"]);
-    expect(text(by("MCP servers"))).not.toContain("the Claude Desktop section");
+    // HT-20: Claude Desktop is on General now, and only for this computer
+    expect(sections(by("General"))).not.toContain("Claude Desktop");
+    expect(text(by("General"))).not.toContain("the Claude Desktop section");
     hostsStore.resetHosts();
   });
 
@@ -669,7 +680,7 @@ describe("on PC's workspace (GA-328): host-only tabs are read-only", () => {
   it("Save settings is off on a read-only tab, on for Appearance and Notifications; on this computer nothing is locked", async () => {
     await onPc();
     const save = (tab: string) => /<div class="actions"><button class="btn primary"( disabled="")?>Save settings<\/button>/.exec(render(tab))?.[1] === undefined;
-    expect(KEYS.map((k) => [k, save(k)])).toEqual([["general", false], ["appearance", true], ["notifications", true], ["agents", false], ["mcp", false], ["github", false], ["cloud", false]]);
+    expect(KEYS.map((k) => [k, save(k)])).toEqual([["general", false], ["appearance", true], ["notifications", true], ["agents", false], ["github", false], ["cloud", false]]);
     hostsStore.resetHosts();
     const html = render();
     expect(html).not.toContain("host-lock");

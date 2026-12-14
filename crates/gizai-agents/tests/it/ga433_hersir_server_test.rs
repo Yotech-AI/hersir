@@ -4,7 +4,7 @@
 //! `mcp_run::hersir_tool` now (before, `gizai_mcp::hook::hersir_tool`, which went with the Chief in a terminal).
 use gizai_agents::chat_stream::{ChatEvent, parse_line};
 use gizai_agents::cli::{Kind, Parser};
-use gizai_agents::mcp_run::{self, RunServer};
+use gizai_agents::mcp_run;
 use gizai_agents::stream::{McpState, RunEvent};
 use serde_json::json;
 
@@ -79,11 +79,13 @@ fn a_runs_init_line_leaves_hersirs_own_server_out_of_its_states_and_notes_by_eit
 }
 
 #[test]
-fn a_chat_turns_config_puts_hersir_first_and_the_chiefs_own_servers_after_it() {
+fn a_chat_turns_config_holds_hersir_and_nothing_else() {
+    // HT-20: Hersir keeps no MCP servers: the config it writes for a chat turn, a board check or a look at a question has
+    // only its own server; the Chief's other servers are your CLI's own settings' (HT-17).
     let shim = json!({"type": "stdio", "command": "/opt/hersir/hersir-mcp", "args": [], "env": {"HERSIR_TOKEN": "t"}});
-    let otus = RunServer { name: "otus".into(), entry: json!({"type": "http", "url": "https://os.example/mcp"}), tools_off: vec![], known_tools: vec![] };
-    let c = mcp_run::config(vec![(mcp_run::HERSIR.into(), shim.clone())], &[otus]);
-    assert_eq!(c["mcpServers"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hersir", "otus"]);
+    let c = mcp_run::config(vec![(mcp_run::HERSIR.into(), shim.clone())]);
+    assert_eq!(c["mcpServers"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hersir"]);
+    assert_eq!(c, json!({"mcpServers": {"hersir": shim}}));
     assert_eq!(c["mcpServers"]["hersir"], shim);
     assert!(c["mcpServers"].get("gizai").is_none(), "{c}");
 }

@@ -5,7 +5,7 @@
 // - HT-18: a tool from outside Hersir counts per answer, so no chat as Hersir shows it carries a mark, on Ask or Auto, in
 //   every list the window, Remote and the phone read; the column `chat_threads.outside_tool` stays, unread (A8).
 use gizai_core::db::Db;
-use gizai_core::mcp_servers::{self as m, CliTools};
+use gizai_core::cli_tools::{self as m, CliTools};
 use gizai_core::model::AgentInput;
 use gizai_core::{chat, pending, seed, team};
 

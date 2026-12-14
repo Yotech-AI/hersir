@@ -1,4 +1,4 @@
-import type { AgentFolder, AgentInput, AgentServer, CliTools, Member, Wakeup } from "../types";
+import type { AgentFolder, AgentInput, CliTools, Member, Wakeup } from "../types";
 import { cliToolsFrom } from "./cliTools";
 
 export function wakeupLabel(wakeup: Wakeup | string | null | undefined, minutes: number | null | undefined): string {
@@ -76,9 +76,8 @@ export type AgentDraft = { name: string; role: string; model: string; instructio
   cli: string;
   /** Folders besides its worktree, as typed (rows with an empty path are dropped on save). */
   folders: AgentFolder[];
-  /** Its MCP servers switched on or off, with the tools switched off of each (Tools; saved apart from the rest). */
-  mcp: AgentServer[];
-  /** Its CLI's own tools: web search, fetching pages, built-in tools (Tools; saved apart from the rest). */
+  /** Its CLI's own tools as saved (saved apart from the rest). HT-20: the form has no Tools section; it changes only the
+   *  Chief's Auto for tools from outside Hersir (GA-418). */
   cliTools: CliTools;
   /** Use memory: its runs get a Memory section and its learned lines are kept. */
   memory: boolean;
@@ -93,8 +92,6 @@ export function draftFrom(m?: Member | null, preset?: AgentPreset): AgentDraft {
     effort: m?.effort ?? "", maxRuns: String(m?.maxRuns ?? 1), cli: m?.adapter || "claude_code",
     boardCheck: !!m?.boardCheckMinutes, boardMinutes: String(m?.boardCheckMinutes ?? 15),
     folders: (m?.folders ?? []).map((f) => ({ path: f.path, access: f.access })),
-    // GA-271: a server's Allow (the browser's too) comes back with the form, so Ask again is a change to save.
-    mcp: (m?.tools?.mcp ?? []).map((s) => ({ serverId: s.serverId, on: s.on, toolsOff: [...s.toolsOff], ...(s.trusted ? { trusted: true } : {}) })),
     cliTools: cliToolsFrom(m?.cliTools),
     memory: m?.useMemory !== false,
     memoryWith: m?.sharesMemoryWith ?? "",

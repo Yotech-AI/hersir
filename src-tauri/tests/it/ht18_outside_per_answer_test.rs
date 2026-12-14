@@ -14,7 +14,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use gizai_core::model::*;
-use gizai_core::mcp_servers::CliTools;
+use gizai_core::cli_tools::CliTools;
 use gizai_core::{coordinator, pending, settings, tasks, team};
 use gizai_lib::{AppState, chat as app_chat, mcp, tools, waiting};
 use serde_json::{Value, json};
@@ -112,7 +112,7 @@ impl T {
     }
     fn auto(&self, on: bool) {
         let tools = CliTools { outside_auto: on, ..team::agent(&self.st.db, &self.chief).unwrap().cli_tools.tools.clone() };
-        gizai_lib::mcp_servers::save_cli_tools(&self.st, &self.chief, tools).unwrap();
+        gizai_lib::cli_tools::save(&self.st, &self.chief, tools).unwrap();
         assert_eq!(app_chat::outside_auto(&self.st), on);
     }
 }

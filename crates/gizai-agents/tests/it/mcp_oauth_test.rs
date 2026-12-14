@@ -1,20 +1,19 @@
-//! Signing in to an MCP server with OAuth (GA-39), against a fake authorization server on 127.0.0.1 modelled on Otus OS
-//! (tests/support/fake_otus.rs): discovery, registration as a public client, the sign-in address with PKCE S256, state
-//! and resource, the loopback answer (the test plays the browser with plain HTTP GETs: no browser opens), refresh with a
-//! replaced refresh token, revocation, and the TokenStore's one-refresh-at-a-time per server. The keychain is in memory.
+//! Signing in with OAuth the way the MCP authorization spec has it (GA-39), against a fake authorization server on
+//! 127.0.0.1 modelled on Otus OS (tests/support/fake_otus.rs): discovery, registration as a public client, the sign-in
+//! address with PKCE S256, state and resource, the loopback answer (the test plays the browser with plain HTTP GETs: no
+//! browser opens) and refresh with a replaced refresh token. HT-20: Hersir signs in to no MCP server any more (Hersir
+//! Cloud's sign-in still goes this way), so revocation and the TokenStore of MCP sign-ins in the keychain went, with
+//! their tests.
 #[path = "../support/fake_otus.rs"]
 mod fake_otus;
 
 use std::net::TcpStream;
-use std::sync::{Arc, Barrier, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fake_otus::{Config, FakeOtus, b64url, http, query_of, sha256};
-use gizai_agents::oauth::{self, RefreshError, Saved, TokenProblem, TokenStore};
-use gizai_agents::secrets::{Keychain, MemoryKeychain};
+use gizai_agents::oauth::{self, RefreshError, Saved};
 
 const WAIT: Duration = Duration::from_secs(20);
-const FIVE_MINUTES: Duration = Duration::from_secs(5 * 60);
 
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64
@@ -41,10 +40,6 @@ fn saved(fake: &FakeOtus, client: &str, ms: i64) -> Saved {
         issuer: fake.base.clone(),
         scope: None,
     }
-}
-
-fn store() -> TokenStore {
-    TokenStore::new(Arc::new(MemoryKeychain::default()))
 }
 
 /// Whether something still listens on the redirect's port.
@@ -357,185 +352,6 @@ fn refresh_replaces_the_refresh_token_and_the_old_one_is_refused() {
     assert!(oauth::refresh(&s2).is_ok(), "the new one still works");
 }
 
-#[test]
-fn revoke_withdraws_the_refresh_token_at_the_revocation_endpoint() {
-    let fake = FakeOtus::start(Config::otus());
-    let s = saved(&fake, "otus-client-1", 3_600_000);
-    let refresh_token = s.refresh_token.clone().unwrap();
-    assert_eq!(oauth::revoke(&s), Ok(true));
-    assert_eq!(fake.log().revoked, vec![(refresh_token.clone(), "refresh_token".to_string())]);
-    assert!(!fake.refresh_valid(&refresh_token));
-
-    // No revocation endpoint: nothing to call.
-    let quiet = Saved { revocation_endpoint: None, ..saved(&fake, "otus-client-1", 3_600_000) };
-    assert_eq!(oauth::revoke(&quiet), Ok(false));
-    assert_eq!(fake.log().revoked.len(), 1);
-}
-
-#[test]
-fn the_token_store_refreshes_when_less_than_min_valid_is_left_and_saves_the_new_refresh_token() {
-    let fake = FakeOtus::start(Config::otus());
-    let tokens = store();
-    let s = saved(&fake, "otus-client-1", 60_000);
-    tokens.save("otus", &s).unwrap();
-
-    // A minute left is enough for 30 s.
-    assert_eq!(tokens.access_token("otus", Duration::from_secs(30)).unwrap(), s.access_token);
-    assert_eq!(fake.refreshes(), 0);
-
-    // Not for 5 minutes: refreshed, and the replaced refresh token is in the keychain when the new access token comes back.
-    let new = tokens.access_token("otus", FIVE_MINUTES).unwrap();
-    assert_ne!(new, s.access_token);
-    assert_eq!(fake.refreshes(), 1);
-    let kept = tokens.load("otus").unwrap().unwrap();
-    assert_eq!(kept.access_token, new);
-    let kept_refresh = kept.refresh_token.clone().unwrap();
-    assert_ne!(Some(kept_refresh.clone()), s.refresh_token);
-    assert!(fake.refresh_valid(&kept_refresh), "the stored refresh token is the server's current one");
-    assert_eq!(fake_otus::mcp_status(&fake.mcp_url(), &new), 200);
-
-    // Now it lasts: no second refresh.
-    assert_eq!(tokens.access_token("otus", FIVE_MINUTES).unwrap(), new);
-    assert_eq!(fake.refreshes(), 1);
-}
-
-#[test]
-fn many_callers_at_once_get_one_refresh_and_the_same_working_token() {
-    let fake = FakeOtus::start(Config { refresh_delay: Duration::from_millis(400), ..Config::otus() });
-    let tokens = store();
-    let s = saved(&fake, "otus-client-1", 10_000);
-    tokens.save("otus", &s).unwrap();
-
-    let n = 8;
-    let gate = Barrier::new(n);
-    let got: Mutex<Vec<Result<String, TokenProblem>>> = Mutex::new(vec![]);
-    std::thread::scope(|scope| {
-        for _ in 0..n {
-            scope.spawn(|| {
-                gate.wait();
-                let t = tokens.access_token("otus", FIVE_MINUTES);
-                got.lock().unwrap().push(t);
-            });
-        }
-    });
-    let got = got.into_inner().unwrap();
-    assert_eq!(fake.refreshes(), 1, "one refresh request reached the server");
-    assert_eq!(fake.log().max_refreshes_at_once, 1);
-    let first = got[0].clone().unwrap_or_else(|p| panic!("{p}"));
-    for t in &got {
-        assert_eq!(t.as_ref().unwrap(), &first, "every caller got the same token");
-    }
-    assert_ne!(first, s.access_token);
-    assert_eq!(fake_otus::mcp_status(&fake.mcp_url(), &first), 200);
-    let kept = tokens.load("otus").unwrap().unwrap();
-    assert!(fake.refresh_valid(kept.refresh_token.as_deref().unwrap()), "the stored refresh token is the new one");
-}
-
-#[test]
-fn different_servers_refresh_independently() {
-    let fake = FakeOtus::start(Config::otus());
-    let tokens = store();
-    tokens.save("one", &saved(&fake, "otus-client-1", 10_000)).unwrap();
-    tokens.save("two", &saved(&fake, "otus-client-2", 10_000)).unwrap();
-    let a = tokens.access_token("one", FIVE_MINUTES).unwrap();
-    let b = tokens.access_token("two", FIVE_MINUTES).unwrap();
-    assert_ne!(a, b);
-    assert_eq!(fake.refreshes(), 2);
-}
-
-/// A keychain that gives `stale` for the next `n` reads: what a caller saw before another process refreshed.
-struct StaleKeychain {
-    inner: MemoryKeychain,
-    stale: Mutex<Option<(usize, String)>>,
-}
-
-impl Keychain for StaleKeychain {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
-        let mut stale = self.stale.lock().unwrap();
-        if let Some((n, v)) = stale.as_mut().filter(|(n, _)| *n > 0) {
-            *n -= 1;
-            return Ok(Some(v.clone()));
-        }
-        drop(stale);
-        self.inner.get(key)
-    }
-    fn set(&self, key: &str, value: &str) -> Result<(), String> {
-        self.inner.set(key, value)
-    }
-    fn delete(&self, key: &str) -> Result<(), String> {
-        self.inner.delete(key)
-    }
-}
-
-#[test]
-fn a_refused_refresh_reads_the_store_again_before_asking_to_sign_in_again() {
-    let fake = FakeOtus::start(Config::otus());
-    let k = Arc::new(StaleKeychain { inner: MemoryKeychain::default(), stale: Mutex::new(None) });
-    let tokens = TokenStore::new(k.clone());
-    let a = saved(&fake, "otus-client-1", 30_000);
-    // Another run (another Gizai) refreshed meanwhile, using up a's refresh token, and stored the new sign-in.
-    let b = oauth::refresh(&a).unwrap();
-    tokens.save("otus", &b).unwrap();
-    // This caller still saw `a` on its first two reads (before and under the lock).
-    *k.stale.lock().unwrap() = Some((2, serde_json::to_string(&a).unwrap()));
-
-    let got = tokens.access_token("otus", FIVE_MINUTES).unwrap_or_else(|p| panic!("should have used the stored token: {p}"));
-    assert_eq!(fake.refreshes(), 2, "the other run's refresh, and this caller's refused one");
-    assert_eq!(got, b.access_token, "the token the other run stored");
-    assert_eq!(fake_otus::mcp_status(&fake.mcp_url(), &got), 200);
-}
-
-#[test]
-fn a_refused_refresh_with_nothing_newer_stored_means_sign_in_again() {
-    let fake = FakeOtus::start(Config::otus());
-    let tokens = store();
-    assert_eq!(tokens.access_token("otus", FIVE_MINUTES), Err(TokenProblem::SignedOut));
-    tokens.save("otus", &saved(&fake, "otus-client-1", 30_000)).unwrap();
-    fake.withdraw_refresh_tokens();
-    match tokens.access_token("otus", FIVE_MINUTES) {
-        Err(TokenProblem::SignInAgain(why)) => assert!(why.contains("sign in again"), "{why}"),
-        other => panic!("expected SignInAgain, got {other:?}"),
-    }
-}
-
-#[test]
-fn renewed_token_takes_the_token_another_caller_just_got_or_refreshes_the_rejected_one() {
-    let fake = FakeOtus::start(Config::otus());
-    let tokens = store();
-    let a = saved(&fake, "otus-client-1", 3_600_000);
-    // Another caller already replaced the token the MCP refused: that one is used, no refresh.
-    let b = oauth::refresh(&a).unwrap();
-    tokens.save("otus", &b).unwrap();
-    let before = fake.refreshes();
-    assert_eq!(tokens.renewed_token("otus", &a.access_token, FIVE_MINUTES).unwrap(), b.access_token);
-    assert_eq!(fake.refreshes(), before, "no refresh: the stored token isn't the rejected one");
-
-    // The stored token itself was rejected, though it looks valid for an hour: refreshed.
-    let c = tokens.renewed_token("otus", &b.access_token, FIVE_MINUTES).unwrap();
-    assert_ne!(c, b.access_token);
-    assert_eq!(fake.refreshes(), before + 1);
-    assert_eq!(tokens.load("otus").unwrap().unwrap().access_token, c);
-}
-
-#[test]
-fn sign_out_revokes_and_forgets_the_tokens() {
-    let fake = FakeOtus::start(Config::otus());
-    let tokens = store();
-    let s = saved(&fake, "otus-client-1", 3_600_000);
-    tokens.save("otus", &s).unwrap();
-    tokens.sign_out("otus").unwrap();
-    assert_eq!(fake.log().revoked, vec![(s.refresh_token.clone().unwrap(), "refresh_token".to_string())]);
-    assert!(!fake.refresh_valid(s.refresh_token.as_deref().unwrap()));
-    assert_eq!(tokens.load("otus").unwrap(), None);
-    assert_eq!(tokens.access_token("otus", FIVE_MINUTES), Err(TokenProblem::SignedOut));
-
-    // A revocation that fails doesn't stop the sign-out.
-    let gone = Saved { revocation_endpoint: Some("http://127.0.0.1:1/oauth/revoke".into()), ..saved(&fake, "otus-client-1", 3_600_000) };
-    tokens.save("otus", &gone).unwrap();
-    tokens.sign_out("otus").unwrap();
-    assert_eq!(tokens.load("otus").unwrap(), None);
-}
-
 /// GA-120: a registration endpoint on 127.0.0.1 that answers its one request with `status` and no body; gives its address.
 fn refusing_registration(status: u16) -> String {
     use std::io::{Read, Write};
@@ -571,7 +387,8 @@ fn refusing_registration(status: u16) -> String {
 }
 
 #[test]
-fn a_registration_refused_with_401_or_403_says_to_let_claude_code_sign_in_or_enter_a_client_id() {
+fn a_registration_refused_with_401_or_403_says_hersir_needs_a_client_id_and_names_no_mcp_server_setting() {
+    // HT-20: Hersir keeps no MCP servers, so no message points at their Who signs in or Edit any more
     for status in [401, 403, 500] {
         let register = refusing_registration(status);
         let base = register.trim_end_matches("/oauth/register").to_string();
@@ -583,13 +400,12 @@ fn a_registration_refused_with_401_or_403_says_to_let_claude_code_sign_in_or_ent
         let e = oauth::begin(&d, None).unwrap_err();
         let refused = format!("didn't let Hersir register itself (it answered with HTTP status {status})");
         assert!(e.contains(&refused), "{status}: {e}");
-        let hint = ": set Who signs in to Claude Code (Edit), or enter a client id for Hersir from the service's settings";
         if status == 500 {
-            assert!(e.ends_with(&refused) && !e.contains("Who signs in"), "no hint for {status}: {e}");
+            assert!(e.ends_with(&refused), "no hint for {status}: {e}");
         } else {
-            assert!(e.ends_with(&format!("{refused}{hint}")), "{status}: {e}");
+            assert!(e.contains("client id"), "{status}: {e}");
         }
+        assert!(!e.contains("Who signs in") && !e.contains("(Edit)"), "{status}: no MCP server setting is left to point at: {e}");
     }
-    assert_eq!(oauth::NO_REGISTRATION,
-               "This server doesn't let Hersir register itself: set Who signs in to Claude Code (Edit), or enter a client id for Hersir from the service's settings");
+    assert_eq!(oauth::NO_REGISTRATION, "This server doesn't let Hersir register itself: Hersir needs a client id from the service's settings");
 }

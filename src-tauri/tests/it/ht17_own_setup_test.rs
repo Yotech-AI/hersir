@@ -160,13 +160,15 @@ fn assert_own_setup(call: &Value, what: &str) {
 async fn the_chiefs_command_line_holds_none_of_hersirs_rules_and_its_mcp_config_names_only_hersir() {
     let t = setup().await;
     let st = &t.st;
-    // the Chief's own MCP server and Web on in its form, and a folder that is read and change: none of it changes this
-    let otus = gizai_lib::mcp_servers::save(st, gizai_lib::mcp_servers::ServerInput {
-        server: gizai_core::mcp_servers::McpServer { name: "otus".into(), transport: "stdio".into(), command: "otus-mcp".into(), ..Default::default() },
-        env: vec![], headers: vec![] }).unwrap().server.id;
-    gizai_lib::mcp_servers::save_agent(st, &t.chief, gizai_core::mcp_servers::AgentTools { mcp: vec![gizai_core::mcp_servers::AgentServer {
-        server_id: otus, on: true, tools_off: vec![], trusted: false }] }).unwrap();
-    gizai_lib::mcp_servers::save_cli_tools(st, &t.chief, gizai_core::mcp_servers::CliTools { web_search: true, web_fetch: true, ..Default::default() }).unwrap();
+    // the Chief's own MCP server as Hersir kept it before HT-20, Web on in its form, and a folder that is read and change:
+    // none of it changes this
+    gizai_core::settings::set(&st.db, "mcp_servers", &serde_json::json!([{"id": "s-otus", "name": "otus", "transport": "stdio", "command": "otus-mcp"}])).unwrap();
+    st.db.write(None, |w| {
+        w.conn().execute("UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1",
+                         rusqlite::params![t.chief, serde_json::json!({"mcp": [{"serverId": "s-otus", "on": true, "toolsOff": [], "trusted": true}]}).to_string()])?;
+        Ok(())
+    }).unwrap();
+    gizai_lib::cli_tools::save(st, &t.chief, gizai_core::cli_tools::CliTools { web_search: true, web_fetch: true, ..Default::default() }).unwrap();
     let out = t.dir.path().join("out");
     std::fs::create_dir_all(&out).unwrap();
     let m = team::agent(&st.db, &t.chief).unwrap();

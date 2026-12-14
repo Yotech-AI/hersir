@@ -423,7 +423,7 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
   if (!dialog) return fail("the empty spot opened no agent form");
   out.spot_form = { name: q<HTMLInputElement>("#a-name", dialog)?.value, role: q<HTMLSelectElement>("#a-role", dialog)?.value,
     wake_up: !!q("input[aria-label=Minutes]", dialog) || (dialog.textContent ?? "").includes("Wakes up"),
-    // GA-39's Tools section next to this card's Work section (merged in from main)
+    // GA-39: the sections after the Work section (HT-20: no Tools section)
     sections: [...dialog.querySelectorAll("h3")].map((h) => h.textContent ?? "") };
   // GA-63: the role fills in its allowed commands like its instructions, and another role replaces both, until you edit
   // the list (here with a suggestion's + button); then a role change keeps it.
@@ -650,7 +650,7 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
     design_first: (out.branches as string[]).slice(0, 4).join(",") === "Design,Development,Quality,Operations",
     one_spot_each: !!out.one_spot_each,
     // GA-19 adds the Memory section (Use memory) after Chat.
-    spot_form: sf.name === "Frontend Agent" && sf.role === "frontend" && !sf.wake_up && sf.sections?.join(",") === "Agent,Chat,Memory,Work,Permissions,Tools,Instructions",
+    spot_form: sf.name === "Frontend Agent" && sf.role === "frontend" && !sf.wake_up && sf.sections?.join(",") === "Agent,Chat,Memory,Work,Permissions,Instructions",
     agent: a.role === "frontend" && a.wakeup !== "heartbeat" && !!a.agent_page && a.model === "opus" && a.effort === "xhigh" && a.columns?.join(",") === "To do,In progress"
       && !!a.added_once && !!a.tools,
     role_fills: Object.values(out.role_fills as Record<string, boolean>).every(Boolean),
@@ -1761,7 +1761,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     nav: box(q(".side .nav-item")), side: box(q(".side")).w, topbar: box(q(".topbar")).h, save: box(q(".sw-head .btn.primary")).h, tab: box(q(".sw-side .sw-item")).fs,
     bubble: box(q(".chat-sample .bubble")).fs, agent: box(q(".chat-sample .prose")).fs, docs: box(q(".docs-sample .prose")).fs, docs_h3: box(q(".docs-sample h3")).fs,
     pressed: { chat: pressedIn("Chat size"), ui: pressedIn("Interface size"), docs: pressedIn("Tasks and docs size"), theme: pressedIn("Theme"), density: pressedIn("Density") } };
-  const tabOk = JSON.stringify(tabs.labels) === JSON.stringify(["General", "Appearance", "Notifications", "Agents and runs", "MCP servers", "GitHub and Bitbucket", "Hersir Cloud"])
+  const tabOk = JSON.stringify(tabs.labels) === JSON.stringify(["General", "Appearance", "Notifications", "Agents and runs", "GitHub and Bitbucket", "Hersir Cloud"])
     && tabs.selected === "Appearance" && JSON.stringify(tabs.shown) === '["Appearance"]';
   const controlsOk = JSON.stringify(controls.groups) === JSON.stringify(["Font", "Chat size", "Interface size", "Tasks and docs size", "Theme", "Density"])
     && JSON.stringify(controls.fonts) === JSON.stringify(["Atkinson Hyperlegible", "JetBrains Mono", "Inter", "Geist", "Hack"])
@@ -6981,7 +6981,7 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
       file_name: a.fileName === a.name || textsOf(".h .faint", c ?? document).includes(`${a.fileName} in the file`),
       props: same(textsOf(".tt-props dd", c ?? document), [roleLabel(a.role), a.cliName, a.model ?? "The CLI's default", a.effort ?? "The CLI's default", a.permissionMode || "None"]),
       extra: a.extraTools.length ? textOf(extra?.querySelector("h4")) === "Commands beyond its role's usual ones" && same(textsOf("li", extra ?? document), a.extraTools) : !extra,
-      missing: same(textsOf(".tt-missing", c ?? document), a.missingServers.map((s) => `Needs MCP server ${s}: add it in Settings → MCP to switch it on.`)),
+      missing: same(textsOf(".tt-missing", c ?? document), a.missingServers.map((s) => `Uses MCP server ${s}: add it to your CLI, for example with claude mcp add.`)),
     };
   });
   // the extra commands' block against an error banner in the same drawer

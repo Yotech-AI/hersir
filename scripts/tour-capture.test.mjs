@@ -152,7 +152,8 @@ describe("the scenes: the website's eight in their order, as in round 2, then th
       ["04-review", ["open-card", "runs"]],
       ["05-editor", ["open-folder", "open-project", "open-file", "build"]],
       ["06-memory", ["open-link", "graph"]],
-      ["07-tools", ["settings", "use-playwright"]],
+      // HT-20: the agent form has no Tools section, so scene 7 brings its Permissions into view
+      ["07-tools", ["settings", "permissions"]],
       // HT-13: scene 8 shows Waiting for you in the chat instead of the Inbox
       ["08-waiting", ["waiting", "done-continue"]],
       ["09-team", ["organisation", "workflow"]],
@@ -160,7 +161,7 @@ describe("the scenes: the website's eight in their order, as in round 2, then th
     ]);
   });
 
-  it("scenes 1 to 4 and 6 to 8 keep their titles, routes and every step as before GA-245 (scene 2 names the Chief since GA-255; scene 5 changed in GA-250, below; scene 3 clicks the Settings window's items since GA-389; scene 8 shows Waiting for you in the chat since HT-13)", () => {
+  it("scenes 1 to 4 and 6 to 8 keep their titles, routes and every step as before GA-245 (scene 2 names the Chief since GA-255; scene 5 changed in GA-250, below; scene 3 clicks the Settings window's items since GA-389; scene 8 shows Waiting for you in the chat since HT-13; scene 7 shows the agent form's Permissions since HT-20, as the Tools section is gone)", () => {
     expect(list.slice(0, 8).filter((s) => s.n !== 5).map(({ n, name, title, route, steps }) => ({ n, name, title, route, steps }))).toEqual([
       { n: 1, name: "board", title: "The board, and a quick look at a card's live run", route: "board",
         steps: ["wait:7000", 'open-card@3000=[data-card="NWS-1"]'] },
@@ -172,8 +173,8 @@ describe("the scenes: the website's eight in their order, as in round 2, then th
         steps: ["wait:2000", 'open-card=[data-card="NWS-2"]', "scroll:.tabs button.tab:text(Runs)", "runs=.tabs button.tab:text(Runs)"] },
       { n: 6, name: "memory", title: "Memory: a note with its links, then the graph", route: '"memory/$NOTE"',
         steps: ["wait:1000", "open-link=.mem-note .note-view a.wikilink:text(Deploy steps)", "graph@4000=.seg.mem-views button:text(Graph)"] },
-      { n: 7, name: "tools", title: "Tools per agent: an agent's form → Tools", route: '"agent/$BACKEND"',
-        steps: ["wait:1000", "settings=.entity-head .actions .btn.ghost:text(Settings)", "use-playwright=.drawer .ma-server label.check:text(playwright)"] },
+      { n: 7, name: "tools", title: "Tools per agent: an agent's form → Permissions", route: '"agent/$BACKEND"',
+        steps: ["wait:1000", "settings=.entity-head .actions .btn.ghost:text(Settings)", "permissions=.drawer .form-section h3:text(Permissions)"] },
       { n: 8, name: "waiting", title: "Waiting for you in the chat: a question, and Run this for me", route: "chat",
         steps: ["wait:1500", "waiting=.wf-count", "scroll:.waiting-block:has(.wf-commands)",
           "done-continue@2500=.waiting-block:has(.wf-commands) .wf-buttons .btn.sm.primary"] },

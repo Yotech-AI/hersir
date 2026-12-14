@@ -2,7 +2,8 @@
 // Approve with one click, Sources you trust and Auto: an answer that used such a tool keeps the rest of its calls that act
 // for your Approve, the next answer starts clean (also in the one chat), the Coordinators follow the same rule, what waits
 // shows under Waiting for you, the chat gets no note and no line above the text box, Allow per source is gone and the Auto
-// switch stays. The words a chat-wide mark used are gone, and each link reaches its section.
+// switch stays, in the agent form → Permissions since HT-20 took the Tools section away. The words a chat-wide mark used are
+// gone, and each link reaches its section.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,11 +37,11 @@ Some changes to an agent wait for your Approve in any answer, also one that neve
 
 ### Sources you trust
 
-There is no choice per source any more: one switch decides for all of them ([Auto](#auto)). An MCP server, the browser or Web that you set to **Allow** before counts like any other source now: after the Chief uses it, the rest of that answer waits for your Approve, unless Auto is on. The Chief's agent form → Tools no longer shows **After the Chief uses it:** under them. Hersir keeps the old choices as they were saved, and nothing reads them.
+There is no choice per source any more: one switch decides for all of them ([Auto](#auto)). An MCP server, the browser or Web that you set to **Allow** before counts like any other source now: after the Chief uses it, the rest of that answer waits for your Approve, unless Auto is on. The Chief's agent form has no Tools section any more, so nothing shows **After the Chief uses it:** for them: the Chief's MCP servers and web tools are your CLI's own now. Hersir keeps the old choices as they were saved, and nothing reads them.
 
 #### Auto
 
-The Chief's agent form → Tools has one switch for its tools from outside Hersir (GA-418): **After the Chief uses a tool from outside Hersir:** with **Ask for my OK** or **Auto**. Ask for my OK is the default, also for a Chief saved before this switch existed: everything works as above, and the form says under it "What the Chief does after such a tool waits for your OK, until its answer ends." The Coordinators follow the same switch. Only the agent form changes it: the Chief can't, from chat (\`update_agent\` or \`create_agent\` with \`outside_auto\` or \`outsideAuto\` is refused, and nothing changes). Other agents' forms don't show it.
+The Chief's agent form → Permissions has one switch for its tools from outside Hersir (GA-418): **After the Chief uses a tool from outside Hersir:** with **Ask for my OK** or **Auto**. Ask for my OK is the default, also for a Chief saved before this switch existed: everything works as above, and the form says under it "What the Chief does after such a tool waits for your OK, until its answer ends." The Coordinators follow the same switch. Only the agent form changes it: the Chief can't, from chat (\`update_agent\` or \`create_agent\` with \`outside_auto\` or \`outsideAuto\` is refused, and nothing changes). Other agents' forms don't show it.
 
 Under **Auto** the form warns: "Nothing waits for your OK: what the Chief does runs at once in every chat, also after it used the web, the browser or an MCP server. What they return could steer the Chief." Choose it only when you trust every source the Chief has, like MCP servers you picked yourself. With Auto:
 
@@ -85,10 +86,11 @@ describe("chief.md: Approve with one click, per answer (HT-18)", () => {
 
   it("Sources you trust: no choice per source any more, a saved Allow counts like any other source, and one switch decides", () => {
     expect(APPROVE).toContain("### Sources you trust\n\nThere is no choice per source any more: one switch decides for all of them ([Auto](#auto)).");
-    expect(APPROVE).toContain("The Chief's agent form → Tools no longer shows **After the Chief uses it:** under them. Hersir keeps the old choices as they were saved, and nothing reads them.");
+    expect(APPROVE).toContain("The Chief's agent form has no Tools section any more, so nothing shows **After the Chief uses it:** for them: the Chief's MCP servers and web tools are your CLI's own now. Hersir keeps the old choices as they were saved, and nothing reads them.");
   });
 
-  it("Auto stays as the one setting, with its Ask text as the form says it, for the Chief and the Coordinators", () => {
+  it("Auto stays as the one setting, in the form → Permissions (HT-20), with its Ask text as the form says it, for the Chief and the Coordinators", () => {
+    expect(APPROVE).toContain("The Chief's agent form → Permissions has one switch for its tools from outside Hersir (GA-418)");
     expect(APPROVE).toContain("\"What the Chief does after such a tool waits for your OK, until its answer ends.\" The Coordinators follow the same switch.");
     expect(APPROVE).toContain("- No answer waits for your OK because of a tool from outside Hersir, the Chief's nor a Coordinator's.");
     expect(APPROVE).toContain("**Back to Ask for my OK**, an answer under way that used such a tool waits again from its next call.");

@@ -1,5 +1,6 @@
-//! Secrets Hersir keeps for you, like the sign-ins of MCP servers: in your keychain (the Secret Service on Linux, like GNOME
-//! Keyring or KeePassXC), each under a key like `mcp/<server id>/oauth`, never in Hersir's database. Since 0.17.0 under
+//! Secrets Hersir keeps for you, like Hersir Cloud's: in your keychain (the Secret Service on Linux, like GNOME Keyring or
+//! KeePassXC), each under a key of its own, never in Hersir's database. HT-20: the MCP servers' secrets Hersir kept until
+//! then (`mcp/<server id>/…`) are deleted once at the first start after the update (`gizai_core::servers_gone`). Since 0.17.0 under
 //! the service `hersir`, with the ones saved under `gizai` before still found (`WithOld`, GA-249).
 //! Headless UI tests and QA runs use a file in its place (HERSIR_FAKE_KEYCHAIN, a debug build only), unit tests memory.
 //! Errors are plain sentences and never hold a value.

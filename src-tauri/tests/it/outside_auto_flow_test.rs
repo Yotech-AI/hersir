@@ -1,7 +1,7 @@
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
-//! GA-418 QA: the Chief's one switch in its agent form → Tools, After the Chief uses a tool from outside Hersir: Ask for my
-//! OK (the default) or Auto (`CliTools::outside_auto`, JSON `outsideAuto`).
+//! GA-418 QA: the Chief's one switch in its agent form → Permissions (HT-20; Tools before), After the Chief uses a tool from
+//! outside Hersir: Ask for my OK (the default) or Auto (`CliTools::outside_auto`, JSON `outsideAuto`).
 //! HT-18: a tool from outside Hersir counts per answer, not per chat (A4), and Allow per source is gone: the switch is the one
 //! setting.
 //! - With Auto, an answer that fetched a page and used an MCP server gets no note, and its acting calls (create_task into To
@@ -24,10 +24,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use gizai_core::mcp_servers::{AgentServer, AgentTools, CliTools, McpServer};
+use gizai_core::cli_tools::CliTools;
 use gizai_core::model::*;
 use gizai_core::{chat, settings, tasks, team};
-use gizai_lib::mcp_servers::{SecretLine, ServerInput};
 use gizai_lib::{AppState, chat as app_chat, mcp, notifications, pending, tools};
 use serde_json::{Value, json};
 
@@ -40,7 +39,7 @@ const OTUS: &str = "mcp__otus__search";
 
 /// The refusal when chat tries to change the switch, word for word.
 const REFUSED: &str = "After the Chief uses a tool from outside Hersir (Ask for my OK or Auto) can't be switched from chat: only the user \
-                       does that, in the Chief's agent form → Tools. Nothing changed.";
+                       does that, in the Chief's agent form → Permissions. Nothing changed.";
 
 /// The refusal when something but the user would take GA-101's hold off, word for word.
 const ONLY_THE_USER: &str = "Only the user takes this hold off, on the card: it waits for their OK after a tool from outside Hersir.";
@@ -83,14 +82,13 @@ fn git_repo(dir: &Path) -> PathBuf {
 struct T {
     st: AppState,
     lead: String,
-    otus: String,
     _dir: tempfile::TempDir,
     /// HT-18: the marked answer (its run) of each chat `marked` made: the calls in that chat are that answer's.
     answers: Mutex<HashMap<String, String>>,
 }
 
-/// A Chief (Chat on) with Otus in Settings, on, and Web (search and fetching) on; a Backend Agent and its card KADE-1 in
-/// To do, in a linked repository. The queue is paused, so no card starts by itself.
+/// A Chief (Chat on) with Web (search and fetching) on (HT-20: Otus is an MCP server of your CLI's own); a Backend Agent and
+/// its card KADE-1 in To do, in a linked repository. The queue is paused, so no card starts by itself.
 fn setup() -> T {
     let dir = tempfile::tempdir().unwrap();
     let mut st = gizai_lib::test_state(dir.path());
@@ -102,26 +100,23 @@ fn setup() -> T {
     let team_id = team::list(&st.db).unwrap()[0].id.clone();
     let lead = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput {
         name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
-    let otus = gizai_lib::mcp_servers::save(&st, ServerInput {
-        server: McpServer { name: "otus".into(), transport: "stdio".into(), command: "/opt/otus/otus-mcp".into(), ..Default::default() },
-        env: vec![SecretLine { name: "OTUS_TOKEN".into(), value: Some("otus-secret".into()) }], headers: vec![],
-    }).unwrap().server.id;
-    let t = T { st, lead, otus, _dir: dir, answers: Mutex::new(HashMap::new()) };
-    t.servers(false);
-    gizai_lib::mcp_servers::save_cli_tools(&t.st, &t.lead, CliTools { web_search: true, web_fetch: true, ..Default::default() }).unwrap();
+    // HT-20: Hersir keeps no MCP servers: Otus is one of your CLI's own, so its tools always count as from outside Hersir
+    let t = T { st, lead, _dir: dir, answers: Mutex::new(HashMap::new()) };
+    gizai_lib::cli_tools::save(&t.st, &t.lead, CliTools { web_search: true, web_fetch: true, ..Default::default() }).unwrap();
     t
 }
 
 impl T {
-    /// Otus on, saved on Allow or Ask (HT-18: the form no longer shows that choice, and nothing reads it).
-    fn servers(&self, trusted: bool) {
-        gizai_lib::mcp_servers::save_agent(&self.st, &self.lead, AgentTools { mcp: vec![
-            AgentServer { server_id: self.otus.clone(), on: true, tools_off: vec![], trusted }] }).unwrap();
+    /// Web on Allow or Ask, as it was saved before HT-18 and HT-20 took the choice out of the agent form (GA-271): kept as
+    /// saved, and nothing reads it.
+    fn web(&self, trusted: bool) {
+        let tools = CliTools { web_trusted: trusted, ..self.chief().cli_tools.tools.clone() };
+        assert_eq!(gizai_lib::cli_tools::save(&self.st, &self.lead, tools).unwrap().web_trusted, trusted);
     }
     /// The agent form's switch: Auto (true) or Ask for my OK, saved with the rest of the Chief's CLI tools as they are.
     fn auto(&self, on: bool) {
         let tools = CliTools { outside_auto: on, ..self.chief().cli_tools.tools.clone() };
-        let saved = gizai_lib::mcp_servers::save_cli_tools(&self.st, &self.lead, tools).unwrap();
+        let saved = gizai_lib::cli_tools::save(&self.st, &self.lead, tools).unwrap();
         assert_eq!(saved.outside_auto, on);
         assert_eq!(app_chat::outside_auto(&self.st), on);
     }
@@ -369,13 +364,10 @@ async fn ht18_ask_you_from_a_marked_answer_marks_no_chat_with_auto_or_ask_and_ba
 async fn ht18_back_on_ask_the_rest_of_a_marked_answer_waits_again_the_next_answer_starts_clean_and_a_source_saved_on_allow_counts_like_any_other() {
     let t = setup();
     let _server = mcp::start(&t.st).unwrap();
-    // saved before HT-18: Otus and Web on Allow, which nothing reads any more
-    t.servers(true);
-    let mut web = t.chief().cli_tools.tools.clone();
-    web.web_trusted = true;
-    gizai_lib::mcp_servers::save_cli_tools(&t.st, &t.lead, web).unwrap();
-    let sources = (t.chief().tools.mcp.clone(), t.chief().cli_tools.web_trusted);
-    assert!(sources.0.iter().all(|s| s.trusted) && sources.1, "{sources:?}");
+    // saved before HT-18: Web on Allow, which nothing reads any more (HT-20: and Otus is one of your CLI's own)
+    t.web(true);
+    let sources = t.chief().cli_tools.web_trusted;
+    assert!(sources);
     // on Ask, Otus marks the answer like any other source: what the answer does after it waits
     let (thread, first) = t.turn(None, r#"OUTSIDE Read Otus. CALL comment_on_task {"task": "KADE-1", "body_md": "Trusted."}"#).await;
     assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", OTUS)));
@@ -386,7 +378,7 @@ async fn ht18_back_on_ask_the_rest_of_a_marked_answer_waits_again_the_next_answe
     assert_eq!(t.mark(&web).as_deref(), Some("WebSearch"));
 
     t.auto(true);
-    assert_eq!((t.chief().tools.mcp.clone(), t.chief().cli_tools.web_trusted), sources, "Auto keeps the saved choices");
+    assert_eq!(t.chief().cli_tools.web_trusted, sources, "Auto keeps the saved choice");
     // an answer during Auto that used web search is marked, with no note, and its call runs
     let (_, during) = t.turn(Some(thread.clone()), r#"OUTSIDE OUTSIDE_TOOL=WebSearch Look it up. CALL comment_on_task {"task": "KADE-1", "body_md": "During."}"#).await;
     assert!(!t.last_tool(&thread).1, "{:?}", t.last_tool(&thread));
@@ -396,7 +388,7 @@ async fn ht18_back_on_ask_the_rest_of_a_marked_answer_waits_again_the_next_answe
     t.ok(Some(&live), "comment_on_task", json!({"task": "KADE-1", "body_md": "Live, during Auto."})).await;
 
     t.auto(false);
-    assert_eq!((t.chief().tools.mcp.clone(), t.chief().cli_tools.web_trusted), sources, "as they were");
+    assert_eq!(t.chief().cli_tools.web_trusted, sources, "as it was");
     // back on Ask the rest of that answer waits again
     let e = t.call(Some(&live), "comment_on_task", json!({"task": "KADE-1", "body_md": "Waits."})).await.unwrap_err();
     assert_eq!(e, kept_text("comment_on_task", OTUS));
@@ -416,8 +408,8 @@ async fn with_auto_the_chiefs_prompt_leaves_out_its_paragraph_on_tools_from_outs
     let t = setup();
     let _server = mcp::start(&t.st).unwrap();
     settings::set(&t.st.db, "claude_bin", &FAKE_CHAT.to_string()).unwrap();
-    // HT-18: a source saved on Allow before adds no line to the prompt any more
-    t.servers(true);
+    // HT-18: a source saved on Allow before adds no line to the prompt any more (Web, as saved before HT-20)
+    t.web(true);
     let sys = |i: usize| -> String {
         let calls: Vec<Value> = std::fs::read_to_string(t.st.data_dir.join("chat/fake-calls.jsonl")).unwrap()
             .lines().map(|l| serde_json::from_str(l).unwrap()).collect();
@@ -508,7 +500,7 @@ async fn from_chat_update_agent_and_create_agent_cant_change_the_switch_and_noth
 #[test]
 fn the_agent_forms_save_takes_outsideauto_as_the_window_sends_it_and_left_out_is_ask() {
     let t = setup();
-    let send = |v: Value| gizai_lib::mcp_servers::save_cli_tools_input(&t.st, &t.lead, serde_json::from_value(v).unwrap()).unwrap();
+    let send = |v: Value| gizai_lib::cli_tools::save_input(&t.st, &t.lead, serde_json::from_value(v).unwrap()).unwrap();
     let saved = send(json!({"webSearch": true, "webFetch": true, "fetchDomains": [], "insecureCerts": false, "builtin": [], "slashCommands": false,
                             "webTrusted": true, "outsideAuto": true}));
     assert!(saved.outside_auto && saved.web_trusted);
@@ -545,7 +537,7 @@ fn ht18_over_remote_no_chat_carries_outside_tool_with_auto_or_ask() {
     let mac = |scope: &str| Caller { device_id: "0198c0de-0000-7000-8000-00000000a11c".into(), name: "MacBook".into(), scope: scope.into() };
     let set = |on: bool| {
         let tools = CliTools { outside_auto: on, ..team::agent(&st.db, &lead).unwrap().cli_tools.tools.clone() };
-        gizai_core::mcp_servers::set_cli_tools(&st.db, &st.you_id, &lead, tools).unwrap();
+        gizai_core::cli_tools::set_cli_tools(&st.db, &st.you_id, &lead, tools).unwrap();
     };
     // the chats as each read a device (or the phone, through the host) makes gets them: (what, outsideTool if it is there)
     let shown = |scope: &str| -> Vec<(String, Option<Value>)> {

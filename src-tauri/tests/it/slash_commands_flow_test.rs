@@ -12,9 +12,8 @@ use std::time::{Duration, Instant};
 
 use gizai_agents::stream::RunEvent;
 use gizai_core::clis::Cli;
-use gizai_core::mcp_servers::{self as core_mcp, CliTools};
+use gizai_core::cli_tools::{self as core_tools, CliTools};
 use gizai_core::model::{AgentInput, ProjectInput, Run, TaskPatch};
-use gizai_lib::mcp_servers as app_mcp;
 use gizai_lib::{AppState, chat as app_chat, tools};
 use serde_json::{Value, json};
 
@@ -103,7 +102,6 @@ struct Setup {
     _tmp: tempfile::TempDir,
     st: AppState,
     repo: PathBuf,
-    cli: String,
     agent: String,
 }
 
@@ -116,7 +114,7 @@ fn setup(allowed: &[&str]) -> Setup {
     gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let cli = add_cli(&st, "Claude Code (slash)", "claude_code", FAKE_CLAUDE, &[]);
     let agent = put_agent_on(&st, &cli, allowed);
-    Setup { _tmp: tmp, st, repo, cli, agent }
+    Setup { _tmp: tmp, st, repo, agent }
 }
 
 impl Setup {
@@ -172,8 +170,8 @@ fn assert_own_setup(what: &str, a: &[String]) {
 async fn switched_on_a_claude_code_agents_new_nudged_and_continued_runs_have_your_slash_commands_and_skills() {
     // Skill typed into its allowed commands too
     let t = setup(&["Bash(git status:*)", "Skill"]);
-    assert!(!core_mcp::agent_cli_tools(&t.st.db, &t.agent).unwrap().slash_commands, "off until you switch it on");
-    let saved = app_mcp::save_cli_tools(&t.st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap();
+    assert!(!core_tools::agent_cli_tools(&t.st.db, &t.agent).unwrap().slash_commands, "off until you switch it on");
+    let saved = gizai_lib::cli_tools::save(&t.st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap();
     assert!(saved.slash_commands);
     for (what, run) in t.three_runs().await {
         assert_own_setup(what, &argv_of(&run));
@@ -191,37 +189,29 @@ async fn switched_off_a_claude_code_agents_runs_have_them_too_and_slash_tools_ty
         assert!(!n.iter().any(|x| x.starts_with("Left out of")), "{what}: {n:?}");
     }
     // switched on and off again: as before
-    app_mcp::save_cli_tools(&t.st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap();
-    app_mcp::save_cli_tools(&t.st, &t.agent, CliTools::default()).unwrap();
-    assert!(!core_mcp::agent_cli_tools(&t.st.db, &t.agent).unwrap().slash_commands);
+    gizai_lib::cli_tools::save(&t.st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap();
+    gizai_lib::cli_tools::save(&t.st, &t.agent, CliTools::default()).unwrap();
+    assert!(!core_tools::agent_cli_tools(&t.st.db, &t.agent).unwrap().slash_commands);
 }
 
 #[tokio::test]
-async fn the_form_shows_the_switch_on_claude_code_and_disabled_with_why_on_codex_and_gemini() {
+async fn the_switch_saves_on_claude_code_and_is_refused_with_why_on_codex_and_gemini() {
+    // HT-20: the agent form has no Tools section any more (no tools_view): what saving the switches does stays
     let t = setup(&[]);
     let st = &t.st;
-    let v = app_mcp::tools_view(st, Some(&t.agent), &t.cli).unwrap();
-    assert_eq!(v.builtin.slash, None, "Claude Code can have it");
-    let slash: Vec<(&str, &str, &str)> = v.builtin.tools.iter().filter(|x| x.how == "slash").map(|x| (x.id.as_str(), x.label.as_str(), x.risk.as_str())).collect();
-    assert_eq!(slash, [("SlashCommand", "Slash commands and skills", "medium"), ("Skill", "Slash commands and skills", "medium")]);
-    assert!(!v.saved.as_ref().unwrap().slash_commands, "off for an existing agent");
-    // a new agent's form (no agent yet) shows it too, off
-    let new = app_mcp::tools_view(st, None, &t.cli).unwrap();
-    assert_eq!(new.builtin.slash, None);
-    assert!(new.saved.is_none());
+    assert!(gizai_agents::tool_catalog::slash_support(gizai_agents::cli::Kind::ClaudeCode).is_none(), "Claude Code can have it");
     // a built-in tool switch can't give them
-    let e = app_mcp::save_cli_tools(st, &t.agent, CliTools { builtin: vec!["Skill".into()], ..Default::default() }).unwrap_err();
+    let e = gizai_lib::cli_tools::save(st, &t.agent, CliTools { builtin: vec!["Skill".into()], ..Default::default() }).unwrap_err();
     assert!(e.contains("Slash commands and skills"), "{e}");
 
     for (name, kind) in [("Codex", "codex"), ("Gemini", "gemini")] {
         let cli = add_cli(st, name, kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}")]);
         put_agent_on(st, &cli, &[]);
-        let v = app_mcp::tools_view(st, Some(&t.agent), &cli).unwrap();
-        let why = v.builtin.slash.clone().unwrap_or_else(|| panic!("{name}: no reason"));
+        let why = gizai_agents::tool_catalog::slash_support(gizai_agents::cli::Kind::parse(kind).unwrap()).unwrap_or_else(|| panic!("{name}: no reason"));
         assert!(why.contains(name), "{name}: {why}");
-        let e = app_mcp::save_cli_tools(st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap_err();
+        let e = gizai_lib::cli_tools::save(st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap_err();
         assert!(e.contains(name) && e.contains(&why), "{name}: {e}");
-        assert!(!core_mcp::agent_cli_tools(&st.db, &t.agent).unwrap().slash_commands, "{name}: nothing saved");
+        assert!(!core_tools::agent_cli_tools(&st.db, &t.agent).unwrap().slash_commands, "{name}: nothing saved");
     }
 }
 
@@ -230,11 +220,11 @@ async fn an_agent_moved_to_codex_or_gemini_with_the_switch_on_runs_without_it_an
     let t = setup(&[]);
     let st = &t.st;
     gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
-    app_mcp::save_cli_tools(st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap();
+    gizai_lib::cli_tools::save(st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap();
     for (name, kind) in [("Codex", "codex"), ("Gemini", "gemini")] {
         let cli = add_cli(st, name, kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}")]);
         put_agent_on(st, &cli, &[]);
-        assert!(core_mcp::agent_cli_tools(&st.db, &t.agent).unwrap().slash_commands, "{name}: kept from Claude Code");
+        assert!(core_tools::agent_cli_tools(&st.db, &t.agent).unwrap().slash_commands, "{name}: kept from Claude Code");
         let s = gizai_lib::runs::run_once(st, &t.task(), None, None).await.unwrap();
         assert_eq!(s.status, "succeeded", "{name}: {:?}", s.error);
         let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
@@ -281,21 +271,21 @@ async fn create_agent_and_update_agent_cant_switch_slash_commands_and_skills_and
 
     for on in [true, false] {
         // switched on or off by you, the Team Lead can't change it either way
-        app_mcp::save_cli_tools(st, &t.design, CliTools { slash_commands: on, ..Default::default() }).unwrap();
+        gizai_lib::cli_tools::save(st, &t.design, CliTools { slash_commands: on, ..Default::default() }).unwrap();
         for (key, value) in [("slash_commands", json!(!on)), ("slash_commands", json!(on)), ("slash_commands_and_skills", json!(!on)), ("skills", json!(!on)),
                              ("builtin", json!(["SlashCommand", "Skill"])), ("cli_tools", json!({"slashCommands": !on}))] {
             let e = call("update_agent", json!({"agent": "Design Agent", key: value.clone()})).await.unwrap_err();
-            assert!(e.contains("only the user") && e.contains("Nothing changed"), "update_agent {key}={value}: {e}");
+            assert!(e.contains("can't be switched from chat") && e.ends_with("Nothing changed.") && !e.contains("agent form"), "update_agent {key}={value}: {e}");
             let e = call("create_agent", json!({"name": "Slash Agent", "role": "design", key: value.clone()})).await.unwrap_err();
-            assert!(e.contains("only the user"), "create_agent {key}={value}: {e}");
-            assert_eq!(core_mcp::agent_cli_tools(&st.db, &t.design).unwrap().slash_commands, on, "{key}={value}: nothing changed");
+            assert!(e.contains("can't be switched from chat"), "create_agent {key}={value}: {e}");
+            assert_eq!(core_tools::agent_cli_tools(&st.db, &t.design).unwrap().slash_commands, on, "{key}={value}: nothing changed");
         }
         // a spelling the tools don't know changes nothing either
         let _ = call("update_agent", json!({"agent": "Design Agent", "slashCommands": !on})).await;
-        assert_eq!(core_mcp::agent_cli_tools(&st.db, &t.design).unwrap().slash_commands, on);
+        assert_eq!(core_tools::agent_cli_tools(&st.db, &t.design).unwrap().slash_commands, on);
         // nor does a plain update_agent of another field
         call("update_agent", json!({"agent": "Design Agent", "name": "Design Agent"})).await.unwrap();
-        assert_eq!(core_mcp::agent_cli_tools(&st.db, &t.design).unwrap().slash_commands, on);
+        assert_eq!(core_tools::agent_cli_tools(&st.db, &t.design).unwrap().slash_commands, on);
         let v = call("get_agent", json!({"agent": "Design Agent"})).await.unwrap()["agent"].clone();
         assert_eq!(v["slash_commands"], json!(on), "{v}");
     }
@@ -320,7 +310,7 @@ async fn the_team_leads_chat_runs_on_your_own_setup_with_your_skills_and_hooks_w
     let st = &t.st;
     // HT-17: switch on or off, its chat runs on your CLI's own setup: Hersir switches off no slash commands, skills or
     // hooks and names no tools
-    app_mcp::save_cli_tools(st, &t.lead, CliTools { slash_commands: true, ..Default::default() }).unwrap();
+    gizai_lib::cli_tools::save(st, &t.lead, CliTools { slash_commands: true, ..Default::default() }).unwrap();
     let (_, done) = app_chat::send(st, None, "What is on the board?".into(), None).await.unwrap();
     let s = tokio::time::timeout(Duration::from_secs(30), done).await.expect("turn finished").unwrap();
     assert_eq!(s.status, "succeeded", "{s:?}");
