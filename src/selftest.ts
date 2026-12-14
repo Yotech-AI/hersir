@@ -6292,17 +6292,17 @@ async function perfSettle() {
   await sleep(1000);
 }
 
-/** `start` (the default route): when the page's file came and its first script ran, app_info answered, the sidebar and
- *  the first card were drawn (ms since the page began); the calls and bytes of the first 5 s; the first calls in order. */
+/** `start` (the default route, the chat since HT-35): when the page's file came and its first script ran, app_info
+ *  answered, the sidebar and the chat were drawn (ms since the page began); the calls and bytes of the first 5 s; the first calls in order. */
 async function perfStart(o: PerfResult) {
   const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-  if (!(await shown(() => perfFirst.card !== undefined, 20000))) o.errors.push("no card was drawn");
+  if (!(await shown(() => perfFirst.chat !== undefined, 20000))) o.errors.push("the chat was not drawn");
   const wait = 5000 - performance.now();
   if (wait > 0) await sleep(wait);
   const info = perfCalls.find((c) => c.cmd === "app_info");
   Object.assign(o.numbers, {
     response_start_ms: ms(nav?.responseStart), dom_content_loaded_ms: ms(nav?.domContentLoadedEventEnd),
-    app_info_ms: info ? ms(info.at + info.ms) : -1, sidebar_ms: ms(perfFirst.sidebar), first_card_ms: ms(perfFirst.card),
+    app_info_ms: info ? ms(info.at + info.ms) : -1, sidebar_ms: ms(perfFirst.sidebar), chat_ms: ms(perfFirst.chat),
   });
   const c = counted(o, "first_5s", 0, 5000);
   o.numbers.first_5s_listens = c.commands.find((x) => x.cmd === "listen")?.calls ?? 0;
@@ -6311,8 +6311,8 @@ async function perfStart(o: PerfResult) {
 }
 
 /** Waits until the whole board is drawn and has stayed so for `steady` ms (false after `timeout` ms). A start on #/board
- *  may draw it twice: the default route's board first, then, when app_info has sent the app to #/board, that page's own,
- *  with no board between the two while its cards load. */
+ *  shows the default route's page (the chat since HT-35) until app_info has sent the app to #/board; a board may also be
+ *  drawn twice, with no board between the two while its cards load. */
 async function boardSteady(timeout: number, steady = 500) {
   const end = performance.now() + timeout;
   let since: number | null = null;
