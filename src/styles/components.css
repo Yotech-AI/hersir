@@ -697,6 +697,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .wf-text .md > :first-child { margin-top: 0; }
 .wf-text .md > :last-child { margin-bottom: 0; }
 .wf-line { color: var(--text-3); }
+.wf-pull { font-variant-numeric: tabular-nums; }
 .wf-card-title { font-weight: 600; overflow-wrap: anywhere; }
 .wf-quiet { color: var(--text-3); font-size: var(--fs-xs); }
 .wf-commands { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }

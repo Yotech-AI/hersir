@@ -188,9 +188,9 @@ function Block({ w, at, current, you, onAnswer }: { w: Waiting; at: number; curr
     case "deploy":
       body = (
         <>
-          {w.kind === "review" && <p className="wf-line">{reviewLine(w)}</p>}
+          <p className="wf-line">{reviewLine(w)}</p>
           {w.card && <p className="wf-card-title">{w.card.title}</p>}
-          {w.pullRequest && <p className="wf-line mono">{pullLine(w.pullRequest)}</p>}
+          {w.pullRequest && <p className="wf-line wf-pull">{pullLine(w.pullRequest)}</p>}
           {w.text && <p className="wf-text">{w.text}</p>}
           {!!w.screenshots && <p className="wf-quiet">{shotCount(w.screenshots)}</p>}
         </>

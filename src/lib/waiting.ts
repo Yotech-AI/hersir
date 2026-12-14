@@ -64,7 +64,7 @@ export const waitingStep = (at: number, n: number): string => `${Math.min(n, Mat
 /** The step after `at` (by `by`, 1 or -1), within the `n` blocks. */
 export const nextStep = (at: number, by: number, n: number): number => (n <= 0 ? 0 : Math.min(n - 1, Math.max(0, at + by)));
 
-/** A card to review: "API-41 · QA passed · 38 min" (how long it has waited). */
+/** A card to review or deploy: "API-41 · QA passed · 38 min" (QA's verdict when it has one, how long it has waited). */
 export function reviewLine(w: Pick<Waiting, "card" | "pullRequest" | "since">, now = Date.now()): string {
   const qa = w.pullRequest?.qa === "passed" ? "QA passed" : w.pullRequest?.qa === "failed" ? "QA failed" : null;
   return [w.card?.id, qa, waitedFor(w.since, now)].filter(Boolean).join(" · ");
