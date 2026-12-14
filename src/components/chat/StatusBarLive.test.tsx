@@ -7,6 +7,7 @@
 // - It measures its chips (each chip's width here: 7 px a character and 20 px around) and shows what fits in its room: at
 //   a 900 px wide window the sheet's many projects fold their idle ones into "+5 idle", and what shows fits.
 // - The list getting shorter (a project done or archived) draws the bar again without an error.
+// - HT-36: beside a project that runs or waits, idle ones never get a chip: they are always in "+N idle", also with room.
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectStatus } from "../../types";
@@ -172,8 +173,8 @@ describe("a run that starts and ends", () => {
     h.calls = [];
     await write("runs");
     expect(h.calls).toEqual(["status_bar"]);
-    expect(shown()).toEqual(["shop-web · C · Opus 5.5 · High · 1 min · 1 card", "website · idle"]);
-    expect(kinds()).toEqual(["working", "idle"]);
+    expect(shown()).toEqual(["shop-web · C · Opus 5.5 · High · 1 min · 1 card", "+1 idle"]);
+    expect(kinds()).toEqual(["working", "sb-fold"]);
 
     // a second card starts
     h.bar = [working("shop-web", 2, 3), chip("website", "idle")];
@@ -187,6 +188,37 @@ describe("a run that starts and ends", () => {
     expect(h.calls).toEqual(["status_bar"]);
     expect(shown()).toEqual(["2 projects · all idle"]);
     expect(container.all().filter((n) => n.has("sb-room")), "one bar, drawn again in place on the same page").toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  // HT-36: the project leaves "+N idle" for a chip of its own when its run starts, and goes back when it ends
+  it("beside a busy project: leaves '+2 idle' for a chip of its own, then goes back into the fold, without a reload", async () => {
+    const opened: (string | null)[] = [];
+    h.bar = [chip("shop-api", "review", { waiting: 2 }), chip("blog", "idle"), chip("docs", "idle")];
+    await mount(false, (id) => opened.push(id));
+    expect(shown()).toEqual(["shop-api · 2 to review", "+2 idle"]);
+    expect(bar().childNodes.at(-1)!.getAttribute("title")).toBe("blog: idle\ndocs: idle");
+
+    // a run starts on blog: working comes before review in the bar's order
+    h.bar = [working("blog", 1, 0), chip("shop-api", "review", { waiting: 2 }), chip("docs", "idle")];
+    h.calls = [];
+    await write("runs");
+    expect(h.calls).toEqual(["status_bar"]);
+    expect(shown()).toEqual(["blog · C · Opus 5.5 · High · 1 min · 1 card", "shop-api · 2 to review", "+1 idle"]);
+    expect(kinds()).toEqual(["working", "review", "sb-fold"]);
+    expect(bar().childNodes.at(-1)!.getAttribute("title"), "blog left the fold").toBe("docs: idle");
+
+    // the run ends and nothing waits in blog: back into the fold
+    h.bar = [chip("shop-api", "review", { waiting: 2 }), chip("blog", "idle"), chip("docs", "idle")];
+    h.calls = [];
+    await write("tasks");
+    expect(h.calls).toEqual(["status_bar"]);
+    expect(shown()).toEqual(["shop-api · 2 to review", "+2 idle"]);
+    expect(kinds()).toEqual(["review", "sb-fold"]);
+    expect(bar().childNodes.at(-1)!.getAttribute("title")).toBe("blog: idle\ndocs: idle");
+    await act(async () => { clickOn(bar().childNodes.at(-1)!); });
+    expect(opened, "the fold chip still opens the Projects tab").toEqual([null]);
+    expect(container.all().filter((n) => n.has("sb-room")), "one bar, drawn again in place").toHaveLength(1);
     expect(errors).toEqual([]);
   });
 
@@ -223,13 +255,13 @@ describe("what fits", () => {
     expect(errors).toEqual([]);
   });
 
-  it("at a 900 px wide window goes to names and counts and folds idle ones, and what shows fits its room", async () => {
+  it("at a 900 px wide window goes to names and counts, the idle ones in '+5 idle', and what shows fits its room", async () => {
     // a 900 px window: the top bar's free room for the bar, beside the menu button, Chat, the Chief's chip, its settings and Open
     room = 520;
     h.bar = many();
     await mount();
     await settle();
-    expect(shown()).toEqual(["website · 1", "shop-web · 3", "hersir · 1", "shop-api · 2", "blog", "docs", "+3 idle"]);
+    expect(shown()).toEqual(["website · 1", "shop-web · 3", "hersir · 1", "shop-api · 2", "+5 idle"]);
     expect(widths()).toBeLessThanOrEqual(room - 4);
     expect(errors).toEqual([]);
   });
@@ -245,19 +277,82 @@ describe("what fits", () => {
     expect(bar().all().some((n) => n.has("sb-model")), "compact: no model").toBe(false);
   });
 
-  it("with all chips in room shows them all, in full", async () => {
+  it("with room for all chips shows the busy ones in full and still folds the idle ones into '+5 idle' (HT-36)", async () => {
     room = 2000;
     h.bar = many();
     await mount();
-    expect(shown()).toHaveLength(9);
-    expect(shown().some((s) => s.startsWith("+"))).toBe(false);
+    expect(shown()).toEqual(["website · asks", "shop-web · C · Opus 5.5 · High · 10 min · 3 cards", "hersir · C · Opus 5.5 · High · 2 h · 1 card",
+      "shop-api · 2 to review", "+5 idle"]);
+    expect(kinds()).not.toContain("idle");
   });
 
-  it("with the side panel open shows names and counts only", async () => {
+  it("one working, one in review and three idle, at a 1600 px wide window: the two chips in full and '+3 idle', no idle chip", async () => {
+    // a 1600 px window: the 900 px window's 520 px and 700 px more
+    room = 1220;
+    h.bar = [working("shop-web", 3, 10), chip("shop-api", "review", { waiting: 2 }), ...["blog", "docs", "mail"].map((n) => chip(n, "idle"))];
+    await mount();
+    await settle();
+    expect(shown()).toEqual(["shop-web · C · Opus 5.5 · High · 10 min · 3 cards", "shop-api · 2 to review", "+3 idle"]);
+    expect(kinds()).toEqual(["working", "review", "sb-fold"]);
+    expect(bar().childNodes.at(-1)!.getAttribute("title"), "the idle ones named in its title").toBe("blog: idle\ndocs: idle\nmail: idle");
+    expect(errors).toEqual([]);
+  });
+
+  it("at a 900 px wide window with many busy projects goes compact and folds the last ones into '+N more', idle ones counted in", async () => {
+    room = 520;
+    h.bar = [chip("website", "asks", { waiting: 1 }), chip("billing", "hold", { waiting: 1 }), working("shop-web", 3, 10), working("hersir", 1, 120),
+      working("mobile", 2, 30), chip("crm", "testing", { sinceMs: Date.now() - 5 * MIN, activeCards: 1 }), chip("shop-api", "review", { waiting: 2 }),
+      chip("wiki", "review", { waiting: 1 }), ...["blog", "docs", "mail"].map((n) => chip(n, "idle"))];
+    await mount();
+    await settle();
+    expect(shown()).toEqual(["website · 1", "billing · 1", "shop-web · 3", "hersir · 1", "mobile · 2", "crm · 1", "+5 more"]);
+    expect(kinds()).toEqual(["asks", "hold", "working", "working", "working", "testing", "sb-fold"]);
+    expect(bar().childNodes.at(-1)!.getAttribute("title"), "the busy ones and the idle ones it folds")
+      .toBe("shop-api: 2 to review\nwiki: 1 to review\nblog: idle\ndocs: idle\nmail: idle");
+    expect(widths(), "nothing overlaps: what shows fits its room").toBeLessThanOrEqual(room - 4);
+    expect(bar().all().some((n) => n.has("sb-model")), "compact: no model").toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  it("with the side panel open shows names and counts only, the idle ones in '+5 idle'", async () => {
     room = 2000;
     h.bar = many();
     await mount(true);
-    expect(shown()).toEqual(["website · 1", "shop-web · 3", "hersir · 1", "shop-api · 2", "blog", "docs", "shop-admin", "mail", "infra"]);
+    expect(shown()).toEqual(["website · 1", "shop-web · 3", "hersir · 1", "shop-api · 2", "+5 idle"]);
+  });
+
+  it("a window resized between 900 and 1600 px: measures again, never an idle chip, and what shows fits", async () => {
+    const observers: (() => void)[] = [];
+    const g = globalThis as { ResizeObserver?: unknown };
+    g.ResizeObserver = class { constructor(readonly f: () => void) { observers.push(f); } observe() {} disconnect() {} };
+    try {
+      room = 1220;
+      h.bar = many();
+      await mount();
+      const FULL = ["website · asks", "shop-web · C · Opus 5.5 · High · 10 min · 3 cards", "hersir · C · Opus 5.5 · High · 2 h · 1 card",
+        "shop-api · 2 to review", "+5 idle"];
+      expect(shown()).toEqual(FULL);
+      const resize = async (w: number) => {
+        room = w;
+        await act(async () => { for (const f of observers) f(); });
+        await settle();
+        expect(widths(), `${w} px`).toBeLessThanOrEqual(room - 4);
+        expect(kinds(), `${w} px: no idle chip`).not.toContain("idle");
+        return shown();
+      };
+      expect(await resize(520)).toEqual(["website · 1", "shop-web · 3", "hersir · 1", "shop-api · 2", "+5 idle"]);
+      expect(await resize(300)).toEqual(["website · 1", "shop-web · 3", "+7 more"]);
+      expect(await resize(900)).toEqual(FULL);
+      for (let w = 520; w <= 1220; w += 50) {
+        const now = await resize(w);
+        expect(now.at(-1), `${w} px`).toBe("+5 idle");
+        expect(now, `${w} px`).toHaveLength(5);
+      }
+      expect(observers.length, "it watched the room").toBeGreaterThan(0);
+      expect(errors).toEqual([]);
+    } finally {
+      delete g.ResizeObserver;
+    }
   });
 });
 
@@ -282,17 +377,16 @@ describe("a new list while the bar is folded", () => {
   const SHEET_FOLDED = ["website · asks", "shop-web · C · Opus 5.5 · High · 10 min · 3 cards", "hersir · C · Opus 5.5 · High · 2 h · 1 card",
     "shop-api · 2 to review", "+5 idle"];
 
-  it("a busy project that goes away: folds again for the shorter list, and what shows fits", async () => {
+  it("a busy project that goes away: measures again for the shorter list, the idle ones still in '+5 idle', and what shows fits", async () => {
     room = 900;
     h.bar = many();
     await mount();
     expect(shown()).toEqual(SHEET_FOLDED);
-    // shop-web (300 px wide in full) is archived: three idle ones fit again, two fold
+    // shop-web (300 px wide in full) is archived: there is room for idle ones now, and still they stay folded (HT-36)
     h.bar = many().filter((s) => s.project.name !== "shop-web");
     await write("projects");
     expect(errors.map(String)).toEqual([]);
-    expect(shown()).toEqual(["website · asks", "hersir · C · Opus 5.5 · High · 2 h · 1 card", "shop-api · 2 to review", "blog · idle", "docs · idle",
-      "shop-admin · idle", "+2 idle"]);
+    expect(shown()).toEqual(["website · asks", "hersir · C · Opus 5.5 · High · 2 h · 1 card", "shop-api · 2 to review", "+5 idle"]);
     expect(widths()).toBeLessThanOrEqual(room - 4);
   });
 
@@ -342,7 +436,7 @@ describe("a new list while the bar is folded", () => {
     expect(shown()).toEqual(SHEET_FOLDED);
     await act(async () => { root!.render(<StatusBar compact />); });
     await settle();
-    expect(shown()).toEqual(["website · 1", "shop-web · 3", "hersir · 1", "shop-api · 2", "blog", "docs", "shop-admin", "mail", "infra"]);
+    expect(shown()).toEqual(["website · 1", "shop-web · 3", "hersir · 1", "shop-api · 2", "+5 idle"]);
     expect(widths()).toBeLessThanOrEqual(room - 4);
     await act(async () => { root!.render(<StatusBar compact={false} />); });
     await settle();
@@ -391,12 +485,26 @@ describe("a click on a chip (HT-26)", () => {
     expect(errors).toEqual([]);
   });
 
-  it("with the side panel open the compact chips open it too", async () => {
+  it("with the side panel open the compact chips open it too, and '+1 idle' the tab alone", async () => {
     const opened: (string | null)[] = [];
     h.bar = [working("shop-web", 3, 10), chip("blog", "idle")];
     await mount(true, (id) => opened.push(id));
-    await act(async () => { clickOn(chipOf("blog")); });
-    expect(opened).toEqual(["p-blog"]);
+    expect(shown()).toEqual(["shop-web · 3", "+1 idle"]);
+    await act(async () => { clickOn(chipOf("shop-web")); });
+    await act(async () => { clickOn(bar().childNodes.at(-1)!); });
+    expect(opened).toEqual(["p-shop-web", null]);
+  });
+
+  it("'+N idle' with room for every chip is a button that opens the tab alone (HT-36)", async () => {
+    const opened: (string | null)[] = [];
+    room = 2000;
+    h.bar = [working("shop-web", 3, 10), chip("website", "review", { waiting: 2 }), chip("blog", "idle"), chip("docs", "idle")];
+    await mount(false, (id) => opened.push(id));
+    const fold = bar().childNodes.at(-1)!;
+    expect([fold.nodeName, fold.getAttribute("type"), fold.textContent, fold.getAttribute("title")]).toEqual(["BUTTON", "button", "+2 idle", "blog: idle\ndocs: idle"]);
+    await act(async () => { clickOn(fold); });
+    await act(async () => { clickOn(chipOf("website")); });
+    expect(opened).toEqual([null, "p-website"]);
   });
 
   it("the fold chip and the all-idle chip open the tab with no project opened", async () => {

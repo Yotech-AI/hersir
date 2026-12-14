@@ -1,7 +1,7 @@
 // HT-25 QA: the status bar on top of the chat renders each row of the states sheet ("Status bar · states") from a fixture of
 // statusBar(): everyday work, the side panel open, a project that asks, a card on hold, nothing running, no projects. Rendered
-// to HTML on the server, so before it measures what fits: every chip shows (folding, and a run that starts or ends:
-// StatusBarLive.test.tsx). The words themselves: lib/statusBar.test.ts.
+// to HTML on the server, so before it measures what fits: every busy chip shows, the idle ones in "+N idle" (HT-36) (folding,
+// and a run that starts or ends: StatusBarLive.test.tsx). The words themselves: lib/statusBar.test.ts.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ProjectStatus } from "../../types";
@@ -57,8 +57,8 @@ describe("the status bar's states", () => {
     expect(calls).toContain("statusBar");
     expect(html).toContain('<div class="status-bar" aria-label="Projects">');
     expect(chips(html)).toEqual(["hersir C Fable 5.2 · High 2 h · 1 card", "shop-web C Opus 5.5 · High 10 min · 3 cards", "shop-api 2 to review",
-      "website idle"]);
-    expect(classes(html)).toEqual(["working", "working", "review", "idle"]);
+      "+1 idle"]);
+    expect(classes(html), "HT-36: no idle chip beside busy ones").toEqual(["working", "working", "review", "sb-fold"]);
     expect(html).toContain('<span class="sb-chip working" title="shop-web: working, Claude Code, Opus 5.5 · High, 10 min · 3 cards" data-project="p-shop-web">'
       + '<span class="sb-dot" aria-hidden="true"></span><span class="sb-name">shop-web</span><span class="sb-cli" title="Claude Code">C</span>'
       + '<span class="sb-model">Opus 5.5 · High</span><span class="sb-quiet">10 min · 3 cards</span></span>');
@@ -75,7 +75,8 @@ describe("the status bar's states", () => {
 
   it("side panel open: each chip is its dot, its name and a number", () => {
     const html = draw([hersir, shopWeb, shopApi, website], true);
-    expect(chips(html)).toEqual(["hersir 1", "shop-web 3", "shop-api 2", "website"]);
+    expect(chips(html)).toEqual(["hersir 1", "shop-web 3", "shop-api 2", "+1 idle"]);
+    expect(classes(html), "the idle one in '+1 idle'").toEqual(["working", "working", "review", "sb-fold"]);
     expect(html).not.toContain("sb-cli");
     expect(html).not.toContain("sb-model");
     expect(html).toContain('<span class="sb-dot" aria-hidden="true"></span><span class="sb-name">shop-web</span><span class="sb-quiet">3</span></span>');
@@ -92,6 +93,28 @@ describe("the status bar's states", () => {
     const html = draw([chip("shop-api", "hold", { waiting: 1 }), shopWeb]);
     expect(classes(html)[0]).toBe("hold");
     expect(chips(html)[0]).toBe("shop-api 1 card on hold");
+  });
+
+  // HT-36: idle ones never get a chip beside one that runs or waits, also before the bar has measured itself
+  it("one working, one in review and three idle: the two chips and '+3 idle', which names the idle ones in its title", () => {
+    const html = draw([shopWeb, shopApi, ...["blog", "docs", "mail"].map((n) => chip(n, "idle"))]);
+    expect(chips(html)).toEqual(["shop-web C Opus 5.5 · High 10 min · 3 cards", "shop-api 2 to review", "+3 idle"]);
+    expect(classes(html)).toEqual(["working", "review", "sb-fold"]);
+    expect(html).not.toContain('class="sb-chip idle"');
+    expect(html).toContain('<span class="sb-chip sb-fold" title="blog: idle\ndocs: idle\nmail: idle">+3 idle</span></div>');
+  });
+
+  it("one idle beside one busy: the bar ends with '+1 idle'", () => {
+    const html = draw([chip("website", "asks", { waiting: 1 }), chip("blog", "idle")]);
+    expect(chips(html)).toEqual(["website asks", "+1 idle"]);
+    expect(chips(html).at(-1)).toBe("+1 idle");
+  });
+
+  it("with a click to open (HT-26) the fold chip is a button that names the idle ones", () => {
+    bar = [shopWeb, ...["blog", "docs"].map((n) => chip(n, "idle"))];
+    const html = renderToStaticMarkup(<StatusBar onOpen={() => {}} />);
+    expect(html).toContain('<button type="button" class="sb-chip sb-fold" title="blog: idle\ndocs: idle">+2 idle</button></div>');
+    expect(html.slice(0, html.indexOf('<div class="sb-measure"'))).not.toContain('class="sb-chip idle"');
   });
 
   it("nothing is running: '4 projects · all idle'", () => {
