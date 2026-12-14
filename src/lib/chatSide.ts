@@ -177,8 +177,27 @@ function watch() {
   watchTerminals(update);
 }
 
+/** HT-28: Card tabs opened on the way to the chat you write in (a search hit chosen on another page), while the Chat page
+ *  doesn't show it yet; null when nothing is on its way. */
+let ahead: string[] | null = null;
+/** HT-28: the page goes to the chat you write in: Card tabs opened until the Chat page shows a chat (not NO_CHAT, not
+ *  ARCHIVE) open beside that one, not beside the chat shown last. */
+export function toTheChatYouWriteIn() {
+  ahead = ahead ?? [];
+}
+
 /** The chat the page shows (its id, NO_CHAT or ARCHIVE): the island and the strip are its. */
 export function showChat(key: string) {
+  if (ahead && key !== NO_CHAT && key !== ARCHIVE) {
+    const ids = ahead;
+    ahead = null;
+    chat = key;
+    if (ids.length) {
+      watch();
+      setSide(key, ids.reduce((side, id) => withTab(side, { kind: "card", id }), sideOf(key)), true);
+      return;
+    }
+  }
   if (key === chat) return;
   chat = key;
   publish();
@@ -206,7 +225,10 @@ export function openSideTabs(tabs: SideTab[], key = chat) {
  *  a board's card open it so (GA-297). */
 export function openCardTab(identifier: string) {
   const id = cardTabId(identifier);
-  if (id) openSideTab({ kind: "card", id });
+  if (!id) return;
+  // HT-28: on the way to the chat you write in, it opens there once the page shows it
+  if (ahead) ahead = [...ahead.filter((x) => x !== id), id];
+  else openSideTab({ kind: "card", id });
 }
 /** The Board tab's id: a chat has one, the board of the chat's project (else the team's), following its cards. */
 export const BOARD_TAB = "board";

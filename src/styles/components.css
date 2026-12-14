@@ -516,6 +516,9 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .chat-group { margin-bottom: 18px; }
 /* a group in the chat's list (GA-190): it holds its margins, so its measured height is all the room it takes */
 .chat-row { display: flow-root; }
+/* HT-28: the messages a search hit opened the chat at, marked while the address names them; the soft accent reaches past
+   their edges with a shadow, so nothing in the row moves or changes its measured height */
+.chat-row.marked > .chat-group { border-radius: var(--radius-l); background: var(--accent-soft); box-shadow: 0 0 0 10px var(--accent-soft); }
 /* GA-420: Show earlier messages, above a long chat's first message shown */
 .chat-earlier { display: flex; justify-content: center; margin: 0 0 18px; }
 /* HT-9: the day, on a line above its first message (ChatThread's DAY_LINE is its height and the room under it) */

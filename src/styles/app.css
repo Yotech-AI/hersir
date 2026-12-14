@@ -123,6 +123,36 @@ select.chip { appearance: none; padding-right: 26px; background-image: url("data
 .pal-item { display: flex; align-items: center; gap: 10px; width: 100%; height: calc(34px + var(--ui-box, 0px)); padding: 0 10px; border: 0; border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .pal-item.active, .pal-item:hover { background: var(--hover); }
 .pal-item .kind { margin-left: auto; color: var(--text-3); font-size: var(--fs-xs); }
+/* HT-28 (Figma hersir-slim frame 26): the search, 680 wide and 64 from the top. The field with Esc at its right; under it the
+   scopes as chips with their counts and the project filter at the right; hits in groups, a message two lines (who and when,
+   then its line), a card and a pull request one (id, title, column or state); the matches marked in the accent; a foot with
+   the keys and how many messages were searched. */
+.pal.pal-search { top: 64px; width: min(calc(680px + 20 * var(--ui-grow, 0px)), 92vw); display: flex; flex-direction: column; max-height: calc(100vh - 128px); padding-bottom: 0; }
+.pal-search .pal-in { margin-bottom: 0; }
+.pal-search .pal-in .kbd { flex: none; }
+.pal-scopes { display: flex; align-items: center; gap: 6px; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+.pal-scope { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--radius-pill); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
+.pal-scope:hover { background: var(--hover); color: var(--text); }
+.pal-scope.on { border-color: transparent; background: var(--selected); color: var(--text); font-weight: 600; }
+.pal-scope .n { color: var(--text-3); font-weight: 400; font-variant-numeric: tabular-nums; }
+.pal-project { position: relative; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; max-width: 200px; padding: 0 6px; height: 26px; border-radius: var(--radius); color: var(--text-2); font-size: var(--fs-sm); cursor: pointer; }
+.pal-project:hover, .pal-project:focus-within { background: var(--hover); color: var(--text); }
+.pal-project > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-project select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.pal-search .pal-list { flex: 1 1 auto; min-height: 0; max-height: none; padding-top: 2px; }
+.pal-search .pal-item { height: auto; min-height: calc(34px + var(--ui-box, 0px)); padding-top: 6px; padding-bottom: 6px; }
+.pal-search .pal-item > .icon { flex: none; color: var(--text-3); }
+.pal-search .pal-item > .badge { flex: none; margin-left: auto; }
+.pal-search .pal-item.pal-message { align-items: flex-start; }
+.pal-hit { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.pal-hit-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: var(--fs-sm); }
+.pal-hit-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-hit mark { background: none; color: var(--accent); font-weight: 600; }
+.pal-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); }
+.pal-empty { padding: 14px 10px; color: var(--text-3); }
+.pal-empty.bad { color: var(--danger); }
+.pal-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-top: 1px solid var(--line); color: var(--text-3); font-size: var(--fs-xs); }
+.pal-foot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- task page ---------- */
 .doc { flex: 1; overflow-y: auto; min-width: 0; }

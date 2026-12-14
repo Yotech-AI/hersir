@@ -6,8 +6,11 @@
 // page), and a chat the Chief started about cards opens them there the first time it opens.
 // Without a Chief, a panel explains how to set one up.
 // HT-25: the top bar carries the status bar (components/chat/StatusBar.tsx), one chip per project, also without a Chief.
+// HT-28: the search icon before it opens the search (components/CommandPalette.tsx), as Ctrl+K (Cmd+K on macOS) does.
 import { useEffect } from "react";
-import { Crown, MessagesSquare, Settings } from "lucide-react";
+import { Crown, MessagesSquare, Search, Settings } from "lucide-react";
+import { openSearch } from "../lib/palette";
+import { modKey } from "../lib/keys";
 import { chatAgent, getChatThread, listChatThreads, mainChat } from "../api";
 import { go, href } from "../router";
 import { useData } from "../lib/useData";
@@ -60,8 +63,9 @@ const openCardPage = (identifier: string) => go({ page: "task", id: identifier }
 
 /** `id`: the chat the address names; none, the one you write in. `archive`: Earlier chats (#/chats) instead of a conversation.
  *  `youId`: you, for the folder picker of Open and of Open in terminal under a message. `item`: what the Chief asked that the
- *  address names (#/chat?item=<id>, HT-7): the chat opens at it, and the next message answers it. */
-export function ChatPage({ id: named, item, archive = false, youId = "" }: { id?: string; item?: string; archive?: boolean; youId?: string }) {
+ *  address names (#/chat?item=<id>, HT-7): the chat opens at it, and the next message answers it. `at`: a message the address
+ *  names (#/chat?at=<id>, #/chat/<chat id>?at=<id>, HT-28): the chat opens at it, marked. */
+export function ChatPage({ id: named, item, at, archive = false, youId = "" }: { id?: string; item?: string; at?: string; archive?: boolean; youId?: string }) {
   const asked = useItemChat(named, item);
   const agent = useData(() => chatAgent().then((a) => ({ a })));
   const live = useChatLive();
@@ -104,6 +108,8 @@ export function ChatPage({ id: named, item, archive = false, youId = "" }: { id?
           {archive && <><span className="sep">/</span><span>Earlier chats</span></>}
           {readOnly && <><span className="sep">/</span><a href={href({ page: "chats" })}>Earlier chats</a></>}</div>
         <div className="actions chat-actions">
+          <button type="button" className="btn ghost sm icon-only chat-search" aria-label="Search" title={`Search (${modKey()}+K)`}
+            onClick={openSearch}><Search className="icon" /></button>
           <StatusBar compact={sideOpen} onOpen={lead && !web ? openProjectsTab : undefined} />
           {lead && (<>
             <a className="lead-chip" href={href({ page: "agent", id: lead.actorId })} title={`${lead.name}: open its page`}>
@@ -122,7 +128,7 @@ export function ChatPage({ id: named, item, archive = false, youId = "" }: { id?
         <BesideChat.Provider value={web ? openCardPage : openCardTab}>
           <div className={layout}>
             {mainKnown && (archive ? <ChatArchive live={live} main={mainThread?.id} />
-              : id && <ChatThread threadId={id} thread={thread} agent={lead} youId={youId} item={item} readOnly={readOnly} earlier={hasEarlier} />)}
+              : id && <ChatThread threadId={id} thread={thread} agent={lead} youId={youId} item={item} at={at} readOnly={readOnly} earlier={hasEarlier} />)}
             {!web && <ChatSide youId={youId} />}
           </div>
         </BesideChat.Provider>

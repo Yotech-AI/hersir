@@ -40,11 +40,11 @@ vi.mock("../lib/useData", () => ({
 let live: ChatStatus[] = [];
 vi.mock("../components/chat/useChat", () => ({ useChatLive: () => live }));
 // The conversation itself is tested on its own: here only what it was handed.
-type Handed = { threadId: string | null; thread?: ChatThread; item?: string; readOnly?: boolean; earlier?: boolean };
+type Handed = { threadId: string | null; thread?: ChatThread; item?: string; at?: string; readOnly?: boolean; earlier?: boolean };
 let handed: Handed[] = [];
 vi.mock("../components/chat/ChatThread", () => ({
-  ChatThread: ({ threadId, thread, item, readOnly, earlier }: Handed) => {
-    handed.push({ threadId, thread, item, readOnly, earlier });
+  ChatThread: ({ threadId, thread, item, at, readOnly, earlier }: Handed) => {
+    handed.push({ threadId, thread, item, at, readOnly, earlier });
     return <section data-conversation={threadId ?? "none"} />;
   },
 }));
@@ -87,7 +87,7 @@ const msg = (thread: string, role: string, body: string, authorName: string | nu
 
 /** The chat you write in. */
 const main = chat(0, { id: "main", title: "Plan the week" });
-const page = (id?: string, archive = false, item?: string) => renderToStaticMarkup(<ChatPage id={id} archive={archive} item={item} />);
+const page = (id?: string, archive = false, item?: string, at?: string) => renderToStaticMarkup(<ChatPage id={id} archive={archive} item={item} at={at} />);
 const between = (html: string, from: string, to: string) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
 // HT-25: the top bar's actions are "actions chat-actions", so the status bar can take their free width
 const crumbs = (html: string) => between(html, 'class="crumbs"', 'class="actions');
@@ -203,6 +203,36 @@ describe("what the Chief asked (#/chat?item=<id>, HT-7)", () => {
   it("shows no conversation while it finds out", () => {
     const html = page(undefined, false, "ask-1");
     expect(html).not.toContain("data-conversation");
+  });
+});
+
+// HT-28 QA: a search hit opens the chat at its message (#/chat?at=<id>), or an earlier chat read only at it
+// (#/chat/<chat id>?at=<id>); the search icon is in the top bar on every one of the Chat page's views.
+describe("a message a search hit names (#/chat?at=<id>, HT-28)", () => {
+  it("opens the chat you write in at it, still to write in", () => {
+    const html = page(undefined, false, undefined, "m-41");
+    expect(html).toContain('data-conversation="main"');
+    expect(handed).toEqual([{ threadId: "main", thread: main, at: "m-41", readOnly: false, earlier: true }]);
+  });
+
+  it("opens an earlier chat at it, read only", () => {
+    answers.getChatThread = (id) => atOnce(chat(99, { id: String(id), title: "An old plan" }));
+    const html = page("c99", false, undefined, "m-7");
+    expect(html).toContain('data-conversation="c99"');
+    expect(handed).toEqual([{ threadId: "c99", thread: chat(99, { title: "An old plan" }), at: "m-7", readOnly: true, earlier: false }]);
+    expect(crumbs(html)).toContain('<a href="#/chats">Earlier chats</a>');
+  });
+
+  it("hands no message to a chat the address doesn't name one in", () => {
+    page();
+    expect(handed.map((h) => h.at)).toEqual([undefined]);
+  });
+
+  it("has the search icon, named Search with its keys, in the top bar of the chat, an earlier chat and Earlier chats", () => {
+    answers.getChatThread = (id) => atOnce(chat(99, { id: String(id) }));
+    for (const html of [page(), page("c99"), page(undefined, true)]) {
+      expect(html).toMatch(/<button type="button" class="btn ghost sm icon-only chat-search" aria-label="Search" title="Search \((Ctrl|Cmd)\+K\)"><svg[^>]*lucide-search/);
+    }
   });
 });
 
@@ -343,9 +373,10 @@ describe("the Chat page without a Chief (GA-254)", () => {
 describe("the status bar in the top bar (HT-25)", () => {
   const actions = (html: string) => html.slice(html.indexOf('class="actions chat-actions"'), html.indexOf('<div class="chat">'));
 
-  it("sits in the top bar's actions, before the Chief's chip and its settings", () => {
+  // HT-28 put the search icon first in the actions, at the status bar's left, on purpose
+  it("sits in the top bar's actions, after the search icon and before the Chief's chip and its settings", () => {
     const html = actions(page());
-    expect(html).toMatch(/^class="actions chat-actions"><div class="status-bar" data-compact="false"><\/div><a class="lead-chip"/);
+    expect(html).toMatch(/^class="actions chat-actions"><button [^>]*class="btn ghost sm icon-only chat-search"[^>]*>.*?<\/button><div class="status-bar" data-compact="false"><\/div><a class="lead-chip"/);
     expect(html.indexOf("status-bar")).toBeLessThan(html.indexOf('aria-label="Team Lead settings"'));
   });
 
@@ -354,11 +385,11 @@ describe("the status bar in the top bar (HT-25)", () => {
     for (const html of [page(undefined, true), page("c99")]) expect(actions(html)).toContain('<div class="status-bar"');
   });
 
-  it("is there without a Chief, alone in the actions", () => {
+  it("is there without a Chief, alone in the actions with the search icon (HT-28)", () => {
     answers.chatAgent = () => atOnce(null);
     answers.mainChat = () => refused("There is no Chief");
     const html = page();
-    expect(html).toContain('<div class="actions chat-actions"><div class="status-bar" data-compact="false"></div></div>');
+    expect(html).toMatch(/<div class="actions chat-actions"><button [^>]*chat-search[^>]*>.*?<\/button><div class="status-bar" data-compact="false"><\/div><\/div>/);
   });
 
   it("shows names and counts only while the side panel's island is open, not with its strip alone", () => {

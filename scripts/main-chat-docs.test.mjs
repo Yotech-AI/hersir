@@ -23,13 +23,33 @@ describe("one chat with the Chief in the docs", () => {
     expect(chief).not.toContain("a new message in an old chat moves it back to the top");
   });
 
-  it("Earlier chats says where they are and that they are there to read, in the page's own words (HT-9)", () => {
+  // HT-28 changed this line on purpose: earlier chats are found with Search, so the line no longer sends you to their list.
+  it("Earlier chats says they are found with Search and that they are there to read, in the page's own words (HT-9, HT-28)", () => {
     const chief = read("docs/features/chief.md");
-    expect(chief).toContain("- **Earlier chats:** the link above the first message of your chat, when there are other chats. It lists them, newest first, and " +
-      "searches their titles and the messages you and the Chief wrote. A chat opens to read, under the line \"An earlier chat. Read only.\", with " +
+    expect(chief).toContain("- **Earlier chats:** every chat besides your one chat is an earlier chat, and **Search**, below, finds what was written in " +
+      "them. A message found there opens its chat to read, at that message, under the line \"An earlier chat. Read only.\", with " +
       "**Back to the chat** beside it: it has no text box, and calls of the Chief that wait for your OK there still have Approve and Discard. No chat is hidden or deleted.");
+    expect(chief).not.toContain("the link above the first message of your chat");
     const thread = read("src/components/chat/ChatThread.tsx");
     for (const words of ["<span>An earlier chat. Read only.</span>", ">Back to the chat</a>", ">Earlier chats</a>"]) expect(thread).toContain(words);
+  });
+
+  it("Search says where it opens, what it looks through, its chips and what Enter does, and a long chat points to it (HT-28)", () => {
+    const chief = read("docs/features/chief.md");
+    expect(chief).toContain("- **Search:** the search icon in the chat's top bar, or Ctrl+K (Cmd+K on macOS) on any page, looks through every message " +
+      "you and the Chief wrote, in your chat and in earlier chats, also those the chat hasn't loaded, and through cards, pull requests and files; " +
+      "under Everything also your projects, clients and Memory notes. The chips narrow it to Messages, Cards, Pull requests or Files, each with " +
+      "how many it found, and All projects to one project. Hits come in groups, with the words that match marked: a message with who wrote it and " +
+      "when, a card with its column, a pull request with its state. ↑ and ↓ move, Enter on a message shows it in its chat, marked, with the " +
+      "messages before it loaded when it is further up, Enter on a card or a pull request opens the card in a Card tab beside the chat, and Esc " +
+      "closes the search.");
+    expect(chief).toContain("So the window's Find (Ctrl+F) only finds words in those; **Search** finds a message further up or down.");
+    expect(chief).not.toContain("to find a message further up or down, scroll to it");
+    // the words the doc names are the ones on screen
+    const page = read("src/pages/ChatPage.tsx"), palette = read("src/lib/palette.ts"), search = read("src/components/CommandPalette.tsx");
+    expect(page).toContain('aria-label="Search"');
+    for (const name of ['"Everything"', 'messages: "Messages"', 'cards: "Cards"', 'pull_requests: "Pull requests"', 'files: "Files"']) expect(palette).toContain(name);
+    expect(search).toContain("All projects");
   });
 
   it("no doc on what Hersir does tells of New chat, Recent, the Archive, pins or Rename (HT-9)", () => {

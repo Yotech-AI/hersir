@@ -265,6 +265,7 @@ const { createRoot } = await import("react-dom/client");
 const { ChatThread } = await import("./chat/ChatThread");
 const { RunPanel } = await import("./RunPanel");
 const { RunHistory } = await import("./RunHistory");
+const { showMessageAgain } = await import("../lib/palette");
 
 let container: FakeNode;
 let root: ReturnType<typeof createRoot> | null = null;
@@ -1083,5 +1084,136 @@ describe("an earlier chat (HT-9)", () => {
     await act(async () => { root!.render(<ChatThread threadId="c2" agent={lead} readOnly />); });
     await settle();
     expect(buttonsNamed(container, "Answer on Claude Code (work)")).toHaveLength(1);
+  });
+});
+
+// ---- HT-28 QA: a search hit's message, shown in its chat and marked ----
+// Enter on a message in the search opens #/chat?at=<id> (an earlier chat: #/chat/<chat id>?at=<id>): the chat loads the
+// messages before the ones it holds, 500 a page, until the message is there, shows it near the top of the view, and marks its
+// row while the address names it.
+describe("a search hit's message (#/chat?at=<id>, HT-28)", () => {
+  afterEach(() => { hosts.resetHosts(); pages.forgetKept(); });
+  const marked = () => rows().filter((r) => cls(r).includes("marked"));
+  const nearTop = (s: FakeNode, r: FakeNode) => rowAtTop(s) === r || rect(r).top - view(s).top <= 2 * 24 + 36;
+
+  it("opens at a message far back: the 500 before come a page at a time until it is there, and it shows near the top, marked", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(3000));
+    await mount(<ChatThread threadId="c1" agent={lead} at="m1200" />);
+    expect(asked()).toEqual([["c1", {}], ["c1", { before: "m2900", limit: 500 }], ["c1", { before: "m2400", limit: 500 }],
+      ["c1", { before: "m1900", limit: 500 }], ["c1", { before: "m1400", limit: 500 }]]);
+    expect(srv.answered).toEqual([100, 500, 500, 500, 500]);
+    const s = scroller();
+    const hit = rows().find((r) => numberIn(r) === 1200);
+    expect(hit, "the message is in the page").toBeDefined();
+    expect(inView(s), "and in sight").toContain(hit);
+    expect(nearTop(s, hit!), "near the top of the view").toBe(true);
+    expect(marked(), "it alone is marked").toEqual([hit]);
+    // scrolling on from there stays yours
+    await scrollTo(s, s.scrollTop + 500);
+    const y = s.scrollTop;
+    await act(async () => { srv.changed!(); });
+    await settle();
+    expect(s.scrollTop).toBe(y);
+  });
+
+  it("opens at a message among the newest without asking for more, also the very last one", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(1000));
+    await mount(<ChatThread threadId="c1" agent={lead} at="m930" />);
+    expect(asked()).toEqual([["c1", {}]]);
+    const s = scroller();
+    const hit = rows().find((r) => numberIn(r) === 930)!;
+    expect(inView(s)).toContain(hit);
+    expect(nearTop(s, hit)).toBe(true);
+    expect(marked()).toEqual([hit]);
+    await act(async () => { root!.render(<ChatThread threadId="c1" agent={lead} at="m999" />); });
+    await settle();
+    const last = rows().find((r) => numberIn(r) === 999)!;
+    expect(inView(s), "the last message is in sight").toContain(last);
+    expect(marked()).toEqual([last]);
+  });
+
+  it("another hit in the same chat goes to that one and marks it; without one in the address nothing is marked", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(1000));
+    await mount(<ChatThread threadId="c1" agent={lead} at="m300" />);
+    const s = scroller();
+    expect(marked().map(numberIn)).toEqual([300]);
+    await act(async () => { root!.render(<ChatThread threadId="c1" agent={lead} at="m960" />); });
+    await settle();
+    const hit = rows().find((r) => numberIn(r) === 960)!;
+    expect(inView(s)).toContain(hit);
+    expect(marked()).toEqual([hit]);
+    await act(async () => { root!.render(<ChatThread threadId="c1" agent={lead} />); });
+    await settle();
+    expect(marked()).toEqual([]);
+  });
+
+  it("opens an earlier chat, read only, at the message, with the messages before it loaded", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(250));
+    await mount(<ChatThread threadId="c1" agent={lead} readOnly at="m40" />);
+    expect(asked()).toEqual([["c1", {}], ["c1", { before: "m150", limit: 500 }]]);
+    const s = scroller();
+    const hit = rows().find((r) => numberIn(r) === 40)!;
+    expect(inView(s)).toContain(hit);
+    expect(nearTop(s, hit)).toBe(true);
+    expect(marked()).toEqual([hit]);
+    expect(byClass(container, "composer-box"), "no text box").toHaveLength(0);
+    expect(container.textContent).toContain("An earlier chat. Read only.");
+  });
+
+  // HT-28 QA round 2: Enter on the hit the address names already leaves the address as it is; the search says to show the
+  // message again (lib/palette showMessageAgain), and the chat goes back to it. The window's own listeners stand in here.
+  it("Enter on the same hit again, the address unchanged, goes back to the message; another message's leaves the chat where it is", async () => {
+    const on = new Map<string, Set<(e: Event) => void>>();
+    const was = { add: win.addEventListener, remove: win.removeEventListener };
+    Object.assign(win, {
+      addEventListener: (type: string, f: (e: Event) => void) => { if (!on.has(type)) on.set(type, new Set()); on.get(type)!.add(f); },
+      removeEventListener: (type: string, f: (e: Event) => void) => { on.get(type)?.delete(f); },
+      dispatchEvent: (e: Event) => { for (const f of [...(on.get(e.type) ?? [])]) f(e); return true; },
+    });
+    try {
+      realChat();
+      srv.chats.set("c1", conversation(1000));
+      await mount(<ChatThread threadId="c1" agent={lead} at="m300" />);
+      const s = scroller();
+      expect(nearTop(s, rows().find((r) => numberIn(r) === 300)!)).toBe(true);
+      // you scroll away, to the chat's end
+      await scrollTo(s, 1e9);
+      expect(inView(s).map(numberIn)).not.toContain(300);
+      const y = s.scrollTop;
+      // a hit on another message: its address is on its way, this chat stays where it is
+      await act(async () => { showMessageAgain("m700"); });
+      await settle();
+      expect(s.scrollTop).toBe(y);
+      // Enter on the same hit again
+      await act(async () => { showMessageAgain("m300"); });
+      await settle();
+      const hit = rows().find((r) => numberIn(r) === 300)!;
+      expect(inView(s), "back in sight").toContain(hit);
+      expect(nearTop(s, hit), "near the top of the view").toBe(true);
+      expect(marked()).toEqual([hit]);
+      // and a third time, after scrolling away again
+      await scrollTo(s, 1e9);
+      await act(async () => { showMessageAgain("m300"); });
+      await settle();
+      expect(inView(s).map(numberIn)).toContain(300);
+    } finally {
+      Object.assign(win, { addEventListener: was.add, removeEventListener: was.remove });
+      delete (win as { dispatchEvent?: unknown }).dispatchEvent;
+    }
+  });
+
+  it("asks once for a page that can't come, not over and over, and shows the newest messages", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(1000));
+    const page = h.api.chatMessagesPage!;
+    h.api.chatMessagesPage = (id, at) => ((at as At)?.before ? Promise.reject(new Error("PC is offline")) : page(id, at));
+    await mount(<ChatThread threadId="c1" agent={lead} at="m100" />);
+    expect(asked()).toEqual([["c1", {}], ["c1", { before: "m900", limit: 500 }]]);
+    expect(numberIn(rows().at(-1)!)).toBe(999);
+    expect(marked()).toEqual([]);
   });
 });
