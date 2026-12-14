@@ -1988,6 +1988,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         no_session_persistence: gizai_agents::env::var("HERSIR_CHAT_NO_PERSIST").is_some_and(|v| v == "1"),
         // The Chief's memory is Gizai's (its Memory block and tools), not Claude Code's own.
         disable_hooks: true, disable_skills: true, disable_auto_memory: true, effort: agent.effort.clone(), disallowed_tools: mcp_refused,
+        // HT-16: it doesn't ask before a tool runs: its tools are its own, and Claude Code refuses the rest.
+        permission_prompt: false,
     };
     let showing = Showing::open(st, &run_id);
     let mut handle = match spawn_answer(st, &args, &cwd, &log_path, caps, AnswerLines(listed.clone())) {
@@ -2092,6 +2094,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
             ChatEvent::Other { raw_type } if raw_type == process::ENDED_AFTER_RESULT && capped.is_none() => after_result = true,
             ChatEvent::Other { raw_type } if raw_type.starts_with("exit:") => exit = raw_type,
             ChatEvent::Other { .. } => {}
+            // HT-16: a chat turn doesn't ask before a tool runs (its `ClaudeArgs::permission_prompt` is off), so none comes.
+            ChatEvent::PermissionAsk { .. } => {}
         }
     }
     // The stream has ended: nothing more will show, so a call still waiting for its tool use is refused.
@@ -2306,6 +2310,8 @@ async fn check_once(st: &AppState, agent: &Member, prompt: &str, saw: &[gizai_co
         // A check's session is never resumed.
         no_session_persistence: true,
         disable_hooks: true, disable_skills: true, disable_auto_memory: true, effort: agent.effort.clone(), disallowed_tools: vec![],
+        // HT-16: it doesn't ask before a tool runs: its tools are its own, and Claude Code refuses the rest.
+        permission_prompt: false,
     };
     if crate::runs::is_closing(st) {
         cleanup(&token);
@@ -2516,6 +2522,8 @@ async fn question_process(st: &AppState, agent: &Member, asked_run_id: &str, pro
         // Its session is never resumed.
         no_session_persistence: true,
         disable_hooks: true, disable_skills: true, disable_auto_memory: true, effort: agent.effort.clone(), disallowed_tools: vec![],
+        // HT-16: it doesn't ask before a tool runs: its tools are its own, and Claude Code refuses the rest.
+        permission_prompt: false,
     };
     if crate::runs::is_closing(st) {
         cleanup(&token);

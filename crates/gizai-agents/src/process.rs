@@ -7,11 +7,15 @@
 //! `leftover:<pid> <name>` for each process ended that the run left in its scope, and last `exit:<code>`.
 //! Signals only ever go to that process group (never pid 0 or 1), so nothing else on the machine is touched; in the
 //! slice of the agent runs (Linux), also to what the run left running in its own scope (GA-211).
+//! HT-16: a run that asks (`Exec::answers`) keeps its stdin open until its result line, for the answers to its
+//! questions (`Answers::answer`).
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
@@ -33,8 +37,8 @@ pub struct Exec {
     /// Coding CLIs, and what Hersir sets for the run. GA-266: of Gizai's own environment the program doesn't get the
     /// variables with a secret's name, except its CLI's own (`run_env::left_out`, by `kind`) and those set here.
     pub env: Vec<(String, String)>,
-    /// Written to stdin, which is then closed. Linux caps one argument at 128 KiB, so prompts go here when the CLI
-    /// reads them there.
+    /// Written to stdin, which is then closed (HT-16: with `answers`, once the CLI's result line is in). Linux caps one
+    /// argument at 128 KiB, so prompts go here when the CLI reads them there.
     pub stdin: String,
     /// Linux: the slice of Gizai's agent runs (GA-202) to start it in, in a scope of its own (`Slice::command`), so the
     /// memory limit for agent runs covers it and what it starts. None: outside it, as before.
@@ -46,6 +50,83 @@ pub struct Exec {
     /// Code reads it as it starts, so it is deleted once the CLI's init line is in (`StreamEvent::is_init`), and in any
     /// case when the run ends or doesn't start.
     pub mcp_config: Option<PathBuf>,
+    /// HT-16: the CLI asks before a tool may run (Claude Code's `--permission-prompt-tool stdio`, `ClaudeArgs::permission_prompt`)
+    /// and reads the answers on stdin: after `stdin` it stays open for them (`RunHandle::answers`) until the CLI's result
+    /// line, and then closes, so the CLI ends (or when its output ends first). False: stdin closes once `stdin` is written.
+    pub answers: bool,
+}
+
+/// HT-16: the reply to a question whether a tool may run (`RunEvent::PermissionAsk`, `ChatEvent::PermissionAsk`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
+    /// The tool runs, with the input it asked for. `updated_permissions`: for Always allow, the question's own
+    /// `suggestions` as the CLI gave them, so it asks no more for what they cover; empty for a plain Allow.
+    Allow { updated_permissions: Vec<Value> },
+    /// The tool doesn't run: its call fails with `message`, which the model reads.
+    Deny { message: String },
+}
+
+/// HT-16: the line on a run's stdin that answers its question `request_id` (a `can_use_tool` control request) for a tool
+/// that asked with `input`: Claude Code's `control_response`. Allow sends the input back unchanged (`updatedInput`) and,
+/// when there are any, the permissions to add (`updatedPermissions`); Deny the message.
+pub fn answer_line(request_id: &str, input: &Value, answer: Answer) -> String {
+    let response = match answer {
+        Answer::Allow { updated_permissions } if updated_permissions.is_empty() => json!({"behavior": "allow", "updatedInput": input}),
+        Answer::Allow { updated_permissions } => json!({"behavior": "allow", "updatedInput": input, "updatedPermissions": updated_permissions}),
+        Answer::Deny { message } => json!({"behavior": "deny", "message": message}),
+    };
+    format!("{}\n", json!({"type": "control_response", "response": {"subtype": "success", "request_id": request_id, "response": response}}))
+}
+
+/// What goes to a run's stdin after its prompt (HT-16).
+enum ToStdin {
+    Line(String),
+    Close,
+}
+
+/// HT-16: answers a run's questions whether a tool may run, on its stdin. Every clone answers the same run; a run that
+/// doesn't ask (`Exec::answers` off) takes no answer.
+#[derive(Clone, Default)]
+pub struct Answers {
+    /// To the task that writes the run's stdin; None when the run doesn't ask.
+    tx: Option<mpsc::UnboundedSender<ToStdin>>,
+    /// The questions that wait for their answer, by request id, each with the input its tool asked for.
+    open: Arc<std::sync::Mutex<HashMap<String, Value>>>,
+}
+
+impl Answers {
+    /// Replies to the run's question `request_id` (a `PermissionAsk` the run's events gave): `Allow` lets its tool run,
+    /// `Deny` makes the tool's call fail with the message. Each question takes one answer. An error when the run
+    /// doesn't ask, when no question of that id waits (answered already, unknown, or the run's turn is over) or when the
+    /// run has ended.
+    pub fn answer(&self, request_id: &str, answer: Answer) -> Result<(), AgentError> {
+        let Some(tx) = &self.tx else { return Err(AgentError::Answer("this run doesn't ask before a tool runs".into())) };
+        let input = self.open.lock().ok().and_then(|mut o| o.remove(request_id))
+            .ok_or_else(|| AgentError::Answer(format!("no question {request_id} waits for an answer in this run")))?;
+        tx.send(ToStdin::Line(answer_line(request_id, &input, answer))).map_err(|_| AgentError::Answer("the run has ended".into()))
+    }
+
+    /// The ids of the questions that wait for their answer.
+    pub fn waiting(&self) -> Vec<String> {
+        self.open.lock().map(|o| o.keys().cloned().collect()).unwrap_or_default()
+    }
+
+    /// A question the run's events give: it waits for its answer from now on.
+    fn asked(&self, request_id: &str, input: &Value) {
+        if self.tx.is_some() && let Ok(mut o) = self.open.lock() {
+            o.insert(request_id.to_string(), input.clone());
+        }
+    }
+
+    /// The CLI's result line came, or its output ended: no question waits any more, and stdin closes.
+    fn close(&self) {
+        if let Some(tx) = &self.tx {
+            if let Ok(mut o) = self.open.lock() {
+                o.clear();
+            }
+            let _ = tx.send(ToStdin::Close);
+        }
+    }
 }
 
 /// GA-266: a file the CLI reads only as it starts (its MCP config), deleted by `delete`, else when this is dropped.
@@ -175,6 +256,11 @@ pub trait StreamEvent: Clone + Send + 'static {
     /// `OOM_KILL`; `oom_kill:<n> per_run` at the run's own limit, Memory per run), and `leftover:<pid> <name>` for each
     /// process Gizai ended that the run left running in its scope (`LEFTOVER`).
     fn other(raw: String) -> Self;
+    /// HT-16: the CLI's own result line (`Result`; not a text with a HERSIR_RESULT line): a run that asks has its stdin
+    /// closed after it (`Exec::answers`).
+    fn is_result_line(&self) -> bool;
+    /// HT-16: a question whether a tool may run (`PermissionAsk`): its request id and the input the tool asked for.
+    fn permission_ask(&self) -> Option<(&str, &Value)>;
 }
 
 impl StreamEvent for RunEvent {
@@ -185,6 +271,13 @@ impl StreamEvent for RunEvent {
     }
     fn is_init(&self) -> bool { matches!(self, RunEvent::Init { .. }) }
     fn other(raw: String) -> Self { RunEvent::Other { raw_type: raw } }
+    fn is_result_line(&self) -> bool { matches!(self, RunEvent::Result { .. }) }
+    fn permission_ask(&self) -> Option<(&str, &Value)> {
+        match self {
+            RunEvent::PermissionAsk { request_id, input, .. } => Some((request_id, input)),
+            _ => None,
+        }
+    }
 }
 
 impl StreamEvent for ChatEvent {
@@ -195,6 +288,13 @@ impl StreamEvent for ChatEvent {
     }
     fn is_init(&self) -> bool { matches!(self, ChatEvent::Init { .. }) }
     fn other(raw: String) -> Self { ChatEvent::Other { raw_type: raw } }
+    fn is_result_line(&self) -> bool { matches!(self, ChatEvent::Result { .. }) }
+    fn permission_ask(&self) -> Option<(&str, &Value)> {
+        match self {
+            ChatEvent::PermissionAsk { request_id, input, .. } => Some((request_id, input)),
+            _ => None,
+        }
+    }
 }
 
 /// GA-221: whether the agent is done after `evs`, when it was `done` before them: a result says it is, a tool call after
@@ -274,6 +374,15 @@ pub struct RunHandle<E = RunEvent> {
     /// Closed after the final `other("exit:<code>")` event.
     pub events: mpsc::Receiver<E>,
     pub stop: StopHandle,
+    /// HT-16: answers the run's questions whether a tool may run (`PermissionAsk` events), when it asks (`Exec::answers`).
+    pub answers: Answers,
+}
+
+impl<E> RunHandle<E> {
+    /// HT-16: replies to the run's question `request_id` (`Answers::answer`).
+    pub fn answer(&self, request_id: &str, answer: Answer) -> Result<(), AgentError> {
+        self.answers.answer(request_id, answer)
+    }
 }
 
 /// For a run a previous Gizai left behind: ends (SIGTERM) the process group led by `pid`, but only when `pid` still
@@ -386,11 +495,26 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
     let (mut child, tree) = os::spawn_agents_tree_tokio(&mut cmd).map_err(|e| AgentError::Spawn(format!("{}: {e}", exec.bin.display())))?;
     let pid = child.id().ok_or_else(|| AgentError::Spawn("the process exited at once".into()))?;
     let stdout = child.stdout.take().expect("stdout is piped");
-    // The prompt goes in on stdin, then stdin closes so the CLI starts.
+    // The prompt goes in on stdin, then stdin closes so the CLI starts. HT-16: a run that asks keeps it open for the
+    // answers to its questions until its result line (the reader closes it then), so its CLI ends after that.
     let mut stdin = child.stdin.take().expect("stdin is piped");
     let prompt = exec.stdin.clone().into_bytes();
+    let (answers, mut to_stdin) = if exec.answers {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (Answers { tx: Some(tx), open: Arc::default() }, Some(rx))
+    } else {
+        (Answers::default(), None)
+    };
     tokio::spawn(async move {
         let _ = stdin.write_all(&prompt).await;
+        if let Some(rx) = &mut to_stdin {
+            let _ = stdin.flush().await;
+            while let Some(ToStdin::Line(line)) = rx.recv().await {
+                if stdin.write_all(line.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+                    break;
+                }
+            }
+        }
         let _ = stdin.shutdown().await;
     });
 
@@ -416,6 +540,7 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
         let stop = stop.clone();
         let why = why.clone();
         let config = config.clone();
+        let answers = answers.clone();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
             let mut calls = 0u32;
@@ -427,6 +552,13 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
                 // GA-266: the CLI has read its MCP config by its init line, so it goes before the run hears of that line.
                 if evs.iter().any(E::is_init) && let Ok(mut c) = config.lock() {
                     c.delete();
+                }
+                // HT-16: a question waits for its answer before the run hears of it; after the result line stdin closes.
+                for (id, input) in evs.iter().filter_map(E::permission_ask) {
+                    answers.asked(id, input);
+                }
+                if evs.iter().any(E::is_result_line) {
+                    answers.close();
                 }
                 calls += evs.iter().filter(|e| E::is_tool_call(e)).count() as u32;
                 let was = done;
@@ -445,6 +577,8 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
                     stop.notify_one();
                 }
             }
+            // HT-16: no answer can come in any more.
+            answers.close();
             // What is still due when the output ends is no line from the CLI: it only says whether the agent is done.
             let evs = parser.finish();
             let was = done;
@@ -482,6 +616,7 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
         let tree = tree.clone();
         let scope = scope.clone();
         let why = why.clone();
+        let answers = answers.clone();
         tokio::spawn(async move {
             let status = tokio::select! {
                 s = child.wait() => s,
@@ -497,6 +632,8 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
             if let Ok(mut c) = config.lock() {
                 c.delete();
             }
+            // HT-16: and no answer can reach it any more, also when its reader is cut off below.
+            answers.close();
             // The last look at the run's scope, while what the run left in it may still be there.
             let watched = watch.map(|w| tokio::task::spawn_blocking(move || w.finish()));
             timer.abort();
@@ -543,5 +680,5 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
         });
     }
 
-    Ok(RunHandle { pid, events: rx, stop: StopHandle { notify: stop, tree, scope, why } })
+    Ok(RunHandle { pid, events: rx, stop: StopHandle { notify: stop, tree, scope, why }, answers })
 }

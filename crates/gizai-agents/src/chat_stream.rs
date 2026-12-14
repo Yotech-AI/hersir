@@ -25,6 +25,9 @@ pub enum ChatEvent {
     /// `rate_limit_event`: what Claude Code last heard of the account's subscription limits (`rate_limit_info`, as it wrote
     /// it), kept for the turn's coding CLI (`gizai_core::limits`).
     Limits { info: Value },
+    /// HT-16: Claude Code asks whether a tool may run (`control_request`, subtype `can_use_tool`, only with
+    /// `ClaudeArgs::permission_prompt`), as `RunEvent::PermissionAsk`. The turn waits until `process::Answers::answer` replies.
+    PermissionAsk { request_id: String, tool: String, input: Value, suggestions: Vec<Value> },
     Other { raw_type: String },
 }
 
@@ -110,6 +113,10 @@ pub fn parse_line(line: &str) -> Vec<ChatEvent> {
             }]
         }
         "rate_limit_event" if v.get("rate_limit_info").is_some_and(Value::is_object) => vec![ChatEvent::Limits { info: v["rate_limit_info"].clone() }],
+        "control_request" => match crate::stream::permission_ask(&v) {
+            Some((request_id, tool, input, suggestions)) => vec![ChatEvent::PermissionAsk { request_id, tool, input, suggestions }],
+            None => vec![ChatEvent::Other { raw_type: "control_request".into() }],
+        },
         other => vec![ChatEvent::Other { raw_type: other.into() }],
     }
 }

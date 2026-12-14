@@ -58,4 +58,7 @@ pub enum AgentError {
     Spawn(String),
     #[error("file error: {0}")]
     Io(#[from] std::io::Error),
+    /// HT-16: an answer to a run's question that can't be given (`process::Answers::answer`).
+    #[error("{0}")]
+    Answer(String),
 }
