@@ -381,12 +381,17 @@ pub struct Pick {
 }
 
 /// Each Claude Code in Settings → Coding CLIs with its config file: the built-in one (Gizai's own CLAUDE_CONFIG_DIR, else
-/// `~/.claude.json`) and the accounts with their own CLAUDE_CONFIG_DIR.
+/// `~/.claude.json`) and the accounts with their own CLAUDE_CONFIG_DIR. HT-15: an account that is the command you type,
+/// without such a line, is left out: its command decides its folder, which Hersir can't see.
 fn claude_configs(st: &AppState) -> Result<Vec<(gizai_core::clis::Cli, std::path::PathBuf)>, String> {
     let home = gizai_core::clis::home();
     let mut out = vec![];
     for cli in gizai_core::clis::list(&st.db).map_err(|e| e.to_string())?.into_iter().filter(|c| c.kind == "claude_code") {
-        let dir = gizai_core::clis::env_pairs(&cli, &home).into_iter().find(|(k, _)| k == "CLAUDE_CONFIG_DIR").map(|(_, v)| v)
+        let own = gizai_core::clis::env_pairs(&cli, &home).into_iter().find(|(k, _)| k == "CLAUDE_CONFIG_DIR").map(|(_, v)| v);
+        if cli.shell && own.is_none() {
+            continue;
+        }
+        let dir = own
             .or_else(|| (cli.id == gizai_core::clis::CLAUDE_CODE).then(|| std::env::var("CLAUDE_CONFIG_DIR").ok()).flatten())
             .filter(|d| !d.trim().is_empty())
             .map(|d| std::path::PathBuf::from(gizai_core::clis::expand_home(&d, &home)));
