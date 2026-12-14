@@ -1,9 +1,11 @@
-// GA-83: the chat composer is one taller box, like Claude's. The text is on top, two lines high when empty and growing to
-// 200px; under it, in the same box, one row: + on the left, the Enter, Shift Enter and @ tips, then Runs on and Send (Stop
-// before it while the Team Lead answers) on the right. No hint row under the box any more. Runs on is as wide as the
-// picked CLI's name (a hidden copy of it sizes the select), and a click in the box around the text puts the cursor in it.
-// Rendered to HTML on the server; Composer and RunsOn are taken from the elements ChatThread returns when called as a
-// function with plain stand-ins for React's hooks, then rendered with the props each case needs.
+// GA-83: the chat composer is one box, like Claude's. HT-40 (Figma hersir-slim, frame 01 15:162) made it one row: + on the
+// left (36 square, no line), the text in the middle (one line high when empty, growing to 200px), and a round Send (36, the
+// accent) on the right; Stop and Queue take Send's place while the Team Lead answers. Files you add sit above that row, in
+// the box. Under the box a quiet row (28 high, 6 under it, 12, --text-3): the Enter, Shift Enter and @ tips on the left,
+// Runs on on the right. Runs on is as wide as the picked CLI's name (a hidden copy of it sizes the select), and a click in
+// the box around the text, or on the tips under it, puts the cursor in it. Rendered to HTML on the server; Composer and
+// RunsOn are taken from the elements ChatThread returns when called as a function with plain stand-ins for React's hooks,
+// then rendered with the props each case needs.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DependencyList, EffectCallback, ReactElement } from "react";
@@ -95,68 +97,109 @@ function inside(html: string, start: number, pos: number): boolean {
 }
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
-describe("the composer is one box (GA-83)", () => {
+/** Where the element that opens at `start` (a div) closes: the end of its closing tag. */
+function closeOf(html: string, start: number): number {
+  const re = /<div[\s>]|<\/div>/g;
+  re.lastIndex = start;
+  let depth = 0;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    depth += m[0] === "</div>" ? -1 : 1;
+    if (depth === 0) return m.index + m[0].length;
+  }
+  return -1;
+}
+
+describe("the composer is one box with one row, and a quiet row under it (GA-83, HT-40)", () => {
   const page = renderToStaticMarkup(<ChatThread threadId="c1" agent={lead()} />);
   const box = at(page, '<div class="composer-box"');
+  const boxEnd = closeOf(page, box);
+  const input = at(page, '<div class="composer-input"', box);
 
-  it("has the text on top and, under it in the same box, one row: +, the three tips, Runs on, then Send", () => {
+  it("is one row in the box: + on the left, the text with its placeholder, then a round Send", () => {
     expect(box).toBeGreaterThan(-1);
-    const order = ['class="md-editor composer-editor"', 'class="composer-foot"', 'aria-label="Add files or link an item"', 'class="composer-hint"',
-      'class="runs-on"', 'aria-label="Send"'].map((n) => at(page, n, box));
-    expect(order.every((p) => p > box)).toBe(true);
+    expect(input).toBeGreaterThan(box);
+    expect(input).toBeLessThan(boxEnd);
+    const inputEnd = closeOf(page, input);
+    const order = ['aria-label="Add files or link an item"', 'class="md-editor composer-editor"', 'aria-label="Send"'].map((n) => at(page, n, input));
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    for (const p of order) expect(inside(page, box, p)).toBe(true);
-    // The row is inside the box, not after it.
-    expect(inside(page, tagOf(page, 'class="composer-foot"', box), order[5]!)).toBe(true);
+    for (const p of order) { expect(p).toBeGreaterThan(input); expect(p).toBeLessThan(inputEnd); }
+    expect(page).toMatch(/<button type="button" class="btn ghost icon-only composer-plus" aria-label="Add files or link an item"/);
+    expect(page).toMatch(/<button class="btn primary icon-only composer-send" disabled="" aria-label="Send" title="Send \(Enter\)">/);
+    // no tips, Runs on or other row inside the box
+    expect(page.slice(box, boxEnd)).not.toContain("composer-hint");
+    expect(page.slice(box, boxEnd)).not.toContain('aria-label="Runs on"');
+    expect(page.slice(box, boxEnd)).not.toContain("composer-foot");
   });
 
-  it("has no hint row under the box any more: the tips and Runs on show once, in the box", () => {
+  it("has the placeholder 'Ask the Chief. @ names a project' (HT-9's words)", () => {
+    const placeholder = call(Composer, { ...composerEl.props, picker: null }).find((e) => e.props.ariaLabel === "Message the Chief")?.props.placeholder;
+    expect(placeholder).toBe("Ask the Chief. @ names a project");
+  });
+
+  it("puts the tips and Runs on once, in a quiet row right under the box: the tips on the left, Runs on on the right", () => {
     expect(page.match(/class="composer-hint"/g)).toHaveLength(1);
     expect(page.match(/class="composer-foot"/g)).toHaveLength(1);
     expect(page.match(/aria-label="Runs on"/g)).toHaveLength(1);
     expect(page).not.toContain("composer-row");
+    // the row is the box's next sibling: nothing between the box's end and it
+    expect(page.slice(boxEnd)).toMatch(/^<div class="composer-foot">/);
+    const foot = boxEnd;
+    expect(at(page, 'class="composer-hint"', foot)).toBeLessThan(at(page, 'class="runs-on"', foot));
+    for (const n of ['class="composer-hint"', 'class="runs-on"']) expect(inside(page, foot, at(page, n, foot))).toBe(true);
     const hint = page.slice(tagOf(page, 'class="composer-hint"'));
     expect(text(hint.slice(0, at(hint, 'class="runs-on"')))).toMatch(/^Enter sends Shift Enter new line @ links a task, project, client or agent/);
   });
 
-  it("shows files you added as removable chips above the text, inside the box", () => {
+  it("shows files you added as removable chips in the box, above its row", () => {
     const html = composer({ files: ["/home/you/invoice 2026.pdf"] });
     const start = at(html, '<div class="composer-box"');
     const chips = at(html, '<ul class="files compact"');
     expect(chips).toBeGreaterThan(start);
+    expect(chips).toBeLessThan(at(html, '<div class="composer-input"'));
     expect(chips).toBeLessThan(at(html, "composer-editor"));
     expect(inside(html, start, chips)).toBe(true);
     expect(html).toContain('aria-label="Remove invoice 2026.pdf"');
   });
 
-  it("puts Runs on (the picker it is given) between the tips and Send", () => {
+  it("puts Runs on (the picker it is given) after the tips, under the box, and Send in the box before them", () => {
     const html = composer();
+    const foot = at(html, '<div class="composer-foot"');
     expect(at(html, 'class="picker-here"')).toBeGreaterThan(at(html, 'class="composer-hint"'));
-    expect(at(html, 'class="picker-here"')).toBeLessThan(at(html, 'aria-label="Send"'));
+    expect(at(html, 'class="picker-here"')).toBeGreaterThan(foot);
+    expect(at(html, 'aria-label="Send"')).toBeLessThan(foot);
   });
 
-  it("while the Team Lead answers: Enter queues, Stop shows before Queue once there is text, and only Stop without it", () => {
+  it("while the Team Lead answers: Enter queues, Stop and Queue take Send's place in the box's row, only Stop without text", () => {
     const typed = composerTyped("and one more thing", { working: true });
     expect(text(typed.slice(tagOf(typed, 'class="composer-hint"')))).toMatch(/^Enter queues Shift Enter new line/);
-    const stop = at(typed, 'class="btn sm stop-btn"');
-    expect(stop).toBeGreaterThan(at(typed, 'class="picker-here"'));
-    expect(at(typed, 'aria-label="Queue"')).toBeGreaterThan(stop);
+    const row = at(typed, '<div class="composer-input"');
+    const rowEnd = closeOf(typed, row);
+    const stop = at(typed, 'class="btn stop-btn"');
+    expect(stop).toBeGreaterThan(at(typed, "composer-editor", row));
+    expect(stop).toBeLessThan(rowEnd);
+    const queue = at(typed, 'aria-label="Queue"');
+    expect(queue).toBeGreaterThan(stop);
+    expect(queue).toBeLessThan(rowEnd);
+    expect(typed).toMatch(/<button class="btn primary icon-only composer-send" aria-label="Queue" title="Queue: it goes when this answer is done \(Enter\)">/);
     expect(typed).not.toContain('aria-label="Send"');
     const empty = composerTyped("", { working: true });
-    expect(empty).toContain('class="btn sm stop-btn"');
+    expect(empty).toContain('class="btn stop-btn"');
     expect(empty).not.toContain('aria-label="Queue"');
     expect(empty).not.toContain('aria-label="Send"');
   });
 
-  it("is off while the Team Lead is paused, the row's + and Send too", () => {
+  it("is off while the Team Lead is paused: the box, + and Send", () => {
     const html = renderToStaticMarkup(<ChatThread threadId="c1" agent={lead("paused")} />);
     expect(html).toContain('class="composer-box disabled"');
-    expect(html).toMatch(/class="btn ghost sm icon-only composer-plus" disabled=""/);
-    expect(html).toMatch(/<button class="btn primary sm icon-only" disabled="" aria-label="Send"/);
+    expect(html).toMatch(/class="btn ghost icon-only composer-plus" disabled=""/);
+    expect(html).toMatch(/<button class="btn primary icon-only composer-send" disabled="" aria-label="Send"/);
+    expect(html).toContain('class="md-editor composer-editor disabled"');
+    // Send stays off with text typed, too
+    expect(composerTyped("hello", { disabled: true })).toMatch(/<button class="btn primary icon-only composer-send" disabled="" aria-label="Send"/);
   });
 });
 
-describe("Runs on in the composer's row (GA-83)", () => {
+describe("Runs on in the row under the composer (GA-83, HT-40)", () => {
   it("is as wide as the picked CLI: a hidden copy of its name sizes the select", () => {
     const html = runsOn({ value: "cc2" });
     expect(html).toContain('<span class="runs-on-pick"><span class="runs-on-size" aria-hidden="true">Claude Code 2</span><select class="select" aria-label="Runs on"');
@@ -189,27 +232,32 @@ describe("Runs on in the composer's row (GA-83)", () => {
   });
 });
 
-describe("a click in the box around the text (GA-83)", () => {
-  // The box's onMouseDown, with a stand-in for the editor and for the element clicked (its closest() answers for the
-  // selectors of the elements it is in).
-  const press = (within: string[], over: Props = {}) => {
+describe("a click in the box around the text, or on the tips under it (GA-83, HT-40)", () => {
+  // The onMouseDown of the box or of the row under it, with a stand-in for the editor and for the element clicked (its
+  // closest() answers for the selectors of the elements it is in).
+  const press = (within: string[], over: Props = {}, where: "composer-box" | "composer-foot" = "composer-box") => {
     const focus = vi.fn();
-    const el = call(Composer, { ...composerEl.props, picker: null, editor: { current: { focus } }, ...over })[0]!;
-    expect(el.props.className).toMatch(/^composer-box/);
+    const els = call(Composer, { ...composerEl.props, picker: null, editor: { current: { focus } }, ...over });
+    const el = els.find((e) => typeof e.props.className === "string" && (e.props.className as string).split(" ")[0] === where)!;
+    expect(el).toBeDefined();
     const preventDefault = vi.fn();
     const target = { closest: (sel: string) => (sel.split(",").some((s) => within.includes(s.trim())) ? {} : null) };
     (el.props.onMouseDown as (e: unknown) => void)({ target, preventDefault });
     return { focused: focus.mock.calls.length > 0, prevented: preventDefault.mock.calls.length > 0 };
   };
 
-  it("on the tips or the box's edges puts the cursor in the text", () => {
+  it("on the box's edges or on the tips in the row under it puts the cursor in the text", () => {
     expect(press([])).toEqual({ focused: true, prevented: true });
+    expect(press([], {}, "composer-foot")).toEqual({ focused: true, prevented: true });
   });
   it("on a control (+, Send, Stop, Runs on, a file's Remove, the + menu) or in the text itself does nothing more", () => {
     for (const within of [["button"], ["select"], ["label"], ["a"], [".md-editor"], [".pop"]]) expect(press(within)).toEqual({ focused: false, prevented: false });
+    // Runs on, in the row under the box
+    expect(press(["select"], {}, "composer-foot")).toEqual({ focused: false, prevented: false });
   });
   it("does nothing while the Team Lead is paused", () => {
     expect(press([], { disabled: true })).toEqual({ focused: false, prevented: false });
+    expect(press([], { disabled: true }, "composer-foot")).toEqual({ focused: false, prevented: false });
   });
 });
 
@@ -228,13 +276,54 @@ function rule(selector: string): Map<string, string> {
 }
 const px = (v: string) => v.split(/\s+/).map((p) => parseFloat(p));
 
-describe("the composer's styles (GA-83)", () => {
-  it("make the empty text box two lines high; it grows to 200px, then scrolls", () => {
+describe("the composer's styles (GA-83, HT-40)", () => {
+  it("make the empty text box one line high; it grows to 200px, then scrolls", () => {
     const content = rule(".composer-editor .cm-content");
-    expect(parseFloat(content.get("min-height") ?? "")).toBeCloseTo(2 * parseFloat(content.get("line-height") ?? ""), 5);
+    expect(parseFloat(content.get("min-height") ?? "")).toBeCloseTo(parseFloat(content.get("line-height") ?? ""), 5);
     expect(content.get("min-height")).toMatch(/em$/);
     expect(rule(".composer-editor .cm-editor").get("max-height")).toBe("200px");
     expect(rule(".composer-editor .cm-scroller").get("overflow-y")).toBe("auto");
+  });
+
+  it("make the box 54 high for one line: a 1px --line-2, padding 8, and a row as high as + and Send (36), radius 20 on --raised", () => {
+    const box = rule(".composer-box");
+    expect(box.get("border")).toBe("1px solid var(--line-2)");
+    expect(box.get("border-radius")).toBe("20px");
+    expect(box.get("background")).toBe("var(--raised)");
+    expect(box.get("padding")).toBe("8px");
+    const plus = rule(".composer-input .btn.composer-plus");
+    const send = rule(".composer-input .btn.composer-send");
+    expect([plus.get("width"), plus.get("height"), send.get("width"), send.get("height")]).toEqual(["36px", "36px", "36px", "36px"]);
+    // the text: one line (1.5em at the chat's 16px = 24) and 6 above and under it, so it sits in the middle of the 36 row
+    const ed = rule(".composer-input > .composer-editor");
+    expect(ed.get("flex")).toBe("1");
+    const [padY] = px(ed.get("padding") ?? "");
+    const line = parseFloat(rule(".composer-editor .cm-content").get("line-height") ?? "") * 16;
+    expect(line + 2 * padY!).toBe(36);
+    expect(1 + 8 + 36 + 8 + 1).toBe(54);
+    // the row: the buttons stay at its foot as the text grows
+    const row = rule(".composer-input");
+    expect(row.get("display")).toBe("flex");
+    expect(row.get("align-items")).toBe("flex-end");
+    // the box keeps today's focus ring
+    expect(rule(".composer-box:focus-within").get("box-shadow")).toBe("0 0 0 3px var(--accent-soft)");
+  });
+
+  it("make + a 36 square with no line, its icon in --text-2, and Send 36 round in the accent with the icon in --on-accent", () => {
+    const plus = rule(".composer-input .btn.composer-plus");
+    expect(plus.get("color")).toBe("var(--text-2)");
+    expect(plus.has("border")).toBe(false);
+    expect(plus.has("border-color")).toBe(false);
+    expect(rule(".btn.ghost").get("border-color")).toBe("transparent");
+    const send = rule(".composer-input .btn.composer-send");
+    expect(send.get("border-radius")).toBe("50%");
+    expect(send.get("color")).toBe("var(--on-accent)");
+    expect(rule(".btn.primary").get("background")).toBe("var(--accent)");
+    // + and Send carry the classes these rules are for (no 'sm': the 28px foot buttons are gone)
+    const page = renderToStaticMarkup(<ChatThread threadId="c1" agent={lead()} />);
+    expect(page).toContain('class="btn ghost icon-only composer-plus"');
+    expect(page).toContain('class="btn primary icon-only composer-send"');
+    expect(componentsCss).not.toMatch(/\n\.composer-foot \.btn/);
   });
 
   it("keep the tips on one line: a tip that doesn't fit drops out whole instead of wrapping the row", () => {
@@ -258,9 +347,20 @@ describe("the composer's styles (GA-83)", () => {
     expect(select.get("width")).toBe("100%");
   });
 
-  it("make the row's controls 28px high and keep Runs on from squeezing the tips' row", () => {
-    expect(rule(".composer-foot .btn.sm").get("height")).toBe("28px");
-    expect(rule(".composer-foot .btn.sm.icon-only").get("width")).toBe("28px");
+  it("make the row under the box quiet: 28 high, 6 under the box, 12 in --text-3, the tips left and Runs on right", () => {
+    const foot = rule(".composer-foot");
+    expect(foot.get("height")).toBe("28px");
+    expect(foot.get("margin-top")).toBe("6px");
+    expect(foot.get("font-size")).toBe("12px");
+    expect(foot.get("color")).toBe("var(--text-3)");
+    expect(foot.get("display")).toBe("flex");
+    expect(foot.get("justify-content")).toBe("space-between");
+    expect(rule(".composer-hint").get("font-size")).toBe("12px");
+    expect(rule(".composer-hint").get("color")).toBe("var(--text-3)");
+    expect(rule(".runs-on").get("font-size")).toBe("12px");
+  });
+
+  it("keep Runs on 28px high and from squeezing the tips' row", () => {
     expect(rule(".runs-on-size").get("height")).toBe("28px");
     expect(rule(".runs-on").get("flex")).toBe("none");
     expect(rule(".composer-hint").get("flex")).toBe("1");

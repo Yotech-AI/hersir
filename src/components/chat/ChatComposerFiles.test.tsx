@@ -1,5 +1,5 @@
 // GA-41: the chat with the @ picker and files. The composer has a + button (a menu that opens upward) and the @ tip (since
-// GA-83 both in the row under the text, inside the box); your sent and queued messages show their links to Gizai items as chips and their files; shown Markdown keeps
+// GA-83 both in the composer; since HT-40 + is first in the box's one row, before the text, and the tips are in the quiet row under the box); your sent and queued messages show their links to Gizai items as chips and their files; shown Markdown keeps
 // gizai: links as chips (with no title since GA-287: the hover card took the browser's Open task) and still drops unsafe links; while the Team Lead is paused the + button is off. Rendered to HTML
 // on the server with the conversation handed in.
 import { describe, expect, it, vi } from "vitest";
@@ -42,14 +42,16 @@ describe("the composer", () => {
   chat.queue = [];
   const html = render();
 
-  // GA-83 moved + from before the text box to the row under it, the row's first control.
-  it("has a + button under the text box, first in its row, that opens a menu", () => {
+  // GA-83 moved + from before the text box to the row under it; HT-40 put it back before the text, first in the box's one row
+  // (Figma frame 01), with the tips in the quiet row under the box.
+  it("has a + button first in the box's row, before the text, that opens a menu", () => {
     const plus = html.indexOf('aria-label="Add files or link an item"');
     expect(plus).toBeGreaterThan(-1);
-    expect(html.indexOf("composer-editor")).toBeLessThan(plus);
-    expect(html.indexOf('class="composer-foot"')).toBeLessThan(plus);
+    expect(html.indexOf('<div class="composer-input"')).toBeLessThan(plus);
+    expect(html.indexOf("composer-editor")).toBeGreaterThan(plus);
+    expect(html.indexOf('class="composer-foot"')).toBeGreaterThan(plus);
     expect(html.indexOf('class="composer-hint"')).toBeGreaterThan(plus);
-    expect(html).toMatch(/<span aria-haspopup="menu" aria-expanded="false"><button type="button" class="btn ghost sm icon-only composer-plus"/);
+    expect(html).toMatch(/<div class="composer-input"><div class="pop-wrap"><span aria-haspopup="menu" aria-expanded="false"><button type="button" class="btn ghost icon-only composer-plus"/);
   });
   it("is a Markdown editor without a toolbar", () => {
     expect(html).toContain('class="md-editor composer-editor"');
@@ -62,7 +64,7 @@ describe("the composer", () => {
   it("is off while the Team Lead is paused: the + button too", () => {
     const off = render("paused");
     expect(off).toContain('class="composer-box disabled"');
-    expect(off).toMatch(/class="btn ghost sm icon-only composer-plus" disabled=""/);
+    expect(off).toMatch(/class="btn ghost icon-only composer-plus" disabled=""/);
     expect(off).toContain('class="md-editor composer-editor disabled"');
   });
 });
@@ -78,7 +80,7 @@ describe("the + menu", () => {
     const menu = html.slice(html.indexOf('role="menu"') - 30);
     expect(menu).toMatch(/^.*<div class="pop up" role="menu" aria-label="Add to this message">/);
     expect(menu).toMatch(/<button type="button" role="menuitem" class="opt">.*Add files<\/button><button type="button" role="menuitem" class="opt">.*Link an item<\/button>/);
-    expect(html).toMatch(/aria-expanded="true"><button type="button" class="btn ghost sm icon-only composer-plus on"/);
+    expect(html).toMatch(/aria-expanded="true"><button type="button" class="btn ghost icon-only composer-plus on"/);
   });
   it("is the design system's Popover, which opens below without `up`", () => {
     flip.on = true;
