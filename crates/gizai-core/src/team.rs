@@ -546,6 +546,16 @@ pub fn update_agent(db: &Db, actor: &str, actor_id: &str, input: AgentInput) -> 
         if let Some(on) = input.use_memory {
             c.execute("UPDATE agent_configs SET use_memory = ?2 WHERE actor_id = ?1", rusqlite::params![actor_id, on as i64])?;
         }
+        // HT-22: without a choice of Default, a Runs on, model or effort other than the saved one is its own line
+        let runs_on_default = match input.runs_on_default {
+            Some(d) => Some(d),
+            None => {
+                let saved: Option<(String, Option<String>, Option<String>)> = c.query_row(
+                    "SELECT adapter, model, effort FROM agent_configs WHERE actor_id=?1", [actor_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+                let own = crate::runs_on::RunsOn { cli: a.adapter.clone(), model: a.model.clone(), effort: a.effort.clone() }.tidy();
+                saved.map(|(cli, model, effort)| crate::runs_on::RunsOn { cli, model, effort }.tidy()).filter(|was| *was != own).map(|_| false)
+            }
+        };
         // HT-21: the permission mode and allowed commands as saved stay, unread
         c.execute(
             "UPDATE agent_configs SET adapter=?2, model=?3, instructions_md=COALESCE(?4, instructions_md),
@@ -555,7 +565,7 @@ pub fn update_agent(db: &Db, actor: &str, actor_id: &str, input: AgentInput) -> 
                     board_check_paused=NULL, board_check_failures=0, folders_json=COALESCE(?12, folders_json),
                     runs_on_default=COALESCE(?13, runs_on_default), version=version+1 WHERE actor_id=?1",
             rusqlite::params![actor_id, a.adapter, a.model, instructions, a.wakeup, a.heartbeat_minutes, a.budget, now, a.effort,
-                              input.max_runs, input.board_check_minutes, a.folders_json, input.runs_on_default.map(|d| d as i64)],
+                              input.max_runs, input.board_check_minutes, a.folders_json, runs_on_default.map(|d| d as i64)],
         )?;
         c.execute("UPDATE team_members SET role_key=?2, is_lead=?3 WHERE actor_id=?1 AND deleted_at IS NULL",
                   rusqlite::params![actor_id, a.role, (a.role == "lead") as i64])?;
@@ -572,7 +582,7 @@ pub fn update_agent(db: &Db, actor: &str, actor_id: &str, input: AgentInput) -> 
         crate::memory::lead_leaves_in(w, actor, actor_id)?;
         w.update("agent_configs", actor_id, serde_json::json!({"name": a.name, "role": a.role, "adapter": a.adapter,
             "wakeup": a.wakeup, "heartbeat_minutes": a.heartbeat_minutes, "model": a.model, "effort": a.effort, "max_runs": input.max_runs, "board_check_minutes": input.board_check_minutes, "instructions_changed": instructions.is_some(),
-            "folders_changed": a.folders_json.is_some(), "runs_on_default": input.runs_on_default}))
+            "folders_changed": a.folders_json.is_some(), "runs_on_default": runs_on_default}))
     })
 }
 

@@ -454,7 +454,8 @@ pub struct AgentInput {
     pub shares_memory_with: Option<String>,
     /// HT-22: Runs on, Model and Effort on "Default" (`runs_on`): true, it follows its default line and `adapter`, `model`
     /// and `effort` are kept as its own line for later; false, it runs on those. None: on Default for a new agent that
-    /// names no Runs on, model or effort (`team::add_agent`), else its own; unchanged on update.
+    /// names no Runs on, model or effort (`team::add_agent`), else its own; on update, unchanged while the Runs on, model
+    /// and effort given are the saved ones, else its own.
     pub runs_on_default: Option<bool>,
 }
 
