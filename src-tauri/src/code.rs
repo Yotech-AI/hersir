@@ -3,7 +3,9 @@
 //! - Before each chat turn every copy is refreshed, in parallel: the project is fetched (unless it was fetched less
 //!   than a minute ago), and the copy moves when that commit moved (else nothing in it is touched). One refresh per
 //!   project at a time. A turn waits at most 10 seconds: a slow or failed refresh leaves the last good copy, and the
-//!   turn's prompt says so, while the refresh finishes in the background.
+//!   turn's prompt says so, while the refresh finishes in the background. HT-46: the Chief's own chat turn reads no
+//!   copy any more: it starts every refresh in the background and waits for none (`before_chief_turn`); a Coordinator's
+//!   turn waits for its own project's copy, and the board check and the Chief's look at an agent's question read them.
 //! - At start-up and before each turn, the copies of projects that no longer get one (paused, archived, unlinked) or
 //!   that point to another repository now are removed. Nothing outside `<data dir>/code/` is ever removed.
 //! - At start-up the missing copies are made in the background, so the first answer rarely waits.
@@ -164,7 +166,8 @@ pub async fn before_turn(st: &AppState, thread_id: &str) -> ForTurn {
 }
 
 /// `before_turn`, HT-44: for a Coordinator's turn only the copy of its own project (`only`, its key): that is the only
-/// copy it refreshes, waits for, names in the line and gives for `--add-dir`. None: every copy, as for the Chief.
+/// copy it refreshes, waits for, names in the line and gives for `--add-dir`. None: every copy (HT-46: the Chief's chat turn
+/// waits for none any more, `before_chief_turn`).
 pub async fn before_turn_of(st: &AppState, thread_id: &str, only: Option<&str>) -> ForTurn {
     let all = projects_with_code(st);
     tidy(st, &all).await;
@@ -197,17 +200,7 @@ pub async fn before_turn_of(st: &AppState, thread_id: &str, only: Option<&str>) 
             out.dirs.push(dir.display().to_string());
         }
         said.push(copy_said(&p.key, at.as_ref(), last, late.then_some(wait)));
-        // a chat hears about a linked folder on its first turn and when that changes, not on every turn
-        match &last.folder {
-            Some(Some(note)) if heard.notes.get(&p.key) != Some(note) => {
-                notes.push(note.clone());
-                heard.notes.insert(p.key.clone(), note.clone());
-            }
-            Some(None) if heard.notes.remove(&p.key).is_some() => {
-                notes.push(format!("{}'s linked folder isn't outdated any more.", p.key));
-            }
-            _ => {}
-        }
+        folder_heard(heard, &p.key, last, &mut notes);
     }
     let mut parts = vec![];
     if !said.is_empty() {
@@ -219,6 +212,42 @@ pub async fn before_turn_of(st: &AppState, thread_id: &str, only: Option<&str>) 
         out.line = format!("[Hersir: {}]", parts.join(" "));
     }
     out
+}
+
+/// HT-46: before a turn of the Chief's own chat. The Chief reads no copy of the code any more, so the turn doesn't wait for
+/// them: no folder for `--add-dir`, and its line says nothing about them. The copies are still tidied and refreshed, in the
+/// background (`startup`), for the Coordinators, the board check and the Chief's look at an agent's question, and so is each
+/// linked folder's state. The line keeps the notes about linked folders this chat hasn't had yet (or that changed), as the last
+/// refresh found them, and the ends of updates started in it: the Chief still updates a linked folder after your yes.
+pub fn before_chief_turn(st: &AppState, thread_id: &str) -> ForTurn {
+    let found: Vec<(String, Last)> = projects_with_code(st).into_iter()
+        .map(|p| { let last = st.code.slot(&p.key).last.lock().unwrap().clone(); (p.key, last) }).collect();
+    let bg = st.clone();
+    tokio::spawn(async move { startup(&bg).await });
+    let mut notes = vec![];
+    let mut heard = st.code.heard.lock().unwrap();
+    let heard = heard.entry(thread_id.to_string()).or_default();
+    for (key, last) in &found {
+        folder_heard(heard, key, last, &mut notes);
+    }
+    notes.append(&mut heard.results);
+    let line = if notes.is_empty() { String::new() } else { format!("[Hersir: {}]", notes.join(" ")) };
+    ForTurn { dirs: vec![], line }
+}
+
+/// The note about the linked folder of the project `key`, as `last` found it, for a chat that has `heard` the notes before:
+/// a chat hears about a linked folder on its first turn and when that changes, not on every turn.
+fn folder_heard(heard: &mut Heard, key: &str, last: &Last, notes: &mut Vec<String>) {
+    match &last.folder {
+        Some(Some(note)) if heard.notes.get(key) != Some(note) => {
+            notes.push(note.clone());
+            heard.notes.insert(key.to_string(), note.clone());
+        }
+        Some(None) if heard.notes.remove(key).is_some() => {
+            notes.push(format!("{key}'s linked folder isn't outdated any more."));
+        }
+        _ => {}
+    }
 }
 
 /// The note about a linked folder whose dependencies are behind main, for the turn's line: the folder, its branch, how

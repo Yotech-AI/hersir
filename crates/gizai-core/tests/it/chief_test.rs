@@ -45,8 +45,11 @@ fn a_new_install_names_its_lead_agent_chief_with_chat_on_and_the_handle_chief() 
 #[test]
 fn the_leads_instructions_say_the_chief_and_its_memory_path_chief_notes() {
     let lead = role_template("lead");
-    assert!(lead.starts_with("You are the Chief in Hersir's Software team.\n"), "{lead}");
-    assert!(lead.contains("in projects whose Chief may merge switch is on"), "{lead}");
+    // HT-46: the lean Chief's text, word for word as the card has it: it chats, and merging is the Coordinator's
+    assert!(lead.starts_with("You are the Chief in Hersir. You talk with the user on Hersir's Chat page"), "{lead}");
+    assert!(!lead.contains("merge_pull_request") && !lead.contains("Chief may merge"), "{lead}");
+    let coordinator = role_template("coordinator");
+    assert!(coordinator.contains("merge with merge_pull_request where the project allows it"), "{coordinator}");
     assert!(lead.contains("memory_append to Chief/Notes"), "the Memory path is Chief/ (GA-258): {lead}");
     assert_eq!(lead.matches("Team Lead").count(), 0, "nothing names Team Lead: {lead}");
     assert_eq!(memory::LEAD, "Chief", "the Memory folder is Chief/ (GA-258)");

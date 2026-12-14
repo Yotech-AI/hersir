@@ -206,7 +206,9 @@ async fn with_20000_messages_opening_the_chat_and_sending_a_message_each_read_at
 #[tokio::test]
 async fn a_message_13_hours_after_the_last_answer_starts_a_new_session_with_the_hand_over_and_one_after_5_minutes_resumes() {
     let t = setup().await;
-    t.turn("create task Export invoices in KADE").await;
+    // HT-46: the Chief's chat makes no card; KADE-1 is made outside the chat, the first turn only talks
+    tools::call(&t.st, &t.chief_actor(), "create_task", serde_json::json!({"project": "KADE", "title": "Export invoices"})).await.unwrap();
+    t.turn("Export invoices in KADE").await;
     let first = t.session().expect("a session");
     assert_eq!(t.last().flag("--session-id"), Some(first.as_str()));
 

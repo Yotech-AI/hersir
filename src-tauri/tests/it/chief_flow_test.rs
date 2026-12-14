@@ -28,7 +28,8 @@ fn a_new_install_starts_with_the_chief_and_is_marked_so_it_never_renames_again()
     let st = open(&dir.path().join("data"));
     let chief = team::chat_agent(&st.db).unwrap().expect("the lead agent has Chat");
     assert_eq!((chief.name.as_str(), chief.role_key.as_str(), chief.handle.as_str()), ("Chief", "lead", "chief"));
-    assert!(chief.instructions_md.as_deref().unwrap().starts_with("You are the Chief in Hersir's Software team."));
+    // HT-46: a new install's Chief gets the lean Chief's template
+    assert!(chief.instructions_md.as_deref().unwrap().starts_with("You are the Chief in Hersir. You talk with the user on Hersir's Chat page"));
     assert!(!agents(&st).iter().any(|(_, (n, _, _))| n == "Team Lead"));
     let done: serde_json::Value = gizai_core::settings::get(&st.db, "lead_named_chief").unwrap().expect("marked done at the first start");
     assert_eq!(done["renamed"], 0);

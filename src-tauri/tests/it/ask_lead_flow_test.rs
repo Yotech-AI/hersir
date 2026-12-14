@@ -313,10 +313,12 @@ async fn in_a_question_the_team_lead_gets_only_the_tools_that_read_memory_and_ca
     let got = tools.call("get_task", json!({"task": "KADE-1"})).await.unwrap();
     assert_eq!(got["task"]["with_team_lead"], false);
     // a chat or board check token isn't limited this way. HT-45: only the Chief's chat turn (a token that names its chat) is
-    // offered hand_to_coordinator; one for no chat gets every other tool
+    // offered hand_to_coordinator; one for no chat gets every other tool. HT-46: the Chief's chat turn only its own tools
     let chat = gizai_lib::tools::GizaiTools { st: t.st.clone(), actor: t.lead.clone(), thread: Some("main".into()), check: None, run: None, question: None,
                                              client: None, answers: None, project: None };
-    assert_eq!(chat.list().len(), all.len());
+    let chiefs: Vec<String> = all.iter().filter(|n| gizai_lib::tools::CHIEF_TOOLS.contains(&n.as_str())).cloned().collect();
+    assert_eq!(chat.list().into_iter().map(|d| d.name).collect::<Vec<_>>(), chiefs);
+    assert_eq!(chiefs.len(), gizai_lib::tools::CHIEF_TOOLS.len());
     let none = gizai_lib::tools::GizaiTools { st: t.st.clone(), actor: t.lead.clone(), thread: None, check: None, run: None, question: None, client: None,
                                              answers: None, project: None };
     let names: Vec<String> = none.list().into_iter().map(|d| d.name).collect();
