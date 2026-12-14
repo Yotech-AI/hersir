@@ -1541,7 +1541,8 @@ const sideOpenState = () => {
 const sideOpenOk = (s: ReturnType<typeof sideOpenState>) => !!s.side && !!s.close && !!s.name && !!s.mark && s.side_id === "sidebar" && s.first_row && s.name_text === "Hersir"
   && s.mark.w === 16 && s.mark.h === 16 && s.next === "#/inbox" && s.gone.length === 0
   && s.close.w === 28 && s.close.h === 28 && s.close.l - s.name.r === 4 && Math.abs((s.close.t + s.close.b) - (s.name.t + s.name.b)) <= 2
-  && s.scrollbar !== null && s.side.r - s.close.r === 10 + s.scrollbar && s.close.title === "Close sidebar (Ctrl+\\)" && s.close.expanded === "true" && s.close.controls === "sidebar"
+  // HT-38: the sidebar's 1px line on its right is inside its box, so Close sidebar sits 10px and the scrollbar's room from it
+  && s.scrollbar !== null && s.side.r - 1 - s.close.r === 10 + s.scrollbar && s.close.title === "Close sidebar (Ctrl+\\)" && s.close.expanded === "true" && s.close.controls === "sidebar"
   && s.close.icon.includes("lucide-panel-left-close") && s.close.toggle && s.close.fill === "rgba(0, 0, 0, 0)" && !s.tools && s.app === "app" && s.kept === "1";
 /** The sidebar closed: the toolbar at the top left, the page's top bar after it, the page the width of the window. */
 const sideClosedState = () => {
