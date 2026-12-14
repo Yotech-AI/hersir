@@ -1,19 +1,23 @@
-// GA-39: an agent's MCP servers in one Claude Code run or chat turn (`mcp_run`): the per-run MCP config, which tools are
-// allowed or refused, the prompt line for outside servers, and what Claude Code's init line says about each server
-// (`cli::Parser` → notes and `RunEvent::McpServers`).
+// GA-39: MCP servers in one Claude Code run or chat turn (`mcp_run`): the MCP config Hersir writes, the prompt line for
+// outside servers, and what Claude Code's init line says about each server (`cli::Parser` → notes and
+// `RunEvent::McpServers`).
+// HT-20: Hersir keeps no list of MCP servers. The config it writes holds only its own server (`hersir`), so the tests of
+// an agent's servers in it (address entries, allowed and refused tools, names that aren't plain, List tools) went; every
+// server in a Claude Code run but Hersir's own is one of your CLI's, so each note says where Claude Code shows why
+// (`own_not_connected`), live and read back from a log, with or without the lines Hersir wrote before.
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 use gizai_agents::cli::{self, CliSpec, Kind, Parser, RunFolder, TaskRun};
-use gizai_agents::mcp_run::{self, RunServer};
+use gizai_agents::mcp_run;
 use gizai_agents::stream::{McpState, RunEvent};
 use serde_json::{Value, json};
 
 const INIT: &str = include_str!("../fixtures/run-mcp-init.jsonl");
 
-fn server(name: &str, entry: Value, off: &[&str], known: &[&str]) -> RunServer {
-    RunServer { name: name.into(), entry, tools_off: off.iter().map(|s| s.to_string()).collect(), known_tools: known.iter().map(|s| s.to_string()).collect() }
-}
+const OTUS_FAILED: &str = "otus: failed to connect, so this run goes without it. In a terminal, run claude and type /mcp to see why.";
+const DOCS_CLAUDE_CODE: &str = "docs: Claude Code isn't signed in to it, so this run goes without it. In a terminal, run claude (for a second account \
+                                with its CLAUDE_CONFIG_DIR), type /mcp, pick docs and Authenticate.";
 
 fn strings(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
@@ -50,6 +54,14 @@ fn feed(lines: &[&str]) -> Vec<RunEvent> {
     out
 }
 
+fn notes(evs: &[RunEvent]) -> Vec<String> {
+    evs.iter().filter_map(|e| match e { RunEvent::Note { text } => Some(text.clone()), _ => None }).collect()
+}
+
+fn hersir_shim() -> Value {
+    json!({"type": "stdio", "command": "/opt/hersir/hersir-mcp", "args": [], "env": {"HERSIR_TOKEN": "t"}})
+}
+
 #[test]
 fn a_command_servers_entry_has_its_command_arguments_and_environment_values() {
     let e = mcp_run::stdio("npx", &strings(&["-y", "@otus/mcp"]), &[("OTUS_TOKEN".into(), "s3cret".into()), ("OTUS_REGION".into(), "eu".into())]);
@@ -62,100 +74,11 @@ fn a_command_servers_entry_has_its_command_arguments_and_environment_values() {
 }
 
 #[test]
-fn an_address_servers_entry_has_its_url_and_headers_and_is_http_unless_sse() {
-    let h = [("X-Api-Key".to_string(), "k-1".to_string()), ("Authorization".to_string(), "Bearer tok".to_string())];
-    assert_eq!(mcp_run::remote("http", "https://mcp.example.test/mcp", &h),
-               json!({"type": "http", "url": "https://mcp.example.test/mcp", "headers": {"X-Api-Key": "k-1", "Authorization": "Bearer tok"}}));
-    assert_eq!(mcp_run::remote("sse", "https://mcp.example.test/sse", &[])["type"], "sse");
-    assert_eq!(mcp_run::remote("weird", "https://mcp.example.test/mcp", &[])["type"], "http");
-}
-
-#[test]
-fn the_config_holds_gizai_first_then_each_of_the_agents_servers_by_name() {
-    let otus = server("otus", mcp_run::stdio("otus-mcp", &[], &[]), &[], &[]);
-    let docs = server("docs", mcp_run::remote("http", "https://docs.example.test/mcp", &[]), &["delete_page"], &["search", "delete_page"]);
-    let gizai = json!({"type": "stdio", "command": "/opt/gizai/gizai-mcp", "args": [], "env": {"GIZAI_TOKEN": "t"}});
-    let c = mcp_run::config(vec![("gizai".into(), gizai.clone())], &[otus.clone(), docs.clone()]);
-    let all = c["mcpServers"].as_object().unwrap();
-    assert_eq!(all.keys().collect::<Vec<_>>(), ["docs", "gizai", "otus"], "{c}");
-    assert_eq!(all["gizai"], gizai);
-    assert_eq!(all["otus"], otus.entry);
-    assert_eq!(all["docs"], docs.entry);
-    // a task run has no gizai server: only the agent's own
-    let c = mcp_run::config(vec![], &[otus]);
-    assert_eq!(c["mcpServers"].as_object().unwrap().keys().collect::<Vec<_>>(), ["otus"]);
-    assert_eq!(mcp_run::config(vec![], &[]), json!({"mcpServers": {}}));
-}
-
-#[test]
-fn a_server_with_all_its_tools_on_is_allowed_whole() {
-    let (allowed, refused) = mcp_run::permissions(&[server("otus", json!({}), &[], &["search", "delete"])]);
-    assert_eq!(allowed, ["mcp__otus"]);
-    assert!(refused.is_empty(), "{refused:?}");
-}
-
-#[test]
-fn a_server_with_some_tools_off_allows_the_ones_on_by_full_name_and_refuses_the_ones_off() {
-    let docs = server("docs", json!({}), &["delete_page"], &["search", "read_page", "delete_page"]);
-    let otus = server("otus", json!({}), &[], &["anything"]);
-    let (allowed, refused) = mcp_run::permissions(&[docs, otus]);
-    assert_eq!(allowed, ["mcp__docs__search", "mcp__docs__read_page", "mcp__otus"]);
-    assert_eq!(refused, ["mcp__docs__delete_page"]);
-    assert!(!allowed.contains(&"mcp__docs".to_string()), "a server with a tool off is never allowed whole: {allowed:?}");
-    assert!(mcp_run::permissions(&[]) == (vec![], vec![]), "no servers: nothing allowed, nothing refused");
-}
-
-/// GA-262: names a run never allows or refuses: `x Bash` would reach Claude Code as two rules, the second any command.
-const NOT_PLAIN: [&str; 7] = ["x Bash", "x,Bash", "x(Bash)", "mcp__a", "", "zoek\u{e9}", "naam\tBash"];
-
-fn long_name() -> String {
-    "a".repeat(65)
-}
-
-#[test]
-fn a_plain_tool_name_has_letters_digits_underscores_and_dashes_at_most_64_and_doesnt_start_with_mcp() {
-    let s64 = "a".repeat(64);
-    for ok in ["search", "get_card", "read-page", "Tool2", s64.as_str(), "mcp_x", "xmcp__"] {
-        assert!(mcp_run::plain_tool_name(ok), "{ok} is plain");
-    }
-    let long = long_name();
-    for bad in NOT_PLAIN.iter().copied().chain([long.as_str()]) {
-        assert!(!mcp_run::plain_tool_name(bad), "{bad:?} isn't plain");
-    }
-    assert_eq!(mcp_run::LEFT_OUT, "left out: its name isn't a plain tool name");
-}
-
-#[test]
-fn a_tool_whose_name_isnt_plain_is_never_allowed_or_refused_and_the_servers_other_tools_go_in_by_full_name() {
-    let long = long_name();
-    let bad: Vec<&str> = NOT_PLAIN.iter().copied().chain([long.as_str()]).collect();
-    // all tools on, but one known with such a name: never the whole server, the plain ones by full name
-    let known: Vec<&str> = ["search"].into_iter().chain(bad.iter().copied()).chain(["delete_page"]).collect();
-    let (allowed, refused) = mcp_run::permissions(&[server("srv", json!({}), &[], &known)]);
-    assert_eq!(allowed, ["mcp__srv__search", "mcp__srv__delete_page"]);
-    assert!(refused.is_empty(), "{refused:?}");
-    // with such a tool off too (a second guard: the app puts them there), it is named in neither list
-    let off: Vec<&str> = ["delete_page"].into_iter().chain(bad.iter().copied()).collect();
-    let (allowed, refused) = mcp_run::permissions(&[server("srv", json!({}), &off, &known)]);
-    assert_eq!(allowed, ["mcp__srv__search"]);
-    assert_eq!(refused, ["mcp__srv__delete_page"]);
-    for rule in allowed.iter().chain(&refused) {
-        assert!(!rule.contains("Bash") && !rule.contains(' ') && !rule.contains(',') && rule.len() <= "mcp__srv__".len() + 64, "{rule}");
-    }
-    // a server whose tools have plain names is as before
-    assert_eq!(mcp_run::permissions(&[server("otus", json!({}), &[], &["search", "delete"])]).0, ["mcp__otus"]);
-}
-
-#[test]
-fn settings_shows_a_tool_whose_name_isnt_plain_as_left_out() {
-    let view = |name: &str| gizai_agents::mcp_tools::describe(&json!({"name": name, "description": "d", "inputSchema": {"type": "object"}}));
-    let long = long_name();
-    for bad in ["x Bash", "mcp__a", long.as_str()] {
-        assert_eq!(view(bad).left_out.as_deref(), Some(mcp_run::LEFT_OUT), "{bad}");
-    }
-    assert_eq!(view("search").left_out, None);
-    let shown = serde_json::to_value(view("x Bash")).unwrap();
-    assert_eq!(shown["leftOut"], "left out: its name isn't a plain tool name", "the app gets it as leftOut: {shown}");
+fn the_config_holds_the_servers_it_is_given_by_name_and_hersirs_alone_is_all_a_turn_gets() {
+    let c = mcp_run::config(vec![(mcp_run::HERSIR.into(), hersir_shim())]);
+    assert_eq!(c, json!({"mcpServers": {"hersir": hersir_shim()}}));
+    assert_eq!(mcp_run::config(vec![]), json!({"mcpServers": {}}));
+    assert_eq!(mcp_run::HERSIR, "hersir");
 }
 
 // Linux and macOS: file modes. Windows has none; the file is in the user's own profile (docs/PLATFORMS.md).
@@ -164,7 +87,7 @@ fn settings_shows_a_tool_whose_name_isnt_plain_as_left_out() {
 fn the_config_file_is_written_for_its_owner_only_also_over_one_left_behind() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("runs").join("r1.mcp.json");
-    let c = mcp_run::config(vec![], &[server("otus", mcp_run::stdio("otus-mcp", &[], &[("OTUS_TOKEN".into(), "s3cret".into())]), &[], &[])]);
+    let c = mcp_run::config(vec![(mcp_run::HERSIR.into(), hersir_shim())]);
     mcp_run::write_config(&path, &c).unwrap();
     assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     let back: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -175,17 +98,6 @@ fn the_config_file_is_written_for_its_owner_only_also_over_one_left_behind() {
     mcp_run::write_config(&path, &c).unwrap();
     assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).unwrap(), c);
-}
-
-#[test]
-fn a_run_servers_debug_text_never_holds_its_secrets() {
-    let s = server("docs", mcp_run::remote("http", "https://docs.example.test/mcp", &[("Authorization".into(), "Bearer tok-SECRET-1".into())]), &[], &[]);
-    let o = server("otus", mcp_run::stdio("otus-mcp", &[], &[("OTUS_TOKEN".into(), "env-SECRET-2".into())]), &[], &[]);
-    let text = format!("{s:?} {o:?} {:?}", vec![s.clone(), o.clone()]);
-    assert!(text.contains("docs") && text.contains("otus"), "{text}");
-    for secret in ["tok-SECRET-1", "env-SECRET-2", "https://docs.example.test"] {
-        assert!(!text.contains(secret), "{secret} in {text}");
-    }
 }
 
 #[test]
@@ -209,17 +121,20 @@ fn the_init_lines_mcp_servers_are_read_with_their_status() {
 }
 
 #[test]
-fn a_server_that_did_not_connect_is_named_in_plain_words_and_a_connected_one_says_nothing() {
-    assert_eq!(mcp_run::not_connected("otus", "connected"), None);
-    let failed = mcp_run::not_connected("otus", "failed").unwrap();
-    assert_eq!(failed, "otus: failed to connect, so this run goes without it. Settings → MCP servers → List tools shows why.");
-    assert_eq!(mcp_run::not_connected("otus", "").unwrap(), failed, "no status: the same as failed");
-    let auth = mcp_run::not_connected("docs", "needs-auth").unwrap();
-    assert!(auth.starts_with("docs: needs sign-in") && auth.contains("Sign in again in Settings → MCP servers"), "{auth}");
-    let pending = mcp_run::not_connected("wiki", "pending").unwrap();
-    assert!(pending.starts_with("wiki: ") && pending.contains("still connecting"), "{pending}");
-    let other = mcp_run::not_connected("jira", "disabled").unwrap();
-    assert!(other.starts_with("jira: disabled") && other.contains("goes without it"), "{other}");
+fn a_server_of_your_cli_that_did_not_connect_is_named_in_plain_words_and_a_connected_one_says_nothing() {
+    assert_eq!(mcp_run::own_not_connected("otus", "connected"), None);
+    assert_eq!(mcp_run::own_not_connected("otus", "failed").unwrap(), OTUS_FAILED);
+    assert_eq!(mcp_run::own_not_connected("otus", "").unwrap(), OTUS_FAILED, "no status: the same as failed");
+    assert_eq!(mcp_run::own_not_connected("docs", "needs-auth").unwrap(), DOCS_CLAUDE_CODE);
+    let pending = mcp_run::own_not_connected("wiki", "pending").unwrap();
+    assert_eq!(pending, "wiki: was still connecting when the run started, so its tools may come late.");
+    let other = mcp_run::own_not_connected("jira", "disabled").unwrap();
+    assert_eq!(other, "jira: disabled, so this run goes without it. In a terminal, run claude and type /mcp to see why.");
+    // HT-20: no note points at Hersir's settings for MCP servers any more
+    for status in ["failed", "", "needs-auth", "pending", "disabled"] {
+        let n = mcp_run::own_not_connected("x", status).unwrap();
+        assert!(!n.contains("Settings") && !n.contains("List tools") && !n.contains("Sign in again"), "{status}: {n}");
+    }
 }
 
 #[test]
@@ -227,8 +142,8 @@ fn the_claude_parser_turns_the_init_lines_failed_servers_into_notes_and_keeps_ea
     let evs = feed(&[INIT.lines().next().unwrap()]);
     assert_eq!(evs, vec![
         RunEvent::Init { session_id: "S1".into(), model: "claude-opus-5-5".into() },
-        RunEvent::Note { text: "otus: failed to connect, so this run goes without it. Settings → MCP servers → List tools shows why.".into() },
-        RunEvent::Note { text: mcp_run::not_connected("docs", "needs-auth").unwrap() },
+        RunEvent::Note { text: OTUS_FAILED.into() },
+        RunEvent::Note { text: DOCS_CLAUDE_CODE.into() },
         RunEvent::McpServers { servers: vec![
             McpState { name: "otus".into(), status: "failed".into() },
             McpState { name: "docs".into(), status: "needs-auth".into() },
@@ -239,13 +154,20 @@ fn the_claude_parser_turns_the_init_lines_failed_servers_into_notes_and_keeps_ea
 
 #[test]
 fn a_finished_runs_log_read_again_shows_the_same_notes_and_states() {
-    let log = format!("{}\n{}", INIT.trim_end(), include_str!("../fixtures/run-ok.jsonl").lines().skip(1).collect::<Vec<_>>().join("\n"));
+    let rest = include_str!("../fixtures/run-ok.jsonl").lines().skip(1).collect::<Vec<_>>().join("\n");
+    let log = format!("{}\n{rest}", INIT.trim_end());
     let evs = cli::parse_log(&log);
-    let notes: Vec<&str> = evs.iter().filter_map(|e| match e { RunEvent::Note { text } => Some(text.as_str()), _ => None }).collect();
-    assert_eq!(notes.len(), 2, "{evs:?}");
-    assert!(notes[0].starts_with("otus: failed to connect") && notes[1].starts_with("docs: needs sign-in"), "{notes:?}");
+    assert_eq!(notes(&evs), [OTUS_FAILED, DOCS_CLAUDE_CODE], "{evs:?}");
     assert_eq!(evs.iter().filter(|e| matches!(e, RunEvent::McpServers { .. })).count(), 1, "{evs:?}");
     assert!(matches!(evs.last(), Some(RunEvent::Result { is_error: false, .. })), "the rest of the run reads as before: {evs:?}");
+
+    // a log from before HT-20 with Gizai's line naming the servers Claude Code signed in to: the line is skipped, and the
+    // notes are the same
+    let head = r#"{"type":"gizai_mcp","claude_code_signs_in":["docs","figma"]}"#;
+    let back = cli::parse_log(&format!("{head}\n{log}"));
+    assert_eq!(notes(&back), notes(&evs));
+    assert!(!back.iter().any(|e| matches!(e, RunEvent::Text { text } if text.contains("gizai_mcp"))), "Gizai's line isn't shown: {back:?}");
+    assert!(matches!(back.last(), Some(RunEvent::Result { is_error: false, .. })), "{back:?}");
 }
 
 #[test]
@@ -305,48 +227,4 @@ fn codex_and_gemini_task_runs_never_get_the_mcp_config() {
         let all = format!("{:?} {:?}", exec.args, exec.env);
         assert!(!all.contains("r1.mcp.json") && !all.contains("mcp__docs"), "{kind:?}: {all}");
     }
-}
-
-// ---- GA-120: a server Claude Code signs in to (Settings → MCP servers → Who signs in) ----
-
-const DOCS_CLAUDE_CODE: &str = "docs: Claude Code isn't signed in to it, so this run goes without it. In a terminal, run claude (for a second account \
-                                with its CLAUDE_CONFIG_DIR), type /mcp, pick docs and Authenticate.";
-
-#[test]
-fn a_server_claude_code_signs_in_to_that_needs_auth_says_how_to_sign_claude_code_in() {
-    assert_eq!(mcp_run::claude_code_not_connected("docs", "needs-auth").unwrap(), DOCS_CLAUDE_CODE);
-    // the other states say what they say for any server
-    for status in ["connected", "failed", "", "pending", "disabled"] {
-        assert_eq!(mcp_run::claude_code_not_connected("docs", status), mcp_run::not_connected("docs", status), "{status}");
-    }
-    // a server Gizai signs in to keeps its note
-    assert_eq!(mcp_run::not_connected("docs", "needs-auth").unwrap(),
-               "docs: needs sign-in, so this run goes without it. Sign in again in Settings → MCP servers.");
-}
-
-#[test]
-fn the_claude_parser_gives_the_claude_code_note_only_for_the_servers_claude_code_signs_in_to_live_and_read_back_from_the_log() {
-    // docs (needs-auth) is Claude Code's; otus (failed) isn't.
-    let init = INIT.lines().next().unwrap();
-    let mut p = Parser::new(Kind::ClaudeCode);
-    p.claude_code_signs_in(strings(&["docs", "figma"]));
-    let mut live: Vec<RunEvent> = p.line(init);
-    live.extend(p.finish());
-    let notes = |evs: &[RunEvent]| evs.iter().filter_map(|e| match e { RunEvent::Note { text } => Some(text.clone()), _ => None }).collect::<Vec<_>>();
-    assert_eq!(notes(&live), [
-        "otus: failed to connect, so this run goes without it. Settings → MCP servers → List tools shows why.".to_string(),
-        DOCS_CLAUDE_CODE.to_string(),
-    ]);
-
-    // The log as runs.rs writes it: Gizai's line naming those servers first, then Claude Code's stream.
-    let head = cli::claude_code_line(&strings(&["docs", "figma"]));
-    let log = format!("{head}\n{}\n{}", init, include_str!("../fixtures/run-ok.jsonl").lines().skip(1).collect::<Vec<_>>().join("\n"));
-    let back = cli::parse_log(&log);
-    assert_eq!(notes(&back), notes(&live), "read back, the run says the same");
-    assert!(!back.iter().any(|e| matches!(e, RunEvent::Text { text } if text.contains("gizai_mcp"))), "Gizai's line isn't shown: {back:?}");
-    assert!(matches!(back.last(), Some(RunEvent::Result { is_error: false, .. })), "{back:?}");
-
-    // Without it (a server Gizai signs in to), the note stays as before.
-    let plain = cli::parse_log(&log.lines().skip(1).collect::<Vec<_>>().join("\n"));
-    assert_eq!(notes(&plain)[1], mcp_run::not_connected("docs", "needs-auth").unwrap());
 }
