@@ -61,15 +61,17 @@ const LIGHT: Record<string, string> = {
   text: "#1c1e23", "text-2": "#5b616d", accent: "#3457a6", "accent-hover": "#2d4d96", focus: "#2d4d96", "on-accent": "#ffffff",
   success: "#2c7a56", "success-soft": "rgba(44, 122, 86, 0.12)", danger: "#b5372c",
 };
-// Step 4: what the card keeps at round 3's values (the developer's hand-over moved light needs and needs-soft a hair, see below)
+// Step 4: what the card keeps at round 3's values (the developer moved light needs and needs-soft a hair, see below, and the
+// light glass's opacity to keep a check passing)
 const KEPT: Record<string, [string, string]> = {
   float: ["#22242a", "#ffffff"], overlay: ["#22242a", "#ffffff"], selected: ["#2e3138", "#e6e9f0"],
   live: ["#2fd3c6", "#0b7d73"], "live-soft": ["rgba(47, 211, 198, 0.13)", "rgba(11, 125, 115, 0.10)"],
   warning: ["#dcd839", "#756a18"], "warning-soft": ["rgba(220, 216, 57, 0.13)", "rgba(117, 106, 24, 0.10)"],
   "canvas-from": ["#26282e", "#ebedf1"], "canvas-to": ["#222b31", "#e2ecf1"], "canvas-glow": ["#2b3946", "#dce9f4"],
   "canvas-hover": ["rgba(255, 255, 255, 0.07)", "rgba(20, 22, 27, 0.07)"],
-  "glass-from": ["rgba(38, 40, 46, 0.92)", "rgba(235, 237, 241, 0.86)"], "glass-to": ["rgba(34, 43, 49, 0.92)", "rgba(226, 236, 241, 0.86)"],
-  "glass-glow": ["rgba(43, 57, 70, 0.92)", "rgba(220, 233, 244, 0.86)"],
+  // the glass keeps its colours and dark keeps 92%; light went from 86% to 94% (fix round 1) so text-2 keeps AA over black
+  "glass-from": ["rgba(38, 40, 46, 0.92)", "rgba(235, 237, 241, 0.94)"], "glass-to": ["rgba(34, 43, 49, 0.92)", "rgba(226, 236, 241, 0.94)"],
+  "glass-glow": ["rgba(43, 57, 70, 0.92)", "rgba(220, 233, 244, 0.94)"],
   "st-backlog": ["#8a8e98", "#7f838d"], "st-todo": ["#60a5fa", "#2563eb"], "st-progress": ["#dcd839", "#756a18"],
   "c-blue": ["#6f97ff", "#6f97ff"], "c-teal": ["#3fb8a0", "#3fb8a0"], "c-yellow": ["#e3bd3c", "#e3bd3c"], "c-orange": ["#f29a4a", "#f29a4a"],
   "c-pink": ["#e77ab3", "#e77ab3"], "c-red": ["#f2706b", "#f2706b"],
