@@ -248,6 +248,16 @@ pub fn handed_files(meta: Option<&serde_json::Value>) -> Vec<String> {
         .map(|l| l.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
+/// HT-18: the key in a hand-over's meta that names the tool from outside Hersir the Chief's answer used before it handed the
+/// work on (hand_to_coordinator), like `{"outside": "WebSearch"}`: the Coordinator's answer to it starts marked with that tool,
+/// as the request may carry what the tool returned, so what the Coordinator does in that answer waits for your Approve.
+pub const HANDED_OUTSIDE: &str = "outside";
+
+/// HT-18: the tool from outside Hersir a handed message carries (`HANDED_OUTSIDE`); None for any other message.
+pub fn handed_outside(meta: Option<&serde_json::Value>) -> Option<String> {
+    meta.filter(|m| is_handed(Some(m)))?.get(HANDED_OUTSIDE)?.as_str().filter(|t| !t.is_empty()).map(str::to_string)
+}
+
 /// The project whose Coordinator's thread `thread_id` is; None for the Chief's chats.
 pub fn thread_project(db: &Db, thread_id: &str) -> Result<Option<String>> {
     db.read(|c| thread_project_in(c, thread_id))

@@ -13,7 +13,7 @@ use gizai_core::team::Member;
 use gizai_core::{clis as core_clis, coordinator, projects};
 
 use crate::AppState;
-use crate::chat::{Plan, SentToCoordinator, Trusted};
+use crate::chat::{Plan, SentToCoordinator};
 use crate::runs::Note;
 
 /// The Coordinator of the project `project_id`, if it has one.
@@ -106,9 +106,9 @@ pub fn folder(st: &AppState, project: &Project) -> PathBuf {
 
 /// The Coordinator's system prompt for a turn in its own thread: who it is, its project (key, name, goal, team,
 /// repository and linked folder), its copy of that project's code (and no other), the read-only rule for the copy, the
-/// linked folder and its folders, the rule on tools from outside Hersir as the Chief has it (`chat::system_prompt`), and its
-/// instructions. The same from turn to turn while the project stays the same, so the CLI's prompt cache holds.
-pub(crate) fn system_prompt(st: &AppState, agent: &Member, project: &Project, trusted: &Trusted) -> String {
+/// linked folder and its folders, the rule on tools from outside Hersir as the Chief has it (`chat::system_prompt`; HT-18: per
+/// answer), and its instructions. The same from turn to turn while the project stays the same, so the CLI's prompt cache holds.
+pub(crate) fn system_prompt(st: &AppState, agent: &Member, project: &Project) -> String {
     let you = gizai_core::users::list(&st.db).ok().and_then(|l| l.into_iter().find(|p| p.id == st.you_id)).map(|p| p.name)
         .unwrap_or_else(|| "the user".into());
     let instructions = agent.instructions_md.clone().filter(|i| !i.trim().is_empty())
@@ -138,8 +138,7 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, project: &Project, tr
                  whatever they are set to; you never change files in them.\n{folders}\n")
     };
     let outside = if crate::chat::outside_auto(st) { String::new() } else {
-        format!("- Once this conversation has used a tool from outside Hersir, for the rest of it a call of yours that acts (runs, attach_file, update_checkout, memory's writes, merge_pull_request, archive_tasks, comments, a card's description, acceptance criteria, assignee or builds_on outside Auto columns, a project's repository, folder, branch or goal) isn't run: Hersir keeps it for {you} to approve with one click or discard. Say in a sentence what each such call does; don't make it again. A card waiting on hold for {you}'s OK after such a tool comes off hold only by {you}.{allowed}\n",
-                allowed = crate::chat::allowed_line(&you, trusted))
+        format!("- Once an answer of yours has used a tool from outside Hersir (the web, an MCP server, the browser), or answers a request the Chief handed on after it used one, for the rest of that answer a call of yours that acts (runs, attach_file, update_checkout, memory's writes, merge_pull_request, archive_tasks, comments, a card's description, acceptance criteria, assignee or builds_on outside Auto columns, a project's repository, folder, branch or goal) isn't run: Hersir keeps it for {you} to approve with one click or discard, under Waiting for you in {you}'s chat with the Chief. Say in a sentence what each such call does; don't make it again. Your next answer starts clean. A card waiting on hold for {you}'s OK after such a tool comes off hold only by {you}.\n")
     };
     format!(
         "You are {name}, the Coordinator of {key} ({project_name}) in Hersir: {you}'s desktop app for clients, projects, tasks and the AI \
