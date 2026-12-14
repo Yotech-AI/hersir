@@ -385,17 +385,20 @@ fn a_message_from_the_macbook_reaches_the_pcs_chief_and_its_answer_streams_back(
     let _server = tauri::async_runtime::block_on(async move { gizai_lib::mcp::start(&st).unwrap() });
     show(&mac, &pc);
 
-    // Board and chat only may chat
-    let thread = call(&mac, &pc, "send_chat", json!({ "threadId": null, "text": "create task Chat from the MacBook in KADE", "cli": null, "files": null })).unwrap();
+    // Board and chat only may chat. HT-46: the Chief's own chat turn makes no card any more (a project's Coordinator does), so
+    // the message asks how things are, and the Chief answers with get_overview on PC
+    let thread = call(&mac, &pc, "send_chat", json!({ "threadId": null, "text": "How are things on PC?", "cli": null, "files": null })).unwrap();
     let thread = thread.as_str().unwrap().to_string();
     assert!(gizai_core::chat::get_thread(&pc.st.db, &thread).is_ok(), "the chat is PC's");
     // the answer streams back, event by event, under the chat's id
     hears(&mac, "chat-events", 10, |p| p["threadId"] == thread.as_str());
     let answer = until("PC's Chief answers", 60, || {
-        gizai_core::chat::messages(&pc.st.db, &thread).unwrap().into_iter().rev().find(|m| m.role == "agent" && m.body_md.as_deref().is_some_and(|b| b.starts_with("Done")))
+        gizai_core::chat::messages(&pc.st.db, &thread).unwrap().into_iter().rev().find(|m| m.role == "agent" && m.body_md.as_deref().is_some_and(|b| b.starts_with("Here is")))
     });
-    assert_eq!(answer.body_md.as_deref(), Some("Done: KADE-1."), "PC's Chief made the card on PC");
-    assert!(gizai_core::tasks::list(&pc.st.db, &Default::default()).unwrap().iter().any(|t| t.title == "Chat from the MacBook"));
+    assert_eq!(answer.body_md.as_deref(), Some("Here is the overview."), "PC's Chief answered on PC");
+    let read: Vec<(Option<String>, Value)> = gizai_core::chat::messages(&pc.st.db, &thread).unwrap().into_iter().filter(|m| m.role == "tool")
+        .map(|m| (m.tool_name, m.tool.unwrap_or_default()["isError"].clone())).collect();
+    assert_eq!(read, [(Some("mcp__hersir__get_overview".to_string()), Value::Bool(false))], "with Hersir's tools on PC");
     hears(&mac, "chat-changed", 10, |_| true);
     let streamed: Vec<Value> = mac.heard.lock().unwrap().iter().filter(|(n, p)| n == "host:chat-events" && p["threadId"] == thread.as_str())
         .flat_map(|(_, p)| p["events"].as_array().cloned().unwrap_or_default()).collect();
@@ -403,7 +406,7 @@ fn a_message_from_the_macbook_reaches_the_pcs_chief_and_its_answer_streams_back(
     assert!(streamed.iter().all(|e| e["threadId"] == thread.as_str()), "each event names its chat, as on PC");
     // MacBook reads the chat as PC has it
     let messages = call(&mac, &pc, "chat_messages", json!({ "threadId": thread })).unwrap();
-    assert!(messages.to_string().contains("Done: KADE-1."), "{messages}");
+    assert!(messages.to_string().contains("Here is the overview."), "{messages}");
     assert_eq!(log(&pc, &mac).first().map(|(c, _)| c.as_str()), Some("send_chat"));
 }
 

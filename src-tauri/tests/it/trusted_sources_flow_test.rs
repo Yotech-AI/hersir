@@ -8,9 +8,10 @@
 //!   before (`trusted`, `webTrusted` stay saved, unread): what the Chief does after it in that answer waits for your
 //!   Approve, and the next answer starts clean. The chat says nothing about it.
 //! - From chat, update_agent and create_agent refuse `trusted`, `web_trusted` and `webTrusted`, and nothing changes.
+//! HT-46: a card's runs and comments are made in its project's Coordinator's thread, as the Chief's own chat turn can't any
+//! more; the Coordinator has the same sources saved on Allow.
 //! Chat turns run a fake Claude Code (never the real one) that starts the real gizai-mcp shim.
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use gizai_core::mcp_servers::{AgentServer, AgentTools, CliTools, McpServer};
 use gizai_core::model::*;
@@ -104,13 +105,6 @@ impl T {
     fn chief(&self) -> team::Member {
         team::agent(&self.st.db, &self.lead).unwrap()
     }
-    /// Your message in `thread`, or in a new chat (None), and its answer: (the chat's id, the answer's run).
-    async fn answer(&self, thread: Option<String>, text: &str) -> (String, String) {
-        let (id, done) = app_chat::send(&self.st, main_chat::in_chat(&self.st, thread), text.to_string(), None).await.unwrap();
-        let s = tokio::time::timeout(Duration::from_secs(30), done).await.expect("turn finished").unwrap();
-        assert_eq!(s.status, "succeeded", "{text}: {s:?}");
-        (id, s.run_id)
-    }
     /// The chat's tool messages: (tool, is error, result).
     fn tool_msgs(&self, thread: &str) -> Vec<(String, bool, String)> {
         chat::messages(&self.st.db, thread).unwrap().into_iter().filter(|m| m.role == "tool").map(|m| {
@@ -133,6 +127,16 @@ impl T {
     }
     async fn call(&self, name: &str, args: Value) -> Result<Value, String> {
         tools::call_in(&self.st, &self.lead, None, name, args).await
+    }
+    /// HT-46: KADE's Coordinator (made when it isn't there yet), whose answers make a card's runs and comments now: its id.
+    fn kade(&self) -> String {
+        main_chat::actor_in(&self.st, &main_chat::coordinator_thread(&self.st, "KADE"), &self.lead)
+    }
+    /// HT-46: your message to KADE's Coordinator, and its answer in its own thread: (the thread's id, the answer's run).
+    async fn coordinator_answer(&self, text: &str) -> (String, String) {
+        let (id, s) = main_chat::coordinator_turn(&self.st, "KADE", text).await;
+        assert_eq!(s.status, "succeeded", "{text}: {s:?}");
+        (id, s.run_id)
     }
 }
 
@@ -157,8 +161,11 @@ async fn ht18_a_server_saved_on_allow_counts_for_nothing_start_agent_run_after_i
     let t = setup();
     let _server = mcp::start(&t.st).unwrap();
     t.servers(vec![on(&t.otus, true)]);
+    // HT-46: a card's runs and comments are its project's Coordinator's now: the answers are KADE's Coordinator's, which has
+    // Otus saved on Allow too
+    gizai_lib::mcp_servers::save_agent(&t.st, &t.kade(), AgentTools { mcp: vec![on(&t.otus, true)] }).unwrap();
     let start = r#"OUTSIDE Read the release notes in Otus, then start it. CALL start_agent_run {"task": "KADE-1", "agent": "Backend Agent"}"#;
-    let (thread, run) = t.answer(None, start).await;
+    let (thread, run) = t.coordinator_answer(start).await;
     let msgs = t.tool_msgs(&thread);
     assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["mcp__otus__search", "mcp__hersir__start_agent_run"], "{msgs:?}");
     assert_eq!(t.last_tool(&thread), ("mcp__hersir__start_agent_run".into(), true, kept_text("start_agent_run", "mcp__otus__search")));
@@ -168,8 +175,8 @@ async fn ht18_a_server_saved_on_allow_counts_for_nothing_start_agent_run_after_i
     let kept: Vec<String> = pending::list(&t.st, &thread).unwrap().into_iter().map(|p| p.action.tool).collect();
     assert_eq!(kept, ["start_agent_run"]);
 
-    // the next answer in that chat uses only Hersir's tools: it starts clean, and what acts runs at once
-    let (_, next) = t.answer(Some(thread.clone()), r#"Tell the card. CALL comment_on_task {"task": "KADE-1", "body_md": "Release notes read."}"#).await;
+    // the next answer in that thread uses only Hersir's tools: it starts clean, and what acts runs at once
+    let (_, next) = t.coordinator_answer(r#"Tell the card. CALL comment_on_task {"task": "KADE-1", "body_md": "Release notes read."}"#).await;
     let last = t.last_tool(&thread);
     assert!(!last.1 && last.0 == "mcp__hersir__comment_on_task", "it ran: {last:?}");
     assert_eq!(t.comments(), ["Release notes read."]);
@@ -181,16 +188,26 @@ async fn ht18_a_server_saved_on_allow_counts_for_nothing_start_agent_run_after_i
 async fn ht18_web_saved_on_allow_counts_for_nothing_websearch_and_webfetch_mark_the_answer() {
     let t = setup();
     let _server = mcp::start(&t.st).unwrap();
+    // HT-46: a card's comments are its project's Coordinator's now: every answer is KADE's Coordinator's, in its one thread,
+    // with Web saved there as on the Chief
+    let (kade, thread) = (t.kade(), main_chat::coordinator_thread(&t.st, "KADE"));
+    let mut kept = 0;
     for trusted in [true, false] {
         t.web(trusted);
+        gizai_lib::mcp_servers::save_cli_tools(&t.st, &kade, CliTools { web_search: true, web_fetch: true, web_trusted: trusted, ..Default::default() })
+            .unwrap();
         assert_eq!(t.chief().cli_tools.web_trusted, trusted, "saved as it was");
         for tool in ["WebSearch", "WebFetch"] {
-            let (thread, run) = t.answer(None, &format!(r#"OUTSIDE OUTSIDE_TOOL={tool} Look it up. CALL comment_on_task {{"task": "KADE-1", "body_md": "From {tool}."}}"#)).await;
-            assert_eq!(t.tool_msgs(&thread)[0].0, tool);
+            let before = t.tool_msgs(&thread).len();
+            // each comment its own: the same call made again would take the kept one's place
+            let (same, run) = t.coordinator_answer(&format!(r#"OUTSIDE OUTSIDE_TOOL={tool} Look it up. CALL comment_on_task {{"task": "KADE-1", "body_md": "From {tool}, Allow saved: {trusted}."}}"#)).await;
+            assert_eq!(same, thread);
+            assert_eq!(t.tool_msgs(&thread)[before].0, tool, "this answer's first tool");
             assert_eq!(t.last_tool(&thread), ("mcp__hersir__comment_on_task".into(), true, kept_text("comment_on_task", tool)), "{tool}, Allow saved: {trusted}");
             assert_eq!(app_chat::answer_outside(&t.st, &run).as_deref(), Some(tool));
             assert!(t.notes(&thread).is_empty(), "{tool}: no line in the chat");
-            assert_eq!(pending::list(&t.st, &thread).unwrap().len(), 1, "{tool}");
+            kept += 1;
+            assert_eq!(pending::list(&t.st, &thread).unwrap().len(), kept, "{tool}: one more waits");
         }
     }
     assert!(t.comments().is_empty(), "none ran");
