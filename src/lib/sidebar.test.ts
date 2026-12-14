@@ -1,7 +1,7 @@
 // GA-90 QA: which of the sidebar's Agents and Memory are folded, as kept in localStorage, and the live runs folded
 // Agents shows on its heading.
 import { describe, expect, it } from "vitest";
-import { FOLDED_KEY, foldedOf, isSidebarKey, liveTotal, menuTip, OLD_CLOSED_KEY, OPEN_KEY, openOf, sidebarKeyName, toggleFold } from "./sidebar";
+import { agentRows, cardWaits, FOLDED_KEY, foldedOf, isSidebarKey, liveTotal, menuTip, OLD_CLOSED_KEY, OPEN_KEY, openOf, sidebarKeyName, toggleFold, type SideCard, type SideCoordinator } from "./sidebar";
 
 describe("the sidebar's folded sections in localStorage (GA-90)", () => {
   it("is kept under gizai.sidebar.folded", () => {
@@ -42,6 +42,133 @@ describe("the live runs on folded Agents' heading (GA-90)", () => {
   });
   it("leaves out runs of agents the sidebar doesn't list (another team's), like the per-agent tags", () => {
     expect(liveTotal([{ agentId: "a2" }, { agentId: "elsewhere" }], agents)).toBe(1);
+  });
+});
+
+// HT-52 QA: Agents lists, under Team, only the team's agents and Coordinators that work now or wait for you, in the team's
+// order, and the agent whose page is open. Works now: a live card run of its own, or a Coordinator's own turn (`working`).
+// Waits for you: a card assigned to it on hold that waits for you (a hold, not with the Team Lead, not in Done or
+// Cancelled, as tasks::needs_you), or a Coordinator whose state is `waits`. The heading counts the runs and the turns.
+describe("who Agents lists, and what each row says (HT-52)", () => {
+  const chief = { actorId: "chief", name: "Chief" };
+  const be = { actorId: "be", name: "Backend Agent" };
+  const fe = { actorId: "fe", name: "Frontend Agent", status: "paused" };
+  const qa = { actorId: "qa", name: "QA Agent" };
+  const ht = { actorId: "ht-c", name: "HT Coordinator", coordinatorOf: "p-ht" };
+  const ga = { actorId: "ga-c", name: "GA Coordinator", coordinatorOf: "p-ga" };
+  const team = [chief, be, fe, qa, ht, ga];
+  const coord = (projectId: string, state: "idle" | "working" | "waits", working = state === "working"): SideCoordinator => ({ projectId, state, working });
+  const idle = [coord("p-ht", "idle"), coord("p-ga", "idle")];
+  const card = (assigneeId: string | null, more: Partial<SideCard> = {}): SideCard => ({ assigneeId, hold: null, withLead: false, stateCategory: "in_progress", ...more });
+  const held = (assigneeId: string, more: Partial<SideCard> = {}) => card(assigneeId, { hold: "Needs a decision", ...more });
+  /** The rows as names with their working count and whether they wait. */
+  const rows = (agents: typeof team, live: { agentId: string }[], cards: SideCard[], coordinators: SideCoordinator[] | null | undefined, shownId?: string | null) =>
+    agentRows(agents, live, cards, coordinators, shownId).map((r) => `${r.agent.name}:${r.working}${r.waits ? ":waits" : ""}`);
+
+  it("the card's example: the Backend Agent on a card run, HT's Coordinator in its own thread, the rest idle; the heading says 2", () => {
+    const live = [{ agentId: "be" }];
+    const coordinators = [coord("p-ht", "working"), coord("p-ga", "idle")];
+    expect(rows(team, live, [card("qa"), card("fe")], coordinators)).toEqual(["Backend Agent:1", "HT Coordinator:1"]);
+    expect(liveTotal(live, team, coordinators)).toBe(2);
+  });
+  it("lists nobody with nothing working or waiting, and the heading counts 0", () => {
+    expect(agentRows(team, [], [card("be"), card("qa")], idle)).toEqual([]);
+    expect(liveTotal([], team, idle)).toBe(0);
+  });
+  it("lists nobody for a team without agents", () => {
+    expect(agentRows([], [{ agentId: "be" }], [held("be")], idle)).toEqual([]);
+  });
+  it("keeps the team's order, not the order of the runs", () => {
+    const live = [{ agentId: "qa" }, { agentId: "chief" }, { agentId: "be" }];
+    expect(rows(team, live, [], idle)).toEqual(["Chief:1", "Backend Agent:1", "QA Agent:1"]);
+  });
+  it("counts two runs of one agent as 2, and the heading counts both", () => {
+    const live = [{ agentId: "be" }, { agentId: "be" }];
+    expect(rows(team, live, [], idle)).toEqual(["Backend Agent:2"]);
+    expect(liveTotal(live, team, idle)).toBe(2);
+  });
+  it("an agent without a run and a held card for you waits for you; with the hold cleared it is gone", () => {
+    expect(rows(team, [], [held("qa")], idle)).toEqual(["QA Agent:0:waits"]);
+    expect(rows(team, [], [card("qa")], idle)).toEqual([]);
+  });
+  it("a held card that is with the Team Lead, in Done or in Cancelled lists nobody", () => {
+    expect(agentRows(team, [], [held("qa", { withLead: true })], idle)).toEqual([]);
+    expect(agentRows(team, [], [held("qa", { stateCategory: "done" })], idle)).toEqual([]);
+    expect(agentRows(team, [], [held("qa", { stateCategory: "cancelled" })], idle)).toEqual([]);
+  });
+  it("a held card counts for its assignee only: not for another agent, nor one without an assignee", () => {
+    expect(rows(team, [], [held("be"), { ...held("x"), assigneeId: null }], idle)).toEqual(["Backend Agent:0:waits"]);
+  });
+  it("cardWaits is tasks::needs_you's hold rule: a hold, not with the Team Lead, open", () => {
+    expect(cardWaits(held("a"))).toBe(true);
+    expect(cardWaits(held("a", { stateCategory: "review" }))).toBe(true);
+    expect(cardWaits(held("a", { stateCategory: "todo" }))).toBe(true);
+    expect(cardWaits(card("a"))).toBe(false);
+    expect(cardWaits(card("a", { hold: "" }))).toBe(false);
+    expect(cardWaits(held("a", { withLead: true }))).toBe(false);
+    expect(cardWaits(held("a", { stateCategory: "done" }))).toBe(false);
+    expect(cardWaits(held("a", { stateCategory: "cancelled" }))).toBe(false);
+    // the API may leave withLead out: then it isn't with the Team Lead
+    expect(cardWaits({ assigneeId: "a", hold: "x", stateCategory: "in_progress" })).toBe(true);
+  });
+  it("a Coordinator whose thread waits for you waits for you, also while its turn runs (and then counts on the heading)", () => {
+    expect(rows(team, [], [], [coord("p-ht", "waits", false), coord("p-ga", "idle")])).toEqual(["HT Coordinator:0:waits"]);
+    const both = [coord("p-ht", "waits", true), coord("p-ga", "idle")];
+    expect(rows(team, [], [], both)).toEqual(["HT Coordinator:1:waits"]);
+    expect(liveTotal([], team, both)).toBe(1);
+  });
+  it("a Coordinator works by a card run of its own too, and its turn adds one", () => {
+    const coordinators = [coord("p-ht", "working"), coord("p-ga", "idle")];
+    expect(rows(team, [{ agentId: "ht-c" }], [], coordinators)).toEqual(["HT Coordinator:2"]);
+    expect(liveTotal([{ agentId: "ht-c" }], team, coordinators)).toBe(2);
+  });
+  it("a Coordinator waits by a held card of its own too", () => {
+    expect(rows(team, [], [held("ga-c")], idle)).toEqual(["GA Coordinator:0:waits"]);
+  });
+  it("an agent with a live run and a held card waits for you, and the heading still counts its run", () => {
+    const live = [{ agentId: "be" }];
+    expect(rows(team, live, [held("be")], idle)).toEqual(["Backend Agent:1:waits"]);
+    expect(liveTotal(live, team, idle)).toBe(1);
+  });
+  it("a paused agent shows by the same rule: with a held card it waits, with nothing it isn't listed", () => {
+    expect(rows(team, [], [held("fe")], idle)).toEqual(["Frontend Agent:0:waits"]);
+    expect(agentRows(team, [], [card("fe")], idle)).toEqual([]);
+  });
+  it("a run that starts adds its agent, and it leaves when the run ends and nothing of it waits", () => {
+    expect(agentRows(team, [], [], idle)).toEqual([]);
+    expect(rows(team, [{ agentId: "qa" }], [], idle)).toEqual(["QA Agent:1"]);
+    expect(agentRows(team, [], [], idle)).toEqual([]);
+    // with a held card it stays, waiting
+    expect(rows(team, [], [held("qa")], idle)).toEqual(["QA Agent:0:waits"]);
+  });
+  it("a Coordinator's turn that ends, or what it asked that is answered, takes it off", () => {
+    expect(rows(team, [], [], [coord("p-ht", "working"), coord("p-ga", "waits", false)])).toEqual(["HT Coordinator:1", "GA Coordinator:0:waits"]);
+    expect(agentRows(team, [], [], idle)).toEqual([]);
+  });
+  it("the agent whose page is open stays listed while it neither works nor waits", () => {
+    expect(rows(team, [], [], idle, "qa")).toEqual(["QA Agent:0"]);
+    expect(rows(team, [{ agentId: "be" }], [], idle, "qa")).toEqual(["Backend Agent:1", "QA Agent:0"]);
+    expect(agentRows(team, [], [], idle, null)).toEqual([]);
+    // another team's agent: nothing to list
+    expect(agentRows(team, [], [], idle, "elsewhere")).toEqual([]);
+  });
+  it("the Chief counts like any agent: only its card runs and its held cards (its chat answers aren't runs)", () => {
+    expect(rows(team, [{ agentId: "chief" }], [], idle)).toEqual(["Chief:1"]);
+    expect(rows(team, [], [held("chief")], idle)).toEqual(["Chief:0:waits"]);
+    expect(agentRows(team, [], [], idle)).toEqual([]);
+  });
+  it("works before the Coordinators are read (null) and with a Coordinator of a project that has no state", () => {
+    expect(rows(team, [{ agentId: "be" }], [held("ht-c")], null)).toEqual(["Backend Agent:1", "HT Coordinator:0:waits"]);
+    expect(rows(team, [], [], undefined)).toEqual([]);
+    expect(liveTotal([{ agentId: "be" }], team, null)).toBe(1);
+    expect(liveTotal([{ agentId: "be" }], team)).toBe(1);
+    // a state for a project whose Coordinator isn't on this team counts for nobody
+    expect(agentRows(team, [], [], [coord("p-other", "working")])).toEqual([]);
+    expect(liveTotal([], team, [coord("p-other", "working")])).toBe(0);
+  });
+  it("hands back the members as they are, for their names, links and icons", () => {
+    const [row] = agentRows(team, [{ agentId: "fe" }], [], idle);
+    expect(row!.agent).toBe(fe);
   });
 });
 
