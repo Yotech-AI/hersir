@@ -7,7 +7,8 @@
 // HT-24 (Figma hersir-slim frame 20): its head is the mark, "Hersir" and Close sidebar (GA-291) at the right; closed, App.tsx
 // shows the toolbar (SidebarToolbar) instead. New task and Search have no row (N and Ctrl/Cmd K stay); the Inbox row stays
 // until HT-13.
-// GA-328: on another computer's workspace the sidebar's top says which (HostSign: "On PC · connected"); its Terminal and
+// GA-328, HT-43: on another computer's workspace the sidebar's head says which (HostChip: "On PC", beside Close sidebar;
+// a click opens Settings → Hersir Cloud at Computers); its Terminal and
 // Editor are links to their pages, which say they work on that computer itself. A host that can't be used shows only its
 // projects from its directory, grayed with the offline icon; each opens its offline page. On this computer, while devices
 // use it, the sidebar's foot says which, with Disconnect.
@@ -20,7 +21,7 @@ import { useWorkspace } from "../lib/hosts";
 import { connectedLine, isReachable } from "../lib/remote";
 import { useRemote } from "../lib/useRemote";
 import type { Host } from "../types";
-import { HostSign } from "./HostOffline";
+import { HostChip } from "./HostChip";
 import mark from "../assets/hersir-mark.svg?raw";
 import { Fragment, useEffect, useState } from "react";
 import { editorFolders, editorGit, editorMain, getTeam, listChatThreads, listProjects, listTasks, memoryNotes, onEditorUpdated } from "../api";
@@ -88,7 +89,6 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
     <aside className="side" id="sidebar" aria-label="Navigation">
       <div className="side-main">
       <SideHead onClose={onClose} />
-      {host && <HostSign host={host} />}
       <Item to={{ page: "inbox" }} icon={Inbox} label="Inbox" active={is("inbox")} meta={inbox > 0 ? <span className="count alert">{inbox}</span> : undefined} />
 
       <div className="nav-section">
@@ -164,11 +164,13 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
 }
 
 /** The sidebar's head (HT-24): the mark and "Hersir", and Close sidebar at the right (28px, panel-left-close, its
- *  tooltip, aria-expanded, aria-controls #sidebar). */
+ *  tooltip, aria-expanded, aria-controls #sidebar). On another computer's workspace the chip "On PC" sits beside Close
+ *  sidebar (HT-43). */
 function SideHead({ onClose }: { onClose?: () => void }) {
   return (
     <div className="side-top">
       <span className="side-name"><span className="side-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} />Hersir</span>
+      <HostChip />
       <button type="button" className="tool" data-side-toggle aria-label="Close sidebar" aria-expanded="true" aria-controls="sidebar"
         title={`Close sidebar (${sidebarKeyName(modKey())})`} onClick={onClose}><PanelLeftClose className="icon" /></button>
     </div>
@@ -200,7 +202,6 @@ function HostCutSidebar({ host, route, onClose }: { host: Host; route: Route; on
     <aside className="side host-cut" id="sidebar" aria-label="Navigation">
       <div className="side-main">
         <SideHead onClose={onClose} />
-        <HostSign host={host} />
         <Item to={{ page: "inbox" }} icon={Inbox} label="Inbox" active={is("inbox")} />
         <div className="nav-section">
           <div className="nav-label">Work</div>

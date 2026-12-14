@@ -1,7 +1,8 @@
-// Add a computer, on a device (GA-328; GA-317's sheet C, C5; research 3.11 and 3.13 step 2): the rail's +. It lists the
-// account's computers on Hersir Cloud that this one doesn't use yet (cloud_computers, less this computer and the hosts it
-// is paired with), each with Pair (disabled while that computer is offline); Pair asks for the HP- code the host shows and
-// answers host_pair, whose hosts the rail takes. Phones join from app.hersir.dev.
+// Add a computer, on a device (GA-328; GA-317's sheet C, C5; research 3.11 and 3.13 step 2): the button under Settings →
+// Hersir Cloud → Computers (HT-43; the rail's + before). It lists the account's computers on Hersir Cloud that this one
+// doesn't use yet (cloud_computers, less this computer and the hosts it is paired with), each with Pair (disabled while
+// that computer is offline); Pair asks for the HP- code the host shows and answers host_pair, whose hosts Computers takes.
+// Phones join from app.hersir.dev.
 import { useEffect, useRef, useState } from "react";
 import { Laptop, LoaderCircle } from "lucide-react";
 import { cloudComputers, hostPair } from "../api";

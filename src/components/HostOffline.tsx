@@ -3,14 +3,13 @@
 //   removed this device, or whose Hersir Cloud plan ended. It shows the host's projects from its directory (the clicked
 //   one marked), never its data, with Check again and Tell me when it is back.
 // - HostBand: the band over a page left open when its host went offline; the page under it is grayed and takes no clicks.
-// - HostSign: the line at the top of the sidebar that says which computer the window works on.
 // - HostOnly and ChangeOnHost: the notes of the host-only places (the Editor and Terminal pages; Settings and the agent form).
 import { useEffect, useRef, useState } from "react";
 import { CircleArrowUp, ExternalLink, Link2Off, LoaderCircle, Lock, Monitor, MonitorOff, MonitorSmartphone, RefreshCw, Unplug, type LucideIcon } from "lucide-react";
 import { cloudOpenAccount, hostCheckAgain, hostNotifyWhenBack, remoteStatus } from "../api";
 import type { Host, HostState, RemoteStatus } from "../types";
 import { putHost } from "../lib/hosts";
-import { ADD_COMPUTER, bandText, changeOn, hostSign, isReachable, pageOf, PLAN_ENDED_TITLE } from "../lib/remote";
+import { ADD_COMPUTER, bandText, changeOn, pageOf, PLAN_ENDED_TITLE } from "../lib/remote";
 
 const ICON: Record<HostState, LucideIcon> = {
   this: Monitor, connected: MonitorSmartphone, connecting: LoaderCircle, offline: MonitorOff, remote_off: Unplug, old_version: CircleArrowUp, removed: Link2Off,
@@ -87,20 +86,6 @@ export function HostOffline({ host, marked, onAddComputer, bar = true }: { host:
 /** The band of a host that went offline while its page was open (3.11, C4), over the page island's top. */
 export function HostBand({ host, at }: { host: Host; at: number }) {
   return <div className="host-band" role="status"><MonitorOff className="icon" /><span>{bandText(host.name, at)}</span></div>;
-}
-
-/** Which computer the window works on, at the sidebar's top: "On PC · connected" (GA-328: always in sight on another
- *  computer's workspace). */
-export function HostSign({ host, compact = false }: { host: Host; compact?: boolean }) {
-  const now = Date.now();
-  const words = hostSign(host, now);
-  const Icon = isReachable(host.state) ? MonitorSmartphone : ICON[host.state];
-  return (
-    <div className={`host-sign${compact ? " compact" : ""}`} data-state={host.state} role="status" title={words} aria-label={words}>
-      <Icon className={`icon${host.state === "connecting" ? " spin" : ""}`} />
-      {compact ? <span>{host.name}</span> : <span><b>On {host.name}</b><span className="muted">{words.slice(`On ${host.name}`.length)}</span></span>}
-    </div>
-  );
 }
 
 /** A host-only page (the Editor, the Terminal) on another computer's workspace: the line, centred in the page island. */
