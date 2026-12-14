@@ -50,6 +50,9 @@ pub struct Exec {
     /// Code reads it as it starts, so it is deleted once the CLI's init line is in (`StreamEvent::is_init`), and in any
     /// case when the run ends or doesn't start.
     pub mcp_config: Option<PathBuf>,
+    /// HT-15: an account that is the command you type (`claude2`): `spawn_exec` starts that command with `args` through
+    /// your shell (`typed::Typed::wrap`), and `bin` is left unused. None: `bin` itself, as before.
+    pub typed: Option<crate::typed::Typed>,
     /// HT-16: the CLI asks before a tool may run (Claude Code's `--permission-prompt-tool stdio`, `ClaudeArgs::permission_prompt`)
     /// and reads the answers on stdin: after `stdin` it stays open for them (`RunHandle::answers`) until the CLI's result
     /// line, and then closes, so the CLI ends (or when its output ends first). False: stdin closes once `stdin` is written.
@@ -471,6 +474,9 @@ pub fn spawn<E: StreamEvent>(args: &ClaudeArgs, cwd: &Path, log_path: &Path, cap
 /// init line is in, and in any case when it has ended, or now when it can't be started.
 pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log_path: &Path, caps: Caps, mut parser: P)
     -> Result<RunHandle<E>, AgentError> {
+    // HT-15: an account that is the command you type starts through your shell
+    let wrapped = exec.typed.as_ref().map(|t| t.wrap(exec.clone()));
+    let exec = wrapped.as_ref().unwrap_or(exec);
     let config = Arc::new(std::sync::Mutex::new(ReadAtStart(exec.mcp_config.clone())));
     let stderr = std::fs::File::create(log_path.with_extension("stderr.log"))?;
     let mut log = std::fs::OpenOptions::new().create(true).append(true).open(log_path)?;

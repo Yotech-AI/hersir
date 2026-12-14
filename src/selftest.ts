@@ -212,31 +212,39 @@ export async function docProbe(
   return { ok: first && !!banner && kept && islands.ok, first_save: first, conflict_shown: !!banner, kept_mine: kept, versions: [v0, d1.currentVersion, d3.currentVersion], islands };
 }
 
-/** GA-295 QA (design/islands-settings: 2. A doc): two islands right of the sidebar, the doc and History (320 wide) on its
- *  right, island-gap (6) apart, each in the sidebar island's fill with island-radius and no border, the page's own island
- *  giving way (no fill); History's head is the island's header (40 high) titled History, with no line under it; the
- *  conflict banner sits at the top of the doc island; the top bar keeps the status and Save. */
+/** GA-295 QA (design/islands-settings: 2. A doc), flat since HT-38: the doc and History (320 wide) on its right, one surface
+ *  on bg right of the sidebar, with no gap between them and square corners, History with one 1px line on its left and the
+ *  doc with none; the page itself on bg too; History's head is its header (40 high) titled History, with no line under it;
+ *  the conflict banner sits at the top of the doc; the top bar keeps the status and Save. */
 function docIslands(banner: HTMLElement | null) {
   const errors: string[] = [];
   const check = (ok: unknown, what: string) => { if (!ok) errors.push(what); };
   const doc = document.querySelector<HTMLElement>(".split.doc-split > .doc");
   const props = document.querySelector<HTMLElement>('.split.doc-split > aside.props[aria-label="History"]');
-  const side = document.querySelector<HTMLElement>(".side");
-  if (!doc || !props || !side) return { ok: false, errors: [`the doc's islands are missing (doc ${!!doc}, History ${!!props}, sidebar ${!!side})`] };
-  const look = (el: Element) => { const s = getComputedStyle(el); return { bg: s.backgroundColor, radius: s.borderTopLeftRadius, border: s.borderLeftWidth, shadow: s.boxShadow }; };
-  const island = look(side).bg;
+  const main = document.querySelector<HTMLElement>(".main");
+  if (!doc || !props || !main) return { ok: false, errors: [`the doc's panes are missing (doc ${!!doc}, History ${!!props}, main ${!!main})`] };
+  const look = (el: Element) => { const s = getComputedStyle(el); return { bg: s.backgroundColor, radius: s.borderTopLeftRadius,
+    border: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].join(" "), left: s.borderLeftColor, shadow: s.boxShadow }; };
+  // bg and line as this theme computes them
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;left:-60px;top:0;width:10px;height:10px;background:var(--bg);border-left:1px solid var(--line)";
+  document.body.appendChild(probe);
+  const tok = { bg: getComputedStyle(probe).backgroundColor, line: getComputedStyle(probe).borderLeftColor };
+  probe.remove();
+  const island = tok.bg;
   const d = doc.getBoundingClientRect(), p = props.getBoundingClientRect();
-  const out = { island, doc: { ...look(doc), w: Math.round(d.width) }, history: { ...look(props), w: Math.round(p.width) }, gap: Math.round(p.left - d.right),
-    page_bg: getComputedStyle(doc.closest(".page-island") ?? doc).backgroundColor };
-  for (const [name, l] of [["doc", out.doc], ["History", out.history]] as const)
-    check(l.bg === island && l.radius === "10px" && l.border === "0px" && l.shadow === "none", `the ${name} island: the sidebar island's fill, radius 10, no border (${JSON.stringify(l)}, island ${island})`);
+  const out = { island, line: tok.line, doc: { ...look(doc), w: Math.round(d.width) }, history: { ...look(props), w: Math.round(p.width) }, gap: Math.round(p.left - d.right),
+    page_bg: getComputedStyle(doc.closest(".page-island") ?? doc).backgroundColor, main_bg: getComputedStyle(main).backgroundColor };
+  check(out.doc.bg === island && out.doc.radius === "0px" && out.doc.border === "0px 0px 0px 0px" && out.doc.shadow === "none", `the doc: bg, square, no line (${JSON.stringify(out.doc)}, bg ${island})`);
+  check(out.history.bg === island && out.history.radius === "0px" && out.history.border === "0px 0px 0px 1px" && out.history.left === tok.line && out.history.shadow === "none",
+    `History: bg, square, one 1px line on its left (${JSON.stringify(out.history)}, bg ${island}, line ${tok.line})`);
   check(out.history.w === 320, `History is 320 wide (${out.history.w})`);
-  check(out.gap === 6 && Math.round(p.top) === Math.round(d.top) && Math.round(p.bottom) === Math.round(d.bottom), `the doc and History side by side, 6 apart (${out.gap})`);
-  check(out.page_bg === "rgba(0, 0, 0, 0)", `the page's own island gives way to them (${out.page_bg})`);
+  check(out.gap === 0 && Math.round(p.top) === Math.round(d.top) && Math.round(p.bottom) === Math.round(d.bottom), `the doc and History side by side, with no gap (${out.gap})`);
+  check(out.page_bg === island && out.main_bg === island, `the page and the main column are solid bg (${out.page_bg}, ${out.main_bg})`);
   const head = props.firstElementChild as HTMLElement | null;
   check(head?.classList.contains("island-head") && Math.round(head.getBoundingClientRect().height) === 40 && head.textContent === "History"
     && getComputedStyle(head).borderBottomWidth === "0px", `History's header: 40 high, the title History, no line (${head?.className}, ${head?.getBoundingClientRect().height}, ${head?.textContent})`);
-  check(banner && doc.contains(banner) && banner.getBoundingClientRect().top - d.top < 24, `the conflict banner at the top of the doc island (${banner ? Math.round(banner.getBoundingClientRect().top - d.top) : "none"})`);
+  check(banner && doc.contains(banner) && banner.getBoundingClientRect().top - d.top < 24, `the conflict banner at the top of the doc (${banner ? Math.round(banner.getBoundingClientRect().top - d.top) : "none"})`);
   const bar = document.querySelector(".topbar");
   check(bar && !doc.contains(bar) && [...bar.querySelectorAll("button")].some((b) => b.textContent === "Save") && bar.textContent?.includes("Not saved"), `the top bar keeps the status and Save (${bar?.textContent})`);
   return { ok: errors.length === 0, errors, ...out };
@@ -1328,48 +1336,55 @@ const htmlVars = () => {
   const s = document.documentElement.style;
   return Object.fromEntries([...Array(s.length).keys()].map((i) => s.item(i)).filter((n) => n.startsWith("--")).map((n) => [n, s.getPropertyValue(n).trim()]));
 };
-/** GA-290 (design/islands): the window as it shows now. The background is .app's gradient (canvas-from to canvas-to, with
- *  canvas-glow from the top left); the sidebar and the page are islands on it, island-gap (6px) from the window's edges and
- *  from each other, island-radius (10px), the island's fill and no border; the page's top bar sits on the background over
- *  the page's island, size-topbar high, with no fill and no border. The mountains are gone: no .band, no data-band. */
+/** GA-290 (design/islands), flat since HT-38 (Figma hersir-slim frames 01, 20, 21; design/islands/README.md → Now: one flat
+ *  window): the window as it shows now. .app is one flat bg, with no gradient, no glow, no padding and no gap; the sidebar
+ *  runs from the window's top left corner down its full height, in side, with a 1px line on its right and square corners;
+ *  the page fills the rest edge to edge, on bg with square corners, right of the sidebar's line and under the top bar's
+ *  row; .main is solid bg too; the page's top bar sits at the window's top, size-topbar high, with no fill and no line.
+ *  The mountains are gone: no .band, no data-band. */
 const islandsState = () => {
   const html = document.documentElement, app = q(".app"), side = q(".side"), main = q(".main"), page = q(".main > .page-island"), bar = q(".page-island .topbar");
   const rect = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), h: Math.round(r.height * 10) / 10 } : null; };
-  const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius,
-    border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "), shadow: cs.boxShadow } : null; };
+  const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor, image: cs.backgroundImage, radius: cs.borderTopLeftRadius,
+    border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "), line: cs.borderRightColor, shadow: cs.boxShadow } : null; };
   const acs = app ? getComputedStyle(app) : null;
   return { W: html.clientWidth, H: window.innerHeight, attr: html.dataset.band ?? null, kept: localStorage.getItem("gizai-band"), band: !!q(".band"),
-    app_bg: acs?.backgroundImage ?? null, app_pad: acs?.paddingTop ?? null, app_gap: acs?.columnGap ?? null,
-    side: rect(side), side_look: look(side), main: rect(main), page: rect(page), page_look: look(page), page_in_main: !!page && page.parentElement === main,
+    app_bg: acs?.backgroundImage ?? null, app_color: acs?.backgroundColor ?? null, app_pad: acs?.paddingTop ?? null, app_gap: acs?.columnGap ?? null,
+    side: rect(side), side_look: look(side), main: rect(main), main_look: look(main), page: rect(page), page_look: look(page), page_in_main: !!page && page.parentElement === main,
     bar: rect(bar), bar_look: look(bar), bar_in_page: !!bar && !!page?.contains(bar),
-    // under the Settings window's dimmed layer when it is open (GA-389)
-    corner: (() => { const e = document.elementsFromPoint(2, 2).find((x) => !x.closest(".sw-scrim")); return e ? `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]}` : null; })() };
+    // what is at the window's top left corner (under the Settings window's dimmed layer when it is open, GA-389): the
+    // sidebar, now that nothing is round the window's edge
+    corner: (() => { const e = document.elementsFromPoint(2, 2).find((x) => !x.closest(".sw-scrim")); return e ? (e.closest(".side") ? "side" : `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]}`) : null; })() };
 };
 type IslandsState = ReturnType<typeof islandsState>;
-/** The tokens of design/islands round 3 as the WebView computes them: the island's fill (Figma's since HT-37) and the background's three colours. */
-const ISLANDS = { dark: { island: "rgb(26, 27, 30)", from: "rgb(38, 40, 46)", to: "rgb(34, 43, 49)", glow: "rgb(43, 57, 70)" },
-  light: { island: "rgb(252, 252, 253)", from: "rgb(235, 237, 241)", to: "rgb(226, 236, 241)", glow: "rgb(220, 233, 244)" } };
-/** The islands in `theme`, with a top bar `bar` px high (44 at the defaults, 49 at the largest interface size). */
+/** The tokens as the WebView computes them: bg (= island, Figma's since HT-37), the sidebar's side and its line (HT-38). */
+const ISLANDS = { dark: { island: "rgb(26, 27, 30)", side: "rgb(20, 21, 24)", line: "rgb(46, 48, 54)" },
+  light: { island: "rgb(252, 252, 253)", side: "rgb(243, 244, 247)", line: "rgb(229, 231, 235)" } };
+/** The flat window in `theme`, with a top bar `bar` px high (52 at the defaults, 57 at the largest interface size). */
 const islandsOn = (s: IslandsState, theme: "dark" | "light", bar: number) => {
-  const c = ISLANDS[theme], gap = 6;
-  const bg = s.app_bg ?? "", glowAt = bg.indexOf(c.glow), fromAt = bg.indexOf(c.from), toAt = bg.indexOf(c.to);
+  const c = ISLANDS[theme], none4 = "0px 0px 0px 0px";
   return s.attr === null && s.kept === null && !s.band
-    && bg.startsWith("radial-gradient(") && bg.includes("linear-gradient(") && glowAt > 0 && glowAt < bg.indexOf("linear-gradient(") && fromAt > glowAt && toAt > fromAt
-    && s.app_pad === "6px" && s.app_gap === "6px" && s.corner === "div.app"
-    && !!s.side && s.side.l === gap && s.side.t === gap && s.side.b === s.H - gap
-    && !!s.side_look && s.side_look.bg === c.island && s.side_look.radius === "10px" && s.side_look.border === "0px 0px 0px 0px" && s.side_look.shadow === "none"
-    && s.page_in_main && !!s.page && s.page.l === s.side.r + gap && s.page.r === s.W - gap && s.page.b === s.H - gap && s.page.t === gap + bar
-    && !!s.page_look && s.page_look.bg === c.island && s.page_look.radius === "10px" && s.page_look.border === "0px 0px 0px 0px" && s.page_look.shadow === "none"
-    && s.bar_in_page && !!s.bar && s.bar.t === gap && s.bar.h === bar && s.bar.l === s.page.l && s.bar.r === s.page.r
-    && !!s.bar_look && s.bar_look.bg === "rgba(0, 0, 0, 0)" && s.bar_look.border === "0px 0px 0px 0px";
+    // one flat bg: no gradient, no glow, no padding round the window, no gap between its parts
+    && s.app_bg === "none" && s.app_color === c.island && s.app_pad === "0px" && ["normal", "0px"].includes(s.app_gap ?? "") && s.corner === "side"
+    // the sidebar: from the window's top left, its full height, side with a 1px line on its right, square corners
+    && !!s.side && s.side.l === 0 && s.side.t === 0 && s.side.b === s.H
+    && !!s.side_look && s.side_look.bg === c.side && s.side_look.image === "none" && s.side_look.radius === "0px" && s.side_look.border === "0px 1px 0px 0px"
+    && s.side_look.line === c.line && s.side_look.shadow === "none"
+    // the main column solid bg; the page edge to edge right of the sidebar, under the top bar's row, square
+    && !!s.main_look && s.main_look.bg === c.island && s.main_look.image === "none"
+    && s.page_in_main && !!s.page && s.page.l === s.side.r && s.page.r === s.W && s.page.b === s.H && s.page.t === bar
+    && !!s.page_look && s.page_look.bg === c.island && s.page_look.radius === "0px" && s.page_look.border === none4 && s.page_look.shadow === "none"
+    // the top bar at the window's top, over the page's width, no fill of its own and no line under it
+    && s.bar_in_page && !!s.bar && s.bar.t === 0 && s.bar.h === bar && s.bar.l === s.page.l && s.bar.r === s.page.r
+    && !!s.bar_look && s.bar_look.bg === "rgba(0, 0, 0, 0)" && s.bar_look.border === none4;
 };
 /** GA-294 QA (design/islands-pages): the work pages and what floats over them, measured in the window. `ui` is what the
  *  interface size adds to rows and controls (--ui-box: 0 at the defaults, 5 at the largest). The Inbox's, the task list's,
  *  Projects' and Clients' toolbars are their island's header: at the island's top, its width, 44 + ui high, no fill and no
- *  line under it. A card's page is two islands with the page's own island see-through: the card's (the island's fill, 10px
- *  corners, no border; its header 40 + ui with Card, Changes (and Screenshots) as 28 + ui tabs, the selected one in
- *  `selected`, no underline) and Properties' (as tall, 6px to its right up to the island's right edge, 320 wide, its header
- *  40 + ui with Properties and Close properties (])). The New task drawer opened over it sits 6px in from the window's top,
+ *  line under it. A card's page (flat since HT-38) is one surface on bg: the card (bg, square corners, no border; its
+ *  header 40 + ui with Card, Changes (and Screenshots) as 28 + ui tabs, the selected one in `selected`, no underline) and
+ *  Properties (as tall, right after it up to the page's right edge with no gap, 320 wide, bg, square corners, one 1px line
+ *  on its left; its header 40 + ui with Properties and Close properties (])). The New task drawer opened over it sits 6px in from the window's top,
  *  right and bottom edges, min(1024, window − 48) wide, 10px corners all round, float with a 1px line-2 border all round, a
  *  shadow and its content kept to the corners, over a scrim covering the window; the sidebar and the page don't move. The
  *  palette (Ctrl K) and the Filters popover are float with a 1px line-2 border and a shadow. */
@@ -1379,13 +1394,13 @@ async function islandsPagesState(taskId: string, ui: number) {
   const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor,
     radii: [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].join(" "),
     border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "),
-    colours: [...new Set([cs.borderTopColor, cs.borderRightColor, cs.borderBottomColor, cs.borderLeftColor])], shadow: cs.boxShadow, overflow: cs.overflow } : null; };
+    colours: [...new Set([cs.borderTopColor, cs.borderRightColor, cs.borderBottomColor, cs.borderLeftColor])], left: cs.borderLeftColor, shadow: cs.boxShadow, overflow: cs.overflow } : null; };
   // the tokens as this theme computes them
   const probe = document.createElement("div");
-  probe.style.cssText = "position:fixed;left:-60px;top:0;width:10px;height:10px;background:var(--float);border:1px solid var(--line-2);color:var(--selected);outline:1px solid var(--island)";
+  probe.style.cssText = "position:fixed;left:-60px;top:0;width:10px;height:10px;background:var(--float);border:1px solid var(--line-2);color:var(--selected);outline:1px solid var(--island);caret-color:var(--line)";
   document.body.appendChild(probe);
   const pcs = getComputedStyle(probe);
-  const tok = { float: pcs.backgroundColor, line2: pcs.borderTopColor, selected: pcs.color, island: pcs.outlineColor };
+  const tok = { float: pcs.backgroundColor, line2: pcs.borderTopColor, selected: pcs.color, island: pcs.outlineColor, line: pcs.caretColor };
   probe.remove();
   const floats = (l: ReturnType<typeof look>) => !!l && l.bg === tok.float && l.border === "1px 1px 1px 1px" && l.colours.length === 1 && l.colours[0] === tok.line2 && l.shadow !== "none";
 
@@ -1411,11 +1426,12 @@ async function islandsPagesState(taskId: string, ui: number) {
     props_title: (phead?.firstChild?.textContent ?? "").trim(), close: phead?.querySelector("button")?.getAttribute("title") ?? null,
     tabs: tabs.map((t) => { const cs = getComputedStyle(t); return { text: textOf(t), selected: t.getAttribute("aria-selected") === "true", h: Math.round(t.getBoundingClientRect().height), bg: cs.backgroundColor, under: cs.borderBottomWidth }; }) };
   const c = cardPage;
-  const cardOk = !!c.page && !!c.card && !!c.props && !!c.head && !!c.props_head && c.page_look?.bg === clear
+  const square = "0px 0px 0px 0px";
+  const cardOk = !!c.page && !!c.card && !!c.props && !!c.head && !!c.props_head && c.page_look?.bg === tok.island && c.page_look.radii === square
     && c.card.t === c.page.t && c.card.l === c.page.l && c.card.b === c.page.b && c.props.r === c.page.r && c.props.t === c.card.t && c.props.b === c.card.b
-    && c.props.w === 320 && c.props.l === c.card.r + 6
-    && c.card_look?.bg === tok.island && c.card_look.radii === "10px 10px 10px 10px" && c.card_look.border === none4
-    && c.props_look?.bg === tok.island && c.props_look.radii === "10px 10px 10px 10px" && c.props_look.border === none4
+    && c.props.w === 320 && c.props.l === c.card.r
+    && c.card_look?.bg === tok.island && c.card_look.radii === square && c.card_look.border === none4
+    && c.props_look?.bg === tok.island && c.props_look.radii === square && c.props_look.border === "0px 0px 0px 1px" && c.props_look.left === tok.line
     && c.head.t === c.card.t && c.head.h === 40 + ui && c.props_head.t === c.props.t && c.props_head.h === 40 + ui && c.props_title === "Properties" && c.close === "Close properties (])"
     && c.tabs.length >= 2 && c.tabs[0]?.text === "Card" && (c.tabs[1]?.text ?? "").startsWith("Changes")
     && c.tabs.every((t) => t.h === 28 + ui && t.under === "0px" && (t.selected ? t.bg === tok.selected : t.bg === clear)) && c.tabs.filter((t) => t.selected).length === 1 && !!c.tabs[0]?.selected;
@@ -1525,7 +1541,8 @@ const sideOpenState = () => {
 const sideOpenOk = (s: ReturnType<typeof sideOpenState>) => !!s.side && !!s.close && !!s.name && !!s.mark && s.side_id === "sidebar" && s.first_row && s.name_text === "Hersir"
   && s.mark.w === 16 && s.mark.h === 16 && s.next === "#/inbox" && s.gone.length === 0
   && s.close.w === 28 && s.close.h === 28 && s.close.l - s.name.r === 4 && Math.abs((s.close.t + s.close.b) - (s.name.t + s.name.b)) <= 2
-  && s.scrollbar !== null && s.side.r - s.close.r === 10 + s.scrollbar && s.close.title === "Close sidebar (Ctrl+\\)" && s.close.expanded === "true" && s.close.controls === "sidebar"
+  // HT-38: the sidebar's 1px line on its right is inside its box, so Close sidebar sits 10px and the scrollbar's room from it
+  && s.scrollbar !== null && s.side.r - 1 - s.close.r === 10 + s.scrollbar && s.close.title === "Close sidebar (Ctrl+\\)" && s.close.expanded === "true" && s.close.controls === "sidebar"
   && s.close.icon.includes("lucide-panel-left-close") && s.close.toggle && s.close.fill === "rgba(0, 0, 0, 0)" && !s.tools && s.app === "app" && s.kept === "1";
 /** The sidebar closed: the toolbar at the top left, the page's top bar after it, the page the width of the window. */
 const sideClosedState = () => {
@@ -1547,8 +1564,8 @@ const sideClosedState = () => {
 };
 type SideClosed = ReturnType<typeof sideClosedState>;
 /** Closed as the notes draw it (HT-24: one menu button), carrying the Inbox's count `inbox` (the sidebar's), in a top bar
- *  row `row` px high. */
-const sideClosedOk = (s: SideClosed | null, inbox: string, row = 44) => {
+ *  row `row` px high (52 since HT-38). */
+const sideClosedOk = (s: SideClosed | null, inbox: string, row = 52) => {
   if (!s || s.side || s.app_class !== "app side-closed" || !s.app || !s.tools || !s.bar || !s.first || !s.page) return false;
   const [show] = s.items;
   const mid = (r: Rect) => r.t + r.b;
@@ -1557,15 +1574,15 @@ const sideClosedOk = (s: SideClosed | null, inbox: string, row = 44) => {
     && show.tag === "button" && show.label === (inbox ? `Show sidebar, ${inbox} need you` : "Show sidebar")
     && show.title === (inbox ? `Show sidebar (Ctrl+\\), ${inbox} need you` : "Show sidebar (Ctrl+\\)")
     && show.icon === "lucide-panel-left" && show.toggle && show.expanded === "false" && s.count === inbox
-    // 6px from the window's edges, as tall as the top bar's row and in it; the button 28px high, centred, 28 wide (wider by
-    // the count), the toolbar no wider than it
-    && s.tools.l === s.app.l + 6 && s.tools.t === s.app.t + 6 && s.tools.h === row && s.bar.t === s.tools.t && s.bar.h === row
+    // HT-38: 12px from the window's left edge, at its top, as tall as the top bar's row and in it; the button 28px high,
+    // centred, 28 wide (wider by the count), the toolbar no wider than it
+    && s.tools.l === s.app.l + 12 && s.tools.t === s.app.t && s.tools.h === row && s.bar.t === s.tools.t && s.bar.h === row
     && show.h === 28 && (inbox ? show.w > 28 : show.w === 28) && Math.abs(mid(show) - mid(s.tools)) <= 1 && show.fill === "rgba(0, 0, 0, 0)"
     && show.l === s.tools.l && show.r === s.tools.r
     // the top bar starts where the toolbar ends, and its crumbs 12px after it; nothing of it runs under the toolbar or out
     && s.bar.l - s.tools.r >= 0 && s.bar.l - s.tools.r <= 1 && s.bar_pad === "12px" && s.first.l - s.tools.r >= 12 && s.first.l - s.tools.r <= 13 && s.under.length === 0 && s.outside.length === 0 && (s.bar_over ?? 9) <= 1
-    // the page's island takes the sidebar's width: 6px from the window's left and right edges
-    && s.page.l === s.app.l + 6 && s.page.r === s.app.r - 6 && s.page.t === s.app.t + 6 + row
+    // the page takes the sidebar's width: from the window's left edge to its right edge, with no gap (HT-38)
+    && s.page.l === s.app.l && s.page.r === s.app.r && s.page.t === s.app.t + row
     && s.kept === null;
 };
 
@@ -1574,10 +1591,10 @@ const sideClosedOk = (s: SideClosed | null, inbox: string, row = 44) => {
  *  Close sidebar at the top right, 4px after the name (28px, panel-left-close, its tooltip, aria-expanded, aria-controls
  *  #sidebar); the Inbox row right after it, no New task or Search row; kept as "1". A click on Close sidebar (with the
  *  keyboard focus on it) closes it, kept at once (nothing kept), and the focus moves to the menu button. Closed, on every
- *  page (but #/terminal: it starts a shell) and again at 900 × 600: no sidebar, the toolbar 6px from the window's top left,
- *  in the top bar's 44px row, one menu button (Show sidebar, panel-left, 28px) with the sidebar's Inbox count on it and in
- *  its name and tooltip; the top bar from its right edge, the crumbs 12px after it, nothing under it or cut off; the page's
- *  island the window's width. Ctrl+K opens Search and N New task with it closed. Ctrl+\ opens and closes it, also from a
+ *  page (but #/terminal: it starts a shell) and again at 900 × 600: no sidebar, the toolbar 12px from the window's left
+ *  edge at its top (HT-38), in the top bar's 52px row, one menu button (Show sidebar, panel-left, 28px) with the sidebar's Inbox count on it and in
+ *  its name and tooltip; the top bar from its right edge, the crumbs 12px after it, nothing under it or cut off; the page
+ *  the window's width, edge to edge. Ctrl+K opens Search and N New task with it closed. Ctrl+\ opens and closes it, also from a
  *  text field; not Ctrl+Shift+\ or Ctrl+Alt+\; in a terminal (xterm.js with the app's key filter, no shell) the key goes to the terminal
  *  as its quit signal (\x1c) and the sidebar stays. Show sidebar, with the focus on it, opens it and the focus moves to
  *  Close sidebar. (A start with the sidebar closed is left to SidebarClose.test.tsx and AppSidebarKey.test.tsx: App's
@@ -1714,7 +1731,7 @@ async function sidebarCloseProbe() {
  * chat, in dark and in light. Then Compact, and each font everywhere at once. It leaves Geist, light, compact and the
  * largest sizes kept. Phase "kept" (the next start): they are all still there, and Reset to defaults brings everything back.
  * GA-292: the tab ends with Background → Glass; in the cage (Linux, not Hyprland: no blur) its checkbox is off and disabled
- * with the no-blur hint, and the window stays plain. */
+ * with the no-blur hint (HT-38's words), and everything stays solid. */
 export async function appearanceProbe(phase: "set" | "kept") {
   if (!(await waitFor(() => appearancePanel(), 6000))) return { ok: false, error: "Settings → Appearance did not open", page: textOf(q(".main")).slice(0, 300) };
   await sleep(300);
@@ -1744,14 +1761,15 @@ export async function appearanceProbe(phase: "set" | "kept") {
     && controls.reset_disabled === true && controls.reset_text === "Reset to defaults";
   // tab: an item's name in the Settings window's sidebar (GA-389), the size of the app's sidebar rows
   const defaultsOk = Object.keys(defaults.html_vars).length === 0 && defaults.font_attr === null && defaults.theme === "dark" && defaults.density === null
-    && Object.keys(defaults.kept).length === 0 && defaults.nav.fs === 13.5 && defaults.nav.h === 32 && defaults.side === 248 && defaults.topbar === 44
+    && Object.keys(defaults.kept).length === 0 && defaults.nav.fs === 13.5 && defaults.nav.h === 32 && defaults.side === 248 && defaults.topbar === 52
     && defaults.save === 30 && defaults.tab === 13.5 && defaults.bubble === 13.5 && defaults.agent === 15 && defaults.docs === 15 && defaults.docs_h3 === 15.5
     && JSON.stringify(defaults.pressed) === JSON.stringify({ chat: ["15"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
     && defaults.nav.family === "Atkinson Hyperlegible Next";
-  // GA-290: the window in islands at the defaults (Settings has a top bar), in dark; the mountains' checkbox is gone.
-  // GA-292: Background → Glass in its place, with its one checkbox. The cage isn't Hyprland (no HYPRLAND_INSTANCE_SIGNATURE)
-  // and WebKitGTK's user agent is Linux's: no blur, so the checkbox is off and disabled with the no-blur hint, and the window
-  // stays plain (no html.glass, html and body opaque, .app's opaque gradient as islandsOn checks).
+  // GA-290, flat since HT-38: the window at the defaults (Settings has a top bar), in dark; the mountains' checkbox is gone.
+  // GA-292: Background → Glass in its place, with its one checkbox, in HT-38's words (the sidebar is the see-through part).
+  // The cage isn't Hyprland (no HYPRLAND_INSTANCE_SIGNATURE) and WebKitGTK's user agent is Linux's: no blur, so the checkbox
+  // is off and disabled with the no-blur hint, and everything stays solid (no html.glass, html and body opaque, the sidebar
+  // side and the rest one flat bg, as islandsOn checks).
   const glassField = [...panel.querySelectorAll(".field")].find((f) => textOf(f.querySelector(":scope > label")) === "Glass") ?? null;
   const glassBox = glassField ? q<HTMLInputElement>('input[type="checkbox"]', glassField) : null;
   const islands = { dark: islandsState(), checkboxes: panel.querySelectorAll('input[type="checkbox"]').length,
@@ -1759,9 +1777,9 @@ export async function appearanceProbe(phase: "set" | "kept") {
       hint: textOf(glassField ? q(".hint", glassField) : null), html_glass: document.documentElement.classList.contains("glass"),
       html_bg: getComputedStyle(document.documentElement).backgroundColor, body_bg: getComputedStyle(document.body).backgroundColor,
       linux_ua: !/Macintosh|Mac OS X|Windows/.test(navigator.userAgent), kept: localStorage.getItem("gizai-glass") } };
-  const islandsOk = islandsOn(islands.dark, "dark", 44) && islands.checkboxes === 1 && controls.sections[controls.sections.length - 1] === "Background"
-    && islands.glass.label === "Show the desktop through the background" && islands.glass.checked === false && islands.glass.disabled === true
-    && islands.glass.hint === "Your system doesn't blur windows behind Hersir, so the background stays plain."
+  const islandsOk = islandsOn(islands.dark, "dark", 52) && islands.checkboxes === 1 && controls.sections[controls.sections.length - 1] === "Background"
+    && islands.glass.label === "Show the desktop through the sidebar" && islands.glass.checked === false && islands.glass.disabled === true
+    && islands.glass.hint === "Your system doesn't blur windows behind Hersir, so the sidebar stays solid."
     && !islands.glass.html_glass && islands.glass.html_bg === ISLANDS.dark.island && islands.glass.body_bg === ISLANDS.dark.island
     && islands.glass.linux_ua && islands.glass.kept === null;
 
@@ -1806,9 +1824,9 @@ export async function appearanceProbe(phase: "set" | "kept") {
   await showTasks("board");
   const col0 = box(q(".col:not(.rail)")).w;
 
-  // GA-290: every page's top bar sits on the background over the page's island: 6px from the window's top, 44px high, the
-  // island's width, no fill and no border, its buttons (not primary or danger) with no fill until hovered; the island right
-  // under it. Then the app drawn at 900 × 600 (the window's least size; the cage's window is larger, so its media queries
+  // GA-290, flat since HT-38: every page's top bar sits at the window's top, 52px high, the page's width, no fill and no
+  // line, its buttons (not primary or danger) with no fill until hovered; the page right under it, down to the window's
+  // bottom edge. Then the app drawn at 900 × 600 (the window's least size; the cage's window is larger, so its media queries
   // stay as they are): nothing is cut off sideways or at the bottom of an island (they clip what doesn't fit), and the top
   // bar's crumbs and actions fit in it. (#/terminal is left out: it starts a shell.)
   const barState = () => {
@@ -1848,8 +1866,8 @@ export async function appearanceProbe(phase: "set" | "kept") {
   const tasks294 = await listTasks();
   const task294 = tasks294.find((t) => t.identifier === "KADE-1") ?? tasks294[0];
   const pages294 = task294 ? await islandsPagesState(task294.id, 0) : null;
-  const barOk = (b: any) => !!b && b.t === 6 && b.h === 44 && b.l === 0 && b.r === 0 && b.page_t === 50 && b.bg === "rgba(0, 0, 0, 0)" && b.border === "0px 0px 0px 0px" && b.fills.length === 0;
-  const fitsOk = (b: any) => barOk(b) && b.app_b === 600 && b.page_b === 594 && b.bar_over <= 1 && b.page_over.every((n: number) => n <= 1) && b.side_over.every((n: number) => n <= 1) && b.outside.length === 0;
+  const barOk = (b: any) => !!b && b.t === 0 && b.h === 52 && b.l === 0 && b.r === 0 && b.page_t === 52 && b.bg === "rgba(0, 0, 0, 0)" && b.border === "0px 0px 0px 0px" && b.fills.length === 0;
+  const fitsOk = (b: any) => barOk(b) && b.app_b === 600 && b.page_b === 600 && b.bar_over <= 1 && b.page_over.every((n: number) => n <= 1) && b.side_over.every((n: number) => n <= 1) && b.outside.length === 0;
   const barsOk = BAR_PAGES.every((h) => barOk(bars[h]));
   // GA-290 QA found the task list's toolbar (list view: New task, the search, the view switch, Filters, Sort, Group and
   // Archived cards) 74px too wide at 900; since GA-300 it folds to fit (useFold), so #/tasks counts here again like the rest.
@@ -1868,9 +1886,9 @@ export async function appearanceProbe(phase: "set" | "kept") {
     islands: islandsState() };
   const bigOk = clicked.every(Boolean) && big.html_vars["--chat-grow"] === "5px" && big.html_vars["--ui-grow"] === "3px" && big.html_vars["--docs-grow"] === "5px"
     && JSON.stringify(big.kept) === JSON.stringify({ "gizai-size-chat": "20", "gizai-size-ui": "16.5", "gizai-size-docs": "20" }) && big.reset_disabled === false
-    && big.nav.fs === 16.5 && big.nav.h === 37 && big.side === 266 && big.topbar === 49 && big.save === 35 && big.tab === 16.5
+    && big.nav.fs === 16.5 && big.nav.h === 37 && big.side === 266 && big.topbar === 57 && big.save === 35 && big.tab === 16.5
     && big.bubble === 18.5 && big.agent === 20 && big.docs === 20 && big.docs_h3 === 18 && near(big.section, 16.5, 0.01)
-    && big.settings_cut.length === 0 && big.settings_wide.length === 0 && islandsOn(big.islands, "dark", 49);
+    && big.settings_cut.length === 0 && big.settings_wide.length === 0 && islandsOn(big.islands, "dark", 57);
 
   // Dark, then light: the task list, the board, a task page with its editor and the New task drawer, a doc, a chat.
   const tasks = await listTasks();
@@ -1936,7 +1954,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
   }
   await goTo("#/settings/appearance", '.settings-panel[aria-label="Appearance"]');
   await pick("Theme", "Light");
-  // GA-290: light has white islands on the soft grey gradient
+  // GA-290, flat since HT-38: light is the same flat window in its own colours (bg #fcfcfd, the sidebar side, its line)
   const light = { theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.documentElement).backgroundColor, kept: localStorage.getItem("gizai-theme"),
     islands: islandsState() };
   const lightPages = await pages();
@@ -1955,7 +1973,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
   };
   const editorsOk = !task || (editors.description === 20 && editors.description_closed === true && editors.acceptance === 20 && editors.acceptance_closed === true
     && editors.drawer === 20 && editors.drawer_closed === true);
-  const lightOk = light.theme === "light" && light.bg === "rgb(252, 252, 253)" && light.kept === "light" && islandsOn(light.islands, "light", 49);
+  const lightOk = light.theme === "light" && light.bg === "rgb(252, 252, 253)" && light.kept === "light" && islandsOn(light.islands, "light", 57);
 
   // Compact, then each font everywhere at once; Geist stays for the next start.
   await goTo("#/settings/appearance", '.settings-panel[aria-label="Appearance"]');
@@ -1996,7 +2014,7 @@ async function appearanceKeptProbe() {
     && start.vars["--ui-grow"] === "3px" && start.vars["--docs-grow"] === "5px" && start.vars["--ui-box"] === "1px"
     && JSON.stringify(start.pressed) === JSON.stringify({ chat: ["20"], ui: ["16.5"], docs: ["20"], theme: ["Light"], density: ["Compact"] })
     && start.checked === "geist" && JSON.stringify(start.fams) === JSON.stringify(FAMILIES.geist) && start.nav.fs === 16.5 && start.nav.h === 33
-    && islandsOn(start.islands, "light", 45); // GA-290: the gizai-band the "set" phase left is gone, the islands in light (compact: the top bar 44 + 5 - 4)
+    && islandsOn(start.islands, "light", 53); // GA-290: the gizai-band the "set" phase left is gone; HT-38: the flat window in light (compact: the top bar 52 + 5 - 4)
   const reset = q<HTMLButtonElement>("button.link", appearancePanel() ?? document);
   const resetEnabled = !!reset && !reset.disabled;
   reset?.click();
@@ -2008,7 +2026,7 @@ async function appearanceKeptProbe() {
   const afterOk = after.font === null && after.theme === "dark" && after.density === null && Object.keys(after.vars).length === 0 && Object.keys(after.kept).length === 0
     && JSON.stringify(after.pressed) === JSON.stringify({ chat: ["15"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
     && after.reset_disabled === true && JSON.stringify(after.fams) === JSON.stringify(FAMILIES.atkinson) && after.nav.fs === 13.5 && after.nav.h === 32
-    && after.bg === ISLANDS.dark.island && islandsOn(after.islands, "dark", 44); // GA-290: Reset to defaults: the islands in dark, the top bar 44
+    && after.bg === ISLANDS.dark.island && islandsOn(after.islands, "dark", 52); // Reset to defaults: the flat window in dark, the top bar 52 (HT-38)
   // whatever happened, leave the defaults for the next test's start
   if (Object.keys(kept()).length) resetAppearance();
   await sleep(1500);
@@ -2378,9 +2396,10 @@ export async function memoryProbe(noteId: string, agentId: string) {
   }
 }
 
-/** GA-295 QA (design/islands-settings: 1. Memory): with a note open, three islands right of the sidebar, island-gap (6)
- *  apart and as high as each other: Notes (260), the note (the rest) and About this note (300), each in the sidebar island's
- *  fill with island-radius and no border, the page's own island giving way (no fill). Notes' header is the scope's name
+/** GA-295 QA (design/islands-settings: 1. Memory), flat since HT-38: with a note open, three panes right of the sidebar on
+ *  one surface, with no gap between them and as high as each other: Notes (260), the note (the rest) and About this note
+ *  (300), each on bg with square corners, the note and About this note with one 1px line on their left, Notes with none;
+ *  the page itself on bg too. Notes' header is the scope's name
  *  (t-body-strong, text) with New note and New folder, above the search box; the note bar is the note island's header (40,
  *  no line), at its top; About this note has no header: Outline, Properties, Tags, History, Backlinks and Outgoing links,
  *  in that order; the open note's row is selected with its icon in text; the panel toggle shows pressed in the top bar. */
@@ -2390,19 +2409,25 @@ function memoryIslands() {
   const split = q<HTMLElement>(".split.memory.islands");
   const files = q<HTMLElement>(".split.memory.islands > .mem-files"), note = q<HTMLElement>(".split.memory.islands > .mem-note");
   const side = q<HTMLElement>(".split.memory.islands > .mem-side"), sidebar = q<HTMLElement>(".side");
-  if (!split || !files || !note || !side || !sidebar) return { ok: false, errors: [`the islands are missing (${[split, files, note, side, sidebar].map((x) => !!x).join(", ")})`] };
-  const island = getComputedStyle(sidebar).backgroundColor;
-  const look = (el: Element) => { const s = getComputedStyle(el); return { bg: s.backgroundColor, radius: s.borderTopLeftRadius, border: [s.borderLeftWidth, s.borderRightWidth].join(" ") }; };
+  if (!split || !files || !note || !side || !sidebar) return { ok: false, errors: [`the panes are missing (${[split, files, note, side, sidebar].map((x) => !!x).join(", ")})`] };
+  // bg and line as this theme computes them
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;left:-60px;top:0;width:10px;height:10px;background:var(--bg);border-left:1px solid var(--line)";
+  document.body.appendChild(probe);
+  const island = getComputedStyle(probe).backgroundColor, line = getComputedStyle(probe).borderLeftColor;
+  probe.remove();
+  const look = (el: Element) => { const s = getComputedStyle(el); return { bg: s.backgroundColor, radius: s.borderTopLeftRadius, border: [s.borderLeftWidth, s.borderRightWidth].join(" "), left: s.borderLeftColor }; };
   const f = files.getBoundingClientRect(), n = note.getBoundingClientRect(), a = side.getBoundingClientRect();
-  const out = { island, notes: { ...look(files), w: Math.round(f.width) }, note: look(note), about: { ...look(side), w: Math.round(a.width) },
+  const out = { island, line, notes: { ...look(files), w: Math.round(f.width) }, note: look(note), about: { ...look(side), w: Math.round(a.width) },
     gaps: [Math.round(n.left - f.right), Math.round(a.left - n.right)], page_bg: getComputedStyle(split.parentElement ?? split).backgroundColor };
-  for (const [name, l] of [["Notes", out.notes], ["note", out.note], ["About this note", out.about]] as const)
-    check(l.bg === island && l.radius === "10px" && l.border === "0px 0px", `the ${name} island: the sidebar island's fill, radius 10, no border (${JSON.stringify(l)}, island ${island})`);
+  check(out.notes.bg === island && out.notes.radius === "0px" && out.notes.border === "0px 0px", `Notes: bg, square, no line (${JSON.stringify(out.notes)}, bg ${island})`);
+  for (const [name, l] of [["the note", out.note], ["About this note", out.about]] as const)
+    check(l.bg === island && l.radius === "0px" && l.border === "1px 0px" && l.left === line, `${name}: bg, square, one 1px line on its left (${JSON.stringify(l)}, bg ${island}, line ${line})`);
   // as today: 260 and 300, or 230 and 270 in a window up to 1300 wide (the cage's is 1280)
   const [nw, aw] = window.innerWidth > 1300 ? [260, 300] : [230, 270];
   check(out.notes.w === nw && out.about.w === aw, `Notes ${nw} and About this note ${aw} wide in a ${window.innerWidth}px window (${out.notes.w}, ${out.about.w})`);
-  check(out.gaps.every((g) => g === 6) && [f, n, a].every((r) => Math.round(r.top) === Math.round(f.top) && Math.round(r.bottom) === Math.round(f.bottom)), `side by side, 6 apart, as high as each other (${out.gaps})`);
-  check(out.page_bg === "rgba(0, 0, 0, 0)", `the page's own island gives way to them (${out.page_bg})`);
+  check(out.gaps.every((g) => g === 0) && [f, n, a].every((r) => Math.round(r.top) === Math.round(f.top) && Math.round(r.bottom) === Math.round(f.bottom)), `side by side, with no gap, as high as each other (${out.gaps})`);
+  check(out.page_bg === island, `the page is solid bg under them (${out.page_bg})`);
   // Notes' header: the scope's name with New note and New folder, above the search box
   const head = files.firstElementChild as HTMLElement | null;
   const title = head?.querySelector<HTMLElement>(".island-title");
@@ -4103,41 +4128,46 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
   const handle = q<HTMLElement>(".term-panel > .term-handle");
   if (!handle) { errors.push("no drag handle"); return done(); }
   out.handle = { h: ht(handle), grab: getComputedStyle(handle, "::before").height, cursor: getComputedStyle(handle).cursor, now: handle.getAttribute("aria-valuenow") };
-  // GA-293 (design/islands: The gap as a resize handle): the handle is the whole 6px gap between the code island and the
-  // panel's island, the glass showing through it at rest (no fill, no line), with the row-resize pointer
-  check(ht(handle) === 6 && getComputedStyle(handle, "::before").height === "6px" && getComputedStyle(handle).cursor === "row-resize", `the handle is the 6px gap, all of it the grab area, with the row-resize pointer (${JSON.stringify(out.handle)})`);
-  const islandBox = (el: Element | null) => { if (!el) return null; const r = el.getBoundingClientRect(), cs = getComputedStyle(el); return { top: Math.round(r.top * 10) / 10, bottom: Math.round(r.bottom * 10) / 10, left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10, bg: cs.backgroundColor, radius: cs.borderRadius, border: cs.borderWidth, shadow: cs.boxShadow }; };
+  // HT-38 (design/islands: Now: one flat window): the handle is the 1px line between the code and the panel, in line, its
+  // grab area size-handle (6px) centred on it, with the row-resize pointer
+  check(ht(handle) === 1 && getComputedStyle(handle, "::before").height === "6px" && getComputedStyle(handle).cursor === "row-resize", `the handle is the 1px line with a 6px grab area and the row-resize pointer (${JSON.stringify(out.handle)})`);
+  const islandBox = (el: Element | null) => { if (!el) return null; const r = el.getBoundingClientRect(), cs = getComputedStyle(el); return { top: Math.round(r.top * 10) / 10, bottom: Math.round(r.bottom * 10) / 10, left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10, bg: cs.backgroundColor, radius: cs.borderRadius,
+    border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "), line: cs.borderRightColor, shadow: cs.boxShadow }; };
   const codeIsland = islandBox(q(".ed-main > .ed-code-island")), termIsland = islandBox(q(".term-panel > .term-panel-in")), filesIsland = islandBox(q(".ed > .ed-side")), gap = islandBox(handle);
   const pageIsland = q(".main > .page-island"), status = islandBox(q(".ed-code-island > .ed-status")), selTab = q(".ed-code-island > .ed-tabs > .ed-tab[aria-selected=true]");
   const restLine = getComputedStyle(handle, "::after").backgroundColor;
   const isl = { files: filesIsland, code: codeIsland, term: termIsland, gap, status, rest: { bg: gap?.bg, line: restLine }, page: pageIsland ? getComputedStyle(pageIsland).backgroundColor : null,
     tab: selTab ? { bg: getComputedStyle(selTab).backgroundColor, radius: getComputedStyle(selTab).borderRadius, shadow: getComputedStyle(selTab).boxShadow, h: ht(selTab) } : null };
   out.islands = isl;
-  const isIsland = (b: ReturnType<typeof islandBox>) => !!b && b.bg === "rgb(26, 27, 30)" && b.radius === "10px" && b.border === "0px" && b.shadow === "none";
-  check(isIsland(filesIsland) && isIsland(codeIsland) && isIsland(termIsland), `the files panel, the code and the terminal panel are islands: island fill, radius 10, no border, no shadow (${JSON.stringify(out.islands)})`);
-  check(!!filesIsland && !!codeIsland && !!termIsland && !!gap && Math.abs(codeIsland.left - filesIsland.right - 6) <= 0.6 && Math.abs(termIsland.top - codeIsland.bottom - 6) <= 0.6
+  // HT-38: the three panes are one surface on bg (dark: rgb(26, 27, 30)), square, no shadow; the files a 1px line (dark:
+  // rgb(46, 48, 54)) on their right, the code and the panel none of their own (the handle is the line between them)
+  const BG = "rgb(26, 27, 30)", LINE = "rgb(46, 48, 54)";
+  const flat = (b: ReturnType<typeof islandBox>, border: string) => !!b && b.bg === BG && b.radius === "0px" && b.border === border && b.shadow === "none";
+  check(flat(filesIsland, "0px 1px 0px 0px") && filesIsland?.line === LINE && flat(codeIsland, "0px 0px 0px 0px") && flat(termIsland, "0px 0px 0px 0px"),
+    `the files panel, the code and the terminal panel are flat on bg, square, no shadow, the files with a 1px line on their right (${JSON.stringify(out.islands)})`);
+  check(!!filesIsland && !!codeIsland && !!termIsland && !!gap && Math.abs(codeIsland.left - filesIsland.right) <= 0.6 && Math.abs(termIsland.top - codeIsland.bottom - 1) <= 0.6
     && Math.abs(gap.top - codeIsland.bottom) <= 0.6 && Math.abs(gap.bottom - termIsland.top) <= 0.6 && Math.abs(termIsland.left - codeIsland.left) <= 0.6 && Math.abs(termIsland.right - codeIsland.right) <= 0.6,
-    `the islands are 6px apart and the handle is the gap between the code and the terminal panel (${JSON.stringify(out.islands)})`);
-  check(isl.page === "rgba(0, 0, 0, 0)" && isl.rest.bg === "rgba(0, 0, 0, 0)" && (restLine === "rgba(0, 0, 0, 0)" || restLine === "transparent"),
-    `the page's own island gives way and the gap shows the background at rest (${JSON.stringify(isl.rest)}, page ${isl.page})`);
+    `the panes sit edge to edge and the handle is the 1px line between the code and the terminal panel (${JSON.stringify(out.islands)})`);
+  check(isl.page === BG && isl.rest.bg === LINE && (restLine === "rgba(0, 0, 0, 0)" || restLine === "transparent"),
+    `the page is solid bg and the handle at rest is the 1px line (${JSON.stringify(isl.rest)}, page ${isl.page})`);
   check(!!status && !!codeIsland && Math.abs(status.bottom - codeIsland.bottom) <= 0.6, `the status bar is at the code island's bottom, above the terminal panel (${JSON.stringify(status)})`);
   check(isl.tab?.bg === "rgb(46, 49, 56)" && isl.tab.radius === "6px" && isl.tab.shadow === "none" && Math.abs(isl.tab.h - 28) < 0.6,
     `the open file's tab is a pill in selected, 28px high, radius 6, without the accent line (${JSON.stringify(isl.tab)})`);
-  // dragging: the 2px accent line across the gap's middle and accent-soft across the whole gap (radius 4), the pointer kept
+  // dragging (HT-38): the line in accent, 2px with its shadow above it, the pointer kept
   {
     const r = handle.getBoundingClientRect();
     handle.dispatchEvent(pe("pointerdown", r.left + r.width / 2, r.top + r.height / 2));
     await nextFrame();
     const after = getComputedStyle(handle, "::after");
-    const dr = { cls: handle.className, bg: getComputedStyle(handle).backgroundColor, radius: getComputedStyle(handle).borderRadius, line: after.backgroundColor, lineH: after.height, lineTop: after.top,
-      lineW: after.width, w: Math.round(r.width), col: q(".ed-main")?.classList.contains("is-dragging") };
+    const dr = { cls: handle.className, bg: getComputedStyle(handle).backgroundColor, shadow: getComputedStyle(handle).boxShadow, line: after.backgroundColor, h: Math.round(r.height * 10) / 10,
+      w: Math.round(r.width), col: q(".ed-main")?.classList.contains("is-dragging") };
     out.dragging = dr;
     handle.dispatchEvent(pe("pointerup", r.left + r.width / 2, r.top + r.height / 2));
     await sleep(150);
-    check(/\bis-drag\b/.test(dr.cls) && dr.bg === "rgba(143, 170, 240, 0.14)" && dr.radius === "4px" && dr.line === "rgb(143, 170, 240)" && dr.lineH === "2px" && dr.lineTop === "2px"
-      && Math.abs(parseFloat(dr.lineW) - r.width) <= 0.6 && dr.col === true,
-      `while dragged the gap is accent-soft (radius 4) with the 2px accent line across its middle, the column is-dragging (${JSON.stringify(dr)})`);
-    check(!handle.classList.contains("is-drag") && getComputedStyle(handle).backgroundColor === "rgba(0, 0, 0, 0)", "letting go puts the gap back at rest");
+    check(/\bis-drag\b/.test(dr.cls) && dr.bg === "rgb(143, 170, 240)" && dr.shadow.includes("rgb(143, 170, 240)") && dr.shadow.includes("-1px") && dr.h === 1
+      && !!codeIsland && Math.abs(codeIsland.right - codeIsland.left - dr.w) <= 1 && dr.col === true,
+      `while dragged the line is accent, 2px with its shadow, across the code column, the column is-dragging (${JSON.stringify(dr)})`);
+    check(!handle.classList.contains("is-drag") && getComputedStyle(handle).backgroundColor === LINE, "letting go puts the line back at rest");
   }
   check(handle.getAttribute("role") === "separator" && handle.getAttribute("aria-label") === "Terminal panel's height" && handle.getAttribute("aria-valuenow") === "30",
     "the handle is a separator named Terminal panel's height, at 30");
@@ -4299,19 +4329,19 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
 // ---------- the Chat's side island and its tool strip (GA-296; GA-278's terminal panel before it) ----------
 // GIZAI_SELFTEST_MODE=terminal:chat-a, then terminal:chat-b, on route terminal (scripts/ui-test.sh: prep_chats' Chief and
 // chats, /bin/sh as the shell, a scratch home folder with ~/Herd/chat-site and ~/Herd/chat-other), two starts on the same
-// WebKit storage. (a) In chat A, the chat you write in (#/chat, HT-9): the conversation is an island (island fill,
-// island-radius, no border, no line above the text box) over the page's whole width, with no list of chats, and the page's
-// own island gives way; the top bar ends with one Open (panel-right, a chevron) and has no New chat; Open's menu has New
+// WebKit storage. (a) In chat A, the chat you write in (#/chat, HT-9): the conversation is flat on bg (HT-38: square, no
+// border, no line above the text box) over the page's whole width, with no list of chats, the page solid bg under it; the top bar ends with one Open (panel-right, a chevron) and has no New chat; Open's menu has New
 // terminal, opening the picker titled "Open terminal in" under Open while the chat has no terminal; a pick starts a terminal
 // in the side island right of the conversation (45% of the page's room), with the focus, its folder in mono, and the tool strip at the window's right edge: the Terminal icon with its
-// count, selected (a pill in the island's fill), its tooltip "Terminal, 1 open (Ctrl+`)"; New terminal in… adds a tab; the
+// count, selected (a pill in selected), its tooltip "Terminal, 1 open (Ctrl+`)"; New terminal in… adds a tab; the
 // island's + (a menu) and Ctrl+Shift+` start one in the shown terminal's folder; × asks while a program runs; middle click,
 // Ctrl+PgUp, Ctrl+PgDn, ← → and F2 on the tabs; Hide keeps sleep 600 running and the strip stays (none selected); a click on
 // the icon shows the island, a click on the selected icon hides it; Ctrl+` (also from inside the terminal) and Alt+1 do the
 // same; Alt+1 inside the terminal reaches the shell; Alt+4 does nothing with no card, Alt+3 opens the Board tab and Alt+2
 // Open a file… (GA-298; the Board tab is closed again, the picker too); the icon's right-click menu
-// (and the context menu key): its head, Hide or Show, Close all; the drag handle in the gap left of the island between 360px
-// of island and 400px of conversation; chat B, an earlier chat, shows none of A's tabs (and its own one), Earlier chats none,
+// (and the context menu key): its head, Hide or Show, Close all; the drag handle, the 1px line left of the panel (HT-38: the
+// conversation, the panel and the strip edge to edge, the strip 41px with its line), between 360px of panel and 400px of
+// conversation; chat B, an earlier chat, shows none of A's tabs (and its own one), Earlier chats none,
 // another page and back: A's tabs are there, sleep 600 still running, also at A's own address and after a message sent there;
 // Own page closes the tab here; in a narrow window the conversation keeps its 400px while there is room, and the strip stays; the largest text size and light; Close all asks while sleep runs, then closes
 // every terminal of the chat: no island, no strip. (b) After the restart: the width kept.
@@ -4437,14 +4467,18 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius,
     border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" ") } : null; };
   const rectOf = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? { l: r1(r.left), t: r1(r.top), r: r1(r.right), b: r1(r.bottom) } : null; };
-  const ISLAND_DARK = "rgb(26, 27, 30)", ISLAND_LIGHT = "rgb(252, 252, 253)"; // Figma's island since HT-37
-  const isIsland = (l: ReturnType<typeof look>, fill = ISLAND_DARK) => !!l && l.bg === fill && l.radius === "10px" && l.border === "0px 0px 0px 0px";
+  const ISLAND_DARK = "rgb(26, 27, 30)", ISLAND_LIGHT = "rgb(252, 252, 253)"; // bg (= island), Figma's since HT-37
+  const LINE_DARK = "rgb(46, 48, 54)", SELECTED_DARK = "rgb(46, 49, 56)", SELECTED_LIGHT = "rgb(230, 233, 240)";
+  // HT-38: one flat surface: bg, square corners, no border of its own (the 1px lines are the handle and the strip's)
+  const isIsland = (l: ReturnType<typeof look>, fill = ISLAND_DARK) => !!l && l.bg === fill && l.radius === "0px" && l.border === "0px 0px 0px 0px";
+  // the tool strip: the line on its left (1px), 6px either side of its 28px buttons (HT-38)
+  const STRIP_W = 41;
   const talk0 = q(".chat > .chat-main"), page0 = q(".main > .page-island");
   out.islandsBefore = { talk: look(talk0), page: look(page0), composer: getComputedStyle(q(".chat-composer") ?? document.body).borderTopWidth, chatR: rectOf(chat()), talkR: rectOf(talk0), pageR: rectOf(page0),
     children: [...(chat()?.children ?? [])].map((c) => c.className) };
   const I = out.islandsBefore as { chatR: { l: number; r: number } | null; talkR: { l: number; r: number } | null; children: string[] };
-  check(isIsland(look(talk0)), `the conversation is an island (${JSON.stringify(out.islandsBefore)})`);
-  check(look(page0)?.bg === "rgba(0, 0, 0, 0)", `the page's own island gives way to the chat's, on the background (${JSON.stringify(look(page0))})`);
+  check(isIsland(look(talk0)), `the conversation is flat on bg, square, no border (${JSON.stringify(out.islandsBefore)})`);
+  check(look(page0)?.bg === ISLAND_DARK && look(page0)?.radius === "0px", `the page is solid bg under the chat, square (${JSON.stringify(look(page0))})`);
   // HT-9: no list of chats beside it: the conversation starts at the chat's left edge
   check(!q(".chat-threads") && same2(I.children, ["chat-main"]) && I.chatR && I.talkR && Math.abs(I.chatR.l - I.talkR.l) <= 6.5 && Math.abs(I.chatR.r - I.talkR.r) <= 6.5,
     `no list of chats: the conversation has the page's whole width (${JSON.stringify(out.islandsBefore)})`);
@@ -4497,22 +4531,28 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const before = out.colsBefore as { w: number }[];
   check(before.length === cols().length && colFit().every((x, i) => Math.abs(x.w - Math.min(before[i].w, x.want)) <= 1),
     `while the island shows each column is as wide as before it, or as its box when that is narrower (${JSON.stringify({ before, now: colFit() })})`);
-  // the islands: the conversation, the island (its inner box) and the strip, 6px apart; the strip at the window's right edge
+  // HT-38: the conversation, the side panel (its inner box) and the strip edge to edge, one 1px line (the handle) between
+  // the conversation and the panel and one on the strip's left; the strip at the window's right edge
   const talk = q(".chat > .chat-main"), inner = q(".chat > .chat-side > .chat-side-in"), stripEl = strip(), btn = termIcon();
   const appRight = app?.getBoundingClientRect().right ?? window.innerWidth;
+  const sideEdge = q(".chat > .chat-side > .term-handle");
   out.layout = { talk: rectOf(talk), island: rectOf(inner), strip: rectOf(stripEl), button: rectOf(btn), appRight: r1(appRight), islandLook: look(inner),
+    edge: sideEdge ? { w: r1(sideEdge.getBoundingClientRect().width), bg: getComputedStyle(sideEdge).backgroundColor } : null,
+    stripLine: stripEl ? { w: getComputedStyle(stripEl).borderLeftWidth, colour: getComputedStyle(stripEl).borderLeftColor } : null,
     btnLook: btn ? { bg: getComputedStyle(btn).backgroundColor, color: getComputedStyle(btn).color, h: r1(btn.getBoundingClientRect().height), w: r1(btn.getBoundingClientRect().width) } : null,
     stripRole: [stripEl?.getAttribute("role"), stripEl?.getAttribute("aria-label"), stripEl?.getAttribute("aria-orientation")] };
   const L = out.layout as Record<string, { l: number; t: number; r: number; b: number } | null>;
-  check(isIsland(look(inner)), `the side island is an island (${JSON.stringify(look(inner))})`);
-  check(L.talk && L.island && L.strip && Math.abs(L.island.l - L.talk.r - 6) <= 0.5 && Math.abs(L.strip.l - L.island.r - 6) <= 0.5 && L.island.t === L.talk.t && L.island.b === L.talk.b,
-    `the conversation, the island and the strip are 6px apart, the island as tall as the conversation (${JSON.stringify(out.layout)})`);
-  check(L.strip && Math.abs(appRight - 6 - L.strip.r) <= 0.5 && Math.abs(L.strip.r - L.strip.l - 28) <= 0.5 && L.strip.t === L.talk?.t,
-    `the strip is 28px wide on the window's right edge, 6px in, from the islands' top (${JSON.stringify(out.layout)})`);
+  check(isIsland(look(inner)), `the side panel is flat on bg, square, no border (${JSON.stringify(look(inner))})`);
+  const E = out.layout as { edge: { w: number; bg: string } | null; stripLine: { w: string; colour: string } | null };
+  check(L.talk && L.island && L.strip && Math.abs(L.island.l - L.talk.r - 1) <= 0.5 && Math.abs(L.strip.l - L.island.r) <= 0.5 && L.island.t === L.talk.t && L.island.b === L.talk.b
+    && E.edge?.w === 1 && E.edge.bg === LINE_DARK && E.stripLine?.w === "1px" && E.stripLine.colour === LINE_DARK,
+    `the conversation, the panel and the strip edge to edge, one 1px line between the conversation and the panel and one on the strip's left, the panel as tall as the conversation (${JSON.stringify(out.layout)})`);
+  check(L.strip && Math.abs(appRight - L.strip.r) <= 0.5 && Math.abs(L.strip.r - L.strip.l - STRIP_W) <= 0.5 && L.strip.t === L.talk?.t,
+    `the strip is ${STRIP_W}px wide (its line, 6px, a 28px button, 6px) at the window's right edge, from the conversation's top (${JSON.stringify(out.layout)})`);
   check(JSON.stringify(L.stripRole) === JSON.stringify(["toolbar", "Beside the chat", "vertical"]), `the strip is a vertical toolbar Beside the chat (${JSON.stringify(L.stripRole)})`);
   const btnLook = (out.layout as { btnLook: { bg: string; h: number; w: number } | null }).btnLook;
-  check(btnLook && btnLook.bg === ISLAND_DARK && btnLook.h === 42 && btnLook.w === 28 && !!btn?.querySelector("svg.lucide-terminal"),
-    `the Terminal icon is a 28 × 42 button, selected: a pill in the island's fill (${JSON.stringify(btnLook)})`);
+  check(btnLook && btnLook.bg === SELECTED_DARK && btnLook.h === 42 && btnLook.w === 28 && !!btn?.querySelector("svg.lucide-terminal"),
+    `the Terminal icon is a 28 × 42 button, selected: a pill in selected (${JSON.stringify(btnLook)})`);
   check(JSON.stringify(iconState()) === JSON.stringify({ pressed: "true", n: "1", label: "Terminal, 1 open", title: "" }),
     `the Terminal icon says 1, selected, with its label and no title of its own (${JSON.stringify(iconState())})`);
   // GA-300: its tooltip is drawn as the notes say, 6px left of it and centred on it, its key after the label
@@ -4622,7 +4662,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   check(chat()?.className === "chat has-strip" && JSON.stringify(iconState()) === JSON.stringify({ pressed: "false", n: "2", label: "Terminal, 2 open", title: "" })
     && (out.hidden as { bg: string }).bg === "rgba(0, 0, 0, 0)", `hidden: the strip with the Terminal icon, 2, none selected and no fill (${JSON.stringify(out.hidden)})`);
   const H = out.hidden as { strip: { l: number; r: number } | null; talk: { r: number } | null; appR: number };
-  check(H.strip && H.talk && Math.abs(H.strip.l - H.talk.r - 6) <= 0.5 && Math.abs(H.appR - 6 - H.strip.r) <= 0.5, `the conversation reaches the strip, 6px before it, on the window's edge (${JSON.stringify(out.hidden)})`);
+  check(H.strip && H.talk && Math.abs(H.strip.l - H.talk.r) <= 0.5 && Math.abs(H.appR - H.strip.r) <= 0.5, `the conversation reaches the strip, its line right after it, at the window's edge (${JSON.stringify(out.hidden)})`);
   out.centredAgain = cols();
   check(centred(), `hidden, the conversation is centred as before (${JSON.stringify(out.centredAgain)})`);
   colsOk("hidden, the strip staying");
@@ -4704,14 +4744,14 @@ async function chatTerminalProbe(phase: "a" | "b") {
   itemIn(cm2, "Show")?.click();
   check(await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 3000), "the menu's Show shows the island");
 
-  // 7. the drag handle: the gap left of the island, a vertical separator; between 360px of island and 400px of conversation;
+  // 7. the drag handle: the 1px line left of the panel (HT-38), a vertical separator; between 360px of island and 400px of conversation;
   // a double click gives 45% back; ← and → move it 5%
   const handle = q<HTMLElement>(".chat-side > .term-handle");
   if (!handle) { errors.push("no drag handle on the island's left edge"); return done(); }
   const hr = handle.getBoundingClientRect(), ir = (q(".chat > .chat-side > .chat-side-in") ?? handle).getBoundingClientRect(), cr = q(".chat > .chat-main")!.getBoundingClientRect();
   out.handle = { w: r1(hr.width), l: r1(hr.left), r: r1(hr.right), islandL: r1(ir.left), talkR: r1(cr.right), cursor: getComputedStyle(handle).cursor, label: handle.getAttribute("aria-label"), now: handle.getAttribute("aria-valuenow") };
   check(handle.getAttribute("role") === "separator" && handle.getAttribute("aria-orientation") === "vertical" && getComputedStyle(handle).cursor === "col-resize"
-    && Math.abs(hr.left - cr.right) <= 0.5 && Math.abs(hr.right - ir.left) <= 0.5, `the handle is the gap between the conversation and the island, a vertical separator (${JSON.stringify(out.handle)})`);
+    && Math.abs(hr.width - 1) <= 0.5 && Math.abs(hr.left - cr.right) <= 0.5 && Math.abs(hr.right - ir.left) <= 0.5, `the handle is the 1px line between the conversation and the panel, a vertical separator (${JSON.stringify(out.handle)})`);
   const drag = async (dx: number) => {
     const r = handle.getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -4738,7 +4778,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   out.drag = { start, grown, widest, narrow, atWidest, atNarrow };
   check(Math.abs(widest.talk - 400) <= 1.5, `dragging far left leaves the conversation 400px (${JSON.stringify(widest)})`);
   check(Math.abs(narrow.island - 360) <= 1.5, `dragging far right stops at 360px of island (${JSON.stringify(narrow)})`);
-  check(Math.abs(widest.strip - 28) <= 0.5 && Math.abs(narrow.strip - 28) <= 0.5, "the strip keeps its 28px while dragging");
+  check(Math.abs(widest.strip - STRIP_W) <= 0.5 && Math.abs(narrow.strip - STRIP_W) <= 0.5, `the strip keeps its ${STRIP_W}px while dragging`);
   handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
   await sleep(200);
   out.doubleClick = { ...sizes(), kept: localStorage.getItem(CHAT_SHARE), now: handle.getAttribute("aria-valuenow") };
@@ -4884,8 +4924,8 @@ async function chatTerminalProbe(phase: "a" | "b") {
       stripR: r1(strip()?.getBoundingClientRect().right ?? 0),
       appR: r1(app.getBoundingClientRect().right), scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth }; };
     const n1100 = await at(1100);
-    check(n1100.cls === "chat has-side has-strip" && n1100.talk >= 399.5 && n1100.island >= 359.5 && Math.abs(n1100.strip - 28) <= 0.5
-      && Math.abs(n1100.appR - 6 - n1100.stripR) <= 0.5, `1100px wide: the conversation keeps 400px, the island 360px, the strip stays at the edge (${JSON.stringify(n1100)})`);
+    check(n1100.cls === "chat has-side has-strip" && n1100.talk >= 399.5 && n1100.island >= 359.5 && Math.abs(n1100.strip - STRIP_W) <= 0.5
+      && Math.abs(n1100.appR - n1100.stripR) <= 0.5, `1100px wide: the conversation keeps 400px, the island 360px, the strip stays at the edge (${JSON.stringify(n1100)})`);
     colsOk("1100px wide with the island");
     const n1000 = await at(1000);
     colsOk("1000px wide with the island");
@@ -4919,36 +4959,36 @@ async function chatTerminalProbe(phase: "a" | "b") {
     `at 900 × 600 with the island the text box is in the conversation in full, and the page doesn't scroll sideways (${JSON.stringify(out.at900x600)})`);
     app.style.height = "";
     out.narrow = { n1100, n1000, n900 };
-    check([n1000, n900].every((n) => n.cls === "chat has-side has-strip" && Math.abs(n.strip - 28) <= 0.5 && Math.abs(n.appR - 6 - n.stripR) <= 0.5),
+    check([n1000, n900].every((n) => n.cls === "chat has-side has-strip" && Math.abs(n.strip - STRIP_W) <= 0.5 && Math.abs(n.appR - n.stripR) <= 0.5),
       `narrower still the island shows and the strip stays at the edge (${JSON.stringify(out.narrow)})`);
     q<HTMLButtonElement>('.chat-side button[aria-label="Hide"]')?.click();
     await waitFor(() => (!island() ? true : null), 2000);
     const h1000 = await at(1000);
     out.narrowHidden = h1000;
-    check(h1000.cls === "chat has-strip" && h1000.talk >= 399.5 && Math.abs(h1000.strip - 28) <= 0.5, `1000px wide with the island hidden: the conversation has 400px, the strip stays (${JSON.stringify(h1000)})`);
+    check(h1000.cls === "chat has-strip" && h1000.talk >= 399.5 && Math.abs(h1000.strip - STRIP_W) <= 0.5, `1000px wide with the island hidden: the conversation has 400px, the strip stays (${JSON.stringify(h1000)})`);
     const h900 = await at(900);
     out.narrowHidden900 = h900;
-    check(h900.talk >= 399.5 && Math.abs(h900.strip - 28) <= 0.5,
+    check(h900.talk >= 399.5 && Math.abs(h900.strip - STRIP_W) <= 0.5,
       `900px wide with the island hidden: the conversation keeps 400px, the strip stays (${JSON.stringify(h900)})`);
     termIcon()?.click();
     await waitFor(() => (island() ? true : null), 2000);
     await wide(true);
   }
 
-  // 11. the largest text size, then light: the island and the strip fit, nothing scrolls sideways; in light the island and
-  // the selected pill are white
+  // 11. the largest text size, then light: the island and the strip fit, nothing scrolls sideways; in light the panel and
+  // the conversation are bg's near-white and the selected pill light selected
   const looks = getAppearance();
   await wide(false);
   setAppearance({ ui: 16.5, chat: 20, docs: 20 }, false);
   await sleep(500);
   out.largest = { ...sizes(), cls: chat()?.className, scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth };
-  check(island() && wd(island()) >= 359.5 && wd(q(".chat > .chat-main")) >= 399.5 && Math.abs(wd(strip()) - 28) <= 0.5 && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  check(island() && wd(island()) >= 359.5 && wd(q(".chat > .chat-main")) >= 399.5 && Math.abs(wd(strip()) - STRIP_W) <= 0.5 && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
     `at the largest text size the island, the conversation and the strip fit (${JSON.stringify(out.largest)})`);
   colsOk("at the largest text size with the island");
   setAppearance({ theme: "light" }, false);
   await sleep(300);
   out.light = { island: getComputedStyle(q(".chat-side-in")!).backgroundColor, pill: termIcon() ? getComputedStyle(termIcon()!).backgroundColor : null, talk: getComputedStyle(q(".chat > .chat-main")!).backgroundColor };
-  check(JSON.stringify(out.light) === JSON.stringify({ island: ISLAND_LIGHT, pill: ISLAND_LIGHT, talk: ISLAND_LIGHT }), `in light the islands and the selected pill are the island's near-white (${JSON.stringify(out.light)})`);
+  check(JSON.stringify(out.light) === JSON.stringify({ island: ISLAND_LIGHT, pill: SELECTED_LIGHT, talk: ISLAND_LIGHT }), `in light the panel and the conversation are bg's near-white and the selected pill light selected (${JSON.stringify(out.light)})`);
   setAppearance(looks, false);
   await wide(true);
 

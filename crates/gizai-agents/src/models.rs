@@ -59,10 +59,23 @@ pub async fn fetch_models(bin: &Path, cwd: &Path) -> Result<Vec<ModelOption>, Ag
 
 /// The same for a Claude Code that runs with its own environment (a second account's CLAUDE_CONFIG_DIR).
 pub async fn fetch_models_with_env(bin: &Path, cwd: &Path, env: &[(String, String)]) -> Result<Vec<ModelOption>, AgentError> {
-    let mut child = crate::os::tokio_command(bin)
-        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-               "--setting-sources", "user", "--settings", r#"{"disableAllHooks":true}"#, "--disable-slash-commands", "--strict-mcp-config"])
+    fetch_models_typed(bin, cwd, env, None).await
+}
+
+/// The same for an account that is the command you type (HT-15): with `typed`, that command starts through your shell
+/// (`typed::Typed::argv`) and `bin` is left unused.
+pub async fn fetch_models_typed(bin: &Path, cwd: &Path, env: &[(String, String)], typed: Option<&crate::typed::Typed>)
+    -> Result<Vec<ModelOption>, AgentError> {
+    let args: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+                             "--setting-sources", "user", "--settings", r#"{"disableAllHooks":true}"#, "--disable-slash-commands",
+                             "--strict-mcp-config"].map(String::from).into();
+    let (bin, args, more) = match typed {
+        Some(t) => t.argv(&args, None),
+        None => (bin.to_path_buf(), args, vec![]),
+    };
+    let mut child = crate::os::tokio_command(&bin)
+        .envs(env.iter().chain(&more).map(|(k, v)| (k.as_str(), v.as_str())))
+        .args(&args)
         .current_dir(cwd)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())

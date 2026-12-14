@@ -6,7 +6,9 @@
 // Everything that floats (the palette, popovers and menus, the close question, toasts) is float with a 1px line-2 border and
 // shadow-pop; a drawer is an island of its own, island-gap in from the window's top, right and bottom edges, island-radius
 // all round, float, a line-2 border all round and shadow-drawer, over the scrim, sliding in from the right, and nothing
-// under it moves. Files are read from disk (Vitest hands .css back empty), as in islands.test.ts.
+// under it moves. HT-38 (Figma hersir-slim) made the window flat: a card and Properties, a doc and History and Memory's
+// panes are one surface on bg, split by one 1px line, and the onboarding is flat too; the drawer still floats as above.
+// Files are read from disk (Vitest hands .css back empty), as in islands.test.ts.
 import { describe, expect, it } from "vitest";
 
 const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
@@ -77,21 +79,22 @@ describe("a page's toolbar is its island's header", () => {
   });
 });
 
-describe("a card's page is two islands", () => {
-  it("the page's own island gives way to the card's island and Properties', island-gap apart", () => {
-    const page = decl("app.css", ".page-island:has(> .task-page)");
-    expect([page.get("background"), page.get("border-radius")]).toEqual(["none", "0"]);
+// HT-38 (Figma hersir-slim): the card and Properties are one surface on bg, split by one 1px line on Properties' left
+describe("a card's page: the card and Properties on one surface, one 1px line between them (HT-38)", () => {
+  it("the page keeps its own fill (no rule makes it give way), and the card and Properties sit edge to edge, no gap", () => {
+    expect(all.filter((r) => r.selector.startsWith(".page-island:has(")).map((r) => r.selector)).toEqual([]);
     const row = decl("app.css", ".task-page");
-    expect([row.get("display"), row.get("gap"), row.get("flex"), row.get("min-height")]).toEqual(["flex", "var(--island-gap)", "1", "0"]);
+    expect([row.get("display"), row.get("gap"), row.get("flex"), row.get("min-height")]).toEqual(["flex", undefined, "1", "0"]);
   });
 
-  it("the card island: the island's fill and radius, no border, its content kept to the corners", () => {
+  it("the card: bg, square, no border, its content kept to its box", () => {
     const card = decl("app.css", ".card-island");
-    expect(card.get("background")).toBe("var(--island)");
-    expect(card.get("border-radius")).toBe("var(--island-radius)");
+    expect(card.get("background")).toBe("var(--bg)");
+    expect(card.has("border-radius")).toBe(false);
     expect(card.get("overflow")).toBe("hidden");
     expect([card.get("display"), card.get("flex-direction"), card.get("flex")]).toEqual(["flex", "column", "1"]);
     expect(borders(card)).toEqual([]);
+    // the tokens stay for a drawer
     expect([token("--island-radius"), token("--island-gap")]).toEqual(["10px", "6px"]);
   });
 
@@ -123,13 +126,15 @@ describe("a card's page is two islands", () => {
     expect(decl("changes.css", ".diffstat .del").get("color")).toBe("var(--diff-del)");
   });
 
-  it("Properties is an island of its own: size-props (320) wide, the island's fill and radius, no line on its left", () => {
+  it("Properties: size-props (320) wide, on bg, square, with one 1px line on its left and no other border", () => {
     expect(token("--size-props")).toBe("320px");
     expect(decl("components.css", ".props").get("width")).toBe("var(--size-props)");
     const props = decl("app.css", ".task-page > .props");
-    expect(props.get("background")).toBe("var(--island)");
-    expect(props.get("border-radius")).toBe("var(--island-radius)");
-    expect(props.get("border-left")).toBe("0");
+    expect(props.get("background")).toBe("var(--bg)");
+    expect(props.has("border-radius")).toBe(false);
+    expect(props.get("border-left")).toBe("1px solid var(--line)");
+    // components.css's .props keeps no other line that would double it
+    expect(borders(decl("components.css", ".props")).filter(([k]) => k !== "border-left")).toEqual([]);
     expect([props.get("display"), props.get("flex-direction"), props.get("overflow")]).toEqual(["flex", "column", "hidden"]);
   });
 
@@ -248,11 +253,18 @@ describe("a drawer floats as an island of its own", () => {
 
 describe("design/README.md says how the pages and the drawer sit now", () => {
   const md = read("design/README.md");
-  it("list toolbars are island headers, a card's page is two islands, a drawer floats as an island", () => {
-    expect(md).toContain("view toolbar as their island's header (44 high, padding `0 8`, no line under it");
-    expect(md).toContain("A card's page is two islands (`design/islands-pages/README.md`)");
-    expect(md).toContain("The drawer is an island of its own floating over the work islands: `island-gap` in from");
-    expect(md).toContain("the islands under it don't move");
+  it("list toolbars are the page's header, a card's page is the card and Properties edge to edge, a drawer floats (HT-38)", () => {
+    expect(md).toContain("List pages have their view toolbar as the page's header (44 high,");
+    expect(md).toContain("padding `0 8`, no line under it; New task on the left");
+    expect(md).toContain("**Layout.** Three zones, edge to edge on one flat `bg` (HT-38)");
+    expect(md).toContain("closed. There is no org rail");
+    expect(md).toContain("properties panel (`size-props`, a 1px `line` on its left)");
+    expect(md).toContain("(`design/islands-pages/README.md`) is the card, with Card, Changes and Screenshots as tabs in its header");
+    expect(md).toContain("The drawer floats over the window: `island-gap` (6) in from");
+    expect(md).toContain("the window under it doesn't move");
+    // the islands' words are gone from the layout
+    expect(md).not.toContain("A card's page is two islands");
+    expect(md).not.toContain("floating over the work islands");
   });
 });
 
@@ -305,9 +317,9 @@ describe("design/README.md says how the pages and the drawer sit now", () => {
   }
 
   describe("the tokens the islands use (design/islands)", () => {
-    it("island header 40, Island tab 28, History 320, top bar 44, island-gap 6, island-radius 10", () => {
+    it("island header 40, Island tab 28, History 320, top bar 52 (HT-38), island-gap 6 and island-radius 10 (a drawer's)", () => {
       expect([token("size-island-head"), token("size-island-tab"), token("size-props"), token("size-topbar"), token("island-gap"), token("island-radius")])
-        .toEqual(["40px", "28px", "320px", "44px", "6px", "10px"]);
+        .toEqual(["40px", "28px", "320px", "52px", "6px", "10px"]);
     });
   });
 
@@ -361,29 +373,38 @@ describe("design/README.md says how the pages and the drawer sit now", () => {
     });
   });
 
-  describe("panes as islands of their own: a doc and Memory with its notes (app.css)", () => {
-    it("the page's island gives way (no fill, no radius) and the panes sit island-gap apart", () => {
+  // HT-38 (Figma hersir-slim): the panes GA-295 drew as islands are one surface on bg, split by one 1px line on the left
+  // of each pane after the first
+  describe("panes side by side, one surface split by 1px lines: a doc and Memory with its notes (app.css, HT-38)", () => {
+    it("no page gives way any more (no :has rule), and the panes sit edge to edge, with no gap", () => {
       const own = rules(css["app.css"]).filter((r) => r.selector.startsWith(".page-island:has("));
-      // a doc and Memory (GA-295); the card's page (GA-297) and the Chat (GA-296) give way the same since
-      expect(own.map((r) => r.selector)).toEqual([".page-island:has(> .split.doc-split)", ".page-island:has(> .split.memory.islands)",
-        ".page-island:has(> .task-page)", ".page-island:has(> .chat)"]);
-      for (const r of own) expect([r.selector, r.decl.get("background"), r.decl.get("border-radius")]).toEqual([r.selector, "none", "0"]);
-      expect(decl("app.css", ".split.doc-split").get("gap")).toBe("var(--island-gap)");
-      expect(decl("app.css", ".split.memory.islands").get("gap")).toBe("var(--island-gap)");
+      expect(own.map((r) => r.selector)).toEqual([]);
+      for (const sel of [".split.doc-split", ".split.memory.islands"]) {
+        for (const r of rules(css["app.css"]).filter((x) => x.selector === sel)) expect([sel, r.decl.get("gap")]).toEqual([sel, undefined]);
+      }
+      expect(decl("app.css", ".split").get("gap")).toBe(undefined);
     });
 
-    it("each pane is an island: its fill, island-radius, and it scrolls inside; a drawer under the split keeps its own look", () => {
+    it("each pane fills its room on bg, square, and scrolls inside; a drawer under the split keeps its own look", () => {
       for (const sel of [".doc-split > :is(.doc, .props)", ".memory.islands > :is(.mem-files, .mem-note, .mem-side, .mem-local)"]) {
         const d = decl("app.css", sel);
-        expect([sel, d.get("background"), d.get("border-radius"), d.get("overflow-y")]).toEqual([sel, "var(--island)", "var(--island-radius)", "auto"]);
+        expect([sel, d.get("background"), d.get("border-radius"), d.get("overflow-y")]).toEqual([sel, "var(--bg)", undefined, "auto"]);
       }
       // only the panes by name: no rule for every child of the split
       expect(rules(css["app.css"]).some((r) => /^\.(doc-split|memory\.islands) > \*$/.test(r.selector))).toBe(false);
     });
 
-    it("History is 320 (size-props) with no border on its left; Notes 260 and About this note 300, without their old borders and fills", () => {
+    it("one 1px line between panes: on the left of History, the note, About this note and the local graph; Notes (the first) has none", () => {
+      for (const sel of [".doc-split > .props", ".memory.islands > :is(.mem-note, .mem-side, .mem-local)"]) expect([sel, decl("app.css", sel).get("border-left")]).toEqual([sel, "1px solid var(--line)"]);
+      const first = rules(css["app.css"]).filter((r) => /\.mem-files\b/.test(r.selector) && [...r.decl.keys()].some((k) => k.startsWith("border")));
+      expect(first.map((r) => r.selector)).toEqual([]);
+      // the doc (left of History) has no line of its own, so there is one line between them, not two
+      expect([...decl("app.css", ".doc-split > :is(.doc, .props)").keys()].filter((k) => k.startsWith("border"))).toEqual([]);
+    });
+
+    it("History is 320 (size-props) with one line on its left; Notes 260 and About this note 300, without their old borders and fills", () => {
       expect(decl("components.css", ".props").get("width")).toBe("var(--size-props)");
-      expect(decl("app.css", ".doc-split > .props").get("border-left")).toBe("0");
+      expect(decl("app.css", ".doc-split > .props").get("border-left")).toBe("1px solid var(--line)");
       const files = decl("app.css", ".mem-files");
       expect([files.get("width"), files.has("border-right"), files.has("background")]).toEqual(["260px", false, false]);
       const side = decl("app.css", ".mem-side");
@@ -450,20 +471,22 @@ describe("design/README.md says how the pages and the drawer sit now", () => {
     });
   });
 
-  describe("the first start's onboarding in one island (onboarding.css)", () => {
-    it("the window's background with a top row of size-topbar, and island-gap round the island but at the top", () => {
+  describe("the first start's onboarding, flat (onboarding.css, HT-38)", () => {
+    it("one flat bg with a top row of size-topbar: no gradient, no gap round the step, solid with the glass on too", () => {
       const onb = decl("onboarding.css", ".onb");
       expect(onb.get("grid-template-rows")).toBe("calc(var(--size-topbar) + var(--ui-box, 0px)) minmax(0, 1fr)");
-      expect(onb.get("padding")).toBe("0 var(--island-gap) var(--island-gap)");
+      expect(onb.get("padding")).toBe(undefined);
       expect(onb.get("height")).toBe("100vh");
-      expect(onb.get("background")).toContain("var(--canvas-from)");
-      expect(onb.get("background")).toContain("var(--canvas-to)");
+      expect(onb.get("background")).toBe("var(--bg)");
+      expect(css["onboarding.css"].replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/canvas-(from|to|glow)|island-gap|island-radius|gradient\(180deg/);
+      // no html.glass rule lets the glass through the onboarding (it stays solid, as every page)
+      expect(rules(css["onboarding.css"]).filter((r) => r.selector.startsWith("html.glass")).map((r) => r.selector)).toEqual([]);
       expect(decl("onboarding.css", ".onb-top").has("border-bottom")).toBe(false);
     });
-    it("one island that fills the window under the top row, its fill and island-radius, with one 560 column in the middle", () => {
-      expect(decl("onboarding.css", ".onb").get("--onb-w")).toMatch(/^min\(calc\(560px \+ 20 \* var\(--ui-grow, 0px\)\),/);
+    it("the step fills the window under the top row on bg, square, with one 560 column in the middle", () => {
+      expect(decl("onboarding.css", ".onb").get("--onb-w")).toBe("min(calc(560px + 20 * var(--ui-grow, 0px)), calc(100vw - 48px))");
       const island = decl("onboarding.css", ".onb-island");
-      expect([island.get("background"), island.get("border-radius"), island.get("overflow")]).toEqual(["var(--island)", "var(--island-radius)", "hidden"]);
+      expect([island.get("background"), island.get("border-radius"), island.get("overflow")]).toEqual(["var(--bg)", undefined, "hidden"]);
       for (const none of ["width", "box-shadow", "border"]) expect([none, island.has(none)]).toEqual([none, false]);
       const col = decl("onboarding.css", ".onb-col");
       expect([col.get("width"), col.get("margin")]).toEqual(["var(--onb-w)", "0 auto"]);

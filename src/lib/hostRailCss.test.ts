@@ -34,11 +34,12 @@ describe("the rail's CSS is gone (HT-43)", () => {
       expect(code).not.toMatch(new RegExp(`${sel.replace(".", "\\.")}(?![\\w-])`));
     });
 
-  it("the window's grid has no rail column, open or closed, and the closed sidebar's toolbar is where it was without the rail", () => {
+  it("the window's grid has no rail column, open or closed, and the closed sidebar's toolbar sits 12px from the window's edge (HT-38)", () => {
     expect(decl(css.app, ".app.has-rail")).toBeNull();
     expect(decl(css.app, ".app.has-rail.side-closed")).toBeNull();
     expect(decl(css.app, ".app.has-rail .side-tools")).toBeNull();
-    expect(decl(css.app, ".side-tools")?.get("left")).toBe("var(--island-gap)");
+    // HT-38 (the flat window) put it 12px from the window's left edge; sidebarClosedCss.test.ts has the rest of its place
+    expect(decl(css.app, ".side-tools")?.get("left")).toBe("12px");
   });
 });
 

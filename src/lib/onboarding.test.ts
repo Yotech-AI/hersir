@@ -53,6 +53,16 @@ describe("the coding CLIs found", () => {
     expect(clisToSave([CLAUDE, status(cli("c9", "codex", "codex", "/bin/codex"))], [CODEX])).toBeNull();
   });
 
+  it("keeps an account that is the command you type when it saves the list again, and lists it when it started (HT-15)", () => {
+    const typed: Cli = { ...cli("c5", "Claude 2", "claude_code", "claude2"), shell: true };
+    const old: Cli = { ...cli("c6", "Claude Code (2nd account)", "claude_code", "claude"), env: ["CLAUDE_CONFIG_DIR=~/.claude-2"] };
+    expect(clisToSave([CLAUDE, status(typed, null), status(old)], [CODEX])).toEqual([typed, old, CODEX]);
+    // listed when its try started (it has no program path), left out when it didn't
+    const started = { ...status(typed, null), version: "2.1.341 (Claude Code)" };
+    const failed = { ...status({ ...typed, id: "c7", name: "Claude 3", command: "claude3" }, null), problem: "`claude3` didn't start: not found" };
+    expect(cliRows([CLAUDE, started, failed], []).map((r) => [r.cli.name, r.cli.shell ?? false])).toEqual([["Claude Code", false], ["Claude 2", true]]);
+  });
+
   it("the agents get Claude Code when it is found, else the first one found, once it is saved", () => {
     const saved = (c: Cli) => status({ ...c, id: `cli-${c.name}` });
     expect(agentsCli(cliRows([CLAUDE, saved(CODEX)], []))).toBe("claude_code");
