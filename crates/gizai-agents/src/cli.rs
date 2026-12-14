@@ -524,13 +524,24 @@ pub fn claude_code_line(servers: &[String]) -> String {
     serde_json::json!({"type": "gizai_mcp", "claude_code_signs_in": servers}).to_string()
 }
 
-fn claude_code_of(line: &str) -> Option<Vec<String>> {
+/// HT-19: a line of Gizai's own at the top of a Claude Code card run's log: the run went on your CLI's own setup
+/// (`Parser::own_setup`), so a finished run's notes read as the live run's did. The Run panel doesn't show it.
+pub fn own_setup_line() -> String {
+    serde_json::json!({"type": "gizai_mcp", "own_setup": true}).to_string()
+}
+
+/// A `gizai_mcp` line (`claude_code_line`, `own_setup_line`): the MCP servers Claude Code signs in to, when it names
+/// them, and whether the run went on your own setup.
+fn gizai_mcp_of(line: &str) -> Option<(Option<Vec<String>>, bool)> {
     if !line.contains("\"gizai_mcp\"") {
         return None;
     }
     let v: Value = serde_json::from_str(line.trim()).ok()?;
-    (v.get("type")?.as_str()? == "gizai_mcp").then(|| v.get("claude_code_signs_in").and_then(Value::as_array).into_iter().flatten()
-        .filter_map(|n| n.as_str().map(str::to_string)).collect())
+    (v.get("type")?.as_str()? == "gizai_mcp").then(|| (
+        v.get("claude_code_signs_in").and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|n| n.as_str().map(str::to_string)).collect()),
+        v.get("own_setup").and_then(Value::as_bool).unwrap_or(false),
+    ))
 }
 
 /// A finished run's log → its events. A log without a header is Claude Code's.
@@ -543,8 +554,13 @@ pub fn parse_log(text: &str) -> Vec<RunEvent> {
     let mut p = Parser::new(kind);
     let mut out: Vec<RunEvent> = vec![];
     for l in lines {
-        if let Some(servers) = claude_code_of(l) {
-            p.claude_code_signs_in(servers);
+        if let Some((servers, own_setup)) = gizai_mcp_of(l) {
+            if let Some(servers) = servers {
+                p.claude_code_signs_in(servers);
+            }
+            if own_setup {
+                p.own_setup();
+            }
             continue;
         }
         match note_of(l) {

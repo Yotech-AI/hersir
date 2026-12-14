@@ -1638,9 +1638,11 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         exec.env.extend(s.env.iter().cloned());
     }
     // The log says which CLI wrote it, so it can be read again after the run (Claude Code's needs no header), then Gizai's
-    // notes.
+    // notes. HT-19: after them, a Claude Code run's log says it went on your own setup, so a finished run's notes on its
+    // MCP servers read as the live run's (`agent_cli::own_setup_line`).
     let head: String = (spec.kind != Kind::ClaudeCode).then(|| agent_cli::log_header(spec.kind)).into_iter()
         .chain(notes.iter().map(|n| agent_cli::note_line(n)))
+        .chain((spec.kind == Kind::ClaudeCode).then(agent_cli::own_setup_line))
         .map(|l| format!("{l}\n")).collect();
     let drop_config = || for p in mcp_config.iter().chain(&gemini_settings) { let _ = std::fs::remove_file(p); };
     if !head.is_empty() {
