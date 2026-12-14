@@ -6,6 +6,7 @@
 // HT-19 QA: Tools per agent says, word for word, that a Claude Code card's run goes on your CLI's own setup: the settings
 // it loads, where its permission mode comes from, the linked folder's local settings in the worktree, the question in the
 // chat, and that QA needs `gh pr view` and `gh pr list` allowed in your CLI, or it asks. The words match what Hersir does.
+// HT-46 QA: the section's last line says the Chief hands a project's work to its Coordinator, which plans it as cards.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +35,7 @@ So the Chief may now use what your Claude Code allows, like web search or a tool
 
 A line stays in the chat, such as "You allowed the Chief to run \`npm test\`". A question nobody answers is denied a minute before the answer's time limit, "No answer in time", so the answer can still end. A board check and a look at an agent's question have nobody watching: what they ask is denied at once, and their summary says so.
 
-Its prompt still leaves building to the agents: the Chief plans work as cards and doesn't write code itself, and neither does a Coordinator.
+Its prompt still leaves building to the agents: the Chief hands a project's work to its Coordinator, which plans it as cards and doesn't write code itself ([The Coordinators](#the-coordinators)).
 `;
 
 /** The headings of a Markdown doc as GitHub makes their anchors. */
