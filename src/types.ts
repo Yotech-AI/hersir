@@ -167,15 +167,20 @@ export type CliKind = "claude_code" | "codex" | "gemini" | "other";
 export type Cli = {
   /** Empty for a new one: saving gives it an id. */
   id: string; name: string; kind: CliKind;
-  /** The program: a path or a name on your login shell's PATH. */
+  /** The program: a path or a name on your login shell's PATH. With `shell`: the command you type (`claude2`). */
   command: string;
-  /** NAME=value lines, e.g. CLAUDE_CONFIG_DIR=~/.claude-2. */
+  /** NAME=value lines, e.g. CLAUDE_CONFIG_DIR=~/.claude-2: an account set up before HT-15 keeps them, read only. */
   env: string[];
   /** Other only: the arguments, with {prompt} and {model}. */
   args: string;
+  /** HT-15: `command` is what you type in a terminal (an alias, a function or a script), started through your own shell
+   *  and tried once before it is saved. Absent or false: a program, started directly. */
+  shell?: boolean;
 };
-/** A CLI and the program that would run; `problem` when it isn't found. */
-export type CliStatus = Cli & { path?: string | null; problem?: string | null };
+/** A CLI and the program that would run; `problem` when it isn't found, or (HT-15) what the shell said when the command
+ *  you type didn't start. `version`: what that command printed for --version. `chief`: the chat with the Chief runs on
+ *  it; `agents`: the other agents on it, by name. */
+export type CliStatus = Cli & { path?: string | null; problem?: string | null; version?: string | null; chief?: boolean; agents?: string[] };
 /** A model Claude Code offers (its /model list). */
 export type ModelOption = { value: string; resolvedModel?: string | null; displayName: string; description: string; supportsEffort: boolean; effortLevels: string[] };
 export type Wakeup = "manual" | "on_assign" | "heartbeat";

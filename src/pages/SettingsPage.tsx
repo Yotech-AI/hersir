@@ -154,7 +154,7 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
             <Field label="Claude Code" htmlFor="s-bin" hint="Its program. Detect looks in your shell and the usual install folders.">
               <div className="input-group"><input id="s-bin" className="input mono" value={s.claudeBin ?? ""} onChange={(e) => setS({ ...s, claudeBin: e.target.value })} placeholder="/home/you/.local/bin/claude" />
                 <button className="btn" onClick={detect} disabled={detecting}>{detecting ? "Looking…" : "Detect"}</button></div></Field>
-            <Field label="More CLIs" wide hint="Saved as soon as you add, change or remove one."><CliSettings /></Field>
+            <Field label="Accounts" wide hint="Add an account to run work on a second sign-in of the same CLI."><CliSettings /></Field>
           </FormSection>
           <FormSection title="Runs" text="A run stops at the first of these limits; its agent knows them in advance.">
             <Field label="Runs at once" htmlFor="s-max" hint="All agents together, 1 to 20; each agent also has its own cards at once"
