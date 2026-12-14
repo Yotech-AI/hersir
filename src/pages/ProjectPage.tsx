@@ -8,6 +8,7 @@ import { pickTeam } from "../lib/team";
 import { linkLabel } from "../lib/provider";
 import { relTime } from "../lib/format";
 import { useDrawer } from "../lib/drawers";
+import { ASK_CHIEF_FOR_CARD, askChiefForCard } from "../lib/askChief";
 import { FileDrop } from "../components/FileDrop";
 import { MarkdownView } from "../components/MarkdownView";
 import { ProjectTime } from "../components/ProjectTime";
@@ -58,8 +59,9 @@ export function ProjectPage({ id, view = "overview" }: { id: string; view?: Proj
                 {several && p.teamName && <> · <a href={href({ page: "team" })} title="Its cards are on this team's board" style={{ color: "inherit" }}
                   onClick={() => { if (p.teamId) pickTeam(p.teamId); }}>{p.teamName}</a></>}</p></div>
             <div className="actions">
+              {/* HT-14: no New task; the Chief makes the card, with this project named in the chat's text box */}
+              <button type="button" className="link" onClick={() => askChiefForCard(p.key)}>{ASK_CHIEF_FOR_CARD}</button>
               <a className="btn" href={tasksOf} onClick={showTasks}><ListTodo className="icon" />Open tasks</a>
-              <button className="btn" onClick={() => open({ kind: "task", projectId: p.id })}><Plus className="icon" />New task</button>
               <button className="btn" onClick={() => open({ kind: "project", id: p.id })}><Pencil className="icon" />Edit</button>
             </div>
           </div>
@@ -79,7 +81,7 @@ export function ProjectPage({ id, view = "overview" }: { id: string; view?: Proj
             <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
               <section><div className="section-head"><h3>Tasks</h3><a className="link" href={tasksOf} onClick={showTasks}>Open tasks</a></div>
                 <div className="panel" style={{ padding: 16 }}>
-                  {total === 0 ? <span className="faint">No tasks yet. Press N to add one.</span> : <>
+                  {total === 0 ? <span className="faint">No tasks yet.</span> : <>
                     <div className="t-metric">{p.doneTasks} / {total}</div><div className="faint" style={{ fontSize: "var(--fs-sm)" }}>tasks done · {p.openTasks} open</div>
                     <div style={{ height: 6, borderRadius: 3, background: "var(--line)", marginTop: 10, overflow: "hidden" }}><div style={{ height: "100%", width: `${(100 * p.doneTasks) / total}%`, background: "var(--success)" }} /></div></>}
                 </div></section>

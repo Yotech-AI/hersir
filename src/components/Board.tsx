@@ -22,7 +22,7 @@ import { pullBadge, pullLabel } from "../lib/pulls";
 import { PriorityIcon, StatusIcon } from "./StatusIcon";
 import { Avatar } from "./Avatar";
 import { byHandTip } from "../lib/hand";
-import { Archive, ChevronsRight, Hourglass, Keyboard, MessagesSquare, Plus, X } from "lucide-react";
+import { Archive, ChevronsRight, Hourglass, Keyboard, MessagesSquare, X } from "lucide-react";
 import { Popover } from "./Popover";
 import { askArchiveAll, askMoveAll } from "../lib/bulk";
 import { BoardShotSign } from "./screenshots/ShotSign";
@@ -141,12 +141,12 @@ function MoveAll({ state, target, cards, onGo }: { state: WorkflowState; target?
   );
 }
 
-function Column({ state, ids, byId, rail, onToggleRail, onOpen, onAdd, onArchive, working, members, shots, titleOf, compact, marked,
+function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, working, members, shots, titleOf, compact, marked,
   target, onMoveMany, onArchiveMany, picked, onPick, onClear }: {
   state: WorkflowState; ids: string[]; byId: Map<string, Task>; rail: boolean; working: Map<string, string>; members?: Member[]; shots?: Map<string, number>;
   /** A card's title by its identifier, for the "Waits for" tooltips (GA-228). */
   titleOf: (identifier: string) => string | undefined;
-  onToggleRail: (id: string) => void; onOpen: (id: string, e?: OpenEvent) => void; onAdd?: (stateId: string) => void; onArchive?: (task: Task) => void;
+  onToggleRail: (id: string) => void; onOpen: (id: string, e?: OpenEvent) => void; onArchive?: (task: Task) => void;
   compact?: boolean; marked?: ReadonlySet<string>;
   /** GA-306: where Deploy's Move all and Move to go (its next column, or the team's first Done). */
   target?: WorkflowState;
@@ -190,7 +190,6 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onAdd, onArchive
               <MoveAll state={state} target={state.category === "deploy" ? target : undefined} cards={cardsOf(ids)} onGo={() => { bulk(cardsOf(ids)); onClear(); }} />
             )}
             {RAIL_CATEGORIES.has(state.category) && <button className="btn ghost sm" onClick={() => onToggleRail(state.id)}>Collapse</button>}
-            {onAdd && <button className="btn ghost sm icon-only" aria-label={`New task in ${state.name}`} title={`New task in ${state.name}`} onClick={(e) => { e.stopPropagation(); onAdd(state.id); }}><Plus className="icon" /></button>}
           </>)}
         </span>
       </div>
@@ -214,7 +213,7 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onAdd, onArchive
   );
 }
 
-export function Board({ tasks, states, onMove, onOpen, onAdd, onArchive, onMoveMany, onArchiveMany, working = new Map(), members, shots, compact, marked,
+export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, onArchiveMany, working = new Map(), members, shots, compact, marked,
   readOnly }: {
   tasks: Task[]; states: WorkflowState[];
   /** GA-343 (the board view in Claude Desktop's chat): no card can be dragged. */
@@ -228,7 +227,6 @@ export function Board({ tasks, states, onMove, onOpen, onAdd, onArchive, onMoveM
   onMove: (taskId: string, stateId: string, sortKey: string) => void;
   /** A click or Enter on a card; `e` says whether Ctrl (Cmd on macOS) was down. */
   onOpen: (taskId: string, e?: OpenEvent) => void;
-  onAdd?: (stateId: string) => void;
   /** The Chat's Board tab (GA-298): compact columns and cards. */
   compact?: boolean;
   /** The cards marked as the chat's, by their ids (GA-259). */
@@ -379,7 +377,7 @@ export function Board({ tasks, states, onMove, onOpen, onAdd, onArchive, onMoveM
       onDragEnd={onDragEnd}>
       <div className={compact ? "board compact" : "board"}>
         {states.map((s) => (
-          <Column key={s.id} state={s} ids={cols[s.id] ?? []} byId={byId} rail={isRail(s.id)} onToggleRail={toggleRail} onOpen={onOpen} onAdd={onAdd} onArchive={onArchive} working={working} members={members} shots={shots} titleOf={titleOf}
+          <Column key={s.id} state={s} ids={cols[s.id] ?? []} byId={byId} rail={isRail(s.id)} onToggleRail={toggleRail} onOpen={onOpen} onArchive={onArchive} working={working} members={members} shots={shots} titleOf={titleOf}
             compact={compact} marked={marked} target={targetOf(s)} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany}
             picked={sel?.col === s.id ? sel.ids : null} onPick={pick} onClear={clearSel} />
         ))}

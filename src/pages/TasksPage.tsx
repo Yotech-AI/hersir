@@ -1,7 +1,8 @@
 // Tasks: Paperclip-style list grouped by column, or the board. View options are remembered on this device.
-// HT-31: under the board and the list, the chat's text box (components/BoardAsk.tsx).
+// HT-31: under the board and the list, the chat's text box (components/BoardAsk.tsx). HT-14: no New task; the toolbar's
+// first line, Ask the Chief for a card, opens the chat with the page's project named (lib/askChief.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpDown, Check, Columns3, Layers, List, ListFilter, Plus, Trash2, X } from "lucide-react";
+import { ArrowUpDown, Check, Columns3, Layers, List, ListFilter, Trash2, X } from "lucide-react";
 import { getTeam, listProjects, listTasks, listTeams, listUsers, moveTask, restoreTask, archiveTask, moveTasks, archiveTasks, restoreTasks } from "../api";
 import { archivedText, movedText, skippedIds, skippedNote, toBottom } from "../lib/bulk";
 import { go, href } from "../router";
@@ -10,6 +11,7 @@ import { cardsOfTeam, shownTeam, teamOfProject, useCurrentTeam } from "../lib/te
 import { useLiveRuns } from "../lib/useLiveRuns";
 import { modKey } from "../lib/keys";
 import { useFold } from "../lib/useFold";
+import { ASK_CHIEF_FOR_CARD, askChiefForCard } from "../lib/askChief";
 import type { Team } from "../types";
 import { filterCount, filterTasks, groupTasks, sortTasks, type Filter, type GroupBy, type SortBy } from "../lib/taskView";
 import type { Task } from "../types";
@@ -75,7 +77,7 @@ const SORTS: [SortBy, string][] =[["updated", "Last updated"], ["priority", "Pri
 const GROUPS: [GroupBy, string][] = [["status", "Column"], ["assignee", "Assignee"], ["project", "Project"], ["priority", "Priority"], ["none", "No grouping"]];
 
 /** `project`: the project whose tasks show, from the address (#/tasks/project/<id>, GA-372); none, every project's. */
-export function TasksPage({ initialView, onNewTask, project: projectId }: { initialView?: View; onNewTask: (stateId?: string) => void; project?: string }) {
+export function TasksPage({ initialView, project: projectId }: { initialView?: View; project?: string }) {
   // the page shown, so a project picked in Filters stays on it: the board or the list
   const here = initialView === "board" ? "board" : "tasks";
   // The board is the default view (2026-10-07); the key changed so an earlier "list" choice doesn't hide that.
@@ -247,8 +249,8 @@ export function TasksPage({ initialView, onNewTask, project: projectId }: { init
     if (filter.projectId && firstTeam && teamOfProject(filter.projectId, projects ?? [], firstTeam) !== id) setFilter({ ...filter, projectId: null });
   };
   // GA-300: in a narrow island (900px wide) the toolbar folds so nothing on it is cut off: first Filters, Sort and Group
-  // become icon buttons, their names in their tooltips (Filters keeps its count); then New task too, and the search and
-  // the team box give up width. The CSS for each level is under .island-toolbar[data-fold] in app.css.
+  // become icon buttons, their names in their tooltips (Filters keeps its count); then the search and the team box give
+  // up width. The CSS for each level is under .island-toolbar[data-fold] in app.css.
   const barRef = useRef<HTMLDivElement>(null);
   // what the toolbar holds: the Team box is as wide as its longest team name
   const teamBox = several && team ? (teams ?? []).map((t) => t.name).join("/") : "";
@@ -267,7 +269,7 @@ export function TasksPage({ initialView, onNewTask, project: projectId }: { init
       </div>
       {/* the view toolbar is the page island's header (GA-293, design/islands: Tasks as a board; GA-294, design/islands-pages) */}
       <div className="toolbar island-bar island-toolbar" ref={barRef} data-fold={fold || undefined}>
-        <button className="btn fold-2" title={fold >= 2 ? "New task (N)" : undefined} onClick={() => onNewTask()}><Plus className="icon" />New task</button>
+        <button type="button" className="link ask-chief" onClick={() => askChiefForCard(project?.key)}>{ASK_CHIEF_FOR_CARD}</button>
         <input className="input search-input" type="search" aria-label="Search tasks" placeholder="Search ID or title" value={filter.text ?? ""} onChange={(e) => setFilter({ ...filter, text: e.target.value })} />
         {several && team && <select className="chip" aria-label="Team" title="The team whose board shows" value={team.id} onChange={(e) => onTeam(e.target.value)}>
           {(teams ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -306,15 +308,15 @@ export function TasksPage({ initialView, onNewTask, project: projectId }: { init
       </div>
       {(error || teamErr) && <div className="error-banner">{error ?? teamErr}</div>}
       {noProjects ? (
-        <div className="content"><div className="page-pad"><div className="empty"><b>No projects yet.</b><span>Tasks live in a project. Create one, then press N to add a task.</span><button className="btn primary" onClick={() => go({ page: "projects" })}>Go to Projects</button></div></div></div>
+        <div className="content"><div className="page-pad"><div className="empty"><b>No projects yet.</b><span>Tasks live in a project. Create one, then ask the Chief for a card.</span><button className="btn primary" onClick={() => go({ page: "projects" })}>Go to Projects</button></div></div></div>
       ) : !team || !fetched ? null : view === "list" ? (
         <div className="content">
-          <TaskList key={group} groups={groups} showHeads={group !== "none"} live={working} onAdd={group === "status" ? (key) => onNewTask(key) : undefined}
-            empty={<div className="empty"><b>No tasks here.</b><span>{nFilters ? "Nothing matches these filters." : "Press N to add one."}</span></div>} />
+          <TaskList key={group} groups={groups} showHeads={group !== "none"} live={working}
+            empty={<div className="empty"><b>No tasks here.</b><span>{nFilters ? "Nothing matches these filters." : "Ask the Chief for a card."}</span></div>} />
         </div>
       ) : (
         <div className="board-wrap with-ask">
-          {states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={openCard} onAdd={(sid) => onNewTask(sid)}
+          {states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={openCard}
             onArchive={onArchive} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany} working={working} members={members} shots={shots} />}
         </div>
       )}

@@ -1,4 +1,4 @@
-// "New label…" at the end of a label picker (Properties, the New task drawer): type a name and Enter creates the label,
+// "New label…" at the end of a label picker (a card's Properties): type a name and Enter creates the label,
 // with the first palette colour no label has yet, and hands it over so the card gets it. A name in use is refused with
 // the backend's reason.
 import { useState } from "react";

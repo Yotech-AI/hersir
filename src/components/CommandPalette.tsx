@@ -96,7 +96,7 @@ function showMessage(id: string, threadId: string | null, earlier: boolean) {
   showMessageAgain(id);
 }
 
-export function CommandPalette({ open, onClose, onNewTask }: { open: boolean; onClose: () => void; onNewTask: () => void }) {
+export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<PaletteItem[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -118,7 +118,6 @@ export function CommandPalette({ open, onClose, onNewTask }: { open: boolean; on
     Promise.all([listTasks({ openOnly: false }), listProjects(), listClients(), memoryNotes().catch(() => [])]).then(([t, p, c, n]) => {
       setProjects(p);
       setItems([
-        { kind: "action", id: "new-task", label: "New task", hint: "N" },
         { kind: "action", id: "chat", label: "Chat with the Chief", hint: "chat" },
         ...t.map((x) => ({ kind: "task" as const, id: x.id, label: x.title, hint: x.identifier })),
         ...p.map((x) => ({ kind: "project" as const, id: x.id, label: x.name, hint: `${x.number} ${x.key}` })),
@@ -176,8 +175,8 @@ export function CommandPalette({ open, onClose, onNewTask }: { open: boolean; on
     onClose();
     if (row.kind === "item") {
       const it = row.item;
-      if (it.kind === "action" && it.id === "chat") go({ page: "chat" });
-      else if (it.kind === "action") onNewTask();
+      // HT-14: the one action left is the chat; New task is gone (the Chief makes cards)
+      if (it.kind === "action") go({ page: "chat" });
       else if (it.kind === "note") go({ page: "memory", id: it.id });
       else go({ page: it.kind, id: it.id });
       return;

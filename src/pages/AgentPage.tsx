@@ -1,6 +1,6 @@
 // An agent's page (Paperclip's agent page): who it is, what it is doing, how its runs went, and its settings.
 import { useState } from "react";
-import { Check, CircleAlert, MessagesSquare, NotebookText, Pause, Pencil, Play, Plus, X } from "lucide-react";
+import { Check, CircleAlert, MessagesSquare, NotebookText, Pause, Pencil, Play, X } from "lucide-react";
 import { agentNextTask, agentNotes, agentRuns, agentStats, getAgent, getTeam, listTasks, setAgentStatus, startRun } from "../api";
 import { href } from "../router";
 import { useData } from "../lib/useData";
@@ -97,7 +97,6 @@ export function AgentPage({ id }: { id: string }) {
             <div className="actions">
               {agent.chatEnabled && <a className="btn" href={href({ page: "chat" })}><MessagesSquare className="icon" />Open chat</a>}
               {notes && <a className="btn" href={href({ page: "memory", scope: notes.path.startsWith("Agents/") ? id : undefined, id: notes.id })} title={`Memory: ${notes.path}`}><NotebookText className="icon" />Notes</a>}
-              <button className="btn" onClick={() => open({ kind: "task", assigneeId: id })}><Plus className="icon" />Assign task</button>
               <BusyButton className="btn" pending={pending} name="run" busyLabel="Starting…" icon={<Play className="icon" />} onClick={runNext} disabled={state !== "idle"}>Run</BusyButton>
               <button className="btn" onClick={() => setAgentStatus(id, agent.status === "active" ? "paused" : "active").catch((e) => setMsg(String(e)))}>
                 {agent.status === "active" ? <><Pause className="icon" />Pause</> : <><Play className="icon" />Resume</>}</button>
