@@ -1,10 +1,12 @@
 // GA-178 QA: what is on screen while a page's code loads the first time. React itself renders App here (react-dom/client,
 // so React.lazy, Suspense and useRoute's transition really run) into a small stand-in DOM, as StreamParses.test.tsx does:
-// there is no DOM library in the project. Every page but TasksPage is a fake whose code arrives only when the test lets
-// it (its vi.mock factory waits), so a test sees the screen in between. A page opened from another page leaves that page
-// and the sidebar as they are until the new page draws: no empty page area flashes. At start, a deep link to a page leaves
-// the page area empty (no spinner) until its code arrives. Ctrl+K and N work while a page loads. The api, the sidebar, the
-// palette, the drawers and the self-test are fakes; the fake self-test notes when it is loaded.
+// there is no DOM library in the project. Every page but ChatPage is a fake whose code arrives only when the test lets
+// it (its vi.mock factory waits), so a test sees the screen in between. HT-35: Hersir opens on the chat (ChatPage is in
+// the start, there at once); the board and the Inbox (TasksPage) load like every other page. A page opened from another
+// page leaves that page and the sidebar as they are until the new page draws: no empty page area flashes. At start, a
+// deep link to a page leaves the page area empty (no spinner) until its code arrives. Ctrl+K and N work while a page
+// loads. The api, the sidebar, the palette, the drawers and the self-test are fakes; the fake self-test notes when it is
+// loaded. A page's code, once there, stays for the rest of this file, as in the app: the tests run in this order.
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -154,8 +156,16 @@ vi.mock("./components/CommandPalette", async () => {
   return { CommandPalette: ({ open }: { open: boolean }) => (open ? createElement("div", { className: "palette" }, "palette") : null) };
 });
 vi.mock("./components/CloseGuard", () => ({ CloseGuard: () => null }));
-// the board and the Inbox: in the start, there at once
+// HT-35: the chat is in the start, there at once; it shows its id, or that it is the archive (#/chats)
+vi.mock("./pages/ChatPage", async () => {
+  const { createElement } = await import("react");
+  return { ChatPage: (p: { id?: string; archive?: boolean }) =>
+    createElement("section", { className: "page" }, ["ChatPage", p.id, p.archive ? "archive" : ""].filter(Boolean).join(" ")) };
+});
+// the board and the Inbox: lazy now (HT-35), their code there when the test lets it
 vi.mock("./pages/TasksPage", async () => {
+  h.loaded.push("TasksPage");
+  await h.gate("TasksPage").promise;
   const { createElement } = await import("react");
   return { TasksPage: (p: { inboxFor?: string; initialView?: string }) =>
     createElement("section", { className: "page" }, p.inboxFor !== undefined ? "Inbox" : `TasksPage ${p.initialView ?? ""}`.trim()) };
@@ -171,7 +181,6 @@ vi.mock("./pages/DocPage", () => h.page("DocPage"));
 vi.mock("./pages/TeamPage", () => h.page("TeamPage"));
 vi.mock("./pages/SettingsPage", () => h.page("SettingsPage"));
 vi.mock("./pages/AgentPage", () => h.page("AgentPage"));
-vi.mock("./pages/ChatPage", () => h.page("ChatPage"));
 vi.mock("./pages/UsagePage", () => h.page("UsagePage"));
 vi.mock("./pages/MemoryPage", () => h.page("MemoryPage"));
 vi.mock("./pages/EditorPage", () => h.page("EditorPage"));
@@ -241,45 +250,65 @@ afterEach(async () => {
   h.loaded.length = 0;
 });
 
-describe("opening a page the first time (GA-178)", () => {
-  it("a normal start on the board shows the board at once, and loads no other page and no self-test", async () => {
-    await start("#/board");
-    expect(shown()).toBe("TasksPage board");
-    expect(sidebar()).toBe("at board");
+describe("opening a page the first time (GA-178, HT-35)", () => {
+  // HT-35: Hersir starts with an empty address, so it opens on the chat; #/ and an address that isn't a page are the chat too
+  it.each([[""], ["#/"], ["#/nothing-here"]])("a start at %j shows the chat at once, and loads no other page and no self-test", async (at) => {
+    await start(at);
+    expect(shown()).toBe("ChatPage");
+    expect(sidebar()).toBe("at chat");
     expect(h.loaded).toEqual([]);
   });
 
-  it("the Inbox, a start's other page, shows at once too", async () => {
-    await start("#/inbox");
-    expect(shown()).toBe("Inbox");
-    expect(h.loaded).toEqual([]);
-  });
-
-  it("keeps the board and the sidebar as they are while a page's code loads, then shows the page", async () => {
-    await start("#/board");
-    await go("#/chat/c1", asked("ChatPage"));
-    // the chat's code was asked for, and until it is there the board stays: no empty page area
-    expect(h.loaded).toEqual(["ChatPage"]);
-    expect(shown()).toBe("TasksPage board");
-    expect(sidebar()).toBe("at board");
-
-    await arrive("ChatPage", showing("ChatPage c1"));
+  it("a start at a chat's own address (a reload on it) shows that chat at once", async () => {
+    await start("#/chat/c1");
     expect(shown()).toBe("ChatPage c1");
     expect(sidebar()).toBe("at chat");
+    expect(h.loaded).toEqual([]);
+  });
+
+  // HT-35: the sidebar's Tasks item (and the closed sidebar's toolbar) set #/tasks or #/board, as a link does
+  it("keeps the chat and the sidebar as they are while the board's code loads, then shows the board", async () => {
+    await start("");
+    await go("#/board", asked("TasksPage"));
+    // the board's code was asked for, and until it is there the chat stays: no empty page area
+    expect(h.loaded).toEqual(["TasksPage"]);
+    expect(shown()).toBe("ChatPage");
+    expect(sidebar()).toBe("at chat");
+
+    await arrive("TasksPage", showing("TasksPage board"));
+    expect(shown()).toBe("TasksPage board");
+    expect(sidebar()).toBe("at board");
   });
 
   it("opens a page whose code has loaded at once, the next time and with other props", async () => {
-    await start("#/board");
+    await start("");
+    await go("#/tasks", showing("TasksPage"));
+    expect(shown()).toBe("TasksPage");
+    expect(sidebar()).toBe("at tasks");
+    await go("#/inbox", showing("Inbox"));
+    expect(shown()).toBe("Inbox");
     await go("#/chat/c2", showing("ChatPage c2"));
     expect(shown()).toBe("ChatPage c2");
     await go("#/chats", showing("ChatPage archive"));
     expect(shown()).toBe("ChatPage archive");
     await go("#/board", showing("TasksPage board"));
     expect(shown()).toBe("TasksPage board");
+    // an address that isn't a page, set while Hersir runs, shows the chat too
+    await go("#/nothing-here", showing("ChatPage"));
+    expect(shown()).toBe("ChatPage");
+    expect(sidebar()).toBe("at chat");
     expect(h.loaded).toEqual([]);
   });
 
-  // GA-389: #/usage, its page before, opens the Settings window over Tasks now (below); a project's Docs page is a page
+  // a reload keeps its address: Hersir started at #/board, #/tasks or #/inbox shows that page once its code is there
+  it.each([["#/board", "TasksPage board", "board"], ["#/tasks", "TasksPage", "tasks"], ["#/inbox", "Inbox", "inbox"]])("a start at %s shows %j, not the chat", async (at, text, page) => {
+    await start(at, {}, showing(text));
+    expect(shown()).toBe(text);
+    expect(sidebar()).toBe(`at ${page}`);
+    expect(hash).toBe(at);
+  });
+
+  // GA-389: #/usage, its page before, opens the Settings window over the chat now (below); a project's Docs page is a page
   it("at start, a deep link to a page leaves the page area empty, with no spinner, until its code arrives", async () => {
     await start("#/devdocs/p1", {}, asked("DocsPage"));
     expect(h.loaded).toEqual(["DocsPage"]);
@@ -290,10 +319,11 @@ describe("opening a page the first time (GA-178)", () => {
     expect(shown()).toBe("DocsPage p1");
   });
 
-  it("a start route (GIZAI_ROUTE, scripts' deep links) keeps the Inbox until the page's code is there, and loads no self-test", async () => {
-    await start("#/inbox", { start_route: "memory/shared" }, asked("MemoryPage"));
+  // HT-35: Hersir starts with an empty address (the chat); HERSIR_ROUTE still decides the first page
+  it("a start route (HERSIR_ROUTE, scripts' deep links) keeps the chat until the page's code is there, and loads no self-test", async () => {
+    await start("", { start_route: "memory/shared" }, asked("MemoryPage"));
     expect(h.loaded).toEqual(["MemoryPage"]);
-    expect(shown()).toBe("Inbox");
+    expect(shown()).toBe("ChatPage");
 
     await arrive("MemoryPage", showing("MemoryPage"));
     expect(shown()).toBe("MemoryPage");
@@ -301,10 +331,17 @@ describe("opening a page the first time (GA-178)", () => {
     expect(h.loaded).not.toContain("selftest");
   });
 
+  it("a start route to the board (HERSIR_ROUTE=board) shows the board, the code already there", async () => {
+    await start("", { start_route: "board" }, showing("TasksPage board"));
+    expect(hash).toBe("#/board");
+    expect(shown()).toBe("TasksPage board");
+    expect(sidebar()).toBe("at board");
+  });
+
   // GA-389: Settings, this test's page before, is in the Settings window now: its item's code loads in the window, over the
   // board, and N doesn't open New task while the window is open (the window's own tests are below)
   it("Ctrl+K works while the Settings window's item loads, N doesn't open New task while the window is open, and the item shows in it when it arrives", async () => {
-    await start("#/board");
+    await start("#/board", {}, showing("TasksPage board"));
     await go("#/settings/appearance", asked("SettingsPage"));
     expect(shown()).toBe("TasksPage board");
     expect(byClass("sw")).toHaveLength(1);
@@ -327,8 +364,8 @@ describe("opening a page the first time (GA-178)", () => {
     expect(byClass("palette")).toHaveLength(1);
   });
 
-  // from the board to each other page in turn, as a person clicks through the sidebar and a card: each page's first open
-  // leaves the page before it on screen, a page already loaded (the task's Changes) opens at once
+  // from the chat (HT-35; the board before) to each other page in turn, as a person clicks through the sidebar and a card:
+  // each page's first open leaves the page before it on screen, a page already loaded (the task's Changes) opens at once
   const WALK: [string, string, string][] = [
     ["#/team", "TeamPage", "TeamPage"],
     ["#/clients", "ClientsPage", "ClientsPage"],
@@ -345,10 +382,11 @@ describe("opening a page the first time (GA-178)", () => {
     ["#/editor/home/me/site", "", "EditorPage home/me/site"],
     ["#/terminal", "TerminalPage", "TerminalPage"],
     ["#/board", "", "TasksPage board"],
+    ["#/", "", "ChatPage"],
   ];
   it("each other page's first open leaves the page before it on screen until its code arrives", async () => {
-    await start("#/board");
-    let before = "TasksPage board";
+    await start("");
+    let before = "ChatPage";
     for (const [to, page, text] of WALK) {
       await go(to, page ? asked(page) : showing(text));
       if (page) {
@@ -366,7 +404,9 @@ describe("opening a page the first time (GA-178)", () => {
 // GA-389 QA: the Settings window, with React running App. Its addresses (#/settings/<tab>, #/usage/<tab>, #/users) open it
 // over the page you were on, which stays as it was (the page area and the sidebar); Escape goes back to that page, with its
 // address; Ctrl+, opens it at Settings → General; N doesn't open New task while it is open; Hersir started at one of its
-// addresses shows it over Tasks. Its items' code (SettingsPage, UsagePage, UsersPage) is a gated fake, as the pages above.
+// addresses shows it over the chat (HT-35; over Tasks before). Its items' code (SettingsPage, UsagePage, UsersPage) is a
+// gated fake, as the pages above. Close and a click on the dimmed app call the same close as Escape
+// (src/components/SettingsWindow.test.tsx checks they do).
 describe("the Settings window (GA-389)", () => {
   /** Goes to `to`, and lets item `name`'s code arrive if it hasn't yet, until the window shows `text`. */
   async function openAt(to: string, name: string, text: string) {
@@ -461,23 +501,32 @@ describe("the Settings window (GA-389)", () => {
     expect(byClass("sw")).toHaveLength(1);
   });
 
-  it("Hersir started at one of its addresses (GIZAI_ROUTE) shows it over Tasks, and Escape goes to Tasks", async () => {
+  // HT-35: over the chat, and closing it shows the chat (#/chat); over Tasks before
+  it("Hersir started at one of its addresses (HERSIR_ROUTE) shows it over the chat, and Escape goes to the chat", async () => {
     await start("", { start_route: "settings/appearance" }, () => byClass("sw").length > 0);
     await arrive("SettingsPage", () => inWindow().includes("SettingsPage appearance"));
     expect(hash).toBe("#/settings/appearance");
     expect(inWindow()).toContain("SettingsPage appearance");
-    expect(shown()).toBe("TasksPage");
-    expect(sidebar()).toBe("at tasks");
+    expect(shown()).toBe("ChatPage");
+    expect(sidebar()).toBe("at chat");
     await escape(() => byClass("sw").length === 0);
-    expect(hash).toBe("#/tasks");
-    expect(shown()).toBe("TasksPage");
+    expect(hash).toBe("#/chat");
+    expect(shown()).toBe("ChatPage");
+    expect(sidebar()).toBe("at chat");
   });
 
-  it("a deep link to it at start shows it over Tasks too", async () => {
-    await start("#/usage/agents", {}, () => byClass("sw").length > 0);
-    await arrive("UsagePage", () => inWindow().includes("UsagePage agents"));
-    expect(inWindow()).toContain("UsagePage agents");
-    expect(shown()).toBe("TasksPage");
-    expect(sidebar()).toBe("at tasks");
+  it.each([
+    ["#/settings/appearance", "SettingsPage", "SettingsPage appearance"],
+    ["#/usage/agents", "UsagePage", "UsagePage agents"],
+    ["#/users", "UsersPage", "UsersPage"],
+  ])("a deep link to %s at start shows it over the chat too, and Escape goes to the chat", async (at, name, text) => {
+    await start(at, {}, () => byClass("sw").length > 0);
+    await arrive(name, () => inWindow().includes(text));
+    expect(inWindow()).toContain(text);
+    expect(shown()).toBe("ChatPage");
+    expect(sidebar()).toBe("at chat");
+    await escape(() => byClass("sw").length === 0);
+    expect(hash).toBe("#/chat");
+    expect(shown()).toBe("ChatPage");
   });
 });

@@ -63,7 +63,9 @@ export function parseHash(hash: string): Route {
   }
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const page = parts[0] as Page;
-  if (!PAGES.includes(page)) return { page: "tasks" };
+  // HT-35: Hersir opens on the chat. An empty address (how Hersir starts), #/ and an address that isn't a page show the one
+  // chat; #/tasks and #/board are the board.
+  if (!PAGES.includes(page)) return { page: "chat" };
   if (page === "settings") return (SETTINGS_TABS as readonly string[]).includes(parts[1] ?? "") ? { page, id: parts[1] } : { page };
   if (page === "usage") return (USAGE_TABS as readonly string[]).includes(parts[1] ?? "") ? { page, id: parts[1] } : { page };
   if (page === "memory") return memoryRoute(parts.slice(1));
