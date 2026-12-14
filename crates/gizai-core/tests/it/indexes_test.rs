@@ -207,6 +207,12 @@ fn the_board_checks_reads_search_their_indexes() {
         assert!(searches(&p, alias, index), "{name}: {p:?}");
         assert!(scans(&p, tables).is_empty(), "{name}: {p:?}");
     }
+    // HT-47: the Coordinators a card's last change leaves out are found through agent_configs_coordinator, in each lookup
+    for (name, sql) in [("a card's own last change", stamp_own), ("its comments' last change", stamp_comments), ("its runs' last change", stamp_runs)] {
+        let p = plan(&db, &sql.replace("{NOT_LEAD}", not_lead));
+        assert!(searches(&p, "agent_configs", "agent_configs_coordinator"), "{name}: {p:?}");
+        assert!(scans(&p, &["agent_configs"]).is_empty(), "{name}: {p:?}");
+    }
 }
 
 #[test]
