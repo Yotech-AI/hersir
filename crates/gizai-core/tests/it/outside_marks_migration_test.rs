@@ -3,6 +3,8 @@
 //! such tool (not Read, Glob, Grep or one of Hersir's own, as `chat::is_outside_tool` tells them), without a note; a card on
 //! GA-101's hold (needs_decision, "Waiting for your OK: the … put this card here after using …") gets the kind only the user
 //! lifts, and every other hold none. Opening it again changes nothing.
+//! HT-18: no code reads or writes the column any more (a tool from outside Hersir counts per answer), but it stays (A8), with
+//! what 0022 put in it: this reads it straight from the database.
 use std::path::Path;
 
 use gizai_core::chat::{self, NewMessage};
@@ -43,6 +45,11 @@ fn schema(c: &Connection) -> Vec<(String, String, Option<String>)> {
 
 fn version(c: &Connection) -> i64 {
     c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
+}
+
+/// What the column `chat_threads.outside_tool` holds for the chat `id` (HT-18: unread by Hersir, kept, A8).
+fn column_mark(db: &Db, id: &str) -> Option<String> {
+    db.read(|c| Ok(c.query_row("SELECT outside_tool FROM chat_threads WHERE id=?1", [id], |r| r.get::<_, Option<String>>(0))?)).unwrap()
 }
 
 /// The chats, each with the tools its answers used, oldest first, and the mark 0022 gives it.
@@ -139,7 +146,7 @@ fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_hol
     }).unwrap();
     // each chat marked with its first tool from outside Hersir, or not at all, and no note added
     for ((id, (title, _, want)), n) in threads.iter().zip(CHATS).zip(&messages) {
-        assert_eq!(chat::outside_tool(&db, id).unwrap().as_deref(), want, "{title}");
+        assert_eq!(column_mark(&db, id).as_deref(), want, "{title}");
         assert_eq!(chat::messages(&db, id).unwrap().len(), *n, "{title}: no note");
     }
     // GA-101's holds get their kind; every other hold, and a card without one, none; the holds themselves are as they were
@@ -155,16 +162,15 @@ fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_hol
     let old = Connection::open(&snaps[0]).unwrap();
     assert_eq!((version(&old), schema(&old)), (21, schema(&genuine)), "the backup is the schema 21 database");
     drop(old);
-    // a mark stays the first tool, the user's Clear hold takes the kind off with the hold, and opening it again changes nothing
-    assert!(!chat::mark_outside(&db, &threads[0], "WebSearch").unwrap(), "marked already");
-    assert!(chat::mark_outside(&db, &threads[1], "WebSearch").unwrap(), "marked now");
+    // the user's Clear hold takes the kind off with the hold, and opening it again changes nothing (HT-18: the column keeps
+    // what 0022 put in it, as nothing writes it any more)
     tasks::update(&db, &you, &cards[1], TaskPatch { hold: Some(String::new()), ..Default::default() }).unwrap();
     let t = tasks::get(&db, &cards[1]).unwrap();
     assert_eq!((t.hold, t.hold_kind), (None, None));
     drop(db);
     let db = Db::open(&path).unwrap();
     assert_eq!(db.read(|c| Ok(version(c))).unwrap(), 31);
-    assert_eq!(chat::outside_tool(&db, &threads[0]).unwrap().as_deref(), Some("mcp__otus__search"));
-    assert_eq!(chat::outside_tool(&db, &threads[1]).unwrap().as_deref(), Some("WebSearch"));
+    assert_eq!(column_mark(&db, &threads[0]).as_deref(), Some("mcp__otus__search"));
+    assert_eq!(column_mark(&db, &threads[1]), None);
     assert_eq!(std::fs::read_dir(dir.path().join("backups")).unwrap().count(), 1, "no new backup");
 }
