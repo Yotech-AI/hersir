@@ -46,8 +46,9 @@ export async function dragProbe(from = "To do", to = "In progress") {
   if (!card || !target) return { moved: false, error: `no card in ${from} or no ${to} column` };
   // HT-42 QA (Figma hersir-slim, frame 23 Board): the board's controls are in the top bar (the project select, Board | List,
   // .board-tools; no island toolbar of GA-293), and the columns are lanes 12px in from the page's left and 4px under the
-  // top bar: 192 wide at the default size, 8 apart, strip (side) with radius 10 and padding 8, a head 28 high in sentence
-  // case. Checked before the drag; a miss makes the probe fail with what it saw in `island`.
+  // top bar: at least 192 wide at the default size (HT-75: the open columns share the board's width), 8 apart, strip (side)
+  // with radius 10 and padding 8, a head 28 high in sentence case. Checked before the drag; a miss makes the probe fail with
+  // what it saw in `island`.
   const island = (() => {
     const page = document.querySelector(".main > .page-island"), top = document.querySelector(".page-island .topbar.board-top"), cols = [...document.querySelectorAll(".board > .col:not(.rail)")];
     const col = cols[0], head = col?.querySelector(".col-head");
@@ -65,11 +66,42 @@ export async function dragProbe(from = "To do", to = "In progress") {
       col_w: Math.round(c.width * 10) / 10, gap: second ? Math.round((second.left - c.right) * 10) / 10 : null, col_bg: cs.backgroundColor, side, radius: cs.borderTopLeftRadius, pad: cs.paddingTop,
       head_h: Math.round(head.getBoundingClientRect().height * 10) / 10, caps: hs.textTransform, spacing: hs.letterSpacing };
     const ok = !seen.old_toolbar && seen.select && seen.tools && JSON.stringify(seen.views) === JSON.stringify(["Board", "List"]) && Math.abs(seen.first_in - 12) <= 0.6
-      && Math.abs(seen.col_under - 4) <= 0.6 && Math.abs(seen.col_w - 192) <= 0.6 && (seen.gap == null || Math.abs(seen.gap - 8) <= 0.6) && seen.col_bg === seen.side
+      && Math.abs(seen.col_under - 4) <= 0.6 && seen.col_w >= 192 - 0.6 && (seen.gap == null || Math.abs(seen.gap - 8) <= 0.6) && seen.col_bg === seen.side
       && seen.radius === "10px" && seen.pad === "8px" && Math.abs(seen.head_h - 28) <= 0.6 && seen.caps === "none" && (seen.spacing === "normal" || seen.spacing === "0px");
     return { ok, ...seen };
   })();
   if (!island.ok) return { moved: false, error: "the board's lanes and top bar (HT-42)", island };
+  // HT-75 QA: the open columns share the board's width, an equal share each and at least 192 at the default size, and a
+  // folded column stays 40. Where they fit, the last column ends 12px from the board's right edge (its padding) with no
+  // sideways scroll; where they don't, each is 192 and the board scrolls sideways. Measured in the cage's window, then with
+  // the app drawn 3396 wide (the big screen of HT-75, the sidebar open: wider than 192 and fitting) and 900 wide (the
+  // window's least size: 192 and scrolling), then as it was. A miss makes the probe fail with what it saw in `lanes`.
+  const lanes = (() => {
+    const app = document.querySelector<HTMLElement>(".app"), board = document.querySelector<HTMLElement>(".board:not(.compact)");
+    if (!app || !board) return { ok: false, error: `no ${!app ? "app" : "board"}` };
+    const r1 = (n: number) => Math.round(n * 10) / 10;
+    const measure = () => {
+      const all = [...board.querySelectorAll<HTMLElement>(":scope > .col")], b = board.getBoundingClientRect();
+      const open = all.filter((c) => !c.classList.contains("rail")).map((c) => c.getBoundingClientRect().width);
+      const last = all[all.length - 1]?.getBoundingClientRect();
+      return { board: r1(b.width), open: open.length, min: r1(Math.min(...open)), max: r1(Math.max(...open)),
+        rails: all.filter((c) => c.classList.contains("rail")).map((c) => r1(c.getBoundingClientRect().width)),
+        fits: board.scrollWidth <= board.clientWidth + 1, right: last ? r1(b.right - last.right) : null };
+    };
+    type Lanes = ReturnType<typeof measure>;
+    const good = (m: Lanes) => m.open > 0 && m.min >= 192 - 0.6 && m.max - m.min <= 1 && m.rails.every((w) => Math.abs(w - 40) <= 0.6)
+      && (m.fits ? m.right != null && Math.abs(m.right - 12) <= 0.6 : Math.abs(m.max - 192) <= 0.6);
+    const was = app.style.width;
+    const here = measure();
+    app.style.width = "3396px";
+    const big = measure();
+    app.style.width = "900px";
+    const small = measure();
+    app.style.width = was;
+    const ok = good(here) && good(big) && big.fits && big.min > 192 + 0.6 && good(small) && !small.fits;
+    return { ok, here, big, small };
+  })();
+  if (!lanes.ok) return { moved: false, error: "the board's open columns share its width (HT-75)", lanes };
   const identifier = card.dataset.card ?? "";
   const r = card.getBoundingClientRect(), cr = target.getBoundingClientRect();
   const x0 = r.left + r.width / 2, y0 = r.top + r.height / 2, x1 = cr.left + cr.width / 2, y1 = cr.top + 40;
@@ -86,7 +118,7 @@ export async function dragProbe(from = "To do", to = "In progress") {
     if (stateName === to) break;
   }
   const onScreen = !!document.querySelector(`[data-col="${to}"] [data-card="${identifier}"]`);
-  return { moved: stateName === to && onScreen, identifier, from, to, stored_in: stateName, on_screen_in_target: onScreen };
+  return { moved: stateName === to && onScreen, identifier, from, to, stored_in: stateName, on_screen_in_target: onScreen, lanes };
 }
 
 /** Opens the task's description editor, links two items with the @ picker (GA-41), types like a keyboard would, saves with
@@ -1824,7 +1856,10 @@ export async function appearanceProbe(phase: "set" | "kept") {
   const small0 = smallThings();
   const row0 = { row: box(q(".task-row")).h, title: box(q(".task-row .title")).fs };
   await showTasks("board");
-  const col0 = box(q(".col:not(.rail)")).w;
+  // HT-75: an open column takes its share of the board, so its width depends on the window; the Interface size grows its
+  // minimum (min-width, size-board-col: 192 at the default size), which is what these checks read.
+  const colMin = () => { const c = q(".board > .col:not(.rail)"); return c ? parseFloat(getComputedStyle(c).minWidth) : null; };
+  const col0 = colMin();
 
   // GA-290, flat since HT-38: every page's top bar sits at the window's top, 52px high, the page's width, no fill and no
   // line, its buttons (not primary or danger) with no fill until hovered; the page right under it, down to the window's
@@ -1906,7 +1941,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     await showTasks("list");
     out.tasks = { small: smallThings(), row: box(q(".task-row")).h, title: box(q(".task-row .title")).fs, cut: cutOff(ROWS), wide: sideways([".side", ".side .nav-item", ".main", ".content", ".task-list", ".task-row"]) };
     await showTasks("board");
-    out.board = { col: box(q(".col:not(.rail)")).w, card: box(q(".col .card")).fs, cut: cutOff([...ROWS, ".col-head"]), wide: sideways([".side", ".main", ".col", ".col .card", ".col-head"]) };
+    out.board = { col: box(q(".col:not(.rail)")).w, col_min: colMin(), card: box(q(".col .card")).fs, cut: cutOff([...ROWS, ".col-head"]), wide: sideways([".side", ".main", ".col", ".col .card", ".col-head"]) };
     if (task) {
       await goTo(`#/task/${task.id}`, ".md-click");
       const blocks = [...document.querySelectorAll(".md-click")];
@@ -1968,7 +2003,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     const s = p.tasks?.small ?? {};
     const smallOk = Object.entries(small0).every(([k, v]) => v == null || (s[k] != null && s[k] - v >= -0.01 && s[k] - v <= 1.01));
     return smallOk && near(p.tasks?.title, (row0.title ?? 14) + 3, 0.01) && (p.tasks?.row ?? 0) >= (row0.row ?? 40) + 5
-      && near(p.board?.col, (col0 ?? 192) + 24, 0.5)
+      && near(col0, 192, 0.5) && near(p.board?.col_min, 192 + 24, 0.5) && (p.board?.col ?? 0) >= (p.board?.col_min ?? 216) - 0.6
       && (!task || (p.task?.description === 20 && (p.task?.acceptance == null || p.task?.acceptance === 20) && p.task?.title === 24.5 && (p.task?.comment == null || p.task?.comment === 18.5)))
       && (!docId || p.doc?.text === 20)
       && (!chat || (p.chat?.user === 20 && p.chat?.agent === 20 && (p.chat?.composer == null || p.chat?.composer === 20) && near(p.chat?.col_max, 760 * 1.25 + 48, 0.5)))
