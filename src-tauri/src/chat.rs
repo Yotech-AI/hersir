@@ -1040,15 +1040,21 @@ async fn lead_copies(st: &AppState, files: Vec<FileRow>) -> HashMap<String, Lead
     }).await.unwrap_or_default()
 }
 
+/// HT-46: the line before a message's files in a Chief's turn: they go on in hand_to_coordinator's files.
+pub const FILES_CHIEF: &str = "(Files added to this message, copied into your folder so you can read them; hand_to_coordinator's files take these paths:)";
+/// The line before a message's files in a Coordinator's turn.
+pub const FILES_COORDINATOR: &str = "(Files added to this message, copied into your folder so you can read them; attach_file takes these paths:)";
+
 /// The lines after a message that name its files and where the Chief reads them. Empty without files. A file that gets a
 /// readable copy (`readable`: a Word, Excel, PowerPoint, OpenDocument or RTF file, or a Pages, Keynote, Numbers, .doc or
 /// .ppt file) also names it, or why there is none; for a file `copies` doesn't have (an earlier message in a
-/// hand-over), its readable copy when it is there.
-fn files_text(st: &AppState, files: &[FileRow], copies: &HashMap<String, LeadCopy>) -> String {
+/// hand-over), its readable copy when it is there. HT-46: `chief` (a turn in the main chat) names hand_to_coordinator's
+/// files for the paths, as attach_file is the Coordinators' now; a Coordinator's turn names attach_file.
+fn files_text(st: &AppState, files: &[FileRow], copies: &HashMap<String, LeadCopy>, chief: bool) -> String {
     if files.is_empty() {
         return String::new();
     }
-    let mut out = String::from("(Files added to this message, copied into your folder so you can read them; attach_file takes these paths:)");
+    let mut out = String::from(if chief { FILES_CHIEF } else { FILES_COORDINATOR });
     for f in files {
         let copied = copies.get(&f.id);
         if let Some(why) = copied.and_then(|c| c.failed.as_ref()) {
@@ -1450,7 +1456,8 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
     // Coordinator's answer starts marked with it, as the request may carry what that tool returned
     let carried = plan.project.as_ref().and_then(|_| own.iter().find_map(|m| gizai_core::coordinator::handed_outside(m.meta.as_ref())));
     let file_dirs = if plan.project.is_some() { coordinator_file_dirs(st, &own, &files) } else { vec![] };
-    let text = with_files(&new.text, &files_text(st, &files, &copies));
+    let chief = plan.project.is_none();
+    let text = with_files(&new.text, &files_text(st, &files, &copies, chief));
     let new = &NewTurn { ids: new.ids.clone(), text, desktop: answers_desktop };
     // A session lives in one CLI's account (its CLAUDE_CONFIG_DIR): another one can't resume it, so it doesn't try.
     let resumable = thread.session_id.is_some() && thread.session_cli.as_deref().is_none_or(|c| c == plan.cli.id);
@@ -1488,8 +1495,8 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
         "This chat's earlier session could not be resumed, so this is a new one.".to_string()
     };
     let mut prompt = match renew {
-        Some(r) => with_line(renew_prompt(st, thread_id, &earlier, &new.text, r), true),
-        None if !resumable && history => with_line(handover_prompt(st, &earlier, &new.text, &why), true),
+        Some(r) => with_line(renew_prompt(st, thread_id, &earlier, &new.text, r, chief), true),
+        None if !resumable && history => with_line(handover_prompt(st, &earlier, &new.text, &why, chief), true),
         None => {
             // HT-7: a hand-over has them in the conversation; the session this resumes doesn't. HT-45: nor what the Coordinators
             // answered in the main chat meanwhile.
@@ -1511,7 +1518,7 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
             // The session can't be resumed (its file is gone, or Claude Code refused to start): try once in a new
             // session that knows the conversation. The old session stays recorded until a new one starts.
             prompt = with_line(handover_prompt(st, &earlier, &new.text,
-                                               "This chat's earlier session could not be resumed, so this is a new one."), true);
+                                               "This chat's earlier session could not be resumed, so this is a new one.", chief), true);
             continue;
         }
         // The answer started with your decisions: the next one doesn't hear them again.
@@ -1695,7 +1702,7 @@ fn card_lines(st: &AppState, task_ids: &[String]) -> String {
 /// HT-11 (A11): the prompt of a session that renews the chat's own (`chat::Renew`): a short hand-over, built as
 /// `handover_prompt` builds one for another account, but with the last `RENEW_MESSAGES` messages of the conversation before
 /// this turn (`earlier`), what waits for you in the chat and the cards that run now; then the new message.
-fn renew_prompt(st: &AppState, thread_id: &str, earlier: &[ChatMessage], text: &str, why: chat::Renew) -> String {
+fn renew_prompt(st: &AppState, thread_id: &str, earlier: &[ChatMessage], text: &str, why: chat::Renew, chief: bool) -> String {
     let you = you_name(st);
     let why = match why {
         chat::Renew::Quiet => "this chat was quiet for more than 12 hours",
@@ -1705,7 +1712,7 @@ fn renew_prompt(st: &AppState, thread_id: &str, earlier: &[ChatMessage], text: &
                          oldest first, what waits for {you}, and the cards that run now. Tool calls show what they were called on and the start \
                          of their result: look things up again when you need more.)\n\n");
     let last = &earlier[earlier.len().saturating_sub(RENEW_MESSAGES)..];
-    p.push_str(&chat::handover(&named_files(st, last), chat::HANDOVER_CAP));
+    p.push_str(&chat::handover(&named_files(st, last, chief), chat::HANDOVER_CAP));
     let waits = waits_for_you(st, thread_id);
     if !waits.is_empty() {
         p.push_str(&format!("\n\n(What waits for {you}:)\n{waits}"));
@@ -1738,11 +1745,12 @@ fn waits_for_you(st: &AppState, thread_id: &str) -> String {
     lines.join("\n")
 }
 
-/// Your messages among `msgs` name their files as they did when they were sent (for a hand-over).
-fn named_files(st: &AppState, msgs: &[ChatMessage]) -> Vec<ChatMessage> {
+/// Your messages among `msgs` name their files as they did when they were sent (for a hand-over), for a Chief's turn
+/// (`chief`) or a Coordinator's (`files_text`).
+fn named_files(st: &AppState, msgs: &[ChatMessage], chief: bool) -> Vec<ChatMessage> {
     msgs.iter().cloned().map(|mut m| {
         if m.role == "user" && !m.files.is_empty() {
-            m.body_md = Some(with_files(m.body_md.as_deref().unwrap_or_default(), &files_text(st, &m.files, &HashMap::new())));
+            m.body_md = Some(with_files(m.body_md.as_deref().unwrap_or_default(), &files_text(st, &m.files, &HashMap::new(), chief)));
         }
         m
     }).collect()
@@ -1751,11 +1759,11 @@ fn named_files(st: &AppState, msgs: &[ChatMessage]) -> Vec<ChatMessage> {
 /// The prompt of a new session that can't resume the chat's old one: the conversation so far (`earlier`, handed over
 /// as `chat::handover` writes it, up to its size cap), then the new message. `why` says why it is a new session. HT-11:
 /// `earlier` is the chat's last messages a turn reads (`TURN_READ`), not the whole chat.
-fn handover_prompt(st: &AppState, earlier: &[ChatMessage], text: &str, why: &str) -> String {
+fn handover_prompt(st: &AppState, earlier: &[ChatMessage], text: &str, why: &str, chief: bool) -> String {
     let mut p = format!("({why} The conversation so far, oldest first. Tool calls show what they were called on and the start of \
                          their result: look things up again when you need more.)\n\n");
     // Your messages name their files as they did when they were sent.
-    p.push_str(&chat::handover(&named_files(st, earlier), chat::HANDOVER_CAP));
+    p.push_str(&chat::handover(&named_files(st, earlier, chief), chat::HANDOVER_CAP));
     p.push_str("\n\n(New message:)\n");
     p.push_str(text);
     p
