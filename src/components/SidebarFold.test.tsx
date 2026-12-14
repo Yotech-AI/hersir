@@ -31,13 +31,17 @@ vi.mock("react", async (orig) => {
 const state = vi.hoisted(() => ({
   data: {} as Record<string, unknown>,
   live: [] as { runId: string; taskId: string; agentId: string }[],
+  // HT-52: the chat turns running now (Chat's "working")
+  chatLive: [] as unknown[],
   open: vi.fn(),
   go: vi.fn(),
 }));
 vi.mock("../api", async (orig) => {
   // Each list the sidebar loads names itself, so the replaced useData hands back its fixture at once.
   const as = (key: string) => () => { const p = { key, catch: () => p }; return p; };
-  return { ...(await orig<object>()), listProjects: as("projects"), listTasks: as("tasks"), getTeam: as("team"), memoryNotes: as("notes"), listChatThreads: as("threads"), listUsers: as("users") };
+  return { ...(await orig<object>()), listProjects: as("projects"), listTasks: as("tasks"), getTeam: as("team"), memoryNotes: as("notes"), listChatThreads: as("threads"), listUsers: as("users"),
+    // HT-52: what each project's Coordinator does now (lib/coordinators' useCoordinators)
+    coordinators: as("coordinators") };
 });
 vi.mock("../lib/useData", () => ({
   useData: (fetch: () => { key: string }) => ({ data: state.data[fetch().key] ?? null, error: null, reload: () => {}, setData: () => {} }),
@@ -46,7 +50,7 @@ vi.mock("../lib/team", async (orig) => ({ ...(await orig<object>()), useCurrentT
 vi.mock("../lib/useLiveRuns", () => ({ useLiveRuns: () => state.live }));
 vi.mock("../lib/drawers", async (orig) => ({ ...(await orig<object>()), useDrawer: () => state.open }));
 vi.mock("../router", async (orig) => ({ ...(await orig<object>()), go: state.go }));
-vi.mock("./chat/useChat", () => ({ useChatLive: () => [] }));
+vi.mock("./chat/useChat", () => ({ useChatLive: () => state.chatLive }));
 vi.mock("./UpdateNotice", () => ({ UpdateNotice: () => null }));
 
 const { Sidebar } = await import("./Sidebar");
@@ -74,12 +78,19 @@ const project = (id: string, name: string, color: string): Project =>
 const note = (id: string, path: string, scope: "shared" | "agent", ownerId?: string): MemoryNote =>
   ({ id, path, scope, ownerId, bodyMd: "", currentVersion: 1, updatedAt: 1, chars: 0 });
 const run = (agentId: string, n: number): LiveRun => ({ runId: `r-${agentId}-${n}`, taskId: `t-${n}`, agentId });
+let cards = 0;
+/** HT-52: a card assigned to `assigneeId`, in progress, without a hold unless `more` gives one. */
+const card = (assigneeId: string | null, more: Record<string, unknown> = {}) => {
+  const n = ++cards;
+  return { id: `c${n}`, identifier: `HT-${n}`, title: `Card ${n}`, stateCategory: "in_progress", assigneeId, hold: null, withLead: false, ...more };
+};
 
 function team(members: Member[]) {
   state.data = {
     projects: [project("kade", "Kade portal", "var(--c-yellow)")],
     tasks: [],
     threads: [],
+    coordinators: [],
     team: { id: "t1", name: "Software", members, states: [], labels: [] },
     notes: [
       note("n1", "shared/client.md", "shared"), note("n2", "agents/backend-agent/notes.md", "agent", "be"),
@@ -137,7 +148,7 @@ const head = (page: string, name: string) => { const s = section(page, name); re
 const KEY = "gizai.sidebar.folded";
 
 beforeEach(() => {
-  slots.length = 0; store.clear(); state.live = []; state.open.mockReset(); state.go.mockReset();
+  slots.length = 0; store.clear(); state.live = []; state.chatLive = []; state.open.mockReset(); state.go.mockReset();
   team([you, lead, backend, frontend, qa]);
 });
 
@@ -177,6 +188,7 @@ describe("the carets on Agents and Memory (GA-90)", () => {
 
 describe("folding and opening (GA-90)", () => {
   it("a click on Agents' caret leaves only its heading, with a chevron up that says Show Agents", () => {
+    state.live = [run("be", 1)];
     caret("agents").onClick();
     const agents = section(html(), "Agents");
     expect(agents).toMatch(/<button aria-expanded="false" aria-controls="side-agents" aria-label="Show Agents" title="Show Agents"><svg[^>]*class="lucide lucide-chevron-up icon sm"/);
@@ -184,8 +196,11 @@ describe("folding and opening (GA-90)", () => {
     expect(agents).not.toContain("nav-item");
     expect(agents).not.toContain("Backend Agent");
   });
-  it("another click on it shows every agent again", () => {
+  // HT-52: Agents lists only who works or waits for you, so a run gives it a row to show again
+  it("another click on it shows its rows again", () => {
+    state.live = [run("be", 1)];
     const before = section(html(), "Agents");
+    expect(before).toContain("Backend Agent");
     caret("agents").onClick();
     caret("agents").onClick();
     expect(section(html(), "Agents")).toBe(before);
@@ -253,6 +268,7 @@ describe("kept on this computer (GA-90)", () => {
     expect(head(both, "Memory")).toContain('aria-expanded="false"');
   });
   it("keeps an opened section open after a reload", () => {
+    state.live = [run("be", 1)];
     store.set(KEY, "agents,memory");
     reload();
     caret("agents").onClick();
@@ -312,13 +328,16 @@ describe("the working tag on Agents (GA-90, HT-41)", () => {
 });
 
 describe("nothing else changes (GA-90)", () => {
-  it("Agents lists the team's agents with their links, live tags and paused", () => {
+  // HT-52: only who works now or waits for you, each with its link, icon and tag; no row says paused any more
+  it("Agents lists who works or waits for you with their links, icons and tags, and no row says paused (HT-52)", () => {
     state.live = [run("be", 1)];
+    state.data.tasks = [card("fe", { hold: "Which colour?" })];
     const agents = section(html(), "Agents");
-    expect(agents).toMatch(/<a class="nav-item" href="#\/agent\/lead"><svg[^>]*class="lucide lucide-crown icon"[^>]*>.*?<\/svg><span>Team Lead<\/span><span class="meta"><\/span><\/a>/);
     expect(agents).toMatch(/<a class="nav-item" href="#\/agent\/be"><svg[^>]*class="lucide lucide-server icon"[^>]*>.*?<\/svg><span>Backend Agent<\/span><span class="meta"><span class="side-working">working<\/span><\/span><\/a>/);
-    expect(agents).toMatch(/<a class="nav-item" href="#\/agent\/fe">.*?<span>Frontend Agent<\/span><span class="meta"><span class="faint">paused<\/span><\/span><\/a>/);
-    expect(agents).toContain("QA Agent");
+    expect(agents).toMatch(/<a class="nav-item" href="#\/agent\/fe"><svg[^>]*>.*?<\/svg><span>Frontend Agent<\/span><span class="meta"><span class="side-waits">waits for you<\/span><\/span><\/a>/);
+    expect(agents).not.toContain("Team Lead");
+    expect(agents).not.toContain("QA Agent");
+    expect(agents).not.toContain("paused");
     expect(agents).not.toContain("Jeffrey");
   });
   it("marks the agent page you are on", () => {
@@ -559,10 +578,12 @@ describe("Team under Agents, and the foot's rows (GA-391, HT-41)", () => {
     }));
   };
 
-  it("Team is the first row under Agents, with the Network icon, linking to #/team, above every agent", () => {
+  it("Team is the first row under Agents, with the Network icon, linking to #/team, above the agents it lists", () => {
+    // HT-52: the agents that work now, in the team's order (not the runs')
+    state.live = [run("qa", 1), run("be", 2), run("lead", 3)];
     const rows = agentRows(render());
     expect(rows[0]).toEqual({ href: "#/team", on: false, current: false, icon: "lucide-network", text: "Team" });
-    expect(rows.slice(1).map((r) => r.href)).toEqual(["#/agent/lead", "#/agent/be", "#/agent/fe", "#/agent/qa"]);
+    expect(rows.slice(1).map((r) => r.href)).toEqual(["#/agent/lead", "#/agent/be", "#/agent/qa"]);
     expect(rows.filter((r) => r.text === "Team")).toHaveLength(1);
   });
   it.each([[{ page: "team" }], [{ page: "team", id: "workflow" }]])("Team is marked (on, aria-current) while the Team page is open: %j", (route) => {
@@ -623,5 +644,152 @@ describe("Team under Agents, and the foot's rows (GA-391, HT-41)", () => {
     state.data.users = [{ ...JEFFREY, id: "u2", name: "Someone Else" }, JEFFREY];
     const page = render();
     for (const gone of ["Jeffrey Sevinga", "jeffrey@example.com", "you-wrap", "you-btn", "you-name", "you-menu", "aria-haspopup"]) expect(page).not.toContain(gone);
+  });
+});
+
+// HT-52 QA: under Team, Agents lists only the team's agents and Coordinators that work now or wait for you, in the team's
+// order, and the agent whose page is open. A row says "waits for you" (side-waits, --needs) while something of it waits for
+// you, also while it works; else "working" or "2 working" (side-working, accent). No row says "paused". The heading counts
+// the live card runs plus each Coordinator's own turn, folded or not. The Chief's chat answers show on Chat only.
+describe("Agents shows only who works or waits for you (HT-52)", () => {
+  const chief = agent("lead", "Chief", "lead", { isLead: true, chatEnabled: true });
+  const ht = agent("ht-c", "HT Coordinator", "coordinator", { coordinatorOf: "p-ht" });
+  const ga = agent("ga-c", "GA Coordinator", "coordinator", { coordinatorOf: "p-ga" });
+  const coord = (projectId: string, key: string, s: "idle" | "working" | "waits", working = s === "working") =>
+    ({ projectId, key, name: `${key} Coordinator`, threadId: `th-${key}`, state: s, working, handed: false });
+  const idle = () => [coord("p-ht", "HT", "idle"), coord("p-ga", "GA", "idle")];
+  beforeEach(() => {
+    team([you, chief, backend, frontend, qa, ht, ga]);
+    state.data.coordinators = idle();
+  });
+  const render = (route: Record<string, string> = { page: "tasks" }) => {
+    slot = 0;
+    return renderToStaticMarkup(<Sidebar {...props} route={route as never} />);
+  };
+  /** The rows under Agents as their text, Team first. */
+  const rows = (page = render()) =>
+    (section(page, "Agents").match(/<a [^>]*>[\s\S]*?<\/a>/g) ?? []).map((l) => l.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+  /** An agent's row, from its link to its end. */
+  const row = (page: string, id: string) => new RegExp(`<a class="nav-item[^"]*" href="#/agent/${id}">[\\s\\S]*?</a>`).exec(section(page, "Agents"))?.[0] ?? "";
+  const tag = (n: number) => `<span class="side-working">${n} working</span>`;
+  const WORKING = '<span class="meta"><span class="side-working">working</span></span>';
+  const WAITS = '<span class="meta"><span class="side-waits">waits for you</span></span>';
+
+  it("the Backend Agent on a card run and HT's Coordinator in its own thread: Team, both with working, nothing else; 2 working", () => {
+    state.live = [run("be", 1)];
+    state.data.coordinators = [coord("p-ht", "HT", "working"), coord("p-ga", "GA", "idle")];
+    const page = render();
+    expect(rows(page)).toEqual(["Team", "Backend Agent working", "HT Coordinator working"]);
+    expect(row(page, "be")).toContain(WORKING);
+    expect(row(page, "ht-c")).toContain(WORKING);
+    expect(head(page, "Agents")).toContain(`<span class="fold">Agents${tag(2)}</span>`);
+  });
+  it("an agent without a run with a card on hold for you says waits for you; with the hold cleared it is gone", () => {
+    const held = card("qa", { hold: "Which colour?" });
+    state.data.tasks = [held, card("be")];
+    const page = render();
+    expect(rows(page)).toEqual(["Team", "QA Agent waits for you"]);
+    expect(row(page, "qa")).toContain(WAITS);
+    expect(head(page, "Agents")).not.toContain("side-working");
+    // the hold cleared: the next read of the cards (a "tasks" write reloads it) has it without one
+    state.data.tasks = [{ ...held, hold: null }, card("be")];
+    expect(rows(render())).toEqual(["Team"]);
+  });
+  it("a held card that is with the Team Lead, in Done or in Cancelled lists nobody", () => {
+    state.data.tasks = [card("qa", { hold: "Ask", withLead: true }), card("be", { hold: "Ask", stateCategory: "done" }),
+      card("fe", { hold: "Ask", stateCategory: "cancelled" })];
+    expect(rows()).toEqual(["Team"]);
+  });
+  it.each([["waits", false], ["waits", true]] as const)("a Coordinator whose thread waits for you says waits for you (its turn runs: %s, %s)", (s, working) => {
+    state.data.coordinators = [coord("p-ht", "HT", s, working), coord("p-ga", "GA", "idle")];
+    const page = render();
+    expect(rows(page)).toEqual(["Team", "HT Coordinator waits for you"]);
+    expect(row(page, "ht-c")).toContain(WAITS);
+    // its turn still counts on the heading while it runs
+    if (working) expect(head(page, "Agents")).toContain(tag(1));
+    else expect(head(page, "Agents")).not.toContain("side-working");
+  });
+  it("an agent with a live run and a card on hold says waits for you, and the heading still counts its run", () => {
+    state.live = [run("be", 1)];
+    state.data.tasks = [card("be", { hold: "Run this for me" })];
+    const page = render();
+    expect(rows(page)).toEqual(["Team", "Backend Agent waits for you"]);
+    expect(row(page, "be")).toContain(WAITS);
+    expect(row(page, "be")).not.toContain("side-working");
+    expect(head(page, "Agents")).toContain(tag(1));
+  });
+  it("a paused agent with a held card waits for you; a paused agent with nothing waiting isn't listed; no row says paused", () => {
+    expect(frontend.status).toBe("paused");
+    state.data.tasks = [card("fe", { hold: "Ask" })];
+    expect(rows()).toEqual(["Team", "Frontend Agent waits for you"]);
+    state.data.tasks = [card("fe")];
+    const page = render();
+    expect(rows(page)).toEqual(["Team"]);
+    expect(section(page, "Agents")).not.toContain("paused");
+    // also on its own page, where it stays listed
+    expect(section(render({ page: "agent", id: "fe" }), "Agents")).not.toContain("paused");
+  });
+  it("a run that starts adds its agent with working; when it ends and nothing of it waits, it leaves", () => {
+    expect(rows()).toEqual(["Team"]);
+    state.live = [run("qa", 1)];
+    expect(rows()).toEqual(["Team", "QA Agent working"]);
+    state.live = [run("qa", 1), run("qa", 2)];
+    expect(row(render(), "qa")).toContain('<span class="meta"><span class="side-working">2 working</span></span>');
+    state.live = [];
+    expect(rows()).toEqual(["Team"]);
+  });
+  it("a Coordinator's turn that ends, or what it asked that is answered, takes it off", () => {
+    state.data.coordinators = [coord("p-ht", "HT", "working"), coord("p-ga", "GA", "waits", false)];
+    expect(rows()).toEqual(["Team", "HT Coordinator working", "GA Coordinator waits for you"]);
+    state.data.coordinators = idle();
+    expect(rows()).toEqual(["Team"]);
+  });
+  it("while the Chief answers in the chat, Chat says working and the Chief isn't listed under Agents", () => {
+    state.chatLive = [{ threadId: "main" }];
+    const page = render();
+    expect(section(page, "Work")).toMatch(/<span>Chat<\/span><span class="meta"><span class="side-working">working<\/span><\/span>/);
+    expect(rows(page)).toEqual(["Team"]);
+    expect(head(page, "Agents")).not.toContain("side-working");
+  });
+  it("the Chief is listed like any agent for its own card run or held card", () => {
+    state.live = [run("lead", 1)];
+    expect(rows()).toEqual(["Team", "Chief working"]);
+    state.live = [];
+    state.data.tasks = [card("lead", { hold: "Ask" })];
+    expect(rows()).toEqual(["Team", "Chief waits for you"]);
+  });
+  it("on an idle agent's page, that agent is listed and marked, without a tag", () => {
+    const page = render({ page: "agent", id: "qa" });
+    expect(rows(page)).toEqual(["Team", "QA Agent"]);
+    expect(section(page, "Agents")).toMatch(/<a class="nav-item on" href="#\/agent\/qa">.*?<span>QA Agent<\/span><span class="meta"><\/span><\/a>/);
+    // an idle Coordinator's page too
+    expect(rows(render({ page: "agent", id: "ht-c" }))).toEqual(["Team", "HT Coordinator"]);
+  });
+  it("with nobody working or waiting, Agents is Team alone with no working on its heading", () => {
+    const page = render();
+    expect(rows(page)).toEqual(["Team"]);
+    expect(head(page, "Agents")).not.toContain("side-working");
+    expect(section(page, "Agents")).not.toContain("No agents yet");
+  });
+  it("a team without agents still says No agents yet", () => {
+    team([you]);
+    expect(rows()).toEqual(["Team", "No agents yet"]);
+  });
+  it("folded, the heading shows the same N working as open, the Coordinators' turns included", () => {
+    state.live = [run("be", 1), run("be", 2)];
+    state.data.coordinators = [coord("p-ht", "HT", "working"), coord("p-ga", "GA", "waits", true)];
+    const open = head(render(), "Agents");
+    expect(open).toContain(`<span class="fold">Agents${tag(4)}</span>`);
+    caret("agents").onClick();
+    const folded = render();
+    expect(head(folded, "Agents")).toContain(`<span class="fold">Agents${tag(4)}</span><button aria-expanded="false"`);
+    expect(section(folded, "Agents")).not.toContain("nav-item");
+  });
+  it("before the Coordinators are read, the agents' runs and holds still show", () => {
+    state.data.coordinators = null;
+    state.live = [run("be", 1)];
+    state.data.tasks = [card("ht-c", { hold: "Ask" })];
+    expect(rows()).toEqual(["Team", "Backend Agent working", "HT Coordinator waits for you"]);
+    expect(head(render(), "Agents")).toContain(tag(1));
   });
 });

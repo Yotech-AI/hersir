@@ -5,6 +5,8 @@
 // HT-13: the Inbox, and the sidebar's Inbox count with its read of the chats (list_chat_threads), are gone: one call now.
 // HT-42: the board's top bar has the status bar (components/chat/StatusBar.tsx), as the chat's has; it reads status_bar
 // again after a write to the cards, runs, projects or chats (lib/tables.ts), one call each time.
+// HT-52: the sidebar's Agents shows what each Coordinator does (it works, or it waits for you), so it reads coordinators
+// again after a write to the chats or the projects (lib/tables.ts), one call each time; a card's write doesn't read it.
 //
 // The real Sidebar and the real TasksPage (the board) render here with React itself
 // (react-dom/client) into a small stand-in DOM, as in components/StreamParses.test.tsx: there is no DOM library in the
@@ -279,10 +281,11 @@ describe("writes the board doesn't show", () => {
     expect(await callsAfterWrite("contacts")).toEqual([]);
   });
   // HT-13: a chat's write no longer reads anything for the sidebar: its Inbox count is gone. HT-42: the top bar's status
-  // bar reads again, as what the Chief asks shows on its chips
-  it("a chat's write: only the top bar's status bar on the board", async () => {
+  // bar reads again, as what the Chief asks shows on its chips. HT-52: the sidebar's Agents reads the Coordinators again
+  // (a turn that starts or ends, what one asked that is answered)
+  it("a chat's write: the top bar's status bar and the sidebar's Coordinators on the board", async () => {
     await mount(<Board />);
-    expect(await callsAfterWrite("chat_threads")).toEqual(["status_bar"]);
+    expect(sorted(await callsAfterWrite("chat_threads"))).toEqual(["coordinators", "status_bar"]);
   });
 
   it("a doc's write: only the sidebar's memory notes", async () => {
@@ -290,9 +293,9 @@ describe("writes the board doesn't show", () => {
     expect(await callsAfterWrite("docs")).toEqual(["memory_notes"]);
   });
 
-  it("a project's write: list_projects and list_tasks (a card shows its project) once each, the sidebar and the page sharing them, and the status bar", async () => {
+  it("a project's write: list_projects and list_tasks (a card shows its project) once each, the sidebar and the page sharing them, the status bar and the sidebar's Coordinators (HT-52)", async () => {
     await mount(<Board />);
-    expect(sorted(await callsAfterWrite("projects"))).toEqual(["list_projects", "list_tasks", "status_bar"]);
+    expect(sorted(await callsAfterWrite("projects"))).toEqual(["coordinators", "list_projects", "list_tasks", "status_bar"]);
   });
 });
 

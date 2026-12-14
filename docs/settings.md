@@ -11,7 +11,7 @@ Hersir has no MCP servers tab: the Chief and the agents use your CLI's own MCP s
 | General | Quit, Updates, the Editor's folders, [Claude Desktop](features/claude-desktop.md), Data: where Hersir keeps your data, and the worktrees of finished cards; and Backups: a folder for copies of your data, how often, how many to keep, Back up now, the backups there and Restore |
 | Appearance | The font, text sizes, theme and density, and the glass behind the panels |
 | Notifications | A switch for each kind of notification |
-| Agents and runs | Coding CLIs; Runs: limits, runs at once, memory for agent runs and per run, CPU for agents (with the command that turns on CPU and disk priority when your systemd lacks them), Pause all agents, memory and Ask the Chief first; and Screenshots: what Hersir keeps of agents' screenshots, and the previews' ports |
+| Agents and runs | Coding CLIs; Defaults: what the Chief, the Coordinators, the agents and each project start on; Runs: limits, runs at once, memory for agent runs and per run, CPU for agents (with the command that turns on CPU and disk priority when your systemd lacks them), Pause all agents, memory and Ask the Chief first; and Screenshots: what Hersir keeps of agents' screenshots, and the previews' ports |
 | GitHub and Bitbucket | gh and how pushes go, Check connection, and your Bitbucket login |
 | Hersir Cloud | Your Hersir Cloud account, its storage and your recovery code, your computers, Cloud Backup with its backups and Restore, Restore from Hersir Cloud, and Use from other devices |
 

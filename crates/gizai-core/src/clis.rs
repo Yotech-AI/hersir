@@ -129,12 +129,18 @@ pub fn typed_command_problem(command: &str) -> Option<String> {
 }
 
 /// What runs on each CLI (Settings → Coding CLIs): (the CLI's id, an agent's actor id and name) for every agent, an agent
-/// without its own CLI on the built-in Claude Code, by name.
+/// without its own CLI on the built-in Claude Code, by name. HT-22: an agent on Default counts on its default line's CLI
+/// (`runs_on::agent_line`, outside a card).
 pub fn agents_on(db: &Db) -> Result<Vec<(String, String, String)>> {
     db.read(|c| {
         let mut st = c.prepare("SELECT g.adapter, a.id, a.name FROM agent_configs g JOIN actors a ON a.id = g.actor_id WHERE a.deleted_at IS NULL ORDER BY a.name")?;
-        let rows = st.query_map([], |r| Ok((r.get::<_, Option<String>>(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows.into_iter().map(|(cli, id, name)| (cli.filter(|c| !c.trim().is_empty()).unwrap_or_else(|| CLAUDE_CODE.into()), id, name)).collect())
+        let rows = st.query_map([], |r| Ok((r.get::<_, Option<String>>(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<(Option<String>, String, String)>>>()?;
+        let mut out = vec![];
+        for (cli, id, name) in rows {
+            let line = crate::runs_on::agent_id_line_in(c, &id)?.map(|l| l.cli);
+            out.push((line.or(cli).filter(|c| !c.trim().is_empty()).unwrap_or_else(|| CLAUDE_CODE.into()), id, name));
+        }
+        Ok(out)
     })
 }
 
@@ -143,14 +149,22 @@ pub fn agents_on(db: &Db) -> Result<Vec<(String, String, String)>> {
 pub fn save(db: &Db, clis: Vec<Cli>) -> Result<Vec<Cli>> {
     let out = clean_all(clis)?;
     let old = list(db)?;
+    // HT-22: an agent on Default runs on a line of Settings → Defaults, which is asked below
     let agents: Vec<(String, String)> = db.read(|c| {
-        let mut st = c.prepare("SELECT g.adapter, a.name FROM agent_configs g JOIN actors a ON a.id = g.actor_id WHERE a.deleted_at IS NULL ORDER BY a.name")?;
+        let mut st = c.prepare("SELECT g.adapter, a.name FROM agent_configs g JOIN actors a ON a.id = g.actor_id
+                                 WHERE a.deleted_at IS NULL AND COALESCE(g.runs_on_default, 0) = 0 ORDER BY a.name")?;
         Ok(st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?)
     })?;
+    // HT-22: nor one that a line of Settings → Defaults or a project's own line runs on
+    let lines = crate::runs_on::users_of_clis(db)?;
     for gone in old.iter().filter(|o| o.id != CLAUDE_CODE && !out.iter().any(|c| c.id == o.id)) {
         let names: Vec<&str> = agents.iter().filter(|(a, _)| *a == gone.id).map(|(_, n)| n.as_str()).collect();
         if !names.is_empty() {
             return Err(Error::Invalid(format!("{} runs on {}: give it another CLI first (its settings → Runs on)", names.join(", "), gone.name)));
+        }
+        let users: Vec<&str> = lines.iter().filter(|(c, _)| *c == gone.id).map(|(_, who)| who.as_str()).collect();
+        if !users.is_empty() {
+            return Err(Error::Invalid(format!("Settings → Defaults has {} on {}: pick another account there first", users.join(", "), gone.name)));
         }
     }
     settings::set(db, KEY, &out)?;

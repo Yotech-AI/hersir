@@ -215,6 +215,14 @@ export const claudeDesktopStatus = () => invoke<T.ClaudeDesktopStatus>("claude_d
 export const claudeDesktopConnect = (addToConfig: boolean) => invoke<T.ClaudeDesktopConnection>("claude_desktop_connect", { addToConfig });
 export const claudeDesktopDisconnect = () => invoke<T.ClaudeDesktopStatus>("claude_desktop_disconnect");
 
+/** HT-22: Settings → Defaults: what the Chief, the Coordinators and the agents start on. */
+export const runsOnDefaults = () => invoke<T.RunsOnDefaults>("runs_on_defaults");
+export const setRunsOnDefaults = (d: T.RunsOnDefaults) => invoke<T.RunsOnDefaults>("set_runs_on_defaults", { defaults: d });
+/** HT-22: a project's own line, or null: Default again (the agents' line). */
+export const setProjectRunsOn = (projectId: string, r: T.RunsOn | null) => invoke<T.RunsOn | null>("set_project_runs_on", { projectId, runsOn: r });
+/** HT-22: what the next run on the card runs on, and where that comes from. */
+export const resolveRunsOn = (cardId: string) => invoke<T.ResolvedRunsOn>("resolve_runs_on", { cardId });
+
 /** Settings → Coding CLIs. */
 export const listClis = () => invoke<T.CliStatus[]>("list_clis");
 export const saveClis = (clis: T.Cli[]) => invoke<T.CliStatus[]>("save_clis", { clis });

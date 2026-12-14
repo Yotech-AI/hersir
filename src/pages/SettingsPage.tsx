@@ -11,6 +11,7 @@ import { BackupSettings } from "../components/BackupSettings";
 import { BitbucketSettings } from "../components/BitbucketSettings";
 import { ClaudeDesktopSettings } from "../components/ClaudeDesktopSettings";
 import { CliSettings } from "../components/CliSettings";
+import { DefaultsSettings } from "../components/DefaultsSettings";
 import { CloudSettings } from "../components/CloudSettings";
 import { EditorFoldersSetting } from "../components/EditorFoldersSetting";
 import { GithubSettings } from "../components/GithubSettings";
@@ -166,6 +167,8 @@ export function SettingsPage({ tab, onClose }: { tab?: string; onClose?: () => v
                 <button className="btn" onClick={detect} disabled={detecting}>{detecting ? "Looking…" : "Detect"}</button></div></Field>
             <Field label="Accounts" wide hint="Add an account to run work on a second sign-in of the same CLI."><CliSettings /></Field>
           </FormSection>
+          {/* HT-22: what the Chief, the Coordinators and the agents start on, and a project's own line */}
+          <DefaultsSettings say={say} />
           <FormSection title="Runs" text="A run stops at the first of these limits; its agent knows them in advance.">
             <Field label="Runs at once" htmlFor="s-max" hint="All agents together, 1 to 20; each agent also has its own cards at once"
               warn={runsAtOnceWarning(s.maxConcurrentRuns, agents)}><input id="s-max" className="input" type="number" min={1} max={20} value={s.maxConcurrentRuns} onChange={(e) => setS({ ...s, maxConcurrentRuns: Number(e.target.value) })} /></Field>

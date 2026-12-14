@@ -700,6 +700,40 @@ pub async fn claude_models(st: State<'_, AppState>, refresh: bool, cli: Option<S
     runs::models_for(&st, cli.as_deref(), refresh).await
 }
 
+/// HT-22: Settings → Defaults: what the Chief, the Coordinators and the agents start on (`runs_on`).
+#[tauri::command]
+pub async fn runs_on_defaults(st: State<'_, AppState>) -> R<gizai_core::runs_on::Defaults> {
+    off(&st, |st| gizai_core::runs_on::defaults(&st.db).map_err(e)).await
+}
+
+/// HT-22: saves Settings → Defaults' three lines; the next run of each one on Default starts on them.
+#[tauri::command]
+pub async fn set_runs_on_defaults<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, defaults: gizai_core::runs_on::Defaults)
+    -> R<gizai_core::runs_on::Defaults> {
+    let d = off(&st, move |st| gizai_core::runs_on::set_defaults(&st.db, &st.you_id, defaults).map_err(e)).await?;
+    changed(&app, "settings");
+    // what each agent on Default and each project without a line of its own runs on (the status bar, the side panel)
+    changed(&app, "actors");
+    changed(&app, "projects");
+    Ok(d)
+}
+
+/// HT-22: a project's own line (Settings → Defaults → Per project), or None: Default again, the agents' line.
+#[tauri::command]
+pub async fn set_project_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, project_id: String,
+                                              runs_on: Option<gizai_core::runs_on::RunsOn>) -> R<Option<gizai_core::runs_on::RunsOn>> {
+    let line = off(&st, move |st| gizai_core::runs_on::set_project(&st.db, &st.you_id, &project_id, runs_on).map_err(e)).await?;
+    changed(&app, "projects");
+    Ok(line)
+}
+
+/// HT-22: what the next run on the card runs on, and where that comes from: the card's own pick, the agent's own, the
+/// project's or the agents' default (`runs_on::resolve`, for the agent Run would start).
+#[tauri::command]
+pub async fn resolve_runs_on(st: State<'_, AppState>, card_id: String) -> R<gizai_core::runs_on::Resolved> {
+    off(&st, move |st| gizai_core::runs_on::resolve(&st.db, &card_id, None).map_err(e)).await
+}
+
 /// Settings → Coding CLIs: every CLI agents can run on, with the program each would start.
 #[tauri::command]
 pub async fn list_clis(st: State<'_, AppState>) -> R<Vec<crate::clis::CliStatus>> {
@@ -995,7 +1029,14 @@ pub async fn stop_chat(st: State<'_, AppState>, thread_id: String) -> R<()> {
 pub async fn chat_live(st: State<'_, AppState>) -> R<Vec<chat::ChatStatus>> { Ok(chat::live(&st)) }
 /// The agent that answers on the Chat page, if any.
 #[tauri::command]
-pub async fn chat_agent(st: State<'_, AppState>) -> R<Option<team::Member>> { off(&st, |st| team::chat_agent(&st.db).map_err(e)).await }
+pub async fn chat_agent(st: State<'_, AppState>) -> R<Option<team::Member>> {
+    // HT-22: with the Runs on, model and effort it runs on (`runs_on::effective`: on Default the chief line); its settings as
+    // saved are `get_agent`'s
+    off(&st, |st| match team::chat_agent(&st.db).map_err(e)? {
+        Some(m) => gizai_core::runs_on::effective(&st.db, m).map(Some).map_err(e),
+        None => Ok(None),
+    }).await
+}
 /// × on a Chief chat: it no longer waits for you (it stays, there to read). HT-7: the Chief starts none any more
 /// (`dismiss_item`); a device or the terminal app of an older Hersir may still call this.
 #[tauri::command]

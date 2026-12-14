@@ -731,10 +731,15 @@ fn agent_result(cx: &Cx, id: &str, what: &str) -> Result<Value, String> {
               "link": link("agent", &m.actor_id, &m.name)}))
 }
 
-/// The coding CLI from `runs_on` (its name or id), as its id; None when not given. An Other CLI runs with its own
-/// permissions (whatever its arguments allow), so only you can pick one, in the agent form.
+/// HT-22: `runs_on` is "Default": the agent follows its default line (Settings → Defaults).
+pub(crate) fn wants_default(a: &Args) -> bool {
+    a.opt("runs_on").is_some_and(|w| w.trim().eq_ignore_ascii_case("default"))
+}
+
+/// The coding CLI from `runs_on` (its name or id), as its id; None when not given, or HT-22 "Default" (`wants_default`).
+/// An Other CLI runs with its own permissions (whatever its arguments allow), so only you can pick one, in the agent form.
 pub(crate) fn runs_on(cx: &Cx<'_>, a: &Args) -> Result<Option<gizai_core::clis::Cli>, String> {
-    let Some(want) = a.opt("runs_on") else { return Ok(None) };
+    let Some(want) = a.opt("runs_on").filter(|_| !wants_default(a)) else { return Ok(None) };
     let all = gizai_core::clis::list(cx.db()).map_err(err)?;
     let Some(c) = all.iter().find(|c| c.id == want.trim() || c.name.eq_ignore_ascii_case(want.trim())) else {
         let names: Vec<&str> = all.iter().map(|c| c.name.as_str()).collect();
@@ -756,10 +761,20 @@ fn shares_memory_with(cx: &Cx<'_>, a: &Args) -> Result<Option<String>, String> {
     Ok(Some(resolve::agent(cx, &want)?.actor_id))
 }
 
+/// HT-22: with runs_on "Default", a model or an effort is refused: on Default the agent takes those of its default line.
+fn default_alone(a: &Args) -> Result<(), String> {
+    if wants_default(a) && (a.text("model").is_some_and(|m| !m.is_empty()) || a.text("effort").is_some_and(|e| !e.is_empty())) {
+        return Err("runs_on Default takes the model and effort of Settings → Defaults: leave model and effort out".into());
+    }
+    Ok(())
+}
+
 /// HT-21: no permission mode and no allowed commands (`guard_agent_powers` refuses them): your CLI's settings decide what
-/// the agent may do, so nothing of the call waits for the user's Approve for that.
+/// the agent may do, so nothing of the call waits for the user's Approve for that. HT-22: without runs_on, model and effort,
+/// or with runs_on Default, the new agent runs on Default (Settings → Defaults).
 pub(crate) async fn create_agent(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
     guard_agent_powers(a)?;
+    default_alone(a)?;
     // GA-225: the team it joins; with more than one team it must be named.
     let team_id = resolve::team_arg(cx, a)?.id;
     let shares = shares_memory_with(cx, a)?;
@@ -774,17 +789,23 @@ pub(crate) async fn create_agent(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
         instructions_md: a.opt("instructions_md"), wakeup: String::new(),
         heartbeat_minutes: None, budget_usd_micros: budget(a, None)?, chat_enabled: None, effort: a.opt("effort"),
         max_runs: a.int("cards_at_once")?, board_check_minutes: a.int("board_check_minutes")?, folders: None, use_memory: None,
-        shares_memory_with: shares,
+        shares_memory_with: shares, runs_on_default: wants_default(a).then_some(true),
     };
     let id = team::add_agent(cx.db(), cx.actor, &team_id, input).map_err(err)?;
     agent_result(cx, &id, "created")
 }
 
-/// HT-21: as `create_agent`, no permission mode and no allowed commands.
+/// HT-21: as `create_agent`, no permission mode and no allowed commands. HT-22: runs_on Default puts the agent on Default;
+/// a runs_on, model or effort of its own takes it off, starting from the line it ran on.
 pub(crate) async fn update_agent(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
     guard_agent_powers(a)?;
+    default_alone(a)?;
     let m = resolve::agent(cx, &a.req("agent")?)?;
     let shares = shares_memory_with(cx, a)?;
+    let own = !wants_default(a) && (a.text("runs_on").is_some() || a.text("model").is_some() || a.text("effort").is_some());
+    let runs_on_default = if wants_default(a) { Some(true) } else if own { Some(false) } else { None };
+    // An agent on Default that gets a line of its own starts from its default line
+    let m = if own && m.runs_on_default { gizai_core::runs_on::effective(cx.db(), m).map_err(err)? } else { m };
     // Moved to another kind of CLI: its model and effort don't carry over unless given (the CLI's defaults).
     let kind_now = crate::clis::of_agent(cx.st, m.adapter.as_deref()).map(|c| c.kind).unwrap_or_default();
     let new_cli = runs_on(cx, a)?;
@@ -805,6 +826,7 @@ pub(crate) async fn update_agent(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
         heartbeat_minutes: m.heartbeat_minutes,
         budget_usd_micros: budget(a, m.budget_usd_micros)?, chat_enabled: None, effort, max_runs: a.int("cards_at_once")?,
         board_check_minutes: a.int("board_check_minutes")?, folders: None, use_memory: None, shares_memory_with: shares,
+        runs_on_default,
     };
     team::update_agent(cx.db(), cx.actor, &m.actor_id, input).map_err(err)?;
     crate::runs::resume_pull(cx.st, &m.actor_id);

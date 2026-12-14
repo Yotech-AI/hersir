@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Plus, RefreshCw, X } from "lucide-react";
-import { addAgent, chatAgent, checkAgentFolders, claudeModels, getAgent, getTeam, listClis, listTeams, roleTemplate, saveAgentCliTools, updateAgent } from "../api";
+import { addAgent, chatAgent, checkAgentFolders, claudeModels, getAgent, getTeam, listClis, listTeams, roleTemplate, runsOnDefaults, saveAgentCliTools, updateAgent } from "../api";
 import { go } from "../router";
 import {
   draftFrom, foldersFrom, inputFrom, isLeadDraft, ROLES, roleLabel, shareChoices, shareTarget, type AgentDraft,
@@ -11,7 +11,9 @@ import { CLAUDE_CODE, EFFORTS_BY_KIND, FOLDERS_NOTE, KIND_LABEL, kindOf } from "
 import { cliToolsToSave, fitCliTools, sameCliTools } from "../lib/cliTools";
 import { modKey } from "../lib/keys";
 import { effortChoices, findModel, modelHint } from "../lib/models";
-import type { AgentFolder, CliKind, CliStatus, FolderCheck, Member, ModelOption } from "../types";
+import { defaultChoice, defaultLineName, defaultLineOf } from "../lib/runsOn";
+import { effortLabel, modelLabel } from "../lib/statusBar";
+import type { AgentFolder, CliKind, CliStatus, FolderCheck, Member, ModelOption, RunsOnDefaults } from "../types";
 export type { AgentPreset } from "../lib/agents";
 import { Drawer } from "./Drawer";
 import { Field, FormSection } from "./Form";
@@ -20,6 +22,8 @@ import { OutsideChoice } from "./OutsideChoice";
 import { ChangeOnHost } from "./HostOffline";
 import { useWorkspace } from "../lib/hosts";
 
+/** HT-22: the choice "Default" in Runs on, Model and Effort. */
+const DEFAULT = "__default";
 const EFFORT_LABEL: Record<string, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 const MODEL_EXAMPLE: Record<string, string> = { codex: "gpt-5-codex", gemini: "gemini-2.5-pro", other: "provider/model" };
 
@@ -136,8 +140,14 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
   useEffect(() => {
     listClis().then(setClis).catch(() => setClis([{ id: CLAUDE_CODE, name: "Claude Code", kind: "claude_code", command: "", env: [], args: "" }]));
   }, []);
+  // HT-22: Settings → Defaults, for the line "Default" follows; the agent's project when it is a Coordinator
+  const [defaults, setDefaults] = useState<RunsOnDefaults | null>(null);
+  useEffect(() => { runsOnDefaults().then(setDefaults).catch(() => {}); }, []);
+  const [coordinatorOf, setCoordinatorOf] = useState<string | null>(null);
   const [d, setD] = useState<AgentDraft | null>(initial);
-  const cliId = d?.cli ?? CLAUDE_CODE;
+  const line = defaultLineOf({ chatEnabled: !!d?.chat, coordinatorOf }, defaults);
+  // On Default it runs on its default line's account: that account's kind and models
+  const cliId = (d?.runsOnDefault ? line.cli : d?.cli) || CLAUDE_CODE;
   const kind = kindOf(cliId, clis);
   // Claude Code's model list, asked from the CLI the agent runs on (another account can offer other models).
   const asked = useRef("");
@@ -157,7 +167,7 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
   const lastTemplate = useRef("");
   useEffect(() => {
     if (isNew) return;
-    getAgent(agentId!).then((m) => { const dr = draftFrom(m); setInitial(dr); setD(dr); }).catch((e) => setErr(String(e)));
+    getAgent(agentId!).then((m) => { const dr = draftFrom(m); setCoordinatorOf(m.coordinatorOf ?? null); setInitial(dr); setD(dr); }).catch((e) => setErr(String(e)));
   }, [agentId, isNew]);
   useEffect(() => { chatAgent().then(setChatOwner).catch(() => {}); }, []);
   // Every team's agents, for Shares memory with (GA-96).
@@ -182,15 +192,22 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
     setD((x) => (x ? { ...x, [k]: v } : x));
   };
   const custom = !ROLES.includes(d.role);
-  const cli = clis?.find((c) => c.id === d.cli);
+  const cli = clis?.find((c) => c.id === cliId);
   const cliName = cli?.name ?? KIND_LABEL[kind];
-  /** Moving to another CLI keeps what still fits it: the effort of its kind, the model of the same kind. */
+  /** Moving to another CLI keeps what still fits it: the effort of its kind, the model of the same kind. HT-22: "Default"
+   *  follows Settings → Defaults again; from Default, an account of its own starts from the default line. */
   const pickCli = (id: string) => setD((x) => {
     if (!x) return x;
+    if (id === DEFAULT) return { ...x, runsOnDefault: true };
+    const from = x.runsOnDefault ? { ...x, cli: line.cli, model: line.model ?? "", effort: line.effort ?? "" } : x;
     const k = kindOf(id, clis);
-    return { ...x, cli: id, effort: EFFORTS_BY_KIND[k].includes(x.effort) ? x.effort : "",
-      model: k === kind ? x.model : "", chat: k === "claude_code" ? x.chat : false };
+    return { ...from, runsOnDefault: false, cli: id, effort: EFFORTS_BY_KIND[k].includes(from.effort) ? from.effort : "",
+      model: k === kind ? from.model : "", chat: k === "claude_code" ? from.chat : false };
   });
+  /** HT-22: on Default, a model or effort of its own takes it off Default, on its default line's account. */
+  const ownFrom = (patch: Partial<AgentDraft>) => setD((x) => (x ? { ...x, runsOnDefault: false, cli: line.cli, model: line.model ?? "",
+    effort: line.effort ?? "", ...patch } : x));
+  const follows = `Follows ${defaultLineName({ chatEnabled: d.chat, coordinatorOf })} in Settings → Defaults`;
   const save = async () => {
     setBusy(true);
     try {
@@ -224,35 +241,50 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
               </select>
               {custom && <input className="input" aria-label="Custom role" value={d.role} onChange={(e) => set("role", e.target.value)} placeholder="docs" />}
             </div></Field>
-          <Field label="Runs on" htmlFor="a-cli" hint={cli?.problem ? null : "Settings → Coding CLIs adds Codex, Gemini, other CLIs and more accounts"}
+          <Field label="Runs on" htmlFor="a-cli" hint={cli?.problem ? null : d.runsOnDefault ? follows : "Settings → Coding CLIs adds Codex, Gemini, other CLIs and more accounts"}
             warn={clis && !cli ? "This CLI is no longer in Settings: pick another" : cli?.problem ?? null}>
-            <select id="a-cli" className="select" value={d.cli} disabled={!clis} onChange={(e) => pickCli(e.target.value)}>
-              {!clis && <option value={d.cli}>Loading…</option>}
+            <select id="a-cli" className="select" value={d.runsOnDefault ? DEFAULT : d.cli} disabled={!clis} onChange={(e) => pickCli(e.target.value)}>
+              {!clis && <option value={d.runsOnDefault ? DEFAULT : d.cli}>Loading…</option>}
+              {clis && <option value={DEFAULT}>{defaultChoice(line, clis)}</option>}
               {clis?.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id !== CLAUDE_CODE && c.name !== KIND_LABEL[c.kind] ? ` (${KIND_LABEL[c.kind]})` : ""}</option>)}
-              {clis && !cli && <option value={d.cli}>{d.cli} (missing)</option>}
+              {clis && !cli && !d.runsOnDefault && <option value={d.cli}>{d.cli} (missing)</option>}
             </select></Field>
-          {kind === "claude_code" ? (
+          {d.runsOnDefault ? (<>
+            {/* HT-22: on Default, Model and Effort follow the default line too; a pick of its own takes it off Default */}
+            <Field label="Model" htmlFor="a-model" hint={follows}>
+              <select id="a-model" className="select" value={DEFAULT} onChange={(e) => { if (e.target.value !== DEFAULT) ownFrom({ model: e.target.value === "default" ? "" : e.target.value }); }}>
+                <option value={DEFAULT}>Default · {modelLabel(line.model) || `${cliName}'s default`}</option>
+                {kind === "claude_code" && models?.filter((m) => m.value !== "default").map((m) => <option key={m.value} value={m.value}>{m.displayName}</option>)}
+              </select></Field>
+            {(kind === "claude_code" || kind === "codex") && (
+              <Field label="Effort" htmlFor="a-effort" hint={follows}>
+                <select id="a-effort" className="select" value={DEFAULT} onChange={(e) => { if (e.target.value !== DEFAULT) ownFrom({ effort: e.target.value }); }}>
+                  <option value={DEFAULT}>Default · {effortLabel(line.effort) || `${cliName} decides`}</option>
+                  {(kind === "codex" ? EFFORTS_BY_KIND.codex : effortChoices(line.model, models)).map((l) => <option key={l} value={l}>{EFFORT_LABEL[l] ?? l}</option>)}
+                </select></Field>
+            )}
+          </>) : kind === "claude_code" ? (
             <ModelField value={d.model} models={models} error={modelsErr} onRefresh={() => loadModels(true)}
               onChange={(v) => { set("model", v); if (d.effort && models && !effortChoices(v, models).includes(d.effort)) set("effort", ""); }} />
           ) : (
             <Field label="Model" htmlFor="a-model" hint={kind === "other" ? `Empty: ${cliName}'s default. Used where its arguments say {model}.` : `Empty: ${cliName}'s default model`}>
               <input id="a-model" className="input" value={d.model} onChange={(e) => set("model", e.target.value)} placeholder={MODEL_EXAMPLE[kind]} /></Field>
           )}
-          {kind === "codex" && (
+          {!d.runsOnDefault && kind === "codex" && (
             <Field label="Effort" htmlFor="a-effort" hint="How hard it reasons: higher is slower and uses more of your plan">
               <select id="a-effort" className="select" value={d.effort} onChange={(e) => set("effort", e.target.value)}>
-                <option value="">Default (Codex decides)</option>
+                <option value="">Codex decides</option>
                 {EFFORTS_BY_KIND.codex.map((l) => <option key={l} value={l}>{EFFORT_LABEL[l] ?? l}</option>)}
               </select></Field>
           )}
-          {kind === "claude_code" && (() => {
+          {!d.runsOnDefault && kind === "claude_code" && (() => {
             const levels = effortChoices(d.model, models);
             const bad = !!d.effort && !levels.includes(d.effort);
             return (
               <Field label="Effort" htmlFor="a-effort" hint={levels.length === 0 ? "This model takes no effort level" : "How hard it thinks: higher is slower and costs more"}
                 warn={bad ? `This model doesn't take ${d.effort}; pick another level` : null}>
                 <select id="a-effort" className="select" value={d.effort} disabled={levels.length === 0 && !d.effort} onChange={(e) => set("effort", e.target.value)}>
-                  <option value="">Default (Claude Code decides)</option>
+                  <option value="">Claude Code decides</option>
                   {levels.map((l) => <option key={l} value={l}>{EFFORT_LABEL[l] ?? l}</option>)}
                   {bad && <option value={d.effort}>{d.effort} (not offered)</option>}
                 </select>

@@ -115,7 +115,9 @@ fn health(db: &Db) -> (String, i64, i64) {
 
 /// Every row count of every table, by table: nothing lost or doubled.
 fn counts(c: &Connection, tables: &[String]) -> Vec<(String, i64)> {
-    tables.iter().map(|t| (t.clone(), c.query_row(&format!("SELECT count(*) FROM \"{t}\""), [], |r| r.get(0)).unwrap())).collect()
+    // HT-22's 0032 adds the setting runs_on_defaults, filled from what the agents ran on (ht22_runs_on_test checks it)
+    let only_kept = |t: &str| if t == "settings" { " WHERE key <> 'runs_on_defaults'" } else { "" };
+    tables.iter().map(|t| (t.clone(), c.query_row(&format!("SELECT count(*) FROM \"{t}\"{}", only_kept(t)), [], |r| r.get(0)).unwrap())).collect()
 }
 
 fn tables(c: &Connection) -> Vec<String> {
