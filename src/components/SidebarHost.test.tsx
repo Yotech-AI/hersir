@@ -1,6 +1,7 @@
 // GA-328 QA: the sidebar on another computer's workspace and on a host (GA-317's sheets B and C: B5, C1 and A2). On PC's
-// workspace the sidebar's top always says which computer the window works on ("On PC · connected"), also in the closed
-// sidebar's toolbar; its Terminal and Editor are links to pages that say they work on PC itself. A host that can't be used
+// workspace the sidebar's head always says which computer the window works on (HT-43: the chip "On PC" beside Close
+// sidebar, its state in its tooltip; before it a line under the head, "On PC · connected"), also in the closed sidebar's
+// toolbar; its Terminal and Editor are links to pages that say they work on PC itself. A host that can't be used
 // shows only its projects from its directory, grayed with the offline icon, never its data. On this computer, while devices
 // use it, the sidebar's foot says which ("MacBook is connected") with Disconnect. As in SidebarClose.test.tsx the sidebar
 // and the toolbar are rendered to HTML on the server with their data handed in, and a click is tried on the element tree.
@@ -102,27 +103,55 @@ beforeEach(() => {
 
 describe("the sidebar on PC's workspace (GA-328)", () => {
   // HT-24: the sidebar's head (the mark, "Hersir" and Close sidebar) is its first row; New task and Search have no row
-  it("says at its top, under its head and before the Inbox, which computer the window works on: On PC · connected", () => {
+  it("HT-43: says in its head, in the chip On PC beside Close sidebar, which computer the window works on; no line under the head", () => {
     on([mac, pc()], "pc");
     const s = sideHtml();
-    const sign = /<div class="host-sign" data-state="connected" role="status" title="([^"]*)" aria-label="([^"]*)">/.exec(s);
-    expect(sign?.slice(1)).toEqual(["On PC · connected", "On PC · connected"]);
-    expect(s.indexOf('class="side-top"')).toBeLessThan(s.indexOf('class="host-sign"'));
-    expect(s.indexOf('class="host-sign"')).toBeLessThan(s.indexOf('href="#/inbox"'));
-    expect(text(s.slice(s.indexOf('<div class="host-sign"'), s.indexOf('<a class="nav-item" href="#/inbox"')))).toBe("On PC · connected");
+    const chip = /<button type="button" class="host-chip" data-state="connected" title="([^"]*)">([\s\S]*?)<\/button>/.exec(s);
+    expect(chip?.[1]).toBe("On PC · connected");
+    expect(text(chip?.[2] ?? "")).toBe("On PC");
+    // no state icon while PC is connected
+    expect(chip?.[2]).not.toContain("<svg");
+    // in the head: after "Hersir", before Close sidebar, and the head ends there
+    const head = s.slice(s.indexOf('<div class="side-top">'), s.indexOf('<a class="nav-item" href="#/inbox"'));
+    expect(head.indexOf("</span>Hersir</span>")).toBeLessThan(head.indexOf('class="host-chip"'));
+    expect(head.indexOf('class="host-chip"')).toBeLessThan(head.indexOf('aria-label="Close sidebar"'));
+    expect(head.endsWith("</button></div>")).toBe(true);
+    // the sign under the head (GA-328) is gone
+    expect(s).not.toContain("host-sign");
+    expect(text(s)).not.toContain("On PC · connected");
     expect(text(s)).not.toContain("New task");
   });
 
-  it("each state of PC says so there", () => {
-    for (const [over, words] of [
-      [{ state: "connecting" }, "On PC · connecting…"],
-      [{ state: "offline", offlineSince: at(9, 12) }, "On PC · offline since 09:12"],
-      [{ state: "remote_off" }, "On PC · remote use is off"],
-      [{ state: "removed" }, "On PC · removed this device"],
-    ] as [Partial<Host>, string][]) {
+  it("each state of PC: the chip's tooltip says it, with the state's icon while PC isn't connected", () => {
+    for (const [over, words, icon] of [
+      [{ state: "connecting" }, "On PC · connecting…", "lucide-loader-circle"],
+      [{ state: "offline", offlineSince: at(9, 12) }, "On PC · offline since 09:12", "lucide-monitor-off"],
+      [{ state: "remote_off" }, "On PC · remote use is off", "lucide-unplug"],
+      [{ state: "old_version" }, "On PC · update Hersir on PC", "lucide-circle-arrow-up"],
+      [{ state: "removed" }, "On PC · removed this device", "lucide-link2-off"],
+    ] as [Partial<Host>, string, string][]) {
       on([mac, pc(over)], "pc");
-      expect(sideHtml(), words).toContain(`aria-label="${words}"`);
+      const s = sideHtml();
+      const at0 = s.indexOf(`<button type="button" class="host-chip" data-state="${over.state}" title="${words}">`);
+      expect(at0, words).toBeGreaterThan(-1);
+      const chip = s.slice(at0, s.indexOf("</button>", at0));
+      expect(chip, words).toContain(icon);
+      expect(text(chip), words).toBe("On PC");
     }
+  });
+
+  it("the chip's click opens Settings → Hersir Cloud, at Computers (#/settings/cloud)", () => {
+    on([mac, pc()], "pc");
+    const chip = tree(<Sidebar {...sideProps()} />).find((e) => e.props.className === "host-chip");
+    expect(chip).toBeDefined();
+    const g = globalThis as { window?: unknown };
+    const had = g.window;
+    const w = { location: { hash: "#/tasks" } };
+    g.window = w;
+    try {
+      (chip!.props.onClick as () => void)();
+      expect(w.location.hash).toBe("#/settings/cloud");
+    } finally { g.window = had; }
   });
 
   it("its Terminal and Editor are links to their pages (which say they work on PC itself), without this computer's folders", () => {
@@ -133,13 +162,21 @@ describe("the sidebar on PC's workspace (GA-328)", () => {
     expect(s).not.toContain("Open a folder");
   });
 
-  it("the closed sidebar's toolbar keeps PC in sight; on this computer there is no sign", () => {
+  it("the closed sidebar's toolbar keeps PC in sight: the chip On PC beside the menu button; on this computer there is no chip", () => {
     on([mac, pc()], "pc");
     const t = toolHtml();
-    expect(t).toMatch(/<div class="host-sign compact" data-state="connected" role="status" title="On PC · connected" aria-label="On PC · connected">/);
+    expect(t).toMatch(/<button type="button" class="host-chip" data-state="connected" title="On PC · connected"><span>On PC<\/span><\/button><\/div>$/);
+    expect(t.indexOf("data-side-toggle")).toBeLessThan(t.indexOf('class="host-chip"'));
+    expect(t).not.toContain("host-sign");
     on([{ ...mac, projects: [{ id: "kade", key: "KADE", name: "Kade portal", color: null, repoUrl: null }] }, pc()], "this");
-    expect(toolHtml()).not.toContain("host-sign");
-    expect(sideHtml()).not.toContain("host-sign");
+    expect(toolHtml()).not.toContain("host-chip");
+    expect(sideHtml()).not.toContain("host-chip");
+  });
+
+  it("a Hersir without Remote (no hosts): no chip, open or closed", () => {
+    state.ws = { hosts: [], selected: null, switching: false, epoch: 0, went: null, error: null };
+    expect(toolHtml()).not.toContain("host-chip");
+    expect(sideHtml()).not.toContain("host-chip");
   });
 });
 
@@ -148,9 +185,9 @@ describe("a host that is off keeps its projects, grayed with the offline icon (A
     on([mac, pc({ state: "offline", offlineSince: at(9, 12) })], "pc");
     const s = sideHtml(sideProps({ route: { page: "project", id: "p-ga" } as Route }));
     expect(s).toContain('class="side host-cut"');
-    expect(s).toContain('aria-label="On PC · offline since 09:12"');
-    // HT-24: the same head as the sidebar (the mark, "Hersir" and Close sidebar), then PC's sign; no New task or Search row
-    expect(s).toMatch(/^<aside class="side host-cut" id="sidebar" aria-label="Navigation"><div class="side-main"><div class="side-top"><span class="side-name">[\s\S]*?<\/span>Hersir<\/span><button type="button" class="tool" data-side-toggle="true" aria-label="Close sidebar"[^>]*>[\s\S]*?<\/button><\/div><div class="host-sign"/);
+    // HT-24, HT-43: the same head as the sidebar (the mark, "Hersir", the chip On PC with the offline icon, Close sidebar), then
+    // the Inbox; no New task or Search row
+    expect(s).toMatch(/^<aside class="side host-cut" id="sidebar" aria-label="Navigation"><div class="side-main"><div class="side-top"><span class="side-name">[\s\S]*?<\/span>Hersir<\/span><button type="button" class="host-chip" data-state="offline" title="On PC · offline since 09:12"><svg[^>]*lucide-monitor-off[\s\S]*?<span>On PC<\/span><\/button><button type="button" class="tool" data-side-toggle="true" aria-label="Close sidebar"[^>]*>[\s\S]*?<\/button><\/div><a class="nav-item" href="#\/inbox"/);
     expect(text(s)).not.toMatch(/New task|Search/);
     const rows = [...s.matchAll(/<a class="nav-item host-off-project( on)?" href="([^"]*)" title="([^"]*)">([\s\S]*?)<\/a>/g)];
     expect(rows.map((m) => [m[2], m[3], text(m[4]), !!m[1]])).toEqual([
