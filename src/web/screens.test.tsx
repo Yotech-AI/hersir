@@ -16,7 +16,7 @@ const host = (h: Partial<Host> & Pick<Host, "id" | "name" | "state">): Host => (
 describe("GA-321's screens, word for word", () => {
   it("S1 Sign in", () => {
     const html = renderToStaticMarkup(createElement(SignIn, { onSignIn: async () => {}, cloudSite: "https://cloud.hersir.dev" }));
-    expect(text(html)).toBe("Hersir Sign in to Hersir Cloud See and work on your computers' projects from this phone: their boards, cards, chats and Inbox. "
+    expect(text(html)).toBe("Hersir Sign in to Hersir Cloud See and work on your computers' projects from this phone: their boards, cards and chats. "
       + "Your computers do the work. Sign in No account yet? Create one at cloud.hersir.dev , with Personal: Cloud Backup and Hersir on your other devices.");
     expect(html).toContain("<h1 class=\"t-drawer-title\">Sign in to Hersir Cloud</h1>");
     // why it shows again

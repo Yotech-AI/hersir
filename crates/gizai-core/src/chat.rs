@@ -799,6 +799,13 @@ pub fn waiting_items(db: &Db) -> Result<Vec<ChatItem>> {
     Ok(db.read(|c| items_in(c, &filter, &[]))?.iter().filter_map(ChatMessage::as_item).collect())
 }
 
+/// HT-45: what the projects' Coordinators asked you in their own threads that still waits for you, the newest first. The main
+/// chat's Waiting for you lists them too, and an answer there goes to the Coordinator's thread; `waiting_items` leaves them out.
+pub fn coordinator_items(db: &Db) -> Result<Vec<ChatItem>> {
+    let filter = format!("{ITEM_WAITS} AND EXISTS (SELECT 1 FROM chat_threads t WHERE t.id = m.thread_id AND t.deleted_at IS NULL AND t.coordinator_of IS NOT NULL)");
+    Ok(db.read(|c| items_in(c, &filter, &[]))?.iter().filter_map(ChatMessage::as_item).collect())
+}
+
 /// HT-7: one item, waiting or not, by its message's id. A message that asks nothing isn't one.
 pub fn item(db: &Db, id: &str) -> Result<ChatItem> {
     db.read(|c| get_item(c, id))
@@ -969,6 +976,17 @@ pub fn messages_by_id(db: &Db, thread_id: &str, ids: &[String]) -> Result<Vec<Ch
                                                 ORDER BY m.rowid"))?;
         let mut msgs = st.query_map(rusqlite::params![thread_id, serde_json::to_string(ids)?], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         with_files(c, &mut msgs)?;
+        with_item_tasks(c, &mut msgs)?;
+        Ok(msgs)
+    })
+}
+
+/// HT-45: the messages a run wrote in a chat (its texts, tool calls, what it asked and its notes), in the order written, deleted
+/// ones left out: one turn of a Coordinator, without reading the rest of its thread.
+pub fn run_messages(db: &Db, thread_id: &str, run_id: &str) -> Result<Vec<ChatMessage>> {
+    db.read(|c| {
+        let mut st = c.prepare_cached(&format!("{MSG_SELECT} WHERE m.thread_id=?1 AND m.run_id=?2 AND m.deleted_at IS NULL ORDER BY m.rowid"))?;
+        let mut msgs = st.query_map(rusqlite::params![thread_id, run_id], msg_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         with_item_tasks(c, &mut msgs)?;
         Ok(msgs)
     })
@@ -1460,6 +1478,21 @@ pub fn add_message(db: &Db, m: NewMessage) -> Result<ChatMessage> {
     })
 }
 
+/// HT-45: saves `msgs` (none of them yours) one after the other in one write, so no other message comes between them: a
+/// Coordinator's answer in the main chat, with the tool messages of its blocks under it. All or none.
+pub fn add_messages(db: &Db, msgs: &[NewMessage]) -> Result<Vec<ChatMessage>> {
+    if msgs.is_empty() {
+        return Ok(vec![]);
+    }
+    if msgs.iter().any(|m| m.role == "user") {
+        return Err(Error::Invalid("add_messages saves no message of yours".into()));
+    }
+    db.write(msgs[0].author_id.as_deref(), |w| {
+        let ids = msgs.iter().map(|m| insert_message(w, m)).collect::<Result<Vec<_>>>()?;
+        ids.iter().map(|id| get_message(w.conn(), id)).collect()
+    })
+}
+
 /// `add_message` inside a write. Returns the new message's id.
 pub(crate) fn insert_message(w: &Writer, m: &NewMessage) -> Result<String> {
     if !["user", "agent", "tool", "system"].contains(&m.role.as_str()) {
@@ -1657,11 +1690,13 @@ pub fn is_decision_note(m: &ChatMessage) -> bool {
 /// waited for you.
 fn handover_entry(m: &ChatMessage) -> Option<String> {
     let body = || m.body_md.clone().unwrap_or_default().trim().to_string();
+    // HT-45: a Coordinator's answer in the main chat, and the tool calls of its blocks, are its own, not the Chief's
+    let coordinator = crate::coordinator::answered_in_main(m.meta.as_ref()).map(|key| format!("{key}'s Coordinator"));
     match m.role.as_str() {
         "user" => Some(format!("User: {}", body())),
         // HT-7: something the Chief asked, perhaps in a board check, whose session isn't this chat's
         "agent" if m.item.is_some() => m.item.as_ref().map(|i| format!("You asked the user {}: {}", i.named(), body())),
-        "agent" => Some(format!("You: {}", body())),
+        "agent" => Some(format!("{}: {}", coordinator.as_deref().unwrap_or("You"), body())),
         "system" if is_decision_note(m) => Some(format!("(Hersir: {})", body())),
         "tool" => {
             let name = m.tool_name.clone().unwrap_or_default();
@@ -1675,7 +1710,7 @@ fn handover_entry(m: &ChatMessage) -> Option<String> {
                 Some(other) => format!("its result began: {}", shorten(&other.to_string(), HANDOVER_RESULT)),
                 None => "it had no result".into(),
             };
-            Some(format!("(You called {name}{on}; {result})"))
+            Some(format!("({} called {name}{on}; {result})", coordinator.as_deref().unwrap_or("You")))
         }
         _ => None,
     }

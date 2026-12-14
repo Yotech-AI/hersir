@@ -72,7 +72,7 @@ const status = (devices: RemoteDevice[], over: Partial<RemoteStatus> = {}): Remo
 
 const sideProps = (more: Record<string, unknown> = {}) => ({ route: { page: "tasks" } as Route, youId: "u1", onClose: vi.fn(), ...more });
 const sideHtml = (props = sideProps()) => { slot = 0; return renderToStaticMarkup(<Sidebar {...props} />); };
-const toolHtml = () => { slot = 0; return renderToStaticMarkup(<SidebarToolbar youId="u1" onShow={vi.fn()} onWidth={vi.fn()} />); };
+const toolHtml = () => { slot = 0; return renderToStaticMarkup(<SidebarToolbar onShow={vi.fn()} onWidth={vi.fn()} />); };
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
 type Props = Record<string, unknown> & { children?: ReactNode };
@@ -112,7 +112,8 @@ describe("the sidebar on PC's workspace (GA-328)", () => {
     // no state icon while PC is connected
     expect(chip?.[2]).not.toContain("<svg");
     // in the head: after "Hersir", before Close sidebar, and the head ends there
-    const head = s.slice(s.indexOf('<div class="side-top">'), s.indexOf('<a class="nav-item" href="#/inbox"'));
+    // HT-13: no Inbox row; the Work section comes right after the head
+    const head = s.slice(s.indexOf('<div class="side-top">'), s.indexOf('<div class="nav-section">'));
     expect(head.indexOf("</span>Hersir</span>")).toBeLessThan(head.indexOf('class="host-chip"'));
     expect(head.indexOf('class="host-chip"')).toBeLessThan(head.indexOf('aria-label="Close sidebar"'));
     expect(head.endsWith("</button></div>")).toBe(true);
@@ -186,9 +187,10 @@ describe("a host that is off keeps its projects, grayed with the offline icon (A
     const s = sideHtml(sideProps({ route: { page: "project", id: "p-ga" } as Route }));
     expect(s).toContain('class="side host-cut"');
     // HT-24, HT-43: the same head as the sidebar (the mark, "Hersir", the chip On PC with the offline icon, Close sidebar), then
-    // the Inbox; no New task or Search row
-    expect(s).toMatch(/^<aside class="side host-cut" id="sidebar" aria-label="Navigation"><div class="side-main"><div class="side-top"><span class="side-name">[\s\S]*?<\/span>Hersir<\/span><button type="button" class="host-chip" data-state="offline" title="On PC · offline since 09:12"><svg[^>]*lucide-monitor-off[\s\S]*?<span>On PC<\/span><\/button><button type="button" class="tool" data-side-toggle="true" aria-label="Close sidebar"[^>]*>[\s\S]*?<\/button><\/div><a class="nav-item" href="#\/inbox"/);
-    expect(text(s)).not.toMatch(/New task|Search/);
+    // the Work section (HT-13: no Inbox row); no New task or Search row
+    expect(s).toMatch(/^<aside class="side host-cut" id="sidebar" aria-label="Navigation"><div class="side-main"><div class="side-top"><span class="side-name">[\s\S]*?<\/span>Hersir<\/span><button type="button" class="host-chip" data-state="offline" title="On PC · offline since 09:12"><svg[^>]*lucide-monitor-off[\s\S]*?<span>On PC<\/span><\/button><button type="button" class="tool" data-side-toggle="true" aria-label="Close sidebar"[^>]*>[\s\S]*?<\/button><\/div><div class="nav-section"><div class="nav-label">Work<\/div>/);
+    expect(text(s)).not.toMatch(/New task|Search|Inbox/);
+    expect(s).not.toContain("#/inbox");
     const rows = [...s.matchAll(/<a class="nav-item host-off-project( on)?" href="([^"]*)" title="([^"]*)">([\s\S]*?)<\/a>/g)];
     expect(rows.map((m) => [m[2], m[3], text(m[4]), !!m[1]])).toEqual([
       ["#/project/p-euqr", "EU QR: on PC", "EU QR", false],

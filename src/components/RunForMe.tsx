@@ -1,6 +1,6 @@
 // "Run this for me" (GA-31): the commands an agent asks you to run because it may not run them itself (sudo, an install,
 // a command its list refuses), each exactly as it wrote it with a copy button, and `action`: Done, continue, which
-// continues its run. On the card's Run panel and in the Inbox. GA-369: Settings → Runs shows a command Hersir asks you to
+// continues its run. On the card's Run panel and in the chat's Waiting for you. GA-369: Settings → Runs shows a command Hersir asks you to
 // run the same way, with its own `head` and `foot` and no action.
 import { useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";

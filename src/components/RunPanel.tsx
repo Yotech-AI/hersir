@@ -189,7 +189,7 @@ export function RunPanel({ task, team }: { task: Task; team: Team }) {
   const reasonEnd = task.holdReason ? textEnd(task.holdReason, 160) : null;
   // GA-70: a question that is with the Team Lead isn't yours yet.
   const holdLine = task.withLead
-    ? `${run?.agentName ?? "The agent"} asked a question, and the Chief is looking at it: it answers and the agent carries on, or it asks you in the Inbox.`
+    ? `${run?.agentName ?? "The agent"} asked a question, and the Chief is looking at it: it answers and the agent carries on, or it asks you in the chat.`
     : `This card is on hold${task.holdReason ? ` (${(reasonEnd ?? task.holdReason).replace(/\.$/, "")})` : ""}. ${asks.length
       ? "Run what the agent asks for below, then press Done, continue." : "Clear the hold to run an agent."}`;
   const holdTitle = reasonEnd ? task.holdReason ?? undefined : undefined;

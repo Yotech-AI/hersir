@@ -506,7 +506,7 @@ describe("the Docs section", () => {
 });
 
 // GA-372 QA: the sidebar's Tasks always goes to #/tasks, every project's: on a project's tasks (#/tasks/project/<id>, its
-// board or its Inbox) too, and with an old project filter still stored. It is marked there, as on every tasks page.
+// or its board) too, and with an old project filter still stored. It is marked there, as on every tasks page.
 describe("Tasks in the sidebar on a project's tasks (GA-372)", () => {
   const tasksLink = (route: Record<string, string>) => {
     slot = 0;
@@ -521,11 +521,12 @@ describe("Tasks in the sidebar on a project's tasks (GA-372)", () => {
     expect(tasksLink({ page: "board", project: "kade" })).toEqual([{ on: true, current: true, href: "#/tasks" }]);
     expect(tasksLink({ page: "tasks" })).toEqual([{ on: true, current: true, href: "#/tasks" }]);
   });
-  it("is #/tasks from a project's page and its Inbox, not marked there; Inbox is #/inbox", () => {
+  it("is #/tasks from a project's page, not marked there", () => {
     expect(tasksLink({ page: "project", id: "kade" })).toEqual([{ on: false, current: false, href: "#/tasks" }]);
-    expect(tasksLink({ page: "inbox", project: "kade" })).toEqual([{ on: false, current: false, href: "#/tasks" }]);
+  });
+  it("has no Inbox link to mark any more (HT-13)", () => {
     slot = 0;
-    expect(renderToStaticMarkup(<Sidebar {...props} route={{ page: "inbox", project: "kade" } as never} />)).toContain('aria-current="page" href="#/inbox"');
+    expect(renderToStaticMarkup(<Sidebar {...props} route={{ page: "tasks", project: "kade" }} />)).not.toContain("#/inbox");
   });
   it("stays #/tasks with a project kept by an older Hersir", () => {
     store.set("gizai-task-project", "kade");

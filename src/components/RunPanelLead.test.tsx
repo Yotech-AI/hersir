@@ -29,7 +29,8 @@ const panel = (t: Task, runs: Run[]) => { data.runs = runs; return text(renderTo
 describe("the Run panel of a card whose question is with the Chief (GA-70)", () => {
   it("says the Chief is looking at the question, not that the card is on hold for you", () => {
     const t = panel(task({ holdReason: "CSV or JSON for the export?", withLead: true }), [asking({ state: "asking", costUsdMicros: 0 })]);
-    expect(t).toContain("Backend Agent 2 asked a question, and the Chief is looking at it: it answers and the agent carries on, or it asks you in the Inbox.");
+    expect(t).toContain("Backend Agent 2 asked a question, and the Chief is looking at it: it answers and the agent carries on, or it asks you in the chat.");
+    expect(t).not.toContain("Inbox");
     expect(t).toContain("With the Chief");
     expect(t).not.toContain("This card is on hold");
     expect(t).not.toContain("Clear the hold to run an agent.");

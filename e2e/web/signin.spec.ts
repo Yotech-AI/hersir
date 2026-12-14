@@ -37,7 +37,7 @@ const DESKTOP_CLIENT = "01a21388-1d0c-7e76-9253-3af81455f4d0";
 const VERSION = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 // GA-321's sentences, word for word (design/hersir-phone.md, *Every text, word for word*)
-const S1_TEXT = "See and work on your computers' projects from this phone: their boards, cards, chats and Inbox. Your computers do the work.";
+const S1_TEXT = "See and work on your computers' projects from this phone: their boards, cards and chats. Your computers do the work.";
 const WRONG_PASSWORD = "That email and password don't match. Check both, or reset your password at cloud.hersir.dev.";
 const WRONG_CODE = "That code didn't work. Codes change every 30 seconds: type the new one.";
 const S3_TEXT = "Hersir on your phone works with the computers that hold your projects. Pair each one once; nothing is copied to this phone.";

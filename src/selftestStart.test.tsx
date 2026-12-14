@@ -34,7 +34,7 @@ describe("the self-test's start check (GA-300)", () => {
   });
 
   it("the closed sidebar's toolbar matches it: .side-tools with its one .tool button, the menu button (HT-24)", () => {
-    const html = renderToStaticMarkup(<SidebarToolbar youId="you" onShow={() => {}} />);
+    const html = renderToStaticMarkup(<SidebarToolbar onShow={() => {}} />);
     expect(html).toMatch(/^<div class="side-tools" role="group" aria-label="Sidebar actions">/);
     expect(has(html, "side-tools", "tool")).toBe(true);
     expect(html.match(/class="tool"/g)).toHaveLength(1);

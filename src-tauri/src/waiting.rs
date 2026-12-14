@@ -3,6 +3,8 @@
 //!
 //! - what the Chief asks in the main chat (`chat::waiting_items`, HT-7): `question` or `approval`, with its ready answers;
 //! - the calls of the Chief's that wait for Approve (`chat::chats_with_pending`, GA-102): `approval`, one per call;
+//! - HT-45: what a project's Coordinator asks in its own thread (`chat::coordinator_items`) and its calls that wait for Approve
+//!   there, with its project ("HT's Coordinator asks"); an answer or Approve here goes to its thread and continues it there;
 //! - the cards of `tasks::needs_you`: `run_for_me` (on hold, its agent asks you to run commands), `hold` (on hold for
 //!   you), `review` and `deploy` (in Review or Deploy, yours), with the pull request when GitHub can say.
 //!
@@ -88,6 +90,21 @@ fn asks_title(project: Option<&Named>, kind: &str) -> String {
         (Some(p), _) => format!("{} asks", p.name),
         (None, _) => "The Chief asks".into(),
     }
+}
+
+/// HT-45: the head of what a project's Coordinator asks, by its project's key: "HT's Coordinator asks", "HT's Coordinator asks
+/// for your OK".
+pub fn coordinator_title(key: &str, kind: &str) -> String {
+    match kind {
+        "approval" => format!("{key}'s Coordinator asks for your OK"),
+        _ => format!("{key}'s Coordinator asks"),
+    }
+}
+
+/// HT-45: the project whose Coordinator's own thread `thread_id` is; None for the Chief's chats.
+fn coordinated(st: &AppState, thread_id: &str) -> Option<gizai_core::model::Project> {
+    let id = gizai_core::coordinator::thread_project(&st.db, thread_id).ok().flatten()?;
+    gizai_core::projects::get(&st.db, &id).ok()
 }
 
 /// The head of a card's entry, by its kind.
@@ -179,17 +196,43 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
             since: i.created_at,
         });
     }
-    // the calls that wait for Approve, one entry each
+    // HT-45: what a project's Coordinator asked in its own thread, with its project: your answer here goes there
+    // (`chat::send_answer`)
+    for i in core_chat::coordinator_items(&st.db).map_err(|e| e.to_string())? {
+        let Some(project) = coordinated(st, &i.thread_id) else { continue };
+        let first = i.ask.task_ids.first().and_then(|id| cards.entry(id.clone()).or_insert_with(|| tasks::get(&st.db, id).ok()).clone());
+        let kind = if i.ask.kind == "approval" { "approval" } else { "question" };
+        let answers: Vec<String> = i.ask.answers.iter().take(ANSWERS_SHOWN).cloned().collect();
+        out.push(Waiting {
+            id: i.id.clone(),
+            kind: kind.into(),
+            title: coordinator_title(&project.key, kind),
+            project: Some(Named { id: project.id, name: project.name }),
+            card: first.map(|t| CardRef { id: t.identifier, title: t.title })
+                .or_else(|| i.ask.tasks.first().map(|id| CardRef { id: id.clone(), title: i.ask.title.clone() })),
+            text: Some(if i.body_md.trim().is_empty() { i.ask.title.clone() } else { i.body_md.clone() }),
+            answers: if answers.is_empty() { None } else { Some(answers) },
+            commands: None,
+            pull_request: None,
+            screenshots: None,
+            since: i.created_at,
+        });
+    }
+    // the calls that wait for Approve, one entry each. HT-45: a Coordinator's, kept in its own thread, with its project.
     let chats = if calls { core_chat::chats_with_pending(&st.db).map_err(|e| e.to_string())? } else { vec![] };
     for chat in chats {
+        let project = coordinated(st, &chat.id);
         for a in core_pending::waiting(&st.db, &chat.id).map_err(|e| e.to_string())?.into_iter().filter(|a| a.status == "pending") {
             let line = crate::tools::preview::preview(st, &a.actor_id, &a.thread_id, &a.tool, &a.args).line;
             out.push(Waiting {
                 id: format!("call:{}", a.id),
                 kind: "approval".into(),
-                project: None,
+                project: project.as_ref().map(|p| Named { id: p.id.clone(), name: p.name.clone() }),
                 card: None,
-                title: "The Chief waits for your OK".into(),
+                title: match &project {
+                    Some(p) => format!("{}'s Coordinator waits for your OK", p.key),
+                    None => "The Chief waits for your OK".into(),
+                },
                 text: Some(line),
                 answers: None,
                 commands: None,
@@ -210,6 +253,16 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
     }
     out.sort_by(|a, b| a.since.cmp(&b.since).then_with(|| a.id.cmp(&b.id)));
     Ok(out)
+}
+
+/// HT-13: how many things wait for you, as `waiting()` lists them, without reading them in full: the count beside this
+/// computer in Settings → Hersir Cloud → Computers, and get_overview's `waiting`. Blocking.
+pub fn count(st: &AppState) -> Result<usize, String> {
+    let items = core_chat::waiting_items(&st.db).map_err(|e| e.to_string())?.len();
+    let calls: usize = core_chat::chats_with_pending(&st.db).map_err(|e| e.to_string())?.iter()
+        .map(|c| c.pending_actions.max(0) as usize).sum();
+    let cards = tasks::needs_you(&st.db, &st.you_id).map_err(|e| e.to_string())?.len();
+    Ok(items + calls + cards)
 }
 
 /// HT-12: `waiting()`, the oldest first: `entries` with the pull request of each card to review or deploy (GitHub asked as

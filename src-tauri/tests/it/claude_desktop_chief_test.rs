@@ -3,8 +3,8 @@
 //! GA-341 QA: Claude Desktop works like the Chief. Over the socket, with the token Connect makes
 //! (`claude_desktop::connect`, the scope `{"client":"claude-desktop"}`, actor: you), as the hersir-mcp shim talks:
 //! - tools/list is get_chief_brief (GA-342: then ask_chief and chief_reply), then every tool of the Chief's chat turns
-//!   (`tools::catalog`) but ask_you and update_checkout (GA-345: board_changes is the view's now); a chat's, a board check's and a
-//!   question's tokens don't get get_chief_brief.
+//!   (`tools::catalog`) but ask_you and update_checkout (GA-345: board_changes is the view's now; HT-45: nor hand_to_coordinator);
+//!   a chat's, a board check's and a question's tokens don't get get_chief_brief.
 //! - ask_you (also by its other name, start_chat) and update_checkout answer isError with the card's texts and change nothing.
 //! - The tools that change the board run at once, as you: no pending action, and the activity and comments are yours.
 //! - The Chief's rules hold: GA-101's hold (ONLY_THE_USER, and move_task keeps it), GA-323's new commands (not run, no
@@ -248,11 +248,12 @@ async fn the_desktop_token_lists_get_chief_brief_then_every_tool_of_the_chiefs_c
     let catalog = tools::catalog();
     // GA-342: ask_chief and chief_reply come after get_chief_brief (claude_desktop_ask_chief_test.rs checks them)
     let mut want = vec!["get_chief_brief".to_string(), "ask_chief".into(), "chief_reply".into()];
-    want.extend(catalog.iter().map(|d| d.name.clone()).filter(|n| n != "ask_you" && n != "update_checkout"));
+    // HT-45: nor hand_to_coordinator, which only the Chief's chat turns get (a Coordinator's answer comes into the main chat)
+    want.extend(catalog.iter().map(|d| d.name.clone()).filter(|n| n != "ask_you" && n != "update_checkout" && n != tools::HAND_TO_COORDINATOR));
     // GA-345: board_changes (GA-344) is no longer here: it is the view's, offered only with MCP Apps
     // (claude_desktop_board_view_test.rs)
     assert_eq!(names(&listed), want, "get_chief_brief first, then ask_chief and chief_reply, then the Chief's tools in their order");
-    assert_eq!(listed.len(), catalog.len() + 1);
+    assert_eq!(listed.len(), catalog.len());
     // get_chief_brief: read-only, the card's description, no arguments
     let brief = &listed[0];
     assert_eq!(brief["annotations"]["readOnlyHint"], true, "{brief}");
@@ -277,7 +278,10 @@ async fn a_chats_a_board_checks_and_a_questions_tokens_are_offered_what_they_wer
     let thread = chat::create_thread(&s.st.db, &s.st.you_id, &s.lead, "What's on the board?").unwrap();
     let catalog: Vec<String> = tools::catalog().into_iter().map(|d| d.name).collect();
     let reads: Vec<String> = tools::catalog().into_iter().filter(|d| d.read_only).map(|d| d.name).collect();
-    for (scope, want) in [(json!({"chat": thread}), &catalog), (json!({"check": "R1"}), &catalog), (json!({"question": "R1"}), &reads)] {
+    // HT-45: a board check isn't the Chief's chat turn, so it isn't offered hand_to_coordinator; the chat's token is
+    let check: Vec<String> = catalog.iter().filter(|n| *n != tools::HAND_TO_COORDINATOR).cloned().collect();
+    assert!(catalog.contains(&tools::HAND_TO_COORDINATOR.to_string()) && check.len() + 1 == catalog.len());
+    for (scope, want) in [(json!({"chat": thread}), &catalog), (json!({"check": "R1"}), &check), (json!({"question": "R1"}), &reads)] {
         let token = tokens::mint(&s.st.db, &s.lead, scope.clone(), 60_000).unwrap();
         let mut c = Conn::open(&s.st, &token).await;
         let listed = names(&c.list().await);

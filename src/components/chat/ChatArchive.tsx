@@ -5,7 +5,7 @@ import { Fragment, useEffect, useState } from "react";
 import { onRowsChanged, searchChatThreads } from "../../api";
 import { href } from "../../router";
 import { relTime } from "../../lib/format";
-import { chatLabel, chatLabelTitle, chatWaits } from "../../lib/inbox";
+import { chatLabel, chatLabelTitle, chatWaits } from "../../lib/chatLabels";
 import { highlight, hitAuthor, snippet } from "../../lib/chat";
 import type { ChatHit, ChatStatus } from "../../types";
 

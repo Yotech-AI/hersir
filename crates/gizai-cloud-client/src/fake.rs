@@ -1515,7 +1515,7 @@ fn error_line(error: Option<&str>) -> String {
 /// S1 on the fake: email and password.
 fn login_page(q: &str, email: &str, error: Option<&str>) -> String {
     format!(
-        "<h1>Sign in to Hersir Cloud</h1><p>See and work on your computers' projects from this phone: their boards, cards, chats and Inbox. \
+        "<h1>Sign in to Hersir Cloud</h1><p>See and work on your computers' projects from this phone: their boards, cards and chats. \
          Your computers do the work.</p><form method=\"post\" action=\"/login\"><input type=\"hidden\" name=\"q\" value=\"{}\">\
          <label for=\"email\">Email address</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"username\" value=\"{}\">\
          <label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\">\

@@ -1,4 +1,4 @@
-// GA-2: the Inbox is always the list, with no board/list toggle; the Tasks page keeps both.
+// GA-2: the Tasks page has its board/list toggle. HT-13: the Inbox (always the list, with no toggle) is gone.
 // Rendered to HTML on the server, so no data loads: this checks the toolbar and which view the page picks.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -15,7 +15,6 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const inbox = () => renderToStaticMarkup(<TasksPage inboxFor="you" onNewTask={() => {}} />);
 const tasks = (initialView?: "list" | "board") => renderToStaticMarkup(<TasksPage initialView={initialView} onNewTask={() => {}} />);
 // The Group button only shows in the list view, so it tells which view the page is in.
 const hasGroup = (html: string) => html.includes("</svg>Group</button>");
@@ -25,37 +24,19 @@ const toggle = (html: string) => ({
   list: /aria-pressed="true" aria-label="List"/.test(html),
 });
 
-describe("Inbox", () => {
-  it("has no board/list toggle and shows the list", () => {
-    const html = inbox();
-    expect(html).toContain("<b>Inbox</b>");
-    expect(toggle(html).shown).toBe(false);
-    expect(html).not.toContain('aria-label="Board"');
-    expect(html).not.toContain('aria-label="List"');
-    expect(html).not.toContain("(Ctrl+B)");
-    expect(hasGroup(html)).toBe(true);
+// HT-13: the Inbox is gone (what waits for you is in the chat), so the Tasks page has no Inbox mode: whatever it is handed,
+// it is Tasks, with its toggle, and never says Inbox.
+describe("no Inbox (HT-13)", () => {
+  it("is Tasks with its toggle, even handed the old inboxFor", () => {
+    const html = renderToStaticMarkup(<TasksPage {...({ inboxFor: "you" } as object)} onNewTask={() => {}} />);
+    expect(html).toContain("<b>Tasks</b>");
+    expect(toggle(html).shown).toBe(true);
+    expect(html).not.toMatch(/Inbox|From the Chief|Run this for me/);
   });
 
-  it("keeps New task, search, Filters and Sort", () => {
-    const html = inbox();
-    expect(html).toContain("New task</button>");
-    expect(html).toContain('aria-label="Search tasks"');
-    expect(html).toContain("Filters</button>");
-    expect(html).toContain("Sort</button>");
-  });
-
-  it("stays a list when a board was saved for the Inbox or the Tasks page", () => {
-    store.set("gizai-inbox-view", JSON.stringify("board"));
-    store.set("gizai-tasks-view", JSON.stringify("board"));
-    const html = inbox();
-    expect(toggle(html).shown).toBe(false);
-    expect(hasGroup(html)).toBe(true);
-  });
-
-  it("doesn't save a view choice", () => {
-    inbox();
-    expect(store.has("gizai-inbox-view")).toBe(false);
-    expect(store.has("gizai-tasks-view")).toBe(false);
+  it("never says Inbox, on the list or the board", () => {
+    expect(tasks("list")).not.toContain("Inbox");
+    expect(tasks("board")).not.toContain("Inbox");
   });
 });
 

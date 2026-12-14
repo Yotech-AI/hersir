@@ -269,7 +269,7 @@ function HoldRow({ task, comments }: { task: Task; comments: Comment[] }) {
   };
   return (
     <div><dt>Hold</dt><dd className="hold">
-      {task.withLead ? <span className="badge live" title="The Chief answers it, or asks you in the Inbox">With the Chief</span>
+      {task.withLead ? <span className="badge live" title="The Chief answers it, or asks you in the chat">With the Chief</span>
         : <span className="badge needs">{holdName(task.hold ?? "")}</span>}
       {task.holdReason && <span className="reason" title={reasonEnd ? task.holdReason : undefined}>{reasonEnd ?? task.holdReason}</span>}
       {reasonEnd && <button type="button" className="link" onClick={read}>Read in comments</button>}

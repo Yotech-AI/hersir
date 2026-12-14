@@ -95,18 +95,17 @@ describe("Ctrl+\\ closes and opens the sidebar (GA-291)", () => {
   });
 });
 
-// HT-24 QA: closed, the toolbar is one menu button (Show sidebar); while the Inbox has something for you it says how many
-describe("the closed sidebar's menu button: its tooltip and its name (HT-24)", () => {
-  it("names itself and its key, and how many need you while the Inbox has some", () => {
-    expect(menuTip(2, "Ctrl")).toEqual({ title: "Show sidebar (Ctrl+\\), 2 need you", label: "Show sidebar, 2 need you" });
-    expect(menuTip(1, "Ctrl").title).toMatch(/^Show sidebar \(Ctrl\+\\\), 1 needs? you$/);
-  });
-  it("is just Show sidebar and its key with nothing waiting", () => {
-    expect(menuTip(0, "Ctrl")).toEqual({ title: "Show sidebar (Ctrl+\\)", label: "Show sidebar" });
+// HT-24 QA: closed, the toolbar is one menu button (Show sidebar). HT-13: it no longer counts anything (the Inbox is
+// gone; what waits for you is in the chat), so its tooltip and its name are the same whatever waits.
+describe("the closed sidebar's menu button: its tooltip and its name (HT-24, HT-13)", () => {
+  it("names itself and its key, and nothing else", () => {
+    expect(menuTip("Ctrl")).toEqual({ title: "Show sidebar (Ctrl+\\)", label: "Show sidebar" });
   });
   it("says Cmd+\\ on macOS", () => {
-    expect(menuTip(0, "Cmd").title).toBe("Show sidebar (Cmd+\\)");
-    expect(menuTip(3, "Cmd")).toEqual({ title: "Show sidebar (Cmd+\\), 3 need you", label: "Show sidebar, 3 need you" });
+    expect(menuTip("Cmd")).toEqual({ title: "Show sidebar (Cmd+\\)", label: "Show sidebar" });
+  });
+  it("takes no count any more (HT-13)", () => {
+    expect(menuTip.length).toBe(1);
   });
 });
 

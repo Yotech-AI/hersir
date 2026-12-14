@@ -1,5 +1,4 @@
-/* Screenshots (GA-185): the card's Screenshots tab, its larger view and Compare, and the sign on the board and in the
-   Inbox, as GA-181 designed them (design/screenshots/README.md → Sizes and spacing). All tokens. */
+/* Screenshots (GA-185): the card's Screenshots tab, its larger view and Compare, and the sign on the board, as GA-181 designed them (design/screenshots/README.md → Sizes and spacing). All tokens. */
 
 /* ---------- the tab: full width in the card's island, under its header, like Changes ---------- */
 /* 18px at the sides (GA-294, design/islands-pages), so four 272px thumbnails fit in the island at 1440 wide */
@@ -110,7 +109,7 @@
 .sv-label.left { left: 12px; }
 .sv-label.right { right: 12px; }
 
-/* ---------- the sign: an outline badge on a Review card and its Inbox row ---------- */
+/* ---------- the sign: an outline badge on a Review card ---------- */
 .shot-sign { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border: 1px solid var(--line-2); border-radius: var(--radius-pill);
   background: transparent; color: var(--text-2); font: inherit; font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; text-decoration: none; }
 .shot-sign:hover { background: var(--hover); color: var(--text); }

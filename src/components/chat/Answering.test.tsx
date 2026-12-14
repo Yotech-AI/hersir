@@ -79,10 +79,13 @@ describe("the bar above the text box", () => {
   });
 
   it("isn't there without an item in the address, for one that no longer waits, or one asked in another chat", () => {
-    // no item in the address
+    // no item in the address. HT-45: the chat you write in still reads what the Chief asked, so a ready answer to a
+    // Coordinator's question under Waiting for you isn't taken for this chat's answer starting; an earlier chat doesn't.
     const none = renderToStaticMarkup(<ChatThread threadId="c1" agent={lead()} />);
     expect(none).not.toContain("What you answer");
-    expect(h.asked).toEqual([false]);
+    expect(h.asked).toEqual([true]);
+    expect(renderToStaticMarkup(<ChatThread threadId="c1" agent={lead()} readOnly />)).not.toContain("What you answer");
+    expect(h.asked).toEqual([true, false]);
     expect(thread("m2")).not.toContain("What you answer");
     h.items = [item({ threadId: "c2" })];
     expect(thread()).not.toContain("What you answer");

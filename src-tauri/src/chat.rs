@@ -420,6 +420,22 @@ pub(crate) fn marked_from_chat(st: &AppState, thread_id: &str, tool: &str) {
                                  does here waits for your Approve.", outside_label(tool)), json!({"kind": OUTSIDE_NOTE, "tool": tool}));
 }
 
+/// HT-45: the Chief handed work to a Coordinator (hand_to_coordinator) from a chat marked with `tool`, a tool from outside
+/// Hersir: the Coordinator's thread `thread_id` is marked with it for good too (as ask_you marks the chat it writes in,
+/// GA-319), so what the Coordinator `coordinator` (its name) does there waits for your Approve. `say`: the first time, a note in
+/// its thread says so (not with Auto on, GA-418, when nothing waits for it).
+pub(crate) fn mark_handed(st: &AppState, thread_id: &str, tool: &str, coordinator: &str, say: bool) {
+    match chat::mark_outside(&st.db, thread_id, tool) {
+        Ok(true) if say => note(st, thread_id, &format!("The Chief handed this on from a chat that used {}, a tool from outside Hersir: from now \
+                                                         on, what {coordinator} does here waits for your Approve.", outside_label(tool)),
+                                json!({"kind": OUTSIDE_NOTE, "tool": tool})),
+        Ok(_) => {}
+        Err(e) => eprintln!("hersir: marking chat {thread_id} as handed on from a chat that used {tool} failed: {e}"),
+    }
+    let first = chat::outside_tool(&st.db, thread_id).ok().flatten().unwrap_or_else(|| tool.to_string());
+    st.chat.outside.lock().unwrap().entry(thread_id.to_string()).or_insert(first);
+}
+
 /// What a chat's note says it is about (`meta.kind`) when it says the chat used a tool from outside Gizai (GA-261), or that
 /// the Chief wrote there from a chat that did (GA-319): once, when that marked it.
 pub const OUTSIDE_NOTE: &str = "outside";
@@ -544,7 +560,7 @@ fn save(st: &AppState, m: NewMessage) -> Option<ChatMessage> {
 }
 
 /// HT-7: a message that is in the chat already changed (an item was answered, dismissed or gave its place to a newer one), or
-/// the core saved it itself: open chats show it as it is now, and the Inbox, its count and the notifications look again.
+/// the core saved it itself: open chats show it as it is now, and what waits for you, its count and the notifications look again.
 fn show_again(st: &AppState, message_id: &str) {
     match chat::message(&st.db, message_id) {
         Ok(m) => emit(st, &m.thread_id.clone(), ChatUiEvent::Message { message: m }),
@@ -630,6 +646,12 @@ pub(crate) fn live_run(st: &AppState, thread_id: &str) -> Option<String> {
 /// Claude Code has (`live_run` is None then), and between an answer and the one for messages queued meanwhile.
 pub(crate) fn answering(st: &AppState, thread_id: &str) -> bool {
     st.chat.live.lock().unwrap().contains_key(thread_id)
+}
+
+/// HT-45: the chats with a turn under way (`answering`), each with its run once its Claude Code has started (else empty): the
+/// status bar counts a Coordinator's as its project working.
+pub(crate) fn live_threads(st: &AppState) -> Vec<(String, String)> {
+    st.chat.live.lock().unwrap().iter().map(|(t, l)| (t.clone(), l.run_id.clone())).collect()
 }
 
 /// What a turn runs with: the Chief, the coding CLI the chat runs on now, its program, and the MCP helper. HT-44: in a
@@ -817,10 +839,12 @@ pub struct SentToCoordinator {
 /// HT-44: `text` from `author` (the Chief, you, Hersir) in a Coordinator's own thread `thread_id`, as `send_message` sends
 /// yours in the main chat: saved, it starts the Coordinator's turn there at once, or, while a turn runs there, it waits in
 /// the thread's queue (`chat_queue`) and goes when that turn is done. Messages the queue held (after a turn that failed or
-/// was stopped, or from before a restart) go with it, before it. Returns at once.
-pub(crate) fn send_to_coordinator(st: &AppState, thread_id: &str, text: &str, author: &str) -> Result<SentToCoordinator, String> {
+/// was stopped, or from before a restart) go with it, before it. Returns at once. HT-45: with the files stored for it
+/// (`blobs`) and its details (`meta`: `coordinator::handed_meta` for one from the main chat, whose answer comes back there).
+pub(crate) fn send_to_coordinator(st: &AppState, thread_id: &str, text: &str, author: &str, blobs: &[Blob], meta: Option<&serde_json::Value>)
+    -> Result<SentToCoordinator, String> {
     let enqueue = |live: std::sync::MutexGuard<'_, HashMap<String, LiveTurn>>| -> Result<SentToCoordinator, String> {
-        let q = chat::enqueue_with_meta(&st.db, author, thread_id, text, &[], None).map_err(|e| e.to_string())?;
+        let q = chat::enqueue_with_meta(&st.db, author, thread_id, text, blobs, meta).map_err(|e| e.to_string())?;
         drop(live);
         (st.notify)(Note::ChatChanged);
         Ok(SentToCoordinator { thread_id: thread_id.into(), message_id: q.id, queued: true, done: queued() })
@@ -844,7 +868,7 @@ pub(crate) fn send_to_coordinator(st: &AppState, thread_id: &str, text: &str, au
     switch_note(st, &thread, &plan, false);
     // Through the queue, so messages it held (after a turn that failed or was stopped, or from before a restart: nobody
     // presses Send now here) go first, in the order written, in this turn.
-    let q = match chat::enqueue_with_meta(&st.db, author, thread_id, text, &[], None) {
+    let q = match chat::enqueue_with_meta(&st.db, author, thread_id, text, blobs, meta) {
         Ok(q) => q,
         Err(e) => { end_live(st, thread_id); return Err(e.to_string()); }
     };
@@ -940,6 +964,12 @@ async fn send_marked(st: &AppState, thread_id: Option<String>, text: String, cli
     };
     // HT-7: what the message answers was asked in this chat, and has no answer yet.
     let answers = chat::answers(meta.as_ref()).map(str::to_string);
+    // HT-45: or a project's Coordinator asked it in its own thread (Waiting for you lists it here): the answer goes there
+    if let Some(item) = &answers
+        && let Some(own) = coordinator_item_thread(st, item)
+    {
+        return answer_coordinator(st, thread_id, &own, item, &text, files, meta.as_ref()).await;
+    }
     if let Some(item) = &answers {
         chat::can_answer(&st.db, thread_id.as_deref().unwrap_or_default(), item).map_err(|e| e.to_string())?;
     }
@@ -1002,6 +1032,28 @@ async fn send_marked(st: &AppState, thread_id: Option<String>, text: String, cli
     let text = joined_text(st, std::slice::from_ref(&msg));
     let done = start_chain(st, &thread_id, plan, NewTurn { ids: vec![msg.id], text, desktop }, bin_override);
     Ok(Sent { thread_id, message_id, done })
+}
+
+/// HT-45: the Coordinator's thread the item `item_id` was asked in; None for the Chief's items (and one that isn't there).
+fn coordinator_item_thread(st: &AppState, item_id: &str) -> Option<String> {
+    let item = chat::item(&st.db, item_id).ok()?;
+    gizai_core::coordinator::thread_project(&st.db, &item.thread_id).ok().flatten().map(|_| item.thread_id)
+}
+
+/// HT-45: your answer, from the main chat (`main`: the chat named, else the main chat), to `item_id`, which a project's
+/// Coordinator asked in its own thread `own` and Waiting for you lists: it goes there as your message, answering it
+/// (`meta`, marked as from the main chat), and starts the Coordinator's next turn there, or waits in its queue while a turn
+/// runs. That turn's answer comes into the main chat (`hand_back`). Refused before anything is stored when the item has its
+/// answer already, or the Coordinator can't answer now. Returns the main chat's id, where you wrote.
+async fn answer_coordinator(st: &AppState, main: Option<String>, own: &str, item_id: &str, text: &str, files: Vec<String>,
+                            meta: Option<&serde_json::Value>) -> Result<Sent, String> {
+    chat::can_answer(&st.db, own, item_id).map_err(|e| e.to_string())?;
+    let blobs = store_files(st, files).await?;
+    let meta = gizai_core::coordinator::handed_meta(&[], meta);
+    let sent = send_to_coordinator(st, own, text, &st.you_id, &blobs, Some(&meta))?;
+    show_again(st, item_id);
+    let main = main.or_else(|| chat::main_thread_id(&st.db).ok().flatten()).unwrap_or_else(|| own.to_string());
+    Ok(Sent { thread_id: main, message_id: sent.message_id, done: sent.done })
 }
 
 /// Copies the files of a message into Gizai's file store, off the async threads. Fails on the first that can't be
@@ -1256,7 +1308,7 @@ fn asked_meanwhile(st: &AppState, earlier: &[ChatMessage], own: &[ChatMessage]) 
         let state = if i.waiting { "" } else if i.answered_at.is_some() { " (answered)" } else { " (no longer waits)" };
         format!("- {}{state}: {}", i.named(), cut(m.body_md.as_deref().unwrap_or_default().trim(), ASKED_QUOTE))
     }).collect();
-    let more = if left > 0 { format!("\n({left} older not shown: read_inbox lists what still waits.)") } else { String::new() };
+    let more = if left > 0 { format!("\n({left} older not shown: read_waiting lists what still waits.)") } else { String::new() };
     format!("[Hersir: since your last answer here, you asked {you} this in this chat from elsewhere, like a board check:\n{}{more}]", lines.join("\n"))
 }
 
@@ -1332,6 +1384,8 @@ fn next_turn(st: &AppState, thread_id: &str, summary: &TurnSummary, bin_override
             match chat::get_thread(&st.db, thread_id).map_err(|e| e.to_string()).and_then(|t| prepare(st, Some(&t), None, bin_override.clone())) {
                 Ok(p) => Some(p),
                 Err(e) => {
+                    // HT-45: what was handed on from the main chat waits too: the main chat says so
+                    cant_go_on(st, thread_id, &e);
                     if chat::hold_queue(&st.db, thread_id).unwrap_or(0) > 0 {
                         system(st, thread_id, &format!("Your queued messages wait, because the Chief can't answer now: {e}"));
                     }
@@ -1461,6 +1515,11 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
     // The files of this turn's messages: the Chief reads its copies of them, and the message names them.
     let files: Vec<FileRow> = own.iter().flat_map(|m| m.files.clone()).collect();
     let copies = lead_copies(st, files.clone()).await;
+    // HT-45: a Coordinator's turn on a message from the main chat (the Chief's hand-over, your answer there, Hersir's after
+    // your decisions) posts its answer there (`hand_back`); one on your own messages in its thread posts nothing there. It
+    // reads the copies of its messages' files, and the files a hand-over carries, where the Chief does (`lead_files_dir`).
+    let handed = plan.project.is_some() && own.iter().any(|m| gizai_core::coordinator::is_handed(m.meta.as_ref()));
+    let file_dirs = if plan.project.is_some() { coordinator_file_dirs(st, &own, &files) } else { vec![] };
     let text = with_files(&new.text, &files_text(st, &files, &copies));
     let new = &NewTurn { ids: new.ids.clone(), text, desktop: answers_desktop };
     // A session lives in one CLI's account (its CLAUDE_CONFIG_DIR): another one can't resume it, so it doesn't try.
@@ -1499,17 +1558,22 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
         Some(r) => with_line(renew_prompt(st, thread_id, &earlier, &new.text, r), true),
         None if !resumable && history => with_line(handover_prompt(st, &earlier, &new.text, &why), true),
         None => {
-            // HT-7: a hand-over has them in the conversation; the session this resumes doesn't
-            let asked = asked_meanwhile(st, &earlier, &own);
+            // HT-7: a hand-over has them in the conversation; the session this resumes doesn't. HT-45: nor what the Coordinators
+            // answered in the main chat meanwhile.
+            let asked = [asked_meanwhile(st, &earlier, &own), coordinators_meanwhile(&earlier)].into_iter().filter(|s| !s.is_empty())
+                .collect::<Vec<_>>().join("\n\n");
             with_line(if asked.is_empty() { new.text.clone() } else { format!("{asked}\n\n{}", new.text) }, !resumable)
         }
     };
     if renew.is_some() {
         note(st, thread_id, STARTED_FRESH, json!({"kind": FRESH_NOTE}));
     }
+    let dirs: Vec<String> = code.dirs.iter().chain(&file_dirs).cloned().collect();
+    // HT-45: who couldn't answer, in the notes below: the Chief, or a project's Coordinator in its own thread
+    let who = if plan.project.is_some() { plan.agent.name.clone() } else { "The Chief".to_string() };
     for attempt in 0..2 {
         let fresh = attempt == 1 || !resumable;
-        let a = attempt_once(st, &thread, plan, &prompt, fresh, &code.dirs, caps, answers_desktop, &told).await;
+        let a = attempt_once(st, &thread, plan, &prompt, fresh, &dirs, caps, answers_desktop, &told).await;
         if !fresh && !a.saw_init && a.summary.status == "failed" {
             // The session can't be resumed (its file is gone, or Claude Code refused to start): try once in a new
             // session that knows the conversation. The old session stays recorded until a new one starts.
@@ -1527,22 +1591,150 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
             "succeeded" => {}
             _ => match &a.limit {
                 Some(limit) => limit_note(st, thread_id, plan, limit, &new.ids),
-                None => system(st, thread_id, &format!("The Chief couldn't answer: {}", a.summary.error.clone().unwrap_or_else(|| "unknown error".into()))),
+                None => system(st, thread_id, &format!("{who} couldn't answer: {}", a.summary.error.clone().unwrap_or_else(|| "unknown error".into()))),
             },
+        }
+        if handed {
+            hand_back(st, thread_id, plan, &a);
         }
         return a.summary;
     }
     unreachable!("the second attempt is always fresh, so it returns")
 }
 
+/// HT-45: what the meta of a Coordinator's message in the main chat says it is about (`kind`), with its project's key and its
+/// own thread: `{"kind": "coordinator", "project": "<KEY>", "thread": "<id>"}`. Its answer has it, the tool messages of its
+/// blocks under it, and the note of a turn that didn't answer (with `status` too).
+pub const COORDINATOR_KIND: &str = gizai_core::coordinator::MAIN_CHAT_KIND;
+
+/// HT-45: a Coordinator's tool messages that make a block in the chat, as under a Chief's answer: a create_task (the cards
+/// made, HT-29) or a show_progress (the progress block, HT-30) of Hersir's that ended well. Its other tool rows (code reading,
+/// MCP calls, a call kept for your Approve) stay in its own thread; the pull requests come from the cards its text links.
+fn makes_block(m: &ChatMessage) -> bool {
+    let tool = m.tool_name.as_deref().and_then(gizai_agents::mcp_run::hersir_tool);
+    let ok = m.tool.as_ref().is_some_and(|t| t.get("result").is_some() && !t["isError"].as_bool().unwrap_or(false));
+    m.role == "tool" && ok && matches!(tool, Some("create_task") | Some(crate::tools::SHOW_PROGRESS))
+}
+
+/// HT-45: a Coordinator's turn on a message from the main chat has ended (`turn`, with its last attempt `a`): what it says goes
+/// into the main chat by itself, marked with its project (`COORDINATOR_KIND`). An answer is one message of the Coordinator's
+/// (its texts, without what it asked: that waits under Waiting for you), and under it, copied, the tool messages of its blocks
+/// (`makes_block`), saved together so nothing comes between them. A turn that failed, was stopped or hit a usage limit leaves a
+/// note naming the project's Coordinator, as a failed answer of the Chief does. Nothing without a main chat.
+fn hand_back(st: &AppState, thread_id: &str, plan: &Plan, a: &Attempt) {
+    let Some(project) = &plan.project else { return };
+    let main = match chat::main_thread_id(&st.db) {
+        Ok(Some(m)) => m,
+        Ok(None) => return,
+        Err(e) => return eprintln!("hersir: finding the main chat for {}'s Coordinator's answer failed: {e}", project.key),
+    };
+    let key = &project.key;
+    let meta = json!({"kind": COORDINATOR_KIND, "project": key, "thread": thread_id});
+    let s = &a.summary;
+    let failed = |text: String| {
+        let mut meta = meta.clone();
+        meta["status"] = json!(s.status);
+        note(st, &main, &format!("{text}{}", waits_after(st, thread_id)), meta);
+    };
+    match s.status.as_str() {
+        "succeeded" => {
+            let msgs = chat::run_messages(&st.db, thread_id, &s.run_id).unwrap_or_default();
+            let said: Vec<&str> = msgs.iter().filter(|m| m.role == "agent" && m.item.is_none())
+                .filter_map(|m| m.body_md.as_deref().map(str::trim).filter(|b| !b.is_empty())).collect();
+            let text = if !said.is_empty() { said.join("\n\n") }
+                else if msgs.iter().any(|m| m.item.is_some()) { format!("{key}'s Coordinator asks you something: it waits for you below.") }
+                else { format!("{key}'s Coordinator is done.") };
+            let of = |role: &str| NewMessage { thread_id: main.clone(), role: role.into(), author_id: Some(plan.agent.actor_id.clone()),
+                                               run_id: Some(s.run_id.clone()), meta: Some(meta.clone()), ..Default::default() };
+            let out: Vec<NewMessage> = std::iter::once(NewMessage { body_md: Some(text), ..of("agent") })
+                .chain(msgs.iter().filter(|m| makes_block(m)).map(|m| NewMessage { tool_name: m.tool_name.clone(), tool: m.tool.clone(), ..of("tool") }))
+                .collect();
+            match chat::add_messages(&st.db, &out) {
+                Ok(saved) => {
+                    for m in saved {
+                        emit(st, &main, ChatUiEvent::Message { message: m });
+                    }
+                    (st.notify)(Note::RowsChanged("chat_messages"));
+                    (st.notify)(Note::RowsChanged("chat_threads"));
+                    st.chat.changed.notify_waiters();
+                }
+                Err(e) => eprintln!("hersir: posting {key}'s Coordinator's answer in the main chat failed: {e}"),
+            }
+        }
+        "cancelled" if crate::runs::is_closing(st) => failed(format!("{key}'s Coordinator stopped: Hersir was quitting.")),
+        "cancelled" => failed(format!("{key}'s Coordinator was stopped.")),
+        _ => match &a.limit {
+            Some(limit) => failed(format!("{} has hit its {}, so {key}'s Coordinator couldn't answer.{}", plan.cli.name, limit.limit,
+                                          resets_of(limit).map(|r| format!(" It resets {r}.")).unwrap_or_default())),
+            None => failed(format!("{key}'s Coordinator couldn't answer: {}", s.error.clone().unwrap_or_else(|| "unknown error".into()))),
+        },
+    }
+}
+
+/// HT-45: after a Coordinator's turn that didn't answer, what the main chat's note adds when work handed on after it waits in
+/// its thread's queue: it goes with the next request, as nobody presses Send now there (`send_to_coordinator`). Empty when
+/// nothing handed on waits.
+fn waits_after(st: &AppState, thread_id: &str) -> &'static str {
+    let waits = chat::queue(&st.db, thread_id).unwrap_or_default().iter().any(|q| gizai_core::coordinator::is_handed(q.meta.as_ref()));
+    if waits { " What was handed on after it waits, and goes with the next request." } else { "" }
+}
+
+/// HT-45: a project's Coordinator can't answer now (`why`: paused, over its budget, not on Claude Code), so the messages queued
+/// in its thread `thread_id` wait there (`next_turn`): when one of them came from the main chat, a note there says so.
+fn cant_go_on(st: &AppState, thread_id: &str, why: &str) {
+    let Ok(Some(project)) = gizai_core::coordinator::thread_project(&st.db, thread_id) else { return };
+    let handed = chat::queue(&st.db, thread_id).unwrap_or_default().iter().any(|q| gizai_core::coordinator::is_handed(q.meta.as_ref()));
+    let (Ok(Some(main)), true) = (chat::main_thread_id(&st.db), handed) else { return };
+    let key = gizai_core::projects::get(&st.db, &project).map(|p| p.key).unwrap_or_default();
+    note(st, &main, &format!("{key}'s Coordinator can't answer now: {why}. What was handed on waits, and goes with the next request."),
+         json!({"kind": COORDINATOR_KIND, "project": key, "thread": thread_id, "status": "waiting"}));
+}
+
+/// HT-45: what the Coordinators answered in the main chat since your last message before this turn (`hand_back`), a line
+/// each: the session this turn resumes doesn't know of it. `earlier`: the chat before this turn's messages, in order. In
+/// square brackets like Hersir's other lines; empty with none.
+fn coordinators_meanwhile(earlier: &[ChatMessage]) -> String {
+    let since = earlier.iter().rposition(|m| m.role == "user").map_or(0, |i| i + 1);
+    let lines: Vec<String> = earlier[since..].iter().filter(|m| m.role == "agent")
+        .filter_map(|m| Some(format!("- {}'s Coordinator: {}", gizai_core::coordinator::answered_in_main(m.meta.as_ref())?,
+                                     cut(m.body_md.as_deref().unwrap_or_default().trim(), ASKED_QUOTE))))
+        .collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!("[Hersir: since the user's last message here, the Coordinators you handed work to answered in this chat:\n{}]", lines.join("\n"))
+}
+
+/// HT-45: the folders a Coordinator's turn reads its messages' files in (`own`, with their files `files`): the folder of each
+/// copy in the Chief's folder (`lead_file_path`), and of each file a hand-over carries (`coordinator::handed_files`, checked
+/// by hand_to_coordinator to be one the user added in the main chat).
+fn coordinator_file_dirs(st: &AppState, own: &[ChatMessage], files: &[FileRow]) -> Vec<String> {
+    let mut dirs: Vec<String> = vec![];
+    let copies = files.iter().map(|f| lead_file_path(st, f));
+    let handed = own.iter().flat_map(|m| gizai_core::coordinator::handed_files(m.meta.as_ref())).map(PathBuf::from);
+    for path in copies.chain(handed) {
+        if let Some(dir) = path.parent().filter(|d| d.is_dir()).map(|d| d.to_string_lossy().to_string())
+            && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
+/// When a usage limit resets, as Claude Code said it, else from its time.
+fn resets_of(limit: &UsageLimit) -> Option<String> {
+    limit.resets.clone().or_else(|| limit.resets_at.map(|ms| {
+        format!("{} at {:02}:{:02} UTC", crate::tools::ymd(ms), ms.rem_euclid(86_400_000) / 3_600_000, ms.rem_euclid(3_600_000) / 60_000)
+    }))
+}
+
 /// An answer that hit the account's usage limit: a note that says so in plain words, with the reset time when Claude
 /// Code gave one. The Chat page offers Answer on each other Claude Code entry under it (`answer_on`), which sends this
-/// turn's messages (`ids`) again there.
+/// turn's messages (`ids`) again there. HT-45: in a Coordinator's own thread, it names the Coordinator.
 fn limit_note(st: &AppState, thread_id: &str, plan: &Plan, limit: &UsageLimit, ids: &[String]) {
-    let resets = limit.resets.clone().or_else(|| limit.resets_at.map(|ms| {
-        format!("{} at {:02}:{:02} UTC", crate::tools::ymd(ms), ms.rem_euclid(86_400_000) / 3_600_000, ms.rem_euclid(3_600_000) / 60_000)
-    }));
-    let text = format!("{} has hit its {}, so the Chief couldn't answer.{}", plan.cli.name, limit.limit,
+    let resets = resets_of(limit);
+    let who = if plan.project.is_some() { plan.agent.name.as_str() } else { "the Chief" };
+    let text = format!("{} has hit its {}, so {who} couldn't answer.{}", plan.cli.name, limit.limit,
                        resets.as_ref().map(|r| format!(" It resets {r}.")).unwrap_or_default());
     save(st, NewMessage { thread_id: thread_id.into(), role: "system".into(), body_md: Some(text),
                           meta: Some(json!({"kind": "limit", "cli": plan.cli.id, "cliName": plan.cli.name, "limit": limit.limit, "resets": resets,
@@ -1607,7 +1799,7 @@ fn waits_for_you(st: &AppState, thread_id: &str) -> String {
         .map(|i| format!("- You asked {}: {}", i.ask.named(), cut(i.body_md.trim(), ASKED_QUOTE))).collect();
     let calls = gizai_core::pending::waiting(&st.db, thread_id).unwrap_or_default().into_iter().filter(|a| a.status == "pending").count();
     if calls > 0 {
-        lines.push(format!("- {calls} {} of yours {} for an Approve (read_inbox lists them).", if calls == 1 { "call" } else { "calls" },
+        lines.push(format!("- {calls} {} of yours {} for an Approve.", if calls == 1 { "call" } else { "calls" },
                            if calls == 1 { "waits" } else { "wait" }));
     }
     lines.join("\n")
@@ -1683,6 +1875,7 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, trusted: &Trusted) ->
          - Look things up before you change them; never invent ids. Refer to tasks by identifier (KADE-12) and to projects by key.\n\
          - Plan work as tasks for the team's agents; don't write code yourself. You may read the projects' code in your own read-only copies of it (listed below).\n\
          - When you ask {you} to run commands, first name the folder as its path in code (in `~/Herd/shop`:), then put each command in code after the word Run, or in a sh code block. Hersir then shows Open in terminal under your answer, which opens a terminal in that folder beside the chat.\n\
+         - Each project has its own Coordinator, which runs its board. Hand work for one project (its cards, runs and merges) to it with hand_to_coordinator, with the request in full, then tell {you} in a sentence what you handed on and go on: its answer comes into this chat by itself, and you hear it in a line from Hersir.\n\
          - Ask before a change that touches more than five items, or one that can't be undone.\n\
          - You can attach only files {you} names in this chat or files inside your copies of the code, and you can't give an agent bypassPermissions or unlimited shell access.\n\
          - After a change, say in a sentence what you did.\n\

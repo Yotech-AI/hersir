@@ -192,8 +192,11 @@ scene 6 memory "Memory: a note with its links, then the graph" "memory/$NOTE" \
   "wait:1000" 'open-link=.mem-note .note-view a.wikilink:text(Deploy steps)' 'graph@4000=.seg.mem-views button:text(Graph)'
 scene 7 tools "Tools per agent: an agent's form → Tools" "agent/$BACKEND" \
   "wait:1000" 'settings=.entity-head .actions .btn.ghost:text(Settings)' 'use-playwright=.drawer .ma-server label.check:text(playwright)'
-scene 8 inbox "The Inbox: a question, and Run this for me" board \
-  "wait:1000" 'inbox=.side .nav-item:text(Inbox)' 'done-continue@2500=.run-for-me-card .btn.sm.primary'
+# HT-13: what waits for you is at the end of the chat, under Waiting for you: the pill above the text box goes to the first
+# block, then Done, continue on the block of Run this for me.
+scene 8 waiting "Waiting for you in the chat: a question, and Run this for me" chat \
+  "wait:1500" 'waiting=.wf-count' 'scroll:.waiting-block:has(.wf-commands)' \
+  'done-continue@2500=.waiting-block:has(.wf-commands) .wf-buttons .btn.sm.primary'
 # Two stills of the Team page with nothing open over it: a click on the Organisation heading, which changes nothing, gives
 # the page from its top; then the Workflow section goes to the top (a click on the section itself, which does nothing)
 # and a click on its heading, which changes nothing either, gives the columns with their agents.

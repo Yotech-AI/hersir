@@ -286,7 +286,7 @@ pub fn look(st: &AppState) -> Vec<Notice> {
     let mut now = match inbox(&st.db, &st.you_id) {
         Ok(items) => items,
         Err(e) => {
-            eprintln!("hersir: notifications couldn't read the Inbox: {e}");
+            eprintln!("hersir: notifications couldn't read what waits for you: {e}");
             return vec![];
         }
     };
@@ -586,8 +586,3 @@ fn body_text(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// How many items the Inbox had at the last look (0 before the first): the count beside this computer in Remote's list of
-/// hosts (GA-325).
-pub fn inbox_count(st: &AppState) -> usize {
-    st.inbox.seen.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map_or(0, |s| s.len())
-}

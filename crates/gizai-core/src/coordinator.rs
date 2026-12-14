@@ -206,6 +206,48 @@ fn thread_in(c: &Connection, project_id: &str) -> Result<Option<String>> {
     Ok(c.query_row("SELECT id FROM chat_threads WHERE coordinator_of=?1 AND deleted_at IS NULL", [project_id], |r| r.get(0)).optional()?)
 }
 
+/// HT-45: the key in the meta of a message in a Coordinator's thread that came from the main chat: the Chief's hand-over
+/// (its hand_to_coordinator), your answer to what the Coordinator asked (Waiting for you), or Hersir's message after your
+/// decisions on its calls. The turn that answers such a message posts its answer in the main chat; a turn on messages
+/// without it (yours in its own thread, HT-48) posts nothing there.
+pub const HANDED: &str = "handed";
+
+/// HT-45: the key in a hand-over's meta that lists the files the user added to their message, which the Coordinator may read
+/// and attach (hand_to_coordinator's `files`).
+pub const HANDED_FILES: &str = "files";
+
+/// HT-45: the meta of a message handed on from the main chat (`HANDED`), with the files it carries (`HANDED_FILES`, left out
+/// with none), and `more` (an answer's `answers`, say) merged in.
+pub fn handed_meta(files: &[String], more: Option<&serde_json::Value>) -> serde_json::Value {
+    let mut meta = more.and_then(|m| m.as_object()).cloned().unwrap_or_default();
+    meta.insert(HANDED.into(), serde_json::Value::Bool(true));
+    if !files.is_empty() {
+        meta.insert(HANDED_FILES.into(), serde_json::json!(files));
+    }
+    serde_json::Value::Object(meta)
+}
+
+/// HT-45: what the meta of a Coordinator's message in the main chat says it is about (`kind`), with its project's key and its
+/// own thread: `{"kind": "coordinator", "project": "<KEY>", "thread": "<id>"}`. Its answer has it, the tool messages of its
+/// blocks under it, and the note of a turn that didn't answer.
+pub const MAIN_CHAT_KIND: &str = "coordinator";
+
+/// HT-45: the key of the project whose Coordinator wrote the message `meta` belongs to in the main chat (`MAIN_CHAT_KIND`).
+pub fn answered_in_main(meta: Option<&serde_json::Value>) -> Option<&str> {
+    meta.filter(|m| m.get("kind").and_then(serde_json::Value::as_str) == Some(MAIN_CHAT_KIND))?.get("project")?.as_str()
+}
+
+/// HT-45: whether a message's meta says it came from the main chat (`HANDED`).
+pub fn is_handed(meta: Option<&serde_json::Value>) -> bool {
+    meta.and_then(|m| m.get(HANDED)).and_then(serde_json::Value::as_bool).unwrap_or(false)
+}
+
+/// HT-45: the files a handed message carries (`HANDED_FILES`), by path; none for any other message.
+pub fn handed_files(meta: Option<&serde_json::Value>) -> Vec<String> {
+    meta.filter(|m| is_handed(Some(m))).and_then(|m| m.get(HANDED_FILES)).and_then(serde_json::Value::as_array)
+        .map(|l| l.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
+}
+
 /// The project whose Coordinator's thread `thread_id` is; None for the Chief's chats.
 pub fn thread_project(db: &Db, thread_id: &str) -> Result<Option<String>> {
     db.read(|c| thread_project_in(c, thread_id))

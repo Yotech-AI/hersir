@@ -1,7 +1,8 @@
-//! The Chief's tools: Gizai's clients, projects, tasks, agents, docs, memory, files and inbox, served over MCP.
+//! The Chief's tools: Gizai's clients, projects, tasks, agents, docs, memory, files and what waits for the user, served over MCP.
 //! Each tool takes human references (KADE-12, "Kade portal", "Backend Agent"), calls gizai-core as the agent
 //! (so activity shows who did it) and tells open screens what changed, exactly like the UI's commands.
 pub mod apps;
+mod coordinate;
 mod coordinated;
 pub mod desktop;
 mod memory;
@@ -18,6 +19,7 @@ use crate::AppState;
 use crate::runs::Note;
 pub use gizai_mcp::ToolDef;
 pub(crate) use merge::merge_card;
+pub use coordinate::{HAND_TO_COORDINATOR, NOT_HERE as HAND_NOT_HERE, handed_line};
 
 /// The MCP server's view of the tools for one agent (the token's owner), in one chat thread or one board check (the
 /// token's scope); for Claude Desktop (GA-338) the owner is you, and it gets the Chief's tools with the Chief's rules
@@ -70,6 +72,12 @@ impl GizaiTools {
         self.answers.as_deref() == Some(CLAUDE_DESKTOP)
     }
 
+    /// HT-45: a token of the Chief's own chat turn: in a chat, not a board check's, a question's, a Coordinator's or Claude
+    /// Desktop's. Only it is offered hand_to_coordinator (`list`).
+    fn chiefs_turn(&self) -> bool {
+        self.thread.is_some() && self.check.is_none() && self.question.is_none() && self.project.is_none() && !self.desktop()
+    }
+
     /// GA-345: what the view's tools (`apps::reply`) get for Claude Desktop's token: you, in no chat or board check.
     fn desktop_cx(&self) -> Cx<'_> {
         Cx { st: &self.st, actor: &self.actor, thread: None, check: None, from: None, approved: false, desktop: Desktop::Itself }
@@ -102,8 +110,10 @@ impl gizai_mcp::Tools for GizaiTools {
         if self.desktop() {
             return desktop_catalog();
         }
-        // A run on a question only reads: it isn't offered the rest.
-        catalog().into_iter().filter(|t| t.read_only || self.question.is_none()).collect()
+        // A run on a question only reads: it isn't offered the rest. HT-45: only the Chief's own chat turns are offered
+        // hand_to_coordinator.
+        catalog().into_iter().filter(|t| t.read_only || self.question.is_none())
+            .filter(|t| t.name != HAND_TO_COORDINATOR || self.chiefs_turn()).collect()
     }
     async fn call(&self, name: &str, args: Value) -> Result<Value, String> {
         self.call_with_meta(name, args, &Value::Null).await
@@ -191,6 +201,9 @@ pub const ASK_YOU: &str = "ask_you";
 /// HT-7: the other name of `ASK_YOU`, from before: the catalog lists only ask_you, and a call by this name (one kept for the
 /// user's Approve before, or from a session or instructions that know it) does the same.
 pub const START_CHAT: &str = "start_chat";
+
+/// HT-13: the tool that lists what waits for the user. It was read_inbox, which still works but isn't offered.
+pub const READ_WAITING: &str = "read_waiting";
 
 /// GA-341: why Claude Desktop can't ask the user in Hersir's chat (HT-7: by the tool's name now, and by the one before): it asks
 /// them in its own chat.
@@ -481,10 +494,12 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     }
     let out = match name {
         "get_overview" => read::overview(&cx),
-        "read_inbox" => read::inbox(&cx),
+        // HT-13: read_inbox is read_waiting's old name, for a chat that still calls it
+        READ_WAITING | "read_inbox" => read::waiting(&cx),
         "check_board" => crate::board::check_json(st),
         // HT-7: with the name it was called by, as the answer's stream shows it (`shown`)
         ASK_YOU | START_CHAT => write::ask_you(&cx, name, &a).await,
+        HAND_TO_COORDINATOR => coordinate::hand_to_coordinator(&cx, &a).await,
         "continue_agent_run" => write::continue_run(&cx, &a).await,
         "list_clients" => read::list_clients(&cx, &a),
         "get_client" => read::get_client(&cx, &a).await,
@@ -782,28 +797,31 @@ fn with<const N: usize>(head: &[(&'static str, &'static str, &'static str)], res
 
 /// GA-341: what Claude Desktop is offered (`GizaiTools::desktop`): get_chief_brief first, to read before it changes the
 /// board; GA-342: then ask_chief and chief_reply, to ask Hersir's Chief itself (`desktop`); then every tool of the Chief's
-/// chat turns (`catalog`) but ask_you and update_checkout (`NOT_IN_CLAUDE_DESKTOP`). The Chief's own turns, board
-/// checks and questions get `catalog`, without these three. GA-345: board_changes (GA-344) is no longer here but one of the
-/// view's tools (`apps::tools`), which a Claude Desktop that shows MCP Apps' views gets after these (`GizaiTools::list_in`).
+/// chat turns (`catalog`) but ask_you and update_checkout (`NOT_IN_CLAUDE_DESKTOP`), and HT-45 hand_to_coordinator (only the
+/// Chief's chat turns get it). The Chief's own turns, board checks and questions get `catalog`, without these three. GA-345:
+/// board_changes (GA-344) is no longer here but one of the view's tools (`apps::tools`), which a Claude Desktop that shows MCP
+/// Apps' views gets after these (`GizaiTools::list_in`).
 pub fn desktop_catalog() -> Vec<ToolDef> {
     let brief = tool(CHIEF_BRIEF, "What Hersir's Chief works by: its instructions. Read it before you change the board, and follow it as the \
                                    Chief does.", &[], &[]);
     [brief, desktop::ask_chief_def(), desktop::chief_reply_def()].into_iter()
-        .chain(catalog().into_iter().filter(|t| !NOT_IN_CLAUDE_DESKTOP.iter().any(|(name, _)| *name == t.name)))
+        .chain(catalog().into_iter().filter(|t| !NOT_IN_CLAUDE_DESKTOP.iter().any(|(name, _)| *name == t.name) && t.name != HAND_TO_COORDINATOR))
         .collect()
 }
 
 /// Every tool with its description and argument schema: what the Chief's chat turns are offered.
 pub fn catalog() -> Vec<ToolDef> {
     vec![
-        tool("get_overview", "A summary of the organisation: clients, active projects, tasks per column, how many items wait in the inbox, the agents and who is working now. Start here.", &[], &[]),
-        tool("read_inbox", "What needs the user: open tasks on hold (an agent or a gate needs a person), tasks waiting for them in Review or Deploy, and what you asked them in the chat that still waits for their answer (waiting_items).", &[], &[]),
+        tool("get_overview", "A summary of the organisation: clients, active projects, tasks per column, how many items wait for the user (waiting), the agents and who is working now. Start here.", &[], &[]),
+        tool(READ_WAITING, "What waits for the user: open tasks on hold (an agent or a gate needs a person), tasks waiting for them in Review or Deploy, and what you asked them in the chat that still waits for their answer (waiting_items).", &[], &[]),
         tool("check_board", "What on the board needs attention now: answered cards (a person commented after a needs-a-decision hold), held cards, cards no agent will start (and why; builds_on_blocked: a card it builds on is on hold or cancelled), cards whose run stopped part-way, and cards in Review that QA passed in a project that lets you merge (merge_pull_request); then per agent its cards at once, the cards it works on, its free slots and whether its pull is paused (and why), and the free \"Runs at once\".", &[], &[]),
         tool("ask_you", "Asks the user something in the chat, where it waits for them until they answer or dismiss it: a question, or an approval you need, about one or more cards. Cards that need the same decision go in one. One waits per card: when you ask again about the same cards in a later run, it takes the earlier one's place. You hear the answer in the chat, with the cards as they are then. Returns a link to it. start_chat is its other name.",
              &[("title", "string", "A short title, like \"GA-12: pick the export format\""), ("kind", "enum:question|approval", "question, or approval for something you want to do"),
                ("tasks", "string[]", "The identifiers of the cards it is about, like GA-12"), ("body_md", "string", "Your message (Markdown): what you found, what you recommend and what you need"),
                ("answers", "string[]", "Optional: up to three ready answers, each a few words (at most 80 characters), like \"Use CSV\" or \"Wait until Monday\". The user sends one with a click, as you wrote it")],
              &["title", "kind", "tasks", "body_md"]),
+        // HT-45: only the Chief's own chat turns are offered it (`GizaiTools::list`)
+        coordinate::def(),
         tool("continue_agent_run", "Continues the agent's latest run on a task, like the Continue button: it resumes the run's session in its worktree, for a run that stopped part-way (a limit, a failure, stopped) or one that asked for a decision that has been answered on the card since (the agent hears the comments written since). A note goes to the agent with it and is saved on the card as your comment; on a run that asked for a decision it counts as an answer. A hold on the card is cleared, but for one that waits for the user's OK after a tool from outside Hersir (waiting_for_ok in get_task): only the user takes that off.",
              &[TASK, ("note", "string", "Optional: what the agent should know as it continues, like \"use the existing CSV writer\"")], &["task"]),
         tool("list_clients", "All clients with city, main contact and counts of projects and open tasks.", &[("status", "enum:lead|active|inactive", "Only clients with this status")], &[]),

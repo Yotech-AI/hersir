@@ -677,7 +677,8 @@ pub fn host_list(st: &AppState) -> Vec<Host> {
         name: crate::cloud::computer_name(st),
         state: "this".into(),
         offline_since: None,
-        inbox: crate::notifications::inbox_count(st),
+        // HT-13: what waits for you here (waiting()); the field keeps its name, which other computers read
+        inbox: crate::waiting::count(st).unwrap_or(0),
         projects: gizai_core::projects::list(&st.db).unwrap_or_default().into_iter().map(|p| HostProject {
             id: p.id,
             key: p.key,

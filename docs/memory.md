@@ -258,8 +258,8 @@ When a task agent ends its run with `needs_decision`, the Chief looks at the que
    it: one try per question, two per card, and the question right after the Chief's answer goes to you (no loops; the
    board check leaves such a question to you as well, and the Runs tab says which limit sent it). Otherwise, and for a
    `run_for_me` request, a gate's hold (QA bounces, an answer the role can't give) or a failed push,
-   the card goes to the Inbox as before.
-2. **Meanwhile.** The card stays on hold `needs_decision` but is "with the Chief": not in the Inbox (`tasks::needs_you`
+   the card waits for you in the chat as before.
+2. **Meanwhile.** The card stays on hold `needs_decision` but is "with the Chief": it doesn't wait for you (`tasks::needs_you`
    and the UI's `needsYou`), no notification, and the board check leaves it out. The card's Hold row says With the
    Chief.
 3. **The Chief's run on the question** (trigger `question`, role lead, no card of its own, so the card's latest run
@@ -284,7 +284,7 @@ When a task agent ends its run with `needs_decision`, the Chief looks at the que
    seconds for ten minutes, with the card still with the Chief.
 5. **Escalated**, and also a failed or timed-out run, one without its result line, or an answer the agent can't be
    continued with: the Chief's comment "Needs `<you>`: why", the options and its advice, and the hold's reason becomes
-   "Chief escalated to you: why", in the Inbox (it notifies as a new hold). A question still with the Chief when
+   "Chief escalated to you: why", waiting for you in the chat (it notifies as a new hold). A question still with the Chief when
    Hersir stops goes to you at the next start. A later Continue doesn't count the Chief's comment as an answer. When the
    Chief can't run here at all (no `hersir-mcp` helper, its CLI not found), the question goes to you as before, without
    a comment, and the Runs tab says why.
@@ -332,7 +332,7 @@ nor writes its memory folder, whatever its settings say. Codex and Gemini keep n
   shares, never the Chief (see Agents that share a folder). For the Chief it is off: it keeps its own notes in
   `Chief/`.
 - **Settings → Runs → Use memory** (on by default): off for every agent. The Chief's memory tools still work.
-- **Settings → Runs → Ask the Chief first** (on by default): off, an agent's question puts its card in the Inbox at once.
+- **Settings → Runs → Ask the Chief first** (on by default): off, an agent's question comes to you in the chat at once.
 
 ## The Memory page
 

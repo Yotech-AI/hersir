@@ -1,7 +1,7 @@
 // GA-291 QA: the sidebar closes to a small toolbar at the top left (design/islands/README.md → A sidebar that closes).
 // HT-24 QA (Figma hersir-slim frames 01 and 20): the sidebar's head is the mark, "Hersir" and Close sidebar at its right;
-// New task and Search have no row (N and Ctrl/Cmd K stay), the Inbox row stays until HT-13. The closed sidebar's toolbar
-// is one menu button, Show sidebar, with the Inbox's count while it has some. It starts closed: "1" under
+// New task and Search have no row (N and Ctrl/Cmd K stay). HT-13: no Inbox row, and the closed sidebar's toolbar is one
+// menu button, Show sidebar, with no count (what waits for you is in the chat). It starts closed: "1" under
 // hersir.sidebar.open while open, nothing while closed, and the old gizai.sidebar.closed is deleted. As in
 // SidebarFold.test.tsx the sidebar and the toolbar are rendered to HTML on the server with their data handed in, and a
 // click is tried on the element tree (components called as functions); React's state keeps its values in `slots` by call
@@ -84,7 +84,7 @@ function data(cards: number, held: number, chats: number) {
 }
 
 const sideProps = (more: Record<string, unknown> = {}) => ({ route: { page: "tasks" } as const, youId: "u1", onClose: vi.fn(), ...more });
-const toolProps = (more: Record<string, unknown> = {}) => ({ youId: "u1", onShow: vi.fn(), onWidth: vi.fn(), ...more });
+const toolProps = (more: Record<string, unknown> = {}) => ({ onShow: vi.fn(), onWidth: vi.fn(), ...more });
 const sideHtml = (props = sideProps()) => { slot = 0; return renderToStaticMarkup(<Sidebar {...props} />); };
 const toolHtml = (props = toolProps()) => { slot = 0; layout.length = 0; return renderToStaticMarkup(<SidebarToolbar {...props} />); };
 
@@ -144,14 +144,16 @@ describe("the sidebar's head, with Close sidebar (GA-291, HT-24)", () => {
     expect([...mark.matchAll(/fill="([^"]*)"/g)].map((m) => m[1])).toEqual(["currentColor"]);
     expect(mark).not.toMatch(/#[0-9a-f]{3,6}\b|rgb\(/i);
   });
-  it("has no New task and no Search row, and the Inbox row comes right after the head (until HT-13)", () => {
+  it("has no New task, no Search and no Inbox row (HT-13): the Work section comes right after the head", () => {
     const page = sideHtml();
     expect(page).not.toMatch(/New task|>Search</);
     expect(page).not.toContain("lucide-square-pen");
     expect(page).not.toContain("lucide-search");
     expect(page).not.toContain('<span class="kbd">N</span>');
     const afterHead = page.slice(page.indexOf('<div class="side-top">'));
-    expect(afterHead).toMatch(/^<div class="side-top">[\s\S]*?<\/button><\/div><a class="nav-item" href="#\/inbox">/);
+    expect(afterHead).toMatch(/^<div class="side-top">[\s\S]*?<\/button><\/div><div class="nav-section"><div class="nav-label">Work<\/div>/);
+    expect(page).not.toMatch(/Inbox|#\/inbox|lucide-inbox/);
+    expect(page).not.toContain("count alert");
   });
   it("is a tool button with panel-left-close, its tooltip naming it and Ctrl+\\", () => {
     const page = sideHtml();
@@ -176,18 +178,18 @@ describe("the sidebar's head, with Close sidebar (GA-291, HT-24)", () => {
 });
 
 describe("the closed sidebar's toolbar: one menu button (GA-291, HT-24)", () => {
-  it("is one group, Sidebar actions, with one button: Show sidebar, carrying the Inbox's count in its name", () => {
+  it("is one group, Sidebar actions, with one button: Show sidebar", () => {
     const items = toolbarItems(toolHtml());
-    expect(items.map((i) => i.label)).toEqual(["Show sidebar, 4 need you"]);
+    expect(items.map((i) => i.label)).toEqual(["Show sidebar"]);
     expect(items.map((i) => i.tag)).toEqual(["button"]);
     expect(items[0]!.attrs).toMatch(/type="button" class="tool"/);
   });
-  it("names itself and its key in its tooltip, and how many need you", () => {
-    expect(toolbarItems(toolHtml()).map((i) => unescape(i.title))).toEqual(["Show sidebar (Ctrl+\\), 4 need you"]);
+  it("names itself and its key in its tooltip", () => {
+    expect(toolbarItems(toolHtml()).map((i) => unescape(i.title))).toEqual(["Show sidebar (Ctrl+\\)"]);
   });
   it("says Cmd+\\ on macOS", () => {
     vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15" });
-    expect(toolbarItems(toolHtml()).map((i) => unescape(i.title))).toEqual(["Show sidebar (Cmd+\\), 4 need you"]);
+    expect(toolbarItems(toolHtml()).map((i) => unescape(i.title))).toEqual(["Show sidebar (Cmd+\\)"]);
   });
   it("draws the panel-left icon, and no New task, Search or Inbox", () => {
     const page = toolHtml();
@@ -204,36 +206,29 @@ describe("the closed sidebar's toolbar: one menu button (GA-291, HT-24)", () => 
   it("opens the sidebar when clicked (onShow)", () => {
     const props = toolProps();
     const els = tree(<SidebarToolbar {...props} />);
-    (byLabel(els, "Show sidebar, 4 need you").onClick as () => void)();
+    (byLabel(els, "Show sidebar").onClick as () => void)();
     expect(props.onShow).toHaveBeenCalledTimes(1);
   });
-  it("with two things in the Inbox shows 2", () => {
-    data(1, 0, 1);
-    const page = toolHtml();
-    expect(/<span class="count" aria-hidden="true">(\d+)<\/span>/.exec(page)?.[1]).toBe("2");
-    expect(toolbarItems(page)[0]).toMatchObject({ label: "Show sidebar, 2 need you" });
-    expect(unescape(toolbarItems(page)[0]!.title)).toBe("Show sidebar (Ctrl+\\), 2 need you");
-  });
-  it("shows the same Inbox count as the sidebar, on the same cards and chats", () => {
-    for (const [cards, held, chats] of [[2, 1, 1], [0, 0, 1], [5, 3, 0], [12, 0, 0]] as const) {
+  // HT-13: the badge with the Inbox's count is gone; what waits for you is in the chat (Waiting for you)
+  it("carries no count, in its name, its tooltip or a badge, whatever waits for you (HT-13)", () => {
+    for (const [cards, held, chats] of [[2, 1, 1], [0, 0, 1], [5, 3, 0], [12, 0, 0], [0, 0, 0]] as const) {
       data(cards, held, chats);
-      const sideCount = /<span>Inbox<\/span><span class="meta"><span class="count alert">(\d+)<\/span>/.exec(sideHtml())?.[1];
-      const toolCount = /<span class="count" aria-hidden="true">(\d+)<\/span>/.exec(toolHtml())?.[1];
-      expect(sideCount, `the sidebar's count for ${cards}, ${held}, ${chats}`).toBe(String(cards + held + chats));
-      expect(toolCount, `the toolbar's count for ${cards}, ${held}, ${chats}`).toBe(sideCount);
+      const page = toolHtml();
+      expect(page, `${cards}, ${held}, ${chats}`).not.toContain('class="count"');
+      expect(toolbarItems(page)).toHaveLength(1);
+      expect(toolbarItems(page)[0], `${cards}, ${held}, ${chats}`).toMatchObject({ label: "Show sidebar" });
+      expect(unescape(toolbarItems(page)[0]!.title)).toBe("Show sidebar (Ctrl+\\)");
+      expect(toolHtml()).toMatch(/<svg[^>]*lucide-panel-left[^>]*>.*?<\/svg><\/button>/);
     }
   });
-  it("the count is the pill after the icon, inside the button, hidden from screen readers (the button's name says it)", () => {
-    expect(toolHtml()).toMatch(/<svg[^>]*lucide-panel-left[^>]*>.*?<\/svg><span class="count" aria-hidden="true">4<\/span><\/button>/);
-  });
-  it("with nothing waiting the pill goes, and the button is just Show sidebar, as the sidebar has no count then", () => {
-    data(0, 0, 0);
-    const page = toolHtml();
-    expect(page).not.toContain('class="count"');
-    expect(toolbarItems(page)).toHaveLength(1);
-    expect(toolbarItems(page)[0]).toMatchObject({ label: "Show sidebar" });
-    expect(unescape(toolbarItems(page)[0]!.title)).toBe("Show sidebar (Ctrl+\\)");
-    expect(sideHtml()).not.toMatch(/<span>Inbox<\/span><span class="meta">/);
+  it("takes no youId any more: it reads no cards and no chats (HT-13)", async () => {
+    const api = await import("../api");
+    const tasks = vi.spyOn(api, "listTasks");
+    const threads = vi.spyOn(api, "listChatThreads");
+    toolHtml();
+    expect(tasks).not.toHaveBeenCalled();
+    expect(threads).not.toHaveBeenCalled();
+    tasks.mockRestore(); threads.mockRestore();
   });
   it("tells App its width, rounded up, so the page's top bar starts after it", () => {
     const props = toolProps();

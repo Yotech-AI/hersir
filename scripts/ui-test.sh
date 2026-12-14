@@ -36,7 +36,8 @@
 #     chats and no New chat; the link Earlier chats above its first message opens #/chats (Chat / Earlier chats, the search
 #     focused, the 35 others); a word from the oldest chat's Chief message finds only that chat, marked; "0%" matches
 #     literally; no match says so; the hit opens the chat to read ("An earlier chat. Read only.", no text box), and Back to
-#     the chat goes back; the Inbox's question opens the chat at it, the text box saying the next message answers it.
+#     the chat goes back; #/inbox opens the chat (HT-13), and Answer on the question under Waiting for you opens the chat
+#     at it, the text box saying the next message answers it.
 # 11. appearance (GA-42), against prep_chats' data: #/settings/appearance opens Settings on the Appearance tab with Font, the
 #     three text sizes, Theme, Density and Reset to defaults (off); at the defaults nothing is on <html> and the sizes are the
 #     design system's; each font choice shows in its own font and every font loads from the app. Clicks pick the largest sizes:
@@ -49,7 +50,7 @@
 #     see-through), in light too; "Show mountains along the bottom" turns them off and on at once, and leaves them off for the
 #     second start, where they are still off and Reset to defaults turns them on. Then a second start: Geist, light, compact and
 #     the sizes are still there, and Reset to defaults brings everything back (so later starts begin at the defaults).
-#     GA-294 (islandsPagesState), at the defaults in dark and at the largest sizes in light: the Inbox's, the task list's,
+#     GA-294 (islandsPagesState), at the defaults in dark and at the largest sizes in light: the task list's,
 #     Projects' and Clients' toolbars are their island's header (at its top, 44px + --ui-box, no fill or line); a card's
 #     page is the card (its 40px header with Card, Changes and Screenshots as 28px tabs, the selected one in `selected`)
 #     and Properties (320 wide, right after it with one 1px line on its left, its 40px header; HT-38: bg, square corners,
@@ -58,10 +59,10 @@
 #     scrim covering the window, nothing under it moving; the palette and the Filters popover are float with a line-2 border.
 #     GA-291, first, at the defaults (HT-24: a self-test start opens the sidebar, kept as hersir.sidebar.open): the
 #     sidebar's head is the mark and "Hersir" with Close sidebar at its top right (28px, its tooltip with Ctrl+\,
-#     aria-expanded, aria-controls #sidebar), the Inbox row right after it, no New task or Search row; a click closes the
+#     aria-expanded, aria-controls #sidebar), the Chat row right after it, no New task, Search or Inbox row; a click closes the
 #     sidebar and the focus moves to the menu button. Closed, on every page but #/terminal and again at 900 x 600: the
 #     toolbar 12px from the window's left edge in the top bar's 52px row (HT-38) is one menu button (Show sidebar, panel-left, 28px)
-#     with the sidebar's Inbox count on it and in its tooltip, the top bar from its right edge with the crumbs 12px after it
+#     with no count on it (HT-13), the top bar from its right edge with the crumbs 12px after it
 #     and nothing under it or cut off, the page the window's width, edge to edge. Ctrl+K opens Search and N New task with it
 #     closed; Ctrl+\ opens and closes it, from a text field too, not with Shift or Alt; in xterm.js with the app's key
 #     filter it is the shell's \x1c and the sidebar stays; Show sidebar opens it and the focus moves to Close sidebar.
@@ -145,8 +146,7 @@
 #     with what was left out, the preview that didn't start and the runs that took none, each with why; Not taken this
 #     time; one run's set at …/screenshots/<run>. The larger view: Fit | 100% (and 1), Previous and Next (and ← →), Compare
 #     (C) side by side and with the slider, Unchanged and New, Open; Esc closes it and the focus goes back to the picture.
-#     Leaving the tab frees every blob: URL; the board's sign (only on GFW-2 in Review: 6) and the Inbox row's
-#     "6 screenshots" open the tab.
+#     Leaving the tab frees every blob: URL; the board's sign (only on GFW-2 in Review: 6) opens the tab.
 # 21. paste guard (GA-222, Linux), in a cage of its own, whose clipboard and primary selection start empty: in the agent
 #     form's folder field (Team → Add agent → Add folder) WebKit pastes the way Ctrl+V does ("Paste") and middle-click does
 #     ("PasteGlobalSelection"); Gizai still answers after each; with nothing copied the guard's count (selftest_paste) rises

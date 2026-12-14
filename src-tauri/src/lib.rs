@@ -402,7 +402,7 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     let _ = gizai_core::runs::recover_interrupted(&db);
     // Questions that waited for the Chief (GA-70): its run on them is gone, so they go to you.
     if let Err(e) = gizai_core::questions::recover(&db) {
-        eprintln!("hersir: sending the questions that waited for the Chief to the Inbox failed: {e}");
+        eprintln!("hersir: sending the questions that waited for the Chief to you failed: {e}");
     }
     // Messages queued in a chat wait for Send now: the answer they waited for is gone.
     let _ = gizai_core::chat::hold_all_queues(&db);

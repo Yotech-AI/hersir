@@ -419,8 +419,8 @@ describe("the Tasks page keeps its filter once typing pauses (GA-190)", () => {
   });
 });
 
-// GA-372 QA: a project's tasks have their own address, #/tasks/project/<id> (on the board #/board/project/<id>, in the Inbox
-// #/inbox/project/<id>); #/tasks is every project's, so the sidebar's Tasks always shows every project. The project shows
+// GA-372 QA: a project's tasks have their own address, #/tasks/project/<id> (on the board #/board/project/<id>; HT-13: the
+// Inbox is gone); #/tasks is every project's, so the sidebar's Tasks always shows every project. The project shows
 // in the crumbs, its name linking to its page and × (All projects) to every project's. Filters → a project goes to its
 // address, All projects and Clear filters to #/tasks. Nothing of the project is kept on this computer, and a project kept
 // there by an older Hersir (gizai-task-project) is cleared once.
@@ -510,15 +510,6 @@ describe("a project's tasks have their own address (GA-372)", () => {
     expect(went()[1]).toEqual({ page: "board" });
   });
 
-  it("in the Inbox, × goes to #/inbox and a project picked in Filters to #/inbox/project/<id>", () => {
-    mount(<TasksPage inboxFor="u1" project="p1" onNewTask={() => {}} />);
-    expect(links()).toEqual([["Gizai", "#/project/p1", null], ["", "#/inbox", "All projects"]]);
-    expect(crumbs().textContent.startsWith("Gizai/Inbox")).toBe(true);
-    openFilters();
-    pick("Website");
-    expect(went()).toEqual([{ page: "inbox", project: "p2" }]);
-  });
-
   it("the List and Board switch keeps the scope: a project's tasks stay that project's, every project's stay every project's", () => {
     mountTasks("p1");
     const board = byLabel(container, "Board")[0]!, list = byLabel(container, "List")[0]!;
@@ -601,7 +592,7 @@ describe("a project's tasks have their own address (GA-372)", () => {
     expect(crumbs().textContent).not.toContain("/");
   });
 
-  it("with two teams, arriving at a project's address picks its team, once; every project's tasks and the Inbox leave the pick as it is", () => {
+  it("with two teams, arriving at a project's address picks its team, once; every project's tasks leave the pick as it is", () => {
     h.data = { ...h.data, teams: [{ id: "team", name: "Software" }, { id: "web", name: "Web" }],
       projects: [{ ...projects[0], teamId: "team" }, { ...projects[1], teamId: "web" }] };
     store.set("gizai-team", "team");
@@ -618,14 +609,6 @@ describe("a project's tasks have their own address (GA-372)", () => {
     expect(setsOf("gizai-team")).toEqual(["web"]);
     act(() => { h.go!({ page: "tasks" }); });
     expect(setsOf("gizai-team")).toEqual(["web"]);
-  });
-
-  it("the Inbox at a project's address picks no team: it shows every team's cards", () => {
-    h.data = { ...h.data, teams: [{ id: "team", name: "Software" }, { id: "web", name: "Web" }],
-      projects: [{ ...projects[0], teamId: "team" }, { ...projects[1], teamId: "web" }] };
-    store.set("gizai-team", "team");
-    mount(<TasksPage inboxFor="u1" project="p2" onNewTask={() => {}} />);
-    expect(setsOf("gizai-team")).toEqual([]);
   });
 
   it("New task on the page asks App for it (App picks the address's project, AppProjectTasks.test.tsx), a column's + with its column", () => {

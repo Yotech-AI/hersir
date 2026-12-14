@@ -1,5 +1,5 @@
-// HT-7: what the Chief asks you in the main chat that still waits for you (waiting_items): the Inbox, its count and the bar
-// above the chat's text box read it here. The fetches only chain `then` and `catch` on their reads, so a kept answer shows
+// HT-7: what the Chief asks you in the main chat that still waits for you (waiting_items): the bar above the chat's text
+// box reads it here. The fetches only chain `then` and `catch` on their reads, so a kept answer shows
 // at once (peekFetch in lib/share.ts).
 // HT-12: everything that waits for you (waiting()), the blocks under Waiting for you at the end of the main chat, and what
 // their buttons read.
@@ -16,9 +16,33 @@ export function useWaitingItems(on = true): ChatItem[] | null {
   return useData(() => (on ? waits() : Promise.resolve([] as ChatItem[])), [on]).data;
 }
 
+/** HT-45: an item the next message answers. `coordinator`: a project's Coordinator asked it in its own thread, and Waiting for
+ *  you lists it in the chat you write in: sendChat sends the answer to the Coordinator's thread, where it starts its next
+ *  turn, and the Coordinator's answer comes into this chat by itself. */
+export type Asked = ChatItem & { coordinator?: boolean };
+
+/** HT-45: what the next message in the chat `threadId` answers, for #/chat?item=<id> (`item`): what the Chief asked in this
+ *  chat (`chief`, waitingItems), or what a project's Coordinator asked in its own thread, which waitingItems leaves out and
+ *  Waiting for you (`waits`, waiting()) lists with its project; its head ("HT's Coordinator asks") is its title. Null when it
+ *  waits no longer, was asked in another chat, or while what the Chief asked isn't known yet. */
+export function answeringItem(item: string | undefined, threadId: string | null, chief: ChatItem[] | null, waits: Waiting[] | null): Asked | null {
+  if (!item || !threadId || !chief) return null;
+  const own = chief.find((i) => i.id === item);
+  if (own) return own.threadId === threadId ? own : null;
+  const w = waits?.find((x) => x.id === item && isChiefItem(x));
+  if (!w) return null;
+  return { id: w.id, threadId, kind: w.kind === "approval" ? "approval" : "question", title: w.title, taskIds: [], tasks: w.card ? [w.card.id] : [],
+    answers: w.answers ?? [], waiting: true, bodyMd: w.text ?? "", createdAt: w.since, coordinator: true };
+}
+
+/** HT-45: whether `itemId`, a question or approval under Waiting for you, is a Coordinator's (asked in its own thread): one
+ *  that isn't among what the Chief asked (`chief`, waitingItems). False while that isn't known. */
+export const fromCoordinator = (itemId: string, chief: ChatItem[] | null): boolean => !!chief && !chief.some((i) => i.id === itemId);
+
 /** The chat an address shows: the one it names (`id`), or for #/chat?item=<id> the chat that was asked in, else (it waits no
- *  longer) the one with the Chief. Until that is known, what showed before stays, with what you typed there; `finding`:
- *  nothing showed before. */
+ *  longer) the one with the Chief. HT-45: what a Coordinator asked in its own thread isn't among the Chief's (waitingItems),
+ *  so its address shows the one with the Chief, where Waiting for you lists it and the next message answers it. Until that
+ *  is known, what showed before stays, with what you typed there; `finding`: nothing showed before. */
 export function useItemChat(id: string | undefined, item: string | undefined): { id?: string; finding: boolean } {
   const asked = !id && item ? item : null;
   const { data, error } = useData(() => (asked

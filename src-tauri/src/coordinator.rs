@@ -2,7 +2,9 @@
 //! the Coordinator's own thread as the Chief's chat turn does (`chat::turn`: the same CLI options, MCP servers, outside-tool
 //! rules and Runs at once), with three differences: its prompt names its project and holds only that project's code copy
 //! (`system_prompt`); its tool token carries the project, so a tool that changes another project, or one that is the
-//! Chief's, is refused (`tools::coordinated`); and it posts nothing in the main chat (HT-45 hands its answers on).
+//! Chief's, is refused (`tools::coordinated`); and it posts nothing in the main chat as it runs. HT-45: a turn on a message
+//! from the main chat (the Chief's hand_to_coordinator, `send_from_main`; your answer to what it asked there) posts its
+//! answer there when it ends (`chat::hand_back`); one on your own messages in its thread posts nothing there.
 use std::path::PathBuf;
 
 use gizai_core::chat::ChatThread;
@@ -46,6 +48,18 @@ pub fn at_start(db: &gizai_core::db::Db, actor: &str) {
 /// Refused for a project that is archived or gone (its Coordinator takes no more work), and when the Coordinator can't
 /// answer now (paused, over its budget, not on a Claude Code CLI). A project that has no Coordinator yet gets one first.
 pub async fn send(st: &AppState, project_id: &str, body_md: &str, from_actor: &str) -> Result<SentToCoordinator, String> {
+    send_marked(st, project_id, body_md, from_actor, None).await
+}
+
+/// HT-45: `send` for a message from the main chat (the Chief's hand_to_coordinator): marked so (`meta`, from
+/// `gizai_core::coordinator::handed_meta`), so the Coordinator's answer to it comes into the main chat by itself (`chat::turn`).
+pub async fn send_from_main(st: &AppState, project_id: &str, body_md: &str, from_actor: &str, meta: &serde_json::Value)
+    -> Result<SentToCoordinator, String> {
+    send_marked(st, project_id, body_md, from_actor, Some(meta)).await
+}
+
+async fn send_marked(st: &AppState, project_id: &str, body_md: &str, from_actor: &str, meta: Option<&serde_json::Value>)
+    -> Result<SentToCoordinator, String> {
     let text = body_md.trim();
     if text.is_empty() {
         return Err("Write the message first".into());
@@ -62,7 +76,7 @@ pub async fn send(st: &AppState, project_id: &str, body_md: &str, from_actor: &s
         (st.notify)(Note::RowsChanged("actors"));
     }
     let thread_id = coordinator::thread(&st.db, from_actor, &project.id).map_err(|e| e.to_string())?;
-    crate::chat::send_to_coordinator(st, &thread_id, text, from_actor)
+    crate::chat::send_to_coordinator(st, &thread_id, text, from_actor, &[], meta)
 }
 
 /// What a turn in the Coordinator's thread `thread` of the project `project_id` runs with (`chat::prepare`): the Coordinator
@@ -130,7 +144,9 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, project: &Project, tr
     format!(
         "You are {name}, the Coordinator of {key} ({project_name}) in Hersir: {you}'s desktop app for clients, projects, tasks and the AI \
          agents that work on them.\n\
-         Messages come to you from the Chief, who talks with {you}, and from Hersir. Act through Hersir's tools (mcp__hersir__…):\n\
+         Messages come to you from the Chief, who talks with {you}, and from Hersir. Your answer to the Chief's request, or to {you}'s \
+         answer to what you asked, comes into {you}'s chat with the Chief by itself, with the cards you made and the pull requests you \
+         link as blocks under it. Act through Hersir's tools (mcp__hersir__…):\n\
          - You coordinate {key} only. You may read every project, but change only {key}'s cards, docs, decisions, runs, merges, files and \
          its linked folder; Hersir refuses the rest. What another project or the team needs, say in your answer, and the Chief hands it on.\n\
          - Look things up before you change them; never invent ids. Refer to tasks by identifier ({key}-12) and to projects by key.\n\
