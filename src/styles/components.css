@@ -538,24 +538,38 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 /* Your message spans the column, so its bubble's 85% is of the column, not of the bubble itself (which wrapped its
    last words); the bubble is as wide as its text. */
 .chat-group.user > .chat-msg { align-self: stretch; }
-.chat-msg.user .bubble { width: fit-content; max-width: min(calc(560px * var(--chat-scale, 1)), 85%); margin-left: auto; padding: 9px 13px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); color: var(--text); font-size: var(--fs-chat, var(--fs)); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-.chat-meta { font-size: var(--fs-xs); color: var(--text-3); }
+/* HT-39 (Figma frame 01): your message is a bubble on --bubble with no line, radius 16, padding 10 16, at most 532 wide;
+   its text 16 on 25 at the default size (the line height grows with Appearance's size). A project you named is in
+   --accent-hover, as text, not as a chip. */
+.chat-msg.user .bubble { width: fit-content; max-width: min(calc(532px * var(--chat-scale, 1)), 100%); margin-left: auto; padding: 10px 16px; border: 0; border-radius: 16px; background: var(--bubble); color: var(--text); font-size: var(--fs-chat, var(--fs)); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5625; }
+.chat-msg.user .bubble .item-chip.kind-project { padding: 0; border-radius: 0; background: none; color: var(--accent-hover); font-size: inherit; font-weight: 500; }
+.chat-msg.user .bubble .item-chip.kind-project:hover { background: none; text-decoration: underline; }
 /* GA-351: "From Claude Desktop", small over a message of yours that came from Claude Desktop (sent or queued). */
 .chat-msg.user .msg-from { margin-bottom: 3px; text-align: right; font-size: var(--fs-xs); color: var(--text-3); }
 /* HT-7: what the Chief asks with a message, on a line above its text: the label, what it asks and the cards */
 .chat-msg.agent .msg-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }
 .chat-msg.agent .msg-ask b { min-width: 0; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-.chat-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: var(--fs-sm); color: var(--text-2); }
-.chat-head b { color: var(--text); font-weight: 600; }
-.chat-body { display: flex; flex-direction: column; gap: 8px; padding-left: 30px; }
-.chat-msg.agent .prose { line-height: 1.6; }
+/* HT-39: the Chief's answer has no avatar, name or indent: its text runs the column's full width, --text, 16 on 26 at the
+   default size. Under it one quiet row, 28 high: Copy (28 x 28) and the time, 12 in --text-3. */
+.chat-body { display: flex; flex-direction: column; gap: 8px; }
+.chat-msg.agent .prose { max-width: none; color: var(--text); line-height: 1.625; }
+.answer-foot { display: flex; align-items: center; gap: 4px; height: 28px; }
+.answer-copy { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-3); cursor: pointer; }
+.answer-copy .icon { width: 15px; height: 15px; }
+.answer-copy:hover { background: var(--hover); color: var(--text); }
+.answer-copy:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.answer-time { font-size: 12px; line-height: 17px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .chat-msg.agent .prose > :first-child { margin-top: 0; }
 .chat-msg.agent .prose > :last-child { margin-bottom: 0; }
 .chat-msg.draft { display: flex; align-items: flex-end; gap: 2px; }
 .caret { display: inline-block; width: 7px; height: calc(15px + var(--chat-grow, 0px)); margin-bottom: 3px; background: var(--live); border-radius: 1px; animation: gz-blink 1s steps(2, start) infinite; flex: none; }
 @keyframes gz-blink { to { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
-.chat-working { display: flex; align-items: center; gap: 8px; color: var(--live); font-size: var(--fs-sm); font-weight: 500; }
+/* HT-39: while the Chief answers, under the last message: Hersir's mark (14, --accent), then "The Chief is answering" in
+   --text-3, 13. No pulse and no live colour. */
+.chat-working { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: 13px; line-height: 19px; }
+.chat-working-mark { display: flex; flex: none; color: var(--accent); }
+.chat-working-mark svg { display: block; width: 14px; height: 14px; }
 .chat-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto 18px; max-width: 600px; font-size: var(--fs-sm); color: var(--text-3); text-align: center; }
 .chat-note.bad { color: var(--danger); }
 /* Open in terminal under a Chief answer that asks you to run commands (GA-279): quiet buttons right under the message, their
@@ -808,7 +822,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .chat-note-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 auto 18px; }
 /* GA-102: the Team Lead's calls that wait for your OK, under the answer that tried them (gold: they need you) */
 .pending-actions { display: flex; flex-direction: column; gap: 8px; max-width: calc(560px * var(--chat-scale, 1)); margin-top: 2px; padding: 10px; border: 1px solid var(--needs); border-radius: var(--radius-l); background: var(--needs-soft); font-size: var(--fs-sm); }
-.chat-col > .pending-actions { margin: 0 0 18px 30px; }
+.chat-col > .pending-actions { margin: 0 0 18px; }
 .pending-actions .pa-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pending-actions .pa-head .badge { flex: none; }
 .pending-actions .pa-why { flex: 1; min-width: 200px; color: var(--text-2); }
@@ -862,8 +876,20 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .setup-card p { margin: 0; line-height: 1.55; }
 .setup-card .small { font-size: var(--fs-sm); }
 .setup-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-l); background: var(--accent-soft); color: var(--accent); }
-.lead-chip { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px 0 6px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--island); color: var(--text); text-decoration: none; font-size: var(--fs-sm); font-weight: 500; }
-.lead-chip:hover { background: var(--hover); }
+/* HT-39 (Figma frame 01): the main chat's top bar holds only the menu button (the sidebar's, while it is closed), then at
+   the right search, the status bar with the side-panel button at its end, "Chief paused" while it is, and the gear. An
+   earlier chat and Earlier chats keep their crumbs, the way back to the chat. */
+.topbar.chat-topbar { padding-right: 12px; }
+.topbar .actions.chat-actions { gap: 6px; }
+.chat-actions > .chat-search, .chat-actions > .chat-gear { width: 32px; height: 32px; border-radius: 8px; flex: none; }
+.chat-actions > .chat-search .icon, .chat-actions > .chat-gear .icon { width: 17px; height: 17px; }
+.chat-paused { flex: none; padding: 0 4px; font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; }
+/* the side-panel button: the status bar's last 36px, after a hair line */
+.sb-panel { display: inline-grid; place-items: center; flex: none; width: 36px; margin-left: auto; padding: 0; border: 0; border-left: 1px solid var(--line); background: none; color: var(--text-2); cursor: pointer; }
+.status-bar > .sb-panel:first-child { border-left: 0; }
+.sb-panel .icon { width: 16px; height: 16px; }
+.sb-panel:hover, .sb-panel[aria-pressed="true"] { background: var(--hover); color: var(--text); }
+.sb-panel:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 /* HT-25: the chat's status bar, one chip per project with a hair line between them. The room it has is the top bar's free
    width; chips that don't fit fold (components/chat/StatusBar.tsx). The dots: --live for a builder at work, the board's
    testing and review colours, --needs for a project that asks you (its chip on --needs-soft, first), --danger for a card

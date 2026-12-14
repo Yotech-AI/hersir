@@ -5,12 +5,13 @@
 // chat's answers run on) and Send, or Stop while the Chief answers.
 // HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
 // the pill with their count and up and down (components/chat/WaitingForYou.tsx).
+// HT-39: while the Chief answers, under the last message Hersir's mark and "The Chief is answering", quiet, with no pulse.
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Paperclip, Pencil, Plus, Square, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { answerChatOn, chatClis, checkFiles, editQueuedChat, pasteClipboardImage, removeQueuedChat, sendChat, sendChatQueue, setAgentStatus, setChatCli, stopChat } from "../../api";
 import { go, href } from "../../router";
-import { chatRunsOn, dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, toolName, type Group } from "../../lib/chat";
+import { chatRunsOn, dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, type Group } from "../../lib/chat";
 import { chatSideKey, setChatCards } from "../../lib/chatSide";
 import { chatCards, chatHolds } from "../../lib/chatPages";
 import { addPaths, keepUploads } from "../../lib/files";
@@ -36,6 +37,7 @@ import { clearTyped, peekTyped } from "../../lib/askChief";
 import { useWorkspace } from "../../lib/hosts";
 import { usePhoneLayout } from "../phone/usePhone";
 import { PhoneAttach } from "../phone/PhoneAttach";
+import mark from "../../assets/hersir-mark.svg?raw";
 
 /** Stop, Send now and Answer on <CLI>: each spins from its click until the chat shows what it did. */
 type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
@@ -556,7 +558,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   const liveBits = working ? (
     <>
       {draft && <div className="chat-msg agent draft"><MarkdownView md={draft} /><span className="caret" aria-hidden /></div>}
-      <div className="chat-working" role="status"><span className="pulse" />{tool ? `Using ${toolName(tool).replace(/_/g, " ")}` : draft ? "Writing" : "Thinking"}…</div>
+      <div className="chat-working" role="status"><span className="chat-working-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} />The Chief is answering</div>
     </>
   ) : null;
 

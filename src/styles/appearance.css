@@ -39,12 +39,12 @@
   /* tasks and docs: Markdown read and edited (descriptions, acceptance criteria, comments, docs); headings half */
   --fs-prose: calc(15px + var(--docs-grow, 0px));
   --prose-grow-head: var(--docs-grow-head, 0px);
-  /* the chat: your messages and the composer */
-  --fs-chat: calc(13.5px + var(--chat-grow, 0px));
+  /* the chat: your messages and the composer, 16 at the default size (HT-39) */
+  --fs-chat: calc(16px + var(--chat-grow, 0px));
 }
-/* In a chat (and its sample in Settings) the agent's messages are prose at the chat size. */
+/* In a chat (and its sample in Settings) the agent's messages are prose at the chat size: 16 at the default (HT-39). */
 .chat-main:not(.chat-archive), .chat-sample {
-  --fs-prose: calc(15px + var(--chat-grow, 0px));
+  --fs-prose: calc(16px + var(--chat-grow, 0px));
   --prose-grow-head: var(--chat-grow-head, 0px);
 }
 
