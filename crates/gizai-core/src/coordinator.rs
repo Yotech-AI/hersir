@@ -258,6 +258,38 @@ pub fn handed_outside(meta: Option<&serde_json::Value>) -> Option<String> {
     meta.filter(|m| is_handed(Some(m)))?.get(HANDED_OUTSIDE)?.as_str().filter(|t| !t.is_empty()).map(str::to_string)
 }
 
+/// HT-48: the newest message to the Coordinator in its thread `thread_id` (role user: the Chief's hand-over, yours, Hersir's),
+/// with its meta: the request its turn works on while one runs there. None in a thread without one.
+pub fn last_request(db: &Db, thread_id: &str) -> Result<Option<(String, Option<serde_json::Value>)>> {
+    db.read(|c| {
+        let row: Option<(Option<String>, Option<String>)> = c.query_row(
+            "SELECT body_md, meta_json FROM chat_messages WHERE thread_id=?1 AND role='user' AND deleted_at IS NULL ORDER BY rowid DESC LIMIT 1",
+            [thread_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        Ok(row.map(|(body, meta)| (body.unwrap_or_default(), meta.and_then(|m| serde_json::from_str(&m).ok()))))
+    })
+}
+
+/// HT-48: how the Chief's hand-over starts (`hand_to_coordinator`'s message): the Projects tab leaves it out of the request's line.
+pub const FROM_THE_CHIEF: &str = "From the Chief:";
+
+/// HT-48: the first line of a request, as the Projects tab shows it after "Coordinator working on:": without the "From the
+/// Chief:" a hand-over starts with, without Markdown's heading and list marks, at most `REQUEST_LINE_MAX` characters (an
+/// ellipsis after a cut).
+pub fn request_line(body: &str) -> String {
+    let body = body.trim_start();
+    let body = body.strip_prefix(FROM_THE_CHIEF).unwrap_or(body);
+    let line = body.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
+    let line = line.trim_start_matches(['#', '-', '*', '>', ' ']).trim();
+    if line.chars().count() <= REQUEST_LINE_MAX {
+        return line.to_string();
+    }
+    let cut: String = line.chars().take(REQUEST_LINE_MAX - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// HT-48: the most characters of a request's line (`request_line`).
+pub const REQUEST_LINE_MAX: usize = 120;
+
 /// The project whose Coordinator's thread `thread_id` is; None for the Chief's chats.
 pub fn thread_project(db: &Db, thread_id: &str) -> Result<Option<String>> {
     db.read(|c| thread_project_in(c, thread_id))
