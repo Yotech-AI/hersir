@@ -20,7 +20,7 @@ use super::merge_card;
 use crate::AppState;
 use crate::notifications::{Desktop as Shown, Notice};
 
-const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
+use fake::CLAUDE as FAKE;
 const LINK: &str = "https://github.com/acme/shop";
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -376,4 +376,12 @@ async fn merge_of_a_card_that_isnt_there_says_so() {
     let e = merge_card(&t.st, "KADE-99").await.unwrap_err();
     assert!(e.contains("No task KADE-99"), "{e}");
     assert!(t.gh_calls().is_empty());
+}
+
+// This whole file is test code, but it is a file of its own under src: scripts/hersir-name.test.mjs (GA-434) reads every
+// Rust file there and skips a file's tests only from `#[cfg(test)] mod` to its end. So the path that names the agents'
+// crate (its fake Claude Code, as tests/it uses it) sits in such a module, last.
+#[cfg(test)]
+mod fake {
+    pub const CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
 }
