@@ -27,8 +27,9 @@ const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.1
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0";
 const LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 const VIBRANCY = { effects: [Effect.UnderWindowBackground], state: EffectState.FollowsWindowActiveState };
-const HINT_ON = "Blurred and tinted, on macOS, Windows 11 and Hyprland. Off gives a plain background.";
-const HINT_NONE = "Your system doesn't blur windows behind Hersir, so the background stays plain.";
+// HT-38's words: since the flat window the sidebar is the see-through part
+const HINT_ON = "Blurred and tinted, on macOS, Windows 11 and Hyprland. Off keeps the sidebar solid.";
+const HINT_NONE = "Your system doesn't blur windows behind Hersir, so the sidebar stays solid.";
 const HINT_REDUCED = "Plain while your system reduces transparency.";
 
 let store: Map<string, string>;
@@ -101,7 +102,7 @@ describe("the pieces", () => {
     expect(effectsFor(true, "compositor", "dark")).toBeNull();
     for (const support of ["vibrancy", "mica", "compositor", "none"] as const) expect(effectsFor(false, support, "dark")).toBeNull();
   });
-  it("has the notes' three hints, word for word", () => {
+  it("has the notes' three hints, word for word", async () => {
     const g = (support: Glass["support"], reduced = false): Glass => ({ support, reduced });
     expect(glassHint(g("vibrancy"))).toBe(HINT_ON);
     expect(glassHint(g("mica"))).toBe(HINT_ON);
@@ -109,6 +110,13 @@ describe("the pieces", () => {
     expect(glassHint(g("none"))).toBe(HINT_NONE);
     expect(glassHint(g("none", true))).toBe(HINT_NONE);
     expect(glassHint(g("vibrancy", true))).toBe(HINT_REDUCED);
+    // word for word as both design notes give them (HT-38 changed the first two in each)
+    const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
+    for (const path of ["design/islands-settings/README.md", "design/islands/README.md"]) {
+      const md = (fs.readFileSync(new URL(`../../${path}`, import.meta.url), "utf8") as string).replace(/\s+/g, " ");
+      for (const hint of [HINT_ON, HINT_NONE, HINT_REDUCED]) expect([path, md.includes(hint)]).toEqual([path, true]);
+      for (const old of ["Off gives a plain background.", "so the background stays plain.", "Show the desktop through the background"]) expect([path, old, md.includes(old)]).toEqual([path, old, false]);
+    }
   });
 });
 

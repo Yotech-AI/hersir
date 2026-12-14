@@ -7,7 +7,9 @@
 // needs on needs-soft over island, at least 18 wide, padding 0 5px, 4px after the icon. HT-24: the closed toolbar is one
 // menu button, the count on it; the sidebar's head is the mark and "Hersir", as tall as a row, getting the rest of the row,
 // then Close sidebar 4px after it (New task has no row any more). Files are read from disk (Vitest hands .css back empty);
-// node:fs comes in through a computed specifier, as in islands.test.ts.
+// node:fs comes in through a computed specifier, as in islands.test.ts. HT-38 (Figma hersir-slim, the flat window): the
+// main column runs from the window's left edge (no island gap), the toolbar sits 12px from the window's left edge in the
+// 52px top bar row, and the crumbs still come 12px after it.
 import { describe, expect, it } from "vitest";
 
 const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
@@ -33,20 +35,19 @@ function decl(text: string, selector: string): Map<string, string> {
 /** A size token's value in tokens.css's :root. */
 const token = (name: string) => new RegExp(`${name}:\\s*([^;]+);`).exec(css.tokens)?.[1]?.trim();
 
-describe("the sizes the closed sidebar is drawn with (GA-291)", () => {
-  it("are the notes': island-gap 6, the top bar's row 44, a tool button 28, radius 6", () => {
-    expect(token("--island-gap")).toBe("6px");
-    expect(token("--size-topbar")).toBe("44px");
+describe("the sizes the closed sidebar is drawn with (GA-291, HT-38)", () => {
+  it("are the notes': the top bar's row 52 (HT-38), a tool button 28, radius 6", () => {
+    expect(token("--size-topbar")).toBe("52px");
     expect(token("--size-tool")).toBe("28px");
     expect(token("--radius")).toBe("6px");
   });
 });
 
-describe("closed, the sidebar island goes and the page takes its width (GA-291)", () => {
-  it("the window keeps one column, the main one, island-gap from the window's edges", () => {
+describe("closed, the sidebar goes and the page takes its width (GA-291; edge to edge since HT-38)", () => {
+  it("the window keeps one column, the main one, from the window's edges (no padding, no gap)", () => {
     const closed = decl(css.app, ".app.side-closed");
     expect(closed.get("grid-template-columns")).toBe("minmax(0, 1fr)");
-    expect(decl(css.app, ".app").get("padding")).toBe("var(--island-gap)");
+    for (const k of ["padding", "gap"]) expect([k, decl(css.app, ".app").get(k), closed.get(k)]).toEqual([k, undefined, undefined]);
   });
   it("the toolbar is placed in the window, not in the page: the window is its containing block", () => {
     expect(decl(css.app, ".app.side-closed").get("position")).toBe("relative");
@@ -56,10 +57,11 @@ describe("closed, the sidebar island goes and the page takes its width (GA-291)"
 
 describe("the toolbar at the top left (GA-291)", () => {
   const tools = decl(css.app, ".side-tools");
-  it("sits island-gap (6px) from the window's top and left edges, over the page's column", () => {
+  it("sits at the window's top, 12px from its left edge (HT-38's notes), over the page's column", () => {
     expect(tools.get("position")).toBe("absolute");
-    expect(tools.get("top")).toBe("var(--island-gap)");
-    expect(tools.get("left")).toBe("var(--island-gap)");
+    expect(tools.get("top")).toBe("0");
+    expect(tools.get("left")).toBe("12px");
+    expect(read("design/islands/README.md")).toContain("Closed, the\n  sidebar's toolbar sits in the top bar's row, 12px from the window's left edge.");
     expect(Number(tools.get("z-index"))).toBeGreaterThan(0);
   });
   it("is the top bar's row: as tall (size-topbar), its buttons centred in it, 2px apart", () => {
@@ -68,7 +70,7 @@ describe("the toolbar at the top left (GA-291)", () => {
     expect(tools.get("align-items")).toBe("center");
     expect(tools.get("gap")).toBe("2px");
   });
-  it("the main column's top bar is in the same row: at its top, as tall, under the window's island-gap", () => {
+  it("the main column's top bar is in the same row: at its top, as tall, at the window's top", () => {
     expect(decl(css.app, ".page-island .topbar").get("top")).toBe("0");
     expect(decl(css.app, ".main").get("padding-top")).toBe("var(--size-topbar)");
     expect(decl(css.components, ".topbar").get("height")).toBe("var(--size-topbar)");
@@ -79,6 +81,23 @@ describe("the toolbar at the top left (GA-291)", () => {
   });
   it("so the crumbs come 12px after the toolbar: the top bar's own left padding", () => {
     expect(decl(css.components, ".topbar").get("padding")).toBe("0 4px 0 12px");
+  });
+  // HT-38 moved the toolbar 12px in from the window's edge while the main column now starts at the edge itself (GA-291 had
+  // both 6px in, so the toolbar's width alone put the top bar at its right edge). The top bar has to start at the toolbar's
+  // right edge, or it runs 12px under the toolbar and its crumbs touch the menu button.
+  it("the top bar starts at the toolbar's right edge (its left + its width), so it never runs under it (HT-38)", () => {
+    // what App.tsx gives as --side-tools: SidebarToolbar's measure (its width, or its right edge)
+    const toolbar = read("src/components/SidebarToolbar.tsx");
+    const width = 28; // one menu button, no count
+    const toolsLeft = parseFloat(tools.get("left") ?? "NaN");
+    const sideTools = /getBoundingClientRect\(\)\.right/.test(toolbar) ? toolsLeft + width : width;
+    // the main column's left edge in the window: .app's left padding (none since HT-38)
+    const mainLeft = parseFloat((decl(css.app, ".app").get("padding") ?? "0").replace("var(--island-gap)", token("--island-gap") ?? "0"));
+    const left = (decl(css.app, ".app.side-closed .page-island .topbar").get("left") ?? "")
+      .replace(/var\(--side-tools(, 0px)?\)/g, `${sideTools}px`).replace(/^calc\((.*)\)$/, "$1");
+    const px = left.split("+").map((t) => parseFloat(t.trim())).reduce((a, b) => a + b, 0);
+    // in the window: the top bar's left edge = the toolbar's right edge (12 + 28 = 40), the crumbs 12px after it
+    expect(mainLeft + px).toBe(toolsLeft + width);
   });
   it("no page moves its top bar elsewhere (left, position or a left padding of its own), so none runs under the toolbar", () => {
     const flat = (css.app + css.components).replace(/\/\*[\s\S]*?\*\//g, "");
