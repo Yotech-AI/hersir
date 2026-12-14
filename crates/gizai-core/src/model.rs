@@ -412,8 +412,10 @@ pub struct Outcome {
     pub issues: Vec<String>,
 }
 
-/// New or changed agent. Empty strings take the defaults: adapter (the id of its coding CLI) "claude_code", the CLI's
-/// first permission mode ("acceptEdits" for Claude Code), wake-up "manual"; instructions None = the role's template (on create) or unchanged (on update).
+/// New or changed agent. Empty strings take the defaults: adapter (the id of its coding CLI) "claude_code", wake-up
+/// "manual"; instructions None = the role's template (on create) or unchanged (on update). HT-21: no permission mode and no
+/// allowed commands: Hersir has no tool rules of its own, your CLI's settings have them (`permission_mode` and
+/// `allowed_tools_json` stay in the database, unread and unwritten).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AgentInput {
@@ -423,8 +425,6 @@ pub struct AgentInput {
     pub adapter: String,
     pub model: Option<String>,
     pub instructions_md: Option<String>,
-    pub permission_mode: String,
-    pub allowed_tools: Vec<String>,
     /// The Chief's old wake-up ("manual" | "on_assign" | "heartbeat"). Worker agents have none: the columns they are on
     /// decide when they start (`columns`), so it changes nothing for them.
     pub wakeup: String,

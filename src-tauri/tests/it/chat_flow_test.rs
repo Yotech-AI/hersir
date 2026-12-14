@@ -583,7 +583,7 @@ async fn the_chief_reads_none_of_its_folders_in_chat_and_a_coordinator_only_read
     gizai_core::coordinator::ensure(&t.st.db, &t.st.you_id, &kade).unwrap();
     let c = gizai_core::coordinator::of(&t.st.db, &kade).unwrap().expect("KADE's Coordinator");
     team::update_agent(&t.st.db, &t.st.you_id, &c.actor_id, AgentInput { name: c.name.clone(), role_key: c.role_key.clone(), adapter: c.adapter.clone().unwrap_or_default(),
-        model: c.model.clone(), effort: c.effort.clone(), permission_mode: c.permission_mode.clone().unwrap_or_default(), folders, ..Default::default() }).unwrap();
+        model: c.model.clone(), effort: c.effort.clone(), folders, ..Default::default() }).unwrap();
     t.coordinator_turn("hello").await;
     let argv: Vec<String> = serde_json::from_value(t.calls().last().unwrap()["argv"].clone()).unwrap();
     let at = argv.iter().position(|a| a == "--add-dir").expect("its folders");

@@ -162,7 +162,7 @@ const api = await import("../api");
 const YOU = "you";
 const state = (id: string, name: string, category: string, sortKey: string): WorkflowState => ({ id, name, category, sortKey });
 const member = (actorId: string, name: string, kind: string, roleKey: string, isLead = false): Member => ({
-  actorId, name, kind, roleKey, handle: name.toLowerCase(), status: "active", isLead, allowedTools: [], chatEnabled: isLead,
+  actorId, name, kind, roleKey, handle: name.toLowerCase(), status: "active", isLead, chatEnabled: isLead,
 });
 const TEAM: Team = {
   id: "team1", name: "Team", labels: [],

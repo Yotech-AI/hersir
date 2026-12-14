@@ -60,14 +60,7 @@ export function TemplateCheck({ plan, fromFile }: { plan: TemplatePlan; fromFile
                     <dt>CLI</dt><dd>{a.cliName}</dd>
                     <dt>Model</dt><dd>{a.model ?? <span className="faint">The CLI's default</span>}</dd>
                     <dt>Effort</dt><dd>{a.effort ?? <span className="faint">The CLI's default</span>}</dd>
-                    <dt>Permission mode</dt><dd>{a.permissionMode || <span className="faint">None</span>}</dd>
                   </dl>
-                  {a.extraTools.length > 0 && (
-                    <div className="tt-extra" role="group" aria-label={`${a.name}: commands beyond its role's usual ones`}>
-                      <h4>Commands beyond its role's usual ones</h4>
-                      <ul>{a.extraTools.map((t) => <li key={t} className="mono">{t}</li>)}</ul>
-                    </div>
-                  )}
                   {/* HT-20: Hersir keeps no MCP servers; the agent uses your CLI's own */}
                   {a.missingServers.map((s) => <p key={s} className="tt-missing">Uses MCP server {s}: add it to your CLI, for example with claude mcp add.</p>)}
                 </li>

@@ -14,10 +14,6 @@ pub const CLAUDE_CODE: &str = "claude_code";
 pub const KINDS: [&str; 4] = ["claude_code", "codex", "gemini", "other"];
 /// Codex's `model_reasoning_effort` levels, lowest first.
 pub const CODEX_EFFORTS: [&str; 5] = ["minimal", "low", "medium", "high", "xhigh"];
-/// Codex sandboxes; the first is the default.
-pub const CODEX_MODES: [&str; 3] = ["workspace-write", "read-only", "danger-full-access"];
-/// Gemini approval modes; the first is the default.
-pub const GEMINI_MODES: [&str; 4] = ["auto_edit", "yolo", "plan", "default"];
 const KEY: &str = "clis";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -196,16 +192,6 @@ fn clean_all(clis: Vec<Cli>) -> Result<Vec<Cli>> {
 /// runs on the Claude Code entries (the built-in one and other accounts of it).
 pub fn chat_problem(cli: &Cli) -> Option<String> {
     (cli.kind != "claude_code").then(|| "the chat runs on Claude Code only".to_string())
-}
-
-/// The permission modes an agent on this kind of CLI may have, the default first; none for Other.
-pub fn permission_modes(kind: &str) -> &'static [&'static str] {
-    match kind {
-        "codex" => &CODEX_MODES,
-        "gemini" => &GEMINI_MODES,
-        "other" => &[],
-        _ => &crate::team::PERMISSION_MODES,
-    }
 }
 
 /// The effort levels an agent on this kind of CLI may have; none for Gemini and Other.

@@ -231,8 +231,6 @@ export const projectTime = (id: string, since?: number, until?: number) => invok
 /** The Usage page's Subscription tab: per coding CLI, the newest reading of each of its limits and the agents on it. */
 export const subscriptionLimits = () => invoke<T.CliLimits[]>("subscription_limits");
 export const roleTemplate = (role: string) => invoke<string>("role_template", { role });
-/** The allowed commands an agent with this role starts with. */
-export const roleTools = (role: string) => invoke<string[]>("role_tools", { role });
 
 export const detectClaude = () => invoke<string | null>("detect_claude");
 export const getSettings = () => invoke<T.Settings>("get_settings");

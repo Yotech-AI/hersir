@@ -376,7 +376,6 @@ remote_commands! {
     read list_clis = commands::list_clis [st] ();
     read claude_models = commands::claude_models [st] (refresh: bool, cli: Option<String>);
     read role_template = commands::role_template [] (role: String) plain;
-    read role_tools = commands::role_tools [] (role: String) plain;
     // Usage and status (as they are), and Hersir Cloud's status for Settings → Hersir Cloud, read-only on a device; you
     // on this host (GA-374: the window's views for you use the shown host's own person)
     read you_id = commands::you_id [st] ();

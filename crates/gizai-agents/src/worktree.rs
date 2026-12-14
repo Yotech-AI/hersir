@@ -53,7 +53,7 @@ pub fn slug(title: &str, max: usize) -> String {
 /// What every git command Hersir runs in a project's repository or a card's worktree starts with (GA-263): none of the
 /// repository's hooks run (`core.hooksPath` points at a folder that can't be there) and no file system monitor program
 /// (`core.fsmonitor`). Else a hook or an fsmonitor program set in the repository's git config, which an agent could have
-/// put there, would run as you, outside the agent's allowed commands and any sandbox, when Hersir commits, stashes,
+/// put there, would run as you, outside what the agent's CLI allows and any sandbox, when Hersir commits, stashes,
 /// fetches, pushes or makes a worktree. They are `-c` settings of that one command, which git hands on to the git
 /// commands it starts itself (a worktree add's checkout, a push's pre-push): nothing in the repository changes, so your
 /// own `git commit` there still runs its hooks.

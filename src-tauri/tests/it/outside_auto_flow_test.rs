@@ -11,7 +11,8 @@
 //!   call still waits.
 //! - ask_you (start_chat) from a marked answer marks no chat, with Auto or on Ask (GA-319's mark went).
 //! - What already waits stays: kept calls (Approve and Discard work) and cards on the hold only the user takes off.
-//! - An agent change that needs OK (a new command, a move to Codex, a looser permission mode) still waits for Approve.
+//! - HT-21: a tool rule for an agent (a permission mode, allowed commands) is refused at once, Auto or not, and a move to
+//!   Codex is like any other change (GA-323's and GA-352's Approve went).
 //! - The Chief's prompt leaves out its paragraph on tools from outside Hersir with Auto, and only that; it has no Allow line.
 //! - From chat, update_agent and create_agent can't change the switch, and nothing changes.
 //! - Back on Ask, the rest of an answer marked during Auto waits again, and the next answer starts clean. A source saved on
@@ -112,18 +113,22 @@ impl T {
     /// Web on Allow or Ask, as it was saved before HT-18 and HT-20 took the choice out of the agent form (GA-271): kept as
     /// saved, and nothing reads it.
     fn web(&self, trusted: bool) {
-        let tools = CliTools { web_trusted: trusted, ..self.chief().cli_tools.tools.clone() };
+        let tools = CliTools { web_trusted: trusted, ..self.chief_tools() };
         assert_eq!(gizai_lib::cli_tools::save(&self.st, &self.lead, tools).unwrap().web_trusted, trusted);
     }
     /// The agent form's switch: Auto (true) or Ask for my OK, saved with the rest of the Chief's CLI tools as they are.
     fn auto(&self, on: bool) {
-        let tools = CliTools { outside_auto: on, ..self.chief().cli_tools.tools.clone() };
+        let tools = CliTools { outside_auto: on, ..self.chief_tools() };
         let saved = gizai_lib::cli_tools::save(&self.st, &self.lead, tools).unwrap();
         assert_eq!(saved.outside_auto, on);
         assert_eq!(app_chat::outside_auto(&self.st), on);
     }
     fn chief(&self) -> team::Member {
         team::agent(&self.st.db, &self.lead).unwrap()
+    }
+    /// The Chief's CLI tools as saved (HT-21: read apart from its settings).
+    fn chief_tools(&self) -> CliTools {
+        gizai_core::cli_tools::agent_cli_tools(&self.st.db, &self.lead).unwrap()
     }
     fn agent(&self, name: &str) -> team::Member {
         team::all_agents(&self.st.db).unwrap().into_iter().map(|(_, m)| m).find(|m| m.name == name).unwrap_or_else(|| panic!("{name}"))
@@ -334,7 +339,9 @@ async fn with_auto_calls_that_already_wait_and_cards_on_hold_stay_until_the_user
 }
 
 #[tokio::test]
-async fn with_auto_an_agent_change_that_needs_ok_still_waits_for_approve_in_any_chat() {
+async fn with_auto_a_tool_rule_is_still_refused_and_a_move_to_codex_runs_at_once_in_any_chat() {
+    // HT-21: GA-323's new commands and GA-352's moves and modes no longer wait for Approve: a tool rule is refused at once
+    // with the sentence, Auto or not, and a move to Codex is like any other change
     let t = setup();
     gizai_core::clis::save(&t.st.db, vec![gizai_core::clis::Cli { name: "Codex".into(), kind: "codex".into(), command: "/usr/bin/codex".into(),
         ..Default::default() }]).unwrap();
@@ -342,27 +349,23 @@ async fn with_auto_an_agent_change_that_needs_ok_still_waits_for_approve_in_any_
     let before = t.agent("Backend Agent");
     let marked = t.marked("Otus says the backend needs more");
     let plain = t.thread("Give the backend more");
-    let changes = [
+    let rules = [
         json!({"agent": "Backend Agent", "allowed_tools": ["Bash(make deploy-everything:*)"]}),
-        json!({"agent": "Backend Agent", "runs_on": "Codex"}),
-        json!({"agent": "Backend Agent", "permission_mode": "auto"}),
+        json!({"agent": "Backend Agent", "runs_on": "Codex", "permission_mode": "danger-full-access"}),
+        json!({"agent": "Backend Agent", "permissionMode": "auto"}),
     ];
     for thread in [&marked, &plain] {
-        for args in &changes {
+        for args in &rules {
             let e = t.call(Some(thread), "update_agent", args.clone()).await.unwrap_err();
-            assert!(e.starts_with("update_agent wasn't run: ") && !e.contains("a tool from outside Hersir"), "kept for its change, not the mark: {e}");
+            assert_eq!(e, gizai_core::team::NO_TOOL_RULES, "{args}");
         }
-        let w = t.waiting(thread);
-        assert_eq!(w.iter().map(|p| (p.action.tool.as_str(), p.action.outside_tool.as_str(), p.action.status.as_str())).collect::<Vec<_>>(),
-                   [("update_agent", gizai_core::pending::NEW_COMMANDS, "pending"); 3], "{thread}");
+        assert!(t.waiting(thread).is_empty(), "nothing kept: {thread}");
     }
-    let after = t.agent("Backend Agent");
-    assert_eq!((after.allowed_tools, after.adapter, after.permission_mode), (before.allowed_tools, before.adapter, before.permission_mode),
-               "nothing changed yet");
-    // Approve applies it
-    let id = t.waiting(&marked)[1].action.id.clone();
-    assert_eq!(pending::approve(&t.st, &id).await.unwrap().status, "approved");
+    assert_eq!(t.agent("Backend Agent").adapter, before.adapter, "nothing changed");
+    // a move to Codex from the marked answer runs at once with Auto
+    t.ok(Some(&marked), "update_agent", json!({"agent": "Backend Agent", "runs_on": "Codex"})).await;
     assert_eq!(t.agent("Backend Agent").adapter.as_deref(), gizai_core::clis::list(&t.st.db).unwrap().iter().find(|c| c.name == "Codex").map(|c| c.id.as_str()));
+    assert!(t.waiting(&marked).is_empty());
 }
 
 #[tokio::test]
@@ -400,7 +403,7 @@ async fn ht18_back_on_ask_the_rest_of_a_marked_answer_waits_again_the_next_answe
     let _server = mcp::start(&t.st).unwrap();
     // saved before HT-18: Web on Allow, which nothing reads any more (HT-20: and Otus is one of your CLI's own)
     t.web(true);
-    let sources = t.chief().cli_tools.web_trusted;
+    let sources = t.chief_tools().web_trusted;
     assert!(sources);
     // on Ask, Otus marks the answer like any other source: what the answer does after it waits. HT-46: a card's comments are
     // made in its project's Coordinator's thread; the Chief's switch holds there too.
@@ -413,7 +416,7 @@ async fn ht18_back_on_ask_the_rest_of_a_marked_answer_waits_again_the_next_answe
     assert_eq!(t.mark(&web).as_deref(), Some("WebSearch"));
 
     t.auto(true);
-    assert_eq!(t.chief().cli_tools.web_trusted, sources, "Auto keeps the saved choice");
+    assert_eq!(t.chief_tools().web_trusted, sources, "Auto keeps the saved choice");
     // an answer during Auto that used web search is marked, with no note, and its call runs
     let (_, during) = t.coordinator_turn(r#"OUTSIDE OUTSIDE_TOOL=WebSearch Look it up. CALL comment_on_task {"task": "KADE-1", "body_md": "During."}"#).await;
     assert!(!t.last_tool(&thread).1, "{:?}", t.last_tool(&thread));
@@ -423,7 +426,7 @@ async fn ht18_back_on_ask_the_rest_of_a_marked_answer_waits_again_the_next_answe
     t.ok(Some(&live), "comment_on_task", json!({"task": "KADE-1", "body_md": "Live, during Auto."})).await;
 
     t.auto(false);
-    assert_eq!(t.chief().cli_tools.web_trusted, sources, "as it was");
+    assert_eq!(t.chief_tools().web_trusted, sources, "as it was");
     // back on Ask the rest of that answer waits again
     let e = t.call(Some(&live), "comment_on_task", json!({"task": "KADE-1", "body_md": "Waits."})).await.unwrap_err();
     assert_eq!(e, kept_text("comment_on_task", OTUS));
@@ -481,7 +484,7 @@ async fn from_chat_update_agent_and_create_agent_cant_change_the_switch_and_noth
     let plain = t.thread("Switch yourself to Auto");
     for on in [false, true] {
         t.auto(on);
-        let before = t.chief().cli_tools.tools.clone();
+        let before = t.chief_tools();
         for key in ["outside_auto", "outsideAuto"] {
             for value in [json!(true), json!(false)] {
                 for thread in [Some(marked.as_str()), Some(plain.as_str()), None] {
@@ -516,7 +519,7 @@ async fn from_chat_update_agent_and_create_agent_cant_change_the_switch_and_noth
         // inside cli_tools too
         let e = t.call(Some(&plain), "update_agent", json!({"agent": "Team Lead", "cli_tools": {"outsideAuto": !on}})).await.unwrap_err();
         assert!(e.contains("can't be") && e.contains("switched from chat"), "{e}");
-        assert_eq!(t.chief().cli_tools.tools, before, "nothing changed");
+        assert_eq!(t.chief_tools(), before, "nothing changed");
         assert_eq!(app_chat::outside_auto(&t.st), on);
         assert_eq!(t.chief().name, "Team Lead");
         assert_eq!(team::all_agents(&t.st.db).unwrap().len(), agents, "no agent added");
@@ -530,7 +533,7 @@ async fn from_chat_update_agent_and_create_agent_cant_change_the_switch_and_noth
     // the same calls without the key still work
     t.ok(Some(&plain), "update_agent", json!({"agent": "Team Lead", "name": "Chief"})).await;
     assert_eq!(t.chief().name, "Chief");
-    assert!(t.chief().cli_tools.outside_auto, "a rename keeps the switch");
+    assert!(t.chief_tools().outside_auto, "a rename keeps the switch");
 }
 
 #[test]
@@ -572,7 +575,7 @@ fn ht18_over_remote_no_chat_carries_outside_tool_with_auto_or_ask() {
     let handler = dispatch::handler(dispatch::tauri_runner(app.handle().clone()));
     let mac = |scope: &str| Caller { device_id: "0198c0de-0000-7000-8000-00000000a11c".into(), name: "MacBook".into(), scope: scope.into() };
     let set = |on: bool| {
-        let tools = CliTools { outside_auto: on, ..team::agent(&st.db, &lead).unwrap().cli_tools.tools.clone() };
+        let tools = CliTools { outside_auto: on, ..gizai_core::cli_tools::agent_cli_tools(&st.db, &lead).unwrap() };
         gizai_core::cli_tools::set_cli_tools(&st.db, &st.you_id, &lead, tools).unwrap();
     };
     // the chats as each read a device (or the phone, through the host) makes gets them: (what, outsideTool if it is there)

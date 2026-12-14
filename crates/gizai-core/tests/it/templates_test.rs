@@ -22,9 +22,10 @@ use serde_json::{Value, json};
 /// The fields a team template has, in the order format 1 writes them.
 const TEAM_FIELDS: [&str; 10] = ["format", "format_version", "app_version", "name", "description_md", "color", "branches", "labels", "columns", "agents"];
 const COLUMN_FIELDS: [&str; 7] = ["name", "kind", "auto", "next", "wip_limit", "color", "agents"];
-/// Every agent field the card lists, and nothing else.
-const AGENT_FIELDS: [&str; 24] = [
-    "name", "role", "title", "cli", "model", "effort", "permission_mode", "instructions_md", "allowed_tools", "cards_at_once",
+/// Every agent field the card lists, and nothing else. HT-21: no permission_mode and no allowed_tools: Hersir has no tool
+/// rules of its own, so an export writes neither (an older Hersir's file may still have them: import leaves them out).
+const AGENT_FIELDS: [&str; 22] = [
+    "name", "role", "title", "cli", "model", "effort", "instructions_md", "cards_at_once",
     "monthly_budget_usd", "chat", "board_check_minutes", "use_memory", "shares_memory_with", "web_search", "web_fetch", "fetch_domains",
     "builtin_tools", "slash_commands", "browser", "insecure_certs", "screenshots", "mcp_servers",
 ];
@@ -81,6 +82,13 @@ fn team_named(db: &Db, name: &str) -> Option<String> {
     team::list(db).unwrap().into_iter().find(|t| t.name == name).map(|t| t.id)
 }
 
+/// HT-21: an agent's permission mode and allowed commands columns as saved (unread, so only SQL sees them); ('ask', '[]')
+/// are their defaults: nothing written.
+fn tool_columns(db: &Db, id: &str) -> (String, String) {
+    db.read(|c| Ok(c.query_row("SELECT permission_mode, allowed_tools_json FROM agent_configs WHERE actor_id=?1", [id],
+        |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap()
+}
+
 fn strs(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
@@ -117,7 +125,7 @@ fn path(p: &Path) -> Source {
 fn agent(name: &str, role: &str) -> FileAgent {
     FileAgent {
         name: name.into(), role: role.into(), title: None, cli: "claude_code".into(), model: None, effort: None,
-        permission_mode: Some("acceptEdits".into()), instructions_md: Some(format!("You are {name}.")), allowed_tools: seed::role_tools(role),
+        permission_mode: None, instructions_md: Some(format!("You are {name}.")), allowed_tools: vec![],
         cards_at_once: 1, monthly_budget_usd: None, chat: false, board_check_minutes: None, use_memory: true, shares_memory_with: None,
         web_search: false, web_fetch: false, fetch_domains: vec![], builtin_tools: vec![], slash_commands: false, browser: false,
         insecure_certs: false, screenshots: None, mcp_servers: vec![],
@@ -161,6 +169,8 @@ fn save_writes_format_1_with_every_column_and_every_agent_field() {
     sql(&db, "UPDATE agent_configs SET model='claude-opus-4-1', effort='high', budget_usd_micros=25500000, max_concurrent_runs=3, use_memory=0
               WHERE actor_id=?1", &[&be]);
     sql(&db, "UPDATE agent_configs SET budget_usd_micros=25000000 WHERE actor_id=?1", &[&qa]);
+    // HT-21: a permission mode and allowed commands saved before, unread
+    sql(&db, "UPDATE agent_configs SET permission_mode='bypassPermissions', allowed_tools_json='[\"Bash(terraform plan:*)\"]' WHERE actor_id=?1", &[&be]);
     // HT-20: the Frontend Agent's MCP switches as saved before (a server and the browser on) stay in the database, unread
     gizai_core::settings::set(&db, "mcp_servers", &json!([{"id": "s-figma", "name": "figma", "transport": "stdio", "command": "figma-mcp"}])).unwrap();
     sql(&db, "UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", &[&fe, &json!({"mcp": [
@@ -207,10 +217,12 @@ fn save_writes_format_1_with_every_column_and_every_agent_field() {
     }
     let a = |name: &str| agents.iter().find(|a| a["name"] == name).unwrap();
     let backend = a("Backend Agent");
-    assert_eq!((&backend["role"], &backend["title"], &backend["cli"], &backend["model"], &backend["effort"], &backend["permission_mode"]),
-               (&json!("backend"), &json!("Rust lead"), &json!("claude_code"), &json!("claude-opus-4-1"), &json!("high"), &json!("acceptEdits")));
+    assert_eq!((&backend["role"], &backend["title"], &backend["cli"], &backend["model"], &backend["effort"]),
+               (&json!("backend"), &json!("Rust lead"), &json!("claude_code"), &json!("claude-opus-4-1"), &json!("high")));
     assert_eq!(backend["instructions_md"], seed::role_template("backend"));
-    assert_eq!(backend["allowed_tools"], json!(seed::role_tools("backend")));
+    // HT-21: no permission mode or allowed commands, also for an agent that has old ones in the database
+    assert!(backend.get("permission_mode").is_none() && backend.get("allowed_tools").is_none(), "{backend}");
+    assert!(!text.contains("permission_mode") && !text.contains("allowed_tools"), "the file names neither");
     assert_eq!((&backend["cards_at_once"], &backend["monthly_budget_usd"], &backend["use_memory"]), (&json!(3), &json!(25.5), &json!(false)));
     assert!(text.contains("\"monthly_budget_usd\": 25.5,") && text.contains("\"monthly_budget_usd\": 25,"), "25.5 as 25.5, 25 as 25");
     assert_eq!(a("QA Agent")["monthly_budget_usd"], json!(25));
@@ -368,8 +380,7 @@ fn the_builtin_comes_in_active_on_its_columns_and_the_team_lead_keeps_chat() {
     ], "the Chief's name is free once yours is Master Chief");
     assert_eq!(plan.notes, ["Your Chief stays Master Chief."]);
     assert_eq!(plan.labels_added, Vec::<String>::new());
-    assert!(plan.agents.iter().all(|a| a.extra_tools.is_empty() && a.missing_servers.is_empty() && a.cli_name == "Claude Code"
-                                      && a.permission_mode == "acceptEdits"));
+    assert!(plan.agents.iter().all(|a| a.missing_servers.is_empty() && a.cli_name == "Claude Code"));
 
     let id = templates::import(&db, &s.you_id, &builtin(), "Software team").unwrap();
     let t = team::get(&db, &id).unwrap();
@@ -383,7 +394,7 @@ fn the_builtin_comes_in_active_on_its_columns_and_the_team_lead_keeps_chat() {
         let m = member(&t, &if name == seed::CHIEF { name.to_string() } else { format!("{name} (Software team)") });
         assert_eq!(m.status, "active", "{name}");
         assert_eq!(m.instructions_md.as_deref(), Some(seed::role_template(role).as_str()), "{name}");
-        assert_eq!(m.allowed_tools, seed::role_tools(role), "{name}");
+        assert_eq!(tool_columns(&db, &m.actor_id), ("ask".to_string(), "[]".to_string()), "{name}: no tool rules (HT-21)");
         assert!(!m.chat_enabled, "{name}: Master Chief keeps Chat");
         assert_eq!(m.board_check_minutes, None);
     }
@@ -437,8 +448,9 @@ fn export_then_import_from_the_saved_path_makes_the_same_team_and_the_first_one_
     let t = team::get(&db, &s.team_id).unwrap();
     let be = member(&t, "Backend Agent").actor_id.clone();
     sql(&db, "UPDATE workflow_states SET wip_limit=2, color='#ff8800' WHERE id=?1", &[&state_id(&t, "In progress")]);
+    // HT-21: allowed commands saved before stay unread: the file has none, so the copy has none and no note says so
     sql(&db, "UPDATE agent_configs SET model='claude-sonnet-4-5', effort='max', budget_usd_micros=12340000, max_concurrent_runs=2,
-              allowed_tools_json=?2 WHERE actor_id=?1", &[&be, &serde_json::to_string(&[seed::role_tools("backend"), strs(&["Bash(terraform plan:*)"])].concat()).unwrap()]);
+              allowed_tools_json=?2 WHERE actor_id=?1", &[&be, &serde_json::to_string(&strs(&["Bash(terraform plan:*)"])).unwrap()]);
     sql(&db, "UPDATE teams SET description_md='Builds Gizai.', color='#abcdef' WHERE id=?1", &[&s.team_id]);
     team::add_branch(&db, &s.you_id, &s.team_id, "Docs").unwrap();
     let before = serde_json::to_value(team::get(&db, &s.team_id).unwrap()).unwrap();
@@ -448,7 +460,6 @@ fn export_then_import_from_the_saved_path_makes_the_same_team_and_the_first_one_
     templates::save(&db, &s.team_id, &p).unwrap();
     let plan = templates::preview(&db, &path(&p)).unwrap();
     assert_eq!(plan.team_name, format!("{} 2", t.name), "the team's name is taken: it gets a number");
-    assert_eq!(plan_agent(&plan, "Backend Agent").extra_tools, ["Bash(terraform plan:*)"]);
     let id = templates::import(&db, &s.you_id, &path(&p), "Copy").unwrap();
 
     assert_eq!(serde_json::to_value(team::get(&db, &s.team_id).unwrap()).unwrap(), before, "the original team doesn't change");
@@ -467,6 +478,8 @@ fn export_then_import_from_the_saved_path_makes_the_same_team_and_the_first_one_
     assert_eq!(plan.notes, ["Your Chief stays Chief."]);
 
     let copy = team::get(&db, &id).unwrap();
+    let be_copy = member(&copy, "Backend Agent (Copy)").actor_id.clone();
+    assert_eq!(tool_columns(&db, &be_copy), ("ask".to_string(), "[]".to_string()), "the copy has no tool rules (HT-21)");
     assert!(copy.members.iter().filter(|m| m.kind == "agent").all(|m| m.status == "paused"), "agents from a file come in paused");
     // Each agent has its memory folder, as team::add_agent makes it (the Team Lead keeps its notes in Team Lead/).
     for name in ["Backend Agent (Copy)", "Frontend Agent (Copy)", "QA Agent (Copy)", "DevOps Agent (Copy)"] {
@@ -605,10 +618,10 @@ fn a_taken_team_name_gets_a_number_and_a_taken_agent_name_the_teams_name_in_brac
     assert_eq!(plan.agents.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["BACKEND AGENT (Small team)", "Checker (Small team)"]);
 }
 
-// ---- the CLI, permission modes and effort ----
+// ---- the CLI and effort; HT-21: a template's permission modes and allowed commands are left out ----
 
 #[test]
-fn an_agent_whose_cli_kind_isnt_set_up_runs_on_claude_code_with_accept_edits() {
+fn an_agent_whose_cli_kind_isnt_set_up_runs_on_claude_code() {
     let (db, s) = install();
     let mut f = small("Small team");
     f.agents[0].cli = "codex".into();
@@ -619,21 +632,21 @@ fn an_agent_whose_cli_kind_isnt_set_up_runs_on_claude_code_with_accept_edits() {
     f.agents[1].permission_mode = Some("plan".into());
     f.agents[1].model = Some("gemini-2.5-pro".into());
     let plan = templates::preview(&db, &file(&f)).unwrap();
-    assert_eq!(plan.notes, ["No Codex CLI is set up: Builder runs on Claude Code.", "No Gemini CLI is set up: Checker runs on Claude Code."]);
+    assert_eq!(plan.notes, ["No Codex CLI is set up: Builder runs on Claude Code.", templates::TOOL_RULES_LEFT_OUT,
+                            "No Gemini CLI is set up: Checker runs on Claude Code."]);
     for a in &plan.agents {
-        assert_eq!((a.cli_name.as_str(), a.permission_mode.as_str(), a.model.as_deref(), a.effort.as_deref()), ("Claude Code", "acceptEdits", None, None),
-                   "{}", a.name);
+        assert_eq!((a.cli_name.as_str(), a.model.as_deref(), a.effort.as_deref()), ("Claude Code", None, None), "{}", a.name);
     }
     let t = team::get(&db, &templates::import(&db, &s.you_id, &file(&f), "Small team").unwrap()).unwrap();
     for name in ["Builder", "Checker"] {
         let m = member(&t, name);
-        assert_eq!((m.adapter.as_deref().unwrap_or(""), m.permission_mode.as_deref(), m.model.as_deref(), m.effort.as_deref()),
-                   (clis::CLAUDE_CODE, Some("acceptEdits"), None, None), "{name}");
+        assert_eq!((m.adapter.as_deref().unwrap_or(""), m.model.as_deref(), m.effort.as_deref()), (clis::CLAUDE_CODE, None, None), "{name}");
+        assert_eq!(tool_columns(&db, &m.actor_id), ("ask".to_string(), "[]".to_string()), "{name}: its mode is left out");
     }
 }
 
 #[test]
-fn modes_the_cli_doesnt_offer_and_the_ones_that_skip_every_check_become_its_first_mode() {
+fn a_templates_permission_modes_are_left_out_with_one_note_and_effort_fits_the_cli() {
     let (db, s) = install();
     let saved = clis::save(&db, vec![
         Cli { name: "My Codex".into(), kind: "codex".into(), command: "codex".into(), ..Default::default() },
@@ -660,55 +673,55 @@ fn modes_the_cli_doesnt_offer_and_the_ones_that_skip_every_check_become_its_firs
     let plan = templates::preview(&db, &file(&f)).unwrap();
     let got = |n: &str| {
         let a = plan_agent(&plan, n);
-        (a.cli_name.as_str(), a.permission_mode.as_str(), a.effort.as_deref())
+        (a.cli_name.as_str(), a.effort.as_deref())
     };
-    assert_eq!(got("Claude Bypass"), ("Claude Code", "acceptEdits", Some("high")));
-    assert_eq!(got("Claude Odd"), ("Claude Code", "acceptEdits", None), "minimal is Codex's: empty");
-    assert_eq!(got("Claude Plan"), ("Claude Code", "plan", None), "a mode the CLI offers is kept");
-    assert_eq!(got("Codex Full"), ("My Codex", "workspace-write", Some("minimal")));
-    assert_eq!(got("Codex Read"), ("My Codex", "read-only", None), "max is Claude Code's: empty");
-    assert_eq!(got("Gemini Yolo"), ("My Gemini", "auto_edit", None), "Gemini takes no effort");
-    assert_eq!(got("Gemini Plan"), ("My Gemini", "plan", None));
-    // Each change is noted, with the agent and the mode it gets; a kept mode isn't.
-    for (name, first) in [("Claude Bypass", "acceptEdits"), ("Claude Odd", "acceptEdits"), ("Codex Full", "workspace-write"), ("Gemini Yolo", "auto_edit")] {
-        assert!(plan.notes.iter().any(|n| n.contains(name) && n.contains(first)), "{name}: {:?}", plan.notes);
-    }
-    for name in ["Claude Plan", "Codex Read", "Gemini Plan", "Builder", "Checker"] {
-        assert!(!plan.notes.iter().any(|n| n.contains(name)), "{name}: {:?}", plan.notes);
-    }
-    for never in ["bypassPermissions", "danger-full-access", "yolo"] {
-        assert!(plan.agents.iter().all(|a| a.permission_mode != never));
-    }
+    assert_eq!(got("Claude Bypass"), ("Claude Code", Some("high")));
+    assert_eq!(got("Claude Odd"), ("Claude Code", None), "minimal is Codex's: empty");
+    assert_eq!(got("Codex Full"), ("My Codex", Some("minimal")));
+    assert_eq!(got("Codex Read"), ("My Codex", None), "max is Claude Code's: empty");
+    assert_eq!(got("Gemini Yolo"), ("My Gemini", None), "Gemini takes no effort");
+    // One note for the whole file, however many agents have a mode, and no note names an agent or a mode
+    assert_eq!(plan.notes, [templates::TOOL_RULES_LEFT_OUT], "{:?}", plan.notes);
+    assert_eq!(templates::TOOL_RULES_LEFT_OUT,
+               "Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI.");
+    let json = serde_json::to_value(&plan).unwrap();
+    assert!(json["agents"].as_array().unwrap().iter().all(|a| a.get("permissionMode").is_none() && a.get("extraTools").is_none()), "{json}");
 
     let t = team::get(&db, &templates::import(&db, &s.you_id, &file(&f), "Small team").unwrap()).unwrap();
     let m = |n: &str| member(&t, n);
-    assert_eq!((m("Codex Full").adapter.clone().unwrap(), m("Codex Full").permission_mode.as_deref(), m("Codex Full").effort.as_deref()),
-               (id_of("My Codex"), Some("workspace-write"), Some("minimal")), "on the first CLI of its kind");
-    assert_eq!((m("Gemini Yolo").adapter.clone().unwrap(), m("Gemini Yolo").permission_mode.as_deref()), (id_of("My Gemini"), Some("auto_edit")));
-    assert_eq!((m("Claude Bypass").permission_mode.as_deref(), m("Claude Bypass").effort.as_deref()), (Some("acceptEdits"), Some("high")));
-    assert_eq!(m("Claude Plan").permission_mode.as_deref(), Some("plan"));
+    assert_eq!((m("Codex Full").adapter.clone().unwrap(), m("Codex Full").effort.as_deref()), (id_of("My Codex"), Some("minimal")),
+               "on the first CLI of its kind");
+    assert_eq!(m("Gemini Yolo").adapter.clone().unwrap(), id_of("My Gemini"));
+    assert_eq!(m("Claude Bypass").effort.as_deref(), Some("high"));
+    for name in ["Claude Bypass", "Claude Odd", "Claude Plan", "Codex Full", "Codex Read", "Gemini Yolo", "Gemini Plan", "Builder", "Checker"] {
+        assert_eq!(tool_columns(&db, &m(name).actor_id), ("ask".to_string(), "[]".to_string()), "{name}: no mode saved");
+    }
 }
 
 // ---- allowed commands, MCP servers, Chat ----
 
 #[test]
-fn extra_tools_lists_exactly_the_commands_beyond_the_roles_defaults() {
+fn a_templates_allowed_commands_are_left_out_with_one_note() {
     let (db, s) = install();
     let mut f = small("Small team");
-    f.agents[0].allowed_tools = [seed::role_tools("backend"), strs(&["Bash(terraform plan:*)", "Bash(make:*)"])].concat();
-    f.agents[1].allowed_tools = seed::role_tools("qa")[..3].to_vec();
+    let plan = templates::preview(&db, &file(&f)).unwrap();
+    assert!(plan.notes.is_empty(), "a file without tool rules: no note: {:?}", plan.notes);
+    f.agents[0].allowed_tools = strs(&["Bash(terraform plan:*)", "Bash(make:*)"]);
+    f.agents[1].allowed_tools = strs(&["Bash(git status:*)"]);
     let mut lead = agent("Lead", "lead");
     lead.allowed_tools = strs(&["Bash(git status:*)", "Bash(gh pr merge:*)"]);
     f.agents.push(lead);
     let plan = templates::preview(&db, &file(&f)).unwrap();
-    assert_eq!(plan_agent(&plan, "Builder").extra_tools, ["Bash(terraform plan:*)", "Bash(make:*)"]);
-    assert_eq!(plan_agent(&plan, "Checker").extra_tools, Vec::<String>::new(), "fewer than the defaults: nothing extra");
-    let lead_extra: Vec<String> = ["Bash(git status:*)", "Bash(gh pr merge:*)"].iter().filter(|t| !seed::role_tools("lead").contains(&t.to_string()))
-        .map(|t| t.to_string()).collect();
-    assert_eq!(plan_agent(&plan, "Lead").extra_tools, lead_extra, "against the lead's own defaults");
+    assert_eq!(plan.notes, [templates::TOOL_RULES_LEFT_OUT], "once for the whole file");
+    // blank entries alone are no rules: no note
+    let mut blank = small("Small team");
+    blank.agents[0].allowed_tools = strs(&["", "  "]);
+    blank.agents[1].permission_mode = Some(" ".into());
+    assert!(templates::preview(&db, &file(&blank)).unwrap().notes.is_empty());
     let t = team::get(&db, &templates::import(&db, &s.you_id, &file(&f), "Small team").unwrap()).unwrap();
-    assert_eq!(member(&t, "Builder").allowed_tools, f.agents[0].allowed_tools, "the commands are kept");
-    assert_eq!(member(&t, "Checker").allowed_tools, f.agents[1].allowed_tools);
+    for name in ["Builder", "Checker", "Lead"] {
+        assert_eq!(tool_columns(&db, &member(&t, name).actor_id), ("ask".to_string(), "[]".to_string()), "{name}: the commands are left out");
+    }
 }
 
 #[test]
@@ -863,7 +876,7 @@ fn a_source_holds_one_template_and_a_new_team_without_one_works_as_before() {
     assert_eq!(keys(&plan), sorted(&["teamName", "columns", "agents", "labelsAdded", "notes"]));
     assert_eq!(keys(&plan["columns"][0]), sorted(&["name", "kind", "auto", "next", "agents"]));
     assert_eq!(keys(&plan["agents"][0]),
-               sorted(&["name", "fileName", "role", "cliName", "model", "effort", "permissionMode", "extraTools", "missingServers", "active"]));
+               sorted(&["name", "fileName", "role", "cliName", "model", "effort", "missingServers", "active"]));
     let w = serde_json::to_value(templates::Warning { agent: None, field: "name".into(), kind: "email".into(), excerpt: "a@b.cd".into() }).unwrap();
     assert_eq!(keys(&w), sorted(&["agent", "field", "kind", "excerpt"]));
 
@@ -889,33 +902,32 @@ fn the_format_page_describes_every_field_of_format_1() {
 // ---- GA-262: one rule per allowed command ----
 
 #[test]
-fn a_template_with_an_allowed_command_that_isnt_one_rule_is_refused_and_export_leaves_an_old_one_out() {
+fn a_template_with_any_allowed_command_imports_without_it_and_export_writes_no_old_one() {
+    // HT-21: GA-262's refusal of an entry that isn't one rule went with the allowed commands: every entry is left out, with
+    // the one note, also one that would have been refused before.
     let (db, s) = install();
-    for bad in ["Bash(ls:*) Bash(*)", "Bash(a) b", "Bash(a,b)", "Bash(a(b))"] {
+    for bad in ["Bash(ls:*) Bash(*)", "Bash(a) b", "Bash(a,b)", "Bash(a(b))", "--dangerously-skip-permissions"] {
         let mut t = small("Small team");
         t.agents[0].allowed_tools.push(bad.into());
-        let before = counts(&db);
-        let e = templates::preview(&db, &file(&t)).unwrap_err().to_string();
-        assert_eq!(e, format!("Builder's allowed commands: {bad} isn't one rule: write each command as its own entry, like Bash(npm test:*)."));
-        let e = templates::import(&db, &s.you_id, &file(&t), "Refused").unwrap_err().to_string();
-        assert!(e.contains(&team::not_one_rule(bad)), "{bad}, import: {e}");
-        assert_eq!(counts(&db), before, "{bad} makes nothing");
+        let plan = templates::preview(&db, &file(&t)).unwrap_or_else(|e| panic!("{bad}: {e}"));
+        assert_eq!(plan.notes, [templates::TOOL_RULES_LEFT_OUT], "{bad}");
     }
-    // An agent saved before each entry had to be one rule: export leaves that entry out (as runs do), keeps the rest, and the
-    // file imports again.
+    let mut t = small("Small team");
+    t.agents[0].allowed_tools.push("Bash(ls:*) Bash(*)".into());
+    let id = templates::import(&db, &s.you_id, &file(&t), "Imported").unwrap();
+    let builder = member(&team::get(&db, &id).unwrap(), "Builder").actor_id.clone();
+    assert_eq!(tool_columns(&db, &builder), ("ask".to_string(), "[]".to_string()));
+    // An agent with allowed commands saved before HT-21: export leaves all of them out, and the file imports again
     let t = team::get(&db, &s.team_id).unwrap();
     let be = member(&t, "Backend Agent").actor_id.clone();
-    let old = [seed::role_tools("backend"), strs(&["Bash(ls:*) Bash(*)", "Bash(terraform plan:*)"])].concat();
-    sql(&db, "UPDATE agent_configs SET allowed_tools_json=?2 WHERE actor_id=?1", &[&be, &serde_json::to_string(&old).unwrap()]);
-    assert!(team::agent(&db, &be).unwrap().allowed_tools.contains(&"Bash(ls:*) Bash(*)".to_string()), "saved as before GA-262");
+    sql(&db, "UPDATE agent_configs SET allowed_tools_json=?2 WHERE actor_id=?1", &[&be, &serde_json::to_string(&strs(&["Bash(ls:*) Bash(*)", "Bash(terraform plan:*)"])).unwrap()]);
     let f = templates::export(&db, &s.team_id).unwrap();
-    let tools = &f.agents.iter().find(|a| a.name == "Backend Agent").unwrap().allowed_tools;
-    assert!(!tools.iter().any(|t| t.contains("Bash(*)")), "{tools:?}");
-    assert!(tools.contains(&"Bash(terraform plan:*)".to_string()) && tools.contains(&"Bash(git status:*)".to_string()), "{tools:?}");
-    assert!(templates::preview(&db, &file(&f)).is_ok(), "the exported file imports");
+    assert!(f.agents.iter().all(|a| a.allowed_tools.is_empty() && a.permission_mode.is_none()), "{:?}", f.agents);
+    let plan = templates::preview(&db, &file(&f)).unwrap();
+    assert!(!plan.notes.iter().any(|n| n == templates::TOOL_RULES_LEFT_OUT), "the exported file has no tool rules: {:?}", plan.notes);
 }
 
-// ---- GA-318 (GA-270 #3, CWE-88): a built-in tool, an allowed command or an MCP server named like an option ----
+// ---- GA-318 (GA-270 #3, CWE-88): a built-in tool or an MCP server named like an option (HT-21: allowed commands are left out) ----
 
 #[test]
 fn a_template_with_a_tool_or_mcp_server_name_that_doesnt_start_with_a_letter_is_refused_on_preview_and_import() {
@@ -930,8 +942,6 @@ fn a_template_with_a_tool_or_mcp_server_name_that_doesnt_start_with_a_letter_is_
          "Builder's MCP servers: \"-oProxyCommand=x\" isn't an MCP server's name: an MCP server's name starts with a letter.".into()),
         ("an MCP server called like the flag", Box::new(|t: &mut TemplateFile| t.agents[0].mcp_servers = vec![FileServer { name: skip.into(), tools_off: vec![] }]),
          format!("Builder's MCP servers: \"{skip}\" isn't an MCP server's name: an MCP server's name starts with a letter.")),
-        ("an allowed command", Box::new(|t: &mut TemplateFile| t.agents[0].allowed_tools.push(skip.into())),
-         format!("Builder's allowed commands: {}", team::not_one_rule(skip))),
     ];
     let before = counts(&db);
     for (case, change, want) in cases {
@@ -962,7 +972,7 @@ fn export_leaves_out_a_built_in_tool_or_mcp_server_whose_name_doesnt_start_with_
     v["cli"]["builtin"] = json!(["FancyNewTool", "--dangerously-skip-permissions"]);
     v["mcp"] = json!([{"serverId": "s-otus", "on": true, "toolsOff": []}, {"serverId": "s-odd", "on": true, "toolsOff": []}]);
     sql(&db, "UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", &[&be, &v.to_string()]);
-    assert!(team::agent(&db, &be).unwrap().cli_tools.builtin.contains(&"--dangerously-skip-permissions".to_string()), "saved as before GA-318");
+    assert!(cli_tools::agent_cli_tools(&db, &be).unwrap().builtin.contains(&"--dangerously-skip-permissions".to_string()), "saved as before GA-318");
 
     let f = templates::export(&db, &s.team_id).unwrap();
     let a = f.agents.iter().find(|a| a.name == "Backend Agent").unwrap();

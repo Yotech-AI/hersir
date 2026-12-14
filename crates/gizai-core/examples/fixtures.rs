@@ -329,8 +329,8 @@ fn main() {
     // The agents, as a new install's (`seed::ensure_seed_with_agents`): each on its role's usual columns.
     let (lead, fe, be, qa) = at(&db, now - 4 * DAY - 2 * HOUR, || {
         let add = |name: &str, role: &str| team::add_agent(&db, &you, &s.team_id, AgentInput {
-            name: name.into(), role_key: role.into(), instructions_md: Some(seed::role_template(role)), allowed_tools: seed::role_tools(role),
-            permission_mode: "acceptEdits".into(), chat_enabled: (role == "lead").then_some(true), max_runs: Some(1), ..Default::default()
+            name: name.into(), role_key: role.into(), instructions_md: Some(seed::role_template(role)),
+            chat_enabled: (role == "lead").then_some(true), max_runs: Some(1), ..Default::default()
         }).unwrap();
         (add("Chief", "lead"), add("Frontend Agent", "frontend"), add("Backend Agent", "backend"), add("QA Agent", "qa"))
     });
@@ -602,7 +602,12 @@ fn main() {
     }
 
     // The agent page and form.
-    c.insert("get_agent".into(), by("id", per_agent(&|a| val(team::agent(&db, &a.actor_id).unwrap()))));
+    // src-tauri's get_agent: the agent with its CLI tools as saved (HT-21: an agent's settings no longer have them)
+    c.insert("get_agent".into(), by("id", per_agent(&|a| {
+        let mut v = val(team::agent(&db, &a.actor_id).unwrap());
+        v["cliTools"] = val(cli_tools::agent_saved(&db, &a.actor_id, &a.role_key).unwrap());
+        v
+    })));
     c.insert("agent_runs".into(), by("id", per_agent(&|a| val(runs::list_for_agent(&db, &a.actor_id, 20).unwrap()))));
     c.insert("agent_stats".into(), by("id", per_agent(&|a| val(runs::daily_stats(&db, &a.actor_id, 14, now).unwrap()))));
     c.insert("chat_agent".into(), val(team::chat_agent(&db).unwrap()));
@@ -630,7 +635,6 @@ fn main() {
     ]));
     let roles: Vec<&str> = team::ROLES.iter().copied().chain(["agent"]).collect();
     c.insert("role_template".into(), by("role", roles.iter().map(|r| (r.to_string(), json!(seed::role_template(&team::role_key(r)))))));
-    c.insert("role_tools".into(), by("role", roles.iter().map(|r| (r.to_string(), json!(seed::role_tools(&team::role_key(r)))))));
 
     let file = json!({
         "about": "Written by crates/gizai-core/examples/fixtures.rs from the demo data: cargo run -p gizai-core --example demo -- <dir>, then \

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TOOLS, dollarsToMicros, microsToDollars, parseTools, ruleSentence, wakeupLabel } from "./agents";
+import { dollarsToMicros, microsToDollars, ruleSentence, wakeupLabel } from "./agents";
+import type { Member } from "../types";
 
 describe("wakeupLabel", () => {
   it("names the three wake-ups", () => {
@@ -18,12 +19,6 @@ describe("money", () => {
     expect(dollarsToMicros("abc")).toBeNull();
     expect(microsToDollars(420_000)).toBe("0.42");
     expect(microsToDollars(null)).toBe("");
-  });
-});
-
-describe("parseTools", () => {
-  it("takes one tool per line and drops blanks", () => {
-    expect(parseTools("Bash(npm test:*)\n\n  Read \n")).toEqual(["Bash(npm test:*)", "Read"]);
   });
 });
 
@@ -128,27 +123,23 @@ describe("a Team Lead with both a board check and folders (GA-35 and GA-45, merg
   });
 });
 
-describe("DEFAULT_TOOLS", () => {
-  // GA-48: new agents also get the read-only helpers agents use in pipes (the same list as src-tauri/src/runs.rs,
-  // checked in src-tauri/tests/it/agent_runs_test.rs)
-  it("has the read-only helpers, after the usual commands, each once", () => {
-    for (const h of ["head", "tail", "wc", "sort", "uniq", "cut", "diff", "grep", "jq", "pwd", "which", "tree"]) {
-      expect(DEFAULT_TOOLS).toContain(`Bash(${h}:*)`);
+// HT-21: Hersir has no tool rules of its own: the agent form's draft has no permission mode and no allowed commands, a new
+// agent starts with none (no DEFAULT_TOOLS any more), and a save sends neither, also for an agent saved with them before.
+describe("no permission mode and no allowed commands (HT-21)", () => {
+  const old = { actorId: "a", name: "Backend Agent", kind: "agent", roleKey: "backend", handle: "b", status: "active", isLead: false,
+    chatEnabled: false, permissionMode: "bypassPermissions", allowedTools: ["Bash(git status:*)", "Bash(*)"] } as unknown as Member;
+  it("a new agent's draft and what it saves have neither", () => {
+    for (const d of [draftFrom(), draftFrom(null, { name: "Backend Agent", role: "backend" }), draftFrom(null, { name: "Chief", role: "lead", chat: true })]) {
+      for (const k of ["permissionMode", "tools", "allowedTools"]) expect(d, k).not.toHaveProperty(k);
+      for (const k of ["permissionMode", "allowedTools"]) expect(inputFrom(d), k).not.toHaveProperty(k);
     }
-    for (const t of ["Bash(git status:*)", "Bash(git commit:*)", "Bash(npm:*)", "Bash(cargo:*)", "Bash(cat:*)", "Bash(rg:*)"]) {
-      expect(DEFAULT_TOOLS).toContain(t);
-    }
-    expect(DEFAULT_TOOLS).toHaveLength(29);
-    expect(new Set(DEFAULT_TOOLS).size).toBe(DEFAULT_TOOLS.length);
   });
-  // GA-54: and sleep, so an agent can wait in the foreground between checks (CI, a release, a deploy)
-  it("lets new agents run sleep", () => {
-    expect(DEFAULT_TOOLS).toContain("Bash(sleep:*)");
-    expect(DEFAULT_TOOLS.at(-1)).toBe("Bash(sleep:*)");
-  });
-  it("is what the form for a new agent starts with", () => {
-    expect(parseTools(draftFrom().tools)).toEqual(DEFAULT_TOOLS);
-    expect(parseTools(draftFrom(null, { name: "Backend Agent", role: "backend" }).tools)).toEqual(DEFAULT_TOOLS);
+  it("an agent saved with them before loads and saves without them", () => {
+    const d = draftFrom(old);
+    for (const k of ["permissionMode", "tools", "allowedTools"]) expect(d, k).not.toHaveProperty(k);
+    const input = inputFrom({ ...d, model: "sonnet" });
+    expect(input).toMatchObject({ name: "Backend Agent", roleKey: "backend", model: "sonnet" });
+    for (const k of ["permissionMode", "allowedTools"]) expect(input, k).not.toHaveProperty(k);
   });
 });
 

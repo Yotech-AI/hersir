@@ -28,7 +28,7 @@ const { NewLabel } = await import("./NewLabel");
 const { Board } = await import("./Board");
 
 const agent = (actorId: string, name: string, roleKey: string, extra: Partial<Member> = {}): Member => ({
-  actorId, name, kind: "agent", roleKey, handle: actorId, status: "active", isLead: false, allowedTools: [], chatEnabled: false, ...extra,
+  actorId, name, kind: "agent", roleKey, handle: actorId, status: "active", isLead: false, chatEnabled: false, ...extra,
 });
 const members = [agent("lead", "Team Lead", "lead", { chatEnabled: true, isLead: true }), agent("be2", "Backend Agent 2", "backend"),
   agent("fe2", "Frontend Agent 2", "frontend"), agent("qa2", "QA Agent 2", "qa"), agent("ops2", "DevOps Agent 2", "devops"),

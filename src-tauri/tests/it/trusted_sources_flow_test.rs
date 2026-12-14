@@ -221,7 +221,7 @@ async fn ht18_web_saved_on_allow_counts_for_nothing_websearch_and_webfetch_mark_
         t.web(trusted);
         gizai_lib::cli_tools::save(&t.st, &kade, CliTools { web_search: true, web_fetch: true, web_trusted: trusted, ..Default::default() })
             .unwrap();
-        assert_eq!(t.chief().cli_tools.web_trusted, trusted, "saved as it was");
+        assert_eq!(gizai_core::cli_tools::agent_cli_tools(&t.st.db, &t.lead).unwrap().web_trusted, trusted, "saved as it was");
         for tool in ["WebSearch", "WebFetch"] {
             let before = t.tool_msgs(&thread).len();
             // each comment its own: the same call made again would take the kept one's place

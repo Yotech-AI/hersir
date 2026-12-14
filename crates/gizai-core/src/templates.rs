@@ -47,9 +47,10 @@ pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
 pub const NEWER: &str = "This template needs a newer version of the app.";
 /// The built-in Software team's key.
 pub const SOFTWARE: &str = "software";
-/// The permission modes that skip every check, which a template never gives: Claude Code's, Codex's and Gemini's. An
-/// agent gets its CLI's first mode instead.
-pub const NEVER_TAKEN: [&str; 3] = ["bypassPermissions", "danger-full-access", "yolo"];
+/// HT-21: the note an import gets once when its file gives agents a permission mode or allowed commands (an older Hersir's
+/// export), which are left out.
+pub const TOOL_RULES_LEFT_OUT: &str = "Hersir has no tool rules of its own: the template's permission modes and allowed commands are \
+                                       left out. Set them in your CLI.";
 
 // ---- the file ----
 
@@ -126,11 +127,14 @@ pub struct FileAgent {
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
-    #[serde(default)]
+    /// HT-21: Hersir has no tool rules of its own: an export writes no permission mode, and importing leaves out the one
+    /// an older Hersir's file has (`plan` notes it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<String>,
     #[serde(default)]
     pub instructions_md: Option<String>,
-    #[serde(default)]
+    /// HT-21: as `permission_mode`, for the allowed commands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_tools: Vec<String>,
     #[serde(default = "one")]
     pub cards_at_once: i64,
@@ -266,9 +270,6 @@ pub struct PlanAgent {
     pub cli_name: String,
     pub model: Option<String>,
     pub effort: Option<String>,
-    pub permission_mode: String,
-    /// Its allowed commands beyond its role's defaults (`seed::role_tools`).
-    pub extra_tools: Vec<String>,
     /// MCP servers the template switches on for it: HT-20: Hersir keeps none, so they stay off (add them to your CLI).
     pub missing_servers: Vec<String>,
     /// Active; false: paused (an agent from a file).
@@ -308,25 +309,28 @@ fn export_in(c: &Connection, team_id: &str) -> Result<TemplateFile> {
     }
     let name_of = |id: &str| agents.iter().position(|m| m.actor_id == id).map(|i| names[i].clone());
     let clis = clis::list_in(c)?;
-    let file_agents = agents.iter().zip(&names).map(|(m, name)| {
+    let mut file_agents = vec![];
+    for (m, name) in agents.iter().zip(&names) {
         let adapter = m.adapter.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or(clis::CLAUDE_CODE);
         let cli = clis.iter().find(|x| x.id == adapter).map(|x| x.kind.clone()).unwrap_or_else(claude_code_kind);
-        FileAgent {
+        // HT-21: its CLI tools as saved, read apart (an agent's settings no longer have them)
+        let tools = cli_tools::agent_saved_in(c, &m.actor_id, &m.role_key)?;
+        file_agents.push(FileAgent {
             name: name.clone(), role: m.role_key.clone(), title: m.title.clone(), cli, model: m.model.clone(), effort: m.effort.clone(),
-            permission_mode: Some(m.permission_mode.clone().unwrap_or_default()), instructions_md: m.instructions_md.clone(),
-            // GA-262: as its runs get them: an entry saved before each had to be one rule is left out, as importing refuses it.
-            allowed_tools: m.allowed_tools.iter().filter(|t| team::one_rule(t)).cloned().collect(), cards_at_once: m.max_runs, monthly_budget_usd: m.budget_usd_micros.map(|b| b as f64 / 1e6),
+            // HT-21: Hersir has no tool rules of its own: no permission mode and no allowed commands
+            permission_mode: None, instructions_md: m.instructions_md.clone(),
+            allowed_tools: vec![], cards_at_once: m.max_runs, monthly_budget_usd: m.budget_usd_micros.map(|b| b as f64 / 1e6),
             chat: m.chat_enabled, board_check_minutes: m.board_check_minutes, use_memory: m.use_memory,
             shares_memory_with: m.shares_memory_with.as_deref().filter(|o| *o != m.actor_id).and_then(name_of),
-            web_search: m.cli_tools.web_search, web_fetch: m.cli_tools.web_fetch, fetch_domains: m.cli_tools.fetch_domains.clone(),
+            web_search: tools.web_search, web_fetch: tools.web_fetch, fetch_domains: tools.fetch_domains.clone(),
             // GA-318: a built-in tool whose name doesn't start with a letter (saved before that was checked) is left out, as
             // runs leave it out and importing refuses it.
-            builtin_tools: m.cli_tools.builtin.iter().filter(|t| cli_tools::valid_builtin_name(t)).cloned().collect(),
+            builtin_tools: tools.builtin.iter().filter(|t| cli_tools::valid_builtin_name(t)).cloned().collect(),
             // HT-20: Hersir keeps no MCP servers, and no run gets its browser (HT-19): a template names neither.
-            slash_commands: m.cli_tools.slash_commands, browser: false,
-            insecure_certs: m.cli_tools.insecure_certs, screenshots: Some(m.cli_tools.screenshots), mcp_servers: vec![],
-        }
-    }).collect();
+            slash_commands: tools.slash_commands, browser: false,
+            insecure_certs: tools.insecure_certs, screenshots: Some(tools.screenshots), mcp_servers: vec![],
+        });
+    }
     let file_columns = t.states.iter().map(|s| FileColumn {
         name: s.name.clone(), kind: s.category.clone(), auto: s.auto,
         next: s.next_state_id.as_deref().and_then(|n| t.states.iter().find(|x| x.id == n)).map(|x| x.name.clone()),
@@ -660,7 +664,7 @@ pub fn builtins() -> Vec<Builtin> {
 
 /// The built-in template with this key, as a file. The Software team is a new install's first team, made from the seed
 /// now: its columns (`seed::DEFAULT_COLUMNS`, each linked to the next but Backlog and Done), labels (`DEFAULT_LABELS`)
-/// and agents (`DEFAULT_AGENTS`, with their role's instructions and allowed commands, on Claude Code with acceptEdits),
+/// and agents (`DEFAULT_AGENTS`, with their role's instructions, on Claude Code; HT-21: no tool rules),
 /// each agent on the columns a new agent of its role lands on (`columns::role_columns`).
 pub fn builtin(key: &str) -> Option<TemplateFile> {
     if key != SOFTWARE {
@@ -678,7 +682,7 @@ pub fn builtin(key: &str) -> Option<TemplateFile> {
         }
         FileAgent {
             name: name.to_string(), role: role.to_string(), title: None, cli: claude_code_kind(), model: None, effort: None,
-            permission_mode: Some("acceptEdits".into()), instructions_md: Some(seed::role_template(role)), allowed_tools: seed::role_tools(role),
+            permission_mode: None, instructions_md: Some(seed::role_template(role)), allowed_tools: vec![],
             cards_at_once: 1, monthly_budget_usd: None, chat: *role == "lead", board_check_minutes: None, use_memory: true,
             shares_memory_with: None, web_search: false, web_fetch: false, fetch_domains: vec![], builtin_tools: vec![], slash_commands: false,
             browser: false, insecure_certs: false, screenshots: Some(cli_tools::screenshots_default(role)), mcp_servers: vec![],
@@ -788,8 +792,8 @@ fn thousands(n: usize) -> String {
 /// Refuses a template a team can't be made from, saying why: no columns, more than 50 agents or 30 columns,
 /// instructions over 100,000 characters, an unknown kind, two columns or agents with one name (ignoring case), a next
 /// column or a column's agent that isn't in it, agents or Auto on a backlog, review, done or cancelled column, an Auto
-/// column without a next one, an allowed command that isn't one rule (GA-262, `team::one_rule`), and a built-in tool or
-/// MCP server whose name doesn't start with a letter (GA-318, `team::starts_with_letter`).
+/// column without a next one, and a built-in tool or MCP server whose name doesn't start with a letter (GA-318,
+/// `team::starts_with_letter`). HT-21: allowed commands are left out on import, so they aren't checked.
 fn check(f: &TemplateFile) -> Result<()> {
     let no = |why: String| Err(Error::Invalid(why));
     if f.name.trim().is_empty() {
@@ -834,9 +838,6 @@ fn check(f: &TemplateFile) -> Result<()> {
         let role = team::role_key(&a.role);
         if role.is_empty() || role.len() > 32 {
             return no(format!("{} has no role: give it one of at most 32 characters, like backend or qa.", a.name.trim()));
-        }
-        if let Some(t) = a.allowed_tools.iter().map(|t| t.trim()).find(|t| !t.is_empty() && !team::one_rule(t)) {
-            return no(format!("{}'s allowed commands: {}", a.name.trim(), team::not_one_rule(t)));
         }
         // GA-318: a name that starts with "-" could reach Claude Code as one of its own options
         if let Some(t) = a.builtin_tools.iter().map(|t| t.trim()).find(|t| !t.is_empty() && !team::starts_with_letter(t)) {
@@ -996,32 +997,6 @@ fn kind_name(kind: &str) -> &str {
     }
 }
 
-/// The agent's permission mode on `cli`: the template's when the CLI offers it, else the CLI's first mode, noted. The
-/// modes that skip every check (`NEVER_TAKEN`) are never taken.
-fn pick_mode(wanted: &str, cli: &Cli, name: &str, notes: &mut Notes) -> String {
-    let modes = clis::permission_modes(&cli.kind);
-    let Some(first) = modes.first() else {
-        if !wanted.is_empty() {
-            notes.push(format!("{} takes no permission mode: {name} runs with its own settings.", cli.name));
-        }
-        return String::new();
-    };
-    if wanted.is_empty() {
-        return first.to_string();
-    }
-    if NEVER_TAKEN.iter().any(|m| m.eq_ignore_ascii_case(wanted)) {
-        notes.push(format!("{wanted} is never taken from a template: {name} runs with {first}."));
-        return first.to_string();
-    }
-    match modes.iter().find(|m| m.eq_ignore_ascii_case(wanted)) {
-        Some(m) => m.to_string(),
-        None => {
-            notes.push(format!("{} doesn't offer the permission mode {wanted}: {name} runs with {first}.", cli.name));
-            first.to_string()
-        }
-    }
-}
-
 /// Each once, trimmed, empty ones left out, in order.
 fn tidy(list: &[String]) -> Vec<String> {
     let mut out: Vec<String> = vec![];
@@ -1062,20 +1037,17 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
                 (clis::claude_code(), true)
             }
         };
-        let permission_mode = if fallback {
-            "acceptEdits".to_string()
-        } else {
-            pick_mode(a.permission_mode.as_deref().unwrap_or_default().trim(), &cli, name, &mut notes)
-        };
         let model = if fallback { None } else { util::clean(&a.model) };
         let effort = if fallback {
             None
         } else {
             util::clean(&a.effort).map(|e| e.to_lowercase()).filter(|e| clis::efforts(&cli.kind).contains(&e.as_str()))
         };
-        let tools = tidy(&a.allowed_tools);
-        let defaults = seed::role_tools(&role);
-        let extra_tools: Vec<String> = tools.iter().filter(|t| !defaults.contains(t)).cloned().collect();
+        // HT-21: Hersir has no tool rules of its own: an older Hersir's permission mode and allowed commands are left out,
+        // with one note for the whole file (`Notes` keeps each note once)
+        if a.permission_mode.as_deref().is_some_and(|m| !m.trim().is_empty()) || a.allowed_tools.iter().any(|t| !t.trim().is_empty()) {
+            notes.push(TOOL_RULES_LEFT_OUT.into());
+        }
 
         // HT-20: Hersir keeps no MCP servers: the ones the file names for it (an older Hersir's export) are listed, to add
         // to your CLI; none is switched on. The browser's switch (`browser`) is read and left: no run gets it (HT-19).
@@ -1163,12 +1135,12 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
 
         planned.push(PlanAgent {
             name: name.clone(), file_name: a.name.trim().to_string(), role: role.clone(), cli_name: cli.name.clone(), model: model.clone(),
-            effort: effort.clone(), permission_mode: permission_mode.clone(), extra_tools, missing_servers: missing, active: builtin,
+            effort: effort.clone(), missing_servers: missing, active: builtin,
         });
         agents.push(MadeAgent {
             input: AgentInput {
                 name: name.clone(), role_key: role, title: util::clean(&a.title), adapter: cli.id.clone(), model, instructions_md: a.instructions_md.clone(),
-                permission_mode, allowed_tools: tools, budget_usd_micros: budget, chat_enabled: chat.then_some(true), effort, max_runs: Some(max_runs),
+                budget_usd_micros: budget, chat_enabled: chat.then_some(true), effort, max_runs: Some(max_runs),
                 board_check_minutes: board_check, use_memory: Some(a.use_memory), ..Default::default()
             },
             cli,

@@ -103,9 +103,9 @@ pub fn ensure_all(db: &Db, actor: &str) -> Result<usize> {
 
 /// `ensure` inside a write. A project that has a Coordinator keeps it, and it moves along to the project's team when the
 /// project moved. One that is archived, deleted or has no team gets none. A new Coordinator is "<KEY> Coordinator", with
-/// role coordinator and its role's instructions and allowed commands, in the project's team (else the first team), on no
-/// column, on the Chief's Runs on, model, effort and permission mode (the built-in Claude Code without a Chief), one card
-/// at once, with Chat off.
+/// role coordinator and its role's instructions, in the project's team (else the first team), on no column, on the
+/// Chief's Runs on, model and effort (the built-in Claude Code without a Chief), with no permission mode or allowed
+/// commands (HT-21), one card at once, with Chat off.
 pub(crate) fn ensure_in(w: &Writer, actor: &str, project_id: &str) -> Result<Option<String>> {
     let c = w.conn();
     let project: Option<(String, Option<String>, String)> = c.query_row(
@@ -125,13 +125,10 @@ pub(crate) fn ensure_in(w: &Writer, actor: &str, project_id: &str) -> Result<Opt
         None => crate::clis::claude_code(),
     };
     let same_cli = chief.as_ref().is_some_and(|m| m.adapter.as_deref() == Some(cli.id.as_str()));
-    let modes = crate::clis::permission_modes(&cli.kind);
-    let permission_mode = chief.as_ref().filter(|_| same_cli).and_then(|m| m.permission_mode.clone())
-        .filter(|m| modes.contains(&m.as_str()))
-        .unwrap_or_else(|| if cli.kind == "claude_code" { "acceptEdits".into() } else { String::new() });
+    // HT-21: no permission mode and no allowed commands: Hersir has no tool rules of its own
     let input = AgentInput {
         name: name_for(&key), role_key: ROLE.into(), adapter: cli.id.clone(),
-        instructions_md: Some(crate::seed::role_template(ROLE)), allowed_tools: crate::seed::role_tools(ROLE), permission_mode,
+        instructions_md: Some(crate::seed::role_template(ROLE)),
         model: chief.as_ref().filter(|_| same_cli).and_then(|m| m.model.clone()),
         effort: chief.as_ref().filter(|_| same_cli).and_then(|m| m.effort.clone()),
         chat_enabled: Some(false), max_runs: Some(1),

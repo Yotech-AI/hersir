@@ -18,7 +18,7 @@ vi.mock("../lib/useData", () => ({ useData: () => ({ data: [], error: null, relo
 const { RunPanel } = await import("./RunPanel");
 
 const agent = (actorId: string, name: string, roleKey: string): Member => ({
-  actorId, name, kind: "agent", roleKey, handle: actorId, status: "active", isLead: false, allowedTools: [], chatEnabled: false,
+  actorId, name, kind: "agent", roleKey, handle: actorId, status: "active", isLead: false, chatEnabled: false,
 });
 const team = { id: "team", name: "Software", members: [agent("be2", "Backend Agent 2", "backend"), agent("qa2", "QA Agent 2", "qa")],
   states: [], labels: [] } as unknown as Team;

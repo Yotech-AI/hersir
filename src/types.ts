@@ -130,7 +130,8 @@ export type TeamSummary = { id: string; name: string };
 export type Member = {
   actorId: string; name: string; kind: string; roleKey: string; title?: string | null; adapter?: string | null; instructionsMd?: string | null;
   handle: string; status: string; isLead: boolean;
-  model?: string | null; permissionMode?: string | null; allowedTools: string[]; wakeup?: string | null; heartbeatMinutes?: number | null;
+  /* HT-21: no permission mode and no allowed commands: Hersir has no tool rules of its own. */
+  model?: string | null; wakeup?: string | null; heartbeatMinutes?: number | null;
   budgetUsdMicros?: number | null; lastHeartbeatAt?: number | null; chatEnabled: boolean;
   /** Claude Code --effort; null = Claude Code's default. */
   effort?: string | null;
@@ -144,7 +145,7 @@ export type Member = {
   /** Folders besides its worktree its file tools may read, or read and change. */
   folders?: AgentFolder[];
   /** Its CLI's own tools as saved: web search, fetching pages, built-in tools. HT-20: the agent form has no Tools section;
-   *  it changes only the Chief's Auto for tools from outside Hersir (GA-418). */
+   *  it changes only the Chief's Auto for tools from outside Hersir (GA-418). HT-21: only get_agent gives them. */
   cliTools?: CliTools;
   /** Its runs get a Memory section and its learned lines are kept (on when absent). */
   useMemory?: boolean;
@@ -181,7 +182,7 @@ export type ModelOption = { value: string; resolvedModel?: string | null; displa
 export type Wakeup = "manual" | "on_assign" | "heartbeat";
 export type AgentInput = {
   name: string; roleKey: string; title?: string | null; adapter?: string; model?: string | null; instructionsMd?: string | null;
-  permissionMode?: string; allowedTools?: string[]; wakeup?: Wakeup; heartbeatMinutes?: number | null; budgetUsdMicros?: number | null;
+  wakeup?: Wakeup; heartbeatMinutes?: number | null; budgetUsdMicros?: number | null;
   /** Answers on the Chat page; null/absent leaves it unchanged on update. */
   chatEnabled?: boolean | null;
   /** Claude Code --effort; null = Claude Code's default. */
@@ -222,7 +223,7 @@ export type LabelInfo = { id: string; name: string; color?: string | null; cards
 export type TemplateSource = { builtin?: string; path?: string; json?: string };
 export type TemplateWarning = { agent: string | null; field: string; kind: "email" | "path" | "url" | "secret"; excerpt: string };
 export type TemplatePlanAgent = { name: string; fileName: string; role: string; cliName: string; model: string | null; effort: string | null;
-  permissionMode: string; extraTools: string[]; missingServers: string[]; active: boolean };
+  missingServers: string[]; active: boolean };
 export type TemplatePlan = { teamName: string; columns: { name: string; kind: string; auto: boolean; next: string | null; agents: string[] }[];
   agents: TemplatePlanAgent[]; labelsAdded: string[]; notes: string[] };
 // check_team_export(teamId) -> TemplateWarning[]                      (writes nothing)

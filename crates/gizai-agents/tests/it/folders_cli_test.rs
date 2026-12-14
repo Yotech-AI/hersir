@@ -12,7 +12,7 @@ fn folder(path: &str, change: bool) -> RunFolder {
 
 /// A read folder, a read and change folder, and a read folder whose path has a space.
 fn run() -> TaskRun {
-    TaskRun { prompt: "Do the card".into(), session_id: "S-1".into(), allowed_tools: vec!["Bash(npm test:*)".into()],
+    TaskRun { prompt: "Do the card".into(), session_id: "S-1".into(),
               folders: vec![folder("/srv/shared", false), folder("/srv/out", true), folder("/home/u/My docs", false)], ..Default::default() }
 }
 
@@ -77,9 +77,10 @@ fn codex_makes_only_the_read_and_change_folders_writable_roots() {
     // without a git folder the read and change folder is still a writable root
     let e = cli::task_exec(&spec(Kind::Codex), &run());
     assert!(e.args.contains(&r#"sandbox_workspace_write.writable_roots=["/srv/out"]"#.to_string()), "{:?}", e.args);
-    // its read-only sandbox writes nothing
+    // HT-21: a read-only sandbox saved before HT-21 is no longer read: the run still gets workspace-write and its roots
     let e = cli::task_exec(&spec(Kind::Codex), &TaskRun { permission_mode: "read-only".into(), ..run() });
-    assert!(!e.args.iter().any(|a| a.contains("writable_roots")), "{:?}", e.args);
+    assert!(e.args.contains(&r#"sandbox_workspace_write.writable_roots=["/srv/out"]"#.to_string()), "{:?}", e.args);
+    assert!(e.args.contains(&r#"sandbox_mode="workspace-write""#.to_string()), "{:?}", e.args);
 }
 
 #[test]
@@ -164,10 +165,12 @@ fn codex_gets_the_runs_temp_folder_as_its_last_writable_root_in_its_workspace_sa
     // no other root: the temp folder alone
     let e = cli::task_exec(&spec(Kind::Codex), &TaskRun { folders: vec![], ..with_temp() });
     assert!(e.args.contains(&format!(r#"sandbox_workspace_write.writable_roots=["{TEMP}"]"#)), "{:?}", e.args);
-    // its read-only sandbox writes nothing, and without a sandbox there is no root to give
+    // HT-21: a read-only or danger-full-access saved before HT-21 is no longer read: the run is in workspace-write with the
+    // temp folder as its root, never without a sandbox
     for mode in ["read-only", "danger-full-access"] {
-        let e = cli::task_exec(&spec(Kind::Codex), &TaskRun { permission_mode: mode.into(), ..with_temp() });
-        assert!(!e.args.iter().any(|a| a.contains("writable_roots")), "{mode}: {:?}", e.args);
+        let e = cli::task_exec(&spec(Kind::Codex), &TaskRun { permission_mode: mode.into(), folders: vec![], ..with_temp() });
+        assert!(e.args.contains(&format!(r#"sandbox_workspace_write.writable_roots=["{TEMP}"]"#)), "{mode}: {:?}", e.args);
+        assert!(!e.args.iter().any(|a| a.contains("dangerously")), "{mode}: {:?}", e.args);
     }
 }
 

@@ -70,11 +70,10 @@ pub struct TaskRun {
     pub resume: bool,
     pub model: Option<String>,
     pub effort: Option<String>,
-    /// In the CLI's own terms: a Claude Code permission mode, a Codex sandbox or a Gemini approval mode. HT-19: for Claude
-    /// Code the mode you set for the project (`claude_settings::permission_mode`); empty is acceptEdits.
+    /// Claude Code's permission mode: HT-19, the mode you set for the project (`claude_settings::permission_mode`); empty is
+    /// acceptEdits. HT-21: Hersir has no tool rules of its own, so the other CLIs ignore it: Codex runs in its
+    /// workspace-write sandbox and Gemini in auto_edit (`codex_args`, `gemini_args`), and Gemini gets no allowed commands.
     pub permission_mode: String,
-    /// Claude Code style, e.g. `Bash(git status:*)`. HT-19: Gemini's only; Claude Code goes by your settings.
-    pub allowed_tools: Vec<String>,
     pub max_budget_usd: Option<f64>,
     /// Folders outside the worktree the agent must be able to write: the parts of the repository's git folder that a
     /// commit in the worktree writes (`worktree::commit_dirs`: `objects`, `refs`, `logs` and its own `worktrees/<name>`),
@@ -219,9 +218,11 @@ fn toml_str(s: &str) -> String {
 }
 
 /// `codex exec --json … -` (a new session) or `codex exec resume --json … <session> -`; the prompt comes on stdin.
-/// The sandbox is set with `-c`, which both forms take: "workspace-write" (the default) may write the worktree and what
-/// a commit writes in the repository's git folder (`TaskRun::writable_dirs`; not its config or hooks, GA-263) and use
-/// the network (for fetches and pushes), "read-only" changes nothing, and "danger-full-access" runs without a sandbox.
+/// HT-21: the three things Hersir still sets for a Codex run, as a Codex run can't ask anyone: approval_policy "never",
+/// web search as the agent's Web switch was saved, and the sandbox. The sandbox is set with `-c`, which both forms take:
+/// always "workspace-write", which may write the worktree and what a commit writes in the repository's git folder
+/// (`TaskRun::writable_dirs`; not its config or hooks, GA-263) and use the network (for fetches and pushes). An agent's
+/// read-only or danger-full-access saved before HT-21 is no longer read.
 fn codex_args(run: &TaskRun) -> Vec<String> {
     let mut a: Vec<String> = vec!["exec".into()];
     if run.resume {
@@ -237,23 +238,17 @@ fn codex_args(run: &TaskRun) -> Vec<String> {
     a.extend(["-c".into(), r#"approval_policy="never""#.into()]);
     // Web search only when the agent has it on: Codex 0.154 takes "live", "indexed", "cached" or "disabled".
     a.extend(["-c".into(), if run.web.search { r#"web_search="live""# } else { r#"web_search="disabled""# }.into()]);
-    match run.permission_mode.as_str() {
-        "danger-full-access" => a.push("--dangerously-bypass-approvals-and-sandbox".into()),
-        "read-only" => a.extend(["-c".into(), r#"sandbox_mode="read-only""#.into()]),
-        _ => {
-            a.extend(["-c".into(), r#"sandbox_mode="workspace-write""#.into()]);
-            a.extend(["-c".into(), "sandbox_workspace_write.network_access=true".into()]);
-            // What a commit writes in the repository's git folder (`objects`, `refs`, `logs`, the worktree's own
-            // `worktrees/<name>`), the agent's read and change folders and the run's temp folder. Never the git folder
-            // itself: an agent could put a hook or a program setting in its config or hooks, which your own git in your
-            // checkout would run, outside any sandbox. Codex 0.163.0 keeps `worktrees/<name>` read-only under a writable
-            // git folder (it protects the folder the worktree's .git points at), but not when it is a writable root itself.
-            let roots: Vec<String> = run.writable_dirs.iter().chain(run.folders.iter().filter(|f| f.change).map(|f| &f.path))
-                .chain(&run.temp_dir).map(|d| toml_str(d)).collect();
-            if !roots.is_empty() {
-                a.extend(["-c".into(), format!("sandbox_workspace_write.writable_roots=[{}]", roots.join(","))]);
-            }
-        }
+    a.extend(["-c".into(), r#"sandbox_mode="workspace-write""#.into()]);
+    a.extend(["-c".into(), "sandbox_workspace_write.network_access=true".into()]);
+    // What a commit writes in the repository's git folder (`objects`, `refs`, `logs`, the worktree's own `worktrees/<name>`),
+    // the agent's read and change folders and the run's temp folder. Never the git folder itself: an agent could put a hook
+    // or a program setting in its config or hooks, which your own git in your checkout would run, outside any sandbox. Codex
+    // 0.163.0 keeps `worktrees/<name>` read-only under a writable git folder (it protects the folder the worktree's .git
+    // points at), but not when it is a writable root itself.
+    let roots: Vec<String> = run.writable_dirs.iter().chain(run.folders.iter().filter(|f| f.change).map(|f| &f.path))
+        .chain(&run.temp_dir).map(|d| toml_str(d)).collect();
+    if !roots.is_empty() {
+        a.extend(["-c".into(), format!("sandbox_workspace_write.writable_roots=[{}]", roots.join(","))]);
     }
     // The git settings of the agent's own push, also in the policy's `set`: a policy that leaves out names with KEY in
     // them (ignore_default_excludes = false) would keep GIT_CONFIG_COUNT without GIT_CONFIG_KEY_0, and then every git
@@ -268,18 +263,10 @@ fn codex_args(run: &TaskRun) -> Vec<String> {
     a
 }
 
-/// A Claude Code allowed command as a Gemini allowed tool: `Bash(git status:*)` → `run_shell_command(git status)`.
-/// Gemini matches a shell command by its start. Other tools have other names in Gemini, so they are left out.
-pub fn gemini_tool(claude_tool: &str) -> Option<String> {
-    let inner = claude_tool.trim().strip_prefix("Bash(")?.strip_suffix(')')?;
-    let cmd = inner.strip_suffix(":*").or_else(|| inner.strip_suffix('*')).unwrap_or(inner).trim();
-    (!cmd.is_empty()).then(|| format!("run_shell_command({cmd})"))
-}
-
 /// Why Hersir doesn't start a Gemini run in a worktree with a `.gemini` (`gemini_folder`, GA-263): the card goes on hold
 /// "blocked" with it.
-pub const GEMINI_FOLDER: &str = "This repository has a .gemini folder, whose settings could start programs outside the agent's \
-                                 allowed commands: remove it from the branch, or run the card on Claude Code or Codex.";
+pub const GEMINI_FOLDER: &str = "This repository has a .gemini folder, whose settings could start programs your own Gemini \
+                                 settings don't allow: remove it from the branch, or run the card on Claude Code or Codex.";
 
 /// Whether the worktree at `wt` has a `.gemini` (a folder, or a file or link by that name): Gemini would load what is in
 /// it in every run (see `gemini_args`).
@@ -408,8 +395,9 @@ fn strip_json_comments(text: &str) -> String {
 }
 
 /// `gemini --output-format stream-json …`, headless; the prompt comes on stdin and `-p` only adds a last line after it.
-/// The approval mode: "auto_edit" (the default: edits, plus the allowed commands), "yolo" (anything), "plan" (read-only)
-/// or "default" (asks, which a headless run can't, so it is refused).
+/// HT-21: always the approval mode "auto_edit" (edits, plus what your Gemini settings allow), as a headless run can't ask,
+/// and no allowed commands of Hersir's own: your Gemini settings have them. An agent's yolo, plan or default saved before
+/// HT-21 is no longer read.
 ///
 /// `--skip-trust` stays (checked with Gemini CLI 0.65.0): folder trust is on unless your settings turn it off, and a
 /// headless run in a folder you haven't trusted stops at once (FatalUntrustedWorkspaceError). A trusted worktree's
@@ -424,12 +412,8 @@ fn gemini_args(run: &TaskRun) -> Vec<String> {
     if let Some(m) = &run.model {
         a.extend(["--model".into(), m.clone()]);
     }
-    let mode = if run.permission_mode.is_empty() { "auto_edit" } else { run.permission_mode.as_str() };
-    a.extend(["--approval-mode".into(), mode.into()]);
+    a.extend(["--approval-mode".into(), "auto_edit".into()]);
     a.extend([if run.resume { "--resume" } else { "--session-id" }.into(), run.session_id.clone()]);
-    for t in run.allowed_tools.iter().filter_map(|t| gemini_tool(t)) {
-        a.push(format!("--allowed-tools={t}"));
-    }
     // Fetching pages only when the agent has it on (Gemini can't limit it to some domains).
     if run.web.fetch {
         a.push("--allowed-tools=web_fetch".into());

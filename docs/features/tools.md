@@ -1,6 +1,6 @@
 # Tools per agent
 
-Each agent gets the commands its role allows and the folders you give it. Its tools and MCP servers are your CLI's own: Hersir keeps no list of them, and the agent form has no Tools section (HT-20). An agent on Claude Code runs on your CLI's own setup.
+Each agent gets the folders you give it. What it may run is up to your CLI's own settings: Hersir has no tool rules of its own (HT-21). Its tools and MCP servers are your CLI's own: Hersir keeps no list of them, and the agent form has no Tools section (HT-20). An agent on Claude Code runs on your CLI's own setup.
 
 ## Claude Code runs on your own setup
 
@@ -12,7 +12,32 @@ A card's run on Claude Code loads your own Claude Code settings and the project'
 - **QA needs `gh pr view` and `gh pr list` allowed in your CLI, or it asks.** For example, in `~/.claude/settings.json`: `"permissions": {"allow": ["Bash(gh pr view:*)", "Bash(gh pr list:*)"]}`.
 - Claude Code's own memory stays off: agents keep their notes in Hersir's Memory.
 
-The agent form's allowed commands no longer reach a Claude Code run. Codex and Gemini runs are as before, as the sections below say.
+Codex and Gemini runs get no tool rules of Hersir's either: [What Hersir still sets for a run](#what-hersir-still-sets-for-a-run) lists what they get.
+
+## What Hersir still sets for a run
+
+Hersir has no permission mode, allowed commands or tools of its own for an agent. The agent form asks for none, new agents get none, and the Chief's create_agent and update_agent refuse them: "Hersir has no tool rules of its own. Set them in your CLI." What an agent may run is up to your CLI's own settings.
+
+Hersir still sets a few things for a run, each for a reason:
+
+- **Claude Code**
+  - Your settings and the project's (`--setting-sources user,project,local`), so the run has your rules, MCP servers, hooks and skills.
+  - The permission mode you set for the project, else `acceptEdits`, so a file edit never asks.
+  - What your settings don't allow asks you in the chat (`--permission-prompt-tool stdio`): a run in the background has no terminal to ask in.
+  - `--add-dir` for the agent's folders and the run's temp folder, and deny rules for `Edit` and `Write` in each read folder, so that folder stays read only.
+  - Claude Code's own memory off: agents keep their notes in Hersir's Memory.
+- **Codex**, as a Codex run can't ask anyone:
+  - `approval_policy="never"`, so nothing waits for an answer nobody gives.
+  - The `workspace-write` sandbox with the network on. It writes the worktree, the agent's read and change folders, the temp folder and what a commit writes in the repository's git folder, never its config or hooks.
+  - Web search as the agent's Web switch was saved before HT-20: on (`live`) or off.
+- **Gemini**, as a Gemini run can't ask either:
+  - The `auto_edit` approval mode: it edits files and runs what your Gemini settings allow.
+  - No extensions, no MCP servers and no `.env` of the worktree, so a repository's own files start no program ([A repository's own settings](#a-repositorys-own-settings)).
+  - Fetching pages as the agent's Web switch was saved before HT-20.
+  - `--include-directories` for the agent's read and change folders and the temp folder.
+- **Every CLI**: the run's temp folder as `TMPDIR`, `TMP` and `TEMP` ([A temp folder per card](#a-temp-folder-per-card)), the git settings of its own push, and "How this run works" at the end of the prompt.
+
+**What was saved before HT-21.** An agent's permission mode and allowed commands stay in the database, unread. So a Codex agent set to `read-only` or `danger-full-access` now runs in `workspace-write`, and a Gemini agent set to `yolo`, `plan` or `default` in `auto_edit`. A team template's permission modes and allowed commands are left out when you import it, with a note: "Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI."
 
 ## MCP servers
 
@@ -40,26 +65,11 @@ A Claude Code run has the built-in tools, slash commands, skills and hooks of yo
 - The Chief's chat has yours anyway, as it runs on your own Claude Code setup ([Your own Claude Code setup](chief.md#your-own-claude-code-setup)).
 - Codex and Gemini agents keep the built-in tools they had saved before HT-20, as far as their CLI takes them.
 
-## Allowed commands
+## Commands that run code
 
-A new agent starts with its role's allowed commands. They reach Gemini runs; a Claude Code run goes by your own settings, and Codex by its sandbox.
+`npm`, `npx`, `node`, `php`, `composer`, `cargo`, `pytest` and `./vendor/bin/*` run code: the project's scripts, tests and builds. When your CLI's settings allow such a command, that code can read and change anything your user can, Hersir's data, other runs' settings and your keys (like `~/.ssh`) included. Claude Code only checks the command line, not what the command then does.
 
-- Hersir's default list has the usual git, package manager and test commands, the read-only helpers agents use in pipes (`head`, `tail`, `wc`, `sort`, `uniq`, `cut`, `diff`, `grep`, `jq`, `pwd`, `which` and `tree`), and `sleep`, to wait between checks. The Chief gets that list.
-- Builders (Backend, Frontend, Design and your own roles) also get `git push`, `git pull`, `git fetch`, a few read-only git commands, `node`, `echo` and `printf`.
-- QA gets the builders' list plus `gh pr list` and `gh pr view`. Hersir opens the pull request itself when QA passes a card ([The pull request after QA](testing.md#the-pull-request-after-qa)), so QA needs no `gh pr create` or `gh pr edit`. An agent you made before keeps its own list.
-- DevOps gets a list of its own for releases.
-
-An agent without a list runs with Hersir's default list. An agent with its own list needs `Bash(sleep:*)` added to it to wait between checks.
-
-Each entry is one rule: a tool name, optionally with one `( … )` after it, like `Bash(npm test:*)`. Claude Code reads rules separated by spaces or commas, so `Bash(ls:*) Bash(*)` on one line would be two rules, the second any command. Saving refuses such an entry: "`<entry>` isn't one rule: write each command as its own entry, like Bash(npm test:*)." One saved before Hersir checked this is left out of runs (the run log says so), and the agent form shows it with that sentence.
-
-The Chief can't give an agent a shell, an interpreter or a program by its path, like `Bash(bash:*)`, `Bash(sh -c:*)`, `Bash(python3:*)`, `Bash(env:*)`, `Bash(sudo:*)` or `Bash(/bin/sh:*)`, unless the agent has that entry already or its role's list has it. Only you add one, in the agent form.
-
-### Commands that run code
-
-`npm`, `npx`, `node`, `php`, `composer`, `cargo`, `pytest` and `./vendor/bin/*` are on the lists, and they run code: the project's scripts, tests and builds. That code can read and change anything your user can, Hersir's data, other runs' settings and your keys (like `~/.ssh`) included. Claude Code only checks the command line, not what the command then does.
-
-Give such commands only to agents on repositories you trust. A sandbox for runs comes later.
+Allow such commands only for repositories you trust. A sandbox for runs comes later.
 
 ## Folders
 
@@ -90,7 +100,7 @@ The worktree's own `.gizai-tmp/` stays for the screenshots and the preview:
 
 Every task prompt, new or continued, ends with "How this run works": what the agent may run, the temp folder's path, and that Hersir pushes the branch when the run ends.
 
-Each CLI hears what holds for it. Claude Code hears that your settings and the project's decide what it may run, and that what they don't allow asks you in Hersir's chat, where the run waits for the answer. Codex hears that nobody can approve anything and that its sandbox blocks what it doesn't allow. Gemini hears that nobody can approve anything, and its allowed commands.
+Each CLI hears what holds for it. Claude Code hears that your settings and the project's decide what it may run, and that what they don't allow asks you in Hersir's chat, where the run waits for the answer. Codex hears that nobody can approve anything and that its sandbox blocks what it doesn't allow. Gemini hears that nobody can approve anything, and that its CLI's own settings decide which commands it may run.
 
 ### Waiting in a run
 
@@ -114,7 +124,7 @@ Codex and Gemini don't report refusals, so their runs list none.
 
 ## A repository's own settings
 
-A repository's own files and git settings never start a program outside an agent's allowed commands or its sandbox.
+A repository's own files and git settings never start a program that your CLI's settings or its sandbox don't allow.
 
 - **Hersir's own git runs no hooks.** When Hersir commits (Commit… on your card), stashes, fetches, pushes or makes and removes a worktree, git runs none of the repository's hooks and no `core.fsmonitor` program. Hersir changes no setting in the repository: your own `git commit` there still runs its hooks.
 - **Codex writes only what a commit writes.** Besides the worktree, its folders and the temp folder, a Codex run may write `objects`, `refs`, `logs` and its own `worktrees/<name>` in the repository's git folder. Never the git folder's `config`, `hooks` or `info`, or another worktree's folder. Its agent can still `git add`, `git commit`, `git push` and `git fetch`.

@@ -32,7 +32,7 @@ Testing has rules of its own: a failed test sends a card back, and a card can sk
 
 ## The team
 
-- Agents for each role (frontend, backend, design, QA, DevOps), each with its own model, effort and [allowed commands](tools.md#allowed-commands).
+- Agents for each role (frontend, backend, design, QA, DevOps), each with its own model and effort. What they may run is up to your CLI's own settings ([Tools per agent](tools.md#what-hersir-still-sets-for-a-run)).
 - A new install starts with five: the Chief, and the Backend, Frontend, QA and DevOps Agents. The Backend and Frontend Agents work the cards in To do, and the QA Agent tests them.
 - An org chart of your team: the Chief on top, then branches (Design, Development, Quality, Operations and your own), each with one empty spot that adds an agent there.
 - Drag an agent onto a column in Team → Workflow to put it to work there.

@@ -183,8 +183,8 @@ const errors = () => thrown.map((e) => (e instanceof Error ? e.message : String(
 
 const BACKEND_2: Member = {
   actorId: "a1", name: "Backend Agent 2", kind: "agent", roleKey: "backend", handle: "backend-agent-2", status: "idle", isLead: false,
-  allowedTools: ["Bash(npm test:*)"], chatEnabled: false, instructionsMd: "You build the backend.", adapter: "claude_code",
-  model: null, permissionMode: "acceptEdits", effort: null, maxRuns: 1, folders: [], useMemory: true, sharesMemoryWith: null,
+  chatEnabled: false, instructionsMd: "You build the backend.", adapter: "claude_code",
+  model: null, effort: null, maxRuns: 1, folders: [], useMemory: true, sharesMemoryWith: null,
 };
 const mac: Host = { id: "this", name: "MacBook", state: "this", offlineSince: null, inbox: 0, message: null, projects: [] };
 const pc: Host = { id: "pc", name: "PC", state: "connected", offlineSince: null, inbox: 0, message: null, projects: [] };
@@ -242,6 +242,27 @@ describe("an existing agent's Settings (GA-387)", () => {
     expect(sent[0][0]).toBe("a1");
     expect(sent[0][1]).toMatchObject({ name: "Backend Agent 2", roleKey: "backend", instructionsMd: "You build the backend." });
     expect(calls("addAgent")).toEqual([]);
+  });
+
+  // HT-21: Hersir has no tool rules of its own. The form asks for the name, role, Runs on, model, effort, cards at once and
+  // instructions, and nothing about tools, also for an agent saved with a permission mode and allowed commands before.
+  it("asks nothing about tools and saves none, also for an agent saved with them before HT-21", async () => {
+    hosts.putHosts([{ ...mac, projects: [{ id: "p", key: "P", name: "P", color: null, repoUrl: null }] }, pc]);
+    await mount(drawer());
+    await answer({ ...BACKEND_2, permissionMode: "bypassPermissions", allowedTools: ["Bash(npm test:*)", "Bash(*)"] } as unknown as Member);
+    expect(errors()).toEqual([]);
+    for (const id of ["a-name", "a-role", "a-cli", "a-model", "a-effort", "a-runs"]) expect(byId(id), id).toBeDefined();
+    expect(byClass("md-editor").map(text)).toContain("You build the backend.");
+    for (const id of ["a-perm", "a-tools"]) expect(byId(id), id).toBeUndefined();
+    for (const gone of ["Permission mode", "Allowed commands", "acceptEdits", "bypassPermissions", "Bash("]) expect(shown(), gone).not.toContain(gone);
+    expect(byClass("tool-sugg")).toEqual([]);
+    expect(calls("roleTools")).toEqual([]);
+    act(() => { fire(button("Save changes"), "click"); });
+    await settle();
+    const sent = calls("updateAgent");
+    expect(sent).toHaveLength(1);
+    expect(sent[0][1]).toMatchObject({ name: "Backend Agent 2", roleKey: "backend" });
+    for (const k of ["permissionMode", "allowedTools"]) expect(sent[0][1], k).not.toHaveProperty(k);
   });
 
   it("on PC's workspace the same agent's form is read-only: Change this on PC, the fieldset disabled, Save changes disabled", async () => {

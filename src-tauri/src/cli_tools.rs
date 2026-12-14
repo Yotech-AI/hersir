@@ -22,9 +22,11 @@ pub struct CliToolsInput {
     pub screenshots: Option<bool>,
 }
 
-/// The agent's saved CLI tools with its Take screenshots of what it built (`SavedCliTools`), as its Member has them.
+/// The agent's saved CLI tools with its Take screenshots of what it built (`SavedCliTools`, its role's default until set).
+/// HT-21: read apart, as an agent's settings (`team::Member`) no longer have them.
 pub fn saved(st: &AppState, agent_id: &str) -> Result<SavedCliTools, String> {
-    gizai_core::team::agent(&st.db, agent_id).map(|m| m.cli_tools).map_err(|e| e.to_string())
+    let m = gizai_core::team::agent(&st.db, agent_id).map_err(|e| e.to_string())?;
+    core_tools::agent_saved(&st.db, agent_id, &m.role_key).map_err(|e| e.to_string())
 }
 
 /// Saves the agent form's CLI tools (`save`) and its Take screenshots of what it built (GA-182), and returns them as saved.

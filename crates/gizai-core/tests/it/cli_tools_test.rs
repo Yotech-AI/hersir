@@ -18,6 +18,11 @@ fn strs(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| x.to_string()).collect()
 }
 
+/// HT-21: an agent's CLI tools as saved, read apart from its settings (`team::Member` no longer has them).
+fn saved_of(db: &Db, id: &str) -> m::SavedCliTools {
+    m::agent_saved(db, id, &team::agent(db, id).unwrap().role_key).unwrap()
+}
+
 fn extra_json(db: &Db, id: &str) -> serde_json::Value {
     let raw: Option<String> = db.read(|c| Ok(c.query_row("SELECT mcp_extra_json FROM agent_configs WHERE actor_id=?1", [id], |r| r.get(0))?)).unwrap();
     serde_json::from_str(&raw.unwrap_or_else(|| "{}".into())).unwrap()
@@ -30,7 +35,7 @@ fn everything_is_off_for_a_new_agent_and_when_the_json_is_unreadable() {
     assert!(!none.web_search && !none.web_fetch && !none.insecure_certs && none.fetch_domains.is_empty() && none.builtin.is_empty() && !none.web_on());
     assert!(!none.web_trusted && !none.outside_auto, "Ask for my OK until chosen");
     assert_eq!(m::agent_cli_tools(&db, &id).unwrap(), none);
-    assert_eq!(team::agent(&db, &id).unwrap().cli_tools, none);
+    assert_eq!(saved_of(&db, &id), none);
     for raw in [None, Some(""), Some("not json"), Some(r#"{"mcp":[]}"#), Some(r#"{"cli":5}"#), Some(r#"[1,2]"#)] {
         assert_eq!(m::parse_cli_tools(raw), none, "{raw:?}");
     }
@@ -59,14 +64,14 @@ fn the_web_and_built_in_switches_are_saved_cleaned_and_leave_the_mcp_switches_fr
     assert!(saved.outside_auto, "the Chief's Auto (Permissions, HT-20) is saved with the rest");
     assert!(saved.web_on());
     assert_eq!(m::agent_cli_tools(&db, &id).unwrap(), saved);
-    assert_eq!(team::agent(&db, &id).unwrap().cli_tools, saved);
+    assert_eq!(saved_of(&db, &id), saved);
     let json = extra_json(&db, &id);
     assert_eq!(json["mcp"], old_mcp, "the MCP switches from before HT-20 are as they were");
     assert_eq!(json["screenshots"], serde_json::json!(true), "Take screenshots too");
 
     // and everything off again
     assert_eq!(m::set_cli_tools(&db, &you, &id, CliTools::default()).unwrap(), CliTools::default());
-    assert_eq!(team::agent(&db, &id).unwrap().cli_tools, CliTools::default());
+    assert_eq!(saved_of(&db, &id), CliTools::default());
     assert_eq!(extra_json(&db, &id)["mcp"], old_mcp);
 }
 
@@ -85,14 +90,14 @@ fn slash_commands_and_skills_is_off_for_existing_and_new_agents_until_switched_o
         Ok(())
     }).unwrap();
     assert!(!m::agent_cli_tools(&db, &id).unwrap().slash_commands, "an existing agent");
-    assert!(!team::agent(&db, &id).unwrap().cli_tools.slash_commands);
+    assert!(!saved_of(&db, &id).slash_commands);
     // switched on, kept with the other switches as they were; and off again
     let on = m::set_cli_tools(&db, &you, &id, CliTools { slash_commands: true, ..parsed.clone() }).unwrap();
     assert!(on.slash_commands && on.web_search && on.builtin == ["FancyNewTool"], "{on:?}");
     assert_eq!(m::agent_cli_tools(&db, &id).unwrap(), on);
     assert_eq!(m::parse_cli_tools(Some(r#"{"cli":{"slashCommands":true}}"#)), CliTools { slash_commands: true, ..Default::default() });
     assert_eq!(m::set_cli_tools(&db, &you, &id, parsed.clone()).unwrap(), parsed);
-    assert!(!team::agent(&db, &id).unwrap().cli_tools.slash_commands);
+    assert!(!saved_of(&db, &id).slash_commands);
 }
 
 #[test]

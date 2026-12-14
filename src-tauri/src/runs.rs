@@ -33,10 +33,6 @@ const BUFFER: usize = 500;
 /// saved before the rename (GA-232) say "Stopped because Gizai quit.", which the board check reads the same way.
 pub const STOPPED_BY_QUIT: &str = "Stopped because Hersir quit.";
 
-/// Used when an agent has no allowed commands of its own. New agents start with their role's list, which builds on it
-/// (`gizai_core::seed::role_tools`).
-pub use gizai_core::seed::DEFAULT_TOOLS;
-
 /// What the UI hears about.
 pub enum Note {
     RowsChanged(&'static str),
@@ -1497,34 +1493,15 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         }
     };
     // HT-19: a Claude Code run goes on your CLI's own setup (`agent_cli::task_exec`): your settings and the project's decide
-    // what it may do, with their MCP servers, hooks, skills and slash commands. The agent's allowed commands, MCP servers,
-    // Web switches and built-in tools (agent form → Permissions, Tools) are for Codex and Gemini only.
+    // what it may do, with their MCP servers, hooks, skills and slash commands. HT-21: Hersir has no tool rules of its own for
+    // any CLI: no allowed commands and no permission mode of the agent's. Codex runs in its workspace-write sandbox and
+    // Gemini in auto_edit with your Gemini settings; only their Web switches as saved still count (`web_for_run`).
     let claude = spec.kind == Kind::ClaudeCode;
-    let allowed_tools: Vec<String> = if claude {
-        vec![]
-    } else if agent.allowed_tools.is_empty() {
-        DEFAULT_TOOLS.iter().map(|s| s.to_string()).collect()
-    } else {
-        agent.allowed_tools.clone()
-    };
-    // Web search, fetching pages and the CLI's other tools come only from their switches (as saved: HT-20 took them out of the
-    // agent form), never from the allowed commands, whoever put them there: with a switch off, the tool is absent.
-    let (allowed_tools, by_switch): (Vec<String>, Vec<String>) =
-        allowed_tools.into_iter().partition(|t| !gizai_agents::tool_catalog::only_by_switch(t));
-    if !by_switch.is_empty() {
-        notes.push(format!("Left out of {}'s allowed commands: {}. Web search, fetching pages and the CLI's other tools aren't allowed \
-                            commands.", agent.name, by_switch.join(", ")));
-    }
-    // GA-262: an entry saved before each had to be one rule, like `Bash(ls:*) Bash(*)`, never reaches the CLI: it would read
-    // it as more than one rule.
-    let (allowed_tools, not_one): (Vec<String>, Vec<String>) = allowed_tools.into_iter().partition(|t| team::one_rule(t));
-    for t in &not_one {
-        notes.push(format!("Left out of {}'s allowed commands: {} Fix it in the agent form (Permissions → Allowed commands).", agent.name,
-                           team::not_one_rule(t)));
-    }
+    // The agent's CLI tools as saved (`gizai_core::cli_tools`): its Web switches and Slash commands and skills.
+    let saved_tools = gizai_core::cli_tools::agent_saved(&st.db, &agent_id, &role).unwrap_or_default();
     // HT-19: a Claude Code run works in the permission mode you set for the project in Claude Code's own settings (its
     // linked folder's, a folder above it, else yours: `claude_settings::permission_mode`), else acceptEdits, so a file edit
-    // never asks; the agent's own mode is for Codex and Gemini.
+    // never asks. HT-21: none for the other CLIs: their usual one (`agent_cli::task_exec`).
     let permission_mode = if claude {
         let (dir, env) = (PathBuf::from(&repo), spec.env.clone());
         tokio::task::spawn_blocking(move || {
@@ -1533,11 +1510,11 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
             claude_settings::permission_mode(&dir, &home, &user)
         }).await.ok().flatten().map(|f| f.mode).unwrap_or_else(|| claude_settings::NO_MODE.to_string())
     } else {
-        agent.permission_mode.clone().unwrap_or_default()
+        String::new()
     };
     // "How this run works" ends every task prompt, new and continued.
     let rules = prompt::RunRules {
-        kind: spec.kind, mode: permission_mode.clone(), allowed_tools: allowed_tools.clone(),
+        kind: spec.kind, mode: permission_mode.clone(),
         folders: folders.iter().map(|f| f.path.clone()).collect(), temp_dir: temp_dir.clone(),
     };
     // HT-19: no run gets MCP servers from Hersir: a Claude Code run has the ones of your own settings, and Codex and Gemini
@@ -1547,11 +1524,11 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     // run has Hersir's browser now, and no run gets the Screenshots section.
     let browser_in_run = false;
     // The agent's Web switches as saved, as far as Codex and Gemini take them; Claude Code goes by your settings.
-    let (web, web_notes) = if claude { (agent_cli::WebTools::default(), vec![]) } else { web_for_run(&agent, spec.kind, &cli.name) };
+    let (web, web_notes) = if claude { (agent_cli::WebTools::default(), vec![]) } else { web_for_run(&agent.name, &saved_tools, spec.kind, &cli.name) };
     notes.extend(web_notes);
     // Slash commands and skills (the Built-in tools switch, as saved) were for Claude Code only, which has yours now: on
     // another CLI the run goes without them, and its log says why.
-    if !claude && agent.cli_tools.slash_commands && let Some(why) = gizai_agents::tool_catalog::slash_support(spec.kind) {
+    if !claude && saved_tools.slash_commands && let Some(why) = gizai_agents::tool_catalog::slash_support(spec.kind) {
         notes.push(format!("{} runs on {}, so this run goes without slash commands and skills: {why}", agent.name, cli.name));
     }
     // Content from outside (an MCP server's answers, web pages, search results, the browser) is data: the prompt says so. A
@@ -1621,7 +1598,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     let run = TaskRun {
         session_id: session.clone(), resume: resume.is_some(),
         prompt: if untrusted { format!("{base_prompt}\n\n{}", gizai_agents::mcp_run::UNTRUSTED) } else { base_prompt },
-        permission_mode, allowed_tools, mcp_config: None, disallowed_tools: vec![], web, slash_commands: false,
+        permission_mode, mcp_config: None, disallowed_tools: vec![], web, slash_commands: false,
         model: agent.model.clone(), max_budget_usd: get_settings(st).max_run_usd, effort: agent.effort.clone(),
         writable_dirs, mcp_servers: vec![],
         folders, temp_dir, git_config, gemini_settings: gemini_settings.clone(),
@@ -1832,21 +1809,21 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     Ok((run_id, done))
 }
 
-/// The Web switches a run of `agent` on a CLI of `kind` gets, as saved, and a note for each it can't take.
-pub(crate) fn web_for_run(agent: &team::Member, kind: Kind, cli_name: &str) -> (agent_cli::WebTools, Vec<String>) {
-    let t = &agent.cli_tools;
+/// The Web switches a run of the agent `name` on a CLI of `kind` gets, as saved (`t`, its CLI tools: HT-21 reads them apart
+/// from its settings), and a note for each it can't take.
+pub(crate) fn web_for_run(name: &str, t: &gizai_core::cli_tools::CliTools, kind: Kind, cli_name: &str) -> (agent_cli::WebTools, Vec<String>) {
     let (search, fetch, domains) = gizai_agents::tool_catalog::web_support(kind);
     let mut notes = vec![];
     // Gemini searches the web by its own policy whatever the switch says (the form shows that): no note for it.
     let search_on = t.web_search && search.is_none();
     if t.web_search && kind != Kind::Gemini && let Some(why) = search {
-        notes.push(format!("{} runs on {cli_name}, so this run goes without web search: {why}", agent.name));
+        notes.push(format!("{} runs on {cli_name}, so this run goes without web search: {why}", name));
     }
     // A domain list a CLI can't keep to leaves fetching out, rather than letting it fetch any page.
     let why_not_fetch = fetch.or(if t.fetch_domains.is_empty() { None } else { domains });
     let fetch_on = t.web_fetch && why_not_fetch.is_none();
     if t.web_fetch && let Some(why) = why_not_fetch {
-        notes.push(format!("{} runs on {cli_name}, so this run goes without fetching pages: {why}", agent.name));
+        notes.push(format!("{} runs on {cli_name}, so this run goes without fetching pages: {why}", name));
     }
     let web = agent_cli::WebTools { search: search_on, fetch: fetch_on, fetch_domains: if fetch_on { t.fetch_domains.clone() } else { vec![] } };
     (web, notes)

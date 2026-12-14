@@ -1,4 +1,4 @@
-use gizai_core::seed::{role_template, role_tools};
+use gizai_core::seed::role_template;
 
 const RESULT_LINE: &str = r#"HERSIR_RESULT: {"outcome":"<outcome>","summary":"<one paragraph for the task comment>","issues":[]}"#;
 
@@ -155,9 +155,10 @@ fn every_template_asks_for_the_result_line() {
 }
 
 #[test]
-fn no_default_text_or_command_list_names_our_company_or_its_repositories() {
+fn no_default_text_names_our_company_or_its_repositories() {
+    // HT-21: no role has a command list any more (Hersir has no tool rules of its own): only its text
     for role in ["lead", "backend", "frontend", "design", "qa", "devops", "docs"] {
-        let all = format!("{}\n{}", role_template(role), role_tools(role).join("\n")).to_lowercase();
+        let all = role_template(role).to_lowercase();
         for ours in ["yotech", "otus", "oranje", "jeffrey", "gizai.git", "github.com/"] {
             assert!(!all.contains(ours), "{role} mentions {ours}");
         }
@@ -165,7 +166,7 @@ fn no_default_text_or_command_list_names_our_company_or_its_repositories() {
 }
 
 #[test]
-fn every_working_role_hears_that_gizai_pushes_its_branch_after_the_run_and_keeps_git_push() {
+fn every_working_role_hears_that_gizai_pushes_its_branch_after_the_run() {
     // GA-56: Gizai pushes the card's branch's commits when a run ends, so a refused push is no reason for needs_decision.
     for role in ["backend", "frontend", "design", "docs"] {
         let t = role_template(role);
@@ -186,10 +187,7 @@ fn every_working_role_hears_that_gizai_pushes_its_branch_after_the_run_and_keeps
     assert!(devops.contains("The one exception is a refused push of the card's own branch: Hersir pushes that branch's commits when your run ends"), "{devops}");
     assert!(devops.contains("Hersir pushes nothing else: not a pull request's branch, not a tag."), "{devops}");
     assert!(devops.contains("if only that push is refused, go on, since Hersir pushes it after the run"), "{devops}");
-    // they all keep git push in their allowed commands
-    for role in ["backend", "frontend", "design", "docs", "qa", "devops"] {
-        assert!(role_tools(role).iter().any(|t| t == "Bash(git push:*)"), "{role}: {:?}", role_tools(role));
-    }
+    // HT-21: no role has allowed commands of Hersir's own any more (git push among them): your CLI's settings decide
 }
 
 #[test]
@@ -246,8 +244,7 @@ fn an_agents_saved_instructions_stay_as_they_are_and_only_a_new_agent_gets_the_h
         let t = team::get(&db, &s.team_id).unwrap();
         let be = t.members.iter().find(|m| m.name == "Backend Agent").unwrap().clone();
         let input = AgentInput { name: be.name.clone(), role_key: be.role_key.clone(), wakeup: be.wakeup.clone().unwrap_or_default(),
-                                 adapter: be.adapter.clone().unwrap_or_default(), permission_mode: be.permission_mode.clone().unwrap_or_default(),
-                                 instructions_md: Some(old.clone()), allowed_tools: be.allowed_tools.clone(), ..Default::default() };
+                                 adapter: be.adapter.clone().unwrap_or_default(), instructions_md: Some(old.clone()), ..Default::default() };
         team::update_agent(&db, &s.you_id, &be.actor_id, input).unwrap();
         (s.you_id, s.team_id, be.actor_id)
     };

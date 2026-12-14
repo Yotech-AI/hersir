@@ -64,9 +64,12 @@ describe("docs/features/claude-desktop.md covers each point of the card", () => 
     for (const part of ["**The Chief's tools.**", "**The Chief's rules.**", "`get_chief_brief`", "`start_chat`", "`update_checkout`", "as you"]) expect(like).toContain(part);
   });
 
-  it("what stays yours in Hersir: approving kept calls, holds that wait for your OK, and new commands for an agent", () => {
+  // HT-21: Hersir has no tool rules of its own, so "New commands for an agent" and "Codex, Gemini and looser permission
+  // modes" became "What an agent may run"
+  it("what stays yours in Hersir: approving kept calls, holds that wait for your OK, and what an agent may run", () => {
     const yours = section(doc, "What stays yours, in Hersir");
-    for (const part of ["**Approving kept calls.**", "**Holds that wait for your OK.**", "**New commands for an agent.**"]) expect(yours).toContain(part);
+    for (const part of ["**Approving kept calls.**", "**Holds that wait for your OK.**", "**What an agent may run.**"]) expect(yours).toContain(part);
+    for (const gone of ["**New commands for an agent.**", "**Codex, Gemini and looser permission modes.**"]) expect(yours).not.toContain(gone);
   });
 
   it("asking the Chief (GA-342), and the views", () => {
@@ -151,8 +154,14 @@ describe("the doc names the Settings path, buttons and messages as the app shows
     expect(read(tools)).toContain('format!("You are working as Hersir\'s Chief for {you}, from Claude Desktop. ');
     const yours = section(doc, "What stays yours, in Hersir");
     expect(yours).toContain(`it gets "${rustConst(tools, "ONLY_THE_USER")}"`);
-    expect(yours).toContain("(Permissions → Allowed commands)");
-    expect(read(tools)).toContain("in the agent form (Permissions → Allowed commands)");
+    // HT-21: a tool rule is refused with the sentence create_agent and update_agent give, and the agent form has no
+    // Allowed commands any more
+    const team = "crates/gizai-core/src/team.rs";
+    expect(rustConst(team, "NO_TOOL_RULES")).toBe("Hersir has no tool rules of its own. Set them in your CLI.");
+    expect(yours).toContain(`it gets "${rustConst(team, "NO_TOOL_RULES")}", and nothing changes`);
+    expect(yours).toContain("Putting an agent on Codex or Gemini saves at once, as in Hersir's chat.");
+    expect(yours).not.toContain("Allowed commands");
+    expect(read(tools)).not.toContain("Permissions → Allowed commands");
   });
 
   it("asking the Chief: the one chat, the line over the message and the cut", () => {

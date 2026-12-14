@@ -1,6 +1,6 @@
 //! First start: the organisation, the user, one team with the seven workflow columns and four labels, and on a new
 //! install (`ensure_seed_with_agents`) five agents ready to work and the onboarding waiting (`onboarding`). Each role's
-//! starting instructions (`role_template`) and allowed commands (`role_tools`).
+//! starting instructions (`role_template`). HT-21: no role has allowed commands: Hersir has no tool rules of its own.
 use crate::clis::Cli;
 use crate::db::{Db, Writer};
 use crate::model::AgentInput;
@@ -61,8 +61,8 @@ pub fn ensure_seed(db: &Db, you_name: &str) -> Result<SeedIds> {
 }
 
 /// A new install's first start: `ensure_seed` plus the five agents of `DEFAULT_AGENTS`, in the same write. Each gets its
-/// role's instructions and allowed commands, its CLI's own model and effort, acceptEdits, one card at once, no budget,
-/// no MCP servers and no board check; the Chief gets Chat.
+/// role's instructions, its CLI's own model and effort, no permission mode or allowed commands (HT-21), one card at
+/// once, no budget, no MCP servers and no board check; the Chief gets Chat.
 ///
 /// `codex` is asked only on that first start, for Codex when Claude Code isn't installed but Codex is. Codex is then
 /// added under Settings → Coding CLIs and the Backend, Frontend, QA and DevOps agents run on it, in its own sandbox
@@ -195,11 +195,9 @@ fn add_default_agents(w: &Writer, ids: &SeedIds, codex: Option<Cli>) -> Result<(
             Some(c) if role != "lead" => c.clone(),
             _ => crate::clis::claude_code(),
         };
-        let on_claude = cli.kind == "claude_code";
+        // HT-21: no permission mode and no allowed commands: Hersir has no tool rules of its own
         crate::team::add_agent_in(w, &ids.you_id, &ids.team_id, cli, AgentInput {
-            name: name.into(), role_key: role.into(), instructions_md: Some(role_template(role)), allowed_tools: role_tools(role),
-            // Empty: the CLI's own sandbox (Codex has no acceptEdits).
-            permission_mode: if on_claude { "acceptEdits".into() } else { String::new() },
+            name: name.into(), role_key: role.into(), instructions_md: Some(role_template(role)),
             chat_enabled: (role == "lead").then_some(true), max_runs: Some(1),
             ..Default::default()
         })?;
@@ -293,69 +291,4 @@ fn builder_as(text: &str, name: &str, job: &str) -> String {
     let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
     let after_job = first.splitn(3, ". ").nth(2).unwrap_or_default();
     format!("You are the {name} Agent in Hersir's Software team. {job} {after_job}\n{rest}")
-}
-
-/// Gizai's default allowed commands: an agent without a list of its own runs with these (`src-tauri`'s runs), and each
-/// role's list starts from them (`role_tools`); the agent form has the same list (`src/lib/agents.ts`). The read-only
-/// helpers near the end are the ones agents use in pipes; `sleep` lets an agent wait in the foreground (for CI, a release
-/// or a deploy) between checks, as "How this run works" tells it.
-pub const DEFAULT_TOOLS: [&str; 29] = [
-    "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git merge:*)", "Bash(npm:*)", "Bash(npx:*)", "Bash(composer:*)",
-    "Bash(php:*)", "Bash(./vendor/bin/*)", "Bash(cargo:*)", "Bash(pytest:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(rg:*)",
-    "Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(sort:*)", "Bash(uniq:*)", "Bash(cut:*)", "Bash(diff:*)", "Bash(grep:*)", "Bash(jq:*)",
-    "Bash(pwd:*)", "Bash(which:*)", "Bash(tree:*)", "Bash(sleep:*)",
-];
-
-/// GA-323: the entries of Gizai's default list (`DEFAULT_TOOLS`) that run no other command and write no file, the only new
-/// commands the Chief may give an agent from chat at once (`create_agent` and `update_agent`'s allowed_tools, in src-tauri's
-/// tools); any other entry the agent doesn't have yet waits for the user's Approve. Left out, as each can run another
-/// command, at once or later: npm, npx, composer, cargo and pytest (they run a project's scripts and code), php (an
-/// interpreter), ./vendor/bin/* (any program in that folder), rg (`--pre` runs a command on each file), sort
-/// (`--compress-program` runs a program; `-o` writes a file), git commit and git merge (they run the repository's hooks,
-/// which can be files of the worktree), and git diff, git log, uniq and tree (they can write a file anywhere: `--output`,
-/// the second file, `-o`), like a shell's start-up file or a git hook. docs/agent-tools.md lists them too.
-pub const CHAT_MAY_ADD: [&str; 14] = [
-    "Bash(git status:*)", "Bash(git add:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(cut:*)",
-    "Bash(diff:*)", "Bash(grep:*)", "Bash(jq:*)", "Bash(pwd:*)", "Bash(which:*)", "Bash(sleep:*)",
-];
-
-/// What builders (every role but lead, qa and devops) may run on top of Gizai's default list: look around the repository,
-/// push, pull and fetch their branch, and node, echo and printf.
-const BUILDER_TOOLS: [&str; 11] = [
-    "Bash(git show:*)", "Bash(git ls-files:*)", "Bash(git rev-parse:*)", "Bash(git branch --show-current:*)", "Bash(git remote -v:*)",
-    "Bash(git push:*)", "Bash(git pull:*)", "Bash(git fetch:*)", "Bash(node:*)", "Bash(echo:*)", "Bash(printf:*)",
-];
-
-/// What QA may run on top of the builders' list: look at the card's pull request on GitHub. Hersir itself opens it, or
-/// updates its description, when QA's run ends with qa_pass (GA-368), so QA needs no GitHub login.
-const QA_TOOLS: [&str; 2] = ["Bash(gh pr list:*)", "Bash(gh pr view:*)"];
-
-/// The DevOps Agent's own list: read the repository, GitHub's releases, runs and workflows, resolve and push a pull
-/// request's merge, make a release, check that it compiles, and wait between checks.
-const DEVOPS_TOOLS: [&str; 59] = [
-    "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git branch -r:*)", "Bash(git branch -a:*)",
-    "Bash(git branch --show-current:*)", "Bash(git branch --contains:*)", "Bash(git tag:*)", "Bash(git describe:*)", "Bash(git rev-parse:*)",
-    "Bash(git rev-list:*)", "Bash(git merge-base:*)", "Bash(git merge-tree:*)", "Bash(git ls-remote:*)", "Bash(git ls-files:*)", "Bash(git fetch:*)",
-    "Bash(git pull:*)", "Bash(git clone:*)", "Bash(git remote -v:*)", "Bash(git remote get-url:*)", "Bash(git add:*)", "Bash(git commit:*)",
-    "Bash(git merge:*)", "Bash(git checkout --ours:*)", "Bash(git checkout --theirs:*)", "Bash(git push:*)", "Bash(gh auth status:*)",
-    "Bash(gh repo view:*)", "Bash(gh repo clone:*)", "Bash(gh pr create:*)", "Bash(gh pr list:*)", "Bash(gh pr view:*)", "Bash(gh pr checks:*)",
-    "Bash(gh pr diff:*)", "Bash(gh pr merge:*)", "Bash(gh pr edit:*)", "Bash(gh pr update-branch:*)", "Bash(gh release create:*)",
-    "Bash(gh release list:*)", "Bash(gh release view:*)", "Bash(gh run list:*)", "Bash(gh run view:*)", "Bash(gh workflow list:*)",
-    "Bash(gh workflow view:*)", "Bash(gh variable list:*)", "Bash(gh variable get:*)", "Bash(gh secret list:*)",
-    "Bash(npm install --package-lock-only:*)", "Bash(cargo update --workspace:*)", "Bash(cargo check:*)", "Bash(npm ci:*)", "Bash(npx tsc -b:*)",
-    "Bash(ls:*)", "Bash(cat:*)", "Bash(rg:*)", "Bash(jq:*)", "Bash(sleep:*)", "Bash(date:*)",
-];
-
-/// The allowed commands an agent with this role starts with: in the agent form when its role is picked, from the
-/// Chief's create_agent without a list, and on a new install's agents. Builders (Backend, Frontend, Design and any other
-/// role) get Gizai's default list plus `BUILDER_TOOLS`, QA the builders' list plus `QA_TOOLS`, DevOps `DEVOPS_TOOLS` and
-/// the Chief Gizai's default list. An agent's saved list is never changed by it.
-pub fn role_tools(role: &str) -> Vec<String> {
-    let list: Vec<&str> = match role {
-        "lead" | "coordinator" => DEFAULT_TOOLS.to_vec(),
-        "devops" => DEVOPS_TOOLS.to_vec(),
-        "qa" => DEFAULT_TOOLS.iter().chain(&BUILDER_TOOLS).chain(&QA_TOOLS).copied().collect(),
-        _ => DEFAULT_TOOLS.iter().chain(&BUILDER_TOOLS).copied().collect(),
-    };
-    list.into_iter().map(String::from).collect()
 }

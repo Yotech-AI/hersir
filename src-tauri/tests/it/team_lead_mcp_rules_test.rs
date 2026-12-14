@@ -400,19 +400,17 @@ async fn other_keys_a_model_might_send_dont_change_an_agents_mcp_servers() {
     eprintln!("other keys on update_agent:\n  {}", outcomes.join("\n  "));
 }
 
-/// allowed_tools is the agent's commands list (the chat may set it): naming an MCP server or tool there is refused, as it
-/// was, with the reason, and changes nothing. HT-20: a run gets no MCP server from Hersir anyway (mcp_run_flow_test).
+/// HT-21: allowed_tools is a tool rule, which Hersir no longer has: naming an MCP server or tool there is refused with the
+/// card's sentence, as any entry is, and changes nothing. HT-20: a run gets no MCP server from Hersir anyway (mcp_run_flow_test).
 #[tokio::test]
 async fn allowed_tools_naming_an_mcp_server_or_tool_is_refused_and_changes_nothing() {
     let t = setup();
     let before = t.backend_tools();
     for named in ["mcp__linear", "mcp__otus__delete_note", "mcp__otus"] {
         let e = t.call(None, "update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash(npm test:*)", named]})).await.expect_err(named);
-        assert!(e.starts_with("allowed_tools takes only commands") && e.contains(&format!("{named} isn't one")) && e.contains("MCP servers")
-            && e.ends_with("Nothing changed.") && !e.contains("agent form"), "{named}: {e}");
+        assert_eq!(e, team::NO_TOOL_RULES, "{named}");
         assert_eq!(t.backend_tools(), before, "{named}: the row is as it was");
     }
-    assert!(team::agent(&t.st.db, &t.backend).unwrap().allowed_tools.is_empty());
 }
 
 /// HT-20: get_agent shows no MCP servers (Hersir keeps none) and no browser (no run gets it, HT-19); what Hersir had saved

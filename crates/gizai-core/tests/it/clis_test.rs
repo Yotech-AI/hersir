@@ -102,40 +102,38 @@ fn a_cli_that_agents_run_on_cannot_be_removed() {
     assert_eq!(left.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Claude Code", "Gemini"]);
 }
 
+// HT-21: no CLI has permission modes of Hersir's own any more: only its efforts.
 #[test]
-fn each_kind_has_its_own_permission_modes_and_efforts() {
-    assert_eq!(clis::permission_modes("claude_code")[0], "acceptEdits");
-    assert_eq!(clis::permission_modes("codex"), ["workspace-write", "read-only", "danger-full-access"]);
-    assert_eq!(clis::permission_modes("gemini"), ["auto_edit", "yolo", "plan", "default"]);
-    assert!(clis::permission_modes("other").is_empty());
+fn each_kind_has_its_own_efforts() {
     assert_eq!(clis::efforts("claude_code"), ["low", "medium", "high", "xhigh", "max"]);
     assert_eq!(clis::efforts("codex"), ["minimal", "low", "medium", "high", "xhigh"]);
     assert!(clis::efforts("gemini").is_empty() && clis::efforts("other").is_empty());
 }
 
 #[test]
-fn agents_run_on_any_cli_with_that_clis_modes_and_efforts() {
+fn agents_run_on_any_cli_with_that_clis_efforts() {
     let (db, s) = setup();
     let ids = add(&db, vec![cli("Codex", "codex", "codex"), cli("Gemini", "gemini", "gemini"), cli("Crush", "other", "crush"),
                             Cli { env: vec!["CLAUDE_CONFIG_DIR=~/.claude-2".into()], ..cli("Claude 2", "claude_code", "claude") }]);
     let add_agent = |i: AgentInput| team::add_agent(&db, &s.you_id, &s.team_id, i);
 
+    // HT-21: no permission mode is saved for any CLI: the column keeps its default, unread
+    let mode = |id: &str| -> String { db.read(|c| Ok(c.query_row("SELECT permission_mode FROM agent_configs WHERE actor_id=?1", [id], |r| r.get(0))?)).unwrap() };
     let codex = add_agent(agent("Codex Agent", &ids["Codex"])).unwrap();
-    let m = team::agent(&db, &codex).unwrap();
-    assert_eq!((m.adapter.as_deref(), m.permission_mode.as_deref()), (Some(ids["Codex"].as_str()), Some("workspace-write")), "the CLI's first mode is the default");
+    assert_eq!(team::agent(&db, &codex).unwrap().adapter.as_deref(), Some(ids["Codex"].as_str()));
     let gemini = add_agent(agent("Gemini Agent", &ids["Gemini"])).unwrap();
-    assert_eq!(team::agent(&db, &gemini).unwrap().permission_mode.as_deref(), Some("auto_edit"));
-    let other = add_agent(AgentInput { permission_mode: "acceptEdits".into(), ..agent("Crush Agent", &ids["Crush"]) }).unwrap();
-    assert_eq!(team::agent(&db, &other).unwrap().permission_mode.as_deref(), Some(""), "an Other CLI has no modes");
+    assert_eq!(team::agent(&db, &gemini).unwrap().adapter.as_deref(), Some(ids["Gemini"].as_str()));
+    let other = add_agent(agent("Crush Agent", &ids["Crush"])).unwrap();
+    assert_eq!(team::agent(&db, &other).unwrap().adapter.as_deref(), Some(ids["Crush"].as_str()));
     let second = add_agent(AgentInput { effort: Some("max".into()), ..agent("Claude 2 Agent", &ids["Claude 2"]) }).unwrap();
-    let m = team::agent(&db, &second).unwrap();
-    assert_eq!((m.permission_mode.as_deref(), m.effort.as_deref()), (Some("acceptEdits"), Some("max")), "a second Claude Code account is Claude Code");
+    assert_eq!(team::agent(&db, &second).unwrap().effort.as_deref(), Some("max"), "a second Claude Code account is Claude Code");
+    for id in [&codex, &gemini, &other, &second] {
+        assert_eq!(mode(id), "ask", "the column's default, as no mode is written");
+    }
     let builtin = add_agent(agent("Plain Agent", "")).unwrap();
     assert_eq!(team::agent(&db, &builtin).unwrap().adapter.as_deref(), Some("claude_code"), "no CLI: Claude Code");
 
     let refused = [
-        (AgentInput { permission_mode: "acceptEdits".into(), ..agent("A", &ids["Codex"]) }, "unknown permission mode acceptEdits for Codex: use workspace-write, read-only, danger-full-access"),
-        (AgentInput { permission_mode: "workspace-write".into(), ..agent("B", "claude_code") }, "unknown permission mode workspace-write for Claude Code"),
         (AgentInput { effort: Some("max".into()), ..agent("C", &ids["Codex"]) }, "effort is minimal, low, medium, high, xhigh, not max"),
         (AgentInput { effort: Some("high".into()), ..agent("D", &ids["Gemini"]) }, "Gemini takes no effort level"),
         (AgentInput { effort: Some("high".into()), ..agent("E", &ids["Crush"]) }, "Crush takes no effort level"),
@@ -154,12 +152,14 @@ fn moving_an_agent_to_another_cli_is_saved() {
     let (db, s) = setup();
     let ids = add(&db, vec![cli("Codex", "codex", "codex")]);
     let id = team::add_agent(&db, &s.you_id, &s.team_id, agent("Backend Agent", "")).unwrap();
-    team::update_agent(&db, &s.you_id, &id, AgentInput { permission_mode: "read-only".into(), effort: Some("xhigh".into()), ..agent("Backend Agent", &ids["Codex"]) }).unwrap();
+    team::update_agent(&db, &s.you_id, &id, AgentInput { effort: Some("xhigh".into()), ..agent("Backend Agent", &ids["Codex"]) }).unwrap();
     let m = team::agent(&db, &id).unwrap();
-    assert_eq!((m.adapter.as_deref(), m.permission_mode.as_deref(), m.effort.as_deref()), (Some(ids["Codex"].as_str()), Some("read-only"), Some("xhigh")));
+    assert_eq!((m.adapter.as_deref(), m.effort.as_deref()), (Some(ids["Codex"].as_str()), Some("xhigh")));
     team::update_agent(&db, &s.you_id, &id, agent("Backend Agent", "claude_code")).unwrap();
-    let m = team::agent(&db, &id).unwrap();
-    assert_eq!((m.adapter.as_deref(), m.permission_mode.as_deref()), (Some("claude_code"), Some("acceptEdits")));
+    assert_eq!(team::agent(&db, &id).unwrap().adapter.as_deref(), Some("claude_code"));
+    // HT-21: a move writes no permission mode either way
+    let mode: String = db.read(|c| Ok(c.query_row("SELECT permission_mode FROM agent_configs WHERE actor_id=?1", [&id], |r| r.get(0))?)).unwrap();
+    assert_eq!(mode, "ask");
 }
 
 #[test]

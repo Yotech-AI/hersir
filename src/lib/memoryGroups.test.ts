@@ -8,7 +8,7 @@ import type { Member, MemoryNote } from "../types";
 
 const agent = (actorId: string, name: string, more: Partial<Member> = {}): Member => ({
   actorId, name, kind: "agent", roleKey: "backend", handle: name.toLowerCase().replace(/ /g, "-"), status: "active", isLead: false,
-  allowedTools: [], chatEnabled: false, ...more,
+  chatEnabled: false, ...more,
 });
 const lead = agent("lead", "Team Lead", { roleKey: "lead", isLead: true, chatEnabled: true });
 const be = agent("be", "Backend Agent");

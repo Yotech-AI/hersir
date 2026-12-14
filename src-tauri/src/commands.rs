@@ -591,9 +591,6 @@ pub async fn rename_state<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppStat
 /// The starting instructions for a role, to prefill the agent form. Memory only: on the async runtime.
 #[tauri::command]
 pub async fn role_template(role: String) -> String { gizai_core::seed::role_template(&team::role_key(&role)) }
-/// The allowed commands a role starts with, to prefill the agent form. Memory only: on the async runtime.
-#[tauri::command]
-pub async fn role_tools(role: String) -> Vec<String> { gizai_core::seed::role_tools(&team::role_key(&role)) }
 
 // ---- team templates (GA-226, docs/team-template-format.md) ----
 use gizai_core::templates;
@@ -725,9 +722,26 @@ pub async fn find_clis(st: State<'_, AppState>) -> R<Vec<gizai_core::clis::Cli>>
     tauri::async_runtime::spawn_blocking(move || crate::clis::find(&st)).await.map_err(|e| e.to_string())?
 }
 
-/// One agent's settings and membership.
+/// One agent's settings and membership (`team::Member`), with its CLI tools as saved (`cliTools`), which the agent form keeps
+/// as they are and where the Chief's After the Chief uses a tool from outside Hersir is (GA-418).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSettings {
+    #[serde(flatten)]
+    pub member: team::Member,
+    /// HT-21: read apart (`crate::cli_tools::saved`), as an agent's settings no longer have them.
+    pub cli_tools: crate::cli_tools::SavedCliTools,
+}
+
+/// One agent's settings and membership, with its CLI tools as saved (`AgentSettings`).
 #[tauri::command]
-pub async fn get_agent(st: State<'_, AppState>, id: String) -> R<team::Member> { off(&st, move |st| team::agent(&st.db, &id).map_err(e)).await }
+pub async fn get_agent(st: State<'_, AppState>, id: String) -> R<AgentSettings> {
+    off(&st, move |st| {
+        let member = team::agent(&st.db, &id).map_err(e)?;
+        let cli_tools = crate::cli_tools::saved(st, &id)?;
+        Ok(AgentSettings { member, cli_tools })
+    }).await
+}
 
 /// An agent's runs per day for the last `days` days (agent page charts), and its recent runs.
 #[tauri::command]
