@@ -383,10 +383,8 @@ async fn with_auto_the_chiefs_prompt_leaves_out_its_paragraph_on_tools_from_outs
     let t = setup();
     let _server = mcp::start(&t.st).unwrap();
     settings::set(&t.st.db, "claude_bin", &FAKE_CHAT.to_string()).unwrap();
-    // Web on Allow (as saved before HT-20): the one source the Allow line can name now
+    // Web on Allow as saved before HT-20: HT-20 no longer reads it, so the prompt names no source on Allow
     t.web(true);
-    let you = gizai_core::users::list(&t.st.db).unwrap().into_iter().find(|p| p.id == t.st.you_id).unwrap().name;
-    let allowed = format!(" {you} set these to Allow, so using them doesn't count as such a tool: web search and fetching pages.");
     let sys = |i: usize| -> String {
         let calls: Vec<Value> = std::fs::read_to_string(t.st.data_dir.join("chat/fake-calls.jsonl")).unwrap()
             .lines().map(|l| serde_json::from_str(l).unwrap()).collect();
@@ -396,7 +394,7 @@ async fn with_auto_the_chiefs_prompt_leaves_out_its_paragraph_on_tools_from_outs
     t.turn(None, "hello").await;
     let ask = sys(0);
     let line = ask.lines().find(|l| l.starts_with(PARAGRAPH)).unwrap_or_else(|| panic!("with Ask the paragraph is there: {ask}")).to_string();
-    assert!(line.ends_with(&allowed), "with the Allow line: {line}");
+    assert!(!ask.contains("set these to Allow") && !ask.contains("web search and fetching pages"), "no Allow line: {line}");
 
     t.auto(true);
     t.turn(None, "hello").await;

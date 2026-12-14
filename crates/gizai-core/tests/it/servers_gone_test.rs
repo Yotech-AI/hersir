@@ -155,3 +155,29 @@ fn an_orgs_own_setting_of_the_same_name_is_left_alone() {
     let left: i64 = db.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM settings WHERE key='mcp_servers' AND org_id='org-1'", [], |r| r.get(0))?)).unwrap();
     assert_eq!(left, 1, "only this computer's app-wide list goes");
 }
+
+/// HT-20 round 2: `left` says whether any of the settings is still there, also without the list (every run and chat turn
+/// kept `cli_tools_seen` and `mcp_last_run` before HT-20, also when you never added a server). An org's own setting of the
+/// same name doesn't count, and the browser's setting isn't one of them.
+#[test]
+fn left_is_true_while_any_of_the_settings_is_there_and_false_once_finish_deleted_them() {
+    let (db, thread) = setup();
+    assert!(!g::left(&db).unwrap(), "a new install has none");
+    settings::set(&db, "mcp_browser", &json!({"version": "1.11.0", "program": ""})).unwrap();
+    assert!(!g::left(&db).unwrap(), "the browser is Hersir's own");
+    db.write(None, |w| {
+        w.conn().execute("INSERT INTO settings(key, org_id, value_json, updated_at) VALUES ('cli_tools_seen', 'org-1', '{}', 1)", [])?;
+        Ok(())
+    }).unwrap();
+    assert!(!g::left(&db).unwrap(), "an org's own setting isn't this computer's");
+    for key in g::KEYS {
+        settings::set(&db, key, &json!({})).unwrap();
+        assert!(g::left(&db).unwrap(), "{key} alone counts");
+        assert_eq!(g::finish(&db, Some(&thread), &[]).unwrap(), None, "no names, no note");
+        assert!(!g::left(&db).unwrap(), "{key} went");
+    }
+    assert!(notes(&db, &thread).is_empty());
+    assert_eq!(setting(&db, "mcp_browser"), Some(json!({"version": "1.11.0", "program": ""})));
+    let org: i64 = db.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM settings WHERE org_id='org-1'", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(org, 1, "the org's own setting stays");
+}

@@ -149,8 +149,49 @@ fn the_settings_every_run_kept_go_also_when_hersir_never_had_a_list_of_servers()
     settings::set(&st.db, "mcp_last_run", &json!({"a-1": {}})).unwrap();
     settings::set(&st.db, "cli_tools_seen", &json!({"a-1": {"cliId": "c-1", "tools": ["Read"], "at": 1}})).unwrap();
     settings::set(&st.db, "cli_tools_asked", &json!({"c-1": {"cliId": "c-1", "tools": ["Read"], "at": 1}})).unwrap();
-    at_start(&st);
+    settings::set(&st.db, "mcp_browser", &json!({"version": "1.10.1", "program": ""})).unwrap();
+    st.keychain.set("cloud/refresh", "not the list's").unwrap();
+    assert_eq!(at_start(&st), Some(Gone::default()), "something went: no servers, no note, no secret left");
     let left: Vec<&str> = KEYS.into_iter().filter(|k| setting(&st, k).is_some()).collect();
     assert!(left.is_empty(), "settings Hersir no longer uses stay for good: {left:?}");
     assert!(notes(&st).is_empty());
+    assert_eq!(setting(&st, "mcp_browser"), Some(json!({"version": "1.10.1", "program": ""})), "the browser is Hersir's own");
+    assert_eq!(st.keychain.get("cloud/refresh").unwrap().as_deref(), Some("not the list's"), "no secret was touched");
+
+    // the next start finds nothing to do, and no note comes then either
+    assert_eq!(at_start(&st), None);
+    assert!(notes(&st).is_empty());
+
+    // only one of them left (mcp_last_run, which every run kept): it goes too
+    settings::set(&st.db, "mcp_last_run", &json!({"a-2": {}})).unwrap();
+    assert_eq!(at_start(&st), Some(Gone::default()));
+    assert_eq!(setting(&st, "mcp_last_run"), None);
+    assert_eq!(at_start(&st), None);
+}
+
+/// A new install, or a start after the clean-up: none of the settings is there, so nothing happens and nothing is written.
+#[test]
+fn a_start_with_none_of_the_settings_does_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let st = state(dir.path(), true);
+    st.keychain.set("mcp/s-otus/env/OTUS_TOKEN", "kept").unwrap();
+    assert_eq!(at_start(&st), None);
+    assert!(notes(&st).is_empty());
+    assert_eq!(st.keychain.get("mcp/s-otus/env/OTUS_TOKEN").unwrap().as_deref(), Some("kept"), "no list names it, so it stays");
+}
+
+/// An org's own setting of the same name (not this computer's app-wide one) is no leftover: it neither starts the clean-up
+/// nor goes.
+#[test]
+fn an_orgs_own_setting_of_the_same_name_is_no_leftover() {
+    let dir = tempfile::tempdir().unwrap();
+    let st = state(dir.path(), true);
+    st.db.write(None, |w| {
+        w.conn().execute("INSERT INTO settings(key, org_id, value_json, updated_at) VALUES ('cli_tools_seen', 'org-1', '{}', 1)", [])?;
+        Ok(())
+    }).unwrap();
+    assert_eq!(at_start(&st), None);
+    let n: i64 = st.db.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM settings WHERE key='cli_tools_seen' AND org_id='org-1'", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(n, 1);
 }
