@@ -1,8 +1,5 @@
-// "Run this for me" (GA-31): the commands an agent asks you to run because it may not run them itself (sudo, an install,
-// a command its list refuses), each exactly as it wrote it with a copy button, and `action`: Done, continue, which
-// continues its run. On the card's Run panel and in the chat's Waiting for you. GA-369: Settings → Runs shows a command Hersir asks you to
-// run the same way, with its own `head` and `foot` and no action. HT-57: `wrap` (an agent's commands) shows and copies them
-// in `bash -c` when your shell isn't bash, zsh or sh, with a quiet line under them.
+// "Run this for me" (GA-31): an agent's commands, each with Copy, and `action` (Done, continue). GA-369: Settings → Runs
+// uses it with its own `head` and `foot`. HT-57: `wrap` shows them in `bash -c` unless your shell is bash, zsh or sh.
 import { useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import { forShell, useUserShell } from "../lib/shell";
@@ -22,8 +19,7 @@ export function RunForMe({ commands: asked, agent, action, head, foot, wrap }: {
       setTimeout(() => setCopied((c) => (c === i ? null : c)), 2000);
     } catch { setErr("Couldn't copy to the clipboard"); }
   };
-  const one = commands.length === 1;
-  const who = agent || "The agent";
+  const one = commands.length === 1, who = agent || "The agent";
   return (
     <div className="run-for-me" role="group" aria-label="Run this for me">
       <div className="rfm-head">{head ?? <>{who} asks you to run {one ? "this command" : "these commands"}:</>}</div>
