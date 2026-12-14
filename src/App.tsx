@@ -17,10 +17,10 @@ import { isSidebarKey, useSidebarClosed } from "./lib/sidebar";
 import { watchAway } from "./lib/windowFocus";
 import { dismissHostError, leaveBand, startHosts, useWorkspace } from "./lib/hosts";
 import { editorElsewhere, isReachable, terminalElsewhere } from "./lib/remote";
-import { HostRail } from "./components/HostRail";
 import { HostBand, HostOffline, HostOnly } from "./components/HostOffline";
 import { isSettingsKey } from "./lib/settingsWindow";
-// GA-328: Add a computer opens from the rail's + (and the offline page of a removed device)
+// GA-328: Add a computer opens from the offline page of a removed device (HT-43: Settings → Hersir Cloud → Computers has
+// its own)
 const AddComputer = lazy(() => import("./components/AddComputer").then((m) => ({ default: m.AddComputer })));
 
 // GA-178, HT-35: Hersir opens on the chat (ChatPage, imported above, so it draws at once); every other page, the board and
@@ -328,8 +328,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
     <DrawerHost key={`${ws.selected ?? ""}:${ws.epoch}`} request={drawer} setRequest={setDrawer}>
       {/* the window (design/islands): the sidebar and the page as islands on the background's gradient */}
       {/* closed (GA-291), the sidebar island goes and the toolbar sits at the top left, in the top bar's row (app.css) */}
-      <div className={`app${sideClosed ? " side-closed" : ""}${ws.rail ? " has-rail" : ""}`} style={sideClosed ? { "--side-tools": `${toolsWidth}px` } as CSSProperties : undefined}>
-        <HostRail onAdd={() => setAddComputer(true)} />
+      <div className={`app${sideClosed ? " side-closed" : ""}`} style={sideClosed ? { "--side-tools": `${toolsWidth}px` } as CSSProperties : undefined}>
         {sideClosed
           ? <SidebarToolbar youId={you} onShow={() => sideTo(false)} onWidth={setToolsWidth} />
           : <Sidebar youId={you} dataLabel={info?.data_label} dataDir={info?.data_dir} route={page} onClose={() => sideTo(true)} />}
@@ -372,8 +371,9 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
           </Suspense>
           )}
         </div></main>
-        {/* GA-389: the Settings window, over the page (not while the window's workspace can't be used) */}
-        {inWindow(route) && !ws.switching && !cut && <Suspense fallback={null}><SettingsWindow route={route} onClose={closeWindow} /></Suspense>}
+        {/* GA-389: the Settings window, over the page; HT-43: also over another computer's offline page, where it shows
+            Computers (the chip opens it there) and each other tab says that computer can't be reached */}
+        {inWindow(route) && !ws.switching && <Suspense fallback={null}><SettingsWindow route={route} onClose={closeWindow} /></Suspense>}
         <CommandPalette open={palette} onClose={() => setPalette(false)} onNewTask={() => newTask()} />
         <CloseGuard />
         {addComputer && <Suspense fallback={null}><AddComputer onClose={() => setAddComputer(false)} /></Suspense>}
