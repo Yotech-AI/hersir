@@ -307,7 +307,10 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
    A head 28 high in sentence case: the kind's dot (8), the name (13, semibold, text), the count (text-3) and Auto as a small
    tag. A card: raised, a 1px line, radius 8, padding 10, 6 apart; its top line has the id (mono 11.5, text-3) and the
    agent's two letters on the right (10, text-2, radius 4); the title (13.5, text); and one quiet line (12, text-3) with
-   what applies. */
+   what applies.
+   HT-75: the open columns share the board's width, each at least size-board-col (192, more at a larger Interface size) and
+   with no maximum, so the last one ends at the board's right padding; when they don't fit at that minimum, the board scrolls
+   sideways. A folded column stays 40 wide, and the compact board keeps its own fixed columns. */
 .board { display: flex; gap: 8px; padding: 4px 12px 12px; overflow-x: auto; align-items: stretch; }
 .col { width: var(--size-board-col); flex: none; display: flex; flex-direction: column; gap: 6px; min-height: 0; padding: 8px; border-radius: 10px; background: var(--side); }
 .col-head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px; flex: none; }
@@ -325,6 +328,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .col-dot.done { background: var(--text-3); }
 /* a folded column (Backlog, Done, Cancelled): a narrow lane, its head read sideways */
 .col.rail { width: 40px; padding: 8px 0; align-items: center; }
+.board > .col:not(.rail) { flex: 1 1 0; width: auto; min-width: var(--size-board-col); }
 .col.rail .col-head { writing-mode: vertical-rl; height: auto; min-height: 150px; padding: 4px 0; justify-content: flex-start; }
 .card { display: flex; flex-direction: column; gap: 4px; flex: none; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); cursor: grab; }
 .card:hover { border-color: var(--line-2); }
@@ -346,7 +350,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
    padding 6) with the glyph, name and count; compact cards (radius 8, padding 8 10 9): the id in mono text-3, the assignee
    on the right, the title in 3 lines at most, On hold. The chat's cards: a 1.5px accent border and the chat icon. */
 .board.compact { gap: 8px; padding: 0 8px 6px; }
-.board.compact .col { width: 180px; gap: 6px; min-height: 0; padding: 6px; border-radius: 8px; background: var(--side); }
+.board.compact .col { flex: none; width: 180px; min-width: 0; gap: 6px; min-height: 0; padding: 6px; border-radius: 8px; background: var(--side); }
 .board.compact .col-head { gap: 6px; height: 24px; padding: 0 2px; }
 .board.compact .col-head .name { min-width: 0; overflow: hidden; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-overflow: ellipsis; text-transform: none; white-space: nowrap; }
 .board.compact .col-body { flex: 1; gap: 6px; min-height: 40px; max-height: none; padding: 0 0 2px; }
