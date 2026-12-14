@@ -3,6 +3,7 @@
 // editing of a queued message, no Send now for one of yours. What waits for your OK there still has Approve and Discard, a
 // queued message can be removed, and in the chat Claude Desktop writes in Send now and Stop stay. The main chat has a link to
 // Earlier chats above its first message while there are any. Each day starts with its line, and a message has its time of day.
+// HT-39 changed this on purpose (Figma frame 01): the time is under the Chief's answer only, after its Copy; yours has none.
 // Rendered to HTML on the server with the conversation handed in; scrolling, the focus and the pages are ChatVirtual.test.tsx's.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -94,14 +95,15 @@ describe("an earlier chat", () => {
     chat.now = { ...chat.now, queue: [queued("q1")] };
     const html = draw({ readOnly: true });
     expect(html).toContain("QUEUED-q1");
-    expect(buttons(html)).toEqual(["Remove", "Remove"]);
+    // HT-39: Copy under the Chief's answer comes first
+    expect(buttons(html)).toEqual(["Copy", "Remove", "Remove"]);
     // in the chat you write in it can be changed and sent too
     expect(buttons(draw())).toEqual(expect.arrayContaining(["Edit", "Remove", "Send now"]));
   });
 
   it("keeps Send now for what Claude Desktop wrote, but not once a message of yours waits with it", () => {
     chat.now = { ...chat.now, queue: [queued("q1", { meta: FROM_DESKTOP })] };
-    expect(buttons(draw({ readOnly: true }))).toEqual(["Remove", "Send now", "Remove"]);
+    expect(buttons(draw({ readOnly: true }))).toEqual(["Copy", "Remove", "Send now", "Remove"]);
     chat.now = { ...chat.now, queue: [queued("q1", { meta: FROM_DESKTOP }), queued("q2")] };
     expect(buttons(draw({ readOnly: true }))).not.toContain("Send now");
   });
@@ -138,7 +140,7 @@ describe("the link to Earlier chats", () => {
 describe("the days in the chat", () => {
   const days = (html: string) => [...html.matchAll(/<div class="chat-day">([^<]*)<\/div>/g)].map((m) => m[1]);
 
-  it("starts each day with its line, above its first message, and gives a message its time of day", () => {
+  it("starts each day with its line, above its first message, and gives the Chief's answer its time of day, not yours (HT-39)", () => {
     chat.now = { ...chat.now, messages: [msg("u0", "user", "OLDEST", at(8, 5, 400)), msg("u1", "user", "BEFORE", at(22, 30, 1)), msg("a1", "agent", "BEFORE-TOO", at(22, 31, 1)),
       msg("u2", "user", "NOW", at(0, 7)), msg("a2", "agent", "NOW-TOO", at(0, 8))] };
     const html = draw();
@@ -151,7 +153,8 @@ describe("the days in the chat", () => {
     expect(place(">Yesterday<")).toBeLessThan(place("BEFORE"));
     expect(place(">Today<")).toBeGreaterThan(place("BEFORE-TOO"));
     expect(place(">Today<")).toBeLessThan(place(">NOW"));
-    for (const time of ["08:05", "22:30", "22:31", "00:07", "00:08"]) expect(html, time).toContain(`>${time}<`);
+    for (const time of ["22:31", "00:08"]) expect(html, time).toContain(`<span class="answer-time">${time}</span>`);
+    for (const time of ["08:05", "22:30", "00:07"]) expect(html, `yours, ${time}: no time`).not.toContain(time);
     expect(html).not.toMatch(/\d+[mhd] ago|just now/);
   });
 });

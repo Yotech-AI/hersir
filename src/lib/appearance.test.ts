@@ -52,11 +52,16 @@ describe("the choices", () => {
     expect(FONTS.map((f) => f.name)).toEqual(["Atkinson Hyperlegible", "JetBrains Mono", "Inter", "Geist", "Hack"]);
     expect(DEFAULTS.font).toBe("atkinson");
   });
-  it("offers the card's sizes, with today's sizes as the defaults", () => {
+  // HT-39 changed the chat's default on purpose (Figma hersir-slim frame 01): 16, was 15; the sizes to pick stay
+  it("offers the card's sizes, with today's sizes as the defaults, but the chat's 16 (HT-39)", () => {
     expect(CHAT_SIZES).toEqual([14, 15, 16, 17, 18, 20]);
     expect(UI_SIZES).toEqual([12.5, 13.5, 14.5, 15.5, 16.5]);
     expect(DOCS_SIZES).toEqual([14, 15, 16, 17, 18, 20]);
-    expect(DEFAULTS).toEqual({ font: "atkinson", chat: 15, ui: 13.5, docs: 15, theme: "dark", density: "comfortable", glass: false });
+    expect(DEFAULTS).toEqual({ font: "atkinson", chat: 16, ui: 13.5, docs: 15, theme: "dark", density: "comfortable", glass: false });
+  });
+  it("HT-39: gives 16 to whoever kept no chat size (the old default, 15, was kept as none), and keeps a size picked", () => {
+    expect(parseAppearance(() => null).chat).toBe(16);
+    for (const n of CHAT_SIZES) expect(parseAppearance((k) => (k === KEYS.chat ? String(n) : null)).chat).toBe(n);
   });
   it("has the glass on by default on macOS and Windows, and off on Linux (GA-292), read from the user agent each time", () => {
     const at = (userAgent: string) => { vi.stubGlobal("navigator", { userAgent }); return [glassByDefault(), DEFAULTS.glass]; };
@@ -104,7 +109,7 @@ describe("what grows", () => {
     expect(growth(14, 15)).toMatchObject({ text: -1, head: -0.5 });
   });
   it("keeps small things (IDs, labels, times, badges) the same, or at most 1px bigger at the largest sizes", () => {
-    for (const [sizes, base] of [[CHAT_SIZES, 15], [UI_SIZES, 13.5], [DOCS_SIZES, 15]] as const) {
+    for (const [sizes, base] of [[CHAT_SIZES, 16], [UI_SIZES, 13.5], [DOCS_SIZES, 15]] as const) {
       for (const n of sizes) {
         const { meta } = growth(n, base);
         expect(meta).toBeGreaterThanOrEqual(0);
@@ -121,19 +126,22 @@ describe("the size variables on <html>", () => {
     expect(at({})).toEqual({});
     expect(at({ font: "inter", theme: "light" })).toEqual({});
   });
-  it("at the largest sizes: the interface 3px, rows 5px, the chat 5px and its column a third wider, tasks and docs 5px", () => {
+  // HT-39: from the chat's default 16 (was 15), its largest size 20 is 4px more and its column a quarter wider
+  it("at the largest sizes: the interface 3px, rows 5px, the chat 4px and its column a quarter wider, tasks and docs 5px", () => {
     expect(at({ chat: 20, ui: 16.5, docs: 20 })).toEqual({
       "--ui-grow": "3px", "--ui-grow-head": "1.5px", "--ui-grow-meta": "1px", "--ui-box": "5px",
-      "--chat-grow": "5px", "--chat-grow-head": "2.5px", "--chat-scale": "1.333",
+      "--chat-grow": "4px", "--chat-grow-head": "2px", "--chat-scale": "1.25",
       "--docs-grow": "5px", "--docs-grow-head": "2.5px",
     });
   });
-  it("at the smallest sizes: text 1px smaller, the chat column narrower, small things unchanged", () => {
+  it("at the smallest sizes: text 1px smaller (the chat's 2px, HT-39), the chat column narrower, small things unchanged", () => {
     const v = at({ chat: 14, ui: 12.5, docs: 14 });
     expect(v["--ui-grow"]).toBe("-1px");
     expect(v["--ui-grow-meta"]).toBeUndefined();
-    expect(v["--chat-grow"]).toBe("-1px");
-    expect(v["--chat-scale"]).toBe("0.933");
+    expect(v["--chat-grow"]).toBe("-2px");
+    expect(v["--chat-scale"]).toBe("0.875");
+    // 15, the chat's default before HT-39, is a size to pick now: 1px smaller
+    expect(at({ chat: 15 })).toMatchObject({ "--chat-grow": "-1px", "--chat-scale": "0.938" });
     expect(v["--docs-grow"]).toBe("-1px");
   });
   it("sets only the part that changed", () => {
@@ -157,7 +165,7 @@ describe("Settings → Appearance on <html>", () => {
     const m = await start();
     m.setAppearance({ font: "inter", chat: 20, ui: 16.5, docs: 18, theme: "light", density: "compact", glass: true });
     expect(html.dataset).toEqual({ font: "inter", theme: "light", density: "compact" });
-    expect(html.style.getPropertyValue("--chat-grow")).toBe("5px");
+    expect(html.style.getPropertyValue("--chat-grow"), "HT-39: 20 is 4px over the chat's default 16").toBe("4px");
     expect(html.style.getPropertyValue("--ui-grow")).toBe("3px");
     expect(html.style.getPropertyValue("--docs-grow")).toBe("3px");
     expect(Object.fromEntries(store)).toEqual({
@@ -168,7 +176,7 @@ describe("Settings → Appearance on <html>", () => {
     const again = await start();
     expect(again.getAppearance()).toEqual({ font: "inter", chat: 20, ui: 16.5, docs: 18, theme: "light", density: "compact", glass: true });
     expect(html.dataset).toEqual({ font: "inter", theme: "light", density: "compact" });
-    expect(html.style.getPropertyValue("--chat-scale")).toBe("1.333");
+    expect(html.style.getPropertyValue("--chat-scale"), "HT-39: 20 against the default 16").toBe("1.25");
   });
   it("changes one thing without touching the others", async () => {
     const m = await start();
@@ -215,7 +223,7 @@ describe("Settings → Appearance on <html>", () => {
     const m = await start();
     vi.stubGlobal("window", { get localStorage(): Storage { throw new Error("private mode"); } });
     m.setAppearance({ chat: 17 });
-    expect(html.style.getPropertyValue("--chat-grow")).toBe("2px");
+    expect(html.style.getPropertyValue("--chat-grow"), "HT-39: 17 is 1px over the chat's default 16").toBe("1px");
     expect(store.size).toBe(0);
   });
 });

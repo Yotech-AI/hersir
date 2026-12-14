@@ -96,11 +96,13 @@ describe("Settings → Appearance", () => {
   });
   it("has a picker per text size with the card's sizes, today's size pressed", () => {
     const html = render();
-    expect(group(html, "Chat size")).toEqual([14, 15, 16, 17, 18, 20].map((n) => [String(n), n === 15]));
+    // HT-39 changed the chat's default on purpose: 16 (Figma hersir-slim frame 01), was 15
+    expect(group(html, "Chat size")).toEqual([14, 15, 16, 17, 18, 20].map((n) => [String(n), n === 16]));
     expect(group(html, "Interface size")).toEqual([12.5, 13.5, 14.5, 15.5, 16.5].map((n) => [String(n), n === 13.5]));
     expect(group(html, "Tasks and docs size")).toEqual([14, 15, 16, 17, 18, 20].map((n) => [String(n), n === 15]));
     expect(html).toContain('title="15 px, the default"');
     expect(html).toContain('title="13.5 px, the default"');
+    expect(html).toContain('title="16 px, the default"');
   });
   it("has Theme (Dark, Light) and Density (Comfortable, Compact)", () => {
     const html = render();
@@ -173,7 +175,7 @@ describe("Settings → Appearance", () => {
   });
   it("Reset to defaults is off at the defaults and on as soon as anything differs", () => {
     expect(render()).toMatch(/<button class="link" disabled="" title="Everything is at its default">Reset to defaults<\/button>/);
-    for (const change of [{ chat: 16 }, { font: "hack" as const }, { theme: "light" as const }, { density: "compact" as const }, { ui: 12.5 }, { docs: 20 }, { glass: !DEFAULTS.glass }]) {
+    for (const change of [{ chat: 15 }, { chat: 17 }, { font: "hack" as const }, { theme: "light" as const }, { density: "compact" as const }, { ui: 12.5 }, { docs: 20 }, { glass: !DEFAULTS.glass }]) {
       resetAppearance();
       setAppearance(change);
       expect(render()).toContain('<button class="link">Reset to defaults</button>');

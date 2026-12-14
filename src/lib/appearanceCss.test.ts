@@ -53,11 +53,14 @@ describe("the sizes at the defaults", () => {
       "--size-topbar", "--size-tree", "--size-tree-row"]);
     for (const k of grown) expect([k, atDefault(root.get(k) ?? "")]).toEqual([k, tokenSizes.get(k)]);
   });
-  it("keep the chat at the interface text (your messages, the composer) and Markdown at --fs-md, as before", () => {
-    expect(atDefault(root.get("--fs-chat") ?? "")).toBe(tokenSizes.get("--fs"));
+  // HT-39 changed the chat's on purpose (Figma hersir-slim frame 01): your messages, the composer and the Chief's answers
+  // are 16 at the default size (were 13.5 and 15); Markdown on tasks and docs stays at --fs-md
+  it("keep the chat's text at 16 (your messages, the composer, the Chief's answers) and Markdown elsewhere at --fs-md", () => {
+    expect(atDefault(root.get("--fs-chat") ?? "")).toBe("16px");
     expect(atDefault(root.get("--fs-prose") ?? "")).toBe(tokenSizes.get("--fs-md"));
     const chat = block(appearanceCss, ".chat-main:not(.chat-archive), .chat-sample");
-    expect(atDefault(chat.get("--fs-prose") ?? "")).toBe(tokenSizes.get("--fs-md"));
+    expect(atDefault(chat.get("--fs-prose") ?? "")).toBe("16px");
+    expect(chat.get("--fs-prose")).toContain("var(--chat-grow, 0px)");
   });
   it("grow the interface by --ui-grow, chat text by --chat-grow and tasks and docs by --docs-grow", () => {
     expect(root.get("--fs")).toContain("var(--ui-grow, 0px)");
