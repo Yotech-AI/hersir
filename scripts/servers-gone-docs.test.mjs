@@ -39,8 +39,9 @@ describe("docs/agent-tools.md: what is left of MCP servers in Hersir (HT-20)", (
     // the code: a config holds the servers it is given and nothing else, and every chat config gets only Hersir's
     expect(read("crates/gizai-agents/src/mcp_run.rs")).toContain("pub fn config(servers: Vec<(String, Value)>) -> Value {");
     const chat = read("src-tauri/src/chat.rs");
-    expect(chat.match(/mcp_run::config\(vec!\[hersir_server\(st, shim, &token\)\]\)/g)).toHaveLength(3);
-    expect(chat).not.toMatch(/mcp_run::config\((?!vec!\[hersir_server\(st, shim, &token\)\]\))/);
+    // HT-47: the board check takes the helper from its Coordinator's plan (`&plan.shim`)
+    expect(chat.match(/mcp_run::config\(vec!\[hersir_server\(st, (?:shim|&plan\.shim), &token\)\]\)/g)).toHaveLength(3);
+    expect(chat).not.toMatch(/mcp_run::config\((?!vec!\[hersir_server\(st, (?:shim|&plan\.shim), &token\)\]\))/);
     expect(read("src-tauri/src/runs.rs")).toContain("let mcp_config: Option<PathBuf> = None;");
   });
 
