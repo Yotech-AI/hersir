@@ -257,6 +257,77 @@ describe("typing shows grouped hits with the match marked", () => {
     expect(rows().filter((e) => /pal-message/.test(String(e.props.className))), "every message the chip counts").toHaveLength(47);
   });
 
+  // HT-28 QA round 2: in one scope the search asks the host for as many hits as the chip counts (at most 200), also after a
+  // new query or project there; over 200 a line under the list says so. Everything and 20 or less still ask for the host's 20.
+  /** The host with `totalFor(query)` messages for a query: as many hits as `limit` asks for (20 when not given, at most 200). */
+  function manyMessages(totalFor: (q: string) => number) {
+    h.answer = (q, scope, _p, limit) => {
+      const total = totalFor(q);
+      const n = Math.min(total, 200, Math.max(1, limit ?? 20));
+      const hits = scope === "all" || scope === "messages" ? Array.from({ length: n }, (_, i) => msg(100 + i)) : [];
+      return Promise.resolve(results({ scope: scope as SearchResults["scope"], groups: hits.length ? [{ scope: "messages", total, hits }] : [],
+        counts: { messages: total, cards: 0, pullRequests: 0, files: 0 } }));
+    };
+  }
+  const messageRows = () => rows().filter((e) => /pal-message/.test(String(e.props.className)));
+
+  it("the Messages chip with 47 asks the host for all 47 at once, and lists them", async () => {
+    manyMessages(() => 47);
+    await open();
+    await type("webhook");
+    expect(h.searched).toEqual([["webhook", "all", null]]);
+    (chip("Messages").props.onClick as () => void)();
+    render();
+    await rest();
+    expect(h.searched.at(-1)).toEqual(["webhook", "messages", null, 47]);
+    expect(messageRows()).toHaveLength(47);
+    expect(html(), "no line under them: all are there").not.toContain("The first");
+  });
+
+  it("a new query or project in Messages with more hits than the host gave asks again, for all of them", async () => {
+    const totals: Record<string, number> = { webhook: 47, webhooks: 90 };
+    manyMessages((q) => totals[q] ?? 0);
+    await open();
+    (chip("Messages").props.onClick as () => void)(); // before any query: no count known yet
+    render();
+    await type("webhook");
+    await rest();
+    expect(h.searched).toEqual([["webhook", "messages", null], ["webhook", "messages", null, 47]]);
+    expect(messageRows()).toHaveLength(47);
+    await type("webhooks");
+    await rest();
+    expect(h.searched.slice(2)).toEqual([["webhooks", "messages", null, 47], ["webhooks", "messages", null, 90]]);
+    expect(messageRows()).toHaveLength(90);
+    expect(html()).toMatch(/aria-pressed="true">Messages<span class="n">90<\/span>/);
+    // a project keeps asking for all of them
+    (all().find((e) => e.type === "select")!.props.onChange as (e: unknown) => void)({ target: { value: "p1" } });
+    render();
+    await rest();
+    expect(h.searched.at(-1)).toEqual(["webhooks", "messages", "p1", 90]);
+    expect(messageRows()).toHaveLength(90);
+  });
+
+  it("Show all 1,234 messages shows the first 200, the most the host gives, and says so under them", async () => {
+    manyMessages(() => 1234);
+    await open();
+    await type("webhook");
+    const more = rows().findIndex((e) => renderToStaticMarkup(e).includes("Show all 1234 messages"));
+    expect(more).toBe(5);
+    (rows()[more]!.props.onClick as () => void)();
+    render();
+    await rest();
+    expect(h.searched.slice(1)).toEqual([["webhook", "messages", null, 200]]);
+    expect(messageRows()).toHaveLength(200);
+    expect(html()).toContain('<div class="pal-empty">The first 200 of 1,234 messages. Type more words to find the others.</div>');
+    // back under Everything: the host's 20 a group again, five shown, no line
+    (chip("Everything").props.onClick as () => void)();
+    render();
+    await rest();
+    expect(h.searched.at(-1)).toEqual(["webhook", "all", null]);
+    expect(messageRows()).toHaveLength(5);
+    expect(html()).not.toContain("The first");
+  });
+
   it("keeps projects, clients and Memory notes under Everything, not cards from the device; a scope or a project leaves them out", async () => {
     await open();
     await type("webhook");
@@ -317,6 +388,30 @@ describe("the arrow keys and Enter", () => {
     expect(key("Enter")).toBe(true);
     expect(props.onClose).toHaveBeenCalledTimes(1);
     expect(h.went).toEqual([{ page: "chat", at: "m1" }]);
+  });
+
+  // HT-28 QA round 2: Enter on the hit the address names already leaves the address as it is, so the chat is told to show
+  // the message again (hersir:show-message with its id, components/chat/ChatThread.tsx), after it went there
+  it("Enter on a message says to show it again, by its id, after going to it: the address may name it already", async () => {
+    const sent: unknown[] = [];
+    Object.assign(win, { dispatchEvent: (e: Event) => { sent.push([e.type, (e as CustomEvent<unknown>).detail, h.went.length]); return true; } });
+    try {
+      win.location.hash = "#/chat?at=m1";
+      await open();
+      await type("webhook");
+      key("Enter");
+      expect(h.went).toEqual([{ page: "chat", at: "m1" }]);
+      expect(sent).toEqual([["hersir:show-message", "m1", 1]]);
+      // a message in an earlier chat the same way
+      await open();
+      await type("webhook");
+      key("ArrowDown");
+      key("Enter");
+      expect(h.went.at(-1)).toEqual({ page: "chat", id: "c-old", at: "m2" });
+      expect(sent.at(-1)).toEqual(["hersir:show-message", "m2", 2]);
+    } finally {
+      delete (win as { dispatchEvent?: unknown }).dispatchEvent;
+    }
   });
 
   it("Enter on a message in an earlier chat opens that chat at it: #/chat/<chat id>?at=<id>", async () => {
@@ -443,6 +538,34 @@ describe("a Card tab opened from another page", () => {
       side.showChat(mainId); // the Chat page shows the chat you write in
       expect.soft(cardsIn(mainId), `after ${last}`).toContain("KADE-41");
       expect.soft(cardsIn(last), `not left beside ${last}, which no longer shows`).not.toContain("KADE-41");
+    }
+  });
+
+  // HT-28 QA round 2: on the chat page itself
+  it("on the chat you write in before the page knows that chat (none shown yet), waits for it and opens beside it", async () => {
+    side.showChat("before-1"); // nothing left on its way from another test
+    side.showChat(side.NO_CHAT);
+    win.location.hash = "#/chat";
+    h.went = [];
+    await enterOnCard();
+    expect(h.went, "it stays on the chat").toEqual([]);
+    expect(cardsIn(side.NO_CHAT)).not.toContain("KADE-41");
+    side.showChat("main-7"); // the Chat page knows the chat you write in now
+    expect(cardsIn("main-7")).toContain("KADE-41");
+    expect(side.chatNow()).toBe("main-7");
+  });
+
+  it("on an earlier chat, or on the chat you write in, opens beside the chat shown at once", async () => {
+    side.showChat("before-2");
+    for (const [shown, hash] of [["c-old-3", "#/chat/c-old-3"], ["c-old-4", "#/chat/c-old-4?at=m2"], ["main-8", "#/chat"], ["main-9", "#/chat?at=m1"]] as const) {
+      side.showChat(shown);
+      win.location.hash = hash;
+      h.went = [];
+      expect(cardsIn(shown)).not.toContain("KADE-41");
+      await enterOnCard();
+      expect(h.went, hash).toEqual([]);
+      expect.soft(cardsIn(shown), hash).toContain("KADE-41");
+      expect.soft(side.sideNow(shown).current, `${hash}: shown`).toBe("card:KADE-41");
     }
   });
 });

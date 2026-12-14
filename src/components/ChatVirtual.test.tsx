@@ -265,6 +265,7 @@ const { createRoot } = await import("react-dom/client");
 const { ChatThread } = await import("./chat/ChatThread");
 const { RunPanel } = await import("./RunPanel");
 const { RunHistory } = await import("./RunHistory");
+const { showMessageAgain } = await import("../lib/palette");
 
 let container: FakeNode;
 let root: ReturnType<typeof createRoot> | null = null;
@@ -1161,6 +1162,48 @@ describe("a search hit's message (#/chat?at=<id>, HT-28)", () => {
     expect(marked()).toEqual([hit]);
     expect(byClass(container, "composer-box"), "no text box").toHaveLength(0);
     expect(container.textContent).toContain("An earlier chat. Read only.");
+  });
+
+  // HT-28 QA round 2: Enter on the hit the address names already leaves the address as it is; the search says to show the
+  // message again (lib/palette showMessageAgain), and the chat goes back to it. The window's own listeners stand in here.
+  it("Enter on the same hit again, the address unchanged, goes back to the message; another message's leaves the chat where it is", async () => {
+    const on = new Map<string, Set<(e: Event) => void>>();
+    const was = { add: win.addEventListener, remove: win.removeEventListener };
+    Object.assign(win, {
+      addEventListener: (type: string, f: (e: Event) => void) => { if (!on.has(type)) on.set(type, new Set()); on.get(type)!.add(f); },
+      removeEventListener: (type: string, f: (e: Event) => void) => { on.get(type)?.delete(f); },
+      dispatchEvent: (e: Event) => { for (const f of [...(on.get(e.type) ?? [])]) f(e); return true; },
+    });
+    try {
+      realChat();
+      srv.chats.set("c1", conversation(1000));
+      await mount(<ChatThread threadId="c1" agent={lead} at="m300" />);
+      const s = scroller();
+      expect(nearTop(s, rows().find((r) => numberIn(r) === 300)!)).toBe(true);
+      // you scroll away, to the chat's end
+      await scrollTo(s, 1e9);
+      expect(inView(s).map(numberIn)).not.toContain(300);
+      const y = s.scrollTop;
+      // a hit on another message: its address is on its way, this chat stays where it is
+      await act(async () => { showMessageAgain("m700"); });
+      await settle();
+      expect(s.scrollTop).toBe(y);
+      // Enter on the same hit again
+      await act(async () => { showMessageAgain("m300"); });
+      await settle();
+      const hit = rows().find((r) => numberIn(r) === 300)!;
+      expect(inView(s), "back in sight").toContain(hit);
+      expect(nearTop(s, hit), "near the top of the view").toBe(true);
+      expect(marked()).toEqual([hit]);
+      // and a third time, after scrolling away again
+      await scrollTo(s, 1e9);
+      await act(async () => { showMessageAgain("m300"); });
+      await settle();
+      expect(inView(s).map(numberIn)).toContain(300);
+    } finally {
+      Object.assign(win, { addEventListener: was.add, removeEventListener: was.remove });
+      delete (win as { dispatchEvent?: unknown }).dispatchEvent;
+    }
   });
 
   it("asks once for a page that can't come, not over and over, and shows the newest messages", async () => {
