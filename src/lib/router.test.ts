@@ -6,9 +6,23 @@ describe("router", () => {
     for (const r of [{ page: "tasks" }, { page: "task", id: "0192-abc" }, { page: "client", id: "x" }, { page: "board" }] as const)
       expect(parseHash(href(r))).toEqual(r);
   });
-  it("defaults to tasks for empty or unknown hashes", () => {
-    expect(parseHash("")).toEqual({ page: "tasks" });
-    expect(parseHash("#/nope")).toEqual({ page: "tasks" });
+  // HT-35: Hersir opens on the chat. An empty address (how Hersir starts), #/ and an address that isn't a page are the
+  // one chat; #/tasks and #/board stay the board, and #/inbox stays the Inbox (HT-13 moves it later).
+  it("defaults to the chat for empty or unknown hashes (HT-35)", () => {
+    expect(parseHash("")).toEqual({ page: "chat" });
+    expect(parseHash("#")).toEqual({ page: "chat" });
+    expect(parseHash("#/")).toEqual({ page: "chat" });
+    expect(parseHash("#/nope")).toEqual({ page: "chat" });
+    expect(parseHash("#/nothing-here")).toEqual({ page: "chat" });
+    expect(parseHash("#/nothing-here/abc")).toEqual({ page: "chat" });
+    expect(href(parseHash(""))).toBe("#/chat");
+  });
+  it("keeps #/tasks, #/board, #/inbox and #/chat as they were (HT-35)", () => {
+    expect(parseHash("#/tasks")).toEqual({ page: "tasks" });
+    expect(parseHash("#/board")).toEqual({ page: "board" });
+    expect(parseHash("#/inbox")).toEqual({ page: "inbox" });
+    expect(parseHash("#/chat")).toEqual({ page: "chat" });
+    expect(parseHash("#/chat/c1")).toEqual({ page: "chat", id: "c1" });
   });
   it("ignores an id on pages that don't take one", () => {
     expect(parseHash("#/clients/abc")).toEqual({ page: "clients" });
@@ -339,8 +353,8 @@ describe("a project's tasks (GA-372)", () => {
     expect(parseHash("#/board/p1")).toEqual({ page: "board" });
     expect(parseHash("#/inbox/whatever/p1")).toEqual({ page: "inbox" });
     expect(parseHash("#/tasks/")).toEqual({ page: "tasks" });
-    // an unknown address still opens Tasks, every project's
-    expect(parseHash("#/nope/project/p1")).toEqual({ page: "tasks" });
+    // an unknown address opens the chat (HT-35), not a project's tasks
+    expect(parseHash("#/nope/project/p1")).toEqual({ page: "chat" });
   });
 
   it("a project only belongs on the tasks pages: elsewhere it is left out of the address", () => {

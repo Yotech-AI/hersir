@@ -774,3 +774,82 @@ describe("a refused Memory or CPU value under its row (GA-393)", () => {
     expect(ok.runsErr).toEqual([null]);
   });
 });
+
+// HT-43 QA: the computers moved from the rail into Settings → Hersir Cloud, whose first section is Computers (the real
+// ComputersSettings, RemoteScreens.test.tsx tests its rows): on this computer before Hersir Cloud's account and Use from other
+// devices, on PC's workspace before "Change this on PC". Its Show closes the Settings window (SettingsPage hands it onClose).
+// On another computer that can't be reached the page reads no settings (they are refused at once, "PC is offline."): its
+// Hersir Cloud tab still shows Computers, the chip's way back, and the other tabs say the refusal.
+describe("Settings → Hersir Cloud starts with Computers (HT-43)", () => {
+  const mac = { id: "this", name: "MacBook", state: "this" as const, offlineSince: null, inbox: 0, message: null, projects: [] };
+  const pc = { id: "pc", name: "PC", state: "connected" as const, offlineSince: null, inbox: 2, message: null, projects: [] };
+  /** Each section's title in the panel, Computers (which has an id) too. */
+  const all = (panel: string) => [...panel.matchAll(/<section class="form-section"(?: id="[^"]*")?><header><h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
+  const cloudOf = (html: string) => panels(html).find((p) => p.label === "Hersir Cloud")?.html ?? "";
+  const rowsOf = (panel: string) => [...panel.matchAll(/<li class="host-row[^"]*" data-state="[^"]*"[^>]*>([\s\S]*?)<\/li>/g)].map((m) => text(m[1]));
+
+  it("on this computer: Computers first, then Hersir Cloud and Use from other devices; MacBook reads This computer and Shown now", async () => {
+    hostsStore.resetHosts(); hostsStore.putHosts([mac, pc]);
+    try {
+      const cloud = cloudOf(render("cloud"));
+      expect(all(cloud)).toEqual(["Computers", "Hersir Cloud", "Use from other devices"]);
+      expect(cloud).toContain('<section class="form-section" id="computers">');
+      expect(rowsOf(cloud)).toEqual(["MacBook This computer Shown now", "PC PC Connected 2 Show"]);
+      expect(text(cloud)).toContain("Add a computer");
+      // the other tabs have no Computers
+      for (const p of panels(render("cloud")).filter((x) => x.label !== "Hersir Cloud")) expect(p.html).not.toContain('id="computers"');
+    } finally { hostsStore.resetHosts(); }
+  });
+
+  it("on PC's workspace: Computers first, then Change this on PC; PC is Shown now and MacBook has Show", async () => {
+    hostsStore.resetHosts(); hostsStore.putHosts([mac, pc]); await hostsStore.select("pc");
+    try {
+      const cloud = cloudOf(render("cloud"));
+      expect(all(cloud)[0]).toBe("Computers");
+      expect(cloud.indexOf('id="computers"')).toBeLessThan(cloud.indexOf('<div class="host-lock" role="note">'));
+      expect(rowsOf(cloud)).toEqual(["MacBook This computer Show", "PC PC Connected 2 Shown now"]);
+    } finally { hostsStore.resetHosts(); }
+  });
+
+  it("without Remote (no hosts): no Computers section", () => {
+    hostsStore.resetHosts();
+    const cloud = cloudOf(render("cloud"));
+    expect(all(cloud)).toEqual(["Hersir Cloud", "Use from other devices"]);
+    expect(cloud).not.toContain("computers");
+  });
+
+  it("the page hands Computers the window's onClose, so Show closes Settings (Show's switch: RemoteScreens.test.tsx)", async () => {
+    hostsStore.resetHosts(); hostsStore.putHosts([mac, pc]);
+    try {
+      const closed: string[] = [];
+      const onClose = () => closed.push("closed");
+      sets = [];
+      queue.push(...states());
+      let page: ReactNode;
+      try { page = SettingsPage({ tab: "cloud", onClose }); } finally { sets = null; queue.length = 0; }
+      const computers = findAll(page, (p) => "onShown" in p);
+      expect(computers).toHaveLength(1);
+      expect(computers[0].onShown).toBe(onClose);
+    } finally { hostsStore.resetHosts(); }
+  });
+
+  it("on PC while PC can't be reached: the Hersir Cloud tab shows Computers alone (no refusal there), another tab says PC is offline.", async () => {
+    hostsStore.resetHosts(); hostsStore.putHosts([mac, { ...pc, state: "offline" as const, offlineSince: null }]); await hostsStore.select("pc");
+    try {
+      const at = (tab: string) => {
+        // no settings (getSettings was refused), and the refusal as the page's message
+        queue.push(null, "", { ok: false, text: "PC is offline." }, false, 0, null, null, []);
+        try { return renderToStaticMarkup(<SettingsPage tab={tab} />); } finally { queue.length = 0; }
+      };
+      const cloud = at("cloud");
+      expect(all(cloud)).toEqual(["Computers"]);
+      expect(rowsOf(cloud)).toEqual(["MacBook This computer Show", "PC PC Offline Shown now"]);
+      expect(text(cloud)).not.toContain("PC is offline.");
+      expect(title(cloud)).toBe("Hersir Cloud");
+      const general = at("general");
+      expect(text(general)).toContain("PC is offline.");
+      expect(general).not.toContain('id="computers"');
+      expect(title(general)).toBe("General");
+    } finally { hostsStore.resetHosts(); }
+  });
+});

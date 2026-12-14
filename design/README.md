@@ -35,7 +35,7 @@ background with islands on it, and what floats goes over both:
   window's own light, never `accent`, `live` or `needs`. In dark it is a clear step lighter than the islands; in
   light a soft grey a step below the white islands. It is opaque for now; the glass (`glass-*`, the gradient partly
   transparent over the desktop the system blurs) comes later.
-- **The islands**: the sidebar and each page, in `island` (`#181a1c` in dark, white in light), with `island-radius` (10)
+- **The islands**: the sidebar and each page, in `island` (`#1a1b1e` in dark, `#fcfcfd` in light, Figma's hersir-slim since HT-37), with `island-radius` (10)
   corners, `island-gap` (6) from the window's edges and from each other. **No border and no shadow**: the step in fill
   from the background alone sets an island apart, and the gaps split the window where 1px borders did. An island shows
   no sign of the focus; what has the focus shows it.

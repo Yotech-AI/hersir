@@ -96,6 +96,8 @@ vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Mozilla/5.0 (Maci
 // the window's address (lib/hosts.ts puts ?hersir.host beside the route)
 const loc = { pathname: "/", search: "", hash: "#/tasks" };
 vi.stubGlobal("location", loc);
+// HT-43: the chip opens Settings with the router's go (window.location.hash)
+Object.assign(win, { location: loc });
 vi.stubGlobal("history", { state: null, replaceState(_s: unknown, _t: string, url: string) {
   const u = new URL(url, "http://x"); loc.pathname = u.pathname; loc.search = u.search; loc.hash = u.hash;
 } });
@@ -158,8 +160,9 @@ vi.mock("../api", async (orig) => {
 
 const { createRoot } = await import("react-dom/client");
 const hosts = await import("../lib/hosts");
-const { HostRail } = await import("./HostRail");
-const { HostOffline, HostBand, HostSign, HostOnly, ChangeOnHost } = await import("./HostOffline");
+const { ComputersSettings } = await import("./ComputersSettings");
+const { HostChip } = await import("./HostChip");
+const { HostOffline, HostBand, HostOnly, ChangeOnHost } = await import("./HostOffline");
 const { AddComputer } = await import("./AddComputer");
 const { RemoteSettings } = await import("./RemoteSettings");
 const { PairDialog } = await import("./PairDialog");
@@ -646,112 +649,230 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
 });
 
 // =====================================================================================================================
-describe("sheet C · on a device: the hosts' rail (HostRail)", () => {
-  it("C1b · this computer first, the window's host selected, PC with its dot and Inbox count, + for Add a computer", async () => {
+// HT-43: the rail is gone. Its computers are the first section of Settings → Hersir Cloud (ComputersSettings), and the chip
+// "On PC" at the top left (HostChip) says which other computer the window shows. The rail's words for a state are the
+// lib/remote.ts words (hostWord), capitalised; the count shows as the rail's badge did, only while the computer can be used.
+describe("HT-43 · Settings → Hersir Cloud → Computers (ComputersSettings), where the rail was", () => {
+  const rows = () => labelled("Computers")[0].childNodes;
+  const part = (r: FakeNode, c: string) => r.all().find((n) => cls(n).includes(c));
+  const words = (r: FakeNode) => [text(part(r, "host-row-name")!), text(part(r, "host-row-state")!)];
+  /** What a screen of the window sees of its workspace. */
+  let seen: ReturnType<typeof hosts.useWorkspace> | null = null;
+  function Probe() { seen = hosts.useWorkspace(); return null; }
+  const rowOf = (name: string) => { const r = rows().filter((x) => text(part(x, "host-row-name")!) === name); expect(r, name).toHaveLength(1); return r[0]; };
+
+  it("the section Computers, its line, a row per computer in the hosts' order (this computer first), Add a computer under them", async () => {
     await workspace([mac(), pc(), laptop()]);
-    let added = 0;
-    await mount(<HostRail onAdd={() => added++} />);
-    const rail = labelled("Computers")[0];
-    expect(rail.nodeName).toBe("NAV");
-    const tiles = rail.childNodes;
-    expect(tiles.map((t) => t.getAttribute("title"))).toEqual(["MacBook · this computer", "PC · 3 need you", "Laptop is offline since yesterday 18:40", "Add a computer"]);
-    // this computer: the monitor icon, selected
-    expect(lucide(tiles[0])).toEqual(["lucide-monitor"]);
-    expect(tiles[0].getAttribute("aria-current")).toBe("true");
-    expect(cls(tiles[0])).toContain("on");
-    // PC: its initials, the dot (connected) and the Inbox count
-    expect(text(tiles[1].all().find((n) => cls(n).includes("host-initials"))!)).toBe("PC");
-    expect(tiles[1].all().some((n) => cls(n).includes("host-dot"))).toBe(true);
-    expect(text(tiles[1].all().find((n) => cls(n).includes("host-badge"))!)).toBe("3");
-    expect(text(tiles[1].all().find((n) => cls(n).includes("host-name"))!)).toBe("PC");
-    // Laptop, offline: the dashed mark (.off), monitor-off in its corner, no dot and no count though it has 2
-    expect(cls(tiles[2])).toContain("off");
-    expect(tiles[2].getAttribute("data-state")).toBe("offline");
-    expect(lucide(tiles[2])).toEqual(["lucide-monitor-off"]);
-    expect(tiles[2].all().some((n) => cls(n).includes("host-dot") || cls(n).includes("host-badge"))).toBe(false);
-    // +
-    expect(lucide(tiles[3])).toEqual(["lucide-plus"]);
-    await click(tiles[3]);
-    expect(added).toBe(1);
+    await mount(<ComputersSettings />);
+    const section = container.all().find((n) => n.nodeName === "SECTION")!;
+    expect(section.getAttribute("id")).toBe("computers");
+    expect(text(section.all().find((n) => n.nodeName === "H3")!)).toBe("Computers");
+    expect(text(section.all().find((n) => n.nodeName === "P")!)).toBe("The computers whose projects this window can show.");
+    const list = labelled("Computers")[0];
+    expect(list.nodeName).toBe("UL");
+    expect(rows().map(words)).toEqual([["MacBook", "This computer"], ["PC", "Connected"], ["Laptop", "Offline since yesterday 18:40"]]);
+    // Add a computer comes after the rows
+    const add = button("Add a computer");
+    const all = container.all();
+    expect(all.indexOf(add)).toBeGreaterThan(all.indexOf(rows()[2]));
   });
 
-  it("a click on PC switches the whole window: host_select, PC selected, hersir.host=pc beside the route", async () => {
+  it("the mark: a monitor for this computer, the initials for another; dashed (.off) while it can't be used", async () => {
+    await workspace([mac(), pc({ inbox: 0, name: "Jeffrey's workstation" }), laptop()]);
+    await mount(<ComputersSettings />);
+    const [me, ws, off] = rows();
+    expect(lucide(part(me, "host-mark")!)).toEqual(["lucide-monitor"]);
+    expect(text(part(ws, "host-initials")!)).toBe("JW");
+    expect(text(part(off, "host-initials")!)).toBe("LA");
+    expect([cls(me).includes("off"), cls(ws).includes("off"), cls(off).includes("off")]).toEqual([false, false, true]);
+    expect(rows().map((r) => r.getAttribute("data-state"))).toEqual(["this", "connected", "offline"]);
+  });
+
+  it("Shown now on the computer the window shows; each other one has Show", async () => {
     await workspace([mac(), pc(), laptop()]);
-    await mount(<HostRail onAdd={() => {}} />);
-    await click(labelled("PC · 3 need you")[0]);
+    await mount(<ComputersSettings />);
+    expect(text(part(rowOf("MacBook"), "host-row-do")!)).toBe("Shown now");
+    expect(rowOf("MacBook").getAttribute("aria-current")).toBe("true");
+    expect(rowOf("MacBook").all().some((n) => n.nodeName === "BUTTON")).toBe(false);
+    for (const name of ["PC", "Laptop"]) {
+      expect(text(part(rowOf(name), "host-row-do")!)).toBe("Show");
+      expect(labelled(`Show ${name}`)).toHaveLength(1);
+      expect(rowOf(name).getAttribute("aria-current")).toBeNull();
+    }
+  });
+
+  it("Show on PC closes Settings and switches the whole window to PC (host_select, hersir.host=pc beside the route); PC is then Shown now", async () => {
+    await workspace([mac(), pc(), laptop()]);
+    const order: string[] = [];
+    await mount(<ComputersSettings onShown={() => order.push(`closed, ${calls("hostSelect").length} host_select`)} />);
+    await click(labelled("Show PC")[0]);
+    // Settings closes first, then the window switches
+    expect(order).toEqual(["closed, 0 host_select"]);
     expect(calls("hostSelect")).toEqual([["pc"]]);
-    expect(labelled("PC · 3 need you")[0].getAttribute("aria-current")).toBe("true");
-    expect(labelled("MacBook · this computer")[0].getAttribute("aria-current")).toBeNull();
     expect(loc.search).toBe("?hersir.host=pc");
     expect(loc.hash).toBe("#/tasks");
-    // a click on the selected host does nothing more
-    await click(labelled("PC · 3 need you")[0]);
-    expect(calls("hostSelect")).toHaveLength(1);
+    expect(text(part(rowOf("PC"), "host-row-do")!)).toBe("Shown now");
+    expect(labelled("Show MacBook")).toHaveLength(1);
   });
 
-  it("a click on a host that is off keeps its tile, selected, grayed (C1d)", async () => {
+  it("Show on this computer switches back: host_select this, nothing beside the route", async () => {
+    await workspace([mac(), pc(), laptop()], "pc");
+    let closed = 0;
+    await mount(<><Probe /><ComputersSettings onShown={() => closed++} /></>);
+    expect(seen?.remote).toBe(true);
+    expect(text(part(rowOf("PC"), "host-row-do")!)).toBe("Shown now");
+    await click(labelled("Show MacBook")[0]);
+    expect(closed).toBe(1);
+    expect(calls("hostSelect")).toEqual([["this"]]);
+    expect(loc.search).toBe("");
+    expect(text(part(rowOf("MacBook"), "host-row-do")!)).toBe("Shown now");
+    expect(seen?.remote).toBe(false);
+  });
+
+  it("an offline computer's row says so; Show selects it at once (its offline page), without waiting for host_select", async () => {
     await workspace([mac(), pc(), laptop()]);
-    await mount(<HostRail onAdd={() => {}} />);
-    await click(labelled("Laptop is offline since yesterday 18:40")[0]);
-    const tile = labelled("Laptop is offline since yesterday 18:40")[0];
-    expect(tile.getAttribute("aria-current")).toBe("true");
-    expect(cls(tile)).toEqual(expect.arrayContaining(["host-tile", "on", "off"]));
+    await mount(<><Probe /><ComputersSettings onShown={() => {}} /></>);
+    expect(words(rowOf("Laptop"))).toEqual(["Laptop", "Offline since yesterday 18:40"]);
+    await click(labelled("Show Laptop")[0]);
+    expect(calls("hostSelect")).toEqual([["laptop"]]);
+    // the window shows Laptop, which can't be used: App draws its offline page (AppHosts.test.tsx)
+    expect([seen?.shown?.id, seen?.shown?.state, seen?.remote, seen?.switching]).toEqual(["laptop", "offline", true, false]);
+    expect(text(part(rowOf("Laptop"), "host-row-do")!)).toBe("Shown now");
   });
 
-  it("C1c to C1g · each state's corner icon and tooltip, with no dot or count", async () => {
-    const cases: [Partial<Host>, string, string][] = [
-      [{ state: "connecting" }, "Connecting to PC…", "lucide-loader-circle"],
-      [{ state: "offline", offlineSince: at(9, 12) }, "PC is offline since 09:12", "lucide-monitor-off"],
-      [{ state: "remote_off" }, "Remote use is off on PC", "lucide-unplug"],
-      [{ state: "old_version" }, "Update Hersir on PC to use it from here", "lucide-circle-arrow-up"],
-      [{ state: "removed" }, "This device was removed from PC", "lucide-link2-off"],
+  it("each state in words, as lib/remote.ts has them (the rail's states)", async () => {
+    const cases: [Partial<Host>, string][] = [
+      [{ state: "connected" }, "Connected"],
+      [{ state: "connecting" }, "Connecting…"],
+      [{ state: "offline", offlineSince: at(9, 12) }, "Offline since 09:12"],
+      [{ state: "offline", offlineSince: null }, "Offline"],
+      [{ state: "remote_off" }, "Remote use is off"],
+      [{ state: "old_version" }, "Update Hersir on PC"],
+      [{ state: "removed" }, "Removed this device"],
     ];
-    for (const [over, tip, icon] of cases) {
-      await workspace([mac(), pc(over), laptop()]);
-      await mount(<HostRail onAdd={() => {}} />);
-      const tile = labelled(tip);
-      expect(tile, tip).toHaveLength(1);
-      expect(lucide(tile[0])).toEqual([icon]);
-      expect(cls(tile[0])).toContain("off");
-      expect(tile[0].all().some((n) => cls(n).includes("host-dot") || cls(n).includes("host-badge"))).toBe(false);
+    for (const [over, state] of cases) {
+      await workspace([mac(), pc(over)]);
+      await mount(<ComputersSettings />);
+      expect(words(rowOf("PC")), state).toEqual(["PC", state]);
       await act(async () => { root!.unmount(); }); root = null;
     }
   });
 
-  it("a connected host without anything in its Inbox: its name alone; the tooltip has a long name whole", async () => {
-    await workspace([mac(), pc({ inbox: 0, name: "Jeffrey's workstation" }), laptop()]);
-    await mount(<HostRail onAdd={() => {}} />);
-    expect(labelled("Jeffrey's workstation")).toHaveLength(1);
-    expect(text(labelled("Jeffrey's workstation")[0].all().find((n) => cls(n).includes("host-initials"))!)).toBe("JW");
+  it("a count above 0 shows as the rail's badge did: on a computer that can be used, with its words; none at 0 or while it can't be used", async () => {
+    await workspace([{ ...mac(), inbox: 1 }, pc(), laptop(), pc({ id: "studio", name: "Studio", inbox: 0 })]);
+    await mount(<ComputersSettings />);
+    const count = (name: string) => part(rowOf(name), "host-count");
+    expect(text(count("PC")!)).toBe("3");
+    expect([count("PC")!.getAttribute("title"), count("PC")!.getAttribute("aria-label")]).toEqual(["3 need you", "3 need you"]);
+    expect(text(count("MacBook")!)).toBe("1");
+    expect(count("MacBook")!.getAttribute("title")).toBe("1 needs you");
+    // Laptop has 2 but is offline; Studio has none
+    expect(count("Laptop")).toBeUndefined();
+    expect(count("Studio")).toBeUndefined();
   });
 
-  it("C1a · one host and no projects of this computer's own: no rail; it shows with a second host", async () => {
-    await workspace([mac(0), pc()]);
-    await mount(<HostRail onAdd={() => {}} />);
-    expect(labelled("Computers")).toHaveLength(0);
-    await act(async () => { root!.unmount(); }); root = null;
-    await workspace([mac(0), pc(), laptop()]);
-    await mount(<HostRail onAdd={() => {}} />);
-    expect(labelled("Computers")).toHaveLength(1);
-    // with projects of its own, one host is enough for the rail
-    await act(async () => { root!.unmount(); }); root = null;
-    await workspace([mac(1), pc()]);
-    await mount(<HostRail onAdd={() => {}} />);
-    expect(labelled("Computers")).toHaveLength(1);
+  it("Add a computer under the rows opens the Add a computer dialog; Close closes it", async () => {
+    await workspace([mac(), pc()]);
+    h.answers.cloudComputers = [];
+    await mount(<ComputersSettings />);
+    expect(container.all().some((n) => n.nodeName === "H2" && text(n) === "Add a computer")).toBe(false);
+    await click(button("Add a computer"));
+    expect(text(container.all().find((n) => n.nodeName === "H2")!)).toBe("Add a computer");
+    expect(calls("cloudComputers")).toHaveLength(1);
+    await click(button("Close"));
+    expect(container.all().some((n) => n.nodeName === "H2")).toBe(false);
   });
 
-  it("a Hersir without Remote (no hosts command): no rail", async () => {
+  it("with Remote and no other computer: this computer's row alone (Shown now) and Add a computer", async () => {
+    await workspace([mac()]);
+    await mount(<ComputersSettings />);
+    expect(rows().map(words)).toEqual([["MacBook", "This computer"]]);
+    expect(text(part(rows()[0], "host-row-do")!)).toBe("Shown now");
+    expect(buttons("Add a computer")).toHaveLength(1);
+  });
+
+  it("a Hersir without Remote (no hosts command): no Computers section", async () => {
     hosts.resetHosts();
     h.answers.hosts = () => { throw "command hosts not found"; };
     hosts.startHosts();
     await settle();
-    await mount(<HostRail onAdd={() => {}} />);
+    await mount(<ComputersSettings />);
+    expect(shown()).toBe("");
+    expect(container.all().some((n) => n.nodeName === "SECTION")).toBe(false);
+  });
+});
+
+describe("HT-43 · the chip \"On PC\" at the top left (HostChip)", () => {
+  const chip = () => byClass("host-chip");
+
+  it("on PC's workspace: a button that reads On PC, its state in its tooltip, no icon while PC is connected", async () => {
+    await workspace([mac(), pc(), laptop()], "pc");
+    await mount(<HostChip />);
+    expect(chip()).toHaveLength(1);
+    const c = chip()[0];
+    expect(c.nodeName).toBe("BUTTON");
+    expect(text(c)).toBe("On PC");
+    expect(c.getAttribute("title")).toBe("On PC · connected");
+    expect(c.getAttribute("data-state")).toBe("connected");
+    expect(lucide(c)).toEqual([]);
+  });
+
+  it("while that computer isn't connected, the rail's state icon beside its name; the tooltip says the state", async () => {
+    const cases: [Partial<Host>, string, string][] = [
+      [{ state: "connecting" }, "On PC · connecting…", "lucide-loader-circle"],
+      [{ state: "offline", offlineSince: at(9, 12) }, "On PC · offline since 09:12", "lucide-monitor-off"],
+      [{ state: "remote_off" }, "On PC · remote use is off", "lucide-unplug"],
+      [{ state: "old_version" }, "On PC · update Hersir on PC", "lucide-circle-arrow-up"],
+      [{ state: "removed" }, "On PC · removed this device", "lucide-link2-off"],
+    ];
+    for (const [over, tip, icon] of cases) {
+      await workspace([mac(), pc(over), laptop()], "pc");
+      await mount(<HostChip />);
+      const c = chip()[0];
+      expect([text(c), c.getAttribute("title"), lucide(c)], tip).toEqual(["On PC", tip, [icon]]);
+      await act(async () => { root!.unmount(); }); root = null;
+    }
+  });
+
+  it("a click opens Settings → Hersir Cloud, which starts with Computers (#/settings/cloud)", async () => {
+    await workspace([mac(), pc(), laptop()], "pc");
+    await mount(<HostChip />);
+    await click(chip()[0]);
+    expect(loc.hash).toBe("#/settings/cloud");
+    // it sends no command: the switch is Show's, in Settings
+    expect(sent()).toEqual([]);
+  });
+
+  it("an offline computer's chip opens Settings too", async () => {
+    await workspace([mac(), pc(), laptop()], "laptop");
+    await mount(<HostChip />);
+    expect(text(chip()[0])).toBe("On Laptop");
+    await click(chip()[0]);
+    expect(loc.hash).toBe("#/settings/cloud");
+  });
+
+  it("on this computer there is no chip; Show on PC brings it, Show on this computer takes it away", async () => {
+    await workspace([mac(), pc(), laptop()]);
+    await mount(<><HostChip /><ComputersSettings onShown={() => {}} /></>);
+    expect(chip()).toHaveLength(0);
+    await click(labelled("Show PC")[0]);
+    expect(chip().map(text)).toEqual(["On PC"]);
+    await click(labelled("Show MacBook")[0]);
+    expect(chip()).toHaveLength(0);
+  });
+
+  it("a Hersir without Remote: no chip", async () => {
+    hosts.resetHosts();
+    h.answers.hosts = () => { throw "command hosts not found"; };
+    hosts.startHosts();
+    await settle();
+    await mount(<HostChip />);
     expect(shown()).toBe("");
   });
 });
 
 // =====================================================================================================================
-describe("sheet C · the offline page (HostOffline, C2 and C3), the band (C4) and the sign", () => {
+describe("sheet C · the offline page (HostOffline, C2 and C3) and the band (C4)", () => {
   const page = async (host: Host, marked?: string, onAdd?: () => void) => {
     await mount(<HostOffline host={host} marked={marked} onAddComputer={onAdd} />);
   };
@@ -781,17 +902,20 @@ describe("sheet C · the offline page (HostOffline, C2 and C3), the band (C4) an
     expect(text(byClass("host-off-text")[0])).toBe("PC is offline since 09:12: it went to sleep.");
   });
 
-  it("Check again asks the host (host_check_again) and the rail takes its answer", async () => {
+  it("Check again asks the host (host_check_again) and Computers and the chip take its answer (HT-43: they were the rail)", async () => {
     await workspace([mac(), pc({ state: "offline", offlineSince: at(9, 12) }), laptop()], "pc");
     h.answers.remoteStatus = status();
     h.answers.hostCheckAgain = () => pc();
-    await mount(<><HostRail onAdd={() => {}} /><HostOffline host={pc({ state: "offline", offlineSince: at(9, 12) })} /></>);
-    expect(labelled("PC is offline since 09:12")).toHaveLength(1);
+    await mount(<><HostChip /><ComputersSettings /><HostOffline host={pc({ state: "offline", offlineSince: at(9, 12) })} /></>);
+    const pcRow = () => labelled("Computers")[0].childNodes[1];
+    expect(text(pcRow())).toBe("PCPCOffline since 09:12Shown now");
+    expect(byClass("host-chip")[0].getAttribute("title")).toBe("On PC · offline since 09:12");
     await click(button("Check again"));
     expect(calls("hostCheckAgain")).toEqual([["pc"]]);
-    // PC answered: its tile is connected again, with its dot and count
-    expect(labelled("PC is offline since 09:12")).toHaveLength(0);
-    expect(labelled("PC · 3 need you")).toHaveLength(1);
+    // PC answered: its row is connected again, with its count; the chip loses its offline icon
+    expect(text(pcRow())).toBe("PCPCConnected3Shown now");
+    expect(byClass("host-chip")[0].getAttribute("title")).toBe("On PC · connected");
+    expect(lucide(byClass("host-chip")[0])).toEqual([]);
   });
 
   it("Check again's refusal shows its sentence; Tell me when PC is back saves at once, and goes back when refused", async () => {
@@ -869,26 +993,8 @@ describe("sheet C · the offline page (HostOffline, C2 and C3), the band (C4) an
     expect(lucide(band)).toEqual(["lucide-monitor-off"]);
   });
 
-  it("the sign of another computer's workspace, for each state (the card's \"On PC · connected\")", async () => {
-    const cases: [Partial<Host>, string][] = [
-      [{ state: "connected" }, "On PC · connected"],
-      [{ state: "connecting" }, "On PC · connecting…"],
-      [{ state: "offline", offlineSince: at(9, 12) }, "On PC · offline since 09:12"],
-      [{ state: "remote_off" }, "On PC · remote use is off"],
-      [{ state: "old_version" }, "On PC · update Hersir on PC"],
-      [{ state: "removed" }, "On PC · removed this device"],
-    ];
-    for (const [over, words] of cases) {
-      await mount(<HostSign host={pc(over)} />);
-      const sign = byClass("host-sign")[0];
-      expect([text(sign), sign.getAttribute("aria-label"), sign.getAttribute("title"), sign.getAttribute("role")]).toEqual([words, words, words, "status"]);
-      await act(async () => { root!.unmount(); }); root = null;
-    }
-    // the closed sidebar's toolbar: the name, the whole sign in its tooltip
-    await mount(<HostSign host={pc()} compact />);
-    expect(text(byClass("host-sign")[0])).toBe("PC");
-    expect(byClass("host-sign")[0].getAttribute("title")).toBe("On PC · connected");
-  });
+  // HT-43: the sign at the sidebar's top ("On PC · connected") is gone; the chip "On PC" says it, its state in its tooltip
+  // (the chip's tests above, in "the chip \"On PC\" at the top left")
 
   it("C7 · host-only places: the Editor and the terminal work on PC itself; Change this on PC with the lock", async () => {
     await mount(<><HostOnly title="Editor" text={editorElsewhere("PC")} /><HostOnly title="Terminal" text={terminalElsewhere("PC")} /><ChangeOnHost host="PC" /></>);
@@ -927,13 +1033,13 @@ describe("sheet C · Add a computer (C5)", () => {
     expect(closed).toBe(1);
   });
 
-  it("Pair asks for the code, host_pair pairs, the rail gets the new host and the window switches to it", async () => {
+  it("Pair asks for the code, host_pair pairs, Computers gets the new host (HT-43: the rail did) and the window switches to it", async () => {
     await workspace([mac(), pc()]);
     h.answers.cloudComputers = computers();
     const studio: Host = { id: "studio", name: "Studio", state: "connected", offlineSince: null, inbox: 0, message: null, projects: [] };
     h.answers.hostPair = () => [mac(), pc(), studio];
     let closed = 0;
-    await mount(<><HostRail onAdd={() => {}} /><AddComputer onClose={() => closed++} /></>);
+    await mount(<><ComputersSettings /><AddComputer onClose={() => closed++} /></>);
     await click(labelled("Your computers on Hersir Cloud")[0].childNodes[0].all().find((n) => n.nodeName === "BUTTON")!);
     expect(text(container.all().find((n) => n.nodeName === "H2")!)).toBe("Pair with Studio");
     expect(shown()).toContain("Type the code Studio shows in Settings → Hersir Cloud → Use from other devices → Add a device.");
@@ -945,8 +1051,10 @@ describe("sheet C · Add a computer (C5)", () => {
     await click(button("Pair"));
     expect(calls("hostPair")).toEqual([["HP-7K2Q-M4XD"]]);
     expect(calls("hostSelect")).toEqual([["studio"]]);
-    // the rail has Studio, selected
-    expect(labelled("Studio").map((n) => n.getAttribute("aria-current"))).toEqual(["true"]);
+    // Computers has Studio, last, shown now
+    const rows = labelled("Computers")[0].childNodes;
+    expect(rows.map((r) => text(r.all().find((n) => cls(n).includes("host-row-name"))!))).toEqual(["MacBook", "PC", "Studio"]);
+    expect(rows.map((r) => r.getAttribute("aria-current"))).toEqual([null, null, "true"]);
     expect(loc.search).toBe("?hersir.host=studio");
     expect(closed).toBe(1);
   });
@@ -990,7 +1098,7 @@ describe("sheet C · the repository note in the project form (C6, A1)", () => {
     expect(lucide(note)[0]).toBe("lucide-monitor-smartphone");
     expect(note.all().filter((n) => n.nodeName === "P").map(text)).toEqual([
       "This repository is already the project EUQR on PC.",
-      "Adding it here makes a separate project on this Mac, with its own cards, agents and runs; nothing is shared with EUQR on PC. To work on EUQR, open PC in the rail.",
+      "Adding it here makes a separate project on this Mac, with its own cards, agents and runs; nothing is shared with EUQR on PC. To work on EUQR, show PC from Settings → Hersir Cloud → Computers.",
     ]);
     await click(button("Open EUQR on PC"));
     expect(opened).toEqual([r()]);
@@ -999,13 +1107,13 @@ describe("sheet C · the repository note in the project form (C6, A1)", () => {
   it("that host offline: since when, the rest the same", async () => {
     await mount(<RepoElsewhereNote list={[r({ hostState: "offline", offlineSince: at(9, 12) })]} onOpen={() => {}} />);
     expect(text(byClass("repo-host")[0])).toBe("This repository is already the project EUQR on PC (offline since 09:12).");
-    expect(shown()).toContain("Adding it here makes a separate project on this Mac, with its own cards, agents and runs; nothing is shared with EUQR on PC. To work on EUQR, open PC in the rail.");
+    expect(shown()).toContain("Adding it here makes a separate project on this Mac, with its own cards, agents and runs; nothing is shared with EUQR on PC. To work on EUQR, show PC from Settings → Hersir Cloud → Computers.");
   });
 
   it("two hosts: a line each, then the words for several", async () => {
     await mount(<RepoElsewhereNote list={[r(), r({ hostId: "laptop", hostName: "Laptop", projectId: "p-2", key: "EQ" })]} onOpen={() => {}} />);
     expect(byClass("repo-host").map(text)).toEqual(["This repository is already the project EUQR on PC.", "This repository is already the project EQ on Laptop."]);
-    expect(shown()).toContain("Adding it here makes a separate project on this Mac, with its own cards, agents and runs; nothing is shared with them. To work on one, open its computer in the rail.");
+    expect(shown()).toContain("Adding it here makes a separate project on this Mac, with its own cards, agents and runs; nothing is shared with them. To work on one, show its computer from Settings → Hersir Cloud → Computers.");
     expect(buttons("Open EUQR on PC")).toHaveLength(1);
     expect(buttons("Open EQ on Laptop")).toHaveLength(1);
   });
@@ -1057,17 +1165,22 @@ describe("dark and light (GA-317's sheets B and C: 386:576 and 387:659 dark, 389
   it("connected is success, never teal (decision 2); gold only for the Inbox count, an older Hersir and the band (decision 3)", () => {
     const css = remoteCss();
     expect(css).not.toContain("var(--live");
-    expect(css).toMatch(/\.host-dot, \.remote-dot \{[^}]*background: var\(--success\)/);
+    // HT-43: the rail's dot went with the rail; the devices' dot stays
+    expect(css).toMatch(/\.remote-dot \{[^}]*background: var\(--success\)/);
+    expect(css).not.toContain(".host-dot");
     const needs = css.split("\n").filter((l) => l.includes("var(--needs")).map((l) => l.trim().split(" {")[0].split(" ")[0]);
     expect(needs).toEqual([
-      "background:", // the badge's needs-soft over island (the line after .host-badge)
-      ".host-tile[data-state=\"old_version\"]",
+      ".host-row[data-state=\"old_version\"]", // Computers: an older Hersir's state (HT-43)
+      "background:", // Computers: the count's needs-soft (the line after .host-count, HT-43)
+      ".host-chip[data-state=\"old_version\"]", // the chip's icon of an older Hersir (HT-43)
       ".host-off-head",
       "border:", // the band's border and needs-soft (the line after .host-band)
       ".host-band",
     ]);
-    // the rail on the background: faint text there is text-2, never text-3 (GA-284)
-    const rail = css.slice(css.indexOf(".host-rail"), css.indexOf("/* Which computer"));
-    expect(rail).not.toContain("--text-3");
+    // the chip on the background (the closed sidebar's toolbar, HT-43, where the rail was): faint text there is text-2, never
+    // text-3 (GA-284)
+    const chip = css.slice(css.indexOf(".host-chip {"), css.indexOf("/* A host that can't be used"));
+    expect(chip).toContain(".host-chip .icon");
+    expect(chip).not.toContain("--text-3");
   });
 });

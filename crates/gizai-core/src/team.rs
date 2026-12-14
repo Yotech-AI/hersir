@@ -59,6 +59,8 @@ pub struct Member {
     /// Memory (GA-96): the agent whose memory folder it shares, its group's owner (agent form → Shares memory with);
     /// None: its own folder.
     pub shares_memory_with: Option<String>,
+    /// HT-44: the project it is the Coordinator of (`coordinator`); None for every other agent and for people.
+    pub coordinator_of: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -110,13 +112,13 @@ pub struct Team {
     pub branches: Vec<Branch>,
 }
 
-const MEMBER_SELECT: &str = "SELECT a.id, a.name, a.kind, m.role_key, a.title, g.adapter, g.instructions_md, a.handle, a.status, m.is_lead,
+pub(crate) const MEMBER_SELECT: &str = "SELECT a.id, a.name, a.kind, m.role_key, a.title, g.adapter, g.instructions_md, a.handle, a.status, m.is_lead,
         g.model, g.permission_mode, g.allowed_tools_json, g.wakeup, g.heartbeat_minutes, g.budget_usd_micros, g.last_heartbeat_at, m.team_id,
         COALESCE(g.chat_enabled, 0), g.effort, COALESCE(g.max_concurrent_runs, 1), g.board_check_minutes, g.board_checked_at, g.board_check_paused,
-        g.folders_json, g.mcp_extra_json, COALESCE(g.use_memory, 1), g.shares_memory_with
+        g.folders_json, g.mcp_extra_json, COALESCE(g.use_memory, 1), g.shares_memory_with, g.coordinator_of
      FROM team_members m JOIN actors a ON a.id = m.actor_id LEFT JOIN agent_configs g ON g.actor_id = a.id";
 
-fn member_row(r: &rusqlite::Row) -> rusqlite::Result<Member> {
+pub(crate) fn member_row(r: &rusqlite::Row) -> rusqlite::Result<Member> {
     let tools: Option<String> = r.get(12)?;
     let folders: Option<String> = r.get(24)?;
     let extra: Option<String> = r.get(25)?;
@@ -131,7 +133,7 @@ fn member_row(r: &rusqlite::Row) -> rusqlite::Result<Member> {
                 board_check_minutes: r.get(21)?, board_checked_at: r.get(22)?, board_check_paused: r.get(23)?,
                 folders: folders.and_then(|f| serde_json::from_str(&f).ok()).unwrap_or_default(),
                 tools: crate::mcp_servers::parse_tools(extra.as_deref()), cli_tools,
-                use_memory: r.get::<_, i64>(26)? != 0, shares_memory_with: r.get(27)? })
+                use_memory: r.get::<_, i64>(26)? != 0, shares_memory_with: r.get(27)?, coordinator_of: r.get(28)? })
 }
 
 /// Every agent of every team, with its team id (for the heartbeat scheduler).
@@ -245,6 +247,10 @@ pub fn add_branch(db: &Db, actor: &str, team_id: &str, name: &str) -> Result<Vec
     }
     if ["lead", "reviewer"].contains(&key.as_str()) {
         return Err(Error::Invalid(format!("{name} is taken: the Chief and the reviewer sit above the branches")));
+    }
+    // HT-44: the Coordinators' role is Hersir's to give
+    if let Some(why) = crate::coordinator::role_taken(&key) {
+        return Err(Error::Invalid(why));
     }
     db.write(Some(actor), |w| {
         let mut branches = branches_in(w.conn(), team_id)?;
@@ -411,7 +417,34 @@ fn clean_agent_on(cli: crate::clis::Cli, i: &AgentInput, places: Option<&crate::
 /// Creates the agent (an actor reporting to `actor`), its settings and its team membership.
 pub fn add_agent(db: &Db, actor: &str, team_id: &str, input: AgentInput) -> Result<String> {
     let a = clean_agent(db, &input)?;
+    // HT-44: a Coordinator is made by Hersir only, one per project (`coordinator`).
+    if let Some(why) = crate::coordinator::role_taken(&a.role) {
+        return Err(Error::Invalid(why));
+    }
     db.write(Some(actor), |w| insert_agent(w, actor, team_id, &a, &input))
+}
+
+/// HT-44: a project's new Coordinator (`coordinator::ensure_in`), on `cli`, inside the write that links it to its project:
+/// made as `add_agent_in` makes an agent (its role puts it on no column), with its own memory folder.
+pub(crate) fn add_coordinator_in(w: &crate::db::Writer, actor: &str, team_id: &str, cli: crate::clis::Cli, input: &AgentInput) -> Result<String> {
+    let a = clean_agent_on(cli, input, None)?;
+    insert_agent(w, actor, team_id, &a, input)
+}
+
+/// HT-44: why `update_agent` refuses to save `role` (and Chat on, `chat`) for the agent `actor_id`: a Coordinator keeps its
+/// role and stays off the Chat page; no other agent gets the Coordinators' role.
+fn coordinator_refuses(c: &Connection, actor_id: &str, role: &str, chat: Option<bool>) -> Result<()> {
+    match crate::coordinator::named_in(c, actor_id)? {
+        Some((name, key)) if role != crate::coordinator::ROLE =>
+            Err(Error::Invalid(format!("{name} is {key}'s Coordinator: its role stays coordinator"))),
+        Some((name, _)) if chat == Some(true) =>
+            Err(Error::Invalid(format!("{name} is a project's Coordinator: only the Chief has Chat"))),
+        Some(_) => Ok(()),
+        None => match crate::coordinator::role_taken(role) {
+            Some(why) => Err(Error::Invalid(why)),
+            None => Ok(()),
+        },
+    }
 }
 
 /// `add_agent` inside a write that is open already, for an agent on `cli`: a new install's agents, made with the seed
@@ -510,6 +543,7 @@ pub fn update_agent(db: &Db, actor: &str, actor_id: &str, input: AgentInput) -> 
     db.write(Some(actor), |w| {
         let c = w.conn();
         let now = ids::now_ms();
+        coordinator_refuses(c, actor_id, &a.role, input.chat_enabled)?;
         if a.kind != "claude_code" && input.chat_enabled.is_none() {
             let chat: i64 = c.query_row("SELECT COALESCE(chat_enabled, 0) FROM agent_configs WHERE actor_id=?1", [actor_id], |r| r.get(0))
                 .optional()?.unwrap_or(0);

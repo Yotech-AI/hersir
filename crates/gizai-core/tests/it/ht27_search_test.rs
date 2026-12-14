@@ -26,6 +26,9 @@ use serde_json::{Value, json};
 const UNDO_0030: &str = "DROP TRIGGER chat_search_added; DROP TRIGGER chat_search_changed; DROP TRIGGER chat_search_gone; DROP TABLE chat_search;
     DROP TRIGGER task_search_added; DROP TRIGGER task_search_changed; DROP TRIGGER task_search_gone; DROP TABLE task_search;";
 
+/// Undoes HT-44's 0031: no Coordinator links on agents and chats, their indexes and none of their triggers.
+const UNDO_0031: &str = "DROP TRIGGER coordinator_not_deleted; DROP TRIGGER coordinator_not_removed; DROP TRIGGER coordinator_member_stays; DROP TRIGGER coordinator_member_not_removed; DROP TRIGGER coordinator_keeps_role; DROP TRIGGER coordinator_keeps_project; DROP TRIGGER coordinator_on_no_column; DROP INDEX agent_configs_coordinator; DROP INDEX chat_threads_coordinator; ALTER TABLE agent_configs DROP COLUMN coordinator_of; ALTER TABLE chat_threads DROP COLUMN coordinator_of;";
+
 struct S {
     db: Db,
     you: String,
@@ -418,7 +421,7 @@ fn backups(dir: &Path) -> Vec<String> {
 
 #[test]
 fn a_schema_29_database_gets_both_indexes_filled_once_from_what_is_there() {
-    assert_eq!(db::SCHEMA_VERSION, 30, "0030 is HT-27's");
+    assert_eq!(db::SCHEMA_VERSION, 31, "0030 is HT-27's");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let (mine, answer, tool, gone, earlier, older, card, archived) = {
@@ -438,9 +441,9 @@ fn a_schema_29_database_gets_both_indexes_filled_once_from_what_is_there() {
         let older = s.user(&s.main, "a message the older Hersir edits");
         (mine, answer, tool, gone, earlier, older, card, archived)
     };
-    // one step back, to the database HT-11's Hersir leaves (schema 29), which goes on writing and editing without the index
+    // two steps back (HT-44's 0031, then 0030), to the database HT-11's Hersir leaves (schema 29), which goes on writing and editing without the index
     let c = Connection::open(&path).unwrap();
-    c.execute_batch(&format!("{UNDO_0030} PRAGMA user_version = 29;")).unwrap();
+    c.execute_batch(&format!("{UNDO_0031} {UNDO_0030} PRAGMA user_version = 29;")).unwrap();
     assert_eq!(c.query_row("SELECT count(*) FROM sqlite_master WHERE name LIKE '%_search%'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     let main: String = c.query_row("SELECT thread_id FROM chat_messages WHERE id = ?1", [&mine.id], |r| r.get(0)).unwrap();
     let you: String = c.query_row("SELECT author_actor_id FROM chat_messages WHERE id = ?1", [&mine.id], |r| r.get(0)).unwrap();
@@ -451,9 +454,9 @@ fn a_schema_29_database_gets_both_indexes_filled_once_from_what_is_there() {
     drop(c);
 
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.read(|c| Ok(version(c))).unwrap(), 30);
+    assert_eq!(db.read(|c| Ok(version(c))).unwrap(), 31);
     let names = backups(dir.path());
-    assert!(names.len() == 1 && names[0].starts_with("hersir-before-v30-"), "{names:?}");
+    assert!(names.len() == 1 && names[0].starts_with("hersir-before-v31-"), "{names:?}");
     assert_eq!(version(&Connection::open(dir.path().join("backups").join(&names[0])).unwrap()), 29, "the backup is the schema 29 database");
     let r = js(&search::search(&db, "guava", "all", None, None).unwrap());
     let hits: Vec<&str> = r["groups"][0]["hits"].as_array().unwrap().iter().map(|h| h["id"].as_str().unwrap()).collect();
@@ -482,7 +485,7 @@ fn a_schema_29_database_gets_both_indexes_filled_once_from_what_is_there() {
     let db = Db::open(&path).unwrap();
     let again = db.read(|c| Ok((version(c), c.query_row("SELECT count(*) FROM chat_search", [], |r| r.get::<_, i64>(0))?,
                                 c.query_row("SELECT count(*) FROM task_search", [], |r| r.get::<_, i64>(0))?))).unwrap();
-    assert_eq!(again, (30, 6, 1));
+    assert_eq!(again, (31, 6, 1));
     assert_eq!(backups(dir.path()).len(), 1, "no new backup");
 }
 

@@ -290,7 +290,8 @@ fn export_in(c: &Connection, team_id: &str) -> Result<TemplateFile> {
         let mut st = c.prepare("SELECT actor_id FROM team_members WHERE team_id=?1 AND deleted_at IS NULL ORDER BY created_at")?;
         st.query_map([team_id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?
     };
-    let mut agents: Vec<&team::Member> = t.members.iter().filter(|m| m.kind == "agent" && m.status != "archived").collect();
+    // HT-44: not the projects' Coordinators: Hersir makes one for each project of the team that imports it
+    let mut agents: Vec<&team::Member> = t.members.iter().filter(|m| m.kind == "agent" && m.status != "archived" && m.coordinator_of.is_none()).collect();
     agents.sort_by_key(|m| joined.iter().position(|j| *j == m.actor_id).unwrap_or(usize::MAX));
     // The file links agents by name: a name another agent has already gets a number.
     let mut names: Vec<String> = vec![];

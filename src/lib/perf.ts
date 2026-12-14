@@ -58,10 +58,11 @@ export function boardDrawn() {
 }
 const WATCH: Record<string, () => boolean> = {
   sidebar: () => !!document.querySelector(".side .nav-item"),
-  card: () => !!document.querySelector(".card[data-card]"),
+  // HT-35: Hersir opens on the chat: its text box, or without a Chief the panel that sets one up
+  chat: () => !!document.querySelector(".chat-composer, .chat-setup"),
   board: boardDrawn,
 };
-/** When (ms since the page began) the sidebar, the first card and the whole board were first drawn, watched from the start
+/** When (ms since the page began) the sidebar, the chat and the whole board were first drawn, watched from the start
  *  in a perf run: the probe itself loads only after app_info has answered. */
 export const perfFirst: Record<string, number> = {};
 if (perfOn) {

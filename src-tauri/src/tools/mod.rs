@@ -2,6 +2,7 @@
 //! Each tool takes human references (KADE-12, "Kade portal", "Backend Agent"), calls gizai-core as the agent
 //! (so activity shows who did it) and tells open screens what changed, exactly like the UI's commands.
 pub mod apps;
+mod coordinated;
 pub mod desktop;
 mod memory;
 mod merge;
@@ -38,7 +39,13 @@ pub struct GizaiTools {
     /// GA-351: whose message the Chief's chat turn the token was minted for answers (its scope's `ANSWERS`): `CLAUDE_DESKTOP`
     /// for one Claude Desktop handed on (ask_chief), whose limits its calls get (`answers_desktop`); None for your own.
     pub answers: Option<String>,
+    /// HT-44: the project of the Coordinator whose turn the token was minted for (its scope's `SCOPE_PROJECT`): a call that changes
+    /// another project, or one that is the Chief's, is refused (`coordinated`). None for every other token.
+    pub project: Option<String>,
 }
+
+/// HT-44: the key in a Coordinator's turn's token scope that names its project (`chat::attempt_once`).
+pub const SCOPE_PROJECT: &str = "project";
 
 /// GA-338: the `client` in the scope of Claude Desktop's lasting token (`crate::claude_desktop`). GA-351: also the value
 /// of `ANSWERS` in a Chief's turn's token when the turn answers a message from Claude Desktop.
@@ -122,7 +129,7 @@ impl gizai_mcp::Tools for GizaiTools {
             return call_desktop(&self.st, &self.actor, from, name, args).await;
         }
         let desktop = if self.answers_desktop() { Desktop::Answering } else { Desktop::No };
-        call_scoped(&self.st, &self.actor, self.thread.as_deref(), self.check.as_deref(), Some(from), name, args, false, desktop).await
+        call_scoped(&self.st, &self.actor, self.thread.as_deref(), self.check.as_deref(), Some(from), name, args, false, desktop, self.project.as_deref()).await
     }
     /// GA-343, GA-345: Claude Desktop also gets its view's tools (`apps::tools`: show, then view_read and board_changes for
     /// the view alone) when it shows MCP Apps' views. Every other token, and Claude Desktop without the extension, gets
@@ -238,7 +245,7 @@ async fn call_desktop(st: &AppState, actor: &str, from: Stream<'_>, name: &str, 
         CHIEF_BRIEF => chief_brief(st),
         desktop::ASK_CHIEF => desktop::ask_chief(st, &args_of(args)?).await,
         desktop::CHIEF_REPLY => desktop::chief_reply(st, &args_of(args)?).await,
-        _ => call_scoped(st, actor, None, None, Some(from), name, args, false, Desktop::Itself).await,
+        _ => call_scoped(st, actor, None, None, Some(from), name, args, false, Desktop::Itself, None).await,
     }
 }
 
@@ -265,19 +272,19 @@ pub async fn call(st: &AppState, actor: &str, name: &str, args: Value) -> Result
 /// Runs one tool as `actor` for a chat thread (what the user said there widens `attach_file`). Called directly, not by
 /// an answer's Claude Code, so no stream shows it: only a thread already marked refuses the tools that act.
 pub async fn call_in(st: &AppState, actor: &str, thread: Option<&str>, name: &str, args: Value) -> Result<Value, String> {
-    call_scoped(st, actor, thread, None, None, name, args, false, Desktop::No).await
+    call_scoped(st, actor, thread, None, None, name, args, false, Desktop::No, None).await
 }
 
 /// Runs one tool as `actor` in the board check `run_id`: nobody named a file, and the check's rules hold.
 pub async fn call_check(st: &AppState, actor: &str, run_id: &str, name: &str, args: Value) -> Result<Value, String> {
-    call_scoped(st, actor, None, Some(run_id), None, name, args, false, Desktop::No).await
+    call_scoped(st, actor, None, Some(run_id), None, name, args, false, Desktop::No, None).await
 }
 
 /// Runs a call you approved (GA-102, `pending::approve`): exactly the stored call, as `actor` (the Chief) in its chat
 /// `thread`, with every rule in force but the ones about a tool from outside Gizai in that chat: it isn't kept again, a card
 /// it changes doesn't wait on hold for your OK (GA-101), and it may take that hold off (GA-261).
 pub(crate) async fn call_approved(st: &AppState, actor: &str, thread: &str, name: &str, args: Value) -> Result<Value, String> {
-    call_scoped(st, actor, Some(thread), None, None, name, args, true, Desktop::No).await
+    call_scoped(st, actor, Some(thread), None, None, name, args, true, Desktop::No, None).await
 }
 
 /// What a board check may not do, whatever it is asked: attach a file nobody named, change an agent's settings, set up
@@ -417,9 +424,11 @@ async fn shown(st: &AppState, thread: &str, from: Option<Stream<'_>>, name: &str
 
 /// `desktop`: Claude Desktop behind the call (`Desktop`): its own call (GA-341, `call_desktop`, the only caller that sets
 /// `Itself`), or the Chief's turn that answers its message (GA-351, `GizaiTools::call_with_meta` sets `Answering`).
+/// `project` (HT-44): the project of the Coordinator whose turn's token made the call (`GizaiTools::project`); a call in a
+/// Coordinator's own thread without it (one you approved, say) has its thread's project.
 #[allow(clippy::too_many_arguments)]
 async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Option<&str>, from: Option<Stream<'_>>, name: &str, args: Value,
-                     approved: bool, desktop: Desktop) -> Result<Value, String> {
+                     approved: bool, desktop: Desktop, project: Option<&str>) -> Result<Value, String> {
     // GA-341, GA-351: Claude Desktop's limits, for its own calls and for the Chief's turn that answers its message, before
     // anything else: ask_you and update_checkout answer why they aren't for it, and nothing changes (not kept either).
     if desktop.limits() && let Some((_, why)) = NOT_IN_CLAUDE_DESKTOP.iter().find(|(tool, _)| *tool == name) {
@@ -435,6 +444,17 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
         return Err(ONLY_READS.replace("{tool}", name));
     }
     let a = args_of(args)?;
+    // HT-44: a Coordinator changes only its own project, and the Chief's tools are the Chief's: refused at once, before a
+    // call could be kept for the user's Approve, and nothing changes.
+    let project = match (project, thread) {
+        (Some(p), _) => Some(p.to_string()),
+        (None, Some(t)) => gizai_core::coordinator::thread_project(&st.db, t).map_err(err)?,
+        (None, None) => None,
+    };
+    if let Some(p) = &project {
+        let cx = Cx { st, actor, thread, check, from, approved, desktop };
+        coordinated::check(&cx, p, name, &a)?;
+    }
     if check.is_some() && NOT_IN_A_CHECK.contains(&name) {
         return Err(match name {
             "attach_file" => "In a board check nobody named a file, so nothing can be attached. Ask the user in the chat (ask_you) instead.".into(),
@@ -796,7 +816,7 @@ pub fn catalog() -> Vec<ToolDef> {
                ("text", "string", "Words in the title"), ("include_done", "boolean", "Include done and cancelled tasks"),
                ("archived", "boolean", "Only the archived tasks (archived from Done; read-only until the user restores them)"), ("limit", "integer", "At most this many (default 50)")], &[]),
         tool("get_task", "One task with its description, acceptance criteria, labels, hold, builds_on, needed_by, latest comments, agent runs (with the tool calls each was refused) and files. Each file comes with the path of a copy in your folder, to read with Read (null over 100 MB or if it couldn't be copied: its note or error says why). A Word, Excel, PowerPoint, OpenDocument or RTF file also has readable_path: a copy of its text as Markdown, to read with Read. Pages, Keynote, Numbers, .doc and .ppt files get a PDF copy instead, when LibreOffice is installed. agent_time: what the agents' runs on it took, added up over all its runs (each start, Continue and nudge is a run): the minutes from each run's start to its end (up to now while one works; a run cut off when Hersir closed counts at most the run time limit) and the tokens (input with cache, and output), as the project's Time tracking tab counts them. Each run has its own minutes and tokens.", &[TASK_OR_ARCHIVED], &["task"]),
-        tool("list_agents", "The agents: role, status, the columns they are on, model, whether they work right now, spend this month and budget; with more than one team, each agent's team. An agent works only the columns of its own team.",
+        tool("list_agents", "The agents: role, status, the columns they are on, model, whether they work right now, spend this month and budget; with more than one team, each agent's team. An agent works only the columns of its own team. Each project has its own Coordinator (role coordinator, on no column): coordinates is the key of its project.",
              &[("team", "string", "Only this team's agents: its name or id")], &[]),
         tool("get_agent", "One agent's settings, instructions and recent runs, with the card and the tool calls each run was refused.", &[AGENT], &["agent"]),
         tool("list_docs", "A project's docs (title, version, last change).", &[PROJECT], &["project"]),

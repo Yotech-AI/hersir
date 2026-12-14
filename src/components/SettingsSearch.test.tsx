@@ -231,8 +231,12 @@ const h = vi.hoisted(() => ({
   /** Something drawn over Settings' content (a drawer). */
   over: null as ReactNode,
   setRoute: null as ((r: Route) => void) | null,
+  /** HT-43: what a test draws first in Settings → Hersir Cloud (the real Computers section). */
+  cloud: null as ReactNode,
 }));
-vi.mock("../api", () => ({ memoryEnabled: () => Promise.resolve(true), setMemoryEnabled: () => Promise.resolve() }));
+// HT-43: Computers reads the window's hosts (lib/hosts.ts), which the store tells api.ts about (setHostRefusal)
+vi.mock("../api", () => ({ memoryEnabled: () => Promise.resolve(true), setMemoryEnabled: () => Promise.resolve(), setHostRefusal: () => {},
+  hosts: () => Promise.resolve([]), hostSelect: () => Promise.resolve(), onHostsChanged: () => Promise.resolve(() => {}), cloudComputers: () => new Promise(() => {}) }));
 vi.mock("../router", async (orig) => ({ ...(await orig<object>()), go: (r: Route) => { h.go(r); h.setRoute?.(r); } }));
 vi.mock("../pages/SettingsPage", async () => {
   const { Field, FormSection } = await import("./Form");
@@ -280,7 +284,7 @@ vi.mock("../pages/SettingsPage", async () => {
         </div>
         <div {...panel("mcp")}><FormSection title="MCP servers"><Field label="Servers" wide><button className="btn">Add server</button></Field></FormSection></div>
         <div {...panel("github")}><FormSection title="GitHub"><Field label="Token" htmlFor="s-gh"><input id="s-gh" className="input" /></Field></FormSection></div>
-        <div {...panel("cloud")}><FormSection title="Hersir Cloud"><Field label="Account"><span>Not signed in</span></Field></FormSection></div>
+        <div {...panel("cloud")}>{h.cloud}<FormSection title="Hersir Cloud"><Field label="Account"><span>Not signed in</span></Field></FormSection></div>
       </div>
     );
   }
@@ -345,7 +349,7 @@ const panel = (label: string) => container.querySelector(`[role="tabpanel"][aria
 const fieldNamed = (label: string) => container.querySelectorAll(".field").find((f) => text(f.children.find((c) => c.nodeName === "LABEL")) === label)!;
 
 beforeEach(() => {
-  h.go.mockReset(); h.extra = null; h.over = null; onClose.mockReset(); scrolled.length = 0; forgetDrawn();
+  h.go.mockReset(); h.extra = null; h.over = null; h.cloud = null; onClose.mockReset(); scrolled.length = 0; forgetDrawn();
   doc.activeElement = body;
 });
 afterEach(async () => {
@@ -425,6 +429,32 @@ describe("what it finds", () => {
     const list = side().querySelector("#sw-results")!;
     expect([list.nodeName, list.attrs.get("role")]).toEqual(["UL", "listbox"]);
     expect(field().attrs.get("aria-expanded")).toBe("true");
+  });
+
+  it('HT-43: "computer" finds the Computers section first, in Hersir Cloud; Enter opens Hersir Cloud with it in view', async () => {
+    const { ComputersSettings } = await import("./ComputersSettings");
+    const hosts = await import("../lib/hosts");
+    const host = (id: string, name: string, state: "this" | "connected") => ({ id, name, state, offlineSince: null, inbox: 0, message: null, projects: [] });
+    hosts.resetHosts();
+    hosts.putHosts([host("this", "MacBook", "this"), host("pc", "PC", "connected")]);
+    h.cloud = <ComputersSettings />;
+    try {
+      await open("#/settings/general");
+      for (const q of ["computer", "Computers", "comp"]) {
+        await type(q);
+        expect(shown()[0], q).toEqual(["Computers", "Settings › Hersir Cloud"]);
+      }
+      await type("computer");
+      await press("Enter");
+      expect(h.go).toHaveBeenCalledWith({ page: "settings", id: "cloud" });
+      // as for any section: its head scrolled into view and highlighted, its first control (Show on PC) focused
+      const head = panel("Hersir Cloud").querySelector("#computers > header")!;
+      expect(text(head)).toBe("ComputersThe computers whose projects this window can show.");
+      await until(() => head.hasAttribute("data-revealed"));
+      expect(scrolled.map((x) => x.el)).toContain(head);
+      expect(panel("Hersir Cloud").hasAttribute("hidden")).toBe(false);
+      expect(focused()?.attrs.get("aria-label")).toBe("Show PC");
+    } finally { hosts.resetHosts(); }
   });
 
   it('"pause" finds Pause all agents, "spend" Spend per run ($), "subscription" Usage › Subscription', async () => {

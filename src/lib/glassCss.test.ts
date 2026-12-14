@@ -1,8 +1,8 @@
 // GA-292 QA: the glass behind the islands, in the window's settings and the styles (design/islands/README.md → The glass, and
 // How it is built). The main window is transparent and asks for vibrancy (macOS) and Mica (Windows 11) when it is made, with
 // macOSPrivateApi and the tauri feature it needs, and the right to change its effects; the UI asks glass_support which blur the
-// system gives. With html.glass the page is see-through and the body paints the notes' gradient at 92% in dark and 86% in
-// light; without it, the background is GA-290's opaque gradient. The islands and what floats stay opaque, and text on the
+// system gives. With html.glass the page is see-through and the body paints the notes' gradient at 92% in dark and 94% in
+// light (86% until HT-37, whose lighter text-2 needed more); without it, the background is GA-290's opaque gradient. The islands and what floats stay opaque, and text on the
 // glass keeps AA over a white and a black desktop (the notes' worst cases). Files are read from disk (Vitest hands .css back
 // empty); node:fs comes in through a computed specifier, as in islands.test.ts.
 import { describe, expect, it } from "vitest";
@@ -121,8 +121,8 @@ describe("the background", () => {
     // no blur in CSS: backdrop-filter can't reach the desktop behind a window
     for (const r of all.filter((x) => x.selector.startsWith("html.glass"))) expect([r.selector, r.decl.has("backdrop-filter")]).toEqual([r.selector, false]);
   });
-  it("the glass is the gradient at 92% in dark and 86% in light: canvas-from, canvas-to and canvas-glow as glass", () => {
-    for (const [t, alpha] of [["dark", 0.92], ["light", 0.86]] as const) {
+  it("the glass is the gradient at 92% in dark and 94% in light (HT-37): canvas-from, canvas-to and canvas-glow as glass", () => {
+    for (const [t, alpha] of [["dark", 0.92], ["light", 0.94]] as const) {
       for (const n of ["from", "to", "glow"]) {
         const glass = rgba(colour(t, `--glass-${n}`));
         expect([t, n, glass[3]]).toEqual([t, n, alpha]);
@@ -180,17 +180,28 @@ describe("text on the glass stays readable over a light and a dark desktop (the 
       }
     }
   });
-  it("measures what the notes measure: dark glass over white, light glass over black", () => {
+  it("measures what the notes measure: dark glass over white, light glass over black (HT-37's figures)", () => {
     const dark = on("dark", WHITE);
-    expect(dark.text2[0]).toBeCloseTo(4.86, 1);
-    expect(dark.text2[1]).toBeCloseTo(4.73, 1);
-    expect(dark.text2[2]).toBeCloseTo(4.97, 1);
-    expect(dark.text[0]).toBeCloseTo(9.88, 1);
+    expect(dark.text2[0]).toBeCloseTo(4.94, 1);
+    expect(dark.text2[1]).toBeCloseTo(4.82, 1);
+    expect(dark.text2[2]).toBeCloseTo(5.06, 1);
+    expect(dark.text[0]).toBeCloseTo(9.48, 1);
     const light = on("light", BLACK);
-    expect(light.text2[0]).toBeCloseTo(5.09, 1);
-    expect(light.text2[1]).toBeCloseTo(4.97, 1);
-    expect(light.text2[2]).toBeCloseTo(6.40, 1);
-    expect(light.text[0]).toBeCloseTo(11.25, 1);
+    expect(light.text2[0]).toBeCloseTo(4.65, 1);
+    expect(light.text2[1]).toBeCloseTo(4.55, 1);
+    expect(light.text2[2]).toBeCloseTo(5.01, 1);
+    expect(light.text[0]).toBeCloseTo(12.47, 1);
+    // the notes give the same figures, and say why the light glass went from 86% to 94%
+    const contrastMd = islandsMd.slice(islandsMd.indexOf("**The glass, the worst case.**"), islandsMd.indexOf("**The islands keep their edge"));
+    for (const s of ["text-2 4.94 at the top, 4.82 at", "5.06 in the glow; text 9.48", "Light glass over black: text-2 4.65, 4.55, 5.01 in the glow; text 12.47",
+      "raised the light glass to 94%"]) expect(contrastMd.replace(/\s+/g, " ")).toContain(s);
+  });
+  it("at round 3's 86% the card's light text-2 would fall under AA over black, and 93% would still miss it at the bottom", () => {
+    const text2 = rgba(colour("light", "--text-2"));
+    const at = (alpha: number) => over([...rgba(colour("light", "--glass-to")).slice(0, 3), alpha] as RGBA, BLACK);
+    expect(contrast(text2, at(0.86))).toBeLessThan(4.5);
+    expect(contrast(text2, at(0.93))).toBeLessThan(4.5);
+    expect(contrast(text2, at(0.94))).toBeGreaterThanOrEqual(4.5);
   });
 });
 

@@ -10,7 +10,8 @@ import typesTs from "./types.ts?raw";
 import apiTs from "./api.ts?raw";
 import addComputerTsx from "./components/AddComputer.tsx?raw";
 import hostOfflineTsx from "./components/HostOffline.tsx?raw";
-import hostRailTsx from "./components/HostRail.tsx?raw";
+import computersTsx from "./components/ComputersSettings.tsx?raw";
+import hostChipTsx from "./components/HostChip.tsx?raw";
 import useRemoteTs from "./lib/useRemote.ts?raw";
 import hostsTs from "./lib/hosts.ts?raw";
 import type { Host } from "./types";
@@ -216,24 +217,24 @@ describe("the window's workspace (lib/hosts.ts)", () => {
   /** What a component sees: useWorkspace, React's useSyncExternalStore reading the store's snapshot (mocked below). */
   const ws = () => hosts.useWorkspace();
 
-  it("starts on this computer when it has projects of its own, with the rail (C1b), and asks host_select for it", async () => {
+  it("starts on this computer when it has projects of its own (C1b), and asks host_select for it", async () => {
     await start([mac(), pc(), laptop()]);
     expect(sent()).toEqual(["hosts", "host_select"]);
     expect(h.invoked[1]).toEqual(["host_select", { hostId: "this" }]);
     const w = ws();
     expect(w.shown?.id).toBe("this");
     expect(w.remote).toBe(false);
-    expect(w.rail).toBe(true);
+    // HT-43: the rail is gone (its computers are in Settings → Hersir Cloud → Computers), and so is useWorkspace().rail
+    expect("rail" in w).toBe(false);
     // this computer's workspace has nothing beside the route
     expect(loc.search).toBe("");
   });
 
-  it("a Mac used only for PC (one host, no projects here) opens on PC with no rail (C1a), PC beside the route", async () => {
+  it("a Mac used only for PC (one host, no projects here) opens on PC (C1a), PC beside the route", async () => {
     await start([mac(0), pc()]);
     const w = ws();
     expect(w.shown?.id).toBe("pc");
     expect(w.remote).toBe(true);
-    expect(w.rail).toBe(false);
     expect(h.invoked).toContainEqual(["host_select", { hostId: "pc" }]);
     expect(loc.search).toBe("?hersir.host=pc");
     expect(loc.hash).toBe("#/tasks");
@@ -247,12 +248,13 @@ describe("the window's workspace (lib/hosts.ts)", () => {
     expect(ws().shown?.id).toBe("this");
   });
 
-  it("without the hosts command (a Hersir without Remote) there is one workspace, this computer's, and no rail", async () => {
+  it("without the hosts command (a Hersir without Remote) there is one workspace, this computer's, and no hosts (HT-43: no Computers and no chip)", async () => {
     h.answers.hosts = () => { throw "command hosts not found"; };
     hosts.startHosts();
     await settle();
     const w = ws();
-    expect(w.rail).toBe(false);
+    expect(w.hosts).toEqual([]);
+    expect(w.shown).toBeNull();
     expect(w.remote).toBe(false);
     // and nothing of the window is refused
     await api.listTasks({} as never);
@@ -337,7 +339,7 @@ describe("the window's workspace (lib/hosts.ts)", () => {
   });
 
   it("this computer's own Hersir Cloud still works while an offline or removed host is shown: Add a computer and Renew on the account page", async () => {
-    // Add a computer (the rail's +, and the removed page's button) lists cloud_computers; the plan page's Renew opens the
+    // Add a computer (under Settings → Hersir Cloud → Computers, HT-43, and the removed page's button) lists cloud_computers; the plan page's Renew opens the
     // account page (cloud_open_account): both are this computer's own, not the host's
     for (const state of ["offline", "removed"] as const) {
       hosts.resetHosts();
@@ -350,13 +352,13 @@ describe("the window's workspace (lib/hosts.ts)", () => {
     }
   });
 
-  it("every command the rail, the offline page and Add a computer send runs on this computer while a host that can't be reached is shown", async () => {
+  it("every command Computers, the chip, the offline page and Add a computer send runs on this computer while a host that can't be reached is shown", async () => {
     // read from the screens' own imports of ../api, so a command one of them starts using later is checked too
     const fromApi = (src: string) => [...src.matchAll(/import\s*\{([^}]*)\}\s*from\s*"\.\.\/api"/g)]
       .flatMap((m) => m[1].split(","))
       .map((s) => s.trim().replace(/\s+as\s+\w+$/, ""))
       .filter((s) => s && !s.startsWith("type ") && !/^on[A-Z]/.test(s) && s !== "setHostRefusal");
-    const used = [...new Set([addComputerTsx, hostOfflineTsx, hostRailTsx, useRemoteTs, hostsTs].flatMap(fromApi))].sort();
+    const used = [...new Set([addComputerTsx, hostOfflineTsx, computersTsx, hostChipTsx, useRemoteTs, hostsTs].flatMap(fromApi))].sort();
     // the ones the fix round named are among them
     expect(used).toEqual(expect.arrayContaining(["cloudComputers", "cloudOpenAccount", "hostCheckAgain", "hostNotifyWhenBack", "hostPair", "hostSelect", "hosts", "remoteStatus"]));
     for (const state of ["offline", "connecting", "removed", "remote_off", "old_version"] as const) {
@@ -479,7 +481,7 @@ describe("the window's workspace (lib/hosts.ts)", () => {
     expect(sent()).toContain("list_tasks");
   });
 
-  it("Check again's answer (host_check_again) and host_pair's hosts update the rail", async () => {
+  it("Check again's answer (host_check_again) and host_pair's hosts update the hosts (Computers, HT-43: the rail before)", async () => {
     await start([mac(), pc({ state: "offline", offlineSince: NOW }), laptop()]);
     hosts.putHost(pc());
     expect(ws().hosts.find((x) => x.id === "pc")?.state).toBe("connected");
