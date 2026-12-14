@@ -190,3 +190,79 @@ fn environment_lines_expand_the_home_folder() {
     assert_eq!(clis::env_pairs(&c, "/home/u"), [("CLAUDE_CONFIG_DIR".to_string(), "/home/u/.claude-2".to_string()),
         ("A".to_string(), "x=y".to_string()), ("B".to_string(), String::new())]);
 }
+
+/// HT-15: an account that is the command you type (`claude2`).
+fn typed(name: &str, command: &str) -> Cli {
+    Cli { shell: true, ..cli(name, "claude_code", command) }
+}
+
+#[test]
+fn an_account_that_is_the_command_you_type_is_one_line_of_at_most_500_characters() {
+    let (db, _) = setup();
+    let bad = [
+        (typed("Claude 2", "  "), "Claude 2: give the command you type to start it, like claude2"),
+        (typed("Claude 2", "claude2\nrm -rf ~"), "Claude 2: the command you type is one line"),
+        (typed("Claude 2", "claude2\rx"), "the command you type is one line"),
+        (typed("Claude 2", "claude2\0x"), "the command you type is one line"),
+        (typed("Claude 2", &"x".repeat(clis::MAX_TYPED + 1)), "the command you type is at most 500 characters"),
+    ];
+    for (c, want) in bad {
+        let e = clis::check(std::slice::from_ref(&c)).unwrap_err().to_string();
+        assert!(e.contains(want), "check {c:?}: {e}");
+        let e = clis::save(&db, vec![c.clone()]).unwrap_err().to_string();
+        assert!(e.contains(want), "save {c:?}: {e}");
+    }
+    assert_eq!(clis::list(&db).unwrap().len(), 1, "nothing saved");
+    // check takes a good list and saves nothing
+    let good = vec![typed("Claude 2", " claude2 "), typed("Claude 3", " CLAUDE_CONFIG_DIR=~/.claude-3 claude --x 'a b' "),
+                    typed("Claude 4", &"y".repeat(clis::MAX_TYPED))];
+    clis::check(&good).unwrap();
+    assert_eq!(clis::list(&db).unwrap().len(), 1, "check saves nothing");
+    let saved = clis::save(&db, good).unwrap();
+    assert_eq!(saved.iter().skip(1).map(|c| (c.command.as_str(), c.shell)).collect::<Vec<_>>(),
+               [("claude2", true), ("CLAUDE_CONFIG_DIR=~/.claude-3 claude --x 'a b'", true), ("y".repeat(500).as_str(), true)],
+               "kept as you type it, trimmed");
+    assert!(!saved[0].shell, "the built-in Claude Code is a program");
+    assert_eq!(clis::list(&db).unwrap(), saved);
+    // a program (not the command you type) still needs its program, and isn't held to the one-line rule's words
+    let e = clis::save(&db, vec![cli("Codex", "codex", " ")]).unwrap_err().to_string();
+    assert!(e.contains("give Codex its program"), "{e}");
+}
+
+#[test]
+fn an_account_saved_before_ht15_with_its_environment_lines_is_a_program_and_stays_one() {
+    let (db, _) = setup();
+    // the list as a Hersir before HT-15 wrote it: no `shell`
+    let old = serde_json::json!([{ "id": "cc2", "name": "Claude Code (2nd account)", "kind": "claude_code", "command": "claude",
+                                   "env": ["CLAUDE_CONFIG_DIR=~/.claude-2"], "args": "" },
+                                 { "id": "cx2", "name": "Codex (2nd account)", "kind": "codex", "command": "codex",
+                                   "env": ["CODEX_HOME=~/.codex-2"], "args": "" }]);
+    settings::set(&db, "clis", &old).unwrap();
+    let cc2 = clis::get(&db, "cc2").unwrap();
+    assert!(!cc2.shell, "a program, started directly as before");
+    assert_eq!((cc2.command.as_str(), cc2.env.clone()), ("claude", vec!["CLAUDE_CONFIG_DIR=~/.claude-2".to_string()]));
+    assert_eq!(clis::env_pairs(&cc2, "/home/u"), [("CLAUDE_CONFIG_DIR".to_string(), "/home/u/.claude-2".to_string())]);
+    // saving the list again (Settings adds an account beside them) keeps both as they were
+    let mut list = clis::list(&db).unwrap();
+    list.push(typed("Claude Work", "claude-work"));
+    let saved = clis::save(&db, list).unwrap();
+    let by = |id: &str| saved.iter().find(|c| c.id == id).unwrap().clone();
+    assert_eq!(by("cc2"), cc2);
+    assert!(!by("cx2").shell && by("cx2").env == ["CODEX_HOME=~/.codex-2"]);
+    assert!(saved.iter().any(|c| c.name == "Claude Work" && c.shell));
+}
+
+#[test]
+fn what_runs_on_each_cli_lists_every_agent_with_one_without_its_own_on_claude_code() {
+    let (db, s) = setup();
+    let ids = add(&db, vec![typed("Claude 2", "claude2"), cli("Codex", "codex", "codex")]);
+    team::add_agent(&db, &s.you_id, &s.team_id, agent("Backend Agent", &ids["Claude 2"])).unwrap();
+    team::add_agent(&db, &s.you_id, &s.team_id, agent("QA Agent", &ids["Codex"])).unwrap();
+    team::add_agent(&db, &s.you_id, &s.team_id, agent("Docs Agent", "")).unwrap();
+    let on = clis::agents_on(&db).unwrap();
+    let names_on = |cli: &str| on.iter().filter(|(c, _, _)| c == cli).map(|(_, _, n)| n.clone()).collect::<Vec<_>>();
+    assert_eq!(names_on(&ids["Claude 2"]), ["Backend Agent"]);
+    assert_eq!(names_on(&ids["Codex"]), ["QA Agent"]);
+    assert_eq!(names_on(clis::CLAUDE_CODE), ["Docs Agent"], "an agent without its own CLI runs on Claude Code");
+    assert!(on.iter().all(|(c, _, _)| !c.is_empty()), "{on:?}");
+}

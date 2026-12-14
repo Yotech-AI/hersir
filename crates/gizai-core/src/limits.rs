@@ -333,14 +333,20 @@ pub fn codex_limits(codex_home: &Path, thread_id: &str) -> Vec<Reading> {
 }
 
 /// The folder a coding CLI keeps its account in: Claude Code's CLAUDE_CONFIG_DIR (default ~/.claude), Codex's CODEX_HOME
-/// (default ~/.codex), from the CLI's own environment lines, else Gizai's (`inherited`). None for Gemini and Other.
+/// (default ~/.codex), from the CLI's own environment lines, else Gizai's (`inherited`). None for Gemini and Other, and
+/// (HT-15) for an account that is the command you type without such a line of its own: its command decides the folder,
+/// which Hersir can't see.
 pub fn account_dir(cli: &Cli, home: &str, inherited: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     let (var, default) = match cli.kind.as_str() {
         "claude_code" => ("CLAUDE_CONFIG_DIR", ".claude"),
         "codex" => ("CODEX_HOME", ".codex"),
         _ => return None,
     };
-    let set = clis::env_pairs(cli, home).into_iter().find(|(k, _)| k == var).map(|(_, v)| v)
+    let own = clis::env_pairs(cli, home).into_iter().find(|(k, _)| k == var).map(|(_, v)| v);
+    if cli.shell && own.is_none() {
+        return None;
+    }
+    let set = own
         .or_else(|| inherited(var)).map(|v| clis::expand_home(v.trim(), home)).filter(|v| !v.is_empty());
     Some(set.map(PathBuf::from).unwrap_or_else(|| Path::new(home).join(default)))
 }
