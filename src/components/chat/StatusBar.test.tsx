@@ -52,25 +52,54 @@ const classes = (html: string) => [...html.matchAll(/class="sb-chip ([^"]*)"/g)]
 beforeEach(() => { bar = null; web = false; calls.length = 0; });
 
 describe("the status bar's states", () => {
-  it("everyday work: a running chip reads 'shop-web · C · Opus 5.5 · High · 10 min · 3 cards'", () => {
+  // HT-66: a chip is its dot, its name, and its time and cards: no CLI letter, no model, no effort
+  it("everyday work: a running chip reads 'shop-web 10 min · 3 cards', its title still names the CLI, model and effort", () => {
     const html = draw([hersir, shopWeb, shopApi, website]);
     expect(calls).toContain("statusBar");
     expect(html).toContain('<div class="status-bar" aria-label="Projects">');
-    expect(chips(html)).toEqual(["hersir C Fable 5.2 · High 2 h · 1 card", "shop-web C Opus 5.5 · High 10 min · 3 cards", "shop-api 2 to review",
-      "+1 idle"]);
+    expect(chips(html)).toEqual(["hersir 2 h · 1 card", "shop-web 10 min · 3 cards", "shop-api 2 to review", "+1 idle"]);
     expect(classes(html), "HT-36: no idle chip beside busy ones").toEqual(["working", "working", "review", "sb-fold"]);
     expect(html).toContain('<span class="sb-chip working" title="shop-web: working, Claude Code, Opus 5.5 · High, 10 min · 3 cards" data-project="p-shop-web">'
-      + '<span class="sb-dot" aria-hidden="true"></span><span class="sb-name">shop-web</span><span class="sb-cli" title="Claude Code">C</span>'
-      + '<span class="sb-model">Opus 5.5 · High</span><span class="sb-quiet">10 min · 3 cards</span></span>');
-    expect(html, "the CLI's badge names its account").toContain('<span class="sb-cli" title="Claude 2">C</span>');
-    expect(html, "only a running chip has a badge and a model").not.toMatch(/data-project="p-shop-api">.*?sb-(cli|model)/);
+      + '<span class="sb-dot" aria-hidden="true"></span><span class="sb-name">shop-web</span><span class="sb-quiet">10 min · 3 cards</span></span>');
+    expect(html, "the hover title keeps the account, model and effort").toContain('title="hersir: working, Claude 2, Fable 5.2 · High, 2 h · 1 card"');
+    expect(html, "HT-66: no CLI letter on a chip").not.toContain("sb-cli");
+    expect(html, "HT-66: no model or effort on a chip").not.toContain("sb-model");
+    expect(chips(html).join(" | ")).not.toMatch(/\bC\b|Opus|Fable|High/);
   });
 
-  it("testing: only the QA Agent runs, its own dot", () => {
+  it("testing: only the QA Agent runs, its own dot, and no X or model on its chip", () => {
     const html = draw([chip("docs", "testing", { cliKind: "codex", account: "Codex", model: "gpt-5-codex", effort: "medium", sinceMs: now - 5 * MIN - 5_000,
       activeCards: 1 })]);
     expect(classes(html)).toEqual(["testing"]);
-    expect(chips(html)).toEqual(["docs X gpt-5-codex · Medium 5 min · 1 card"]);
+    expect(chips(html)).toEqual(["docs 5 min · 1 card"]);
+    expect(html, "its title still names them").toContain('title="docs: testing (QA Agent), Codex, gpt-5-codex · Medium, 5 min · 1 card"');
+  });
+
+  it("a Gemini run: no G on the chip either", () => {
+    const html = draw([chip("mobile", "working", { cliKind: "gemini", account: "Gemini", model: "gemini-3-pro", effort: "high", sinceMs: now - 30 * MIN - 5_000,
+      activeCards: 2 })]);
+    expect(chips(html)).toEqual(["mobile 30 min · 2 cards"]);
+    expect(html).not.toContain("sb-cli");
+  });
+
+  // HT-22 gave a project without a live run its own line (or the agents' default) in statusBar(); HT-66: no chip shows it
+  it("a project that asks, is on hold or waits for review, with its own line in statusBar(): no CLI letter, model or effort", () => {
+    const line = { cliKind: "claude_code", account: "Claude Code", model: "claude-opus-5-5", effort: "xhigh" } as const;
+    const html = draw([chip("website", "asks", { waiting: 1, ...line }), chip("billing", "hold", { waiting: 1, ...line }),
+      chip("shop-api", "review", { waiting: 2, ...line }), chip("blog", "idle", line)]);
+    expect(chips(html)).toEqual(["website asks", "billing 1 card on hold", "shop-api 2 to review", "+1 idle"]);
+    expect(html).not.toContain("sb-cli");
+    expect(html).not.toContain("sb-model");
+    expect(html, "their titles are as before: the state's words only").toContain('title="shop-api: 2 to review"');
+    expect(html).toContain('title="website: asks"');
+    expect(html, "the idle one in '+1 idle', named as before").toContain('title="blog: idle">+1 idle</span>');
+  });
+
+  it("nothing runs, every project on its own line: '2 projects · all idle', no CLI or model", () => {
+    const line = { cliKind: "codex", account: "Codex", model: "gpt-5-codex", effort: "high" } as const;
+    const html = draw([chip("blog", "idle", line), chip("docs", "idle", line)]);
+    expect(chips(html)).toEqual(["2 projects · all idle"]);
+    expect(html).not.toMatch(/sb-cli|sb-model|gpt-5-codex|>X</);
   });
 
   it("side panel open: each chip is its dot, its name and a number", () => {
@@ -98,7 +127,7 @@ describe("the status bar's states", () => {
   // HT-36: idle ones never get a chip beside one that runs or waits, also before the bar has measured itself
   it("one working, one in review and three idle: the two chips and '+3 idle', which names the idle ones in its title", () => {
     const html = draw([shopWeb, shopApi, ...["blog", "docs", "mail"].map((n) => chip(n, "idle"))]);
-    expect(chips(html)).toEqual(["shop-web C Opus 5.5 · High 10 min · 3 cards", "shop-api 2 to review", "+3 idle"]);
+    expect(chips(html)).toEqual(["shop-web 10 min · 3 cards", "shop-api 2 to review", "+3 idle"]);
     expect(classes(html)).toEqual(["working", "review", "sb-fold"]);
     expect(html).not.toContain('class="sb-chip idle"');
     expect(html).toContain('<span class="sb-chip sb-fold" title="blog: idle\ndocs: idle\nmail: idle">+3 idle</span></div>');
@@ -143,5 +172,9 @@ describe("the status bar's states", () => {
     expect(measure).toContain('<div class="sb-small">');
     expect(measure).toContain('<div class="sb-fold-w"><span class="sb-chip sb-fold">+2 more</span></div>');
     expect(measure.split('data-project="p-shop-web"')).toHaveLength(3);
+    // HT-66: it measures the chips as they show, so the shorter ones decide what fits
+    const full = measure.slice(measure.indexOf('<div class="sb-full">'), measure.indexOf('<div class="sb-small">'));
+    expect(full).toContain('<span class="sb-name">shop-web</span><span class="sb-quiet">10 min · 3 cards</span></span>');
+    expect(full).not.toMatch(/sb-cli|sb-model/);
   });
 });
