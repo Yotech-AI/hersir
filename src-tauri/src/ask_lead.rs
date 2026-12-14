@@ -1,4 +1,5 @@
-//! Agents ask the Chief before a person (GA-70), the app's half. When a task agent's question went to the Chief
+//! Agents ask the Chief before a person (GA-70), the app's half. HT-47: the card's project's Coordinator now, in its own thread
+//! (`questions::hand_over_in` picks it; the Chief only for a card whose project has none); 'the Chief' below is whichever took it. When a task agent's question went to the Chief
 //! (`gizai_core::questions::hand_over_in`, `GateResult::lead`), the Chief's run on it (`chat::question_once`) reads
 //! it, looks in memory and ends with a result line. Gizai then does what that line says: an answer goes on the card as the
 //! Chief's comment and continues the agent's session (Continue with a message, GA-31), and is kept in memory, linked

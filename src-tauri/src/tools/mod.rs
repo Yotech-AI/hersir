@@ -299,7 +299,7 @@ async fn call_desktop(st: &AppState, actor: &str, from: Stream<'_>, name: &str, 
 pub const SHOW_PROGRESS: &str = "show_progress";
 
 /// A tool that only reads (`ToolDef::read_only`): the gets, lists and reads, check_board and the memory reads. HT-30: show_progress too.
-fn reads_only(name: &str) -> bool {
+pub(crate) fn reads_only(name: &str) -> bool {
     catalog().iter().any(|t| t.name == name && t.read_only)
 }
 

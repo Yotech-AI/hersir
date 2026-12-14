@@ -1239,8 +1239,13 @@ pub(crate) async fn ask_you(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
         }
     }
     let new = gizai_core::chat::NewItem { title, kind, task_ids, body_md, answers: a.texts("answers"), run_id: cx.run().map(str::to_string) };
-    // HT-44: a Coordinator asks in its own thread: its turns post nothing in the main chat (HT-45 hands that on)
-    let own = cx.thread.filter(|t| gizai_core::coordinator::thread_project(cx.db(), t).ok().flatten().is_some());
+    // HT-44: a Coordinator asks in its own thread: its turns post nothing in the main chat (HT-45 hands that on). HT-47: so does
+    // its board check, which runs in that thread (its token names no chat, the check's run does)
+    let check_thread = match cx.check {
+        Some(run) => gizai_core::runs::thread_of(cx.db(), run).map_err(err)?,
+        None => None,
+    };
+    let own = cx.thread.or(check_thread.as_deref()).filter(|t| gizai_core::coordinator::thread_project(cx.db(), t).ok().flatten().is_some());
     let asked = match own {
         Some(t) => crate::chat::ask_in(cx.st, cx.actor, t, &new)?,
         None => crate::chat::ask(cx.st, cx.actor, &new)?,

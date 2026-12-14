@@ -275,6 +275,25 @@ pub fn last_request(db: &Db, thread_id: &str) -> Result<Option<(String, Option<s
     })
 }
 
+/// HT-47: the meta `kind` of Hersir's request in a Coordinator's thread for its board check on the heartbeat (the app's
+/// `chat::start_check`), with the check's run (`{"kind": "board_check", "run": "<id>"}`).
+pub const CHECK_KIND: &str = "board_check";
+
+/// HT-47: the meta `kind` of Hersir's request in a Coordinator's thread for its look at an agent's question (the app's
+/// `chat::question_once`), with its run and the run that asked (`{"kind": "question", "run": "<id>", "asked": "<id>"}`).
+pub const QUESTION_KIND: &str = "question";
+
+/// HT-47: whether a message's meta says it is Hersir's request for a board check or a look at a question (`CHECK_KIND`,
+/// `QUESTION_KIND`): a message of role user that neither you nor the Chief wrote.
+pub fn is_hersirs_request(meta: Option<&serde_json::Value>) -> bool {
+    matches!(meta.and_then(|m| m.get("kind")).and_then(serde_json::Value::as_str), Some(CHECK_KIND | QUESTION_KIND))
+}
+
+/// HT-47: the run of Hersir's request (`is_hersirs_request`): the board check's or the look's own run.
+pub fn hersirs_request_run(meta: Option<&serde_json::Value>) -> Option<&str> {
+    meta.filter(|m| is_hersirs_request(Some(m)))?.get("run")?.as_str()
+}
+
 /// HT-48: how the Chief's hand-over starts (`hand_to_coordinator`'s message): the Projects tab leaves it out of the request's line.
 pub const FROM_THE_CHIEF: &str = "From the Chief:";
 

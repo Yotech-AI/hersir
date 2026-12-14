@@ -1631,6 +1631,8 @@ fn handover_entry(m: &ChatMessage) -> Option<String> {
     // HT-45: a Coordinator's answer in the main chat, and the tool calls of its blocks, are its own, not the Chief's
     let coordinator = crate::coordinator::answered_in_main(m.meta.as_ref()).map(|key| format!("{key}'s Coordinator"));
     match m.role.as_str() {
+        // HT-47: Hersir's request for a board check or a look at a question in a Coordinator's thread
+        "user" if crate::coordinator::is_hersirs_request(m.meta.as_ref()) => Some(format!("Hersir: {}", body())),
         "user" => Some(format!("User: {}", body())),
         // HT-7: something the Chief asked, perhaps in a board check, whose session isn't this chat's
         "agent" if m.item.is_some() => m.item.as_ref().map(|i| format!("You asked the user {}: {}", i.named(), body())),
