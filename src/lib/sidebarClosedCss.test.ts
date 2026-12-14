@@ -75,8 +75,8 @@ describe("the toolbar at the top left (GA-291)", () => {
     expect(decl(css.app, ".main").get("padding-top")).toBe("var(--size-topbar)");
     expect(decl(css.components, ".topbar").get("height")).toBe("var(--size-topbar)");
   });
-  it("the page's top bar starts after it while it shows (its width, --side-tools), and at the column's edge when open", () => {
-    expect(decl(css.app, ".app.side-closed .page-island .topbar").get("left")).toBe("var(--side-tools, 0px)");
+  it("the page's top bar starts after it while it shows (its 12px + its width, --side-tools; HT-38), and at the column's edge when open", () => {
+    expect(decl(css.app, ".app.side-closed .page-island .topbar").get("left")).toBe("calc(12px + var(--side-tools, 0px))");
     expect(decl(css.app, ".page-island .topbar").get("left")).toBe("0");
   });
   it("so the crumbs come 12px after the toolbar: the top bar's own left padding", () => {
