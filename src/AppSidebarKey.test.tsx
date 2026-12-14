@@ -178,7 +178,7 @@ describe("the sidebar starts closed (HT-24)", () => {
     expect(closed()).toBe(true);
     expect([...store.keys()]).toEqual(["gizai.sidebar.folded"]);
   });
-  it.each(["chat", "tasks", "board", "inbox", "settings", "editor", "terminal"])("starts closed on '%s' too", (page) => {
+  it.each(["chat", "tasks", "board", "settings", "editor", "terminal"])("starts closed on '%s' too", (page) => {
     start({ page });
     expect(closed()).toBe(true);
   });
@@ -210,7 +210,7 @@ describe("Ctrl+\\ opens and closes the sidebar (GA-291, HT-24)", () => {
     expect(closed()).toBe(true);
   });
   const pages: { page: string; id?: string }[] = [
-    { page: "chat" }, { page: "chat", id: "c1" }, { page: "chats" }, { page: "tasks" }, { page: "board" }, { page: "inbox" }, { page: "task", id: "t1" },
+    { page: "chat" }, { page: "chat", id: "c1" }, { page: "chats" }, { page: "tasks" }, { page: "board" }, { page: "task", id: "t1" },
     { page: "doc", id: "d1" }, { page: "agent", id: "a1" }, { page: "editor" }, { page: "terminal" }, { page: "terminal", id: "s1" }, { page: "memory" },
     { page: "team" }, { page: "usage" }, { page: "settings" }, { page: "clients" }, { page: "client", id: "k1" }, { page: "users" }, { page: "projects" },
     { page: "project", id: "p1" },
@@ -314,12 +314,13 @@ describe("Search and New task keep their keys, without a row or a button (HT-24)
   it("App hands neither the sidebar nor the toolbar a New task or Search any more", () => {
     start();
     const tools = named("SidebarToolbar")[0]!.props;
-    expect(Object.keys(tools).sort()).toEqual(["onShow", "onWidth", "youId"]);
+    // HT-13: no youId either, as the toolbar no longer counts what waits for you
+    expect(Object.keys(tools).sort()).toEqual(["onShow", "onWidth"]);
     ctrlBackslash();
     const side = named("Sidebar")[0]!.props;
     expect(side).not.toHaveProperty("onSearch");
     expect(side).not.toHaveProperty("onNewTask");
-    expect(side.youId).toBe(tools.youId);
+    expect(side).toHaveProperty("youId");
   });
 });
 

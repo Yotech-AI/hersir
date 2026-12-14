@@ -145,7 +145,7 @@ async function resolve(t: unknown) {
 }
 const named = (name: string) => all().filter((e) => (typeof e.type === "function" || isLazy(e.type)) && nameOf(e.type) === name);
 const island = () => all().find((e) => typeof e.props?.className === "string" && (e.props.className as string).split(" ").includes("page-island"))!;
-/** The route's own page: anything lazy (a page, the board and the Inbox too) or the chat (in the start, HT-35) under the
+/** The route's own page: anything lazy (a page, the board too) or the chat (in the start, HT-35) under the
  * page island's Suspense. */
 const pageDrawn = () => {
   // HT-43: only in the page island; the Settings window (lazy too) may be drawn over another computer's offline page
@@ -165,9 +165,9 @@ const set = (list: Host[], selected: string | null, more: Record<string, unknown
   h.ws = { hosts: list, selected, switching: false, epoch: 1, went: null, error: null, ...more };
 };
 
-// HT-35: the board and the Inbox (TasksPage) are lazy now: their code is there before the tests, so nameOf names them
+// HT-35: the board (TasksPage) is lazy now: its code is there before the tests, so nameOf names it
 set([], null);
-start("#/inbox");
+start("#/tasks");
 await resolve(all().find((e) => isLazy(e.type))!.type);
 
 beforeEach(() => { store.clear(); h.started = 0; h.left = 0; set([], null); });
@@ -301,11 +301,12 @@ describe("App on another computer's workspace (GA-328)", () => {
 });
 
 // GA-374 QA: you on the computer the window shows (item 5). app_info stays this computer's, so App asks you_id of the
-// shown computer each time the workspace changes, and hands that id to the Inbox (TasksPage inboxFor), the sidebar's
-// Inbox count (Sidebar, SidebarToolbar) and the pages for you (Chat, a card, Memory). Never another computer's id.
+// shown computer each time the workspace changes, and hands that id to the sidebar and the pages for you (the chat, with
+// what waits for you, a card, Memory). Never another computer's id. HT-13: the Inbox (TasksPage inboxFor) and the closed
+// sidebar's count are gone, so nothing gets an inboxFor and the toolbar no youId.
 describe("GA-374 · you on the computer the window shows", () => {
   const flush = async () => { await new Promise((r) => setTimeout(r, 0)); render(); };
-  /** The `youId` every element that takes one got, and the Inbox's `inboxFor`. */
+  /** The `youId` every element that takes one got, and any `inboxFor` (none since HT-13). */
   const yous = () => {
     const out: Record<string, unknown> = {};
     for (const e of all()) {
@@ -329,11 +330,11 @@ describe("GA-374 · you on the computer the window shows", () => {
     store.set("hersir.sidebar.open", "1");
   });
 
-  it("on PC's workspace the Inbox, its count and the views for you use PC's you_id; back on MacBook, MacBook's own", async () => {
+  it("on PC's workspace the chat and the views for you use PC's you_id; back on MacBook, MacBook's own", async () => {
     set([mac, pc()], "this");
-    start("#/inbox");
+    start("#/chat");
     await flush();
-    expect(yous()).toEqual({ "Sidebar.youId": "you-mac", "TasksPage.inboxFor": "you-mac" });
+    expect(yous()).toEqual({ "Sidebar.youId": "you-mac", "ChatPage.youId": "you-mac" });
 
     // the window moves to PC: while host_select is on its way nothing is asked, and no view gets MacBook's id
     const asked = h.youAsked.length;
@@ -342,12 +343,12 @@ describe("GA-374 · you on the computer the window shows", () => {
     await flush();
     expect(h.youAsked.length).toBe(asked);
     expect(yous()["Sidebar.youId"]).toBe("");
-    // host_select answered: you_id goes to PC, and the Inbox and the sidebar's count are for you on PC
+    // host_select answered: you_id goes to PC, and the chat and the sidebar are for you on PC
     set([mac, pc()], "pc", { switching: false, epoch: 2 });
     render();
     expect(h.youAsked.slice(asked)).toEqual(["pc"]);
     await flush();
-    expect(yous()).toEqual({ "Sidebar.youId": "you-pc", "TasksPage.inboxFor": "you-pc" });
+    expect(yous()).toEqual({ "Sidebar.youId": "you-pc", "ChatPage.youId": "you-pc" });
     // the pages for you on PC: a chat, a card, Memory
     for (const hash of ["#/chat", "#/task/t1", "#/memory"]) {
       goTo(hash);
@@ -358,27 +359,28 @@ describe("GA-374 · you on the computer the window shows", () => {
     }
 
     // back on MacBook's own workspace: MacBook's own at once (before its answer), and read again from MacBook
-    goTo("#/inbox");
+    goTo("#/chat");
     const before = h.youAsked.length;
     set([mac, pc()], "this", { epoch: 3 });
     render();
-    expect(yous()).toEqual({ "Sidebar.youId": "you-mac", "TasksPage.inboxFor": "you-mac" });
+    expect(yous()).toEqual({ "Sidebar.youId": "you-mac", "ChatPage.youId": "you-mac" });
     expect(h.youAsked.slice(before)).toEqual(["this"]);
     await flush();
-    expect(yous()).toEqual({ "Sidebar.youId": "you-mac", "TasksPage.inboxFor": "you-mac" });
+    expect(yous()).toEqual({ "Sidebar.youId": "you-mac", "ChatPage.youId": "you-mac" });
   });
 
-  it("the closed sidebar's toolbar (how it starts, HT-24) counts the Inbox for you on PC too", async () => {
+  it("the closed sidebar's toolbar (how it starts, HT-24) takes no you_id (HT-13); the chat gets PC's", async () => {
     store.delete("hersir.sidebar.open");
     set([mac, pc()], "pc", { epoch: 1 });
-    start("#/inbox");
+    start("#/chat");
     await flush();
-    expect(yous()).toEqual({ "SidebarToolbar.youId": "you-pc", "TasksPage.inboxFor": "you-pc" });
+    expect(named("SidebarToolbar")).toHaveLength(1);
+    expect(yous()).toEqual({ "ChatPage.youId": "you-pc" });
   });
 
   it("reads you_id again each time the workspace changes, not once at start", async () => {
     set([mac, pc()], "pc", { epoch: 1 });
-    start("#/inbox");
+    start("#/chat");
     await flush();
     expect(h.youAsked).toEqual(["pc"]);
     // a render with the same workspace asks nothing
@@ -402,23 +404,23 @@ describe("GA-374 · you on the computer the window shows", () => {
     const slow = later();
     h.youOf.pc = slow.p;
     set([mac, pc()], "pc", { epoch: 1 });
-    start("#/inbox");
+    start("#/chat");
     await flush();
-    expect(yous()["TasksPage.inboxFor"]).toBe("");
+    expect(yous()["ChatPage.youId"]).toBe("");
     set([mac, pc()], "this", { epoch: 2 });
     render();
     await flush();
     slow.settle("you-pc");
     await flush();
-    expect(yous()).toEqual({ "Sidebar.youId": "you-mac", "TasksPage.inboxFor": "you-mac" });
+    expect(yous()).toEqual({ "Sidebar.youId": "you-mac", "ChatPage.youId": "you-mac" });
   });
 
   it("a PC that refuses you_id (an older Hersir) gets no one's id on its workspace, never MacBook's", async () => {
     h.youOf.pc = Promise.reject(new Error("Update Hersir on PC to do this from here."));
     h.youOf.pc.catch(() => {});
     set([mac, pc()], "pc", { epoch: 1 });
-    start("#/inbox");
+    start("#/chat");
     await flush();
-    expect(yous()).toEqual({ "Sidebar.youId": "", "TasksPage.inboxFor": "" });
+    expect(yous()).toEqual({ "Sidebar.youId": "", "ChatPage.youId": "" });
   });
 });

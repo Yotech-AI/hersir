@@ -2,7 +2,7 @@
 // so React.lazy, Suspense and useRoute's transition really run) into a small stand-in DOM, as StreamParses.test.tsx does:
 // there is no DOM library in the project. Every page but ChatPage is a fake whose code arrives only when the test lets
 // it (its vi.mock factory waits), so a test sees the screen in between. HT-35: Hersir opens on the chat (ChatPage is in
-// the start, there at once); the board and the Inbox (TasksPage) load like every other page. A page opened from another
+// the start, there at once); the board (TasksPage) loads like every other page; #/inbox opens the chat (HT-13). A page opened from another
 // page leaves that page and the sidebar as they are until the new page draws: no empty page area flashes. At start, a
 // deep link to a page leaves the page area empty (no spinner) until its code arrives. Ctrl+K and N work while a page
 // loads. The api, the sidebar, the palette, the drawers and the self-test are fakes; the fake self-test notes when it is
@@ -162,7 +162,8 @@ vi.mock("./pages/ChatPage", async () => {
   return { ChatPage: (p: { id?: string; archive?: boolean }) =>
     createElement("section", { className: "page" }, ["ChatPage", p.id, p.archive ? "archive" : ""].filter(Boolean).join(" ")) };
 });
-// the board and the Inbox: lazy now (HT-35), their code there when the test lets it
+// the board: lazy now (HT-35), its code there when the test lets it. HT-13: no page takes inboxFor any more; one that
+// still got it would show "Inbox"
 vi.mock("./pages/TasksPage", async () => {
   h.loaded.push("TasksPage");
   await h.gate("TasksPage").promise;
@@ -285,8 +286,10 @@ describe("opening a page the first time (GA-178, HT-35)", () => {
     await go("#/tasks", showing("TasksPage"));
     expect(shown()).toBe("TasksPage");
     expect(sidebar()).toBe("at tasks");
-    await go("#/inbox", showing("Inbox"));
-    expect(shown()).toBe("Inbox");
+    // HT-13: #/inbox, an old link, opens the chat
+    await go("#/inbox", showing("ChatPage"));
+    expect(shown()).toBe("ChatPage");
+    expect(sidebar()).toBe("at chat");
     await go("#/chat/c2", showing("ChatPage c2"));
     expect(shown()).toBe("ChatPage c2");
     await go("#/chats", showing("ChatPage archive"));
@@ -300,12 +303,19 @@ describe("opening a page the first time (GA-178, HT-35)", () => {
     expect(h.loaded).toEqual([]);
   });
 
-  // a reload keeps its address: Hersir started at #/board, #/tasks or #/inbox shows that page once its code is there
-  it.each([["#/board", "TasksPage board", "board"], ["#/tasks", "TasksPage", "tasks"], ["#/inbox", "Inbox", "inbox"]])("a start at %s shows %j, not the chat", async (at, text, page) => {
+  // a reload keeps its address: Hersir started at #/board or #/tasks shows that page once its code is there
+  it.each([["#/board", "TasksPage board", "board"], ["#/tasks", "TasksPage", "tasks"]])("a start at %s shows %j, not the chat", async (at, text, page) => {
     await start(at, {}, showing(text));
     expect(shown()).toBe(text);
     expect(sidebar()).toBe(`at ${page}`);
     expect(hash).toBe(at);
+  });
+
+  // HT-13: the Inbox is gone; Hersir started at #/inbox (a bookmark, an old link) or #/inbox/project/<id> shows the chat
+  it.each(["#/inbox", "#/inbox/project/p1"])("a start at %s shows the chat (HT-13)", async (at) => {
+    await start(at, {}, showing("ChatPage"));
+    expect(shown()).toBe("ChatPage");
+    expect(sidebar()).toBe("at chat");
   });
 
   // GA-389: #/usage, its page before, opens the Settings window over the chat now (below); a project's Docs page is a page
@@ -466,19 +476,19 @@ describe("the Settings window (GA-389)", () => {
   });
 
   it("Ctrl+, opens it at Settings → General over the page you were on", async () => {
-    await start("#/inbox");
+    await start("#/tasks", {}, showing("TasksPage"));
     await key(",", true, () => hash === "#/settings/general");
     expect(hash).toBe("#/settings/general");
     await arrive("SettingsPage", () => inWindow().includes("SettingsPage general"));
     expect(inWindow()).toContain("SettingsPage general");
-    expect(shown()).toBe("Inbox");
-    expect(sidebar()).toBe("at inbox");
+    expect(shown()).toBe("TasksPage");
+    expect(sidebar()).toBe("at tasks");
     // Ctrl+, again from another item goes to General
     await openAt("#/usage/total", "UsagePage", "UsagePage total");
     await key(",", true, () => hash === "#/settings/general");
     expect(hash).toBe("#/settings/general");
-    await escape(() => hash === "#/inbox" && byClass("sw").length === 0);
-    expect(hash).toBe("#/inbox");
+    await escape(() => hash === "#/tasks" && byClass("sw").length === 0);
+    expect(hash).toBe("#/tasks");
   });
 
   it("N doesn't open New task while it is open, and does again once it has closed", async () => {

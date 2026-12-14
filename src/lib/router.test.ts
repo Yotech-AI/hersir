@@ -7,7 +7,7 @@ describe("router", () => {
       expect(parseHash(href(r))).toEqual(r);
   });
   // HT-35: Hersir opens on the chat. An empty address (how Hersir starts), #/ and an address that isn't a page are the
-  // one chat; #/tasks and #/board stay the board, and #/inbox stays the Inbox (HT-13 moves it later).
+  // one chat; #/tasks and #/board stay the board. HT-13: the Inbox is gone, and #/inbox opens the chat.
   it("defaults to the chat for empty or unknown hashes (HT-35)", () => {
     expect(parseHash("")).toEqual({ page: "chat" });
     expect(parseHash("#")).toEqual({ page: "chat" });
@@ -17,10 +17,9 @@ describe("router", () => {
     expect(parseHash("#/nothing-here/abc")).toEqual({ page: "chat" });
     expect(href(parseHash(""))).toBe("#/chat");
   });
-  it("keeps #/tasks, #/board, #/inbox and #/chat as they were (HT-35)", () => {
+  it("keeps #/tasks, #/board and #/chat as they were (HT-35)", () => {
     expect(parseHash("#/tasks")).toEqual({ page: "tasks" });
     expect(parseHash("#/board")).toEqual({ page: "board" });
-    expect(parseHash("#/inbox")).toEqual({ page: "inbox" });
     expect(parseHash("#/chat")).toEqual({ page: "chat" });
     expect(parseHash("#/chat/c1")).toEqual({ page: "chat", id: "c1" });
   });
@@ -58,9 +57,15 @@ describe("team page", () => {
   });
 });
 
-describe("inbox", () => {
-  it("is a page of its own", () => {
-    expect(parseHash("#/inbox")).toEqual({ page: "inbox" });
+// HT-13: the Inbox is gone; what waits for you is in the chat (Waiting for you, HT-12). An old link or a bookmark to
+// #/inbox, with or without a project, opens the chat.
+describe("#/inbox (HT-13)", () => {
+  it("opens the chat, with or without a project after it", () => {
+    expect(parseHash("#/inbox")).toEqual({ page: "chat" });
+    expect(parseHash("#/inbox/")).toEqual({ page: "chat" });
+    expect(parseHash("#/inbox/project/0192-p1")).toEqual({ page: "chat" });
+    expect(parseHash("#/inbox/whatever/p1")).toEqual({ page: "chat" });
+    expect(href(parseHash("#/inbox"))).toBe("#/chat");
   });
 });
 
@@ -169,7 +174,7 @@ describe("Usage tabs and the Settings window's addresses (GA-389)", () => {
   });
   it("puts Settings, Usage and Users in the window, and every other page under it", () => {
     for (const h of ["#/settings", "#/settings/github", "#/usage", "#/usage/agents", "#/users"]) expect(inWindow(parseHash(h)), h).toBe(true);
-    for (const h of ["", "#/board", "#/inbox", "#/task/t1", "#/team", "#/projects", "#/memory", "#/chat/c1", "#/agent/a1"]) expect(inWindow(parseHash(h)), h).toBe(false);
+    for (const h of ["", "#/board", "#/task/t1", "#/team", "#/projects", "#/memory", "#/chat/c1", "#/agent/a1"]) expect(inWindow(parseHash(h)), h).toBe(false);
   });
 });
 
@@ -322,19 +327,19 @@ describe("a project's tabs (GA-331)", () => {
 
 // GA-372 QA: a project's tasks have their own address, so the sidebar's Tasks (#/tasks) is always every project's.
 describe("a project's tasks (GA-372)", () => {
-  it("#/tasks/project/<id> is one project's tasks, on the list, the board and in the Inbox, and goes back to its address", () => {
-    for (const page of ["tasks", "board", "inbox"] as const) {
+  it("#/tasks/project/<id> is one project's tasks, on the list and the board, and goes back to its address", () => {
+    for (const page of ["tasks", "board"] as const) {
       expect(parseHash(`#/${page}/project/0192-p1`)).toEqual({ page, project: "0192-p1" });
       expect(href({ page, project: "0192-p1" })).toBe(`#/${page}/project/0192-p1`);
       expect(parseHash(href({ page, project: "0192-p1" }))).toEqual({ page, project: "0192-p1" });
     }
   });
 
-  it("#/tasks, #/board and #/inbox are every project's: no project in the route, and none in their address", () => {
-    for (const page of ["tasks", "board", "inbox"] as const) {
+  it("#/tasks and #/board are every project's: no project in the route, and none in their address", () => {
+    for (const page of ["tasks", "board"] as const) {
       expect(parseHash(`#/${page}`)).toEqual({ page });
       expect(href({ page })).toBe(`#/${page}`);
-      // the sidebar's links: Tasks and Inbox
+      // the sidebar's link: Tasks
       expect(parseHash(href({ page })).project).toBeUndefined();
     }
     expect(href({ page: "tasks" })).toBe("#/tasks");
@@ -351,7 +356,6 @@ describe("a project's tasks (GA-372)", () => {
     expect(parseHash("#/tasks/project")).toEqual({ page: "tasks" });
     expect(parseHash("#/tasks/project/")).toEqual({ page: "tasks" });
     expect(parseHash("#/board/p1")).toEqual({ page: "board" });
-    expect(parseHash("#/inbox/whatever/p1")).toEqual({ page: "inbox" });
     expect(parseHash("#/tasks/")).toEqual({ page: "tasks" });
     // an unknown address opens the chat (HT-35), not a project's tasks
     expect(parseHash("#/nope/project/p1")).toEqual({ page: "chat" });
