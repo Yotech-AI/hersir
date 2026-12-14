@@ -3,6 +3,8 @@
 // with the sidebar made 9 backend calls, the Inbox 10. Now a hook reads again only when the notice names a table it shows
 // (lib/tables.ts), and two hooks that ask the same read at the same time share one call (lib/share.ts): at most 2 each.
 // HT-13: the Inbox, and the sidebar's Inbox count with its read of the chats (list_chat_threads), are gone: one call now.
+// HT-42: the board's top bar has the status bar (components/chat/StatusBar.tsx), as the chat's has; it reads status_bar
+// again after a write to the cards, runs, projects or chats (lib/tables.ts), one call each time.
 //
 // The real Sidebar and the real TasksPage (the board) render here with React itself
 // (react-dom/client) into a small stand-in DOM, as in components/StreamParses.test.tsx: there is no DOM library in the
@@ -182,6 +184,8 @@ function answer() {
     memory_notes: () => [],
     list_chat_threads: () => [],
     live_runs: () => [],
+    // HT-42: the board's top bar has the status bar: no project busy
+    status_bar: () => [],
     chat_live: () => [],
     update_status: () => null,
     editor_folders: () => [],
@@ -248,13 +252,13 @@ afterEach(async () => {
 });
 
 describe("one write to the cards (rows-changed \"tasks\", as move_task and update_task send) with the sidebar beside", () => {
-  it("on the board: 1 backend call (was 9; 2 before HT-13), list_tasks once, shared by the sidebar and the page, and the board shows the change", async () => {
+  it("on the board: 2 backend calls (was 9; 2 before HT-13, 1 before HT-42), list_tasks once, shared by the sidebar and the page, and the top bar's status_bar, and the board shows the change", async () => {
     await mount(<Board />);
     expect(shown()).toContain("Card 1");
     // the backend moved and renamed card 1, then sent its notice
     tasks = tasks.map((t) => (t.id === "t1" ? { ...t, title: "Card 1 renamed", stateId: "doing", stateName: "In Progress", stateCategory: "started" } : t));
     const cmds = await callsAfterWrite("tasks");
-    expect(cmds).toEqual(["list_tasks"]);
+    expect(sorted(cmds)).toEqual(["list_tasks", "status_bar"]);
     expect(shown()).toContain("Card 1 renamed");
   });
 
@@ -265,7 +269,7 @@ describe("one write to the cards (rows-changed \"tasks\", as move_task and updat
     await act(async () => { rowsChanged("tasks"); rowsChanged("tasks"); });
     await act(async () => { runFrame(); });
     await settle();
-    expect(h.calls.slice(from).map((c) => c.cmd)).toEqual(["list_tasks"]);
+    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_tasks", "status_bar"]);
   });
 });
 
@@ -274,10 +278,11 @@ describe("writes the board doesn't show", () => {
     await mount(<Board />);
     expect(await callsAfterWrite("contacts")).toEqual([]);
   });
-  // HT-13: a chat's write no longer reads anything for the sidebar: its Inbox count is gone
-  it("a chat's write: no backend call on the board", async () => {
+  // HT-13: a chat's write no longer reads anything for the sidebar: its Inbox count is gone. HT-42: the top bar's status
+  // bar reads again, as what the Chief asks shows on its chips
+  it("a chat's write: only the top bar's status bar on the board", async () => {
     await mount(<Board />);
-    expect(await callsAfterWrite("chat_threads")).toEqual([]);
+    expect(await callsAfterWrite("chat_threads")).toEqual(["status_bar"]);
   });
 
   it("a doc's write: only the sidebar's memory notes", async () => {
@@ -285,9 +290,9 @@ describe("writes the board doesn't show", () => {
     expect(await callsAfterWrite("docs")).toEqual(["memory_notes"]);
   });
 
-  it("a project's write: list_projects and list_tasks (a card shows its project) once each, the sidebar and the page sharing them", async () => {
+  it("a project's write: list_projects and list_tasks (a card shows its project) once each, the sidebar and the page sharing them, and the status bar", async () => {
     await mount(<Board />);
-    expect(sorted(await callsAfterWrite("projects"))).toEqual(["list_projects", "list_tasks"]);
+    expect(sorted(await callsAfterWrite("projects"))).toEqual(["list_projects", "list_tasks", "status_bar"]);
   });
 });
 
@@ -307,6 +312,6 @@ describe("a window out of sight", () => {
     // at once: the reads started in the visibilitychange itself, before any frame
     expect(cmds).toContain("list_tasks");
     await settle();
-    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_tasks", "memory_notes"]);
+    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_tasks", "memory_notes", "status_bar"]);
   });
 });

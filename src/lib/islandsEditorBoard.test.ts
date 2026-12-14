@@ -53,24 +53,21 @@ describe("the tokens the card uses (design/islands: The tokens)", () => {
   });
 });
 
-describe("the Tasks board: its view toolbar is the island's header (frame 273:1172)", () => {
-  it("is 44px high (growing with the interface), padding 0 8, with no line under it and no fill of its own", () => {
-    const bar = decl("app.css", ".toolbar.island-toolbar");
-    expect(bar.get("height")).toBe("calc(44px + var(--ui-box, 0px))");
-    expect(bar.get("padding")).toBe("0 8px");
-    expect(bar.get("flex")).toBe("none");
-    // neither the toolbar's own rule nor the header's draws a line or a fill
-    for (const r of all.filter((x) => x.selector === ".toolbar" || x.selector === ".toolbar.island-toolbar")) {
+// HT-42 (Figma hersir-slim, frame 23 Board): the board's controls moved into its top bar, and GA-293's island toolbar
+// (44 high, padding 0 8) went with its rules. The board puts its lanes 12px in and 4px under the top bar on its own.
+describe("the Tasks board: no island toolbar since HT-42, its lanes 12px in and 4px under the top bar", () => {
+  it("has no .island-toolbar rule left, and the plain toolbar draws no line or fill", () => {
+    expect(all.filter((r) => r.selector.includes("island-toolbar")).map((r) => r.selector)).toEqual([]);
+    for (const r of all.filter((x) => x.selector === ".toolbar")) {
       expect([r.selector, borders(r.decl), r.decl.get("background"), r.decl.get("box-shadow")]).toEqual([r.selector, [], undefined, undefined]);
     }
-    expect(islandsMd).toContain("The board's header holds today's toolbar (New task, Search ID or title, Board or List, Filters, Sort,\n  Archived cards) at 44px");
   });
 
-  it("puts the columns 12px in and 4px under the header, and leaves other pages' toolbars as they are", () => {
-    expect(decl("app.css", ".island-toolbar ~ .board-wrap > .board").get("padding")).toBe("4px 12px 12px");
+  it("puts the columns 12px in and 4px under the top bar, 8 apart, and leaves other pages' toolbars as they are", () => {
+    const board = decl("components.css", ".board");
+    expect([board.get("padding"), board.get("gap")]).toEqual(["4px 12px 12px", "8px"]);
     // the plain .toolbar (other pages, cards 5 and 6) keeps its padding
     expect(decl("components.css", ".toolbar").get("padding")).toBe("12px 20px");
-    expect(decl("components.css", ".board").get("padding")).toBe("4px 20px 20px");
   });
 });
 
