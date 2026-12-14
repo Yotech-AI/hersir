@@ -18,26 +18,6 @@ export function microsToDollars(m: number | null | undefined): string {
   return m == null ? "" : (m / 1_000_000).toFixed(2);
 }
 
-/** One allowed tool per line, e.g. Bash(npm test:*). */
-export function parseTools(text: string): string[] {
-  return text.split("\n").map((t) => t.trim()).filter(Boolean);
-}
-
-/** GA-262: an allowed command is one rule: a tool name (letters, digits, `_` and `-`, starting with a letter), optionally
- * followed by one `( … )` with no `(`, `)` or `,` inside, and nothing after it (`one_rule` in crates/gizai-core/src/team.rs,
- * which refuses the rest on save). Claude Code would read `Bash(ls:*) Bash(*)` as two rules, the second any command; and
- * GA-318, a name that starts with `-` could pass for one of its own options. */
-export function oneRule(entry: string): boolean {
-  return /^[A-Za-z][A-Za-z0-9_-]*(\([^(),]*\))?$/.test(entry.trim());
-}
-
-/** Why an allowed command that isn't one rule is refused on save and left out of runs (`not_one_rule` in team.rs). */
-export function notOneRule(entry: string): string {
-  const t = entry.trim();
-  if (!/^[A-Za-z]/.test(t)) return `${t} isn't a rule: a rule starts with a tool's name, which starts with a letter, like Bash(npm test:*).`;
-  return `${t} isn't one rule: write each command as its own entry, like Bash(npm test:*).`;
-}
-
 type RuleLike = { kind: string; matchLabelId?: string | null; matchStateId?: string | null; targetRole?: string | null };
 type TeamLike = { labels: { id: string; name: string }[]; states: { id: string; name: string }[] };
 
@@ -55,21 +35,13 @@ export function roleLabel(role: string): string {
   return ROLE_LABELS[role] ?? (role ? role[0].toUpperCase() + role.slice(1) : role);
 }
 
-/** Gizai's default list, the one the run manager uses for an agent without its own (`DEFAULT_TOOLS` in
- * crates/gizai-core/src/seed.rs): commit their work, run the usual package managers and test runners, read files, the
- * read-only helpers agents use in pipes, and `sleep` to wait in the foreground between checks. The agent form starts a
- * new agent with it until its role's list (`roleTools`) has loaded. Edit per agent. */
-export const DEFAULT_TOOLS = ["Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git merge:*)", "Bash(npm:*)",
-  "Bash(npx:*)", "Bash(composer:*)", "Bash(php:*)", "Bash(./vendor/bin/*)", "Bash(cargo:*)", "Bash(pytest:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(rg:*)",
-  "Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(sort:*)", "Bash(uniq:*)", "Bash(cut:*)", "Bash(diff:*)", "Bash(grep:*)", "Bash(jq:*)",
-  "Bash(pwd:*)", "Bash(which:*)", "Bash(tree:*)", "Bash(sleep:*)"];
-
 /** How the agent form opens for a new agent from elsewhere (the Chat page's Team Lead, an empty place on the org chart). */
 export type AgentPreset = { name?: string; role?: string; chat?: boolean };
 
-/** No wake-up or heartbeat: the columns an agent is on decide when it works (GA-49). The Team Lead's board check stays. */
+/** No wake-up or heartbeat: the columns an agent is on decide when it works (GA-49). The Team Lead's board check stays.
+ *  HT-21: no permission mode and no allowed commands: Hersir has no tool rules of its own, your CLI's settings have them. */
 export type AgentDraft = { name: string; role: string; model: string; instructions: string;
-  permissionMode: string; tools: string; budget: string; chat: boolean; effort: string; maxRuns: string;
+  budget: string; chat: boolean; effort: string; maxRuns: string;
   /** The Team Lead's board check (with Chat on), every `boardMinutes` minutes. */
   boardCheck: boolean; boardMinutes: string;
   /** The id of the coding CLI it runs on. */
@@ -87,8 +59,8 @@ export type AgentDraft = { name: string; role: string; model: string; instructio
 export function draftFrom(m?: Member | null, preset?: AgentPreset): AgentDraft {
   return {
     name: m?.name ?? preset?.name ?? "", role: m?.roleKey ?? preset?.role ?? "frontend", model: m?.model ?? "",
-    instructions: m?.instructionsMd ?? "", permissionMode: m?.permissionMode ?? "acceptEdits",
-    tools: (m ? m.allowedTools : DEFAULT_TOOLS).join("\n"), budget: microsToDollars(m?.budgetUsdMicros), chat: m ? !!m.chatEnabled : !!preset?.chat,
+    instructions: m?.instructionsMd ?? "",
+    budget: microsToDollars(m?.budgetUsdMicros), chat: m ? !!m.chatEnabled : !!preset?.chat,
     effort: m?.effort ?? "", maxRuns: String(m?.maxRuns ?? 1), cli: m?.adapter || "claude_code",
     boardCheck: !!m?.boardCheckMinutes, boardMinutes: String(m?.boardCheckMinutes ?? 15),
     folders: (m?.folders ?? []).map((f) => ({ path: f.path, access: f.access })),
@@ -106,8 +78,8 @@ export function foldersFrom(list: AgentFolder[]): AgentFolder[] {
 export function inputFrom(d: AgentDraft): AgentInput {
   return {
     name: d.name, roleKey: d.role, model: d.model.trim() || null, instructionsMd: d.instructions.trim() ? d.instructions : null,
-    // No wake-up and no heartbeat: an old setting goes on save (it changed nothing since GA-49).
-    permissionMode: d.permissionMode, allowedTools: parseTools(d.tools),
+    // No wake-up and no heartbeat: an old setting goes on save (it changed nothing since GA-49). HT-21: no permission mode
+    // and no allowed commands either.
     budgetUsdMicros: dollarsToMicros(d.budget), adapter: d.cli || "claude_code", chatEnabled: d.chat, effort: d.effort || null,
     maxRuns: /^\d+$/.test(d.maxRuns.trim()) ? Number(d.maxRuns) : null,
     // The board check belongs to the agent with Chat on: off with Chat.

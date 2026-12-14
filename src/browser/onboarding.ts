@@ -29,8 +29,8 @@ const CODEX: Cli = { id: "", name: "Codex", kind: "codex", command: "/home/you/.
 
 type Col = TemplatePlan["columns"][number];
 const col = (name: string, kind: string, agents: string[] = [], next: string | null = null): Col => ({ name, kind, auto: agents.length > 0, next, agents });
-const agent = (name: string, role: string) => ({ name, fileName: name, role, cliName: "Claude Code", model: null, effort: null, permissionMode: "acceptEdits",
-  extraTools: [], missingServers: [], active: true });
+const agent = (name: string, role: string) => ({ name, fileName: name, role, cliName: "Claude Code", model: null, effort: null,
+  missingServers: [], active: true });
 const plan = (teamName: string, columns: Col[], agents: [string, string][]): TemplatePlan => ({
   teamName, columns, agents: agents.map(([n, r]) => agent(n, r)), labelsAdded: [], notes: [],
 });

@@ -6889,13 +6889,13 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
   };
   const agentsOf = (t: Team) => t.members.filter((m) => m.kind === "agent");
   /** A team's columns and agents, names aside: each column's name, kind, Auto, next column and its agents' roles; each agent's
-   *  role, model, effort, permission mode, allowed commands and cards at once. */
+   *  role, model, effort and cards at once (HT-21: no permission mode and no allowed commands). */
   const shape = (t: Team) => {
     const role = new Map(t.members.map((m) => [m.actorId, m.roleKey]));
     const name = new Map(t.states.map((s) => [s.id, s.name]));
     return {
       columns: boardOrder(t.states).map((s) => [s.name, s.category, !!s.auto, s.nextStateId ? name.get(s.nextStateId) ?? "?" : null, (s.agentIds ?? []).map((a) => role.get(a))]),
-      agents: agentsOf(t).map((m) => [m.roleKey, m.model ?? null, m.effort ?? null, m.permissionMode ?? null, [...m.allowedTools].sort(), m.maxRuns ?? 1])
+      agents: agentsOf(t).map((m) => [m.roleKey, m.model ?? null, m.effort ?? null, m.maxRuns ?? 1])
         .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
     };
   };
@@ -6960,9 +6960,9 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
   out.software = software;
   if (!madeSw.id || !swTeam) return fail("Software team made no team");
 
-  // 5. A template file: the open dialog asks for .json; the check shows its columns, agents, CLIs, modes, the extra commands
-  //    under their heading in the error banner's colours, missing servers, added labels and every note, with the paused line
-  //    above the agents. Create team makes it with its agents paused.
+  // 5. A template file: the open dialog asks for .json; the check shows its columns, agents, CLIs, missing servers, added
+  //    labels and every note (HT-21: no permission modes and no extra commands: a template's are left out, with a note), with
+  //    the paused line above the agents. Create team makes it with its agents paused.
   const good = `${dir}/Mobile team.gizai-team.json`;
   const filePlan = await previewTeamTemplate({ path: good });
   if (!(await openDrawer())) return fail("New team opened no drawer (file)");
@@ -6975,31 +6975,24 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
   const cards = [...document.querySelectorAll(".tt-agent")];
   const agentsOk = filePlan.agents.map((a, i) => {
     const c = cards[i];
-    const extra = c?.querySelector(".tt-extra");
     return {
       name: textOf(c?.querySelector(".h b")) === a.name,
       file_name: a.fileName === a.name || textsOf(".h .faint", c ?? document).includes(`${a.fileName} in the file`),
-      props: same(textsOf(".tt-props dd", c ?? document), [roleLabel(a.role), a.cliName, a.model ?? "The CLI's default", a.effort ?? "The CLI's default", a.permissionMode || "None"]),
-      extra: a.extraTools.length ? textOf(extra?.querySelector("h4")) === "Commands beyond its role's usual ones" && same(textsOf("li", extra ?? document), a.extraTools) : !extra,
+      props: same(textsOf(".tt-props dd", c ?? document), [roleLabel(a.role), a.cliName, a.model ?? "The CLI's default", a.effort ?? "The CLI's default"]),
+      // HT-21: no commands beyond a role's usual ones: a role has none
+      extra: !c?.querySelector(".tt-extra"),
       missing: same(textsOf(".tt-missing", c ?? document), a.missingServers.map((s) => `Uses MCP server ${s}: add it to your CLI, for example with claude mcp add.`)),
     };
   });
-  // the extra commands' block against an error banner in the same drawer
-  const banner = document.createElement("div");
-  banner.className = "error-banner";
-  q(".drawer-body", drawer() ?? document)?.appendChild(banner);
-  const colours = (el: Element | null | undefined) => { if (!el) return null; const s = getComputedStyle(el); return [s.color, s.backgroundColor, s.borderTopColor]; };
-  const extraColours = colours(q(".tt-extra")), bannerColours = colours(banner);
-  banner.remove();
   const file: Record<string, unknown> = {
     asked: openAsk?.cmd, filters: openAsk?.options.filters, multiple: openAsk?.options.multiple, directory: openAsk?.options.directory,
     shown: fileShown, picked: textOf(q(".tt-start.on .tt-note")), name: nameField()?.value, plan_name: filePlan.teamName,
     rows_match: same(rowsShown(), planRows(filePlan)), agents: agentsOk,
     paused_line: textOf(paused) === PAUSED_LINE, paused_above: !!paused && !!list && !!(paused.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING),
-    extra_colours: extraColours, banner_colours: bannerColours, labels: textOf(q(".tt-labels")), plan_labels: filePlan.labelsAdded,
+    labels: textOf(q(".tt-labels")), plan_labels: filePlan.labelsAdded,
     notes: textsOf(".tt-notes li"), plan_notes: filePlan.notes,
     // what the file brings, so the check above had something to show
-    plan_has: { extra: filePlan.agents.some((a) => a.extraTools.length > 0), missing: filePlan.agents.some((a) => a.missingServers.length > 0),
+    plan_has: { missing: filePlan.agents.some((a) => a.missingServers.length > 0),
       renamed: filePlan.agents.some((a) => a.fileName !== a.name), codex: filePlan.agents.some((a) => a.cliName === "Codex") || filePlan.notes.some((x) => x.includes("Codex")),
       notes: filePlan.notes.length, paused: filePlan.agents.every((a) => !a.active) },
   };

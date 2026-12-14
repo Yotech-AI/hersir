@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Plus, RefreshCw, X } from "lucide-react";
-import { addAgent, chatAgent, checkAgentFolders, claudeModels, getAgent, getTeam, listClis, listTeams, roleTemplate, roleTools, saveAgentCliTools, updateAgent } from "../api";
+import { addAgent, chatAgent, checkAgentFolders, claudeModels, getAgent, getTeam, listClis, listTeams, roleTemplate, saveAgentCliTools, updateAgent } from "../api";
 import { go } from "../router";
 import {
-  draftFrom, foldersFrom, inputFrom, isLeadDraft, notOneRule, oneRule, parseTools, ROLES, roleLabel, shareChoices, shareTarget, type AgentDraft,
+  draftFrom, foldersFrom, inputFrom, isLeadDraft, ROLES, roleLabel, shareChoices, shareTarget, type AgentDraft,
   type AgentPreset,
 } from "../lib/agents";
 import { agentFolder, LEAD } from "../lib/memory";
-import { CLAUDE_CODE, EFFORTS_BY_KIND, FOLDERS_NOTE, KIND_LABEL, kindOf, modeFor, PERMISSIONS, RISKY, usesAllowedTools } from "../lib/clis";
+import { CLAUDE_CODE, EFFORTS_BY_KIND, FOLDERS_NOTE, KIND_LABEL, kindOf } from "../lib/clis";
 import { cliToolsToSave, fitCliTools, sameCliTools } from "../lib/cliTools";
 import { modKey } from "../lib/keys";
 import { effortChoices, findModel, modelHint } from "../lib/models";
@@ -72,7 +72,7 @@ function FoldersField({ value, onChange, kind, lead }: { value: AgentFolder[]; o
   const put = (i: number, f: AgentFolder) => onChange(value.map((x, j) => (j === i ? f : x)));
   return (
     <Field label="Folders" wide hint={<>
-      Folders besides its card's worktree that its file tools may read, or read and change. They limit the file tools, not the commands it may run: an allowed command can still reach any folder.
+      Folders besides its card's worktree that its file tools may read, or read and change. They limit the file tools, not the commands it runs: a command can still reach any folder.
       {" "}Never /, your home folder, Hersir's data folder or folders with keys (~/.ssh, ~/.gnupg, ~/.config, …).
       {" "}{FOLDERS_NOTE[kind]}
       {lead && " In chat the Chief only reads them; read and change also lets it update that folder (update_checkout) after you say yes in the chat."}
@@ -125,9 +125,6 @@ function SharesField({ value, onChange, agentId, name, lead, agents }: {
   );
 }
 
-const TOOL_SUGGESTIONS = ["Bash(pnpm:*)", "Bash(yarn:*)", "Bash(go test:*)", "Bash(make test:*)", "Bash(python -m pytest:*)"];
-export const PERMISSION_HELP: Record<string, string> = PERMISSIONS.claude_code;
-
 /** Add an agent to a team (no `agent`) or edit one, in a wide drawer. */
 export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: string | null; agentId?: string; preset?: AgentPreset; onClose: () => void }) {
   const isNew = !agentId;
@@ -156,10 +153,8 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const edited = useRef(!isNew); // once the instructions are edited, a role change no longer replaces them
-  const toolsEdited = useRef(!isNew); // the same for the allowed commands
   const added = useRef<string | null>(null);
   const lastTemplate = useRef("");
-  const lastTools = useRef("");
   useEffect(() => {
     if (isNew) return;
     getAgent(agentId!).then((m) => { const dr = draftFrom(m); setInitial(dr); setD(dr); }).catch((e) => setErr(String(e)));
@@ -177,10 +172,6 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
     if (edited.current || role === undefined) return;
     roleTemplate(role || "agent").then((t) => { lastTemplate.current = t; setD((x) => (x ? { ...x, instructions: t } : x)); setInitial((x) => (x && isNew ? { ...x, instructions: t } : x)); }).catch(() => {});
   }, [role, isNew]);
-  useEffect(() => {
-    if (toolsEdited.current || role === undefined) return;
-    roleTools(role || "agent").then((list) => { const t = list.join("\n"); lastTools.current = t; setD((x) => (x ? { ...x, tools: t } : x)); setInitial((x) => (x && isNew ? { ...x, tools: t } : x)); }).catch(() => {});
-  }, [role, isNew]);
   // GA-328 (research 3.12): an agent is changed on its own computer; on another computer's workspace the form is read-only.
   // useWorkspace is a hook, so it comes before the early return below: an existing agent's first render returns there (GA-387).
   const ws = useWorkspace();
@@ -188,22 +179,18 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
   if (!d || !initial) return null;
   const set = <K extends keyof AgentDraft>(k: K, v: AgentDraft[K]) => {
     if (k === "instructions" && v !== lastTemplate.current) edited.current = true;
-    if (k === "tools" && v !== lastTools.current) toolsEdited.current = true;
     setD((x) => (x ? { ...x, [k]: v } : x));
   };
   const custom = !ROLES.includes(d.role);
   const cli = clis?.find((c) => c.id === d.cli);
   const cliName = cli?.name ?? KIND_LABEL[kind];
-  /** Moving to another CLI keeps what still fits it: the permission mode and effort of its kind, the model of the same kind. */
+  /** Moving to another CLI keeps what still fits it: the effort of its kind, the model of the same kind. */
   const pickCli = (id: string) => setD((x) => {
     if (!x) return x;
     const k = kindOf(id, clis);
-    return { ...x, cli: id, permissionMode: modeFor(k, x.permissionMode), effort: EFFORTS_BY_KIND[k].includes(x.effort) ? x.effort : "",
+    return { ...x, cli: id, effort: EFFORTS_BY_KIND[k].includes(x.effort) ? x.effort : "",
       model: k === kind ? x.model : "", chat: k === "claude_code" ? x.chat : false };
   });
-  const addTool = (t: string) => { const list = parseTools(d.tools); if (!list.includes(t)) set("tools", [...list, t].join("\n")); };
-  // GA-262: entries that aren't one rule, also saved before that was checked: saving refuses them and runs leave them out.
-  const notOne = parseTools(d.tools).filter((t) => !oneRule(t));
   const save = async () => {
     setBusy(true);
     try {
@@ -221,7 +208,7 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
     } catch (e) { setErr(String(e)); setBusy(false); }
   };
   return (
-    <Drawer wide title={isNew ? "Add agent" : `${initial.name} settings`} subtitle="Each agent runs its coding CLI headless in its own git worktree, with the instructions and permissions below."
+    <Drawer wide title={isNew ? "Add agent" : `${initial.name} settings`} subtitle="Each agent runs its coding CLI headless in its own git worktree, with the instructions below and your CLI's own settings."
       onClose={onClose} dirty={JSON.stringify(d) !== JSON.stringify(initial)} error={err} hint={`${modKey()}+Enter saves`}
       actions={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !d.name.trim() || !!host} onClick={save}>{isNew ? "Add agent" : "Save changes"}</button></>}>
       {host && <ChangeOnHost host={host} />}
@@ -303,22 +290,8 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
             warn={d.maxRuns.trim() !== "" && !(Number(d.maxRuns) >= 1 && Number(d.maxRuns) <= 10) ? "Pick a number from 1 to 10" : null}>
             <input id="a-runs" className="input" type="number" min={1} max={10} style={{ width: 90 }} value={d.maxRuns} onChange={(e) => set("maxRuns", e.target.value)} /></Field>
         </FormSection>
-        <FormSection title="Permissions" text={`What ${cliName} may do without asking. A background agent can't answer questions.`}>
-          {kind === "other" ? (
-            <Field label="Permission mode" wide><span>{cliName} runs with its own settings: Hersir passes it no permissions. Put the options it needs in its arguments (Settings → Coding CLIs).</span></Field>
-          ) : (
-            <Field label="Permission mode" htmlFor="a-perm" wide warn={RISKY.has(d.permissionMode) ? PERMISSIONS[kind][d.permissionMode] : null} hint={RISKY.has(d.permissionMode) ? null : PERMISSIONS[kind][d.permissionMode]}>
-              <select id="a-perm" className="select" value={d.permissionMode} onChange={(e) => set("permissionMode", e.target.value)}>
-                {Object.keys(PERMISSIONS[kind]).map((m) => <option key={m} value={m}>{m}</option>)}
-                {!(d.permissionMode in PERMISSIONS[kind]) && <option value={d.permissionMode}>{d.permissionMode || "(none)"} (not offered)</option>}
-              </select></Field>
-          )}
-          {/* On a CLI that takes no allowed commands, shown only to fix an entry that would stop saving. */}
-          {(usesAllowedTools(kind) || notOne.length > 0) && (
-            <Field label="Allowed commands" htmlFor="a-tools" wide warn={notOne.length > 0 ? notOne.map(notOneRule).join(" ") : null} hint={kind === "gemini" ? "One per line, like Bash(npm test:*). Gemini gets each Bash(…) line as a shell command it may run; everything else is refused in auto_edit mode." : "One per line. Everything else is refused in acceptEdits mode."}>
-              <textarea id="a-tools" className="textarea mono" rows={6} value={d.tools} onChange={(e) => set("tools", e.target.value)} />
-              <div className="tool-sugg">{TOOL_SUGGESTIONS.filter((t) => !parseTools(d.tools).includes(t)).map((t) => <button key={t} type="button" className="label-pill" onClick={() => addTool(t)}>+ {t}</button>)}</div></Field>
-          )}
+        {/* HT-21: no permission mode and no allowed commands: Hersir has no tool rules of its own, your CLI's settings have them */}
+        <FormSection title="Permissions" text={`Its folders and monthly budget. What it may run is set in ${cliName}'s own settings.`}>
           <FoldersField value={d.folders} onChange={(v) => set("folders", v)} kind={kind} lead={d.chat} />
           {/* GA-418, HT-20: the Chief's one setting for tools from outside Hersir, here since the Tools section went */}
           {d.chat && (
