@@ -69,9 +69,8 @@ describe("the dot on the board's cards (HT-74)", () => {
     expect(t).toMatch(/^<div class="top"><span class="id">HT-4<\/span><\/div>$/);
   });
 
-  it("keeps the rest of the top line as it was: On hold, Chief, the priority and the agent's letters after the dot", () => {
+  it("keeps the rest of the top line as it was: On hold, the priority and the agent's letters after the dot", () => {
     expect(top(card(html, "HT-2"))).toContain(`${held("CSV or JSON?")}<span class="badge needs">On hold</span>`);
-    expect(top(card(html, "HT-6"))).toContain(`${held("Which database?")}<span class="badge live" title="Its question is with the Chief">Chief</span>`);
     const full = top(card(html, "HT-7"));
     expect(full).toMatch(/^<div class="top"><span class="id dotted">HT-7<\/span><span class="work-dot hold"[^>]*><\/span><span class="badge needs">On hold<\/span><span class="pri urgent"/);
   });
@@ -80,8 +79,13 @@ describe("the dot on the board's cards (HT-74)", () => {
     for (const id of ["HT-1", "HT-2", "HT-3", "HT-4"]) expect(card(html, id)).not.toContain("pulse");
   });
 
-  it("is one dot per card that has one: 6 of the 7", () => {
-    expect(dots(html)).toBe(6);
+  // GA-70 (BoardLeadBadge.test.tsx): a held card whose question is with the Chief doesn't need you yet, so it has the teal
+  // Chief badge and no On hold; the orange (--needs, only for "needs you") dot mustn't say otherwise
+  it("is no orange On hold dot on a held card whose question is with the Chief, which keeps its Chief badge", () => {
+    const t = top(card(html, "HT-6"));
+    expect(t).toContain('<span class="badge live" title="Its question is with the Chief">Chief</span>');
+    expect(t).not.toContain("work-dot hold");
+    expect(t).not.toContain("On hold");
   });
 });
 
@@ -125,6 +129,11 @@ describe("the dot in the List view's rows (HT-74)", () => {
     expect(row("t4")).toContain('<span class="id">HT-4</span>');
     expect(dots(row("t4"))).toBe(0);
     expect(row("t5")).toContain(`<span class="id">HT-5${held("needs decision")}</span>`);
+  });
+
+  it("is no orange On hold dot on a row whose question is with the Chief (GA-70)", () => {
+    expect(row("t6")).not.toContain("work-dot hold");
+    expect(row("t6")).not.toContain("On hold:");
   });
 
   it("keeps each row's seven cells: status, id, title, labels, assignee, badge and date", () => {
