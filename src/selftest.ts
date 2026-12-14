@@ -2037,15 +2037,24 @@ async function appearanceKeptProbe() {
 }
 
 // ---------- GA-68: the Memory page ----------
-/** GA-68 on the demo data (no agents, no notes), route memory/shared: the sidebar's Memory has Shared notes (0) and Set up
- *  the Chief; the page says what memory is, and its tree has only the shared folders. Set up the Chief opens the
- *  agent form on the Team page with the Chief's name (GA-254). */
+/** The sidebar's foot rows (HT-41, HT-67): "<text>:<href>", with ":on" while marked. */
+const footRows = () => [...document.querySelectorAll(".side .side-foot-rows .nav-item")]
+  .map((e) => `${textOf(e)}:${e.getAttribute("href") ?? ""}${e.classList.contains("on") ? ":on" : ""}`);
+/** The Memory page's Folder (HT-67), in its top bar. */
+const memFolder = () => q<HTMLSelectElement>('.topbar select[aria-label="Folder"]');
+const memFolderOptions = () => [...(memFolder()?.options ?? [])].map((o) => `${o.value}:${o.text}`);
+
+/** GA-68 on the demo data (no agents, no notes), route memory/shared: the page says what memory is, and its tree has only
+ *  the shared folders. HT-67: the sidebar has no Memory section (and so no Set up the Chief: Chat has its own); its foot
+ *  reads Usage, Memory, Users, Settings, Memory marked; the top bar's Folder has All notes and Shared, Shared selected.
+ *  From the board the foot's Memory opens #/memory, every note, in the window itself (no Settings window), marked there. */
 export async function memoryEmptyProbe() {
-  const items = () => [...document.querySelectorAll('.side .nav-section[aria-label="Memory"] .nav-item')]
-    .map((e) => `${e.tagName.toLowerCase()}:${textOf(e)}:${e.getAttribute("href") ?? ""}`);
-  await waitFor(() => (items().length === 2 ? true : null), 6000);
-  const nav = items();
-  const navOk = JSON.stringify(nav) === JSON.stringify(["a:Shared notes0:#/memory/shared", "button:Set up the Chief:"]);
+  await waitFor(() => (footRows().length === 4 && memFolder() ? true : null), 6000);
+  const nav = footRows();
+  const navOk = JSON.stringify(nav) === JSON.stringify(["Usage:#/usage", "Memory:#/memory:on", "Users:#/users", "Settings:#/settings"])
+    && !q('.side .nav-section[aria-label="Memory"]') && !q('.side .nav-section a[href^="#/memory"]');
+  const folder = { options: memFolderOptions(), value: memFolder()?.value ?? null };
+  const folderOk = JSON.stringify(folder.options) === JSON.stringify([":All notes", "shared:Shared"]) && folder.value === "shared";
   const empty = await waitFor(() => q(".mem-empty"), 5000);
   const emptyText = textOf(empty);
   const emptyOk = textOf(empty?.querySelector("b")) === "No notes yet" && emptyText.includes("Memory is what the Chief and the agents keep for later")
@@ -2053,9 +2062,16 @@ export async function memoryEmptyProbe() {
   const top = [...document.querySelectorAll(".mem-tree > [role=treeitem]")].map((e) => e.getAttribute("aria-label"));
   const topOk = JSON.stringify(top) === JSON.stringify(["Clients", "Decisions", "Dependencies", "Deployments", "Lessons", "Projects", "Standards", "Workflows"]);
   const crumbs = textOf(q(".topbar .crumbs"));
-  [...document.querySelectorAll<HTMLButtonElement>('.side .nav-section[aria-label="Memory"] button.nav-item')][0]?.click();
-  const setUp = !!(await waitFor(() => (location.hash === "#/team" && q<HTMLInputElement>(".drawer #a-name")?.value === "Chief" ? true : null), 5000));
-  return { ok: navOk && emptyOk && topOk && crumbs === "Memory/Shared notes" && setUp, nav_ok: navOk, nav, empty_ok: emptyOk, top_ok: topOk, top, crumbs, set_up: setUp };
+  // From another page: the foot's Memory opens every note in this window, and is marked there (not on the board)
+  location.hash = "#/board";
+  const onBoard = !!(await waitFor(() => (location.hash === "#/board" && !memFolder() && !footRows().some((r) => r.endsWith(":on")) ? true : null), 5000));
+  q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
+  const opened = !!(await waitFor(() => (location.hash === "#/memory" && memFolder()?.value === "" && footRows()[1] === "Memory:#/memory:on" ? true : null), 5000));
+  const noWindow = !q(".sw");
+  const allCrumbs = textOf(q(".topbar .crumbs"));
+  return { ok: navOk && folderOk && emptyOk && topOk && crumbs === "Memory/Shared notes" && onBoard && opened && noWindow && allCrumbs === "Memory/All notes",
+    nav_ok: navOk, nav, folder_ok: folderOk, folder, empty_ok: emptyOk, top_ok: topOk, top, crumbs, on_board: onBoard, opened, no_window: noWindow,
+    all_crumbs: allCrumbs, hash: location.hash };
 }
 
 const MEMORY_PREFS = ["gizai.memory.mode", "gizai.memory.open", "gizai.memory.closed", "gizai.memory.panel", "gizai.memory.folders"];
@@ -2089,9 +2105,11 @@ async function stripTip(b: HTMLElement | null): Promise<string> {
   return gone ? out : `${out}|stays`;
 }
 
-/** GA-68, against prep_memory's notes, starting on Decisions/Use SQLite (`noteId`); `agentId`: the Backend Agent. The
- *  sidebar's Memory lists the Team Lead first with every note, then the Backend Agent with its own folder's two (its Notes
- *  and, since GA-172, its note for project KADE, Agents/Backend Agent/KADE) and Backend Agent 2 with its one. The note
+/** GA-68, against prep_memory's notes, starting on Decisions/Use SQLite (`noteId`); `agentId`: the Backend Agent. HT-67:
+ *  the sidebar has no Memory section (Docs, right under Agents, is the list's last); its foot reads Usage, Memory, Users,
+ *  Settings, Memory marked, and the top bar's Folder lists All notes (selected), Shared, the Backend Agent and Backend
+ *  Agent 2, not the Chief. The Backend Agent's folder is opened from Folder (its own two notes: its Notes and, since
+ *  GA-172, its note for project KADE, Agents/Backend Agent/KADE), every note from the foot's Memory, Shared from Folder. The note
  *  reads with its links: Deploy steps and an alias to its #Rollback heading, Backup plan dashed (no such note), Release
  *  checklist embedded, KADE-1 a card chip; the panel has its outgoing links (Backup plan with Make it), outline, properties
  *  and tags. Resting on a link previews the note, which closes when the mouse leaves the link and stays when it moves
@@ -2110,19 +2128,19 @@ export async function memoryProbe(noteId: string, agentId: string) {
   const prefs = Object.fromEntries(MEMORY_PREFS.map((k) => [k, localStorage.getItem(k)]));
   const out: Record<string, unknown> = {};
   try {
-    // The sidebar: the Team Lead first (every note, 8), then the Backend Agent (its own folder: Notes and KADE, 2) and
-    // Backend Agent 2 (its Notes, 1).
-    const nav = () => [...document.querySelectorAll('.side .nav-section[aria-label="Memory"] .nav-item')]
-      .map((e) => ({ name: textOf(e.querySelector("span")), count: textOf(e.querySelector(".count")), href: e.getAttribute("href") }));
-    await waitFor(() => (nav().length === 3 && nav()[0]?.count === "8" ? true : null), 6000);
-    out.nav = nav();
-    const navOk = JSON.stringify(nav().map((n, i) => (i === 2 ? { ...n, href: "" } : n))) === JSON.stringify([
-      { name: "Chief", count: "8", href: "#/memory" }, { name: "Backend Agent", count: "2", href: `#/memory/agent/${agentId}` },
-      { name: "Backend Agent 2", count: "1", href: "" }]) && (nav()[2]?.href ?? "").startsWith("#/memory/agent/");
-    // right above Memory the Docs section, and right above that Agents
-    const docsNav = q('.side .nav-section[aria-label="Memory"]')?.previousElementSibling;
-    const navLabels = [docsNav?.previousElementSibling, docsNav].map((e) => textOf(e?.querySelector(".nav-label")));
-    out.above_memory = navLabels;
+    // HT-67: no Memory section in the sidebar; its foot reads Usage, Memory, Users, Settings, Memory marked on this note's
+    // page; the top bar's Folder: All notes (this page's, selected), Shared, then the Backend Agent and Backend Agent 2.
+    await waitFor(() => (footRows().length === 4 && memFolderOptions().length === 4 ? true : null), 6000);
+    out.nav = footRows();
+    out.folder = { options: memFolderOptions(), value: memFolder()?.value ?? null };
+    const folderNames = memFolderOptions().map((o) => o.slice(o.indexOf(":") + 1));
+    const navOk = JSON.stringify(footRows()) === JSON.stringify(["Usage:#/usage", "Memory:#/memory:on", "Users:#/users", "Settings:#/settings"])
+      && !q('.side .nav-section[aria-label="Memory"]') && !q('.side .nav-section a[href^="#/memory"]')
+      && JSON.stringify(folderNames) === JSON.stringify(["All notes", "Shared", "Backend Agent", "Backend Agent 2"])
+      && memFolderOptions()[2] === `${agentId}:Backend Agent` && memFolder()?.value === "";
+    // the list's last sections: Agents, then Docs right under it
+    const navLabels = [...document.querySelectorAll(".side .nav-section")].slice(-2).map((e) => textOf(e.querySelector(".nav-label")));
+    out.last_sections = navLabels;
     const agentsFirst = JSON.stringify(navLabels) === JSON.stringify(["Agents", "Docs"]);
 
     // Read, with the panel and its sections open (a shot may have left them otherwise).
@@ -2325,13 +2343,19 @@ export async function memoryProbe(noteId: string, agentId: string) {
     // An agent's page: only its folder, its Notes and (GA-172) its note for project KADE; Recently changed says it wrote
     // the KADE note in a run on KADE-1.
     const sorted = (a: string[]) => [...a].sort();
-    location.hash = `#/memory/agent/${encodeURIComponent(agentId)}`;
-    await waitFor(() => (treeNotes().length >= 2 && textsOf(".mem-change").length >= 2 ? true : null), 5000);
+    // HT-67: from the card, the foot's Memory opens every note; there Folder opens the agent's folder
+    q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
+    out.foot_opened = !!(await waitFor(() => (location.hash === "#/memory" && memFolder()?.value === "" ? true : null), 5000));
+    const toAgent = memFolder();
+    if (toAgent) pickOption(toAgent, agentId);
+    await waitFor(() => (location.hash === `#/memory/agent/${encodeURIComponent(agentId)}` && treeNotes().length >= 2 && textsOf(".mem-change").length >= 2 ? true : null), 5000);
+    out.agent_hash = location.hash;
     out.agent_tree = treeNotes();
     out.agent_recent = textsOf(".mem-change");
     const agentOk = JSON.stringify(sorted(out.agent_tree as string[])) === JSON.stringify(["Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes"])
       && (out.agent_recent as string[]).length === 2 && (out.agent_recent as string[]).some((t) => t.startsWith("KADEAgents/Backend AgentBackend Agent in a run on KADE-1"))
-      && !!q(`.side .nav-section[aria-label="Memory"] a.nav-item.on[href="#/memory/agent/${agentId}"]`);
+      && out.foot_opened === true && out.agent_hash === `#/memory/agent/${encodeURIComponent(agentId)}` && memFolder()?.value === agentId
+      && textOf(q(".topbar .crumbs")) === "Memory/Backend Agent" && footRows()[1] === "Memory:#/memory:on";
     // its search keeps to its folder too: Backend Agent 2's notes say "learned" as well
     const agentSearch = q<HTMLInputElement>('input[aria-label="Search notes"]');
     if (agentSearch) typeInto(agentSearch, "learned");
@@ -2342,7 +2366,8 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const agentSearchOk = JSON.stringify(sorted(out.agent_search as string[])) === JSON.stringify(["Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes"])
       && out.agent_search_count === "2 notes";
     if (agentSearch) typeInto(agentSearch, "");
-    location.hash = "#/memory";
+    // the foot's Memory, from the agent's folder: every note again
+    q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
     await waitFor(() => (location.hash === "#/memory" && !q(".mem-note-bar") && textsOf(".mem-change").length === 9 ? true : null), 5000);
     const everyone = textsOf(".mem-change").length;
     buttonByText(q(".mem-recent") ?? document, "Agents")?.click();
@@ -2372,7 +2397,9 @@ export async function memoryProbe(noteId: string, agentId: string) {
       && ["Decisions/Use SQLite", "Chief/Notes", "Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes", "Agents/Backend Agent 2/Notes"].every((p) => leadData.hits.includes(p));
     const typed = q<HTMLInputElement>('input[aria-label="Search notes"]');
     if (typed) typeInto(typed, "");
-    location.hash = "#/memory/shared";
+    // Shared, from Folder
+    const toShared = memFolder();
+    if (toShared) pickOption(toShared, "shared");
     await waitFor(() => (location.hash === "#/memory/shared" && textOf(q(".topbar .crumbs")) === "Memory/Shared notes" && q('input[aria-label="Search notes"]') ? true : null), 5000);
     await sleep(300);
     const sharedData = await searchFor("data", () => hitPaths().includes("Decisions/Use SQLite"));
