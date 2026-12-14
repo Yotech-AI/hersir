@@ -1,11 +1,14 @@
-// GA-83: the chat composer is one box, like Claude's. HT-40 (Figma hersir-slim, frame 01 15:162) made it one row: + on the
-// left (36 square, no line), the text in the middle (one line high when empty, growing to 200px), and a round Send (36, the
-// accent) on the right; Stop and Queue take Send's place while the Team Lead answers. Files you add sit above that row, in
-// the box. Under the box a quiet row (28 high, 6 under it, 12, --text-3): the Enter, Shift Enter and @ tips on the left,
-// Runs on on the right. Runs on is as wide as the picked CLI's name (a hidden copy of it sizes the select), and a click in
-// the box around the text, or on the tips under it, puts the cursor in it. Rendered to HTML on the server; Composer and
-// RunsOn are taken from the elements ChatThread returns when called as a function with plain stand-ins for React's hooks,
-// then rendered with the props each case needs.
+// GA-83: the chat composer is one box, like Claude's. HT-40 (Figma hersir-slim, frame 01 15:162) made it one row, which the
+// board's box and a Coordinator's keep: + on the left (36 square, no line), the text in the middle (one line high when
+// empty, growing to 200px), and a round Send (36, the accent) on the right. HT-53 made the chat's own box taller while empty,
+// like Claude's: files you add at the top, then the text across the box (two lines of room when empty, from the text's line
+// height, so about 112 high at the chat's 16px), and at the box's foot a row with + on the left and Send on the right; Stop
+// and Queue take Send's place while the Team Lead answers. The chat's box has a class of its own (composer-tall), so the
+// shared rules stay the board's and a Coordinator's. Under the box a quiet row (28 high, 6 under it, 12, --text-3): the
+// Enter, Shift Enter and @ tips on the left, Runs on on the right. Runs on is as wide as the picked CLI's name (a hidden copy
+// of it sizes the select), and a click in the box around the text, or on the tips under it, puts the cursor in it. Rendered
+// to HTML on the server; Composer and RunsOn are taken from the elements ChatThread returns when called as a function with
+// plain stand-ins for React's hooks, then rendered with the props each case needs.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DependencyList, EffectCallback, ReactElement } from "react";
@@ -109,22 +112,31 @@ function closeOf(html: string, start: number): number {
   return -1;
 }
 
-describe("the composer is one box with one row, and a quiet row under it (GA-83, HT-40)", () => {
+describe("the chat's composer is one tall box, with the text across it and a row with + and Send at its foot, and a quiet row under it (GA-83, HT-53)", () => {
   const page = renderToStaticMarkup(<ChatThread threadId="c1" agent={lead()} />);
-  const box = at(page, '<div class="composer-box"');
+  const box = at(page, '<div class="composer-box composer-tall"');
   const boxEnd = closeOf(page, box);
-  const input = at(page, '<div class="composer-input"', box);
+  const input = at(page, '<div class="composer-input composer-actions"', box);
 
-  it("is one row in the box: + on the left, the text with its placeholder, then a round Send", () => {
+  it("has the text first in the box, across it, then a row at the box's foot: + on the left and a round Send on the right", () => {
     expect(box).toBeGreaterThan(-1);
-    expect(input).toBeGreaterThan(box);
+    // the text is the box's first child (no files added), not in the row
+    expect(page.slice(box)).toMatch(/^<div class="composer-box composer-tall"><div class="md-editor composer-editor">/);
+    const editor = at(page, 'class="md-editor composer-editor"', box);
+    expect(input).toBeGreaterThanOrEqual(closeOf(page, tagOf(page, 'class="md-editor composer-editor"', box)));
     expect(input).toBeLessThan(boxEnd);
     const inputEnd = closeOf(page, input);
-    const order = ['aria-label="Add files or link an item"', 'class="md-editor composer-editor"', 'aria-label="Send"'].map((n) => at(page, n, input));
+    // the row is the box's last child
+    expect(page.slice(inputEnd, boxEnd)).toBe("</div>");
+    expect(inside(page, input, editor)).toBe(false);
+    const order = ['aria-label="Add files or link an item"', 'aria-label="Send"'].map((n) => at(page, n, input));
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     for (const p of order) { expect(p).toBeGreaterThan(input); expect(p).toBeLessThan(inputEnd); }
     expect(page).toMatch(/<button type="button" class="btn ghost icon-only composer-plus" aria-label="Add files or link an item"/);
     expect(page).toMatch(/<button class="btn primary icon-only composer-send" disabled="" aria-label="Send" title="Send \(Enter\)">/);
+    // the chat's box has a class of its own: the shared one-row box (the board's, a Coordinator's) isn't in it
+    expect(page).not.toContain('<div class="composer-box"');
+    expect(page).not.toContain('<div class="composer-input">');
     // no tips, Runs on or other row inside the box
     expect(page.slice(box, boxEnd)).not.toContain("composer-hint");
     expect(page.slice(box, boxEnd)).not.toContain('aria-label="Runs on"');
@@ -150,13 +162,14 @@ describe("the composer is one box with one row, and a quiet row under it (GA-83,
     expect(text(hint.slice(0, at(hint, 'class="runs-on"')))).toMatch(/^Enter sends Shift Enter new line @ links a task, project, client or agent/);
   });
 
-  it("shows files you added as removable chips in the box, above its row", () => {
+  it("shows files you added as removable chips at the top of the box, above the text and its row", () => {
     const html = composer({ files: ["/home/you/invoice 2026.pdf"] });
-    const start = at(html, '<div class="composer-box"');
+    const start = at(html, '<div class="composer-box composer-tall"');
     const chips = at(html, '<ul class="files compact"');
     expect(chips).toBeGreaterThan(start);
-    expect(chips).toBeLessThan(at(html, '<div class="composer-input"'));
+    expect(chips).toBeLessThan(at(html, '<div class="composer-input composer-actions"'));
     expect(chips).toBeLessThan(at(html, "composer-editor"));
+    expect(at(html, "composer-editor")).toBeLessThan(at(html, '<div class="composer-input composer-actions"'));
     expect(inside(html, start, chips)).toBe(true);
     expect(html).toContain('aria-label="Remove invoice 2026.pdf"');
   });
@@ -172,10 +185,11 @@ describe("the composer is one box with one row, and a quiet row under it (GA-83,
   it("while the Team Lead answers: Enter queues, Stop and Queue take Send's place in the box's row, only Stop without text", () => {
     const typed = composerTyped("and one more thing", { working: true });
     expect(text(typed.slice(tagOf(typed, 'class="composer-hint"')))).toMatch(/^Enter queues Shift Enter new line/);
-    const row = at(typed, '<div class="composer-input"');
+    const row = at(typed, '<div class="composer-input composer-actions"');
     const rowEnd = closeOf(typed, row);
+    expect(at(typed, "composer-editor")).toBeLessThan(row);
     const stop = at(typed, 'class="btn stop-btn"');
-    expect(stop).toBeGreaterThan(at(typed, "composer-editor", row));
+    expect(stop).toBeGreaterThan(at(typed, 'aria-label="Add files or link an item"', row));
     expect(stop).toBeLessThan(rowEnd);
     const queue = at(typed, 'aria-label="Queue"');
     expect(queue).toBeGreaterThan(stop);
@@ -190,7 +204,7 @@ describe("the composer is one box with one row, and a quiet row under it (GA-83,
 
   it("is off while the Team Lead is paused: the box, + and Send", () => {
     const html = renderToStaticMarkup(<ChatThread threadId="c1" agent={lead("paused")} />);
-    expect(html).toContain('class="composer-box disabled"');
+    expect(html).toContain('class="composer-box composer-tall disabled"');
     expect(html).toMatch(/class="btn ghost icon-only composer-plus" disabled=""/);
     expect(html).toMatch(/<button class="btn primary icon-only composer-send" disabled="" aria-label="Send"/);
     expect(html).toContain('class="md-editor composer-editor disabled"');
@@ -250,6 +264,9 @@ describe("a click in the box around the text, or on the tips under it (GA-83, HT
     expect(press([])).toEqual({ focused: true, prevented: true });
     expect(press([], {}, "composer-foot")).toEqual({ focused: true, prevented: true });
   });
+  it("in the room between + and Send, in the row at the box's foot (HT-53), puts the cursor in the text too", () => {
+    expect(press([".composer-input", ".composer-actions"])).toEqual({ focused: true, prevented: true });
+  });
   it("on a control (+, Send, Stop, Runs on, a file's Remove, the + menu) or in the text itself does nothing more", () => {
     for (const within of [["button"], ["select"], ["label"], ["a"], [".md-editor"], [".pop"]]) expect(press(within)).toEqual({ focused: false, prevented: false });
     // Runs on, in the row under the box
@@ -276,8 +293,8 @@ function rule(selector: string): Map<string, string> {
 }
 const px = (v: string) => v.split(/\s+/).map((p) => parseFloat(p));
 
-describe("the composer's styles (GA-83, HT-40)", () => {
-  it("make the empty text box one line high; it grows to 200px, then scrolls", () => {
+describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
+  it("make the shared box's empty text (the board's, a Coordinator's) one line high; it grows to 200px, then scrolls", () => {
     const content = rule(".composer-editor .cm-content");
     expect(parseFloat(content.get("min-height") ?? "")).toBeCloseTo(parseFloat(content.get("line-height") ?? ""), 5);
     expect(content.get("min-height")).toMatch(/em$/);
@@ -285,7 +302,7 @@ describe("the composer's styles (GA-83, HT-40)", () => {
     expect(rule(".composer-editor .cm-scroller").get("overflow-y")).toBe("auto");
   });
 
-  it("make the box 54 high for one line: a 1px --line-2, padding 8, and a row as high as + and Send (36), radius 20 on --raised", () => {
+  it("make the shared box (the board's, a Coordinator's) 54 high for one line: a 1px --line-2, padding 8, and a row as high as + and Send (36), radius 20 on --raised", () => {
     const box = rule(".composer-box");
     expect(box.get("border")).toBe("1px solid var(--line-2)");
     expect(box.get("border-radius")).toBe("20px");
@@ -307,6 +324,59 @@ describe("the composer's styles (GA-83, HT-40)", () => {
     expect(row.get("align-items")).toBe("flex-end");
     // the box keeps today's focus ring
     expect(rule(".composer-box:focus-within").get("box-shadow")).toBe("0 0 0 3px var(--accent-soft)");
+  });
+
+  // HT-53: the chat's own box (composer-tall), taller while empty like Claude's.
+  it("make the chat's empty box about 112 high at 16px: two lines of room for the text, from its line height, above the row with + and Send", () => {
+    const tall = rule(".composer-tall .composer-editor .cm-content");
+    const m = /^calc\(([\d.]+)em \+ ([\d.]+)px\)$/.exec(tall.get("min-height") ?? "");
+    expect(m).not.toBeNull();
+    const [em, extra] = [parseFloat(m![1]!), parseFloat(m![2]!)];
+    const [padTop, , padBottom] = px(tall.get("padding") ?? "");
+    const lineEm = parseFloat(rule(".composer-editor .cm-content").get("line-height") ?? "");
+    const gap = parseFloat(rule(".composer-box.composer-tall").get("gap") ?? "");
+    const shared = rule(".composer-box");
+    const pad = parseFloat(shared.get("padding") ?? "");
+    const button = parseFloat(rule(".composer-input .btn.composer-send").get("height") ?? "");
+    /** The empty box's height at a chat text size: its border and padding, the text's room (CodeMirror's content is border-box,
+     *  so its min-height holds its padding), the gap and the row of 36px buttons. */
+    const emptyBox = (fs: number) => 1 + pad + (em * fs + extra) + gap + button + pad + 1;
+    // two lines of room for the text when empty: the min-height without its padding is two of its lines
+    for (const fs of [14, 16, 20]) expect(em * fs + extra - padTop! - (padBottom ?? 0)).toBeCloseTo(2 * lineEm * fs, 5);
+    // at the default 16px: 1 + 8 + 54 + 4 + 36 + 8 + 1 = 112, between 100 and 125
+    expect(emptyBox(16)).toBe(112);
+    expect(emptyBox(16)).toBeGreaterThanOrEqual(100);
+    expect(emptyBox(16)).toBeLessThanOrEqual(125);
+    // it follows the chat text size (Settings → Appearance): em, not px
+    expect(emptyBox(20)).toBeGreaterThan(emptyBox(16));
+    // the placeholder on the first line at the top left: little room above the text, and none on its left beyond the padding
+    expect(padTop).toBeLessThanOrEqual(8);
+    // the text grows to 200px and then scrolls, as the shared box's
+    expect(rule(".composer-editor .cm-editor").get("max-height")).toBe("200px");
+    expect(rule(".composer-editor .cm-scroller").get("overflow-y")).toBe("auto");
+  });
+
+  it("keep the chat's text its own height, never scrolling sideways (WebKit's odd space at the top), and the row's + left and Send right", () => {
+    expect(rule(".composer-tall > .composer-editor").get("flex")).toBe("none");
+    // a sideways scrollbar in the editor's first layout left the box 10px taller in WebKit (HT-53's odd space)
+    expect(rule(".composer-tall .composer-editor .cm-scroller").get("overflow-x")).toBe("hidden");
+    const row = rule(".composer-tall > .composer-actions");
+    expect(row.get("align-items")).toBe("center");
+    // the item after +'s menu (Send, or Stop then Queue) goes to the right
+    expect(rule(".composer-tall > .composer-actions > .pop-wrap + *").get("margin-left")).toBe("auto");
+    // the shared row is still a flex row, so the row at the foot is too
+    expect(rule(".composer-input").get("display")).toBe("flex");
+  });
+
+  it("give only the chat's box the tall rules: every rule for it names composer-tall, and the shared rules are as HT-40 left them", () => {
+    const selectors = [...componentsCss.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(^|\})\s*([^{}]+)\{/g)].map((m) => (m[2] ?? "").trim());
+    const tallRules = selectors.filter((sel) => sel.includes("composer-tall"));
+    expect(tallRules.length).toBeGreaterThanOrEqual(5);
+    for (const sel of tallRules) for (const part of sel.split(",")) expect(part.trim()).toMatch(/^(\.composer-box)?\.composer-tall\b/);
+    expect(rule(".composer-input > .composer-editor").get("flex")).toBe("1");
+    expect(rule(".composer-input > .composer-editor").get("padding")).toBe("6px 0");
+    expect(rule(".composer-editor .cm-content").get("min-height")).toBe("1.5em");
+    expect(rule(".composer-box").get("gap")).toBe("8px");
   });
 
   it("make + a 36 square with no line, its icon in --text-2, and Send 36 round in the accent with the icon in --on-accent", () => {

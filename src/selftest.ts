@@ -712,6 +712,10 @@ export async function chatProbe(listTitles: () => Promise<string[]>) {
   // GA-41: the text box is a Markdown editor without a toolbar.
   const box = await waitFor(composer, 4000);
   if (!box) return { ok: false, error: "no composer", name, chatOn, onTeam, agentPage };
+  // HT-53: the empty box's height as the chat first shows, and a second later (Jefsev's odd space: taller at one open)
+  const opened = { first: tallBoxHeight(), later: NaN };
+  await sleep(1000);
+  opened.later = tallBoxHeight();
   typeIn(box, "create task Chat probe task in KADE");
   await sleep(50);
   enter(box);
@@ -726,7 +730,7 @@ export async function chatProbe(listTitles: () => Promise<string[]>) {
   const main = await mainChat();
   const listed = (await listChatThreads()).map((t) => t.id).join() === main.id && (await chatMessages(main.id)).some((m) => m.role === "user");
   const first = onTeam && name === "Chief" && chatOn && agentPage && !!card && reply && made && thread && listed;
-  const layout = await composerLayoutProbe();
+  const layout = await composerLayoutProbe(opened);
   const runsOn = await runsOnAndQueueProbe();
   const linksAndFiles = await chatPickerAndFilesProbe();
   const ok = first && layout.ok && runsOn.ok && linksAndFiles.ok;
@@ -744,22 +748,30 @@ function textWidth(el: Element, text: string) {
   return ctx.measureText(text).width;
 }
 
-/** GA-83, HT-40 (Figma hersir-slim, frame 01), in a chat that has answered once, in the 1280x720 window: the composer is one
- * rounded box (radius 20), 760 wide and 54 high while empty, with one row in it: + (36 square) 9 px in from its left edge,
- * the text (one line high when empty) in the middle of the row, and a round Send (36) 9 px in from its right edge. Under the
- * box, 6 px below it, a quiet 28 px row: the three tips on one line on the left, Runs on as wide as the picked CLI's name
- * (not its longest option) on the right. A press on the tips or the box's edge puts the cursor in the text. */
-async function composerLayoutProbe() {
+/** HT-53: the chat's own box (composer-tall), as tall as it is now. */
+const tallBoxHeight = () => document.querySelector(".composer-box.composer-tall")?.getBoundingClientRect().height ?? NaN;
+
+/** GA-83, HT-53 (like Claude's), in a chat that has answered once, in the 1280x720 window: the composer is one rounded box
+ * (radius 20), 760 wide and, while empty, 100 to 125 high: two lines of room for the text, from its line height (112 at the
+ * chat's 16px). The text spans the box, its first line (the placeholder) near the box's top left, and under it, at the box's
+ * foot, one row: + (36 square) 9 px in from its left edge and a round Send (36) 9 px in from its right edge, both 9 px up
+ * from its bottom. Under the box, 6 px below it, a quiet 28 px row: the three tips on one line on the left, Runs on as wide
+ * as the picked CLI's name (not its longest option) on the right. A press on the tips, the box's edge or the room between +
+ * and Send puts the cursor in the text. The empty box has the same height when the chat first showed and a second later
+ * (`opened`, measured by chatProbe), now, and back from the board, at once and a second later. */
+async function composerLayoutProbe(opened: { first: number; later: number }) {
   const sel = await waitFor(() => { const p = picker(); return p && !p.disabled && !document.querySelector(".composer-box .stop-btn") ? p : null; }, 8000);
   const boxEl = document.querySelector(".composer-box") as HTMLElement | null;
   const footEl = document.querySelector(".composer-foot") as HTMLElement | null;
   if (!sel || !boxEl || !footEl) return { ok: false, error: "no idle composer with Runs on under it" };
   const oneBox = document.querySelectorAll(".composer-box").length === 1 && document.querySelectorAll(".composer-foot").length === 1
+    && boxEl.classList.contains("composer-tall")
     && boxEl.nextElementSibling === footEl && footEl.parentElement?.lastElementChild === footEl
     && !boxEl.querySelector(".composer-foot, .composer-hint, .runs-on") && !!footEl.querySelector(".composer-hint") && footEl.contains(sel);
   const radius = parseFloat(getComputedStyle(boxEl).borderTopLeftRadius);
   const boxR = rectOf(boxEl)!;
-  const row = rectOf(boxEl.querySelector(".composer-input"))!;
+  const rowEl = boxEl.querySelector(".composer-actions");
+  const row = rectOf(rowEl)!;
   const editor = rectOf(boxEl.querySelector(".composer-editor"))!;
   const line = rectOf(boxEl.querySelector(".cm-line"))!;
   const foot = rectOf(footEl)!;
@@ -769,23 +781,30 @@ async function composerLayoutProbe() {
   const hint = rectOf(footEl.querySelector(".composer-hint"))!;
   const pick = rectOf(sel)!;
   const mid = (r: DOMRect) => r.top + r.height / 2;
-  const size = Math.abs(boxR.width - 760) <= 1 && Math.abs(boxR.height - 54) <= 1;
+  const size = Math.abs(boxR.width - 760) <= 1 && boxR.height >= 100 && boxR.height <= 125;
   const buttons = plus.width === 36 && plus.height === 36 && send.width === 36 && send.height === 36 && getComputedStyle(sendEl).borderTopLeftRadius === "50%";
-  const inRow = Math.abs(plus.left - boxR.left - 9) <= 1 && Math.abs(boxR.right - send.right - 9) <= 1 && editor.left >= plus.right && editor.right <= send.left
-    && [plus, send, line].every((r) => Math.abs(mid(r) - mid(row)) <= 1);
+  // the text across the box above the row; its first line at the top left (the box's border and padding, and the text's 6)
+  const textAbove = editor.left - boxR.left <= 10 && boxR.right - editor.right <= 10 && editor.bottom <= row.top + 0.5 && rowEl?.parentElement === boxEl
+    && line.top - boxR.top <= 16 && line.left - boxR.left <= 16;
+  // + and Send in one row at the box's foot, + at the left and Send at the right
+  const atFoot = Math.abs(plus.left - boxR.left - 9) <= 1 && Math.abs(boxR.right - send.right - 9) <= 1 && Math.abs(boxR.bottom - send.bottom - 9) <= 1
+    && Math.abs(mid(plus) - mid(send)) <= 1 && line.bottom <= plus.top;
   const under = Math.abs(foot.top - boxR.bottom - 6) <= 1 && Math.abs(foot.height - 28) <= 0.5 && pick.left > hint.right;
   const tips = [...footEl.querySelectorAll(".composer-hint > span")].map((s) => ({ text: textOf(s), r: rectOf(s)! }));
   const shownTips = tips.filter((t) => t.r.top < hint.bottom - 1 && t.r.right <= hint.right + 0.5).map((t) => t.text);
   const tipsOneLine = shownTips.length === 3 && tips.every((t) => Math.abs(t.r.top - tips[0]!.r.top) <= 0.5);
+  // two lines of room for the empty text: its content without its padding, in its line height
   const content = boxEl.querySelector(".cm-content") as HTMLElement;
-  const lines = rectOf(content)!.height / parseFloat(getComputedStyle(content).lineHeight);
-  const oneLine = lines > 0.8 && lines < 1.2;
+  const cs = getComputedStyle(content);
+  const lines = (rectOf(content)!.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight);
+  const twoLines = lines > 1.8 && lines < 2.2;
   // Runs on: the select is its name plus its padding and border (8 + 26 + 2 px), well under its longest option.
   const options = [...sel.options].map((o) => o.textContent ?? "");
   const nameW = textWidth(sel, sel.selectedOptions[0]?.textContent ?? "");
   const widestW = Math.max(...options.map((o) => textWidth(sel, o)));
   const fitsName = Math.abs(pick.width - (nameW + 36)) <= 3 && pick.width < widestW + 36 - 20;
-  // A press on the first tip, then on the box's own edge, focuses the text and keeps the press from doing anything else.
+  // A press on the first tip, on the box's own edge, then on the room between + and Send, focuses the text and keeps the
+  // press from doing anything else.
   const pressFocuses = (el: Element) => {
     (document.activeElement as HTMLElement | null)?.blur();
     const quiet = !el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
@@ -793,10 +812,24 @@ async function composerLayoutProbe() {
   };
   const tipFocuses = pressFocuses(footEl.querySelector(".composer-hint > span")!);
   const edgeFocuses = pressFocuses(boxEl);
-  const ok = oneBox && radius === 20 && size && buttons && inRow && under && tipsOneLine && oneLine && fitsName && tipFocuses && edgeFocuses;
-  return { ok, one_box: oneBox, radius, size, buttons, one_row: inRow, row_under_box: under, tips_one_line: tipsOneLine,
-    shown_tips: shownTips, empty_lines: round(lines), runs_on_fits_name: fitsName, tip_focuses: tipFocuses, edge_focuses: edgeFocuses,
+  const rowFocuses = !!rowEl && pressFocuses(rowEl);
+  // Back from the board: the empty box opens at the same height, and a second later it still is.
+  window.location.hash = "#/board";
+  const left = !!(await waitFor(() => (document.querySelector(".composer-tall") ? null : true), 4000));
+  window.location.hash = "#/chat";
+  const backAgain = await waitFor(composer, 5000);
+  const back = { first: backAgain ? tallBoxHeight() : NaN, later: NaN };
+  await sleep(1000);
+  back.later = tallBoxHeight();
+  const heights = [opened.first, opened.later, boxR.height, back.first, back.later];
+  const sameHeight = left && heights.every((h) => Math.abs(h - boxR.height) <= 0.5);
+  const ok = oneBox && radius === 20 && size && buttons && textAbove && atFoot && under && tipsOneLine && twoLines && fitsName && tipFocuses && edgeFocuses
+    && rowFocuses && sameHeight;
+  return { ok, one_box: oneBox, radius, size, buttons, text_above: textAbove, row_at_foot: atFoot, row_under_box: under, tips_one_line: tipsOneLine,
+    shown_tips: shownTips, empty_lines: round(lines), runs_on_fits_name: fitsName, tip_focuses: tipFocuses, edge_focuses: edgeFocuses, row_focuses: rowFocuses,
+    same_height: sameHeight, heights: heights.map(round),
     px: { box: [round(boxR.left), round(boxR.right), round(boxR.width), round(boxR.height)], editor: [round(editor.left), round(editor.right), round(editor.height)],
+      first_line: [round(line.top - boxR.top), round(line.left - boxR.left)], row: [round(row.top - boxR.top), round(boxR.bottom - row.bottom)],
       plus: [round(plus.left), round(plus.width), round(plus.height)], send: [round(send.right), round(send.width), round(send.height)],
       foot: [round(foot.top - boxR.bottom), round(foot.height)], hint_w: round(hint.width), runs_on: [round(pick.width), round(nameW), round(widestW)] } };
 }
@@ -893,14 +926,27 @@ async function chatPickerAndFilesProbe() {
   const box = composer()!;
   const cm = () => document.querySelector(".composer-editor .cm-editor") as HTMLElement;
   const oneLine = cm().getBoundingClientRect().height;
+  // HT-53: the box keeps its empty height for two lines, then grows a line at a time; + and Send stay at its foot
+  const emptyBox = tallBoxHeight();
+  const byLines: number[] = [];
   typeIn(box, "line");
-  for (let i = 0; i < 14; i++) { press(box, "Enter", 13, { shiftKey: true }); typeIn(box, "line"); }
+  for (let i = 0; i < 14; i++) {
+    press(box, "Enter", 13, { shiftKey: true }); typeIn(box, "line");
+    if (i < 3) { await sleep(50); byLines.push(tallBoxHeight() - emptyBox); }
+  }
   await sleep(200);
   const tall = cm().getBoundingClientRect().height;
   const scroller = document.querySelector(".composer-editor .cm-scroller") as HTMLElement;
   const overflow = scroller.scrollHeight - scroller.clientHeight;
   const sentSaved = (await savedUsers()) - savedBefore;
-  const grows = oneLine < 60 && tall > 150 && tall <= 201 && overflow > 20 && sentSaved === 2;
+  const lineH = parseFloat(getComputedStyle(box).lineHeight);
+  const byLine = byLines.length === 3 && byLines.every((d, i) => Math.abs(d - i * lineH) <= 1);
+  const fullBox = rectOf(document.querySelector(".composer-box.composer-tall"))!;
+  const fullPlus = rectOf(document.querySelector(".composer-box .composer-plus"))!;
+  const fullSend = rectOf(document.querySelector(".composer-box .composer-send"))!;
+  const rowAtFoot = Math.abs(fullBox.bottom - fullPlus.bottom - 9) <= 1 && Math.abs(fullBox.bottom - fullSend.bottom - 9) <= 1
+    && cm().getBoundingClientRect().bottom <= fullPlus.top + 0.5;
+  const grows = oneLine < 60 && tall > 150 && tall <= 201 && overflow > 20 && sentSaved === 2 && byLine && rowAtFoot;
   const view = EditorView.findFromDOM(box)!;
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "" } });
   await sleep(100);
@@ -945,7 +991,7 @@ async function chatPickerAndFilesProbe() {
     && dropState === "Drop to add to this message" && JSON.stringify(chips) === '["gizai.db"]' && dropGone && refused.includes("is a folder, not a file") && removed
     && JSON.stringify(again) === '["gizai.db"]' && textOf(sentFile) === "gizai.db" && chipsCleared && saved?.files?.[0]?.name === "gizai.db"
     && !!reopenedChip && reopenedFile === "gizai.db" && !!beside && !!opened && grows && pausedOk && chipsAbove && shrinks;
-  return { ok, grows: { ok: grows, one_line: oneLine, tall, overflow, sent_saved: sentSaved, sent_in_page: sentCount() - before, back_to_two_lines: shrinks, sent_back_to_two_lines: sentBackToTwo, empty: emptyH }, chips_above_text: chipsAbove, paused: { ok: pausedOk, off, plus_off: plusOff, no_menu: noMenu, no_drop_state: noDropState,
+  return { ok, grows: { ok: grows, one_line: oneLine, tall, overflow, by_line: byLines, row_at_foot: rowAtFoot, sent_saved: sentSaved, sent_in_page: sentCount() - before, back_to_two_lines: shrinks, sent_back_to_two_lines: sentBackToTwo, empty: emptyH }, chips_above_text: chipsAbove, paused: { ok: pausedOk, off, plus_off: plusOff, no_menu: noMenu, no_drop_state: noDropState,
     no_drop: noDrop, on_again: on }, menu: items, menu_up: menuUp, menu_closed: menuClosed, kinds, typed_at: typedAt, picker_up: pickerUp, tasks: tasks?.slice(0, 3),
     enter_links_without_sending: enterLinks, chip_in_box: chipInBox, shift_enter_new_line: twoLines, sent_chip: sentChip?.textContent, cleared,
     drop_state: dropState, chips, drop_state_gone: dropGone, refused, removed, dropped_again: again, sent_file: textOf(sentFile), chips_cleared: chipsCleared,
