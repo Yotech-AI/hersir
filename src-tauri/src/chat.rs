@@ -560,7 +560,12 @@ fn show_again(st: &AppState, message_id: &str) {
 /// tool from outside Hersir the chat it asks from used (GA-319).
 pub(crate) fn ask(st: &AppState, chief: &str, new: &chat::NewItem, outside: Option<&str>) -> Result<chat::AddedItem, String> {
     let thread = keep_main(st, chief)?;
-    let added = chat::add_item(&st.db, chief, &thread, new, outside).map_err(|e| e.to_string())?;
+    ask_in(st, chief, &thread, new, outside)
+}
+
+/// `ask` in the chat `thread`. HT-44: a Coordinator asks in its own thread, never in the main chat.
+pub(crate) fn ask_in(st: &AppState, chief: &str, thread: &str, new: &chat::NewItem, outside: Option<&str>) -> Result<chat::AddedItem, String> {
+    let added = chat::add_item(&st.db, chief, thread, new, outside).map_err(|e| e.to_string())?;
     for before in &added.replaced {
         show_again(st, &before.id);
     }
@@ -627,12 +632,15 @@ pub(crate) fn answering(st: &AppState, thread_id: &str) -> bool {
     st.chat.live.lock().unwrap().contains_key(thread_id)
 }
 
-/// What a turn runs with: the Chief, the coding CLI the chat runs on now, its program, and the MCP helper.
-struct Plan {
-    agent: Member,
-    cli: Cli,
-    bin: crate::clis::Launch,
-    shim: PathBuf,
+/// What a turn runs with: the Chief, the coding CLI the chat runs on now, its program, and the MCP helper. HT-44: in a
+/// Coordinator's own thread, the Coordinator and its project.
+pub(crate) struct Plan {
+    pub(crate) agent: Member,
+    pub(crate) cli: Cli,
+    pub(crate) bin: crate::clis::Launch,
+    pub(crate) shim: PathBuf,
+    /// HT-44: the project whose Coordinator (`agent`) answers in its own thread; None: the Chief.
+    pub(crate) project: Option<gizai_core::model::Project>,
 }
 
 /// The messages a turn answers (saved already) and the text that goes to the Chief for them.
@@ -688,6 +696,11 @@ fn not_earlier(st: &AppState, thread_id: &str) -> Result<(), String> {
 pub(crate) fn ready_chief(st: &AppState) -> Result<Member, String> {
     let agent = team::chat_agent(&st.db).map_err(|e| e.to_string())?
         .ok_or(NO_CHIEF)?;
+    ready(st, agent)
+}
+
+/// `agent` when it can answer now: it isn't paused, and hasn't used its monthly budget. The Chief, HT-44: or a Coordinator.
+pub(crate) fn ready(st: &AppState, agent: Member) -> Result<Member, String> {
     if agent.status != "active" {
         return Err(format!("{} is paused: resume it to chat", agent.name));
     }
@@ -704,6 +717,12 @@ pub(crate) fn ready_chief(st: &AppState) -> Result<Member, String> {
 /// Checks that the Chief can answer now and finds what the turn runs on: `new_cli` (Runs on, picked with a message that
 /// names no chat, `send_on`), else `thread`'s Runs on, else the Chief's.
 fn prepare(st: &AppState, thread: Option<&ChatThread>, new_cli: Option<&str>, bin_override: Option<String>) -> Result<Plan, String> {
+    // HT-44: a Coordinator answers in its own thread
+    if let Some(t) = thread
+        && let Some(project) = gizai_core::coordinator::thread_project(&st.db, &t.id).map_err(|e| e.to_string())?
+    {
+        return crate::coordinator::prepare(st, t, &project, bin_override);
+    }
     let agent = ready_chief(st)?;
     // The chat's own CLI (another account, say), else the Chief's; chat needs Claude Code's MCP and stream support.
     let new_cli = new_cli.filter(|c| !c.trim().is_empty());
@@ -723,7 +742,7 @@ fn prepare(st: &AppState, thread: Option<&ChatThread>, new_cli: Option<&str>, bi
     let bin = crate::clis::launch(st, &cli, bin_override)?;
     let shim = st.mcp_shim.clone().filter(|p| p.is_file())
         .ok_or("The hersir-mcp helper is missing next to Hersir: rebuild with scripts/run.sh")?;
-    Ok(Plan { agent, cli, bin, shim })
+    Ok(Plan { agent, cli, bin, shim, project: None })
 }
 
 /// A handle for a message that waits in the queue: there is no turn of its own to wait for.
@@ -770,12 +789,74 @@ fn switch_note(st: &AppState, thread: &ChatThread, plan: &Plan, always: bool) {
 
 fn start_chain(st: &AppState, thread_id: &str, plan: Plan, new: NewTurn, bin_override: Option<String>) -> tokio::task::JoinHandle<TurnSummary> {
     let (st2, tid) = (st.clone(), thread_id.to_string());
+    // HT-44: a Coordinator's answers in its own thread tell you nothing (HT-45 hands them on)
+    let chief = plan.project.is_none();
     tokio::spawn(async move {
         let summary = chain(&st2, &tid, plan, new, bin_override).await;
         // The answer and the messages queued after it are done: "The Chief answered", if the window is out of sight.
-        crate::notifications::answered(&st2, &tid, &summary);
+        if chief {
+            crate::notifications::answered(&st2, &tid, &summary);
+        }
         summary
     })
+}
+
+/// HT-44: what became of a message sent to a project's Coordinator (`coordinator::send`).
+pub struct SentToCoordinator {
+    /// The Coordinator's own thread.
+    pub thread_id: String,
+    /// The message's id. One that waits in the thread's queue keeps it when it goes.
+    pub message_id: String,
+    /// It waits in the thread's queue, because a turn runs there; it goes once that turn is done.
+    pub queued: bool,
+    /// Resolves when the turn it started has ended, together with the turns for messages queued meanwhile (the last one's
+    /// summary); at once, status "queued", for a message that waits in the queue.
+    pub done: tokio::task::JoinHandle<TurnSummary>,
+}
+
+/// HT-44: `text` from `author` (the Chief, you, Hersir) in a Coordinator's own thread `thread_id`, as `send_message` sends
+/// yours in the main chat: saved, it starts the Coordinator's turn there at once, or, while a turn runs there, it waits in
+/// the thread's queue (`chat_queue`) and goes when that turn is done. Messages the queue held (after a turn that failed or
+/// was stopped, or from before a restart) go with it, before it. Returns at once.
+pub(crate) fn send_to_coordinator(st: &AppState, thread_id: &str, text: &str, author: &str) -> Result<SentToCoordinator, String> {
+    let enqueue = |live: std::sync::MutexGuard<'_, HashMap<String, LiveTurn>>| -> Result<SentToCoordinator, String> {
+        let q = chat::enqueue_with_meta(&st.db, author, thread_id, text, &[], None).map_err(|e| e.to_string())?;
+        drop(live);
+        (st.notify)(Note::ChatChanged);
+        Ok(SentToCoordinator { thread_id: thread_id.into(), message_id: q.id, queued: true, done: queued() })
+    };
+    {
+        let live = st.chat.live.lock().unwrap();
+        if live.contains_key(thread_id) {
+            return enqueue(live);
+        }
+    }
+    let thread = chat::get_thread(&st.db, thread_id).map_err(|e| e.to_string())?;
+    let plan = prepare(st, Some(&thread), None, None)?;
+    {
+        let mut live = st.chat.live.lock().unwrap();
+        if live.contains_key(thread_id) {
+            return enqueue(live);
+        }
+        live.insert(thread_id.to_string(), LiveTurn::default());
+    }
+    st.chat.stopped.lock().unwrap().remove(thread_id);
+    switch_note(st, &thread, &plan, false);
+    // Through the queue, so messages it held (after a turn that failed or was stopped, or from before a restart: nobody
+    // presses Send now here) go first, in the order written, in this turn.
+    let q = match chat::enqueue_with_meta(&st.db, author, thread_id, text, &[], None) {
+        Ok(q) => q,
+        Err(e) => { end_live(st, thread_id); return Err(e.to_string()); }
+    };
+    let msgs = match chat::send_queued(&st.db, thread_id, true) {
+        Ok(m) if !m.is_empty() => m,
+        Ok(_) => { end_live(st, thread_id); return Err("The message couldn't be saved".into()); }
+        Err(e) => { end_live(st, thread_id); return Err(e.to_string()); }
+    };
+    let new = sent(st, thread_id, msgs);
+    (st.notify)(Note::ChatChanged);
+    let done = start_chain(st, thread_id, plan, new, None);
+    Ok(SentToCoordinator { thread_id: thread_id.into(), message_id: q.id, queued: false, done })
 }
 
 /// Sends `text` in the main chat (`main_chat`), which `thread_id` names or leaves out (None), and starts the Chief's answer.
@@ -1391,11 +1472,16 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
     let resumable = resumable && renew.is_none();
     // HT-11: the date and the Memory go in the message, only when they changed (or in a new session): the system prompt
     // stays the same, so the CLI's prompt cache holds.
-    let memory = memory_block(st, &plan.agent);
+    let memory = match &plan.project {
+        // HT-44: a Coordinator gets its own notes and the shared ones for its project, as a run on one of its cards does
+        Some(p) => crate::memory::run_block(st, &plan.agent, gizai_core::coordinator::ROLE, p).text.trim().to_string(),
+        None => memory_block(st, &plan.agent),
+    };
     let told = Told { day: crate::tools::ymd(now), memory: fingerprint(&memory) };
     // The Chief's copies of the code, refreshed (at most 10 s): the prompt starts with the line that says where
     // each copy stands, which isn't saved as a chat message.
-    let code = crate::code::before_turn(st, thread_id).await;
+    // HT-44: a Coordinator gets only its own project's copy
+    let code = crate::code::before_turn_of(st, thread_id, plan.project.as_ref().map(|p| p.key.as_str())).await;
     let with_line = |p: String, fresh: bool| {
         let tell = told_lines(&state, &told, &memory, fresh);
         [code.line.as_str(), decided.line.as_str(), tell.as_str(), p.as_str()].iter().filter(|s| !s.is_empty()).copied()
@@ -1618,7 +1704,7 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, trusted: &Trusted) ->
 }
 
 /// GA-271: the prompt's words for the Chief's sources on Allow, after its line on tools from outside Hersir; empty with none.
-fn allowed_line(you: &str, t: &Trusted) -> String {
+pub(crate) fn allowed_line(you: &str, t: &Trusted) -> String {
     let mut parts: Vec<String> = t.servers.iter()
         .map(|s| if s == gizai_core::mcp_servers::BROWSER { "the browser".to_string() } else { format!("the {s} server") }).collect();
     if t.web {
@@ -1816,7 +1902,11 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     let fail = |run_id: &str, msg: String| Attempt { summary: TurnSummary { run_id: run_id.into(), status: "failed".into(), error: Some(msg) },
                                                      saw_init: false, limit: None };
     let chat_dir = st.data_dir.join("chat");
-    let cwd = st.data_dir.join("lead");
+    // HT-44: a Coordinator works in a folder of its own, so its sessions are its own
+    let cwd = match &plan.project {
+        Some(p) => crate::coordinator::folder(st, p),
+        None => st.data_dir.join("lead"),
+    };
     if let Err(e) = std::fs::create_dir_all(&chat_dir).and_then(|_| std::fs::create_dir_all(&cwd)) {
         return fail("", e.to_string());
     }
@@ -1832,6 +1922,10 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         Err(e) => return fail("", e.to_string()),
     };
     let mut scope = json!({"chat": thread.id, "run": run_id});
+    // HT-44: a Coordinator's token carries its project (`tools::GizaiTools::project`)
+    if let Some(p) = &plan.project {
+        scope[crate::tools::SCOPE_PROJECT] = json!(p.id);
+    }
     if answers_desktop {
         scope[crate::tools::ANSWERS] = json!(crate::tools::CLAUDE_DESKTOP);
     }
@@ -1879,7 +1973,14 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         bin: bin.spec.bin.clone(), env: bin.spec.env.clone(), typed: bin.typed.clone(), prompt: prompt.to_string(), session_id: session.clone(), permission_mode: "manual".into(),
         allowed_tools: std::iter::once(hersir_allowed()).chain(mcp_allowed)
             .chain(gizai_agents::tool_catalog::claude_web_rules(web.search, web.fetch, &web.fetch_domains)).collect(),
-        append_system_prompt: Some(if !untrusted { system_prompt(st, agent, &trusted) } else { format!("{}\n\n{}", system_prompt(st, agent, &trusted), gizai_agents::mcp_run::UNTRUSTED) }),
+        append_system_prompt: Some({
+            // HT-44: a Coordinator's prompt names its project
+            let prompt = match &plan.project {
+                Some(p) => crate::coordinator::system_prompt(st, agent, p, &trusted),
+                None => system_prompt(st, agent, &trusted),
+            };
+            if !untrusted { prompt } else { format!("{prompt}\n\n{}", gizai_agents::mcp_run::UNTRUSTED) }
+        }),
         model: agent.model.clone(),
         max_budget_usd: settings.max_run_usd, resume, mcp_config: Some(config_path.clone()), partial_messages: true, restricted: true,
         tools: Some(tools), permission_prompts_none: true, add_dirs: lead_dirs(st, agent, add_dirs),

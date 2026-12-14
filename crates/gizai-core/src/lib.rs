@@ -15,6 +15,7 @@ pub mod builds_on;
 pub mod comments;
 pub mod sortkey;
 pub mod team;
+pub mod coordinator;
 pub mod devdocs;
 pub mod docs;
 pub mod memory;

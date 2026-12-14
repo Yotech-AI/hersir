@@ -29,6 +29,8 @@ import { RunForMe } from "../components/RunForMe";
 import { RemoteSettings } from "../components/RemoteSettings";
 import { ChangeOnHost } from "../components/HostOffline";
 import { useWorkspace } from "../lib/hosts";
+import { isReachable } from "../lib/remote";
+import { ComputersSettings } from "../components/ComputersSettings";
 
 /** GA-328: on another computer's workspace these tabs are read-only (research 3.12: what runs programs on that computer,
  *  widens what its agents may run, or is its own account), with "Change this on PC" at their top. Appearance is this
@@ -60,10 +62,12 @@ const NOTIFY: [keyof NotificationSwitches, string][] = [
 /** Settings in the Settings window (GA-389): its tabs (GA-42) are the window's items under Settings, in the address as
  *  #/settings/<tab>, General first. Every tab stays mounted and only the open one shows, so a change not saved yet is still
  *  there after opening another; Save settings, in the content's header on every tab, saves the fields that need it on any tab. */
-export function SettingsPage({ tab }: { tab?: string } = {}) {
+export function SettingsPage({ tab, onClose }: { tab?: string; onClose?: () => void } = {}) {
   const open: SettingsTab = settingsTab(tab);
   const ws = useWorkspace();
   const host = ws.remote ? ws.shown?.name ?? null : null;
+  // HT-43: another computer that can't be reached reads no settings; its Hersir Cloud tab still shows Computers
+  const cut = !!host && !!ws.shown && !isReachable(ws.shown.state);
   const locked = (t: SettingsTab) => !!host && HOST_ONLY_TABS.includes(t);
   const [s, setS] = useState<Settings | null>(null);
   const [budget, setBudget] = useState("");
@@ -80,7 +84,13 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
   useEffect(() => { getSettings().then((x) => { setS(x); setBudget(x.maxRunUsd != null ? String(x.maxRunUsd) : ""); }).catch((e) => setMsg({ ok: false, text: String(e) })); }, []);
   useEffect(() => { listTeams().then((ts) => Promise.all(ts.map((t) => getTeam(t.id)))).then((teams) => setAgents(cardAgents(teams))).catch(() => {}); }, []);
   const title = itemLabel("settings", open);
-  if (!s) return <WindowPane title={title}>{msg && <div className="error-banner">{msg.text}</div>}</WindowPane>;
+  const panel = (t: SettingsTab) => ({ role: "tabpanel", className: "form settings-panel", hidden: open !== t, "aria-label": SETTINGS_ITEMS.find(([k]) => k === t)?.[2] });
+  if (!s) return (
+    <WindowPane title={title}>
+      {msg && !(cut && open === "cloud") && <div className="error-banner">{msg.text}</div>}
+      {open === "cloud" && <div className="page settings-page" style={{ maxWidth: 1100 }}><div {...panel("cloud")}><ComputersSettings onShown={onClose} /></div></div>}
+    </WindowPane>
+  );
   const detect = async () => {
     setDetecting(true);
     try {
@@ -111,7 +121,6 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
     getSettings().then((x) => { if (x) setS(x); }).catch(() => {});
   };
   const runsError = (key: RunsLimit) => (runsErr?.key === key ? runsErr.text : null);
-  const panel = (t: SettingsTab) => ({ role: "tabpanel", className: "form settings-panel", hidden: open !== t, "aria-label": SETTINGS_ITEMS.find(([k]) => k === t)?.[2] });
   /** A tab's fields, disabled on another computer's workspace when that tab is host-only. */
   const fields = (t: SettingsTab, children: React.ReactNode) => locked(t)
     ? <><ChangeOnHost host={host ?? ""} /><fieldset className="host-locked" disabled>{children}</fieldset></>
@@ -197,6 +206,8 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
         </>)}</div>
         {/* Hersir Cloud (GA-360): its controls save at once; Save settings is for the other tabs */}
         <div {...panel("cloud")}>
+          {/* HT-43: first the computers this window can show (moved here from the rail) */}
+          <ComputersSettings onShown={onClose} />
           {/* GA-328: on another computer's workspace its Hersir Cloud is its own, changed on it */}
           {host ? <ChangeOnHost host={host} /> : <>
             <CloudSettings shown={open === "cloud"} />

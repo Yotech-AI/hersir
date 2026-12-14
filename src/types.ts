@@ -157,6 +157,8 @@ export type Member = {
   useMemory?: boolean;
   /** The agent whose memory folder it shares, the group's owner (GA-96); null or absent: its own folder. */
   sharesMemoryWith?: string | null;
+  /** HT-44: the id of the project it is the Coordinator of; null or absent for every other agent and for people. */
+  coordinatorOf?: string | null;
 };
 /** A folder an agent's file tools may use besides its worktree: "read", or "change" (read and change). */
 export type AgentFolder = { path: string; access: "read" | "change" };

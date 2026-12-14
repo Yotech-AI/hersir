@@ -1,10 +1,11 @@
 // HT-25 QA: the words of the chat's status bar and how it folds (lib/statusBar.ts), from fixtures of statusBar() as the
 // states sheet shows them: "shop-web · C · Opus 5.5 · High · 10 min · 3 cards", "2 to review", "idle", "website · asks",
 // "1 card on hold", "+5 idle", "4 projects · all idle". The chips on screen: components/chat/StatusBar.test.tsx.
+// HT-36 QA: beside a project that runs or waits, idle ones always fold into "+N idle", also when there is room.
 import { describe, expect, it } from "vitest";
 import type { ProjectStatus } from "../types";
-import { allIdle, cardsText, chipTitle, cliLetter, compactCount, effortLabel, fit, isRunning, modelLabel, modelText, quietText, runningFor,
-  STATE_NAME } from "./statusBar";
+import { allIdle, busyCount, cardsText, chipTitle, cliLetter, compactCount, effortLabel, fit, isRunning, modelLabel, modelText, quietText, runningFor,
+  STATE_NAME, unmeasured } from "./statusBar";
 
 const NOW = 1_765_500_000_000;
 const MIN = 60_000;
@@ -105,29 +106,44 @@ describe("what fits", () => {
   const FOLD = 70;
   const width = (f: ReturnType<typeof fit>) => f.shown.reduce((a, i) => a + (f.compact ? small : full)[i], 0) + (f.fold ? FOLD : 0);
 
-  it("shows every chip in full when they fit", () => {
-    expect(fit(many, full, small, FOLD, 2000, false)).toEqual({ shown: [0, 1, 2, 3, 4, 5, 6, 7, 8], compact: false, fold: null });
+  // HT-36: idle ones never get a chip of their own beside one that runs or waits, also when there is room for them
+  it("with room for every chip shows the busy ones in full and still folds the idle ones into '+5 idle'", () => {
+    expect(fit(many, full, small, FOLD, 2000, false)).toEqual({ shown: [0, 1, 2, 3], compact: false, fold: { n: 5, idle: true } });
+    expect(fit(many, full, small, FOLD, 100_000, false), "whatever the room").toEqual({ shown: [0, 1, 2, 3], compact: false, fold: { n: 5, idle: true } });
   });
 
-  it("folds the idle ones into '+5 idle' first, keeping the others in full", () => {
+  it("folds the idle ones into '+5 idle', keeping the others in full while they fit beside it", () => {
     const f = fit(many, full, small, FOLD, 900, false);
     expect(f).toEqual({ shown: [0, 1, 2, 3], compact: false, fold: { n: 5, idle: true } });
     expect(width(f)).toBeLessThanOrEqual(900);
   });
 
-  it("folds as few idle ones as it must", () => {
-    expect(fit(many, full, small, FOLD, 830 + 70 + 70 + FOLD, false)).toEqual({ shown: [0, 1, 2, 3, 4, 5], compact: false, fold: { n: 3, idle: true } });
+  it("one working, one in review and three idle, at a 1600 px wide window: the two chips and '+3 idle'", () => {
+    const list = [shopWeb, chip("shop-api", "review", { waiting: 2 }), ...["blog", "docs", "mail"].map((n) => chip(n, "idle"))];
+    expect(fit(list, [300, 150, 70, 70, 70], [100, 100, 60, 60, 60], FOLD, 1220, false))
+      .toEqual({ shown: [0, 1], compact: false, fold: { n: 3, idle: true } });
   });
 
-  it("then goes compact, the idle ones folded again", () => {
+  it("one idle beside one busy: the bar ends with '+1 idle', also in no room at all", () => {
+    const list = [shopWeb, chip("blog", "idle")];
+    expect(fit(list, [300, 70], [100, 60], FOLD, 2000, false)).toEqual({ shown: [0], compact: false, fold: { n: 1, idle: true } });
+    expect(fit(list, [300, 70], [100, 60], FOLD, 200, false)).toEqual({ shown: [0], compact: true, fold: { n: 1, idle: true } });
+    expect(fit(list, [300, 70], [100, 60], FOLD, 0, false)).toEqual({ shown: [0], compact: true, fold: { n: 1, idle: true } });
+    expect(fit(list, [300, 70], [100, 60], FOLD, 2000, true)).toEqual({ shown: [0], compact: true, fold: { n: 1, idle: true } });
+  });
+
+  it("goes compact as soon as the busy ones in full don't fit beside '+5 idle'", () => {
+    // the busy ones take 830 px in full, the fold chip 70
+    expect(fit(many, full, small, FOLD, 899, false)).toEqual({ shown: [0, 1, 2, 3], compact: true, fold: { n: 5, idle: true } });
     const f = fit(many, full, small, FOLD, 600, false);
-    expect(f.compact).toBe(true);
-    expect(f.fold?.idle).toBe(true);
-    expect(f.shown.slice(0, 4)).toEqual([0, 1, 2, 3]);
+    expect(f).toEqual({ shown: [0, 1, 2, 3], compact: true, fold: { n: 5, idle: true } });
     expect(width(f)).toBeLessThanOrEqual(600);
   });
 
-  it("then folds the last of those that do something into '+N more', the one that asks staying first", () => {
+  it("then folds the last of those that do something into '+N more', which counts the idle ones too, the one that asks staying first", () => {
+    // compact, the busy ones take 380 px and the fold chip 70
+    expect(fit(many, full, small, FOLD, 450, false)).toEqual({ shown: [0, 1, 2, 3], compact: true, fold: { n: 5, idle: true } });
+    expect(fit(many, full, small, FOLD, 449, false), "shop-api and the five idle ones").toEqual({ shown: [0, 1, 2], compact: true, fold: { n: 6, idle: false } });
     const f = fit(many, full, small, FOLD, 300, false);
     expect(f).toEqual({ shown: [0, 1], compact: true, fold: { n: 7, idle: false } });
     expect(width(f)).toBeLessThanOrEqual(300);
@@ -135,14 +151,15 @@ describe("what fits", () => {
       .toEqual({ shown: [0], compact: true, fold: { n: 8, idle: false } });
   });
 
-  it("with the side panel open is compact whatever the room", () => {
-    expect(fit(many, full, small, FOLD, 5000, true)).toEqual({ shown: [0, 1, 2, 3, 4, 5, 6, 7, 8], compact: true, fold: null });
+  it("with the side panel open is compact whatever the room, the idle ones in '+5 idle'", () => {
+    expect(fit(many, full, small, FOLD, 5000, true)).toEqual({ shown: [0, 1, 2, 3], compact: true, fold: { n: 5, idle: true } });
     const f = fit(many, full, small, FOLD, 500, true);
-    expect([f.compact, f.fold?.idle]).toEqual([true, true]);
+    expect(f).toEqual({ shown: [0, 1, 2, 3], compact: true, fold: { n: 5, idle: true } });
     expect(width(f)).toBeLessThanOrEqual(500);
+    expect(fit(many, full, small, FOLD, 300, true)).toEqual({ shown: [0, 1], compact: true, fold: { n: 7, idle: false } });
   });
 
-  it("never shows more than fits, for any room from 0 to 1400 px", () => {
+  it("never shows more than fits, nor an idle chip, for any room from 0 to 1400 px", () => {
     for (let room = 0; room <= 1400; room += 10) {
       for (const side of [false, true]) {
         const f = fit(many, full, small, FOLD, room, side);
@@ -150,15 +167,70 @@ describe("what fits", () => {
         if (f.shown.length > 1 || f.fold === null) expect(width(f), `${room} px, side ${side}`).toBeLessThanOrEqual(room);
         const order = [...f.shown, ...(f.fold ? many.slice(f.shown.length).map((_, i) => f.shown.length + i) : [])];
         expect(order, "the bar's order, nothing left out or shown twice").toEqual(many.map((_, i) => i));
+        expect(f.shown.filter((i) => many[i].state === "idle"), `${room} px, side ${side}: no idle chip`).toEqual([]);
+        expect(f.fold, "the idle ones are always folded").not.toBeNull();
+        if (side) expect(f.compact).toBe(true);
+      }
+    }
+  });
+
+  it("for lists of 1 to 6 busy and 0 to 5 idle ones: no idle chip, the fold says idle only for idle ones, and as much shows as fits", () => {
+    const states: ProjectStatus["state"][] = ["asks", "hold", "working", "testing", "review", "review"];
+    for (let busy = 1; busy <= 6; busy++) {
+      for (let idle = 0; idle <= 5; idle++) {
+        const list = [...states.slice(0, busy).map((s, i) => chip(`b${i}`, s, { waiting: 1 })), ...Array.from({ length: idle }, (_, i) => chip(`i${i}`, "idle"))];
+        const fullW = list.map((_, i) => 120 + 37 * ((i * 5) % 7));
+        const smallW = list.map((_, i) => 50 + 11 * ((i * 3) % 5));
+        const sum = (ws: number[], n: number) => ws.slice(0, n).reduce((a, b) => a + b, 0);
+        for (let room = 0; room <= 1500; room += 25) {
+          for (const side of [false, true]) {
+            const at = `${busy} busy, ${idle} idle, ${room} px, side ${side}`;
+            const f = fit(list, fullW, smallW, FOLD, room, side);
+            const k = f.shown.length;
+            expect(f.shown, at).toEqual(list.map((_, i) => i).slice(0, k));
+            expect(k, `${at}: never an idle chip`).toBeLessThanOrEqual(busy);
+            expect(k, `${at}: at least the first`).toBeGreaterThanOrEqual(1);
+            if (side) expect(f.compact, at).toBe(true);
+            if (k === list.length) { expect(f.fold, at).toBeNull(); continue; }
+            expect(f.fold, at).toEqual({ n: list.length - k, idle: k === busy });
+            const ws = f.compact ? smallW : fullW;
+            if (k > 1) expect(sum(ws, k) + FOLD, `${at}: fits`).toBeLessThanOrEqual(room);
+            if (!f.compact) expect(k, `${at}: in full only with every busy one`).toBe(busy);
+            // as much as fits: in full when that fits, else one more compact chip wouldn't
+            if (f.compact && !side && k === busy) expect(sum(fullW, busy) + (idle ? FOLD : 0), at).toBeGreaterThan(room);
+            if (k < busy) expect(sum(smallW, k + 1) + (k + 1 === busy && idle === 0 ? 0 : FOLD), `${at}: one more doesn't fit`).toBeGreaterThan(room);
+          }
+        }
       }
     }
   });
 
   it("with only idle ones left to fold, says idle; with none idle, more", () => {
     const busy = [shopWeb, hersir, chip("shop-api", "review", { waiting: 2 })];
+    expect(fit(busy, [300, 250, 150], [100, 90, 100], FOLD, 2000, false), "in full, no fold chip").toEqual({ shown: [0, 1, 2], compact: false, fold: null });
     expect(fit(busy, [300, 250, 150], [100, 90, 100], FOLD, 400, false), "compact, they all fit")
       .toEqual({ shown: [0, 1, 2], compact: true, fold: null });
     expect(fit(busy, [300, 250, 150], [100, 90, 100], FOLD, 250, false)).toEqual({ shown: [0], compact: true, fold: { n: 2, idle: false } });
     expect(fit([], [], [], FOLD, 900, false)).toEqual({ shown: [], compact: false, fold: null });
+  });
+});
+
+// HT-36: before the bar has measured itself (the first draw, a new list), it shows the busy chips and "+N idle", so no idle
+// chip flashes up beside a busy one.
+describe("before it measures", () => {
+  const many = [chip("website", "asks", { waiting: 1 }), shopWeb, chip("shop-api", "review", { waiting: 2 }), chip("blog", "idle"), chip("docs", "idle")];
+
+  it("counts the busy ones at the start of the list", () => {
+    expect(busyCount(many)).toBe(3);
+    expect(busyCount([shopWeb, hersir])).toBe(2);
+    expect(busyCount([chip("blog", "idle")])).toBe(0);
+    expect(busyCount([])).toBe(0);
+  });
+
+  it("shows every busy chip and the idle ones in '+N idle'", () => {
+    expect(unmeasured(many, false)).toEqual({ shown: [0, 1, 2], compact: false, fold: { n: 2, idle: true } });
+    expect(unmeasured(many, true), "the side panel open").toEqual({ shown: [0, 1, 2], compact: true, fold: { n: 2, idle: true } });
+    expect(unmeasured([shopWeb, hersir], false), "none idle: no fold chip").toEqual({ shown: [0, 1], compact: false, fold: null });
+    expect(unmeasured([shopWeb, chip("blog", "idle")], false)).toEqual({ shown: [0], compact: false, fold: { n: 1, idle: true } });
   });
 });

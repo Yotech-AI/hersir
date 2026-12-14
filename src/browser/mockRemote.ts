@@ -1,12 +1,13 @@
 // The browser mode's Hersir on your other computers (GA-328): research 5.8's commands with made-up hosts and devices, so the
-// rail, the offline page, the band, pairing and Use from other devices can be seen and clicked through in a browser.
+// Computers in Settings → Hersir Cloud and the chip "On PC" (HT-43, where the rail was), the offline page, the band,
+// pairing and Use from other devices can be seen and clicked through in a browser.
 // `?remote=<state>` in the address starts in a state of GA-317's sheets B and C:
 // - on a host (B): host (MacBook connected, iPhone seen 2 hours ago), host-off (the switch off), host-empty (on, no devices),
 //   signed-out, no-plan, unreachable;
-// - on a device (C): one (one host, PC, and no projects here: no rail), device (this computer, PC with 3 in its Inbox, and
-//   Laptop offline), connecting, offline, remote-off, old, removed, plan (Hersir Cloud's plan ended).
-// Without it, this computer is the only host: no rail, Use from other devices off. `&drop=<seconds>` makes PC go offline
-// after that long (the band). Add a device's code is joined by "iPhone (Safari)" after 4 seconds (remote-changed, with the
+// - on a device (C): one (one host, PC, and no projects here: the window opens on PC), device (this computer, PC with 3 in
+//   its Inbox, and Laptop offline), connecting, offline, remote-off, old, removed, plan (Hersir Cloud's plan ended).
+// Without it, this computer is the only host (Computers has its one row), Use from other devices off. `&drop=<seconds>`
+// makes PC go offline after that long (the band). Add a device's code is joined by "iPhone (Safari)" after 4 seconds (remote-changed, with the
 // pairing in the status, as the host sends it); `&pairing=mismatch` ends it with a code that doesn't match instead. Any
 // repository is EUQR on PC in the repository note, on a device.
 import { emit } from "@tauri-apps/api/event";
