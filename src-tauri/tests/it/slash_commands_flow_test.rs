@@ -320,10 +320,11 @@ async fn create_agent_and_update_agent_cant_switch_slash_commands_and_skills_and
 }
 
 #[tokio::test]
-async fn the_team_leads_chat_still_gets_disable_slash_commands_with_the_switch_on() {
+async fn the_team_leads_chat_runs_on_your_own_setup_with_your_skills_and_hooks_whatever_the_switch_says() {
     let t = lead_setup();
     let st = &t.st;
-    // even switched on for the Team Lead itself: its chat never gets slash commands or skills
+    // HT-17: switch on or off, its chat runs on your CLI's own setup: Hersir switches off no slash commands, skills or
+    // hooks and names no tools
     app_mcp::save_cli_tools(st, &t.lead, CliTools { slash_commands: true, ..Default::default() }).unwrap();
     let (_, done) = app_chat::send(st, None, "What is on the board?".into(), None).await.unwrap();
     let s = tokio::time::timeout(Duration::from_secs(30), done).await.expect("turn finished").unwrap();
@@ -331,8 +332,8 @@ async fn the_team_leads_chat_still_gets_disable_slash_commands_with_the_switch_o
     let calls = std::fs::read_to_string(st.data_dir.join("chat/fake-mcp-calls.jsonl")).unwrap();
     let call: Value = serde_json::from_str(calls.lines().last().unwrap()).unwrap();
     let argv: Vec<String> = call["argv"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
-    assert_eq!(argv.iter().filter(|a| *a == "--disable-slash-commands").count(), 1, "{argv:?}");
-    assert_eq!(values(&argv, "--tools"), ["Read,Glob,Grep"], "{argv:?}");
+    assert!(!argv.contains(&"--disable-slash-commands".to_string()), "{argv:?}");
+    assert!(values(&argv, "--tools").is_empty(), "{argv:?}");
     assert!(!argv.iter().any(|a| a.contains("SlashCommand") || a.contains("Skill")), "{argv:?}");
-    assert_eq!(values(&argv, "--settings"), [r#"{"disableAllHooks":true}"#], "{argv:?}");
+    assert!(values(&argv, "--settings").is_empty() && !argv.iter().any(|a| a.contains("disableAllHooks")), "{argv:?}");
 }

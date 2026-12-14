@@ -10,7 +10,9 @@ int)."""
 import json, os, re, signal, subprocess, sys, time
 
 argv = sys.argv[1:]
-if "--input-format" in argv:
+# HT-17: a chat answer that asks through stdio (`ClaudeArgs::permission_prompt`) also passes --input-format stream-json
+stdio = "--permission-prompt-tool" in argv
+if "--input-format" in argv and not stdio:
     # Asked for the model list: answer the initialize request, then exit when stdin closes.
     sys.stdin.readline()
     sys.stdout.write(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "models-init.jsonl")).read())
@@ -18,7 +20,8 @@ if "--input-format" in argv:
     sys.stdin.read()
     sys.exit(0)
 
-prompt = sys.stdin.read()
+# HT-17: with --permission-prompt-tool stdio the prompt is stdin's first line, one stream-json user message, and stdin stays open
+prompt = sys.stdin.readline() if stdio else sys.stdin.read()
 m = re.search(r"PIDS=(\S+)", prompt)
 if not m:
     print("fake-claude-mcp: no PIDS=<folder> in the prompt", file=sys.stderr)

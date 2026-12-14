@@ -31,7 +31,14 @@ for a in "$@"; do
   case "$prev" in --session-id|--resume) sid="$a" ;; esac
   prev="$a"
 done
-prompt="$(cat)"
+# HT-17: on your CLI's own setup a chat answer asks through stdio: the prompt is stdin's first line, one stream-json user
+# message, and stdin stays open until the result line
+case " $* " in
+  *" --permission-prompt-tool stdio "*)
+    IFS= read -r line
+    prompt="$(printf '%s' "$line" | python3 -c 'import json, sys; m = json.load(sys.stdin); sys.stdout.write("\n".join(c["text"] for c in m["message"]["content"] if c.get("type") == "text"))')" ;;
+  *) prompt="$(cat)" ;;
+esac
 trap 'exit 130' INT TERM
 printf '{"type":"system","subtype":"init","session_id":"%s","model":"fake-model","tools":["Read"]}\n' "$sid"
 case "$prompt" in *FAKE_GATE*)

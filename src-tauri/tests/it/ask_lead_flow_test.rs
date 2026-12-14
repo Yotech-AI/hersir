@@ -27,7 +27,14 @@ const QUESTION: &str = "CSV or JSON for the export?";
 /// answers by a word in the prompt.
 const LEAD_FAKE: &str = r##"#!/usr/bin/env bash
 here="$(cd "$(dirname "$0")" && pwd)"
-prompt="$(cat)"
+# HT-17: on your CLI's own setup the look asks through stdio: the prompt is stdin's first line, one stream-json user
+# message, and stdin stays open until the result line
+case " $* " in
+  *" --permission-prompt-tool stdio "*)
+    IFS= read -r line
+    prompt="$(printf '%s' "$line" | python3 -c 'import json, sys; m = json.load(sys.stdin); sys.stdout.write("\n".join(c["text"] for c in m["message"]["content"] if c.get("type") == "text"))')" ;;
+  *) prompt="$(cat)" ;;
+esac
 { printf 'argv>>'; printf '%s\n' "$@"; printf '<<argv\nprompt>>%s<<prompt\n' "$prompt"; } >> "$here/fake-lead.log"
 printf 'auto memory: %s\n' "${CLAUDE_CODE_DISABLE_AUTO_MEMORY-unset}" >> "$here/fake-lead.log"
 init='{"type":"system","subtype":"init","session_id":"L1","model":"claude-opus-5-5","tools":["Read","Glob","Grep"]}'
@@ -259,9 +266,11 @@ async fn the_team_leads_run_reads_the_question_and_has_the_always_escalate_rules
     // read-only on code: Read, Glob and Grep, the gizai tools, no saved session
     let argv: Vec<&str> = log.split("argv>>").nth(1).unwrap().split("<<argv").next().unwrap().lines().collect();
     let after = |flag: &str| argv.iter().position(|a| *a == flag).map(|i| argv[i + 1]);
-    assert_eq!(after("--tools"), Some("Read,Glob,Grep"), "{argv:?}");
+    // HT-17: on your CLI's own setup: no --tools, no strict MCP config, and what it asks is denied at once (stdio)
+    assert_eq!(after("--tools"), None, "{argv:?}");
     assert!(argv.contains(&"--allowedTools=mcp__hersir") && !argv.contains(&"--allowedTools"), "GA-318: one argument: {argv:?}");
-    assert!(argv.contains(&"--no-session-persistence") && argv.contains(&"--strict-mcp-config"), "{argv:?}");
+    assert!(argv.contains(&"--no-session-persistence") && !argv.contains(&"--strict-mcp-config"), "{argv:?}");
+    assert_eq!(after("--permission-prompt-tool"), Some("stdio"), "{argv:?}");
     assert!(after("--mcp-config").is_some(), "{argv:?}");
 }
 

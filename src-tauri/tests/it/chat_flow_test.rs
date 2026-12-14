@@ -121,8 +121,12 @@ async fn a_chat_turn_runs_tools_and_saves_the_conversation() {
     assert_eq!(th.title, "Chat with the Chief", "HT-6: the one chat you write in");
     // the flags Claude Code got
     let argv: Vec<String> = serde_json::from_value(t.calls()[0]["argv"].clone()).unwrap();
-    for f in ["--restricted", "--include-partial-messages", "--strict-mcp-config", "--session-id"] {
+    for f in ["--include-partial-messages", "--session-id", "--permission-prompt-tool"] {
         assert!(argv.contains(&f.to_string()), "missing {f}: {argv:?}");
+    }
+    // HT-17: on your CLI's own setup: no restricted run, no strict MCP config
+    for f in ["--restricted", "--strict-mcp-config"] {
+        assert!(!argv.contains(&f.to_string()), "HT-17: {f}: {argv:?}");
     }
     assert_eq!(argv.last().map(String::as_str), Some("--allowedTools=mcp__hersir"), "GA-318: one argument, last: {argv:?}");
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
@@ -361,7 +365,9 @@ async fn the_system_prompt_asks_for_the_folder_and_each_command_in_code_right_af
                         which opens a terminal in that folder beside the chat.");
     let lines: Vec<&str> = sys.lines().collect();
     let plan = lines.iter().position(|l| l.starts_with("- Plan work as tasks")).unwrap_or_else(|| panic!("no line on planning work: {sys}"));
-    assert_eq!(lines[plan + 1], line, "right after the line on planning work, word for word");
+    // HT-17: the line on your own Claude Code setup comes between them
+    assert!(lines[plan + 1].starts_with(&format!("- You run on {you}'s own Claude Code setup")), "{}", lines[plan + 1]);
+    assert_eq!(lines[plan + 2], line, "right after the lines on planning work and your own setup, word for word");
     assert_eq!(lines.iter().filter(|l| l.contains("Open in terminal")).count(), 1, "once: {sys}");
     assert!(!sys.contains("{you}"), "the format argument is filled in: {sys}");
 }
@@ -517,9 +523,12 @@ async fn the_team_lead_gets_its_folders_in_chat_but_only_reads_them() {
     let at = argv.iter().position(|a| a == "--add-dir").expect("its folders");
     let dirs: Vec<&String> = argv[at + 1..].iter().take_while(|a| !a.starts_with("--")).collect();
     assert_eq!(dirs, [&real(&shared), &real(&out)], "the missing folder is left out");
-    let tools = &argv[argv.iter().position(|a| a == "--tools").unwrap() + 1];
-    assert_eq!(tools, "Read,Glob,Grep", "no tool that writes, so a read and change folder is read only too");
-    assert!(!argv.iter().any(|a| a.starts_with("--disallowedTools") || a.contains("Edit") || a.contains("Write(")), "{argv:?}");
+    // HT-17: on your CLI's own setup it has no --tools: Claude Code refuses Edit and Write in each folder, the read and
+    // change one too, so all of them are read only
+    assert!(!argv.contains(&"--tools".to_string()), "{argv:?}");
+    let refused = argv.iter().find_map(|a| a.strip_prefix("--disallowedTools=")).unwrap_or_else(|| panic!("{argv:?}"));
+    let rules: Vec<String> = [&shared, &out].iter().flat_map(|p| ["Edit", "Write"].map(|t| format!("{t}(/{}/**)", real(p)))).collect();
+    assert_eq!(refused.split(',').collect::<Vec<_>>(), rules, "{argv:?}");
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
     assert!(sys.contains("## Your folders") && sys.contains("you never change files in them"), "{sys}");
     assert!(sys.contains(&format!("- {} (read)\n", real(&shared))) && sys.contains(&format!("- {} (read and change)\n", real(&out))), "{sys}");
