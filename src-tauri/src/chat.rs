@@ -1275,8 +1275,9 @@ pub fn set_cli(st: &AppState, thread_id: &str, cli: Option<&str>) -> Result<Chat
 
 /// Answer on <CLI>, under a note that an answer hit a usage limit (`note_id`): the chat runs on `cli` from now on, and
 /// the messages of that answer go again there, in a new session that gets the conversation handed over. HT-6: refused in an
-/// earlier chat, as Send now is (`send_queue`). HT-22: it moves the Chief's line to `cli` (the chief line of Settings →
-/// Defaults, or the Chief's own Runs on, `runs_on::chief_moves_to`), and the chat follows that line again.
+/// earlier chat, as Send now is (`send_queue`). HT-22: in the Chief's chat it moves the Chief's line to `cli` (the chief line
+/// of Settings → Defaults, or the Chief's own Runs on, `runs_on::chief_moves_to`), and the chat follows that line again; a
+/// Coordinator's own chat runs on `cli` from now on, as before.
 pub async fn answer_on(st: &AppState, thread_id: &str, cli: &str, note_id: &str, bin_override: Option<String>)
     -> Result<tokio::task::JoinHandle<TurnSummary>, String> {
     not_earlier(st, thread_id)?;
@@ -1297,10 +1298,16 @@ pub async fn answer_on(st: &AppState, thread_id: &str, cli: &str, note_id: &str,
     if msgs.is_empty() {
         return Err("The message that hit the limit is gone: send it again".into());
     }
-    gizai_core::runs_on::chief_moves_to(&st.db, &st.you_id, cli).map_err(|e| e.to_string())?;
-    (st.notify)(Note::RowsChanged("settings"));
-    (st.notify)(Note::RowsChanged("actors"));
-    let thread = set_cli(st, thread_id, None)?;
+    // HT-22: the Chief's chat moves the Chief's line; a Coordinator's own chat (HT-44) runs on `cli` itself, as before
+    let coordinator = gizai_core::coordinator::thread_project(&st.db, thread_id).map_err(|e| e.to_string())?.is_some();
+    let thread = if coordinator {
+        set_cli(st, thread_id, Some(cli))?
+    } else {
+        gizai_core::runs_on::chief_moves_to(&st.db, &st.you_id, cli).map_err(|e| e.to_string())?;
+        (st.notify)(Note::RowsChanged("settings"));
+        (st.notify)(Note::RowsChanged("actors"));
+        set_cli(st, thread_id, None)?
+    };
     let plan = prepare(st, Some(&thread), None, bin_override.clone())?;
     begin_or_queue(st, thread_id, None)?;
     switch_note(st, &thread, &plan, true);
