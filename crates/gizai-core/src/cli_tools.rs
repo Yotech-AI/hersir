@@ -111,10 +111,29 @@ pub fn parse_screenshots(raw: Option<&str>) -> Option<bool> {
 
 /// The agent's `mcp_extra_json` as saved; NotFound for an agent that isn't there.
 fn extra(db: &Db, agent_id: &str) -> Result<Option<String>> {
-    db.read(|c| {
-        let raw: Option<Option<String>> = c.query_row("SELECT mcp_extra_json FROM agent_configs WHERE actor_id=?1", [agent_id], |r| r.get(0)).optional()?;
-        raw.ok_or_else(|| Error::NotFound(format!("agent {agent_id}")))
-    })
+    db.read(|c| extra_in(c, agent_id))
+}
+
+/// `extra` on a connection that is open already.
+fn extra_in(c: &rusqlite::Connection, agent_id: &str) -> Result<Option<String>> {
+    let raw: Option<Option<String>> = c.query_row("SELECT mcp_extra_json FROM agent_configs WHERE actor_id=?1", [agent_id], |r| r.get(0)).optional()?;
+    raw.ok_or_else(|| Error::NotFound(format!("agent {agent_id}")))
+}
+
+/// HT-21: the agent's CLI tools as saved with its Take screenshots of what it built (`SavedCliTools`), read here since an
+/// agent's settings (`team::Member`) no longer have them. `role` is its role, for the screenshots' default.
+pub fn agent_saved(db: &Db, agent_id: &str, role: &str) -> Result<SavedCliTools> {
+    db.read(|c| agent_saved_in(c, agent_id, role))
+}
+
+/// `agent_saved` on a connection that is open already.
+pub(crate) fn agent_saved_in(c: &rusqlite::Connection, agent_id: &str, role: &str) -> Result<SavedCliTools> {
+    Ok(SavedCliTools::parse(extra_in(c, agent_id)?.as_deref(), role))
+}
+
+/// `agent_cli_tools` on a connection that is open already.
+pub(crate) fn agent_cli_tools_in(c: &rusqlite::Connection, agent_id: &str) -> Result<CliTools> {
+    Ok(parse_cli_tools(extra_in(c, agent_id)?.as_deref()))
 }
 
 /// The agent's Take screenshots of what it built as saved (`parse_screenshots`).

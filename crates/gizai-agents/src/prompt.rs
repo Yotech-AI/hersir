@@ -347,11 +347,9 @@ something, check it in the foreground now and finish the task. End with your HER
 #[derive(Debug, Clone)]
 pub struct RunRules {
     pub kind: crate::cli::Kind,
-    /// The agent's permission mode in its CLI's terms; empty is Gizai's default for that CLI (acceptEdits for Claude
-    /// Code, workspace-write for Codex, auto_edit for Gemini).
+    /// Claude Code: the permission mode of your settings for the project (HT-19), empty is acceptEdits. HT-21: empty for
+    /// every other CLI, whose run Hersir starts in its usual mode (Codex's workspace-write, Gemini's auto_edit).
     pub mode: String,
-    /// Claude Code style, e.g. `Bash(git status:*)`: the agent's own list, or Gizai's default one.
-    pub allowed_tools: Vec<String>,
     /// The agent's folders besides the worktree that this run gets (absolute paths).
     pub folders: Vec<String>,
     /// The run's temp folder, short and outside the worktree (`worktree::prepare_run_temp`), or `<worktree>/.gizai-tmp`
@@ -362,32 +360,6 @@ pub struct RunRules {
 /// `prompt` (a new run's, a continued run's or an answered one's) with "How this run works" at its end.
 pub fn with_rules(prompt: &str, rules: &RunRules) -> String {
     format!("{}\n{}", prompt.trim_end(), rules_section(rules)).trim_end().to_string() + "\n"
-}
-
-/// The allowed list as the prompt shows it: `Bash(git status:*)` → `git status`, `Bash(npm test)` → `npm test` (exact),
-/// `Bash(./vendor/bin/*)` as it is, and other tools by their rule, like `WebFetch(domain:docs.rs)`.
-fn commands_line(tools: &[String], other_tools: bool) -> String {
-    let (mut cmds, mut other) = (vec![], vec![]);
-    for t in tools.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
-        match t.strip_prefix("Bash(").and_then(|r| r.strip_suffix(')')).map(str::trim) {
-            Some(inner) => match inner.strip_suffix(":*") {
-                Some(prefix) => cmds.push(format!("`{}`", prefix.trim())),
-                None if inner.ends_with('*') => cmds.push(format!("`{inner}`")),
-                None => cmds.push(format!("`{inner}` (exact)")),
-            },
-            None if other_tools => other.push(format!("`{t}`")),
-            None => {}
-        }
-    }
-    let mut line = if cmds.is_empty() {
-        "No commands are allowed for you.".to_string()
-    } else {
-        format!("The commands you may run, with any arguments unless marked exact: {}.", cmds.join(", "))
-    };
-    if !other.is_empty() {
-        line.push_str(&format!(" Also allowed: {}.", other.join(", ")));
-    }
-    line
 }
 
 /// Where throwaway files go, after `make` (how to make a file, when the CLI's file tool may write in this mode).
@@ -402,24 +374,15 @@ and are never committed. Hersir empties that folder when the run ends.",
 }
 
 /// Whether the agent may run `sleep`, so the waiting rule may name it: its CLI runs commands without a list (Codex, its
-/// sandbox decides), its mode lets every command run (bypassPermissions, yolo), or its list allows `sleep` with any
-/// arguments (`Bash(sleep:*)`, `Bash(sleep *)`, and for Claude Code a bare `Bash` or `Bash(*)` too). An Other CLI has
-/// no list Gizai knows: no.
+/// sandbox decides) or its mode lets every command run (Claude Code's bypassPermissions in your settings). HT-21: Hersir
+/// has no allowed commands of its own, so for the rest it doesn't know: a Claude Code or Gemini run goes by your CLI's
+/// settings, and an Other CLI by its own.
 fn may_sleep(r: &RunRules) -> bool {
     use crate::cli::Kind;
-    let listed = |all_bash: bool| r.allowed_tools.iter().map(|t| t.trim()).any(|t| {
-        if t == "Bash" { return all_bash; }
-        match t.strip_prefix("Bash(").and_then(|i| i.strip_suffix(')')).map(str::trim) {
-            Some("*") => all_bash,
-            Some(inner) => inner.strip_suffix(":*").or_else(|| inner.strip_suffix('*')).is_some_and(|p| p.trim() == "sleep"),
-            None => false,
-        }
-    });
     match r.kind {
-        Kind::ClaudeCode => r.mode.trim() == "bypassPermissions" || listed(true),
+        Kind::ClaudeCode => r.mode.trim() == "bypassPermissions",
         Kind::Codex => true,
-        Kind::Gemini => r.mode.trim() == "yolo" || listed(false),
-        Kind::Other => false,
+        Kind::Gemini | Kind::Other => false,
     }
 }
 
@@ -463,8 +426,7 @@ pub fn rules_section(r: &RunRules) -> String {
         Kind::ClaudeCode => {
             let mode = if mode.is_empty() { crate::claude_settings::NO_MODE } else { mode };
             lines.push(CLAUDE_ASKS.into());
-            let writes = matches!(mode, "acceptEdits" | "auto" | "bypassPermissions")
-                || r.allowed_tools.iter().any(|t| t.trim().starts_with("Write") || t.trim().starts_with("Edit"));
+            let writes = matches!(mode, "acceptEdits" | "auto" | "bypassPermissions");
             lines.push(temp_line(temp, writes.then_some("Make files with the Write tool."), mode == "acceptEdits"));
         }
         Kind::Codex => {
@@ -472,14 +434,11 @@ pub fn rules_section(r: &RunRules) -> String {
             lines.push("Nobody can approve anything during this run: nothing is asked, and a command the sandbox blocks fails.".into());
             lines.push(temp_line(temp, None, false));
         }
+        // HT-21: Hersir gives Gemini no allowed commands of its own: your Gemini settings decide, in auto_edit mode.
         Kind::Gemini => {
-            let mode = if mode.is_empty() { "auto_edit" } else { mode };
             lines.push(refused);
-            if mode != "yolo" {
-                lines.push(commands_line(&r.allowed_tools, false));
-            }
-            let writes = matches!(mode, "auto_edit" | "yolo");
-            lines.push(temp_line(temp, writes.then_some("Make files with the write_file tool."), false));
+            lines.push(GEMINI_OWN.into());
+            lines.push(temp_line(temp, Some("Make files with the write_file tool."), false));
         }
         Kind::Other => {
             lines.push("Nobody can approve anything during this run.".into());
@@ -502,6 +461,10 @@ under what you could not check.".into());
 /// user in Hersir's chat (`cli::task_exec`, `ClaudeArgs::permission_prompt`), where the run waits for the answer.
 pub const CLAUDE_ASKS: &str = "Your CLI's own settings and this project's decide what you may run. Something they don't allow asks \
 the user in Hersir's chat, and the run waits for the answer: if it is no, go on without it.";
+
+/// HT-21: what a Gemini run may run, in "How this run works": Hersir gives it no allowed commands of its own, so your Gemini
+/// settings decide (`cli::task_exec`).
+pub const GEMINI_OWN: &str = "Your CLI's own settings decide which commands you may run: anything else is refused.";
 
 /// Gizai pushes the card's branch itself when a run ends (GA-56), so a CLI that refuses the agent's `git push` no longer
 /// holds a card up: told to every CLI in every mode. Agents keep `git push` in their list.
