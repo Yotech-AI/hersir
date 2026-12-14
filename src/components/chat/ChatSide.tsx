@@ -9,14 +9,15 @@
 //   open, with its count, the shown kind's selected. A click shows that kind's last tab, or hides the island while that
 //   kind is on show; a right click (or the context menu key) opens a menu: Show or Hide, and Close all. Each icon's tooltip
 //   is drawn as the notes say (Islands/Tooltip, GA-300), not the browser's.
-// - The top bar's Open: a menu with New terminal, Open a file… (Go to file over the chat project's folder,
-//   else the last Editor tab's, else the folder picker first) and Board, the same as the header's +.
+// - The header's + menu: New terminal, Open a file… (Go to file over the chat project's folder, else the last Editor
+//   tab's, else the folder picker first) and Board. HT-39: the top bar's Open is gone; the side-panel button at the
+//   status bar's end (SidePanelButton) shows the island on its last tab (Projects the first time) or hides it.
 // - Keys on the Chat page: Ctrl+` and Alt+1 show or hide Terminal, Alt+2, Alt+3 and Alt+4 Editor, Board and Card (Option on
 //   macOS); with none of that kind open Alt+2 opens Open a file…, Alt+3 the Board tab and Alt+4 nothing; Ctrl+Shift+` starts
 //   a terminal in the shown terminal's folder (the folder picker with none); in the island, Ctrl+PgDn and Ctrl+PgUp switch
 //   tabs, and Ctrl+W (Cmd+W) closes the shown tab but a terminal (an Editor tab with changes asks first). In a terminal only
 //   Ctrl+` and Ctrl+Shift+` are Hersir's: Alt with a digit reaches the shell.
-// - HT-26: the Projects tab (ChatProjects.tsx), always the first: + and the top bar's Open list it first, and a click on
+// - HT-26: the Projects tab (ChatProjects.tsx), always the first: + lists it first, and a click on
 //   the status bar opens it. Its Own page is the Projects page.
 // The page itself only follows whether the island or the strip shows (useChatSideLayout), so the conversation isn't drawn
 // again when a terminal changes or the island is dragged.
@@ -149,7 +150,7 @@ const setFailed = (m: string | undefined) => { if (m === failed) return; failed 
 const subFailed = (f: () => void) => { failSubs.add(f); return () => { failSubs.delete(f); }; };
 const useFailed = () => useSyncExternalStore(subFailed, () => failed, () => failed);
 let starting = false;
-/** Opens the folder picker under the top bar's Open (New terminal with no terminal in the chat, Ctrl+Shift+`). */
+/** Opens the folder picker under the side-panel button (New terminal with no terminal in the chat, Ctrl+Shift+`). */
 let pickUnderOpen: (() => void) | null = null;
 
 /** The terminal whose folder New terminal starts in: the chat's last shown terminal (the shown one while the island shows
@@ -647,29 +648,34 @@ function AskClose({ at, label, text, close, cancel }: { at: { x: number; y: numb
   );
 }
 
-// ---------- the top bar's Open ----------
+// ---------- the side-panel button (HT-39) ----------
 
-/** Open in the top bar: a menu with New terminal (in the shown terminal's folder, else the folder picker titled
- *  "Open terminal in" under the button) and New terminal in…. `youId`: for the picker. */
-export function OpenButton({ youId }: { youId: string }) {
+/** HT-39: the side-panel button at the status bar's right end (Figma frame 01): it shows the side panel on the tab it
+ *  showed last, the Projects tab the first time, and hides it while it shows. It holds the folder picker New terminal
+ *  opens with no terminal in the chat (the + menu, Ctrl+Shift+`), under itself. `youId`: for the picker. */
+export function SidePanelButton({ youId }: { youId: string }) {
   const { side } = useChatSide();
-  const fresh = useNewTerminal(side);
   const ref = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
-  const pick = () => { const r = ref.current?.getBoundingClientRect(); setPicker({ x: r?.left ?? 200, y: (r?.bottom ?? 50) + 6 }); };
+  const pick = () => {
+    const r = ref.current?.getBoundingClientRect();
+    setPicker({ x: Math.max(8, Math.min(r?.left ?? 200, window.innerWidth - 420)), y: (r?.bottom ?? 50) + 6 });
+  };
   useEffect(() => {
     pickUnderOpen = pick;
     return () => { if (pickUnderOpen === pick) pickUnderOpen = null; };
   });
+  const shows = side.open && !!side.current && side.tabs.length > 0;
+  const toggle = () => {
+    if (shows) hideSide();
+    else if (side.current && side.tabs.length) showSide();
+    else openProjectsTab();
+  };
   return (
     <>
-      <button ref={ref} type="button" className="btn sm chat-open" aria-haspopup="menu" aria-expanded={!!menu} onMouseDown={(e) => { if (menu) e.stopPropagation(); }}
-        title="Open a terminal, a file or the board beside the chat"
-        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 6 }); }}>
-        <PanelRight className="icon" />Open<ChevronDown className="icon" />
+      <button ref={ref} type="button" className="sb-panel" aria-label="Side panel" title="Side panel" aria-pressed={shows} onClick={toggle}>
+        <PanelRight className="icon" />
       </button>
-      {menu && <ContextMenu at={menu} label="Open beside the chat" onClose={() => setMenu(null)} items={openItems(fresh.s, fresh.off, pick, () => under(ref.current))} />}
       {picker && <OpenTerminalPicker at={picker} you={youId} onClose={() => setPicker(null)} />}
     </>
   );

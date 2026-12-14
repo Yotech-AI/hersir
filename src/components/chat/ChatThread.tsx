@@ -5,12 +5,13 @@
 // chat's answers run on) and Send, or Stop while the Chief answers.
 // HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
 // the pill with their count and up and down (components/chat/WaitingForYou.tsx).
+// HT-39: while the Chief answers, under the last message Hersir's mark and "The Chief is answering", quiet, with no pulse.
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Paperclip, Pencil, Plus, Square, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { answerChatOn, chatClis, checkFiles, editQueuedChat, pasteClipboardImage, removeQueuedChat, sendChat, sendChatQueue, setAgentStatus, setChatCli, stopChat } from "../../api";
 import { go, href } from "../../router";
-import { chatRunsOn, dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, toolName, type Group } from "../../lib/chat";
+import { chatRunsOn, dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, type Group } from "../../lib/chat";
 import { chatSideKey, setChatCards } from "../../lib/chatSide";
 import { chatCards, chatHolds } from "../../lib/chatPages";
 import { addPaths, keepUploads } from "../../lib/files";
@@ -36,6 +37,7 @@ import { clearTyped, peekTyped } from "../../lib/askChief";
 import { useWorkspace } from "../../lib/hosts";
 import { usePhoneLayout } from "../phone/usePhone";
 import { PhoneAttach } from "../phone/PhoneAttach";
+import mark from "../../assets/hersir-mark.svg?raw";
 
 /** Stop, Send now and Answer on <CLI>: each spins from its click until the chat shows what it did. */
 type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
@@ -218,10 +220,11 @@ const LOOK_PAGE = 500;
 /** How tall the line with the day is, with the room under it (components.css .chat-day). */
 const DAY_LINE = 36;
 
-/** About how tall a group of messages draws, before it is measured: a header, and a line per 90 characters. */
+/** About how tall a group of messages draws, before it is measured: a line per 90 characters of each message, and the
+ *  room under the group; under an answer also its row with Copy and the time (HT-39: no header any more). */
 function groupHeight(g: Group): number {
   if (g.side === "system") return 52;
-  return g.items.reduce((h, m) => h + 30 + 22 * Math.ceil(Math.max(1, (m.bodyMd ?? "").length) / 90), 50);
+  return g.items.reduce((h, m) => h + 30 + 22 * Math.ceil(Math.max(1, (m.bodyMd ?? "").length) / 90), g.side === "agent" ? 46 : 18);
 }
 
 /** `youId`: you, for the folder picker of Open in terminal under the Chief's messages (GA-279). `threadId` null and
@@ -268,6 +271,9 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   const [newCli, setNewCli] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  // HT-39: the conversation's height at the last scroll, follow or resize seen (-1: none yet). A scroll that comes with
+  // another height is the page's (a group measured, the box clamping), not yours: at the end, the chat stays there.
+  const seen = useRef(-1);
   const paused = agent.status !== "active";
   const ws = useWorkspace();
   // HT-12: the block of Waiting for you that up and down above the text box are at
@@ -284,12 +290,30 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
 
   // The CLIs are asked once per chat page: finding their programs asks your login shell.
   useEffect(() => { let alive = true; chatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
-  useEffect(() => { setSendError(null); setNewCli(null); pinned.current = true; }, [threadId]);
+  useEffect(() => { setSendError(null); setNewCli(null); }, [threadId]);
+  // another chat opens at its end: before the layout effect below that opens it at a message instead (HT-7, HT-28), so
+  // that one decides (HT-39: at the end, a resize keeps the chat there)
+  useLayoutEffect(() => { pinned.current = true; }, [threadId]);
   // Follow the answer while you are at the bottom; leave the view alone when you scrolled up to read.
   useLayoutEffect(() => {
     const s = scroller.current;
-    if (s && pinned.current) s.scrollTop = s.scrollHeight;
+    if (!s) return;
+    if (pinned.current) s.scrollTop = s.scrollHeight;
+    seen.current = s.scrollHeight;
   }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, waits.length]);
+  // HT-39: at the end, it stays there while what is in the chat changes height after the render, as groups are measured
+  // (the answer's row with Copy and the time, the cards and blocks that load).
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const s = scroller.current, c = content.current;
+    if (!s || !c || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => {
+      if (pinned.current) s.scrollTop = s.scrollHeight;
+      seen.current = s.scrollHeight;
+    });
+    watch.observe(c);
+    return () => watch.disconnect();
+  }, []);
   // GA-398: on the phone the conversation gets shorter when the keyboard comes up; at the bottom, it stays there.
   const phone = usePhoneLayout();
   useEffect(() => {
@@ -554,7 +578,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   const liveBits = working ? (
     <>
       {draft && <div className="chat-msg agent draft"><MarkdownView md={draft} /><span className="caret" aria-hidden /></div>}
-      <div className="chat-working" role="status"><span className="pulse" />{tool ? `Using ${toolName(tool).replace(/_/g, " ")}` : draft ? "Writing" : "Thinking"}…</div>
+      <div className="chat-working" role="status"><span className="chat-working-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} />The Chief is answering</div>
     </>
   ) : null;
 
@@ -594,13 +618,18 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
       <div className="chat-scroll" ref={scroller} tabIndex={readOnly ? 0 : undefined} aria-label={readOnly ? "An earlier chat" : undefined}
         role={readOnly ? "region" : undefined} onScroll={(e) => {
         const s = e.currentTarget;
-        pinned.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80;
+        const tall = s.scrollHeight, moved = seen.current >= 0 && tall !== seen.current;
+        seen.current = tall;
+        const near = tall - s.scrollTop - s.clientHeight < 80;
+        // HT-39: the chat's height changed under the view (a group measured): not your scroll, so at the end it stays there
+        if (pinned.current && moved && !near) s.scrollTop = tall;
+        else pinned.current = near;
         const up = s.scrollTop < lastTop.current;
         lastTop.current = s.scrollTop;
         keepAnchor();
         if (up && s.scrollTop < EARLIER_AT) earlier();
       }}>
-        <div className="chat-col">
+        <div className="chat-col" ref={content}>
           {error && <div className="error-banner" role="alert">{error}</div>}
           {older && <div className="chat-older"><a href={href({ page: "chats" })}>Earlier chats</a></div>}
           {/* GA-420: until its newest messages come, a chat that has some isn't shown as a new one */}

@@ -4,7 +4,8 @@
 // always fold into "+N idle" at the end, also when there is room. When the busy chips don't fit beside it, they show name
 // and count only, then the last ones fold into "+N more" (idle ones counted in); with the side panel open the chips show
 // name and count only. HT-26: with `onOpen` (beside a chat with a side panel) a click on a chip opens the side panel's
-// Projects tab with that project opened; on the fold chip or the all-idle chip, the tab alone.
+// Projects tab with that project opened; on the fold chip or the all-idle chip, the tab alone. HT-39: `end` (the side-panel
+// button) sits at the bar's right end, after a hair line, in every state of the bar.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { statusBar } from "../../api";
 import { useData } from "../../lib/useData";
@@ -49,7 +50,7 @@ const foldText = (f: NonNullable<Fit["fold"]>) => `+${f.n} ${f.idle ? "idle" : "
 
 /** `compact`: the side panel is open, so each chip shows its name and a number. `onOpen`: a click on a chip opens the
  *  Projects tab (HT-26) on its project, or (null) on none. */
-export function StatusBar({ compact = false, onOpen }: { compact?: boolean; onOpen?: (projectId: string | null) => void }) {
+export function StatusBar({ compact = false, onOpen, end }: { compact?: boolean; onOpen?: (projectId: string | null) => void; end?: React.ReactNode }) {
   const { data } = useData(() => statusBar());
   const open = useDrawer();
   const now = useNow();
@@ -62,7 +63,7 @@ export function StatusBar({ compact = false, onOpen }: { compact?: boolean; onOp
   // A layout holds positions in the list it was measured for, so it is kept with that list's words: a newer list (a
   // project gone, the order changed) never reads an older list's positions. Until it measures again, every busy chip
   // shows, with the idle ones in "+N idle".
-  const key = `${compact}\n${words}`;
+  const key = `${compact}\n${!!end}\n${words}`;
   const [layout, setLayout] = useState<{ key: string; fit: Fit } | null>(null);
 
   useLayoutEffect(() => {
@@ -74,8 +75,8 @@ export function StatusBar({ compact = false, onOpen }: { compact?: boolean; onOp
       const full = widths(".sb-full > .sb-chip");
       const small = widths(".sb-small > .sb-chip");
       const foldW = widths(".sb-fold-w > .sb-chip")[0] ?? 80;
-      // the bar's own border and padding
-      const bar = 4;
+      // the bar's own border and padding, and the button at its end (HT-39: 36 wide, with its hair line)
+      const bar = 4 + (end ? 37 : 0);
       const next = fit(list, full, small, foldW, host.clientWidth - bar, compact);
       setLayout((was) => (was && was.key === key && JSON.stringify(was.fit) === JSON.stringify(next) ? was : { key, fit: next }));
     };
@@ -86,13 +87,14 @@ export function StatusBar({ compact = false, onOpen }: { compact?: boolean; onOp
     return () => ro.disconnect();
   }, [key, idle]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!data) return <div className="sb-room" ref={room} />;
+  if (!data) return <div className="sb-room" ref={room}>{end && <div className="status-bar" aria-label="Projects">{end}</div>}</div>;
   if (list.length === 0) {
     return (
       <div className="sb-room" ref={room}>
         <div className="status-bar" aria-label="Projects">
           {isWebApp() ? <span className="sb-chip">Add a project</span>
             : <button type="button" className="sb-chip sb-add" onClick={() => open({ kind: "project" })}>Add a project</button>}
+          {end}
         </div>
       </div>
     );
@@ -103,6 +105,7 @@ export function StatusBar({ compact = false, onOpen }: { compact?: boolean; onOp
         <div className="status-bar" aria-label="Projects" title={list.map((s) => s.project.name).join(", ")}>
           {onOpen ? <button type="button" className="sb-chip idle" onClick={() => onOpen(null)}><span className="sb-dot" aria-hidden /><span className="sb-quiet">{idle}</span></button>
             : <span className="sb-chip idle"><span className="sb-dot" aria-hidden /><span className="sb-quiet">{idle}</span></span>}
+          {end}
         </div>
       </div>
     );
@@ -117,6 +120,7 @@ export function StatusBar({ compact = false, onOpen }: { compact?: boolean; onOp
         {shown.fold && (onOpen
           ? <button type="button" className="sb-chip sb-fold" title={folded.map((s) => chipTitle(s, now)).join("\n")} onClick={() => onOpen(null)}>{foldText(shown.fold)}</button>
           : <span className="sb-chip sb-fold" title={folded.map((s) => chipTitle(s, now)).join("\n")}>{foldText(shown.fold)}</span>)}
+        {end}
       </div>
       {/* every chip in both forms, out of sight, to know what fits */}
       <div className="sb-measure" ref={measure} aria-hidden>

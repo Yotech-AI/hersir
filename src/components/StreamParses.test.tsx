@@ -372,12 +372,19 @@ describe("a streamed answer in a chat of 200 messages (GA-176)", () => {
     expect([...h.parses.values()].every((n) => n === 1)).toBe(true);
   });
 
-  it("shows each new piece with its caret, says Thinking, Writing or Using a tool, and the final message replaces the draft", async () => {
+  // HT-39 changed the working line on purpose (Figma frame 01): Hersir's mark and "The Chief is answering", quiet, the same
+  // while it thinks, writes or uses a tool (no pulse, no tool's name)
+  it("shows each new piece with its caret, says The Chief is answering, and the final message replaces the draft", async () => {
     const messages = conversation();
     h.chat = { ...h.chat, messages, working: true };
     await mount(<ChatThread threadId="c1" agent={lead} />);
     expect(draftOf()).toBeUndefined();
-    expect(workingLine()).toBe("Thinking…");
+    expect(workingLine()).toBe("The Chief is answering");
+    const line = byClass(container, "chat-working")[0];
+    expect(line.getAttribute("role")).toBe("status");
+    expect(byClass(line, "chat-working-mark")).toHaveLength(1);
+    expect(byClass(line, "chat-working-mark")[0].getAttribute("aria-hidden")).toBe("true");
+    expect(byClass(line, "pulse"), "no pulse").toHaveLength(0);
     // Before the answer has a message of its own, it is written in a group of its own under your question.
     // GA-190: the last answer is the last one in the page, not the 100th (only those in sight are in the page).
     const lastAnswer = byClass(container, "chat-msg").filter((n) => cls(n).includes("agent")).at(-1)!;
@@ -392,10 +399,10 @@ describe("a streamed answer in a chat of 200 messages (GA-176)", () => {
       expect(d.textContent).toBe(draft.trim());
       expect(byClass(d, "caret")).toHaveLength(1);
       expect(d.lastChild).toBe(byClass(d, "caret")[0]);
-      expect(workingLine()).toBe("Writing…");
+      expect(workingLine()).toBe("The Chief is answering");
     }
     await chat({ tool: "mcp__gizai__create_task" });
-    expect(workingLine()).toBe("Using create task…");
+    expect(workingLine()).toBe("The Chief is answering");
     expect(draftOf().textContent).toBe(draft.trim());
 
     const final = message(200, "agent", draft.trim(), { runId: "r100" });
@@ -407,6 +414,11 @@ describe("a streamed answer in a chat of 200 messages (GA-176)", () => {
     expect(shown).toHaveLength(1);
     expect(cls(shown[0])).not.toContain("draft");
     expect(groupOf(shown[0])).toBe(byClass(container, "chat-group").at(-1));
+    // HT-39: the written answer has its quiet row: Copy, then its time
+    const foot = byClass(groupOf(shown[0])!, "answer-foot");
+    expect(foot).toHaveLength(1);
+    expect(byClass(foot[0], "answer-copy")[0].getAttribute("aria-label")).toBe("Copy");
+    expect(byClass(foot[0], "answer-time")[0].textContent).toMatch(/^\d\d:\d\d$/);
   });
 
   it("keeps the answer's earlier block and its tool cards in the group being written; a card stays open while text streams", async () => {

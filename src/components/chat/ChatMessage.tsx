@@ -1,11 +1,12 @@
 // One speaker's run of messages: your text on the right (with its links to Gizai items as chips, and the files you added),
 // the Chief's text and tool calls on the left, with one row of buttons under the whole answer (GA-298, AnswerRow.tsx): Open
 // GA-12, Open board, Open in Editor and Open in terminal (GA-279's), each opening in the chat's side island.
+// HT-39 (Figma frame 01): your message is a bubble with no line, label or time; the Chief's answer has no avatar, name or
+// indent and runs the column's width, with one quiet row under it: Copy (the answer's text) and the time.
 import { memo, useMemo, useState } from "react";
-import { Check, ChevronRight, CircleAlert, Clock, Info } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, Clock, Copy, Info } from "lucide-react";
 import { openFile } from "../../api";
 import { LinkedText, MarkdownView } from "../MarkdownView";
-import { Avatar } from "../Avatar";
 import { fileExt } from "../../lib/files";
 import { formatBytes } from "../../lib/format";
 import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, type Group } from "../../lib/chat";
@@ -98,7 +99,7 @@ function AgentText({ md, item }: { md: string; item?: ChatAsk | null }) {
  *  the Team Lead's messages (the calls of its answer that wait for your approval, GA-102). `youId`: you, for the folder
  *  picker of Open in terminal in the answer's row. Memoised (GA-176): while the Team Lead writes, only the group with `live`
  *  (the text being written, which has no Open in terminal) redraws, not every group above it. */
-export const MessageGroup = memo(function MessageGroup({ g, agentRole, live, noteActions, after, youId }: { g: Group; agentRole?: string | null; live?: React.ReactNode;
+export const MessageGroup = memo(function MessageGroup({ g, live, noteActions, after, youId }: { g: Group; /** unused since HT-39 (no avatar) */ agentRole?: string | null; live?: React.ReactNode;
   noteActions?: (m: ChatMessage) => React.ReactNode; after?: React.ReactNode; youId?: string }) {
   if (g.side === "system") {
     const m = g.items[0];
@@ -114,32 +115,53 @@ export const MessageGroup = memo(function MessageGroup({ g, agentRole, live, not
     return (
       <div className="chat-group user">
         {g.items.map((m) => <div key={m.id} className="chat-msg user"><UserBubble text={m.bodyMd ?? ""} files={m.files} meta={m.meta} /></div>)}
-        <div className="chat-meta">{timeOfDay(g.items[g.items.length - 1].createdAt)}</div>
       </div>
     );
   }
-  return <AgentGroup g={g} agentRole={agentRole} live={live} after={after} youId={youId} />;
+  return <AgentGroup g={g} live={live} after={after} youId={youId} />;
 });
 
 /** The Chief's answer: its text and tool calls, with create_task calls that follow each other folded into one block (HT-29),
- *  the pull requests of the cards it links under it, then its row of buttons. HT-30: a show_progress call shows as the progress block. */
-function AgentGroup({ g, agentRole, live, after, youId }: { g: Group; agentRole?: string | null; live?: React.ReactNode; after?: React.ReactNode; youId?: string }) {
+ *  the pull requests of the cards it links under it, then its row of buttons. HT-30: a show_progress call shows as the progress block.
+ *  HT-39: no head; once it is written, Copy and the time under it (AnswerFoot). */
+function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNode; after?: React.ReactNode; youId?: string }) {
   const parts = useMemo(() => foldCardsMade(g.items), [g.items]);
   const linked = useMemo(() => linkedCards(g.items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").join("\n")), [g.items]);
   return (
     <div className="chat-group agent">
-      <div className="chat-head"><Avatar name={g.author ?? "Chief"} kind="agent" role={agentRole} /><b>{g.author ?? "Chief"}</b><span className="faint">{timeOfDay(g.at)}</span></div>
       <div className="chat-body">
         {parts.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
           : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} /> : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} />)}
         {live}
         {linked.length > 0 && <PullRows cards={linked} />}
         <AnswerRow items={g.items} you={youId} />
+        {!live && g.items.length > 0 && <AnswerFoot items={g.items} />}
         {after}
       </div>
     </div>
   );
 }
+
+/** HT-39: under a written answer, one quiet row: Copy, which puts the answer's text (its messages, not its tool calls) on
+ *  the clipboard and shows a tick for two seconds, then the time of its last message. */
+const AnswerFoot = memo(function AnswerFoot({ items }: { items: ChatMessage[] }) {
+  const [copied, setCopied] = useState(false);
+  const text = useMemo(() => items.filter((m) => m.role !== "tool").map((m) => (m.bodyMd ?? "").trim()).filter(Boolean).join("\n\n"), [items]);
+  const copy = () => navigator.clipboard.writeText(text).then(() => {
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }, () => {});
+  return (
+    <div className="answer-foot">
+      {text && (
+        <button type="button" className="answer-copy" aria-label={copied ? "Copied" : "Copy"} title={copied ? "Copied" : "Copy"} onClick={copy}>
+          {copied ? <Check className="icon" /> : <Copy className="icon" />}
+        </button>
+      )}
+      <span className="answer-time">{timeOfDay(items[items.length - 1]!.createdAt)}</span>
+    </div>
+  );
+});
 
 /** HT-30: a show_progress call that ended well shows as the project's progress block, with the numbers it returned then;
  *  any other call (and one still running or refused) as its tool card. */

@@ -48,22 +48,39 @@ vi.mock("../components/chat/ChatThread", () => ({
     return <section data-conversation={threadId ?? "none"} />;
   },
 }));
-// GA-296: the top bar's Open (ChatSide.test.tsx tests it) keeps its menu and picker in states that start null, which would
-// take the search's states below: a stand-in without state here.
+// HT-39: the side-panel button (editor/FolderPickerTerminal.test.tsx clicks it) keeps its picker in a state that starts
+// null, which would take the search's states below: a stand-in without state here.
 vi.mock("../components/chat/ChatSide", async (orig) => ({
   ...(await orig<typeof import("../components/chat/ChatSide")>()),
-  OpenButton: () => <button type="button" className="btn sm chat-open">Open</button>,
+  SidePanelButton: () => <button type="button" className="sb-panel" aria-label="Side panel" />,
 }));
 // HT-25: the status bar (chat/StatusBar.test.tsx tests it) keeps what fits in a state that starts null, which would take the
 // search's states below too: a stand-in without state, which says whether it was handed compact. HT-36 QA: it keeps the
-// onOpen it was handed, the click on a chip or on "+N idle" (chat/StatusBarLive.test.tsx clicks them).
+// onOpen it was handed, the click on a chip or on "+N idle" (chat/StatusBarLive.test.tsx clicks them). HT-39: it draws the
+// `end` it was handed (the side-panel button) as its last child, as the real one does.
 let barOpens: unknown[] = [];
 vi.mock("../components/chat/StatusBar", () => ({
-  StatusBar: ({ compact = false, onOpen }: { compact?: boolean; onOpen?: unknown }) => {
+  StatusBar: ({ compact = false, onOpen, end }: { compact?: boolean; onOpen?: unknown; end?: React.ReactNode }) => {
     barOpens.push(onOpen);
-    return <div className="status-bar" data-compact={String(compact)} />;
+    return <div className="status-bar" data-compact={String(compact)}>{end}</div>;
   },
 }));
+// HT-39: the gear's props as the page drew them (its click is called here; a server render has none), and where it went
+const g = vi.hoisted(() => ({ gear: null as { onClick?: () => void } | null, went: [] as unknown[] }));
+const keepGear = (props: unknown) => {
+  const p = props as { className?: unknown } | null;
+  if (typeof p?.className === "string" && p.className.includes("chat-gear")) g.gear = p as { onClick?: () => void };
+};
+vi.mock("react/jsx-dev-runtime", async (orig) => {
+  const R = await orig<typeof import("react/jsx-dev-runtime")>();
+  return { ...R, jsxDEV: (type: never, props: unknown, ...rest: never[]) => { keepGear(props); return (R.jsxDEV as (...a: unknown[]) => unknown)(type, props, ...rest); } };
+});
+vi.mock("react/jsx-runtime", async (orig) => {
+  const R = await orig<typeof import("react/jsx-runtime")>();
+  const wrap = (f: (...a: unknown[]) => unknown) => (type: unknown, props: unknown, ...rest: unknown[]) => { keepGear(props); return f(type, props, ...rest); };
+  return { ...R, jsx: wrap(R.jsx as never), jsxs: wrap(R.jsxs as never) };
+});
+vi.mock("../router", async (orig) => ({ ...(await orig<object>()), go: (r: unknown) => { g.went.push(r); } }));
 // HT-36 QA: the web app (GA-396) has no side panel, so its status bar opens nothing.
 let webApp = false;
 vi.mock("../lib/webApp", async (orig) => ({ ...(await orig<typeof import("../lib/webApp")>()), isWebApp: () => webApp }));
@@ -133,7 +150,8 @@ describe("the one chat (#/chat)", () => {
     expect(html).not.toMatch(/aria-label="(Pin to the top|Unpin|Rename)"/);
     expect(html).not.toContain("Plan the week");
     expect(html).not.toContain("Chat 1");
-    expect(crumbs(html)).toBe('class="crumbs"><a href="#/chat">Chat</a></div><div ');
+    // HT-39 changed this on purpose (Figma frame 01): the chat you write in has no crumb, not even Chat
+    expect(html).not.toContain('class="crumbs"');
     // the page's own layout: the conversation alone in it, with nothing open beside it
     expect(html).toContain('<div class="chat"><section data-conversation="main">');
   });
@@ -141,7 +159,7 @@ describe("the one chat (#/chat)", () => {
   it("is the same at its own address, #/chat/<its id>", () => {
     const html = page("main");
     expect(handed).toEqual([{ threadId: "main", thread: main, item: undefined, readOnly: false, earlier: true }]);
-    expect(crumbs(html)).toBe('class="crumbs"><a href="#/chat">Chat</a></div><div ');
+    expect(html).not.toContain('class="crumbs"');
   });
 
   it("says whether there are earlier chats: any chat besides this one, asked for with two", () => {
@@ -383,23 +401,50 @@ describe("the Chat page without a Chief (GA-254)", () => {
 describe("the status bar in the top bar (HT-25)", () => {
   const actions = (html: string) => html.slice(html.indexOf('class="actions chat-actions"'), html.indexOf('<div class="chat">'));
 
-  // HT-28 put the search icon first in the actions, at the status bar's left, on purpose
-  it("sits in the top bar's actions, after the search icon and before the Chief's chip and its settings", () => {
+  // HT-28 put the search icon first in the actions, at the status bar's left, on purpose. HT-39 changed the rest on purpose
+  // (Figma frame 01): the side-panel button at the status bar's end, then the gear; no Chief's chip, its settings or Open.
+  it("sits in the top bar's actions after the search icon, with the side-panel button at its end, then the gear", () => {
     const html = actions(page());
-    expect(html).toMatch(/^class="actions chat-actions"><button [^>]*class="btn ghost sm icon-only chat-search"[^>]*>.*?<\/button><div class="status-bar" data-compact="false"><\/div><a class="lead-chip"/);
-    expect(html.indexOf("status-bar")).toBeLessThan(html.indexOf('aria-label="Team Lead settings"'));
+    expect(html).toMatch(/^class="actions chat-actions"><button [^>]*class="btn ghost sm icon-only chat-search"[^>]*>.*?<\/button><div class="status-bar" data-compact="false"><button type="button" class="sb-panel" aria-label="Side panel"><\/button><\/div><button type="button" class="btn ghost sm icon-only chat-gear" aria-label="Settings" title="Settings"><svg[^>]*lucide-settings[^>]*>.*?<\/svg><\/button><\/div><\/div>$/);
+    expect(html).not.toContain("lead-chip");
+    expect(html).not.toContain("Team Lead");
+    expect(html).not.toContain("chat-open");
+    expect(html).not.toContain("Chief paused");
   });
 
-  it("is there on Earlier chats and on an earlier chat too", () => {
+  it("HT-39: the gear opens Settings, as the sidebar's Settings does ({ page: 'settings' })", () => {
+    g.gear = null;
+    g.went = [];
+    page();
+    expect(g.gear, "the gear was drawn").not.toBeNull();
+    g.gear!.onClick!();
+    expect(g.went).toEqual([{ page: "settings" }]);
+  });
+
+  it("HT-39: while the Chief is paused, a quiet 'Chief paused' stands before the gear; not while it is active", () => {
+    answers.chatAgent = () => atOnce({ ...lead, status: "paused" });
+    const html = actions(page());
+    expect(html).toMatch(/<\/div><span class="chat-paused">Chief paused<\/span><button type="button" class="btn ghost sm icon-only chat-gear"/);
+    expect(html.match(/Chief paused/g)).toHaveLength(1);
+    answers.chatAgent = () => atOnce(lead);
+    expect(actions(page())).not.toContain("Chief paused");
+  });
+
+  it("is there on Earlier chats and on an earlier chat too, with the side-panel button and the gear", () => {
     answers.getChatThread = (id) => atOnce(chat(99, { id: String(id) }));
-    for (const html of [page(undefined, true), page("c99")]) expect(actions(html)).toContain('<div class="status-bar"');
+    for (const html of [page(undefined, true), page("c99")]) {
+      expect(actions(html)).toContain('<div class="status-bar"');
+      expect(actions(html)).toContain('class="sb-panel"');
+      expect(actions(html)).toContain("chat-gear");
+    }
   });
 
-  it("is there without a Chief, alone in the actions with the search icon (HT-28)", () => {
+  it("is there without a Chief with the search icon and the gear, but no side-panel button (HT-28, HT-39)", () => {
     answers.chatAgent = () => atOnce(null);
     answers.mainChat = () => refused("There is no Chief");
     const html = page();
-    expect(html).toMatch(/<div class="actions chat-actions"><button [^>]*chat-search[^>]*>.*?<\/button><div class="status-bar" data-compact="false"><\/div><\/div>/);
+    expect(html).toMatch(/<div class="actions chat-actions"><button [^>]*chat-search[^>]*>.*?<\/button><div class="status-bar" data-compact="false"><\/div><button [^>]*chat-gear[^>]*>.*?<\/button><\/div>/);
+    expect(html).not.toContain("sb-panel");
   });
 
   // HT-26, kept by HT-36: a click on a chip or on "+N idle" opens the side panel's Projects tab, in the app with a Chief
