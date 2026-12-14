@@ -19,7 +19,8 @@ export const FONTS: { key: FontKey; name: string; note: string }[] = [
   { key: "hack", name: "Hack", note: "Warp terminal's default. Monospaced, for the text and the code" },
 ];
 
-/** The sizes to pick from, in px of each part's main text. The defaults are the sizes Gizai always had. */
+/** The sizes to pick from, in px of each part's main text. The defaults are the sizes Gizai always had, but the chat's:
+ *  16 since HT-39 (Figma hersir-slim frame 01), 15 before. */
 export const CHAT_SIZES = [14, 15, 16, 17, 18, 20];
 export const UI_SIZES = [12.5, 13.5, 14.5, 15.5, 16.5];
 export const DOCS_SIZES = [14, 15, 16, 17, 18, 20];
@@ -34,7 +35,7 @@ export function glassByDefault(): boolean {
 }
 /** glass is a getter: the system's default (glassByDefault), read each time. */
 export const DEFAULTS: Appearance = {
-  font: "atkinson", chat: 15, ui: 13.5, docs: 15, theme: "dark", density: "comfortable",
+  font: "atkinson", chat: 16, ui: 13.5, docs: 15, theme: "dark", density: "comfortable",
   get glass() { return glassByDefault(); },
 };
 
