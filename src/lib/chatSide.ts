@@ -15,18 +15,22 @@
 // - HT-26: the Projects tab (kind projects, one per chat, PROJECTS_TAB) is always the first tab: every project, what runs
 //   there and its active cards (components/chat/ChatProjects.tsx). A click on the status bar opens it, on a chip with that
 //   project opened (openProjectsTab). It has no Alt key: Alt+1 to Alt+4 stay Terminal, Editor, Board and Card.
+// - HT-48: a Coordinator's conversation (kind coordinator, by its project's key: openCoordinatorTab), "HT Coordinator":
+//   its thread's messages and tool rows, a text box that writes to it directly, and Stop while it works
+//   (components/chat/CoordinatorChat.tsx). It has no Alt key either.
 import { useSyncExternalStore } from "react";
 import { isMac } from "./keys";
 import { nextAfterClose, terminalsNow, watchTerminals } from "./terminals";
 
 // ---------- the kinds (pure parts) ----------
 
-export type SideKind = "projects" | "terminal" | "editor" | "board" | "card";
-/** The strip's order (HT-26: Projects first). */
-export const SIDE_KINDS: readonly SideKind[] = ["projects", "terminal", "editor", "board", "card"];
+export type SideKind = "projects" | "terminal" | "editor" | "board" | "card" | "coordinator";
+/** The strip's order (HT-26: Projects first; HT-48: a Coordinator's conversation last). */
+export const SIDE_KINDS: readonly SideKind[] = ["projects", "terminal", "editor", "board", "card", "coordinator"];
 /** Alt+1 to Alt+4's kinds, in order. */
 export const KEY_KINDS: readonly SideKind[] = ["terminal", "editor", "board", "card"];
-export const KIND_NAME: Record<SideKind, string> = { projects: "Projects", terminal: "Terminal", editor: "Editor", board: "Board", card: "Card" };
+export const KIND_NAME: Record<SideKind, string> = { projects: "Projects", terminal: "Terminal", editor: "Editor", board: "Board", card: "Card",
+  coordinator: "Coordinator" };
 
 export type SideTab = { kind: SideKind; id: string };
 /** A tab's key: its kind and its id ("terminal:7f3a…"). */
@@ -138,6 +142,11 @@ export type SideSnapshot = { chat: string; side: ChatSide; focus: number };
 let snap: SideSnapshot = { chat, side: NO_SIDE, focus };
 const subs = new Set<() => void>();
 
+/** HT-48: opens the conversation of the Coordinator of the project with the key `key` beside the chat, or shows it. */
+export function openCoordinatorTab(key: string) {
+  const id = key.trim();
+  if (id) openSideTab({ kind: "coordinator", id });
+}
 /** HT-31: the project a chat's Board tab was opened on from the Tasks page (null: all projects, the team's board), while
  *  that tab is open. Without one, the Board tab follows the chat's cards. */
 const boardPins = new Map<string, string | null>();

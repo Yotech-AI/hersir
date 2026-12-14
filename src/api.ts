@@ -563,6 +563,11 @@ export const answerPermission = (runId: string, requestId: string, answer: T.Per
   invoke<void>("answer_permission", { runId, requestId, answer });
 /** HT-25: the chat's status bar: one chip per project, in the bar's order (asks, hold, working and testing, review, idle). */
 export const statusBar = () => invoke<T.ProjectStatus[]>("status_bar");
+/** HT-48: what each project's Coordinator does now, in the projects' order. */
+export const coordinators = () => invoke<T.CoordinatorState[]>("coordinators");
+/** HT-48: your message in a Coordinator's conversation beside the chat: it goes to that Coordinator directly, and its answer
+ *  stays in its own thread. Returns that thread's id; refused for an archived project or a Coordinator that can't answer now. */
+export const messageCoordinator = (projectId: string, text: string) => invoke<string>("message_coordinator", { projectId, text });
 /** HT-26: Merge on a card in Review beside the chat: merges its pull request by the Chief's merge rules but its Chief may
  *  merge switch; refused with the reason (failing checks, conflicts, QA not on its latest commit). */
 export const mergeCard = (cardId: string) => invoke<Record<string, unknown>>("merge_card", { cardId });

@@ -23,12 +23,14 @@
 //   the shown one in hover. On its right: +, Own page, Hide (the panel-right icon, same title and key) and the gear
 //   (Settings), which sits here and not in the chat's top bar while the panel shows. With no status bar in the top bar (the
 //   Projects tab shows), New terminal's folder picker opens under + instead of under the side-panel button.
+// - HT-48: a Coordinator's conversation ("HT Coordinator", CoordinatorChat.tsx) opens as a tab from the head over its answer in
+//   the main chat and from Open on its line in the Projects tab. It has no Own page; Ctrl+W closes it.
 // The page itself only follows whether the island or the strip shows (useChatSideLayout), so the conversation isn't drawn
 // again when a terminal changes or the island is dragged.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
-  ChevronDown, CircleAlert, Columns3, FileCode, Folder, Maximize2, PanelRight, Plus, Settings, SquareKanban, Terminal as TerminalIcon, X,
+  ChevronDown, CircleAlert, Columns3, FileCode, Folder, Maximize2, MessagesSquare, PanelRight, Plus, Settings, SquareKanban, Terminal as TerminalIcon, X,
   type LucideIcon,
 } from "lucide-react";
 import { terminalClose } from "../../api";
@@ -55,11 +57,14 @@ import { ChatTerminalBody, OpenTerminalPicker, useStartOff } from "./ChatTermina
 import { CardTab, ChatCardBody } from "./ChatCard";
 import { BoardTab, boardName, boardOwnPage, ChatBoardBody } from "./ChatBoard";
 import { ChatProjectsBody, ProjectsTab } from "./ChatProjects";
+import { CoordinatorChatBody, CoordinatorTab } from "./CoordinatorChat";
+import { coordinatorName } from "../../lib/coordinators";
 import { ChatEditorBody, closeEditorTabs, EditorCloseAsk, EditorTab, editorOwnPage, openEditorTab } from "./ChatEditor";
 import { useEditorFolders } from "./OpenInTerminal";
 import { useChatBoardProject, useChatProject } from "./useChatProject";
 
-const KIND_ICON: Record<SideKind, LucideIcon> = { projects: Folder, terminal: TerminalIcon, editor: FileCode, board: Columns3, card: SquareKanban };
+const KIND_ICON: Record<SideKind, LucideIcon> = { projects: Folder, terminal: TerminalIcon, editor: FileCode, board: Columns3, card: SquareKanban,
+  coordinator: MessagesSquare };
 const why = (e: unknown) => String(e).replace(/^Error:\s*/, "");
 /** Under a button, for what opens from it (a menu, a picker). */
 const under = (el: Element | null | undefined) => { const r = el?.getBoundingClientRect(); return r ? { x: r.left, y: r.bottom + 6 } : null; };
@@ -327,6 +332,8 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
   const shownFile = kindOf(current) === "editor" ? idOf(current) : null;
   const shownBoard = kindOf(current) === "board";
   const shownProjects = kindOf(current) === "projects";
+  // HT-48: a Coordinator's conversation, by its project's key
+  const shownCoordinator = kindOf(current) === "coordinator" ? idOf(current) : null;
   // the Board tab's project, for its name and Own page
   const { project } = useChatBoardProject();
   // the Editor tabs' names: two with the same name get their folder, as the Editor's tabs do
@@ -371,7 +378,8 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
     const r = el?.getBoundingClientRect();
     setAsking({ s: t, x: r?.left ?? 200, y: (r?.bottom ?? 100) + 4 });
   };
-  const name = shownTerm?.name ?? (shownFile ? fileNames.get(shownFile)?.name ?? nameOf(editorTabOf(shownFile).path) : shownBoard ? boardName(project) : shownProjects ? "Projects" : idOf(current));
+  const name = shownTerm?.name ?? (shownFile ? fileNames.get(shownFile)?.name ?? nameOf(editorTabOf(shownFile).path) : shownBoard ? boardName(project) : shownProjects ? "Projects"
+    : shownCoordinator ? coordinatorName(shownCoordinator) : idOf(current));
   /** Where a question about closing the shown tab shows: under its tab. */
   const underTab = () => {
     const r = islandRef.current?.querySelector(`[data-tab="${CSS.escape(current)}"]`)?.getBoundingClientRect();
@@ -440,6 +448,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
       case "editor": return fileNames.get(id)?.name ?? nameOf(editorTabOf(id).path);
       case "board": return boardName(project);
       case "projects": return "Projects";
+      case "coordinator": return coordinatorName(id);
       default: return id;
     }
   };
@@ -463,7 +472,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
         if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w" && !shownTerm
           && !(e.target instanceof Element && e.target.closest(".xterm"))) {
           if (shownFile) { e.preventDefault(); closeEditorTabs([shownFile], underTab()); }
-          else if ((shownCard || shownBoard || shownProjects) && !(e.target instanceof Element && e.target.closest("input, textarea, [contenteditable], .cm-editor"))) {
+          else if ((shownCard || shownBoard || shownProjects || shownCoordinator) && !(e.target instanceof Element && e.target.closest("input, textarea, [contenteditable], .cm-editor"))) {
             e.preventDefault();
             closeSideTabs([current]);
           }
@@ -486,6 +495,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
               if (t.kind === "card") return <CardTab key={key} id={t.id} on={key === current} keys={keys} close={() => closeSideTabs([key])} />;
               if (t.kind === "projects") return <ProjectsTab key={key} on={key === current} keys={keys} close={() => closeSideTabs([key])} />;
               if (t.kind === "board") return <BoardTab key={key} on={key === current} keys={keys} close={() => closeSideTabs([key])} />;
+              if (t.kind === "coordinator") return <CoordinatorTab key={key} projectKey={t.id} on={key === current} keys={keys} close={() => closeSideTabs([key])} />;
               const n = fileNames.get(t.id);
               return <EditorTab key={key} id={t.id} on={key === current} keys={keys} name={n?.name ?? nameOf(editorTabOf(t.id).path)} dir={n?.dir ?? null} />;
             })}
@@ -525,6 +535,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
           : shownFile ? <ChatEditorBody key={shownFile} id={shownFile} focus={focus} focusNext={focusNext} />
           : shownBoard ? <ChatBoardBody />
           : shownProjects ? <ChatProjectsBody />
+          : shownCoordinator ? <CoordinatorChatBody key={shownCoordinator} projectKey={shownCoordinator} />
           : shownTerm ? <ChatTerminalBody s={shownTerm} focusNext={focusNext} /> : <div className="chat-side-body" />}
       </div>
       {menu && <ContextMenu at={menu} label="Open beside the chat" onClose={() => setMenu(null)}

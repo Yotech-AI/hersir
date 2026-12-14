@@ -803,6 +803,13 @@ export type ProjectStatus = {
   activeCards: number;   // cards with a live or starting run
   waiting: number;       // what waits for you in this project
 };
+/** HT-48: what a project's Coordinator does now (coordinators): `waits` while something of its thread waits for you, else
+ *  `working` while a turn runs in its thread, else `idle`. `request`: while it works, the first line of the request its turn
+ *  is on. `handed`: that request came from the main chat (the Chief handed it on), so its answer comes there. `threadId`: its
+ *  own thread, null until it got its first message. `working`: a turn runs in its thread now, also while something of it
+ *  waits for you. `color`: its project's. */
+export type CoordinatorState = { projectId: string; key: string; color?: string; name: string; threadId: string | null;
+  state: "idle" | "working" | "waits"; working: boolean; request?: string; handed: boolean };
 /** HT-7: a message of the Chief's in the main chat that asks you something (waitingItems). `id` is the message's: the address
  *  #/chat?item=<id>, `dismissItem` and `sendChat`'s `answersItem` name it. */
 export type ChatItem = ChatAsk & { id: string; threadId: string; bodyMd: string; createdAt: number };
@@ -855,7 +862,9 @@ export type SearchMatch = { snippet: string; ranges: [number, number][] } & (
  *  GA-351: a message of yours that came from Claude Desktop (its ask_chief) has no kind, only `from: "claude-desktop"`.
  *  HT-7: `answers`, on a message of yours: the id of the `ChatItem` it answers. `title`, on the Chief's: the item's. */
 export type ChatNoteMeta = { kind?: "switch" | "limit" | "pending" | string; cli?: string; cliName?: string; limit?: string; resets?: string | null; messageIds?: string[];
-  action?: string; tool?: string; status?: string; run?: string | null; from?: string; answers?: string; title?: string };
+  action?: string; tool?: string; status?: string; run?: string | null; from?: string; answers?: string; title?: string;
+  /** HT-45: a Coordinator's message in the main chat (kind "coordinator"): its project's key and its own thread. */
+  project?: string; thread?: string };
 /** `seq`: the last change to the text being written that `draft` holds. */
 export type ChatStatus = { threadId: string; runId: string; draft: string; tool?: string | null; seq: number };
 /** A message sent while the Team Lead answers; `held`: it waits for Send now instead of going when the answer is done. */

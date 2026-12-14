@@ -872,6 +872,17 @@ pub async fn answer_permission(st: State<'_, AppState>, run_id: String, request_
 pub async fn status_bar(st: State<'_, AppState>) -> R<Vec<crate::status_bar::ProjectStatus>> {
     off(&st, |st| crate::status_bar::status_bar(st)).await
 }
+/// HT-48: what each project's Coordinator does now: idle, working (on which request) or waiting for you (`coordinator::states`).
+#[tauri::command]
+pub async fn coordinators(st: State<'_, AppState>) -> R<Vec<crate::coordinator::CoordinatorState>> {
+    off(&st, |st| crate::coordinator::states(st)).await
+}
+/// HT-48: your message in a Coordinator's conversation beside the chat: it goes to that Coordinator directly, and its answer
+/// stays in its own thread (`coordinator::send_yours`). Returns the thread's id.
+#[tauri::command]
+pub async fn message_coordinator(st: State<'_, AppState>, project_id: String, text: String) -> R<String> {
+    crate::coordinator::send_yours(&st, &project_id, &text).await
+}
 /// HT-26: Merge on a card in Review beside the chat: you merge its pull request on GitHub, by the rules of the Chief's
 /// merge_pull_request but its Chief may merge switch (`tools::merge_card`); a rule that fails refuses with its reason and
 /// changes nothing. After the merge the card moves on as when the Chief merges it.
