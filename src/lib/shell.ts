@@ -4,10 +4,11 @@
 import { useEffect, useState } from "react";
 import { userShell } from "../api";
 
-/** `text` as one `bash -c '…'`: each `'` in it written as `'\''`. A command of several lines stays one `bash -c`, so a
- *  `cd` or a variable carries on to the next line. */
+/** `text` as one `bash -c '…'`: each `'` in it written as `'\''`, and each `\` as `'\\'`, outside the quotes. fish reads
+ *  `\\` and `\'` inside '…' as escapes, so a backslash left inside them would change the command or break the quotes. A
+ *  command of several lines stays one `bash -c`, so a `cd` or a variable carries on to the next line. */
 export function bashWrap(text: string): string {
-  return `bash -c '${text.replace(/'/g, `'\\''`)}'`;
+  return `bash -c '${text.replace(/['\\]/g, (c) => `'\\${c}'`)}'`;
 }
 
 /** The shells that run a bash command as it is written. */
