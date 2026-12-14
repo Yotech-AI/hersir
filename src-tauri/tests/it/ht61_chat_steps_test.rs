@@ -10,6 +10,7 @@
 //! - A question of the CLI that waits for your OK shows as "asking" with its tool, until you answer it or it times out.
 //! - A Coordinator's conversation gets the same steps on its own thread.
 //! - The next answer, to messages queued meanwhile, starts again: a new "starting" and a later `startedAt`.
+//! - A board check in a Coordinator's thread (HT-47) tells its steps there too, and none in the main chat.
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -49,7 +50,8 @@ struct T {
     _server: tokio::task::JoinHandle<()>,
 }
 
-/// Hersir with the fake Claude Code, the Chief, Hersir's MCP server, the main chat and project KADE.
+/// Hersir with the fake Claude Code, the Chief (a board check every 15 minutes, which only `board::tick_all` starts), Hersir's MCP
+/// server, the main chat and project KADE.
 async fn setup() -> T {
     let dir = tempfile::tempdir().unwrap();
     let mut st = gizai_lib::test_state(dir.path());
@@ -66,7 +68,7 @@ async fn setup() -> T {
     projects::create(&st.db, &st.you_id, ProjectInput { name: "Kade portal".into(), key: "KADE".into(), ..Default::default() }).unwrap();
     let team_id = team::list(&st.db).unwrap()[0].id.clone();
     let chief = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput {
-        name: "Chief".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
+        name: "Chief".into(), role_key: "lead".into(), chat_enabled: Some(true), board_check_minutes: Some(15), ..Default::default() }).unwrap();
     let server = mcp::start(&st).unwrap();
     app_chat::main_chat(&st).unwrap();
     T { st, chief, heard, _dir: dir, _server: server }
@@ -274,4 +276,34 @@ async fn the_next_answer_to_messages_queued_meanwhile_starts_again() {
     assert_eq!(starts[0], first);
     assert!(starts[1] > first, "the second answer counts from its own start: {starts:?}");
     assert!(t.shown(&thread).iter().filter(|x| x.0 == "thinking").count() >= 2, "each answer thinks after its init: {:?}", t.shown(&thread));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_board_check_in_a_coordinators_thread_tells_its_steps_there_and_none_in_the_main_chat() {
+    let t = setup().await;
+    let st = &t.st;
+    // the Chief checks the board every 15 minutes (setup), and made project HT, so HT has its Coordinator
+    let team_id = team::list(&st.db).unwrap()[0].id.clone();
+    let ht = gizai_lib::tools::call(st, &t.chief, "create_project", serde_json::json!({"name": "Hersir trimmed", "key": "HT"})).await.unwrap()
+        ["project"]["id"].as_str().unwrap().to_string();
+    let t0 = gizai_core::ids::now_ms();
+    assert!(gizai_lib::board::tick_all(st, t0).await.is_empty(), "empty board: no check");
+    // a card in To do with no agent on the column: a waiting finding
+    let todo = team::get(&st.db, &team_id).unwrap().states.iter().find(|s| s.category == "ready").unwrap().id.clone();
+    gizai_core::tasks::create(&st.db, &st.you_id, TaskInput { project_id: ht.clone(), title: "Export invoices".into(), state_id: Some(todo),
+                                                             ..Default::default() }).unwrap();
+    let mut checks = vec![];
+    for h in gizai_lib::board::tick_all(st, t0 + 15 * 60_000).await {
+        checks.push(tokio::time::timeout(Duration::from_secs(30), h).await.expect("the check finished").unwrap());
+    }
+    assert_eq!(checks.iter().map(|c| (c.project.as_str(), c.status.as_str())).collect::<Vec<_>>(), [("HT", "succeeded")], "{checks:?}");
+    let thread = gizai_core::coordinator::thread_id(&st.db, &ht).unwrap().expect("HT's Coordinator's thread");
+    assert_eq!(checks[0].thread_id, thread);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    // its stream: init, "Sure, on it.", get_overview and its result, the last text. A check starts from chat_live's "starting".
+    assert_eq!(t.shown(&thread), vec![s("thinking"), s("writing"), tool("tool", "mcp__hersir__get_overview"), s("thinking"), s("writing")]);
+    assert_contract(&t.steps(&thread), &thread);
+    let main = app_chat::main_chat(st).unwrap().id;
+    assert!(t.steps(&main).is_empty(), "the main chat hears none of the check's steps");
+    assert!(t.live(&thread).is_none(), "the thread is free again");
 }
